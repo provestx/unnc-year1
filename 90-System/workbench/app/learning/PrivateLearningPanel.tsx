@@ -1,4 +1,5 @@
 "use client";
+import { StudyText } from "../../components/StudyText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   uuid,
@@ -942,7 +943,7 @@ function BoundPrivateLearningPanel({
                   )
                 }
               />
-              第 {index + 1} 题：{q.prompt}
+              第 {index + 1} 题：<StudyText>{q.prompt}</StudyText>
             </label>
           ))}
           <button
@@ -1193,7 +1194,7 @@ function BoundPrivateLearningPanel({
           )}
           {!historyOnly && question && (
             <p className="learning-question">
-              {session.guided?.prompt || question.prompt}
+              <StudyText>{session.guided?.prompt || question.prompt}</StudyText>
             </p>
           )}
           {historyOnly ? (
@@ -1212,12 +1213,16 @@ function BoundPrivateLearningPanel({
                       题
                     </h4>
                     <p className="learning-question">
-                      {session.guided?.prompt ||
-                        session.source.questions.find(
-                          (q) => q.questionId === saved.questionId,
-                        )?.prompt}
+                      <StudyText>
+                        {session.guided?.prompt ||
+                          session.source.questions.find(
+                            (q) => q.questionId === saved.questionId,
+                          )?.prompt}
+                      </StudyText>
                     </p>
-                    <p style={{ whiteSpace: "pre-wrap" }}>{saved.text}</p>
+                    <p style={{ whiteSpace: "pre-wrap" }}>
+                      <StudyText>{saved.text}</StudyText>
+                    </p>
                     {saved.grade ? (
                       <>
                         <p className="learning-grade">
@@ -1228,7 +1233,7 @@ function BoundPrivateLearningPanel({
                               incorrect: "需要修正",
                             }[saved.grade.verdict]
                           }
-                          。{saved.grade.feedback}
+                          。<StudyText>{saved.grade.feedback}</StudyText>
                         </p>
                         {onFollowup &&
                           session.mode !== "drill" &&
@@ -1255,7 +1260,9 @@ function BoundPrivateLearningPanel({
                         {saved.grade.keyPoints && (
                           <ul>
                             {saved.grade.keyPoints.map((point, n) => (
-                              <li key={n}>{point}</li>
+                              <li key={n}>
+                                <StudyText>{point}</StudyText>
+                              </li>
                             ))}
                           </ul>
                         )}
@@ -1282,7 +1289,9 @@ function BoundPrivateLearningPanel({
             latestAnswer && (
               <div className="learning-saved-answer">
                 <h4>最近保存的本人作答</h4>
-                <p style={{ whiteSpace: "pre-wrap" }}>{latestAnswer.text}</p>
+                <p style={{ whiteSpace: "pre-wrap" }}>
+                  <StudyText>{latestAnswer.text}</StudyText>
+                </p>
                 {latestAnswer.grade && (
                   <p className="learning-grade">
                     评分：
@@ -1293,7 +1302,7 @@ function BoundPrivateLearningPanel({
                         incorrect: "需要修正",
                       }[latestAnswer.grade.verdict]
                     }
-                    。{latestAnswer.grade.feedback}
+                    。<StudyText>{latestAnswer.grade.feedback}</StudyText>
                   </p>
                 )}
               </div>
@@ -1302,7 +1311,7 @@ function BoundPrivateLearningPanel({
           {!historyOnly && currentMastery && (
             <p>
               掌握情况：{currentMastery.mastery}。下次练习提示：
-              {currentMastery.nextPrompt}
+              <StudyText>{currentMastery.nextPrompt}</StudyText>
             </p>
           )}
           {session.readOnly && (

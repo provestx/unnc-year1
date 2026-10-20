@@ -1,4 +1,6 @@
 "use client";
+import { StudyText } from "../components/StudyText";
+
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useDraftSave } from "@/hooks/use-draft-save";
 import { convergeSessionReview, syncState } from "@/lib/workbench-state.mjs";
@@ -298,13 +300,16 @@ function ReviewPanel({
                         className="drill-sub-row"
                       >
                         <span className="drill-sub-label">
-                          小问 {sub.subIndex}/{sub.subTotal}：{sub.question}
+                          小问 {sub.subIndex}/{sub.subTotal}：
+                          <StudyText>{sub.question}</StudyText>
                         </span>
                         <p className="drill-sub-answer">
-                          {sub.answer ||
-                            (sub.state === "skipped"
-                              ? "【此小问跳过】"
-                              : "【未回答】")}
+                          <StudyText>
+                            {sub.answer ||
+                              (sub.state === "skipped"
+                                ? "【此小问跳过】"
+                                : "【未回答】")}
+                          </StudyText>
                         </p>
                         <DrillAttempts attempts={sub.drillAttempts} />
                       </div>
@@ -315,13 +320,13 @@ function ReviewPanel({
                       {r.gaps && (
                         <p>
                           <strong>缺漏：</strong>
-                          {r.gaps}
+                          <StudyText>{r.gaps}</StudyText>
                         </p>
                       )}
                       {r.misconceptions && (
                         <p>
                           <strong>误解：</strong>
-                          {r.misconceptions}
+                          <StudyText>{r.misconceptions}</StudyText>
                         </p>
                       )}
                       {r.keyPoints.length > 0 && (
@@ -329,23 +334,27 @@ function ReviewPanel({
                           <strong>正确要点</strong>
                           <ul>
                             {r.keyPoints.map((k, n) => (
-                              <li key={n}>{k}</li>
+                              <li key={n}>
+                                <StudyText>{k}</StudyText>
+                              </li>
                             ))}
                           </ul>
                         </>
                       )}
                       {r.uncertain && (
-                        <p className="muted">【待核实】{r.uncertain}</p>
+                        <p className="muted">
+                          【待核实】<StudyText>{r.uncertain}</StudyText>
+                        </p>
                       )}
                       {r.nextStem && (
                         <p>
                           <strong>下次题干：</strong>
-                          {r.nextStem}
+                          <StudyText>{r.nextStem}</StudyText>
                         </p>
                       )}
                       {r.correctionNote && (
                         <p className="review-correction">
-                          {r.correctionNote}
+                          <StudyText>{r.correctionNote}</StudyText>
                           {r.cloudOriginal
                             ? `（云端原判：${r.cloudOriginal.verdict || "—"}／${r.cloudOriginal.mastery}${r.cloudOriginal.substantive ? "，计入实质性错误" : ""}）`
                             : ""}
@@ -382,20 +391,26 @@ function ReviewPanel({
                       "未回答"
                     )}
                   </div>
-                  <h3>{i.question}</h3>
-                  <p>{i.answer || "本题保持原状态和到期日。"}</p>
+                  <h3>
+                    <StudyText>{i.question}</StudyText>
+                  </h3>
+                  <p>
+                    <StudyText>
+                      {i.answer || "本题保持原状态和到期日。"}
+                    </StudyText>
+                  </p>
                   {r?.verdict && (
                     <div className="review-detail">
                       {r.gaps && (
                         <p>
                           <strong>缺漏：</strong>
-                          {r.gaps}
+                          <StudyText>{r.gaps}</StudyText>
                         </p>
                       )}
                       {r.misconceptions && (
                         <p>
                           <strong>误解：</strong>
-                          {r.misconceptions}
+                          <StudyText>{r.misconceptions}</StudyText>
                         </p>
                       )}
                       {r.keyPoints.length > 0 && (
@@ -403,23 +418,27 @@ function ReviewPanel({
                           <strong>正确要点</strong>
                           <ul>
                             {r.keyPoints.map((k, n) => (
-                              <li key={n}>{k}</li>
+                              <li key={n}>
+                                <StudyText>{k}</StudyText>
+                              </li>
                             ))}
                           </ul>
                         </>
                       )}
                       {r.uncertain && (
-                        <p className="muted">【待核实】{r.uncertain}</p>
+                        <p className="muted">
+                          【待核实】<StudyText>{r.uncertain}</StudyText>
+                        </p>
                       )}
                       {r.nextStem && (
                         <p>
                           <strong>下次题干：</strong>
-                          {r.nextStem}
+                          <StudyText>{r.nextStem}</StudyText>
                         </p>
                       )}
                       {r.correctionNote && (
                         <p className="review-correction">
-                          {r.correctionNote}
+                          <StudyText>{r.correctionNote}</StudyText>
                           {r.cloudOriginal
                             ? `（云端原判：${r.cloudOriginal.verdict || "—"}／${r.cloudOriginal.mastery}${r.cloudOriginal.substantive ? "，计入实质性错误" : ""}）`
                             : ""}
@@ -457,7 +476,7 @@ function exportSession(s: Session) {
         const subs = subItems
           .map(
             (sub) =>
-              `### 小问 ${sub.subIndex || 1}/${sub.subTotal || subItems.length}：${sub.question}\n\n状态：${sub.state === "answered" ? "已回答" : sub.state === "skipped" ? "跳过" : "未回答"}\n\n原始回答：\n\n${sub.answer || "（未作答/跳过）"}${sub.drillAttempts?.map((a, n) => `\n\n第 ${n + 1} 次回答（${a.verdict}）：\n\n${a.answer}\n\n对应要点：${a.keyPoints.join("；")}\n缺漏：${a.gaps || "无"}；误解：${a.misconceptions || "无"}`).join("") || ""}`,
+              `### 小问 ${sub.subIndex || 1}/${sub.subTotal || subItems.length}：$<StudyText>{sub.question}</StudyText>\n\n状态：${sub.state === "answered" ? "已回答" : sub.state === "skipped" ? "跳过" : "未回答"}\n\n原始回答：\n\n${sub.answer || "（未作答/跳过）"}${sub.drillAttempts?.map((a, n) => `\n\n第 ${n + 1} 次回答（${a.verdict}）：\n\n${a.answer}\n\n对应要点：${a.keyPoints.join("；")}\n缺漏：${a.gaps || "无"}；误解：${a.misconceptions || "无"}`).join("") || ""}`,
           )
           .join("\n\n");
         return `## ${qid}\n\n${first.originalQuestion ? `原题：${first.originalQuestion}\n\n` : ""}${subs}`;
@@ -468,7 +487,7 @@ function exportSession(s: Session) {
   }
 
   const done = s.items.filter((i) => i.state === "answered").length;
-  return `# 回忆练习 · ${s.mode === "mastery" ? "掌握检测 · " : ""}待批改\n\n练习 ID：${s.id}\n保存时间：${s.updatedAt}\n${s.mode ? `模式：${s.mode === "mastery" ? "掌握检测" : "精细追问"}\n` : ""}已回答：${done}；跳过：${s.items.filter((i) => i.state === "skipped").length}；未回答：${s.items.filter((i) => i.state === "pending").length}\n\n请按 UNNC-Year1/AGENTS.md 批改本轮，保留原文；本文件为工作台草稿，尚未写入课程正式回答、tracker、错题或 Notion。跳过和未回答保持原到期日。\n\n${s.items.map((i) => `## ${i.id}\n\n题干：${i.question}\n\n状态：${i.state === "answered" ? "已回答" : i.state === "skipped" ? "跳过" : "未回答"}\n\n原始回答：\n\n${i.answer}\n`).join("\n")}`;
+  return `# 回忆练习 · ${s.mode === "mastery" ? "掌握检测 · " : ""}待批改\n\n练习 ID：${s.id}\n保存时间：${s.updatedAt}\n${s.mode ? `模式：${s.mode === "mastery" ? "掌握检测" : "精细追问"}\n` : ""}已回答：${done}；跳过：${s.items.filter((i) => i.state === "skipped").length}；未回答：${s.items.filter((i) => i.state === "pending").length}\n\n请按 UNNC-Year1/AGENTS.md 批改本轮，保留原文；本文件为工作台草稿，尚未写入课程正式回答、tracker、错题或 Notion。跳过和未回答保持原到期日。\n\n${s.items.map((i) => `## ${i.id}\n\n题干：$<StudyText>{i.question}</StudyText>\n\n状态：${i.state === "answered" ? "已回答" : i.state === "skipped" ? "跳过" : "未回答"}\n\n原始回答：\n\n${i.answer}\n`).join("\n")}`;
 }
 
 export function PracticeView(
@@ -1860,7 +1879,9 @@ function AvailablePracticeView({
                   ? `${current.id} · 小问 ${current.subIndex}/${current.subTotal}`
                   : current.id}
               </div>
-              <h2>{current.question}</h2>
+              <h2>
+                <StudyText>{current.question}</StudyText>
+              </h2>
               <label
                 htmlFor={`recall-answer-${initialCourse}`}
                 className="sr-only"

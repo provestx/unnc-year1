@@ -1,7 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { StudyMarkdown } from "../components/StudyMarkdown";
 import {
   BookOpen,
   FileText,
@@ -870,9 +869,7 @@ export function CoursesView({
             </DialogDescription>
           </DialogHeader>
           <div className="markdown-reader">
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>
-              {feedbackDetail?.summary || ""}
-            </ReactMarkdown>
+            <StudyMarkdown>{feedbackDetail?.summary || ""}</StudyMarkdown>
             {feedbackDetail?.summaryTruncated && (
               <p>摘要较长，更多内容请查看课程原始记录。</p>
             )}
@@ -949,8 +946,7 @@ export function CoursesView({
               </div>
             ) : (
               <div className="markdown-reader">
-                <ReactMarkdown
-                  remarkPlugins={[remarkGfm]}
+                <StudyMarkdown
                   components={{
                     a: ({ href, children }) => {
                       let url = href || "";
@@ -979,7 +975,7 @@ export function CoursesView({
                   }}
                 >
                   {content.text || ""}
-                </ReactMarkdown>
+                </StudyMarkdown>
               </div>
             )
           ) : preview?.name.toLowerCase().endsWith(".pdf") ? (

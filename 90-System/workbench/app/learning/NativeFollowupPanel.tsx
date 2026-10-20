@@ -1,4 +1,5 @@
 "use client";
+import { StudyText } from "../../components/StudyText";
 import {
   useCallback,
   useEffect,
@@ -922,22 +923,32 @@ function BoundFollowupPanel({
       {context?.value && (
         <>
           {!session && (
-            <p className="followup-prompt">{context.value.prompt}</p>
+            <p className="followup-prompt">
+              <StudyText>{context.value.prompt}</StudyText>
+            </p>
           )}
           <details open={!session}>
             <summary>回看原题、我的原答与反馈</summary>
             <h5>掌握检测原题</h5>
-            <p>{context.value.question}</p>
+            <p>
+              <StudyText>{context.value.question}</StudyText>
+            </p>
             <h5>掌握检测原答</h5>
-            <p style={{ whiteSpace: "pre-wrap" }}>{context.value.answer}</p>
+            <p style={{ whiteSpace: "pre-wrap" }}>
+              <StudyText>{context.value.answer}</StudyText>
+            </p>
             <h5>原批改反馈</h5>
-            <p>{context.value.feedback}</p>
+            <p>
+              <StudyText>{context.value.feedback}</StudyText>
+            </p>
             <h5>
               {context.value.candidate
                 ? "对应小问题"
                 : "原反馈中的追问（仅供回看）"}
             </h5>
-            <p>{context.value.prompt}</p>
+            <p>
+              <StudyText>{context.value.prompt}</StudyText>
+            </p>
           </details>
           {!context.value.candidate && (
             <p>这条反馈当前没有可用的可靠小问题。原题、原答和反馈仍可查看。</p>
@@ -1132,7 +1143,9 @@ function BoundFollowupPanel({
           <h2 ref={questionHeading} tabIndex={-1}>
             当前小问题
           </h2>
-          <p className="followup-prompt">{session.guided.prompt}</p>
+          <p className="followup-prompt">
+            <StudyText>{session.guided.prompt}</StudyText>
+          </p>
           {session.readOnly && (
             <p role="status">材料资格已更新，此份追问只读，现有作答仍保留。</p>
           )}
@@ -1203,7 +1216,9 @@ function BoundFollowupPanel({
                   {index === 0 ? "追问作答" : `补答 ${index}`} ·{" "}
                   {stamp(answer.savedAt)}
                 </h4>
-                <p>{answer.text}</p>
+                <p>
+                  <StudyText>{answer.text}</StudyText>
+                </p>
                 {answer.grade ? (
                   <div>
                     <strong>
@@ -1215,13 +1230,17 @@ function BoundFollowupPanel({
                         }[answer.grade.verdict]
                       }
                     </strong>
-                    <p>{answer.grade.feedback}</p>
+                    <p>
+                      <StudyText>{answer.grade.feedback}</StudyText>
+                    </p>
                     {answer.grade.keyPoints?.length ? (
                       <>
                         <h5>理解要点</h5>
                         <ul>
                           {answer.grade.keyPoints.map((point, pointIndex) => (
-                            <li key={pointIndex}>{point}</li>
+                            <li key={pointIndex}>
+                              <StudyText>{point}</StudyText>
+                            </li>
                           ))}
                         </ul>
                       </>

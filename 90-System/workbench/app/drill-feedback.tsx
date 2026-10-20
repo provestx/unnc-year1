@@ -1,3 +1,4 @@
+import { StudyText } from "../components/StudyText";
 import type { DrillAttempt } from "@/lib/workbench-types";
 
 export function DrillFeedback({
@@ -27,23 +28,27 @@ export function DrillFeedback({
       {attempt.gaps && (
         <p>
           <strong>缺漏：</strong>
-          {attempt.gaps}
+          <StudyText>{attempt.gaps}</StudyText>
         </p>
       )}
       {attempt.misconceptions && (
         <p>
           <strong>误解：</strong>
-          {attempt.misconceptions}
+          <StudyText>{attempt.misconceptions}</StudyText>
         </p>
       )}
       <strong>对应要点</strong>
       <ul>
         {attempt.keyPoints.map((point, n) => (
-          <li key={n}>{point}</li>
+          <li key={n}>
+            <StudyText>{point}</StudyText>
+          </li>
         ))}
       </ul>
       {attempt.uncertain && (
-        <p className="muted">【待核实】{attempt.uncertain}</p>
+        <p className="muted">
+          【待核实】<StudyText>{attempt.uncertain}</StudyText>
+        </p>
       )}
     </div>
   );
@@ -58,15 +63,27 @@ export function DrillAttempts({ attempts }: { attempts?: DrillAttempt[] }) {
           <strong>
             第 {n + 1} 次回答 · {a.verdict}
           </strong>
-          <p className="drill-sub-answer">{a.answer}</p>
+          <p className="drill-sub-answer">
+            <StudyText>{a.answer}</StudyText>
+          </p>
           <strong>对应要点</strong>
           <ul>
             {a.keyPoints.map((p, k) => (
-              <li key={k}>{p}</li>
+              <li key={k}>
+                <StudyText>{p}</StudyText>
+              </li>
             ))}
           </ul>
-          {a.gaps && <p>缺漏：{a.gaps}</p>}
-          {a.misconceptions && <p>误解：{a.misconceptions}</p>}
+          {a.gaps && (
+            <p>
+              缺漏：<StudyText>{a.gaps}</StudyText>
+            </p>
+          )}
+          {a.misconceptions && (
+            <p>
+              误解：<StudyText>{a.misconceptions}</StudyText>
+            </p>
+          )}
         </div>
       ))}
     </details>

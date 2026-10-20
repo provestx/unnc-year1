@@ -1,4 +1,6 @@
 "use client";
+import { StudyText } from "../components/StudyText";
+
 import { useRetainedState } from "../hooks/use-retained-state";
 import { useEffect, useLayoutEffect, useState, useRef } from "react";
 import {
@@ -163,13 +165,13 @@ function Evidence({ result: r }: { result: ReviewItem | undefined }) {
       {r.gaps && (
         <p>
           <strong>缺漏：</strong>
-          {r.gaps}
+          <StudyText>{r.gaps}</StudyText>
         </p>
       )}
       {r.misconceptions && (
         <p>
           <strong>误解：</strong>
-          {r.misconceptions}
+          <StudyText>{r.misconceptions}</StudyText>
         </p>
       )}
       {Array.isArray(r.keyPoints) && r.keyPoints.length > 0 && (
@@ -177,15 +179,21 @@ function Evidence({ result: r }: { result: ReviewItem | undefined }) {
           <strong>正确要点</strong>
           <ul>
             {r.keyPoints.map((point, n) => (
-              <li key={n}>{point}</li>
+              <li key={n}>
+                <StudyText>{point}</StudyText>
+              </li>
             ))}
           </ul>
         </>
       )}
-      {r.uncertain && <p>【待核实】{r.uncertain}</p>}
+      {r.uncertain && (
+        <p>
+          【待核实】<StudyText>{r.uncertain}</StudyText>
+        </p>
+      )}
       {r.correctionNote && (
         <p>
-          {r.correctionNote}
+          <StudyText>{r.correctionNote}</StudyText>
           {r.cloudOriginal
             ? `（云端原判：${r.cloudOriginal.verdict || "未判定"}／${r.cloudOriginal.mastery}）`
             : ""}
@@ -233,7 +241,9 @@ function Answers({
               </span>
             </div>
             {s.mode === "drill" && first.originalQuestion && (
-              <h3>{first.originalQuestion}</h3>
+              <h3>
+                <StudyText>{first.originalQuestion}</StudyText>
+              </h3>
             )}
             {parts.map((i, k) => (
               <div key={k}>
@@ -241,11 +251,13 @@ function Answers({
                   {s.mode === "drill"
                     ? `小问 ${i.subIndex || k + 1}/${i.subTotal || parts.length}：`
                     : ""}
-                  {i.question || "题干未标注"}
+                  <StudyText>{i.question || "题干未标注"}</StudyText>
                 </h3>
                 <p className="history-original">
-                  {i.answer ||
-                    (i.state === "skipped" ? "【跳过】" : "【未作答】")}
+                  <StudyText>
+                    {i.answer ||
+                      (i.state === "skipped" ? "【跳过】" : "【未作答】")}
+                  </StudyText>
                 </p>
                 <DrillAttempts attempts={i.drillAttempts} />
               </div>
@@ -967,7 +979,9 @@ export function HistoryView({
                     >
                       <div>
                         <strong>
-                          {q.originalQuestion || q.question || "题干未标注"}
+                          <StudyText>
+                            {q.originalQuestion || q.question || "题干未标注"}
+                          </StudyText>
                         </strong>
                         <small>
                           {q.id} · {q.week}

@@ -19,6 +19,11 @@
 }
 
 :root {
+  --font-study-sans:
+    ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC",
+    "Noto Sans SC", Arial, "Cambria Math", "STIX Two Math", "Noto Sans Math",
+    "Segoe UI Symbol", "Noto Sans Symbols 2", sans-serif;
   view-transition-name: none;
   --background: #f4f6f5;
   --foreground: #182c30;
@@ -90,7 +95,7 @@
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
-  --font-sans: Arial, Helvetica, sans-serif;
+  --font-sans: var(--font-study-sans);
   --font-mono:
     ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
     "Courier New", monospace;
@@ -99,13 +104,7 @@
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family:
-    ui-sans-serif,
-    -apple-system,
-    BlinkMacSystemFont,
-    "PingFang SC",
-    "Microsoft YaHei",
-    sans-serif;
+  font-family: var(--font-study-sans);
   font-size: 16px;
   line-height: 1.6;
 }
