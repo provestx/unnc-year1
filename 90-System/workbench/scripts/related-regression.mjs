@@ -223,15 +223,15 @@ export function runRelatedRegression({
     // Native D1/HTTP boundary suites can legitimately span several minutes.
     // Keep every selected file, bounded children and a bounded overall run;
     // never describe an interrupted or unattempted tail as passing.
-    const deadline = now() + 420000;
-    for (let offset = 0; offset < report.selectedFiles.length; offset += 20) {
+    const deadline = now() + 510000;
+    for (let offset = 0; offset < report.selectedFiles.length; offset += 10) {
       const remaining = deadline - now();
       if (remaining <= 0) {
         status = 1;
         report.spawnError = "ETIMEDOUT";
         break;
       }
-      const files = report.selectedFiles.slice(offset, offset + 20);
+      const files = report.selectedFiles.slice(offset, offset + 10);
       const timeout = Math.min(300000, remaining);
       const result = execute(
         process.execPath,

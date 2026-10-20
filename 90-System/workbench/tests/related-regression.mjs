@@ -370,7 +370,7 @@ test("related suites run in bounded batches and confirm every selected file exac
   const report = JSON.parse(line.slice(line.indexOf(" ") + 1));
   assert.deepEqual(
     report.commands.map((c) => c.files.length),
-    [20, 1],
+    [10, 10, 1],
   );
   assert.deepEqual(report.completedFiles, report.selectedFiles);
   assert.deepEqual(report.uncompletedFiles, []);
@@ -405,10 +405,10 @@ test("batch failure or overall deadline cannot confirm the remaining selected ta
       execute(_exe, args, options) {
         calls++;
         assert.equal(options.env.NODE_TEST_CONTEXT, undefined);
-        assert.equal(args.length, 22);
+        assert.equal(args.length, 12);
         if (calls === 1) {
           assert.equal(options.timeout, 300000);
-          clock = 400000;
+          clock = 490000;
           return { status: 0 };
         }
         assert.equal(options.timeout, 20000);
@@ -421,8 +421,8 @@ test("batch failure or overall deadline cannot confirm the remaining selected ta
     lines.at(-1).slice("RELATED_REGRESSION_RESULT ".length),
   );
   assert.equal(calls, 2);
-  assert.equal(report.completedFiles.length, 20);
-  assert.equal(report.uncompletedFiles.length, 21);
+  assert.equal(report.completedFiles.length, 10);
+  assert.equal(report.uncompletedFiles.length, 31);
   assert.equal(report.spawnError, "ETIMEDOUT");
   clock = 0;
   calls = 0;
@@ -433,7 +433,7 @@ test("batch failure or overall deadline cannot confirm the remaining selected ta
       now: () => clock,
       execute() {
         calls++;
-        clock = 420001;
+        clock = 510001;
         return { status: 0 };
       },
     }),
@@ -441,7 +441,7 @@ test("batch failure or overall deadline cannot confirm the remaining selected ta
   );
   report = JSON.parse(lines.at(-1).slice("RELATED_REGRESSION_RESULT ".length));
   assert.equal(calls, 1);
-  assert.equal(report.completedFiles.length, 20);
-  assert.equal(report.uncompletedFiles.length, 21);
+  assert.equal(report.completedFiles.length, 10);
+  assert.equal(report.uncompletedFiles.length, 31);
   assert.equal(report.spawnError, "ETIMEDOUT");
 });
