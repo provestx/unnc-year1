@@ -347,6 +347,11 @@ test("only fixed merged release PRs can use their own no-CI release mode", async
       "RELEASE_UNVALIDATED_TIMEOUT_UI",
     ],
     [
+      155,
+      "codex/math-font-compatibility-20261020",
+      "RELEASE_UNVALIDATED_TIMEOUT_UI",
+    ],
+    [
       150,
       "codex/materials-responsive-actions-20261019",
       "RELEASE_UNVALIDATED_TIMEOUT_UI",
@@ -575,6 +580,7 @@ test("fixed audit and upload repair PRs cannot exchange sources or bypass merged
     { number: 150, branch: "codex/materials-responsive-actions-20261019" },
     { number: 151, branch: "codex/fix-material-list-single-column-20261020" },
     { number: 154, branch: "codex/fix-legacy-intake-cancel-dirty-20261020" },
+    { number: 155, branch: "codex/math-font-compatibility-20261020" },
   ];
   for (const fixed of fixedSources) {
     for (const options of [

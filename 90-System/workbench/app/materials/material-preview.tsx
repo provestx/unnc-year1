@@ -1,4 +1,5 @@
 "use client";
+import { StudyText } from "../../components/StudyText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import {
@@ -255,7 +256,9 @@ function BoundPreview({
       {initial && (
         <ol>
           {initial.questions.map((q) => (
-            <li key={q.questionId}>{q.prompt}</li>
+            <li key={q.questionId}>
+              <StudyText>{q.prompt}</StudyText>
+            </li>
           ))}
         </ol>
       )}

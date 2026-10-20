@@ -1,4 +1,5 @@
 "use client";
+import { StudyText } from "../../components/StudyText";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { LearningSession } from "../../lib/learning/domain";
 import type { FollowupBasis } from "../../lib/learning/followup-context";
@@ -214,7 +215,9 @@ export function MasteryAnswerPage(props: Props) {
             第 {index + 1} 题
           </h3>
           <label htmlFor={`mastery-${question.questionId}`}>
-            <span className="mastery-question-text">{question.prompt}</span>
+            <span className="mastery-question-text">
+              <StudyText>{question.prompt}</StudyText>
+            </span>
             <span className="mastery-question-save-state">
               {editorText(drafts[question.questionId]) !==
               editorText(saved.get(question.questionId)?.text)

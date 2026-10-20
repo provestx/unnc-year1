@@ -1,0 +1,62 @@
+.study-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.study-math {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-block: 0.25em;
+  white-space: normal;
+  overflow-wrap: normal;
+  overscroll-behavior-inline: contain;
+}
+.study-math-block {
+  display: block;
+  margin-block: 0.6em;
+}
+.study-math:focus-visible,
+.markdown-reader .katex-display:focus-visible {
+  outline: 2px solid #527661;
+  outline-offset: 2px;
+}
+.study-math .katex {
+  font-size: 1.1em;
+  line-height: 1.4;
+  text-align: start;
+}
+.study-math .katex-display {
+  margin: 0;
+}
+.study-math .katex-display > .katex,
+.markdown-reader .katex-display > .katex {
+  width: max-content;
+  min-width: 100%;
+  text-align: left;
+}
+.study-math .katex .base {
+  white-space: nowrap;
+}
+.study-math-fallback,
+.markdown-reader .katex-error {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.markdown-reader .katex-display {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-block: 0.35em;
+  overscroll-behavior-inline: contain;
+}
+.markdown-reader .katex {
+  font-size: 1.1em;
+}
+.study-text .katex .text,
+.markdown-reader .katex .text,
+.study-text .katex .cjk_fallback,
+.markdown-reader .katex .cjk_fallback {
+  font-family: KaTeX_Main, var(--font-study-sans, sans-serif);
+}

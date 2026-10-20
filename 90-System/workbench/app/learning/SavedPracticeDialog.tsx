@@ -1,4 +1,5 @@
 "use client";
+import { StudyText } from "../../components/StudyText";
 
 import { useState } from "react";
 import {
@@ -190,12 +191,16 @@ export function SavedPracticeDialog({
                       题
                     </h4>
                     <p className="learning-question">
-                      {session.guided?.prompt ||
-                        session.source.questions.find(
-                          (q) => q.questionId === saved.questionId,
-                        )?.prompt}
+                      <StudyText>
+                        {session.guided?.prompt ||
+                          session.source.questions.find(
+                            (q) => q.questionId === saved.questionId,
+                          )?.prompt}
+                      </StudyText>
                     </p>
-                    <p className="saved-practice-answer">{saved.text}</p>
+                    <p className="saved-practice-answer">
+                      <StudyText>{saved.text}</StudyText>
+                    </p>
                     {saved.grade ? (
                       <>
                         <p className="learning-grade">
@@ -206,12 +211,14 @@ export function SavedPracticeDialog({
                               incorrect: "需要修正",
                             }[saved.grade.verdict]
                           }
-                          。{saved.grade.feedback}
+                          。<StudyText>{saved.grade.feedback}</StudyText>
                         </p>
                         {saved.grade.keyPoints && (
                           <ul>
                             {saved.grade.keyPoints.map((point, n) => (
-                              <li key={n}>{point}</li>
+                              <li key={n}>
+                                <StudyText>{point}</StudyText>
+                              </li>
                             ))}
                           </ul>
                         )}

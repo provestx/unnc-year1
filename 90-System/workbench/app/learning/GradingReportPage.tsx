@@ -1,4 +1,5 @@
 "use client";
+import { StudyText } from "../../components/StudyText";
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { uuid, type TrustedPrincipal } from "../../lib/stage2-contracts";
@@ -33,7 +34,11 @@ export function GradingAnswerFeedback({ answer }: { answer?: Answer }) {
     <>
       <section>
         <h4>本人的回答</h4>
-        <p>{answer?.text.trim() ? answer.text : "这道题没有已保存的回答。"}</p>
+        <p>
+          <StudyText>
+            {answer?.text.trim() ? answer.text : "这道题没有已保存的回答。"}
+          </StudyText>
+        </p>
       </section>
       <section>
         <h4>针对回答的点评</h4>
@@ -44,7 +49,9 @@ export function GradingAnswerFeedback({ answer }: { answer?: Answer }) {
             >
               {verdict[grade.verdict]}
             </strong>
-            <p>{grade.feedback}</p>
+            <p>
+              <StudyText>{grade.feedback}</StudyText>
+            </p>
           </>
         ) : (
           <p className="report-unavailable">
@@ -58,7 +65,9 @@ export function GradingAnswerFeedback({ answer }: { answer?: Answer }) {
           grade.report.missingPoints.length ? (
             <ul>
               {grade.report.missingPoints.map((point, i) => (
-                <li key={i}>{point}</li>
+                <li key={i}>
+                  <StudyText>{point}</StudyText>
+                </li>
               ))}
             </ul>
           ) : (
@@ -77,7 +86,9 @@ export function GradingAnswerFeedback({ answer }: { answer?: Answer }) {
         {grade?.report?.allPoints?.length ? (
           <ul>
             {grade.report.allPoints.map((point, i) => (
-              <li key={i}>{point}</li>
+              <li key={i}>
+                <StudyText>{point}</StudyText>
+              </li>
             ))}
           </ul>
         ) : (
@@ -90,7 +101,9 @@ export function GradingAnswerFeedback({ answer }: { answer?: Answer }) {
                 <p>以下为旧反馈保存的部分要点，完整性未确认：</p>
                 <ul>
                   {grade.keyPoints.map((point, i) => (
-                    <li key={i}>{point}</li>
+                    <li key={i}>
+                      <StudyText>{point}</StudyText>
+                    </li>
                   ))}
                 </ul>
               </>
@@ -372,7 +385,9 @@ export function GradingReportPage({
                     <h3>第 {index + 1} 题</h3>
                     <section>
                       <h4>原题</h4>
-                      <p>{question.prompt}</p>
+                      <p>
+                        <StudyText>{question.prompt}</StudyText>
+                      </p>
                     </section>
                     {newer && (
                       <p className="report-unavailable">
