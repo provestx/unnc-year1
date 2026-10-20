@@ -255,6 +255,16 @@ test("query → native selectors → label/keyboard confirmation → audited own
       await drain(page);
       assert.equal(await checkbox(page).isChecked(), true);
       assert.equal(await kind(page).inputValue(), original.kind);
+      if (process.env.ADMIN_UI_EVIDENCE_DIR) {
+        fs.mkdirSync(process.env.ADMIN_UI_EVIDENCE_DIR, { recursive: true });
+        await page.screenshot({
+          path: path.join(
+            process.env.ADMIN_UI_EVIDENCE_DIR,
+            `body-directory-${width}.png`,
+          ),
+          fullPage: true,
+        });
+      }
       await submit(page).click();
       await page.getByText("synthetic audited body", { exact: true }).waitFor();
       assert.equal(bodyCalls(calls).length, 1);

@@ -159,7 +159,7 @@ test("configured 1.1 rejects new preview login and both historical signed and op
   );
 });
 
-test("password admin remains a recovery login with an empty shell and no academic API access", async (t) => {
+test("admin can sign in to an empty shell without management or academic API access", async (t) => {
   const f = await configured(t);
   await f.run(
     "INSERT INTO cloud_sessions VALUES(?,'personal',?,?,'completed','{}')",
@@ -177,6 +177,8 @@ test("password admin remains a recovery login with an empty shell and no academi
   const cookie = login.headers.get("Set-Cookie").split(";")[0];
   const me = await (await f.call("/auth/me", { cookie })).json();
   assert.equal(me.account.id, "legacy:admin");
+  assert.equal(me.account.canResetPasswords, false);
+  assert.equal((await f.call("/auth/reset-accounts", { cookie })).status, 403);
   const data = await (await f.call("/api/local/data", { cookie })).json();
   assert.equal(data.recoveryOnly, true);
   assert.deepEqual(data.courses, []);
@@ -210,8 +212,8 @@ test("password admin remains a recovery login with an empty shell and no academi
       retryAfter: 30,
     }),
   });
-  assert.equal(maintenance.status, 200);
-  assert.equal((await f.api.readSiteMaintenance(f.DB)).enabled, true);
+  assert.equal(maintenance.status, 403);
+  assert.equal((await f.api.readSiteMaintenance(f.DB)).enabled, false);
   assert.equal((await f.call("/auth/me", { cookie })).status, 200);
   assert.equal(
     (
@@ -221,6 +223,26 @@ test("password admin remains a recovery login with an empty shell and no academi
     ).result,
     '{"marker":"preserve-legacy-data"}',
   );
+});
+
+test("configured native policy retires historical signed admin cookies without disabling future empty admin logins", async (t) => {
+  for (const enabled of [true, false]) {
+    const f = await configured(t, { enabled });
+    const signed =
+      "__Host-workbench=" +
+      (await f.api.sessionToken(f.env.SESSION_SECRET, "admin"));
+    assert.equal((await f.call("/auth/me", { cookie: signed })).status, 401);
+    assert.equal(
+      (await f.call("/auth/reset-accounts", { cookie: signed })).status,
+      401,
+    );
+    const login = await f.login("admin", "synthetic-admin");
+    assert.equal(login.status, 303);
+    const cookie = login.headers.get("Set-Cookie").split(";")[0];
+    const me = await (await f.call("/auth/me", { cookie })).json();
+    assert.equal(me.account.id, "legacy:admin");
+    assert.equal(me.account.canResetPasswords, false);
+  }
 });
 
 test("provest authenticates with its native UUID and client role fields cannot impersonate it", async (t) => {

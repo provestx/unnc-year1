@@ -68,6 +68,23 @@ const domains = [
     /^(?:cloud\/access|lib\/access)\/|^cloud\/accounts\.ts$/,
     ["native-account-policy-1-1", "stage2-access-identity-d1"],
   ],
+  // Reset pages and reset persistence enter the shared handler graph. Select
+  // every reset suite and its identity/audit seams rather than treating all
+  // unrelated server fixtures that assemble that handler as reset consumers.
+  [
+    /^cloud\/(?:password-reset(?:\.mjs|-pages\.ts|\.d\.mts)|access\/password-reset-authority\.ts)$/,
+    [
+      "password-reset",
+      "password-reset-core",
+      "password-reset-worker",
+      "password-reset-cli",
+      "password-reset-migration",
+      "stage2-access-reset",
+      "stage2-access-reset-worker",
+      "native-account-policy-1-1",
+      "stage2-access-identity-d1",
+    ],
+  ],
   [
     /^cloud\/(?:production-|model-|worker\.ts|handler\.ts|stage2-)/,
     ["runtime-configuration-1-1", "stage2-router"],

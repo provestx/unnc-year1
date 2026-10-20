@@ -22,8 +22,15 @@ export type ResetAuditContext = {
   requestId: string;
   actorId: string | null;
   grantRevision: string | null;
+  authorization?: {
+    sql: string;
+    bindings: readonly (string | number | null)[];
+  };
 };
-export function listResetAccounts(DB: D1Database): Promise<ResetAccount[]>;
+export function listResetAccounts(
+  DB: D1Database,
+  context?: ResetAuditContext,
+): Promise<ResetAccount[]>;
 export function resetPassword(
   DB: D1Database,
   input: ResetPasswordInput,

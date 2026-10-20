@@ -450,7 +450,11 @@ async function adminPost(
   });
 }
 async function administrator() {
-  const cookie = await opaqueSession(null, "admin");
+  const account = seed("provest", "dddddddd-dddd-4ddd-8ddd-dddddddddddd");
+  sql
+    .prepare("INSERT INTO platform_owner VALUES(1,?,'synthetic-reset-owner')")
+    .run(account.id);
+  const cookie = await opaqueSession(account);
   const me = await call("/auth/me", { cookie });
   assert.equal(me.status, 200, me.text);
   return { cookie, csrf: me.body.csrfToken };
@@ -1117,6 +1121,191 @@ test("admin account list is minimal and authenticated; both admin mutation route
   assert.equal((await call("/auth/me", { cookie: admin.cookie })).status, 200);
 });
 
+test("only the bound native provest has reset permission; admin, provestx and staff cannot inherit it", async () => {
+  const account = seed();
+  const provest = await administrator();
+  assert.equal(
+    (await call("/auth/me", { cookie: provest.cookie })).body.account
+      .canResetPasswords,
+    true,
+  );
+  const staff = seed("provestx", "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee");
+  sql
+    .prepare(
+      "INSERT INTO account_capability_grants VALUES(?,'business:manage','staff-only',NULL)",
+    )
+    .run(staff.id);
+  const adminCookie = await opaqueSession(null, "admin");
+  const signedAdmin =
+    "__Host-workbench=" + (await sessionToken(env.SESSION_SECRET, "admin"));
+  for (const cookie of [adminCookie, signedAdmin, await opaqueSession(staff)]) {
+    const me = await call("/auth/me", { cookie });
+    assert.equal(me.body.account.canResetPasswords, false);
+    const actor = { cookie, csrf: me.body.csrfToken };
+    for (const route of ["/auth/accounts", "/auth/reset-accounts"])
+      assert.equal(
+        (
+          await call(route, {
+            cookie,
+            headers: { "X-User-Id": "provest", "X-Role": "platform_owner" },
+          })
+        ).status,
+        403,
+      );
+    for (const route of ["/auth/reset-links", "/auth/password-reset"])
+      assert.equal(
+        (
+          await adminPost(route, account, {
+            ...actor,
+            fields: {
+              actorId: "provest",
+              canResetPasswords: "true",
+              password: NEW,
+              confirmPassword: NEW,
+            },
+          })
+        ).status,
+        403,
+      );
+  }
+  // Even a different current owner named provestx is not the requested identity.
+  sql.prepare("UPDATE platform_owner SET user_id=?").run(staff.id);
+  assert.equal(
+    (await call("/auth/me", { cookie: provest.cookie })).body.account
+      .canResetPasswords,
+    false,
+  );
+  assert.equal(
+    (await call("/auth/reset-accounts", { cookie: await opaqueSession(staff) }))
+      .status,
+    403,
+  );
+  assert.equal(hashOf(account), fixtureHash);
+  assert.equal(globalThis[KDF_COUNT], 0);
+});
+
+test("reset audits identify native provest without changing owner or staff grants", async () => {
+  const account = seed(),
+    actor = await administrator();
+  const authorityBefore = sql.prepare("SELECT * FROM platform_owner").all();
+  const grantsBefore = sql
+    .prepare("SELECT * FROM account_capability_grants")
+    .all();
+  assert.equal(
+    (await adminPost("/auth/reset-links", account, actor)).status,
+    200,
+  );
+  assert.equal(
+    (
+      await adminPost("/auth/password-reset", account, {
+        ...actor,
+        fields: { password: NEW, confirmPassword: NEW },
+      })
+    ).status,
+    200,
+  );
+  const audits = sql
+    .prepare("SELECT actor_id,grant_revision,phase FROM account_admin_audit")
+    .all();
+  assert.equal(audits.length, 4);
+  assert.ok(
+    audits.every(
+      (row) =>
+        row.actor_id === "dddddddd-dddd-4ddd-8ddd-dddddddddddd" &&
+        row.grant_revision ===
+          "password-reset:provest:v1.o:synthetic-reset-owner",
+    ),
+  );
+  assert.deepEqual(
+    sql.prepare("SELECT * FROM platform_owner").all(),
+    authorityBefore,
+  );
+  assert.deepEqual(
+    sql.prepare("SELECT * FROM account_capability_grants").all(),
+    grantsBefore,
+  );
+});
+
+test("session revocation, expiry and exact owner/name binding changes deny reset at commit", async () => {
+  for (const route of ["/auth/reset-links", "/auth/password-reset"]) {
+    for (const change of ["revoke", "expire", "owner", "revision", "rename"]) {
+      sql.prepare("DELETE FROM platform_owner").run();
+      sql
+        .prepare(
+          "DELETE FROM auth_sessions WHERE user_id='dddddddd-dddd-4ddd-8ddd-dddddddddddd'",
+        )
+        .run();
+      sql
+        .prepare(
+          "DELETE FROM user_workbench_snapshots WHERE user_id='dddddddd-dddd-4ddd-8ddd-dddddddddddd'",
+        )
+        .run();
+      sql
+        .prepare(
+          "DELETE FROM auth_users WHERE id='dddddddd-dddd-4ddd-8ddd-dddddddddddd'",
+        )
+        .run();
+      const actor = await administrator();
+      const account = seed(
+        `race_${change}_${route.endsWith("reset") ? "d" : "l"}`,
+      );
+      const beforeHash = hashOf(account);
+      hooks.beforeBatch = (statements) => {
+        if (!statements[0]._query.startsWith("INSERT INTO account_admin_audit"))
+          return;
+        delete hooks.beforeBatch;
+        if (change === "revoke")
+          sql
+            .prepare(
+              "DELETE FROM auth_sessions WHERE user_id='dddddddd-dddd-4ddd-8ddd-dddddddddddd'",
+            )
+            .run();
+        if (change === "expire")
+          sql
+            .prepare(
+              "UPDATE auth_sessions SET expires_at=0 WHERE user_id='dddddddd-dddd-4ddd-8ddd-dddddddddddd'",
+            )
+            .run();
+        if (change === "owner") sql.prepare("DELETE FROM platform_owner").run();
+        if (change === "revision")
+          sql.prepare("UPDATE platform_owner SET revision='superseded'").run();
+        if (change === "rename")
+          sql
+            .prepare(
+              "UPDATE auth_users SET username='former_provest' WHERE id='dddddddd-dddd-4ddd-8ddd-dddddddddddd'",
+            )
+            .run();
+      };
+      const response = await adminPost(route, account, {
+        ...actor,
+        fields: { password: NEW, confirmPassword: NEW },
+      });
+      assert.equal(
+        response.status,
+        400,
+        `${route} ${change}: ${response.text}`,
+      );
+      assert.equal(hashOf(account), beforeHash);
+      assert.equal(
+        sql
+          .prepare(
+            "SELECT COUNT(*) AS n FROM auth_password_reset_tokens WHERE user_id=?",
+          )
+          .get(account.id).n,
+        0,
+      );
+      assert.equal(
+        sql
+          .prepare(
+            "SELECT COUNT(*) AS n FROM account_admin_audit WHERE target_id=? AND phase IN ('approved','succeeded')",
+          )
+          .get(account.id).n,
+        0,
+      );
+    }
+  }
+});
+
 test("public reset rejects missing CSRF, mismatching cookie, duplicate fields, oversized bodies and cross-origin requests before KDF", async () => {
   const account = seed();
   await opaqueSession(account);
@@ -1347,36 +1536,21 @@ test("cross-origin or cross-site JSON form refresh cannot mint a CSRF cookie", a
   }
 });
 
-test("signed legacy admin remains authorized for account reset while signed preview remains forbidden", async () => {
+test("signed legacy admin and preview cannot list or issue reset links", async () => {
   const account = seed();
-  const adminCookie =
-    "__Host-workbench=" + (await sessionToken(env.SESSION_SECRET, "admin"));
-  const previewCookie =
-    "__Host-workbench=" + (await sessionToken(env.SESSION_SECRET, "preview"));
-  const list = await call("/auth/reset-accounts", { cookie: adminCookie });
-  assert.equal(list.status, 200, list.text);
-  assert.deepEqual(
-    list.body.accounts.map(({ id, username }) => ({ id, username })),
-    [account],
-  );
-  const issued = await adminPost("/auth/reset-links", account, {
-    cookie: adminCookie,
-    csrf: list.body.csrfToken,
-  });
-  assert.equal(issued.status, 200, issued.text);
-  assert.match(tokenOf(issued.body), /^[a-f0-9]{64}$/);
-  const before = state();
-  assert.equal(
-    (await call("/auth/reset-accounts", { cookie: previewCookie })).status,
-    403,
-  );
-  const previewMe = await call("/auth/me", { cookie: previewCookie });
-  const denied = await adminPost("/auth/reset-links", account, {
-    cookie: previewCookie,
-    csrf: previewMe.body.csrfToken,
-  });
-  assert.equal(denied.status, 403, denied.text);
-  assert.deepEqual(state(), before);
+  for (const role of ["admin", "preview"]) {
+    const cookie =
+      "__Host-workbench=" + (await sessionToken(env.SESSION_SECRET, role));
+    const before = state();
+    assert.equal((await call("/auth/reset-accounts", { cookie })).status, 403);
+    const me = await call("/auth/me", { cookie });
+    const denied = await adminPost("/auth/reset-links", account, {
+      cookie,
+      csrf: me.body.csrfToken,
+    });
+    assert.equal(denied.status, 403, denied.text);
+    assert.deepEqual(state(), before);
+  }
 });
 
 test("both legacy and current stored credentials reset through local and web flows to the current scrypt format", async () => {

@@ -225,6 +225,57 @@ test("shared navigation helpers keep direct consumers without fanning through th
   assert.equal(result.fullNode, false);
 });
 
+test("password reset persistence, pages and authority retain all reset/audit checks without unrelated handler fixtures", (t) => {
+  const f = fixture(t);
+  const names = [
+    "password-reset",
+    "password-reset-core",
+    "password-reset-worker",
+    "password-reset-cli",
+    "password-reset-migration",
+    "stage2-access-reset",
+    "stage2-access-reset-worker",
+    "native-account-policy-1-1",
+    "stage2-access-identity-d1",
+  ];
+  const sources = [
+    "cloud/password-reset.mjs",
+    "cloud/password-reset-pages.ts",
+    "cloud/access/password-reset-authority.ts",
+  ];
+  for (const source of sources) f.write(source, "export const marker = 1;\n");
+  f.write(
+    "cloud/handler.ts",
+    sources.map((source) => `import '../${source}';`).join("\n"),
+  );
+  for (const name of names)
+    f.write(`tests/${name}.mjs`, "// Required reset seam.\n");
+  // These fixtures assemble the handler for other features, but are not reset
+  // consumers. Full integration selection remains unchanged by this policy.
+  for (let i = 0; i < 101; i++)
+    f.write(`tests/server-${i}.mjs`, "import '../cloud/handler.ts';\n");
+  let base = f.commit();
+  for (const source of sources) {
+    f.write(source, "export const marker = 2;\n");
+    const head = f.commit();
+    const selected = selectRelatedRegression({ cwd: f.cwd, base, head });
+    assert.deepEqual(
+      selected.selectedFiles,
+      names.map((name) => `tests/${name}.mjs`).sort(),
+    );
+    base = head;
+  }
+  f.write(
+    "tests/password-reset-worker.mjs",
+    "console.error('RESET_WORKER_FAILURE_SENTINEL');process.exit(19);\n",
+  );
+  f.write("cloud/password-reset.mjs", "export const marker = 3;\n");
+  const result = f.child(f.commit(), { RELATED_BASE_SHA: base });
+  assert.equal(result.status, 1);
+  assert.match(result.stdout + result.stderr, /RESET_WORKER_FAILURE_SENTINEL/);
+  assert.doesNotMatch(result.stdout, /tests\/server-/);
+});
+
 test("CI bash pipeline preserves selector failure through tee", (t) => {
   const f = fixture(t);
   const workflow = fs.readFileSync(

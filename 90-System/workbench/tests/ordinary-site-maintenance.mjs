@@ -383,3 +383,65 @@ test("post-write checkpoint rolls back a D1 trigger closing maintenance inside t
   );
   assert.equal((await f.api.readSiteMaintenance(f.DB)).enabled, false);
 });
+
+test("old admin sessions cannot read or change maintenance settings or bypass a closed site", async (t) => {
+  const f = await fixture(t);
+  const signed =
+    "__Host-workbench=" +
+    (await f.api.sessionToken(f.env.SESSION_SECRET, "admin"));
+  // Exercise an existing legacy signed cookie and a fresh opaque admin login.
+  const login = await f.call(
+    "/auth/login",
+    await f.form("/auth/login", {
+      username: "admin",
+      password: "synthetic-admin-only",
+    }),
+  );
+  assert.equal(login.status, 303);
+  const opaque = login.headers.get("Set-Cookie").split(";")[0];
+  for (const cookie of [signed, opaque]) {
+    const me = await (await f.call("/auth/me", { cookie })).json();
+    for (const enabled of [false, true]) {
+      await f.setMaintenance(enabled);
+      const before = await f.DB.prepare(
+        "SELECT payload FROM task_sync_state WHERE id='site:maintenance'",
+      ).first("payload");
+      for (const method of ["GET", "POST"]) {
+        const denied = await f.call("/api/local/v2/admin/maintenance", {
+          cookie,
+          method,
+          ...(method === "POST"
+            ? {
+                body: JSON.stringify({ ...maintained, enabled: !enabled }),
+                headers: {
+                  "Content-Type": "application/json",
+                  "X-Workbench-CSRF": me.csrfToken,
+                },
+              }
+            : {}),
+        });
+        assert.equal(denied.status, 403);
+      }
+      assert.equal(
+        await f.DB.prepare(
+          "SELECT payload FROM task_sync_state WHERE id='site:maintenance'",
+        ).first("payload"),
+        before,
+      );
+    }
+    await f.setMaintenance(true);
+    await unavailable(await f.call("/", { cookie }));
+    await unavailable(
+      await f.call("/api/local/tasks/save", {
+        cookie,
+        method: "POST",
+        body: "{}",
+      }),
+    );
+  }
+  // The only owner remains intact and can still inspect maintenance.
+  assert.equal(
+    (await f.call("/api/local/v2/admin/maintenance", { actor: OWNER })).status,
+    200,
+  );
+});

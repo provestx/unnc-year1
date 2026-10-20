@@ -71,8 +71,7 @@ let runtime, DB, ipSequence;
 beforeEach(async () => {
   ipSequence = 0;
   runtime = new Miniflare({
-    modules: true,
-    scriptPath: bundle,
+    modules: [{ type: "ESModule", path: bundle }],
     modulesRoot: temp,
     compatibilityDate: "2026-05-15",
     compatibilityFlags: ["nodejs_compat"],
@@ -120,6 +119,7 @@ beforeEach(async () => {
   for (const account of [
     alice,
     bob,
+    { id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", username: "provest" },
     { id: "reserved_admin_id", username: "admin" },
   ]) {
     await DB.batch([
@@ -137,6 +137,11 @@ beforeEach(async () => {
       ).bind(account.id, JSON.stringify({ syntheticStudyMarker: account.id })),
     ]);
   }
+  await DB.prepare(
+    "INSERT INTO platform_owner VALUES(1,?,'synthetic-reset-owner')",
+  )
+    .bind("dddddddd-dddd-4ddd-8ddd-dddddddddddd")
+    .run();
 });
 afterEach(async () => {
   await runtime?.dispose();
@@ -289,7 +294,7 @@ async function protectedState() {
 }
 
 test("real workerd authenticates opaque sessions, stores only reset digests and revokes every old user session on redemption", async () => {
-  const admin = await session("admin", ADMIN);
+  const admin = await session("provest", OLD);
   const first = await session(alice.username, OLD);
   const second = await session(alice.username, OLD);
   const other = await session(bob.username, OLD);
@@ -374,10 +379,11 @@ test("real workerd authenticates opaque sessions, stores only reset digests and 
 });
 
 test("real Worker enforces administrator identity, protected names, Origin and CSRF before issuing or changing credentials", async () => {
-  const admin = await session("admin", ADMIN);
+  const admin = await session("provest", OLD);
   const ordinary = await session(alice.username, OLD);
   const preview = await session("preview", PREVIEW);
-  for (const actor of [{ cookie: "", csrf: "" }, ordinary, preview]) {
+  const oldAdmin = await session("admin", ADMIN);
+  for (const actor of [{ cookie: "", csrf: "" }, ordinary, preview, oldAdmin]) {
     const expected = actor.cookie ? 403 : 401;
     const list = await call("/auth/reset-accounts", { cookie: actor.cookie });
     assert.equal(list.status, expected);
@@ -436,7 +442,7 @@ test("real Worker enforces administrator identity, protected names, Origin and C
 });
 
 test("genuine D1 batch failure after credential replacement rolls back local reset and public redemption, leaving the link retryable", async () => {
-  const admin = await session("admin", ADMIN);
+  const admin = await session("provest", OLD);
   const old = await session(alice.username, OLD);
   const { token } = await issue(alice, admin);
   // Abort the second SQL operation using SQLite itself, without a fake DB or
@@ -471,7 +477,7 @@ test("genuine D1 batch failure after credential replacement rolls back local res
 });
 
 test("real Worker rejects expired links and permits only one concurrent redemption of a current link", async () => {
-  const admin = await session("admin", ADMIN);
+  const admin = await session("provest", OLD);
   const expired = await issue(alice, admin);
   const now = Date.now();
   await DB.prepare(
@@ -501,7 +507,7 @@ test("real Worker rejects expired links and permits only one concurrent redempti
 });
 
 test("genuine D1 rate budgets bound one reset token across IPs and one IP across unrelated tokens without consuming valid links", async () => {
-  const admin = await session("admin", ADMIN);
+  const admin = await session("provest", OLD);
   const { token } = await issue(alice, admin);
   for (let i = 0; i < 5; i++) {
     const response = await redeem(token, {
@@ -532,7 +538,7 @@ test("genuine D1 rate budgets bound one reset token across IPs and one IP across
 });
 
 test("genuine workerd and D1 accept both deployed credential formats and web-reset both to current scrypt without unrelated mutations", async () => {
-  const admin = await session("admin", ADMIN);
+  const admin = await session("provest", OLD);
   await DB.prepare("UPDATE auth_users SET password_hash=? WHERE id=?")
     .bind(legacyFixtureHash, alice.id)
     .run();
@@ -618,7 +624,7 @@ test("genuine workerd and D1 accept both deployed credential formats and web-res
 });
 
 test("genuine D1 legacy-login upgrade keeps a previously issued link usable for later web reset", async () => {
-  const admin = await session("admin", ADMIN);
+  const admin = await session("provest", OLD);
   await DB.prepare("UPDATE auth_users SET password_hash=? WHERE id=?")
     .bind(legacyFixtureHash, alice.id)
     .run();
