@@ -21,7 +21,7 @@ import { IntakePanel } from "./intake/IntakePanel";
 import { MaterialActionsCard } from "./materials/MaterialActionsCard";
 import { ProcessingQueue } from "./intake/ProcessingQueue";
 import { MaterialPreview } from "./materials/material-preview";
-import { AdminBodyView } from "./admin/body-view";
+import { ConnectedAdminBodyView } from "./admin/connected-body-view";
 import { AdminTargetView } from "./admin/target-view";
 import { MaterialLifecyclePanel } from "./materials/MaterialLifecyclePanel";
 import type { FollowupBasis } from "../lib/learning/followup-context";
@@ -114,20 +114,10 @@ export function Stage2Workspace(props: WorkspaceProps) {
       <section className="stage2-workspace" aria-label="平台主人管理">
         <h2>平台管理 · Provest</h2>
         <AdminTargetView principal={actor} csrfToken={props.csrfToken} />
-        <AdminBodyView
+        <ConnectedAdminBodyView
           enabled={actor.capabilities.includes("business:body:read")}
           accessKey={`legacy:admin:${actor.grantRevision}:${props.csrfToken}`}
-          readBody={(input) =>
-            fetch("/api/local/v2/admin/body", {
-              method: "POST",
-              credentials: "same-origin",
-              headers: {
-                "Content-Type": "application/json",
-                "X-Workbench-CSRF": props.csrfToken,
-              },
-              body: JSON.stringify(input),
-            })
-          }
+          csrfToken={props.csrfToken}
         />
       </section>
     );
@@ -1294,20 +1284,10 @@ function WorkspaceSession({
       {presentation === "inline" &&
         principal.kind === "account" &&
         principal.capabilities.includes("business:body:read") && (
-          <AdminBodyView
+          <ConnectedAdminBodyView
             enabled={principal.capabilities.includes("business:body:read")}
             accessKey={`${principal.accountId}:${principal.grantRevision}`}
-            readBody={(input) =>
-              fetch("/api/local/v2/admin/body", {
-                method: "POST",
-                credentials: "same-origin",
-                headers: {
-                  "Content-Type": "application/json",
-                  "X-Workbench-CSRF": csrfToken,
-                },
-                body: JSON.stringify(input),
-              })
-            }
+            csrfToken={csrfToken}
           />
         )}
     </section>

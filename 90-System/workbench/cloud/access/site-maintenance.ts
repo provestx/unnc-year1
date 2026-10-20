@@ -157,7 +157,76 @@ export function siteMaintenanceResponse(
     head
       ? null
       : html
-        ? `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>网站正在升级 · UNNC 学习工作台</title><main><h1>网站正在升级，预计${escape(state.estimatedRestoreAt)}恢复</h1><p>${escape(state.message)}</p><p>你的资料仍保留，请稍后刷新。</p><a href="/auth/login">管理员登录</a></main></html>`
+        ? `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>网站正在升级 · UNNC 学习工作台</title>
+  <style>
+    * { box-sizing: border-box; }
+    html { color-scheme: light; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      min-height: 100svh;
+      display: grid;
+      place-items: center;
+      padding: 40px 24px;
+      background: #f4f6f5;
+      color: #182c30;
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", Arial, sans-serif;
+      font-size: 16px;
+      line-height: 1.7;
+    }
+    main {
+      width: 100%;
+      max-width: 760px;
+      overflow-wrap: anywhere;
+      border: 1px solid #dfe5e9;
+      border-top: 4px solid #173f38;
+      border-radius: 20px;
+      background: #fff;
+      box-shadow: 0 16px 48px rgba(24, 44, 48, .06);
+    }
+    .content { padding: 40px 48px 32px; }
+    .brand { display: flex; align-items: center; gap: 12px; color: #173f38; font-size: 15px; font-weight: 650; }
+    .brand svg { flex: none; width: 40px; height: 40px; padding: 9px; border-radius: 12px; background: #e7eeeb; }
+    .status { display: inline-flex; align-items: center; gap: 8px; margin: 36px 0 16px; padding: 4px 12px; border-radius: 999px; background: #e7eeeb; color: #173f38; font-size: 13px; font-weight: 600; }
+    .status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #49766e; }
+    h1 { margin: 0; font-size: clamp(26px, 4vw, 34px); line-height: 1.45; letter-spacing: -.025em; font-weight: 700; text-wrap: balance; }
+    .message { margin: 24px 0 0; padding: 18px 20px; border: 1px solid #dfe5e9; border-radius: 12px; background: #f4f6f5; color: #243f43; white-space: pre-wrap; }
+    .note { margin: 20px 0 0; color: #62747a; font-size: 14px; }
+    footer { display: flex; justify-content: flex-end; padding: 20px 48px; border-top: 1px solid #dfe5e9; }
+    a, a:visited { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 9px 18px; border: 1px solid #173f38; border-radius: 10px; background: #173f38; color: #fff; font-size: 14px; font-weight: 600; text-decoration: none; }
+    a:hover { background: #31544c; }
+    a:focus-visible { outline: 3px solid #49766e; outline-offset: 4px; }
+    @media (max-width: 540px) {
+      body { padding: 24px 16px; }
+      main { border-radius: 16px; }
+      .content { padding: 28px 24px; }
+      .status { margin-top: 28px; }
+      .message { padding: 16px; }
+      footer { padding: 18px 24px; }
+    }
+  </style>
+</head>
+<body>
+  <main aria-labelledby="maintenance-title">
+    <div class="content">
+      <div class="brand">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5.5C8.5 3.5 5 4 3 5v14c3-1.5 6-1 9 1 3-2 6-2.5 9-1V5c-2-1-5.5-1.5-9 .5Z"/><path d="M12 5.5V20"/></svg>
+        <span>UNNC 学习工作台</span>
+      </div>
+      <p class="status">维护中</p>
+      <h1 id="maintenance-title">网站正在升级，预计${escape(state.estimatedRestoreAt)}恢复</h1>
+      <p class="message">${escape(state.message)}</p>
+      <p class="note">你的资料仍保留，请稍后刷新。</p>
+    </div>
+    <footer><a href="/auth/login">管理员登录</a></footer>
+  </main>
+</body>
+</html>`
         : JSON.stringify({
             contractVersion: "unnc-stage2-v1",
             error: {
@@ -208,14 +277,13 @@ export async function withSiteMaintenanceRequest<T>(
       ? await readAccountAuthority(env.DB, identity.id)
       : null;
   const admin =
-    identity?.role === "admin" ||
     authority?.principal.role === "platform_owner" ||
     authority?.principal.role === "administrator";
   if (path === "/api/local/v2/admin/maintenance") {
     if (
       !identity ||
-      (identity.role !== "admin" &&
-        authority?.principal.role !== "platform_owner")
+      identity.role !== "user" ||
+      authority?.principal.role !== "platform_owner"
     )
       return Response.json({ error: "没有管理权限" }, { status: 403, headers });
     if (request.method === "GET") return Response.json(state, { headers });
@@ -257,27 +325,15 @@ export async function withSiteMaintenanceRequest<T>(
         { status: 422, headers },
       );
     const sessionHash = await tokenHash(identity.token);
-    const management =
-      identity.role === "admin"
-        ? identity.legacy
-          ? {
-              sql: `NOT EXISTS(SELECT 1 FROM auth_revoked_legacy WHERE token_hash=?) AND ?>${currentTime}`,
-              bindings: [
-                sessionHash,
-                Number(identity.token.split(".")[1]) * 1000,
-              ],
-            }
-          : {
-              sql: `EXISTS(SELECT 1 FROM auth_sessions s WHERE s.token_hash=? AND s.role='admin' AND s.user_id IS NULL AND ${currentSession})`,
-              bindings: [sessionHash],
-            }
-        : {
-            sql: `EXISTS(SELECT 1 FROM platform_owner o JOIN auth_sessions s ON s.user_id=o.user_id
-              JOIN auth_users u ON u.id=o.user_id
-              WHERE o.singleton=1 AND o.user_id=? AND o.revision=? AND s.token_hash=?
-              AND s.role='user' AND u.role='user' AND ${currentSession})`,
-            bindings: [identity.id, authority!.ownerRevision!, sessionHash],
-          };
+    // Legacy admin sessions (including signed cookies) have no maintenance
+    // permission. Recheck the native owner and exact session inside the write.
+    const management = {
+      sql: `EXISTS(SELECT 1 FROM platform_owner o JOIN auth_sessions s ON s.user_id=o.user_id
+        JOIN auth_users u ON u.id=o.user_id
+        WHERE o.singleton=1 AND o.user_id=? AND o.revision=? AND s.token_hash=?
+        AND s.role='user' AND u.role='user' AND ${currentSession})`,
+      bindings: [identity.id, authority!.ownerRevision!, sessionHash],
+    };
     const result = await env.DB.prepare(
       `INSERT INTO task_sync_state(id,payload) SELECT ?,? WHERE ${management.sql}
       ON CONFLICT(id) DO UPDATE SET payload=excluded.payload`,

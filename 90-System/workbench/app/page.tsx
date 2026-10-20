@@ -125,7 +125,12 @@ type ValidationFocus = {
   direction?: "forward" | "backward" | "none" | null;
 };
 type AccountSession = {
-  account: { id: string; username: string; role: "admin" | "user" };
+  account: {
+    id: string;
+    username: string;
+    role: "admin" | "user";
+    canResetPasswords?: boolean;
+  };
   csrfToken: string;
   accountPreview: boolean;
 };
@@ -595,8 +600,7 @@ export default function Workbench() {
     Boolean(accountSession?.csrfToken);
   const requiresLogin = data?.storageMode === "cloud" || !!account;
   const canManagePasswords =
-    accountSession?.account.role === "admin" &&
-    accountSession.account.username.toLowerCase() !== "provest" &&
+    accountSession?.account.canResetPasswords === true &&
     !sessionValidationPending &&
     !sessionUnconfirmed &&
     !loggingOut;
@@ -1639,16 +1643,11 @@ export default function Workbench() {
             }
           >
             <SiteMaintenance
-              canManage={
-                accountSession?.account.role === "admin" ||
-                stage2?.principal.role === "platform_owner"
-              }
+              canManage={stage2?.principal.role === "platform_owner"}
               canBypass={
-                accountSession?.account.role === "admin" ||
                 stage2?.principal.role === "platform_owner" ||
                 stage2?.principal.role === "administrator"
               }
-              recovery={accountSession?.account.role === "admin"}
               csrfToken={accountSession?.csrfToken ?? ""}
               showControls={view === "sync"}
               onBlocked={setMaintenanceBlocked}

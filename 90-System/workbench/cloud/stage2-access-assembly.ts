@@ -13,6 +13,7 @@ import {
 } from "./access/legacy-owner";
 import { createGrantManager, AccessError } from "./access/grants";
 import { createAdminTargetLookup } from "./access/account-directory";
+import { createAdminBodyDirectory } from "./access/body-directory";
 import { createTaskConfirmationPort } from "./access/task-confirmation";
 import { createAdminAuditPort, handleAdminBodyRequest } from "./access/audit";
 import {
@@ -154,6 +155,9 @@ export function createStage2AccessAssembly(
       reader: materialReader,
     });
   const reader = createBodyReaderRegistry(registrations);
+  const bodyDirectory = createAdminBodyDirectory(env.DB, identity, reader, {
+    nativePractice: Boolean(options.learning ?? modules?.learning),
+  });
   async function remap<T>(callback: () => Promise<T>): Promise<T> {
     try {
       return await callback();
@@ -164,6 +168,10 @@ export function createStage2AccessAssembly(
     }
   }
   const adapters: Stage2Adapters = {
+    lookupBodyTarget: (principal, username) =>
+      remap(() => bodyDirectory.lookup(principal, username)),
+    listBodyResources: (principal, input) =>
+      remap(() => bodyDirectory.list(principal, input)),
     lookupAdminTarget: (principal, username) =>
       remap(() =>
         createAdminTargetLookup(env.DB, identity)(principal, username),

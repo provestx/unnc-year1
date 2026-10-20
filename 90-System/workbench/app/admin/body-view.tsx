@@ -7,12 +7,27 @@ import { adminBodySchema, CONTRACT_VERSION } from "../../lib/stage2-contracts";
 import "./body-view.css";
 
 export type AdminBodyInput = z.infer<typeof adminBodySchema>;
+export type AdminBodyTarget = { accountId: string; username: string };
+export type AdminBodyResource = {
+  kind: AdminBodyInput["kind"];
+  resourceId: string;
+  page: number | null;
+  label: string;
+};
+export type AdminBodyDirectory = {
+  lookup: (username: string) => Promise<AdminBodyTarget | null>;
+  list: (
+    accountId: string,
+    cursor?: string,
+  ) => Promise<{ resources: AdminBodyResource[]; nextCursor: string | null }>;
+};
 export type AdminBodyViewProps = {
   readBody: (input: AdminBodyInput) => Promise<Response>;
   // UI affordance only. The injected transport must use the guarded audit API.
   enabled?: boolean;
   // Change on account or grant revision changes, even if enabled stays true.
   accessKey?: string;
+  directory?: AdminBodyDirectory;
 };
 
 const failureMessage = "读取未完成，请检查目标与权限后重新确认。";
@@ -55,16 +70,23 @@ export function AdminBodyView({
   readBody,
   enabled = false,
   accessKey = "",
+  directory,
 }: AdminBodyViewProps) {
-  const [transport, setTransport] = useState({ readBody, generation: 0 });
-  const transportChanged = transport.readBody !== readBody;
+  const [transport, setTransport] = useState({
+    readBody,
+    directory,
+    generation: 0,
+  });
+  const transportChanged =
+    transport.readBody !== readBody || transport.directory !== directory;
   const generation = transport.generation + (transportChanged ? 1 : 0);
-  if (transportChanged) setTransport({ readBody, generation });
+  if (transportChanged) setTransport({ readBody, directory, generation });
   return (
     <AdminBodyPanel
       key={JSON.stringify([enabled, accessKey, generation])}
       readBody={readBody}
       enabled={enabled}
+      directory={directory}
     />
   );
 }
@@ -72,10 +94,19 @@ export function AdminBodyView({
 function AdminBodyPanel({
   readBody,
   enabled,
+  directory,
 }: {
   readBody: AdminBodyViewProps["readBody"];
   enabled: boolean;
+  directory?: AdminBodyDirectory;
 }) {
+  const [username, setUsername] = useState("");
+  const [target, setTarget] = useState<AdminBodyTarget | null>(null);
+  const [resources, setResources] = useState<AdminBodyResource[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [directoryBusy, setDirectoryBusy] = useState(false);
+  const [directoryMessage, setDirectoryMessage] = useState("");
+  const directoryGeneration = useRef(0);
   const [selection, setSelection] = useState<Selection>({
     kind: "",
     resourceId: "",
@@ -89,7 +120,18 @@ function AdminBodyPanel({
   const requestGeneration = useRef(0);
   const requestActive = useRef(false);
   const blobUrl = useRef<string | null>(null);
-  const input = selectedInput(selection);
+  const selectedResource = resources.find(
+    (resource) =>
+      resource.kind === selection.kind &&
+      resource.resourceId === selection.resourceId &&
+      String(resource.page ?? "") === selection.page,
+  );
+  const parsedInput = selectedInput(selection);
+  const input = directory
+    ? target && selectedResource && parsedInput && !directoryBusy
+      ? { ...parsedInput, expectedOwnerId: target.accountId }
+      : null
+    : parsedInput;
   const id = useId();
 
   const discard = () => {
@@ -102,6 +144,7 @@ function AdminBodyPanel({
   useLayoutEffect(() => {
     return () => {
       requestGeneration.current += 1;
+      directoryGeneration.current += 1;
       requestActive.current = false;
       if (blobUrl.current) URL.revokeObjectURL(blobUrl.current);
       blobUrl.current = null;
@@ -120,9 +163,125 @@ function AdminBodyPanel({
     setSelection((previous) => ({
       ...previous,
       [field]: value,
-      ...(field === "kind" ? { page: "" } : {}),
+      ...(field === "kind"
+        ? { page: "", ...(directory ? { resourceId: "" } : {}) }
+        : {}),
     }));
   };
+  const resetTarget = () => {
+    directoryGeneration.current += 1;
+    clear();
+    setTarget(null);
+    setResources([]);
+    setNextCursor(null);
+    setSelection({ kind: "", resourceId: "", page: "", purpose: "" });
+    setDirectoryMessage("");
+    setDirectoryBusy(false);
+  };
+  const loadResources = async (
+    selected: AdminBodyTarget,
+    generation: number,
+    cursor?: string,
+  ) => {
+    if (!directory) return;
+    const result = await directory.list(selected.accountId, cursor);
+    if (directoryGeneration.current !== generation) return;
+    setResources((previous) => {
+      const all = cursor
+        ? [...previous, ...result.resources]
+        : result.resources;
+      return all.filter(
+        (resource, index) =>
+          all.findIndex(
+            (other) =>
+              other.kind === resource.kind &&
+              other.resourceId === resource.resourceId &&
+              other.page === resource.page,
+          ) === index,
+      );
+    });
+    setNextCursor(result.nextCursor);
+    setDirectoryMessage(
+      result.resources.length
+        ? "资源目录已核对。请选择正文类型和具体资源。"
+        : result.nextCursor
+          ? "本批暂无可读资源，可继续加载更多资源。"
+          : cursor
+            ? "资源目录已核对，已加载全部资源。"
+            : "该账号暂无当前读取接口支持的可读资料。仅列出可核对归属的资源。",
+    );
+  };
+  const lookup = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (
+      !enabled ||
+      !directory ||
+      directoryBusy ||
+      !/^[A-Za-z0-9_]{1,32}$/.test(username)
+    )
+      return;
+    resetTarget();
+    const generation = directoryGeneration.current;
+    setDirectoryBusy(true);
+    try {
+      const selected = await directory.lookup(username);
+      if (generation !== directoryGeneration.current) return;
+      setTarget(selected);
+      if (!selected) {
+        setDirectoryMessage("没有匹配的可读账号，请核对完整用户名。");
+        return;
+      }
+      await loadResources(selected, generation);
+    } catch {
+      if (generation === directoryGeneration.current)
+        setDirectoryMessage("账号或资源查询未完成，请重新查询。正文未读取。");
+    } finally {
+      if (generation === directoryGeneration.current) setDirectoryBusy(false);
+    }
+  };
+  const moreResources = async () => {
+    if (!enabled || !directory || !target || directoryBusy) return;
+    clear();
+    const generation = ++directoryGeneration.current;
+    setDirectoryBusy(true);
+    try {
+      await loadResources(target, generation, nextCursor ?? undefined);
+    } catch {
+      if (generation === directoryGeneration.current)
+        setDirectoryMessage("资源查询未完成，可以重试；正文未读取。");
+    } finally {
+      if (generation === directoryGeneration.current) setDirectoryBusy(false);
+    }
+  };
+  const chooseResource = (value: string) => {
+    clear();
+    const resource = resources.find(
+      (item) =>
+        JSON.stringify([item.kind, item.resourceId, item.page]) === value,
+    );
+    setSelection((previous) => ({
+      ...previous,
+      resourceId: resource?.resourceId ?? "",
+      page: String(resource?.page ?? ""),
+    }));
+  };
+  const readyReason = directoryBusy
+    ? "正在核对账号与资源，请稍候。"
+    : directory && !target
+      ? "请先用完整用户名查询并核对账号。"
+      : !selection.kind
+        ? "请选择正文类型。"
+        : !selection.resourceId
+          ? "请选择具体资源。"
+          : !selection.purpose
+            ? "请选择读取用途，然后勾选确认。"
+            : !input
+              ? "目标信息不完整，请重新选择资源。"
+              : busy
+                ? "正在读取，本次完成后需重新确认。"
+                : !confirmed
+                  ? "目标与用途已就绪，请勾选确认后读取。"
+                  : "已确认，可以读取一次。";
   const imageFailed = (url: string) => {
     if (blobUrl.current !== url) return;
     clear();
@@ -219,6 +378,56 @@ function AdminBodyPanel({
         读取会记录账号、目标及用途。请选择具体目标和用途，确认后仅读取一次。
       </p>
       {!enabled && <p role="status">当前未开放管理正文读取。</p>}
+      {directory && (
+        <form
+          onSubmit={lookup}
+          className="admin-body-lookup"
+          aria-label="正文账号查询"
+        >
+          <div className="admin-body-field">
+            <label htmlFor={id + "-username"}>完整用户名（正文读取）</label>
+            <input
+              id={id + "-username"}
+              value={username}
+              maxLength={32}
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              disabled={!enabled}
+              placeholder="输入完整用户名"
+              onChange={(event) => {
+                resetTarget();
+                setUsername(event.target.value);
+              }}
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={
+              !enabled ||
+              directoryBusy ||
+              !/^[A-Za-z0-9_]{1,32}$/.test(username)
+            }
+          >
+            {directoryBusy ? "正在核对…" : "查询用户与资源"}
+          </button>
+        </form>
+      )}
+      {directory && target && (
+        <p className="admin-body-target">
+          已核对读取账号：<strong>{target.username}</strong>
+        </p>
+      )}
+      {directoryMessage && <p role="status">{directoryMessage}</p>}
+      {directory && target && (
+        <button
+          type="button"
+          disabled={!enabled || directoryBusy}
+          onClick={() => void moreResources()}
+        >
+          {nextCursor ? "加载更多资源" : "重新核对资源"}
+        </button>
+      )}
       <form onSubmit={read} aria-describedby={id + "-disclosure"}>
         <fieldset disabled={!enabled}>
           <legend>读取目标</legend>
@@ -228,31 +437,83 @@ function AdminBodyPanel({
               id={id + "-kind"}
               value={selection.kind}
               onChange={(event) => change("kind", event.target.value)}
+              disabled={Boolean(
+                directory && (!target || directoryBusy || !resources.length),
+              )}
               required
             >
               <option value="">请选择正文类型</option>
-              {kinds.map(([kind, label]) => (
-                <option key={kind} value={kind}>
-                  {label}
-                </option>
-              ))}
+              {kinds
+                .filter(
+                  ([kind]) =>
+                    !directory ||
+                    resources.some((resource) => resource.kind === kind),
+                )
+                .map(([kind, label]) => (
+                  <option key={kind} value={kind}>
+                    {label}
+                  </option>
+                ))}
             </select>
           </div>
-          <div className="admin-body-field">
-            <label htmlFor={id + "-resource"}>资源 ID（UUID）</label>
-            <input
-              id={id + "-resource"}
-              value={selection.resourceId}
-              onChange={(event) => change("resourceId", event.target.value)}
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              placeholder="输入具体资源的 UUID"
-              maxLength={36}
-              required
-            />
-          </div>
-          {selection.kind === "material_clean_page" && (
+          {directory ? (
+            <div className="admin-body-field">
+              <label htmlFor={id + "-resource"}>可读取资源</label>
+              <select
+                id={id + "-resource"}
+                required
+                disabled={!target || directoryBusy || !selection.kind}
+                value={
+                  selectedResource
+                    ? JSON.stringify([
+                        selectedResource.kind,
+                        selectedResource.resourceId,
+                        selectedResource.page,
+                      ])
+                    : ""
+                }
+                onChange={(event) => chooseResource(event.target.value)}
+              >
+                <option value="">请选择具体资源</option>
+                {resources
+                  .filter((resource) => resource.kind === selection.kind)
+                  .map((resource) => {
+                    const key = JSON.stringify([
+                      resource.kind,
+                      resource.resourceId,
+                      resource.page,
+                    ]);
+                    return (
+                      <option key={key} value={key}>
+                        {resource.label}
+                        {resource.page === null
+                          ? ""
+                          : ` · 第 ${resource.page} 页`}
+                      </option>
+                    );
+                  })}
+              </select>
+              <p className="admin-body-hint">
+                仅列出该账号当前可读的资料。读取正文前仍须确认用途并记录审计。
+              </p>
+            </div>
+          ) : (
+            <div className="admin-body-field">
+              <label htmlFor={id + "-resource"}>资源 ID（UUID）</label>
+              <input
+                id={id + "-resource"}
+                value={selection.resourceId}
+                onChange={(event) => change("resourceId", event.target.value)}
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                placeholder="输入具体资源的 UUID"
+                maxLength={36}
+                required
+              />
+            </div>
+          )}
+          {!directory && selection.kind === "material_clean_page" && (
             <div className="admin-body-field">
               <label htmlFor={id + "-page"}>页码（1–2000）</label>
               <input
@@ -273,6 +534,9 @@ function AdminBodyPanel({
               id={id + "-purpose"}
               value={selection.purpose}
               onChange={(event) => change("purpose", event.target.value)}
+              disabled={Boolean(
+                directory && (!selectedResource || directoryBusy),
+              )}
               required
             >
               <option value="">请选择读取用途</option>
@@ -283,12 +547,17 @@ function AdminBodyPanel({
               ))}
             </select>
           </div>
-          <label className="admin-body-confirmation">
+          <p id={id + "-ready"} role="status" className="admin-body-hint">
+            {enabled ? readyReason : "当前没有正文读取权限。"}
+          </p>
+          <label className="admin-body-confirmation" htmlFor={id + "-confirm"}>
             <input
+              id={id + "-confirm"}
               type="checkbox"
               checked={confirmed}
               onChange={(event) => setConfirmed(event.target.checked)}
               disabled={busy || !input}
+              aria-describedby={id + "-ready"}
               required
             />
             我已确认目标与用途，同意记录此次读取

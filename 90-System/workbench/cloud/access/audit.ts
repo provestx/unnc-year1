@@ -120,6 +120,8 @@ function validTarget(target: BodyTarget, input: ReadInput) {
     target.kind === input.kind &&
     target.resourceId === input.resourceId &&
     target.page === input.page &&
+    (input.expectedOwnerId === undefined ||
+      target.ownerId === input.expectedOwnerId) &&
     (target.ownerId === "legacy:admin" ||
       uuid.safeParse(target.ownerId).success) &&
     typeof target.revision === "string" &&
@@ -306,14 +308,22 @@ export function createAdminAuditPort({
           resourceId: rawInput.resourceId,
           page: rawInput.page,
           purpose: rawInput.purpose,
+          ...(rawInput.expectedOwnerId !== undefined
+            ? { expectedOwnerId: rawInput.expectedOwnerId }
+            : {}),
         });
         if (
-          keys.length !== 5 ||
+          keys.length !== (rawInput.expectedOwnerId === undefined ? 5 : 6) ||
           keys.some(
             (key) =>
-              !["kind", "resourceId", "page", "purpose", "requestId"].includes(
-                key,
-              ),
+              ![
+                "kind",
+                "resourceId",
+                "page",
+                "purpose",
+                "requestId",
+                "expectedOwnerId",
+              ].includes(key),
           ) ||
           !uuid.safeParse(rawInput.requestId).success ||
           !value.success ||
@@ -327,6 +337,9 @@ export function createAdminAuditPort({
           resourceId: value.data.resourceId,
           page: value.data.page,
           purpose: value.data.purpose,
+          ...(value.data.expectedOwnerId !== undefined
+            ? { expectedOwnerId: value.data.expectedOwnerId }
+            : {}),
           requestId,
         };
         // Never invoke the reader for identities rejected above. describe is metadata only.
@@ -336,6 +349,11 @@ export function createAdminAuditPort({
           input.page,
         );
         if (!target) throw new AccessError("NOT_FOUND", 404);
+        if (
+          input.expectedOwnerId !== undefined &&
+          target.ownerId !== input.expectedOwnerId
+        )
+          throw new AccessError("NOT_FOUND", 404);
         if (!validTarget(target, input)) throw new Error("INVALID_BODY_TARGET");
       } catch (error) {
         return recordFailure("denied", requestId, actor, input, null, error);
@@ -490,6 +508,9 @@ export async function handleAdminBodyRequest(
       resourceId: input.resourceId,
       page: input.page,
       purpose: input.purpose,
+      ...(input.expectedOwnerId !== undefined
+        ? { expectedOwnerId: input.expectedOwnerId }
+        : {}),
       requestId,
     });
   } catch (error) {

@@ -128,6 +128,7 @@ function auditOperation(context, reason) {
     reason,
     user: null,
     databaseEntered: false,
+    authorization: context?.authorization,
   };
 }
 function auditEvent(operation, phase) {
@@ -194,10 +195,15 @@ async function failedAudit(DB, operation, error) {
     throw unavailable();
   await readAudit(DB, [event]);
 }
-function passwordGuard(user, hash) {
+function passwordGuard(user, hash, authorization) {
   return {
-    sql: `EXISTS(SELECT 1 FROM auth_users WHERE id=? AND username=? COLLATE BINARY AND password_hash=? AND ${allowedUser()})`,
-    bindings: [user.id, user.username, hash],
+    sql: `EXISTS(SELECT 1 FROM auth_users WHERE id=? AND username=? COLLATE BINARY AND password_hash=? AND ${allowedUser()})${authorization ? ` AND (${authorization.sql})` : ""}`,
+    bindings: [
+      user.id,
+      user.username,
+      hash,
+      ...(authorization?.bindings ?? []),
+    ],
   };
 }
 // D1 success=true does not mean a conditional INSERT or CAS wrote a row.
@@ -273,11 +279,13 @@ function revokeStatements(DB, user, newHash) {
     ).bind(user.id, user.id, user.username, newHash),
   ];
 }
-async function listAccounts(DB) {
+async function listAccounts(DB, context) {
   await ensureSchema(DB);
   const result = await DB.prepare(
-    `SELECT id,username,student_email AS studentEmail,created_at AS createdAt FROM auth_users WHERE ${allowedUser()} ORDER BY username COLLATE NOCASE,id`,
-  ).all();
+    `SELECT id,username,student_email AS studentEmail,created_at AS createdAt FROM auth_users WHERE ${allowedUser()}${context?.authorization ? ` AND (${context.authorization.sql})` : ""} ORDER BY username COLLATE NOCASE,id`,
+  )
+    .bind(...(context?.authorization?.bindings ?? []))
+    .all();
   if (result.success !== true || !Array.isArray(result.results))
     throw unavailable();
   return result.results.filter(
@@ -299,7 +307,7 @@ async function replacePassword(
   const approved = auditEvent(operation, "approved"),
     succeeded = auditEvent(operation, "succeeded"),
     approval = auditGate(approved),
-    previous = passwordGuard(user, user.password_hash);
+    previous = passwordGuard(user, user.password_hash, operation.authorization);
   const newHash = await replacement(
     password,
     confirmPassword,
@@ -359,7 +367,7 @@ async function createResetLink(DB, { id, username, origin, now }, operation) {
   const approved = auditEvent(operation, "approved"),
     succeeded = auditEvent(operation, "succeeded"),
     approval = auditGate(approved),
-    previous = passwordGuard(user, user.password_hash);
+    previous = passwordGuard(user, user.password_hash, operation.authorization);
   const token = randomToken(),
     digest = await tokenHash(token),
     createdAt = clock(now),
@@ -507,7 +515,8 @@ async function safeOperation(operation, onFailure) {
     throw unavailable();
   }
 }
-export const listResetAccounts = (DB) => safeOperation(() => listAccounts(DB));
+export const listResetAccounts = (DB, context) =>
+  safeOperation(() => listAccounts(DB, context));
 async function resetSlot(reservation, operation) {
   if (reservation) return operation(reservation);
   // New reset credentials always use the current one-unit format. Hold the

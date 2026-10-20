@@ -10,11 +10,11 @@ const HELP = `用法：node scripts/password-reset.mjs [--origin HTTPS源地址]
 默认地址：https://unncstudy.online
 仅接受 --help 和非敏感的 --origin；隔离测试可用 http://localhost:端口、
 http://127.0.0.1:端口 或 http://[::1]:端口。地址必须是源地址，不含路径、查询或片段。
-必须在真实交互终端运行。管理员密码及本人新密码只在终端隐蔽输入，
+必须在真实交互终端运行。provest 密码及本人新密码只在终端隐蔽输入，
 不得放在参数、环境变量、管道、聊天或日志中。先核实身份并确认账号 ID，
 再由账号本人输入两遍新密码；输入 RESET 才提交，其他输入取消。
 provest、destiny、destinyrr、admin、preview 等受保护账号不能通过此工具重置。
-服务端安装重置功能后才能使用；只使用已有 admin 登录权限，不需要云端凭据。
+服务端安装重置功能后才能使用；只使用已有 provest 密码重置权限，不需要云端凭据。
 `;
 
 class SafeError extends Error {
@@ -355,9 +355,9 @@ export async function runPasswordReset({
         "需要真实交互终端；不接受管道、文件重定向或后台输入。",
       );
     io.write(
-      `密码重置工具 · ${origin}\n管理员：admin\n密码输入不会显示。请勿录屏或共享终端。\n`,
+      `密码重置工具 · ${origin}\n操作账号：provest\n密码输入不会显示。请勿录屏或共享终端。\n`,
     );
-    adminPassword = await io.readHidden("管理员密码：");
+    adminPassword = await io.readHidden("provest 密码：");
     if (
       !adminPassword ||
       adminPassword.length > 256 ||
@@ -377,26 +377,29 @@ export async function runPasswordReset({
       method: "POST",
       cookie: formCookie,
       body: new URLSearchParams({
-        username: "admin",
+        username: "provest",
         password: adminPassword,
         csrfToken: token,
       }),
     });
     adminPassword = "";
     if (login.status !== 303)
-      throw new SafeError("管理员登录失败；请重新运行工具核对凭据。");
+      throw new SafeError("provest 登录失败；请重新运行工具核对凭据。");
     session = cookieFrom(login, prefix, secure);
     const meResponse = await request("/auth/me", { cookie: session });
     if (meResponse.status !== 200)
-      throw new SafeError("管理员会话验证失败；操作已停止。");
+      throw new SafeError("provest 会话验证失败；操作已停止。");
     const me = await json(meResponse, 8192);
     if (HEX_TOKEN.test(me.csrfToken)) sessionCsrf = me.csrfToken;
     if (
-      me?.account?.role !== "admin" ||
-      me.account.username !== "admin" ||
+      me?.account?.canResetPasswords !== true ||
+      (me.account.usernameNormalized ?? me.account.username).toLowerCase() !==
+        "provest" ||
       !sessionCsrf
     )
-      throw new SafeError("需要服务端确认的 admin 权限；操作已停止。");
+      throw new SafeError(
+        "需要服务端确认的 provest 密码重置权限；操作已停止。",
+      );
     const accountsResponse = await request("/auth/reset-accounts", {
       cookie: session,
     });
