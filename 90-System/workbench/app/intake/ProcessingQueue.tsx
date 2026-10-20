@@ -21,6 +21,7 @@ import {
 import { Button } from "../../components/ui/button";
 import {
   createIntakeClient,
+  canUseIntake,
   IntakeClientError,
   type IntakeClient,
 } from "../../lib/intake/client";
@@ -159,7 +160,8 @@ export function ProcessingQueue({
     input?: Parameters<IntakeClient["cancel"]>[0];
   } | null>(null);
   const [cancelling, setCancelling] = useState(false),
-    [notice, setNotice] = useState("");
+    [notice, setNotice] = useState(""),
+    [cancelError, setCancelError] = useState("");
   const reviewProtected = useRef(false),
     mounted = useRef(true),
     reading = useRef<number | null>(null),
@@ -358,22 +360,17 @@ export function ProcessingQueue({
     },
     [reportProtection],
   );
-  const cancel = async (intakeId: string) => {
+  const canCancel = canUseIntake(principal, "own:uploads:write");
+  const cancel = async (intakeId: string, onChanged?: () => void) => {
     if (
+      !canCancel ||
       cancelLock.current ||
       (cancelAttempt && cancelAttempt.intakeId !== intakeId)
     )
       return;
-    if (
-      !cancelAttempt &&
-      !window.confirm(
-        "取消后，资料不会继续自动整理或归档。已发送的识别不会自动重发或退额。确认取消处理？",
-      )
-    )
-      return;
     cancelLock.current = true;
     setCancelling(true);
-    setError("");
+    setCancelError("");
     setNotice("");
     let attempt: NonNullable<typeof cancelAttempt> = cancelAttempt ?? {
       intakeId,
@@ -387,13 +384,33 @@ export function ProcessingQueue({
     try {
       const current = await client.status(intakeId);
       if (!mounted.current) return;
-      if (current.state === "committed") {
+      if (current.state === "committed" || current.receipt?.materialVersionId) {
         setNotice("此资料已归档。请从资料管理中删除，取消不会移除已归档资料。");
-      } else if (current.modelJob?.state === "unknown" && !attempt.input) {
+      } else if (
+        current.state !== "cancelled" &&
+        (["validating", "parsing"].includes(current.state) ||
+          ["running", "unknown"].includes(current.modelJob?.state ?? ""))
+      ) {
         setNotice(
-          "识别结果尚未确认，已保留等待结果的机会。请核对上次识别结果；不会取消、重发或退额。",
+          "识别结果尚未确认，已保留等待结果的机会。请核对上次识别结果；运行中或结果未明时不会取消、重发或退额。",
         );
+        onChanged?.();
+        void refresh();
+        return;
       } else if (current.state !== "cancelled") {
+        if (
+          !["staged", "awaiting_confirmation", "failed"].includes(current.state)
+        ) {
+          setNotice("当前记录不支持取消。历史记录仍保留，请刷新核对状态。");
+          return;
+        }
+        if (
+          !attempt.input &&
+          !window.confirm(
+            `取消将清除这份资料的识别草稿及其中 ${current.draft?.value.recallQuestions?.length ?? 0} 道未归档题目，无法保证恢复。历史记录保留，原件仅保留至原暂存期限；这不是移入回收站。不会重新识别或自动退额。确认取消并清除？`,
+          )
+        )
+          return;
         attempt = {
           intakeId,
           input: attempt.input ?? {
@@ -408,13 +425,30 @@ export function ProcessingQueue({
         if (!mounted.current) return;
         if (result.state !== "cancelled")
           throw new IntakeClientError("INVALID_RESPONSE");
+        const confirmed = await client.status(intakeId);
+        if (!mounted.current) return;
+        if (confirmed.state !== "cancelled" || confirmed.draft)
+          throw new IntakeClientError("INVALID_RESPONSE");
+        if (review === intakeId) {
+          protectReview(false);
+          setReviewOpen(false);
+          setReview(null);
+        }
         setNotice(
-          "处理已取消，不会继续自动归档。已发生的识别费用不会自动退还。",
+          "已核对：处理已取消，草稿和未归档题目已清除。历史记录保留，原件仅保留至原暂存期限；已发生的识别费用不会自动退还。",
         );
-      } else setNotice("已核对：处理已取消，不会继续自动归档。");
+      } else {
+        if (review === intakeId) {
+          protectReview(false);
+          setReviewOpen(false);
+          setReview(null);
+        }
+        setNotice("已核对：处理已取消，历史记录仍保留，不会继续自动归档。");
+      }
       setCancelAttempt(null);
       protectedSlots.current.delete("queue-cancel");
       reportProtection();
+      onChanged?.();
       void refresh();
     } catch (failure) {
       if (!mounted.current) return;
@@ -430,12 +464,19 @@ export function ProcessingQueue({
         protectedSlots.current.delete("queue-cancel");
         reportProtection();
       }
-      setError(
+      setCancelError(
         "取消结果尚未确认。请核对本次取消操作；不会重新识别，也不会新建其他取消请求。",
       );
     } finally {
       cancelLock.current = false;
-      if (mounted.current) setCancelling(false);
+      if (mounted.current) {
+        setCancelling(false);
+        if (!attempt.input) {
+          setCancelAttempt(null);
+          protectedSlots.current.delete("queue-cancel");
+          reportProtection();
+        }
+      }
     }
   };
   const closeReview = () => setReviewOpen(false);
@@ -505,6 +546,11 @@ export function ProcessingQueue({
             reconcile,
           )
         }
+        onCancel={
+          canCancel ? (id, onChanged) => void cancel(id, onChanged) : undefined
+        }
+        cancelling={cancelling}
+        pendingCancelId={cancelAttempt?.intakeId}
       />
       <LegacyIntakeList
         client={client}
@@ -519,7 +565,23 @@ export function ProcessingQueue({
             reconcile,
           )
         }
+        onCancel={
+          canCancel ? (id, onChanged) => void cancel(id, onChanged) : undefined
+        }
+        cancelling={cancelling}
+        pendingCancelId={cancelAttempt?.intakeId}
       />
+      {cancelError && <p role="alert">{cancelError}</p>}
+      {legacyOnly && notice && <p role="status">{notice}</p>}
+      {legacyOnly && cancelAttempt && (
+        <Button
+          variant="outline"
+          disabled={cancelling}
+          onClick={() => void cancel(cancelAttempt.intakeId)}
+        >
+          核对本次取消操作
+        </Button>
+      )}
       {!legacyOnly && (
         <>
           <div className="processing-summary" aria-label="已读取的资料状态">

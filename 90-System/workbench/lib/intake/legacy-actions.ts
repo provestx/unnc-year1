@@ -34,3 +34,11 @@ export function canContinueLegacyIntake(item: IntakeMetadata): boolean {
     ].includes(item.state)
   );
 }
+
+export function canCancelLegacyIntake(item: IntakeMetadata): boolean {
+  return (
+    !item.hasMaterial &&
+    ["staged", "awaiting_confirmation", "failed"].includes(item.state) &&
+    !["running", "unknown"].includes(item.modelState ?? "")
+  );
+}

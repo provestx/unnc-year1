@@ -260,6 +260,30 @@ for (const width of [1280, 390, 320]) {
       releaseStatus();
       statusGate = null;
       await dialog.getByLabel("待办标题", { exact: true }).waitFor();
+      await page.waitForFunction(() => window.__protected === false);
+      const unexpectedPrompts = [];
+      const rejectUnexpectedPrompt = async (prompt) => {
+        unexpectedPrompts.push(prompt.message());
+        await prompt.dismiss();
+      };
+      page.on("dialog", rejectUnexpectedPrompt);
+      await dialog
+        .getByRole("button", { name: "关闭核对", exact: true })
+        .click();
+      dialog = await open(page, entries.nth(1));
+      await dialog.getByLabel("待办标题", { exact: true }).waitFor();
+      await page.waitForFunction(() => window.__protected === false);
+      await dialog
+        .getByRole("button", { name: "关闭核对", exact: true })
+        .click();
+      dialog = await open(page, first);
+      await dialog.getByLabel("待办标题", { exact: true }).waitFor();
+      assert.deepEqual(
+        unexpectedPrompts,
+        [],
+        "viewing stored drafts is not an unsaved edit",
+      );
+      page.off("dialog", rejectUnexpectedPrompt);
       const loadedBox = await dialog.boundingBox();
       assert.ok(
         Math.abs(loadedBox.height - initialBox.height) < 1 &&
