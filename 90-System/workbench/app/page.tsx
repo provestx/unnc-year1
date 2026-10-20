@@ -525,8 +525,12 @@ export default function Workbench() {
     backToTaskSource,
     backFromReport,
   } = useWorkbenchLocation(protectedInput, confirmNavigation, presentLocation);
-  const openGradingReport = (sessionId: string) =>
-    navigate({ view: "report", rroute: sessionId });
+  const openGradingReport = (sessionId: string, operationId?: string) =>
+    navigate(
+      { view: "report", rroute: sessionId, rop: operationId ?? "" },
+      false,
+      !operationId,
+    );
   const view = location.view,
     practiceMode = location.mode as RecallMode;
   const isLearningView = [
@@ -2387,11 +2391,15 @@ export default function Workbench() {
                   )}
                 {view === "report" && stage2 && accountSession?.csrfToken && (
                   <GradingReportPage
-                    key={stage2ScopeKey + location.rroute}
+                    key={stage2ScopeKey + location.rroute + location.rop}
                     principal={stage2.principal}
                     csrfToken={accountSession.csrfToken}
                     sessionId={location.rroute}
+                    operationId={location.rop || undefined}
                     onBack={backFromReport}
+                    onResume={() =>
+                      openNativePractice(location.rroute, "mastery")
+                    }
                     onFollowup={openNativeFollowup}
                   />
                 )}

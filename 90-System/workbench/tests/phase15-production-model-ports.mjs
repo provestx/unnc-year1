@@ -15,7 +15,7 @@ import { stage3Fixture } from "./fixtures/stage3-runtime-fixture.mjs";
 const apiFor = (t) =>
   stage2Api(t, {
     additionalExports:
-      'export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {createDeepSeekDraftProvider} from "./cloud/intake/deepseek.ts";export {MaterialService} from "./cloud/materials/service.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {createD1QuestionEvidenceVerifier} from "./cloud/materials/question-evidence.ts";export {learningModelHash} from "./cloud/learning/model.ts";export {PrivateLearningService} from "./cloud/learning/service.ts";export {D1LearningRepository} from "./cloud/learning/repository.ts";export {createD1LearningCommitGuard} from "./cloud/learning/commit-guard.ts";export * from "./cloud/intake/daily-usage.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";',
+      'export {acceptedLearningPrincipal} from "./cloud/learning/background-authority.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {createDeepSeekDraftProvider} from "./cloud/intake/deepseek.ts";export {MaterialService} from "./cloud/materials/service.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {createD1QuestionEvidenceVerifier} from "./cloud/materials/question-evidence.ts";export {learningModelHash} from "./cloud/learning/model.ts";export {PrivateLearningService} from "./cloud/learning/service.ts";export {D1LearningRepository} from "./cloud/learning/repository.ts";export {createD1LearningCommitGuard} from "./cloud/learning/commit-guard.ts";export * from "./cloud/intake/daily-usage.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";',
   });
 const draft = (input) => ({
   schemaVersion: "unnc-stage2-v1",
@@ -1294,222 +1294,240 @@ test("approved CNY ceilings cannot increase; bounded valid response usage settle
   assert.equal(f.sends(), 0);
 });
 
-test("D1: trusted native account grades its own real job once; forged actors, altered answers and withdrawn sources refuse before dispatch", async (t) => {
-  const f = await setup(t);
-  const h = await stage3Fixture(t, { runtime: "D1", modelMode: "disabled" });
-  for (const sql of stage3SchemaPlan("0010-owner-material-lifecycle.sql")
-    .statements)
-    await h.run(sql);
-  for (const sql of stage3SchemaPlan("0012-ai-daily-usage.sql").statements)
-    await h.run(sql);
-  const json = async (response) => {
-    const body = await response.json();
-    assert.equal(response.status, 200, JSON.stringify(body));
-    return body;
-  };
-  const upload = await h.upload();
-  const confirmed = await json(
-    await h.call(ALICE, "/intake/confirm", {
-      method: "POST",
-      input: h.confirmation(upload),
-    }),
-  );
-  const initial = await json(
-    await h.call(
-      ALICE,
-      "/materials/initial-questions?materialVersionId=" +
-        confirmed.materialVersionId,
-    ),
-  );
-  const source = {
-    materialVersionId: confirmed.materialVersionId,
-    setId: initial.setId,
-    setRevision: initial.revision,
-    questionIds: initial.questions.map((q) => q.questionId),
-  };
-  const opened = await json(
-    await h.call(ALICE, "/learning/open", {
-      method: "POST",
-      input: {
-        contractVersion: "unnc-stage2-v1",
-        operationId: crypto.randomUUID(),
-        source,
-      },
-    }),
-  );
-  const saved = await json(
-    await h.call(ALICE, "/learning/answer", {
-      method: "POST",
-      input: {
-        contractVersion: "unnc-stage2-v1",
-        operationId: crypto.randomUUID(),
-        sessionId: opened.receipt.sessionId,
-        expectedRevision: opened.receipt.revision,
-        questionId: source.questionIds[0],
-        answer: "SYNTHETIC_SOURCE_ONLY",
-      },
-    }),
-  );
-  const identity = h.instance.access.identity;
-  const actor = await identity.resolve(
-    await h.request(ALICE, "/learning/history"),
-  );
-  assert.equal(actor.kind, "account");
-  assert.equal(actor.role, "user");
-  const materials = new f.api.MaterialService(
-    new f.api.IntakeRepository(h.DB, { materialLifecycle: true }),
-    h.storage,
-    { questionEvidence: f.api.createD1QuestionEvidenceVerifier(h.DB) },
-  );
-  let sends = 0,
-    keyReads = 0;
-  const options = {
-    ...f.options,
-    identity: () => identity,
-    materials: () => materials,
-    async fetch(_url, init) {
-      sends++;
-      const input = JSON.parse(
-        JSON.parse(JSON.parse(init.body).messages[1].content).source,
-      );
-      return Response.json({
-        model: "deepseek-flash",
-        choices: [
-          {
-            finish_reason: "stop",
-            message: {
-              role: "assistant",
-              content: JSON.stringify({
-                schemaVersion: "unnc-private-grade-v1",
-                items: input.answers.map((answer) => ({
-                  answerId: answer.answerId,
-                  questionId: answer.questionId,
-                  verdict: "correct",
-                  errorKind: "none",
-                  feedback: "SYNTHETIC_ONLY",
-                  nextPrompt: "SYNTHETIC_ONLY",
-                  sources: input.source.questions.find(
-                    (q) => q.questionId === answer.questionId,
-                  ).sources,
-                })),
-              }),
-            },
-          },
-        ],
-        usage: {
-          prompt_tokens: 1000,
-          completion_tokens: 10,
-          total_tokens: 1010,
+for (const background of [false, true])
+  test(`D1: ${background ? "accepted background" : "foreground"} native account grades its own real job once; forged actors, altered answers and withdrawn sources refuse before dispatch`, async (t) => {
+    const f = await setup(t);
+    const h = await stage3Fixture(t, {
+      api: f.api,
+      runtime: "D1",
+      modelMode: "disabled",
+    });
+    for (const sql of stage3SchemaPlan("0010-owner-material-lifecycle.sql")
+      .statements)
+      await h.run(sql);
+    for (const sql of stage3SchemaPlan("0012-ai-daily-usage.sql").statements)
+      await h.run(sql);
+    const json = async (response) => {
+      const body = await response.json();
+      assert.equal(response.status, 200, JSON.stringify(body));
+      return body;
+    };
+    const upload = await h.upload();
+    const confirmed = await json(
+      await h.call(ALICE, "/intake/confirm", {
+        method: "POST",
+        input: h.confirmation(upload),
+      }),
+    );
+    const initial = await json(
+      await h.call(
+        ALICE,
+        "/materials/initial-questions?materialVersionId=" +
+          confirmed.materialVersionId,
+      ),
+    );
+    const source = {
+      materialVersionId: confirmed.materialVersionId,
+      setId: initial.setId,
+      setRevision: initial.revision,
+      questionIds: initial.questions.map((q) => q.questionId),
+    };
+    const opened = await json(
+      await h.call(ALICE, "/learning/open", {
+        method: "POST",
+        input: {
+          contractVersion: "unnc-stage2-v1",
+          operationId: crypto.randomUUID(),
+          source,
         },
-      });
-    },
-  };
-  await seedReviewedPool({ ...h, api: f.api }, options);
-  const pair = await f.api.createProductionModelDomainPorts(
-    {
-      DB: h.DB,
-      get GRADER_API_KEY() {
-        keyReads++;
-        return "SYNTHETIC_ONLY";
+      }),
+    );
+    const saved = await json(
+      await h.call(ALICE, "/learning/answer", {
+        method: "POST",
+        input: {
+          contractVersion: "unnc-stage2-v1",
+          operationId: crypto.randomUUID(),
+          sessionId: opened.receipt.sessionId,
+          expectedRevision: opened.receipt.revision,
+          questionId: source.questionIds[0],
+          answer: "SYNTHETIC_SOURCE_ONLY",
+        },
+      }),
+    );
+    const identity = h.instance.access.identity;
+    const actor = await identity.resolve(
+      await h.request(ALICE, "/learning/history"),
+    );
+    assert.equal(actor.kind, "account");
+    assert.equal(actor.role, "user");
+    const materials = new f.api.MaterialService(
+      new f.api.IntakeRepository(h.DB, { materialLifecycle: true }),
+      h.storage,
+      { questionEvidence: f.api.createD1QuestionEvidenceVerifier(h.DB) },
+    );
+    let sends = 0,
+      keyReads = 0;
+    const options = {
+      ...f.options,
+      identity: () => identity,
+      materials: () => materials,
+      async fetch(_url, init) {
+        sends++;
+        const input = JSON.parse(
+          JSON.parse(JSON.parse(init.body).messages[1].content).source,
+        );
+        return Response.json({
+          model: "deepseek-flash",
+          choices: [
+            {
+              finish_reason: "stop",
+              message: {
+                role: "assistant",
+                content: JSON.stringify({
+                  schemaVersion: "unnc-private-grade-v1",
+                  items: input.answers.map((answer) => ({
+                    answerId: answer.answerId,
+                    questionId: answer.questionId,
+                    verdict: "correct",
+                    errorKind: "none",
+                    feedback: "SYNTHETIC_ONLY",
+                    nextPrompt: "SYNTHETIC_ONLY",
+                    sources: input.source.questions.find(
+                      (q) => q.questionId === answer.questionId,
+                    ).sources,
+                  })),
+                }),
+              },
+            },
+          ],
+          usage: {
+            prompt_tokens: 1000,
+            completion_tokens: 10,
+            total_tokens: 1010,
+          },
+        });
       },
-    },
-    options,
-  );
-  const bob = await identity.resolve(await h.request(BOB, "/learning/history"));
-  let input;
-  const service = new f.api.PrivateLearningService({
-    identity,
-    materials,
-    repository: new f.api.D1LearningRepository(h.DB),
-    commitGuard: f.api.createD1LearningCommitGuard(h.DB, identity, {
-      materialLifecycle: true,
-    }),
-    model: {
-      enabled: true,
-      async grade(request, signal, authorize) {
-        input = request;
-        for (const attemptedActor of [bob, { ...actor, role: "administrator" }])
+    };
+    await seedReviewedPool({ ...h, api: f.api }, options);
+    const pair = await f.api.createProductionModelDomainPorts(
+      {
+        DB: h.DB,
+        get GRADER_API_KEY() {
+          keyReads++;
+          return "SYNTHETIC_ONLY";
+        },
+      },
+      options,
+    );
+    const bob = await identity.resolve(
+      await h.request(BOB, "/learning/history"),
+    );
+    let input;
+    const service = new f.api.PrivateLearningService({
+      identity,
+      materials,
+      repository: new f.api.D1LearningRepository(h.DB),
+      commitGuard: f.api.createD1LearningCommitGuard(h.DB, identity, {
+        materialLifecycle: true,
+      }),
+      model: {
+        enabled: true,
+        async grade(request, signal, authorize) {
+          input = request;
+          for (const attemptedActor of [
+            bob,
+            { ...actor, role: "administrator" },
+          ])
+            await assert.rejects(
+              pair.learningModel.grade(
+                { ...request, actor: attemptedActor },
+                signal,
+                authorize,
+              ),
+              (e) => e.code === "FORBIDDEN",
+            );
+          const altered = {
+            ...request,
+            answers: request.answers.map((a) => ({ ...a, text: "ALTERED" })),
+          };
           await assert.rejects(
-            pair.learningModel.grade(
-              { ...request, actor: attemptedActor },
-              signal,
-              authorize,
-            ),
-            (e) => e.code === "FORBIDDEN",
+            pair.learningModel.grade(altered, signal, authorize),
+            (e) => e.code === "INVALID_INPUT",
           );
-        const altered = {
-          ...request,
-          answers: request.answers.map((a) => ({ ...a, text: "ALTERED" })),
-        };
-        await assert.rejects(
-          pair.learningModel.grade(altered, signal, authorize),
-          (e) => e.code === "INVALID_INPUT",
-        );
-        await h.run(
-          "UPDATE material_question_proofs SET state='revoked' WHERE version_id=?",
-          source.materialVersionId,
-        );
-        await assert.rejects(
-          pair.learningModel.grade(request, signal, authorize),
-          (e) => ["SOURCE_UNAVAILABLE", "FORBIDDEN"].includes(e.code),
-        );
-        await h.run(
-          "UPDATE material_question_proofs SET state='verified' WHERE version_id=?",
-          source.materialVersionId,
-        );
-        assert.equal(keyReads, 0);
-        assert.equal(sends, 0);
-        assert.equal(
-          await h.DB.prepare(
-            "SELECT COUNT(*) n FROM private_learning_model_calls",
-          ).first("n"),
-          0,
-        );
-        return pair.learningModel.grade(request, signal, authorize);
+          await h.run(
+            "UPDATE material_question_proofs SET state='revoked' WHERE version_id=?",
+            source.materialVersionId,
+          );
+          await assert.rejects(
+            pair.learningModel.grade(request, signal, authorize),
+            (e) => ["SOURCE_UNAVAILABLE", "FORBIDDEN"].includes(e.code),
+          );
+          await h.run(
+            "UPDATE material_question_proofs SET state='verified' WHERE version_id=?",
+            source.materialVersionId,
+          );
+          assert.equal(keyReads, 0);
+          assert.equal(sends, 0);
+          assert.equal(
+            await h.DB.prepare(
+              "SELECT COUNT(*) n FROM private_learning_model_calls",
+            ).first("n"),
+            0,
+          );
+          return pair.learningModel.grade(request, signal, authorize);
+        },
       },
-    },
+    });
+    const gradeInput = {
+      operationId: crypto.randomUUID(),
+      sessionId: opened.receipt.sessionId,
+      expectedRevision: saved.receipt.revision,
+    };
+    const queued = await service.requestGrade(actor, gradeInput);
+    const executor = background
+      ? await f.api.acceptedLearningPrincipal(
+          h.DB,
+          queued.sessionId,
+          queued.operationId,
+        )
+      : actor;
+    assert.ok(executor);
+    await service.executeGrade(executor, queued.sessionId, queued.operationId);
+    const session = await service.readSession(actor, queued.sessionId);
+    assert.equal(session.answers[0].grade.verdict, "correct");
+    assert.equal(session.job.state, "complete");
+    assert.deepEqual(await service.requestGrade(actor, gradeInput), queued);
+    await service.executeGrade(actor, queued.sessionId, queued.operationId);
+    assert.equal(keyReads, 1);
+    assert.equal(sends, 1);
+    const remaining = await new f.api.D1DailyUsage(h.DB).remaining(
+      `native:${ALICE}`,
+    );
+    assert.equal(remaining.questions, 99);
+    assert.equal(
+      (await new f.api.D1DailyUsage(h.DB).remaining(`native:${BOB}`)).questions,
+      100,
+    );
+    const ledger = await h.DB.prepare(
+      "SELECT state,payload FROM private_learning_model_calls WHERE attempt_id=?",
+    )
+      .bind(input.attemptId)
+      .first();
+    assert.equal(ledger.state, "complete");
+    assert.equal(JSON.parse(ledger.payload).result.billing, "reported");
+    assert.equal(
+      await h.DB.prepare("SELECT COUNT(*) n FROM cloud_reviews").first("n"),
+      0,
+    );
+    await h.run("DELETE FROM auth_sessions WHERE user_id=?", ALICE);
+    await assert.rejects(
+      pair.learningModel.grade(input, undefined, async () => {}),
+      (e) => ["AUTH_REQUIRED", "FORBIDDEN"].includes(e.code),
+    );
+    assert.equal(sends, 1);
+    assert.equal(keyReads, 1);
   });
-  const gradeInput = {
-    operationId: crypto.randomUUID(),
-    sessionId: opened.receipt.sessionId,
-    expectedRevision: saved.receipt.revision,
-  };
-  const queued = await service.requestGrade(actor, gradeInput);
-  await service.executeGrade(actor, queued.sessionId, queued.operationId);
-  const session = await service.readSession(actor, queued.sessionId);
-  assert.equal(session.answers[0].grade.verdict, "correct");
-  assert.equal(session.job.state, "complete");
-  assert.deepEqual(await service.requestGrade(actor, gradeInput), queued);
-  await service.executeGrade(actor, queued.sessionId, queued.operationId);
-  assert.equal(keyReads, 1);
-  assert.equal(sends, 1);
-  const remaining = await new f.api.D1DailyUsage(h.DB).remaining(
-    `native:${ALICE}`,
-  );
-  assert.equal(remaining.questions, 99);
-  assert.equal(
-    (await new f.api.D1DailyUsage(h.DB).remaining(`native:${BOB}`)).questions,
-    100,
-  );
-  const ledger = await h.DB.prepare(
-    "SELECT state,payload FROM private_learning_model_calls WHERE attempt_id=?",
-  )
-    .bind(input.attemptId)
-    .first();
-  assert.equal(ledger.state, "complete");
-  assert.equal(JSON.parse(ledger.payload).result.billing, "reported");
-  assert.equal(
-    await h.DB.prepare("SELECT COUNT(*) n FROM cloud_reviews").first("n"),
-    0,
-  );
-  await h.run("DELETE FROM auth_sessions WHERE user_id=?", ALICE);
-  await assert.rejects(
-    pair.learningModel.grade(input, undefined, async () => {}),
-    (e) => ["AUTH_REQUIRED", "FORBIDDEN"].includes(e.code),
-  );
-  assert.equal(sends, 1);
-  assert.equal(keyReads, 1);
-});
 
 for (const boundary of [
   "2026-10-16T15:59:59.500Z",

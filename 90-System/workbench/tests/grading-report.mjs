@@ -29,7 +29,12 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-report-dto-"));
 after(() => fs.rmSync(temp, { recursive: true, force: true }));
 await build({
-  entryPoints: [path.resolve(import.meta.dirname, "../lib/learning/report.ts")],
+  stdin: {
+    contents:
+      'export * from "./lib/learning/report.ts"; export * from "./lib/learning/report-progress.ts";',
+    resolveDir: path.resolve(import.meta.dirname, ".."),
+    loader: "ts",
+  },
   outfile: path.join(temp, "report.mjs"),
   bundle: true,
   platform: "node",
@@ -40,6 +45,7 @@ const {
   reportedAnswer,
   rememberGradingReport,
   cachedGradingReport,
+  reportProgress,
 } = await import(pathToFileURL(path.join(temp, "report.mjs")));
 const points = {
   missingPoints: ["State the condition."],
@@ -63,6 +69,12 @@ test("report routes survive reload/history state and expose only the opaque ID",
     path,
   );
   assert.equal(isAppPage(path), true);
+  const operationId = op();
+  assert.equal(
+    locationHref(readLocation("?rop=" + operationId + "&answer=private", path)),
+    path + "?rop=" + operationId,
+  );
+  assert.equal(readLocation("?rop=invalid", path).rop, "");
   for (const bad of ["../secret", "not-a-uuid", id + "/extra", "<script>"])
     assert.equal(isAppPage("/practice/reports/" + bad), false);
 });
@@ -188,5 +200,79 @@ test("report text remains bound to the submitted answer and rejects invalid or u
   assert.deepEqual(
     (await code.strictGradeValidator.validate(value, request)).items[0].report,
     value.items[0].report,
+  );
+});
+
+test("report progress binds the submitted operation, distinguishes failures from uncertainty and never invents completion", () => {
+  const operationId = op(),
+    id = op();
+  const base = {
+    jobOperationId: operationId,
+    jobAnswerIds: [id],
+    jobState: "queued",
+    jobDelivery: "not_sent",
+    questions: [{ answers: [{ answerId: id, grade: null }] }],
+  };
+  assert.equal(reportProgress(base, operationId, true).phase, "queued");
+  assert.equal(
+    reportProgress({ ...base, jobState: "running" }, operationId, true).active,
+    true,
+  );
+  assert.equal(
+    reportProgress({ ...base, jobState: "validated" }, operationId, true).phase,
+    "saving",
+  );
+  assert.equal(
+    reportProgress({ ...base, jobState: "complete" }, operationId, true).phase,
+    "incomplete",
+  );
+  assert.equal(
+    reportProgress(
+      {
+        ...base,
+        jobState: "complete",
+        questions: [{ answers: [{ answerId: id, grade: {} }] }],
+      },
+      operationId,
+      true,
+    ).phase,
+    "complete",
+  );
+  assert.equal(
+    reportProgress(
+      { ...base, jobState: "failed", failureCode: "USAGE_LIMIT" },
+      operationId,
+      true,
+    ).canRetry,
+    true,
+  );
+  assert.equal(
+    reportProgress(
+      {
+        ...base,
+        jobState: "failed",
+        jobDelivery: "returned",
+        failureCode: "UNSAFE_OUTPUT",
+      },
+      operationId,
+      true,
+    ).canRetry,
+    false,
+  );
+  assert.equal(
+    reportProgress(
+      { ...base, jobState: "unknown", jobDelivery: "possibly_sent" },
+      operationId,
+      true,
+    ).phase,
+    "uncertain",
+  );
+  assert.equal(
+    reportProgress({ ...base, jobState: "cancelled" }, operationId, true).phase,
+    "cancelled",
+  );
+  assert.equal(
+    reportProgress({ ...base, jobState: "complete" }, op(), true).phase,
+    "unconfirmed",
   );
 });

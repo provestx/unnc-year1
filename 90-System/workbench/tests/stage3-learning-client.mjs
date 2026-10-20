@@ -982,3 +982,119 @@ test("archive revision races recover only by owned GET, retaining the rejected o
   assert.equal(posts, 1);
   assert.equal(gets, 2);
 });
+
+test("background grade acceptance notifies navigation before readback; a lost GET retries only GET and never navigates twice", async () => {
+  let accepted = 0,
+    posts = 0,
+    gets = 0,
+    submitted;
+  const queue = new LearningMutationQueue(
+    client(async (url, init) => {
+      if (init?.method === "POST") {
+        posts++;
+        submitted = JSON.parse(init.body);
+        assert.equal(init.headers["X-Learning-Execution"], "background");
+        return json({ contractVersion: version, receipt: receipt(submitted) });
+      }
+      gets++;
+      assert.equal(
+        accepted,
+        1,
+        "navigation must be notified before waiting on GET",
+      );
+      if (gets === 1) throw Error("synthetic lost readback");
+      return json(envelope(session()));
+    }),
+  );
+  await assert.rejects(
+    queue.perform(
+      "grade",
+      { sessionId: ids.session, expectedRevision: ids.revision },
+      {
+        backgroundGrade: true,
+        onAccepted: (value) => {
+          assert.equal(value.sessionId, ids.session);
+          accepted++;
+        },
+      },
+    ),
+  );
+  assert.equal(accepted, 1);
+  await queue.retry();
+  assert.equal(posts, 1);
+  assert.equal(gets, 2);
+  assert.equal(accepted, 1);
+});
+test("malformed or rejected grade receipts never trigger report navigation", async () => {
+  for (const rejected of [false, true]) {
+    let accepted = 0;
+    const queue = new LearningMutationQueue(
+      client(async (_url, init) => {
+        if (rejected)
+          return json(
+            {
+              contractVersion: version,
+              error: {
+                code: "MODEL_DISABLED",
+                retryable: false,
+                requestId: ids.operation,
+              },
+            },
+            503,
+          );
+        const body = JSON.parse(init.body);
+        return json({
+          contractVersion: version,
+          receipt: { ...receipt(body), requestHash: "0".repeat(64) },
+        });
+      }),
+    );
+    await assert.rejects(
+      queue.perform(
+        "grade",
+        { sessionId: ids.session, expectedRevision: ids.revision },
+        { backgroundGrade: true, onAccepted: () => accepted++ },
+      ),
+    );
+    assert.equal(accepted, 0);
+  }
+});
+test("a rejected background submission revision is recovered only by owned GET, not repeated POST", async () => {
+  let posts = 0,
+    gets = 0,
+    accepted = 0;
+  const queue = new LearningMutationQueue(
+    client(async (_url, init) => {
+      if (init?.method === "POST") {
+        posts++;
+        return json(
+          {
+            contractVersion: version,
+            error: {
+              code: "REVISION_CONFLICT",
+              retryable: false,
+              requestId: ids.operation,
+            },
+          },
+          409,
+        );
+      }
+      gets++;
+      return json(envelope(session({ revision: ids.newer })));
+    }),
+  );
+  await assert.rejects(
+    queue.perform(
+      "grade",
+      { sessionId: ids.session, expectedRevision: ids.revision },
+      { backgroundGrade: true, onAccepted: () => accepted++ },
+    ),
+  );
+  assert.equal(queue.hasConflict, true);
+  await assert.rejects(queue.retry());
+  assert.equal((await queue.recoverConflict()).revision, ids.newer);
+  assert.equal(queue.hasPending, false);
+  assert.equal(posts, 1);
+  assert.equal(gets, 1);
+  assert.equal(accepted, 0);
+});

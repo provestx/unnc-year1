@@ -5,6 +5,7 @@ export const locationDefaults = {
   mode: "mastery",
   psid: "",
   rroute: "",
+  rop: "",
   pbsid: "",
   pbaid: "",
   pbinvalid: false,
@@ -94,6 +95,12 @@ export function readLocation(search, pathname = "") {
     )
   )
     state.psid = p.get("psid");
+  if (
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      p.get("rop") || "",
+    )
+  )
+    state.rop = p.get("rop");
   // A rejected reference keeps only an invalid marker, never its raw value.
   // This prevents a broken deep link from turning into another question.
   if (state.mode === "drill") {
@@ -224,7 +231,7 @@ const pageLocationKeys = {
   courses: ["course", "week", "file", "page", "fpage", "ctab", "type", "q"],
   processing: [],
   practice: ["mode", "pcourse", "psid", "pbsid", "pbaid", "pbinvalid"],
-  report: ["rroute"],
+  report: ["rroute", "rop"],
   history: [
     "hroute",
     "hcourse",

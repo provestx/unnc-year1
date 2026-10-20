@@ -7,6 +7,7 @@ import {
   ALICE,
   BOB,
 } from "./fixtures/stage3-runtime-fixture.mjs";
+import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
 
 const contractVersion = "unnc-stage2-v1";
 const mutation = (input) => ({ contractVersion, ...input });
@@ -94,7 +95,14 @@ async function legacy(f) {
 }
 
 test("actual D1 identity/display and exact upload entitlement preserve own original and verified shared source", async (t) => {
-  const f = await stage3Fixture(t);
+  const f = await stage3Fixture(t, {
+    moduleOptions: { materialLifecycle: {} },
+    async beforeRuntime({ DB }) {
+      for (const sql of stage3SchemaPlan("0010-owner-material-lifecycle.sql")
+        .statements)
+        await DB.prepare(sql).run();
+    },
+  });
   for (const [actor, login, display] of [
     [ALICE, "provestx", "Provestx"],
     [BOB, "destinyrr", "⁺destinyRR₊"],
@@ -538,7 +546,7 @@ test(
     );
     release();
     const late = await grading;
-    assert.equal(late.status, 409, await late.clone().text());
+    assert.equal((await json(late, 503)).error.code, "UNAVAILABLE");
     const cancelled = await read(f, opened.receipt.sessionId);
     assert.equal(cancelled.job.state, "cancelled");
     assert.equal(cancelled.answers[0].grade, null);

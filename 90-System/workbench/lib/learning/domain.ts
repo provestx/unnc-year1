@@ -214,6 +214,8 @@ export type GradeJob = {
     | "failed"
     | "unknown"
     | "cancelled";
+  authorizationRevision?: string;
+  failureCode?: string;
   answerIds: readonly string[];
   validatedGrade?: ValidatedGrade;
   delivery?: "not_sent" | "possibly_sent" | "returned";

@@ -511,7 +511,9 @@ test("closed sustained sessions cannot write; same valid cookie and previously b
   ]) {
     const response = await f.call(alice, route, { method: "POST", input });
     privateHeaders(response);
-    assert.equal((await json(response, 503)).error.code, "UNAVAILABLE");
+    assert.equal((await json(response, 503)).error, "系统维护中，请稍后重试");
+    assert.equal(response.headers.get("X-Workbench-Maintenance"), "1");
+    assert.equal(response.headers.get("Retry-After"), "60");
   }
   assert.equal((await json(await f.call(alice, "/auth/me"))).account.id, ALICE);
   assert.deepEqual(await effects(f), before);

@@ -7,6 +7,44 @@
 .grading-report-page header {
   margin-bottom: 24px;
 }
+.report-status {
+  padding: 18px 20px;
+  margin: 20px 0;
+  border: 1px solid var(--border, #ddd);
+  border-radius: 12px;
+  background: var(--card, #fff);
+}
+.report-status h3 {
+  margin: 0 0 8px;
+  font-size: 1.15rem;
+}
+.report-status p {
+  line-height: 1.7;
+  margin: 8px 0;
+}
+.report-status button {
+  margin-top: 8px;
+  margin-right: 8px;
+}
+.report-status-motion {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--border, #ddd);
+  border-top-color: var(--primary, #3865b7);
+  border-radius: 50%;
+  animation: report-status-spin 1.3s linear infinite;
+}
+@keyframes report-status-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .report-status-motion {
+    animation: none;
+  }
+}
 .grading-report-page h2 {
   font-size: 1.8rem;
   margin: 16px 0 8px;

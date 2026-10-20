@@ -82,6 +82,11 @@ const sessionSchema = z
           "unknown",
           "cancelled",
         ]),
+        authorizationRevision: z.string().min(1).max(120).optional(),
+        failureCode: z
+          .string()
+          .regex(/^[A-Z_]{1,40}$/)
+          .optional(),
         answerIds: z.array(uuid).min(1).max(20),
         validatedGrade: gradeSchema.optional(),
         delivery: z.enum(["not_sent", "possibly_sent", "returned"]).optional(),
@@ -343,6 +348,7 @@ export function createLearningClient(options: {
     body?: unknown,
     responseLimit = LEARNING_DEFAULT_RESPONSE_MAX_BYTES,
     includeSession = false,
+    backgroundGrade = false,
   ): Promise<unknown> => {
     if (options.signal.aborted) throw new LearningClientError("ABORTED");
     // Material initial-question reads do not carry quota and must not suppress
@@ -363,6 +369,9 @@ export function createLearningClient(options: {
               "Content-Type": "application/json",
               "X-Workbench-CSRF": options.csrfToken,
               ...(includeSession ? { "X-Learning-Readback": "session" } : {}),
+              ...(backgroundGrade
+                ? { "X-Learning-Execution": "background" }
+                : {}),
             },
             body: JSON.stringify({
               contractVersion: CONTRACT_VERSION,
@@ -395,6 +404,7 @@ export function createLearningClient(options: {
   const mutateWithSession = async (
     route: LearningRoute,
     payload: Payload,
+    backgroundGrade = false,
   ): Promise<{ receipt: Receipt; session?: LearningSession }> => {
     const schema =
       route === "open"
@@ -410,6 +420,7 @@ export function createLearningClient(options: {
         input,
         LEARNING_SESSION_RESPONSE_MAX_BYTES,
         true,
+        backgroundGrade,
       ),
     );
     if (
@@ -556,6 +567,9 @@ export class LearningMutationQueue {
     receipt?: Receipt;
     conflict?: boolean;
     gradeInputRejected?: boolean;
+    backgroundGrade?: boolean;
+    onAccepted?: (receipt: Receipt) => void;
+    acceptedNotified?: boolean;
   } | null = null;
   private inFlight = false;
   constructor(private readonly client: Client) {}
@@ -568,7 +582,16 @@ export class LearningMutationQueue {
   get hasConflict() {
     return this.pending?.conflict === true;
   }
-  perform(route: LearningRoute, input: LearningMutationInput) {
+  perform(
+    route: LearningRoute,
+    input: LearningMutationInput,
+    options?: {
+      backgroundGrade?: boolean;
+      onAccepted?: (receipt: Receipt) => void;
+    },
+  ) {
+    if (options?.backgroundGrade && route !== "grade")
+      throw new LearningClientError("INVALID_INPUT");
     if (this.pending || this.inFlight)
       throw new LearningClientError("PENDING_OPERATION");
     const schema =
@@ -579,6 +602,7 @@ export class LearningMutationQueue {
           : mutationSchema;
     this.pending = {
       route,
+      ...options,
       payload: schema.parse({
         ...structuredClone(input),
         operationId: crypto.randomUUID(),
@@ -617,6 +641,7 @@ export class LearningMutationQueue {
           const confirmed = await this.client.mutateWithSession(
             pending.route,
             structuredClone(pending.payload),
+            pending.backgroundGrade,
           );
           receipt = confirmed.receipt;
           confirmedSession = confirmed.session;
@@ -652,7 +677,9 @@ export class LearningMutationQueue {
           // A definite answer/archive revision rejection authorizes GET-only
           // recovery. Unknown delivery retains the exact operation and body.
           if (
-            (pending.route === "answer" || pending.route === "archive") &&
+            (pending.route === "answer" ||
+              pending.route === "archive" ||
+              (pending.route === "grade" && pending.backgroundGrade)) &&
             error instanceof LearningResponseError &&
             error.code === "REVISION_CONFLICT" &&
             error.status === 409 &&
@@ -662,6 +689,10 @@ export class LearningMutationQueue {
           throw error;
         }
         pending.receipt = receipt;
+      }
+      if (!pending.acceptedNotified && pending.onAccepted) {
+        pending.acceptedNotified = true;
+        pending.onAccepted(receipt);
       }
       // Once the receipt is confirmed, retry only its readback. Never repeat a
       // POST just because a subsequent GET response was lost or invalid.
@@ -684,7 +715,9 @@ export class LearningMutationQueue {
       throw new LearningClientError("PENDING_OPERATION");
     const pending = this.pending;
     if (
-      (pending.route !== "answer" && pending.route !== "archive") ||
+      (pending.route !== "answer" &&
+        pending.route !== "archive" &&
+        !(pending.route === "grade" && pending.backgroundGrade)) ||
       !("sessionId" in pending.payload)
     )
       throw invalid();
