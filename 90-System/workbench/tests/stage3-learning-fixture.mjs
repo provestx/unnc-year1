@@ -22,6 +22,7 @@ await build({
   stdin: {
     contents: [
       'export * from "./cloud/learning/service.ts";',
+      'export { LearningError } from "./lib/learning/domain.ts";',
       'export * from "./cloud/learning/repository.ts";',
       'export * from "./cloud/learning/model.ts";',
       'export { resolveLearningSource } from "./cloud/learning/source.ts";',

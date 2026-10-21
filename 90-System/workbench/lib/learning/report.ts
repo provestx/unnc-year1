@@ -1,3 +1,4 @@
+import { storedRecallModeSchema } from "./legacy-mode";
 import type { Answer, LearningSession } from "./domain";
 import { gradeSchema } from "./domain";
 import { z } from "zod";
@@ -14,7 +15,7 @@ export type GradingReport = {
   updatedAt: string;
   state: LearningSession["state"];
   readOnly: boolean;
-  mode: "mastery" | "drill";
+  mode: "recall" | "drill";
   jobOperationId?: string;
   jobDelivery?: NonNullable<LearningSession["job"]>["delivery"];
   jobAnswerIds?: readonly string[];
@@ -32,7 +33,7 @@ const reportSchema = z
     updatedAt: z.string().datetime({ offset: true }),
     state: z.enum(["active", "archived"]),
     readOnly: z.boolean(),
-    mode: z.enum(["mastery", "drill"]),
+    mode: storedRecallModeSchema,
     jobOperationId: uuid.optional(),
     jobDelivery: z.enum(["not_sent", "possibly_sent", "returned"]).optional(),
     jobAnswerIds: z.array(uuid).min(1).max(20).optional(),
@@ -119,7 +120,7 @@ export function gradingReport(session: LearningSession): GradingReport {
     updatedAt: session.updatedAt,
     state: session.state,
     readOnly: Boolean(session.readOnly),
-    mode: session.mode || "mastery",
+    mode: session.mode || "recall",
     jobState: session.job?.state ?? null,
     ...(session.job
       ? {

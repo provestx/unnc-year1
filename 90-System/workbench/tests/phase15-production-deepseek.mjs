@@ -688,7 +688,16 @@ for (const kind of ["intake", "learning_session"]) {
           },
         },
       );
-      await assert.rejects(f.execute(transport), rejected("UNAVAILABLE"));
+      // Learning reports the immediate unsafe output explicitly; replay still
+      // reports the retained unknown result and must never send again.
+      await assert.rejects(
+        f.execute(transport),
+        rejected(
+          kind === "learning_session" && validationStage !== "business"
+            ? "UNSAFE_OUTPUT"
+            : "UNAVAILABLE",
+        ),
+      );
       await assert.rejects(f.execute(transport), rejected("UNAVAILABLE"));
       assert.equal(sends, 1);
       const pool = await f.pool();

@@ -267,7 +267,7 @@ test("initial questions fail closed without evidence verifier and never include 
     (await f.service.eligibility(principal(), ids.version)).initialQuestions,
     "unavailable",
   );
-  for (const field of ["answer", "score", "mastery", "task", "nextPrompt"]) {
+  for (const field of ["answer", "score", "recall", "task", "nextPrompt"]) {
     const f = await setup();
     f.initial.questions[0][field] = "PRIVATE_SYNTHETIC_VALUE";
     assert.equal(

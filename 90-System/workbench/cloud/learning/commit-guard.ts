@@ -331,7 +331,7 @@ export function createD1LearningCommitGuard(
         ],
       };
       // D1LearningRepository wraps false/null checks in a SQL exception, so
-      // revoked rows roll back session, mastery and receipt in the same batch.
+      // revoked rows roll back session and receipt in the same batch.
       return [...identityChecks, ...lifecycleChecks, materialCheck];
     },
   };

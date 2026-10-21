@@ -261,7 +261,7 @@ async function open(t, respond, options = {}) {
       });
     if (url.pathname.endsWith("session"))
       return json({ contractVersion: version, session });
-    if (url.pathname.endsWith("mastery"))
+    if (url.pathname.endsWith("recall"))
       return json({ contractVersion: version, mastery: [null] });
     throw Error("Unexpected route " + url.pathname);
   });

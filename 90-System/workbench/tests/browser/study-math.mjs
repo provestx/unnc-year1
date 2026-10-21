@@ -48,7 +48,7 @@ const parent = {
   ownerId: owner,
   sessionId: parentId,
   revision: randomUUID(),
-  mode: "mastery",
+  mode: "recall",
   source: {
     selection: {
       materialVersionId: material,
@@ -114,7 +114,7 @@ const legacyAttempt = {
 };
 const entry = `
 import {createRoot} from 'react-dom/client';
-import {MasteryAnswerPage} from ${JSON.stringify(path.join(app, "app/learning/MasteryAnswerPage.tsx"))};
+import {RecallAnswerPage} from ${JSON.stringify(path.join(app, "app/learning/RecallAnswerPage.tsx"))};
 import {GradingReportPage} from ${JSON.stringify(path.join(app, "app/learning/GradingReportPage.tsx"))};
 import {NativeFollowupPanel} from ${JSON.stringify(path.join(app, "app/learning/NativeFollowupPanel.tsx"))};
 import {MaterialPreview} from ${JSON.stringify(path.join(app, "app/materials/material-preview.tsx"))};
@@ -122,7 +122,7 @@ import {DrillFeedback,DrillAttempts} from ${JSON.stringify(path.join(app, "app/d
 import {StudyMarkdown} from ${JSON.stringify(path.join(app, "components/StudyMarkdown.tsx"))};
 const principal=${JSON.stringify(principal)},session=${JSON.stringify(parent)};
 const route=location.pathname;
-createRoot(document.getElementById('root')).render(route==='/mastery'?<MasteryAnswerPage session={session} locked={false} pending={false} conflict={false} grading={false} gradeable={false} aiEnabled={false} messages={null} onSave={async()=>session} onGrade={()=>{}} onRefresh={()=>{}} onBack={()=>{}} onDraftChange={()=>{}}/>:route==='/report'?<GradingReportPage principal={principal} csrfToken='synthetic' sessionId={session.sessionId} onBack={()=>{}}/>:route==='/followup'?<NativeFollowupPanel principal={principal} csrfToken='synthetic' mode='disabled' active practiceSessionId='${drillId}'/>:route==='/preview'?<MaterialPreview materialVersionId='${material}' csrfToken='synthetic' contributor={null} isOwned/>:route==='/legacy'?<><DrillFeedback attempt={${JSON.stringify(legacyAttempt)}}/><DrillAttempts attempts={[${JSON.stringify(legacyAttempt)}]}/></>:<div className='markdown-reader'><StudyMarkdown>{${JSON.stringify(markdown)}}</StudyMarkdown></div>);`;
+createRoot(document.getElementById('root')).render(route==='/mastery'?<RecallAnswerPage session={session} locked={false} pending={false} conflict={false} grading={false} gradeable={false} aiEnabled={false} messages={null} onSave={async()=>session} onGrade={()=>{}} onRefresh={()=>{}} onBack={()=>{}} onDraftChange={()=>{}}/>:route==='/report'?<GradingReportPage principal={principal} csrfToken='synthetic' sessionId={session.sessionId} onBack={()=>{}}/>:route==='/followup'?<NativeFollowupPanel principal={principal} csrfToken='synthetic' mode='disabled' active practiceSessionId='${drillId}'/>:route==='/preview'?<MaterialPreview materialVersionId='${material}' csrfToken='synthetic' contributor={null} isOwned/>:route==='/legacy'?<><DrillFeedback attempt={${JSON.stringify(legacyAttempt)}}/><DrillAttempts attempts={[${JSON.stringify(legacyAttempt)}]}/></>:<div className='markdown-reader'><StudyMarkdown>{${JSON.stringify(markdown)}}</StudyMarkdown></div>);`;
 await build({
   stdin: { contents: entry, resolveDir: app, loader: "tsx" },
   outfile: path.join(temp, "harness.js"),
@@ -230,7 +230,7 @@ after(async () => {
   fs.rmSync(temp, { recursive: true, force: true });
 });
 for (const route of [
-  "mastery",
+  "recall",
   "report",
   "followup",
   "preview",
@@ -319,7 +319,7 @@ for (const route of [
               .getByText("$\\frac{1}{$", { exact: true })
               .count()) > 0,
           );
-        if (route === "mastery")
+        if (route === "recall")
           assert.equal(
             await page
               .getByRole("textbox", { name: "第 1 题作答", exact: true })

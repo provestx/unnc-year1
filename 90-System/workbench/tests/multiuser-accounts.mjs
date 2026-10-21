@@ -226,7 +226,7 @@ function seedLegacy() {
       "awaiting-review",
       JSON.stringify({
         workspace: "personal",
-        mode: "mastery",
+        mode: "recall",
         index: 1,
         items: [
           {
@@ -2386,7 +2386,7 @@ test("direct A requests using B exercise and review IDs are denied without readi
       "awaiting-review",
       JSON.stringify({
         id: sessionId,
-        mode: "mastery",
+        mode: "recall",
         items: [
           {
             id: questionId,

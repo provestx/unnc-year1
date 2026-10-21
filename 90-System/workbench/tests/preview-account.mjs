@@ -315,8 +315,8 @@ beforeEach(() => {
       "2026-10-09T01:00:00Z",
       JSON.stringify({
         workspace: "personal",
-        mode: "mastery",
-        label: "CALC 掌握检测",
+        mode: "recall",
+        label: "CALC 回忆练习",
         index: 1,
         items: [
           {
@@ -524,7 +524,7 @@ test("preview 的所有写入、批改、入账、拆题、同步请求在读取
     [
       "/api/local/sessions",
       {
-        mode: "mastery",
+        mode: "recall",
         items: [
           {
             id: qid,
@@ -610,7 +610,6 @@ test("preview 读取到 admin 当前状态，但不含练习记录、原始回�
   );
   assert.ok(!r.text.includes("session_synthetic"), "不得出现同步会话链接");
   const q = r.body.questions[0];
-  assert.equal(q.mastery, "模糊");
   assert.equal(q.next, "2026-10-12");
   assert.equal(q.question, "解释 A 的条件。");
   assert.equal(q.drillEvidence, null);
@@ -693,7 +692,7 @@ test("admin 回归：新练习归属 admin，旧 personal 练习可见；退役�
   const s = await call("/api/local/sessions", {
     cookie: admin,
     body: {
-      mode: "mastery",
+      mode: "recall",
       items: [
         {
           id: qid,
@@ -776,7 +775,6 @@ test("admin 回归：新练习归属 admin，旧 personal 练习可见；退役�
       }),
     );
   const d = await call("/api/local/data", { cookie: admin });
-  assert.equal(d.body.questions[0].mastery, "模糊");
   assert.ok(!d.body.sessions.some((x) => x.id === foreign));
   assert.equal(
     (
@@ -785,7 +783,7 @@ test("admin 回归：新练习归属 admin，旧 personal 练习可见；退役�
         body: { id: foreign },
       })
     ).status,
-    400,
+    410,
   );
   assert.equal(calls, 0);
 });
@@ -805,7 +803,7 @@ test("草稿网络重试保留同一轮：请求查重、连续保存版本和�
   const input = {
     id,
     requestId,
-    mode: "mastery",
+    mode: "recall",
     index: 0,
     items: [{ id: qid, answer: "typed draft", state: "pending" }],
   };
@@ -874,7 +872,7 @@ test("preview 本页模型批改：只返回结果，不写 D1、不改变 admin
   const r = await call("/api/local/preview/grade", {
     cookie: preview,
     body: {
-      mode: "mastery",
+      mode: "recall",
       items: [
         {
           id: qid,
@@ -899,7 +897,6 @@ test("preview 本页模型批改：只返回结果，不写 D1、不改变 admin
   );
   assert.deepEqual(counts(), before);
   const d = await call("/api/local/data", { cookie: preview });
-  assert.equal(d.body.questions[0].mastery, "模糊");
   assert.equal(d.body.questions[0].next, "2026-10-12");
   // A configured key and copied env do not acquire synthetic execution trust.
   calls = 0;
@@ -907,7 +904,7 @@ test("preview 本页模型批改：只返回结果，不写 D1、不改变 admin
     cookie: preview,
     env: { ...baseEnv },
     body: {
-      mode: "mastery",
+      mode: "recall",
       items: [{ id: qid, answer: "unbound answer", state: "answered" }],
     },
   });
@@ -923,7 +920,7 @@ test("preview 本页模型批改：只返回结果，不写 D1、不改变 admin
         cookie: preview,
         env: { ...baseEnv },
         body: {
-          mode: "mastery",
+          mode: "recall",
           items: [{ id: qid, answer: "", state: "skipped" }],
         },
       })
@@ -936,7 +933,7 @@ test("preview 本页模型批改：只返回结果，不写 D1、不改变 admin
       await call("/api/local/preview/grade", {
         cookie: preview,
         body: {
-          mode: "mastery",
+          mode: "recall",
           items: [{ id: "CALC-W99-RQ01", answer: "x", state: "answered" }],
         },
       })
@@ -954,7 +951,7 @@ test("preview 本页模型批改：只返回结果，不写 D1、不改变 admin
       await call("/api/local/preview/grade", {
         cookie: await cookieFor("admin"),
         body: {
-          mode: "mastery",
+          mode: "recall",
           items: [{ id: qid, answer: "x", state: "answered" }],
         },
       })
@@ -969,7 +966,7 @@ test("preview 本页模型批改：只返回结果，不写 D1、不改变 admin
         cookie: preview,
         env: { ...baseEnv, GRADER_API_KEY: undefined },
         body: {
-          mode: "mastery",
+          mode: "recall",
           items: [{ id: qid, answer: "x", state: "answered" }],
         },
       })

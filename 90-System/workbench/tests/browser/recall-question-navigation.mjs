@@ -23,7 +23,7 @@ const makeSession = (scenario) => ({
   sessionId: randomUUID(),
   revision: randomUUID(),
   source: { questions },
-  mode: "mastery",
+  mode: "recall",
   state: "active",
   job: null,
   answers: questions
@@ -48,12 +48,12 @@ fs.writeFileSync(
   `
 import {useState,useCallback} from 'react';
 import {createRoot} from 'react-dom/client';
-import {MasteryAnswerPage} from ${JSON.stringify(path.join(app, "app/learning/MasteryAnswerPage.tsx"))};
+import {RecallAnswerPage} from ${JSON.stringify(path.join(app, "app/learning/RecallAnswerPage.tsx"))};
 function Harness(){
  const[session,setSession]=useState(window.initialSession);
  const[locked,setLocked]=useState(false);
  const onDraftChange=useCallback(()=>{},[]);
- return <MasteryAnswerPage session={session} locked={locked} pending={false} conflict={false}
+ return <RecallAnswerPage session={session} locked={locked} pending={false} conflict={false}
  gradeable={session.source.questions.every(q=>session.answers.findLast(a=>a.questionId===q.questionId)?.text.trim()) && session.answers.some(a=>!a.grade)}
  grading={false} aiEnabled initialShowFeedback={new URLSearchParams(location.search).has('feedback')}
  messages={null} onDraftChange={onDraftChange} onGrade={()=>window.gradeCalls++} onRefresh={()=>{}} onBack={()=>{}}
@@ -174,7 +174,7 @@ try {
     );
     assert.equal(
       await nav
-        .locator(".mastery-question-links button")
+        .locator(".recall-question-links button")
         .evaluateAll((buttons) =>
           buttons.every((button) => {
             const rect = button.getBoundingClientRect();

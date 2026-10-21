@@ -101,7 +101,7 @@ const saved = (page) =>
   );
 async function begin(page) {
   await page.goto(worker.url + "/?view=practice");
-  await page.getByRole("button", { name: "开始掌握检测", exact: true }).click();
+  await page.getByRole("button", { name: "开始回忆练习", exact: true }).click();
 }
 async function data(ctx) {
   const d = await (
@@ -384,11 +384,11 @@ try {
       await saved(page);
       assert.equal(await documentProtected(page), false);
       for (const label of [
-        "掌握检测",
+        "回忆练习",
         "课程与资料",
         "任务中心",
         "练习记录",
-        "掌握检测",
+        "回忆练习",
       ])
         await nav(page, label);
       assert.equal(events.length, 0);
@@ -454,7 +454,7 @@ try {
         assert.equal(await documentProtected(page), false);
         await nav(page, "课程与资料");
         await nav(page, "任务中心");
-        await nav(page, "掌握检测");
+        await nav(page, "回忆练习");
         assert.equal(events.length, 0);
       } finally {
         releaseGrade();
@@ -537,7 +537,7 @@ try {
       await page.getByLabel("我的回答").fill("Synthetic round B saved");
       await saved(page);
       const rounds = (await data(ctx)).sessions.filter(
-          (s) => s.mode === "mastery" && s.status === "draft",
+          (s) => s.mode === "recall" && s.status === "draft",
         ),
         second = rounds.find(
           (s) => s.items[0].answer === "Synthetic round B saved",

@@ -154,8 +154,6 @@ export function getData() {
         course: c.id,
         week,
         short: r["题干（简短）"] || r["题干"] || "",
-        mastery: r["掌握度"] || r["题目掌握度"] || "未作答",
-        streak: Number(r["连续正确"] || 0),
         last: r["最近复习"],
         next: r["下次复习"],
         active: r["状态"] === "使用中",
@@ -198,10 +196,7 @@ export function getData() {
       q.drillEvidence = verdict
         ? { verdict, gaps, basis: q.revisionBasis || "" }
         : null;
-      const eligible =
-        q.active &&
-        ["未掌握", "模糊"].includes(q.mastery) &&
-        ["部分正确", "错误"].includes(verdict);
+      const eligible = q.active && ["部分正确", "错误"].includes(verdict);
       const current =
         !!q.revisedQuestion &&
         !!q.revisionBasis &&
@@ -222,14 +217,6 @@ export function getData() {
     c.files = files(c.dir);
     c.questions = questions.filter((q) => q.course === c.id && q.active).length;
     c.due = questions.filter((q) => q.course === c.id && q.due).length;
-    c.mastery = Object.fromEntries(
-      ["未作答", "未掌握", "模糊", "掌握"].map((m) => [
-        m,
-        questions.filter(
-          (q) => q.course === c.id && q.active && q.mastery === m,
-        ).length,
-      ]),
-    );
   }
   const pending = tables(read("90-System/pending-items.md"))
     .filter((r) => /^T-\d+$/.test(r.ID))
@@ -337,7 +324,7 @@ export function getData() {
         home.match(/任务对齐\s+(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})/)?.[1] || null,
       recordingsCheckedAt:
         home.match(/录音检查\s+(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})/)?.[1] || null,
-      liveConfigured: !!process.env.NOTION_TOKEN,
+      liveConfigured: false,
       differences: tasks.filter((t) => t.changed).length,
     },
     recordings:
@@ -380,59 +367,6 @@ async function body(req) {
 
 export function validateSession(payload, previous = null) {
   return canonicalSession(payload, getData().questions, previous);
-}
-
-async function notionRefresh() {
-  if (!process.env.NOTION_TOKEN)
-    throw new Error("实时连接尚未配置，可在 Notion 查看最新任务");
-  const tasks = [];
-  let cursor;
-  do {
-    const r = await fetch(
-      "https://api.notion.com/v1/data_sources/c4ed4765-5ea3-834f-9dc2-8739d683ce21/query",
-      {
-        method: "POST",
-        headers: {
-          Authorization: "Bearer " + process.env.NOTION_TOKEN,
-          "Notion-Version": "2025-09-03",
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          page_size: 100,
-          ...(cursor ? { start_cursor: cursor } : {}),
-        }),
-        signal: AbortSignal.timeout(20000),
-      },
-    );
-    if (!r.ok) throw new Error("Notion 读取失败，请检查连接权限");
-    const d = await r.json();
-    for (const row of d.results) {
-      const p = row.properties;
-      tasks.push({
-        url: row.url,
-        title: (p["作业名称"]?.title || []).map((t) => t.plain_text).join(""),
-        completed: p["已完成"]?.checkbox ? "__YES__" : "__NO__",
-        due: p["截止日期"]?.date?.start || null,
-        requirement: p["参加要求"]?.select?.name || null,
-        type: p["类型"]?.select?.name || null,
-        start: p["开始日期"]?.date?.start || null,
-        version: row.last_edited_time,
-        courseIds: (p["课程"]?.relation || []).map((r) => notionId(r.id)),
-      });
-    }
-    cursor = d.has_more ? d.next_cursor : null;
-  } while (cursor);
-  const file = path.join(APP, "data/notion-snapshot.json");
-  fs.writeFileSync(
-    file + ".tmp",
-    JSON.stringify({
-      readAt: new Date().toISOString(),
-      complete: true,
-      source: "Notion API",
-      tasks,
-    }),
-  );
-  fs.renameSync(file + ".tmp", file);
 }
 
 export default function localWorkbench() {
@@ -479,8 +413,9 @@ export default function localWorkbench() {
             u.pathname === "/api/local/notion-refresh" &&
             req.method === "POST"
           ) {
-            await notionRefresh();
-            return send(res, 200, getData());
+            return send(res, 410, {
+              error: "Notion 刷新入口已退役，请刷新页面",
+            });
           }
           if (u.pathname === "/api/local/file" && req.method === "GET") {
             const file = safeFile(u.searchParams.get("path"));
@@ -514,7 +449,7 @@ export default function localWorkbench() {
               throw new Error("题目 ID 格式无效");
             const q = getData().questions.find((x) => x.id === qid && x.active);
             if (!q) throw new Error("题目不存在或已停用");
-            if (q.mastery !== "未掌握" && q.mastery !== "模糊")
+            if (!["部分正确", "错误"].includes(q.drillEvidence?.verdict))
               throw new Error("题目当前无需精细追问");
             if (q.drillQuestions && q.drillQuestions.length > 0) {
               return send(res, 200, {

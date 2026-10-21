@@ -1,7 +1,8 @@
+import { projectSession } from "./learning/retired-projection.mjs";
 import { inspectArchiveSchema, archiveReadWarning } from "./archive-schema.mjs";
 import { validAnswered } from "./review-ledger.mjs";
 // Read-only history queries shared by D1 and local SQLite. Values are always bound.
-const modes = ["mastery", "drill", "legacy"];
+const modes = ["recall", "drill", "legacy"];
 const states = [
   "draft",
   "pending",
@@ -24,7 +25,7 @@ function source(cloud, archives = false, trash = false, ownerClause = "") {
   SELECT s.id,s.created_at,s.updated_at,s.status,${safePayload} payload,
    ${cloud ? "r.status" : "NULL"} review_status,${cloud ? "r.imported_at" : "NULL"} imported_at,
    ${review} review_result,
-   CASE WHEN json_extract(${safePayload},'$.mode') IN ('mastery','drill') THEN json_extract(${safePayload},'$.mode') ELSE 'legacy' END mode,
+   CASE WHEN json_extract(${safePayload},'$.mode') IN ('mastery','recall') THEN 'recall' WHEN json_extract(${safePayload},'$.mode')='drill' THEN 'drill' ELSE 'legacy' END mode,
    CASE WHEN s.status='draft' THEN 'draft' WHEN NOT EXISTS(SELECT 1 FROM json_each(${safeItems}) ai WHERE ai.type='object' AND json_extract(ai.value,'$.state')='answered' AND trim(COALESCE(json_extract(ai.value,'$.answer'),''))!='') THEN 'no-answer' ${cloud ? "WHEN r.status='graded' THEN CASE WHEN r.imported_at IS NOT NULL THEN 'imported' ELSE 'unimported' END WHEN r.status='grading' THEN 'grading' WHEN r.status='failed' THEN 'failed'" : ""} ELSE 'pending' END state
   FROM ${cloud ? "cloud_sessions" : "sessions"} s ${cloud ? "LEFT JOIN cloud_reviews r ON r.session_id=s.id" : ""}
   ${cloud ? "WHERE " + ownerClause : "WHERE 1=1"} ${archives ? `AND ${trash ? "" : "NOT "}EXISTS(SELECT 1 FROM practice_archives a WHERE a.session_id=s.id AND a.restored_at IS NULL)` : ""}
@@ -161,7 +162,7 @@ function summary(row) {
   };
 }
 function session(row, cloud) {
-  const payload = JSON.parse(row.payload);
+  const payload = projectSession(JSON.parse(row.payload));
   if (
     !Array.isArray(payload.items) ||
     !payload.items.length ||
@@ -222,7 +223,7 @@ function session(row, cloud) {
     status: row.status,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    review,
+    review: projectSession({ review }).review,
   };
 }
 /** @param {{owner:string}|undefined} scope Trusted server-side ownership. */

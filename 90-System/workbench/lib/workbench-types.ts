@@ -14,9 +14,8 @@ export type Course = {
   files: StudyFile[];
   questions: number;
   due: number;
-  mastery: Record<string, number>;
 };
-export type RecallMode = "mastery" | "drill";
+export type RecallMode = "recall" | "drill";
 export type Question = {
   id: string;
   course: string;
@@ -35,8 +34,6 @@ export type Question = {
     basis: string;
     misconceptions?: string;
   } | null;
-  mastery: string;
-  streak: number;
   last: string;
   next: string;
   active: boolean;
@@ -133,15 +130,11 @@ export type ReviewItem = {
   nextStem: string;
   nextQuestions?: string[];
   nextQuestionsSource?: string;
-  masteryBefore: string;
-  mastery: string;
-  streak: number;
-  last: string;
-  next: string;
+  last?: string;
+  next?: string;
   correctionNote?: string;
   cloudOriginal?: {
     verdict: Verdict | null;
-    mastery: string;
     next: string;
     substantive: boolean;
     coreError: boolean;
@@ -204,7 +197,7 @@ export type HistoryRecord = {
   createdAt: string;
   updatedAt: string;
   label: string;
-  mode: "mastery" | "drill" | "legacy";
+  mode: "recall" | "drill" | "legacy";
   status: string;
   items: HistoryItem[];
   questionCount: number;

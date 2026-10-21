@@ -110,7 +110,6 @@ export function parseRevisionForQuestion(text, id) {
 export function followupKey(q) {
   return JSON.stringify([
     q.id,
-    q.mastery,
     q.last,
     q.revisedQuestion || "",
     q.revisionBasis || "",
@@ -128,6 +127,9 @@ export function effectiveSubquestions(item) {
   return splitNumberedSubquestions(item.nextStem);
 }
 export function canonicalSession(payload, questions, previous = null) {
+  // Saved pre-retirement rounds stay readable; new callers use recall.
+  if (previous?.mode === "mastery") previous = { ...previous, mode: "recall" };
+
   if (
     !payload ||
     !Array.isArray(payload.items) ||
@@ -138,7 +140,7 @@ export function canonicalSession(payload, questions, previous = null) {
   if (
     payload.mode !== undefined &&
     payload.mode !== null &&
-    !["mastery", "drill"].includes(payload.mode)
+    !["recall", "drill"].includes(payload.mode)
   )
     throw new Error("练习模式无效");
   const mode = payload.mode ?? undefined;
@@ -193,10 +195,7 @@ export function canonicalSession(payload, questions, previous = null) {
       const n = (seen.get(q.id) || 0) + 1;
       seen.set(q.id, n);
       if (mode === "drill") {
-        if (
-          !["未掌握", "模糊"].includes(q.mastery) ||
-          !validSubquestions(q.drillQuestions)
-        )
+        if (!validSubquestions(q.drillQuestions))
           throw new Error("题目不满足精细追问条件：" + q.id);
         if (
           item.subIndex !== n ||
@@ -218,13 +217,13 @@ export function canonicalSession(payload, questions, previous = null) {
         };
       }
       if (n !== 1) throw new Error("题目不存在或重复");
-      if (mode === "mastery" && (!q.hasReliableOriginal || !q.originalQuestion))
+      if (mode === "recall" && (!q.hasReliableOriginal || !q.originalQuestion))
         throw new Error("题目缺少可靠完整题干：" + q.id);
       return {
         id: q.id,
         course: q.course,
         week: q.week,
-        question: mode === "mastery" ? q.originalQuestion : q.question,
+        question: mode === "recall" ? q.originalQuestion : q.question,
         ...answers,
       };
     });

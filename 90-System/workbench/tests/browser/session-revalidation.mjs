@@ -1398,11 +1398,11 @@ try {
         assert.equal(runningData.cloudSync?.finishedAt, null);
         await suppressTabEvents(page);
         await page
-          .getByRole("link", { name: "掌握检测", exact: true })
+          .getByRole("link", { name: "回忆练习", exact: true })
           .first()
           .click();
         await page
-          .getByRole("button", { name: "开始掌握检测", exact: true })
+          .getByRole("button", { name: "开始回忆练习", exact: true })
           .click();
         const answer = page.getByLabel("我的回答");
         await answer.waitFor();

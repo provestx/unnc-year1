@@ -304,11 +304,11 @@ test("canonical validation rejects invalid mode, inactive parent, duplicates and
     q.question,
   );
   assert.equal(
-    canonicalSession({ mode: "mastery", items: a }, [q]).items[0].question,
+    canonicalSession({ mode: "recall", items: a }, [q]).items[0].question,
     original,
   );
   assert.throws(() =>
-    canonicalSession({ mode: "mastery", items: a }, [
+    canonicalSession({ mode: "recall", items: a }, [
       { ...q, hasReliableOriginal: false },
     ]),
   );
@@ -375,7 +375,7 @@ test("cloud API requires signed existing admin session and matching Origin", asy
 test("cloud canonicalization, mode freeze, stale save and read-only finish", async () => {
   reset();
   const a = {
-    mode: "mastery",
+    mode: "recall",
     items: [
       {
         id,
@@ -447,7 +447,7 @@ test("wholly unanswered or skipped drill preserves state with zero grading calls
     assert.equal(r.body.items[0].next, q.next);
   }
 });
-test("partial drill cannot become mastered; skipped question stays in next questions; grading idempotent", async () => {
+test("partial drill preserves unanswered parts; skipped question stays in next questions; grading idempotent", async () => {
   reset();
   calls = 0;
   modelVerdict = "正确";
@@ -461,8 +461,6 @@ test("partial drill cannot become mastered; skipped question stays in next quest
   assert.equal(r.body.items.length, 1);
   const result = r.body.items[0];
   assert.equal(result.verdict, "部分正确");
-  assert.equal(result.mastery, "模糊");
-  assert.equal(result.streak, 0);
   assert.equal(result.substantive, false);
   assert.equal(result.subItems.length, 2);
   assert.ok(result.nextQuestions.includes("解释 C？"));
@@ -473,7 +471,7 @@ test("partial drill cannot become mastered; skipped question stays in next quest
   );
   assert.equal(calls, 1);
 });
-test("all correct drill counts one parent result and one streak; all dont-know forced wrong", async () => {
+test("all correct drill counts one parent result; all dont-know forced wrong", async () => {
   for (const unknown of [false, true]) {
     reset();
     calls = 0;
@@ -490,7 +488,6 @@ test("all correct drill counts one parent result and one streak; all dont-know f
     assert.equal(calls, unknown ? 0 : 1);
     assert.equal(r.body.items.length, 1);
     assert.equal(r.body.items[0].verdict, unknown ? "错误" : "正确");
-    assert.equal(r.body.items[0].streak, unknown ? 0 : 1);
   }
 });
 for (const mode of ["recall", "drill"]) {
@@ -869,7 +866,7 @@ test("dont-know, failed model or missing points never unlock next; retry keeps i
   assert.equal(s.items[0].drillAttempts.length, 2);
   assert.equal(s.items[0].drillAttempts[0].answer, "不会");
 });
-test("guided completion aggregates checks without regrading, promotion, extra streak or substantive errors", async () => {
+test("guided completion aggregates checks without regrading or duplicate substantive errors", async () => {
   reset();
   calls = 0;
   modelVerdict = "正确";
@@ -898,12 +895,9 @@ test("guided completion aggregates checks without regrading, promotion, extra st
   assert.equal(result.guidedPractice, true);
   assert.equal(result.drillCompleted, true);
   assert.equal(result.substantive, false);
-  assert.equal(result.mastery, q.mastery);
-  assert.equal(result.streak, q.streak);
   assert.equal(result.next, q.next);
   assert.equal(result.last, q.last);
   const live = (await request("/api/local/data")).body.questions[0];
-  assert.equal(live.mastery, q.mastery);
   assert.equal(live.next, q.next);
   assert.deepEqual(live.drillQuestions, q.drillQuestions);
   assert.equal((await check(s, "overwrite finished")).status, 400);

@@ -86,6 +86,7 @@ test("history summaries use one session list and one distinct-version metadata r
     answeredQuestions: 1,
     totalQuestions: 2,
     hasFeedback: false,
+    status: "awaiting_answers",
     sourceAvailable: true,
     readOnly: false,
   });
@@ -94,9 +95,14 @@ test("history summaries use one session list and one distinct-version metadata r
       .hasFeedback,
     true,
   );
+  assert.equal(
+    history.find((entry) => entry.sessionId === second.sessionId).summary
+      .status,
+    "graded",
+  );
   for (const secret of [
     "SYNTHETIC_ANSWER_ONLY",
-    "answers",
+    '"answers":',
     "sourceText",
     "Explain the synthetic concept.",
     "feedback",
@@ -241,4 +247,134 @@ test("history metadata fan-out is capped at six, deduplicated, and identity is c
     revoked.readHistory(f.alice, 50, true),
     (error) => error.code === "AUTH_REQUIRED",
   );
+});
+
+test("history status uses latest answers and durable job state, never just active or existing feedback", async (t) => {
+  const f = await setup(t);
+  const first = await answered(f, f.alice, "SYN-Q1", selection.questionIds);
+  const saved = await f.service.saveAnswer(f.alice, {
+    ...mutation(first),
+    questionId: "SYN-Q2",
+    answer: "Second synthetic answer",
+  });
+  const service = withMetadata(f);
+  assert.equal(
+    (await service.readHistory(f.alice, 50, true))[0].summary.status,
+    "awaiting_grade",
+  );
+  const operation = mutation(saved);
+  await f.service.requestGrade(f.alice, operation);
+  assert.equal(
+    (await service.readHistory(f.alice, 50, true))[0].summary.status,
+    "queued",
+  );
+  await f.service.executeGrade(f.alice, saved.sessionId, operation.operationId);
+  const completed = await f.repository.session(aliceId, saved.sessionId);
+  const write = (value) =>
+    f.sql
+      .prepare(
+        "UPDATE private_learning_sessions SET payload=? WHERE owner_id=? AND session_id=?",
+      )
+      .run(JSON.stringify(value), aliceId, saved.sessionId);
+  for (const [state, expected] of [
+    ["queued", "queued"],
+    ["running", "grading"],
+    ["validated", "grading"],
+    ["failed", "failed"],
+    ["unknown", "unknown"],
+    ["cancelled", "cancelled"],
+    ["complete", "graded"],
+  ]) {
+    const value = structuredClone(completed);
+    value.job.state = state;
+    write(value);
+    const summary = (await service.readHistory(f.alice, 50, true))[0].summary;
+    assert.equal(
+      summary.hasFeedback,
+      true,
+      "existing feedback alone does not establish completion",
+    );
+    assert.equal(summary.status, expected, state);
+    value.job.delivery = "possibly_sent";
+    write(value);
+    assert.equal(
+      (await service.readHistory(f.alice, 50, true))[0].summary.status,
+      ["queued", "running", "validated"].includes(state) ? expected : "unknown",
+      `${state}: in-flight work remains processing; terminal uncertain delivery cannot complete`,
+    );
+  }
+  const partial = structuredClone(completed);
+  for (const answer of partial.answers) {
+    answer.grade.verdict = "partial";
+    answer.grade.errorKind = "minor";
+  }
+  write(partial);
+  assert.equal(
+    (await service.readHistory(f.alice, 50, true))[0].summary.status,
+    "graded",
+    "a partially correct verdict is still a complete grading result",
+  );
+  partial.answers.at(-1).grade = null;
+  write(partial);
+  assert.equal(
+    (await service.readHistory(f.alice, 50, true))[0].summary.status,
+    "partial",
+  );
+  const newer = structuredClone(completed);
+  newer.answers.push({
+    ...newer.answers[0],
+    answerId: op(),
+    text: "New ungraded draft",
+    grade: null,
+  });
+  write(newer);
+  const changed = (await service.readHistory(f.alice, 50, true))[0].summary;
+  assert.equal(changed.hasFeedback, false);
+  assert.equal(
+    changed.status,
+    "partial",
+    "old graded answers cannot hide a newer draft",
+  );
+  const blank = structuredClone(newer);
+  blank.answers = blank.answers.map((a) => ({ ...a, text: "  ", grade: null }));
+  blank.job = null;
+  write(blank);
+  const unanswered = (await service.readHistory(f.alice, 50, true))[0].summary;
+  assert.equal(unanswered.answeredQuestions, 0);
+  assert.equal(unanswered.status, "awaiting_answers");
+  const missingJob = structuredClone(completed);
+  missingJob.job = null;
+  write(missingJob);
+  assert.equal(
+    (await service.readHistory(f.alice, 50, true))[0].summary.status,
+    "unknown",
+  );
+  const drill = structuredClone(completed);
+  drill.mode = "drill";
+  drill.source.questions = drill.source.questions.slice(0, 1);
+  drill.source.selection.questionIds = drill.source.selection.questionIds.slice(
+    0,
+    1,
+  );
+  drill.answers = drill.answers.slice(0, 1);
+  drill.job.answerIds = drill.answers.map((a) => a.answerId);
+  delete drill.job.validatedGrade;
+  drill.guided = {
+    basis: { sessionId: op(), answerId: op() },
+    questionId: drill.answers[0].questionId,
+    prompt: "Synthetic follow-up?",
+    state: "needs_correction",
+  };
+  write(drill);
+  assert.equal(
+    (await f.repository.historySummaries(aliceId, 50))[0].status,
+    "needs_correction",
+  );
+  drill.guided.state = "passed";
+  write(drill);
+  assert.equal(
+    (await f.repository.historySummaries(aliceId, 50))[0].status,
+    "graded",
+  );
+  assert.deepEqual(await service.readHistory(f.bob, 50, true), []);
 });

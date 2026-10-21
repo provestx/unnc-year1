@@ -1,3 +1,7 @@
+import {
+  projectSnapshot,
+  projectReview,
+} from "../lib/learning/retired-projection.mjs";
 import { taskTiming, weekWindow } from "../lib/beijing-time.mjs";
 import type {
   Data,
@@ -13,7 +17,6 @@ import {
   isDontKnowAnswer,
   graderModel,
   unchanged,
-  schedule,
   type GraderEnv,
 } from "./grader";
 import {
@@ -23,8 +26,7 @@ import {
 } from "../lib/recall.mjs";
 import { guidedReviewItems } from "../lib/drill.mjs";
 import { loadFollowups, generateFollowups } from "./followups";
-import { routineFetch, type RoutineFireNamespace } from "./routine-fire";
-import type { TaskEnv } from "./tasks";
+import type { RoutineFireNamespace } from "./routine-fire";
 import {
   overlaySiteTasks,
   saveSiteTask,
@@ -79,22 +81,20 @@ import {
   maintenanceSnapshot,
   withMaintenanceEpoch,
 } from "./access/release-maintenance";
-export type CloudEnv = TaskEnv &
-  GraderEnv & {
-    DB: D1Database;
-    ASSETS: Fetcher;
-    ACCOUNTS_ENABLED?: string;
-    REGISTRATION_PASSWORD_HASH?: string;
-    ACCOUNT_PREVIEW?: string;
-    ACCOUNT_PREVIEW_HTTP_ORIGIN?: string;
-    LOGIN_PASSWORD_HASH?: string;
-    PREVIEW_PASSWORD_HASH?: string;
-    SESSION_SECRET?: string;
-    IMPORT_ROUTINE_TOKEN?: string;
-    ROUTINE_FIRE?: RoutineFireNamespace;
-    STAGE2_ACCESS_ENABLED?: string;
-    STAGE2_MAINTENANCE_ENABLED?: string;
-  };
+export type CloudEnv = GraderEnv & {
+  DB: D1Database;
+  ASSETS: Fetcher;
+  ACCOUNTS_ENABLED?: string;
+  REGISTRATION_PASSWORD_HASH?: string;
+  ACCOUNT_PREVIEW?: string;
+  ACCOUNT_PREVIEW_HTTP_ORIGIN?: string;
+  LOGIN_PASSWORD_HASH?: string;
+  PREVIEW_PASSWORD_HASH?: string;
+  SESSION_SECRET?: string;
+  ROUTINE_FIRE?: RoutineFireNamespace;
+  STAGE2_ACCESS_ENABLED?: string;
+  STAGE2_MAINTENANCE_ENABLED?: string;
+};
 // 账号身份只来自服务端签名会话：admin 可上云保存、批改、入账；preview 只读 admin 当前状态，所有操作留在浏览器内存（AGENTS.md 工具与资料分工第 10 条）。
 export type SessionRole = "admin" | "preview";
 // Current admin/preview access retains its historical workspace. The storage
@@ -107,9 +107,6 @@ const adminTaskScope: SiteTaskScope = {
 const PREVIEW_HIDDEN =
   /recall-answers|recall-tracker|mistakes|report|notion-inbox|(^|\/)feedback\/|(^|\/)(week\d+-)?draft-/i;
 export const previewHidden = (path: string) => PREVIEW_HIDDEN.test(path);
-// “云端同步”定时任务（claude.ai/code/routines）：网页批改入账 + Notion／日历对齐；令牌为 Cloudflare Secret IMPORT_ROUTINE_TOKEN，由用户本人在定时任务页面生成并填写。
-const SYNC_ROUTINE = "trig_01Wu7eFS64Wx1tkN6jWKMLj9",
-  SYNC_COOLDOWN_MS = 600000;
 type Asset = { url: string; type: string; version?: string; size?: number };
 type Snapshot = Data & {
   fileAssets: Record<string, Asset>;
@@ -226,7 +223,7 @@ const gradedResponse = (
     importedAt: null,
     model: graderModel(env),
     error: null,
-    items,
+    items: projectReview({ items }).items,
     effectiveAnswers: items.filter((i) => !!i.verdict).length,
   } satisfies Review);
 const json = (data: unknown, status = 200) =>
@@ -316,7 +313,7 @@ export function loginDestination(value: unknown, origin: string) {
     const target = new URL(value, origin);
     if (
       target.origin !== origin ||
-      !/^\/(?:tasks(?:\/[A-Za-z0-9_-]{1,120})?|courses|practice(?:\/(?:mastery|drill))?|history(?:\/course\/[A-Z0-9]{1,16})?|sync)?\/?$/.test(
+      !/^\/(?:tasks(?:\/[A-Za-z0-9_-]{1,120})?|courses|practice(?:\/(?:recall|mastery|drill))?|history(?:\/course\/[A-Z0-9]{1,16})?|sync)?\/?$/.test(
         target.pathname,
       )
     )
@@ -367,7 +364,7 @@ const reviewFromRow = (r: ReviewRow): Review => {
     importedAt: r.imported_at,
     model: r.model,
     error: r.error,
-    items,
+    items: projectReview({ items }).items,
     effectiveAnswers: r.result
       ? items.filter((i: ReviewItem) => i.verdict !== null && !!i.verdict)
           .length
@@ -397,7 +394,7 @@ async function reviewRows(env: CloudEnv, data?: Snapshot) {
     );
   }
 }
-// 快照导入后才批改的轮次尚未写回学习目录，先把新掌握度、复习日期和下次题干叠加到快照上。
+// 快照导入后才批改的轮次尚未写回学习目录，先把批改证据和下次题干叠加到快照上。
 function applyReviews(data: Snapshot, rows: ReviewRow[]) {
   const byId = new Map(data.questions.map((q) => [q.id, q]));
   for (const r of rows
@@ -410,10 +407,8 @@ function applyReviews(data: Snapshot, rows: ReviewRow[]) {
     for (const i of reviewFromRow(r).items) {
       const q = byId.get(i.id);
       if (q && reviewMayOverlay(data, r, i, q)) {
-        q.mastery = i.mastery;
-        q.streak = i.streak;
-        q.last = i.last;
-        q.next = i.next;
+        if (i.last) q.last = i.last;
+        if (i.next) q.next = i.next;
         if (i.nextStem) {
           q.question = i.nextStem;
           q.revisedQuestion = i.nextStem;
@@ -434,17 +429,6 @@ function applyReviews(data: Snapshot, rows: ReviewRow[]) {
       }
     }
   }
-  data.courses.forEach(
-    (c) =>
-      (c.mastery = Object.fromEntries(
-        ["未作答", "未掌握", "模糊", "掌握"].map((m) => [
-          m,
-          data.questions.filter(
-            (q) => q.course === c.id && q.active && q.mastery === m,
-          ).length,
-        ]),
-      )),
-  );
 }
 async function snapshot(env: CloudEnv): Promise<Snapshot> {
   try {
@@ -454,7 +438,7 @@ async function snapshot(env: CloudEnv): Promise<Snapshot> {
       .bind("personal")
       .first<{ payload: string }>();
     if (!row) throw new Error("missing");
-    return JSON.parse(row.payload);
+    return projectSnapshot(JSON.parse(row.payload));
   } catch {
     throw new ReadUnavailable("云端资料暂时无法读取，请稍后重试");
   }
@@ -545,7 +529,7 @@ async function cloudData(
   data.userRole = role;
   if (identity) data.account = { id: identity.id, username: identity.username };
   if (role !== "admin") {
-    // preview 看到 admin 当前的掌握度、复习日期、题干和任务勾选，但看不到练习记录、批改依据、报告类资料和同步会话链接。
+    // preview 看到 admin 现有复习日期、题干和任务勾选，但看不到练习记录、批改依据、报告类资料和同步会话链接。
     data.sessions = [];
     data.project = "云端资料库 · 预览";
     data.questions.forEach((q) => {
@@ -780,7 +764,7 @@ async function checkDrill(
     usage: result.usage,
   };
 }
-// Admin checks are stored in the draft, never in the independent mastery ledger.
+// Admin checks are stored in the draft, never in the prior learning records.
 async function drillAnswer(request: Request, env: CloudEnv) {
   const input = await requestBody(request);
   if (typeof input.id !== "string" || !/^[a-f0-9-]{36}$/.test(input.id))
@@ -983,12 +967,11 @@ async function gradeItems(
             misconceptions: "",
             keyPoints: [],
             knowledgePoint: "",
-            basis: "自主选择“不会”，按未掌握处理",
+            basis: "自主选择“不会”，按当次错误作答处理",
             uncertain: "",
             nextStem,
             nextQuestions: subItems.map((s) => s.question),
             nextQuestionsSource: nextStem,
-            masteryBefore: prev?.mastery || "",
             subItems: subItems.map((s) => ({
               subIndex: s.subIndex || 1,
               subTotal: s.subTotal || subItems.length,
@@ -998,7 +981,6 @@ async function gradeItems(
             })),
             originalQuestion: first.originalQuestion,
             drillCompleted: true,
-            ...schedule(prev, "错误", true, today),
           };
         }
 
@@ -1011,15 +993,11 @@ async function gradeItems(
           today,
           true,
         );
-        // 有子问被跳过或未作答时，不能仅凭已答子问全部正确就判整题全部掌握或增加连续正确
+        // 有子问被跳过或未作答时，不能仅凭已答子问全部正确就认定全部小问答对
         if (hasSkippedOrPending) {
           if (graded.verdict === "正确") {
             graded.verdict = "部分正确";
             graded.coreError = false;
-            const sched = schedule(prev, "部分正确", false, today);
-            graded.mastery = sched.mastery;
-            graded.streak = 0;
-            graded.next = sched.next;
             graded.coreError = false;
             graded.substantive = false;
             graded.nextQuestions = [];
@@ -1228,118 +1206,6 @@ async function cloudSync(env: CloudEnv) {
     throw new ReadUnavailable("同步状态暂时无法读取，请稍后重试");
   }
 }
-// 唤起云端学习助手做一次云端同步；上一次未完成时 10 分钟内只唤起一次，重复点击返回上次的进度链接。
-async function fireSync(env: CloudEnv, text: string) {
-  if (!env.IMPORT_ROUTINE_TOKEN)
-    return json(
-      { error: "云端同步尚未配置：请在 Cloudflare 添加 IMPORT_ROUTINE_TOKEN" },
-      503,
-    );
-  // 容忍粘贴时带上的空白和“Bearer ”前缀；格式不对时直接说明，不发请求。
-  const token = env.IMPORT_ROUTINE_TOKEN.trim().replace(/^Bearer\s+/i, "");
-  if (!token.startsWith("sk-ant-oat"))
-    return json(
-      {
-        error:
-          "同步令牌格式不对：应以 sk-ant-oat01- 开头，请在定时任务页面重新生成并粘贴",
-      },
-      503,
-    );
-  const firedAt = new Date().toISOString(),
-    claim = await runSiteWrite(
-      env.DB,
-      env.DB.prepare(
-        "INSERT INTO cloud_sync(id,fired_at) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET fired_at=excluded.fired_at,session_url=NULL WHERE cloud_sync.fired_at<? OR cloud_sync.finished_at>=cloud_sync.fired_at",
-      ).bind(
-        "routine",
-        firedAt,
-        new Date(Date.now() - SYNC_COOLDOWN_MS).toISOString(),
-      ),
-    );
-  if (!claim.meta.changes)
-    return json({ ...(await cloudSync(env)), started: false });
-  try {
-    const r = await routineFetch(
-      env.ROUTINE_FIRE,
-      `https://api.anthropic.com/v1/claude_code/routines/${SYNC_ROUTINE}/fire`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: "Bearer " + token,
-          "anthropic-beta": "experimental-cc-routine-2026-04-01",
-          "anthropic-version": "2023-06-01",
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ text }),
-      },
-    );
-    if (!r.ok) {
-      const detail = await (
-        r.json() as Promise<{ error?: { message?: string } }>
-      ).then(
-        (b) => b.error?.message || "",
-        () => "",
-      );
-      throw new Error(
-        (r.status === 401
-          ? "同步令牌无效，请重新生成"
-          : r.status === 403
-            ? "Anthropic 拒绝了唤起请求"
-            : r.status === 429
-              ? "唤起次数已达每小时上限，请稍后再试"
-              : "唤起学习助手失败") +
-          `（${r.status}${detail ? "：" + detail.slice(0, 120) : ""}）`,
-      );
-    }
-    const url =
-      ((await r.json()) as { claude_code_session_url?: string })
-        .claude_code_session_url || null;
-    await runSiteWrite(
-      env.DB,
-      env.DB.prepare("UPDATE cloud_sync SET session_url=? WHERE id=?").bind(
-        url,
-        "routine",
-      ),
-    );
-    return json({ ...(await cloudSync(env)), started: true });
-  } catch (e) {
-    if (e instanceof ReleaseMaintenanceError) throw e;
-    await runSiteWrite(
-      env.DB,
-      env.DB.prepare(
-        "UPDATE cloud_sync SET fired_at='' WHERE id=? AND fired_at=?",
-      ).bind("routine", firedAt),
-    );
-    return json(
-      { error: e instanceof Error ? e.message : "唤起学习助手失败" },
-      502,
-    );
-  }
-}
-async function importSessions(request: Request, env: CloudEnv) {
-  const { id } = await requestBody(request);
-  if (typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id))
-    throw new Error("练习 ID 无效");
-  const review = await env.DB.prepare(
-    "SELECT r.status,r.imported_at,r.result FROM cloud_reviews r JOIN cloud_sessions s ON s.id=r.session_id WHERE r.session_id=? AND s.owner IN ('admin','personal')",
-  )
-    .bind(id)
-    .first<{
-      status: string;
-      imported_at: string | null;
-      result: string | null;
-    }>();
-  if (review?.status !== "graded")
-    return json({ error: "本轮尚未批改完成" }, 400);
-  if (review.imported_at) return json({ error: "本轮已写入学习记录" }, 400);
-  if (
-    !JSON.parse(review.result || "{}").items?.some(
-      (i: ReviewItem) => !!i.verdict,
-    )
-  )
-    return json({ error: "本轮无有效作答，未计入学习状态；无需入账" }, 409);
-  return fireSync(env, "网页按钮：立即入账（练习 " + id + "）");
-}
 async function splitQuestion(request: Request, env: CloudEnv) {
   const { id, operationId } = (await requestBody(request)) || {};
   if (typeof id !== "string" || !/^[A-Z0-9]+-W\d+-RQ\d+$/.test(id))
@@ -1349,7 +1215,7 @@ async function splitQuestion(request: Request, env: CloudEnv) {
   await loadFollowups(env, snap.questions);
   const q = snap.questions.find((x) => x.id === id && x.active);
   if (!q) return json({ error: "题目不存在或已停用" }, 404);
-  if (q.mastery !== "未掌握" && q.mastery !== "模糊")
+  if (!["部分正确", "错误"].includes(q.drillEvidence?.verdict || ""))
     return json({ error: "题目当前无需精细追问" }, 400);
   const result = await legacyRound(
     request,
@@ -1843,14 +1709,14 @@ async function cloudRequestInMaintenanceEpoch(
       url.pathname === "/api/local/sessions/import" &&
       request.method === "POST"
     )
-      return await importSessions(request, env);
+      return json({ error: "网页主动入账入口已退役，请刷新页面" }, 410);
     if (
       url.pathname === "/api/local/questions/split" &&
       request.method === "POST"
     )
       return await splitQuestion(request, env);
     if (url.pathname === "/api/local/sync" && request.method === "POST")
-      return await fireSync(env, "网页按钮：云端同步");
+      return json({ error: "网页主动同步入口已退役，请刷新页面" }, 410);
     if (url.pathname === "/api/local/file" && request.method === "GET") {
       const filePath = url.searchParams.get("path") || "";
       const data = await snapshot(env),

@@ -381,7 +381,7 @@ test("malformed maintenance state closes ordinary writes while native owner can 
   }
 });
 
-test("smoke upload background stays in its validated request while scheduler remains closed", async (t) => {
+test("smoke upload advances in validated foreground requests while scheduler remains closed", async (t) => {
   const sends = [];
   const f = await fixture(t, {
     fetchWire: async (url, init) => {
@@ -463,8 +463,43 @@ test("smoke upload background stays in its validated request while scheduler rem
   const uploaded = await f.dispatch(req);
   assert.equal(uploaded.status, 200, await uploaded.clone().text());
   const status = await uploaded.json();
-  assert.ok(f.background.length > 0);
-  await Promise.all(f.background.splice(0));
+  assert.equal(
+    f.background.length,
+    0,
+    "request-driven upload must not register waitUntil",
+  );
+  assert.equal(sends.length, 0);
+  const operation = (current, operationId = crypto.randomUUID()) => ({
+    contractVersion: "unnc-stage2-v1",
+    operationId,
+    intakeId: current.intakeId,
+    expectedRevision: current.revision,
+  });
+  const parsedResponse = await f.native(
+    ALICE,
+    "/intake/draft",
+    operation(status),
+  );
+  assert.equal(parsedResponse.status, 200, await parsedResponse.clone().text());
+  const parsed = await parsedResponse.json();
+  assert.equal(parsed.modelJob.state, "queued");
+  assert.equal(sends.length, 0);
+  const generated = await f.native(
+    ALICE,
+    "/intake/draft",
+    operation(parsed, parsed.modelJob.operationId),
+  );
+  assert.equal(generated.status, 200, await generated.clone().text());
+  assert.deepEqual(
+    await generated.json(),
+    await (
+      await f.native(
+        ALICE,
+        "/intake/draft",
+        operation(parsed, parsed.modelJob.operationId),
+      )
+    ).json(),
+  );
   const draft = await (
     await f.native(ALICE, "/intake/status?intakeId=" + status.intakeId)
   ).json();

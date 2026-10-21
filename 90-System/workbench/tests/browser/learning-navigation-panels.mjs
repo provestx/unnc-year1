@@ -177,7 +177,7 @@ const server = http.createServer(async (request, response) => {
   if (!current) {
     current = fresh();
     if (scenario === "mastery-busy") {
-      current.mode = "mastery";
+      current.mode = "recall";
       delete current.guided;
     }
     states.set(scenario, current);
@@ -419,7 +419,7 @@ try {
   const releaseHistory = hold("history");
   releaseOpen();
   await mastery
-    .getByRole("region", { name: "掌握检测作答页", exact: true })
+    .getByRole("region", { name: "回忆练习作答页", exact: true })
     .waitFor();
   assert.equal(await saving.isVisible(), false);
   assert.equal(
@@ -455,7 +455,9 @@ try {
   await reading.waitFor({ state: "hidden" });
   for (const width of [320, 390, 1280]) {
     await mastery.setViewportSize({ width, height: 844 });
-    await mastery.getByRole("button", { name: /^继续作答 · 练习 1 ·/ }).click();
+    await mastery
+      .getByRole("button", { name: "查看作答记录", exact: true })
+      .click();
     const card = mastery.getByRole("dialog");
     await card.waitFor();
     await mastery
@@ -516,7 +518,7 @@ try {
     assert.deepEqual(await page.evaluate(() => window.events), [
       ["task", "morning"],
       ["tasks"],
-      ["practice", "mastery"],
+      ["practice", "recall"],
       ["practice", "drill"],
     ]);
     await page.keyboard.press("Tab");
@@ -578,7 +580,9 @@ try {
       .waitFor();
   }
   const history = await open("/history");
-  await history.getByRole("button", { name: /^查看记录 · 追问 1 ·/ }).click();
+  await history
+    .getByRole("button", { name: "查看作答记录", exact: true })
+    .click();
   await history
     .getByRole("heading", { name: "原答与补答记录", exact: true })
     .waitFor();
@@ -594,7 +598,10 @@ try {
   await layout(history);
   // Reopening a saved item stays in a focus-trapped card; dismissal restores
   // the trigger and never creates an inline answer editor.
-  const entry = history.getByRole("button", { name: /^查看记录 · 追问 1 ·/ });
+  const entry = history.getByRole("button", {
+    name: "查看作答记录",
+    exact: true,
+  });
   await entry.click();
   await history.getByRole("dialog").waitFor();
   await history
@@ -615,7 +622,7 @@ try {
   await history.keyboard.press("Escape");
   await history.getByRole("dialog").waitFor({ state: "hidden" });
   await history.waitForFunction(() =>
-    document.activeElement?.textContent?.startsWith("查看记录 ·"),
+    document.activeElement?.textContent?.startsWith("查看作答记录"),
   );
   assert.equal(await history.locator(".learning-current").count(), 0);
   await entry.click();
@@ -631,7 +638,7 @@ try {
     beforeDelete + 1,
   );
   await history.getByText("暂无练习记录。", { exact: true }).waitFor();
-  await history.getByLabel("显示已删除练习").check();
+  await history.getByLabel("显示已删除记录").check();
   await entry.click();
   await history.getByRole("button", { name: "恢复练习", exact: true }).click();
   await history.getByRole("dialog").waitFor({ state: "hidden" });

@@ -1,4 +1,6 @@
+import { storedRecallModeSchema } from "./legacy-mode";
 import { z } from "zod";
+import { learningHistoryStatuses } from "./history-status";
 import {
   CONTRACT_VERSION,
   sha256,
@@ -16,9 +18,7 @@ import {
   saveSchema,
   selectionSchema,
   type LearningSession,
-  type Mastery,
   type Receipt,
-  type Selection,
   type FollowupCandidate,
 } from "./domain";
 import { canonical, requestHash } from "../intake/primitives";
@@ -53,7 +53,7 @@ const sessionSchema = z
         qualificationRevision: uuid.optional(),
       })
       .strict(),
-    mode: z.enum(["mastery", "drill"]).optional(),
+    mode: storedRecallModeSchema.optional(),
     guided: guidedSchema.optional(),
     answers: z
       .array(
@@ -117,7 +117,7 @@ const historyEntry = z
     state: z.enum(["active", "archived"]),
     createdAt: timestamp,
     updatedAt: timestamp,
-    mode: z.enum(["mastery", "drill"]).optional(),
+    mode: storedRecallModeSchema.optional(),
     summary: z
       .object({
         materialVersionId: uuid,
@@ -125,6 +125,7 @@ const historyEntry = z
         answeredQuestions: z.number().int().min(0).max(20),
         totalQuestions: z.number().int().min(1).max(20),
         hasFeedback: z.boolean(),
+        status: z.enum(learningHistoryStatuses).optional(),
         sourceAvailable: z.boolean(),
         readOnly: z.boolean(),
       })
@@ -134,28 +135,12 @@ const historyEntry = z
           summary.answeredQuestions <= summary.totalQuestions &&
           (!summary.hasFeedback ||
             summary.answeredQuestions === summary.totalQuestions) &&
+          (!["graded", "needs_correction"].includes(summary.status ?? "") ||
+            summary.hasFeedback) &&
           (summary.sourceAvailable ||
             (summary.materialTitle === null && summary.readOnly)),
       )
       .optional(),
-  })
-  .strict();
-const masterySchema = z
-  .object({
-    ownerId: uuid,
-    key: z.string().min(1).max(400),
-    revision: uuid,
-    materialVersionId: uuid,
-    setId: uuid,
-    questionId,
-    mastery: z.enum(["未掌握", "模糊", "掌握"]),
-    streak: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
-    errors: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
-    last: day,
-    next: day,
-    nextPrompt: z.string().min(1).max(4000),
-    sessionId: uuid,
-    answerId: uuid,
   })
   .strict();
 export const practiceRemainingSchema = z
@@ -524,30 +509,6 @@ export function createLearningClient(options: {
         options.accountId,
         sessionId,
       );
-    },
-    async mastery(source: Selection): Promise<(Mastery | null)[]> {
-      const selection = selectionSchema.parse(source);
-      const parsed = z
-        .object({
-          ...envelope,
-          mastery: z.array(masterySchema.nullable()).max(20),
-        })
-        .strict()
-        .safeParse(await request("learning/mastery", { source: selection }));
-      if (
-        !parsed.success ||
-        parsed.data.mastery.length !== selection.questionIds.length ||
-        parsed.data.mastery.some(
-          (m, i) =>
-            m &&
-            (m.ownerId !== options.accountId ||
-              m.materialVersionId !== selection.materialVersionId ||
-              m.setId !== selection.setId ||
-              m.questionId !== selection.questionIds[i]),
-        )
-      )
-        throw invalid();
-      return parsed.data.mastery;
     },
     async mutate(route: LearningRoute, payload: Payload): Promise<Receipt> {
       return (await mutateWithSession(route, payload)).receipt;

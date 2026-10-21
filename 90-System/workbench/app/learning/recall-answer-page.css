@@ -1,42 +1,42 @@
-.mastery-answer-page {
+.recall-answer-page {
   width: min(100%, 820px);
   margin: 0 auto;
   padding: 8px 0 32px;
   overflow-wrap: anywhere;
 }
-.mastery-answer-page header {
+.recall-answer-page header {
   margin-bottom: 28px;
 }
-.mastery-answer-page h2 {
+.recall-answer-page h2 {
   margin: 20px 0 12px;
   font-size: 26px;
 }
-.mastery-answer-page h2:focus {
+.recall-answer-page h2:focus {
   outline: none;
 }
-.mastery-answer-page p {
+.recall-answer-page p {
   color: var(--text-secondary, #66736b);
   line-height: 1.7;
 }
-.mastery-answer-page article {
+.recall-answer-page article {
   margin: 24px 0;
 }
-.mastery-answer-page label {
+.recall-answer-page label {
   display: block;
 }
-.mastery-question-number {
+.recall-question-number {
   display: block;
   margin-bottom: 10px;
   color: #58755f;
   font-size: 13px;
 }
-.mastery-question-text {
+.recall-question-text {
   display: block;
   white-space: pre-wrap;
   line-height: 1.8;
   font-weight: 500;
 }
-.mastery-answer-page textarea {
+.recall-answer-page textarea {
   display: block;
   width: 100%;
   min-height: 160px;
@@ -50,54 +50,54 @@
   font: inherit;
   line-height: 1.8;
 }
-.mastery-answer-page textarea:focus {
+.recall-answer-page textarea:focus {
   outline: 2px solid #6e9475;
   outline-offset: 2px;
 }
-.mastery-answer-page button {
+.recall-answer-page button {
   min-height: 44px;
   border: 1px solid #cbd8ce;
   border-radius: 9px;
   padding: 10px 16px;
   cursor: pointer;
 }
-.mastery-answer-page button:disabled {
+.recall-answer-page button:disabled {
   opacity: 0.5;
   cursor: default;
 }
-.mastery-answer-page footer {
+.recall-answer-page footer {
   margin-top: 28px;
   padding-top: 20px;
   border-top: 1px solid #dce5dd;
 }
-.mastery-answer-page footer button {
+.recall-answer-page footer button {
   background: #315a45;
   color: #fff;
   margin: 0 10px 10px 0;
 }
-.practice-workspace:has(.mastery-answer-page) .page-heading,
-.stage2-workspace:has(.mastery-answer-page) > .practice-material-picker,
-.stage2-workspace:has(.mastery-answer-page) > [aria-label="补充回忆题"] {
+.practice-workspace:has(.recall-answer-page) .page-heading,
+.stage2-workspace:has(.recall-answer-page) > .practice-material-picker,
+.stage2-workspace:has(.recall-answer-page) > [aria-label="补充回忆题"] {
   display: none;
 }
 @media (max-width: 480px) {
-  .mastery-answer-page textarea {
+  .recall-answer-page textarea {
     min-height: 180px;
     padding: 12px;
   }
-  .mastery-answer-page footer button {
+  .recall-answer-page footer button {
     width: 100%;
     margin-right: 0;
   }
 }
 
-.mastery-question-save-state {
+.recall-question-save-state {
   display: block;
   margin-top: 8px;
   color: var(--text-secondary, #66736b);
   font-size: 13px;
 }
-.mastery-answer-page footer a {
+.recall-answer-page footer a {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
@@ -107,32 +107,32 @@
   color: #315a45;
   background: var(--surface, #fff);
 }
-.mastery-feedback {
+.recall-feedback {
   scroll-margin-top: 20px;
   padding-top: 20px;
 }
 
-.mastery-question-nav {
+.recall-question-nav {
   margin-bottom: 28px;
   padding: 16px;
   border: 1px solid #cbd8ce;
   border-radius: 12px;
 }
-.mastery-question-nav h3 {
+.recall-question-nav h3 {
   margin: 0;
   font-size: 16px;
 }
-.mastery-question-nav p {
+.recall-question-nav p {
   margin: 8px 0 12px;
   font-size: 13px;
 }
-.mastery-question-links {
+.recall-question-links {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(48px, 1fr));
   gap: 8px;
   margin-bottom: 12px;
 }
-.mastery-question-links button {
+.recall-question-links button {
   display: flex;
   justify-content: center;
   align-items: center;
@@ -142,12 +142,12 @@
   color: inherit;
   background: var(--surface, #fff);
 }
-.mastery-question-number {
+.recall-question-number {
   scroll-margin-top: 20px;
   font-weight: 500;
 }
-.mastery-question-number:focus-visible,
-.mastery-question-nav button:focus-visible {
+.recall-question-number:focus-visible,
+.recall-question-nav button:focus-visible {
   outline: 2px solid #315a45;
   outline-offset: 3px;
 }

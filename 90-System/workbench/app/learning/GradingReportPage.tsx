@@ -316,7 +316,7 @@ export function GradingReportPage({
               )}
             {progress.canRetry &&
               onResume &&
-              report?.mode === "mastery" &&
+              report?.mode === "recall" &&
               report.state === "active" &&
               !report.readOnly && (
                 <button type="button" onClick={onResume}>
@@ -349,7 +349,7 @@ export function GradingReportPage({
             <>
               <p className="report-meta">
                 共 {report.questions.length} 题 ·{" "}
-                {report.mode === "drill" ? "精细追问" : "掌握检测"} ·{" "}
+                {report.mode === "drill" ? "精细追问" : "回忆练习"} ·{" "}
                 {new Date(report.updatedAt).toLocaleString("zh-CN", {
                   timeZone: "Asia/Shanghai",
                   hour12: false,

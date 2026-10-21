@@ -11,11 +11,10 @@ import {
   archiveBlockedByGrade,
   learningArchiveBlockedMessage,
   type LearningSession,
-  type Mastery,
 } from "../../lib/learning/domain";
 import type { FollowupBasis } from "../../lib/learning/followup-context";
 import { allQuestionsAnswered } from "../../lib/learning/completion";
-import { MasteryAnswerPage } from "./MasteryAnswerPage";
+import { RecallAnswerPage } from "./RecallAnswerPage";
 import { LearningProgressStatus } from "./LearningProgressStatus";
 import type { RecallMode } from "../../lib/workbench-types";
 import { LeavePromptCoordinator } from "../../lib/leave-prompt.mjs";
@@ -44,6 +43,7 @@ import {
   type GradingReportCache,
 } from "../../lib/learning/report";
 import "./learning-records.css";
+import { learningHistoryStatusLabels } from "../../lib/learning/history-status";
 
 type Props = {
   principal: TrustedPrincipal;
@@ -70,7 +70,6 @@ type LearningScope = {
   client: ReturnType<typeof createLearningClient>;
   queue: LearningMutationQueue;
   historyRead: number;
-  masteryRead: number;
 };
 export function PrivateLearningPanel(props: Props) {
   if (
@@ -196,7 +195,6 @@ function BoundPrivateLearningPanel({
   );
   const [questionId, setQuestionId] = useState("");
   const [answer, setAnswer] = useState("");
-  const [mastery, setMastery] = useState<(Mastery | null)[]>([]);
   const [busy, setBusy] = useState(false);
   const [writing, setWriting] = useState(false);
   const [pending, setPending] = useState(false);
@@ -204,7 +202,6 @@ function BoundPrivateLearningPanel({
   const [conflict, setConflict] = useState(false);
   const [error, setError] = useState("");
   const [historyError, setHistoryError] = useState("");
-  const [masteryError, setMasteryError] = useState("");
   const [notice, setNotice] = useState("");
   const [remaining, setRemaining] = useState<PracticeRemaining | null>(null);
   const temporaryQuota = useTemporaryLearningQuota(
@@ -248,7 +245,6 @@ function BoundPrivateLearningPanel({
       client,
       queue: new LearningMutationQueue(client),
       historyRead: 0,
-      masteryRead: 0,
     };
     scopeRef.current = scope;
     return () => {
@@ -359,10 +355,8 @@ function BoundPrivateLearningPanel({
   };
   const invalidateReads = (scope: LearningScope) => {
     scope.historyRead++;
-    scope.masteryRead++;
     setHistoryState("idle");
     setHistoryError("");
-    setMasteryError("");
   };
   const showSession = (
     value: LearningSession,
@@ -370,7 +364,6 @@ function BoundPrivateLearningPanel({
     preserveDraft = false,
   ) => {
     if (scope.controller.signal.aborted || scopeRef.current !== scope) return;
-    const masteryRead = ++scope.masteryRead;
     setSession(value);
     setQuestionId((previous) =>
       value.source.questions.some((q) => q.questionId === previous)
@@ -378,27 +371,6 @@ function BoundPrivateLearningPanel({
         : (value.source.questions[0]?.questionId ?? ""),
     );
     if (!preserveDraft) setAnswer("");
-    setMastery([]);
-    setMasteryError("");
-    if (
-      presentation === "history" ||
-      value.mode === "drill" ||
-      presentation === "practice"
-    )
-      return;
-    const current = () =>
-      !scope.controller.signal.aborted &&
-      scopeRef.current === scope &&
-      masteryRead === scope.masteryRead;
-    void scope.client.mastery(value.source.selection).then(
-      (items) => {
-        if (current()) setMastery(items);
-      },
-      () => {
-        if (current())
-          setMasteryError("作答记录已读取，掌握情况暂未读取完成。");
-      },
-    );
   };
   // Completion makes the report entry visible without replacing the editor or
   // submitting another grade. Reads are serialized, bounded and paused offscreen.
@@ -748,7 +720,6 @@ function BoundPrivateLearningPanel({
   const latestAnswer = session?.answers
     .filter((a) => a.questionId === questionId)
     .at(-1);
-  const currentMastery = mastery.find((m) => m?.questionId === questionId);
   const grading =
     session?.job &&
     ["queued", "running", "validated"].includes(session.job.state);
@@ -796,7 +767,7 @@ function BoundPrivateLearningPanel({
     session.mode !== "drill"
   ) {
     return (
-      <MasteryAnswerPage
+      <RecallAnswerPage
         key={session.sessionId}
         session={session}
         initialShowFeedback={historyFeedbackSessionId === session.sessionId}
@@ -890,7 +861,7 @@ function BoundPrivateLearningPanel({
       <p>
         {historyOnly
           ? "回看已保存的原答、补答和反馈；继续作答请前往练习页。"
-          : "作答、评分和掌握情况保存到本人网站账号。"}
+          : "作答和批改结果保存到本人网站账号。"}
       </p>
       <p>
         上传内容会交给 DeepSeek 识别；内测期间管理员可以查看你的作答，用于改进
@@ -916,7 +887,6 @@ function BoundPrivateLearningPanel({
       )}
       {error && <p role="alert">{error}</p>}
       {historyError && <p role="alert">{historyError}</p>}
-      {masteryError && <p role="alert">{masteryError}</p>}
       {notice && <p role="status">{notice}</p>}
       <LearningProgressStatus
         session={session}
@@ -1085,7 +1055,7 @@ function BoundPrivateLearningPanel({
               return;
             setHistoryCard(null);
             if (onContinue)
-              onContinue(session.sessionId, session.mode || "mastery");
+              onContinue(session.sessionId, session.mode || "recall");
             else {
               setFocused(true);
               onSessionOpen?.(session.sessionId);
@@ -1106,46 +1076,79 @@ function BoundPrivateLearningPanel({
         />
       )}
       <div aria-label="本人练习历史" className="learning-history">
-        <h4>
-          {presentation === "practice" ? "最近保存的练习" : "已保存的练习"}
-        </h4>
-        <button
-          type="button"
-          disabled={locked}
-          onClick={() => void reloadHistory()}
-        >
-          刷新练习列表
-        </button>
-        {presentation !== "practice" && (
-          <label>
-            <input
-              type="checkbox"
-              checked={showDeleted}
-              onChange={(event) => setShowDeleted(event.target.checked)}
-            />{" "}
-            显示已删除练习
-          </label>
-        )}
+        <div className="learning-history-toolbar">
+          <div>
+            <h4>
+              {presentation === "practice" ? "最近保存的作答" : "已保存的作答"}
+            </h4>
+            <p className="learning-history-note">
+              按最近更新排序 · 时间均为北京时间
+            </p>
+          </div>
+          <div className="learning-history-controls">
+            {presentation !== "practice" && (
+              <label>
+                <input
+                  type="checkbox"
+                  checked={showDeleted}
+                  onChange={(event) => setShowDeleted(event.target.checked)}
+                />{" "}
+                显示已删除记录
+              </label>
+            )}
+            <button
+              type="button"
+              disabled={locked}
+              onClick={() => void reloadHistory()}
+            >
+              刷新练习列表
+            </button>
+          </div>
+        </div>
         {historyState === "loading" && <p role="status">正在读取练习列表…</p>}
         {historyState === "idle" && visibleHistory.length === 0 && (
           <p>练习列表尚未读取完整，可刷新查看已保存记录。</p>
         )}
         {visibleHistory.length === 0 ? (
           historyState === "ready" ? (
-            <p>暂无练习记录。</p>
+            <p className="learning-history-empty">暂无练习记录。</p>
           ) : null
         ) : (
           <ul>
-            {visibleHistory.map((entry, index) => (
-              <li key={entry.sessionId}>
-                <p>
-                  <strong>
-                    {entry.summary?.materialTitle ?? "资料名称未提供"}
-                  </strong>
-                  {" · "}
-                  {entry.summary
-                    ? `已答 ${entry.summary.answeredQuestions}/${entry.summary.totalQuestions} 题`
-                    : "作答进度暂不可用"}
+            {visibleHistory.map((entry) => (
+              <li key={entry.sessionId} className="learning-history-card">
+                <div className="learning-history-card-heading">
+                  <h5>{entry.summary?.materialTitle ?? "资料名称未提供"}</h5>
+                  <span
+                    className="learning-history-status"
+                    data-status={entry.summary?.status}
+                  >
+                    {entry.summary?.status
+                      ? learningHistoryStatusLabels[entry.summary.status]
+                      : "状态待核对"}
+                  </span>
+                </div>
+                <p className="learning-history-meta">
+                  <span>
+                    {entry.mode === "drill"
+                      ? "针对性补练"
+                      : entry.mode === "recall"
+                        ? "回忆作答"
+                        : "作答记录"}
+                  </span>
+                  <span>
+                    {entry.summary
+                      ? `已答 ${entry.summary.answeredQuestions}/${entry.summary.totalQuestions} 题`
+                      : "作答进度暂不可用"}
+                  </span>
+                  <time dateTime={entry.updatedAt}>
+                    更新于{" "}
+                    {new Date(entry.updatedAt).toLocaleString("zh-CN", {
+                      timeZone: "Asia/Shanghai",
+                      hour12: false,
+                    })}
+                  </time>
+                  {entry.state === "archived" && <span>已删除</span>}
                 </p>
                 {entry.summary && !entry.summary.sourceAvailable && (
                   <p>原资料暂不可用，请核对资料状态后刷新。</p>
@@ -1154,6 +1157,7 @@ function BoundPrivateLearningPanel({
                   <p>资料资格已变化，此练习只读。</p>
                 )}
                 <button
+                  className="learning-history-open"
                   type="button"
                   disabled={locked || entry.summary?.sourceAvailable === false}
                   onClick={(event) => {
@@ -1168,18 +1172,20 @@ function BoundPrivateLearningPanel({
                 >
                   {entry.summary?.hasFeedback
                     ? "查看批改报告"
-                    : entry.state === "active" &&
+                    : entry.summary?.status === "awaiting_answers" &&
+                        entry.state === "active" &&
                         !entry.summary?.readOnly &&
                         entry.mode !== "drill"
                       ? "继续作答"
-                      : "查看记录"}
-                  {" · "}
-                  {entry.mode === "drill" ? "追问" : "练习"} {index + 1} ·{" "}
-                  {new Date(entry.updatedAt).toLocaleString("zh-CN", {
-                    timeZone: "Asia/Shanghai",
-                    hour12: false,
-                  })}{" "}
-                  北京时间 · {entry.state === "archived" ? "已归档" : "进行中"}
+                      : [
+                            "queued",
+                            "grading",
+                            "failed",
+                            "unknown",
+                            "cancelled",
+                          ].includes(entry.summary?.status ?? "")
+                        ? "查看批改状态"
+                        : "查看作答记录"}
                 </button>
               </li>
             ))}
@@ -1197,7 +1203,7 @@ function BoundPrivateLearningPanel({
           className="learning-current"
         >
           <p>
-            {session.mode === "drill" ? "精细追问 · " : "掌握检测 · "}
+            {session.mode === "drill" ? "精细追问 · " : "回忆练习 · "}
             {session.state === "archived"
               ? "此练习已归档，可在保留期内恢复。"
               : historyOnly
@@ -1312,7 +1318,7 @@ function BoundPrivateLearningPanel({
                   type="button"
                   disabled={locked || session.readOnly}
                   onClick={() =>
-                    onContinue(session.sessionId, session.mode || "mastery")
+                    onContinue(session.sessionId, session.mode || "recall")
                   }
                 >
                   去练习页继续
@@ -1341,12 +1347,6 @@ function BoundPrivateLearningPanel({
                 )}
               </div>
             )
-          )}
-          {!historyOnly && currentMastery && (
-            <p>
-              掌握情况：{currentMastery.mastery}。下次练习提示：
-              <StudyText>{currentMastery.nextPrompt}</StudyText>
-            </p>
           )}
           {session.readOnly && (
             <p role="status">

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { LearningHistoryStatus } from "./history-status";
 import { uuid, sha256, sourceUnitSchema } from "../stage2-contracts";
 import type { InitialQuestionSet, TrustedPrincipal } from "../stage2-contracts";
 
@@ -117,7 +118,7 @@ export const openSchema = z
   .object({
     operationId: uuid,
     source: selectionSchema,
-    mode: z.enum(["mastery", "drill"]).optional(),
+    mode: z.enum(["recall", "drill"]).optional(),
     basis: guidedBasisSchema.optional(),
   })
   .strict()
@@ -220,7 +221,7 @@ export type GradeJob = {
   validatedGrade?: ValidatedGrade;
   delivery?: "not_sent" | "possibly_sent" | "returned";
 };
-// validated is durable model output awaiting atomic answer/mastery projection;
+// validated is durable model output awaiting atomic answer projection;
 // it becomes complete only after that projection commits. A cancelled job can
 // still have uncertain delivery, so its state alone cannot permit archiving.
 export function archiveBlockedByGrade(
@@ -239,7 +240,7 @@ export type LearningSession = {
   sessionId: string;
   revision: string;
   source: VerifiedSource;
-  mode?: "mastery" | "drill";
+  mode?: "recall" | "drill";
   guided?: GuidedContext;
   answers: Answer[];
   job: GradeJob | null;
@@ -250,22 +251,6 @@ export type LearningSession = {
   retentionUntil: string | null;
   // Response-only: historical verified content remains readable after an epoch change.
   readOnly?: boolean;
-};
-export type Mastery = {
-  ownerId: string;
-  key: string;
-  revision: string;
-  materialVersionId: string;
-  setId: string;
-  questionId: string;
-  mastery: "未掌握" | "模糊" | "掌握";
-  streak: number;
-  errors: number;
-  last: string;
-  next: string;
-  nextPrompt: string;
-  sessionId: string;
-  answerId: string;
 };
 export type Receipt = {
   status: "saved";
@@ -295,7 +280,6 @@ export type CommitPlan = {
   requestHash: string;
   expectedRevision: string | null;
   session: LearningSession;
-  mastery: readonly { expectedRevision: string | null; value: Mastery }[];
   checks: readonly SqlCheck[];
 };
 export type LearningHistoryEntry = Pick<
@@ -303,6 +287,7 @@ export type LearningHistoryEntry = Pick<
   "sessionId" | "revision" | "state" | "createdAt" | "updatedAt" | "mode"
 >;
 export type LearningHistorySummary = {
+  status?: LearningHistoryStatus;
   materialVersionId: string;
   materialTitle: string | null;
   answeredQuestions: number;
@@ -314,6 +299,7 @@ export type LearningHistorySummary = {
 // Internal projection: source evidence stays on the server; no answer body is
 // needed by the service to enrich the public recovery list.
 export type LearningHistorySnapshot = {
+  status?: LearningHistoryStatus;
   entry: LearningHistoryEntry;
   source: VerifiedSource;
   answeredQuestions: number;
@@ -335,11 +321,6 @@ export interface LearningRepository {
     ownerId: string,
     limit: number,
   ): Promise<readonly LearningHistorySnapshot[]>;
-  mastery(ownerId: string, key: string): Promise<Mastery | null>;
-  masteryBatch?(
-    ownerId: string,
-    keys: readonly string[],
-  ): Promise<(Mastery | null)[]>;
   operation(
     ownerId: string,
     route: string,

@@ -92,7 +92,7 @@ export async function withLearningTiming(
   options: { now?: () => number; log?: (value: Observation) => void } = {},
 ): Promise<Response> {
   const route =
-    /^\/api\/local\/v2\/learning\/(open|answer|grade|cancel|archive|restore|session|history|followups|mastery)$/.exec(
+    /^\/api\/local\/v2\/learning\/(open|answer|grade|cancel|archive|restore|session|history|followups)$/.exec(
       pathname,
     )?.[1];
   if (

@@ -60,6 +60,7 @@ const { outputFiles } = await build({
   bundle: true,
   write: false,
   platform: "browser",
+  external: ["node:async_hooks"],
   format: "esm",
 });
 

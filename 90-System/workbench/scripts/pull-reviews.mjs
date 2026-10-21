@@ -1,3 +1,7 @@
+import {
+  projectSession,
+  projectReview,
+} from "../lib/learning/retired-projection.mjs";
 // 拉取云端已批改、尚未写入学习目录的回忆练习，供学习助手按 UNNC-Year1/AGENTS.md 入账。
 //   node scripts/pull-reviews.mjs                         列出待入账轮次，保存到 .sites-runtime/cloud/reviews/
 //   node scripts/pull-reviews.mjs --tasks                 列出待写入 Notion 的网页勾选，保存到 .sites-runtime/cloud/tasks/pending.json
@@ -60,7 +64,7 @@ function d1(sql) {
     throw new Error("D1 查询失败：" + (r.stderr || r.stdout).slice(0, 500));
   return JSON.parse(r.stdout)[0].results;
 }
-// 更正文件：{"id":"<练习ID>","items":{"<题号>":{"verdict":"部分正确","coreError":false,"substantive":false,"mastery":"模糊","streak":0,"next":"YYYY-MM-DD","nextStem":"……","correctionNote":"学习助手复核更正：……"}}}
+// 更正文件：{"id":"<练习ID>","items":{"<题号>":{"verdict":"部分正确","coreError":false,"substantive":false,"recall":"模糊","streak":0,"next":"YYYY-MM-DD","nextStem":"……","correctionNote":"学习助手复核更正：……"}}}
 const apply = process.argv.indexOf("--apply");
 if (apply > 0) {
   const c = JSON.parse(fs.readFileSync(process.argv[apply + 1] || "", "utf8"));
@@ -152,14 +156,14 @@ for (const row of rows) {
     row.owner === "personal"
       ? "admin（S-030 前的历史 personal 记录）"
       : "admin";
-  const session = JSON.parse(row.payload),
-    { items } = JSON.parse(row.result);
+  const session = projectSession(JSON.parse(row.payload)),
+    { items } = projectReview(JSON.parse(row.result));
   const body = items
     .map((i) =>
       i.verdict
         ? [
             `## ${i.id} · ${i.verdict}`,
-            `- 模式：${session.mode === "drill" ? "精细追问" : session.mode === "mastery" ? "掌握检测" : "旧版练习"}`,
+            `- 模式：${session.mode === "drill" ? "精细追问" : session.mode === "recall" ? "回忆练习" : "旧版练习"}`,
             ...(i.originalQuestion
               ? [`- 对应原题：${i.originalQuestion}`]
               : []),
@@ -168,7 +172,6 @@ for (const row of rows) {
             `- 缺漏：${i.gaps || "无"}；误解：${i.misconceptions || "无"}`,
             `- 正确要点：${i.keyPoints.join("；")}`,
             `- 知识点：${i.knowledgePoint}；实质性错误：${i.substantive ? "是" : "否"}；核心错误：${i.coreError ? "是" : "否"}`,
-            `- 题目掌握度：${i.masteryBefore || "未作答"} → ${i.mastery}；连续正确 ${i.streak}；最近复习 ${i.last}；下次复习 ${i.next}`,
             i.guidedPractice
               ? "- 引导补练：仅追加原答与补答，不更新 tracker、修订题干、复习日期或错误次数。"
               : `- 下次题干（写入 revision 修订行）：${i.nextStem || "（未生成，按规则自行修订）"}`,
@@ -177,7 +180,7 @@ for (const row of rows) {
         : `## ${i.id} · ${i.state === "skipped" ? "跳过" : "未回答"}\n- 保持原状态和到期日。`,
     )
     .join("\n\n");
-  const md = `# 网页批改待入账 · ${session.label}\n\n练习 ID：${row.id}\n账号归属：${owner}\n作答完成：${row.updated_at}；批改：${row.graded_at}（${row.model}）\n${session.drillFlow === "guided-v1" ? "本轮为引导补练，只追加补练原文和诊断；不更新 tracker、题干、独立掌握度、复习日期或错误次数。\n" : ""}入账完成后运行：node scripts/pull-reviews.mjs --mark-imported ${row.id}\n\n${body}\n`;
+  const md = `# 网页批改待入账 · ${session.label}\n\n练习 ID：${row.id}\n账号归属：${owner}\n作答完成：${row.updated_at}；批改：${row.graded_at}（${row.model}）\n${session.drillFlow === "guided-v1" ? "本轮为引导补练，只追加补练原文和诊断；不更新 tracker、题干、复习日期或错误次数。\n" : ""}入账完成后运行：node scripts/pull-reviews.mjs --mark-imported ${row.id}\n\n${body}\n`;
   fs.writeFileSync(
     path.join(dir, row.id + ".json"),
     JSON.stringify(

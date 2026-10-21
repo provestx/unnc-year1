@@ -52,7 +52,7 @@ const parent = {
   ownerId: owner,
   sessionId: parentId,
   revision: randomUUID(),
-  mode: "mastery",
+  mode: "recall",
   source: { selection, questions, fingerprint: "b".repeat(64) },
   answers: answers.map((answerId, index) => ({
     answerId,
@@ -112,7 +112,7 @@ fs.writeFileSync(
   `
 import { useState } from 'react'; import { createRoot } from 'react-dom/client';
 import { GradingReportPage } from ${JSON.stringify(path.join(app, "app/learning/GradingReportPage.tsx"))};
-import { MasteryAnswerPage } from ${JSON.stringify(path.join(app, "app/learning/MasteryAnswerPage.tsx"))};
+import { RecallAnswerPage } from ${JSON.stringify(path.join(app, "app/learning/RecallAnswerPage.tsx"))};
 import { PrivateLearningPanel } from ${JSON.stringify(path.join(app, "app/learning/PrivateLearningPanel.tsx"))};
 import { NativeFollowupPanel } from ${JSON.stringify(path.join(app, "app/learning/NativeFollowupPanel.tsx"))};
 import { readLocation, locationHref } from ${JSON.stringify(path.join(app, "lib/workbench-state.mjs"))};
@@ -124,13 +124,13 @@ window.__revalidateCache=()=>revalidateResultQueries(${JSON.stringify(owner)}, [
 const principal=${JSON.stringify(principal)}, parent=${JSON.stringify(parent)};
 function App(){
   const [route,setRoute]=useState(()=>{const next=readLocation(location.search, location.pathname);if(next.view==='practice')history.replaceState(null,'',locationHref(next));return next;});
-  const [view,setView]=useState(location.pathname==='/history'?'history':location.pathname==='/feedback'?'mastery':location.pathname.startsWith('/practice/reports/')?'report':'drill');
+  const [view,setView]=useState(location.pathname==='/history'?'history':location.pathname==='/feedback'?'recall':location.pathname.startsWith('/practice/reports/')?'report':'drill');
   const update=(next)=>{history.replaceState(null,'',locationHref(next));setRoute(next);};
   const target=(basis)=>{update({...route,view:'practice',mode:'drill',psid:'',pbsid:basis.sessionId,pbaid:basis.answerId,pbinvalid:false});setView('drill');};
   const report=(id)=>{update({...route,view:'report',rroute:id});setView('report');};
   window.__target=target;
   return <>
-    <div hidden={view!=='mastery'}><MasteryAnswerPage session={parent} initialShowFeedback locked={false} pending={false} conflict={false} gradeable={false} grading={false} aiEnabled messages={null} onSave={async()=>parent} onGrade={()=>{}} onRefresh={()=>{}} onBack={()=>{}} onDraftChange={()=>{}} onFollowup={target} onViewReport={()=>report(parent.sessionId)}/></div>
+    <div hidden={view!=='recall'}><RecallAnswerPage session={parent} initialShowFeedback locked={false} pending={false} conflict={false} gradeable={false} grading={false} aiEnabled messages={null} onSave={async()=>parent} onGrade={()=>{}} onRefresh={()=>{}} onBack={()=>{}} onDraftChange={()=>{}} onFollowup={target} onViewReport={()=>report(parent.sessionId)}/></div>
     {view==='history'&&<PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='synthetic' presentation='history' onFollowup={target} onViewReport={report}/>}
     {view==='report'&&<GradingReportPage principal={principal} csrfToken='synthetic' sessionId={route.rroute} onBack={()=>setView('history')} onFollowup={target}/>}
     <NativeFollowupPanel principal={principal} csrfToken='synthetic' mode='synthetic' active={view==='drill'} practiceSessionId={route.psid||undefined}
@@ -213,7 +213,7 @@ const server = http.createServer(async (request, response) => {
           sessionId: parentId,
           revision: parent.revision,
           state: "active",
-          mode: "mastery",
+          mode: "recall",
           createdAt: date,
           updatedAt: date,
           summary: {
@@ -702,7 +702,9 @@ for (const entry of ["feedback", "history"])
       { page } = f;
     try {
       if (entry === "history")
-        await page.getByRole("button", { name: /^查看批改报告 ·/ }).click();
+        await page
+          .getByRole("button", { name: "查看批改报告", exact: true })
+          .click();
       else
         await page
           .getByRole("link", { name: "查看批改报告", exact: true })

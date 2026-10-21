@@ -110,9 +110,9 @@ async function seed({ ctx, page }, prefix, extra = false) {
   await login(page);
   const rounds = [];
   for (const label of extra ? ["old", "next", "current"] : ["old", "current"]) {
-    await page.goto(worker.url + "/practice/mastery");
+    await page.goto(worker.url + "/practice/recall");
     await page
-      .getByRole("button", { name: "开始掌握检测", exact: true })
+      .getByRole("button", { name: "开始回忆练习", exact: true })
       .click();
     const value = `Synthetic ${prefix} ${label} saved answer`;
     await answer(page).fill(value);
@@ -487,7 +487,7 @@ try {
           .getByRole("alert")
           .filter({ hasText: timeoutText })
           .waitFor();
-        await nav(page, "掌握检测");
+        await nav(page, "回忆练习");
         await recovered(page, rounds.current.value);
         assert.equal(events.length, 0);
       } finally {
@@ -514,7 +514,7 @@ try {
         assert.equal(new URL(page.url()).pathname, "/courses");
         assert.equal(await answer(page).inputValue(), value);
         assert.equal(await protectedDocument(page), true);
-        await nav(page, "掌握检测");
+        await nav(page, "回忆练习");
         await loading(page).waitFor();
         assert.equal(await answer(page).inputValue(), value);
         await page.clock.runFor(15_001);
@@ -523,7 +523,7 @@ try {
         assert.equal(dialogs.events.length, 1);
         assert.equal(new URL(page.url()).pathname, "/tasks");
         assert.equal(await answer(page).inputValue(), value);
-        await nav(page, "掌握检测");
+        await nav(page, "回忆练习");
         const changed = "Synthetic genuinely changed dirty navigation answer";
         await answer(page).fill(changed);
         await nav(page, "课程与资料");

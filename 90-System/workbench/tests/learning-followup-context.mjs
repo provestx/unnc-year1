@@ -30,7 +30,7 @@ const basis = {
 };
 const parent = () => ({
   sessionId: basis.sessionId,
-  mode: "mastery",
+  mode: "recall",
   source: {
     selection: {
       materialVersionId: "33333333-3333-4333-8333-333333333333",
@@ -112,7 +112,7 @@ test("deep links retain only both valid basis UUIDs and never raw answers or fee
     assert.equal(invalid.pbinvalid, true);
     assert.equal(locationHref(invalid), "/practice/drill?pbinvalid=true");
   }
-  assert.equal(readLocation(query, "/practice/mastery").pbsid, "");
+  assert.equal(readLocation(query, "/practice/recall").pbsid, "");
 });
 
 test("canonical invalid-target marker survives refresh without retaining rejected values", () => {

@@ -451,7 +451,7 @@ try {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            mode: "mastery",
+            mode: "recall",
             label: "Synthetic archive round",
             items: [
               {
@@ -482,7 +482,7 @@ try {
         .waitFor();
       assert.match(
         await page.locator(".history-archive-warning").innerText(),
-        /不回滚掌握度或成绩/,
+        /不回滚成绩/,
       );
       await page.getByRole("button", { name: "确认归档", exact: true }).click();
       await page.waitForFunction(
@@ -599,12 +599,13 @@ try {
     },
   );
   await check(
-    "一次能力读取网络失败不误报升级缺失，重试就绪后恢复；未知版本拒绝写入",
+    "能力读取网络失败不误报升级缺失，重试就绪后恢复；未知版本拒绝写入",
     async () => {
       let failed = true;
       await page.route("**/api/local/history/capabilities?*", async (route) => {
         if (failed) {
-          failed = false;
+          // Keep this failure phase until the explicit retry. A second mount or
+          // revalidation must not silently consume the one-shot failure.
           await route.abort();
         } else {
           const response = await route.fetch();
@@ -629,6 +630,7 @@ try {
       );
       await page.locator(".history-record").first().waitFor();
       assert.equal(await page.locator(".history-record").count(), 1);
+      failed = false;
       await page
         .getByRole("button", { name: "重新检查回收站", exact: true })
         .click();
@@ -899,9 +901,9 @@ try {
         await deniedPage.locator(".page-heading,.task-center-card").count(),
         0,
       );
-      // This is a cryptographically valid old-format token using only this
-      // random local fixture's synthetic key. The matching admin control proves
-      // rejection is the preview policy, rather than an invalid signature.
+      // These correctly signed old-format tokens use only the fixture key.
+      // Native production rejects both old roles; successful native sessions
+      // and owner-isolated task writes are checked immediately above.
       const key = JSON.parse(
           fs.readFileSync(
             path.join(nativeWorker.temp, "wrangler.json"),
@@ -919,19 +921,17 @@ try {
         recovery = await denied.request.get(nativeWorker.url + "/auth/me", {
           headers: { Cookie: "__Host-workbench=" + signed("admin") },
         });
-      assert.equal(recovery.status(), 200);
-      assert.equal((await recovery.json()).account.role, "admin");
+      assert.equal(recovery.status(), 401);
+      assert.equal((await recovery.json()).account, undefined);
       const recoveryData = await denied.request.get(
         nativeWorker.url + "/api/local/data",
-        {
-          headers: { Cookie: "__Host-workbench=" + signed("admin") },
-        },
+        { headers: { Cookie: "__Host-workbench=" + signed("admin") } },
       );
-      assert.equal(recoveryData.status(), 200);
+      assert.equal(recoveryData.status(), 401);
       const recoveryBody = await recoveryData.json();
-      assert.equal(recoveryBody.account.id, "legacy:admin");
-      assert.equal(recoveryBody.recoveryOnly, true);
-      assert.deepEqual(recoveryBody.tasks, []);
+      assert.equal(recoveryBody.account, undefined);
+      assert.equal(recoveryBody.tasks, undefined);
+      assert.equal(recoveryBody.courses, undefined);
       const headers = {
         Cookie: "__Host-workbench=" + signed("preview"),
         Origin: nativeWorker.url,

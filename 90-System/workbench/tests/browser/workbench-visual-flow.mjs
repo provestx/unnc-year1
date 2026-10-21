@@ -260,7 +260,7 @@ try {
   await nav(desktop, "课程与资料", "/courses");
   await desktop.locator(".course-card").first().waitFor();
   await capture(desktop, "desktop-courses");
-  await nav(desktop, "回忆练习", "/practice/mastery");
+  await nav(desktop, "回忆练习", "/practice/recall");
   await desktop.locator(".practice-main").waitFor();
   await capture(desktop, "desktop-practice");
   const mobile390 = await login(390);
@@ -385,7 +385,7 @@ try {
     await check("减少动态效果设置不创建页面动画，路由仍正常切换", async () => {
       const reduced = await login(1280, "reduce");
       await nav(reduced, "课程与资料", "/courses");
-      await nav(reduced, "回忆练习", "/practice/mastery");
+      await nav(reduced, "回忆练习", "/practice/recall");
       await nav(reduced, "任务中心", "/tasks");
       assert.equal(await animationCount(reduced), 0);
       assert.equal(await transitionCount(reduced), 0);
@@ -452,7 +452,7 @@ try {
           const page = width === 390 ? mobile390 : await login(width);
           for (const [name, pathname] of [
             ["课程与资料", "/courses"],
-            ["回忆练习", "/practice/mastery"],
+            ["回忆练习", "/practice/recall"],
             ["任务中心", "/tasks"],
             ["今天", todayPath],
           ]) {

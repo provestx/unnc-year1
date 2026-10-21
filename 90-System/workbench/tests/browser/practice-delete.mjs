@@ -54,8 +54,8 @@ async function login(page, role = "admin") {
   await page.waitForSelector(".page-heading");
 }
 async function begin(page) {
-  await page.goto(worker.url + "/practice/mastery");
-  await page.getByRole("button", { name: "开始掌握检测", exact: true }).click();
+  await page.goto(worker.url + "/practice/recall");
+  await page.getByRole("button", { name: "开始回忆练习", exact: true }).click();
 }
 async function finish(page, ctx, answer = "Synthetic answer for deletion") {
   await begin(page);
@@ -84,7 +84,7 @@ async function finish(page, ctx, answer = "Synthetic answer for deletion") {
   await page.getByLabel("我的回答").fill(answer);
   await page.getByRole("button", { name: "结束本轮", exact: true }).click();
   await page
-    .getByRole("heading", { name: "掌握检测批改结果", exact: true })
+    .getByRole("heading", { name: "回忆练习批改结果", exact: true })
     .waitFor();
   const d = await (
     await ctx.request.get(worker.url + "/api/local/data")
@@ -108,11 +108,11 @@ async function detail(ctx, id) {
 }
 async function backToPractice(page) {
   await page
-    .getByRole("link", { name: "掌握检测", exact: true })
+    .getByRole("link", { name: "回忆练习", exact: true })
     .first()
     .click();
   await page
-    .getByRole("button", { name: "开始掌握检测", exact: true })
+    .getByRole("button", { name: "开始回忆练习", exact: true })
     .waitFor();
 }
 try {
@@ -129,7 +129,7 @@ try {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              mode: "mastery",
+              mode: "recall",
               label: "Synthetic return " + n,
               items: [
                 {
@@ -147,7 +147,7 @@ try {
         }
         return ids;
       });
-      let mode = "mastery";
+      let mode = "recall";
       await page.route("**/api/local/history/session?*", async (route) => {
         const response = await route.fetch(),
           body = await response.json();
@@ -168,7 +168,7 @@ try {
           writes.push(r.url());
       });
       for (const [value, title] of [
-        ["mastery", "掌握检测批改结果"],
+        ["recall", "回忆练习批改结果"],
         ["drill", "精细追问批改结果"],
         [undefined, "旧版练习批改结果"],
       ]) {
@@ -200,9 +200,9 @@ try {
         await page.reload();
         await page.locator(".history-record").first().waitFor();
         assert.equal(await page.locator(".history-dialog").count(), 0);
-        await page.getByRole("link", { name: "掌握检测", exact: true }).click();
+        await page.getByRole("link", { name: "回忆练习", exact: true }).click();
         await page
-          .getByRole("button", { name: "开始掌握检测", exact: true })
+          .getByRole("button", { name: "开始回忆练习", exact: true })
           .waitFor();
         assert.equal(await page.locator(".finished-heading").count(), 0);
         await page.goBack();
@@ -210,7 +210,7 @@ try {
         assert.equal(await page.locator(".history-dialog").count(), 0);
         await page.goForward();
         await page
-          .getByRole("button", { name: "开始掌握检测", exact: true })
+          .getByRole("button", { name: "开始回忆练习", exact: true })
           .waitFor();
       }
       assert.deepEqual(writes, []);
@@ -256,7 +256,7 @@ try {
       );
       await page.getByRole("button", { name: "取消", exact: true }).click();
       await page
-        .getByRole("heading", { name: "掌握检测批改结果", exact: true })
+        .getByRole("heading", { name: "回忆练习批改结果", exact: true })
         .waitFor();
       assert.equal((await detail(ctx, id)).archivedAt, null);
     },
@@ -277,13 +277,13 @@ try {
       assert.equal(await page.getByLabel("我的回答").count(), 0);
       assert.equal(
         await page
-          .getByRole("heading", { name: "掌握检测批改结果", exact: true })
+          .getByRole("heading", { name: "回忆练习批改结果", exact: true })
           .count(),
         0,
       );
       await page.reload();
       await page
-        .getByRole("button", { name: "开始掌握检测", exact: true })
+        .getByRole("button", { name: "开始回忆练习", exact: true })
         .waitFor();
       assert.equal(await page.getByLabel("我的回答").count(), 0);
       const me = await (await ctx.request.get(worker.url + "/auth/me")).json();
@@ -325,7 +325,7 @@ try {
         .waitFor();
       assert.equal(
         await page.locator(".practice-main .finished-heading h2").innerText(),
-        "掌握检测批改结果",
+        "回忆练习批改结果",
       );
       await page
         .getByRole("button", { name: "重试确认删除", exact: true })
@@ -486,7 +486,7 @@ try {
         )
           writes.push(new URL(r.url()).pathname);
       });
-      await page.goto(nativeWorker.url + "/practice/mastery");
+      await page.goto(nativeWorker.url + "/practice/recall");
       await page.waitForURL((url) => url.pathname === "/auth/login");
       assert.equal(
         await page.locator(".practice-main,.private-learning-panel").count(),

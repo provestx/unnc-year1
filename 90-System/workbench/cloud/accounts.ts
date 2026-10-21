@@ -1,3 +1,4 @@
+import { projectSnapshot } from "../lib/learning/retired-projection.mjs";
 import { isAppPage, STATIC_FILES } from "../lib/app-routes.mjs";
 import { hexToBytes } from "@noble/hashes/utils.js";
 import { timingSafeEqual } from "node:crypto";
@@ -1339,7 +1340,7 @@ export async function userRequest(
         .bind(identity.id)
         .first<{ payload: string }>();
       if (!row) throw new Error("missing");
-      const own = JSON.parse(row.payload) as Data;
+      const own = projectSnapshot(JSON.parse(row.payload)) as Data;
       if (
         !Array.isArray(own.courses) ||
         !Array.isArray(own.questions) ||

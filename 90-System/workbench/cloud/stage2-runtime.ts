@@ -1,3 +1,4 @@
+import { projectSnapshot } from "../lib/learning/retired-projection.mjs";
 import {
   bindLegacyOwnerBridge,
   type LegacyOwnerBridge,
@@ -267,10 +268,9 @@ export function createStage2Runtime(
             files: [],
             questions: 0,
             due: 0,
-            mastery: {},
           });
       }
-      return own;
+      return projectSnapshot(own);
     });
   const access = createStage2AccessAssembly(env, {
     ...options,

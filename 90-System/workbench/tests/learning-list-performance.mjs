@@ -159,9 +159,7 @@ function trace(f) {
               "SELECT revision,state FROM material_lifecycle WHERE owner_id=? AND version_id=?",
             )
           ? "lifecycle"
-          : normalized.includes(
-                "FROM private_learning_mastery m JOIN private_learning_sessions s",
-              )
+          : normalized.includes("WITH graded AS")
             ? "candidate"
             : normalized.includes("FROM private_learning_sessions") &&
                 normalized.includes("guided.state")
@@ -169,7 +167,7 @@ function trace(f) {
               : normalized.includes("FROM private_learning_sessions")
                 ? "session"
                 : normalized.includes("FROM private_learning_mastery")
-                  ? "mastery"
+                  ? "recall"
                   : "other";
     const wrap = (statement) =>
       new Proxy(statement, {
@@ -245,7 +243,7 @@ async function formalBasis(f) {
   const service = f.modules.learning;
   let saved = await service.open(f.actor, {
     operationId: crypto.randomUUID(),
-    mode: "mastery",
+    mode: "recall",
     source: f.selection,
   });
   for (const questionId of f.selection.questionIds)
@@ -410,7 +408,6 @@ for (const runtime of ["SQLite", "D1"]) {
       assert.equal(measurement.counts.snapshot, 1);
       assert.equal(measurement.counts.lifecycle, 1);
       assert.equal(measurement.counts.session, 0);
-      assert.equal(measurement.counts.mastery, 0);
       assert.equal(measurement.counts.passed, 0);
     }
     assert.deepEqual(await f.modules.learning.readFollowups(f.other), []);

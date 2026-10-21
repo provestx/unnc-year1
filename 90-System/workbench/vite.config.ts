@@ -92,7 +92,7 @@ export default defineConfig(async ({ command }) => {
         inspectorPort: false,
         config: {
           ...localBindingConfig,
-          // ROUTINE_FIRE：转发云端同步唤起请求的 Durable Object（见 cloud/routine-fire.ts）。
+          // ROUTINE_FIRE：上传识别和练习批改的持久唤醒（见 cloud/routine-fire.ts）。
           ...(cloudBuild
             ? {
                 name: "unncstudy-workbench",

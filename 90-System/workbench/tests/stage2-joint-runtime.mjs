@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { stage2Api } from "./fixtures/stage2-api.mjs";
+import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
 import {
   runtimeFixture,
   ALICE,
@@ -91,6 +92,21 @@ test("actual shared readers require exact committed uploads, reuse existing veri
     api,
     runtime: "D1",
     materialAdapters: adapters,
+    async beforeRuntime({ DB }) {
+      for (const name of [
+        "0009-private-learning.sql",
+        "0010-owner-material-lifecycle.sql",
+      ])
+        for (const sql of stage3SchemaPlan(name).statements)
+          await DB.prepare(sql).run();
+    },
+    extendModules(ports, options, { DB }) {
+      // Exercise the same lifecycle guard enabled by production assembly.
+      return api.createStage2Modules(DB, ports, {
+        ...options,
+        materialLifecycle: true,
+      });
+    },
   });
   const status = await f.upload();
   const response = await f.call(ALICE, "/intake/confirm", {
@@ -163,8 +179,11 @@ test("actual shared readers require exact committed uploads, reuse existing veri
   for (const path of [
     `/materials/clean-page?materialVersionId=${version}&page=1`,
     `/materials/initial-questions?materialVersionId=${version}`,
-  ])
-    assert.equal((await f.call(BOB, path)).status, 403);
+  ]) {
+    const refused = await f.call(BOB, path);
+    assert.equal(refused.status, 403, path);
+    assert.equal((await refused.json()).error.code, "UPLOAD_REQUIRED");
+  }
   const other = await f.upload(BOB);
   const saved = await f.call(BOB, "/intake/confirm", {
     method: "POST",
