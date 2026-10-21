@@ -1,6 +1,7 @@
 // Real local Miniflare D1 transactions; synthetic identities, no remote services.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readOnlyReleaseSmoke } from "../scripts/release-smoke.mjs";
 import { ALICE, OWNER } from "./fixtures/stage2-runtime-fixture.mjs";
 import {
   fixture,
@@ -19,6 +20,91 @@ const registration = {
   studentEmail: "synthetic@example.invalid",
   registrationPassword: "synthetic-registration",
 };
+test("release public GET probes never mint login challenges or mutate the real D1 handler", async (t) => {
+  const f = await fixture(t);
+  const sha = "1".repeat(40);
+  const tables = (
+    await f.DB.prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name",
+    ).all()
+  ).results
+    .map(({ name }) => name)
+    .filter((name) => !name.startsWith("sqlite_") && !name.startsWith("_cf_"));
+  for (const table of [
+    "auth_users",
+    "auth_sessions",
+    "auth_rate_limits",
+    "auth_form_tokens",
+    "task_sync_state",
+  ])
+    assert.ok(tables.includes(table), table);
+  const snapshot = async () =>
+    Object.fromEntries(
+      await Promise.all(
+        tables.map(async (table) => [
+          table,
+          (
+            await f.DB.prepare(
+              `SELECT * FROM "${table.replaceAll('"', '""')}"`,
+            ).all()
+          ).results
+            .map((row) => JSON.stringify(row))
+            .sort(),
+        ]),
+      ),
+    );
+  const prepare = f.DB.prepare.bind(f.DB);
+  for (const maintenance of [true, false]) {
+    await f.setMaintenance(maintenance);
+    const before = await snapshot();
+    // Cross-RPC total_changes() also advances for isolated SELECT controls in
+    // Miniflare (transaction/bookmark work is outside D1's per-query sample).
+    // Assert actual SQL and all application rows, not that runtime counter.
+    const statements = [];
+    f.DB.prepare = (sql) => {
+      statements.push(sql);
+      assert.match(
+        sql,
+        /^\s*SELECT\b/i,
+        "GET smoke must never prepare a write statement",
+      );
+      return prepare(sql);
+    };
+    try {
+      const routes = [];
+      const result = await readOnlyReleaseSmoke({
+        expectedCommit: sha,
+        maintenance,
+        origin: "https://workbench.invalid",
+        request: async (url, init) => {
+          assert.equal(init.method, "GET");
+          assert.equal(init.headers.Cookie, undefined);
+          const path = new URL(url).pathname;
+          routes.push(path);
+          // The worker returns public build metadata before entering the DB
+          // handler. All stateful routes below use the real configured D1 code.
+          if (path === "/api/public/app-version")
+            return Response.json({ commit: sha });
+          return f.call(path);
+        },
+      });
+      assert.equal(result.status, "passed");
+      assert.deepEqual(routes, [
+        "/api/public/app-version",
+        "/api/public/maintenance",
+        "/auth/me",
+        "/",
+      ]);
+      assert.ok(statements.length > 0);
+      // Error handlers must not swallow the instrumentation's rejection and
+      // turn an attempted write into an expected maintenance 503.
+      for (const sql of statements) assert.match(sql, /^\s*SELECT\b/i);
+    } finally {
+      f.DB.prepare = prepare;
+    }
+    assert.deepEqual(await snapshot(), before);
+  }
+});
 
 test("ordinary D1 registration failure rolls back every account write without claiming maintenance", async (t) => {
   const f = await fixture(t);

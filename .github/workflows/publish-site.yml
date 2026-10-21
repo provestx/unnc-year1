@@ -3,6 +3,15 @@ name: 发布学习工作台
 on:
   workflow_dispatch:
     inputs:
+      expected_sha:
+        description: "Exact current main SHA to release"
+        type: string
+        required: true
+      reopen_after_verification:
+        description: "Close maintenance only after exact version and read-only smoke pass"
+        type: boolean
+        default: false
+        required: false
       unvalidated_draft409:
         description: "仅固定 draft409 修复 PR：重新构建 main，不运行测试或 AI smoke，等待本人验收"
         type: boolean
@@ -10,11 +19,6 @@ on:
         required: false
       unvalidated_timeout_ui:
         description: "仅已列明固定来源（含PR92–PR94、PR97）：构建 main，免 GitHub CI/smoke，保持完整维护设置"
-        type: boolean
-        default: false
-        required: false
-      ai_smoke:
-        description: "以后发布额外进行一次真实 AI 批改（首次识别与批改自动完成）"
         type: boolean
         default: false
         required: false
@@ -36,6 +40,8 @@ jobs:
       RELEASE_UNVALIDATED_DRAFT409: ${{ inputs.unvalidated_draft409 && 'true' || 'false' }}
       RELEASE_UNVALIDATED_TIMEOUT_UI: ${{ inputs.unvalidated_timeout_ui && 'true' || 'false' }}
       RELEASE_UNVALIDATED_BUILD: ${{ (inputs.unvalidated_draft409 || inputs.unvalidated_timeout_ui) && 'true' || 'false' }}
+      EXPECTED_RELEASE_SHA: ${{ inputs.expected_sha }}
+      RELEASE_REOPEN_AFTER_VERIFICATION: ${{ inputs.reopen_after_verification && 'true' || 'false' }}
     defaults:
       run:
         working-directory: 90-System/workbench
@@ -141,7 +147,6 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           RELEASE_SOURCE_SHA: ${{ steps.ci.outputs.source-sha }}
           RELEASE_SOURCE_TREE: ${{ steps.ci.outputs.tree }}
-          RELEASE_AI_SMOKE: ${{ inputs.ai_smoke && 'true' || 'false' }}
         run: node scripts/release-1-1.mjs
       - name: Enable upload processing schedule only for the exact final release
         id: upload_schedule
@@ -157,15 +162,10 @@ jobs:
           path: ${{ runner.temp }}/upload-processing-schedule/structure.json
           if-no-files-found: ignore
           retention-days: 7
-      - name: Revoke temporary smoke sessions and login, retain audit links
-        if: always() && env.RELEASE_UNVALIDATED_TIMEOUT_UI != 'true' && steps.lease.outcome == 'success' && (steps.release.outcome == 'success' || steps.release.outcome == 'failure' || steps.release.outcome == 'cancelled')
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: node scripts/release-smoke-account.mjs --cleanup
       - name: Keep maintenance enabled if the release command failed or was interrupted
         # Code-only releases preserve maintenance even on failure. A schedule
         # failure fails this job without silently toggling the user's setting.
-        if: always() && env.RELEASE_UNVALIDATED_TIMEOUT_UI != 'true' && (steps.release.outcome == 'failure' || steps.release.outcome == 'cancelled')
+        if: always() && env.RELEASE_UNVALIDATED_TIMEOUT_UI != 'true' && (steps.release.outcome == 'failure' || steps.release.outcome == 'cancelled' || (steps.release.outcome == 'success' && (failure() || cancelled())))
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node scripts/release-maintenance-setting.mjs --close

@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
   verifiedBuild,
+  verifiedMainBuild,
   verifiedMergedMainSource,
   verifiedReleaseSource,
   unvalidatedReleaseMode,
@@ -24,6 +25,247 @@ const source = "1".repeat(40),
   tree = "3".repeat(40),
   repository = "provestx/unnc-year1",
   branch = "codex/1.1-integration";
+function mainValidationFixture(change = (value) => value) {
+  const identity = ordinaryFixture();
+  let mainReads = 0;
+  return async (url) => {
+    const route = url.split(`/repos/${repository}/`)[1];
+    let value;
+    if (route.startsWith("actions/workflows/"))
+      value = {
+        workflow_runs: [
+          {
+            id: 100,
+            head_sha: main,
+            head_branch: "main",
+            path: ".github/workflows/release-targeted-validation.yml",
+            event: "workflow_dispatch",
+            status: "completed",
+            conclusion: "success",
+          },
+        ],
+      };
+    else if (route.includes("/jobs?"))
+      value = {
+        jobs: [{ name: "targeted_validation", conclusion: "success" }],
+      };
+    else if (route.includes("/artifacts?"))
+      value = {
+        artifacts: [
+          { id: 200, name: `workbench-build-${main}`, expired: false },
+        ],
+      };
+    else value = await (await identity(url)).json();
+    if (route === "git/ref/heads/main") mainReads++;
+    return Response.json(change(value, route, mainReads));
+  };
+}
+test("ordinary merged PR requires exact-main manual release CI and its original build", async () => {
+  const options = { sha: main, repository, request: mainValidationFixture() };
+  const expected = {
+    sha: main,
+    mainSha: main,
+    tree,
+    runId: 100,
+    artifactId: 200,
+    validationScope: "targeted-main",
+    fullRegression: false,
+  };
+  assert.deepEqual(await verifiedMainBuild(options), expected);
+  assert.deepEqual(
+    await verifiedBuild({ ...options, request: mainValidationFixture() }),
+    expected,
+  );
+});
+test("release CLI refuses a stale expected SHA or unvalidated reopening before any API read", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-release-input-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  for (const extra of [
+    { EXPECTED_RELEASE_SHA: "bad" },
+    { EXPECTED_RELEASE_SHA: source },
+    {
+      EXPECTED_RELEASE_SHA: main,
+      RELEASE_REOPEN_AFTER_VERIFICATION: "true",
+      RELEASE_UNVALIDATED_TIMEOUT_UI: "true",
+    },
+  ]) {
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--import",
+        "data:text/javascript,globalThis.fetch=()=>{throw Error('API_MUST_NOT_BE_CALLED')}",
+        fileURLToPath(
+          new URL("../scripts/release-ci-status.mjs", import.meta.url),
+        ),
+      ],
+      {
+        env: {
+          ...process.env,
+          GITHUB_SHA: main,
+          GITHUB_REPOSITORY: repository,
+          GITHUB_OUTPUT: path.join(root, "out"),
+          RELEASE_UNVALIDATED_DRAFT409: "false",
+          RELEASE_UNVALIDATED_TIMEOUT_UI: "false",
+          ...extra,
+        },
+        encoding: "utf8",
+      },
+    );
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(
+      result.stderr,
+      /Expected release SHA differs|Reopening requires a qualified read-only release/,
+    );
+    assert.doesNotMatch(result.stderr, /API_MUST_NOT_BE_CALLED/);
+    assert.equal(fs.existsSync(path.join(root, "out")), false);
+  }
+});
+test("main qualification rejects diagnostic/PR/wrong-SHA runs, incomplete checks, artifacts and races", async () => {
+  const cases = [
+    [
+      "wrong SHA",
+      (v) => {
+        v.workflow_runs[0].head_sha = source;
+      },
+    ],
+    [
+      "wrong branch",
+      (v) => {
+        v.workflow_runs[0].head_branch = branch;
+      },
+    ],
+    [
+      "diagnostic path",
+      (v) => {
+        v.workflow_runs[0].path = ".github/workflows/diagnostic.yml";
+      },
+    ],
+    [
+      "PR event",
+      (v) => {
+        v.workflow_runs[0].event = "pull_request";
+      },
+    ],
+    [
+      "failed",
+      (v) => {
+        v.workflow_runs[0].conclusion = "failure";
+      },
+    ],
+    [
+      "pending",
+      (v) => {
+        v.workflow_runs[0].status = "in_progress";
+      },
+    ],
+    [
+      "invalid id",
+      (v) => {
+        v.workflow_runs[0].id = 0;
+      },
+    ],
+    [
+      "newer incomplete",
+      (v) => {
+        v.workflow_runs.push({
+          ...v.workflow_runs[0],
+          id: 101,
+          status: "in_progress",
+        });
+      },
+    ],
+    [
+      "no runs",
+      (v) => {
+        v.workflow_runs = [];
+      },
+    ],
+    [
+      "truncated runs",
+      (v) => {
+        v.workflow_runs = Array(100).fill(v.workflow_runs[0]);
+      },
+    ],
+    [
+      "skipped job",
+      (v) => {
+        v.jobs[0].conclusion = "skipped";
+      },
+    ],
+    [
+      "missing job",
+      (v) => {
+        v.jobs = [];
+      },
+    ],
+    [
+      "duplicate job",
+      (v) => {
+        v.jobs.push({ ...v.jobs[0] });
+      },
+    ],
+    [
+      "wrong artifact",
+      (v) => {
+        v.artifacts[0].name = `workbench-build-${source}`;
+      },
+    ],
+    [
+      "expired artifact",
+      (v) => {
+        v.artifacts[0].expired = true;
+      },
+    ],
+    [
+      "duplicate artifact",
+      (v) => {
+        v.artifacts.push({ ...v.artifacts[0] });
+      },
+    ],
+    [
+      "missing artifact",
+      (v) => {
+        v.artifacts = [];
+      },
+    ],
+    [
+      "invalid artifact id",
+      (v) => {
+        v.artifacts[0].id = 0;
+      },
+    ],
+  ];
+  for (const [label, mutate] of cases)
+    await assert.rejects(
+      verifiedMainBuild({
+        sha: main,
+        repository,
+        request: mainValidationFixture((v) => {
+          if (
+            (v.workflow_runs && !/job|artifact/.test(label)) ||
+            (v.jobs && /job/.test(label)) ||
+            (v.artifacts && /artifact/.test(label))
+          )
+            mutate(v);
+          return v;
+        }),
+      }),
+      undefined,
+      label,
+    );
+  await assert.rejects(
+    verifiedMainBuild({
+      sha: main,
+      repository,
+      request: mainValidationFixture((v, route, reads) =>
+        route === "git/ref/heads/main" && reads === 3
+          ? { object: { sha: source } }
+          : v,
+      ),
+    }),
+    /Release branch changed/,
+  );
+});
 function fixture(options = {}) {
   const full = options.validationScope === "full",
     workflow = full
@@ -1001,10 +1243,17 @@ test("source-only success cannot qualify an ordinary PR or a diagnostic run for 
   });
   await assert.rejects(
     verifiedReleaseSource(
-      { sha: main, repository, request: ordinaryFixture() },
+      {
+        sha: main,
+        repository,
+        request: async (url) =>
+          url.includes("/actions/workflows/")
+            ? Response.json({ workflow_runs: [] })
+            : ordinaryFixture()(url),
+      },
       {},
     ),
-    /Main must be the merge/,
+    /no successful exact-scope validation run/,
   );
   await assert.rejects(
     verifiedReleaseSource(

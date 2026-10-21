@@ -10,6 +10,7 @@ import { verifiedBuild } from "../scripts/release-ci-status.mjs";
 import { requireDispatch } from "../scripts/release-backup.mjs";
 import {
   smokeRelease,
+  readOnlyReleaseSmoke,
   smokeAccount,
   prepareSmokeSource,
   smokeSourcePdf,
@@ -30,6 +31,81 @@ import { setReleaseMaintenance } from "../scripts/release-maintenance-setting.mj
 
 const sha = "1".repeat(40);
 const smokeId = "77777777-7777-4777-8777-777777777777";
+test("public smoke only performs unauthenticated GETs and checks closed/reopened boundaries", async () => {
+  for (const maintenance of [true, false]) {
+    const calls = [];
+    const result = await readOnlyReleaseSmoke({
+      expectedCommit: sha,
+      maintenance,
+      request: async (url, init) => {
+        calls.push(new URL(url).pathname);
+        assert.equal(init.method, "GET");
+        assert.equal(init.redirect, "manual");
+        assert.equal(init.body, undefined);
+        assert.equal(init.headers.Cookie, undefined);
+        const route = new URL(url).pathname;
+        if (route === "/api/public/app-version")
+          return Response.json({ commit: sha });
+        if (route === "/api/public/maintenance")
+          return Response.json({ enabled: maintenance });
+        if (route === "/auth/me")
+          return Response.json({ error: "login required" }, { status: 401 });
+        return maintenance
+          ? new Response("maintenance", {
+              status: 503,
+              headers: { "X-Workbench-Maintenance": "1" },
+            })
+          : new Response(null, {
+              status: 303,
+              headers: { Location: "/auth/login?returnTo=%2F" },
+            });
+      },
+    });
+    assert.deepEqual(calls, [
+      "/api/public/app-version",
+      "/api/public/maintenance",
+      "/auth/me",
+      "/",
+    ]);
+    assert.equal(result.academicFlows, "not-run");
+    assert.equal(result.account, "not-authenticated");
+    assert.equal(result.ai, "not-run");
+  }
+});
+test("public smoke refuses wrong versions, maintenance, anonymous access and external redirects", async () => {
+  for (const target of ["version", "maintenance", "identity", "home"])
+    await assert.rejects(
+      readOnlyReleaseSmoke({
+        expectedCommit: sha,
+        maintenance: false,
+        request: async (url) => {
+          const route = new URL(url).pathname;
+          if (route === "/api/public/app-version")
+            return Response.json({
+              commit: target === "version" ? "2".repeat(40) : sha,
+            });
+          if (route === "/api/public/maintenance")
+            return Response.json({ enabled: target === "maintenance" });
+          if (route === "/auth/me")
+            return Response.json(
+              {},
+              { status: target === "identity" ? 200 : 401 },
+            );
+          return new Response(null, {
+            status: 303,
+            headers: {
+              Location:
+                target === "home"
+                  ? "https://other.invalid/auth/login"
+                  : "/auth/login",
+            },
+          });
+        },
+      }),
+      undefined,
+      target,
+    );
+});
 // Unit tests for decision branches complement the separately recorded real
 // diagnostic run; these do not claim production validation or real smoke.
 function github({
@@ -267,6 +343,92 @@ test("subsequent 1.1 release keeps optional real AI grading off by default", asy
   await publishRelease(run.options);
   assert.deepEqual(run.smokeModes, [false]);
 });
+test("current read-only release never creates, binds or cleans accounts; reopening is explicit and verified", async (t) => {
+  for (const reopen of [false, true]) {
+    const run = publication(t),
+      checks = [];
+    const forbidden = async () => {
+      throw Error("Account mutations must not run");
+    };
+    const result = await publishRelease({
+      ...run.options,
+      readOnly: true,
+      reopen,
+      query: forbidden,
+      bindOwner: forbidden,
+      prepareSmoke: forbidden,
+      cleanupSmoke: forbidden,
+      smoke: forbidden,
+      readOnlySmoke: async ({ expectedCommit, maintenance }) => {
+        assert.equal(expectedCommit, sha);
+        assert.equal(run.maintenance.at(-1), maintenance);
+        checks.push(maintenance);
+        return { status: "passed", scope: "public-read-only", ai: "not-run" };
+      },
+    });
+    assert.deepEqual(checks, reopen ? [true, false] : [true]);
+    assert.deepEqual(
+      run.maintenance,
+      reopen ? [true, true, false] : [true, true],
+    );
+    assert.equal(result.maintenance, reopen ? "disabled" : "enabled");
+    assert.equal(result.status, "published-read-only-verified");
+    assert.equal(result.cleanup, "not-created");
+    assert.equal(result.smoke.ai, "not-run");
+  }
+});
+test("read-only smoke or reopened access failure keeps/reinstates maintenance without touching accounts", async (t) => {
+  for (const failWhen of [true, false]) {
+    const run = publication(t);
+    await assert.rejects(
+      publishRelease({
+        ...run.options,
+        readOnly: true,
+        reopen: true,
+        readOnlySmoke: async ({ maintenance }) => {
+          if (maintenance === failWhen)
+            throw Error("Expected public check failure");
+          return { status: "passed", ai: "not-run" };
+        },
+      }),
+    );
+    assert.equal(run.maintenance.at(-1), true);
+    assert.equal(run.phases.includes("owner"), false);
+    assert.equal(run.phases.includes("cleanup"), false);
+    assert.deepEqual(run.selections, ["candidate"]);
+    if (failWhen) assert.equal(run.maintenance.includes(false), false);
+  }
+});
+test("main or traffic movement before reopening refuses to open the site", async (t) => {
+  for (const moved of ["main", "traffic"]) {
+    const run = publication(t);
+    let assertions = 0;
+    await assert.rejects(
+      publishRelease({
+        ...run.options,
+        readOnly: true,
+        reopen: true,
+        readOnlySmoke: async () => ({ status: "passed", ai: "not-run" }),
+        assertMain: async () => {
+          if (++assertions === 2 && moved === "main") throw Error("main moved");
+        },
+        ...(moved === "traffic"
+          ? {
+              readActive: (() => {
+                let n = 0;
+                return async () =>
+                  ++n > 2
+                    ? { id: "other", version: {} }
+                    : { id: n === 1 ? "previous" : "candidate", version: {} };
+              })(),
+            }
+          : {}),
+      }),
+    );
+    assert.equal(run.maintenance.includes(false), false);
+    assert.equal(run.maintenance.at(-1), true);
+  }
+});
 test("lost deploy response is resolved by actual traffic readback", async (t) => {
   const run = publication(t, { lostResponse: true });
   assert.equal(
@@ -494,14 +656,28 @@ test("manual publish reuses tested builds except the two fixed no-CI main builds
   );
   assert.match(buildStep, /if: env\.RELEASE_UNVALIDATED_BUILD == 'true'/);
   assert.match(buildStep, /run: npm run build/);
-  for (const name of [
-    "- name: Revoke temporary",
-    "- name: Keep maintenance enabled",
-  ]) {
+  for (const name of ["- name: Keep maintenance enabled"]) {
     const step = workflow.slice(workflow.indexOf(name)).split("- name:")[1];
     assert.match(step, /env\.RELEASE_UNVALIDATED_TIMEOUT_UI != 'true'/);
   }
   assert.match(workflow, /release-maintenance-setting\.mjs --close/);
+  assert.match(
+    workflow,
+    /EXPECTED_RELEASE_SHA: \$\{\{ inputs\.expected_sha \}\}/,
+  );
+  assert.match(workflow, /RELEASE_REOPEN_AFTER_VERIFICATION:/);
+  assert.doesNotMatch(
+    workflow,
+    /release-smoke-account\.mjs|RELEASE_AI_SMOKE|inputs\.ai_smoke/,
+  );
+  const cli = fs.readFileSync(
+    new URL("../scripts/release-1-1.mjs", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    cli.split("const result = await publishRelease({")[1],
+    /readOnly: true,/,
+  );
   assert.doesNotMatch(
     workflow,
     /run: (?:node scripts\/(?:node|browser)-regression\.mjs)|migrations apply|approve_1_0_bindings/,

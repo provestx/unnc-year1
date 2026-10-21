@@ -312,6 +312,73 @@ const validationPolicies = {
     fullRegression: true,
   },
 };
+// A normal merged PR qualifies only after the trusted manual validation on
+// that exact main commit. Source-only checks and PR diagnostics cannot qualify.
+export async function verifiedMainBuild(options) {
+  const identity = await verifiedMergedMainSource(options);
+  const sha = identity.mainSha;
+  const get = githubRead(options);
+  const runs = await get(
+    `actions/workflows/release-targeted-validation.yml/runs?head_sha=${sha}&per_page=100`,
+  );
+  if (!Array.isArray(runs.workflow_runs) || runs.workflow_runs.length >= 100)
+    throw new Error("Release validation run list is incomplete");
+  const run = runs.workflow_runs
+    .filter(
+      (item) =>
+        item.head_sha === sha &&
+        item.head_branch === "main" &&
+        item.path === ".github/workflows/release-targeted-validation.yml" &&
+        item.event === "workflow_dispatch",
+    )
+    .sort((a, b) => b.id - a.id)[0];
+  if (
+    !Number.isSafeInteger(run?.id) ||
+    run.id <= 0 ||
+    run.status !== "completed" ||
+    run.conclusion !== "success"
+  )
+    throw new Error(
+      "Final integration has no successful exact-scope validation run",
+    );
+  const jobs = await get(
+    `actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
+  );
+  if (
+    !Array.isArray(jobs.jobs) ||
+    jobs.jobs.length >= 100 ||
+    jobs.jobs.filter((job) => job.name === "targeted_validation").length !==
+      1 ||
+    jobs.jobs.find((job) => job.name === "targeted_validation").conclusion !==
+      "success"
+  )
+    throw new Error(
+      "Required exact-scope validation jobs must pass for this source SHA",
+    );
+  const artifacts = await get(`actions/runs/${run.id}/artifacts?per_page=100`);
+  if (!Array.isArray(artifacts.artifacts) || artifacts.artifacts.length >= 100)
+    throw new Error("Release artifact list is incomplete");
+  const matches = artifacts.artifacts.filter(
+    (item) => item.name === `workbench-build-${sha}` && !item.expired,
+  );
+  if (
+    matches.length !== 1 ||
+    !Number.isSafeInteger(matches[0].id) ||
+    matches[0].id <= 0
+  )
+    throw new Error("Tested source build artifact is missing or expired");
+  if ((await get("git/ref/heads/main")).object?.sha !== sha)
+    throw new Error("Release branch changed during provenance verification");
+  return {
+    sha,
+    mainSha: sha,
+    tree: identity.tree,
+    runId: run.id,
+    artifactId: matches[0].id,
+    validationScope: "targeted-main",
+    fullRegression: false,
+  };
+}
 export async function verifiedBuild({
   sha,
   branch = "main",
@@ -337,6 +404,20 @@ export async function verifiedBuild({
   if (branch === "main") {
     mainSha = sha;
     const associated = await get(`commits/${mainSha}/pulls?per_page=100`);
+    if (
+      Array.isArray(associated) &&
+      associated.some(
+        (pr) =>
+          pr.merge_commit_sha === mainSha &&
+          pr.base?.ref === "main" &&
+          pr.merged_at &&
+          pr.head?.ref !== integration,
+      )
+    ) {
+      if (validationScope !== "targeted-linux")
+        throw new Error("Invalid release source");
+      return verifiedMainBuild({ sha: mainSha, repository, token, request });
+    }
     const matches = associated.filter(
       (pr) =>
         pr.merge_commit_sha === mainSha &&
@@ -433,6 +514,17 @@ if (
       repository: process.env.GITHUB_REPOSITORY,
       token: process.env.GH_TOKEN,
     };
+    if (
+      process.env.EXPECTED_RELEASE_SHA !== undefined &&
+      (!hash(process.env.EXPECTED_RELEASE_SHA) ||
+        process.env.EXPECTED_RELEASE_SHA !== options.sha)
+    )
+      throw new Error("Expected release SHA differs from workflow checkout");
+    if (
+      process.env.RELEASE_REOPEN_AFTER_VERIFICATION === "true" &&
+      unvalidatedReleaseMode()
+    )
+      throw new Error("Reopening requires a qualified read-only release");
     if (process.argv[2] === "--merged-source-provenance") {
       if (
         process.argv.length !== 3 ||

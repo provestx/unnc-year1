@@ -5,6 +5,12 @@ name: 1.1 Linux 定向验证
 on:
   push:
     branches: ["codex/1.1-integration"]
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: "Exact current main SHA to validate and build"
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -15,7 +21,7 @@ concurrency:
 
 jobs:
   targeted_validation:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/1.1-integration'
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/codex/1.1-integration') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     defaults:
@@ -31,6 +37,8 @@ jobs:
       NPM_CONFIG_FETCH_TIMEOUT: "30000"
       SHARP_IGNORE_GLOBAL_LIBVIPS: "1"
       REGRESSION_EVIDENCE_DIR: outputs/targeted
+      EXPECTED_SOURCE_SHA: ${{ inputs.expected_sha || github.sha }}
+      RELEASE_VALIDATION_SCOPE: ${{ github.event_name == 'workflow_dispatch' && 'targeted-main' || 'targeted-linux' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -53,7 +61,8 @@ jobs:
           import {createHash} from 'node:crypto';
           const head=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
           if(head!==process.env.GITHUB_SHA) throw Error('Event SHA differs from actual checkout');
-          const record={validationScope:'targeted-linux',fullRegression:false,actualCheckout:head,eventSha:process.env.GITHUB_SHA,ref:process.env.GITHUB_REF,event:process.env.GITHUB_EVENT_NAME,node:process.version,lockSha256:createHash('sha256').update(fs.readFileSync('package-lock.json')).digest('hex')};
+          if(!/^[a-f0-9]{40}$/.test(process.env.EXPECTED_SOURCE_SHA||'') || head!==process.env.EXPECTED_SOURCE_SHA) throw Error('Expected source SHA differs from actual checkout');
+          const record={validationScope:process.env.RELEASE_VALIDATION_SCOPE,fullRegression:false,actualCheckout:head,eventSha:process.env.GITHUB_SHA,ref:process.env.GITHUB_REF,event:process.env.GITHUB_EVENT_NAME,node:process.version,lockSha256:createHash('sha256').update(fs.readFileSync('package-lock.json')).digest('hex')};
           fs.mkdirSync('outputs/targeted',{recursive:true});
           fs.mkdirSync('outputs/regression',{recursive:true});
           fs.writeFileSync('outputs/targeted/checkout.json',JSON.stringify(record,null,2)+'\n');
@@ -89,7 +98,7 @@ jobs:
             'tests/native-account-policy-1-1.mjs',
           ];
           const evidence=regressionEvidence('targeted-node',files,{cwd:process.cwd(),env:process.env});
-          Object.assign(evidence.report,{validationScope:'targeted-linux',fullRegression:false});
+          Object.assign(evidence.report,{validationScope:process.env.RELEASE_VALIDATION_SCOPE,fullRegression:false});
           const childEnv={...process.env};
           delete childEnv.NODE_TEST_CONTEXT;
           const args=['--test','--test-concurrency=1',...files];
@@ -120,7 +129,7 @@ jobs:
         run: npm run build 2>&1 | tee outputs/targeted/build.log
       - name: Record original build manifest before retained fixture preparation
         run: >-
-          node --input-type=module -e 'import fs from "node:fs"; import {regressionProvenance} from "./scripts/node-regression.mjs"; const record={...regressionProvenance(process.cwd(),process.env,true),validationScope:"targeted-linux",fullRegression:false}; fs.writeFileSync("outputs/regression/build.json",JSON.stringify(record,null,2)+"\n");'
+          node --input-type=module -e 'import fs from "node:fs"; import {regressionProvenance} from "./scripts/node-regression.mjs"; const record={...regressionProvenance(process.cwd(),process.env,true),validationScope:process.env.RELEASE_VALIDATION_SCOPE,fullRegression:false}; fs.writeFileSync("outputs/regression/build.json",JSON.stringify(record,null,2)+"\n");'
       - name: Preserve original source build before fixture preparation
         run: tar -czf outputs/workbench-build.tar.gz dist
       - name: Retained frontend fixture preparation
@@ -132,7 +141,7 @@ jobs:
           import {childOutcome,regressionEvidence} from './scripts/node-regression.mjs';
           const files=['tests/browser/production-smoke-pdf.mjs','tests/browser/frontend-focus-usability.mjs'];
           const evidence=regressionEvidence('targeted-browser',files,{cwd:process.cwd(),env:process.env,includeBuild:true});
-          Object.assign(evidence.report,{validationScope:'targeted-linux',fullRegression:false});
+          Object.assign(evidence.report,{validationScope:process.env.RELEASE_VALIDATION_SCOPE,fullRegression:false});
           const childEnv={...process.env};
           delete childEnv.NODE_TEST_CONTEXT;
           let exitCode=0;
@@ -159,7 +168,7 @@ jobs:
         run: |
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
-          const record={validationScope:'targeted-linux',fullRegression:false,sourceSha:process.env.GITHUB_SHA,status:'success',browserFiles:['tests/browser/production-smoke-pdf.mjs','tests/browser/frontend-focus-usability.mjs']};
+          const record={validationScope:process.env.RELEASE_VALIDATION_SCOPE,fullRegression:false,sourceSha:process.env.GITHUB_SHA,status:'success',browserFiles:['tests/browser/production-smoke-pdf.mjs','tests/browser/frontend-focus-usability.mjs']};
           fs.writeFileSync('outputs/targeted/result.json',JSON.stringify(record,null,2)+'\n');
           fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,`Linux 定向验证成功：${record.sourceSha}。仅执行受影响 Node 文件、发布 preflight、静态检查、实际构建 PDF 来源验证及真实焦点 8 项；其余完整 Node/浏览器套件本次未执行。构建与 manifest 均来自该源码。\n`);
           console.log(JSON.stringify(record));
