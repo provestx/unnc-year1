@@ -406,7 +406,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Verify merged main source and report its actual validation scope
+      - name: Verify merged main identity only; release qualification is separate
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/release-ci-status.mjs --promotion-provenance
+        run: node scripts/release-ci-status.mjs --merged-source-provenance
