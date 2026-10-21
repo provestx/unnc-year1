@@ -15,6 +15,7 @@ const docs = {
   readme: read("90-System/workbench/README.md"),
   guide: read("system-guide.md"),
   agents: read("AGENTS.md"),
+  legacyAgents: read("90-System/Versions/AGENTS/2026-10-21.md"),
 };
 test("current release has an explicit published or candidate documentation state", () => {
   const match = docs.readme.match(/<!-- workbench-status: (\{[^\n]+\}) -->/);
@@ -38,15 +39,14 @@ test("current release has an explicit published or candidate documentation state
     "this release does not enable a new Notion connection",
   );
 });
-test("candidate documentation preserves account isolation, archive and connection limits without a preview entry", () => {
+test("website documentation preserves isolation and data while separating the retained learning assistant", () => {
   for (const doc of [docs.readme, docs.guide]) {
-    assert.match(doc, /NOTION_TOKEN/);
-    assert.match(doc, /连接.*未|尚未.*配置|未.*启用/);
+    assert.match(doc, /独立学习助手.*Notion API/);
     assert.match(doc, /不设 preview 演示账号/);
     assert.doesNotMatch(doc, /preview[^\n]*(?:不限次|不设次数上限)/i);
     assert.match(doc, /服务端.*会话/);
     assert.match(doc, /本人/);
-    assert.match(doc, /第二批[\s\S]*未启用/);
+    assert.match(doc, /(?:网页调整额度|网页调额)[^\n]*尚未启用/);
     assert.match(doc, /代码常量|额度固定在服务端代码/);
     assert.match(doc, /回收站/);
     assert.match(doc, /统计保留|统计；|统计.*保留/);
@@ -56,10 +56,24 @@ test("candidate documentation preserves account isolation, archive and connectio
     /当前没有自动双向同步或内置 AI 批改|本轮未迁移正式 D1/,
   );
   assert.doesNotMatch(docs.guide, /没有后台定时任务/);
-  assert.match(docs.agents, /task_operations/);
-  assert.match(docs.agents, /task_checks/);
-  assert.match(docs.agents, /首次启用先只读/);
-  assert.match(docs.readme, /22:30.*助手流程保持|助手流程保持/);
+  assert.match(docs.legacyAgents, /task_operations/);
+  assert.match(docs.legacyAgents, /task_checks/);
+  assert.match(docs.legacyAgents, /首次启用先只读/);
+  for (const section of [
+    "## 每次处理 lecture",
+    "## Active recall 与答案检查",
+    "## 自动化启动与结束日志",
+    "## 任务对齐与 Google 日历同步",
+  ]) {
+    assert.ok(
+      docs.legacyAgents.includes(section),
+      `${section} was not retained`,
+    );
+    assert.ok(
+      !docs.agents.includes(section),
+      `${section} is still a website rule`,
+    );
+  }
   assert.match(docs.readme, /未知（`null`）/);
   assert.match(docs.readme, /真实账单/);
 });
@@ -85,6 +99,22 @@ test("rule and guide changes retain exact immutable originals in dated snapshots
       "90-System/Versions/system-guide/system-guide-2026-10-16.md",
       "b6914d8ad358fdeed9e387cfd64bbfb390690230a48b66f0109cdddc98a63aa6",
     ],
+    [
+      "90-System/Versions/AGENTS/2026-10-21.md",
+      "a4ba89309f9c6178dd05485da8edc49bdd461fe19555aea96cfc8449e7094e4c",
+    ],
+    [
+      "90-System/Versions/system-guide/2026-10-21.md",
+      "5f552082cc03b5cfaedb482803bad1aeb60a1a05d46118e11593b98b0fc7fbd1",
+    ],
+    [
+      "90-System/Versions/AGENTS/2026-10-21-2.md",
+      "3ef8bf4ee47fded643c6fb91a1f39830bff30ddc3d8267044c03f1782e2868b0",
+    ],
+    [
+      "90-System/Versions/system-guide/2026-10-21-2.md",
+      "102286101fc665ddf20626a1d04848ecf1f9717ad32f3cf72fc6227a3af4d2af",
+    ],
   ];
   for (const [name, hash] of originals)
     assert.equal(
@@ -96,15 +126,15 @@ test("rule and guide changes retain exact immutable originals in dated snapshots
     );
 });
 
-test("1.1 candidate metadata agrees while the documented production remains 1.0", () => {
+test("build metadata agrees without treating a dated observation as the current production version", () => {
   const state = JSON.parse(
     docs.readme.match(/<!-- workbench-status: (\{[^\n]+\}) -->/)[1],
   );
   const packageJson = JSON.parse(read("90-System/workbench/package.json"));
   const lock = JSON.parse(read("90-System/workbench/package-lock.json"));
-  assert.equal(state.published, "1.0");
-  assert.equal(state.candidate, "1.1");
-  assert.equal(packageJson.version, "1.1.0");
+  assert.equal(state.observationOnly, true);
+  assert.match(state.observedAt, /^\d{4}-\d{2}-\d{2}$/);
+  assert.ok(docs.readme.includes(state.observedAt));
   assert.equal(displayProductVersion(packageJson.version), state.candidate);
   assert.equal(lock.version, packageJson.version);
   assert.equal(lock.packages[""].version, packageJson.version);
@@ -114,14 +144,16 @@ test("1.1 candidate metadata agrees while the documented production remains 1.0"
     ),
     state.candidate,
   );
-  assert.match(docs.guide, /生产已发布 \*\*1\.0\*\*/);
-  assert.match(docs.readme, /候选 1\.1 尚未发布/);
 });
 
-test("1.1 owner policy matches the user-authorized H decisions", () => {
-  assert.match(docs.agents, /只有 owner 的结果额外同步到本地正式学习记录/);
+test("website owner and budget boundaries remain active while the old import policy is archived", () => {
+  assert.match(
+    docs.legacyAgents,
+    /只有 owner 的结果额外同步到本地正式学习记录/,
+  );
   assert.match(docs.agents, /每月上限 ¥100/);
-  assert.match(docs.agents, /具体数额由 owner 在网站设置中调整/);
+  assert.match(docs.agents, /不宣称网页调额已经启用/);
   assert.match(docs.agents, /不设 preview 演示账号/);
-  assert.match(docs.agents, /仅 owner 结果可入账/);
+  assert.match(docs.legacyAgents, /仅 owner 结果可入账/);
+  assert.match(docs.agents, /真实账号检测统一使用 `provest`，禁止使用 `admin`/);
 });
