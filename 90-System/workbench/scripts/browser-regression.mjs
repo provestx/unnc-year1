@@ -42,6 +42,7 @@ export const browserRegressionNames = Object.freeze([
   "production-smoke-pdf",
   "pdf-passive-upload",
   "saved-practice-dialog-layout",
+  "learning-history-summary",
   "admin-target-controls",
   "admin-body-directory",
   "site-maintenance-page",

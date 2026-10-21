@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { learningHistoryStatuses } from "./history-status";
 import {
   CONTRACT_VERSION,
   sha256,
@@ -125,6 +126,7 @@ const historyEntry = z
         answeredQuestions: z.number().int().min(0).max(20),
         totalQuestions: z.number().int().min(1).max(20),
         hasFeedback: z.boolean(),
+        status: z.enum(learningHistoryStatuses).optional(),
         sourceAvailable: z.boolean(),
         readOnly: z.boolean(),
       })
@@ -134,6 +136,8 @@ const historyEntry = z
           summary.answeredQuestions <= summary.totalQuestions &&
           (!summary.hasFeedback ||
             summary.answeredQuestions === summary.totalQuestions) &&
+          (!["graded", "needs_correction"].includes(summary.status ?? "") ||
+            summary.hasFeedback) &&
           (summary.sourceAvailable ||
             (summary.materialTitle === null && summary.readOnly)),
       )

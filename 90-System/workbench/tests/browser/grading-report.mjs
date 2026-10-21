@@ -362,7 +362,9 @@ try {
     await page.getByRole("button", { name: "显示历史", exact: true }).click();
     await page.waitForURL(origin + "/history");
     const start = reads();
-    await page.getByRole("button", { name: /^查看批改报告 ·/ }).click();
+    await page
+      .getByRole("button", { name: "查看批改报告", exact: true })
+      .click();
     await page.waitForURL(origin + reportPath);
     await page
       .getByText("ANSWER_SPECIFIC_FEEDBACK_1", { exact: true })
@@ -397,7 +399,7 @@ try {
   await page.getByRole("button", { name: "返回", exact: true }).click();
   await page.waitForURL(origin + "/history");
   behavior = "forbidden";
-  await page.getByRole("button", { name: /^查看批改报告 ·/ }).click();
+  await page.getByRole("button", { name: "查看批改报告", exact: true }).click();
   await page
     .getByText("这份报告暂不可访问，请核对登录账号和练习状态。", {
       exact: true,

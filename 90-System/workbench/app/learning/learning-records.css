@@ -54,6 +54,109 @@
   text-align: left;
 }
 
+.private-learning-panel .learning-history-toolbar,
+.private-learning-panel .learning-history-controls,
+.private-learning-panel .learning-history-card-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.private-learning-panel .learning-history-toolbar {
+  margin: 24px 0 16px;
+}
+.private-learning-panel .learning-history-toolbar h4 {
+  margin: 0;
+  font-size: 18px;
+}
+.private-learning-panel .learning-history-note,
+.private-learning-panel .learning-history-meta {
+  margin: 8px 0;
+  color: var(--muted-foreground, #62747a);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.private-learning-panel .learning-history-controls label {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 8px;
+  font-size: 14px;
+}
+.private-learning-panel .learning-history-card,
+.private-learning-panel .learning-history-empty {
+  padding: 20px;
+  border: 1px solid var(--border, #dfe5e9);
+  border-radius: 12px;
+  background: var(--card, #fff);
+}
+.private-learning-panel .learning-history-card-heading {
+  align-items: flex-start;
+}
+.private-learning-panel .learning-history-card h5 {
+  flex: 1 1 240px;
+  min-width: 0;
+  margin: 0;
+  color: var(--foreground, #182c30);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+.private-learning-panel .learning-history-status {
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: #edf1f4;
+  color: #243f43;
+  font-size: 13px;
+  line-height: 1.7;
+}
+.private-learning-panel .learning-history-status[data-status="graded"] {
+  background: #e7eeeb;
+  color: #173f38;
+}
+.private-learning-panel
+  .learning-history-status:is([data-status="failed"], [data-status="unknown"]) {
+  background: #fff0e3;
+  color: #7c3c16;
+}
+.private-learning-panel .learning-history-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 12px 0;
+}
+.private-learning-panel .learning-history button {
+  padding: 8px 14px;
+  border: 1px solid var(--border, #dfe5e9);
+  border-radius: 8px;
+  background: var(--card, #fff);
+  color: var(--primary, #173f38);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.private-learning-panel
+  .learning-history
+  button.learning-history-open:not([data-slot]) {
+  border-color: var(--primary, #173f38);
+  background: var(--primary, #173f38);
+  color: var(--primary-foreground, #fff);
+}
+.private-learning-panel .learning-history button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.private-learning-panel .learning-history button:focus-visible {
+  outline: 3px solid var(--ring, #49766e);
+  outline-offset: 3px;
+}
+@media (max-width: 480px) {
+  .private-learning-panel .learning-history-card {
+    padding: 16px;
+  }
+}
+
 [data-slot="dialog-overlay"]:has(~ .saved-practice-dialog),
 [data-slot="alert-dialog-overlay"]:has(~ .saved-practice-delete) {
   position: fixed;

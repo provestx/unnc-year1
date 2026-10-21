@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { LearningHistoryStatus } from "./history-status";
 import { uuid, sha256, sourceUnitSchema } from "../stage2-contracts";
 import type { InitialQuestionSet, TrustedPrincipal } from "../stage2-contracts";
 
@@ -303,6 +304,7 @@ export type LearningHistoryEntry = Pick<
   "sessionId" | "revision" | "state" | "createdAt" | "updatedAt" | "mode"
 >;
 export type LearningHistorySummary = {
+  status?: LearningHistoryStatus;
   materialVersionId: string;
   materialTitle: string | null;
   answeredQuestions: number;
@@ -314,6 +316,7 @@ export type LearningHistorySummary = {
 // Internal projection: source evidence stays on the server; no answer body is
 // needed by the service to enrich the public recovery list.
 export type LearningHistorySnapshot = {
+  status?: LearningHistoryStatus;
   entry: LearningHistoryEntry;
   source: VerifiedSource;
   answeredQuestions: number;
