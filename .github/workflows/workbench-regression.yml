@@ -4,7 +4,7 @@ name: Workbench regression
 # separately named user-authorized targeted validation on integration pushes.
 on:
   push:
-    branches: [main]
+    branches: [main, "codex/archive-route-diagnostic-20261021"]
   pull_request:
     paths:
       - "90-System/workbench/**"
@@ -23,6 +23,69 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  archive_diagnostic:
+    if: github.repository == 'provestx/unnc-year1' && github.event_name == 'push' && github.ref == 'refs/heads/codex/archive-route-diagnostic-20261021' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: 90-System/workbench
+        shell: bash
+    env:
+      CLOUDFLARE_DEPLOY: "1"
+      CLOUDFLARE_CF_FETCH_ENABLED: "false"
+      WRANGLER_SEND_METRICS: "false"
+      WRANGLER_WRITE_LOGS: "false"
+      NPM_CONFIG_FETCH_RETRIES: "0"
+      NPM_CONFIG_FETCH_TIMEOUT: "30000"
+      SHARP_IGNORE_GLOBAL_LIBVIPS: "1"
+      REGRESSION_EVIDENCE_DIR: outputs/archive-diagnostic
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.0
+          cache: npm
+          cache-dependency-path: 90-System/workbench/package-lock.json
+      - name: Verify the exact unchanged product and original single-file fixture
+        run: node scripts/related-regression.mjs --archive-diagnostic-plan
+      - name: Create empty isolated study root
+        env:
+          ARCHIVE_STUDY_ROOT: ${{ runner.temp }}/unnc-archive-diagnostic-${{ github.run_id }}
+        run: |
+          mkdir "$ARCHIVE_STUDY_ROOT"
+          echo "STUDY_ROOT=$ARCHIVE_STUDY_ROOT" >> "$GITHUB_ENV"
+      - name: Install only build and browser startup dependencies
+        run: timeout --signal=TERM --kill-after=15s 8m npm ci --workspaces=false --include=dev --include=optional --no-audit --no-fund
+      - name: Install the unchanged CI Chromium dependency
+        run: npm exec playwright -- install --with-deps chromium
+      - name: Require CI Node and Chromium versions before the only build
+        run: |
+          node scripts/related-regression.mjs --archive-diagnostic-environment
+          cp outputs/archive-diagnostic/environment.json outputs/archive-diagnostic/before-build.json
+      - name: Build the unchanged product once at this diagnostic SHA
+        run: npm run build
+      - name: Record actual build before isolated retained fixture preparation
+        run: >-
+          node --input-type=module -e 'import fs from "node:fs"; import {regressionProvenance} from "./scripts/node-regression.mjs"; fs.writeFileSync("outputs/archive-diagnostic/build.json",JSON.stringify(regressionProvenance(process.cwd(),process.env,true),null,2)+"\n");'
+      - name: Execute only the original tasks and archives file once with safe tracing
+        run: |
+          node scripts/prepare-retained-test-build.mjs
+          node scripts/related-regression.mjs --archive-diagnostic
+      - name: Save only sanitized single-file diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: archive-diagnostic-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            90-System/workbench/outputs/archive-diagnostic/*.json
+            90-System/workbench/outputs/archive-diagnostic/*.jsonl
+          if-no-files-found: warn
+          retention-days: 7
+
   feature_checks:
     if: github.event_name == 'pull_request' && github.head_ref != 'codex/1.1-integration' && github.head_ref != 'codex/retirement-history-integration-20261021' && !(github.head_ref == 'codex/1.1-draft409-fix' && github.event.pull_request.number == 51)
     runs-on: ubuntu-24.04

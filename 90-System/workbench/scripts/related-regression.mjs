@@ -630,13 +630,529 @@ export function runRelatedRegression({
   }
   return status;
 }
+// This opt-in diagnosis never selects other suites or changes the source fixture.
+export function archiveDiagnosticPlan({
+  cwd = process.cwd(),
+  env = process.env,
+} = {}) {
+  const baseline = "e6b91edc4b624686df9a42a38342468e4f829731";
+  const git = (...args) =>
+    execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  const checkout = git("rev-parse", "HEAD");
+  git("diff", "--quiet", "HEAD");
+  git("merge-base", "--is-ancestor", baseline, checkout);
+  const changedPaths = git(
+    "diff",
+    "--no-renames",
+    "--name-only",
+    baseline,
+    checkout,
+  )
+    .split("\n")
+    .filter(Boolean)
+    .sort();
+  const allowed = [
+    ".github/workflows/workbench-regression.yml",
+    "90-System/workbench/scripts/related-regression.mjs",
+  ];
+  if (
+    changedPaths.length !== 2 ||
+    changedPaths.some((file) => !allowed.includes(file))
+  )
+    throw Error(
+      "Diagnostic must differ only in its execution/trace configuration",
+    );
+  if (
+    env.GITHUB_ACTIONS === "true" &&
+    (env.GITHUB_SHA !== checkout ||
+      env.GITHUB_REPOSITORY !== "provestx/unnc-year1" ||
+      env.GITHUB_EVENT_NAME !== "push" ||
+      env.GITHUB_REF !== "refs/heads/codex/archive-route-diagnostic-20261021" ||
+      env.GITHUB_RUN_ATTEMPT !== "1")
+  )
+    throw Error("Unexpected diagnostic event or repeat attempt");
+  const file = "tests/browser/tasks-and-archives.mjs";
+  return {
+    scope: "single-file-diagnostic",
+    fullRegression: false,
+    baseline,
+    actualCheckout: checkout,
+    tree: git("rev-parse", "HEAD^{tree}"),
+    changedPaths,
+    file,
+    testBlob: git("rev-parse", "HEAD:90-System/workbench/" + file),
+    productAndFixtureDelta: [],
+    inMemoryChange:
+      "check start/pass/fail tracing only; assertions and routes unchanged",
+  };
+}
+export async function archiveDiagnosticEnvironment() {
+  const plan = archiveDiagnosticPlan();
+  if (process.version !== "v24.22.0")
+    throw Error("Diagnosis requires CI Node v24.22.0");
+  const { chromium } = await import("playwright");
+  const executable = chromium.executablePath();
+  const browser = execFileSync(executable, ["--version"], {
+    encoding: "utf8",
+  }).trim();
+  const playwright = JSON.parse(
+    fs.readFileSync("node_modules/playwright/package.json", "utf8"),
+  ).version;
+  if (playwright !== "1.64.0" || !/\b156\.0\.8078\.4\b/.test(browser))
+    throw Error(
+      "Diagnosis requires unchanged Playwright 1.64.0 and Chromium 156.0.8078.4",
+    );
+  const record = {
+    ...plan,
+    node: process.version,
+    playwright,
+    browser,
+    executable,
+  };
+  fs.mkdirSync("outputs/archive-diagnostic", { recursive: true });
+  fs.writeFileSync(
+    "outputs/archive-diagnostic/environment.json",
+    JSON.stringify(record, null, 2) + "\n",
+  );
+  console.log("ARCHIVE_DIAGNOSTIC_ENVIRONMENT " + JSON.stringify(record));
+  return record;
+}
+// Serialized into an ephemeral --import preload. Only whitelisted metadata is
+// recorded: no headers, cookies, query identifiers, request/response bodies.
+export async function installArchiveDiagnosticTrace({
+  output,
+  target,
+  playwright,
+}) {
+  const fs = await import("node:fs"),
+    path = await import("node:path"),
+    dc = await import("node:diagnostics_channel"),
+    cp = await import("node:child_process"),
+    traceModule = await import("node:module");
+  let sequence = 0,
+    current = "startup",
+    requestId = 0,
+    socketId = 0,
+    workerId = 0;
+  const requests = new WeakMap(),
+    sockets = new WeakMap(),
+    workers = [];
+  const trace = (event, data = {}) =>
+    fs.appendFileSync(
+      output,
+      JSON.stringify({
+        sequence: ++sequence,
+        at: new Date().toISOString(),
+        case: current,
+        event,
+        ...data,
+      }) + "\n",
+    );
+  const errorInfo = (error) => ({
+    name: error?.name,
+    code: error?.code,
+    category: /ECONNRESET|socket hang up/.test(String(error?.message))
+      ? "ECONNRESET"
+      : /abort/i.test(String(error?.message))
+        ? "aborted"
+        : "exception",
+    stack: String(error?.stack || "")
+      .split("\n")
+      .filter((s) => /^\s+at /.test(s))
+      .slice(0, 5)
+      .map((s) => s.replace(/https?:\/\/\S+/g, "<url>")),
+  });
+  globalThis.__unncArchiveDiagnosticMark = (stage, name) => {
+    if (stage === "start") current = name;
+    trace("case." + stage, { name });
+  };
+  traceModule.registerHooks({
+    load(url, context, nextLoad) {
+      const result = nextLoad(url, context);
+      if (url !== target) return result;
+      const source = String(result.source),
+        needle = "  await fn();\n  results.push(name);";
+      if (source.split(needle).length !== 2)
+        throw Error("Diagnostic check wrapper not uniquely located");
+      trace("instrumentation.check-wrapper");
+      return {
+        ...result,
+        source: source.replace(
+          needle,
+          '  globalThis.__unncArchiveDiagnosticMark("start",name);\n  try {await fn();} catch(error) {globalThis.__unncArchiveDiagnosticMark("fail",name); throw error;}\n  globalThis.__unncArchiveDiagnosticMark("pass",name);\n  results.push(name);',
+        ),
+      };
+    },
+  });
+  const flush = (worker) => {
+    try {
+      const text = fs.readFileSync(worker.log, "utf8"),
+        last = text.lastIndexOf("\n");
+      if (last < worker.offset) return;
+      for (const line of text.slice(worker.offset, last + 1).split("\n")) {
+        const m = line.match(/ISOLATED_REQUEST_(ENTER|HEADERS|ERROR) (\{.*\})/);
+        if (!m) continue;
+        const x = JSON.parse(m[2]);
+        trace("app." + m[1].toLowerCase(), {
+          workerId: worker.id,
+          appAt: x.at,
+          method: x.method,
+          path: x.path,
+          status: x.status,
+          ...(x.error ? { category: "application-exception" } : {}),
+        });
+      }
+      worker.offset = last + 1;
+    } catch {
+      /* A successfully closed fixture removes its temporary directory. */
+    }
+  };
+  const spawn = cp.default.spawn;
+  cp.default.spawn = function (command, args, options) {
+    const child = spawn.call(this, command, args, options);
+    if (
+      /\/(?:native-)?worker-runtime\.mjs$/.test(args?.[0] || "") &&
+      path.basename(path.dirname(args[1])).startsWith("unnc-browser-")
+    ) {
+      const worker = {
+        id: ++workerId,
+        pid: child.pid,
+        log: path.join(path.dirname(args[1]), "worker.log"),
+        offset: 0,
+      };
+      workers.push(worker);
+      trace("worker.spawn", { workerId: worker.id, pid: child.pid });
+      fs.watchFile(worker.log, { interval: 25, persistent: false }, () =>
+        flush(worker),
+      );
+      child.on("exit", (code, signal) => {
+        flush(worker);
+        fs.unwatchFile(worker.log);
+        trace("worker.exit", {
+          workerId: worker.id,
+          pid: child.pid,
+          code,
+          signal,
+        });
+      });
+    }
+    return child;
+  };
+  traceModule.syncBuiltinESMExports();
+  const describe = (request) => {
+    let id = requests.get(request);
+    if (!id) {
+      id = ++requestId;
+      requests.set(request, id);
+    }
+    const u = new URL(request.url());
+    return {
+      requestId: id,
+      method: request.method(),
+      path: u.pathname,
+      readAt: u.searchParams.get("readAt") || undefined,
+      navigation: request.isNavigationRequest(),
+    };
+  };
+  const observed = (request) =>
+    request.isNavigationRequest() ||
+    new URL(request.url()).pathname.startsWith("/api/local/history/");
+  const { chromium } = await import(playwright),
+    launch = chromium.launch.bind(chromium);
+  chromium.launch = async (...args) => {
+    const browser = await launch(...args);
+    trace("browser.version", { version: browser.version() });
+    browser.on("disconnected", () => trace("browser.disconnected"));
+    const newContext = browser.newContext.bind(browser);
+    browser.newContext = async (...args) => {
+      const context = await newContext(...args);
+      context.on("close", () => trace("context.close"));
+      const newPage = context.newPage.bind(context);
+      context.newPage = async (...args) => {
+        const page = await newPage(...args);
+        page.on("request", (r) => {
+          if (observed(r)) trace("browser.request", describe(r));
+        });
+        page.on("requestfinished", (r) => {
+          if (observed(r)) trace("browser.finished", describe(r));
+        });
+        page.on("requestfailed", (r) => {
+          if (observed(r))
+            trace("browser.failed", {
+              ...describe(r),
+              failure: r.failure()?.errorText,
+            });
+        });
+        page.on("close", () => trace("page.close"));
+        page.on("crash", () => trace("page.crash"));
+        const add = page.route.bind(page),
+          remove = page.unroute.bind(page),
+          handlers = new WeakMap();
+        page.route = async (pattern, handler, ...args) => {
+          if (!String(pattern).includes("/history/"))
+            return add(pattern, handler, ...args);
+          const wrapped = async (route, request) => {
+            const data = describe(request);
+            trace("route.enter", data);
+            const proxy = new Proxy(route, {
+              get(target, key) {
+                const value = Reflect.get(target, key);
+                if (typeof value !== "function") return value;
+                if (!["fetch", "fulfill", "abort", "continue"].includes(key))
+                  return value.bind(target);
+                return async (...args) => {
+                  trace("route." + key + ".start", data);
+                  try {
+                    const value2 = await value.apply(target, args);
+                    trace("route." + key + ".done", {
+                      ...data,
+                      ...(key === "fetch" ? { status: value2.status() } : {}),
+                    });
+                    return value2;
+                  } catch (error) {
+                    trace("route." + key + ".error", {
+                      ...data,
+                      ...errorInfo(error),
+                    });
+                    throw error;
+                  }
+                };
+              },
+            });
+            try {
+              return await handler(proxy, request);
+            } catch (error) {
+              trace("route.handler.error", { ...data, ...errorInfo(error) });
+              throw error;
+            }
+          };
+          handlers.set(handler, wrapped);
+          trace("route.install", { pattern: String(pattern) });
+          return add(pattern, wrapped, ...args);
+        };
+        page.unroute = async (pattern, handler) => {
+          trace("route.remove.start", { pattern: String(pattern) });
+          const value = await remove(
+            pattern,
+            handler ? handlers.get(handler) || handler : undefined,
+          );
+          trace("route.remove.done", { pattern: String(pattern) });
+          return value;
+        };
+        return page;
+      };
+      return context;
+    };
+    return browser;
+  };
+  let httpId = 0;
+  dc.channel("http.client.request.start").subscribe(({ request }) => {
+    let u;
+    try {
+      u = new URL(request.path, "http://local");
+    } catch {
+      return;
+    }
+    if (!u.pathname.startsWith("/api/local/history/")) return;
+    const id = ++httpId;
+    trace("http.start", {
+      httpId: id,
+      path: u.pathname,
+      reusedSocket: request.reusedSocket,
+    });
+    const attach = (socket) => {
+      let sid = sockets.get(socket);
+      if (!sid) {
+        sid = ++socketId;
+        sockets.set(socket, sid);
+        socket.on("close", (hadError) =>
+          trace("http.socket.close", { socketId: sid, hadError }),
+        );
+        socket.on("error", (error) =>
+          trace("http.socket.error", { socketId: sid, ...errorInfo(error) }),
+        );
+      }
+      trace("http.socket.assigned", {
+        httpId: id,
+        socketId: sid,
+        reusedSocket: request.reusedSocket,
+        destroyed: socket.destroyed,
+        readyState: socket.readyState,
+      });
+    };
+    if (request.socket) attach(request.socket);
+    else request.once("socket", attach);
+    request.on("response", (response) =>
+      trace("http.response", { httpId: id, status: response.statusCode }),
+    );
+    request.on("error", (error) =>
+      trace("http.error", {
+        httpId: id,
+        reusedSocket: request.reusedSocket,
+        ...errorInfo(error),
+      }),
+    );
+    request.on("close", () => trace("http.close", { httpId: id }));
+  });
+  process.on("uncaughtExceptionMonitor", (error, origin) =>
+    trace("process.uncaught", { origin, ...errorInfo(error) }),
+  );
+  process.on("exit", (code) => {
+    for (const worker of workers) flush(worker);
+    trace("process.exit", {
+      code,
+      workers: workers.map((w) => {
+        let alive = true;
+        try {
+          process.kill(w.pid, 0);
+        } catch {
+          alive = false;
+        }
+        return { workerId: w.id, pid: w.pid, alive };
+      }),
+    });
+  });
+  trace("process.start", { node: process.version });
+}
+export async function runArchiveDiagnostic() {
+  const runtime = await archiveDiagnosticEnvironment(),
+    output = path.resolve("outputs/archive-diagnostic"),
+    traceFile = path.join(output, "requests.jsonl"),
+    preload = path.join(output, "trace-preload.mjs"),
+    file = runtime.file;
+  const prior = JSON.parse(
+    fs.readFileSync(path.join(output, "before-build.json"), "utf8"),
+  );
+  if (
+    prior.actualCheckout !== runtime.actualCheckout ||
+    prior.node !== runtime.node ||
+    prior.browser !== runtime.browser
+  )
+    throw Error("Diagnostic build environment changed");
+  fs.writeFileSync(traceFile, "");
+  fs.writeFileSync(
+    preload,
+    `await (${installArchiveDiagnosticTrace.toString()})(${JSON.stringify({ output: traceFile, target: pathToFileURL(path.resolve(file)).href, playwright: pathToFileURL(path.resolve("node_modules/playwright/index.mjs")).href })});\n`,
+  );
+  const env = { ...process.env, CHROMIUM_EXECUTABLE: runtime.executable };
+  delete env.NODE_TEST_CONTEXT;
+  if (env.BROWSER_CHECK_MATCH || env.WORKBENCH_COURSE_CASE)
+    throw Error("Case filtering is forbidden in the single-file diagnosis");
+  const evidence = regressionEvidence("archive-diagnostic", [file], {
+    cwd: process.cwd(),
+    env,
+    includeBuild: true,
+  });
+  Object.assign(evidence.report, {
+    runtime,
+    fullRegression: false,
+    baseline: runtime.baseline,
+    fixtureChanged: false,
+  });
+  const args = ["--import", preload, file],
+    result = spawnSync(process.execPath, args, {
+      env,
+      encoding: "utf8",
+      stdio: "pipe",
+      timeout: 180000,
+      maxBuffer: 32 * 1024 * 1024,
+    });
+  const outcome = childOutcome(result),
+    passes = String(result.stdout || "")
+      .split("\n")
+      .filter((line) => line.startsWith("PASS "));
+  for (const line of passes) console.log(line);
+  // The default Playwright error includes cookies. Keep categories/call sites,
+  // while the untouched child's exit/signal and trace preserve the failure.
+  const safeErrorLines = String(result.stderr || "")
+    .split("\n")
+    .filter((line) =>
+      /^(?:route\.fetch:|\w*Error:|\s+at .*\.mjs:\d+)/.test(line),
+    )
+    .map((line) =>
+      /^\s+at /.test(line)
+        ? line.replace(/https?:\/\/\S+/g, "<url>")
+        : /ECONNRESET|socket hang up/.test(line)
+          ? "child transport exception: ECONNRESET"
+          : "child exception: see categorized trace",
+    );
+  for (const line of safeErrorLines) console.error(line);
+  const events = fs
+    .readFileSync(traceFile, "utf8")
+    .trim()
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+  for (const worker of events.filter((x) => x.event === "worker.spawn")) {
+    try {
+      const command = fs.readFileSync(`/proc/${worker.pid}/cmdline`, "utf8");
+      if (
+        !/\/(?:native-)?worker-runtime\.mjs\0/.test(command) ||
+        !command.includes("/unnc-browser-")
+      )
+        continue;
+      fs.appendFileSync(
+        traceFile,
+        JSON.stringify({
+          at: new Date().toISOString(),
+          event: "parent.cleanup-live-fixture",
+          pid: worker.pid,
+        }) + "\n",
+      );
+      process.kill(-worker.pid, "SIGTERM");
+    } catch (error) {
+      if (error.code !== "ENOENT" && error.code !== "ESRCH") throw error;
+    }
+  }
+  const complete = outcome.exitCode === 0 && passes.length === 12;
+  evidence.report.commands.push({
+    args,
+    ...outcome,
+    observedChecks: passes.length,
+    expectedChecks: 12,
+    complete,
+  });
+  evidence.report.safeErrors = safeErrorLines;
+  evidence.report.exceptionEvents = events.filter((x) =>
+    [
+      "route.fetch.error",
+      "http.error",
+      "process.uncaught",
+      "app.error",
+      "worker.exit",
+    ].includes(x.event),
+  );
+  console.log(
+    "ARCHIVE_DIAGNOSTIC_RESULT " +
+      JSON.stringify({
+        file,
+        ...outcome,
+        observedChecks: passes.length,
+        expectedChecks: 12,
+        complete,
+      }),
+  );
+  return evidence.finish(complete ? 0 : outcome.exitCode || 1);
+}
+
 if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
 ) {
   try {
     const mode = process.argv[2];
-    if (process.argv.length === 3 && mode === "--retirement-scope") {
+    if (process.argv.length === 3 && mode === "--archive-diagnostic-plan") {
+      console.log(
+        "ARCHIVE_DIAGNOSTIC_PLAN " + JSON.stringify(archiveDiagnosticPlan()),
+      );
+    } else if (
+      process.argv.length === 3 &&
+      mode === "--archive-diagnostic-environment"
+    ) {
+      await archiveDiagnosticEnvironment();
+    } else if (process.argv.length === 3 && mode === "--archive-diagnostic") {
+      process.exitCode = await runArchiveDiagnostic();
+    } else if (process.argv.length === 3 && mode === "--retirement-scope") {
       const selection = selectRetirementRegression();
       console.log("RETIREMENT_SELECTION " + JSON.stringify(selection));
       if (process.env.REGRESSION_EVIDENCE_DIR) {
