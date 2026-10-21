@@ -36,7 +36,7 @@ await build({
           },
           (args) => ({ path: args.path, namespace: "runtime-mock" }),
         );
-        b.onResolve({ filter: /^\.\/(handler|tasks)$/ }, (args) =>
+        b.onResolve({ filter: /^\.\/handler$/ }, (args) =>
           args.importer === path.join(app, "cloud/worker.ts")
             ? { path: args.path, namespace: "runtime-mock" }
             : null,
@@ -50,9 +50,7 @@ await build({
                 ? `export default 'v0.4.1';export const appCommit=${JSON.stringify(syntheticCommit)}`
                 : args.path.startsWith("vinext/server/")
                   ? "export default {fetch:async()=>new Response('synthetic framework')}"
-                  : args.path === "./handler"
-                    ? `export {sessionRole} from ${JSON.stringify(path.join(app, "cloud/handler.ts"))};export const cloudRequest=async(request,env)=>env.onCloudRequest?env.onCloudRequest(request):null`
-                    : "export const taskConnected=env=>Boolean(env.NOTION_TOKEN&&env.NOTION_TASK_SYNC_ENABLED==='true');export const nightlyTasks=async(env,data,time)=>env.onNightly(data,time);",
+                  : `export {sessionRole} from ${JSON.stringify(path.join(app, "cloud/handler.ts"))};export const cloudRequest=async(request,env)=>env.onCloudRequest?env.onCloudRequest(request):null`,
         }));
       },
     },

@@ -1,0 +1,163 @@
+✔ notification awaits persistence, skips rejected/unrelated requests, and leaves saved receipt intact after failure (67.859879ms)
+✔ dedicated instance coalesces durable alarms and reconstruction invokes only the existing automatic runner (53.39877ms)
+✔ actual authenticated upload notifies only after durable save; rejected upload and status GET never wake work (238.86258ms)
+✔ native workerd alarm continues after successful upload notification returns, with outbound traffic disabled (668.88738ms)
+✔ native workerd learning alarm persists after accepted grade returns and invokes only the dedicated learning runner (3444.021494ms)
+{"step":"model_execution","phase":"fetch_enter"}
+{"step":"model_execution","phase":"fetch_response","status":200}
+{"step":"model_execution","phase":"fetch_enter"}
+{"step":"model_execution","phase":"fetch_response","status":200}
+{"step":"model_execution","phase":"fetch_enter"}
+{"step":"model_execution","phase":"fetch_response","status":200}
+{"step":"model_execution","phase":"fetch_enter"}
+{"step":"model_execution","phase":"transport","code":"UNAVAILABLE","status":503}
+{"step":"model_execution","phase":"fetch_enter"}
+{"step":"model_execution","phase":"fetch_response","status":200}
+{"step":"model_execution","phase":"fetch_enter"}
+{"step":"model_execution","phase":"fetch_response","status":200}
+{"step":"model_execution","phase":"fetch_enter"}
+{"step":"model_execution","phase":"fetch_response","status":200}
+✔ configured production regenerates missing questions from confirmed original pages with quota and unknown replay protection (22082.635026ms)
+✔ local HTTP Cookie policy requires isolated mode, exact configured origin and a strict loopback hostname (80.824227ms)
+✔ local session issuance, reading, rotation and deletion use the same independent Cookie names (1153.665944ms)
+✔ local Cookie never authenticates HTTPS, other origins or production and secure Cookie is no local fallback (703.552469ms)
+✔ local HTTP keeps exact Origin, fetch metadata, Cookie match, single-use and CSRF replay enforcement (440.535743ms)
+✔ local expired form nonce remains rejected before account creation (5.337201ms)
+✔ browser icon discovery returns empty responses without login redirects, Set-Cookie or new form nonces (415.109267ms)
+✔ another auth tab replaces the form Cookie: stale page fails closed and a fresh page retries safely (407.125266ms)
+✔ production mode has a required masked beta gate, secure Host cookies and no unpublished notice (16.922836ms)
+✔ missing or malformed beta gate configuration suspends registration before scrypt or account writes (20.463339ms)
+✔ missing, incorrect, changed-case and whitespace beta gates cannot create accounts or replace a session (428.585858ms)
+✔ direct POST bypasses and duplicate beta gate fields fail closed without scrypt, snapshots or sessions (18.488685ms)
+✔ a correct beta gate creates an ordinary production account; existing user and legacy logins need no gate (719.739441ms)
+✔ gated beta registration creates a least-privileged user, an explicit empty snapshot and a hashed opaque session (441.190979ms)
+✔ normal users register and log in without any legacy secret or password configuration (691.383484ms)
+✔ same-case and mixed-case duplicate usernames return clear 409 before scrypt; distinct owners and old login remain usable (1073.295965ms)
+✔ two absent username prechecks race through real sequential scrypt and atomic SQLite; SQLite error losing registration returns 409 (1066.623954ms)
+✔ two absent username prechecks race through real sequential scrypt and atomic SQLite; wrapped D1 cause losing registration returns 409 (2084.351941ms)
+✔ unrelated real UNIQUE failures and lookalike username constraints remain 503 with complete registration rollback (859.822995ms)
+✔ registration rejects malformed names, reserved identities, short/long/mismatched passwords and admin claims (362.682529ms)
+✔ 5 to 15 character numeric and underscore usernames register, normalize and log in as ordinary owners (1973.358136ms)
+✔ new passwords accept 8 to 128 printable ASCII characters and symbols, while short, long and non-ASCII input is rejected (2868.553796ms)
+✔ registration requires a valid basic ASCII student email and stores its trimmed value without guessing a school domain (1164.126898ms)
+✔ every registration input rejects Han, Chinese punctuation, fullwidth and emoji before gate validation or password derivation (49.110046ms)
+✔ duplicate prechecks follow the beta gate, email format and password confirmation validation (401.831985ms)
+✔ existing long usernames and Han or fullwidth passwords still log in, while printable password spaces are never trimmed (3539.186638ms)
+✔ independent random password salts; wrong and unknown passwords fail without granting a session (2354.762274ms)
+✔ prelogin CSRF requires exact Origin, matching cookie, stored nonce, correct form content type and single-use token (493.383593ms)
+✔ auth rejects oversized form bodies before parsing and expired form tokens (7.760277ms)
+✔ authentication failures are rate-limited across repeated requests on the same IP (2635.008361ms)
+✔ IP login budgets cannot be bypassed by changing usernames and preauth form issuance is bounded (18817.589817ms)
+✔ registration IP limit does not create users or snapshots after the request is denied (10056.806472ms)
+✔ failed snapshot initialization rolls back account creation; a clean retry registers normally (751.700287ms)
+✔ failed session insertion rolls back registration and preserves the old browser session during rotation (1997.433163ms)
+✔ login rotates the opaque token and invalidates the previous authenticated browser session (992.972195ms)
+✔ forged, tampered, unknown, expired and idle opaque sessions are rejected before reading any private data (631.647029ms)
+✔ logout requires the current session CSRF and exact Origin; logout makes captured cookie replay fail (633.349838ms)
+✔ A and B see only their own courses, questions and files even when request fields claim another owner (633.341749ms)
+✔ same file paths are bound to authenticated owner; PDF GET, HEAD and byte ranges cannot cross users (611.391344ms)
+✔ direct A requests using B exercise and review IDs are denied without reading answers or starting grading/sync (632.341651ms)
+✔ user snapshot is safely projected: hidden legacy/session/task/asset metadata cannot elevate or leak (398.098191ms)
+✔ every non-adapted API and private route denies users before body reads, DB writes, asset fetches or external calls (833.685871ms)
+✔ missing user snapshot, malformed snapshot, missing schema and DB read failure return 503 without legacy fallback (518.316282ms)
+✔ old signed personal/admin sessions remain admin-compatible and become server-revoked after logout (24.416058ms)
+✔ legacy admin/preview password login uses revocable DB sessions and cannot grant a registered user admin rights (549.345208ms)
+✔ reauthenticating a valid signed legacy cookie as admin or an ordinary user revokes its captured token (1613.655469ms)
+✔ account-mode admin and preview data publish the trusted identity for both legacy and opaque cookies (26.588144ms)
+✔ browser wrong-login and duplicate-registration errors have accessible reopen links that issue fresh CSRF (3657.235453ms)
+✔ authentication errors retain a validated retry destination before and after form parsing (24.29411ms)
+✔ concurrent ordinary logins queue for the bounded KDF budget instead of failing (3826.146325ms)
+✔ an overfull KDF queue answers busy before spending the form token or rate budget, and the same form then succeeds (6031.238103ms)
+✔ legacy 32 MB scrypt hashes still log in and are upgraded once to the current parameters (3770.990712ms)
+✔ others' wrong admin passwords cannot lock out the correct admin password, while wrong guesses stay capped (27.175631ms)
+✔ ordinary accounts: one IP gets 8 guesses, other IPs can still log in, and 50 overall failures cap guessing (23126.943057ms)
+✔ fresh accounts have empty owned history and data snapshots never absorb any history or legacy answer (793.544395ms)
+✔ A and B with identical course/question IDs paginate only their own rounds and ignore ownership claims (664.263966ms)
+✔ session detail returns own original answers/review, rejects B/admin IDs, and does not trust query/header owner (783.307204ms)
+✔ question grouping and all timeline pages keep the trusted owner during recursive detail loading (835.649907ms)
+✔ metadata facets ignore selected course but preserve other filters and count cross-course/subquestion rounds distinctly (1075.560729ms)
+✔ search in question stems and review knowledge cannot discover other users, siblings or SQL wildcard matches (900.530852ms)
+✔ trash, archived detail and archive capability are owner-isolated; archive/restore remain disabled before body reads (817.585656ms)
+✔ malformed owned sessions report only their own unreadable count and detail fails closed without legacy fallback (742.781587ms)
+✔ missing, partial or unreadable archive schemas never fall back to unfiltered user history (752.68777ms)
+✔ history table/read failures are 503; unsuccessful D1 result objects are never accepted as empty success (729.455862ms)
+✔ invalid user history dates, filters, cursors and IDs return safe 400 errors instead of leaking detail or hiding service failures (749.555043ms)
+✔ HEAD, mutations and preview history are denied before parsing bodies or reading private history tables (763.866476ms)
+✔ explicit history scopes bind a lowercase UUID; invalid scopes throw before any read and never use admin fallback (638.990264ms)
+✔ legacy admin/personal readers retain their own history and cannot search, count, read or timeline UUID owners (635.075951ms)
+✔ direct course-history routes retain safe deep links through login and all opaque session IDs still require ownership (1081.624678ms)
+{"step":"learning_timing","route":"history","requestId":"f9cad736-0f0e-4f7a-9317-a0ad85604d57","status":401,"outcome":"error","timingsMs":{"total":1.322,"auth":0.321},"counts":{"auth":1},"failures":{"auth":0}}
+{"step":"learning_timing","route":"history","requestId":"789c7b85-d6cd-4e4e-a1a5-c84db2facf65","status":401,"outcome":"error","timingsMs":{"total":0.558,"auth":0.251},"counts":{"auth":1},"failures":{"auth":0}}
+{"step":"learning_timing","route":"history","requestId":"7d4df745-60bf-48c6-87db-b531b647ffe4","status":401,"outcome":"error","timingsMs":{"total":0.318,"auth":0.047},"counts":{"auth":1},"failures":{"auth":0}}
+✔ configured 1.1 rejects new preview login and both historical signed and opaque preview sessions (791.092613ms)
+✔ admin can sign in to an empty shell without management or academic API access (347.287422ms)
+✔ configured native policy retires historical signed admin cookies without disabling future empty admin logins (839.879107ms)
+✔ provest authenticates with its native UUID and client role fields cannot impersonate it (1651.929345ms)
+✔ configured preview revocation remains active while the v2 feature is disabled (217.821415ms)
+✔ USAGE_LIMIT keeps answers and preserves its confirmed or uncertain send state (173.829988ms)
+✔ DAY_CHANGED keeps answers and preserves its confirmed or uncertain send state (61.80352ms)
+✔ ATTEMPT_REPLAY keeps answers and preserves its confirmed or uncertain send state (54.299386ms)
+✔ remaining uses only the freshly validated account and cannot return after revocation (8.543815ms)
+{"step":"learning_timing","route":"session","requestId":"c996426e-2516-4aa2-a258-30a16e7789a5","status":200,"outcome":"ok","timingsMs":{"total":8.065,"auth":3.955,"source":0.273,"db_read":0.055,"readback":2.988,"quota":1.027},"counts":{"auth":9,"source":1,"db_read":1,"readback":1,"quota":1},"failures":{"auth":0,"source":0,"db_read":0,"readback":0,"quota":0}}
+{"step":"learning_timing","route":"history","requestId":"284baa0d-a153-444a-add4-4433dc07197e","status":200,"outcome":"ok","timingsMs":{"total":3.11,"auth":2.26,"db_read":0.118,"quota":0.704},"counts":{"auth":6,"db_read":1,"quota":1},"failures":{"auth":0,"db_read":0,"quota":0}}
+{"step":"learning_timing","route":"mastery","requestId":"a52d9c4e-c523-4ccc-b311-bb0d2c3af188","status":200,"outcome":"ok","timingsMs":{"total":12.051,"auth":4.274,"source":2.479,"db_read":0.062,"quota":0.763},"counts":{"auth":9,"source":1,"db_read":1,"quota":1},"failures":{"auth":0,"source":0,"db_read":0,"quota":0}}
+{"step":"learning_timing","route":"session","requestId":"64c82b8a-9417-4945-bab1-d25d5805c935","status":401,"outcome":"error","timingsMs":{"total":4.719,"auth":3.041,"source":0.356,"db_read":0.036,"readback":2.606,"quota":0.865},"counts":{"auth":9,"source":1,"db_read":1,"readback":1,"quota":1},"failures":{"auth":1,"source":0,"db_read":0,"readback":0,"quota":1}}
+✔ quota storage failure preserves private reads with null remaining but cannot bypass revocation during that failure (55.009755ms)
+✔ server requires every latest answer to be nonblank before grading; partial rounds never reserve or send (101.54902ms)
+✔ registered UUIDs persist isolated sessions/answers/history/mastery across SQLite connections (64.900805ms)
+✔ other UUID cannot read/write/cancel/grade/archive another account session (23.744472ms)
+✔ owner/username/role/score/prompt/answerIds injection is strictly rejected (22.711694ms)
+✔ cloned principal, username impersonation, preview and legacy admin cannot acquire UUID storage (9.061568ms)
+✔ registered administrator retains own UUID access and has no cross-account bypass (31.113828ms)
+✔ source set revision invalidates reads, saves, grading and stale-operation replay (26.591398ms)
+✔ source excerpt hash invalidates reads, saves, grading and stale-operation replay (33.604532ms)
+✔ source prompt fingerprint invalidates reads, saves, grading and stale-operation replay (27.29478ms)
+✔ source missing question invalidates reads, saves, grading and stale-operation replay (38.544234ms)
+✔ source qualification is account-specific; revoked material still permits cancel/archive (46.022491ms)
+✔ unverified/unknown/duplicated questions cannot become a server-selected session (11.425158ms)
+✔ response loss, duplicate clicks and old receipts recover without duplicate rows; hash mismatch is 409 (48.363817ms)
+✔ different operations racing one revision commit one answer and one receipt (22.26621ms)
+✔ same-batch SQL fence rejects source revoked after preflight and rolls back persistence (19.379014ms)
+✔ same-batch SQL fence rejects exact auth session revoked after preflight (17.761694ms)
+✔ revocation during idempotency receipt read prevents returning prior receipt (13.813706ms)
+✔ missing/disabled model rejects before budget, transport and grade-queue writes (37.377319ms)
+✔ two services share durable grade claim and send only once (39.4724ms)
+✔ cross-service cancel during reserve prevents send and settles not_sent (36.240536ms)
+✔ late synthetic model return after cancel cannot grade answers or update mastery (35.680346ms)
+✔ late synthetic model return after edit cannot grade answers or update mastery (39.502301ms)
+✔ late synthetic model return after revoke cannot grade answers or update mastery (29.20977ms)
+✔ late synthetic model return after source cannot grade answers or update mastery (35.163375ms)
+✔ late synthetic model return after grant cannot grade answers or update mastery (31.589656ms)
+✔ cancelled possibly-sent mixed question attempt cannot resend an unchanged answer (51.012413ms)
+✔ ambiguous transport failure persists unknown and cannot automatically resend (47.451835ms)
+✔ validated grade survives real mastery CAS conflict and applies once without resending (84.577183ms)
+✔ explicit running recovery uses CAS, is idempotent and fences a late return without resend (60.587214ms)
+✔ platform semantic validator cannot inject IDs after the strict adapter validation (46.265536ms)
+✔ unsafe structured grade extra score is rejected without answer/mastery writes (38.496158ms)
+✔ unsafe structured grade foreign answer id is rejected without answer/mastery writes (33.105588ms)
+✔ unsafe structured grade foreign question id is rejected without answer/mastery writes (34.657397ms)
+✔ unsafe structured grade unverified source is rejected without answer/mastery writes (42.657462ms)
+✔ unsafe structured grade hidden control is rejected without answer/mastery writes (40.454056ms)
+✔ unsafe structured grade inconsistent verdict is rejected without answer/mastery writes (32.818775ms)
+✔ unsafe structured grade missing item is rejected without answer/mastery writes (34.787325ms)
+✔ ordinary math and code feedback survives model, persistence and owned readback unchanged (54.032505ms)
+✔ archive keeps persisted body and mastery; restore bounded by 30-day retention (41.226079ms)
+✔ autosave replaces ungraded drafts, persists clearing, and retains graded originals (72.872776ms)
+✔ completing a multi-question grade batches scheduling and receipt readback without point mastery reads (47.106081ms)
+{"step":"learning_timing","route":"answer","requestId":"349bffd4-ff0e-46ac-b6d8-9db7bb47f8a2","status":200,"outcome":"ok","timingsMs":{"total":9.172,"auth":5.646,"source":0.469,"db_read":0.3,"db_write":0.559,"save":1.203,"readback":2.18,"quota":0.531},"counts":{"auth":17,"source":2,"db_read":7,"db_write":1,"save":1,"readback":1,"quota":1},"failures":{"auth":0,"source":0,"db_read":0,"db_write":0,"save":0,"readback":0,"quota":0}}
+{"step":"learning_timing","route":"grade","requestId":"a82bcd41-d4ca-4ef8-8b00-e5815dd5bfb7","status":200,"outcome":"ok","timingsMs":{"total":29.923,"auth":13.237,"source":0.512,"db_read":1.201,"db_write":2.571,"model":7.602,"save":5.978,"readback":2.775,"quota":0.538},"counts":{"auth":39,"source":2,"db_read":27,"db_write":4,"model":1,"save":4,"readback":1,"quota":1},"failures":{"auth":0,"source":0,"db_read":0,"db_write":0,"model":0,"save":0,"readback":0,"quota":0}}
+{"step":"learning_timing","route":"grade","requestId":"ada93a32-304e-4d41-b437-2ab4f1f0f310","status":200,"outcome":"ok","timingsMs":{"total":8.057,"auth":5.169,"source":0.608,"db_read":0.258,"readback":2.273,"quota":0.517},"counts":{"auth":17,"source":2,"db_read":7,"readback":1,"quota":1},"failures":{"auth":0,"source":0,"db_read":0,"readback":0,"quota":0}}
+✔ actual authenticated HTTP mutations return verified save and completed grade snapshots for one-operation replay (59.752556ms)
+{"step":"learning_timing","route":"archive","requestId":"8410a804-77cd-42fa-b2a8-640b892e6f14","status":409,"outcome":"error","timingsMs":{"total":2.579,"auth":1.798,"db_read":0.077},"counts":{"auth":5,"db_read":2},"failures":{"auth":0,"db_read":0}}
+✔ queued grading rejects authenticated archive without a write, cancellation or budget action (25.576694ms)
+✔ rejected archive lets running grade finish once; completed archive/restore and original receipt replay remain safe (69.536629ms)
+✔ a concurrent grade claim cannot cross a previously read archive revision (21.468439ms)
+✔ a completed grade with missing usage can archive despite an unresolved financial reservation (47.255443ms)
+ℹ tests 130
+ℹ suites 0
+ℹ pass 130
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 107064.999062

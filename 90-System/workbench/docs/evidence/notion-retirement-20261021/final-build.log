@@ -1,0 +1,94 @@
+
+> unnc-workbench@1.1.0 build
+> node scripts/run-framework.mjs build
+
+
+  vinext build  (Vite 8.0.13)
+
+▲ [WARNING] Proxy environment variables detected. We'll use your proxy for fetch requests.
+
+
+[1/5] analyze client references...
+
+transforming...✓ 353 modules transformed.
+rendering chunks...
+[PLUGIN_TIMINGS] Your build spent significant time in plugins. Here is a breakdown:
+  - rsc:virtual-client-package (33%)
+  - vinext:og-inline-fetch-assets (16%)
+  - vinext:validate-middleware-exports (14%)
+  - alias (7%)
+  - vinext:css-data-url (7%)
+See https://rolldown.rs/options/checks#plugintimings for more details.
+
+✓ built in 8.02s
+[2/5] analyze server references...
+
+transforming...✓ 657 modules transformed.
+rendering chunks...
+[PLUGIN_TIMINGS] Your build spent significant time in plugins. Here is a breakdown:
+  - rsc:virtual-client-package (24%)
+  - vinext:og-inline-fetch-assets (21%)
+  - vinext:middleware-server-only (11%)
+  - rsc:scan-strip (6%)
+  - vinext:css-data-url (5%)
+See https://rolldown.rs/options/checks#plugintimings for more details.
+
+✓ built in 3.90s
+[3/5] build rsc environment...
+
+transforming...✓ 350 modules transformed.
+rendering chunks...
+computing gzip size...
+[PLUGIN_TIMINGS] Your build spent significant time in plugins. Here is a breakdown:
+  - vinext:og-inline-fetch-assets (18%)
+  - vinext:middleware-server-only (17%)
+  - rsc:virtual-client-package (17%)
+  - vinext:css-data-url (13%)
+  - alias (8%)
+See https://rolldown.rs/options/checks#plugintimings for more details.
+
+✓ built in 4.72s
+[4/5] build client environment...
+
+transforming...✓ 2464 modules transformed.
+rendering chunks...
+computing gzip size...
+[plugin builtin:vite-reporter]
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+[PLUGIN_TIMINGS] Your build spent significant time in plugins. Here is a breakdown:
+  - vinext:middleware-server-only (32%)
+  - vinext:css-data-url (11%)
+  - rsc:virtual-client-package (10%)
+  - alias (8%)
+  - vinext:jsx-in-js (8%)
+See https://rolldown.rs/options/checks#plugintimings for more details.
+
+✓ built in 7.86s
+[5/5] build ssr environment...
+
+transforming...✓ 666 modules transformed.
+rendering chunks...
+computing gzip size...
+[PLUGIN_TIMINGS] Your build spent significant time in plugins. Here is a breakdown:
+  - vinext:og-inline-fetch-assets (16%)
+  - vite-plugin-commonjs (12%)
+  - vinext:css-data-url (10%)
+  - alias (8%)
+  - rsc:scan-strip (7%)
+See https://rolldown.rs/options/checks#plugintimings for more details.
+
+✓ built in 4.31s
+
+  Route (app)
+  ─ ? /
+
+  ? Unknown
+
+  ? Some routes could not be classified. vinext currently uses static analysis
+    and cannot detect dynamic API usage (headers(), cookies(), etc.) at build time.
+    Automatic classification will be improved in a future release.
+
+  Build complete. Run `vinext start` to start the production server.

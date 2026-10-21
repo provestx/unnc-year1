@@ -194,6 +194,24 @@ test("dedicated instance coalesces durable alarms and reconstruction invokes onl
     404,
   );
   const proxy = new api.RoutineFire(context("anthropic-wnam"), env);
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = () =>
+      assert.fail("retired routine proxy made an external call");
+    assert.equal(
+      (
+        await proxy.fetch(
+          new Request(
+            "https://synthetic.invalid/v1/claude_code/routines/test/fire",
+            { method: "POST" },
+          ),
+        )
+      ).status,
+      404,
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
   await assert.rejects(proxy.scheduleAutomaticUploads(), /unavailable/);
   await proxy.alarm();
   assert.equal(events.length, 2);

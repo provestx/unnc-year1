@@ -328,28 +328,6 @@ async function migrateBeforeDeploy({ reviewedStage2 = null } = {}) {
       '1.0迁移账本回读：' +
         JSON.stringify(await migrateStage2Schema(reviewedStage2)),
     );
-  let notionSecret = 'unknown';
-  try {
-    const names = readWranglerJson([
-      'secret',
-      'list',
-      '--config',
-      'dist/server/wrangler.json',
-      '--format',
-      'json',
-    ]);
-    if (Array.isArray(names))
-      notionSecret = names.some((s) => s.name === 'NOTION_TOKEN')
-        ? 'present'
-        : 'absent';
-  } catch {
-    /* Credential metadata is optional; never infer successful Notion access. */
-  }
-  console.log(
-    'Worker NOTION_TOKEN Secret名称检查：' +
-      notionSecret +
-      '；未读取值，持续连接仍需admin实测。',
-  );
 }
 async function verifyPublicRelease() {
   const { domain } = JSON.parse(
