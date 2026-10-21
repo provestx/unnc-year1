@@ -814,6 +814,16 @@ test("history opts into safe summaries, accepts legacy lists, and rejects extra 
   });
   assert.deepEqual(await api.history(), [{ ...entry, summary }]);
   assert.equal(requested.headers["X-Learning-History"], "summary");
+  const withStatus = { ...summary, status: "awaiting_answers" };
+  assert.deepEqual(
+    await client(async () =>
+      json({
+        contractVersion: version,
+        history: [{ ...entry, summary: withStatus }],
+      }),
+    ).history(),
+    [{ ...entry, summary: withStatus }],
+  );
   assert.deepEqual(
     await client(async () =>
       json({ contractVersion: version, history: [entry] }),
@@ -827,6 +837,9 @@ test("history opts into safe summaries, accepts legacy lists, and rejects extra 
     { answers: ["private body"] },
     { sourceAvailable: false },
     { materialVersionId: "foreign-version" },
+    { status: "invented_complete" },
+    { status: "graded" },
+    { status: "needs_correction" },
   ])
     await rejects(
       client(async () =>

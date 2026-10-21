@@ -702,7 +702,9 @@ for (const entry of ["feedback", "history"])
       { page } = f;
     try {
       if (entry === "history")
-        await page.getByRole("button", { name: /^查看批改报告 ·/ }).click();
+        await page
+          .getByRole("button", { name: "查看批改报告", exact: true })
+          .click();
       else
         await page
           .getByRole("link", { name: "查看批改报告", exact: true })

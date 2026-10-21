@@ -481,6 +481,7 @@ export class PrivateLearningService {
         const snapshot =
           metadata.get(row.source.selection.materialVersionId) ?? null;
         const summary: LearningHistorySummary = {
+          ...(row.status ? { status: row.status } : {}),
           materialVersionId: row.source.selection.materialVersionId,
           materialTitle: null,
           answeredQuestions: row.answeredQuestions,

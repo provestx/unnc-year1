@@ -43,6 +43,7 @@ import {
   type GradingReportCache,
 } from "../../lib/learning/report";
 import "./learning-records.css";
+import { learningHistoryStatusLabels } from "../../lib/learning/history-status";
 
 type Props = {
   principal: TrustedPrincipal;
@@ -1075,46 +1076,79 @@ function BoundPrivateLearningPanel({
         />
       )}
       <div aria-label="本人练习历史" className="learning-history">
-        <h4>
-          {presentation === "practice" ? "最近保存的练习" : "已保存的练习"}
-        </h4>
-        <button
-          type="button"
-          disabled={locked}
-          onClick={() => void reloadHistory()}
-        >
-          刷新练习列表
-        </button>
-        {presentation !== "practice" && (
-          <label>
-            <input
-              type="checkbox"
-              checked={showDeleted}
-              onChange={(event) => setShowDeleted(event.target.checked)}
-            />{" "}
-            显示已删除练习
-          </label>
-        )}
+        <div className="learning-history-toolbar">
+          <div>
+            <h4>
+              {presentation === "practice" ? "最近保存的作答" : "已保存的作答"}
+            </h4>
+            <p className="learning-history-note">
+              按最近更新排序 · 时间均为北京时间
+            </p>
+          </div>
+          <div className="learning-history-controls">
+            {presentation !== "practice" && (
+              <label>
+                <input
+                  type="checkbox"
+                  checked={showDeleted}
+                  onChange={(event) => setShowDeleted(event.target.checked)}
+                />{" "}
+                显示已删除记录
+              </label>
+            )}
+            <button
+              type="button"
+              disabled={locked}
+              onClick={() => void reloadHistory()}
+            >
+              刷新练习列表
+            </button>
+          </div>
+        </div>
         {historyState === "loading" && <p role="status">正在读取练习列表…</p>}
         {historyState === "idle" && visibleHistory.length === 0 && (
           <p>练习列表尚未读取完整，可刷新查看已保存记录。</p>
         )}
         {visibleHistory.length === 0 ? (
           historyState === "ready" ? (
-            <p>暂无练习记录。</p>
+            <p className="learning-history-empty">暂无练习记录。</p>
           ) : null
         ) : (
           <ul>
-            {visibleHistory.map((entry, index) => (
-              <li key={entry.sessionId}>
-                <p>
-                  <strong>
-                    {entry.summary?.materialTitle ?? "资料名称未提供"}
-                  </strong>
-                  {" · "}
-                  {entry.summary
-                    ? `已答 ${entry.summary.answeredQuestions}/${entry.summary.totalQuestions} 题`
-                    : "作答进度暂不可用"}
+            {visibleHistory.map((entry) => (
+              <li key={entry.sessionId} className="learning-history-card">
+                <div className="learning-history-card-heading">
+                  <h5>{entry.summary?.materialTitle ?? "资料名称未提供"}</h5>
+                  <span
+                    className="learning-history-status"
+                    data-status={entry.summary?.status}
+                  >
+                    {entry.summary?.status
+                      ? learningHistoryStatusLabels[entry.summary.status]
+                      : "状态待核对"}
+                  </span>
+                </div>
+                <p className="learning-history-meta">
+                  <span>
+                    {entry.mode === "drill"
+                      ? "针对性补练"
+                      : entry.mode === "recall"
+                        ? "回忆作答"
+                        : "作答记录"}
+                  </span>
+                  <span>
+                    {entry.summary
+                      ? `已答 ${entry.summary.answeredQuestions}/${entry.summary.totalQuestions} 题`
+                      : "作答进度暂不可用"}
+                  </span>
+                  <time dateTime={entry.updatedAt}>
+                    更新于{" "}
+                    {new Date(entry.updatedAt).toLocaleString("zh-CN", {
+                      timeZone: "Asia/Shanghai",
+                      hour12: false,
+                    })}
+                  </time>
+                  {entry.state === "archived" && <span>已删除</span>}
                 </p>
                 {entry.summary && !entry.summary.sourceAvailable && (
                   <p>原资料暂不可用，请核对资料状态后刷新。</p>
@@ -1123,6 +1157,7 @@ function BoundPrivateLearningPanel({
                   <p>资料资格已变化，此练习只读。</p>
                 )}
                 <button
+                  className="learning-history-open"
                   type="button"
                   disabled={locked || entry.summary?.sourceAvailable === false}
                   onClick={(event) => {
@@ -1137,18 +1172,20 @@ function BoundPrivateLearningPanel({
                 >
                   {entry.summary?.hasFeedback
                     ? "查看批改报告"
-                    : entry.state === "active" &&
+                    : entry.summary?.status === "awaiting_answers" &&
+                        entry.state === "active" &&
                         !entry.summary?.readOnly &&
                         entry.mode !== "drill"
                       ? "继续作答"
-                      : "查看记录"}
-                  {" · "}
-                  {entry.mode === "drill" ? "追问" : "练习"} {index + 1} ·{" "}
-                  {new Date(entry.updatedAt).toLocaleString("zh-CN", {
-                    timeZone: "Asia/Shanghai",
-                    hour12: false,
-                  })}{" "}
-                  北京时间 · {entry.state === "archived" ? "已归档" : "进行中"}
+                      : [
+                            "queued",
+                            "grading",
+                            "failed",
+                            "unknown",
+                            "cancelled",
+                          ].includes(entry.summary?.status ?? "")
+                        ? "查看批改状态"
+                        : "查看作答记录"}
                 </button>
               </li>
             ))}

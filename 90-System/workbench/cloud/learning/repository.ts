@@ -1,4 +1,5 @@
 import { storedRecallModeSchema } from "../../lib/learning/legacy-mode";
+import { learningHistoryStatus } from "../../lib/learning/history-status";
 import { timeLearning } from "./timing";
 import { z } from "zod";
 import { sha256, uuid } from "../../lib/stage2-contracts";
@@ -401,6 +402,7 @@ export class D1LearningRepository implements LearningRepository {
             ...(mode ? { mode } : {}),
           },
           source: session.source,
+          status: learningHistoryStatus(session),
           answeredQuestions: session.source.questions.filter((question) =>
             latest.get(question.questionId)?.text.trim(),
           ).length,
