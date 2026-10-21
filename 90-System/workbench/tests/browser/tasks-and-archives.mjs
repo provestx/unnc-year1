@@ -599,12 +599,13 @@ try {
     },
   );
   await check(
-    "一次能力读取网络失败不误报升级缺失，重试就绪后恢复；未知版本拒绝写入",
+    "能力读取网络失败不误报升级缺失，重试就绪后恢复；未知版本拒绝写入",
     async () => {
       let failed = true;
       await page.route("**/api/local/history/capabilities?*", async (route) => {
         if (failed) {
-          failed = false;
+          // Keep this failure phase until the explicit retry. A second mount or
+          // revalidation must not silently consume the one-shot failure.
           await route.abort();
         } else {
           const response = await route.fetch();
@@ -629,6 +630,7 @@ try {
       );
       await page.locator(".history-record").first().waitFor();
       assert.equal(await page.locator(".history-record").count(), 1);
+      failed = false;
       await page
         .getByRole("button", { name: "重新检查回收站", exact: true })
         .click();

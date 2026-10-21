@@ -108,7 +108,8 @@ const domains = [
 
 // This candidate may reuse its already tested product tree only while every
 // subsequent change is a reviewed test, CI execution change or named document.
-// Unknown changes select the existing full jobs; no product path is allowlisted.
+// Unknown changes select the existing full jobs. The follow-up below accepts
+// only two exact reviewed footer blobs, never unrestricted product paths.
 export const retirementEvidenceBase =
   "eca81746276d856421c4053fc51d08f0301f2326";
 const retirementNodeGroups = [
@@ -181,9 +182,33 @@ const retirementAllowedChanges = new Set([
   "AGENTS.md",
   "90-System/Versions/AGENTS/2026-10-21-3.md",
 ]);
+// Reuse the successful Node/account evidence from run 39583019379. Its only
+// browser failure was the capabilities fixture; the new product delta is the
+// reviewed 11-line footer removal. Pin both sides so another page/CSS edit must
+// fall back to full coverage rather than inheriting this exception.
+export const retirementFollowupEvidenceBase =
+  "5aa19af0a08c4b54279157abd492f04707337215";
+const retirementFooterBlobs = {
+  "90-System/workbench/app/page.tsx": [
+    "1edd341c241ef56a8e73c38f19263d18fc85323d",
+    "c7d2e0217e7108abfdd3c5d7f9a3ff71c443feaf",
+  ],
+  "90-System/workbench/app/globals.css": [
+    "34d661de3eade9e6c7e53cda0010d1f60ef235f0",
+    "9da9a513955985023a547366318a4d6969cf32f1",
+  ],
+};
+const retirementFollowupChanges = new Set([
+  "90-System/workbench/tests/browser/tasks-and-archives.mjs",
+  "90-System/workbench/docs/ci-lessons.md",
+  "90-System/workbench/scripts/related-regression.mjs",
+  "90-System/workbench/tests/related-regression.mjs",
+  ".github/workflows/workbench-regression.yml",
+]);
 export function selectRetirementRegression({
   cwd = process.cwd(),
   baseline = retirementEvidenceBase,
+  followupBaseline = retirementFollowupEvidenceBase,
   env = process.env,
 } = {}) {
   if (!sha.test(baseline)) throw new Error("Invalid retirement evidence base");
@@ -222,20 +247,74 @@ export function selectRetirementRegression({
   const unknownPaths = changedPaths.filter(
     (file) => !retirementAllowedChanges.has(file),
   );
-  const focused = ancestor.status === 0 && unknownPaths.length === 0;
+  let followup = false;
+  let followupPaths = [];
+  if (sha.test(followupBaseline)) {
+    const available = spawnSync(
+      "git",
+      ["merge-base", "--is-ancestor", followupBaseline, actualCheckout],
+      { cwd: root, encoding: "utf8" },
+    );
+    if (!available.error && !available.signal && available.status === 0) {
+      followupPaths = git(
+        "diff",
+        "--no-renames",
+        "--name-only",
+        "-z",
+        followupBaseline,
+        actualCheckout,
+      )
+        .split("\0")
+        .filter(Boolean)
+        .sort();
+      followup = followupPaths.every((file) => {
+        if (retirementFollowupChanges.has(file)) return true;
+        const blobs = retirementFooterBlobs[file];
+        if (!blobs) return false;
+        try {
+          return (
+            git("rev-parse", followupBaseline + ":" + file).trim() ===
+              blobs[0] &&
+            git("rev-parse", actualCheckout + ":" + file).trim() === blobs[1]
+          );
+        } catch {
+          return false;
+        }
+      });
+    }
+  }
+  const focused =
+    ancestor.status === 0 && (unknownPaths.length === 0 || followup);
   const selection = {
     scope: focused ? "targeted" : "full",
     fullRegression: !focused,
     actualCheckout,
     productEvidenceBase: baseline,
     changedPaths,
-    unknownPaths,
+    unknownPaths: focused && followup ? [] : unknownPaths,
+    ...(followup
+      ? {
+          followupEvidenceBase: followupBaseline,
+          followupChangedPaths: followupPaths,
+          reusedEvidenceRun: "39583019379",
+        }
+      : {}),
     reason: focused
-      ? "reviewed test/CI/docs delta; product tree and dependencies unchanged"
+      ? followup
+        ? "exact reviewed footer deletion and capabilities fixture; reuse prior Node/account evidence"
+        : "reviewed test/CI/docs delta; product tree and dependencies unchanged"
       : "unknown delta or different ancestry requires both original full jobs",
-    nodeGroups: focused ? structuredClone(retirementNodeGroups) : [],
+    nodeGroups: focused
+      ? structuredClone(
+          followup ? [retirementNodeGroups[5]] : retirementNodeGroups,
+        )
+      : [],
     browserFiles: focused
-      ? [...retirementBrowserFiles]
+      ? followup
+        ? retirementBrowserFiles.filter(
+            (file) => !file.endsWith("multiuser-accounts.mjs"),
+          )
+        : [...retirementBrowserFiles]
       : selectBrowserRegression(cwd),
   };
   for (const file of [

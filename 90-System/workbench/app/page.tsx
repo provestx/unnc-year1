@@ -79,7 +79,6 @@ import {
   WorkbenchPageTransition,
   useWorkbenchPageTransition,
 } from "@/components/workbench-page-transition";
-import appVersion from "virtual:workbench-version";
 import type { Data, Task, RecallMode, Session } from "@/lib/workbench-types";
 import { confirmedSiteTask } from "@/lib/site-task-save";
 import { cacheTaskWorkspace, readTaskWorkspace } from "@/lib/task-result-cache";
@@ -2501,10 +2500,6 @@ export default function Workbench() {
                       ? "云端状态读取于"
                       : "本地资料读取于"}{" "}
                   {time(data.readAt)}
-                  <span>
-                    {isAccountPreview ? "我的学习空间" : "个人工作台"} ·{" "}
-                    {appVersion}
-                  </span>
                 </footer>
               </WorkbenchPageTransition>
             )}

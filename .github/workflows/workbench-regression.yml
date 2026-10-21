@@ -155,16 +155,16 @@ jobs:
           npm run format:check
           npm exec tsc -- --noEmit
           npm run lint
-      - name: Repaired cases, D1 capacity, core guards and selection checks
+      - name: Selected Node checks with explicit evidence reuse
         run: node scripts/related-regression.mjs --retirement-node
       - name: Install Chromium once
         run: npm exec playwright -- install --with-deps chromium
-      - name: Build Worker once for the three selected browser files
+      - name: Build Worker once for selected browser files
         run: npm run build
       - name: Record original build before fixture preparation
         run: >-
           node --input-type=module -e 'import fs from "node:fs"; import {regressionProvenance} from "./scripts/node-regression.mjs"; fs.writeFileSync("outputs/retirement/build.json",JSON.stringify(regressionProvenance(process.cwd(),process.env,true),null,2)+"\n");'
-      - name: Three complete browser files with isolated synthetic databases
+      - name: Selected complete browser files with isolated synthetic databases
         run: |
           node scripts/prepare-retained-test-build.mjs
           node scripts/related-regression.mjs --retirement-browser

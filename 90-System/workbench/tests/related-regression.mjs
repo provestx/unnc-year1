@@ -11,6 +11,7 @@ import {
   runRelatedRegression,
   selectRetirementRegression,
   runRetirementRegression,
+  retirementFollowupEvidenceBase,
 } from "../scripts/related-regression.mjs";
 import { browserRegressionNames } from "../scripts/browser-regression.mjs";
 
@@ -617,6 +618,103 @@ test("retirement maps the reviewed test delta to repaired cases, core guards and
       }),
     /differs from actual checkout/,
   );
+});
+function footerFollowupFixture(t) {
+  const f = retirementFixture(t);
+  const repo = fileURLToPath(new URL("../../..", import.meta.url));
+  const files = ["app/page.tsx", "app/globals.css"];
+  for (const file of files) {
+    f.write(
+      file,
+      execFileSync(
+        "git",
+        [
+          "show",
+          retirementFollowupEvidenceBase + ":90-System/workbench/" + file,
+        ],
+        { cwd: repo, encoding: "utf8" },
+      ),
+    );
+  }
+  const followupBaseline = f.commit();
+  for (const file of files) {
+    // Actual reviewed candidate files, not a synthetic path-only exemption.
+    f.write(
+      file,
+      fs.readFileSync(new URL("../" + file, import.meta.url), "utf8"),
+    );
+  }
+  f.write(
+    "tests/browser/tasks-and-archives.mjs",
+    "// Failure stays latched until explicit retry.\n",
+  );
+  f.commit();
+  const select = () =>
+    selectRetirementRegression({
+      cwd: f.cwd,
+      baseline: f.baseline,
+      followupBaseline,
+      env: { GITHUB_SHA: f.git("rev-parse", "HEAD") },
+    });
+  return { ...f, select };
+}
+test("exact reviewed footer deletion reruns workbench/archive UI and selectors while reusing prior Node/account results", (t) => {
+  const f = footerFollowupFixture(t);
+  const plan = f.select();
+  assert.equal(plan.scope, "targeted");
+  assert.equal(plan.fullRegression, false);
+  assert.equal(plan.reusedEvidenceRun, "39583019379");
+  assert.deepEqual(plan.unknownPaths, []);
+  assert.deepEqual(plan.browserFiles, [
+    "tests/browser/workbench.mjs",
+    "tests/browser/tasks-and-archives.mjs",
+  ]);
+  assert.equal(plan.nodeGroups.length, 1);
+  assert.deepEqual(plan.nodeGroups[0].files, [
+    "tests/audit-docs.mjs",
+    "tests/related-regression.mjs",
+    "tests/regression-selectors.mjs",
+  ]);
+  assert.equal(plan.followupChangedPaths.length, 3);
+});
+test("any extra edit in the same page or CSS file rejects the footer exception", (t) => {
+  const f = footerFollowupFixture(t);
+  for (const file of ["app/page.tsx", "app/globals.css"]) {
+    fs.appendFileSync(
+      path.join(f.cwd, file),
+      "\n/* unrelated product change */\n",
+    );
+    f.commit();
+    assert.equal(f.select().scope, "full", file);
+    assert.equal(f.select().nodeGroups.length, 0);
+    f.write(
+      file,
+      fs.readFileSync(new URL("../" + file, import.meta.url), "utf8"),
+    );
+    f.commit();
+    assert.equal(f.select().scope, "targeted");
+  }
+});
+test("footer follow-up still rejects dependencies and hidden product renames", (t) => {
+  const f = footerFollowupFixture(t);
+  fs.mkdirSync(path.join(f.cwd, "docs"), { recursive: true });
+  f.git(
+    "mv",
+    "90-System/workbench/lib/concept.mjs",
+    "90-System/workbench/docs/ci-lessons.md",
+  );
+  f.commit();
+  assert.equal(f.select().scope, "full");
+  f.git(
+    "mv",
+    "90-System/workbench/docs/ci-lessons.md",
+    "90-System/workbench/lib/concept.mjs",
+  );
+  f.commit();
+  assert.equal(f.select().scope, "targeted");
+  f.write("package-lock.json", '{"changed":true}\n');
+  f.commit();
+  assert.equal(f.select().scope, "full");
 });
 test("unknown product, dependency, shared fixture and release workflow changes require the original full jobs", (t) => {
   const f = retirementFixture(t);

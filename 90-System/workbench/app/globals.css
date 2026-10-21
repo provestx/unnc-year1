@@ -508,9 +508,6 @@ h1 {
   color: #718187;
   margin-top: 28px;
 }
-.page-footer > span {
-  margin-left: auto;
-}
 .danger {
   color: var(--destructive) !important;
 }
@@ -749,9 +746,6 @@ html[data-workbench-session-hidden]
   }
   .page-footer {
     flex-wrap: wrap;
-  }
-  .page-footer > span {
-    margin-left: 0;
   }
   .task-date {
     flex-basis: 48px;
