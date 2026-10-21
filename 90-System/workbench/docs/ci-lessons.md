@@ -1,5 +1,16 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+
+## 2026-10-21：退役与历史界面整合的完整回归暴露基线失败
+
+- [PR160 完整回归 run 39571225091 / browser job119125615201](https://github.com/provestx/unnc-year1/actions/runs/39571225091/job/119125615201)：候选 `088162daa5291ba871679096ba485536b5308ddb`，实际 checkout 为 PR merge `d14ba13e85092a5e9d4bf6dedc4b9de87cad4981`；两者 tree 均为 `11a290cefd592be15456d3ccbfb1b575822b4a07`。安装、版本文档预检、Worker 构建和保留包装准备通过；浏览器第一文件 `workbench.mjs:543` 的“取消导航后仍在 practice”断言失败，其余43文件未启动，不能称44项通过。格式 run39571225307 成功。
+- 已在独立、未修改的 main `4bde7633f094a3618e9be27d6a1c34fc19ca53b6`（云端临时 worktree，独立构建、同一锁文件依赖）复现 `workbench.mjs:543` 同一失败。现行 `app/page.tsx` 对 courses/practice/processing/report 之间保留编辑器的导航不阻拦，该逻辑在 main 和整合树相同；不为旧断言改变产品导航。`multiuser-accounts.mjs` 首项仍等 `.account-today`，同样在两树超时；当前 main 组件使用 `.today-workspace`，真实页面已登录、无 pageerror。两项留为基线测试契约漂移，不删除断言或计为通过。
+- 本地完整 Node 已启动，`access-read-cancellation.mjs` 在第5个 gate 无法完成；未修改 main 在20秒有界复验同样4 pass / 1 cancelled，退出124。整合完整轮该文件运行217948ms后人工终止以继续收集其他文件，明确不是通过。`phase15-production-deepseek-native.mjs` 的 esbuild 未按 Node 平台处理 `node:async_hooks`，以及 `phase15-production-deepseek.mjs` 的 learning_session 错误码实际 UNSAFE_OUTPUT / 预期 UNAVAILABLE，均已在未修改 main 复现。`release-smoke-maintenance.mjs:466` 等待 background 队列非空失败，和 `stage2-joint-runtime.mjs:167` 在 Bob 无资格时 clean-page 实际200/预期403，也均已在未修改 main 独立复现。后者属于权限期望差异，尚未确认是契约变化或实现问题，不能一概归为过时测试，更不能改成200制造通过。完整本地轮最终执行226文件、3225项：3212 pass / 13 fail / 0 cancelled / 0 skipped，914827ms；13 fail含上述1个已人工终止的挂起文件，以及12个在main逐项复现的失败。另6项 stage6-intake-atomic 恢复容量断言、2项 stage8-production-assembly 调度后状态 staged/awaiting_confirmation 差异，亦由未修改main同一两文件44项中的8 fail复现。不把基线复现数或83项子集加到完整轮通过数；没有将未解释的基线实现/合同问题视为已修复。
+- 原先维护恢复失败独立处理：`production-runtime.mjs` 仍期待旧签名 admin 绕过维护200；`0347ed3` 已要求原生 owner/admin grants，既有 `ordinary-site-maintenance.mjs` 明确拒绝旧角色。整合树先复现11/12，再只改该测试为503并校验维护 header、Retry-After、UNAVAILABLE及业务路由不可进入；未修改维护实现。相关7文件83/83通过，含原生 owner 恢复、事务回滚、历史状态/客户端、Notion/掌握度退役和选择器；不与完整轮重叠相加。
+- 一处退役浏览器断言仍要求“不回滚掌握度或成绩”；按当前文案改为“不回滚成绩”，保留原答/归档/恢复与隔离行为断言。该文件后续又命中 native 模式旧签名 admin 应返回200的旧预期，未通过放宽身份策略修复。
+- 本地UI最终9个文件通过：历史摘要、回忆完成、题目导航、批改报告、学习面板导航、针对性补练、保存弹窗布局、退役界面、课程历史。320/390/1280响应式及真实本地Worker/D1退役/旧书签路径有对应合成证据；另workbench、multiuser-accounts和tasks-and-archives整文件失败，未计入通过。未运行生产登录、真实模型或用户素材验收。
+- 最小后续：先按最终候选分别复核这些基线测试合同，再重跑受影响文件及完整集合；完整 CI 未通过和独立审查未完成前，保持草稿与未发布。不得把这些历史测试工作混入已明确排除的 P1 validated 队列修复，也不修改生产维护或账号权限。
+
 ## 2026-10-20：PR153 串行相关测试耗尽受限运行预算
 
 - [39367351024/job118447092017](https://github.com/provestx/unnc-year1/actions/runs/39367351024/job/118447092017)，候选及实际 checkout `9bcb5bff6cac4f7bfd1578ba030ef19e0b8c7cef`，base仍为`80c2564acbb16cb6f1b8a1f46053eaeb8971e118`。安装、格式、TypeScript通过。前两个10文件批次分别110/110、114/114，耗时95830ms及198032ms；第三批只剩216035ms，144 pass / 0 assertion fail / 3 cancelled后ETIMEDOUT，最后5文件未启动。仅20文件完整确认，不能把其余15文件计通过。

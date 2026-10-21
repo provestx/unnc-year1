@@ -482,7 +482,7 @@ try {
         .waitFor();
       assert.match(
         await page.locator(".history-archive-warning").innerText(),
-        /不回滚掌握度或成绩/,
+        /不回滚成绩/,
       );
       await page.getByRole("button", { name: "确认归档", exact: true }).click();
       await page.waitForFunction(
