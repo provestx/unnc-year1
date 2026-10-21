@@ -266,7 +266,7 @@ test("manual full candidate regression requires both jobs, retains file budgets 
   assert.match(candidate, /node scripts\/browser-regression\.mjs/);
 });
 
-test("first-batch promotion reuses the exact tested tree without a second full run", () => {
+test("main push verifies merged identity without a second product run or release qualification", () => {
   const workflow = readWorkflow("workbench-regression.yml");
   for (const name of ["node_regression", "browser_regression", "regression"]) {
     const block = workflow.split(`  ${name}:\n`)[1].split("    runs-on:")[0];
@@ -280,7 +280,21 @@ test("first-batch promotion reuses the exact tested tree without a second full r
   assert.match(focused, /github.head_ref != 'codex\/1\.1-integration'/);
   const promotion = workflow.split("  promotion_provenance:\n")[1];
   assert.match(promotion, /github.ref == 'refs\/heads\/main'/);
-  assert.match(promotion, /node scripts\/release-ci-status\.mjs/);
+  assert.match(
+    promotion,
+    /node scripts\/release-ci-status\.mjs --merged-source-provenance/,
+  );
+  assert.doesNotMatch(
+    promotion,
+    /--promotion-provenance|secrets\.|publish-cloud/,
+  );
+  const publishing = readWorkflow("publish-site.yml");
+  assert.match(publishing, /run: node scripts\/release-ci-status\.mjs\n/);
+  assert.doesNotMatch(publishing, /--merged-source-provenance/);
+  assert.match(
+    publishing,
+    /name: workbench-build-\$\{\{ steps\.ci\.outputs\.source-sha \}\}/,
+  );
   assert.doesNotMatch(promotion, /npm ci|node-regression|browser-regression/);
 });
 
@@ -418,7 +432,13 @@ test("retirement CI routes only a proven test delta to one build and preserves f
   );
   assert.equal(
     workflow.split("  promotion_provenance:\n")[1],
-    before.split("  promotion_provenance:\n")[1],
+    before
+      .split("  promotion_provenance:\n")[1]
+      .replace(
+        "Verify merged main source and report its actual validation scope",
+        "Verify merged main identity only; release qualification is separate",
+      )
+      .replace("--promotion-provenance", "--merged-source-provenance"),
   );
   assert.equal(
     workflow.split("permissions:\n")[1].split("\nconcurrency:")[0],

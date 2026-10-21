@@ -1,7 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import {
   verifiedBuild,
+  verifiedMergedMainSource,
   verifiedReleaseSource,
   unvalidatedReleaseMode,
   uploadProcessingRelease,
@@ -827,4 +833,271 @@ test("only the locked complete upload PR can enable its schedule step", async ()
         { RELEASE_UNVALIDATED_TIMEOUT_UI: "true" },
       ),
     );
+});
+
+const ordinaryBranch = "codex/retirement-history-integration-20261021";
+const ordinaryFixture = (options = {}) =>
+  fixture({
+    fixed: { number: 160, branch: ordinaryBranch },
+    ...options,
+  });
+test("merged-source-only verifies an ordinary same-repository PR without issuing release credentials", async () => {
+  const result = await verifiedMergedMainSource({
+    sha: main,
+    repository,
+    request: ordinaryFixture(),
+  });
+  assert.deepEqual(result, {
+    verificationScope: "merged-source-only",
+    sourceVerified: true,
+    releaseQualification: "not-verified",
+    releaseReady: false,
+    mainSha: main,
+    pullRequest: 160,
+    prHeadSha: source,
+    tree,
+  });
+  for (const key of [
+    "runId",
+    "artifactId",
+    "sha",
+    "validationScope",
+    "fullRegression",
+  ])
+    assert.equal(Object.hasOwn(result, key), false);
+});
+test("merged-source-only rejects incomplete associations, foreign or unmerged PRs, tree mismatch and moved main", async () => {
+  for (const options of [
+    { movedMain: true },
+    { duplicate: true },
+    { treeMismatch: true },
+    { pr: { merged: false } },
+    { pr: { merged_at: null } },
+    { pr: { merge_commit_sha: "7".repeat(40) } },
+    { pr: { number: -1 } },
+    { pr: { base: { ref: "other", repo: { full_name: repository } } } },
+    { pr: { base: { ref: "main", repo: { full_name: "other/repo" } } } },
+    {
+      pr: {
+        head: {
+          ref: ordinaryBranch,
+          sha: source,
+          repo: { full_name: "other/fork" },
+        },
+      },
+    },
+    {
+      pr: {
+        head: {
+          ref: ordinaryBranch,
+          sha: "invalid",
+          repo: { full_name: repository },
+        },
+      },
+    },
+  ])
+    await assert.rejects(
+      verifiedMergedMainSource({
+        sha: main,
+        repository,
+        request: ordinaryFixture(options),
+      }),
+    );
+  for (const associated of [null, { number: 160 }, []]) {
+    const base = ordinaryFixture();
+    await assert.rejects(
+      verifiedMergedMainSource({
+        sha: main,
+        repository,
+        request: async (url) =>
+          url.includes("/pulls?") ? Response.json(associated) : base(url),
+      }),
+    );
+  }
+  const base = ordinaryFixture();
+  await assert.rejects(
+    verifiedMergedMainSource({
+      sha: main,
+      repository,
+      request: async (url) => {
+        const response = await base(url);
+        if (!url.includes("/pulls?")) return response;
+        const [match] = await response.json();
+        return Response.json([
+          match,
+          ...Array.from({ length: 99 }, (_, i) => ({
+            ...match,
+            number: i + 1000,
+            merge_commit_sha: "9".repeat(40),
+          })),
+        ]);
+      },
+    }),
+    /association is incomplete/,
+  );
+  for (const options of [
+    { sha: "bad", repository },
+    { sha: main, repository: "other/repo" },
+  ])
+    await assert.rejects(
+      verifiedMergedMainSource({
+        ...options,
+        request: () => {
+          throw Error("Invalid input must not query GitHub");
+        },
+      }),
+      /Invalid merged main source/,
+    );
+});
+test("merged-source-only matches the associated PR head and immutable commits on readback", async () => {
+  for (const target of [
+    "number",
+    "headSha",
+    "headRef",
+    "sourceCommit",
+    "sourceTree",
+    "mergeCommit",
+  ]) {
+    const base = ordinaryFixture();
+    await assert.rejects(
+      verifiedMergedMainSource({
+        sha: main,
+        repository,
+        request: async (url) => {
+          const response = await base(url),
+            value = await response.json();
+          if (url.endsWith("/pulls/160")) {
+            if (target === "number") value.number = 161;
+            if (target === "headSha") value.head.sha = "9".repeat(40);
+            if (target === "headRef") value.head.ref = "other-source";
+          }
+          if (url.endsWith("/git/commits/" + source)) {
+            if (target === "sourceCommit") value.sha = "9".repeat(40);
+            if (target === "sourceTree") value.tree.sha = "invalid";
+          }
+          if (target === "mergeCommit" && url.endsWith("/git/commits/" + main))
+            value.sha = "9".repeat(40);
+          return Response.json(value);
+        },
+      }),
+      undefined,
+      target,
+    );
+  }
+  await assert.rejects(
+    verifiedMergedMainSource({
+      sha: main,
+      repository,
+      request: async () => Response.json({}, { status: 403 }),
+    }),
+    /GitHub CI read failed: HTTP 403/,
+  );
+});
+test("source-only success cannot qualify an ordinary PR or a diagnostic run for publication", async () => {
+  await verifiedMergedMainSource({
+    sha: main,
+    repository,
+    request: ordinaryFixture(),
+  });
+  await assert.rejects(
+    verifiedReleaseSource(
+      { sha: main, repository, request: ordinaryFixture() },
+      {},
+    ),
+    /Main must be the merge/,
+  );
+  await assert.rejects(
+    verifiedReleaseSource(
+      { sha: main, repository, request: ordinaryFixture() },
+      { RELEASE_UNVALIDATED_TIMEOUT_UI: "true" },
+    ),
+    /Main must match exactly one fixed UI release source/,
+  );
+  const base = fixture();
+  await assert.rejects(
+    verifiedReleaseSource(
+      {
+        sha: main,
+        repository,
+        request: async (url) =>
+          url.includes("/actions/workflows/")
+            ? Response.json({
+                workflow_runs: [
+                  {
+                    id: 39591117320,
+                    head_sha: "9".repeat(40),
+                    head_branch: "codex/archive-route-diagnostic-20261021",
+                    path: ".github/workflows/workbench-regression.yml",
+                    event: "push",
+                    status: "completed",
+                    conclusion: "success",
+                  },
+                ],
+              })
+            : base(url),
+      },
+      {},
+    ),
+    /no successful exact-scope validation run/,
+  );
+});
+test("source-only CLI emits identity and false readiness without release outputs, and refuses dispatch/release modes", (t) => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-source-only-"));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const script = fileURLToPath(
+    new URL("../scripts/release-ci-status.mjs", import.meta.url),
+  );
+  const code = `const source=${JSON.stringify(source)},main=${JSON.stringify(main)},tree=${JSON.stringify(tree)},repository=${JSON.stringify(repository)},branch=${JSON.stringify(branch)};const fixture=${fixture.toString()};const request=fixture({fixed:{number:160,branch:${JSON.stringify(ordinaryBranch)}}});let reads=0;globalThis.fetch=async(...args)=>{reads++;return request(...args)};process.argv=[process.execPath,${JSON.stringify(script)},'--merged-source-provenance'];await import(${JSON.stringify(new URL("../scripts/release-ci-status.mjs", import.meta.url).href)});console.log('LOCAL_SOURCE_READS '+reads);`;
+  for (const extra of [
+    {},
+    { GITHUB_EVENT_NAME: "workflow_dispatch" },
+    { GITHUB_REF: "refs/heads/feature" },
+    { RELEASE_UNVALIDATED_TIMEOUT_UI: "true" },
+  ]) {
+    const output = path.join(temp, "outputs.txt");
+    fs.writeFileSync(output, "");
+    const env = {
+      ...process.env,
+      GITHUB_ACTIONS: "true",
+      GITHUB_EVENT_NAME: "push",
+      GITHUB_REF: "refs/heads/main",
+      GITHUB_SHA: main,
+      GITHUB_REPOSITORY: repository,
+      GITHUB_OUTPUT: output,
+      GH_TOKEN: "synthetic-fixture-only",
+      ...extra,
+    };
+    delete env.NODE_TEST_CONTEXT;
+    delete env.RELEASE_SOURCE_BRANCH;
+    if (!Object.hasOwn(extra, "RELEASE_UNVALIDATED_TIMEOUT_UI"))
+      delete env.RELEASE_UNVALIDATED_TIMEOUT_UI;
+    delete env.RELEASE_UNVALIDATED_DRAFT409;
+    const result = spawnSync(
+      process.execPath,
+      ["--input-type=module", "-e", code],
+      { env, encoding: "utf8", timeout: 10000 },
+    );
+    assert.equal(result.error, undefined);
+    assert.equal(
+      result.status,
+      Object.keys(extra).length ? 1 : 0,
+      result.stderr,
+    );
+    const text = fs.readFileSync(output, "utf8");
+    if (Object.keys(extra).length) {
+      assert.equal(text, "");
+      assert.match(result.stdout, /LOCAL_SOURCE_READS 0/);
+    } else {
+      assert.equal(
+        text,
+        "source-verified=true\nrelease-ready=false\nrelease-qualification=not-verified\n",
+      );
+      assert.match(result.stdout, /MERGED_MAIN_SOURCE /);
+      assert.match(result.stdout, /LOCAL_SOURCE_READS 6/);
+    }
+    assert.doesNotMatch(
+      text,
+      /run-id|artifact-id|source-sha|main-sha|validation-scope|upload-processing-schedule/,
+    );
+  }
 });
