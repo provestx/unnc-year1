@@ -89,7 +89,7 @@ function insert(
   items = [item()],
   {
     time = "2026-10-09T12:00:00.000Z",
-    mode = "mastery",
+    mode = "recall",
     status = "awaiting-review",
     owner = "admin",
   } = {},
@@ -115,7 +115,7 @@ beforeEach(() => {
   );
   for (let n = 0; n < 137; n++)
     insert(n, [item(n % 3 === 0 ? "ECON" : "CALC")], {
-      mode: n % 5 === 0 ? undefined : n % 4 === 0 ? "drill" : "mastery",
+      mode: n % 5 === 0 ? undefined : n % 4 === 0 ? "drill" : "recall",
       status: n === 1 ? "draft" : "awaiting-review",
     });
 });

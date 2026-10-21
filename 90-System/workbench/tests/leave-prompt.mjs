@@ -3,7 +3,7 @@ import test from "node:test";
 import { LeavePromptCoordinator } from "../lib/leave-prompt.mjs";
 
 const message = "当前有未保存的内容或正在处理的操作。继续离开吗？";
-const mastery = { id: "mastery", content: "Synthetic retained mastery answer" };
+const recall = { id: "recall", content: "Synthetic retained recall answer" };
 const drill = { id: "drill", content: "Synthetic retained drill answer" };
 
 function fixture(answer = false) {
@@ -27,7 +27,7 @@ function fixture(answer = false) {
 
 test("cancel blocks the first action, while the same retained content only warns once", () => {
   const { coordinator, messages, request } = fixture();
-  coordinator.set("practice", true, [mastery]);
+  coordinator.set("practice", true, [recall]);
 
   assert.equal(request({ sources: ["practice"] }), false);
   assert.equal(request({ sources: ["practice"] }), true);
@@ -40,7 +40,7 @@ test("cancel blocks the first action, while the same retained content only warns
 for (const destructive of [false, true]) {
   test(`accepting a ${destructive ? "destructive" : "safe"} action never grants reusable discard permission`, () => {
     const { coordinator, messages, request } = fixture(true);
-    coordinator.set("practice", true, [mastery]);
+    coordinator.set("practice", true, [recall]);
 
     assert.equal(request({ sources: ["practice"], destructive }), true);
     assert.equal(request({ sources: ["practice"], destructive: true }), false);
@@ -52,17 +52,17 @@ for (const destructive of [false, true]) {
 
 test("same-content refresh, focus changes, and protection toggles do not reset the warning", () => {
   const { coordinator, messages, request } = fixture();
-  coordinator.set("practice", true, [mastery]);
+  coordinator.set("practice", true, [recall]);
   assert.equal(request({ sources: ["practice"] }), false);
 
-  coordinator.set("practice", true, [{ ...mastery }]);
+  coordinator.set("practice", true, [{ ...recall }]);
   assert.equal(request({ sources: ["practice"] }), true);
-  coordinator.set("practice", false, [{ ...mastery }]);
+  coordinator.set("practice", false, [{ ...recall }]);
   assert.equal(request({ sources: ["practice"], destructive: true }), true);
   coordinator.set("courses", true, [
     { id: "reader", content: "Synthetic retained reader note" },
   ]);
-  coordinator.set("practice", true, [{ ...mastery }]);
+  coordinator.set("practice", true, [{ ...recall }]);
 
   assert.equal(request({ sources: ["practice"] }), true);
   assert.equal(request({ sources: ["practice"], destructive: true }), false);
@@ -71,17 +71,17 @@ test("same-content refresh, focus changes, and protection toggles do not reset t
 
 test("each actual content change opens a new warning revision, including restoring earlier text", () => {
   const { coordinator, messages, request } = fixture();
-  coordinator.set("practice", true, [mastery]);
+  coordinator.set("practice", true, [recall]);
   assert.equal(request(), false);
   assert.equal(request(), true);
 
-  const edited = { ...mastery, content: mastery.content + " with new text" };
+  const edited = { ...recall, content: recall.content + " with new text" };
   coordinator.set("practice", true, [edited]);
   assert.equal(request(), false);
   assert.equal(request(), true);
   coordinator.set("practice", true, [{ ...edited }]);
   assert.equal(request(), true);
-  coordinator.set("practice", true, [mastery]);
+  coordinator.set("practice", true, [recall]);
   assert.equal(request(), false);
   assert.equal(request(), true);
   assert.deepEqual(messages, [message, message, message]);
@@ -89,22 +89,22 @@ test("each actual content change opens a new warning revision, including restori
 
 test("inactive protection neither prompts nor consumes the first warning", () => {
   const { coordinator, messages, request } = fixture();
-  coordinator.set("practice", false, [mastery]);
+  coordinator.set("practice", false, [recall]);
   assert.equal(request({ destructive: true }), true);
   assert.equal(request(), true);
   assert.deepEqual(messages, []);
 
-  coordinator.set("practice", true, [mastery]);
+  coordinator.set("practice", true, [recall]);
   assert.equal(request(), false);
   assert.deepEqual(messages, [message]);
 });
 
 test("one prompt marks every implicated slot before any later slot-specific action", () => {
   const { coordinator, messages, request } = fixture();
-  coordinator.set("practice", true, [mastery, drill]);
+  coordinator.set("practice", true, [recall, drill]);
   assert.equal(request({ sources: ["practice"] }), false);
 
-  for (const slot of [mastery, drill]) {
+  for (const slot of [recall, drill]) {
     assert.equal(request({ sources: ["practice"], ids: [slot.id] }), true);
     assert.equal(
       request({ sources: ["practice"], ids: [slot.id], destructive: true }),
@@ -115,9 +115,9 @@ test("one prompt marks every implicated slot before any later slot-specific acti
 });
 
 test("saving or removing one slot cannot make an unchanged remaining slot warn again", () => {
-  for (const retained of [mastery, drill]) {
+  for (const retained of [recall, drill]) {
     const { coordinator, messages, request } = fixture();
-    coordinator.set("practice", true, [mastery, drill]);
+    coordinator.set("practice", true, [recall, drill]);
     assert.equal(request(), false);
 
     coordinator.set("practice", true, [{ ...retained }]);
@@ -132,37 +132,37 @@ test("saving or removing one slot cannot make an unchanged remaining slot warn a
 
 test("a new slot may warn once without resetting the previously warned slot", () => {
   const { coordinator, messages, request } = fixture();
-  coordinator.set("practice", true, [mastery]);
+  coordinator.set("practice", true, [recall]);
   assert.equal(request(), false);
 
-  coordinator.set("practice", true, [mastery, drill]);
+  coordinator.set("practice", true, [recall, drill]);
   assert.equal(request(), false);
-  assert.equal(request({ ids: [mastery.id] }), true);
+  assert.equal(request({ ids: [recall.id] }), true);
   assert.equal(request({ ids: [drill.id] }), true);
-  assert.equal(request({ ids: [mastery.id], destructive: true }), false);
+  assert.equal(request({ ids: [recall.id], destructive: true }), false);
   assert.equal(request({ ids: [drill.id], destructive: true }), false);
   assert.deepEqual(messages, [message, message]);
 });
 
 test("editing one slot warns once while marking the other implicated unchanged slot", () => {
   const { coordinator, messages, request } = fixture();
-  coordinator.set("practice", true, [mastery, drill]);
+  coordinator.set("practice", true, [recall, drill]);
   assert.equal(request(), false);
   coordinator.set("practice", true, [
-    { ...mastery, content: "A newly edited synthetic mastery answer" },
+    { ...recall, content: "A newly edited synthetic recall answer" },
     drill,
   ]);
 
   assert.equal(request(), false);
-  assert.equal(request({ ids: [mastery.id] }), true);
+  assert.equal(request({ ids: [recall.id] }), true);
   assert.equal(request({ ids: [drill.id] }), true);
   assert.deepEqual(messages, [message, message]);
 });
 
 test("warning consumption is independent between sources with the same slot id and text", () => {
   const { coordinator, messages, request } = fixture();
-  coordinator.set("practice", true, [mastery]);
-  coordinator.set("courses", true, [{ ...mastery }]);
+  coordinator.set("practice", true, [recall]);
+  coordinator.set("courses", true, [{ ...recall }]);
 
   assert.equal(request({ sources: ["practice"] }), false);
   assert.equal(request({ sources: ["practice"] }), true);
@@ -174,18 +174,18 @@ test("warning consumption is independent between sources with the same slot id a
 
 test("source and slot filters do not consume warnings outside the requested scope", () => {
   const { coordinator, messages, request } = fixture();
-  coordinator.set("practice", true, [mastery, drill]);
+  coordinator.set("practice", true, [recall, drill]);
   assert.equal(request({ sources: ["missing"] }), true);
   assert.equal(request({ sources: ["practice"], ids: ["missing"] }), true);
-  assert.equal(request({ sources: ["practice"], ids: [mastery.id] }), false);
+  assert.equal(request({ sources: ["practice"], ids: [recall.id] }), false);
   assert.equal(request({ sources: ["practice"], ids: [drill.id] }), false);
-  assert.equal(request({ sources: ["practice"], ids: [mastery.id] }), true);
+  assert.equal(request({ sources: ["practice"], ids: [recall.id] }), true);
   assert.deepEqual(messages, [message, message]);
 });
 
 test("a reentrant confirmation cannot open another prompt for any implicated slot", () => {
   const coordinator = new LeavePromptCoordinator();
-  coordinator.set("practice", true, [mastery, drill]);
+  coordinator.set("practice", true, [recall, drill]);
   let confirmCalls = 0;
   const nested = [];
   const request = (destructive) =>

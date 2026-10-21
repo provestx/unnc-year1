@@ -99,7 +99,7 @@ export function SavedPracticeDialog({
           {entry.summary?.materialTitle ?? "已保存的练习"}
         </DialogTitle>
         <DialogDescription>
-          {entry.mode === "drill" ? "精细追问" : "掌握检测"} ·{" "}
+          {entry.mode === "drill" ? "精细追问" : "回忆练习"} ·{" "}
           {archived ? "已删除，可在保留期内恢复" : "已保存"}
         </DialogDescription>
         {entry.summary && (

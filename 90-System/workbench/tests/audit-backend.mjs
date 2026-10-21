@@ -275,7 +275,7 @@ function insert(
     status,
     JSON.stringify({
       label: "Synthetic round " + n,
-      mode: "mastery",
+      mode: "recall",
       items,
       index: items.length,
     }),
@@ -447,7 +447,6 @@ test("unimported grades survive a newer publication; covered/older events do not
   insert(1);
   review(1);
   let d = (await call("/api/local/data")).body;
-  assert.equal(d.questions[0].mastery, "掌握");
   assert.equal(d.questions[0].question, "New stem.");
   const covered = {
     ...snapshot,
@@ -467,7 +466,6 @@ test("unimported grades survive a newer publication; covered/older events do not
     .prepare("UPDATE workbench_snapshot SET payload=?")
     .run(JSON.stringify(covered));
   d = (await call("/api/local/data")).body;
-  assert.equal(d.questions[0].mastery, "模糊");
   const later = {
     ...covered,
     reviewCoverage: {},
@@ -476,10 +474,6 @@ test("unimported grades survive a newer publication; covered/older events do not
   sql
     .prepare("UPDATE workbench_snapshot SET payload=?")
     .run(JSON.stringify(later));
-  assert.equal(
-    (await call("/api/local/data")).body.questions[0].mastery,
-    "模糊",
-  );
 });
 
 test("preview lists/downloads/models share an explicitly approved knowledge version with no private marker", async () => {
@@ -518,7 +512,7 @@ test("preview lists/downloads/models share an explicitly approved knowledge vers
   );
   const result = await call(
     "/api/local/preview/grade",
-    { mode: "mastery", items: [item()], index: 1 },
+    { mode: "recall", items: [item()], index: 1 },
     "preview",
   );
   assert.equal(result.status, 200, result.text);

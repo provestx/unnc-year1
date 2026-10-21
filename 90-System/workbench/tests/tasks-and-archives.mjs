@@ -1012,7 +1012,7 @@ test("archive/restore preserves formal review and mastery, is idempotent, and bl
       updated,
       JSON.stringify({
         label: "Synthetic round",
-        mode: "mastery",
+        mode: "recall",
         items: [
           {
             id: "CALC-W03-RQ01",
@@ -1061,7 +1061,6 @@ test("archive/restore preserves formal review and mastery, is idempotent, and bl
   assert.equal((await call("/api/local/history")).body.total, 0);
   assert.equal((await call("/api/local/history?trash=1")).body.total, 1);
   assert.equal((await view()).sessions.length, 0);
-  assert.equal((await view()).questions[0].mastery, "掌握");
   assert.deepEqual(sql.prepare("SELECT * FROM cloud_reviews").get(), before);
   assert.equal((await call("/api/local/sessions", { id: sid })).status, 400);
   const stale = { ...body, opId: crypto.randomUUID(), archived: false };

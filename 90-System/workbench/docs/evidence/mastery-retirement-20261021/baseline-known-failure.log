@@ -1,0 +1,41 @@
+{"step":"assembly","code":"UNAVAILABLE"}
+✔ configured startup preserves legacy routes without reading R2 approvals or frozen schema evidence (19.076866ms)
+✔ invalid maintenance state closes ordinary mutations without invoking cloud routes or R2 (4.265196ms)
+{"step":"assembly","code":"UNAVAILABLE"}
+✖ Worker maintenance uses the real signed legacy role verifier (8.13685ms)
+✔ unexpected downstream failures return plain 500 without claiming site maintenance (1.104491ms)
+✔ production accounts retain the real Worker HTTP to HTTPS redirect (0.343366ms)
+✔ public build metadata returns the exact version and full commit before authentication without touching D1 or credentials (0.998352ms)
+✔ public build metadata rejects mutations without authenticating or creating form tokens (0.849869ms)
+✔ commit metadata supports explicit development fallback but rejects missing or mismatching production checkout metadata (51.882144ms)
+✔ publishing stops on every registration security assertion without logging sensitive content (4.324035ms)
+✔ publishing accepts only matching version and full SHA in public metadata and response headers (40.964162ms)
+✔ website cron never reads or writes external tasks even with historical connection settings (0.348805ms)
+✔ isolated local mode still skips all scheduled database and Notion work (0.125139ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 11
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 996.737349
+
+✖ failing tests:
+
+test at tests/production-runtime.mjs:142:1
+✖ Worker maintenance uses the real signed legacy role verifier (8.13685ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  503 !== 200
+
+      at TestContext.<anonymous> (file:///tmp/unnc-mastery-baseline/90-System/workbench/tests/production-runtime.mjs:178:10)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 503,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

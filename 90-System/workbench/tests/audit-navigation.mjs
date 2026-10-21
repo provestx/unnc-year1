@@ -11,11 +11,11 @@ import {
 
 test("independent page paths preserve legacy query links and canonicalize practice modes", () => {
   for (const [path, view, mode] of [
-    ["/tasks", "tasks", "mastery"],
-    ["/courses", "courses", "mastery"],
-    ["/history", "history", "mastery"],
-    ["/sync", "sync", "mastery"],
-    ["/practice/mastery", "practice", "mastery"],
+    ["/tasks", "tasks", "recall"],
+    ["/courses", "courses", "recall"],
+    ["/history", "history", "recall"],
+    ["/sync", "sync", "recall"],
+    ["/practice/recall", "practice", "recall"],
     ["/practice/drill", "practice", "drill"],
   ]) {
     const state = readLocation("?view=today", path);

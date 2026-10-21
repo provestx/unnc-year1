@@ -2,7 +2,7 @@
 // stay in the editor; opaque history IDs are checked by the authenticated API.
 export const locationDefaults = {
   view: "today",
-  mode: "mastery",
+  mode: "recall",
   psid: "",
   rroute: "",
   rop: "",
@@ -75,9 +75,9 @@ export function readLocation(search, pathname = "") {
     ([key, value]) => key !== "today" && value === path,
   );
   if (mapped) state.view = mapped[0];
-  if (/^\/practice\/(mastery|drill)$/.test(path)) {
+  if (/^\/practice\/(recall|mastery|drill)$/.test(path)) {
     state.view = "practice";
-    state.mode = path.split("/").at(-1);
+    state.mode = path.endsWith("/drill") ? "drill" : "recall";
   } else if (p.get("mode") === "drill") state.mode = "drill";
   const reportId =
     /^\/practice\/reports\/([^/]+)$/.exec(path)?.[1] || p.get("rroute");
@@ -186,7 +186,8 @@ export function readLocation(search, pathname = "") {
     state.hstatus = p.get("hstatus");
   if (/^(Week\d{2}|未标注)$/.test(p.get("hweek") || ""))
     state.hweek = p.get("hweek");
-  if (["mastery", "drill", "legacy"].includes(p.get("hmode")))
+  if (p.get("hmode") === "mastery") state.hmode = "recall";
+  if (["recall", "drill", "legacy"].includes(p.get("hmode")))
     state.hmode = p.get("hmode");
   if (p.get("htab") === "questions") state.htab = "questions";
   for (const key of ["hfrom", "hto"])
@@ -208,7 +209,7 @@ export function locationPath(state) {
   return state.view === "report" && state.rroute
     ? "/practice/reports/" + state.rroute
     : state.view === "practice"
-      ? "/practice/" + (state.mode === "drill" ? "drill" : "mastery")
+      ? "/practice/" + (state.mode === "drill" ? "drill" : "recall")
       : state.view === "tasks" && state.troute
         ? "/tasks/" + state.troute
         : state.view === "history" && state.hroute

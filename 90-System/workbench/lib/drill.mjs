@@ -1,6 +1,6 @@
 import { drillPassed } from "./recall.mjs";
 
-// Guided retries preserve the original independent mastery schedule and every answer.
+// Guided retries preserve the original prior review dates and every answer.
 export function guidedReviewItems(session, questions) {
   return [...new Set(session.items.map((i) => i.id))].map((id) => {
     const parts = session.items.filter((i) => i.id === id),
@@ -34,12 +34,9 @@ export function guidedReviewItems(session, questions) {
         ),
       ],
       knowledgePoint: "",
-      basis: "本轮逐项反馈与补答；引导补练不改变独立掌握检测记录",
+      basis: "本轮逐项反馈与补答；引导补练保留原始作答记录",
       uncertain: "",
       nextStem: "",
-      masteryBefore: prev?.mastery || "",
-      mastery: prev?.mastery || "",
-      streak: prev?.streak || 0,
       last: prev?.last || "",
       next: prev?.next || "",
       guidedPractice: true,

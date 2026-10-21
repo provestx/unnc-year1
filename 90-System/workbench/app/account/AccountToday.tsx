@@ -189,11 +189,11 @@ export function AccountToday({
             <div>
               <h3>
                 <Target size={18} aria-hidden="true" />
-                掌握检测
+                回忆练习
               </h3>
               <p>独立回忆，结束后查看整轮反馈。</p>
               <Button
-                onClick={() => onPractice("mastery")}
+                onClick={() => onPractice("recall")}
                 disabled={!practiceAvailable}
               >
                 进入练习

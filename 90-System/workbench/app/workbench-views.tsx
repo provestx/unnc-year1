@@ -166,9 +166,9 @@ function ReviewPanel({
             {graded && !hasValidAnswer
               ? "本轮没有有效作答，未计入学习状态。结果仅在当前页面保留，可以导出；刷新或退出后清空。"
               : graded && guided
-                ? `本轮逐项补练已结束；${session.items.filter(drillPassed).length}/${session.items.length} 个要点答对。掌握度、连续正确次数与复习安排沿用原记录。结果只保留在当前页面。`
+                ? `本轮逐项补练已结束；${session.items.filter(drillPassed).length}/${session.items.length} 个要点答对。每次原答、补答与反馈均保留。结果只保留在当前页面。`
                 : graded
-                  ? `正确 ${count("正确")} · 部分正确 ${count("部分正确")} · 错误 ${count("错误")}${skipped ? ` · 未作答/跳过 ${skipped}` : ""}。结果只显示在本页，不保存、不入账，掌握度和复习日期仍是 admin 当前状态；刷新或退出即清空。`
+                  ? `正确 ${count("正确")} · 部分正确 ${count("部分正确")} · 错误 ${count("错误")}${skipped ? ` · 未作答/跳过 ${skipped}` : ""}。结果只显示在本页，不保存、不入账，刷新或退出即清空。`
                   : grading
                     ? "按课程整理笔记逐题批改，通常一两分钟，请留在此页。"
                     : "本轮回答只在当前页面，预览批改已停用；需要保留可以导出到本机。"}
@@ -185,29 +185,29 @@ function ReviewPanel({
                   ? "精细追问补练结果"
                   : isDrill
                     ? "精细追问批改结果"
-                    : session.mode === "mastery"
-                      ? "掌握检测批改结果"
+                    : session.mode === "recall"
+                      ? "回忆练习批改结果"
                       : "旧版练习批改结果"
                 : grading || review?.status === "grading"
                   ? "云端批改中…"
                   : isDrill
                     ? "精细追问回答已保存"
-                    : session.mode === "mastery"
-                      ? "掌握检测回答已保存"
+                    : session.mode === "recall"
+                      ? "回忆练习回答已保存"
                       : "旧版练习回答已保存"}
           </h2>
           <p>
             {graded && !hasValidAnswer
-              ? "本轮没有有效作答，未计入学习状态；掌握度、复习日期和正式学习统计保持原记录。原始练习仍可查看、导出或移入回收站。"
+              ? "本轮没有有效作答，未计入学习状态；保留原始作答与批改记录。原始练习仍可查看、导出或移入回收站。"
               : graded && guided
-                ? `本轮逐项补练已结束；${session.items.filter(drillPassed).length}/${session.items.length} 个要点答对。掌握度、连续正确次数与复习安排沿用原记录。${review.importedAt ? "补练原文已写入学习记录。" : running ? "学习助手正在同步补练原文。" : "每次原答、补答和反馈已保存在云端；学习助手将在今晚 22:30 或明早启动检查时追加补练记录。"}`
+                ? `本轮逐项补练已结束；${session.items.filter(drillPassed).length}/${session.items.length} 个要点答对。每次原答、补答与反馈均保留。${review.importedAt ? "补练原文已写入学习记录。" : running ? "学习助手正在同步补练原文。" : "每次原答、补答和反馈已保存在云端；学习助手将在今晚 22:30 或明早启动检查时追加补练记录。"}`
                 : graded
-                  ? `正确 ${count("正确")} · 部分正确 ${count("部分正确")} · 错误 ${count("错误")}${skipped ? ` · 未作答/跳过 ${skipped}` : ""}。${isDrill ? "本轮按原题合并评定；未完成小问会在下方列出。本轮补练不代表重新完整检测原题。" : ""}${review.importedAt ? "已写入学习记录和 Notion。" : running ? "掌握度和下次复习日期已在网站更新；学习助手正在云端同步，写入正式记录和 Notion，约 5–10 分钟后刷新查看。" : "掌握度和下次复习日期已在网站更新。学习助手将在今晚 22:30 或明早启动检查时写入正式记录和 Notion。"}`
+                  ? `正确 ${count("正确")} · 部分正确 ${count("部分正确")} · 错误 ${count("错误")}${skipped ? ` · 未作答/跳过 ${skipped}` : ""}。${isDrill ? "本轮按原题合并评定；未完成小问会在下方列出。本轮补练不代表重新完整检测原题。" : ""}${review.importedAt ? "已写入学习记录和 Notion。" : running ? "批改结果已保存；学习助手正在云端同步，写入正式记录和 Notion，约 5–10 分钟后刷新查看。" : "批改结果已保存。学习助手将在今晚 22:30 或明早启动检查时写入正式记录和 Notion。"}`
                   : grading || review?.status === "grading"
                     ? "按课程整理笔记逐题批改，通常一两分钟。请留在此页等待；如超过 5 分钟没有结果，可以重新批改。"
                     : cloud
                       ? "由云端按批改规则逐题判定。"
-                      : "待学习助手统一批改，掌握度和复习日期沿用原记录。"}
+                      : "待学习助手统一批改。"}
           </p>
         </div>
       )}
@@ -356,15 +356,15 @@ function ReviewPanel({
                         <p className="review-correction">
                           <StudyText>{r.correctionNote}</StudyText>
                           {r.cloudOriginal
-                            ? `（云端原判：${r.cloudOriginal.verdict || "—"}／${r.cloudOriginal.mastery}${r.cloudOriginal.substantive ? "，计入实质性错误" : ""}）`
+                            ? `（云端原判：${r.cloudOriginal.verdict || "—"}${r.cloudOriginal.substantive ? "，计入实质性错误" : ""}）`
                             : ""}
                         </p>
                       )}
                       <p className="review-meta">
                         {preview ? "预览参考，未计入记录 · " : ""}
                         {r.guidedPractice
-                          ? "引导补练 · 掌握度与复习安排沿用原记录"
-                          : `本轮追问漏点已评定 · 题目掌握度 ${r.masteryBefore || "未作答"} → ${r.mastery} · 下次复习 ${r.next}${r.substantive ? " · 计入实质性错误" : ""}`}
+                          ? "引导补练 · 原答与补答均保留"
+                          : `本轮追问漏点已评定${r.substantive ? " · 计入实质性错误" : ""}`}
                       </p>
                     </div>
                   )}
@@ -440,15 +440,13 @@ function ReviewPanel({
                         <p className="review-correction">
                           <StudyText>{r.correctionNote}</StudyText>
                           {r.cloudOriginal
-                            ? `（云端原判：${r.cloudOriginal.verdict || "—"}／${r.cloudOriginal.mastery}${r.cloudOriginal.substantive ? "，计入实质性错误" : ""}）`
+                            ? `（云端原判：${r.cloudOriginal.verdict || "—"}${r.cloudOriginal.substantive ? "，计入实质性错误" : ""}）`
                             : ""}
                         </p>
                       )}
                       {
                         <p className="review-meta">
                           {preview ? "预览参考，未计入记录 · 若计入：" : ""}
-                          题目掌握度 {r.masteryBefore || "未作答"} → {r.mastery}{" "}
-                          · 下次复习 {r.next}
                           {r.substantive ? " · 计入实质性错误" : ""}
                         </p>
                       }
@@ -483,11 +481,11 @@ function exportSession(s: Session) {
       })
       .join("\n\n---\n\n");
 
-    return `# 回忆练习 · 精细追问 · 待批改\n\n练习 ID：${s.id}\n保存时间：${s.updatedAt}\n模式：精细追问\n原题数：${qIds.length}；小问数：${s.items.length}（已回答：${done}；跳过：${skipped}；未回答：${pending}）\n\n${s.drillFlow === "guided-v1" ? "本轮为逐项反馈后的引导补练；仅追加补练原文和诊断，不更新 tracker、题干、复习日期或错误次数。" : "请按 UNNC-Year1/AGENTS.md 批改本轮，保留原文；本文件为工作台草稿，尚未写入课程正式回答、tracker、错题或 Notion。"}同一原题的多个小问归并为一条正式题级结果；整题未答保持原状态，部分作答不得仅凭已答部分判整题掌握。\n\n${body}`;
+    return `# 回忆练习 · 精细追问 · 待批改\n\n练习 ID：${s.id}\n保存时间：${s.updatedAt}\n模式：精细追问\n原题数：${qIds.length}；小问数：${s.items.length}（已回答：${done}；跳过：${skipped}；未回答：${pending}）\n\n${s.drillFlow === "guided-v1" ? "本轮为逐项反馈后的引导补练；仅追加补练原文和诊断，不更新 tracker、题干、复习日期或错误次数。" : "请按 UNNC-Year1/AGENTS.md 批改本轮，保留原文；本文件为工作台草稿，尚未写入课程正式回答、tracker、错题或 Notion。"}同一原题的多个小问归并为一条正式题级结果；整题未答保持原状态，部分作答不得仅凭已答部分推断整题全部答对。\n\n${body}`;
   }
 
   const done = s.items.filter((i) => i.state === "answered").length;
-  return `# 回忆练习 · ${s.mode === "mastery" ? "掌握检测 · " : ""}待批改\n\n练习 ID：${s.id}\n保存时间：${s.updatedAt}\n${s.mode ? `模式：${s.mode === "mastery" ? "掌握检测" : "精细追问"}\n` : ""}已回答：${done}；跳过：${s.items.filter((i) => i.state === "skipped").length}；未回答：${s.items.filter((i) => i.state === "pending").length}\n\n请按 UNNC-Year1/AGENTS.md 批改本轮，保留原文；本文件为工作台草稿，尚未写入课程正式回答、tracker、错题或 Notion。跳过和未回答保持原到期日。\n\n${s.items.map((i) => `## ${i.id}\n\n题干：$<StudyText>{i.question}</StudyText>\n\n状态：${i.state === "answered" ? "已回答" : i.state === "skipped" ? "跳过" : "未回答"}\n\n原始回答：\n\n${i.answer}\n`).join("\n")}`;
+  return `# 回忆练习 · ${s.mode === "recall" ? "独立作答 · " : ""}待批改\n\n练习 ID：${s.id}\n保存时间：${s.updatedAt}\n${s.mode ? `模式：${s.mode === "recall" ? "回忆练习" : "精细追问"}\n` : ""}已回答：${done}；跳过：${s.items.filter((i) => i.state === "skipped").length}；未回答：${s.items.filter((i) => i.state === "pending").length}\n\n请按 UNNC-Year1/AGENTS.md 批改本轮，保留原文；本文件为工作台草稿，尚未写入课程正式回答、tracker、错题或 Notion。跳过和未回答保持原到期日。\n\n${s.items.map((i) => `## ${i.id}\n\n题干：$<StudyText>{i.question}</StudyText>\n\n状态：${i.state === "answered" ? "已回答" : i.state === "skipped" ? "跳过" : "未回答"}\n\n原始回答：\n\n${i.answer}\n`).join("\n")}`;
 }
 
 export function PracticeView(
@@ -510,7 +508,7 @@ function AvailablePracticeView({
   data,
   onChanged,
   initialCourse = "CALC",
-  mode = "mastery",
+  mode = "recall",
   onModeChange,
   onHistory,
   onBackToList,
@@ -546,15 +544,15 @@ function AvailablePracticeView({
   cloudSync?: CloudSync | null;
   syncNow?: string;
 }) {
-  const [masterySession, setMasterySession] = useState<Session | null>(null);
+  const [recallSession, setRecallSession] = useState<Session | null>(null);
   const [drillSession, setDrillSession] = useState<Session | null>(null);
   const [legacySession, setLegacySession] = useState<Session | null>(null);
 
-  const [masteryAnswer, setMasteryAnswer] = useState("");
+  const [recallAnswer, setRecallAnswer] = useState("");
   const [drillAnswer, setDrillAnswer] = useState("");
   const [legacyAnswer, setLegacyAnswer] = useState("");
 
-  const [masterySaved, setMasterySaved] = useState("");
+  const [recallSaved, setRecallSaved] = useState("");
   const [drillSaved, setDrillSaved] = useState("");
   const [legacySaved, setLegacySaved] = useState("");
 
@@ -601,7 +599,7 @@ function AvailablePracticeView({
   const preview = data.userRole === "preview";
   const [previewSessions, setPreviewSessions] = useState<Session[]>([]);
   const [previewList, setPreviewList] = useState<string | null>(null);
-  const locallySaved = [masterySession, drillSession, legacySession].filter(
+  const locallySaved = [recallSession, drillSession, legacySession].filter(
     (s): s is Session =>
       !!s?.id &&
       !!s.updatedAt &&
@@ -634,40 +632,36 @@ function AvailablePracticeView({
     ? legacySession
     : isDrill
       ? drillSession
-      : masterySession;
+      : recallSession;
   const setSession = isLegacy
     ? setLegacySession
     : isDrill
       ? setDrillSession
-      : setMasterySession;
+      : setRecallSession;
 
-  const answer = isLegacy
-    ? legacyAnswer
-    : isDrill
-      ? drillAnswer
-      : masteryAnswer;
+  const answer = isLegacy ? legacyAnswer : isDrill ? drillAnswer : recallAnswer;
   const setAnswer = isLegacy
     ? setLegacyAnswer
     : isDrill
       ? setDrillAnswer
-      : setMasteryAnswer;
+      : setRecallAnswer;
 
-  const saved = isLegacy ? legacySaved : isDrill ? drillSaved : masterySaved;
+  const saved = isLegacy ? legacySaved : isDrill ? drillSaved : recallSaved;
   const setSaved = isLegacy
     ? setLegacySaved
     : isDrill
       ? setDrillSaved
-      : setMasterySaved;
+      : setRecallSaved;
 
   const maySave =
     !preview && (data.storageMode !== "cloud" || data.userRole === "admin");
-  const masteryWriter = useDraftSave(
-    masterySession,
-    masteryAnswer,
+  const recallWriter = useDraftSave(
+    recallSession,
+    recallAnswer,
     maySave && !busy && !grading && !archiveBusy && !loadingSessionId,
     (s) => {
-      setMasterySession(s);
-      setMasterySaved(`已保存 ${formatTime(s.updatedAt)}`);
+      setRecallSession(s);
+      setRecallSaved(`已保存 ${formatTime(s.updatedAt)}`);
     },
   );
   const drillWriter = useDraftSave(
@@ -688,11 +682,7 @@ function AvailablePracticeView({
       setLegacySaved(`已保存 ${formatTime(s.updatedAt)}`);
     },
   );
-  const writer = isLegacy
-    ? legacyWriter
-    : isDrill
-      ? drillWriter
-      : masteryWriter;
+  const writer = isLegacy ? legacyWriter : isDrill ? drillWriter : recallWriter;
   function cancelRead() {
     resumeSequence.current++;
     activeRead.current?.abort();
@@ -708,14 +698,14 @@ function AvailablePracticeView({
     lifecycle.current.invalidate(id);
     if (activeIds.current.loading === id) cancelRead();
     setReadFailure((old) => (old?.candidate.id === id ? null : old));
-    masteryWriter.invalidate(id);
+    recallWriter.invalidate(id);
     drillWriter.invalidate(id);
     legacyWriter.invalidate(id);
     for (const [controller, sessionId] of controllers.current)
       if (sessionId === id) controller.abort();
-    if (masterySession?.id === id) {
-      setMasteryAnswer("");
-      setMasterySaved("");
+    if (recallSession?.id === id) {
+      setRecallAnswer("");
+      setRecallSaved("");
     }
     if (drillSession?.id === id) {
       setDrillAnswer("");
@@ -725,7 +715,7 @@ function AvailablePracticeView({
       setLegacyAnswer("");
       setLegacySaved("");
     }
-    setMasterySession((old) => (old?.id === id ? null : old));
+    setRecallSession((old) => (old?.id === id ? null : old));
     setDrillSession((old) => (old?.id === id ? null : old));
     setLegacySession((old) => (old?.id === id ? null : old));
     if (activeIds.current.busy === id) {
@@ -762,7 +752,7 @@ function AvailablePracticeView({
       if (!next.has(id)) {
         blockedIds.current.delete(id);
         lifecycle.current.allow(id);
-        masteryWriter.allow(id);
+        recallWriter.allow(id);
         drillWriter.allow(id);
         legacyWriter.allow(id);
       }
@@ -830,7 +820,7 @@ function AvailablePracticeView({
   useEffect(() => {
     if (preview) return;
     let active = true;
-    for (const local of [masterySession, drillSession, legacySession]) {
+    for (const local of [recallSession, drillSession, legacySession]) {
       if (!local?.id || !local.updatedAt || blockedIds.current.has(local.id))
         continue;
       const server = data.sessions.find((s) => s.id === local.id);
@@ -852,7 +842,7 @@ function AvailablePracticeView({
         ? setLegacySession
         : local.mode === "drill"
           ? setDrillSession
-          : setMasterySession;
+          : setRecallSession;
       if (server && !server.summaryOnly) {
         queueMicrotask(() => {
           if (active) setter((old) => convergeSessionReview(old, server));
@@ -915,15 +905,14 @@ function AvailablePracticeView({
   }
 
   const autoSaving =
-    masteryWriter.saving || drillWriter.saving || legacyWriter.saving;
-  const unsaved =
-    masteryWriter.dirty || drillWriter.dirty || legacyWriter.dirty;
+    recallWriter.saving || drillWriter.saving || legacyWriter.saving;
+  const unsaved = recallWriter.dirty || drillWriter.dirty || legacyWriter.dirty;
   const previewContent =
     preview &&
-    ([masteryAnswer, drillAnswer, legacyAnswer].some(Boolean) ||
+    ([recallAnswer, drillAnswer, legacyAnswer].some(Boolean) ||
       previewSessions.some((s) => s.items.some((i) => i.answer)));
   const protectedSlots = [
-    { s: masterySession, answer: masteryAnswer, w: masteryWriter },
+    { s: recallSession, answer: recallAnswer, w: recallWriter },
     { s: drillSession, answer: drillAnswer, w: drillWriter },
     { s: legacySession, answer: legacyAnswer, w: legacyWriter },
   ];
@@ -1006,26 +995,24 @@ function AvailablePracticeView({
       );
     return allowed;
   }
-  // 掌握检测候选：到期且使用中的原题
-  const masteryCandidates = data.questions
+  // 回忆练习候选：到期且使用中的原题
+  const recallCandidates = data.questions
     .filter(
       (q) => q.active && q.due && (course === "all" || q.course === course),
     )
     .sort(
       (a, b) =>
         a.next.localeCompare(b.next) ||
-        ["未掌握", "模糊", "未作答", "掌握"].indexOf(a.mastery) -
-          ["未掌握", "模糊", "未作答", "掌握"].indexOf(b.mastery) ||
         a.course.localeCompare(b.course) ||
         a.id.localeCompare(b.id),
     );
-  const validMasteryCandidates = masteryCandidates.filter(
+  const validRecallCandidates = recallCandidates.filter(
     (q) => q.hasReliableOriginal === true && !!q.originalQuestion,
   );
-  const missingMasteryStemsCount =
-    masteryCandidates.length - validMasteryCandidates.length;
+  const missingRecallStemsCount =
+    recallCandidates.length - validRecallCandidates.length;
 
-  // 精细追问候选：排除整题掌握、未答过、停用题，只包含有追问小问依据的题
+  // 精细追问候选：排除当次整题答对、未答过、停用题，只包含有追问小问依据的题
   const drillCandidates = data.questions
     .filter(
       (q) =>
@@ -1037,15 +1024,13 @@ function AvailablePracticeView({
     .sort(
       (a, b) =>
         a.next.localeCompare(b.next) ||
-        ["未掌握", "模糊"].indexOf(a.mastery) -
-          ["未掌握", "模糊"].indexOf(b.mastery) ||
         a.course.localeCompare(b.course) ||
         a.id.localeCompare(b.id),
     );
   const unresolvedDrill = data.questions.filter(
     (q) =>
       q.active &&
-      ["未掌握", "模糊"].includes(q.mastery) &&
+      ["部分正确", "错误"].includes(q.drillEvidence?.verdict || "") &&
       (course === "all" || q.course === course) &&
       !q.drillQuestions?.length,
   );
@@ -1125,7 +1110,7 @@ function AvailablePracticeView({
       setDrillSaved("");
       setError("");
     } else {
-      const items = validMasteryCandidates.slice(0, roundSize).map((q) => ({
+      const items = validRecallCandidates.slice(0, roundSize).map((q) => ({
         id: q.id,
         question: q.originalQuestion || q.question,
         course: q.course,
@@ -1134,15 +1119,15 @@ function AvailablePracticeView({
         state: "pending" as const,
       }));
       if (!items.length) return;
-      setMasterySession({
+      setRecallSession({
         id: crypto.randomUUID(),
-        mode: "mastery",
-        label: course === "all" ? "跨课程掌握检测" : course + " 掌握检测",
+        mode: "recall",
+        label: course === "all" ? "跨课程回忆练习" : course + " 回忆练习",
         items,
         index: 0,
       });
-      setMasteryAnswer("");
-      setMasterySaved("");
+      setRecallAnswer("");
+      setRecallSaved("");
       setError("");
     }
   }
@@ -1201,8 +1186,8 @@ function AvailablePracticeView({
     const target =
       candidate.mode === "drill"
         ? { session: drillSession, writer: drillWriter }
-        : candidate.mode === "mastery"
-          ? { session: masterySession, writer: masteryWriter }
+        : candidate.mode === "recall"
+          ? { session: recallSession, writer: recallWriter }
           : { session: legacySession, writer: legacyWriter };
     const sameSession = target.session?.id === candidate.id;
     const replacing = sameSession ? [] : [target];
@@ -1289,7 +1274,7 @@ function AvailablePracticeView({
         s = d.session;
         blockedIds.current.delete(candidate.id);
         lifecycle.current.allow(candidate.id);
-        masteryWriter.allow(candidate.id);
+        recallWriter.allow(candidate.id);
         drillWriter.allow(candidate.id);
         legacyWriter.allow(candidate.id);
       } catch (e) {
@@ -1346,10 +1331,10 @@ function AvailablePracticeView({
       setLegacySession(null);
       setLegacyAnswer("");
       setLegacySaved("");
-      onModeChange?.("mastery");
-      setMasterySession(s);
-      setMasteryAnswer(s.items[s.index]?.answer || "");
-      setMasterySaved(s.updatedAt ? `上次保存 ${formatTime(s.updatedAt)}` : "");
+      onModeChange?.("recall");
+      setRecallSession(s);
+      setRecallAnswer(s.items[s.index]?.answer || "");
+      setRecallSaved(s.updatedAt ? `上次保存 ${formatTime(s.updatedAt)}` : "");
     }
     setError("");
   }
@@ -1737,7 +1722,7 @@ function AvailablePracticeView({
                     className="empty-line"
                     style={{ textAlign: "center", paddingTop: "16px" }}
                   >
-                    当前没有待追问的要点。你可以进入掌握检测，检验完整题目。
+                    当前没有待追问的要点。你可以进入回忆练习，检验完整题目。
                   </p>
                 )}
                 {error && (
@@ -1753,10 +1738,8 @@ function AvailablePracticeView({
                 <div className="practice-icon">
                   <Brain size={29} />
                 </div>
-                <h2>掌握检测 · 整体检验</h2>
-                <p>
-                  使用完整原题检验整体掌握情况。一次只显示一道题，结束后统一批改。
-                </p>
+                <h2>回忆练习 · 整体检验</h2>
+                <p>使用完整原题独立作答，结束后统一批改。</p>
               </div>
               <div className="practice-setup">
                 <label>选择课程</label>
@@ -1778,13 +1761,13 @@ function AvailablePracticeView({
                   </SelectContent>
                 </Select>
                 <div className="practice-details">
-                  <span>到期 {validMasteryCandidates.length} 题</span>
+                  <span>到期 {validRecallCandidates.length} 题</span>
                   <span>
-                    本轮 {Math.min(roundSize, validMasteryCandidates.length)} 题
+                    本轮 {Math.min(roundSize, validRecallCandidates.length)} 题
                   </span>
                   <span>约 15 分钟</span>
                 </div>
-                {missingMasteryStemsCount > 0 && (
+                {missingRecallStemsCount > 0 && (
                   <p
                     className="muted"
                     style={{
@@ -1793,24 +1776,22 @@ function AvailablePracticeView({
                       textAlign: "center",
                     }}
                   >
-                    （有 {missingMasteryStemsCount} 题因缺少可靠完整原题已排除）
+                    （有 {missingRecallStemsCount} 题因缺少可靠完整原题已排除）
                   </p>
                 )}
                 <Button
-                  disabled={
-                    !validMasteryCandidates.length || !!loadingSessionId
-                  }
+                  disabled={!validRecallCandidates.length || !!loadingSessionId}
                   onClick={begin}
                   className="begin-button"
                 >
-                  开始掌握检测
+                  开始回忆练习
                 </Button>
-                {!validMasteryCandidates.length && (
+                {!validRecallCandidates.length && (
                   <p
                     className="empty-line"
                     style={{ textAlign: "center", paddingTop: "16px" }}
                   >
-                    当前没有到期的检测题目。已掌握的题会在到达下次复习日期时自动出现。
+                    当前没有到期的回忆题。历史复习日期仅用于保留原有到期记录。
                   </p>
                 )}
               </div>
@@ -2058,15 +2039,15 @@ function AvailablePracticeView({
                     "session-mode-tag " +
                     (s.mode === "drill"
                       ? "session-mode-drill"
-                      : s.mode === "mastery"
-                        ? "session-mode-mastery"
+                      : s.mode === "recall"
+                        ? "session-mode-recall"
                         : "session-mode-legacy")
                   }
                 >
                   {s.mode === "drill"
                     ? "精细追问"
-                    : s.mode === "mastery"
-                      ? "掌握检测"
+                    : s.mode === "recall"
+                      ? "回忆练习"
                       : "旧版练习"}
                 </span>
                 <strong>{s.label}</strong>
@@ -2111,15 +2092,15 @@ function AvailablePracticeView({
                     "session-mode-tag " +
                     (s.mode === "drill"
                       ? "session-mode-drill"
-                      : s.mode === "mastery"
-                        ? "session-mode-mastery"
+                      : s.mode === "recall"
+                        ? "session-mode-recall"
                         : "session-mode-legacy")
                   }
                 >
                   {s.mode === "drill"
                     ? "精细追问"
-                    : s.mode === "mastery"
-                      ? "掌握检测"
+                    : s.mode === "recall"
+                      ? "回忆练习"
                       : "旧版练习"}
                 </span>
                 <strong>{s.label}</strong>
@@ -2157,11 +2138,11 @@ function AvailablePracticeView({
           <h3>{preview ? "预览模式" : "保留真实学习记录"}</h3>
           <p>
             {session?.drillFlow === "guided-v1" || isDrill
-              ? "每次提交后显示当前要点，答对后再进入下一问。原答与补答都保留；补练不改变独立掌握度或复习日期。"
+              ? "每次提交后显示当前要点，答对后再进入下一问。原答与补答都保留；原答与补答会分别记录。"
               : preview
                 ? "预览批改已停用。回答仅在当前页面保留，可导出到本机。"
                 : cloud
-                  ? "结束本轮后由云端按批改规则逐题判定，掌握度和下次复习日期立即在网站生效；学习助手随后把原文和结果写入正式记录、错题和 Notion。"
+                  ? "结束本轮后由云端按批改规则逐题判定；学习助手随后把原文和结果写入正式记录、错题和 Notion。"
                   : "练习草稿单独保存。批改确认后，学习助手再更新正式作答、错题和 Notion 摘要。"}
           </p>
         </div>
@@ -2180,7 +2161,7 @@ function AvailablePracticeView({
           <DialogHeader>
             <DialogTitle>删除本轮练习记录？</DialogTitle>
             <DialogDescription>
-              本轮将移入可恢复回收站。原始回答与批改证据保留；已入账的正式成绩、错题次数、掌握度、复习日期、学习资料与
+              本轮将移入可恢复回收站。原始回答与批改证据保留；已入账的正式成绩、错题次数、复习日期、学习资料与
               Notion 均不回滚。待入账流程仍继续。
             </DialogDescription>
           </DialogHeader>
@@ -2345,7 +2326,7 @@ function AvailableSyncView({
           <div>
             <BookOpen />
             <h3>Git 学习目录</h3>
-            <p>原始资料、正式笔记、题目掌握度和错题。</p>
+            <p>原始资料、正式笔记和错题。</p>
           </div>
           <div>
             <Link2 />

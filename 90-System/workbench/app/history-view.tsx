@@ -34,7 +34,7 @@ import type { WorkbenchLocation } from "@/hooks/use-workbench-location";
 import { DrillAttempts } from "./drill-feedback";
 
 const modeName = (mode: string | undefined) =>
-  mode === "drill" ? "精细追问" : mode === "mastery" ? "掌握检测" : "旧版练习";
+  mode === "drill" ? "精细追问" : mode === "recall" ? "回忆练习" : "旧版练习";
 const statuses: Record<string, string> = {
   "no-answer": "无有效作答 · 保持学习状态",
   draft: "草稿 · 未完成",
@@ -195,20 +195,13 @@ function Evidence({ result: r }: { result: ReviewItem | undefined }) {
         <p>
           <StudyText>{r.correctionNote}</StudyText>
           {r.cloudOriginal
-            ? `（云端原判：${r.cloudOriginal.verdict || "未判定"}／${r.cloudOriginal.mastery}）`
+            ? `（云端原判：${r.cloudOriginal.verdict || "未判定"}）`
             : ""}
         </p>
       )}
       {r.drillCompleted === false && <p>本轮精细追问仍有未完成小问。</p>}
       {r.guidedPractice && (
-        <p className="muted">引导补练，掌握度与复习安排沿用原记录。</p>
-      )}
-      {r.mastery && !r.guidedPractice && (
-        <p className="muted">
-          本轮判定：{r.masteryBefore || "未作答"} → {r.mastery}
-          {r.next ? " · 下次复习 " + r.next : ""}
-          {r.substantive ? " · 实质性错误" : ""}
-        </p>
+        <p className="muted">引导补练，原答与补答均保留。</p>
       )}
     </div>
   );
@@ -861,7 +854,7 @@ export function HistoryView({
               onChange={(e) => change({ mode: e.target.value })}
             >
               <option value="">全部模式</option>
-              {["mastery", "drill", "legacy"].map((m) => (
+              {["recall", "drill", "legacy"].map((m) => (
                 <option key={m} value={m}>
                   {modeName(m)}
                 </option>
@@ -1112,8 +1105,8 @@ export function HistoryView({
                             : currentSession.archivedAt
                               ? "本轮已归档，可恢复。"
                               : currentSession.review?.importedAt
-                                ? "本轮已入账。归档只从练习历史隐藏，正式原答、错题次数、成绩、掌握度、资料与 Notion 保留，不回滚学习统计。"
-                                : "归档只隐藏练习历史；原答和批改保留，既有统计与待入账流程继续，不回滚掌握度或成绩。"}
+                                ? "本轮已入账。归档只从练习历史隐藏，正式原答、错题次数、成绩、资料与 Notion 保留，不回滚学习统计。"
+                                : "归档只隐藏练习历史；原答和批改保留，既有统计与待入账流程继续，不回滚成绩。"}
                         </p>
                         <Button
                           variant="outline"

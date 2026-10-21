@@ -1,0 +1,76 @@
+✔ current release has an explicit published or candidate documentation state (2.488955ms)
+✔ candidate documentation preserves account isolation, archive and connection limits without a preview entry (0.525601ms)
+✔ rule and guide changes retain exact immutable originals in dated snapshots (1.051743ms)
+✔ 1.1 candidate metadata agrees while the documented production remains 1.0 (4.692293ms)
+✔ 1.1 owner policy matches the user-authorized H decisions (0.177216ms)
+✔ retired metrics never participate in grade, followup, receipt replay or archive; historical rows remain byte-identical (163.966028ms)
+✔ pre-retirement v1 immutable receipts and session mode still read without touching retired projection (20.258559ms)
+✔ old snapshot and review projections omit metrics but preserve answer, verdict, score and existing progress dates (3.894651ms)
+✔ retired read endpoint is absent from current route contract and has no runtime handler (22.683358ms)
+✔ validated paid result survives answer projection conflict and recovers without another model send (60.577068ms)
+✔ restoring an older error never revives a followup superseded by later correct feedback (102.942868ms)
+✔ parser preserves multiline, inner parentheses, exact ID and section boundary (1.624966ms)
+✔ only sequential numbered, complete subquestions are parsed; decimals rejected (0.992553ms)
+✔ version ignores comments, backtick and tilde code fences and malformed headings (0.374013ms)
+✔ canonical validation rejects invalid mode, inactive parent, duplicates and forged course/subindex (0.989479ms)
+✔ existing draft freezes stems and mode even when current question becomes ineligible (0.331239ms)
+✔ review correction retains original and invalidates stale followups (0.287443ms)
+✔ cloud API requires signed existing admin session and matching Origin (5.172946ms)
+✔ cloud canonicalization, mode freeze, stale save and read-only finish (21.301618ms)
+✔ wholly unanswered or skipped drill preserves state with zero grading calls (12.306752ms)
+✔ partial drill cannot become mastered; skipped question stays in next questions; grading idempotent (15.070801ms)
+✔ all correct drill counts one parent result and one streak; all dont-know forced wrong (12.222555ms)
+✔ recall: mixed dont-know counts both parents with exact model sends and replay (8.298539ms)
+✔ recall: all dont-know counts both parents with exact model sends and replay (5.873019ms)
+✔ drill: mixed dont-know counts both parents with exact model sends and replay (7.725477ms)
+✔ drill: all dont-know counts both parents with exact model sends and replay (5.911938ms)
+✔ unstructured source generation is cached, concurrent requests reuse claim, malformed result retryable (29.894611ms)
+✔ cloud saved drill keeps original stems when latest eligibility changes (4.764961ms)
+✔ cloud corrected latest review replaces stale questions; older reviews cannot override fresh snapshot (3.219406ms)
+✔ guided drill checks one subquestion, stays on it until correct, stores retries and unlocks one step (23.510052ms)
+✔ client cannot forge guided approval, strip flow, replace prior answers or race the saved draft (19.038283ms)
+✔ dont-know, failed model or missing points never unlock next; retry keeps input and earlier checks (22.761796ms)
+✔ guided completion aggregates checks without regrading, promotion, extra streak or substantive errors (19.015438ms)
+✔ guided early finish keeps unfinished questions and unsubmitted draft, preserves original schedule (9.741913ms)
+✔ preview step feedback uses canonical prompt, writes nothing, cannot use admin check route (6.466421ms)
+✔ configured legacy grading rejects an unbound env before any model call (2.645281ms)
+✔ unbound admin and preview step checks make zero model calls and preserve drafts (3.663363ms)
+✔ unbound split generation is denied before its claim while cached questions remain usable (16.114753ms)
+NODE_REGRESSION_SELECTED ["tests/preflight/placeholder.mjs","tests/root-pass.mjs"]
+NODE_REGRESSION_RESULT {"status":null,"signal":"SIGTERM","spawnError":null,"exitCode":1}
+BROWSER_REGRESSION_SELECTED ["tests/browser/workbench.mjs","tests/browser/practice-refresh.mjs","tests/browser/practice-read-timeout.mjs","tests/browser/practice-close-confirmation.mjs","tests/browser/practice-prompt-once.mjs","tests/browser/tasks-and-archives.mjs","tests/browser/site-tasks.mjs","tests/browser/navigation.mjs","tests/browser/navigation-guard.mjs","tests/browser/practice-delete.mjs","tests/browser/privacy.mjs","tests/browser/multiuser-accounts.mjs","tests/browser/course-history.mjs","tests/browser/task-details.mjs","tests/browser/session-revalidation.mjs","tests/browser/password-reset.mjs","tests/browser/stage2-access-tasks-ui.mjs","tests/browser/stage2-access-audit-ui.mjs","tests/browser/stage2-access-assignment-ui.mjs","tests/browser/stage2-intake-ui.mjs","tests/browser/stage2-joint-preview.mjs","tests/browser/stage2-review-recovery.mjs","tests/browser/stage6-maintenance.mjs","tests/browser/stage6-focus-scope.mjs","tests/browser/stage7-draft-leave.mjs","tests/browser/stage6-workspace-recovery.mjs","tests/browser/stage6-material-lifecycle-recovery.mjs","tests/browser/stage6-private-recovery.mjs","tests/browser/stage7-material-integration.mjs","tests/browser/question-regeneration-ui.mjs","tests/browser/registration-transient.mjs","tests/browser/native-course-navigation-ui.mjs","tests/browser/frontend-focus-usability.mjs","tests/browser/production-smoke-pdf.mjs","tests/browser/pdf-passive-upload.mjs","tests/browser/saved-practice-dialog-layout.mjs","tests/browser/admin-target-controls.mjs","tests/browser/admin-body-directory.mjs","tests/browser/site-maintenance-page.mjs","tests/browser/login-challenge-recovery.mjs","tests/browser/recall-completion.mjs","tests/browser/recall-question-navigation.mjs","tests/browser/retired-mastery-ui.mjs"]
+BROWSER_REGRESSION_RESULT {"file":"tests/browser/workbench.mjs","status":null,"signal":"SIGTERM","spawnError":null,"exitCode":1}
+NODE_REGRESSION_SELECTED ["tests/preflight/placeholder.mjs","tests/root-pass.mjs"]
+NODE_REGRESSION_RESULT {"status":null,"signal":null,"spawnError":{"code":"ETIMEDOUT","message":"SYNTHETIC_SPAWN_FAILURE"},"exitCode":1}
+BROWSER_REGRESSION_SELECTED ["tests/browser/workbench.mjs","tests/browser/practice-refresh.mjs","tests/browser/practice-read-timeout.mjs","tests/browser/practice-close-confirmation.mjs","tests/browser/practice-prompt-once.mjs","tests/browser/tasks-and-archives.mjs","tests/browser/site-tasks.mjs","tests/browser/navigation.mjs","tests/browser/navigation-guard.mjs","tests/browser/practice-delete.mjs","tests/browser/privacy.mjs","tests/browser/multiuser-accounts.mjs","tests/browser/course-history.mjs","tests/browser/task-details.mjs","tests/browser/session-revalidation.mjs","tests/browser/password-reset.mjs","tests/browser/stage2-access-tasks-ui.mjs","tests/browser/stage2-access-audit-ui.mjs","tests/browser/stage2-access-assignment-ui.mjs","tests/browser/stage2-intake-ui.mjs","tests/browser/stage2-joint-preview.mjs","tests/browser/stage2-review-recovery.mjs","tests/browser/stage6-maintenance.mjs","tests/browser/stage6-focus-scope.mjs","tests/browser/stage7-draft-leave.mjs","tests/browser/stage6-workspace-recovery.mjs","tests/browser/stage6-material-lifecycle-recovery.mjs","tests/browser/stage6-private-recovery.mjs","tests/browser/stage7-material-integration.mjs","tests/browser/question-regeneration-ui.mjs","tests/browser/registration-transient.mjs","tests/browser/native-course-navigation-ui.mjs","tests/browser/frontend-focus-usability.mjs","tests/browser/production-smoke-pdf.mjs","tests/browser/pdf-passive-upload.mjs","tests/browser/saved-practice-dialog-layout.mjs","tests/browser/admin-target-controls.mjs","tests/browser/admin-body-directory.mjs","tests/browser/site-maintenance-page.mjs","tests/browser/login-challenge-recovery.mjs","tests/browser/recall-completion.mjs","tests/browser/recall-question-navigation.mjs","tests/browser/retired-mastery-ui.mjs"]
+BROWSER_REGRESSION_RESULT {"file":"tests/browser/workbench.mjs","status":null,"signal":null,"spawnError":{"code":"ETIMEDOUT","message":"SYNTHETIC_SPAWN_FAILURE"},"exitCode":1}
+✔ Node selection includes existing root tests and both nested preflight files (3.334798ms)
+✔ actual Node CLI executes the previously omitted production-package failure sentinel and fails (238.852767ms)
+✔ browser selection preserves all previous files and includes integrated recovery flows (9.676894ms)
+✔ regression provenance rejects an event SHA that differs from actual checkout (3.518365ms)
+✔ actual browser CLI executes stage6-maintenance failure sentinel and propagates its exit (795.110526ms)
+✔ actual browser CLI executes stage6-focus-scope failure sentinel and propagates its exit (775.948078ms)
+✔ missing browser seam cannot disappear silently (42.384909ms)
+✔ both runners turn a child signal or spawn error into failure (3.653227ms)
+✔ 1.1 CI keeps focused PR checks and complete manual integration builds without production writes (0.816248ms)
+✔ manual full candidate regression requires both jobs, retains file budgets and separates exact-source provenance artifacts (0.323917ms)
+✔ first-batch promotion reuses the exact tested tree without a second full run (0.40506ms)
+✔ authorized targeted push validation names its limited scope and never runs full suites or production operations (1.467759ms)
+✔ mastery resume links retain only a valid session ID, never answer text (3.813809ms)
+✔ processing queue deep link restores its own route without private upload data (0.333972ms)
+✔ URL round-trip restores only whitelisted navigation state (3.925848ms)
+✔ stable course UUID survives course/task URL round-trip without weakening legacy slug validation (0.278659ms)
+✔ finished review/import state advances independently of the immutable session timestamp (0.35842ms)
+✔ snapshot reconciliation preserves drafts and never regresses grading or imported state (0.158539ms)
+✔ filename types use existing naming conventions and filters compose (4.215535ms)
+✔ PDF page clamping accepts links and rejects invalid/out-of-range page values (0.138618ms)
+✔ server completion/newer runs converge and stale reads do not erase a fresh trigger (0.269645ms)
+✔ day 3–7 tasks produce the nearest deadline; optional/checked/completed do not (0.436136ms)
+ℹ tests 60
+ℹ suites 0
+ℹ pass 60
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2012.179766

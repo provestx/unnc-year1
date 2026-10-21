@@ -330,7 +330,7 @@ try {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              mode: "mastery",
+              mode: "recall",
               label: "Synthetic navigation " + n,
               items: [
                 {
@@ -662,9 +662,9 @@ try {
       assert.equal(fullReads, previous);
       assert.equal(taskReads, previousTaskReads + 2);
       assert.equal(retiredRequests, 0);
-      await lp.getByRole("link", { name: "掌握检测", exact: true }).click();
+      await lp.getByRole("link", { name: "回忆练习", exact: true }).click();
       await lp
-        .getByRole("button", { name: "开始掌握检测", exact: true })
+        .getByRole("button", { name: "开始回忆练习", exact: true })
         .waitFor();
       assert.equal(fullReads, previous);
     },

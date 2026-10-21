@@ -42,7 +42,7 @@ function archiveFixture(write) {
 test("archiving invalidates pending saves and grading replies in each mode, while unrelated drafts survive", async () => {
   const lifecycle = new PracticeLifecycle(),
     delayed = [];
-  for (const mode of ["mastery", "drill", "legacy"]) {
+  for (const mode of ["recall", "drill", "legacy"]) {
     const ticket = lifecycle.capture(mode);
     delayed.push(() => lifecycle.current(ticket));
     lifecycle.invalidate(mode);
@@ -54,8 +54,8 @@ test("archiving invalidates pending saves and grading replies in each mode, whil
     delayed.map((run) => run()),
     [false, false, false],
   );
-  lifecycle.allow("mastery");
-  assert.equal(lifecycle.current(lifecycle.capture("mastery")), true);
+  lifecycle.allow("recall");
+  assert.equal(lifecycle.current(lifecycle.capture("recall")), true);
   assert.equal(delayed[0](), false);
 });
 test("a successful HTTP reply needs an archived detail readback before clearing the editor", async () => {

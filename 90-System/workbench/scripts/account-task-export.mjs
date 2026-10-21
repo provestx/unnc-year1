@@ -259,7 +259,6 @@ export function legacyAdminExportSql(exported, snapshot) {
       files: [],
       questions: 0,
       due: 0,
-      mastery: {},
     };
     sql += `\nUPDATE workbench_snapshot SET payload=json_insert(payload,'$.courses[#]',json(${quote(JSON.stringify(course))})) WHERE id='personal' AND NOT EXISTS(SELECT 1 FROM json_each(payload,'$.courses') WHERE json_extract(value,'$.id')=${quote(ref.id)});`;
   }

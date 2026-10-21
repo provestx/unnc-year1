@@ -10,12 +10,10 @@ import {
   openSchema,
   saveSchema,
   mutationSchema,
-  selectionSchema,
   usableGuidedPrompt,
   archiveBlockedByGrade,
   LearningError,
   type LearningSession,
-  type Mastery,
   type Receipt,
   type VerifiedSource,
   type FollowupCandidate,
@@ -23,8 +21,6 @@ import {
   type LearningHistorySummary,
 } from "../../lib/learning/domain";
 import { strictGradeValidator } from "../../lib/learning/validation";
-import { schedule, chinaDate } from "../grader";
-import type { Question } from "../../lib/workbench-types";
 import type { LearningDependencies, LearningModelRequest } from "./ports";
 import {
   disabledLearningModel,
@@ -35,8 +31,6 @@ import { resolveLearningSource, learningSourceFingerprint } from "./source";
 import { DailyUsageError } from "../intake/daily-usage";
 import { allQuestionsAnswered } from "../../lib/learning/completion";
 
-const keyFor = (source: VerifiedSource, questionId: string) =>
-  `${source.selection.materialVersionId}:${source.selection.setId}:${questionId}`;
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const result = schema.safeParse(value);
   if (!result.success) throw new LearningError("INVALID_INPUT");
@@ -115,10 +109,6 @@ export class PrivateLearningService {
     hash: string,
     old: LearningSession | null,
     next: LearningSession,
-    mastery: readonly {
-      expectedRevision: string | null;
-      value: Mastery;
-    }[] = [],
     verifiedSource?: VerifiedSource,
   ) {
     const lifecycle = ["cancel", "archive", "recover", "grade.unsent"].includes(
@@ -145,7 +135,6 @@ export class PrivateLearningService {
         requestHash: hash,
         expectedRevision: old?.revision ?? null,
         session: next,
-        mastery,
         checks,
       }),
     );
@@ -193,19 +182,21 @@ export class PrivateLearningService {
       !usableGuidedPrompt(answer.grade.nextPrompt, question.prompt)
     )
       return null;
-    const mastery = await this.deps.repository.mastery(
-      session.ownerId,
-      keyFor(session.source, question.questionId),
-    );
     const basis = { sessionId: session.sessionId, answerId };
-    if (
-      !mastery ||
-      mastery.mastery === "掌握" ||
-      mastery.sessionId !== session.sessionId ||
-      mastery.answerId !== answerId ||
-      (await this.passed(session.ownerId, basis))
-    )
-      return null;
+    if (this.deps.repository.followupCandidates) {
+      const eligible = await this.deps.repository.followupCandidates(
+        session.ownerId,
+      );
+      if (
+        !eligible.some(
+          (value) =>
+            value.session.sessionId === session.sessionId &&
+            value.answerId === answerId,
+        )
+      )
+        return null;
+    }
+    if (await this.passed(session.ownerId, basis)) return null;
     const selection = {
       ...session.source.selection,
       questionIds: [question.questionId],
@@ -232,10 +223,9 @@ export class PrivateLearningService {
       const sources = new Map<string, Promise<LearningSourceSnapshot | null>>();
       for (const {
         session,
-        mastery,
         answerId,
       } of await this.deps.repository.followupCandidates(ownerId)) {
-        if (session.ownerId !== ownerId || mastery.ownerId !== ownerId)
+        if (session.ownerId !== ownerId)
           throw new LearningError("FORBIDDEN", 403);
         const answer = session.answers.find((a) => a.answerId === answerId);
         const question = session.source.questions.find(
@@ -245,10 +235,7 @@ export class PrivateLearningService {
           !answer?.grade ||
           !question ||
           answer.grade.verdict === "correct" ||
-          !usableGuidedPrompt(answer.grade.nextPrompt, question.prompt) ||
-          mastery.sessionId !== session.sessionId ||
-          mastery.answerId !== answerId ||
-          mastery.key !== keyFor(session.source, question.questionId)
+          !usableGuidedPrompt(answer.grade.nextPrompt, question.prompt)
         )
           continue;
         const selection = {
@@ -561,23 +548,6 @@ export class PrivateLearningService {
     await this.actor(principal);
     return remaining;
   }
-  private async masteries(ownerId: string, keys: readonly string[]) {
-    const repository = this.deps.repository;
-    return repository.masteryBatch
-      ? repository.masteryBatch(ownerId, keys)
-      : Promise.all(keys.map((key) => repository.mastery(ownerId, key)));
-  }
-  async readMastery(principal: TrustedPrincipal, input: unknown) {
-    const selection = parse(selectionSchema, input),
-      ownerId = await this.actor(principal);
-    const source = await this.source(principal, selection);
-    const mastery = await this.masteries(
-      ownerId,
-      selection.questionIds.map((id) => keyFor(source, id)),
-    );
-    await this.actor(principal);
-    return mastery.map((m) => (m ? structuredClone(m) : null));
-  }
   private async mutation(
     principal: TrustedPrincipal,
     route: string,
@@ -720,7 +690,6 @@ export class PrivateLearningService {
         hash,
         old,
         next,
-        [],
         old.source,
       )
     ).receipt;
@@ -790,7 +759,6 @@ export class PrivateLearningService {
       old.job.requestHash,
       old,
       running,
-      [],
       verifiedSource,
     );
     if (!claimed.applied) return { state: "running" as const };
@@ -851,7 +819,6 @@ export class PrivateLearningService {
         request.requestHash,
         current,
         next,
-        [],
         verifiedSource,
       );
       return this.completeValidatedGrade(
@@ -892,7 +859,6 @@ export class PrivateLearningService {
             request.requestHash,
             current,
             next,
-            [],
             verifiedSource,
           );
         }
@@ -962,51 +928,13 @@ export class PrivateLearningService {
       old.job.validatedGrade,
       request,
     );
-    const next = this.next(old),
-      mastery = [];
-    const previous = next.guided
-      ? []
-      : await this.masteries(
-          next.ownerId,
-          grade.items.map((item) => keyFor(next.source, item.questionId)),
-        );
-    for (const [index, item] of grade.items.entries()) {
+    const next = this.next(old);
+    for (const item of grade.items) {
       const answer = next.answers.find((a) => a.answerId === item.answerId)!;
       answer.grade = item;
-      if (next.guided) {
+      if (next.guided)
         next.guided.state =
           item.verdict === "correct" ? "passed" : "needs_correction";
-        continue;
-      }
-      const key = keyFor(next.source, item.questionId);
-      const prev = previous[index];
-      // schedule is the existing pure policy function; gradeItem is never called.
-      const scheduled = schedule(
-        prev ? ({ streak: prev.streak } as Question) : undefined,
-        item.verdict === "correct"
-          ? "正确"
-          : item.verdict === "partial"
-            ? "部分正确"
-            : "错误",
-        item.errorKind === "core",
-        chinaDate(new Date(this.now())),
-      );
-      mastery.push({
-        expectedRevision: prev?.revision ?? null,
-        value: {
-          ownerId: next.ownerId,
-          key,
-          revision: crypto.randomUUID(),
-          materialVersionId: next.source.selection.materialVersionId,
-          setId: next.source.selection.setId,
-          questionId: item.questionId,
-          ...scheduled,
-          errors: (prev?.errors ?? 0) + Number(item.errorKind === "core"),
-          nextPrompt: item.nextPrompt,
-          sessionId,
-          answerId: answer.answerId,
-        } as Mastery,
-      });
     }
     next.job!.state = "complete";
     const receipt = (
@@ -1017,7 +945,6 @@ export class PrivateLearningService {
         request.requestHash,
         old,
         next,
-        mastery,
         verifiedSource,
       )
     ).receipt;

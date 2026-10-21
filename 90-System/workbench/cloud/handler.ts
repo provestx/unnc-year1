@@ -1,3 +1,7 @@
+import {
+  projectSnapshot,
+  projectReview,
+} from "../lib/learning/retired-projection.mjs";
 import { taskTiming, weekWindow } from "../lib/beijing-time.mjs";
 import type {
   Data,
@@ -13,7 +17,6 @@ import {
   isDontKnowAnswer,
   graderModel,
   unchanged,
-  schedule,
   type GraderEnv,
 } from "./grader";
 import {
@@ -226,7 +229,7 @@ const gradedResponse = (
     importedAt: null,
     model: graderModel(env),
     error: null,
-    items,
+    items: projectReview({ items }).items,
     effectiveAnswers: items.filter((i) => !!i.verdict).length,
   } satisfies Review);
 const json = (data: unknown, status = 200) =>
@@ -316,7 +319,7 @@ export function loginDestination(value: unknown, origin: string) {
     const target = new URL(value, origin);
     if (
       target.origin !== origin ||
-      !/^\/(?:tasks(?:\/[A-Za-z0-9_-]{1,120})?|courses|practice(?:\/(?:mastery|drill))?|history(?:\/course\/[A-Z0-9]{1,16})?|sync)?\/?$/.test(
+      !/^\/(?:tasks(?:\/[A-Za-z0-9_-]{1,120})?|courses|practice(?:\/(?:recall|mastery|drill))?|history(?:\/course\/[A-Z0-9]{1,16})?|sync)?\/?$/.test(
         target.pathname,
       )
     )
@@ -367,7 +370,7 @@ const reviewFromRow = (r: ReviewRow): Review => {
     importedAt: r.imported_at,
     model: r.model,
     error: r.error,
-    items,
+    items: projectReview({ items }).items,
     effectiveAnswers: r.result
       ? items.filter((i: ReviewItem) => i.verdict !== null && !!i.verdict)
           .length
@@ -397,7 +400,7 @@ async function reviewRows(env: CloudEnv, data?: Snapshot) {
     );
   }
 }
-// 快照导入后才批改的轮次尚未写回学习目录，先把新掌握度、复习日期和下次题干叠加到快照上。
+// 快照导入后才批改的轮次尚未写回学习目录，先把批改证据和下次题干叠加到快照上。
 function applyReviews(data: Snapshot, rows: ReviewRow[]) {
   const byId = new Map(data.questions.map((q) => [q.id, q]));
   for (const r of rows
@@ -410,10 +413,8 @@ function applyReviews(data: Snapshot, rows: ReviewRow[]) {
     for (const i of reviewFromRow(r).items) {
       const q = byId.get(i.id);
       if (q && reviewMayOverlay(data, r, i, q)) {
-        q.mastery = i.mastery;
-        q.streak = i.streak;
-        q.last = i.last;
-        q.next = i.next;
+        if (i.last) q.last = i.last;
+        if (i.next) q.next = i.next;
         if (i.nextStem) {
           q.question = i.nextStem;
           q.revisedQuestion = i.nextStem;
@@ -434,17 +435,6 @@ function applyReviews(data: Snapshot, rows: ReviewRow[]) {
       }
     }
   }
-  data.courses.forEach(
-    (c) =>
-      (c.mastery = Object.fromEntries(
-        ["未作答", "未掌握", "模糊", "掌握"].map((m) => [
-          m,
-          data.questions.filter(
-            (q) => q.course === c.id && q.active && q.mastery === m,
-          ).length,
-        ]),
-      )),
-  );
 }
 async function snapshot(env: CloudEnv): Promise<Snapshot> {
   try {
@@ -454,7 +444,7 @@ async function snapshot(env: CloudEnv): Promise<Snapshot> {
       .bind("personal")
       .first<{ payload: string }>();
     if (!row) throw new Error("missing");
-    return JSON.parse(row.payload);
+    return projectSnapshot(JSON.parse(row.payload));
   } catch {
     throw new ReadUnavailable("云端资料暂时无法读取，请稍后重试");
   }
@@ -545,7 +535,7 @@ async function cloudData(
   data.userRole = role;
   if (identity) data.account = { id: identity.id, username: identity.username };
   if (role !== "admin") {
-    // preview 看到 admin 当前的掌握度、复习日期、题干和任务勾选，但看不到练习记录、批改依据、报告类资料和同步会话链接。
+    // preview 看到 admin 现有复习日期、题干和任务勾选，但看不到练习记录、批改依据、报告类资料和同步会话链接。
     data.sessions = [];
     data.project = "云端资料库 · 预览";
     data.questions.forEach((q) => {
@@ -780,7 +770,7 @@ async function checkDrill(
     usage: result.usage,
   };
 }
-// Admin checks are stored in the draft, never in the independent mastery ledger.
+// Admin checks are stored in the draft, never in the prior learning records.
 async function drillAnswer(request: Request, env: CloudEnv) {
   const input = await requestBody(request);
   if (typeof input.id !== "string" || !/^[a-f0-9-]{36}$/.test(input.id))
@@ -983,12 +973,11 @@ async function gradeItems(
             misconceptions: "",
             keyPoints: [],
             knowledgePoint: "",
-            basis: "自主选择“不会”，按未掌握处理",
+            basis: "自主选择“不会”，按当次错误作答处理",
             uncertain: "",
             nextStem,
             nextQuestions: subItems.map((s) => s.question),
             nextQuestionsSource: nextStem,
-            masteryBefore: prev?.mastery || "",
             subItems: subItems.map((s) => ({
               subIndex: s.subIndex || 1,
               subTotal: s.subTotal || subItems.length,
@@ -998,7 +987,6 @@ async function gradeItems(
             })),
             originalQuestion: first.originalQuestion,
             drillCompleted: true,
-            ...schedule(prev, "错误", true, today),
           };
         }
 
@@ -1011,15 +999,11 @@ async function gradeItems(
           today,
           true,
         );
-        // 有子问被跳过或未作答时，不能仅凭已答子问全部正确就判整题全部掌握或增加连续正确
+        // 有子问被跳过或未作答时，不能仅凭已答子问全部正确就认定全部小问答对
         if (hasSkippedOrPending) {
           if (graded.verdict === "正确") {
             graded.verdict = "部分正确";
             graded.coreError = false;
-            const sched = schedule(prev, "部分正确", false, today);
-            graded.mastery = sched.mastery;
-            graded.streak = 0;
-            graded.next = sched.next;
             graded.coreError = false;
             graded.substantive = false;
             graded.nextQuestions = [];
@@ -1349,7 +1333,7 @@ async function splitQuestion(request: Request, env: CloudEnv) {
   await loadFollowups(env, snap.questions);
   const q = snap.questions.find((x) => x.id === id && x.active);
   if (!q) return json({ error: "题目不存在或已停用" }, 404);
-  if (q.mastery !== "未掌握" && q.mastery !== "模糊")
+  if (!["部分正确", "错误"].includes(q.drillEvidence?.verdict || ""))
     return json({ error: "题目当前无需精细追问" }, 400);
   const result = await legacyRound(
     request,

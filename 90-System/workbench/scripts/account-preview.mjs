@@ -486,7 +486,6 @@ for (const spec of specs) {
           files,
           questions: 1,
           due: 0,
-          mastery: { 未作答: 1 },
         },
       ],
       questions: [
@@ -496,7 +495,6 @@ for (const spec of specs) {
           week: "Week01",
           short: spec.topic,
           question: "合成题目：解释 " + spec.topic,
-          mastery: "未作答",
           streak: 0,
           last: "",
           next: "2099-01-01",
@@ -522,7 +520,7 @@ for (const [username, prefix, course, other, marker] of [
 ]) {
   for (let n = 1; n <= 3; n++) {
     const id = `${prefix}0000000-0000-4000-8000-00000000000${n}`,
-      mode = n === 2 ? "drill" : "mastery",
+      mode = n === 2 ? "drill" : "recall",
       at = n === 2 ? "2026-10-09T12:00:00.000Z" : historyAt;
     const first = {
       id: "SHARED-RQ01",
@@ -564,7 +562,7 @@ for (const [username, prefix, course, other, marker] of [
     };
     sql += `\nINSERT INTO cloud_sessions(id,owner,created_at,updated_at,status,payload) VALUES(${quote(id)},${quote(ownerIds[username])},${quote(at)},${quote(at)},'awaiting-review',${quote(JSON.stringify(payload))}) ON CONFLICT(id) DO NOTHING;`;
     if (n === 1)
-      sql += `\nINSERT INTO cloud_reviews(session_id,status,graded_at,result) VALUES(${quote(id)},'graded',${quote(at)},${quote(JSON.stringify({ items: items.map((item) => ({ id: item.id, verdict: "正确", answer: item.answer, knowledgePoint: marker + " · 合成知识点", keyPoints: ["这是合成反馈"], mastery: "熟练", next: "2099-01-01" })) }))}) ON CONFLICT(session_id) DO NOTHING;`;
+      sql += `\nINSERT INTO cloud_reviews(session_id,status,graded_at,result) VALUES(${quote(id)},'graded',${quote(at)},${quote(JSON.stringify({ items: items.map((item) => ({ id: item.id, verdict: "正确", answer: item.answer, knowledgePoint: marker + " · 合成知识点", keyPoints: ["这是合成反馈"], next: "2099-01-01" })) }))}) ON CONFLICT(session_id) DO NOTHING;`;
     if (n === 3)
       sql += `\nINSERT INTO practice_archives(session_id,archived_at,version,op_id) VALUES(${quote(id)},${quote(at)},${quote(at)},${quote(id)}) ON CONFLICT(session_id) DO NOTHING;`;
   }
@@ -588,7 +586,6 @@ const adminTasks = syntheticTasks("ADMIN_ONLY_SYNTHETIC", "ADMIN"),
         files: [],
         questions: 0,
         due: 0,
-        mastery: {},
       },
     ],
     fileAssets: {},

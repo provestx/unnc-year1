@@ -353,7 +353,7 @@ test(
       .getByRole("button", { name: "恢复练习", exact: true })
       .click();
     await view.panel
-      .getByText("掌握检测 · 逐题作答并保存。", { exact: true })
+      .getByText("回忆练习 · 逐题作答并保存。", { exact: true })
       .waitFor();
     await view.panel
       .getByRole("status")

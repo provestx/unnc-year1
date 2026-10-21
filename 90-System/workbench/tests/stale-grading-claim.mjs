@@ -181,7 +181,7 @@ function fixture(t) {
     };
   const id = crypto.randomUUID(),
     session = {
-      mode: "mastery",
+      mode: "recall",
       index: 1,
       label: "Synthetic claim regression",
       items: [

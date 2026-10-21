@@ -97,7 +97,7 @@ test("native courses already projected into snapshot do not claim empty material
     assert.doesNotMatch(materials, /份资料|课程已登记，等待资料|0 条记录/);
     const weakness = render(own, principal(role), courseId, "weakness");
     assert.match(weakness, /本页尚未汇总课程弱项数量/);
-    assert.match(weakness, /去掌握检测/);
+    assert.match(weakness, /去回忆练习/);
     assert.match(weakness, /去精细追问/);
     assert.doesNotMatch(weakness, /道题需要巩固|道到期/);
     assert.deepEqual(own, snapshot);

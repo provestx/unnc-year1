@@ -5,7 +5,7 @@ import type { LearningSession } from "../../lib/learning/domain";
 import type { FollowupBasis } from "../../lib/learning/followup-context";
 import { latestAnswers } from "../../lib/learning/completion";
 import { LearningProgressStatus } from "./LearningProgressStatus";
-import "./mastery-answer-page.css";
+import "./recall-answer-page.css";
 
 type Props = {
   session: LearningSession;
@@ -34,7 +34,7 @@ type Props = {
 
 const editorText = (text?: string) => (text?.trim() ? text : "");
 
-export function MasteryAnswerPage(props: Props) {
+export function RecallAnswerPage(props: Props) {
   const { session, locked, grading, onDraftChange } = props;
   const saved = latestAnswers(session);
   const [drafts, setDrafts] = useState<Record<string, string>>(() =>
@@ -66,7 +66,7 @@ export function MasteryAnswerPage(props: Props) {
     return () => onDraftChange("");
   }, [draftContent, onDraftChange]);
   useEffect(() => {
-    document.querySelector<HTMLElement>(".mastery-answer-page h2")?.focus();
+    document.querySelector<HTMLElement>(".recall-answer-page h2")?.focus();
     window.scrollTo(0, 0);
   }, []);
   // Save one changed answer at a time, always using the latest server revision.
@@ -106,7 +106,7 @@ export function MasteryAnswerPage(props: Props) {
     (question) => !drafts[question.questionId]?.trim(),
   );
   const questionHeadingId = (questionId: string) =>
-    `mastery-question-${session.sessionId}-${questionId}`;
+    `recall-question-${session.sessionId}-${questionId}`;
   const jumpToQuestion = (questionId: string) => {
     const heading = document.getElementById(questionHeadingId(questionId));
     heading?.focus({ preventScroll: true });
@@ -139,7 +139,7 @@ export function MasteryAnswerPage(props: Props) {
                 ? "尚未作答"
                 : "作答已自动保存并确认";
   return (
-    <section className="mastery-answer-page" aria-label="掌握检测作答页">
+    <section className="recall-answer-page" aria-label="回忆练习作答页">
       <header>
         <button
           type="button"
@@ -148,7 +148,7 @@ export function MasteryAnswerPage(props: Props) {
         >
           返回练习列表
         </button>
-        <h2 tabIndex={-1}>掌握检测</h2>
+        <h2 tabIndex={-1}>回忆练习</h2>
         <p role="status">
           已完成 {completed} / {session.source.questions.length} 题 ·{" "}
           {saveStatus}
@@ -158,10 +158,10 @@ export function MasteryAnswerPage(props: Props) {
         </p>
       </header>
       {!props.withdrawn && (
-        <nav className="mastery-question-nav" aria-label="本轮题号导航">
+        <nav className="recall-question-nav" aria-label="本轮题号导航">
           <h3>题号导航</h3>
           <p>✓ 已填写 · ○ 未填写；填写后仍需保存确认。</p>
-          <div className="mastery-question-links">
+          <div className="recall-question-links">
             {session.source.questions.map((question, index) => {
               const filled = Boolean(drafts[question.questionId]?.trim());
               return (
@@ -208,17 +208,17 @@ export function MasteryAnswerPage(props: Props) {
       {session.source.questions.map((question, index) => (
         <article key={question.questionId} hidden={props.withdrawn}>
           <h3
-            className="mastery-question-number"
+            className="recall-question-number"
             id={questionHeadingId(question.questionId)}
             tabIndex={-1}
           >
             第 {index + 1} 题
           </h3>
-          <label htmlFor={`mastery-${question.questionId}`}>
-            <span className="mastery-question-text">
+          <label htmlFor={`recall-${question.questionId}`}>
+            <span className="recall-question-text">
               <StudyText>{question.prompt}</StudyText>
             </span>
-            <span className="mastery-question-save-state">
+            <span className="recall-question-save-state">
               {editorText(drafts[question.questionId]) !==
               editorText(saved.get(question.questionId)?.text)
                 ? props.conflict && lastSaveQuestion === question.questionId
@@ -236,7 +236,7 @@ export function MasteryAnswerPage(props: Props) {
             </span>
           </label>
           <textarea
-            id={`mastery-${question.questionId}`}
+            id={`recall-${question.questionId}`}
             aria-label={`第 ${index + 1} 题作答`}
             value={drafts[question.questionId] ?? ""}
             maxLength={8000}

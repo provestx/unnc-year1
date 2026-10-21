@@ -551,7 +551,7 @@ for (const race of ["exact-session", "receipt"])
   });
 
 test(
-  "withdrawal during synthetic grading blocks late private grade and mastery, without resending on restore",
+  "withdrawal during synthetic grading blocks late private grade, without resending on restore",
   { timeout: 45000 },
   async (t) => {
     let enter;
@@ -858,16 +858,7 @@ test(
     assert.equal(current.job.state, "complete");
     assert.equal(current.answers[0].grade.verdict, "correct");
     assert.equal(f.sendCount, 2);
-    assert.equal(await count(f, "private_learning_mastery"), 1);
-    const mastery = (
-      await json(
-        await f.call(ALICE, "/learning/mastery", {
-          method: "POST",
-          input: mutation({ source: material.source }),
-        }),
-      )
-    ).mastery;
-    assert.equal(mastery[0].sessionId, fresh.sessionId);
+    assert.equal(await count(f, "private_learning_mastery"), 0);
     const blockedArchive = await json(
       await f.call(ALICE, "/learning/archive", {
         method: "POST",

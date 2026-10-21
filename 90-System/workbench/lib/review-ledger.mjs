@@ -70,7 +70,7 @@ export function sessionSummary(payload, row, review = null) {
     id: row.id,
     historyStatus,
     label: typeof payload.label === "string" ? payload.label : "练习记录",
-    mode: payload.mode,
+    mode: payload.mode === "mastery" ? "recall" : payload.mode,
     index: Number.isInteger(payload.index) ? payload.index : 0,
     status: row.status,
     createdAt: row.created_at,

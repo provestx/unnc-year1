@@ -347,16 +347,6 @@ test("pre-runtime maintenance open permits real registration/login, personal mat
     .history;
   assert.equal(history.length, 1);
   assert.equal(history[0].sessionId, opened.receipt.sessionId);
-  const mastery = (
-    await json(
-      await f.call(cookie, "/learning/mastery", {
-        method: "POST",
-        input: mutation({ source: selection }),
-      }),
-    )
-  ).mastery;
-  assert.equal(mastery[0].ownerId, ownerId);
-  assert.equal(mastery[0].mastery, "掌握");
   assert.equal(
     (await f.api.maintenanceSnapshot(f.DB)).revision,
     f.bootstrapSnapshot.revision,
@@ -458,17 +448,6 @@ test("pre-runtime open preserves real-cookie same-version qualification, owner-s
   assert.deepEqual(
     bobHistory.map((entry) => entry.sessionId),
     [bobOpened.receipt.sessionId],
-  );
-  assert.deepEqual(
-    (
-      await json(
-        await f.call(bob, "/learning/mastery", {
-          method: "POST",
-          input: mutation({ source: selection }),
-        }),
-      )
-    ).mastery,
-    [null],
   );
   assert.equal(f.sendCount, 1);
 });
@@ -710,14 +689,5 @@ test(
     const freshGrade = await grade(f, alice, freshSaved.receipt);
     assert.equal(freshGrade.current.ownerId, ALICE);
     assert.equal(f.sendCount, 2);
-    const mastery = (
-      await json(
-        await f.call(alice, "/learning/mastery", {
-          method: "POST",
-          input: mutation({ source: selection }),
-        }),
-      )
-    ).mastery;
-    assert.equal(mastery[0].sessionId, fresh.receipt.sessionId);
   },
 );

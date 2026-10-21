@@ -87,7 +87,6 @@ function createPlan(ownerId = aliceId) {
     requestHash: hash,
     expectedRevision: null,
     checks: checks(ownerId),
-    mastery: [],
     session: {
       ownerId,
       sessionId: id(),
@@ -111,7 +110,6 @@ function nextPlan(old, route = "save") {
     requestHash: hash,
     expectedRevision: old.revision,
     checks: checks(old.ownerId),
-    mastery: [],
     session: {
       ...structuredClone(old),
       revision: id(),
@@ -132,7 +130,7 @@ function answerPlan(old, questions = ["q1", "q2"]) {
   );
   return plan;
 }
-function gradePlan(old, previous = []) {
+function gradePlan(old) {
   const plan = nextPlan(old, "grade.complete");
   for (const answer of plan.session.answers) {
     answer.grade = {
@@ -144,27 +142,6 @@ function gradePlan(old, previous = []) {
       nextPrompt: "SYNTHETIC_FOLLOW_UP",
       sources: structuredClone(source.questions[0].sources),
     };
-    const key = `${versionId}:${setId}:${answer.questionId}`;
-    const prev = previous.find((m) => m.key === key);
-    plan.mastery.push({
-      expectedRevision: prev?.revision ?? null,
-      value: {
-        ownerId: old.ownerId,
-        key,
-        revision: id(),
-        materialVersionId: versionId,
-        setId,
-        questionId: answer.questionId,
-        mastery: "掌握",
-        streak: (prev?.streak ?? 0) + 1,
-        errors: prev?.errors ?? 0,
-        last: "2026-10-13",
-        next: "2026-10-16",
-        nextPrompt: "SYNTHETIC_FOLLOW_UP",
-        sessionId: old.sessionId,
-        answerId: answer.answerId,
-      },
-    });
   }
   return plan;
 }
@@ -209,10 +186,6 @@ test("real SQLite file survives a new connection; only UUID owner's records are 
     await recovered.session(aliceId, f.opened.session.sessionId),
     f.graded.session,
   );
-  assert.deepEqual(
-    await recovered.mastery(aliceId, f.graded.mastery[0].value.key),
-    f.graded.mastery[0].value,
-  );
   const history = await recovered.history(aliceId, 10);
   assert.deepEqual(history, [
     {
@@ -225,10 +198,6 @@ test("real SQLite file survives a new connection; only UUID owner's records are 
   ]);
   assert.equal(
     await recovered.session(bobId, f.opened.session.sessionId),
-    null,
-  );
-  assert.equal(
-    await recovered.mastery(bobId, f.graded.mastery[0].value.key),
     null,
   );
   assert.equal(
@@ -248,7 +217,7 @@ test("real SQLite file survives a new connection; only UUID owner's records are 
   );
 });
 
-test("two users share question keys and operation IDs without sharing private answers or mastery", async (t) => {
+test("two users share question keys and operation IDs without sharing private answers or feedback", async (t) => {
   const f = await seeded(t);
   const bob = createPlan(bobId);
   bob.operationId = f.opened.operationId;
@@ -257,15 +226,6 @@ test("two users share question keys and operation IDs without sharing private an
   await f.repository.commit(answered);
   const graded = gradePlan(answered.session);
   await f.repository.commit(graded);
-  assert.equal(
-    (await f.repository.mastery(bobId, graded.mastery[0].value.key)).sessionId,
-    bob.session.sessionId,
-  );
-  assert.equal(
-    (await f.repository.mastery(aliceId, graded.mastery[0].value.key))
-      .sessionId,
-    f.opened.session.sessionId,
-  );
   assert.equal((await f.repository.history(bobId, 100)).length, 1);
   assert.equal(
     await f.repository.session(aliceId, bob.session.sessionId),
@@ -280,18 +240,12 @@ test("two users share question keys and operation IDs without sharing private an
   assert.equal(snapshot(f.db), before);
 });
 
-test("plan/session/mastery owner mismatch and legacy username owner fail before writes", async (t) => {
+test("plan/session owner mismatch and legacy username owner fail before writes", async (t) => {
   const f = await seeded(t),
     before = snapshot(f.db);
   const forged = nextPlan(f.graded.session);
   forged.ownerId = bobId;
   await rejects(f.repository.commit(forged), "FORBIDDEN");
-  const forgedMastery = gradePlan(
-    f.graded.session,
-    f.graded.mastery.map((m) => m.value),
-  );
-  forgedMastery.mastery[0].value.ownerId = bobId;
-  await rejects(f.repository.commit(forgedMastery), "FORBIDDEN");
   await rejects(
     f.repository.session("admin", f.graded.session.sessionId),
     "FORBIDDEN",
@@ -395,37 +349,15 @@ test("two connections racing session CAS preserve one winner and reject the stal
   );
 });
 
-test("second mastery CAS failure rolls back the preceding session and first mastery update", async (t) => {
-  const f = await seeded(t),
-    before = snapshot(f.db);
-  const plan = gradePlan(
-    f.graded.session,
-    f.graded.mastery.map((m) => m.value),
-  );
-  plan.mastery[1].expectedRevision = id();
-  await rejects(f.repository.commit(plan), "REVISION_CONFLICT");
-  assert.equal(snapshot(f.db), before);
-  const insertConflict = gradePlan(f.graded.session);
-  await rejects(f.repository.commit(insertConflict), "REVISION_CONFLICT");
-  assert.equal(snapshot(f.db), before);
-});
-
 test("same operation and hash concurrent clicks apply exactly once and replay the same receipt", async (t) => {
   const f = await seeded(t);
-  const plan = gradePlan(
-    f.graded.session,
-    f.graded.mastery.map((m) => m.value),
-  );
+  const plan = gradePlan(f.graded.session);
   const results = await Promise.all([
     f.repository.commit(plan),
     f.repository.commit(structuredClone(plan)),
   ]);
   assert.deepEqual(results[0].receipt, results[1].receipt);
   assert.deepEqual(results.map((r) => r.applied).sort(), [false, true]);
-  assert.equal(
-    (await f.repository.mastery(aliceId, plan.mastery[0].value.key)).streak,
-    2,
-  );
   assert.equal((await f.repository.commit(plan)).applied, false);
 });
 
@@ -494,12 +426,9 @@ test("commit succeeds on disk but interrupted receipt read cannot return saved; 
   assert.equal(retry.receipt.revision, plan.session.revision);
 });
 
-test("lost batch response recovers its durable receipt and never reapplies mastery", async (t) => {
+test("lost batch response recovers its durable receipt and never reapplies a graded answer", async (t) => {
   const f = await seeded(t),
-    plan = gradePlan(
-      f.graded.session,
-      f.graded.mastery.map((m) => m.value),
-    );
+    plan = gradePlan(f.graded.session);
   const lost = {
     ...f.d1,
     async batch(statements) {
@@ -512,50 +441,6 @@ test("lost batch response recovers its durable receipt and never reapplies maste
   await rejects(new D1LearningRepository(lost).commit(plan), "UNAVAILABLE");
   const retry = await f.repository.commit(plan);
   assert.equal(retry.applied, false);
-  assert.equal(
-    (await f.repository.mastery(aliceId, plan.mastery[0].value.key)).streak,
-    2,
-  );
-});
-
-test("mastery readback interruption also requires retry before saved", async (t) => {
-  const f = await seeded(t),
-    plan = gradePlan(
-      f.graded.session,
-      f.graded.mastery.map((m) => m.value),
-    );
-  let committed = false,
-    interrupted = false;
-  const wrap = (statement) => ({
-    ...statement,
-    bind(...args) {
-      return wrap(statement.bind(...args));
-    },
-    async all() {
-      if (
-        committed &&
-        !interrupted &&
-        statement.sql.includes("FROM private_learning_mastery")
-      ) {
-        interrupted = true;
-        throw new Error("SYNTHETIC_MASTERY_READ_INTERRUPTION");
-      }
-      return statement.all();
-    },
-  });
-  const flaky = {
-    ...f.d1,
-    prepare(sql) {
-      return wrap(f.d1.prepare(sql));
-    },
-    async batch(statements) {
-      const result = await f.d1.batch(statements);
-      committed = true;
-      return result;
-    },
-  };
-  await rejects(new D1LearningRepository(flaky).commit(plan), "UNAVAILABLE");
-  assert.equal((await f.repository.commit(plan)).applied, false);
 });
 
 test("historical replay after newer revisions returns its receipt and validates superseding evidence", async (t) => {
@@ -565,10 +450,7 @@ test("historical replay after newer revisions returns its receipt and validates 
     f.graded.route,
     f.graded.operationId,
   );
-  const next = gradePlan(
-    f.graded.session,
-    f.graded.mastery.map((m) => m.value),
-  );
+  const next = gradePlan(f.graded.session);
   await f.repository.commit(next);
   assert.deepEqual(
     await f.repository.operation(aliceId, f.graded.route, f.graded.operationId),
@@ -612,16 +494,6 @@ test("replay commit checks remain fenced after session or source revocation", as
 });
 
 test("missing projection, corrupt owner payload, extra receipt fields and missing schema fail closed", async (t) => {
-  const f = await seeded(t);
-  f.db
-    .prepare(
-      "DELETE FROM private_learning_mastery WHERE owner_id=? AND mastery_key=?",
-    )
-    .run(aliceId, f.graded.mastery[0].value.key);
-  await rejects(
-    f.repository.operation(aliceId, f.graded.route, f.graded.operationId),
-    "UNAVAILABLE",
-  );
   const g = await seeded(t);
   g.db.exec("PRAGMA ignore_check_constraints=ON");
   g.db
@@ -653,14 +525,13 @@ test("missing projection, corrupt owner payload, extra receipt fields and missin
   await rejects(missing.repository.commit(createPlan()), "UNAVAILABLE");
   await rejects(missing.repository.session(aliceId, id()), "UNAVAILABLE");
   await rejects(missing.repository.history(aliceId, 10), "UNAVAILABLE");
-  await rejects(missing.repository.mastery(aliceId, "q1"), "UNAVAILABLE");
   await rejects(
     missing.repository.operation(aliceId, "open", id()),
     "UNAVAILABLE",
   );
 });
 
-test("cancelled grading session CAS fences a late result and leaves mastery empty", async (t) => {
+test("cancelled grading session CAS fences a late result and prevents late answer projection", async (t) => {
   const f = setup(t),
     opened = createPlan();
   await f.repository.commit(opened);
@@ -683,13 +554,9 @@ test("cancelled grading session CAS fences a late result and leaves mastery empt
   const before = snapshot(f.db);
   await rejects(f.repository.commit(late), "REVISION_CONFLICT");
   assert.equal(snapshot(f.db), before);
-  assert.equal(
-    await f.repository.mastery(aliceId, late.mastery[0].value.key),
-    null,
-  );
 });
 
-test("new revision UUID and duplicate mastery key checks cannot be skipped", async (t) => {
+test("new revision UUID and unchanged revision checks cannot be skipped", async (t) => {
   const f = await seeded(t),
     before = snapshot(f.db);
   const nonUuid = nextPlan(f.graded.session);
@@ -698,12 +565,6 @@ test("new revision UUID and duplicate mastery key checks cannot be skipped", asy
   const unchanged = nextPlan(f.graded.session);
   unchanged.session.revision = unchanged.expectedRevision;
   await rejects(f.repository.commit(unchanged), "INVALID_INPUT");
-  const duplicate = gradePlan(
-    f.graded.session,
-    f.graded.mastery.map((m) => m.value),
-  );
-  duplicate.mastery.push(structuredClone(duplicate.mastery[0]));
-  await rejects(f.repository.commit(duplicate), "INVALID_INPUT");
   assert.equal(snapshot(f.db), before);
 });
 
@@ -737,47 +598,4 @@ test("immutable operation evidence cannot be updated or deleted", async (t) => {
     /immutable/,
   );
   assert.equal(snapshot(f.db), before);
-});
-
-test("batch mastery reads use one owner-scoped query, preserve requested order and reject invalid or corrupt rows", async (t) => {
-  const f = await seeded(t);
-  const values = f.graded.mastery.map((m) => m.value);
-  let queries = 0;
-  const repository = new D1LearningRepository({
-    ...f.d1,
-    prepare(sql) {
-      if (sql.includes("FROM private_learning_mastery")) queries++;
-      return f.d1.prepare(sql);
-    },
-  });
-  const keys = [values[1].key, "missing", values[0].key];
-  assert.deepEqual(await repository.masteryBatch(aliceId, keys), [
-    values[1],
-    null,
-    values[0],
-  ]);
-  assert.equal(queries, 1);
-  assert.deepEqual(await repository.masteryBatch(bobId, keys), [
-    null,
-    null,
-    null,
-  ]);
-  assert.deepEqual(await repository.masteryBatch(aliceId, []), []);
-  for (const invalid of [
-    [values[0].key, values[0].key],
-    [""],
-    Array.from({ length: 21 }, (_, index) => "key-" + index),
-  ])
-    await rejects(repository.masteryBatch(aliceId, invalid), "INVALID_INPUT");
-  f.db.exec("PRAGMA ignore_check_constraints=ON");
-  f.db
-    .prepare(
-      "UPDATE private_learning_mastery SET payload=? WHERE owner_id=? AND mastery_key=?",
-    )
-    .run(
-      JSON.stringify({ ...values[0], ownerId: bobId }),
-      aliceId,
-      values[0].key,
-    );
-  await rejects(repository.masteryBatch(aliceId, keys), "UNAVAILABLE");
 });

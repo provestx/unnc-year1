@@ -506,7 +506,7 @@ function BoundFollowupPanel({
                 : failure instanceof LearningClientError &&
                     failure.code === "SOURCE_UNAVAILABLE" &&
                     pendingRoute.current === "open"
-                  ? "这道题的追问当前不可用，可能已掌握、已完成追问或来源已变化。原反馈与原操作仍保留，未改开其他题。"
+                  ? "这道题的追问当前不可用，可能已有更新反馈、已完成追问或来源已变化。原反馈与原操作仍保留，未改开其他题。"
                   : scope.queue.hasConflict
                     ? "练习状态已变化，草稿已保留。请只读刷新当前练习，核对后再保存。"
                     : scope.queue.hasPending
@@ -875,7 +875,7 @@ function BoundFollowupPanel({
       <details className="followup-help">
         <summary>检查方式与隐私说明</summary>
         <p>
-          追问不会改变掌握度、复习日期或错误次数。点击检查会将已保存的作答交给
+          追问保留原答与补答。点击检查会将已保存的作答交给
           DeepSeek；内测期间管理员可以查看你的作答，用于改进。
         </p>
         <p>
@@ -929,11 +929,11 @@ function BoundFollowupPanel({
           )}
           <details open={!session}>
             <summary>回看原题、我的原答与反馈</summary>
-            <h5>掌握检测原题</h5>
+            <h5>回忆练习原题</h5>
             <p>
               <StudyText>{context.value.question}</StudyText>
             </p>
-            <h5>掌握检测原答</h5>
+            <h5>回忆练习原答</h5>
             <p style={{ whiteSpace: "pre-wrap" }}>
               <StudyText>{context.value.answer}</StudyText>
             </p>
@@ -1087,7 +1087,7 @@ function BoundFollowupPanel({
                 : "正在读取可用追问…"
               : next
                 ? `有 ${materialCandidates.length} 项来自本人已检查作答的追问。`
-                : "暂时没有可用追问。先完成一次掌握检测并检查作答；只有可靠的小问题才会出现在这里。"}
+                : "暂时没有可用追问。先完成一次回忆练习并检查作答；只有可靠的小问题才会出现在这里。"}
           </p>
           {next && (
             <button

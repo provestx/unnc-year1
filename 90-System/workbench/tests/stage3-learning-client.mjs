@@ -363,7 +363,7 @@ test("lost mutation reply retains exact operation/body and prevents a changed an
   assert.equal(queue.hasPending, false);
   assert.equal(queue.pendingOperationId, null);
 });
-test("remaining quota accepts null across session/history/mastery and clears the display; malformed counters stay rejected", async (t) => {
+test("remaining quota accepts null across session/history and clears the display; malformed counters stay rejected", async (t) => {
   const remaining = {
     day: "2026-10-14",
     questions: 97,
@@ -403,11 +403,6 @@ test("remaining quota accepts null across session/history/mastery and clears the
   for (const [read, payload, expected] of [
     [() => api.session(ids.session), envelope(session()), session()],
     [() => api.history(), { contractVersion: version, history: [] }, []],
-    [
-      () => api.mastery(selection),
-      { contractVersion: version, mastery: [null] },
-      [null],
-    ],
   ]) {
     reported = remaining;
     returned = envelope(session());
@@ -550,7 +545,7 @@ test("another owner during readback retains the confirmed operation without rend
   await rejects(queue.retry());
   assert.equal(bodies.length, 1);
 });
-test("initial questions bind exact version and mastery binds owner/order", async () => {
+test("initial questions bind exact version", async () => {
   const set = {
     ...selection,
     revision: selection.setRevision,
@@ -568,61 +563,6 @@ test("initial questions bind exact version and mastery binds owner/order", async
       ids.material,
     ),
   );
-  const mastery = {
-    ownerId: ids.other,
-    key: "synthetic-key",
-    revision: ids.revision,
-    materialVersionId: ids.material,
-    setId: ids.set,
-    questionId: "SYN-Q1",
-    mastery: "掌握",
-    streak: 1,
-    errors: 0,
-    last: "2026-10-13",
-    next: "2026-10-14",
-    nextPrompt: "Synthetic next prompt",
-    sessionId: ids.session,
-    answerId: ids.answer,
-  };
-  await rejects(
-    client(async () =>
-      json({ contractVersion: version, mastery: [mastery] }),
-    ).mastery(selection),
-  );
-  await rejects(
-    client(async () =>
-      json({
-        contractVersion: version,
-        mastery: [{ ...mastery, ownerId: ids.owner, questionId: "SYN-Q2" }],
-      }),
-    ).mastery(selection),
-  );
-  const valid = {
-    ...mastery,
-    ownerId: ids.owner,
-    key: `${ids.material}:${ids.set}:SYN-Q1`,
-  };
-  assert.deepEqual(
-    await client(async () =>
-      json({ contractVersion: version, mastery: [valid] }),
-    ).mastery(selection),
-    [valid],
-  );
-  for (const invalidDate of [
-    time,
-    "2026-02-30",
-    "2026-13-01",
-    "2026-1-01",
-    "<script>",
-  ])
-    await rejects(
-      client(async () =>
-        json({
-          contractVersion: version,
-          mastery: [{ ...valid, next: invalidDate }],
-        }),
-      ).mastery(selection),
-    );
 });
 test("aborted identity scope rejects a delayed response even if its adapter ignores abort", async () => {
   const controller = new AbortController();

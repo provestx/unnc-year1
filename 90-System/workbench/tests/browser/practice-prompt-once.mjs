@@ -97,8 +97,8 @@ async function login(page, role = "admin") {
   await page.waitForSelector(".page-heading");
 }
 async function begin(page) {
-  await nav(page, "掌握检测");
-  await page.getByRole("button", { name: "开始掌握检测", exact: true }).click();
+  await nav(page, "回忆练习");
+  await page.getByRole("button", { name: "开始回忆练习", exact: true }).click();
 }
 async function refresh(page) {
   await Promise.all([
@@ -356,7 +356,7 @@ try {
       await nav(page, "课程与资料");
       assert.equal(dialogs.length, 1);
       await nav(page, "课程与资料");
-      await nav(page, "掌握检测");
+      await nav(page, "回忆练习");
       assert.equal(
         await answer(page).inputValue(),
         "Synthetic retained mastery slot",
@@ -370,7 +370,7 @@ try {
       await nav(page, "任务中心");
       assert.equal(dialogs.length, 2);
       await nav(page, "任务中心");
-      await nav(page, "掌握检测");
+      await nav(page, "回忆练习");
       assert.equal(
         await answer(page).inputValue(),
         "Synthetic retained mastery slot",
@@ -395,7 +395,7 @@ try {
       await nav(page, "课程与资料");
       assert.equal(dialogs.length, 1);
       await nav(page, "课程与资料");
-      await nav(page, "掌握检测");
+      await nav(page, "回忆练习");
       await page.getByRole("button", { name: "重试保存", exact: true }).click();
       await page
         .getByText("Synthetic prompt save failure", { exact: false })
@@ -412,7 +412,7 @@ try {
           !document.documentElement.hasAttribute("data-workbench-revalidating"),
       );
       await nav(page, "任务中心");
-      await nav(page, "掌握检测");
+      await nav(page, "回忆练习");
       assert.equal(dialogs.length, 1);
       assert.equal(
         await answer(page).inputValue(),
@@ -437,7 +437,7 @@ try {
         undefined,
         "Synthetic old legacy saved",
       );
-      await nav(page, "掌握检测");
+      await nav(page, "回忆练习");
       await refresh(page);
       await record(page, "Synthetic legacy prompt-once").click();
       await expectAnswer(page, "Synthetic old legacy saved");
@@ -470,16 +470,16 @@ try {
       await seeded(
         page,
         "Synthetic prompt replacement A",
-        "mastery",
+        "recall",
         "Synthetic A saved",
       );
       await seeded(
         page,
         "Synthetic prompt replacement B",
-        "mastery",
+        "recall",
         "Synthetic B saved",
       );
-      await nav(page, "掌握检测");
+      await nav(page, "回忆练习");
       await refresh(page);
       await record(page, "Synthetic prompt replacement A").click();
       await expectAnswer(page, "Synthetic A saved");

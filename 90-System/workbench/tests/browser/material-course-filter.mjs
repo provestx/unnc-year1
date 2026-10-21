@@ -227,7 +227,7 @@ const server = http.createServer(async (req, res) => {
           state: "active",
           createdAt: "2026-10-17T08:30:00Z",
           updatedAt: "2026-10-17T08:30:00Z",
-          mode: "mastery",
+          mode: "recall",
           summary: {
             materialVersionId,
             materialTitle: index ? "UNRELATED MATERIAL" : "RELATED MATERIAL",
