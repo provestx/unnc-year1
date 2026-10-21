@@ -1,3 +1,4 @@
+import { navigateWorkbench } from "./navigation-helpers.mjs";
 // Actual built Workbench UI with an explicit synthetic native auth/data/v2 bridge.
 // These cases dispatch blur/focus events; they do not claim OS or real-tab coverage.
 import { after, before, test } from "node:test";
@@ -444,7 +445,7 @@ for (const [actor, role] of [
       )
         legacyReads.push(request.url());
     });
-    await page.getByRole("link", { name: "练习记录", exact: true }).click();
+    await navigateWorkbench(page, "练习记录");
     const panel = page.getByRole("region", {
       name: "我的私人练习",
       exact: true,

@@ -245,13 +245,22 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
     capability: "authenticated",
     scope: "self",
   },
-  ...["session", "history", "followups"].map((name) => ({
-    method: "GET" as const,
-    path: "/api/local/v2/learning/" + name,
-    module: "B" as const,
-    capability: "own:learning:read" as const,
-    scope: "self" as const,
-  })),
+  ...["session", "history", "followups", "monitor", "review-task"].map(
+    (name) => ({
+      method: "GET" as const,
+      path: "/api/local/v2/learning/" + name,
+      module: "B" as const,
+      capability: "own:learning:read" as const,
+      scope: "self" as const,
+    }),
+  ),
+  {
+    method: "POST",
+    path: "/api/local/v2/learning/schedule-review",
+    module: "B",
+    capability: "own:tasks:write",
+    scope: "self",
+  },
   ...["open", "answer", "cancel", "archive", "restore"].map((name) => ({
     method: "POST" as const,
     path: "/api/local/v2/learning/" + name,

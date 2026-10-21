@@ -1,0 +1,300 @@
+// SQLite + real service/router, synthetic model output; no paid AI or production.
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import {
+  setup,
+  queued,
+  answered,
+  code,
+  syntheticGrade,
+  initialSet,
+  materialId,
+  selection,
+  mutation,
+  op,
+  aliceId,
+  bobId,
+  rejects,
+} from "./stage3-learning-fixture.mjs";
+const require = createRequire(import.meta.url);
+const { build } = createRequire(require.resolve("wrangler/package.json"))(
+  "esbuild",
+);
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), "course-monitor-review-"));
+after(() => fs.rmSync(temp, { recursive: true, force: true }));
+await build({
+  stdin: {
+    contents:
+      'export * from "./cloud/site-tasks.ts"; export * from "./lib/learning/review.ts";',
+    resolveDir: path.resolve(import.meta.dirname, ".."),
+    loader: "ts",
+  },
+  outfile: path.join(temp, "code.mjs"),
+  bundle: true,
+  platform: "node",
+  format: "esm",
+});
+const { saveSiteTask, reviewTime } = await import(
+  pathToFileURL(path.join(temp, "code.mjs"))
+);
+const courseId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const library = [
+  {
+    materialVersionId: materialId,
+    filename: "Synthetic calculus.pdf",
+    courseId,
+    committedAt: "2026-10-13T00:00:00.000Z",
+    contributor: null,
+  },
+];
+const options = [
+  {
+    afterDays: 1,
+    localTime: "19:00",
+    durationMinutes: 8,
+    reason: "你遗漏了内层导数，明天换时段检查能否独立运用。",
+  },
+  {
+    afterDays: 3,
+    localTime: "10:00",
+    durationMinutes: 10,
+    reason: "间隔三天再检查复合函数求导步骤是否保持完整。",
+  },
+];
+function output(request, review = { options }) {
+  const grade = syntheticGrade(request);
+  for (const item of grade.items)
+    Object.assign(item, {
+      verdict: "partial",
+      errorKind: "minor",
+      report: {
+        missingPoints: ["Inner derivative"],
+        allPoints: ["Outer derivative", "Inner derivative"],
+        review,
+      },
+    });
+  return grade;
+}
+async function fixture(t, review) {
+  const f = await setup(t, {
+    send: async (request) => ({
+      output: output(request, review),
+      usage: { inputTokens: 10, outputTokens: 20 },
+    }),
+  });
+  f.dependencies.materials.learningSourceMetadata = async (
+    principal,
+    version,
+  ) => ({
+    eligibility: await f.dependencies.materials.eligibility(principal, version),
+    initialQuestions: await f.dependencies.materials.initialQuestions(
+      principal,
+      version,
+    ),
+    qualificationRevision: null,
+  });
+  return f;
+}
+async function graded(f) {
+  const { receipt } = await queued(f);
+  await f.service.executeGrade(f.alice, receipt.sessionId, receipt.operationId);
+  return f.service.readSession(f.alice, receipt.sessionId);
+}
+test("report saves personalized choices in the same single model call and uses server Beijing dates", async (t) => {
+  const f = await fixture(t, { options, generatedAt: "2099-01-01T00:00:00Z" });
+  const session = await graded(f),
+    plan = session.answers[0].grade.report.review;
+  assert.equal(f.counters.sends, 1);
+  assert.deepEqual(plan.options, options);
+  assert.equal(plan.generatedAt, "2026-10-13T00:00:00.000Z");
+  assert.equal(reviewTime(plan, 0), "2026-10-14T19:00:00+08:00");
+  const input = await f.service.reviewTaskInput(
+    f.alice,
+    {
+      sessionId: session.sessionId,
+      answerId: session.answers[0].answerId,
+      choice: 0,
+    },
+    library,
+  );
+  assert.equal(input.taskInput.patch.start, "2026-10-14 19:00");
+  assert.equal(input.taskInput.patch.due, "2026-10-14 19:08");
+  assert.equal(input.replayOnly, false);
+  assert.equal(f.counters.sends, 1, "choosing a time never dispatches AI");
+});
+test("invalid optional recommendations preserve normal grading and original answer", async (t) => {
+  for (const review of [
+    { options: [options[0]] },
+    { options: [options[0], { ...options[1], reason: "bad\u202e" }] },
+    { options: "bad" },
+  ]) {
+    const f = await fixture(t, review),
+      session = await graded(f);
+    assert.equal(session.answers[0].grade.report.review, null);
+    assert.equal(session.answers[0].text, "SYNTHETIC_ANSWER_ONLY");
+    assert.deepEqual(session.answers[0].grade.report.missingPoints, [
+      "Inner derivative",
+    ]);
+  }
+});
+test("monitor retains known weak evidence and scheduled answer IDs after a new ungraded draft", async (t) => {
+  const f = await fixture(t),
+    session = await graded(f),
+    answerId = session.answers[0].answerId;
+  f.advance(1);
+  await answered(f);
+  const monitor = await f.service.readMonitoring(f.alice, library),
+    [point, untested] = monitor.materials[0].points;
+  assert.equal(point.state, "review");
+  assert.equal(point.pending, true);
+  assert.equal(point.answerId, answerId);
+  assert.equal(point.sessionId, session.sessionId);
+  assert.deepEqual(point.reviewAnswerIds, [answerId]);
+  assert.equal(untested.state, "untested");
+  assert.equal(
+    JSON.stringify(monitor).includes("SYNTHETIC_ANSWER_ONLY"),
+    false,
+  );
+  assert.equal(f.counters.sends, 1);
+});
+test("monitor excludes withdrawn/current-source revisions and never substitutes another owner", async (t) => {
+  const f = await fixture(t),
+    session = await graded(f);
+  const other = await f.service.readMonitoring(f.bob, library);
+  assert.equal(other.materials[0].points[0].state, "untested");
+  await rejects(
+    f.service.reviewTaskInput(
+      f.bob,
+      {
+        sessionId: session.sessionId,
+        answerId: session.answers[0].answerId,
+        choice: 0,
+      },
+      library,
+    ),
+    "NOT_FOUND",
+  );
+  await rejects(
+    f.service.reviewSelection(f.bob, session.answers[0].answerId),
+    "NOT_FOUND",
+  );
+  f.source({ ...initialSet, revision: "new-version" });
+  assert.equal(
+    (await f.service.readMonitoring(f.alice, library)).materials[0].points[0]
+      .state,
+    "untested",
+  );
+  f.eligible(false);
+  const withdrawn = await f.service.readMonitoring(f.alice, library);
+  assert.equal(withdrawn.materials[0].available, false);
+  assert.equal(withdrawn.materials[0].points.length, 0);
+  await rejects(
+    f.service.reviewSelection(f.alice, session.answers[0].answerId),
+    "SOURCE_UNAVAILABLE",
+  );
+});
+test("truncated history marks absent evidence unknown, not untested; a revoked read discloses nothing", async (t) => {
+  const f = await fixture(t),
+    base = await f.service.readSession(f.alice, (await answered(f)).sessionId);
+  const service = new code.PrivateLearningService({
+    ...f.dependencies,
+    repository: {
+      ...f.repository,
+      monitoringSessions: async () => Array.from({ length: 100 }, () => base),
+    },
+  });
+  const monitor = await service.readMonitoring(f.alice, library);
+  assert.equal(monitor.historyLimited, true);
+  assert.equal(monitor.materials[0].points[1].state, "unknown");
+  await f.revoke();
+  await rejects(
+    f.service.readMonitoring(f.alice, library),
+    "AUTH_REQUIRED",
+    401,
+  );
+});
+test("confirmed scheduling replays after expiry and cannot create an expired or duplicate task", async (t) => {
+  const f = await fixture(t),
+    session = await graded(f);
+  f.sql.exec(
+    "CREATE TABLE IF NOT EXISTS workbench_snapshot(id TEXT PRIMARY KEY,payload TEXT NOT NULL)",
+  );
+  const data = {
+    today: "2026-10-13",
+    courses: [{ id: courseId, name: "Synthetic calculus", files: [] }],
+    tasks: [],
+  };
+  const scope = { ownerId: aliceId, source: "provided" };
+  const request = {
+    sessionId: session.sessionId,
+    answerId: session.answers[0].answerId,
+    choice: 0,
+  };
+  const first = await f.service.reviewTaskInput(f.alice, request, library);
+  const saved = await saveSiteTask({ DB: f.DB }, data, first.taskInput, scope, {
+    replayOnly: first.replayOnly,
+  });
+  assert.equal(saved.operationId, session.answers[0].answerId);
+  assert.equal(saved.task.pageId, "site_" + session.answers[0].answerId);
+  const replay = await saveSiteTask({ DB: f.DB }, data, first.taskInput, scope);
+  assert.equal(replay.task.pageId, saved.task.pageId);
+  f.advance(5);
+  const expired = await f.service.reviewTaskInput(f.alice, request, library);
+  assert.equal(expired.replayOnly, true);
+  assert.equal(
+    (
+      await saveSiteTask({ DB: f.DB }, data, expired.taskInput, scope, {
+        replayOnly: true,
+      })
+    ).task.pageId,
+    saved.task.pageId,
+  );
+  await assert.rejects(
+    saveSiteTask(
+      { DB: f.DB },
+      data,
+      { ...first.taskInput, opId: op() },
+      scope,
+      { replayOnly: true },
+    ),
+  );
+  const changed = await f.service.reviewTaskInput(
+    f.alice,
+    { ...request, choice: 1 },
+    library,
+  );
+  await assert.rejects(
+    saveSiteTask({ DB: f.DB }, data, changed.taskInput, scope),
+  );
+  assert.equal(f.counters.sends, 1);
+  const source = await f.service.reviewSelection(f.alice, request.answerId);
+  assert.deepEqual(source, { ...selection, questionIds: ["SYN-Q1"] });
+});
+test("monitor endpoint enforces authentication and private no-store responses", async (t) => {
+  const f = await fixture(t);
+  await graded(f);
+  const adapters = {
+    identity: f.identity,
+    learning: f.service,
+    materialLibrary: async () => library,
+    mutationGuard: async () => {},
+  };
+  const url = "https://synthetic.invalid/api/local/v2/learning/monitor";
+  const denied = await code.stage2Request(new Request(url), adapters);
+  assert.equal(denied.status, 401);
+  const ok = await code.stage2Request(
+    new Request(url, {
+      headers: { Cookie: "__Host-workbench=v2." + "1".repeat(64) },
+    }),
+    adapters,
+  );
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get("cache-control"), "private, no-store");
+  const body = await ok.json();
+  assert.equal(body.monitor.materials[0].points[0].state, "review");
+});

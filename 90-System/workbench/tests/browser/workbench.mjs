@@ -1,3 +1,4 @@
+import { navigateWorkbench } from "./navigation-helpers.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -80,7 +81,7 @@ async function settle(page) {
   await page.waitForTimeout(100);
 }
 async function nav(page, name) {
-  await page.getByRole("link", { name, exact: true }).first().click();
+  await navigateWorkbench(page, name);
 }
 async function noOverflow(page) {
   assert.equal(

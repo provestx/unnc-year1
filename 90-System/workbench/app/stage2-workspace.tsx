@@ -69,7 +69,8 @@ export type MaterialChange = {
 };
 type WorkspaceProps = {
   // Standalone business previews keep their existing inline presentation.
-  presentation?: "courses" | "practice" | "processing" | "inline";
+  presentation?: "courses" | "practice" | "processing" | "home" | "inline";
+  uploadKind?: "schedule" | "material";
   uploadOpen?: boolean;
   onUploadOpenChange?: (open: boolean) => void;
   uploadDialogId?: string;
@@ -130,6 +131,7 @@ export function Stage2Workspace(props: WorkspaceProps) {
 }
 function WorkspaceSession({
   presentation = "inline",
+  uploadKind = "material",
   uploadOpen,
   onUploadOpenChange,
   uploadDialogId,
@@ -702,7 +704,7 @@ function WorkspaceSession({
     void Promise.resolve().then(() => selectMaterial(item));
   });
   return (
-    <section className="stage2-workspace">
+    <section className="stage2-workspace" data-presentation={presentation}>
       {presentation === "inline" && (
         <AdminTargetView principal={principal} csrfToken={csrfToken} />
       )}
@@ -746,6 +748,7 @@ function WorkspaceSession({
         </div>
       )}
       <PracticeUploadCard
+        title={uploadKind === "schedule" ? "上传日程" : "上传资料"}
         floating={presentation !== "inline"}
         showTrigger={false}
         open={uploadOpen}
@@ -756,6 +759,12 @@ function WorkspaceSession({
           canUseIntake(principal, "own:uploads:write")
         }
       >
+        {uploadKind === "schedule" && (
+          <p className="stage2-preview-notice">
+            上传包含日程的
+            PDF、文档或截图。系统识别其中的安排；无法确认的日期需在处理队列核对，不会凭空补全。
+          </p>
+        )}
         {mode === "synthetic" ? (
           <p className="stage2-preview-notice">
             隔离合成预览：使用测试资料和合成草稿，没有发送真实模型请求。
@@ -789,6 +798,8 @@ function WorkspaceSession({
           </div>
         )}
         <IntakePanel
+          key={uploadKind}
+          uploadKind={uploadKind}
           principal={principal}
           csrfToken={csrfToken}
           exactCourses={courses}
@@ -847,232 +858,236 @@ function WorkspaceSession({
             <p>选择课件开始新练习，或在下方继续已保存的练习。</p>
           </section>
         )}
-      {(presentation === "courses" || library.length > 0) && (
-        <section
-          id="owned-material-library"
-          aria-label="本人已上传课件"
-          hidden={presentation === "practice"}
-        >
-          <div className="material-library-heading">
-            <div>
-              <h3>课程资料</h3>
-              <p>
-                {libraryLoaded
-                  ? `${visibleLibrary.length} 份已归档资料`
-                  : libraryError
-                    ? "资料数量尚未确认"
-                    : "正在读取课程资料…"}
-              </p>
+      {presentation !== "home" &&
+        (presentation === "courses" || library.length > 0) && (
+          <section
+            id="owned-material-library"
+            aria-label="本人已上传课件"
+            hidden={presentation === "practice"}
+          >
+            <div className="material-library-heading">
+              <div>
+                <h3>课程资料</h3>
+                <p>
+                  {libraryLoaded
+                    ? `${visibleLibrary.length} 份已归档资料`
+                    : libraryError
+                      ? "资料数量尚未确认"
+                      : "正在读取课程资料…"}
+                </p>
+              </div>
+              {presentation === "courses" &&
+                onUploadOpenChange &&
+                canUseIntake(principal, "own:uploads:write") && (
+                  <Button
+                    type="button"
+                    onClick={() => onUploadOpenChange(true)}
+                  >
+                    上传资料
+                  </Button>
+                )}
             </div>
-            {presentation === "courses" &&
-              onUploadOpenChange &&
-              canUseIntake(principal, "own:uploads:write") && (
-                <Button type="button" onClick={() => onUploadOpenChange(true)}>
-                  上传资料
-                </Button>
-              )}
-          </div>
-          {presentation === "courses" && (
-            <label className="material-library-scope">
-              资料课程范围
-              <select
-                value={showAllCourses ? "all" : "current"}
-                onChange={(event) =>
-                  setLibraryFilter({
-                    course: libraryCourseScope,
-                    all: event.target.value === "all",
-                  })
-                }
-              >
-                <option value="current">当前课程</option>
-                <option value="all">全部课程</option>
-              </select>
-            </label>
-          )}
-          {!libraryLoaded && !libraryError && (
-            <p role="status">正在读取本人课件…</p>
-          )}
-          {libraryLoaded && !libraryError && visibleLibrary.length === 0 && (
-            <p>
-              {presentation === "courses" && !showAllCourses
-                ? selectedCourseId
-                  ? "当前课程暂无已上传课件。"
-                  : "请选择课程以查看对应资料，或切换至全部课程。"
-                : "暂无已上传课件。"}
-            </p>
-          )}
-          {presentation === "courses" &&
-            !showAllCourses &&
-            libraryLoaded &&
-            library.some((item) => !item.courseId) && (
-              <p>部分资料的课程归属尚未确认，可切换“全部课程”查看。</p>
-            )}
-          {libraryError && libraryLoaded && (
-            <p>以下是上次成功读取的资料；最新列表尚未确认。</p>
-          )}
-          <ul className="material-library-list">
-            {pagedLibrary.map((item) => (
-              <li key={item.materialVersionId}>
-                <button
-                  type="button"
-                  aria-label={item.filename}
-                  aria-haspopup="dialog"
-                  onClick={() =>
-                    presentation === "courses"
-                      ? setActionMaterial(item)
-                      : selectMaterial(item)
+            {presentation === "courses" && (
+              <label className="material-library-scope">
+                资料课程范围
+                <select
+                  value={showAllCourses ? "all" : "current"}
+                  onChange={(event) =>
+                    setLibraryFilter({
+                      course: libraryCourseScope,
+                      all: event.target.value === "all",
+                    })
                   }
                 >
-                  <span>{item.filename}</span>
-                  <span className="material-library-open">资料操作 →</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          <nav className="material-pagination" aria-label="资料分页">
-            <span>
-              每页 10 份 · 共 {visibleLibrary.length} 份 · 第 {materialPage} /{" "}
-              {pageCount} 页
-            </span>
-            <div>
-              <Button
-                variant="outline"
-                disabled={materialPage <= 1}
-                onClick={() =>
-                  setPagination({
-                    scope: libraryCourseScope,
-                    all: showAllCourses,
-                    page: materialPage - 1,
-                  })
-                }
-              >
-                上一页
-              </Button>
-              {[
-                { key: "desktop", radius: 2 },
-                { key: "mobile", radius: 0 },
-              ].map(({ key, radius }) => (
-                <span
-                  className={`material-pagination-pages material-pagination-${key}`}
-                  key={key}
-                >
-                  {Array.from({ length: pageCount }, (_, index) => index + 1)
-                    .filter(
-                      (page) =>
-                        pageCount <= 3 ||
-                        page === 1 ||
-                        page === pageCount ||
-                        Math.abs(page - materialPage) <= radius,
-                    )
-                    .map((page, index, pages) => (
-                      <span key={page}>
-                        {index > 0 && page - pages[index - 1] > 1 && (
-                          <span
-                            className="material-pagination-gap"
-                            aria-hidden="true"
-                          >
-                            …
-                          </span>
-                        )}
-                        <Button
-                          variant={
-                            page === materialPage ? "default" : "outline"
-                          }
-                          aria-label={`第 ${page} 页`}
-                          aria-current={
-                            page === materialPage ? "page" : undefined
-                          }
-                          onClick={() =>
-                            setPagination({
-                              scope: libraryCourseScope,
-                              all: showAllCourses,
-                              page,
-                            })
-                          }
-                        >
-                          {page}
-                        </Button>
-                      </span>
-                    ))}
-                </span>
+                  <option value="current">当前课程</option>
+                  <option value="all">全部课程</option>
+                </select>
+              </label>
+            )}
+            {!libraryLoaded && !libraryError && (
+              <p role="status">正在读取本人课件…</p>
+            )}
+            {libraryLoaded && !libraryError && visibleLibrary.length === 0 && (
+              <p>
+                {presentation === "courses" && !showAllCourses
+                  ? selectedCourseId
+                    ? "当前课程暂无已上传课件。"
+                    : "请选择课程以查看对应资料，或切换至全部课程。"
+                  : "暂无已上传课件。"}
+              </p>
+            )}
+            {presentation === "courses" &&
+              !showAllCourses &&
+              libraryLoaded &&
+              library.some((item) => !item.courseId) && (
+                <p>部分资料的课程归属尚未确认，可切换“全部课程”查看。</p>
+              )}
+            {libraryError && libraryLoaded && (
+              <p>以下是上次成功读取的资料；最新列表尚未确认。</p>
+            )}
+            <ul className="material-library-list">
+              {pagedLibrary.map((item) => (
+                <li key={item.materialVersionId}>
+                  <button
+                    type="button"
+                    aria-label={item.filename}
+                    aria-haspopup="dialog"
+                    onClick={() =>
+                      presentation === "courses"
+                        ? setActionMaterial(item)
+                        : selectMaterial(item)
+                    }
+                  >
+                    <span>{item.filename}</span>
+                    <span className="material-library-open">资料操作 →</span>
+                  </button>
+                </li>
               ))}
-              <Button
-                variant="outline"
-                disabled={materialPage >= pageCount}
-                onClick={() =>
-                  setPagination({
-                    scope: libraryCourseScope,
-                    all: showAllCourses,
-                    page: materialPage + 1,
-                  })
-                }
+            </ul>
+            <nav className="material-pagination" aria-label="资料分页">
+              <span>
+                每页 10 份 · 共 {visibleLibrary.length} 份 · 第 {materialPage} /{" "}
+                {pageCount} 页
+              </span>
+              <div>
+                <Button
+                  variant="outline"
+                  disabled={materialPage <= 1}
+                  onClick={() =>
+                    setPagination({
+                      scope: libraryCourseScope,
+                      all: showAllCourses,
+                      page: materialPage - 1,
+                    })
+                  }
+                >
+                  上一页
+                </Button>
+                {[
+                  { key: "desktop", radius: 2 },
+                  { key: "mobile", radius: 0 },
+                ].map(({ key, radius }) => (
+                  <span
+                    className={`material-pagination-pages material-pagination-${key}`}
+                    key={key}
+                  >
+                    {Array.from({ length: pageCount }, (_, index) => index + 1)
+                      .filter(
+                        (page) =>
+                          pageCount <= 3 ||
+                          page === 1 ||
+                          page === pageCount ||
+                          Math.abs(page - materialPage) <= radius,
+                      )
+                      .map((page, index, pages) => (
+                        <span key={page}>
+                          {index > 0 && page - pages[index - 1] > 1 && (
+                            <span
+                              className="material-pagination-gap"
+                              aria-hidden="true"
+                            >
+                              …
+                            </span>
+                          )}
+                          <Button
+                            variant={
+                              page === materialPage ? "default" : "outline"
+                            }
+                            aria-label={`第 ${page} 页`}
+                            aria-current={
+                              page === materialPage ? "page" : undefined
+                            }
+                            onClick={() =>
+                              setPagination({
+                                scope: libraryCourseScope,
+                                all: showAllCourses,
+                                page,
+                              })
+                            }
+                          >
+                            {page}
+                          </Button>
+                        </span>
+                      ))}
+                  </span>
+                ))}
+                <Button
+                  variant="outline"
+                  disabled={materialPage >= pageCount}
+                  onClick={() =>
+                    setPagination({
+                      scope: libraryCourseScope,
+                      all: showAllCourses,
+                      page: materialPage + 1,
+                    })
+                  }
+                >
+                  下一页
+                </Button>
+              </div>
+            </nav>
+            {presentation === "courses" && (
+              <details
+                className="material-legacy-entry"
+                onToggle={(event) => {
+                  if (event.currentTarget.open) setLegacyOpen(true);
+                }}
               >
-                下一页
-              </Button>
-            </div>
-          </nav>
-          {presentation === "courses" && (
-            <details
-              className="material-legacy-entry"
-              onToggle={(event) => {
-                if (event.currentTarget.open) setLegacyOpen(true);
-              }}
-            >
-              <summary>待归档与较早上传的资料</summary>
-              <p>继续处理、核对已有草稿，或查看占用上传名额的资料。</p>
-              {legacyOpen && (
-                <ProcessingQueue
-                  legacyOnly
-                  principal={principal}
-                  csrfToken={csrfToken}
-                  courses={courses}
-                  onCourses={() => setLegacyOpen(false)}
-                  onPractice={(id) => onPractice?.(undefined, "recall", id)}
-                  onArchived={() => {
-                    setLibraryRevision((value) => value + 1);
-                    onChanged();
-                  }}
-                  onBeforeWithdraw={async () => confirmLearningDiscard()}
-                  onMaterialChange={({ materialVersionId, action }) => {
-                    if (action === "withdraw")
-                      setLibrary((items) =>
-                        items.filter(
-                          (item) =>
-                            item.materialVersionId !== materialVersionId,
-                        ),
-                      );
-                    setLibraryRevision((value) => value + 1);
-                  }}
-                  onProtectionChange={protectMaterials}
-                />
-              )}
-            </details>
-          )}
-          {presentation === "courses" && materialLifecycleEnabled && (
-            <details
-              className="material-legacy-entry"
-              onToggle={(event) => {
-                if (event.currentTarget.open) setRecycleOpen(true);
-              }}
-            >
-              <summary>资料回收站</summary>
-              {recycleOpen && (
-                <MaterialLifecyclePanel
-                  principal={principal}
-                  csrfToken={csrfToken}
-                  onProtectionChange={protectMaterials}
-                  onReconciled={reconcileLifecycle}
-                  onBeforeWithdraw={async () => confirmLearningDiscard()}
-                  onChange={() => {
-                    setLibraryRevision((value) => value + 1);
-                    onChanged();
-                  }}
-                />
-              )}
-            </details>
-          )}
-        </section>
-      )}
+                <summary>待归档与较早上传的资料</summary>
+                <p>继续处理、核对已有草稿，或查看占用上传名额的资料。</p>
+                {legacyOpen && (
+                  <ProcessingQueue
+                    legacyOnly
+                    principal={principal}
+                    csrfToken={csrfToken}
+                    courses={courses}
+                    onCourses={() => setLegacyOpen(false)}
+                    onPractice={(id) => onPractice?.(undefined, "recall", id)}
+                    onArchived={() => {
+                      setLibraryRevision((value) => value + 1);
+                      onChanged();
+                    }}
+                    onBeforeWithdraw={async () => confirmLearningDiscard()}
+                    onMaterialChange={({ materialVersionId, action }) => {
+                      if (action === "withdraw")
+                        setLibrary((items) =>
+                          items.filter(
+                            (item) =>
+                              item.materialVersionId !== materialVersionId,
+                          ),
+                        );
+                      setLibraryRevision((value) => value + 1);
+                    }}
+                    onProtectionChange={protectMaterials}
+                  />
+                )}
+              </details>
+            )}
+            {presentation === "courses" && materialLifecycleEnabled && (
+              <details
+                className="material-legacy-entry"
+                onToggle={(event) => {
+                  if (event.currentTarget.open) setRecycleOpen(true);
+                }}
+              >
+                <summary>资料回收站</summary>
+                {recycleOpen && (
+                  <MaterialLifecyclePanel
+                    principal={principal}
+                    csrfToken={csrfToken}
+                    onProtectionChange={protectMaterials}
+                    onReconciled={reconcileLifecycle}
+                    onBeforeWithdraw={async () => confirmLearningDiscard()}
+                    onChange={() => {
+                      setLibraryRevision((value) => value + 1);
+                      onChanged();
+                    }}
+                  />
+                )}
+              </details>
+            )}
+          </section>
+        )}
       {presentation === "courses" &&
         actionMaterial &&
         (showAllCourses || actionMaterial.courseId === selectedCourseId) && (

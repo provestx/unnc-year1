@@ -1,3 +1,4 @@
+import { navigateWorkbench } from "./navigation-helpers.mjs";
 // Synthetic local Worker/D1 only. Model replies are fixtures, not external calls.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -360,7 +361,7 @@ try {
       const id = (
         await (await ctx.request.get(worker.url + "/api/local/data")).json()
       ).sessions.find((s) => s.status === "draft").id;
-      await page.getByRole("link", { name: "练习记录", exact: true }).click();
+      await navigateWorkbench(page, "练习记录");
       await page.locator(".history-record").first().click();
       await page
         .getByRole("button", { name: "移入回收站", exact: true })
@@ -402,7 +403,7 @@ try {
       await page.getByLabel("我的回答").fill("Synthetic delayed save evidence");
       const id = await serverSaved;
       page.on("dialog", (dialog) => dialog.accept());
-      await page.getByRole("link", { name: "练习记录", exact: true }).click();
+      await navigateWorkbench(page, "练习记录");
       await page.locator(".history-record").first().click();
       await page
         .getByRole("button", { name: "移入回收站", exact: true })

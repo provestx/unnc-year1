@@ -1,3 +1,4 @@
+import { navigateWorkbench } from "./navigation-helpers.mjs";
 // All writes use the isolated synthetic Worker/D1 fixture, never production.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -156,7 +157,7 @@ try {
   await check("跨模块链接只含当前参数，刷新后保留各页筛选和分页", async () => {
     await page.goto(worker.url + "/tasks?tcourse=CALC&tshow=all&tpage=2");
     await page.locator(".task-center-card").first().waitFor();
-    await page.getByRole("link", { name: "课程与资料", exact: true }).click();
+    await navigateWorkbench(page, "课程与资料");
     await page
       .getByRole("heading", { name: "课程与资料", exact: true })
       .waitFor();
@@ -167,7 +168,7 @@ try {
     await page.locator(".file-row").first().waitFor();
     assert.equal(new URL(page.url()).searchParams.get("fpage"), "2");
     assert.ok(!/[?&](mode|tcourse|tpage|tshow)=/.test(page.url()));
-    await page.getByRole("link", { name: "练习记录", exact: true }).click();
+    await navigateWorkbench(page, "练习记录");
     await page.getByRole("button", { name: "回收站", exact: true }).click();
     await page.waitForFunction(() => location.search === "?trash=true");
     assert.equal(new URL(page.url()).pathname, "/history");
@@ -182,10 +183,12 @@ try {
     );
     assert.equal(await page.getByLabel("任务完成状态").inputValue(), "all");
     assert.ok(!/[?&](course|fpage|mode|trash)=/.test(page.url()));
-    await page.getByRole("link", { name: "课程与资料", exact: true }).click();
+    await navigateWorkbench(page, "课程与资料");
     await page.locator(".file-row").first().waitFor();
     assert.equal(new URL(page.url()).searchParams.get("fpage"), "2");
     await page.goBack();
+    if (new URL(page.url()).pathname === "/courses/monitor")
+      await page.goBack();
     await page.locator(".task-center-card").first().waitFor();
     assert.match(
       await page.locator(".list-pagination").innerText(),

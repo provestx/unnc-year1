@@ -77,7 +77,11 @@ export type Stage2Adapters = {
     principal: TrustedPrincipal,
     username: string,
   ) => Promise<unknown>;
-  saveTask?: (principal: TrustedPrincipal, input: unknown) => Promise<unknown>;
+  saveTask?: (
+    principal: TrustedPrincipal,
+    input: unknown,
+    saveOptions?: { replayOnly?: boolean },
+  ) => Promise<unknown>;
   learning?: PrivateLearningService;
   learningBackground?: boolean;
   materialLibrary?: (
@@ -388,6 +392,32 @@ async function dispatch(
           request.headers.get("X-Learning-History") === "summary",
         ),
       });
+    }
+    if (path.endsWith("/review-task")) {
+      const input = query(url, z.object({ answerId: uuid }).strict());
+      return learningJson({
+        source: await learning.reviewSelection(principal, input.answerId),
+      });
+    }
+    if (path.endsWith("/monitor")) {
+      query(url, z.object({}).strict());
+      const library = await requireAdapter(adapters.materialLibrary)(principal);
+      return learningJson({
+        monitor: await learning.readMonitoring(principal, library),
+      });
+    }
+    if (path.endsWith("/schedule-review")) {
+      const library = await requireAdapter(adapters.materialLibrary)(principal);
+      const input = await learning.reviewTaskInput(
+        principal,
+        await readJson(request),
+        library,
+      );
+      return json(
+        await requireAdapter(adapters.saveTask)(principal, input.taskInput, {
+          replayOnly: input.replayOnly,
+        }),
+      );
     }
     if (path.endsWith("/followups")) {
       query(url, z.object({}).strict());

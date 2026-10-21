@@ -127,3 +127,41 @@
     padding: 18px 14px;
   }
 }
+
+.review-schedule {
+  margin-top: 24px;
+  padding: 20px;
+  border: 1px solid #dce5dd;
+  border-radius: 12px;
+  background: #f8faf5;
+}
+.review-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+.review-options button {
+  display: block;
+  padding: 16px;
+  text-align: left;
+  border: 1px solid #b8cba7;
+  background: white;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.review-options button:hover {
+  border-color: #426851;
+}
+.review-options strong,
+.review-options span {
+  display: block;
+}
+.review-options span {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #62736b;
+}
+.review-options button:disabled {
+  opacity: 0.55;
+}

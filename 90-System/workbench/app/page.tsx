@@ -23,7 +23,6 @@ import {
 } from "@/lib/workbench-state.mjs";
 import {
   BookOpen,
-  ListOrdered,
   CalendarDays,
   Brain,
   RefreshCw,
@@ -34,6 +33,7 @@ import {
   Layers,
   Target,
   History,
+  Upload,
 } from "lucide-react";
 import {
   SidebarProvider,
@@ -44,19 +44,17 @@ import {
   SidebarGroup,
   SidebarGroupContent,
   SidebarMenu,
-  SidebarMenuItem,
-  SidebarMenuButton,
-  SidebarMenuSub,
-  SidebarMenuSubItem,
-  SidebarMenuSubButton,
   SidebarInset,
   SidebarTrigger,
-  useSidebar,
 } from "@/components/ui/sidebar";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { CoursesView, PracticeView, SyncView } from "./workbench-views";
 import { AccountTasksView } from "./account/tasks-view";
+import { WorkbenchNavigation } from "../components/workbench-navigation";
+import { HomeUploadChooser } from "./home-upload-chooser";
+import { ReviewTaskStart } from "./learning/ReviewTaskStart";
+import { CourseMonitor } from "./learning/CourseMonitor";
 import { AccountToday } from "./account/AccountToday";
 import { taskCourseLabel, taskPublicId } from "@/lib/task-course-label";
 import { AccountStatusView } from "./account/status-view";
@@ -95,15 +93,19 @@ import "./practice-workspace.css";
 import "./today-workspace.css";
 const nav = [
   { id: "today", label: "今天", icon: CalendarDays },
-  { id: "courses", label: "课程与资料", icon: BookOpen },
-  { id: "processing", label: "处理队列", icon: ListOrdered },
-  { id: "practice", label: "回忆练习", icon: Brain },
   { id: "tasks", label: "任务中心", icon: CalendarDays },
+  { id: "courses", label: "课程与资料", icon: BookOpen },
+  { id: "practice", label: "回忆练习", icon: Brain },
   { id: "history", label: "练习记录", icon: History },
   { id: "sync", label: "同步与状态", icon: Link2 },
 ];
+const secondaryPages = [
+  { id: "monitor", label: "课程监测" },
+  { id: "processing", label: "处理队列" },
+];
 const pageDescriptions: Record<string, string> = {
   today: "先看今天的安排，再继续你的学习。",
+  monitor: "查看检测覆盖、薄弱点与复测进度。未检测内容单独保留。",
   courses: "浏览课程资料，上传后到处理队列查看整理进度。",
   processing: "资料自动排队整理，查看归档进度与需要核对的内容。",
   practice: "先独立回忆并保存作答，再查看批改与反馈。",
@@ -173,6 +175,12 @@ export default function Workbench() {
     materialVersionId?: string;
   } | null>(null);
   const uploadDialogId = useId();
+  const [uploadChooserScope, setUploadChooserScope] = useState<string | null>(
+    null,
+  );
+  const [uploadKind, setUploadKind] = useState<"schedule" | "material">(
+    "material",
+  );
   const [uploadRequest, setUploadRequest] = useState<{
     scope: string;
     view: string;
@@ -396,7 +404,14 @@ export default function Workbench() {
     if (
       from.view !== to.view &&
       [from.view, to.view].every((view) =>
-        ["courses", "practice", "processing", "report"].includes(view),
+        [
+          "today",
+          "monitor",
+          "courses",
+          "practice",
+          "processing",
+          "report",
+        ].includes(view),
       ) &&
       !protections.current.course &&
       !protections.current.processing
@@ -409,9 +424,12 @@ export default function Workbench() {
           from.psid !== to.psid) &&
         (!!protections.current.practice || !!protections.current.intake)
       );
+    if (["today", "monitor", "report"].includes(from.view))
+      return !!protections.current.intake;
     if (from.view === "history") return !!protections.current.history;
     if (from.view === "tasks") return !!protections.current.tasks;
-    if (from.view === "processing") return !!protections.current.processing;
+    if (from.view === "processing")
+      return !!protections.current.processing || !!protections.current.intake;
     if (from.view === "courses")
       return !!protections.current.course || !!protections.current.intake;
     return false;
@@ -449,12 +467,15 @@ export default function Workbench() {
   const confirmLeave = useCallback(
     (source: string, message: string, destructive: boolean, ids?: string[]) => {
       const allowed = leavePrompts.current.request({
-        sources:
-          source === "course"
-            ? ["course", "intake"]
-            : source === "practice"
-              ? ["practice", "intake"]
-              : [source],
+        sources: ["today", "monitor", "report"].includes(source)
+          ? ["intake"]
+          : source === "processing"
+            ? ["processing", "intake"]
+            : source === "course"
+              ? ["course", "intake"]
+              : source === "practice"
+                ? ["practice", "intake"]
+                : [source],
         ids,
         destructive,
         message,
@@ -497,7 +518,14 @@ export default function Workbench() {
         !protections.current.processing &&
         from.view !== to.view &&
         [from.view, to.view].every((view) =>
-          ["courses", "practice", "processing", "report"].includes(view),
+          [
+            "today",
+            "monitor",
+            "courses",
+            "practice",
+            "processing",
+            "report",
+          ].includes(view),
         );
       const retainsEditor =
         sharesStage2Editor ||
@@ -538,6 +566,7 @@ export default function Workbench() {
   const view = location.view,
     practiceMode = location.mode as RecallMode;
   const isLearningView = [
+    "monitor",
     "courses",
     "practice",
     "processing",
@@ -576,12 +605,17 @@ export default function Workbench() {
     (uploadRequest.scope !== uploadScopeKey || uploadRequest.view !== view)
   )
     setUploadRequest(null);
+  if (view !== "today" && uploadChooserScope) setUploadChooserScope(null);
   const uploadOpen =
     uploadRequest?.scope === uploadScopeKey &&
     uploadRequest.view === view &&
     uploadRequest.open;
   const onUploadOpenChange = useCallback(
-    (open: boolean) => setUploadRequest({ scope: uploadScopeKey, view, open }),
+    (open: boolean) => {
+      if (open && view !== "today" && !protections.current.intake)
+        setUploadKind("material");
+      setUploadRequest({ scope: uploadScopeKey, view, open });
+    },
     [uploadScopeKey, view],
   );
   const updateCourseCatalog = useCallback(
@@ -1280,6 +1314,7 @@ export default function Workbench() {
                 "tasks",
                 "courses",
                 "processing",
+                "monitor",
                 "practice",
                 "history",
                 "sync",
@@ -1293,7 +1328,8 @@ export default function Workbench() {
         annotations: { readOnlyHint: false },
         execute: async (input: unknown) => {
           const v = (input as { view: string; mode?: RecallMode }).view;
-          if (!nav.some((n) => n.id === v)) throw new Error("页面无效");
+          if (![...nav, ...secondaryPages].some((n) => n.id === v))
+            throw new Error("页面无效");
           const m = (input as { mode?: RecallMode }).mode;
           if (
             !navigate({
@@ -1488,6 +1524,13 @@ export default function Workbench() {
             </div>
           </SidebarContent>
           <SidebarFooter>
+            <Button
+              variant="ghost"
+              className="account-logout"
+              onClick={() => navigate({ view: "sync" })}
+            >
+              我的状态与设置
+            </Button>
             {canManagePasswords && (
               <Button
                 className="account-logout min-h-11"
@@ -1553,7 +1596,8 @@ export default function Workbench() {
                 <strong>
                   {view === "sync" && isAccountPreview
                     ? "我的状态"
-                    : nav.find((n) => n.id === view)?.label}
+                    : [...nav, ...secondaryPages].find((n) => n.id === view)
+                        ?.label}
                 </strong>
               )}
             </div>
@@ -1703,7 +1747,7 @@ export default function Workbench() {
                 {leaveNotice}
               </p>
             )}
-            {isAccountPreview && (
+            {isAccountPreview && view !== "today" && (
               <div
                 className="account-preview-banner account-learning-banner"
                 role="status"
@@ -1722,7 +1766,7 @@ export default function Workbench() {
                 cacheAccountId={accountSession?.account.id}
               >
                 <div
-                  className="page-heading"
+                  className={`page-heading${view === "today" ? " today-heading" : ""}`}
                   hidden={
                     (view === "tasks" && !!location.troute) || view === "report"
                   }
@@ -1773,11 +1817,74 @@ export default function Workbench() {
                             : "回忆练习"
                           : view === "sync" && isAccountPreview
                             ? "我的状态"
-                            : nav.find((n) => n.id === view)?.label}
+                            : [...nav, ...secondaryPages].find(
+                                (n) => n.id === view,
+                              )?.label}
                     </h1>
                     <p className="page-description">{pageDescriptions[view]}</p>
                   </div>
+                  {view === "practice" && (
+                    <Button variant="outline" onClick={() => openHistory()}>
+                      练习记录
+                    </Button>
+                  )}
+                  {view === "today" && (
+                    <Button
+                      className="home-upload-button"
+                      aria-haspopup="dialog"
+                      onClick={() => setUploadChooserScope(uploadScopeKey)}
+                    >
+                      <Upload aria-hidden="true" /> 上传
+                    </Button>
+                  )}
                 </div>
+                {view === "today" && (
+                  <HomeUploadChooser
+                    key={uploadScopeKey}
+                    open={uploadChooserScope === uploadScopeKey}
+                    onOpenChange={(open) =>
+                      setUploadChooserScope(open ? uploadScopeKey : null)
+                    }
+                    available={
+                      canUseIntake(
+                        stage2?.principal ?? null,
+                        "own:uploads:write",
+                      ) && Boolean(accountSession?.csrfToken)
+                    }
+                    onChoose={(kind) => {
+                      if (
+                        kind !== uploadKind &&
+                        protections.current.intake &&
+                        !confirmLeave(
+                          "intake",
+                          "当前上传还有未保存内容，切换上传类别会替换这份草稿。继续吗？",
+                          true,
+                        )
+                      )
+                        return;
+                      setUploadKind(kind);
+                      setUploadChooserScope(null);
+                      onUploadOpenChange(true);
+                    }}
+                  />
+                )}
+                {view === "monitor" && stage2 && accountSession?.csrfToken && (
+                  <CourseMonitor
+                    key={uploadScopeKey}
+                    principal={stage2.principal}
+                    csrfToken={accountSession.csrfToken}
+                    tasks={data.tasks}
+                    onMaterials={(course) =>
+                      navigate({ view: "courses", course, ctab: "materials" })
+                    }
+                    onPractice={(materialVersionId, sessionId) =>
+                      openNativePractice(sessionId, "recall", materialVersionId)
+                    }
+                    onReport={openGradingReport}
+                    onHistory={openHistory}
+                    onTasks={() => navigate({ view: "tasks" })}
+                  />
+                )}
                 {view === "today" && isAccountPreview && (
                   <AccountToday
                     data={data}
@@ -2143,6 +2250,25 @@ export default function Workbench() {
                     onBack={backToTaskSource}
                   />
                 )}{" "}
+                {view === "tasks" &&
+                  location.troute &&
+                  stage2?.principal.kind === "account" &&
+                  accountSession?.csrfToken &&
+                  data.tasks.some(
+                    (t) =>
+                      taskRouteId(t) === location.troute &&
+                      t.title.startsWith("复测 ·"),
+                  ) && (
+                    <ReviewTaskStart
+                      key={uploadScopeKey + location.troute}
+                      answerId={location.troute.replace(/^site_/, "")}
+                      accountId={stage2.principal.accountId}
+                      csrfToken={accountSession.csrfToken}
+                      onOpen={(sessionId) =>
+                        openNativePractice(sessionId, "recall")
+                      }
+                    />
+                  )}
                 {view === "tasks" && !location.troute && (
                   <AccountTasksView
                     key={stage2ScopeKey}
@@ -2285,6 +2411,8 @@ export default function Workbench() {
                     />
                   )}
                 {(view === "courses" ||
+                  view === "monitor" ||
+                  view === "today" ||
                   view === "processing" ||
                   ((view === "practice" || view === "report") &&
                     isAccountPreview &&
@@ -2295,6 +2423,7 @@ export default function Workbench() {
                       target={view === "courses" ? courseMaterialSlot : null}
                       hidden={
                         view === "processing" ||
+                        view === "monitor" ||
                         view === "report" ||
                         (view === "courses" && location.ctab !== "materials")
                       }
@@ -2302,13 +2431,16 @@ export default function Workbench() {
                       <Stage2Workspace
                         key={stage2ScopeKey}
                         presentation={
-                          view === "practice" || view === "report"
-                            ? "practice"
-                            : view === "processing"
-                              ? "processing"
-                              : "courses"
+                          view === "today"
+                            ? "home"
+                            : view === "practice" || view === "report"
+                              ? "practice"
+                              : view === "processing" || view === "monitor"
+                                ? "processing"
+                                : "courses"
                         }
                         uploadOpen={uploadOpen}
+                        uploadKind={uploadKind}
                         onUploadOpenChange={onUploadOpenChange}
                         uploadDialogId={uploadDialogId}
                         onQueued={() => {
@@ -2318,7 +2450,7 @@ export default function Workbench() {
                         principal={stage2.principal}
                         csrfToken={accountSession.csrfToken}
                         mode={stage2.mode}
-                        learningEnabled
+                        learningEnabled={view !== "today"}
                         materialLifecycleEnabled={view === "courses"}
                         materialChange={
                           materialChange?.scope === stage2ScopeKey
@@ -2386,6 +2518,9 @@ export default function Workbench() {
                   )}
                 {view === "report" && stage2 && accountSession?.csrfToken && (
                   <GradingReportPage
+                    tasks={data.tasks}
+                    onScheduled={() => void refreshTasks()}
+                    onTasks={() => navigate({ view: "tasks" })}
                     key={stage2ScopeKey + location.rroute + location.rop}
                     principal={stage2.principal}
                     csrfToken={accountSession.csrfToken}
@@ -2624,113 +2759,5 @@ function AccountFeatureUnavailable({
         查看我的课程
       </Button>
     </section>
-  );
-}
-function WorkbenchNavigation({
-  view,
-  practiceMode,
-  accountPreview = false,
-  learningOpen = false,
-  onNavigate,
-}: {
-  view: string;
-  practiceMode: RecallMode;
-  accountPreview?: boolean;
-  learningOpen?: boolean;
-  onNavigate: (view: string, mode?: RecallMode) => void;
-}) {
-  const { setOpenMobile } = useSidebar();
-  const go = (v: string, m?: RecallMode) => {
-    onNavigate(v, m);
-    setOpenMobile(false);
-  };
-  return (
-    <>
-      {nav.map((n) => (
-        <SidebarMenuItem key={n.id}>
-          {(n.id === "today" || n.id === "tasks") && (
-            <span className="nav-section-label">
-              {n.id === "today" ? "开始学习" : "安排与回顾"}
-            </span>
-          )}
-          {accountPreview && n.id === "practice" && !learningOpen ? (
-            <SidebarMenuButton
-              disabled
-              aria-disabled="true"
-              className="nav-item account-nav-disabled"
-              title="正在确认练习权限"
-            >
-              <n.icon />
-              <span>{n.label}</span>
-              <small>权限待确认</small>
-            </SidebarMenuButton>
-          ) : (
-            <SidebarMenuButton
-              asChild
-              isActive={view === n.id}
-              className="nav-item"
-            >
-              <a
-                href={locationHref({ ...locationDefaults, view: n.id })}
-                onClick={(e) => {
-                  if (
-                    e.button === 0 &&
-                    !e.metaKey &&
-                    !e.ctrlKey &&
-                    !e.shiftKey &&
-                    !e.altKey
-                  ) {
-                    e.preventDefault();
-                    go(n.id);
-                  }
-                }}
-                aria-current={view === n.id ? "page" : undefined}
-              >
-                <n.icon />
-                <span>
-                  {accountPreview && n.id === "sync" ? "我的状态" : n.label}
-                </span>
-              </a>
-            </SidebarMenuButton>
-          )}
-          {n.id === "practice" && (!accountPreview || learningOpen) && (
-            <SidebarMenuSub className="practice-sub-menu">
-              {(["recall", "drill"] as const).map((m) => (
-                <SidebarMenuSubItem key={m}>
-                  <SidebarMenuSubButton
-                    asChild
-                    isActive={view === "practice" && practiceMode === m}
-                    className="practice-sub-item"
-                  >
-                    <a
-                      href={"/practice/" + m}
-                      onClick={(e) => {
-                        if (
-                          e.button === 0 &&
-                          !e.metaKey &&
-                          !e.ctrlKey &&
-                          !e.shiftKey &&
-                          !e.altKey
-                        ) {
-                          e.preventDefault();
-                          go("practice", m);
-                        }
-                      }}
-                      aria-current={
-                        view === "practice" && practiceMode === m
-                          ? "page"
-                          : undefined
-                      }
-                    >
-                      <span>{m === "recall" ? "回忆练习" : "精细追问"}</span>
-                    </a>
-                  </SidebarMenuSubButton>
-                </SidebarMenuSubItem>
-              ))}
-            </SidebarMenuSub>
-          )}
-        </SidebarMenuItem>
-      ))}
-    </>
   );
 }
