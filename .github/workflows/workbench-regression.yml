@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   feature_checks:
-    if: github.event_name == 'pull_request' && github.head_ref != 'codex/1.1-integration' && !(github.head_ref == 'codex/1.1-draft409-fix' && github.event.pull_request.number == 51)
+    if: github.event_name == 'pull_request' && github.head_ref != 'codex/1.1-integration' && github.head_ref != 'codex/retirement-history-integration-20261021' && !(github.head_ref == 'codex/1.1-draft409-fix' && github.event.pull_request.number == 51)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
@@ -80,7 +80,7 @@ jobs:
           retention-days: 7
 
   node_regression:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/1.1-integration'
+    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/1.1-integration') || (github.event_name == 'pull_request' && github.head_ref == 'codex/retirement-history-integration-20261021')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -164,7 +164,7 @@ jobs:
           retention-days: 7
 
   browser_regression:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/1.1-integration'
+    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/1.1-integration') || (github.event_name == 'pull_request' && github.head_ref == 'codex/retirement-history-integration-20261021')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:

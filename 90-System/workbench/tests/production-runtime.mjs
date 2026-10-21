@@ -137,7 +137,7 @@ test("invalid maintenance state closes ordinary mutations without invoking cloud
   assert.equal(response.headers.get("X-Workbench-Commit"), syntheticCommit);
 });
 
-test("Worker maintenance uses the real signed legacy role verifier", async () => {
+test("Worker maintenance rejects legacy signed roles even with a valid signature", async () => {
   const secret = "SYNTHETIC_RUNTIME_SIGNATURE_ONLY";
   const env = {
     ACCOUNTS_ENABLED: "true",
@@ -150,7 +150,9 @@ test("Worker maintenance uses the real signed legacy role verifier", async () =>
         retryAfter: 30,
       }),
     ),
-    onCloudRequest: () => new Response("verified legacy recovery"),
+    onCloudRequest() {
+      assert.fail("legacy signed role bypassed closed-site maintenance");
+    },
   };
   const signed = (role, key = secret) => {
     const payload = role + "." + (Math.floor(Date.now() / 1000) + 3600);
@@ -172,9 +174,13 @@ test("Worker maintenance uses the real signed legacy role verifier", async () =>
     503,
   );
   assert.equal((await call(signed("preview"))).status, 503);
-  const allowed = await call(signed("admin"));
-  assert.equal(allowed.status, 200);
-  assert.equal(await allowed.text(), "verified legacy recovery");
+  // Since 0347ed3, maintenance exemption requires native owner/admin grants.
+  // A valid legacy signature authenticates an old role but grants no bypass.
+  const denied = await call(signed("admin"));
+  assert.equal(denied.status, 503);
+  assert.equal(denied.headers.get("X-Workbench-Maintenance"), "1");
+  assert.equal(denied.headers.get("Retry-After"), "30");
+  assert.equal((await denied.json()).error.code, "UNAVAILABLE");
 });
 
 test("unexpected downstream failures return plain 500 without claiming site maintenance", async () => {

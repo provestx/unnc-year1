@@ -169,9 +169,7 @@ const server = http.createServer(async (request, response) => {
         (session) => session.sessionId === url.searchParams.get("sessionId"),
       ),
     };
-  } else if (url.pathname.endsWith("/mastery"))
-    value = { mastery: [null, null] };
-  else {
+  } else {
     calls.mutation++;
     response.writeHead(500);
     response.end("unexpected mutation");
