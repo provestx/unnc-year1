@@ -11,11 +11,10 @@ import {
   archiveBlockedByGrade,
   learningArchiveBlockedMessage,
   type LearningSession,
-  type Mastery,
 } from "../../lib/learning/domain";
 import type { FollowupBasis } from "../../lib/learning/followup-context";
 import { allQuestionsAnswered } from "../../lib/learning/completion";
-import { MasteryAnswerPage } from "./MasteryAnswerPage";
+import { RecallAnswerPage } from "./RecallAnswerPage";
 import { LearningProgressStatus } from "./LearningProgressStatus";
 import type { RecallMode } from "../../lib/workbench-types";
 import { LeavePromptCoordinator } from "../../lib/leave-prompt.mjs";
@@ -70,7 +69,6 @@ type LearningScope = {
   client: ReturnType<typeof createLearningClient>;
   queue: LearningMutationQueue;
   historyRead: number;
-  masteryRead: number;
 };
 export function PrivateLearningPanel(props: Props) {
   if (
@@ -196,7 +194,6 @@ function BoundPrivateLearningPanel({
   );
   const [questionId, setQuestionId] = useState("");
   const [answer, setAnswer] = useState("");
-  const [mastery, setMastery] = useState<(Mastery | null)[]>([]);
   const [busy, setBusy] = useState(false);
   const [writing, setWriting] = useState(false);
   const [pending, setPending] = useState(false);
@@ -204,7 +201,6 @@ function BoundPrivateLearningPanel({
   const [conflict, setConflict] = useState(false);
   const [error, setError] = useState("");
   const [historyError, setHistoryError] = useState("");
-  const [masteryError, setMasteryError] = useState("");
   const [notice, setNotice] = useState("");
   const [remaining, setRemaining] = useState<PracticeRemaining | null>(null);
   const temporaryQuota = useTemporaryLearningQuota(
@@ -248,7 +244,6 @@ function BoundPrivateLearningPanel({
       client,
       queue: new LearningMutationQueue(client),
       historyRead: 0,
-      masteryRead: 0,
     };
     scopeRef.current = scope;
     return () => {
@@ -359,10 +354,8 @@ function BoundPrivateLearningPanel({
   };
   const invalidateReads = (scope: LearningScope) => {
     scope.historyRead++;
-    scope.masteryRead++;
     setHistoryState("idle");
     setHistoryError("");
-    setMasteryError("");
   };
   const showSession = (
     value: LearningSession,
@@ -370,7 +363,6 @@ function BoundPrivateLearningPanel({
     preserveDraft = false,
   ) => {
     if (scope.controller.signal.aborted || scopeRef.current !== scope) return;
-    const masteryRead = ++scope.masteryRead;
     setSession(value);
     setQuestionId((previous) =>
       value.source.questions.some((q) => q.questionId === previous)
@@ -378,27 +370,6 @@ function BoundPrivateLearningPanel({
         : (value.source.questions[0]?.questionId ?? ""),
     );
     if (!preserveDraft) setAnswer("");
-    setMastery([]);
-    setMasteryError("");
-    if (
-      presentation === "history" ||
-      value.mode === "drill" ||
-      presentation === "practice"
-    )
-      return;
-    const current = () =>
-      !scope.controller.signal.aborted &&
-      scopeRef.current === scope &&
-      masteryRead === scope.masteryRead;
-    void scope.client.mastery(value.source.selection).then(
-      (items) => {
-        if (current()) setMastery(items);
-      },
-      () => {
-        if (current())
-          setMasteryError("作答记录已读取，掌握情况暂未读取完成。");
-      },
-    );
   };
   // Completion makes the report entry visible without replacing the editor or
   // submitting another grade. Reads are serialized, bounded and paused offscreen.
@@ -748,7 +719,6 @@ function BoundPrivateLearningPanel({
   const latestAnswer = session?.answers
     .filter((a) => a.questionId === questionId)
     .at(-1);
-  const currentMastery = mastery.find((m) => m?.questionId === questionId);
   const grading =
     session?.job &&
     ["queued", "running", "validated"].includes(session.job.state);
@@ -796,7 +766,7 @@ function BoundPrivateLearningPanel({
     session.mode !== "drill"
   ) {
     return (
-      <MasteryAnswerPage
+      <RecallAnswerPage
         key={session.sessionId}
         session={session}
         initialShowFeedback={historyFeedbackSessionId === session.sessionId}
@@ -890,7 +860,7 @@ function BoundPrivateLearningPanel({
       <p>
         {historyOnly
           ? "回看已保存的原答、补答和反馈；继续作答请前往练习页。"
-          : "作答、评分和掌握情况保存到本人网站账号。"}
+          : "作答和批改结果保存到本人网站账号。"}
       </p>
       <p>
         上传内容会交给 DeepSeek 识别；内测期间管理员可以查看你的作答，用于改进
@@ -916,7 +886,6 @@ function BoundPrivateLearningPanel({
       )}
       {error && <p role="alert">{error}</p>}
       {historyError && <p role="alert">{historyError}</p>}
-      {masteryError && <p role="alert">{masteryError}</p>}
       {notice && <p role="status">{notice}</p>}
       <LearningProgressStatus
         session={session}
@@ -1085,7 +1054,7 @@ function BoundPrivateLearningPanel({
               return;
             setHistoryCard(null);
             if (onContinue)
-              onContinue(session.sessionId, session.mode || "mastery");
+              onContinue(session.sessionId, session.mode || "recall");
             else {
               setFocused(true);
               onSessionOpen?.(session.sessionId);
@@ -1197,7 +1166,7 @@ function BoundPrivateLearningPanel({
           className="learning-current"
         >
           <p>
-            {session.mode === "drill" ? "精细追问 · " : "掌握检测 · "}
+            {session.mode === "drill" ? "精细追问 · " : "回忆练习 · "}
             {session.state === "archived"
               ? "此练习已归档，可在保留期内恢复。"
               : historyOnly
@@ -1312,7 +1281,7 @@ function BoundPrivateLearningPanel({
                   type="button"
                   disabled={locked || session.readOnly}
                   onClick={() =>
-                    onContinue(session.sessionId, session.mode || "mastery")
+                    onContinue(session.sessionId, session.mode || "recall")
                   }
                 >
                   去练习页继续
@@ -1341,12 +1310,6 @@ function BoundPrivateLearningPanel({
                 )}
               </div>
             )
-          )}
-          {!historyOnly && currentMastery && (
-            <p>
-              掌握情况：{currentMastery.mastery}。下次练习提示：
-              <StudyText>{currentMastery.nextPrompt}</StudyText>
-            </p>
           )}
           {session.readOnly && (
             <p role="status">

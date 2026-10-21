@@ -142,7 +142,7 @@ function WorkspaceSession({
   onProtectionChange,
   learningEnabled = false,
   learningMode = "disabled",
-  practiceMode = "mastery",
+  practiceMode = "recall",
   practiceSessionId,
   practiceRequestId = 0,
   practiceMaterialVersionId,
@@ -807,7 +807,7 @@ function WorkspaceSession({
         />
       </PracticeUploadCard>
       {presentation === "practice" &&
-        practiceMode === "mastery" &&
+        practiceMode === "recall" &&
         library.length > 0 && (
           <section
             className="practice-material-picker"
@@ -1027,7 +1027,7 @@ function WorkspaceSession({
                   csrfToken={csrfToken}
                   courses={courses}
                   onCourses={() => setLegacyOpen(false)}
-                  onPractice={(id) => onPractice?.(undefined, "mastery", id)}
+                  onPractice={(id) => onPractice?.(undefined, "recall", id)}
                   onArchived={() => {
                     setLibraryRevision((value) => value + 1);
                     onChanged();
@@ -1166,7 +1166,7 @@ function WorkspaceSession({
         )}
         {learningEnabled &&
           presentation !== "courses" &&
-          (presentation !== "practice" || practiceMode === "mastery") &&
+          (presentation !== "practice" || practiceMode === "recall") &&
           previewVersion &&
           previewVersion !== withdrawnPreview &&
           principal.kind === "account" &&
@@ -1186,7 +1186,7 @@ function WorkspaceSession({
             <div
               hidden={
                 presentation !== "inline" &&
-                (presentation !== "practice" || practiceMode !== "mastery")
+                (presentation !== "practice" || practiceMode !== "recall")
               }
             >
               <PrivateLearningPanel
@@ -1196,7 +1196,7 @@ function WorkspaceSession({
                 mode={learningMode}
                 presentation={presentation === "inline" ? "inline" : "practice"}
                 practiceSessionId={
-                  practiceMode === "mastery" ? practiceSessionId : undefined
+                  practiceMode === "recall" ? practiceSessionId : undefined
                 }
                 practiceRequestId={practiceRequestId}
                 onSessionOpen={onPracticeSessionOpen}

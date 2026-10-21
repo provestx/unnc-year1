@@ -6,7 +6,7 @@ export const APP_PAGES = Object.freeze([
   "/courses",
   "/processing",
   "/materials",
-  "/practice/mastery",
+  "/practice/recall",
   "/practice/drill",
   "/practice/reports",
   "/history",

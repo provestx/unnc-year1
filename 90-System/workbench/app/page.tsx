@@ -684,7 +684,7 @@ export default function Workbench() {
   }
   function openNativePractice(
     sessionId?: string,
-    mode: RecallMode = "mastery",
+    mode: RecallMode = "recall",
     materialVersionId?: string,
   ) {
     if (
@@ -1286,7 +1286,7 @@ export default function Workbench() {
                 "sync",
               ],
             },
-            mode: { type: "string", enum: ["mastery", "drill"] },
+            mode: { type: "string", enum: ["recall", "drill"] },
           },
           required: ["view"],
           additionalProperties: false,
@@ -1301,7 +1301,7 @@ export default function Workbench() {
               view: v,
               ...(v === "tasks" ? { troute: "" } : {}),
               ...(v === "practice"
-                ? { mode: m === "drill" ? "drill" : "mastery" }
+                ? { mode: m === "drill" ? "drill" : "recall" }
                 : {}),
             })
           )
@@ -1547,7 +1547,7 @@ export default function Workbench() {
                         ? "练习记录"
                         : practiceMode === "drill"
                           ? "精细追问"
-                          : "掌握检测"}
+                          : "回忆练习"}
                   </strong>
                 </>
               ) : (
@@ -1771,7 +1771,7 @@ export default function Workbench() {
                         : view === "practice"
                           ? practiceMode === "drill"
                             ? "回忆练习 · 精细追问"
-                            : "回忆练习 · 掌握检测"
+                            : "回忆练习"
                           : view === "sync" && isAccountPreview
                             ? "我的状态"
                             : nav.find((n) => n.id === view)?.label}
@@ -1785,7 +1785,7 @@ export default function Workbench() {
                     onCourses={() => navigate({ view: "courses" })}
                     onTask={openTask}
                     onTasks={() => navigate({ view: "tasks" })}
-                    onPractice={(mode = "mastery") =>
+                    onPractice={(mode = "recall") =>
                       navigate({ view: "practice", mode })
                     }
                     onHistory={openHistory}
@@ -1815,7 +1815,7 @@ export default function Workbench() {
                           <small>题</small>
                         </strong>
                         <p>
-                          掌握检测 {due.length} 题 · 精细追问{" "}
+                          回忆练习 {due.length} 题 · 精细追问{" "}
                           {drillEligible.length} 题待补
                         </p>
                       </div>
@@ -1900,7 +1900,7 @@ export default function Workbench() {
                                 onClick={() =>
                                   navigate({
                                     view: "practice",
-                                    mode: "mastery",
+                                    mode: "recall",
                                   })
                                 }
                                 className="focus-recall-btn"
@@ -2100,10 +2100,10 @@ export default function Workbench() {
                           <Button
                             className="start-button"
                             onClick={() =>
-                              navigate({ view: "practice", mode: "mastery" })
+                              navigate({ view: "practice", mode: "recall" })
                             }
                           >
-                            开始掌握检测
+                            开始回忆练习
                           </Button>
                           <Button
                             variant="outline"
@@ -2261,14 +2261,14 @@ export default function Workbench() {
                           setNativeLearningTarget((previous) => ({
                             scope: stage2ScopeKey,
                             sequence: (previous?.sequence ?? 0) + 1,
-                            mode: "mastery",
+                            mode: "recall",
                             materialVersionId,
                           }));
                       }}
                       onPractice={(materialVersionId) =>
                         openNativePractice(
                           undefined,
-                          "mastery",
+                          "recall",
                           materialVersionId,
                         )
                       }
@@ -2346,10 +2346,7 @@ export default function Workbench() {
                         onFollowup={openNativeFollowup}
                         onViewReport={openGradingReport}
                         reportOpen={view === "report"}
-                        onPracticeSessionOpen={(
-                          sessionId,
-                          mode = "mastery",
-                        ) => {
+                        onPracticeSessionOpen={(sessionId, mode = "recall") => {
                           if (view !== "practice") return;
                           navigate(
                             {
@@ -2397,7 +2394,7 @@ export default function Workbench() {
                     operationId={location.rop || undefined}
                     onBack={backFromReport}
                     onResume={() =>
-                      openNativePractice(location.rroute, "mastery")
+                      openNativePractice(location.rroute, "recall")
                     }
                     onFollowup={openNativeFollowup}
                   />
@@ -2703,7 +2700,7 @@ function WorkbenchNavigation({
           )}
           {n.id === "practice" && (!accountPreview || learningOpen) && (
             <SidebarMenuSub className="practice-sub-menu">
-              {(["mastery", "drill"] as const).map((m) => (
+              {(["recall", "drill"] as const).map((m) => (
                 <SidebarMenuSubItem key={m}>
                   <SidebarMenuSubButton
                     asChild
@@ -2730,7 +2727,7 @@ function WorkbenchNavigation({
                           : undefined
                       }
                     >
-                      <span>{m === "mastery" ? "掌握检测" : "精细追问"}</span>
+                      <span>{m === "recall" ? "回忆练习" : "精细追问"}</span>
                     </a>
                   </SidebarMenuSubButton>
                 </SidebarMenuSubItem>

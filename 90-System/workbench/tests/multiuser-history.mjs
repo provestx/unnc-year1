@@ -251,7 +251,7 @@ function insert(
     tenant = owner === A.id ? "A" : owner === B.id ? "B" : "Legacy",
     items = [item(tenant)],
     time = at,
-    mode = "mastery",
+    mode = "recall",
     status = "awaiting-review",
     review = "graded",
     imported = false,
@@ -605,7 +605,7 @@ test("metadata facets ignore selected course but preserve other filters and coun
   const meta = await call(
     url("/meta", {
       course: "CALC",
-      mode: "mastery",
+      mode: "recall",
       cursor: "bad",
       pageNumber: "not-a-page",
     }),
@@ -624,7 +624,7 @@ test("metadata facets ignore selected course but preserve other filters and coun
   const narrowed = await call(
     url("/meta", {
       course: "CALC",
-      mode: "mastery",
+      mode: "recall",
       week: "Week04",
       status: "unimported",
       q: "ECON-W04-RQ01",
@@ -637,7 +637,7 @@ test("metadata facets ignore selected course but preserve other filters and coun
   assert.deepEqual(narrowed.body.courses, [{ course: "ECON", count: 1 }]);
   assert.equal(
     (
-      await call(url("", { course: "CALC", week: "Week04", mode: "mastery" }), {
+      await call(url("", { course: "CALC", week: "Week04", mode: "recall" }), {
         cookie: A.cookie,
       })
     ).body.total,

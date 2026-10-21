@@ -147,7 +147,6 @@ export function CoursesView({
           files: [],
           questions: 0,
           due: 0,
-          mastery: {},
         })),
     ],
   };
@@ -443,37 +442,7 @@ export function CoursesView({
                   </>
                 )}
               </div>
-              <div
-                className="mastery-track"
-                aria-label={`${c.name} 题目状态`}
-                hidden={accountPreview || catalogOnly(c.id)}
-              >
-                {Object.entries(c.mastery)
-                  .filter(([, n]) => n > 0)
-                  .map(([m, n]) => (
-                    <span
-                      key={m}
-                      className={"mastery-" + m}
-                      style={{ width: `${(n / c.questions) * 100}%` }}
-                      title={`${m} ${n}题`}
-                    />
-                  ))}
-              </div>
             </button>
-          ))}
-        </div>
-        <div
-          className="mastery-legend"
-          hidden={
-            accountPreview ||
-            !data.courses.some((course) => course.questions > 0)
-          }
-        >
-          {["未作答", "未掌握", "模糊", "掌握"].map((m) => (
-            <span key={m}>
-              <i className={"mastery-" + m} />
-              {m}
-            </span>
           ))}
         </div>
       </div>
@@ -583,10 +552,10 @@ export function CoursesView({
                     variant="outline"
                     disabled={!learningOpen}
                     onClick={() =>
-                      navigate({ view: "practice", mode: "mastery" })
+                      navigate({ view: "practice", mode: "recall" })
                     }
                   >
-                    去掌握检测
+                    去回忆练习
                   </Button>{" "}
                   <Button
                     variant="outline"
@@ -605,7 +574,9 @@ export function CoursesView({
                       (q) =>
                         q.course === selected.id &&
                         q.active &&
-                        ["未掌握", "模糊"].includes(q.mastery),
+                        ["部分正确", "错误"].includes(
+                          q.drillEvidence?.verdict || "",
+                        ),
                     ).length
                   }{" "}
                   道题需要巩固 · {selected.due} 道到期
@@ -664,7 +635,7 @@ export function CoursesView({
                             timeZone: "Asia/Shanghai",
                           })
                         : ""}{" "}
-                      · {s.mode === "drill" ? "精细追问" : "掌握检测"} ·{" "}
+                      · {s.mode === "drill" ? "精细追问" : "回忆练习"} ·{" "}
                       {statusNames[sessionStatus(s)] || "未标注状态"}
                     </p>
                   ))

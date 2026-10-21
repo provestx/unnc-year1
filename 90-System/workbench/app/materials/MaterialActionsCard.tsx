@@ -242,7 +242,7 @@ export function MaterialActionsCard({
           <Button
             variant="outline"
             disabled={!practiceReady}
-            onClick={() => practice("mastery")}
+            onClick={() => practice("recall")}
           >
             去练习
           </Button>

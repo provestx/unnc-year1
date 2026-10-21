@@ -189,7 +189,7 @@ test("actual D1 identity/display and exact upload entitlement preserve own origi
   assert.ok((await clean.arrayBuffer()).byteLength > 0);
 });
 
-test("actual D1 private learning persists answer, grade, history and mastery with historical idempotency and UUID isolation", async (t) => {
+test("actual D1 private learning persists answer, grade, history with historical idempotency and UUID isolation", async (t) => {
   const f = await stage3Fixture(t);
   const baseline = await legacy(f);
   const { source } = await prepared(f);
@@ -238,14 +238,6 @@ test("actual D1 private learning persists answer, grade, history and mastery wit
   const history = await json(await f.call(ALICE, "/learning/history?limit=10"));
   assert.equal(history.history.length, 1);
   assert.equal(history.history[0].sessionId, session.sessionId);
-  const mastery = await json(
-    await f.call(ALICE, "/learning/mastery", {
-      method: "POST",
-      input: mutation({ source }),
-    }),
-  );
-  assert.equal(mastery.mastery[0].ownerId, ALICE);
-  assert.equal(mastery.mastery[0].mastery, "掌握");
   assert.equal(
     (await f.call(BOB, "/learning/session?sessionId=" + session.sessionId))
       .status,
@@ -262,17 +254,6 @@ test("actual D1 private learning persists answer, grade, history and mastery wit
   assert.equal(bobSession.ownerId, BOB);
   assert.deepEqual(bobSession.answers, []);
   assert.equal(bobSession.job, null);
-  assert.deepEqual(
-    (
-      await json(
-        await f.call(BOB, "/learning/mastery", {
-          method: "POST",
-          input: mutation({ source }),
-        }),
-      )
-    ).mastery,
-    [null],
-  );
   for (const key of ["owner", "ownerId", "username", "role", "grade"])
     assert.equal(
       (
@@ -486,7 +467,7 @@ test("actual shared budget persists unknown learning delivery and HTTP retries n
 });
 
 test(
-  "cancel while synthetic grading is in flight prevents late grade and mastery publication",
+  "cancel while synthetic grading is in flight prevents late grade publication",
   { timeout: 30000 },
   async (t) => {
     let entered;

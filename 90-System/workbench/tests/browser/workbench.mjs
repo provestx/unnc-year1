@@ -532,9 +532,9 @@ try {
     await page.getByRole("button", { name: "关闭资料", exact: true }).click();
   });
   await check("admin未保存导航/刷新保护与草稿保存中仍可输入", async () => {
-    await nav(page, "掌握检测");
+    await nav(page, "回忆练习");
     await page
-      .getByRole("button", { name: "开始掌握检测", exact: true })
+      .getByRole("button", { name: "开始回忆练习", exact: true })
       .click();
     const answer = page.getByLabel("我的回答");
     await answer.fill("First draft");
@@ -821,9 +821,9 @@ try {
       await protectedPage.route("**/api/local/sessions", (route) =>
         route.fulfill({ status: 503, json: { error: "合成草稿保存失败" } }),
       );
-      await nav(protectedPage, "掌握检测");
+      await nav(protectedPage, "回忆练习");
       await protectedPage
-        .getByRole("button", { name: "开始掌握检测", exact: true })
+        .getByRole("button", { name: "开始回忆练习", exact: true })
         .click();
       await protectedPage
         .getByLabel("我的回答")
@@ -840,7 +840,7 @@ try {
         practiceIndex = await protectedPage.evaluate(
           () => history.state.workbenchIndex,
         );
-      await nav(protectedPage, "掌握检测");
+      await nav(protectedPage, "回忆练习");
       assert.equal(dialogs.length, 0, "The current practice link is a no-op");
       await nav(protectedPage, "课程与资料");
       assert.equal(dialogs.length, 1);
@@ -952,7 +952,7 @@ try {
       );
       await nav(protectedPage, "练习记录");
       await nav(protectedPage, "任务中心");
-      await nav(protectedPage, "掌握检测");
+      await nav(protectedPage, "回忆练习");
       assert.equal(dialogs.length, before);
       assert.equal(
         await protectedPage.getByLabel("我的回答").inputValue(),
@@ -1048,7 +1048,7 @@ try {
         true,
         "Unsaved native draft must actually prompt before browser back",
       );
-      assert.equal(new URL(p.url()).pathname, "/practice/mastery");
+      assert.equal(new URL(p.url()).pathname, "/practice/recall");
       assert.deepEqual(
         writes.filter((route) => route !== "/api/local/v2/learning/mastery"),
         ["/api/local/v2/learning/open"],

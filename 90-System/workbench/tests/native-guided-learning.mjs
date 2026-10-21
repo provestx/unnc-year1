@@ -80,7 +80,7 @@ async function formalBasis(
 ) {
   const opened = await f.service.open(f.alice, {
     operationId: op(),
-    mode: "mastery",
+    mode: "recall",
     source: bothQuestions ? selection : oneQuestion,
   });
   let saved = await f.service.saveAnswer(f.alice, {
@@ -166,10 +166,6 @@ test("guided candidates require an owned graded error and current non-mastered s
     answer: "INDEPENDENT_CORRECT_ANSWER",
   });
   await gradeSaved(f, saved);
-  assert.equal(
-    (await f.service.readMastery(f.alice, oneQuestion))[0].mastery,
-    "掌握",
-  );
   assert.deepEqual(
     await f.service.readFollowups(f.alice),
     [],
@@ -199,10 +195,6 @@ test("a formal partial answer with a minor gap also supplies a non-mastered cand
   });
   const { session } = await gradeSaved(f, saved);
   assert.equal(session.answers[0].grade.verdict, "partial");
-  assert.equal(
-    (await f.service.readMastery(f.alice, oneQuestion))[0].mastery,
-    "模糊",
-  );
   const candidates = await f.service.readFollowups(f.alice);
   assert.equal(candidates.length, 1);
   assert.equal(candidates[0].questionId, questionId);
@@ -351,13 +343,6 @@ test("guided incorrect and don't-know answers require correction; passed feedbac
   const f = await fixture(t);
   const { candidate } = await formalBasis(f);
   const before = clone(masteryRows(f));
-  const masteryBefore = clone(
-    await f.service.readMastery(f.alice, oneQuestion),
-  );
-  assert.equal(masteryBefore[0].streak, 0);
-  assert.equal(masteryBefore[0].errors, 1);
-  assert.ok(masteryBefore[0].last);
-  assert.ok(masteryBefore[0].next);
   const opened = await openGuided(f, candidate);
   assert.deepEqual(
     await f.service.open(f.alice, opened.request),
@@ -409,10 +394,6 @@ test("guided incorrect and don't-know answers require correction; passed feedbac
       "receipt and completion replays never send again",
     );
     assert.deepEqual(masteryRows(f), before);
-    assert.deepEqual(
-      await f.service.readMastery(f.alice, oneQuestion),
-      masteryBefore,
-    );
     f.advance(1);
   }
   assert.deepEqual(

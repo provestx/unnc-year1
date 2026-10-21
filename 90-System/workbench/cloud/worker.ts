@@ -53,6 +53,10 @@ export default {
   },
   async fetch(request: Request, env: CloudEnv, ctx: ExecutionContext) {
     const url = new URL(request.url);
+    if (request.method === "GET" && url.pathname === "/practice/mastery") {
+      url.pathname = "/practice/recall";
+      return versioned(Response.redirect(url.toString(), 308));
+    }
     if (
       !isolatedAccountMode(env) &&
       url.protocol === "http:" &&

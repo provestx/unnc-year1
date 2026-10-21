@@ -350,7 +350,7 @@ try {
         ),
         {
           week: "Week01",
-          mode: "mastery",
+          mode: "recall",
           status: "unimported",
           q: "SHARED",
           from: "2026-01-01",
@@ -461,7 +461,7 @@ try {
         {
           course: "MATH",
           week: "Week01",
-          mode: "mastery",
+          mode: "recall",
           status: "unimported",
           q: "SHARED",
           from: "2026-01-01",
@@ -915,7 +915,7 @@ try {
       const id = "10000000-0000-4000-8000-000000000004",
         payload = {
           label: "ALICE_ONLY_SYNTHETIC unknown course",
-          mode: "mastery",
+          mode: "recall",
           index: 2,
           items: [
             {

@@ -635,7 +635,7 @@ try {
   await check(
     "只读兼容环境保留练习权限提示、开放我的状态，页面不发送未适配写请求",
     async () => {
-      await page.goto(url + "/practice/mastery");
+      await page.goto(url + "/practice/recall");
       await page
         .getByRole("heading", { name: "回忆练习与批改暂未开放", exact: true })
         .waitFor();

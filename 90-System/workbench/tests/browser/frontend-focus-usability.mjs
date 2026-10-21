@@ -322,9 +322,9 @@ async function cycle(page, selector, name, before, body) {
 try {
   const { ctx, page } = await context();
   await login(page);
-  await page.goto(worker.url + "/practice/mastery");
+  await page.goto(worker.url + "/practice/recall");
   const selector = ".answer-input";
-  await page.getByRole("button", { name: "开始掌握检测", exact: true }).click();
+  await page.getByRole("button", { name: "开始回忆练习", exact: true }).click();
   await page.locator(selector).waitFor();
   await page
     .locator("#workbench-session-validation")
@@ -566,7 +566,7 @@ try {
     await deliver(route, { response });
   };
   await initial.page.route("**/api/local/data", dataHandler);
-  await initial.page.goto(worker.url + "/practice/mastery");
+  await initial.page.goto(worker.url + "/practice/recall");
   await Promise.all([auth.arrived, dataArrival.promise]);
   await initial.page
     .locator("#workbench-session-validation")
@@ -587,7 +587,7 @@ try {
     .locator("#workbench-session-validation")
     .waitFor({ state: "detached" });
   await initial.page
-    .getByRole("button", { name: "开始掌握检测", exact: true })
+    .getByRole("button", { name: "开始回忆练习", exact: true })
     .click();
   await initial.page.locator(selector).waitFor();
   checks.push({

@@ -138,7 +138,6 @@ function diff() {
       const o = oq.get(q.id);
       return (
         !o ||
-        o.mastery !== q.mastery ||
         o.next !== q.next ||
         o.question !== q.question ||
         o.active !== q.active

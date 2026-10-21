@@ -154,8 +154,6 @@ export function getData() {
         course: c.id,
         week,
         short: r["题干（简短）"] || r["题干"] || "",
-        mastery: r["掌握度"] || r["题目掌握度"] || "未作答",
-        streak: Number(r["连续正确"] || 0),
         last: r["最近复习"],
         next: r["下次复习"],
         active: r["状态"] === "使用中",
@@ -198,10 +196,7 @@ export function getData() {
       q.drillEvidence = verdict
         ? { verdict, gaps, basis: q.revisionBasis || "" }
         : null;
-      const eligible =
-        q.active &&
-        ["未掌握", "模糊"].includes(q.mastery) &&
-        ["部分正确", "错误"].includes(verdict);
+      const eligible = q.active && ["部分正确", "错误"].includes(verdict);
       const current =
         !!q.revisedQuestion &&
         !!q.revisionBasis &&
@@ -222,14 +217,6 @@ export function getData() {
     c.files = files(c.dir);
     c.questions = questions.filter((q) => q.course === c.id && q.active).length;
     c.due = questions.filter((q) => q.course === c.id && q.due).length;
-    c.mastery = Object.fromEntries(
-      ["未作答", "未掌握", "模糊", "掌握"].map((m) => [
-        m,
-        questions.filter(
-          (q) => q.course === c.id && q.active && q.mastery === m,
-        ).length,
-      ]),
-    );
   }
   const pending = tables(read("90-System/pending-items.md"))
     .filter((r) => /^T-\d+$/.test(r.ID))
@@ -514,7 +501,7 @@ export default function localWorkbench() {
               throw new Error("题目 ID 格式无效");
             const q = getData().questions.find((x) => x.id === qid && x.active);
             if (!q) throw new Error("题目不存在或已停用");
-            if (q.mastery !== "未掌握" && q.mastery !== "模糊")
+            if (!["部分正确", "错误"].includes(q.drillEvidence?.verdict))
               throw new Error("题目当前无需精细追问");
             if (q.drillQuestions && q.drillQuestions.length > 0) {
               return send(res, 200, {

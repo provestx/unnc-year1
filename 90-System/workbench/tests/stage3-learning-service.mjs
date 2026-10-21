@@ -71,10 +71,6 @@ for (const [quotaCode, status] of [
       assert.equal(f.counters.sends, 0);
       assert.equal(f.counters.reserves, 1);
     }
-    assert.deepEqual(await f.service.readMastery(f.alice, selection), [
-      null,
-      null,
-    ]);
   });
 
 test("remaining uses only the freshly validated account and cannot return after revocation", async (t) => {
@@ -143,23 +139,6 @@ test("quota storage failure preserves private reads with null remaining but cann
       "history",
       await f.service.readHistory(f.alice),
     ],
-    [
-      new Request(origin + "/api/local/v2/learning/mastery", {
-        method: "POST",
-        headers: {
-          ...headers,
-          Origin: origin,
-          "Content-Type": "application/json",
-          "X-Workbench-CSRF": await code.tokenHash("csrf:v2." + "1".repeat(64)),
-        },
-        body: JSON.stringify({
-          contractVersion: "unnc-stage2-v1",
-          source: selection,
-        }),
-      }),
-      "mastery",
-      await f.service.readMastery(f.alice, selection),
-    ],
   ];
   for (const [request, field, expected] of routes) {
     const response = await code.stage2Request(request.clone(), adapters);
@@ -170,14 +149,14 @@ test("quota storage failure preserves private reads with null remaining but cann
     assert.equal(body.remaining, null);
     assert.equal(response.headers.get("Cache-Control"), "private, no-store");
   }
-  assert.equal(quotaReads, 3);
+  assert.equal(quotaReads, 2);
   revokeDuringQuotaRead = true;
   const revoked = await code.stage2Request(routes[0][0].clone(), adapters);
   assert.equal(revoked.status, 401);
   const error = await revoked.json();
   assert.equal(error.error.code, "AUTH_REQUIRED");
   assert.deepEqual(Object.keys(error).sort(), ["contractVersion", "error"]);
-  assert.equal(quotaReads, 4);
+  assert.equal(quotaReads, 3);
   assert.equal(f.counters.sends, 0);
   assert.equal(f.counters.reserves, 0);
 });
@@ -229,13 +208,9 @@ test("server requires every latest answer to be nonblank before grading; partial
   assert.equal(f.counters.sends, 1);
 });
 
-test("registered UUIDs persist isolated sessions/answers/history/mastery across SQLite connections", async (t) => {
+test("registered UUIDs persist isolated sessions/answers/history across SQLite connections", async (t) => {
   const f = await setup(t);
   assert.deepEqual(await f.service.readHistory(f.alice), []);
-  assert.deepEqual(await f.service.readMastery(f.alice, selection), [
-    null,
-    null,
-  ]);
   const a = await answered(f),
     b = await answered(f, f.bob, "SYN-Q2");
   const loaded = await f.reopenRepository().session(aliceId, a.sessionId);
@@ -257,13 +232,6 @@ test("registered UUIDs persist isolated sessions/answers/history/mastery across 
     request.operationId,
   );
   assert.equal(result.state, "complete");
-  const mastery = await f.service.readMastery(f.alice, selection);
-  assert.equal(mastery[0].ownerId, aliceId);
-  assert.equal(mastery[0].mastery, "掌握");
-  assert.equal(mastery[0].streak, 1);
-  assert.equal(mastery[0].errors, 0);
-  assert.equal(mastery[1], null);
-  assert.deepEqual(await f.service.readMastery(f.bob, selection), [null, null]);
   assert.equal(
     (await f.service.readSession(f.bob, b.sessionId)).answers[0].grade,
     null,
@@ -358,10 +326,6 @@ test("owner/username/role/score/prompt/answerIds injection is strictly rejected"
       operationId: op(),
       source: { ...selection, prompt: "caller text" },
     }),
-    "INVALID_INPUT",
-  );
-  await rejects(
-    f.service.readMastery(f.alice, { ...selection, ownerId: bobId }),
     "INVALID_INPUT",
   );
   assert.equal((await f.service.readHistory(f.alice)).length, 1);
@@ -506,11 +470,6 @@ test("source qualification is account-specific; revoked material still permits c
   f.eligible(false);
   await rejects(
     f.service.open(f.alice, { operationId: op(), source: selection }),
-    "SOURCE_UNAVAILABLE",
-    403,
-  );
-  await rejects(
-    f.service.readMastery(f.alice, selection),
     "SOURCE_UNAVAILABLE",
     403,
   );
@@ -780,14 +739,13 @@ test("cross-service cancel during reserve prevents send and settles not_sent", a
   assert.ok(result.error);
   assert.equal(f.counters.sends, 0);
   assert.equal(f.counters.settlements[0].state, "not_sent");
-  assert.deepEqual(await other.readMastery(f.alice, selection), [null, null]);
 });
 
 for (const action of ["cancel", "edit", "revoke", "source", "grant"])
   test(
     "late synthetic model return after " +
       action +
-      " cannot grade answers or update mastery",
+      " cannot publish late grading",
     async (t) => {
       const entered = deferred(),
         release = deferred();
@@ -835,13 +793,6 @@ for (const action of ["cancel", "edit", "revoke", "source", "grant"])
       );
       const actual = await f.repository.session(aliceId, q.receipt.sessionId);
       assert.ok(actual.answers.every((answer) => answer.grade === null));
-      assert.equal(
-        await f.repository.mastery(
-          aliceId,
-          selection.materialVersionId + ":" + selection.setId + ":SYN-Q1",
-        ),
-        null,
-      );
       assert.equal(f.counters.sends, 1);
       assert.equal(f.counters.settlements[0].state, "reported");
       if (action === "cancel")
@@ -947,92 +898,6 @@ test("ambiguous transport failure persists unknown and cannot automatically rese
   assert.equal(f.counters.settlements[0].state, "unknown");
 });
 
-test("validated grade survives real mastery CAS conflict and applies once without resending", async (t) => {
-  const f = await setup(t),
-    first = await queued(f),
-    second = await queued(f);
-  const entered = deferred(),
-    release = deferred(),
-    original = f.repository.masteryBatch.bind(f.repository);
-  let hold = true;
-  f.repository.masteryBatch = async (...args) => {
-    const value = await original(...args);
-    if (hold && args[1].length) {
-      hold = false;
-      entered.resolve();
-      await release.promise;
-    }
-    return value;
-  };
-  const pending = f.service.executeGrade(
-    f.alice,
-    first.receipt.sessionId,
-    first.request.operationId,
-  );
-  const outcome = pending.then(
-    (value) => ({ value }),
-    (error) => ({ error }),
-  );
-  await entered.promise;
-  assert.equal(
-    (
-      await f.service.executeGrade(
-        f.alice,
-        second.receipt.sessionId,
-        second.request.operationId,
-      )
-    ).state,
-    "complete",
-  );
-  release.resolve();
-  assert.equal((await outcome).error.code, "REVISION_CONFLICT");
-  f.repository.masteryBatch = original;
-  const persisted = await f
-    .reopenRepository()
-    .session(aliceId, first.receipt.sessionId);
-  assert.equal(persisted.job.state, "validated");
-  assert.ok(persisted.job.validatedGrade);
-  assert.equal(persisted.answers[0].grade, null);
-  const validatedCounters = structuredClone(f.counters);
-  await rejects(
-    f.service.archive(f.alice, mutation(persisted)),
-    "ARCHIVE_BLOCKED",
-    409,
-  );
-  assert.deepEqual(
-    await f.reopenRepository().session(aliceId, persisted.sessionId),
-    persisted,
-  );
-  assert.deepEqual(f.counters, validatedCounters);
-  const other = new code.PrivateLearningService({
-    ...f.dependencies,
-    repository: f.reopenRepository(),
-  });
-  assert.equal(
-    (
-      await other.applyValidatedGrade(
-        f.alice,
-        first.receipt.sessionId,
-        first.request.operationId,
-      )
-    ).state,
-    "complete",
-  );
-  assert.equal(
-    (
-      await other.executeGrade(
-        f.alice,
-        first.receipt.sessionId,
-        first.request.operationId,
-      )
-    ).state,
-    "complete",
-  );
-  assert.equal((await other.readMastery(f.alice, selection))[0].streak, 2);
-  assert.equal(f.counters.sends, 2);
-  assert.equal(f.counters.reserves, 2);
-});
-
 test("explicit running recovery uses CAS, is idempotent and fences a late return without resend", async (t) => {
   const entered = deferred(),
     release = deferred();
@@ -1083,10 +948,6 @@ test("explicit running recovery uses CAS, is idempotent and fences a late return
     "GRADE_UNCERTAIN",
     409,
   );
-  assert.deepEqual(await f.service.readMastery(f.alice, selection), [
-    null,
-    null,
-  ]);
   assert.equal(f.counters.sends, 1);
 });
 
@@ -1102,10 +963,6 @@ test("platform semantic validator cannot inject IDs after the strict adapter val
     f.service.executeGrade(f.alice, q.receipt.sessionId, q.request.operationId),
     "UNSAFE_OUTPUT",
   );
-  assert.deepEqual(await f.service.readMastery(f.alice, selection), [
-    null,
-    null,
-  ]);
   assert.equal(f.counters.validations, 1);
   const failed = await f.service.readSession(f.alice, q.receipt.sessionId);
   assert.equal(failed.job.state, "failed");
@@ -1161,9 +1018,7 @@ for (const [name, corrupt] of [
   ],
 ])
   test(
-    "unsafe structured grade " +
-      name +
-      " is rejected without answer/mastery writes",
+    "unsafe structured grade " + name + " is rejected without answer writes",
     async (t) => {
       const f = await setup(t, {
         async send(request) {
@@ -1184,10 +1039,6 @@ for (const [name, corrupt] of [
       const current = await f.service.readSession(f.alice, q.receipt.sessionId);
       assert.equal(current.answers[0].grade, null);
       assert.equal(current.job.delivery, "returned");
-      assert.deepEqual(await f.service.readMastery(f.alice, selection), [
-        null,
-        null,
-      ]);
       assert.equal(f.counters.sends, 1);
       assert.equal(f.counters.settlements[0].state, "reported");
     },
@@ -1217,7 +1068,7 @@ test("ordinary math and code feedback survives model, persistence and owned read
   await rejects(f.service.readSession(f.bob, q.receipt.sessionId), "NOT_FOUND");
 });
 
-test("archive keeps persisted body and mastery; restore bounded by 30-day retention", async (t) => {
+test("archive keeps persisted answers and feedback; restore bounded by 30-day retention", async (t) => {
   const f = await setup(t),
     saved = await answered(f);
   const archived = await f.service.archive(f.alice, mutation(saved));
@@ -1261,7 +1112,7 @@ test("autosave replaces ungraded drafts, persists clearing, and retains graded o
   let receipt = await f.service.open(f.alice, {
     operationId: op(),
     source: selection,
-    mode: "mastery",
+    mode: "recall",
   });
   const save = async (questionId, answer) => {
     receipt = await f.service.saveAnswer(f.alice, {
@@ -1301,41 +1152,6 @@ test("autosave replaces ungraded drafts, persists clearing, and retains graded o
   session = await f.service.readSession(f.alice, receipt.sessionId);
   assert.deepEqual(session.answers.slice(0, 2), originals);
   assert.equal(session.answers.length, 3);
-});
-
-test("completing a multi-question grade batches scheduling and receipt readback without point mastery reads", async (t) => {
-  const f = await setup(t);
-  const first = await answered(f, f.alice, "SYN-Q1", selection.questionIds);
-  const saved = await f.service.saveAnswer(f.alice, {
-    ...mutation(first),
-    questionId: "SYN-Q2",
-    answer: "SYNTHETIC_SECOND_ANSWER",
-  });
-  const request = mutation(saved);
-  await f.service.requestGrade(f.alice, request);
-  const batch = f.repository.masteryBatch.bind(f.repository);
-  const sizes = [];
-  f.repository.masteryBatch = async (ownerId, keys) => {
-    if (keys.length) sizes.push(keys.length);
-    return batch(ownerId, keys);
-  };
-  f.repository.mastery = async () => {
-    throw new Error("POINT_MASTERY_READ_NOT_EXPECTED");
-  };
-  const result = await f.service.executeGrade(
-    f.alice,
-    saved.sessionId,
-    request.operationId,
-  );
-  assert.equal(result.state, "complete");
-  assert.deepEqual(sizes, [2, 2]);
-  const mastery = await f.service.readMastery(f.alice, selection);
-  assert.deepEqual(
-    mastery.map((value) => value.mastery),
-    ["掌握", "掌握"],
-  );
-  assert.equal(f.counters.sends, 1);
-  assert.equal(f.counters.settlements.length, 1);
 });
 
 test("actual authenticated HTTP mutations return verified save and completed grade snapshots for one-operation replay", async (t) => {
@@ -1479,7 +1295,6 @@ test("rejected archive lets running grade finish once; completed archive/restore
   assert.equal((await execution).state, "complete");
   const complete = await f.service.readSession(f.alice, running.sessionId);
   assert.ok(complete.answers.every((a) => a.grade));
-  assert.equal((await f.service.readMastery(f.alice, selection))[0].streak, 1);
   await rejects(f.service.archive(f.alice, attempt), "REVISION_CONFLICT", 409);
   const archiveInput = mutation(complete),
     archived = await f.service.archive(f.alice, archiveInput);

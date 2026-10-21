@@ -35,8 +35,8 @@ test("saved practice uses one centering offset with complete Tailwind CSS before
     import {SavedPracticeDialog} from './app/learning/SavedPracticeDialog';
     import {learningArchiveBlockedMessage} from './lib/learning/domain';
     import './app/learning/learning-records.css';
-    const entry={sessionId:'synthetic',state:'active',summary:{materialTitle:'Synthetic saved practice title',answeredQuestions:1,totalQuestions:1},mode:'mastery'};
-    const session={state:'active',mode:'mastery',source:{questions:[{questionId:'Q1',prompt:'Synthetic question'}]},answers:[{answerId:'A1',questionId:'Q1',text:'Long saved synthetic answer. '.repeat(500),grade:null}],job:null};
+    const entry={sessionId:'synthetic',state:'active',summary:{materialTitle:'Synthetic saved practice title',answeredQuestions:1,totalQuestions:1},mode:'recall'};
+    const session={state:'active',mode:'recall',source:{questions:[{questionId:'Q1',prompt:'Synthetic question'}]},answers:[{answerId:'A1',questionId:'Q1',text:'Long saved synthetic answer. '.repeat(500),grade:null}],job:null};
     const noop=()=>{};
     function App(){const[open,setOpen]=useState(false),[loaded,setLoaded]=useState(false),[job,setJob]=useState(null),[error,setError]=useState(''),entryButton=useRef(null);window.finishLoading=()=>setLoaded(true);window.setGradeJob=setJob;window.rejectArchive=()=>setError(learningArchiveBlockedMessage);window.refreshes??=0;return <><button ref={entryButton} onClick={()=>{setLoaded(false);setOpen(true)}}>Open saved practice</button>{open&&<SavedPracticeDialog entry={entry} session={loaded?{...session,job}:null} busy={!loaded} writing={false} pending={false} error={error} recovery={null} entryButton={entryButton} onClose={()=>setOpen(false)} onContinue={noop} onDelete={()=>{throw Error('Deletion must not run')}} onRestore={noop} onRetry={()=>{window.refreshes++;setJob(null);setError('')}}/>}</>}
     createRoot(document.getElementById('root')).render(<App/>);`,

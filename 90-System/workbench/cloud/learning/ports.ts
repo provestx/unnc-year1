@@ -9,7 +9,6 @@ import type {
   ValidatedGrade,
   GuidedContext,
   LearningSession,
-  Mastery,
 } from "../../lib/learning/domain";
 
 export type LearningIdentityPort = Pick<AccessIdentityPort, "revalidate">;
@@ -77,7 +76,6 @@ export type LearningDependencies = {
     followupCandidates?(ownerId: string): Promise<
       readonly {
         session: LearningSession;
-        mastery: Mastery;
         answerId: string;
       }[]
     >;

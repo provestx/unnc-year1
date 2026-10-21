@@ -177,7 +177,7 @@ const server = http.createServer(async (request, response) => {
   if (!current) {
     current = fresh();
     if (scenario === "mastery-busy") {
-      current.mode = "mastery";
+      current.mode = "recall";
       delete current.guided;
     }
     states.set(scenario, current);
@@ -419,7 +419,7 @@ try {
   const releaseHistory = hold("history");
   releaseOpen();
   await mastery
-    .getByRole("region", { name: "掌握检测作答页", exact: true })
+    .getByRole("region", { name: "回忆练习作答页", exact: true })
     .waitFor();
   assert.equal(await saving.isVisible(), false);
   assert.equal(
@@ -516,7 +516,7 @@ try {
     assert.deepEqual(await page.evaluate(() => window.events), [
       ["task", "morning"],
       ["tasks"],
-      ["practice", "mastery"],
+      ["practice", "recall"],
       ["practice", "drill"],
     ]);
     await page.keyboard.press("Tab");

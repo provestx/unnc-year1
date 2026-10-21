@@ -405,15 +405,6 @@ async function dispatch(
       throw new Stage2BoundaryError("INVALID_INPUT");
     const input = { ...(raw as Record<string, unknown>) };
     delete input.contractVersion;
-    if (path.endsWith("/mastery")) {
-      const parsedInput = parsed(
-        z.object({ source: z.unknown() }).strict(),
-        input,
-      );
-      return learningJson({
-        mastery: await learning.readMastery(principal, parsedInput.source),
-      });
-    }
     let receipt;
     if (path.endsWith("/open")) receipt = await learning.open(principal, input);
     else if (path.endsWith("/answer"))

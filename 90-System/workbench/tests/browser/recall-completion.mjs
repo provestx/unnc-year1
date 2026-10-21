@@ -69,8 +69,8 @@ function Harness(){
  const [practiceRequestId,setPracticeRequestId]=useState(0);
  const {location:route,navigate,backFromReport}=useWorkbenchLocation(()=>false);
  return <ViewReadCacheProvider scope='synthetic'><button onClick={()=>navigate({view:'practice',mode:'drill'})}>切换精细追问</button><div hidden={route.view==='report'}><PrivateLearningPanel principal={${JSON.stringify(principal)}} csrfToken='${"c".repeat(64)}' mode='synthetic' presentation='practice' materialVersionId='${material}' practiceSessionId={route.psid||undefined}
- onSessionOpen={value=>navigate({view:'practice',mode:'mastery',psid:value})}
- practiceRequestId={practiceRequestId} suspended={route.view==='report'} onViewReport={(id,op)=>navigate({view:'report',rroute:id,rop:op||''})} onSessionClose={()=>navigate({psid:''})}/></div>{route.view==='report'&&<GradingReportPage principal={${JSON.stringify(principal)}} csrfToken='synthetic' sessionId={route.rroute} operationId={route.rop||undefined} onBack={backFromReport} onResume={()=>{setPracticeRequestId(n=>n+1);navigate({view:'practice',mode:'mastery',psid:route.rroute});}}/>}</ViewReadCacheProvider>;
+ onSessionOpen={value=>navigate({view:'practice',mode:'recall',psid:value})}
+ practiceRequestId={practiceRequestId} suspended={route.view==='report'} onViewReport={(id,op)=>navigate({view:'report',rroute:id,rop:op||''})} onSessionClose={()=>navigate({psid:''})}/></div>{route.view==='report'&&<GradingReportPage principal={${JSON.stringify(principal)}} csrfToken='synthetic' sessionId={route.rroute} operationId={route.rop||undefined} onBack={backFromReport} onResume={()=>{setPracticeRequestId(n=>n+1);navigate({view:'practice',mode:'recall',psid:route.rroute});}}/>}</ViewReadCacheProvider>;
 }
 createRoot(document.getElementById('root')).render(<Harness/>);`,
 );
@@ -184,7 +184,10 @@ const server = http.createServer(async (request, response) => {
     }
     return json({ session });
   }
-  if (url.pathname.endsWith("/mastery")) return json({ mastery: [null, null] });
+  assert.ok(
+    !url.pathname.endsWith("/mastery"),
+    "retired metric API must never be requested",
+  );
   const chunks = [];
   for await (const chunk of request) chunks.push(chunk);
   const body = JSON.parse(Buffer.concat(chunks).toString());
@@ -200,7 +203,7 @@ const server = http.createServer(async (request, response) => {
       sessionId: randomUUID(),
       revision: randomUUID(),
       source: { selection, questions, fingerprint: "b".repeat(64) },
-      mode: "mastery",
+      mode: "recall",
       answers: [],
       job: null,
       state: "active",
@@ -310,7 +313,7 @@ try {
   await page.getByText("暂无练习记录。", { exact: true }).waitFor();
   await page.getByRole("button", { name: "开始个人练习", exact: true }).click();
   const focused = page.getByRole("region", {
-    name: "掌握检测作答页",
+    name: "回忆练习作答页",
     exact: true,
   });
   await focused.waitFor();
@@ -336,7 +339,7 @@ try {
     .waitFor();
   await page.waitForFunction(() =>
     document
-      .querySelector('.mastery-answer-page header p[role="status"]')
+      .querySelector('.recall-answer-page header p[role="status"]')
       ?.textContent.includes("作答已自动保存"),
   );
   assert.equal(gradeCalls, 0);
@@ -361,7 +364,7 @@ try {
   assert.ok(await grade.isDisabled());
   await page.waitForFunction(() =>
     document
-      .querySelector('.mastery-answer-page header p[role="status"]')
+      .querySelector('.recall-answer-page header p[role="status"]')
       ?.textContent.includes("作答已自动保存"),
   );
   loseNextSaveReply = true;
@@ -373,7 +376,7 @@ try {
     .click();
   await page.waitForFunction(
     () =>
-      !document.querySelector(".mastery-answer-page footer button")?.disabled,
+      !document.querySelector(".recall-answer-page footer button")?.disabled,
   );
   assert.equal(gradeCalls, 0);
   assert.equal(seenSaves.at(-1).operationId, seenSaves.at(-2).operationId);
@@ -384,7 +387,7 @@ try {
   assert.ok(await grade.isDisabled());
   await page.waitForFunction(() =>
     document
-      .querySelector('.mastery-answer-page header p[role="status"]')
+      .querySelector('.recall-answer-page header p[role="status"]')
       ?.textContent.includes("作答已自动保存"),
   );
   await page.reload();
@@ -421,7 +424,7 @@ try {
   await page.getByRole("button", { name: "重试自动保存", exact: true }).click();
   await page.waitForFunction(
     () =>
-      !document.querySelector(".mastery-answer-page footer button")?.disabled,
+      !document.querySelector(".recall-answer-page footer button")?.disabled,
   );
   assert.equal(
     await page.evaluate(
@@ -474,7 +477,7 @@ try {
     .waitFor();
   assert.equal(gradeCalls, 1);
   await page.getByRole("button", { name: "返回", exact: true }).click();
-  await page.waitForURL((url) => url.pathname === "/practice/mastery");
+  await page.waitForURL((url) => url.pathname === "/practice/recall");
   await page.getByRole("button", { name: "AI 批改中…", exact: true }).waitFor();
   assert.equal(gradeCalls, 1);
   await page.goForward();
@@ -529,7 +532,7 @@ try {
   await page
     .getByRole("button", { name: "返回作答页核对后重试", exact: true })
     .click();
-  await page.waitForURL((url) => url.pathname === "/practice/mastery");
+  await page.waitForURL((url) => url.pathname === "/practice/recall");
   await page
     .getByRole("button", { name: "开始 AI 批改", exact: true })
     .waitFor();

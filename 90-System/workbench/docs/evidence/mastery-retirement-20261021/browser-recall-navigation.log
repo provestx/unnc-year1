@@ -1,0 +1,1 @@
+PASS 20 questions stay mounted; accessible number/first-incomplete navigation focuses headings without opening editors; 320/390/1280px touch targets/layout; no navigation requests; filled versus saved, whitespace, reload/resume and AI gating; saved report entry remains visible while edits preserve prior feedback; synthetic only.

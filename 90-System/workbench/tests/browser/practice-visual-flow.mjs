@@ -185,7 +185,7 @@ async function open(width, username, reducedMotion = "no-preference") {
     (response) =>
       new URL(response.url()).pathname === "/api/local/v2/learning/history",
   );
-  await page.goto(fixture.url + "/practice/mastery");
+  await page.goto(fixture.url + "/practice/recall");
   await page.locator(".page-heading").waitFor();
   assert.equal((await history).status(), 200);
   await page
@@ -203,7 +203,7 @@ async function prepareSource(view, source) {
   await view.answer.waitFor();
 }
 async function openLearning(page, source) {
-  await page.goto(fixture.url + "/practice/mastery");
+  await page.goto(fixture.url + "/practice/recall");
   await page
     .getByRole("combobox", { name: "练习课件", exact: true })
     .selectOption(source.materialVersionId);
@@ -569,7 +569,7 @@ try {
             await view.page.goBack();
             await view.page.waitForFunction(
               () =>
-                location.pathname === "/practice/mastery" &&
+                location.pathname === "/practice/recall" &&
                 document
                   .querySelector(".workbench-page")
                   ?.getAttribute("data-page")
@@ -628,7 +628,7 @@ try {
             await name.fill("");
           },
         );
-        await nav(view.page, "回忆练习", "/practice/mastery");
+        await nav(view.page, "回忆练习", "/practice/recall");
         assert.equal(await uploadDialog(view.page).isVisible(), false);
         assert.equal(
           await view.page.locator('input[type="file"]').isVisible(),
@@ -694,7 +694,7 @@ try {
             await close.click();
             await assertClosedFocus(view.page);
           }
-          await nav(view.page, "回忆练习", "/practice/mastery");
+          await nav(view.page, "回忆练习", "/practice/recall");
         }
       },
     );
@@ -726,7 +726,7 @@ try {
           );
           await assertDialogDraft(view, "synthetic-dialog-draft.pdf");
         }
-        await nav(view.page, "回忆练习", "/practice/mastery");
+        await nav(view.page, "回忆练习", "/practice/recall");
       },
     );
     await check(
@@ -764,7 +764,7 @@ try {
       );
       await reduced.page.keyboard.press("Escape");
       await courseDialog.waitFor({ state: "hidden" });
-      await nav(reduced.page, "回忆练习", "/practice/mastery");
+      await nav(reduced.page, "回忆练习", "/practice/recall");
       assert.deepEqual(
         await reduced.page.evaluate(() => ({
           transitions: window.__practiceTransitions,

@@ -40,7 +40,7 @@ async function key(q: Question) {
 export function canGenerate(q: Question) {
   return (
     q.active &&
-    ["未掌握", "模糊"].includes(q.mastery) &&
+    ["部分正确", "错误"].includes(q.drillEvidence?.verdict || "") &&
     !!q.revisedQuestion &&
     !!q.drillEvidence &&
     ["部分正确", "错误"].includes(q.drillEvidence.verdict)
@@ -77,7 +77,7 @@ export async function generateFollowups(
   revision: () => Promise<string>,
 ) {
   if (!canGenerate(q))
-    throw new Error("没有与最近判定对应的追问依据，请先做掌握检测");
+    throw new Error("没有与最近判定对应的追问依据，请先做回忆练习");
   if (validSubquestions(q.drillQuestions))
     return { nextQuestions: q.drillQuestions };
   await runSiteWrite(env.DB, env.DB.prepare(SCHEMA));
@@ -141,7 +141,7 @@ export async function generateFollowups(
       parseStrictModelJson(modelResponseContent(body, graderModel(env))),
     );
     if (!result.success || !validSubquestions(result.data.questions))
-      throw new Error("无法可靠生成小问，请先做掌握检测或重试");
+      throw new Error("无法可靠生成小问，请先做回忆练习或重试");
     const questions = result.data.questions.map((s) => s.trim());
     await runSiteWrite(
       env.DB,

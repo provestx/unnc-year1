@@ -38,14 +38,8 @@ const {
   writeDeviceResult,
   removeDeviceResult,
 } = await import(pathToFileURL(path.join(temp, "client.mjs")));
-async function operationFactory(file, component, names, old = false) {
-  const source = fs.readFileSync(
-    path.join(
-      app,
-      old ? "tests/fixtures/learning-refresh-before-a761.tsx" : file,
-    ),
-    "utf8",
-  );
+async function operationFactory(file, component, names) {
+  const source = fs.readFileSync(path.join(app, file), "utf8");
   const tree = ts.createSourceFile(
     file,
     source,
@@ -117,12 +111,6 @@ const initialCode = await transform(
 const initialFactory = new Function(
   "context",
   `with(context){${initialCode.code};return effect;}`,
-);
-const beforeFactory = await operationFactory(
-  "app/learning/PrivateLearningPanel.tsx",
-  "BoundPrivateLearningPanel",
-  privateNames,
-  true,
 );
 const followupFactory = await operationFactory(
   "app/learning/NativeFollowupPanel.tsx",
@@ -206,7 +194,7 @@ function fixture(factory = privateFactory, drill = false) {
     answers: [],
     job: null,
     state: "active",
-    mode: drill ? "drill" : "mastery",
+    mode: drill ? "drill" : "recall",
     ...(drill
       ? {
           guided: {
@@ -249,7 +237,6 @@ function fixture(factory = privateFactory, drill = false) {
       return { sessionId: current.sessionId, revision: current.revision };
     },
     session: () => gate("session", current),
-    mastery: () => gate("mastery", [{ questionId: current.revision }]),
     history: () =>
       gate("history", [{ sessionId: ids.session, revision: current.revision }]),
     followups: () => gate("followups", [{ questionId: current.revision }]),
@@ -259,7 +246,6 @@ function fixture(factory = privateFactory, drill = false) {
     client,
     queue: new LearningMutationQueue(client),
     historyRead: 0,
-    masteryRead: 0,
     read: 0,
     mode: "approved_live",
   };
@@ -292,7 +278,6 @@ function fixture(factory = privateFactory, drill = false) {
     questionId: "SYN-Q1",
     draft: drill ? "synthetic followup answer" : "",
     history: [],
-    mastery: [],
     candidates: [],
     busy: false,
     writing: false,
@@ -300,7 +285,6 @@ function fixture(factory = privateFactory, drill = false) {
     conflict: false,
     error: "",
     historyError: "",
-    masteryError: "",
     refreshError: "",
     notice: "",
     loaded: false,
@@ -317,7 +301,6 @@ function fixture(factory = privateFactory, drill = false) {
     "Draft",
     "QuestionId",
     "History",
-    "Mastery",
     "Candidates",
     "Busy",
     "Writing",
@@ -325,7 +308,6 @@ function fixture(factory = privateFactory, drill = false) {
     "Conflict",
     "Error",
     "HistoryError",
-    "MasteryError",
     "RefreshError",
     "Notice",
     "Loaded",
@@ -373,22 +355,7 @@ async function releaseReadback(f) {
   await tick();
 }
 
-test("before/after: same mutation + required readback, unlock moves before auxiliary reads", async () => {
-  const before = fixture(beforeFactory);
-  const old = before.operations.mutate("answer", before.input());
-  await releaseReadback(before);
-  assert.equal(before.context.busy, true);
-  assert.deepEqual(
-    before.calls.map((item) => item.kind),
-    ["POST answer", "session", "mastery"],
-  );
-  before.call("mastery").resolve();
-  await tick();
-  assert.equal(before.context.busy, true);
-  before.call("history").resolve();
-  await old;
-  assert.equal(before.context.busy, false);
-
+test("mutation confirms readback and unlocks before background history", async () => {
   const after = fixture();
   const updated = after.operations.mutate("answer", after.input());
   await releaseReadback(after);
@@ -398,19 +365,16 @@ test("before/after: same mutation + required readback, unlock moves before auxil
   assert.equal(after.scope.queue.hasPending, false);
   assert.deepEqual(
     after.calls.map((item) => item.kind),
-    ["POST answer", "session", "mastery", "history"],
+    ["POST answer", "session", "history"],
   );
   after.context.answer = "fresh unsaved draft after confirmation";
   after.call("history").resolve();
-  after.call("mastery").resolve();
   await tick();
   assert.equal(after.context.answer, "fresh unsaved draft after confirmation");
-  assert.equal(after.calls.length, before.calls.length);
 });
-test("practice answer readback hides mastery and its background history cannot discard a fresh draft", async () => {
+test("practice answer readback and background history cannot discard a fresh draft", async () => {
   const f = fixture();
   f.context.presentation = "practice";
-  f.context.mastery = [{ questionId: "old mastery must stay hidden" }];
   const pending = f.operations.mutate("answer", f.input());
   await releaseReadback(f);
   await pending;
@@ -420,8 +384,6 @@ test("practice answer readback hides mastery and its background history cannot d
     f.calls.map((item) => item.kind),
     ["POST answer", "session", "history"],
   );
-  assert.deepEqual(f.context.mastery, []);
-  assert.equal(f.context.masteryError, "");
   f.context.answer = "fresh practice draft";
   f.call("history").reject(new Error("synthetic read unavailable"));
   await tick();
@@ -466,26 +428,22 @@ test("confirmed autosave retains trusted material summary and updates counts wit
   assert.equal(f.context.history[0].revision, f.context.session.revision);
 });
 
-test("late old mastery/history cannot replace newer mutation state or errors", async () => {
+test("late old history cannot replace newer mutation state or errors", async () => {
   const f = fixture();
   const first = f.operations.mutate("answer", f.input());
   await releaseReadback(f);
   await first;
   f.context.answer = "second draft";
   const second = f.operations.mutate("answer", f.input());
-  f.call("mastery").resolve();
   f.call("history").reject(new Error("late old read"));
   await tick();
-  assert.deepEqual(f.context.mastery, []);
   assert.equal(f.context.historyError, "");
   f.call("POST answer", 1).resolve();
   await tick();
   f.call("session", 1).resolve();
   await second;
-  f.call("mastery", 1).resolve();
   f.call("history", 1).resolve();
   await tick();
-  assert.equal(f.context.mastery[0].questionId, f.context.session.revision);
   assert.equal(f.context.history[0].revision, f.context.session.revision);
 });
 test("background failure is informational and cannot discard an independently edited draft", async () => {
@@ -494,7 +452,6 @@ test("background failure is informational and cannot discard an independently ed
   await releaseReadback(f);
   await pending;
   f.context.answer = "keep this new draft";
-  f.call("mastery").reject(new Error("synthetic read unavailable"));
   f.call("history").reject(new Error("synthetic read unavailable"));
   await tick();
   assert.equal(f.context.busy, false);
@@ -502,7 +459,6 @@ test("background failure is informational and cannot discard an independently ed
   assert.equal(f.context.answer, "keep this new draft");
   assert.equal(f.context.error, "");
   assert.match(f.context.historyError, /已保存并核对/);
-  assert.match(f.context.masteryError, /暂未读取完成/);
 });
 test("scope replacement and abort suppress old auxiliary callbacks", async () => {
   const f = fixture();
@@ -512,11 +468,8 @@ test("scope replacement and abort suppress old auxiliary callbacks", async () =>
   f.scope.controller.abort();
   f.context.scopeRef.current = null;
   f.context.history = [{ sessionId: "new identity only" }];
-  f.context.mastery = [{ questionId: "new identity only" }];
-  f.call("mastery").resolve();
   f.call("history").reject(new Error("old account"));
   await tick();
-  assert.equal(f.context.mastery[0].questionId, "new identity only");
   assert.equal(f.context.history[0].sessionId, "new identity only");
   assert.equal(f.context.historyError, "");
 });

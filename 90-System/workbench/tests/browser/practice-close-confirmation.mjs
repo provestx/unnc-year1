@@ -100,7 +100,7 @@ async function check(name, run) {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              ...(mode ? { mode: "mastery" } : {}),
+              ...(mode ? { mode: "recall" } : {}),
               label,
               items: [
                 { id: question.id, answer: savedAnswer, state: "pending" },
@@ -183,7 +183,7 @@ async function check(name, run) {
   }
 }
 const practice = (page) =>
-  page.getByRole("link", { name: "掌握检测", exact: true }).first().click();
+  page.getByRole("link", { name: "回忆练习", exact: true }).first().click();
 try {
   await check(
     "legacy 未存答案关闭仅一次确认；取消保留，接受返回原模式",
@@ -225,7 +225,7 @@ try {
       assert.equal(await close().count(), 0);
       assert.equal(await answer().count(), 0);
       await page
-        .getByRole("button", { name: "开始掌握检测", exact: true })
+        .getByRole("button", { name: "开始回忆练习", exact: true })
         .waitFor();
       assert.equal(reads.length, beforeReads);
     },
@@ -278,7 +278,7 @@ try {
         .waitFor();
     },
   );
-  for (const mode of ["mastery", "drill"]) {
+  for (const mode of ["recall", "drill"]) {
     await check(
       `${mode} 与 legacy 双脏槽替换合并一次确认，取消无 GET 且保留两槽答案`,
       async ({

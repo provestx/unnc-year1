@@ -61,3 +61,6 @@ const session = await learning.readSession(principal!, saved.sessionId);
 最终源 commit `d485f8fd7c3ad1e954d29a3abfcaee2dc646f302` 的干净工作树重新执行上述集合，145/145、tsc noEmit、定向 ESLint、Prettier 均 exit 0；测试前后工作树干净。精确依赖锁在隔离 /tmp 安装（npm ci --ignore-scripts），无依赖/全局配置改动。[命令、日志与源文件 SHA-256 证据](evidence/stage3-private-learning.json) 绑定该源 commit；后续证据文档 commit 不改源码/测试。未运行全库、build 或浏览器集合。
 
 未测/未接：公共学习 DTO/能力/路由和 CSRF、浏览器 UI、生产 D1 真实会话/资格 SQL guard、统一预算的学习资源与可信计价结算桥、真实材料上下文/语义批改、外发同意与 live transport、旧主人映射与管理员 BodyTarget。无生产数据/权限写入、真实模型请求、迁移执行、部署、main 合并或新付费资源。此模块不代表线上所有注册用户已经启用。
+
+
+> 2026-10-21 退役候选说明：本文保留原实现／验收历史。旧掌握度接口、投影和展示已在隔离候选移除，作答页及当前测试改用 Recall 名称；当前行为以 [掌握度退役说明](mastery-retirement-20261021.md) 为准。本文旧通过结果不作为本候选验证结果，未宣称线上已退役。

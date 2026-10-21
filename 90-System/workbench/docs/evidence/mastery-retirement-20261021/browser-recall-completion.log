@@ -1,0 +1,1 @@
+PASS: focused all-question page; autosave; reload/resume; whitespace and clearing block grading; read failure is distinct from empty/loading; failed readback blocks grade; lost save reply reuses operation; accepted grade immediately navigates; GET-only polling, refresh/back and controlled failures; reduced motion; mobile layout; no real AI.

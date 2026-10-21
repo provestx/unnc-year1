@@ -106,13 +106,13 @@ fs.writeFileSync(
   `
 import {createRoot} from 'react-dom/client';
 import {GradingReportPage} from ${JSON.stringify(path.join(app, "app/learning/GradingReportPage.tsx"))};
-import {MasteryAnswerPage} from ${JSON.stringify(path.join(app, "app/learning/MasteryAnswerPage.tsx"))};
+import {RecallAnswerPage} from ${JSON.stringify(path.join(app, "app/learning/RecallAnswerPage.tsx"))};
 import {PrivateLearningPanel} from ${JSON.stringify(path.join(app, "app/learning/PrivateLearningPanel.tsx"))};
 import {ViewReadCacheProvider} from ${JSON.stringify(path.join(app, "hooks/use-retained-state.tsx"))};
 import {useWorkbenchLocation} from ${JSON.stringify(path.join(app, "hooks/use-workbench-location.ts"))};
 const principal=${JSON.stringify(principal)}, session=${JSON.stringify(session)};
 function App(){const {location:route,navigate,backFromReport}=useWorkbenchLocation(()=>false);const open=id=>navigate({view:'report',rroute:id});return <ViewReadCacheProvider scope='synthetic'>
-<div hidden={route.view==='report'}><button onClick={()=>navigate({view:'history'})}>显示历史</button><MasteryAnswerPage session={session} locked={false} pending={false} conflict={false} grading={false} gradeable={false} aiEnabled={false} messages={null} onSave={async()=>undefined} onGrade={()=>{}} onRefresh={()=>{}} onBack={()=>{}} onDraftChange={()=>{}} onViewReport={()=>open(session.sessionId)}/></div>
+<div hidden={route.view==='report'}><button onClick={()=>navigate({view:'history'})}>显示历史</button><RecallAnswerPage session={session} locked={false} pending={false} conflict={false} grading={false} gradeable={false} aiEnabled={false} messages={null} onSave={async()=>undefined} onGrade={()=>{}} onRefresh={()=>{}} onBack={()=>{}} onDraftChange={()=>{}} onViewReport={()=>open(session.sessionId)}/></div>
 {route.view==='history'&&<PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='disabled' presentation='history' onViewReport={open}/>}
 {route.view==='report'&&<div hidden><PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='disabled' presentation='practice' practiceSessionId={session.sessionId} suspended/></div>}
 {route.view==='report'&&<GradingReportPage key={route.rroute} principal={principal} csrfToken='synthetic' sessionId={route.rroute} onBack={backFromReport}/>}</ViewReadCacheProvider>}
@@ -250,7 +250,7 @@ try {
     page.setDefaultTimeout(10000);
     page.setDefaultNavigationTimeout(10000);
     page.on("pageerror", (error) => errors.push(error.message));
-    await page.goto(origin + "/practice/mastery");
+    await page.goto(origin + "/practice/recall");
     await page
       .getByRole("link", { name: "查看批改报告", exact: true })
       .waitFor();
@@ -334,7 +334,7 @@ try {
       fullPage: true,
     });
     await page.getByRole("button", { name: "返回", exact: true }).click();
-    await page.waitForURL(origin + "/practice/mastery");
+    await page.waitForURL(origin + "/practice/recall");
     gate = new Promise((resolve) => (release = resolve));
     await page.getByRole("link", { name: "查看批改报告", exact: true }).click();
     await page
@@ -358,7 +358,7 @@ try {
       .waitFor();
     assert.equal(new URL(page.url()).pathname, reportPath);
     await page.getByRole("button", { name: "返回", exact: true }).click();
-    await page.waitForURL(origin + "/practice/mastery");
+    await page.waitForURL(origin + "/practice/recall");
     await page.getByRole("button", { name: "显示历史", exact: true }).click();
     await page.waitForURL(origin + "/history");
     const start = reads();

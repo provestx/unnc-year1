@@ -196,8 +196,6 @@ test("D1: reviewed open preserves signed admin legacy save/grading and charges o
   assert.equal(result.body.items.length, 1);
   assert.equal(result.body.items[0].answer, "Synthetic admin answer");
   assert.equal(result.body.items[0].verdict, "正确");
-  assert.equal(result.body.items[0].mastery, "掌握");
-  assert.equal(result.body.items[0].streak, 1);
   assert.equal(sends, 1);
   const stored = await f.DB.prepare(
     "SELECT s.owner,r.status,r.result FROM cloud_sessions s JOIN cloud_reviews r ON r.session_id=s.id WHERE s.id=?",

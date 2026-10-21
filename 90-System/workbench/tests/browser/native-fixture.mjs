@@ -11,9 +11,12 @@ import { stage2SchemaPlan } from "../../scripts/stage2-schema-plan.mjs";
 import { stage3SchemaPlan } from "../../scripts/stage3-schema-plan.mjs";
 const version = "unnc-stage2-v1";
 const quote = (text) => "'" + text.replaceAll("'", "''") + "'";
-export async function startNativeFixture() {
+export async function startNativeFixture({
+  usernames = ["native_alice", "native_bob"],
+  ownerUsername,
+} = {}) {
   const users = Object.fromEntries(
-    ["native_alice", "native_bob"].map((username, i) => [
+    usernames.map((username, i) => [
       username,
       {
         id: `${i + 1}`.repeat(8) + `-1111-4111-8111-` + `${i + 1}`.repeat(12),
@@ -91,6 +94,14 @@ export async function startNativeFixture() {
           seed += `\nINSERT INTO user_files(user_id,path,content_base64,content_type) VALUES(${quote(user.id)},${quote(file.path)},${quote(bytes.toString("base64"))},${quote(file.name.endsWith(".pdf") ? "application/pdf" : "text/markdown;charset=utf-8")});`;
         }
       }
+      if (ownerUsername) {
+        const owner = users[ownerUsername];
+        assert.ok(
+          owner,
+          "Synthetic owner must be one of the seeded identities",
+        );
+        seed += `\nINSERT INTO platform_owner(singleton,user_id,revision) VALUES(1,${quote(owner.id)},'synthetic-owner-only');`;
+      }
       seed +=
         "\nINSERT INTO workbench_snapshot(id,payload) VALUES('stage2-budget:platform-ai-budget'," +
         quote(
@@ -162,7 +173,10 @@ export async function startNativeFixture() {
     assert.equal(authority.status(), 200);
     const principal = await authority.json();
     assert.equal(principal.accountId, user.id);
-    assert.equal(principal.role, "user");
+    assert.equal(
+      principal.role,
+      username === ownerUsername ? "platform_owner" : "user",
+    );
     assert.ok(principal.capabilities.includes("own:learning:write"));
     await page
       .locator("#workbench-session-validation")
@@ -278,7 +292,7 @@ export async function startNativeFixture() {
     };
   }
   async function openLearning(page, source, { start = true } = {}) {
-    await page.goto(worker.url + "/practice/mastery");
+    await page.goto(worker.url + "/practice/recall");
     await page
       .getByRole("combobox", { name: "练习课件", exact: true })
       .selectOption(source.materialVersionId);
@@ -300,7 +314,7 @@ export async function startNativeFixture() {
   return {
     ...worker,
     users,
-    files: users.native_alice.files,
+    files: Object.values(users)[0].files,
     markers: Object.fromEntries(
       Object.entries(users).map(([name, user]) => [name, user.marker]),
     ),

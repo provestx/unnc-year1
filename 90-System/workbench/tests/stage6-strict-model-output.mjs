@@ -783,8 +783,7 @@ test("grader: valid empty key_points and next_questions keep numbered stem fallb
   assert.equal(result.verdict, "部分正确");
   assert.equal(result.coreError, false);
   assert.equal(result.substantive, false);
-  assert.equal(result.mastery, "模糊");
-  assert.equal(result.next, "2026-10-16");
+  assert.equal(Object.hasOwn(result, "next"), false);
 });
 test("grader: empty questions with unnumbered stem remain valid", async () => {
   const value = gradeFixture();
@@ -802,63 +801,26 @@ for (const answer of ["不会", "   "]) {
     assert.equal(result.verdict, "错误");
     assert.equal(result.coreError, true);
     assert.equal(result.substantive, true);
-    assert.equal(result.mastery, "未掌握");
-    assert.equal(result.streak, 0);
-    assert.equal(result.next, "2026-10-14");
+    assert.equal(Object.hasOwn(result, "next"), false);
   });
 }
-for (const [
-  name,
-  verdict,
-  coreError,
-  substantive,
-  previousStreak,
-  mastery,
-  streak,
-  next,
-  expectedSubstantive,
-] of [
-  ["correct first", "正确", false, false, 0, "掌握", 1, "2026-10-20", false],
-  ["correct second", "正确", false, false, 1, "掌握", 2, "2026-10-27", false],
-  ["correct third", "正确", false, false, 2, "掌握", 3, "2026-11-12", false],
-  [
-    "ordinary partial",
-    "部分正确",
-    false,
-    false,
-    2,
-    "模糊",
-    0,
-    "2026-10-16",
-    false,
-  ],
-  ["core partial", "部分正确", true, false, 2, "未掌握", 0, "2026-10-14", true],
-  [
-    "substantive partial",
-    "部分正确",
-    false,
-    true,
-    2,
-    "模糊",
-    0,
-    "2026-10-16",
-    true,
-  ],
-  ["wrong", "错误", false, false, 2, "未掌握", 0, "2026-10-14", true],
+for (const [name, verdict, coreError, substantive, expectedSubstantive] of [
+  ["correct", "正确", false, false, false],
+  ["ordinary partial", "部分正确", false, false, false],
+  ["core partial", "部分正确", true, false, true],
+  ["substantive partial", "部分正确", false, true, true],
+  ["wrong", "错误", false, false, true],
 ]) {
-  test(`grader: retains ${name} schedule and substantive rule`, async () => {
+  test(`grader: ${name} retains the substantive rule without derived metrics`, async () => {
     const value = gradeFixture();
     Object.assign(value, { verdict, core_error: coreError, substantive });
-    const previous = { ...questionFixture(), streak: previousStreak };
     const result = await graderHarness(output(value)).run(
       itemFixture(),
-      previous,
+      questionFixture(),
     );
-    assert.equal(result.mastery, mastery);
-    assert.equal(result.streak, streak);
-    assert.equal(result.last, today);
-    assert.equal(result.next, next);
     assert.equal(result.substantive, expectedSubstantive);
+    for (const field of ["mastery", "streak", "last", "next"])
+      assert.equal(Object.hasOwn(result, field), false);
     if (verdict === "正确") assert.deepEqual(result.nextQuestions, []);
   });
 }

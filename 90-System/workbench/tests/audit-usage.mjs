@@ -315,7 +315,7 @@ test("compatible responses without usage still grade successfully with unknown o
       course: "CALC",
       week: "Week03",
       question: "synthetic",
-      answer: "不会",
+      answer: "synthetic independent answer",
       state: "answered",
     },
     undefined,
@@ -377,10 +377,8 @@ test("a partially correct answer with a core error always counts as a substantiv
   // Model flags disagree: core error but "not substantive".
   const core = await graded({ core_error: true, substantive: false });
   assert.equal(core.coreError, true);
-  assert.equal(core.mastery, "未掌握");
   assert.equal(core.substantive, true);
   // Ordinary gaps stay non-substantive and only drop to 模糊.
   const minor = await graded({ core_error: false, substantive: false });
-  assert.equal(minor.mastery, "模糊");
   assert.equal(minor.substantive, false);
 });

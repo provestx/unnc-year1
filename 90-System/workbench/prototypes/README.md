@@ -11,3 +11,6 @@
 此版本没有接入 D1／SQLite、真实历史查询、练习作答或批改。137 轮分页只验证交互，不能证明云端历史分页完成。正式实现需求见 `90-System/notes/gemini-handoff-practice-history-2026-10-10.md`。
 
 验证：Python Playwright 使用 `/usr/bin/chromium` 运行实际浏览器检查，覆盖完整翻页到第 137 轮、跨课程范围、课程内搜索隔离、周次／模式／状态筛选、单题回看、练习页最近 3 轮和草稿、Escape 关闭、390px 无横向溢出与页面 JavaScript 错误。截图放在应用被 Git 忽略的 `outputs/practice-history-preview/`。
+
+
+> 2026-10-21：此原型保留为历史设计示例，内含旧掌握检测模式，已退役，不作为当前网站能力或可用指标。当前候选说明见 [掌握度退役说明](../docs/mastery-retirement-20261021.md)。不以此原型重新接入旧模块。

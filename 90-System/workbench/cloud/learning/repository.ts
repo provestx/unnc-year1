@@ -1,3 +1,4 @@
+import { storedRecallModeSchema } from "../../lib/learning/legacy-mode";
 import { timeLearning } from "./timing";
 import { z } from "zod";
 import { sha256, uuid } from "../../lib/stage2-contracts";
@@ -11,7 +12,6 @@ import {
   type LearningRepository,
   type LearningHistorySnapshot,
   type LearningSession,
-  type Mastery,
   type Receipt,
   type SqlCheck,
 } from "../../lib/learning/domain";
@@ -32,7 +32,7 @@ const sessionSchema = z
     sessionId: uuid,
     revision: uuid,
     source: sourceSchema,
-    mode: z.enum(["mastery", "drill"]).optional(),
+    mode: storedRecallModeSchema.optional(),
     guided: guidedSchema.optional(),
     answers: z
       .array(
@@ -79,24 +79,6 @@ const sessionSchema = z
     retentionUntil: time.nullable(),
   })
   .strict();
-const masterySchema = z
-  .object({
-    ownerId: uuid,
-    key: z.string().min(1).max(400),
-    revision: uuid,
-    materialVersionId: uuid,
-    setId: uuid,
-    questionId: text,
-    mastery: z.enum(["未掌握", "模糊", "掌握"]),
-    streak: z.number().int().nonnegative(),
-    errors: z.number().int().nonnegative(),
-    last: time,
-    next: time,
-    nextPrompt: z.string().min(1).max(4000),
-    sessionId: uuid,
-    answerId: uuid,
-  })
-  .strict();
 const receiptSchema = z
   .object({
     status: z.literal("saved"),
@@ -110,9 +92,11 @@ const evidenceSchema = z
   .object({
     version: z.literal(1),
     session: sessionSchema,
-    mastery: z.array(masterySchema).max(20),
+    // The v1 immutable envelope historically included a retired projection.
+    mastery: z.unknown().optional(),
   })
-  .strict();
+  .strict()
+  .transform(({ version, session }) => ({ version, session }));
 type SessionRow = {
   owner_id: string;
   session_id: string;
@@ -120,13 +104,6 @@ type SessionRow = {
   state: string;
   created_at: string;
   updated_at: string;
-  payload: string;
-};
-type MasteryRow = {
-  owner_id: string;
-  mastery_key: string;
-  revision: string;
-  session_id: string;
   payload: string;
 };
 type OperationRow = {
@@ -142,7 +119,6 @@ type OperationRow = {
 type Evidence = {
   version: 1;
   session: LearningSession;
-  mastery: readonly Mastery[];
 };
 type StoredOperation = {
   row: OperationRow;
@@ -175,7 +151,10 @@ function owner(ownerId: string) {
   if (!uuid.safeParse(ownerId).success)
     throw new LearningError("FORBIDDEN", 403);
 }
-function parsed<T>(schema: z.ZodType<T>, payload: string): T {
+function parsed<T>(
+  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
+  payload: string,
+): T {
   try {
     const result = schema.safeParse(JSON.parse(payload));
     if (!result.success) throw unavailable();
@@ -214,19 +193,6 @@ function consistentSession(value: LearningSession) {
   )
     throw unavailable();
 }
-function consistentMastery(value: Mastery, session: LearningSession) {
-  if (
-    value.ownerId !== session.ownerId ||
-    value.sessionId !== session.sessionId ||
-    value.materialVersionId !== session.source.selection.materialVersionId ||
-    value.setId !== session.source.selection.setId ||
-    !session.answers.some(
-      (a) => a.answerId === value.answerId && a.questionId === value.questionId,
-    )
-  )
-    throw unavailable();
-}
-
 // Server-only adapter. SQL checks come from a trusted LearningCommitGuard,
 // never from HTTP input; a check may read/assert but may not mutate state.
 export class D1LearningRepository implements LearningRepository {
@@ -236,80 +202,45 @@ export class D1LearningRepository implements LearningRepository {
     const rows = await timeLearning("db_read", () =>
       this.db
         .prepare(
-          `SELECT s.owner_id,s.session_id,s.revision,s.state,s.created_at,s.updated_at,s.payload,
-      m.mastery_key,m.revision AS mastery_revision,m.payload AS mastery_payload,
-      json_extract(m.payload,'$.answerId') AS answerId
-      FROM private_learning_mastery m JOIN private_learning_sessions s ON s.owner_id=m.owner_id AND s.session_id=m.session_id
-      WHERE m.owner_id=? AND json_extract(m.payload,'$.mastery')!='掌握'
-      AND COALESCE(json_extract(s.payload,'$.mode'),'mastery')='mastery'
-      AND NOT EXISTS(SELECT 1 FROM private_learning_sessions done WHERE done.owner_id=m.owner_id
-        AND json_extract(done.payload,'$.mode')='drill' AND json_extract(done.payload,'$.guided.state')='passed'
-        AND json_extract(done.payload,'$.guided.basis.sessionId')=s.session_id
-        AND json_extract(done.payload,'$.guided.basis.answerId')=json_extract(m.payload,'$.answerId'))
-      ORDER BY s.updated_at DESC,s.session_id,m.mastery_key LIMIT 20`,
+          `
+      WITH graded AS (
+        SELECT s.owner_id,s.session_id,s.revision,s.state,s.created_at,s.updated_at,s.payload,
+          json_extract(a.value,'$.answerId') AS answerId,
+          json_extract(a.value,'$.grade.verdict') AS verdict,
+          ROW_NUMBER() OVER (
+            PARTITION BY json_extract(s.payload,'$.source.selection.materialVersionId'),
+              json_extract(s.payload,'$.source.selection.setId'),json_extract(a.value,'$.questionId')
+            -- Receipt order identifies the feedback event; archive/restore updates
+            -- session.updated_at but must not revive superseded feedback.
+            ORDER BY (SELECT MAX(o.rowid) FROM private_learning_operations o,
+              json_each(o.evidence,'$.session.answers') prior
+              WHERE o.owner_id=s.owner_id AND o.session_id=s.session_id AND o.route='grade.complete'
+                AND json_extract(prior.value,'$.answerId')=json_extract(a.value,'$.answerId')
+                AND json_extract(prior.value,'$.grade') IS NOT NULL) DESC,
+              json_extract(a.value,'$.savedAt') DESC,s.rowid DESC,CAST(a.key AS INTEGER) DESC
+          ) AS rank
+        FROM private_learning_sessions s, json_each(s.payload,'$.answers') a
+        WHERE s.owner_id=? AND COALESCE(json_extract(s.payload,'$.mode'),'recall')!='drill'
+          AND json_extract(a.value,'$.grade') IS NOT NULL
+      )
+      SELECT s.owner_id,s.session_id,s.revision,s.state,s.created_at,s.updated_at,s.payload,s.answerId
+      FROM graded s WHERE s.rank=1 AND s.verdict IN ('partial','incorrect')
+        AND NOT EXISTS (SELECT 1 FROM private_learning_sessions done WHERE done.owner_id=s.owner_id
+          AND json_extract(done.payload,'$.guided.state')='passed'
+          AND json_extract(done.payload,'$.guided.basis.sessionId')=s.session_id
+          AND json_extract(done.payload,'$.guided.basis.answerId')=s.answerId)
+      ORDER BY s.updated_at DESC,s.session_id,s.answerId LIMIT 20
+    `,
         )
         .bind(ownerId)
-        .all<
-          SessionRow & {
-            mastery_key: string;
-            mastery_revision: string;
-            mastery_payload: string;
-            answerId: string;
-          }
-        >(),
+        .all<SessionRow & { answerId: string }>(),
     );
     if (!rows.success) throw unavailable();
     return rows.results.map((row) => {
       if (row.owner_id !== ownerId || !uuid.safeParse(row.answerId).success)
         throw unavailable();
-      const session = this.decodeSession(row);
-      const mastery = this.decodeMastery({
-        owner_id: row.owner_id,
-        session_id: row.session_id,
-        mastery_key: row.mastery_key,
-        revision: row.mastery_revision,
-        payload: row.mastery_payload,
-      });
-      consistentMastery(mastery, session);
-      if (
-        mastery.answerId !== row.answerId ||
-        mastery.mastery === "掌握" ||
-        session.mode === "drill"
-      )
-        throw unavailable();
-      return { session, mastery, answerId: row.answerId };
+      return { session: this.decodeSession(row), answerId: row.answerId };
     });
-  }
-  async followupBases(ownerId: string) {
-    owner(ownerId);
-    const result = await timeLearning("db_read", () =>
-      this.db
-        .prepare(
-          `SELECT s.session_id AS sessionId,
-      json_extract(m.payload,'$.answerId') AS answerId
-      FROM private_learning_mastery m JOIN private_learning_sessions s
-      ON s.owner_id=m.owner_id AND s.session_id=m.session_id
-      WHERE m.owner_id=? AND json_extract(m.payload,'$.mastery')!='掌握'
-      AND COALESCE(json_extract(s.payload,'$.mode'),'mastery')='mastery'
-      AND NOT EXISTS(SELECT 1 FROM private_learning_sessions done WHERE done.owner_id=m.owner_id
-        AND json_extract(done.payload,'$.mode')='drill' AND json_extract(done.payload,'$.guided.state')='passed'
-        AND json_extract(done.payload,'$.guided.basis.sessionId')=s.session_id
-        AND json_extract(done.payload,'$.guided.basis.answerId')=json_extract(m.payload,'$.answerId'))
-      ORDER BY s.updated_at DESC,s.session_id,m.mastery_key LIMIT 20`,
-        )
-        .bind(ownerId)
-        .all<{ sessionId: string; answerId: string }>(),
-    );
-    if (
-      !result.success ||
-      result.results.some(
-        (basis) =>
-          !uuid.safeParse(basis.sessionId).success ||
-          !uuid.safeParse(basis.answerId).success,
-      )
-    )
-      throw unavailable();
-    return result.results;
   }
   async hasPassedFollowup(
     ownerId: string,
@@ -375,17 +306,6 @@ export class D1LearningRepository implements LearningRepository {
     )
       throw unavailable();
     consistentSession(value);
-    return value;
-  }
-  private decodeMastery(row: MasteryRow): Mastery {
-    const value = parsed(masterySchema, row.payload);
-    if (
-      value.ownerId !== row.owner_id ||
-      value.key !== row.mastery_key ||
-      value.revision !== row.revision ||
-      value.sessionId !== row.session_id
-    )
-      throw unavailable();
     return value;
   }
   async session(
@@ -494,62 +414,6 @@ export class D1LearningRepository implements LearningRepository {
       throw unavailable();
     }
   }
-  async mastery(ownerId: string, key: string): Promise<Mastery | null> {
-    owner(ownerId);
-    if (!z.string().min(1).max(400).safeParse(key).success)
-      throw new LearningError("INVALID_INPUT");
-    try {
-      const row = await timeLearning("db_read", () =>
-        this.db
-          .prepare(
-            "SELECT owner_id,mastery_key,revision,session_id,payload FROM private_learning_mastery WHERE owner_id=? AND mastery_key=?",
-          )
-          .bind(ownerId, key)
-          .first<MasteryRow>(),
-      );
-      return row ? this.decodeMastery(row) : null;
-    } catch {
-      throw unavailable();
-    }
-  }
-  async masteryBatch(
-    ownerId: string,
-    keys: readonly string[],
-  ): Promise<(Mastery | null)[]> {
-    owner(ownerId);
-    if (
-      keys.length > 20 ||
-      new Set(keys).size !== keys.length ||
-      keys.some((key) => !z.string().min(1).max(400).safeParse(key).success)
-    )
-      throw new LearningError("INVALID_INPUT");
-    if (!keys.length) return [];
-    try {
-      const result = await timeLearning("db_read", () =>
-        this.db
-          .prepare(
-            `SELECT owner_id,mastery_key,revision,session_id,payload FROM private_learning_mastery WHERE owner_id=? AND mastery_key IN (${keys.map(() => "?").join(",")})`,
-          )
-          .bind(ownerId, ...keys)
-          .all<MasteryRow>(),
-      );
-      if (!result.success) throw unavailable();
-      const values = new Map<string, Mastery>();
-      for (const row of result.results) {
-        const value = this.decodeMastery(row);
-        if (
-          value.ownerId !== ownerId ||
-          !keys.includes(value.key) ||
-          values.has(value.key)
-        )
-          throw unavailable();
-        values.set(value.key, value);
-      }
-      return keys.map((key) => values.get(key) ?? null);
-    } catch {
-      throw unavailable();
-    }
-  }
   private async storedOperation(
     ownerId: string,
     route: string,
@@ -577,15 +441,10 @@ export class D1LearningRepository implements LearningRepository {
         receipt.revision !== row.revision ||
         evidence.session.ownerId !== ownerId ||
         evidence.session.sessionId !== receipt.sessionId ||
-        evidence.session.revision !== receipt.revision ||
-        new Set(evidence.mastery.map((value) => value.key)).size !==
-          evidence.mastery.length
+        evidence.session.revision !== receipt.revision
       )
         throw unavailable();
       consistentSession(evidence.session);
-      evidence.mastery.forEach((value) =>
-        consistentMastery(value, evidence.session),
-      );
       return { row, receipt, evidence };
     } catch {
       throw unavailable();
@@ -618,45 +477,6 @@ export class D1LearningRepository implements LearningRepository {
       )
         throw unavailable();
     }
-    const currentMasteries = await this.masteryBatch(
-      row.owner_id,
-      evidence.mastery.map((value) => value.key),
-    );
-    for (const [index, value] of evidence.mastery.entries()) {
-      const currentMastery = currentMasteries[index];
-      if (!currentMastery) throw unavailable();
-      if (currentMastery.revision === value.revision) {
-        if (json(currentMastery) !== json(value)) throw unavailable();
-      } else {
-        if (exact) throw unavailable();
-        const proof = await timeLearning("db_read", () =>
-          this.db
-            .prepare(
-              "SELECT o.evidence FROM private_learning_operations o,json_each(o.evidence,'$.mastery') m WHERE o.owner_id=? AND o.session_id=? AND json_extract(m.value,'$.key')=? AND json_extract(m.value,'$.revision')=? LIMIT 1",
-            )
-            .bind(
-              row.owner_id,
-              currentMastery.sessionId,
-              currentMastery.key,
-              currentMastery.revision,
-            )
-            .first<{ evidence: string }>(),
-        );
-        const manifest = proof && parsed(evidenceSchema, proof.evidence);
-        const snapshot = manifest?.mastery.find(
-          (m) =>
-            m.key === currentMastery.key &&
-            m.revision === currentMastery.revision,
-        );
-        if (
-          !manifest ||
-          manifest.session.ownerId !== row.owner_id ||
-          !snapshot ||
-          json(snapshot) !== json(currentMastery)
-        )
-          throw unavailable();
-      }
-    }
     // Re-read the immutable receipt after reading the related projections.
     const confirmed = await this.storedOperation(
       row.owner_id,
@@ -688,47 +508,31 @@ export class D1LearningRepository implements LearningRepository {
   }
   private validate(plan: CommitPlan): CommitPlan {
     owner(plan.ownerId);
-    if (
-      plan.session?.ownerId !== plan.ownerId ||
-      plan.mastery?.some((m) => m.value?.ownerId !== plan.ownerId)
-    )
+    if (plan.session?.ownerId !== plan.ownerId)
       throw new LearningError("FORBIDDEN", 403);
     const session = sessionSchema.safeParse(plan.session);
-    const mastery = z
-      .array(
-        z
-          .object({ expectedRevision: text.nullable(), value: masterySchema })
-          .strict(),
-      )
-      .max(20)
-      .safeParse(plan.mastery);
     if (
       !session.success ||
-      !mastery.success ||
       !text.safeParse(plan.route).success ||
       !uuid.safeParse(plan.operationId).success ||
       !sha256.safeParse(plan.requestHash).success ||
       !text.nullable().safeParse(plan.expectedRevision).success ||
-      session.data.revision === plan.expectedRevision ||
-      mastery.data.some((m) => m.value.revision === m.expectedRevision) ||
-      new Set(mastery.data.map((m) => m.value.key)).size !== mastery.data.length
+      session.data.revision === plan.expectedRevision
     )
       throw new LearningError("INVALID_INPUT");
     if (
       plan.expectedRevision === null &&
-      (session.data.answers.length || session.data.job || mastery.data.length)
+      (session.data.answers.length || session.data.job)
     )
       throw new LearningError("INVALID_INPUT");
     try {
       consistentSession(session.data);
-      mastery.data.forEach((m) => consistentMastery(m.value, session.data));
     } catch {
       throw new LearningError("INVALID_INPUT");
     }
     return {
       ...plan,
       session: session.data,
-      mastery: mastery.data,
       checks: this.checks(plan.checks),
     };
   }
@@ -778,7 +582,6 @@ export class D1LearningRepository implements LearningRepository {
     const evidence: Evidence = {
       version: 1,
       session,
-      mastery: plan.mastery.map((m) => m.value),
     };
     const payload = json(session),
       receiptPayload = json(receipt),
@@ -816,38 +619,6 @@ export class D1LearningRepository implements LearningRepository {
         [plan.ownerId, session.sessionId, session.revision, payload],
       ),
     ];
-    for (const m of plan.mastery) {
-      const value = m.value,
-        payload = json(value);
-      statements.push(
-        m.expectedRevision === null
-          ? {
-              sql: "INSERT INTO private_learning_mastery(owner_id,mastery_key,revision,session_id,payload) VALUES(?,?,?,?,?) ON CONFLICT(owner_id,mastery_key) DO NOTHING",
-              bindings: [
-                plan.ownerId,
-                value.key,
-                value.revision,
-                value.sessionId,
-                payload,
-              ],
-            }
-          : {
-              sql: "UPDATE private_learning_mastery SET revision=?,session_id=?,payload=? WHERE owner_id=? AND mastery_key=? AND revision=?",
-              bindings: [
-                value.revision,
-                value.sessionId,
-                payload,
-                plan.ownerId,
-                value.key,
-                m.expectedRevision,
-              ],
-            },
-        checkpoint(
-          "changes()=1 AND EXISTS(SELECT 1 FROM private_learning_mastery WHERE owner_id=? AND mastery_key=? AND revision=? AND session_id=? AND payload=?)",
-          [plan.ownerId, value.key, value.revision, session.sessionId, payload],
-        ),
-      );
-    }
     statements.push(
       {
         sql: "INSERT INTO private_learning_operations(owner_id,route,operation_id,request_hash,session_id,revision,receipt,evidence) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(owner_id,route,operation_id) DO NOTHING",
@@ -899,15 +670,6 @@ export class D1LearningRepository implements LearningRepository {
         !(current === null && plan.expectedRevision === null)
       )
         throw new LearningError("REVISION_CONFLICT", 409);
-      const currentMasteries = await this.masteryBatch(
-        plan.ownerId,
-        plan.mastery.map((m) => m.value.key),
-      );
-      for (const [index, m] of plan.mastery.entries()) {
-        const current = currentMasteries[index];
-        if ((current?.revision ?? null) !== m.expectedRevision)
-          throw new LearningError("REVISION_CONFLICT", 409);
-      }
       throw unavailable();
     }
     try {
