@@ -724,7 +724,7 @@ test("all skipped/pending rounds have no-answer semantics and cannot wake import
   assert.equal(full.review.items[0].verdict, null);
   assert.equal(
     (await call("/api/local/sessions/import", { id: id(1) })).status,
-    409,
+    410,
   );
 });
 

@@ -1,0 +1,42 @@
+{
+  "base": "5a8b1541804ad77045ea3659dee42a51c83c316e",
+  "production_actions": false,
+  "typescript": "pass",
+  "build": "pass",
+  "lint": {
+    "errors": 0,
+    "warnings": 32
+  },
+  "changed_source_format": "pass",
+  "full_format": "pass (repository per-file configuration retained)",
+  "suites": {
+    "website_regressions": {
+      "pass": 75,
+      "fail": 0
+    },
+    "accounts_learning": {
+      "pass": 130,
+      "fail": 0
+    },
+    "upload_config_docs": {
+      "pass": 110,
+      "fail": 0
+    },
+    "final_runtime": {
+      "pass": 23,
+      "fail": 1,
+      "known_baseline_failure": "Worker maintenance uses the real signed legacy role verifier: 503 != 200; reproduced from git archive of pristine main"
+    }
+  },
+  "website_source_and_build_scan": {
+    "patterns": [
+      "api.notion.com",
+      "Notion-Version",
+      "NOTION_TOKEN",
+      "NOTION_TASK_SYNC_ENABLED",
+      "IMPORT_ROUTINE_TOKEN"
+    ],
+    "matches": 0
+  },
+  "log_normalization": "terminal control sequences and trailing whitespace only"
+}

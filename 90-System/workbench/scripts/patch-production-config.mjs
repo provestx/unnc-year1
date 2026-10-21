@@ -60,7 +60,8 @@ export function patchConfig({ approve1_0Bindings = false } = {}) {
       "缺少 data/cloud-settings.json 中的 domain 或 database_id，已停止，避免发布后丢失自定义域名或数据库绑定。",
     );
   config.routes = [{ pattern: settings.domain, custom_domain: true }];
-  // Deterministic 22:30 Beijing reconciliation, with 22:50/23:10 lease-contention retries; returns without API calls until the approved Notion connection is enabled.
+  // Existing schedules also drive current upload/background processing. Preserve
+  // them here; Notion task reconciliation has been retired.
   config.triggers = {
     ...config.triggers,
     crons: [

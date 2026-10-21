@@ -785,7 +785,7 @@ test("admin 回归：新练习归属 admin，旧 personal 练习可见；退役�
         body: { id: foreign },
       })
     ).status,
-    400,
+    410,
   );
   assert.equal(calls, 0);
 });
