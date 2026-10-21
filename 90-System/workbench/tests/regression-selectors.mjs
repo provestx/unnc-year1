@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { createRequire } from "node:module";
 import {
   selectNodeRegression,
   runNodeRegression,
@@ -221,9 +222,12 @@ test("1.1 CI keeps focused PR checks and complete manual integration builds with
   assert.match(workflow, /node scripts\/node-regression\.mjs/);
   assert.match(workflow, /REGRESSION_EVIDENCE_DIR: outputs\/regression/);
   assert.match(workflow, /workbench-build-\$\{\{ github\.sha \}\}/);
+  const fullBrowser = workflow
+    .split("  browser_regression:\n")[1]
+    .split("  regression:\n")[0];
   assert.ok(
-    workflow.indexOf("tar -czf outputs/workbench-build.tar.gz dist") <
-      workflow.indexOf("node scripts/prepare-retained-test-build.mjs"),
+    fullBrowser.indexOf("tar -czf outputs/workbench-build.tar.gz dist") <
+      fullBrowser.indexOf("node scripts/prepare-retained-test-build.mjs"),
   );
 });
 test("manual full candidate regression requires both jobs, retains file budgets and separates exact-source provenance artifacts", () => {
@@ -236,7 +240,15 @@ test("manual full candidate regression requires both jobs, retains file budgets 
     candidate,
     /  regression:\n    needs: \[node_regression, browser_regression\]\n    if: always\(\)/,
   );
-  assert.equal([...candidate.matchAll(/timeout-minutes: 30/g)].length, 2);
+  for (const name of [
+    "node_regression",
+    "browser_regression",
+    "retirement_checks",
+  ])
+    assert.match(
+      candidate.split("  " + name + ":\n")[1].split("    defaults:")[0],
+      /timeout-minutes: 30/,
+    );
   assert.match(
     candidate,
     /NODE_RESULT: \$\{\{ needs\.node_regression\.result \}\}/,
@@ -366,4 +378,117 @@ test("authorized targeted push validation names its limited scope and never runs
     /name: Save actual targeted results, logs, provenance and focus reports\n        if: always\(\)/,
   );
   assert.match(workflow, /90-System\/workbench\/outputs\/frontend-focus\//);
+});
+
+test("retirement CI routes only a proven test delta to one build and preserves full fallback and promotion guards", () => {
+  const workflow = readWorkflow("workbench-regression.yml");
+  const section = workflow
+    .split("  retirement_checks:\n")[1]
+    .split("  node_regression:\n")[0];
+  assert.match(section, /needs: retirement_scope/);
+  assert.match(section, /outputs.mode == 'targeted'/);
+  assert.equal([...section.matchAll(/run: npm run build/g)].length, 1);
+  assert.equal([...section.matchAll(/npm ci --workspaces=false/g)].length, 1);
+  for (const phase of ["scope", "node", "browser"])
+    assert.ok(
+      workflow.includes(
+        "node scripts/related-regression.mjs --retirement-" + phase,
+      ),
+    );
+  assert.doesNotMatch(
+    section,
+    /secrets\.|GH_TOKEN|workbench-build-\$|continue-on-error|pull_request_target|publish-cloud|versions deploy/,
+  );
+  for (const job of ["node_regression", "browser_regression"]) {
+    const header = workflow
+      .split("  " + job + ":\n")[1]
+      .split("    runs-on:")[0];
+    assert.match(header, /needs: retirement_scope/);
+    assert.match(header, /if: always\(\)/);
+    assert.match(header, /outputs.mode == 'full'/);
+    assert.match(header, /github.event_name == 'workflow_dispatch'/);
+  }
+  const before = execFileSync(
+    "git",
+    [
+      "show",
+      "eca81746276d856421c4053fc51d08f0301f2326:.github/workflows/workbench-regression.yml",
+    ],
+    { cwd: repo, encoding: "utf8" },
+  );
+  assert.equal(
+    workflow.split("  promotion_provenance:\n")[1],
+    before.split("  promotion_provenance:\n")[1],
+  );
+  assert.equal(
+    workflow.split("permissions:\n")[1].split("\nconcurrency:")[0],
+    before.split("permissions:\n")[1].split("\nconcurrency:")[0],
+  );
+  assert.match(
+    section,
+    /name: Save limited scope results and actual provenance\n        if: always\(\)/,
+  );
+});
+
+test("actual workflow conditions route focused, unknown, manual, main and ordinary PR events separately", () => {
+  const { load } = createRequire(import.meta.url)("js-yaml");
+  const workflow = load(readWorkflow("workbench-regression.yml"));
+  const evaluate = (job, github, mode) =>
+    new Function(
+      "github",
+      "needs",
+      "always",
+      "return (" + workflow.jobs[job].if + ");",
+    )(github, { retirement_scope: { outputs: { mode } } }, () => true);
+  for (const [event_name, ref, head_ref, mode, expected] of [
+    [
+      "pull_request",
+      "refs/pull/160/merge",
+      "codex/retirement-history-integration-20261021",
+      "targeted",
+      [true, true, false, false, false],
+    ],
+    [
+      "pull_request",
+      "refs/pull/160/merge",
+      "codex/retirement-history-integration-20261021",
+      "full",
+      [true, false, true, true, false],
+    ],
+    [
+      "workflow_dispatch",
+      "refs/heads/codex/1.1-integration",
+      "",
+      undefined,
+      [false, false, true, true, false],
+    ],
+    [
+      "push",
+      "refs/heads/main",
+      "",
+      undefined,
+      [false, false, false, false, true],
+    ],
+    [
+      "pull_request",
+      "refs/pull/161/merge",
+      "codex/unrelated",
+      undefined,
+      [false, false, false, false, false],
+    ],
+  ]) {
+    const github = { event_name, ref, head_ref };
+    assert.deepEqual(
+      [
+        "retirement_scope",
+        "retirement_checks",
+        "node_regression",
+        "browser_regression",
+        "promotion_provenance",
+      ].map((job) => evaluate(job, github, mode)),
+      expected,
+    );
+    if (head_ref === "codex/unrelated")
+      assert.equal(evaluate("feature_checks", github, mode), true);
+  }
 });

@@ -939,7 +939,7 @@ test("a later accepted close receipt survives Worker restart after its action wi
   await assert.rejects(instance.reconcile(false), /MAINTENANCE_CLOSED/);
 });
 for (const runtime of ["SQLite", "D1"]) {
-  test(`${runtime}: separate action approval opens exact epoch and scheduled durable-outbox processing consumes a real synthetic upload once`, async (t) => {
+  test(`${runtime}: separate action approval opens exact epoch; unconsented upload waits for its own foreground parse`, async (t) => {
     const f = await setup(t, runtime);
     f.api.registerReviewedProductionAssembly(f.env, f.options());
     const instance = await f.api.ensureReviewedProductionRuntime(f.env);
@@ -984,10 +984,49 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(upload.status, 200);
     const staged = await upload.json();
     assert.equal(staged.state, "staged");
-    // Production scheduling follows the accepted D1 state, even with the old
-    // development-only flag absent.
+    // Current production never scans a manual upload into execution. Only its
+    // authenticated owner can advance parsing without automatic consent.
     assert.equal(f.env.STAGE2_MAINTENANCE_ENABLED, undefined);
+    const beforeSchedule = await f.DB.prepare(
+      "SELECT state,payload FROM material_intakes WHERE intake_id=?",
+    )
+      .bind(staged.intakeId)
+      .first();
     await f.api.reconcileScheduledStage2(f.env);
+    await f.api.reconcileScheduledStage2(f.env, "* * * * *");
+    assert.deepEqual(
+      await f.DB.prepare(
+        "SELECT state,payload FROM material_intakes WHERE intake_id=?",
+      )
+        .bind(staged.intakeId)
+        .first(),
+      beforeSchedule,
+    );
+    const parsedResponse = await instance.request(
+      new Request(
+        "https://synthetic-assembly.invalid/api/local/v2/intake/draft",
+        {
+          method: "POST",
+          headers: {
+            Cookie: "__Host-workbench=" + token,
+            Origin: "https://synthetic-assembly.invalid",
+            "Content-Type": "application/json",
+            "X-Workbench-CSRF": await f.api.tokenHash("csrf:" + token),
+          },
+          body: JSON.stringify({
+            contractVersion: "unnc-stage2-v1",
+            operationId: crypto.randomUUID(),
+            intakeId: staged.intakeId,
+            expectedRevision: staged.revision,
+          }),
+        },
+      ),
+    );
+    assert.equal(
+      parsedResponse.status,
+      200,
+      await parsedResponse.clone().text(),
+    );
     const row = await f.DB.prepare(
       "SELECT state,payload FROM material_intakes WHERE intake_id=?",
     )

@@ -899,9 +899,9 @@ try {
         await deniedPage.locator(".page-heading,.task-center-card").count(),
         0,
       );
-      // This is a cryptographically valid old-format token using only this
-      // random local fixture's synthetic key. The matching admin control proves
-      // rejection is the preview policy, rather than an invalid signature.
+      // These correctly signed old-format tokens use only the fixture key.
+      // Native production rejects both old roles; successful native sessions
+      // and owner-isolated task writes are checked immediately above.
       const key = JSON.parse(
           fs.readFileSync(
             path.join(nativeWorker.temp, "wrangler.json"),
@@ -919,19 +919,17 @@ try {
         recovery = await denied.request.get(nativeWorker.url + "/auth/me", {
           headers: { Cookie: "__Host-workbench=" + signed("admin") },
         });
-      assert.equal(recovery.status(), 200);
-      assert.equal((await recovery.json()).account.role, "admin");
+      assert.equal(recovery.status(), 401);
+      assert.equal((await recovery.json()).account, undefined);
       const recoveryData = await denied.request.get(
         nativeWorker.url + "/api/local/data",
-        {
-          headers: { Cookie: "__Host-workbench=" + signed("admin") },
-        },
+        { headers: { Cookie: "__Host-workbench=" + signed("admin") } },
       );
-      assert.equal(recoveryData.status(), 200);
+      assert.equal(recoveryData.status(), 401);
       const recoveryBody = await recoveryData.json();
-      assert.equal(recoveryBody.account.id, "legacy:admin");
-      assert.equal(recoveryBody.recoveryOnly, true);
-      assert.deepEqual(recoveryBody.tasks, []);
+      assert.equal(recoveryBody.account, undefined);
+      assert.equal(recoveryBody.tasks, undefined);
+      assert.equal(recoveryBody.courses, undefined);
       const headers = {
         Cookie: "__Host-workbench=" + signed("preview"),
         Origin: nativeWorker.url,

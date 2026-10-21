@@ -397,7 +397,7 @@ try {
         status: "正在验证，请稍候。",
         live: "polite",
       });
-      await g.locator(".account-today").waitFor();
+      await g.locator(".today-workspace").waitFor();
       assert.equal(submissions, 1);
       await ownCourse(guarded.ctx, "ECON", "bob_demo");
       await g.unroute("**/auth/login");
@@ -437,7 +437,7 @@ try {
       await q
         .getByText("登录人数较多，正在排队重试（1/3）…", { exact: true })
         .waitFor();
-      await q.locator(".account-today").waitFor();
+      await q.locator(".today-workspace").waitFor();
       assert.equal(posts, 3);
       await q.unroute("**/auth/login");
       await queued.ctx.close();
@@ -468,7 +468,7 @@ try {
       // Busy answers never reached the Worker, so the same form token is valid.
       await e.unroute("**/auth/login");
       await button.click();
-      await e.locator(".account-today").waitFor();
+      await e.locator(".today-workspace").waitFor();
       await exhausted.ctx.close();
     },
   );
@@ -558,9 +558,7 @@ try {
   await check(
     "Alice 所属 Markdown 与 PDF 可阅读，Bob 文件及练习直接请求被拒绝",
     async () => {
-      await page
-        .getByRole("button", { name: "查看我的课程与资料", exact: true })
-        .click();
+      await page.getByRole("button", { name: "进入课程", exact: true }).click();
       await page.locator(".course-card").click();
       await shot(page, "alice-courses-desktop.png");
       await page
@@ -755,9 +753,7 @@ try {
       await login(m, "bob_demo");
       await ownCourse(mobile.ctx, "ECON", "bob_demo");
       await shot(m, "account-mobile.png");
-      await m
-        .getByRole("button", { name: "查看我的课程与资料", exact: true })
-        .click();
+      await m.getByRole("button", { name: "进入课程", exact: true }).click();
       await m.locator(".course-card").click();
       await shot(m, "bob-courses-mobile.png");
       await m.locator(".file-row").filter({ hasText: "revision.md" }).click();
@@ -1275,9 +1271,7 @@ try {
         "",
       );
       await register(f, gateUser, password);
-      await f
-        .getByRole("heading", { name: "欢迎来到你的学习空间", exact: true })
-        .waitFor();
+      await f.getByRole("region", { name: "今日学习", exact: true }).waitFor();
       assert.equal((await data(fresh.ctx)).account.username, gateUser);
       assert.deepEqual(isolatedAccountCounts(), {
         users: before.users + 1,
@@ -1302,9 +1296,7 @@ try {
       );
       await shot(f, "register-desktop.png");
       await register(f, username, password);
-      await f
-        .getByRole("heading", { name: "欢迎来到你的学习空间", exact: true })
-        .waitFor();
+      await f.getByRole("region", { name: "今日学习", exact: true }).waitFor();
       const empty = await data(fresh.ctx);
       assert.deepEqual(empty.courses, []);
       assert.deepEqual(empty.questions, []);
@@ -1342,9 +1334,7 @@ try {
         "Retry must receive a fresh form token",
       );
       await register(f, "_" + username, password);
-      await f
-        .getByRole("heading", { name: "欢迎来到你的学习空间", exact: true })
-        .waitFor();
+      await f.getByRole("region", { name: "今日学习", exact: true }).waitFor();
       assert.equal((await data(fresh.ctx)).account.username, "_" + username);
     },
   );
@@ -1381,9 +1371,7 @@ try {
       await f.getByLabel("用户名").fill(username.toUpperCase());
       await fillPassword(f, "密码", password);
       await f.getByRole("button", { name: "进入工作台", exact: true }).click();
-      await f
-        .getByRole("heading", { name: "欢迎来到你的学习空间", exact: true })
-        .waitFor();
+      await f.getByRole("region", { name: "今日学习", exact: true }).waitFor();
       assert.equal((await data(fresh.ctx)).account.username, username);
     },
   );
@@ -1416,8 +1404,8 @@ try {
       await ownCourse(broadcast.ctx, "MATH", "alice_demo");
       const background = await broadcast.ctx.newPage();
       await login(background, "alice_demo");
-      await background.locator(".account-today").waitFor();
-      await front.locator(".account-today").waitFor();
+      await background.locator(".today-workspace").waitFor();
+      await front.locator(".today-workspace").waitFor();
       assert.equal(new URL(front.url()).pathname, "/");
       await blockFocusValidation(background);
       await front.bringToFront();
@@ -1430,7 +1418,7 @@ try {
         await background.locator(".account-preview-banner").count(),
         0,
       );
-      assert.equal(await background.locator(".account-today").count(), 0);
+      assert.equal(await background.locator(".today-workspace").count(), 0);
       await deniedCopiedSession(broadcast.ctx, old);
       await background.close();
     },
@@ -1607,7 +1595,7 @@ try {
         .getByRole("button", { name: "进入工作台", exact: true })
         .waitFor();
       assert.equal(await a.locator(".account-preview-banner").count(), 0);
-      assert.equal(await a.locator(".account-today").count(), 0);
+      assert.equal(await a.locator(".today-workspace").count(), 0);
     },
   );
   const fallback = await context(1280, 900),
@@ -1627,14 +1615,14 @@ try {
       await fallbackPage
         .getByRole("button", { name: "进入工作台", exact: true })
         .waitFor();
-      assert.equal(await fallbackPage.locator(".account-today").count(), 0);
+      assert.equal(await fallbackPage.locator(".today-workspace").count(), 0);
       await other.close();
     },
   );
   const legacy = await context(1280, 900),
     l = legacy.page;
   await check(
-    "旧 admin 恢复管理与手机密码重置可达，旧 preview 会话不能进入工作台",
+    "旧 admin 只读兼容不授予桌面或手机密码重置，旧 preview 会话不能进入工作台",
     async () => {
       await login(l, "admin");
       let value = await data(legacy.ctx);
@@ -1651,13 +1639,21 @@ try {
       );
       assert.equal(await l.locator(".account-preview-banner").count(), 0);
       await shot(l, "legacy-admin-desktop.png");
-      const entry = l.getByRole("link", { name: "密码重置", exact: true });
-      await entry.waitFor({ state: "visible" });
-      assert.equal(await entry.getAttribute("href"), "/auth/accounts");
-      await entry.click();
-      await l
-        .getByRole("heading", { name: "账号密码重置", exact: true })
-        .waitFor();
+      const desktopIdentity = await legacy.ctx.request.get(url + "/auth/me");
+      assert.equal(
+        (await desktopIdentity.json()).account.canResetPasswords,
+        false,
+      );
+      assert.equal(
+        await l.getByRole("link", { name: "密码重置", exact: true }).count(),
+        0,
+      );
+      // A legacy role never substitutes for native password-reset authority.
+      for (const route of ["/auth/accounts", "/auth/reset-accounts"]) {
+        const denied = await legacy.ctx.request.get(url + route);
+        assert.equal(denied.status(), 403);
+        assert.equal((await denied.json()).accounts, undefined);
+      }
       const entryMobile = await context(375, 812),
         m = entryMobile.page;
       // Reuse the real synthetic Worker session so this UI check adds no logins.
@@ -1669,25 +1665,25 @@ try {
       assert.equal(identity.role, "admin");
       await m.goto(url + "/");
       await m.locator(".page-heading").waitFor();
-      await m
-        .getByRole("button", { name: "Toggle Sidebar", exact: true })
-        .click();
-      const mobileEntry = m
-        .locator('[data-mobile="true"]')
-        .getByRole("link", { name: "密码重置", exact: true });
-      await mobileEntry.waitFor({ state: "visible" });
-      assert.equal(await mobileEntry.getAttribute("href"), "/auth/accounts");
-      await mobileEntry.click({ trial: true });
+      await m.getByRole("button", { name: "切换导航", exact: true }).click();
+      assert.equal(identity.canResetPasswords, false);
+      assert.equal(
+        await m
+          .locator('[data-mobile="true"]')
+          .getByRole("link", { name: "密码重置", exact: true })
+          .count(),
+        0,
+      );
+      assert.equal(
+        (await entryMobile.ctx.request.get(url + "/auth/accounts")).status(),
+        403,
+      );
       await noOverflow(m);
       await m.screenshot({
-        path: path.join(evidence, "admin-password-reset-mobile-sidebar.png"),
+        path: path.join(evidence, "legacy-admin-no-reset-mobile-sidebar.png"),
         fullPage: false,
       });
-      screenshots.push("admin-password-reset-mobile-sidebar.png");
-      await mobileEntry.click();
-      await m
-        .getByRole("heading", { name: "账号密码重置", exact: true })
-        .waitFor();
+      screenshots.push("legacy-admin-no-reset-mobile-sidebar.png");
       await entryMobile.ctx.close();
       await l.goto(url + "/auth/login");
       await l.getByLabel("用户名", { exact: true }).fill("preview");

@@ -3,6 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
+import { childOutcome, regressionEvidence } from "./node-regression.mjs";
+import { selectBrowserRegression } from "./browser-regression.mjs";
 
 const sha = /^[a-f0-9]{40}$/;
 const suite = /^tests\/(?:[^/]+|preflight\/[^/]+)\.mjs$/;
@@ -103,6 +105,263 @@ const domains = [
     ["regression-selectors", "runtime-configuration-1-1"],
   ],
 ];
+
+// This candidate may reuse its already tested product tree only while every
+// subsequent change is a reviewed test, CI execution change or named document.
+// Unknown changes select the existing full jobs; no product path is allowlisted.
+export const retirementEvidenceBase =
+  "eca81746276d856421c4053fc51d08f0301f2326";
+const retirementNodeGroups = [
+  {
+    files: [
+      "tests/access-read-cancellation.mjs",
+      "tests/phase15-production-deepseek-native.mjs",
+      "tests/stage6-intake-atomic.mjs",
+    ],
+    minimumTests: 30,
+  },
+  {
+    files: [
+      "tests/phase15-production-deepseek.mjs",
+      "tests/stage2-joint-runtime.mjs",
+    ],
+    pattern: "learning_session: valid response usage|actual shared readers",
+    minimumTests: 2,
+  },
+  {
+    files: [
+      "tests/release-smoke-maintenance.mjs",
+      "tests/stage8-production-assembly.mjs",
+    ],
+    pattern: "smoke upload advances|unconsented upload waits",
+    minimumTests: 3,
+  },
+  {
+    files: ["tests/stage6-intake-atomic.mjs"],
+    pattern:
+      "twenty-pending|full capacity|two distinct resumes|resume and upload|identical resumes",
+    env: { STAGE6_INTAKE_D1: "true" },
+    minimumTests: 6,
+  },
+  {
+    files: [
+      "tests/native-account-policy-1-1.mjs",
+      "tests/ordinary-site-maintenance.mjs",
+      "tests/learning-history-summaries.mjs",
+      "tests/mastery-retirement.mjs",
+      "tests/notion-retirement.mjs",
+    ],
+    minimumTests: 5,
+  },
+  {
+    files: [
+      "tests/audit-docs.mjs",
+      "tests/related-regression.mjs",
+      "tests/regression-selectors.mjs",
+    ],
+    minimumTests: 3,
+  },
+];
+const retirementBrowserFiles = [
+  "tests/browser/workbench.mjs",
+  "tests/browser/multiuser-accounts.mjs",
+  "tests/browser/tasks-and-archives.mjs",
+];
+const retirementAllowedChanges = new Set([
+  ...retirementNodeGroups
+    .slice(0, 3)
+    .flatMap(({ files }) => files)
+    .map((file) => "90-System/workbench/" + file),
+  ...retirementBrowserFiles.map((file) => "90-System/workbench/" + file),
+  "90-System/workbench/scripts/related-regression.mjs",
+  "90-System/workbench/tests/related-regression.mjs",
+  "90-System/workbench/tests/regression-selectors.mjs",
+  "90-System/workbench/docs/ci-lessons.md",
+  ".github/workflows/workbench-regression.yml",
+  "AGENTS.md",
+  "90-System/Versions/AGENTS/2026-10-21-3.md",
+]);
+export function selectRetirementRegression({
+  cwd = process.cwd(),
+  baseline = retirementEvidenceBase,
+  env = process.env,
+} = {}) {
+  if (!sha.test(baseline)) throw new Error("Invalid retirement evidence base");
+  const git = (...args) =>
+    execFileSync("git", args, { cwd, encoding: "utf8", timeout: 10000 });
+  git("cat-file", "-e", baseline + "^{commit}");
+  const actualCheckout = git("rev-parse", "HEAD").trim();
+  if (env.GITHUB_SHA && env.GITHUB_SHA !== actualCheckout)
+    throw new Error("Retirement event SHA differs from actual checkout");
+  git("diff", "--quiet", "HEAD");
+  const root = git("rev-parse", "--show-toplevel").trim();
+  const changedPaths = execFileSync(
+    "git",
+    [
+      "diff",
+      "--no-renames",
+      "--name-only",
+      "-z",
+      baseline,
+      actualCheckout,
+      "--",
+      ".",
+    ],
+    { cwd: root, encoding: "utf8" },
+  )
+    .split("\0")
+    .filter(Boolean)
+    .sort();
+  const ancestor = spawnSync(
+    "git",
+    ["merge-base", "--is-ancestor", baseline, actualCheckout],
+    { cwd, encoding: "utf8" },
+  );
+  if (ancestor.error || ancestor.signal || ![0, 1].includes(ancestor.status))
+    throw new Error("Cannot establish evidence ancestry");
+  const unknownPaths = changedPaths.filter(
+    (file) => !retirementAllowedChanges.has(file),
+  );
+  const focused = ancestor.status === 0 && unknownPaths.length === 0;
+  const selection = {
+    scope: focused ? "targeted" : "full",
+    fullRegression: !focused,
+    actualCheckout,
+    productEvidenceBase: baseline,
+    changedPaths,
+    unknownPaths,
+    reason: focused
+      ? "reviewed test/CI/docs delta; product tree and dependencies unchanged"
+      : "unknown delta or different ancestry requires both original full jobs",
+    nodeGroups: focused ? structuredClone(retirementNodeGroups) : [],
+    browserFiles: focused
+      ? [...retirementBrowserFiles]
+      : selectBrowserRegression(cwd),
+  };
+  for (const file of [
+    ...selection.nodeGroups.flatMap((group) => group.files),
+    ...selection.browserFiles,
+  ])
+    if (!fs.statSync(path.join(cwd, file)).isFile())
+      throw new Error("Missing selected retirement suite: " + file);
+  return selection;
+}
+export async function runRetirementRegression({
+  kind,
+  cwd = process.cwd(),
+  env = process.env,
+  spawn = spawnSync,
+  select = selectRetirementRegression,
+} = {}) {
+  if (!["node", "browser"].includes(kind))
+    throw new Error("Invalid retirement check kind");
+  const selection = select({ cwd, env });
+  if (selection.scope !== "targeted")
+    throw new Error("Full jobs required; cannot execute a focused plan");
+  const childEnv = { ...env };
+  delete childEnv.NODE_TEST_CONTEXT;
+  delete childEnv.STAGE6_INTAKE_D1;
+  if (kind === "browser") {
+    if (childEnv.BROWSER_CHECK_MATCH || childEnv.WORKBENCH_COURSE_CASE)
+      throw new Error("Unexpected browser case filter in candidate validation");
+    const { chromium } = await import(
+      childEnv.PLAYWRIGHT_MODULE || "playwright"
+    );
+    childEnv.CHROMIUM_EXECUTABLE ||= chromium.executablePath();
+  }
+  const groups =
+    kind === "node"
+      ? selection.nodeGroups
+      : selection.browserFiles.map((file) => ({
+          files: [file],
+          minimumChecks:
+            {
+              "tests/browser/workbench.mjs": 21,
+              "tests/browser/multiuser-accounts.mjs": 20,
+              "tests/browser/tasks-and-archives.mjs": 12,
+            }[file] || 1,
+        }));
+  const evidence = regressionEvidence(
+    "retirement-" + kind,
+    [...new Set(groups.flatMap((group) => group.files))],
+    { cwd, env: childEnv, includeBuild: kind === "browser" },
+  );
+  evidence.report.selection = selection;
+  evidence.report.unexecutedGroups = groups;
+  let exitCode = 0;
+  for (const [index, group] of groups.entries()) {
+    const args =
+      kind === "node"
+        ? [
+            "--test",
+            "--test-reporter=tap",
+            ...(group.pattern ? ["--test-name-pattern=" + group.pattern] : []),
+            ...group.files,
+          ]
+        : group.files;
+    const result = spawn(process.execPath, args, {
+      cwd,
+      env: { ...childEnv, ...group.env },
+      encoding: "utf8",
+      stdio: "pipe",
+      maxBuffer: 32 * 1024 * 1024,
+      timeout: kind === "node" ? 300000 : 180000,
+    });
+    if (result.stdout) process.stdout.write(result.stdout);
+    if (result.stderr) process.stderr.write(result.stderr);
+    const outcome = childOutcome(result);
+    const counts = Object.fromEntries(
+      ["tests", "pass", "fail", "cancelled", "skipped"].map((key) => [
+        key,
+        Number(
+          [
+            ...String(result.stdout || "").matchAll(
+              new RegExp("^# " + key + " (\\d+)$", "gm"),
+            ),
+          ].at(-1)?.[1] ?? NaN,
+        ),
+      ]),
+    );
+    // Node can report an empty filtered file as one passing file-level test.
+    // Such wrappers are not evidence that a selected business case executed.
+    const emptyFiles = [
+      ...String(result.stdout || "").matchAll(/^# Subtest: (.+)$/gm),
+    ]
+      .map((match) => match[1])
+      .filter((name) => group.files.includes(name));
+    const observedChecks = [...String(result.stdout || "").matchAll(/^PASS /gm)]
+      .length;
+    const complete =
+      kind === "browser"
+        ? observedChecks >= group.minimumChecks
+        : emptyFiles.length === 0 &&
+          counts.tests >= group.minimumTests &&
+          counts.pass === counts.tests &&
+          counts.fail === 0 &&
+          counts.cancelled === 0 &&
+          counts.skipped === 0;
+    const command = {
+      args,
+      env: group.env || {},
+      ...outcome,
+      ...(kind === "node"
+        ? { counts, emptyFiles, minimumTests: group.minimumTests }
+        : { observedChecks, minimumChecks: group.minimumChecks }),
+      complete,
+    };
+    evidence.report.commands.push(command);
+    evidence.report.unexecutedGroups = groups.slice(index + 1);
+    console.log(
+      "RETIREMENT_" + kind.toUpperCase() + "_RESULT " + JSON.stringify(command),
+    );
+    evidence.save();
+    if (outcome.exitCode !== 0 || !complete) {
+      exitCode = outcome.exitCode || 1;
+      break;
+    }
+  }
+  return evidence.finish(exitCode);
+}
 
 export function selectRelatedRegression({ cwd = process.cwd(), base, head }) {
   if (!sha.test(base ?? "") || !sha.test(head ?? ""))
@@ -297,9 +556,39 @@ if (
   import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
 ) {
   try {
-    if (process.argv.length !== 2)
-      throw new Error("Use RELATED_BASE_SHA and RELATED_HEAD_SHA");
-    process.exitCode = runRelatedRegression();
+    const mode = process.argv[2];
+    if (process.argv.length === 3 && mode === "--retirement-scope") {
+      const selection = selectRetirementRegression();
+      console.log("RETIREMENT_SELECTION " + JSON.stringify(selection));
+      if (process.env.REGRESSION_EVIDENCE_DIR) {
+        fs.mkdirSync(process.env.REGRESSION_EVIDENCE_DIR, { recursive: true });
+        fs.writeFileSync(
+          path.join(
+            process.env.REGRESSION_EVIDENCE_DIR,
+            "retirement-selection.json",
+          ),
+          JSON.stringify(selection, null, 2) + "\n",
+        );
+      }
+      if (process.env.GITHUB_OUTPUT)
+        fs.appendFileSync(
+          process.env.GITHUB_OUTPUT,
+          "mode=" + selection.scope + "\n",
+        );
+    } else if (
+      process.argv.length === 3 &&
+      ["--retirement-node", "--retirement-browser"].includes(mode)
+    ) {
+      process.exitCode = await runRetirementRegression({
+        kind: mode.slice("--retirement-".length),
+      });
+    } else {
+      if (process.argv.length !== 2)
+        throw new Error(
+          "Use RELATED_BASE_SHA and RELATED_HEAD_SHA, or a named retirement phase",
+        );
+      process.exitCode = runRelatedRegression();
+    }
   } catch (error) {
     console.error("RELATED_REGRESSION_FAILED " + error.message);
     process.exitCode = 1;

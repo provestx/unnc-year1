@@ -123,9 +123,8 @@ const unavailable = (error) =>
 const nativeReadLabels = [
   "session lookup",
   "session lifecycle lookup",
-  "profile lookup",
   "authority lifecycle lookup",
-  "authority lookup",
+  "joined profile and authority lookup",
 ];
 for (const [index, label] of nativeReadLabels.entries()) {
   test(`aborted ${label} starts no later identity I/O`, async (t) => {
@@ -137,7 +136,14 @@ for (const [index, label] of nativeReadLabels.entries()) {
       "own:learning:grade",
       controller.signal,
     );
-    await gate.entered;
+    await Promise.race([
+      gate.entered,
+      pending.then(() =>
+        assert.fail(
+          "Identity read finished before the expected cancellation gate",
+        ),
+      ),
+    ]);
     controller.abort();
     gate.release();
     await assert.rejects(pending, unavailable);
@@ -148,13 +154,20 @@ for (const [index, label] of nativeReadLabels.entries()) {
 test("transaction guard propagates abort through its final lifecycle read", async (t) => {
   const f = await fixture(t);
   const controller = new AbortController();
-  const gate = f.pause(6);
+  const gate = f.pause(5);
   const pending = f.port.transactionChecks(f.principal, controller.signal);
-  await gate.entered;
+  await Promise.race([
+    gate.entered,
+    pending.then(() =>
+      assert.fail(
+        "Transaction checks finished before the expected lifecycle gate",
+      ),
+    ),
+  ]);
   controller.abort();
   gate.release();
   await assert.rejects(pending, unavailable);
-  assert.equal(f.reads.length, 6);
+  assert.equal(f.reads.length, 5);
   assert.equal(f.writes(), 0);
 });
 test("already aborted reads execute no DB I/O", async (t) => {
@@ -180,7 +193,12 @@ test("default and live-signal identities retain the same authority with zero wri
     new AbortController().signal,
   );
   assert.deepEqual(withSignal, current);
-  assert.equal(f.reads.length, 10);
+  assert.equal(f.reads.length, 8);
+  assert.equal(
+    f.reads.filter((sql) => sql.includes("LEFT JOIN account_profiles")).length,
+    2,
+  );
+  assert.ok(f.reads.every((sql) => !sql.startsWith("SELECT display_username")));
   assert.equal(f.writes(), 0);
 });
 test("live cancellation support still rejects revoked sessions and deactivated accounts", async (t) => {

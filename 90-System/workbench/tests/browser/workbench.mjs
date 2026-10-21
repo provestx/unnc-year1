@@ -538,10 +538,22 @@ try {
       .click();
     const answer = page.getByLabel("我的回答");
     await answer.fill("First draft");
-    page.once("dialog", (d) => d.dismiss());
+    const navigationDialogs = [];
+    const onDialog = (dialog) => {
+      navigationDialogs.push(dialog.type());
+      void dialog.dismiss();
+    };
+    page.on("dialog", onDialog);
     await nav(page, "课程与资料");
-    assert.ok(new URL(page.url()).pathname.startsWith("/practice/"));
+    assert.ok(new URL(page.url()).pathname.startsWith("/courses"));
+    assert.deepEqual(
+      navigationDialogs,
+      [],
+      "Retained editor navigation must not ask to discard the answer",
+    );
+    await nav(page, "回忆练习");
     assert.equal(await answer.inputValue(), "First draft");
+    page.off("dialog", onDialog);
     page.once("dialog", (d) => d.dismiss());
     await page.reload().catch(() => {});
     assert.equal(await answer.inputValue(), "First draft");
@@ -816,7 +828,7 @@ try {
   const protectedReader = await context("admin"),
     protectedPage = protectedReader.page;
   await check(
-    "失败草稿离开每次仅确认一次，隐藏草稿保护刷新但不重复拦资料导航",
+    "失败草稿跨资料页保留，隐藏草稿仍保护刷新且不拦资料导航",
     async () => {
       await protectedPage.route("**/api/local/sessions", (route) =>
         route.fulfill({ status: 503, json: { error: "合成草稿保存失败" } }),
@@ -836,20 +848,23 @@ try {
         void (accept ? dialog.accept() : dialog.dismiss());
       };
       protectedPage.on("dialog", decide);
-      const practiceUrl = protectedPage.url(),
-        practiceIndex = await protectedPage.evaluate(
-          () => history.state.workbenchIndex,
-        );
+      const practiceIndex = await protectedPage.evaluate(
+        () => history.state.workbenchIndex,
+      );
       await nav(protectedPage, "回忆练习");
       assert.equal(dialogs.length, 0, "The current practice link is a no-op");
       await nav(protectedPage, "课程与资料");
-      assert.equal(dialogs.length, 1);
-      assert.equal(dialogs[0].type, "confirm");
-      assert.equal(protectedPage.url(), practiceUrl);
+      assert.equal(
+        dialogs.length,
+        0,
+        "Course navigation retains the mounted failed answer",
+      );
+      assert.ok(new URL(protectedPage.url()).pathname.startsWith("/courses"));
       assert.equal(
         await protectedPage.evaluate(() => history.state.workbenchIndex),
-        practiceIndex,
+        practiceIndex + 1,
       );
+      await nav(protectedPage, "回忆练习");
       assert.equal(
         await protectedPage.getByLabel("我的回答").inputValue(),
         "Synthetic protected reader draft",
@@ -858,13 +873,12 @@ try {
       await nav(protectedPage, "课程与资料");
       assert.equal(
         dialogs.length,
-        1,
-        "Unchanged retained answers warn only once",
+        0,
+        "Returning through retained views never discards the failed answer",
       );
       assert.equal(
         await protectedPage.evaluate(() => history.state.workbenchIndex),
-        practiceIndex + 1,
-        "An accepted departure performs exactly one internal navigation",
+        practiceIndex + 3,
       );
       await protectedPage.locator(".course-card").first().click();
       const source = protectedPage.locator(
@@ -893,7 +907,7 @@ try {
       });
       assert.equal(
         dialogs.length,
-        1,
+        0,
         "Hidden practice does not block course or file navigation",
       );
       accept = false;
@@ -1016,7 +1030,7 @@ try {
   await nativeWorker.login(p);
   const source = await nativeWorker.seedLearning(nativeContext);
   await check(
-    "375px普通账号选题不写入、草稿离开可取消、本人作答真实保存并刷新恢复",
+    "375px普通账号选题不写入、未保存刷新可取消、本人作答自动保存并刷新恢复",
     async () => {
       const panel = await nativeWorker.openLearning(p, source, {
         start: false,
@@ -1033,60 +1047,98 @@ try {
       await panel
         .getByRole("button", { name: "开始个人练习", exact: true })
         .click();
-      const answer = panel.getByRole("textbox", { name: "我的新作答" });
-      await answer.fill(
-        "Native mobile draft: choosing one use forgoes the next best alternative.",
-      );
+      const focused = p.getByRole("region", {
+        name: "回忆练习作答页",
+        exact: true,
+      });
+      const answer = focused.getByRole("textbox", {
+        name: "第 1 题作答",
+        exact: true,
+      });
+      // Hold the existing autosave debounce with the browser clock; do not
+      // replace the authenticated Worker response or shorten a product timer.
+      await p.clock.install();
+      await p.clock.pauseAt(new Date());
+      const draft =
+        "Native mobile draft: choosing one use forgoes the next best alternative.";
+      await answer.fill(draft);
       let cancelled = false;
       p.once("dialog", (dialog) => {
         cancelled = true;
         return dialog.dismiss();
       });
-      await p.goBack().catch(() => {});
+      await p.reload().catch(() => {});
       assert.equal(
         cancelled,
         true,
-        "Unsaved native draft must actually prompt before browser back",
+        "An unsaved native draft must protect destructive refresh",
       );
       assert.equal(new URL(p.url()).pathname, "/practice/recall");
       assert.deepEqual(
-        writes.filter((route) => route !== "/api/local/v2/learning/mastery"),
+        writes,
         ["/api/local/v2/learning/open"],
-        "Typing and cancelling navigation cannot write an answer (mastery is a POST read)",
+        "Selection, typing and cancelled refresh must not write an answer or call a retired API",
       );
-      assert.equal(
-        await answer.inputValue(),
-        "Native mobile draft: choosing one use forgoes the next best alternative.",
-      );
+      assert.equal(await answer.inputValue(), draft);
       const saved = p.waitForResponse(
         (response) =>
           response.url().endsWith("/api/local/v2/learning/answer") &&
           response.request().method() === "POST",
       );
-      await panel
-        .getByRole("button", { name: "保存本题作答", exact: true })
-        .click();
-      assert.equal((await saved).status(), 200);
-      await panel
-        .getByText("本人的练习记录已保存并核对。", { exact: true })
-        .waitFor();
-      assert.equal(await answer.inputValue(), "");
+      await p.clock.resume();
+      const saveResponse = await saved;
+      assert.equal(saveResponse.status(), 200);
+      await focused.getByText(/作答已自动保存并确认/).waitFor();
+      assert.equal(await answer.inputValue(), draft);
+      const input = saveResponse.request().postDataJSON();
+      const stored = await nativeWorker.api(
+        nativeContext,
+        "/api/local/v2/learning/session?sessionId=" + input.sessionId,
+      );
+      assert.equal(stored.status(), 200);
+      assert.equal((await stored.json()).session.answers.at(-1).text, draft);
       await noOverflow(p);
-      assert.deepEqual(await p.evaluate(() => Object.keys(localStorage)), []);
+      const cache = await p.evaluate(() =>
+        Object.entries(localStorage).map(([key, value]) => ({
+          key,
+          value: JSON.parse(value),
+        })),
+      );
+      for (const entry of cache) {
+        assert.equal(entry.value.accountId, nativeWorker.users.native_alice.id);
+        assert.equal(
+          entry.key,
+          "unnc:device-result:v1:" +
+            nativeWorker.users.native_alice.id +
+            ":" +
+            entry.value.key,
+        );
+        assert.ok(
+          [
+            "courses:catalog",
+            "materials:loaded",
+            "tasks:workspace",
+            "materials:library",
+          ].includes(entry.value.key),
+          "Only confirmed read models may be cached, never a practice draft",
+        );
+      }
+      assert.ok(
+        !JSON.stringify(cache).includes(draft),
+        "Answer text must not enter localStorage",
+      );
+      assert.doesNotMatch(
+        JSON.stringify(cache),
+        /"(?:csrfToken|password|accessToken|refreshToken|authorization|cookie)"\s*:/i,
+      );
       await p.screenshot({ path: path.join(worker.temp, "native-mobile.png") });
       await p.reload();
-      await p
-        .getByRole("region", { name: "我的私人练习", exact: true })
-        .getByRole("button", {
-          name: /^(?:继续作答|查看反馈|查看记录) · 练习 1 ·/,
-        })
-        .click();
-      await p
-        .getByText(
-          "Native mobile draft: choosing one use forgoes the next best alternative.",
-          { exact: true },
-        )
-        .waitFor();
+      await focused.waitFor();
+      assert.equal(
+        await answer.inputValue(),
+        draft,
+        "Refresh restores the server-confirmed answer in the current practice",
+      );
       const denied = await nativeWorker.api(
         nativeContext,
         "/api/local/sessions",
@@ -1100,7 +1152,7 @@ try {
     },
   );
   await check("375px本人课程搜索/阅读与URL可恢复，页面无横向溢出", async () => {
-    await p.getByRole("button", { name: "Toggle Sidebar" }).click();
+    await p.getByRole("button", { name: "切换导航" }).click();
     await nav(p, "课程与资料");
     await p
       .locator(".course-card")

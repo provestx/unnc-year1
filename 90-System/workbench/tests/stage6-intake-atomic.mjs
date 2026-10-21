@@ -128,7 +128,7 @@ beforeEach(async () => {
         dispatches++;
       },
     },
-    now: () => new Date("2026-10-13T03:00:00.000Z"),
+    now: () => new Date(FIXTURE_NOW),
   });
 });
 afterEach(async () => {
@@ -137,6 +137,7 @@ afterEach(async () => {
     mf = null;
   } else d1.db.close();
 });
+const FIXTURE_NOW = "2026-10-13T03:00:00.000Z";
 const operation = (status) => ({
   contractVersion: "unnc-stage2-v1",
   operationId: crypto.randomUUID(),
@@ -252,14 +253,14 @@ test("same-operation concurrent resume returns the original resume receipt to bo
 test("resuming a cancelled intake cannot exceed the twenty-pending-intake bound", async () => {
   const cancelled = await service.cancel(principal(), operation(await ready()));
   for (let i = 0; i < 20; i++) await upload();
-  const before = await repo.usage(aliceId, "2026-10-13");
+  const before = await repo.usage(aliceId, "2026-10-13", FIXTURE_NOW);
   let result, error;
   try {
     result = await service.resume(principal(), operation(cancelled));
   } catch (e) {
     error = e;
   }
-  const after = await repo.usage(aliceId, "2026-10-13");
+  const after = await repo.usage(aliceId, "2026-10-13", FIXTURE_NOW);
   console.log(
     "AUDIT capacity-resume",
     JSON.stringify({
@@ -290,7 +291,7 @@ async function fill(count) {
   for (let i = 0; i < count; i++) await upload();
 }
 async function active() {
-  return (await repo.usage(aliceId, "2026-10-13")).active;
+  return (await repo.usage(aliceId, "2026-10-13", FIXTURE_NOW)).active;
 }
 async function operationCount(route, id) {
   return (

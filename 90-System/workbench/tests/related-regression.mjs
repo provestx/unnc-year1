@@ -5,11 +5,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   selectRelatedRegression,
   runRelatedRegression,
+  selectRetirementRegression,
+  runRetirementRegression,
 } from "../scripts/related-regression.mjs";
+import { browserRegressionNames } from "../scripts/browser-regression.mjs";
 
 const runner = fileURLToPath(
   new URL("../scripts/related-regression.mjs", import.meta.url),
@@ -546,4 +549,249 @@ test("batch failure or overall deadline cannot confirm the remaining selected ta
   assert.equal(report.completedFiles.length, 20);
   assert.equal(report.uncompletedFiles.length, 21);
   assert.equal(report.spawnError, "ETIMEDOUT");
+});
+
+function retirementFixture(t) {
+  const f = fixture(t);
+  for (const file of [
+    "access-read-cancellation",
+    "phase15-production-deepseek-native",
+    "stage6-intake-atomic",
+    "phase15-production-deepseek",
+    "stage2-joint-runtime",
+    "release-smoke-maintenance",
+    "stage8-production-assembly",
+    "native-account-policy-1-1",
+    "ordinary-site-maintenance",
+    "learning-history-summaries",
+    "mastery-retirement",
+    "notion-retirement",
+  ])
+    f.write("tests/" + file + ".mjs", "// Synthetic selected suite.\n");
+  for (const name of browserRegressionNames)
+    f.write("tests/browser/" + name + ".mjs", "// Synthetic browser suite.\n");
+  const baseline = f.commit();
+  const select = () =>
+    selectRetirementRegression({
+      cwd: f.cwd,
+      baseline,
+      env: { GITHUB_SHA: f.git("rev-parse", "HEAD") },
+    });
+  return { ...f, baseline, select };
+}
+test("retirement maps the reviewed test delta to repaired cases, core guards and three complete browser files", (t) => {
+  const f = retirementFixture(t);
+  f.write("tests/access-read-cancellation.mjs", "// Reviewed gate repair.\n");
+  f.write("../../AGENTS.md", "Reduce CI time.\n");
+  f.write(
+    "../../.github/workflows/workbench-regression.yml",
+    "name: Synthetic execution scope\n",
+  );
+  f.commit();
+  const plan = f.select();
+  assert.equal(plan.scope, "targeted");
+  assert.equal(plan.fullRegression, false);
+  assert.deepEqual(plan.unknownPaths, []);
+  assert.equal(plan.productEvidenceBase, f.baseline);
+  assert.equal(plan.nodeGroups.length, 6);
+  assert.equal(
+    new Set(plan.nodeGroups.flatMap((group) => group.files)).size,
+    15,
+  );
+  assert.deepEqual(
+    plan.nodeGroups.map((group) => group.minimumTests),
+    [30, 2, 3, 6, 5, 3],
+  );
+  assert.deepEqual(plan.nodeGroups[3].env, { STAGE6_INTAKE_D1: "true" });
+  assert.deepEqual(plan.browserFiles, [
+    "tests/browser/workbench.mjs",
+    "tests/browser/multiuser-accounts.mjs",
+    "tests/browser/tasks-and-archives.mjs",
+  ]);
+  assert.throws(
+    () =>
+      selectRetirementRegression({
+        cwd: f.cwd,
+        baseline: f.baseline,
+        env: { GITHUB_SHA: "0".repeat(40) },
+      }),
+    /differs from actual checkout/,
+  );
+});
+test("unknown product, dependency, shared fixture and release workflow changes require the original full jobs", (t) => {
+  const f = retirementFixture(t);
+  for (const file of [
+    "cloud/access/identity.ts",
+    "cloud/learning/service.ts",
+    "package-lock.json",
+    "tests/fixtures/shared.mjs",
+    "tests/unmapped.mjs",
+    "../../.github/workflows/publish-site.yml",
+  ]) {
+    f.write(file, "// Unknown change, not reusable evidence.\n");
+    f.commit();
+    const plan = f.select();
+    assert.equal(plan.scope, "full", file);
+    assert.equal(plan.fullRegression, true);
+    assert.equal(plan.nodeGroups.length, 0);
+    assert.equal(plan.browserFiles.length, 44);
+    assert.ok(
+      plan.unknownPaths.some((name) =>
+        name.endsWith(file.replace(/^\.\.\/\.\.\//, "")),
+      ),
+      file,
+    );
+  }
+});
+test("different ancestry selects full; missing selected tests fail rather than vanish", (t) => {
+  const f = retirementFixture(t);
+  fs.unlinkSync(path.join(f.cwd, "tests/access-read-cancellation.mjs"));
+  f.commit();
+  assert.throws(f.select, /ENOENT|Missing selected/);
+  f.write("tests/access-read-cancellation.mjs", "// Restore fixture.\n");
+  f.git("checkout", "--orphan", "unrelated");
+  f.commit();
+  assert.equal(f.select().scope, "full");
+});
+function executionSelection(groups, browserFiles = []) {
+  return () => ({
+    scope: "targeted",
+    fullRegression: false,
+    nodeGroups: groups,
+    browserFiles,
+  });
+}
+test("focused execution counts actual TAP cases and refuses a zero-match success", async (t) => {
+  const f = fixture(t);
+  f.write(
+    "tests/sentinel.mjs",
+    'import {test} from "node:test";test("observed-case",()=>{});\n',
+  );
+  const options = {
+    kind: "node",
+    cwd: f.cwd,
+    env: { NODE_TEST_CONTEXT: "child-v8" },
+    select: executionSelection([
+      { files: ["tests/sentinel.mjs"], minimumTests: 1 },
+    ]),
+  };
+  assert.equal(await runRetirementRegression(options), 0);
+  options.select = executionSelection([
+    {
+      files: ["tests/sentinel.mjs"],
+      pattern: "does-not-match",
+      minimumTests: 1,
+    },
+  ]);
+  assert.equal(await runRetirementRegression(options), 1);
+});
+test("focused failures, interrupted children and incomplete counts stop before later groups", async (t) => {
+  const f = fixture(t);
+  f.write("tests/fails.mjs", "process.exit(23);\n");
+  f.write("tests/later.mjs", 'throw Error("LATER_GROUP_MUST_NOT_RUN");\n');
+  let calls = 0;
+  const select = executionSelection([
+    { files: ["tests/fails.mjs"], minimumTests: 1 },
+    { files: ["tests/later.mjs"], minimumTests: 1 },
+  ]);
+  const status = await runRetirementRegression({
+    kind: "node",
+    cwd: f.cwd,
+    env: {},
+    select,
+    spawn(...args) {
+      calls++;
+      return spawnSync(...args);
+    },
+  });
+  assert.equal(status, 1);
+  assert.equal(calls, 1);
+  assert.equal(
+    await runRetirementRegression({
+      kind: "node",
+      cwd: f.cwd,
+      env: {},
+      select,
+      spawn: () => ({ status: null, signal: "SIGTERM" }),
+    }),
+    1,
+  );
+  await assert.rejects(
+    runRetirementRegression({
+      kind: "node",
+      cwd: f.cwd,
+      env: {},
+      select: () => ({ scope: "full" }),
+    }),
+    /Full jobs required/,
+  );
+});
+test("focused browser execution requires observed checks and propagates a real failing file", async (t) => {
+  const f = fixture(t);
+  f.write(
+    "fake-playwright.mjs",
+    'export const chromium={executablePath:()=>"SYNTHETIC_NOT_EXECUTED"};\n',
+  );
+  f.write(
+    "tests/browser/pass.mjs",
+    'console.log("PASS observed-browser-case");\n',
+  );
+  f.write("tests/browser/fail.mjs", "process.exit(23);\n");
+  const env = {
+    PLAYWRIGHT_MODULE: pathToFileURL(path.join(f.cwd, "fake-playwright.mjs"))
+      .href,
+  };
+  const select = executionSelection([], ["tests/browser/pass.mjs"]);
+  assert.equal(
+    await runRetirementRegression({ kind: "browser", cwd: f.cwd, env, select }),
+    0,
+  );
+  assert.equal(
+    await runRetirementRegression({
+      kind: "browser",
+      cwd: f.cwd,
+      env,
+      select: executionSelection([], ["tests/browser/fail.mjs"]),
+    }),
+    23,
+  );
+  f.write("tests/browser/pass.mjs", "// No checks executed.\n");
+  assert.equal(
+    await runRetirementRegression({ kind: "browser", cwd: f.cwd, env, select }),
+    1,
+  );
+  await assert.rejects(
+    runRetirementRegression({
+      kind: "browser",
+      cwd: f.cwd,
+      env: { ...env, BROWSER_CHECK_MATCH: "hidden-filter" },
+      select,
+    }),
+    /Unexpected browser case filter/,
+  );
+});
+
+test("renaming product source into an allowed document path still requires full regression", (t) => {
+  const f = retirementFixture(t);
+  f.write(
+    "cloud/access/synthetic-product.ts",
+    "// A product module cannot disappear through a rename.\n",
+  );
+  const baseline = f.commit();
+  fs.mkdirSync(path.join(f.root, "90-System/Versions/AGENTS"), {
+    recursive: true,
+  });
+  f.git(
+    "mv",
+    "90-System/workbench/cloud/access/synthetic-product.ts",
+    "90-System/Versions/AGENTS/2026-10-21-3.md",
+  );
+  f.commit();
+  const plan = selectRetirementRegression({ cwd: f.cwd, baseline, env: {} });
+  assert.equal(plan.scope, "full");
+  assert.ok(
+    plan.unknownPaths.includes(
+      "90-System/workbench/cloud/access/synthetic-product.ts",
+    ),
+  );
 });
