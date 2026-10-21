@@ -8,6 +8,64 @@ export { smokeAccount, prepareSmokeAccount } from "./release-smoke-account.mjs";
 import { prepareSmokeSource } from "./release-smoke-source.mjs";
 export { prepareSmokeSource, smokeSourcePdf } from "./release-smoke-source.mjs";
 const contractVersion = "unnc-stage2-v1";
+// Public, unauthenticated GETs only. No account creation, login, learning
+// writes or AI calls; this does not claim an authenticated academic smoke.
+export async function readOnlyReleaseSmoke({
+  expectedCommit,
+  maintenance = true,
+  origin = productionOrigin,
+  request = fetch,
+}) {
+  if (
+    !/^[a-f0-9]{40}$/.test(expectedCommit ?? "") ||
+    typeof maintenance !== "boolean"
+  )
+    throw new Error("Invalid read-only smoke identity");
+  const get = (pathname) =>
+    request(origin + pathname, {
+      method: "GET",
+      redirect: "manual",
+      cache: "no-store",
+      headers: { "Cache-Control": "no-cache" },
+      signal: AbortSignal.timeout(15000),
+    });
+  const version = await get("/api/public/app-version");
+  if (!version.ok || (await version.json()).commit !== expectedCommit)
+    throw new Error("Live build commit does not match the tested release");
+  const state = await get("/api/public/maintenance");
+  if (!state.ok || (await state.json()).enabled !== maintenance)
+    throw new Error("Maintenance setting did not read back");
+  const me = await get("/auth/me");
+  if (me.status !== 401)
+    throw new Error("Anonymous account boundary did not reject access");
+  await me.body?.cancel();
+  const home = await get("/");
+  if (maintenance) {
+    if (
+      home.status !== 503 ||
+      home.headers.get("X-Workbench-Maintenance") !== "1"
+    )
+      throw new Error("Maintenance homepage did not read back");
+  } else if (
+    !(
+      (home.status === 200 &&
+        /text\/html/i.test(home.headers.get("content-type") ?? "")) ||
+      (home.status === 303 &&
+        /^\/auth\/login(?:\?|$)/.test(home.headers.get("location") ?? ""))
+    ) ||
+    home.headers.get("X-Workbench-Maintenance") === "1"
+  )
+    throw new Error("Reopened homepage did not read back");
+  await home.body?.cancel();
+  return {
+    status: "passed",
+    scope: "public-read-only",
+    account: "not-authenticated",
+    academicFlows: "not-run",
+    ai: "not-run",
+    maintenance,
+  };
+}
 export async function smokeRelease({
   credentials,
   expectedCommit,

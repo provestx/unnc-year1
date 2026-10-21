@@ -27,7 +27,11 @@ import {
   selectVersion,
 } from "./release-retained-upload.mjs";
 import { setReleaseMaintenance } from "./release-maintenance-setting.mjs";
-import { prepareSmokeAccount, smokeRelease } from "./release-smoke.mjs";
+import {
+  prepareSmokeAccount,
+  smokeRelease,
+  readOnlyReleaseSmoke,
+} from "./release-smoke.mjs";
 import { cleanupSmokeAccount } from "./release-smoke-account.mjs";
 
 export const EMERGENCY_KEY = "release:emergency-1.0";
@@ -119,6 +123,9 @@ export async function publishRelease({
   prepareSmoke = prepareSmokeAccount,
   cleanupSmoke = cleanupSmokeAccount,
   smoke = smokeRelease,
+  readOnly = false,
+  readOnlySmoke = readOnlyReleaseSmoke,
+  reopen = false,
   readPublic = publicVersion,
   bindOwner = bindNativeOwner,
   recordEmergency = rememberEmergencyVersion,
@@ -143,6 +150,8 @@ export async function publishRelease({
   const mode = unvalidatedReleaseMode();
   const unvalidated = Boolean(mode);
   const preserveMaintenance = mode === "timeout-ui";
+  if (reopen && (!readOnly || unvalidated))
+    throw new Error("Reopening requires a qualified read-only release");
   const validation = unvalidated
     ? { validationScope: "unvalidated", testsRun: false, fullRegression: false }
     : {};
@@ -195,7 +204,7 @@ export async function publishRelease({
     await confirmMaintenance();
     await assertLease();
     let credentials;
-    if (!unvalidated) {
+    if (!unvalidated && !readOnly) {
       phase = "prepare-owner";
       await bindOwner({ query: guardedQuery, apply: true });
       phase = "prepare-smoke";
@@ -227,21 +236,40 @@ export async function publishRelease({
     await assertLease();
     let smokeResult = { status: "not-run-user-requested", ai: "not-run" };
     if (!unvalidated) {
-      phase = "ordinary-account-smoke";
-      smokeResult = await smoke({
-        credentials,
-        expectedCommit: sha,
-        ai: !revision(active) || process.env.RELEASE_AI_SMOKE === "true",
-      });
+      phase = readOnly ? "read-only-release-smoke" : "ordinary-account-smoke";
+      smokeResult = readOnly
+        ? await readOnlySmoke({ expectedCommit: sha, maintenance: true })
+        : await smoke({
+            credentials,
+            expectedCommit: sha,
+            ai: !revision(active) || process.env.RELEASE_AI_SMOKE === "true",
+          });
     }
     // The registered ordinary account is the sole academic maintenance
     // exception. Owner acceptance and public reopening remain separate.
     phase = "confirm-maintenance";
     await confirmMaintenance();
+    if (reopen) {
+      phase = "verify-before-reopening";
+      await assertLease();
+      await assertMain();
+      if ((await readActive()).id !== candidate)
+        throw new Error("Candidate traffic did not read back");
+      phase = "reopen-maintenance";
+      await maintenance(guardedQuery, false);
+      phase = "verify-reopened-access";
+      await readOnlySmoke({ expectedCommit: sha, maintenance: false });
+      await assertLease();
+      await assertMain();
+      if ((await readActive()).id !== candidate)
+        throw new Error("Candidate traffic did not read back");
+    }
     result = {
       status: unvalidated
         ? "published-unverified-awaiting-owner-acceptance"
-        : "published-awaiting-owner-acceptance",
+        : readOnly
+          ? "published-read-only-verified"
+          : "published-awaiting-owner-acceptance",
       commit: sha,
       ...(unvalidated
         ? {
@@ -253,7 +281,7 @@ export async function publishRelease({
       promotedMainSha: mainSha,
       sourceTree: tree,
       maintenance:
-        preserveMaintenance && !originalMaintenance.enabled
+        reopen || (preserveMaintenance && !originalMaintenance.enabled)
           ? "disabled"
           : "enabled",
       ...(preserveMaintenance ? { maintenancePreserved: true } : {}),
@@ -304,7 +332,7 @@ export async function publishRelease({
   }
   // Includes preparation/upload/selection/smoke errors. The preparation helper
   // also cleans internally if INSERT applied but credentials never returned.
-  if (preserveMaintenance) {
+  if (preserveMaintenance || readOnly) {
     if (failure) failure.release.cleanup = "not-created";
     else result.cleanup = "not-created";
   } else
@@ -392,6 +420,8 @@ if (
         sha,
         mainSha,
         tree,
+        readOnly: true,
+        reopen: process.env.RELEASE_REOPEN_AFTER_VERIFICATION === "true",
         backupDirectory: process.env.RELEASE_BACKUP_DIR,
         assertLease: async () => {
           await lease("renew", process.env.UNNC_LEASE_OWNER);
@@ -402,7 +432,7 @@ if (
         process.env.GITHUB_STEP_SUMMARY,
         unvalidated
           ? `1.1 已发布但未经验证，等待 owner 验收：本次构建 main ${result.buildSourceSha}，PR head ${result.prHeadSha}，tree ${result.sourceTree}；validationScope=unvalidated，testsRun=false，fullRegression=false；未运行 GitHub CI 或学术/AI smoke；${preserveMaintenance ? "完整维护设置只读核对，未改动；真实样本另行验证。" : "维护全程开启。验收后由 owner 本人开放网站。"}\n`
-          : `1.1 已发布，等待 owner 验收：受测 source ${result.commit}，提升 main ${result.promotedMainSha}；维护全程开启。专用普通账号上传、识别及练习已回读，AI 批改：${result.smoke.ai}；账号已注销，审计关联保留。验收后由 owner 开放网站。\n`,
+          : `1.1 已发布：受测 source ${result.commit}，提升 main ${result.promotedMainSha}；版本、页面及接口只读冒烟通过；维护状态 ${result.maintenance}。未登录账号，未运行学术流程或 AI，未创建/注销账号。\n`,
       );
       console.log(JSON.stringify(result));
     }

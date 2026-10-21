@@ -298,10 +298,14 @@ test("main push verifies merged identity without a second product run or release
   assert.doesNotMatch(promotion, /npm ci|node-regression|browser-regression/);
 });
 
-test("authorized targeted push validation names its limited scope and never runs full suites or production operations", () => {
+test("targeted validation supports exact-main manual builds, keeps its coverage and never runs production operations", () => {
   const workflow = readWorkflow("release-targeted-validation.yml");
   assert.match(workflow, /push:\n    branches: \["codex\/1\.1-integration"\]/);
-  assert.doesNotMatch(workflow, /workflow_dispatch:|pull_request:/);
+  assert.match(
+    workflow,
+    /workflow_dispatch:\n    inputs:\n      expected_sha:/,
+  );
+  assert.doesNotMatch(workflow, /pull_request:/);
   assert.equal(
     [...workflow.split("jobs:\n")[1].matchAll(/^  [a-z_]+:\n/gm)].length,
     1,
@@ -309,7 +313,7 @@ test("authorized targeted push validation names its limited scope and never runs
   assert.match(workflow, /jobs:\n  targeted_validation:\n/);
   assert.match(
     workflow,
-    /if: github.event_name == 'push' && github.ref == 'refs\/heads\/codex\/1\.1-integration'/,
+    /if: \(github.event_name == 'push' && github.ref == 'refs\/heads\/codex\/1\.1-integration'\)/,
   );
   assert.match(workflow, /runs-on: ubuntu-24\.04/);
   assert.match(workflow, /permissions:\n  contents: read\n/);
@@ -319,7 +323,12 @@ test("authorized targeted push validation names its limited scope and never runs
   );
   assert.match(
     workflow,
-    /validationScope:'targeted-linux',fullRegression:false/,
+    /RELEASE_VALIDATION_SCOPE:.*'targeted-main'.*'targeted-linux'/,
+  );
+  assert.match(workflow, /head!==process\.env\.EXPECTED_SOURCE_SHA/);
+  assert.match(
+    workflow,
+    /github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/main'/,
   );
   assert.match(workflow, /npm ci --workspaces=false/);
   for (const command of [
@@ -511,4 +520,72 @@ test("actual workflow conditions route focused, unknown, manual, main and ordina
     if (head_ref === "codex/unrelated")
       assert.equal(evaluate("feature_checks", github, mode), true);
   }
+});
+test("manual release validation accepts only main dispatch and rejects a stale expected SHA before installation", (t) => {
+  const { load } = createRequire(import.meta.url)("js-yaml");
+  const workflow = load(readWorkflow("release-targeted-validation.yml"));
+  const condition = new Function(
+    "github",
+    "return (" + workflow.jobs.targeted_validation.if + ");",
+  );
+  for (const [event_name, ref, expected] of [
+    ["workflow_dispatch", "refs/heads/main", true],
+    ["workflow_dispatch", "refs/heads/other", false],
+    ["push", "refs/heads/main", false],
+    ["pull_request", "refs/heads/main", false],
+    ["push", "refs/heads/codex/1.1-integration", true],
+  ])
+    assert.equal(condition({ event_name, ref }), expected);
+  const step = workflow.jobs.targeted_validation.steps.find(
+    (s) => s.name === "Record exact checkout and targeted validation scope",
+  );
+  const script = step.run.split("<<'NODE'\n")[1].split("\nNODE")[0];
+  const f = fixture(t);
+  execFileSync("git", ["init", "-q"], { cwd: f.directory });
+  f.write("package-lock.json", "{}\n");
+  execFileSync("git", ["add", "."], { cwd: f.directory });
+  execFileSync(
+    "git",
+    [
+      "-c",
+      "user.name=synthetic",
+      "-c",
+      "user.email=synthetic@example.invalid",
+      "commit",
+      "-qm",
+      "fixture",
+    ],
+    { cwd: f.directory },
+  );
+  const head = execFileSync("git", ["rev-parse", "HEAD"], {
+    cwd: f.directory,
+    encoding: "utf8",
+  }).trim();
+  for (const expected of ["bad", "0".repeat(40), head]) {
+    const result = spawnSync(process.execPath, ["--input-type=module"], {
+      input: script,
+      cwd: f.directory,
+      env: {
+        ...process.env,
+        GITHUB_SHA: head,
+        EXPECTED_SOURCE_SHA: expected,
+        RELEASE_VALIDATION_SCOPE: "targeted-main",
+      },
+      encoding: "utf8",
+    });
+    assert.equal(result.status, expected === head ? 0 : 1, result.stderr);
+    if (expected !== head) {
+      assert.match(result.stderr, /Expected source SHA differs/);
+      assert.equal(fs.existsSync(path.join(f.directory, "outputs")), false);
+    }
+  }
+  const record = JSON.parse(
+    fs.readFileSync(
+      path.join(f.directory, "outputs/targeted/checkout.json"),
+      "utf8",
+    ),
+  );
+  assert.equal(record.actualCheckout, head);
+  assert.equal(record.validationScope, "targeted-main");
+  assert.equal(record.fullRegression, false);
 });
