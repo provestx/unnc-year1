@@ -15,6 +15,7 @@ import { taskDuePresentation } from "@/lib/task-due-time.mjs";
 import { taskRouteId } from "@/lib/workbench-state.mjs";
 import { taskCourseLabel, taskPublicId } from "@/lib/task-course-label";
 import type { Data, RecallMode, Task } from "@/lib/workbench-types";
+import type { ReactNode } from "react";
 
 export type AccountTodayProps = {
   data: Data;
@@ -25,6 +26,7 @@ export type AccountTodayProps = {
   onHistory: () => void;
   practiceAvailable?: boolean;
   drillAvailable?: boolean;
+  continuation?: ReactNode;
 };
 
 export function AccountToday({
@@ -36,6 +38,7 @@ export function AccountToday({
   onHistory,
   practiceAvailable = false,
   drillAvailable = false,
+  continuation,
 }: AccountTodayProps) {
   const id = useId();
   const [quote, setQuote] = useState("");
@@ -185,6 +188,7 @@ export function AccountToday({
               <h2 id={`${id}-practice`}>继续学习</h2>
             </div>
           </header>
+          {continuation}
           <div className="today-practice-options">
             <div>
               <h3>

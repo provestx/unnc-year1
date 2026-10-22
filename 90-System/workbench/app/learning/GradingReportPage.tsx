@@ -127,6 +127,7 @@ export function GradingReportPage({
   tasks,
   onScheduled,
   onTasks,
+  onMaterial,
 }: {
   principal: TrustedPrincipal;
   csrfToken: string;
@@ -138,6 +139,7 @@ export function GradingReportPage({
   onBack: () => void;
   onResume?: () => void;
   onFollowup?: (basis: FollowupBasis) => void;
+  onMaterial?: (materialVersionId: string) => void;
 }) {
   const [reports, setReports] = useRetainedState<GradingReportCache>(
     GRADING_REPORT_CACHE_KEY,
@@ -364,6 +366,21 @@ export function GradingReportPage({
                 })}{" "}
                 北京时间{report.state === "archived" ? " · 已归档" : ""}
               </p>
+              {state === "ready" && report.materialVersionId && onMaterial && (
+                <nav aria-label="报告后的下一步">
+                  <p>
+                    {progress.phase === "complete"
+                      ? "批改已完成。可回看本轮资料，或针对下方需要修正的回答继续追问、安排复习。"
+                      : "可先回看本轮资料，再回来核对本轮批改状态。"}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => onMaterial(report.materialVersionId!)}
+                  >
+                    回看本轮资料
+                  </button>
+                </nav>
+              )}
               {!report.questions.length && (
                 <p role="status">这份记录中没有可展示的题目。</p>
               )}

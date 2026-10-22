@@ -75,6 +75,7 @@ type WorkspaceProps = {
   onUploadOpenChange?: (open: boolean) => void;
   uploadDialogId?: string;
   onQueued?: (intakeId: string) => void;
+  onMaterial?: (materialVersionId: string, courseId?: string) => void;
   materialChange?: MaterialChange;
   principal: TrustedPrincipal;
   csrfToken: string;
@@ -136,6 +137,7 @@ function WorkspaceSession({
   onUploadOpenChange,
   uploadDialogId,
   onQueued,
+  onMaterial,
   materialChange,
   principal,
   csrfToken,
@@ -430,10 +432,12 @@ function WorkspaceSession({
       (item) => item.materialVersionId === receipt?.materialVersionId,
     )?.courseId;
   const previewInCourse =
-    !previewVersion ||
-    presentation !== "courses" ||
-    showAllCourses ||
-    Boolean(selectedCourseId && previewCourseId === selectedCourseId);
+    (!practiceMaterialVersionId ||
+      previewVersion === practiceMaterialVersionId) &&
+    (!previewVersion ||
+      presentation !== "courses" ||
+      showAllCourses ||
+      Boolean(selectedCourseId && previewCourseId === selectedCourseId));
   const initialAccountId =
     principal.kind === "account" ? principal.accountId : undefined;
   const initialQuestionRead = useMemo(
@@ -693,15 +697,28 @@ function WorkspaceSession({
     setTasks([]);
   };
   useEffect(() => {
-    const request = `${practiceRequestId}:${practiceMaterialVersionId}`;
-    if (!practiceMaterialVersionId || requestedMaterial.current === request)
+    const request = `${presentation}:${practiceRequestId}:${practiceMaterialVersionId}`;
+    if (!practiceMaterialVersionId) {
+      requestedMaterial.current = null;
       return;
+    }
+    if (requestedMaterial.current === request) return;
     const item = library.find(
       (material) => material.materialVersionId === practiceMaterialVersionId,
     );
     if (!item) return;
     requestedMaterial.current = request;
-    void Promise.resolve().then(() => selectMaterial(item));
+    void Promise.resolve().then(() => {
+      if (presentation === "courses") {
+        setLibraryFilter({ course: libraryCourseScope, all: true });
+        setPagination({
+          scope: libraryCourseScope,
+          all: true,
+          page: Math.floor(library.indexOf(item) / 10) + 1,
+        });
+        setActionMaterial(item);
+      } else selectMaterial(item);
+    });
   });
   return (
     <section className="stage2-workspace" data-presentation={presentation}>
@@ -709,6 +726,16 @@ function WorkspaceSession({
         <AdminTargetView principal={principal} csrfToken={csrfToken} />
       )}
       {error && <p role="alert">{error}</p>}
+      {practiceMaterialVersionId &&
+        libraryLoaded &&
+        !libraryError &&
+        !library.some(
+          (item) => item.materialVersionId === practiceMaterialVersionId,
+        ) && (
+          <p role="alert">
+            这份资料暂不可用或已移入回收站。请核对课程资料后重新选择；尚未切换到其他资料。
+          </p>
+        )}
       {libraryError && (
         <div>
           <p role="alert">{libraryError}</p>
@@ -805,6 +832,8 @@ function WorkspaceSession({
           exactCourses={courses}
           queueUploads={presentation !== "inline"}
           onQueued={onQueued}
+          onPractice={(id) => onPractice?.(undefined, "recall", id)}
+          onMaterial={onMaterial}
           onCourseCreated={(course) => {
             setCourses((previous) => [
               ...previous.filter((item) => item.courseId !== course.courseId),
@@ -839,7 +868,11 @@ function WorkspaceSession({
                   const item = library.find(
                     (item) => item.materialVersionId === event.target.value,
                   );
-                  if (item) selectMaterial(item);
+                  if (item) {
+                    if (onPractice)
+                      onPractice(undefined, "recall", item.materialVersionId);
+                    else selectMaterial(item);
+                  }
                 }}
               >
                 <option value="" disabled>
@@ -934,7 +967,12 @@ function WorkspaceSession({
                     aria-haspopup="dialog"
                     onClick={() =>
                       presentation === "courses"
-                        ? setActionMaterial(item)
+                        ? onMaterial
+                          ? onMaterial(
+                              item.materialVersionId,
+                              item.courseId ?? undefined,
+                            )
+                          : setActionMaterial(item)
                         : selectMaterial(item)
                     }
                   >
@@ -1090,6 +1128,8 @@ function WorkspaceSession({
         )}
       {presentation === "courses" &&
         actionMaterial &&
+        (!practiceMaterialVersionId ||
+          actionMaterial.materialVersionId === practiceMaterialVersionId) &&
         (showAllCourses || actionMaterial.courseId === selectedCourseId) && (
           <MaterialActionsCard
             key={actionMaterial.materialVersionId}
