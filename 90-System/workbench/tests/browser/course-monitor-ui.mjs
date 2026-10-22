@@ -596,14 +596,12 @@ test("upload draft remains protected after moving through course monitoring", as
   await page.getByRole("button", { name: "上传资料", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "上传资料", exact: true });
   await dialog.waitFor();
-  await dialog
-    .locator('input[type="file"]')
-    .setInputFiles({
-      name: "monitor-draft.docx",
-      mimeType:
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      buffer: Buffer.from("PK_SYNTHETIC_DRAFT"),
-    });
+  await dialog.locator('input[type="file"]').setInputFiles({
+    name: "monitor-draft.docx",
+    mimeType:
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    buffer: Buffer.from("PK_SYNTHETIC_DRAFT"),
+  });
   await dialog.getByRole("button", { name: "关闭上传卡片" }).click();
   await page
     .locator('[aria-label="主要导航"]')

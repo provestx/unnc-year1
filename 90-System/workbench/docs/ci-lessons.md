@@ -486,3 +486,11 @@
 - 已确认：4项均为 `learning-background-refresh.mjs` 的夹具固定 `presentation=practice`，仍期待保存后发起 mastery 读取；当前产品明确在作答阶段隐藏掌握提示，practice路径只执行已保存答案的session核对和后台history，inline路径保留mastery读取。失败是旧测试模式假设未同步，不恢复作答时评分／掌握度提示。
 - 最小修复：原4项后台mastery/history竞态断言保留，夹具改为真实支持的inline模式；另明确验证practice保存后没有mastery请求、旧掌握状态清空、history失败不覆盖新草稿。仅修改该测试与本记录，产品代码不变；本地完整该文件11/11通过、Prettier与diff检查通过。新HEAD CI结果独立核对。
 - 下次最小检查：组件按presentation分流时，让后台刷新和作答隐藏提示分别覆盖合法模式；保留读回确认、迟到响应隔离及草稿保护断言，不能通过删去mastery断言掩盖错误。
+
+## 2026-10-22：PR162 最终补充的浏览器用例未再次格式化
+
+- Run [39635928422](https://github.com/provestx/unnc-year1/actions/runs/39635928422)，feature job `119346257437`；候选/实际 feature checkout `65b2cd24f3b7855501f61279cfe127cb2d80406d`。独立格式 run [39635928388](https://github.com/provestx/unnc-year1/actions/runs/39635928388)，job `119346257181`，实际 checkout 为 PR 合并预览 `331cb7b4407fa390a126f96957dee3539b74e4a2`。
+- 两次均在 Prettier 失败，明确列出 `tests/browser/course-monitor-ui.mjs` 和 `tests/browser/native-course-navigation-ui.mjs`。feature 的 TypeScript/相关测试被跳过，没有执行，不计为通过；不是 billing 或零 job 失败。
+- 根因：最后追加草稿保护用例和修正取消提示断言后，漏掉这两处最终格式化。仅应用锁定版本 Prettier，保留全部测试、断言和时限；更新候选前同步已合入 main 的正式发布流程。
+- 最小验证：完整 `npm run format:check`；新候选的类型和相关测试结果以真实新 run 为准。旧 run 不重跑，不把上一轮本地定向通过记为 GitHub CI 全绿。
+- 本地整合后的相关选择预检触及既有100文件上限（共享任务依赖扩散）；没有修改选择上限、白名单或断言。该预检不是CI实际测试，超范围按既有精确main正式验证流程处理，不能把PR诊断检查当发布资质。

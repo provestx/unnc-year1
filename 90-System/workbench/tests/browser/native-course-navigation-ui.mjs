@@ -696,7 +696,9 @@ for (const role of ["user", "platform_owner"]) {
       .getByRole("button", { name: "核对本次取消操作", exact: true })
       .click();
     await page
-      .getByText("已核对：处理已取消，历史记录仍保留，不会继续自动归档。", { exact: true })
+      .getByText("已核对：处理已取消，历史记录仍保留，不会继续自动归档。", {
+        exact: true,
+      })
       .waitFor();
     assert.equal(
       requests.filter((item) => item.path.endsWith("/cancel")).length,
