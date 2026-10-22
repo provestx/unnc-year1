@@ -1,5 +1,12 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-10-22：PR162 正式 main 验证的 PDF 夹具仍等待旧后台处理
+
+- Run [39732748507](https://github.com/provestx/unnc-year1/actions/runs/39732748507)，job `119671312058`；候选及实际 checkout 均为 `9f4ea97dc1b2ba0af19dde674f527d7cf255ceb6`。发布文档预检、运行时预检215/215、定向Node192/192、类型、lint、格式及构建通过。`production-smoke-pdf.mjs` 的唯一用例失败，`frontend-focus-usability.mjs` 未启动；未生成可发布产物，未触发部署，不计为验证通过。
+- 确认的契约差异：测试调用旧 `prepareSmokeSource`，上传不含自动处理同意且之后只GET状态；当前生产装配启用 `requestDrivenIntake`，手动上传保持 staged，必须由已认证账号POST `/intake/draft` 解析，再以服务端返回的模型操作ID请求生成。隔离Worker日志确认上传200、随后30次状态200，无前台draft请求；与既有 `release-smoke-maintenance` 及 `stage8-production-assembly` 断言一致。
+- 最小修复仅在该浏览器测试中补齐真实前台两次draft请求，校验初始receipt为空及解析后的queued状态，使用返回的operationId与revision。保留原PDF哈希/字节/页数、本人来源、初始题、重放同一题集、一次模型调用和普通账号维护拒绝断言；生产helper、代码、工作流、时限及发布守卫不改。
+- 本地Linux/Node24.19.0按锁文件重新安装813包，从该main产品源码重新构建，应用测试修正后PDF完整用例1/1、完整Chromium焦点检查8/8、测试文件Prettier及diff检查通过。首次修正还发现上传幂等重放可能返回原staged响应，因此先读当前状态再提交前台操作；最终原重放断言及数据库一次模型调用断言均通过。未执行全站回归、真实账号、付费AI或生产写入。旧失败run不重跑，原main其他通过项不记作新候选实测；正式发布仍需新main精确验证成功并复用其原构建，未使用unvalidated例外。
+
 
 ## 2026-10-21：退役与历史界面整合的完整回归暴露基线失败
 
