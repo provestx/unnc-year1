@@ -233,6 +233,23 @@
   gap: 16px;
   margin-bottom: 20px;
 }
+.today-continuation {
+  padding: 18px 0;
+  margin-bottom: 18px;
+  border-bottom: 1px solid #dce5dd;
+  overflow-wrap: anywhere;
+}
+.today-continuation p {
+  color: #62736b;
+  line-height: 1.7;
+  margin: 10px 0;
+}
+.today-continuation button {
+  max-width: 100%;
+  white-space: normal;
+  height: auto;
+  min-height: 40px;
+}
 .home-upload-button {
   background: #d5ee89;
   color: #153e35;

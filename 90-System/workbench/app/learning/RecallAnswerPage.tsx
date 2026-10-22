@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { LearningSession } from "../../lib/learning/domain";
 import type { FollowupBasis } from "../../lib/learning/followup-context";
 import { latestAnswers } from "../../lib/learning/completion";
+import { nextSavedQuestion } from "../../lib/learning/continuation";
 import { LearningProgressStatus } from "./LearningProgressStatus";
 import "./recall-answer-page.css";
 
@@ -66,8 +67,17 @@ export function RecallAnswerPage(props: Props) {
     return () => onDraftChange("");
   }, [draftContent, onDraftChange]);
   useEffect(() => {
-    document.querySelector<HTMLElement>(".recall-answer-page h2")?.focus();
-    window.scrollTo(0, 0);
+    const next = nextSavedQuestion(session);
+    const target =
+      next >= 0
+        ? document.getElementById(
+            `recall-question-${session.sessionId}-${session.source.questions[next].questionId}`,
+          )
+        : document.getElementById(`recall-next-${session.sessionId}`);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "start" });
+    // Mount is keyed by session ID. Saving must not move focus while typing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // Save one changed answer at a time, always using the latest server revision.
   // Unknown delivery and conflicts stay in the existing idempotent queue.
@@ -261,7 +271,7 @@ export function RecallAnswerPage(props: Props) {
           />
         </article>
       ))}
-      <footer>
+      <footer id={`recall-next-${session.sessionId}`} tabIndex={-1}>
         <p>
           {completed < session.source.questions.length
             ? `还剩 ${session.source.questions.length - completed} 题，全部答完后可批改。`

@@ -102,8 +102,10 @@ export function ProcessingQueue({
   onProtectionChange,
   onBeforeWithdraw,
   onMaterialChange,
+  targetIntakeId,
 }: {
   legacyOnly?: boolean;
+  targetIntakeId?: string;
   principal: TrustedPrincipal;
   csrfToken: string;
   courses: readonly CourseIdentity[];
@@ -138,6 +140,7 @@ export function ProcessingQueue({
   const [filter, setFilter] = useRetainedState("ui:queue:filter", "all");
   const [review, setReview] = useState<string | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [archivedVersion, setArchivedVersion] = useState<string | null>(null);
   const [reviewState, setReviewState] = useState<string | null>(null);
   const [reviewActions, setReviewActions] = useState<HTMLDivElement | null>(
     null,
@@ -506,6 +509,7 @@ export function ProcessingQueue({
   const items = page?.items ?? [];
   const visible = items.filter(
     (item) =>
+      item.intakeId === targetIntakeId ||
       filter === "all" ||
       (filter === "active"
         ? active(item)
@@ -584,6 +588,29 @@ export function ProcessingQueue({
       )}
       {!legacyOnly && (
         <>
+          {archivedVersion && (
+            <section className="processing-help" aria-label="本次归档的下一步">
+              <p role="status">
+                本次资料已确认归档，可直接查看资料或选择对应练习题。
+              </p>
+              <Button onClick={() => onPractice(archivedVersion)}>
+                开始这份资料的练习
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => onCourses(undefined, archivedVersion)}
+              >
+                查看这份课程资料
+              </Button>
+            </section>
+          )}
+          {targetIntakeId && (
+            <p role="status" className="processing-help">
+              {items.some((item) => item.intakeId === targetIntakeId)
+                ? "已定位本次上传，标记为“当前上传”。处理完成后可直接核对或开始这份资料的练习。"
+                : "正在已读取的队列中查找本次上传；若未显示，请刷新进度或加载更早资料。"}
+            </p>
+          )}
           <div className="processing-summary" aria-label="已读取的资料状态">
             {[
               ["自动整理待处理", items.filter(active).length],
@@ -687,6 +714,9 @@ export function ProcessingQueue({
                   <div className="processing-item-body">
                     <div className="processing-item-heading">
                       <h3>{item.filename}</h3>
+                      {item.intakeId === targetIntakeId && (
+                        <strong>当前上传</strong>
+                      )}
                       <span className="processing-state">
                         {item.state === "failed" &&
                         item.errorCode === "RECLAIMED"
@@ -782,6 +812,18 @@ export function ProcessingQueue({
                       {item.state === "archived" && (
                         <>
                           <Button
+                            variant="outline"
+                            disabled={!item.materialVersionId}
+                            onClick={() =>
+                              onCourses(
+                                item.courseId ?? undefined,
+                                item.materialVersionId ?? undefined,
+                              )
+                            }
+                          >
+                            查看这份课程资料
+                          </Button>
+                          <Button
                             onClick={(event) =>
                               openReview(
                                 item.intakeId,
@@ -795,14 +837,14 @@ export function ProcessingQueue({
                           >
                             查看归档资料
                           </Button>
-                          {item.generateExercises && (
+                          {item.generateExercises && item.materialVersionId && (
                             <Button
                               variant="outline"
                               onClick={() =>
                                 onPractice(item.materialVersionId ?? undefined)
                               }
                             >
-                              去回忆练习
+                              开始这份资料的练习
                             </Button>
                           )}
                         </>
@@ -924,12 +966,21 @@ export function ProcessingQueue({
                 items.find((item) => item.intakeId === review)?.courseId
               }
               onDismiss={closeReview}
+              onPractice={(id) => {
+                closeReview();
+                onPractice(id);
+              }}
+              onMaterial={(id) => {
+                closeReview();
+                onCourses(undefined, id);
+              }}
               onStatusChanged={() => {
                 reconcileReview.current?.();
                 void refresh();
               }}
               onProtectionChange={protectReview}
-              onCommitted={() => {
+              onCommitted={(receipt) => {
+                setArchivedVersion(receipt.materialVersionId);
                 protectReview(false);
                 setReviewOpen(false);
                 setReview(null);

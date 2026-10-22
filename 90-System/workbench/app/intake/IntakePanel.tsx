@@ -62,6 +62,8 @@ export type IntakePanelProps = {
   onCourseCreated?: (course: CourseIdentity) => void;
   queueUploads?: boolean;
   onQueued?: (intakeId: string) => void;
+  onPractice?: (materialVersionId: string) => void;
+  onMaterial?: (materialVersionId: string, courseId?: string) => void;
   onProtectionChange?: (
     protectedContents: boolean,
     contents?: Array<{ id: string; content: string }>,
@@ -178,6 +180,8 @@ function OwnedIntakePanel({
   onCourseCreated,
   queueUploads = false,
   onQueued,
+  onPractice,
+  onMaterial,
   onProtectionChange,
   onStartNew,
   focusUpload,
@@ -926,6 +930,8 @@ function OwnedIntakePanel({
           status={status}
           courses={exactCourses}
           csrfToken={csrfToken ?? ""}
+          onPractice={onPractice}
+          onMaterial={onMaterial}
         />
         {session.retainedEdits && (
           <details>
@@ -1606,6 +1612,22 @@ function OwnedIntakePanel({
             <div className="intake-success" role="status">
               <strong>已确认保存到网站</strong>
               <p>资料与 {session.receipt.taskIds.length} 项待办已保存。</p>
+              {onPractice && (
+                <button
+                  type="button"
+                  onClick={() => onPractice(session.receipt!.materialVersionId)}
+                >
+                  开始这份资料的练习
+                </button>
+              )}
+              {onMaterial && (
+                <button
+                  type="button"
+                  onClick={() => onMaterial(session.receipt!.materialVersionId)}
+                >
+                  查看这份归档资料
+                </button>
+              )}
               {session.receipt.contributor && (
                 <span className="intake-contributor">
                   首位贡献者 ·{" "}

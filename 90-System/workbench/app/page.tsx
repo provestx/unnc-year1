@@ -56,6 +56,7 @@ import { HomeUploadChooser } from "./home-upload-chooser";
 import { ReviewTaskStart } from "./learning/ReviewTaskStart";
 import { CourseMonitor } from "./learning/CourseMonitor";
 import { AccountToday } from "./account/AccountToday";
+import { ContinueLearning } from "./account/ContinueLearning";
 import { taskCourseLabel, taskPublicId } from "@/lib/task-course-label";
 import { AccountStatusView } from "./account/status-view";
 import { AccountManagement } from "./account/management-view";
@@ -725,6 +726,7 @@ export default function Workbench() {
         view: "practice",
         mode,
         psid: sessionId || "",
+        mid: materialVersionId || "",
         pbsid: "",
         pbaid: "",
         pbinvalid: false,
@@ -739,11 +741,29 @@ export default function Workbench() {
       materialVersionId,
     }));
   }
+  function openNativeMaterial(materialVersionId: string, courseId?: string) {
+    if (
+      !navigate({
+        view: "courses",
+        course: courseId ?? "",
+        ctab: "materials",
+        mid: materialVersionId,
+      })
+    )
+      return;
+    setNativeLearningTarget((previous) => ({
+      scope: stage2ScopeKey,
+      sequence: (previous?.sequence ?? 0) + 1,
+      mode: "recall",
+      materialVersionId,
+    }));
+  }
   function openNativeFollowup(basis: { sessionId: string; answerId: string }) {
     if (
       !navigate({
         view: "practice",
         mode: "drill",
+        mid: "",
         psid: "",
         pbsid: basis.sessionId,
         pbaid: basis.answerId,
@@ -1888,6 +1908,19 @@ export default function Workbench() {
                 {view === "today" && isAccountPreview && (
                   <AccountToday
                     data={data}
+                    continuation={
+                      stage2 && accountSession?.csrfToken && learningOpen ? (
+                        <ContinueLearning
+                          key={uploadScopeKey}
+                          principal={stage2.principal}
+                          csrfToken={accountSession.csrfToken}
+                          onResume={openNativePractice}
+                          onReport={openGradingReport}
+                          onHistory={openHistory}
+                          onCourses={() => navigate({ view: "courses" })}
+                        />
+                      ) : undefined
+                    }
                     onCourses={() => navigate({ view: "courses" })}
                     onTask={openTask}
                     onTasks={() => navigate({ view: "tasks" })}
@@ -2374,21 +2407,16 @@ export default function Workbench() {
                           ? privateCourses.courses
                           : []
                       }
+                      targetIntakeId={location.intake}
                       onCourses={(courseId, materialVersionId) => {
-                        if (
+                        if (materialVersionId)
+                          openNativeMaterial(materialVersionId, courseId);
+                        else
                           navigate({
                             view: "courses",
-                            ...(courseId
-                              ? { course: courseId, ctab: "materials" }
-                              : {}),
-                          })
-                        )
-                          setNativeLearningTarget((previous) => ({
-                            scope: stage2ScopeKey,
-                            sequence: (previous?.sequence ?? 0) + 1,
-                            mode: "recall",
-                            materialVersionId,
-                          }));
+                            course: courseId ?? "",
+                            mid: "",
+                          });
                       }}
                       onPractice={(materialVersionId) =>
                         openNativePractice(
@@ -2443,9 +2471,9 @@ export default function Workbench() {
                         uploadKind={uploadKind}
                         onUploadOpenChange={onUploadOpenChange}
                         uploadDialogId={uploadDialogId}
-                        onQueued={() => {
+                        onQueued={(intakeId) => {
                           onUploadOpenChange(false);
-                          navigate({ view: "processing" });
+                          navigate({ view: "processing", intake: intakeId });
                         }}
                         principal={stage2.principal}
                         csrfToken={accountSession.csrfToken}
@@ -2495,18 +2523,16 @@ export default function Workbench() {
                         onPracticeSessionClose={() => {
                           navigate({
                             psid: "",
+                            mid: "",
                             pbsid: "",
                             pbaid: "",
                             pbinvalid: false,
                           });
                           setNativeLearningTarget(null);
                         }}
-                        practiceMaterialVersionId={
-                          nativeLearningTarget?.scope === stage2ScopeKey
-                            ? nativeLearningTarget.materialVersionId
-                            : undefined
-                        }
+                        practiceMaterialVersionId={location.mid || undefined}
                         onPractice={openNativePractice}
+                        onMaterial={openNativeMaterial}
                         currentCourseId={location.course}
                         courseRevision={courseCatalogRevision}
                         onCoursesChanged={updateCourseCatalog}
@@ -2531,6 +2557,7 @@ export default function Workbench() {
                       openNativePractice(location.rroute, "recall")
                     }
                     onFollowup={openNativeFollowup}
+                    onMaterial={openNativeMaterial}
                   />
                 )}
                 {view === "history" &&
