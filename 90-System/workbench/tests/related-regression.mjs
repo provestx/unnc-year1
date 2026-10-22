@@ -619,6 +619,19 @@ test("retirement maps the reviewed test delta to repaired cases, core guards and
     /differs from actual checkout/,
   );
 });
+function reviewedFooterSource(file) {
+  return execFileSync(
+    "git",
+    [
+      "show",
+      "e6b91edc4b624686df9a42a38342468e4f829731:90-System/workbench/" + file,
+    ],
+    {
+      cwd: fileURLToPath(new URL("../../..", import.meta.url)),
+      encoding: "utf8",
+    },
+  );
+}
 function footerFollowupFixture(t) {
   const f = retirementFixture(t);
   const repo = fileURLToPath(new URL("../../..", import.meta.url));
@@ -638,11 +651,8 @@ function footerFollowupFixture(t) {
   }
   const followupBaseline = f.commit();
   for (const file of files) {
-    // Actual reviewed candidate files, not a synthetic path-only exemption.
-    f.write(
-      file,
-      fs.readFileSync(new URL("../" + file, import.meta.url), "utf8"),
-    );
+    // Use the historical reviewed candidate, independent of later page edits.
+    f.write(file, reviewedFooterSource(file));
   }
   f.write(
     "tests/browser/tasks-and-archives.mjs",
@@ -687,10 +697,7 @@ test("any extra edit in the same page or CSS file rejects the footer exception",
     f.commit();
     assert.equal(f.select().scope, "full", file);
     assert.equal(f.select().nodeGroups.length, 0);
-    f.write(
-      file,
-      fs.readFileSync(new URL("../" + file, import.meta.url), "utf8"),
-    );
+    f.write(file, reviewedFooterSource(file));
     f.commit();
     assert.equal(f.select().scope, "targeted");
   }
@@ -732,7 +739,10 @@ test("unknown product, dependency, shared fixture and release workflow changes r
     assert.equal(plan.scope, "full", file);
     assert.equal(plan.fullRegression, true);
     assert.equal(plan.nodeGroups.length, 0);
-    assert.equal(plan.browserFiles.length, 44);
+    assert.deepEqual(
+      plan.browserFiles,
+      browserRegressionNames.map((name) => "tests/browser/" + name + ".mjs"),
+    );
     assert.ok(
       plan.unknownPaths.some((name) =>
         name.endsWith(file.replace(/^\.\.\/\.\.\//, "")),

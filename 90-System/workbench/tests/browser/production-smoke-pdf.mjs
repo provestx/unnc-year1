@@ -235,7 +235,43 @@ test(
       const owner = await login("release_smoke", smoke);
       const actualBuild = await owner.json("/api/public/app-version");
       assert.match(actualBuild.commit, /^[a-f0-9]{40}$/);
-      const set = await prepareSmokeSource({ ...owner, accountId: smoke });
+      // Manual uploads now require authenticated foreground requests. The
+      // legacy smoke helper only polls; this fixture must drive the same two
+      // draft requests as the current client, without restoring background work.
+      const prepare = () =>
+        prepareSmokeSource({
+          ...owner,
+          accountId: smoke,
+          async call(route, body) {
+            const response = await owner.call(route, body);
+            if (route === "/api/local/v2/intake/upload" && response.ok) {
+              const uploaded = await response.clone().json();
+              // An upload replay may return its original staged response;
+              // read current state before admitting any new foreground work.
+              const current = await owner.json(
+                `/api/local/v2/intake/status?intakeId=${encodeURIComponent(uploaded.intakeId)}`,
+              );
+              if (current.state === "staged") {
+                assert.equal(current.receipt, null);
+                const parsed = await owner.json("/api/local/v2/intake/draft", {
+                  contractVersion: version,
+                  operationId: randomUUID(),
+                  intakeId: current.intakeId,
+                  expectedRevision: current.revision,
+                });
+                assert.equal(parsed.modelJob.state, "queued");
+                await owner.json("/api/local/v2/intake/draft", {
+                  contractVersion: version,
+                  operationId: parsed.modelJob.operationId,
+                  intakeId: parsed.intakeId,
+                  expectedRevision: parsed.revision,
+                });
+              }
+            }
+            return response;
+          },
+        });
+      const set = await prepare();
       assert.equal(latest.state, "awaiting_confirmation");
       assert.ok(latest.receipt);
       assert.equal(latest.receipt.accountId, smoke);
@@ -273,7 +309,7 @@ test(
           false,
         );
       }
-      const replay = await prepareSmokeSource({ ...owner, accountId: smoke });
+      const replay = await prepare();
       assert.deepEqual(
         replay,
         set,
