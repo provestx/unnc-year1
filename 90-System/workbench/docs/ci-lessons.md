@@ -494,3 +494,5 @@
 - 根因：最后追加草稿保护用例和修正取消提示断言后，漏掉这两处最终格式化。仅应用锁定版本 Prettier，保留全部测试、断言和时限；更新候选前同步已合入 main 的正式发布流程。
 - 最小验证：完整 `npm run format:check`；新候选的类型和相关测试结果以真实新 run 为准。旧 run 不重跑，不把上一轮本地定向通过记为 GitHub CI 全绿。
 - 本地整合后的相关选择预检触及既有100文件上限（共享任务依赖扩散）；没有修改选择上限、白名单或断言。该预检不是CI实际测试，超范围按既有精确main正式验证流程处理，不能把PR诊断检查当发布资质。
+
+- 新候选实际 CI：run [39732153522](https://github.com/provestx/unnc-year1/actions/runs/39732153522)，job `119669411886`，候选及实际 checkout 均为 `5416fe4355dd229d16e85b384684bbe6f80fbe8a`。安装、完整格式和 TypeScript 成功；相关测试入口在执行子测试前明确拒绝 `Related suite budget exceeds 100; use integration validation`，不计为测试断言失败或回归通过。独立格式 run [39732153556](https://github.com/provestx/unnc-year1/actions/runs/39732153556) 成功。发布仍须另跑精确 main 验证并复用其原产物；本记录补充不改产品、测试或预算。
