@@ -590,54 +590,96 @@ export function createStage2Modules(
       async learning(dryRun) {
         if (!modules.learning) return [];
         if (!dryRun) await assertMaintenanceOpen(db);
-        const rows = await db
+        const eligible = `FROM private_learning_sessions WHERE state='active'
+          AND json_extract(payload,'$.mode') IS NOT 'drill'
+          AND json_extract(payload,'$.job.state') IN ('queued','validated')
+          AND json_type(payload,'$.job.authorizationRevision')='text'
+          AND json_extract(payload,'$.job.authorizationRevision')=('g:'||COALESCE((SELECT revision FROM account_grant_state WHERE user_id=owner_id),'ungranted')||'.o:'||COALESCE((SELECT revision FROM platform_owner WHERE singleton=1 AND user_id=owner_id),'-'))`;
+        // Freeze the upper ordering key so this sweep does not chase later work.
+        const end = await db
           .prepare(
-            "SELECT session_id,json_extract(payload,'$.job.operationId') operation_id FROM private_learning_sessions WHERE state='active' AND json_extract(payload,'$.mode') IS NOT 'drill' AND json_extract(payload,'$.job.state') IN ('queued','validated') AND json_type(payload,'$.job.authorizationRevision')='text' AND json_extract(payload,'$.job.authorizationRevision')=('g:'||COALESCE((SELECT revision FROM account_grant_state WHERE user_id=owner_id),'ungranted')||'.o:'||COALESCE((SELECT revision FROM platform_owner WHERE singleton=1 AND user_id=owner_id),'-')) ORDER BY updated_at,session_id LIMIT 2",
+            `SELECT updated_at,session_id ${eligible} ORDER BY updated_at DESC,session_id DESC LIMIT 1`,
           )
-          .all<{ session_id: string; operation_id: string }>();
-        if (!rows.success) throw new AccessError("UNAVAILABLE", 503, true);
-        if (dryRun) return rows.results.map((row) => row.session_id);
+          .first<{ updated_at: string; session_id: string }>();
+        if (!end) return [];
+        let cursor = { updated_at: "", session_id: "" },
+          attempts = 0;
         const completed: string[] = [];
-        for (const row of rows.results) {
-          let actor: Awaited<ReturnType<typeof acceptedLearningPrincipal>> =
-            null;
-          try {
-            actor = await acceptedLearningPrincipal(
-              db,
-              row.session_id,
-              row.operation_id,
-            );
-            if (!actor) continue;
-            await modules.learning.executeGrade(
-              actor,
-              row.session_id,
-              row.operation_id,
-            );
-            completed.push(row.session_id);
-          } catch (error) {
-            // A durable running/UNKNOWN claim is never re-sent by this scanner.
-            const code = (error as { code?: unknown })?.code;
-            if (actor) {
-              try {
-                await modules.learning.rejectQueuedGrade(
-                  actor,
-                  row.session_id,
-                  row.operation_id,
-                  typeof code === "string" ? code : "UNAVAILABLE",
-                );
-              } catch {
-                /* Concurrent claim/revocation stays fenced for read-only recovery. */
+        while (attempts < 2) {
+          const rows = await db
+            .prepare(
+              `SELECT updated_at,session_id,json_extract(payload,'$.job.operationId') operation_id,
+                json_extract(payload,'$.job.state') job_state ${eligible}
+                AND (updated_at,session_id)>(?,?) AND (updated_at,session_id)<=(?,?)
+                ORDER BY updated_at,session_id LIMIT ?`,
+            )
+            .bind(
+              cursor.updated_at,
+              cursor.session_id,
+              end.updated_at,
+              end.session_id,
+              2 - attempts,
+            )
+            .all<{
+              updated_at: string;
+              session_id: string;
+              operation_id: string;
+              job_state: string;
+            }>();
+          if (!rows.success) throw new AccessError("UNAVAILABLE", 503, true);
+          if (dryRun) return rows.results.map((row) => row.session_id);
+          if (!rows.results.length) break;
+          for (const row of rows.results) {
+            cursor = row;
+            attempts++;
+            let actor: Awaited<ReturnType<typeof acceptedLearningPrincipal>> =
+              null;
+            try {
+              actor = await acceptedLearningPrincipal(
+                db,
+                row.session_id,
+                row.operation_id,
+              );
+              if (!actor) continue;
+              await modules.learning.executeGrade(
+                actor,
+                row.session_id,
+                row.operation_id,
+              );
+              completed.push(row.session_id);
+            } catch (error) {
+              // A durable running/UNKNOWN claim is never re-sent by this scanner.
+              const code = (error as { code?: unknown })?.code;
+              // A validated job can only apply its stored result, never send AI.
+              // Its unavailable source must keep that result and all guards, but
+              // need not occupy an execution slot for the rest of this sweep.
+              if (
+                row.job_state === "validated" &&
+                code === "SOURCE_UNAVAILABLE"
+              )
+                attempts--;
+              if (actor) {
+                try {
+                  await modules.learning.rejectQueuedGrade(
+                    actor,
+                    row.session_id,
+                    row.operation_id,
+                    typeof code === "string" ? code : "UNAVAILABLE",
+                  );
+                } catch {
+                  /* Concurrent claim/revocation stays fenced for read-only recovery. */
+                }
               }
+              console.warn(
+                JSON.stringify({
+                  step: "learning_background",
+                  code:
+                    typeof code === "string" && /^[A-Z_]{1,40}$/.test(code)
+                      ? code
+                      : "UNAVAILABLE",
+                }),
+              );
             }
-            console.warn(
-              JSON.stringify({
-                step: "learning_background",
-                code:
-                  typeof code === "string" && /^[A-Z_]{1,40}$/.test(code)
-                    ? code
-                    : "UNAVAILABLE",
-              }),
-            );
           }
         }
         return completed;

@@ -95,6 +95,82 @@ async function answeredGrade(f, owner = ALICE) {
     read,
   };
 }
+async function revokeSources(f, owner = ALICE) {
+  const at = new Date().toISOString();
+  await f.run(
+    "UPDATE material_upload_receipts SET revoked_at=?,payload=json_set(payload,'$.revokedAt',?) WHERE owner_id=?",
+    at,
+    at,
+    owner,
+  );
+}
+// Seed additional disposable stored results from the known synthetic response.
+// Every copy has its own session, operation, attempt, request hash and receipts;
+// no production result or model transport is used to populate this backlog.
+async function seedValidatedBacklog(f, template, count) {
+  const writes = [];
+  for (let i = 0; i < count; i++) {
+    const session = structuredClone(template);
+    session.sessionId = crypto.randomUUID();
+    session.revision = crypto.randomUUID();
+    session.job.operationId = crypto.randomUUID();
+    session.job.attemptId = crypto.randomUUID();
+    session.job.requestHash = await f.api.requestHash({
+      sessionId: session.sessionId,
+      operationId: session.job.operationId,
+      attemptId: session.job.attemptId,
+      source: session.source,
+      answers: session.answers.map(({ answerId, questionId, text }) => ({
+        answerId,
+        questionId,
+        text,
+      })),
+    });
+    writes.push(
+      f.DB.prepare(
+        "INSERT INTO private_learning_sessions VALUES(?,?,?,?,?,?,?)",
+      ).bind(
+        session.ownerId,
+        session.sessionId,
+        session.revision,
+        session.state,
+        session.createdAt,
+        session.updatedAt,
+        JSON.stringify(session),
+      ),
+    );
+    for (const route of ["grade", "grade.validated"]) {
+      const evidence = structuredClone(session);
+      if (route === "grade") {
+        evidence.revision = crypto.randomUUID();
+        evidence.job.state = "queued";
+        evidence.job.delivery = "not_sent";
+        delete evidence.job.validatedGrade;
+      }
+      writes.push(
+        f.DB.prepare(
+          "INSERT INTO private_learning_operations VALUES(?,?,?,?,?,?,?,?)",
+        ).bind(
+          session.ownerId,
+          route,
+          session.job.operationId,
+          session.job.requestHash,
+          session.sessionId,
+          evidence.revision,
+          JSON.stringify({
+            status: "saved",
+            operationId: session.job.operationId,
+            requestHash: session.job.requestHash,
+            sessionId: session.sessionId,
+            revision: evidence.revision,
+          }),
+          JSON.stringify({ version: 1, session: evidence }),
+        ),
+      );
+    }
+  }
+  await f.DB.batch(writes);
+}
 const grade = (request) => ({
   schemaVersion: "unnc-private-grade-v1",
   items: request.answers.map((a) => ({
@@ -274,6 +350,177 @@ test("uncertain delivery stays fenced and is never restarted by report reads or 
 });
 
 for (const runtime of ["SQLite", "D1"]) {
+  test(`${runtime}: a large source-revoked validated backlog permits two new attempts, concurrent wakeups and later result recovery without another charge`, async (t) => {
+    let hold = false,
+      enteredCount = 0;
+    const entered = deferred(),
+      release = deferred();
+    const f = await ready(t, {
+      runtime,
+      transport: async (request) => {
+        if (hold) {
+          if (++enteredCount === 2) entered.resolve();
+          await release.promise;
+        }
+        return {
+          output: grade(request),
+          usage: { inputTokens: 10, outputTokens: 20 },
+        };
+      },
+    });
+    await json(await f.submit());
+    await f.run(
+      "CREATE TRIGGER synthetic_interrupt_completion BEFORE INSERT ON private_learning_operations WHEN NEW.route='grade.complete' BEGIN SELECT RAISE(ABORT,'synthetic completion interruption'); END",
+    );
+    await f.instance.reconcileLearning(false);
+    const validated = (await json(await f.read())).session;
+    assert.equal(validated.job.state, "validated");
+    await f.run("DROP TRIGGER synthetic_interrupt_completion");
+    await seedValidatedBacklog(f, validated, 32);
+    const receipts = (
+      await f.DB.prepare(
+        "SELECT receipt_id,payload FROM material_upload_receipts WHERE owner_id=?",
+      )
+        .bind(ALICE)
+        .all()
+    ).results;
+    await revokeSources(f);
+    const oldResults = async () =>
+      (
+        await f.DB.prepare(
+          "SELECT payload FROM private_learning_sessions WHERE owner_id=? ORDER BY session_id",
+        )
+          .bind(ALICE)
+          .all()
+      ).results;
+    const oldFinancials = async () => ({
+      calls: (
+        await f.DB.prepare(
+          "SELECT payload FROM private_learning_model_calls WHERE owner_id=?",
+        )
+          .bind(ALICE)
+          .all()
+      ).results,
+      reservations: JSON.parse(
+        (
+          await f.DB.prepare(
+            "SELECT payload FROM workbench_snapshot WHERE id='stage2-budget:platform-ai-budget'",
+          ).first()
+        ).payload,
+      ).reservations.filter((row) => row.ownerId === ALICE),
+    });
+    const resultsBefore = await oldResults(),
+      financialsBefore = await oldFinancials();
+    assert.equal(resultsBefore.length, 33);
+    const later = [];
+    for (let n = 0; n < 3; n++) {
+      const pending = await answeredGrade(f, BOB);
+      await json(await pending.submit());
+      later.push(pending);
+    }
+    const sweepStarted = performance.now();
+    const first = await f.instance.reconcileLearning(false);
+    t.diagnostic(
+      JSON.stringify({
+        runtime,
+        blockedValidated: 33,
+        sweepMs: Math.round(performance.now() - sweepStarted),
+      }),
+    );
+    assert.equal(first.length, 2, "one sweep still has only two work slots");
+    assert.equal(f.sendCount, 3, "one existing result and two new sends");
+    assert.equal(
+      (await json(await later[2].read())).session.job.state,
+      "queued",
+    );
+    assert.deepEqual(await oldResults(), resultsBefore);
+    assert.deepEqual(await oldFinancials(), financialsBefore);
+    const fourth = await answeredGrade(f, BOB);
+    await json(await fourth.submit());
+    later.push(fourth);
+    hold = true;
+    const concurrent = Promise.all([
+      f.instance.reconcileLearning(false),
+      f.instance.reconcileLearning(false),
+    ]);
+    await entered.promise;
+    assert.equal(enteredCount, 2);
+    assert.equal(f.sendCount, 5);
+    release.resolve();
+    const completed = await concurrent;
+    assert.ok(completed.every((sweep) => sweep.length <= 2));
+    for (const pending of later)
+      assert.equal(
+        (await json(await pending.read())).session.job.state,
+        "complete",
+      );
+    assert.deepEqual(await oldResults(), resultsBefore);
+    assert.deepEqual(await oldFinancials(), financialsBefore);
+    await f.instance.reconcileLearning(false);
+    assert.equal(f.sendCount, 5);
+    for (const receipt of receipts)
+      await f.run(
+        "UPDATE material_upload_receipts SET revoked_at=NULL,payload=? WHERE receipt_id=?",
+        receipt.payload,
+        receipt.receipt_id,
+      );
+    assert.equal((await f.instance.reconcileLearning(false)).length, 2);
+    assert.equal(
+      f.sendCount,
+      5,
+      "restored results are applied without resending",
+    );
+    assert.deepEqual(await oldFinancials(), financialsBefore);
+  });
+
+  test(`${runtime}: queued source failures still consume the two work slots`, async (t) => {
+    const f = await ready(t, { runtime }),
+      pending = [f, await answeredGrade(f), await answeredGrade(f)];
+    for (const item of pending) await json(await item.submit());
+    await revokeSources(f);
+    const states = async () =>
+      (
+        await f.DB.prepare(
+          "SELECT json_extract(payload,'$.job.state') state FROM private_learning_sessions ORDER BY updated_at,session_id",
+        ).all()
+      ).results
+        .map((row) => row.state)
+        .sort();
+    await f.instance.reconcileLearning(false);
+    assert.deepEqual(await states(), ["failed", "failed", "queued"]);
+    assert.equal(f.sendCount, 0);
+    await f.instance.reconcileLearning(false);
+    assert.deepEqual(await states(), ["failed", "failed", "failed"]);
+    assert.equal(f.sendCount, 0);
+  });
+
+  test(`${runtime}: a sweep does not chase a grade accepted after its fixed endpoint`, async (t) => {
+    let late, addLate;
+    const f = await ready(t, {
+      runtime,
+      transport: async (request) => {
+        const add = addLate;
+        addLate = null;
+        await add?.();
+        return {
+          output: grade(request),
+          usage: { inputTokens: 10, outputTokens: 20 },
+        };
+      },
+    });
+    await json(await f.submit());
+    addLate = async () => {
+      late = await answeredGrade(f, BOB);
+      await json(await late.submit());
+    };
+    assert.equal((await f.instance.reconcileLearning(false)).length, 1);
+    assert.equal(f.sendCount, 1);
+    assert.equal((await json(await late.read())).session.job.state, "queued");
+    await f.instance.reconcileLearning(false);
+    assert.equal(f.sendCount, 2);
+    assert.equal((await json(await late.read())).session.job.state, "complete");
+  });
+
   test(`${runtime}: two oldest grades with revoked authorization do not starve a later authorized owner`, async (t) => {
     const f = await ready(t, { runtime });
     await json(await f.submit());
