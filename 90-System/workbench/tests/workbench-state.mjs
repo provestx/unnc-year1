@@ -215,3 +215,24 @@ test("day 3–7 tasks produce the nearest deadline; optional/checked/completed d
     0,
   );
 });
+
+test("evidence links retain material scope and exact saved answer without answer text", () => {
+  const material = "33333333-3333-4333-8333-333333333333";
+  const answer = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const session = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const monitor = readLocation("?mid=" + material, "/courses/monitor");
+  assert.equal(locationHref(monitor), "/courses/monitor?mid=" + material);
+  const report = readLocation(
+    "?raid=" + answer,
+    "/practice/reports/" + session,
+  );
+  assert.equal(report.raid, answer);
+  assert.equal(
+    locationHref(report),
+    "/practice/reports/" + session + "?raid=" + answer,
+  );
+  assert.equal(
+    readLocation("?raid=arbitrary-answer-text", "/courses/monitor").raid,
+    "",
+  );
+});

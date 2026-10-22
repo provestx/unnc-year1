@@ -43,6 +43,7 @@ try {
     await page.setViewportSize({ width, height: 900 });
     for (const [route, name] of [
       ["/courses", "courses"],
+      ["/courses/monitor", "evidence"],
       ["/practice/recall", "recall"],
       ["/history", "history"],
     ]) {
@@ -60,7 +61,7 @@ try {
       );
       assert.doesNotMatch(
         await page.locator("main").first().innerText(),
-        /掌握度|掌握检测|掌握情况/,
+        /掌握度|初步掌握|连续正确|掌握百分比/,
       );
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth > innerWidth + 1,
@@ -93,7 +94,7 @@ try {
       status: "PASS",
       identity: "synthetic provest / owner; no production login",
       widths: [390, 1280],
-      screens: ["courses", "recall", "history"],
+      screens: ["courses", "evidence", "recall", "history"],
       retiredMetricRequests: 0,
       oldBookmark: 308,
       evidence,

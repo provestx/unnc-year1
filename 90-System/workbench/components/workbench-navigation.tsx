@@ -96,7 +96,7 @@ export function WorkbenchNavigation({
               ["monitor", "courses", "processing"].includes(view) && (
                 <SidebarMenuSub className="practice-sub-menu">
                   {[
-                    { id: "monitor", label: "课程监测" },
+                    { id: "monitor", label: "掌握情况" },
                     { id: "courses", label: "课程资料" },
                     { id: "processing", label: "处理队列" },
                   ].map((item) => (

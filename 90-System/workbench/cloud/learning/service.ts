@@ -1,3 +1,4 @@
+import { learningEvidence } from "../../lib/learning/evidence";
 import type { OwnedMaterial } from "../../lib/materials/display";
 import type { CourseMonitoring } from "../../lib/learning/monitor";
 import { reviewTime } from "../../lib/learning/review";
@@ -459,6 +460,9 @@ export class PrivateLearningService {
             title: material.filename,
             courseId: material.courseId ?? null,
             available: false,
+            evidence: [],
+            evidenceLimited: false,
+            sourceExcluded: false,
             points: [],
           };
           const metadata = await this.deps.materials.learningSourceMetadata?.(
@@ -468,14 +472,15 @@ export class PrivateLearningService {
           if (metadata?.eligibility.eligible && metadata.initialQuestions) {
             const set = metadata.initialQuestions;
             const eligibleSessions: LearningSession[] = [];
-            for (const session of sessions.filter(
+            const materialSessions = sessions.filter(
               (s) =>
                 s.state === "active" &&
                 s.mode !== "drill" &&
                 !s.guided &&
                 s.source.selection.materialVersionId ===
                   material.materialVersionId,
-            )) {
+            );
+            for (const session of materialSessions) {
               try {
                 const current = await resolveLearningSource(
                   {
@@ -496,6 +501,11 @@ export class PrivateLearningService {
               }
             }
             row.available = true;
+            row.sourceExcluded =
+              materialSessions.length > eligibleSessions.length;
+            const evidence = learningEvidence(eligibleSessions);
+            row.evidence = evidence.slice(0, 20);
+            row.evidenceLimited = evidence.length > row.evidence.length;
             row.points = set.questions.map((question) => {
               const records = eligibleSessions
                 .flatMap((session) =>

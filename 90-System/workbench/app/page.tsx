@@ -101,12 +101,12 @@ const nav = [
   { id: "sync", label: "同步与状态", icon: Link2 },
 ];
 const secondaryPages = [
-  { id: "monitor", label: "课程监测" },
+  { id: "monitor", label: "掌握情况" },
   { id: "processing", label: "处理队列" },
 ];
 const pageDescriptions: Record<string, string> = {
   today: "先看今天的安排，再继续你的学习。",
-  monitor: "查看检测覆盖、薄弱点与复测进度。未检测内容单独保留。",
+  monitor: "回看已有作答证据、具体缺漏与来源，找到下一步练习的重点。",
   courses: "浏览课程资料，上传后到处理队列查看整理进度。",
   processing: "资料自动排队整理，查看归档进度与需要核对的内容。",
   practice: "先独立回忆并保存作答，再查看批改与反馈。",
@@ -558,9 +558,18 @@ export default function Workbench() {
     backToTaskSource,
     backFromReport,
   } = useWorkbenchLocation(protectedInput, confirmNavigation, presentLocation);
-  const openGradingReport = (sessionId: string, operationId?: string) =>
+  const openGradingReport = (
+    sessionId: string,
+    operationId?: string,
+    answerId?: string,
+  ) =>
     navigate(
-      { view: "report", rroute: sessionId, rop: operationId ?? "" },
+      {
+        view: "report",
+        rroute: sessionId,
+        rop: operationId ?? "",
+        raid: answerId ?? "",
+      },
       false,
       !operationId,
     );
@@ -1527,6 +1536,7 @@ export default function Workbench() {
                             }
                           : {}),
                         ...(view === "tasks" ? { troute: "" } : {}),
+                        ...(view === "monitor" ? { mid: "", course: "" } : {}),
                         ...(mode ? { mode } : {}),
                       })
                     }
@@ -1893,16 +1903,19 @@ export default function Workbench() {
                     key={uploadScopeKey}
                     principal={stage2.principal}
                     csrfToken={accountSession.csrfToken}
-                    tasks={data.tasks}
+                    courseId={location.course}
+                    materialVersionId={location.mid}
+                    onMaterial={openNativeMaterial}
                     onMaterials={(course) =>
                       navigate({ view: "courses", course, ctab: "materials" })
                     }
-                    onPractice={(materialVersionId, sessionId) =>
-                      openNativePractice(sessionId, "recall", materialVersionId)
+                    onPractice={(materialVersionId) =>
+                      openNativePractice(undefined, "recall", materialVersionId)
                     }
-                    onReport={openGradingReport}
+                    onReport={(sessionId, answerId) =>
+                      openGradingReport(sessionId, undefined, answerId)
+                    }
                     onHistory={openHistory}
-                    onTasks={() => navigate({ view: "tasks" })}
                   />
                 )}
                 {view === "today" && isAccountPreview && (
@@ -2533,6 +2546,13 @@ export default function Workbench() {
                         practiceMaterialVersionId={location.mid || undefined}
                         onPractice={openNativePractice}
                         onMaterial={openNativeMaterial}
+                        onMastery={(mid, course) =>
+                          navigate({
+                            view: "monitor",
+                            mid,
+                            course: course ?? "",
+                          })
+                        }
                         currentCourseId={location.course}
                         courseRevision={courseCatalogRevision}
                         onCoursesChanged={updateCourseCatalog}
@@ -2547,11 +2567,20 @@ export default function Workbench() {
                     tasks={data.tasks}
                     onScheduled={() => void refreshTasks()}
                     onTasks={() => navigate({ view: "tasks" })}
-                    key={stage2ScopeKey + location.rroute + location.rop}
+                    key={
+                      stage2ScopeKey +
+                      location.rroute +
+                      location.rop +
+                      location.raid
+                    }
                     principal={stage2.principal}
                     csrfToken={accountSession.csrfToken}
                     sessionId={location.rroute}
                     operationId={location.rop || undefined}
+                    answerId={location.raid || undefined}
+                    onMastery={(mid) =>
+                      navigate({ view: "monitor", mid, course: "" })
+                    }
                     onBack={backFromReport}
                     onResume={() =>
                       openNativePractice(location.rroute, "recall")

@@ -1,5 +1,26 @@
 import { z } from "zod";
 import { uuid } from "../stage2-contracts";
+export const learningEvidenceSchema = z
+  .object({
+    sessionId: uuid,
+    answerId: uuid,
+    questionId: z.string().min(1).max(120),
+    savedAt: z.string().datetime({ offset: true }),
+    state: z.enum([
+      "graded",
+      "awaiting_grade",
+      "grading",
+      "failed",
+      "unknown",
+      "cancelled",
+    ]),
+    verdict: z.enum(["correct", "partial", "incorrect"]).nullable(),
+    feedback: z.string().max(300).nullable(),
+    missingPoints: z.array(z.string().max(300)).max(3).nullable(),
+    omissionsLimited: z.boolean(),
+  })
+  .strict();
+export type LearningEvidence = z.infer<typeof learningEvidenceSchema>;
 export const monitorPointSchema = z
   .object({
     questionId: z.string().min(1).max(120),
@@ -30,6 +51,9 @@ export const monitorSchema = z
             title: z.string().max(200),
             courseId: uuid.nullable(),
             available: z.boolean(),
+            evidence: z.array(learningEvidenceSchema).max(20),
+            evidenceLimited: z.boolean(),
+            sourceExcluded: z.boolean(),
             points: z.array(monitorPointSchema).max(100),
           })
           .strict(),

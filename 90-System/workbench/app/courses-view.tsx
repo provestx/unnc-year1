@@ -464,6 +464,24 @@ export function CoursesView({
               <h2>{selected.name}</h2>
             </div>
             <div className="course-history-actions">
+              {learningOpen &&
+                privateCourses.some(
+                  (course) => course.courseId === selected.id,
+                ) && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      navigate({
+                        view: "monitor",
+                        course: selected.id,
+                        mid: "",
+                      })
+                    }
+                  >
+                    查看本课程掌握情况
+                  </Button>
+                )}
               {onHistory && (
                 <Button
                   variant="outline"

@@ -198,7 +198,13 @@ async function open(t, role, display = {}) {
       return json(data());
     if (url.pathname === "/api/local/v2/me")
       return json(principal, { "X-Stage2-Model-Mode": "synthetic" });
-    if (url.pathname === "/api/local/v2/learning/monitor")
+    if (url.pathname === "/api/local/v2/learning/monitor") {
+      if (display.monitorDelay)
+        await new Promise((resolve) =>
+          setTimeout(resolve, display.monitorDelay),
+        );
+      if (display.monitorFail)
+        return route.fulfill({ status: 503, json: { error: "UNAVAILABLE" } });
       return json({
         contractVersion: version,
         monitor: display.monitor ?? {
@@ -208,6 +214,7 @@ async function open(t, role, display = {}) {
           updatedAt: date,
         },
       });
+    }
     if (url.pathname === "/api/local/v2/courses") {
       if (request.method() === "GET")
         return json({ contractVersion: version, courses: catalog });
@@ -273,6 +280,8 @@ async function open(t, role, display = {}) {
         material: lifecycleView(false),
       });
     }
+    if (url.pathname === "/api/local/v2/learning/session" && display.session)
+      return json({ contractVersion: version, session: display.session });
     if (url.pathname === "/api/local/v2/learning/history")
       return json({ contractVersion: version, history: [] });
     if (
@@ -495,13 +504,13 @@ for (const width of [320, 390, 1280])
     await scheduleDialog.getByRole("button", { name: "关闭上传卡片" }).click();
     await go("课程与资料");
     await page
-      .getByRole("heading", { name: "课程监测", exact: true })
+      .getByRole("heading", { name: "掌握情况", exact: true })
       .waitFor();
     if (width < 768)
       await page.locator('[data-slot="sidebar-trigger"]').first().click();
     const sub = page.locator('[aria-label="主要导航"] .practice-sub-menu');
     assert.deepEqual(await sub.getByRole("link").allTextContents(), [
-      "课程监测",
+      "掌握情况",
       "课程资料",
       "处理队列",
     ]);
@@ -607,7 +616,7 @@ test("upload draft remains protected after moving through course monitoring", as
     .locator('[aria-label="主要导航"]')
     .getByRole("link", { name: "课程与资料", exact: true })
     .click();
-  await page.getByRole("heading", { name: "课程监测", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "掌握情况", exact: true }).waitFor();
   let prompts = 0;
   page.once("dialog", async (confirmation) => {
     prompts++;
@@ -631,4 +640,246 @@ test("upload draft remains protected after moving through course monitoring", as
       .evaluate((input) => input.files[0]?.name),
     "monitor-draft.docx",
   );
+});
+
+const evidenceSession = "55555555-5555-4555-8555-555555555555";
+const evidenceAnswer = "66666666-6666-4666-8666-666666666666";
+const evidenceSources = [
+  { page: 3, excerptHash: "a".repeat(64), unit: "page" },
+];
+const evidenceQuestion = {
+  questionId: "Q1",
+  prompt: "解释复合函数求导时为何需要内层导数。",
+  sources: evidenceSources,
+};
+const evidenceGrade = {
+  answerId: evidenceAnswer,
+  questionId: "Q1",
+  verdict: "partial",
+  errorKind: "minor",
+  feedback: "外层步骤正确，缺少内层导数。",
+  nextPrompt: "哪一步还需要求导？",
+  sources: evidenceSources,
+  report: {
+    missingPoints: ["内层导数及其乘法步骤"],
+    allPoints: ["外层导数", "内层导数及其乘法步骤"],
+  },
+};
+const evidenceRow = {
+  sessionId: evidenceSession,
+  answerId: evidenceAnswer,
+  questionId: "Q1",
+  savedAt: date,
+  state: "graded",
+  verdict: "partial",
+  feedback: evidenceGrade.feedback,
+  missingPoints: evidenceGrade.report.missingPoints,
+  omissionsLimited: false,
+};
+const monitorFixture = () => ({
+  materials: [
+    {
+      materialVersionId: intake,
+      title: "复合函数求导 · Week 3.pdf",
+      courseId,
+      available: true,
+      sourceExcluded: false,
+      evidenceLimited: false,
+      evidence: [
+        evidenceRow,
+        ...["awaiting_grade", "grading", "failed", "unknown", "cancelled"].map(
+          (state, i) => ({
+            ...evidenceRow,
+            answerId: `77777777-7777-4777-8777-77777777777${i}`,
+            state,
+            verdict: null,
+            feedback: null,
+            missingPoints: null,
+          }),
+        ),
+      ],
+      points: [
+        {
+          ...evidenceQuestion,
+          prompt: evidenceQuestion.prompt,
+          sources: [{ page: 3, unit: "page" }],
+          state: "review",
+          pending: true,
+          sessionId: evidenceSession,
+          answerId: evidenceAnswer,
+          reviewAnswerIds: [],
+          lastAt: date,
+          feedback: evidenceGrade.feedback,
+        },
+      ],
+    },
+  ],
+  historyLimited: false,
+  materialsLimited: false,
+  updatedAt: date,
+});
+const reportFixture = () => ({
+  ownerId: account,
+  sessionId: evidenceSession,
+  revision: "88888888-8888-4888-8888-888888888888",
+  source: {
+    selection: {
+      materialVersionId: intake,
+      setId: "99999999-9999-4999-8999-999999999999",
+      setRevision: "synthetic-v1",
+      questionIds: ["Q1"],
+    },
+    questions: [evidenceQuestion],
+    fingerprint: "b".repeat(64),
+  },
+  answers: [
+    {
+      answerId: evidenceAnswer,
+      questionId: "Q1",
+      text: "原始回答：我只写出了外层导数。",
+      savedAt: date,
+      grade: evidenceGrade,
+    },
+    {
+      answerId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      questionId: "Q1",
+      text: "后来的回答",
+      savedAt: date,
+      grade: {
+        ...evidenceGrade,
+        answerId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        verdict: "correct",
+        errorKind: "none",
+        report: {
+          missingPoints: [],
+          allPoints: ["外层导数", "内层导数及其乘法步骤"],
+        },
+      },
+    },
+  ],
+  job: null,
+  state: "active",
+  mode: "recall",
+  createdAt: date,
+  updatedAt: date,
+  archivedAt: null,
+  retentionUntil: null,
+});
+for (const width of [320, 390, 1280])
+  test(`mastery evidence and exact original answer at ${width}px`, async (t) => {
+    const display = {
+      catalog: structuredClone(catalog),
+      monitor: monitorFixture(),
+      session: reportFixture(),
+    };
+    const { page, requests } = await open(t, "user", display);
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(origin + "/courses/monitor?mid=" + intake);
+    const panel = page.getByRole("region", { name: "掌握情况", exact: true });
+    await panel.getByText("内层导数及其乘法步骤", { exact: true }).waitFor();
+    for (const label of [
+      "作答条件：未知",
+      "批改中",
+      "批改失败",
+      "批改结果未知",
+      "待提交批改",
+      "批改已取消",
+    ])
+      assert.ok(await panel.getByText(label, { exact: true }).count());
+    assert.doesNotMatch(
+      await panel.innerText(),
+      /初步掌握|检测覆盖|待复测|\d+%/,
+    );
+    assert.equal(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth > innerWidth + 1,
+      ),
+      false,
+    );
+    await page.screenshot({
+      path: `/tmp/mastery-evidence-${width}.png`,
+      fullPage: true,
+    });
+    await panel.getByRole("button", { name: "刷新", exact: true }).click();
+    await panel.getByText("内层导数及其乘法步骤", { exact: true }).waitFor();
+    assert.equal(await panel.locator(".monitor-evidence > li").count(), 6);
+    await page.reload();
+    await panel.getByText("内层导数及其乘法步骤", { exact: true }).waitFor();
+    assert.equal(await panel.locator(".monitor-evidence > li").count(), 6);
+    await panel
+      .getByRole("button", { name: "回看原题、原答与报告" })
+      .first()
+      .click();
+    await page.locator(`[data-selected-answer="${evidenceAnswer}"]`).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("raid"), evidenceAnswer);
+    assert.ok(
+      await page
+        .getByText("原始回答：我只写出了外层导数。", { exact: true })
+        .isVisible(),
+    );
+    assert.equal(await page.getByText(/本题之后还有未批改/).count(), 0);
+    await page.reload();
+    await page.locator(`[data-selected-answer="${evidenceAnswer}"]`).waitFor();
+    assert.ok(
+      await page
+        .getByText("原始回答：我只写出了外层导数。", { exact: true })
+        .isVisible(),
+    );
+    await page.getByRole("button", { name: "查看此资料的掌握情况" }).click();
+    await panel.getByText("内层导数及其乘法步骤", { exact: true }).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("mid"), intake);
+    assert.equal(
+      requests.some((r) => r.method !== "GET"),
+      false,
+      "evidence/report navigation never writes or dispatches AI",
+    );
+  });
+test("mastery separates loading, read failure, no evidence and unavailable source", async (t) => {
+  const display = {
+    catalog: structuredClone(catalog),
+    monitor: monitorFixture(),
+    monitorDelay: 350,
+    monitorFail: true,
+  };
+  const { page } = await open(t, "user", display);
+  await page.goto(origin + "/courses/monitor");
+  await page.getByText("正在读取资料和作答证据…", { exact: true }).waitFor();
+  await page
+    .getByRole("alert")
+    .filter({ hasText: "掌握情况读取失败" })
+    .waitFor();
+  assert.equal(await page.getByText(/暂无当前来源的作答记录/).count(), 0);
+  display.monitorFail = false;
+  display.monitor.materials[0].evidence = [];
+  await page.getByRole("button", { name: "刷新", exact: true }).click();
+  await page
+    .getByText("暂无当前来源的作答记录。无记录不代表未掌握。", { exact: true })
+    .waitFor();
+  display.monitor.materials[0].available = false;
+  display.monitor.materials[0].points = [];
+  await page.getByRole("button", { name: "刷新", exact: true }).click();
+  await page.getByText(/来源不可用：当前无法核对题目来源/).waitFor();
+  assert.equal(await page.getByText(/暂无当前来源的作答记录/).count(), 0);
+});
+
+test("course and sidebar mastery entries preserve explicit scope and clear implicit scope", async (t) => {
+  const { page } = await open(t, "user", {
+    catalog: structuredClone(catalog),
+    monitor: monitorFixture(),
+  });
+  await page.goto(origin + "/courses?course=" + courseId);
+  await page
+    .getByRole("button", { name: "查看本课程掌握情况", exact: true })
+    .click();
+  await page.locator(".monitor-evidence > li").first().waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("course"), courseId);
+  assert.equal(new URL(page.url()).searchParams.has("mid"), false);
+  await page.goto(origin + "/courses/monitor?mid=" + intake);
+  await page.locator(".monitor-evidence > li").first().waitFor();
+  await page
+    .locator('[aria-label="主要导航"]')
+    .getByRole("link", { name: "掌握情况", exact: true })
+    .click();
+  assert.equal(new URL(page.url()).searchParams.has("mid"), false);
+  assert.equal(new URL(page.url()).searchParams.has("course"), false);
 });

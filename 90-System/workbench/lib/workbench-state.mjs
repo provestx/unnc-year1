@@ -8,6 +8,7 @@ export const locationDefaults = {
   intake: "",
   rroute: "",
   rop: "",
+  raid: "",
   pbsid: "",
   pbaid: "",
   pbinvalid: false,
@@ -92,6 +93,12 @@ export function readLocation(search, pathname = "") {
     state.view = "practice";
     state.mode = path.endsWith("/drill") ? "drill" : "recall";
   } else if (p.get("mode") === "drill") state.mode = "drill";
+  if (
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      p.get("raid") || "",
+    )
+  )
+    state.raid = p.get("raid");
   const reportId =
     /^\/practice\/reports\/([^/]+)$/.exec(path)?.[1] || p.get("rroute");
   if (
@@ -239,7 +246,7 @@ const taskLocationKeys = [
   "tdetail",
 ];
 const pageLocationKeys = {
-  monitor: ["course"],
+  monitor: ["course", "mid"],
   today: [],
   sync: [],
   tasks: ["troute", ...taskLocationKeys],
@@ -256,7 +263,7 @@ const pageLocationKeys = {
   ],
   processing: ["intake"],
   practice: ["mode", "pcourse", "psid", "mid", "pbsid", "pbaid", "pbinvalid"],
-  report: ["rroute", "rop"],
+  report: ["rroute", "rop", "raid"],
   history: [
     "hroute",
     "hcourse",
