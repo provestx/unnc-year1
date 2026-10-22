@@ -53,19 +53,20 @@ async function answeredGrade(f, owner = ALICE) {
       },
     }),
   );
+  const answerInput = {
+    contractVersion: version,
+    operationId: crypto.randomUUID(),
+    sessionId: envelope.receipt.sessionId,
+    expectedRevision: envelope.receipt.revision,
+    questionId: source.questions[0].questionId,
+    answer: "SYNTHETIC_SOURCE_ONLY",
+    draft: true,
+  };
   envelope = await json(
     await f.call(owner, "/learning/answer", {
       method: "POST",
       headers: { "X-Learning-Readback": "session" },
-      input: {
-        contractVersion: version,
-        operationId: crypto.randomUUID(),
-        sessionId: envelope.receipt.sessionId,
-        expectedRevision: envelope.receipt.revision,
-        questionId: source.questions[0].questionId,
-        answer: "SYNTHETIC_SOURCE_ONLY",
-        draft: true,
-      },
+      input: answerInput,
     }),
   );
   const input = {
@@ -91,6 +92,7 @@ async function answeredGrade(f, owner = ALICE) {
       return f.sendCount;
     },
     input,
+    answerInput,
     submit,
     read,
   };
@@ -103,6 +105,50 @@ async function revokeSources(f, owner = ALICE) {
     at,
     owner,
   );
+}
+async function autosave(f, session) {
+  return f.call(ALICE, "/learning/answer", {
+    method: "POST",
+    headers: { "X-Learning-Readback": "session" },
+    input: {
+      contractVersion: version,
+      operationId: crypto.randomUUID(),
+      sessionId: session.sessionId,
+      expectedRevision: session.revision,
+      questionId: session.source.questions[0].questionId,
+      answer: "SYNTHETIC_LATE_AUTOSAVE",
+      draft: true,
+    },
+  });
+}
+async function assertAnswerReplay(f, pending) {
+  const reply = await json(
+    await f.call(ALICE, "/learning/answer", {
+      method: "POST",
+      headers: { "X-Learning-Readback": "session" },
+      input: pending.answerInput,
+    }),
+  );
+  assert.equal(reply.receipt.operationId, pending.answerInput.operationId);
+}
+async function savedEvidence(f, sessionId) {
+  return {
+    session: await f.DB.prepare(
+      "SELECT payload FROM private_learning_sessions WHERE session_id=?",
+    )
+      .bind(sessionId)
+      .first(),
+    calls: (
+      await f.DB.prepare(
+        "SELECT payload FROM private_learning_model_calls WHERE session_id=?",
+      )
+        .bind(sessionId)
+        .all()
+    ).results,
+    budget: await f.DB.prepare(
+      "SELECT payload FROM workbench_snapshot WHERE id='stage2-budget:platform-ai-budget'",
+    ).first(),
+  };
 }
 // Seed additional disposable stored results from the known synthetic response.
 // Every copy has its own session, operation, attempt, request hash and receipts;
@@ -350,6 +396,137 @@ test("uncertain delivery stays fenced and is never restarted by report reads or 
 });
 
 for (const runtime of ["SQLite", "D1"]) {
+  test(`${runtime}: late autosave cannot cancel a running grade or discard its billable result`, async (t) => {
+    const entered = deferred(),
+      release = deferred();
+    const f = await ready(t, {
+      runtime,
+      transport: async (request) => {
+        entered.resolve();
+        await release.promise;
+        return {
+          output: grade(request),
+          usage: { inputTokens: 10, outputTokens: 20 },
+        };
+      },
+    });
+    await json(await f.submit());
+    const work = f.instance.reconcileLearning(false);
+    let response, before, after;
+    try {
+      await entered.promise;
+      const running = (await json(await f.read())).session;
+      assert.equal(running.job.state, "running");
+      before = await savedEvidence(f, f.input.sessionId);
+      await assertAnswerReplay(f, f);
+      response = await autosave(f, running);
+      after = await savedEvidence(f, f.input.sessionId);
+    } finally {
+      release.resolve();
+      await work;
+    }
+    const saved = (await json(await f.read())).session;
+    const evidence = await savedEvidence(f, f.input.sessionId);
+    t.diagnostic(
+      JSON.stringify({
+        runtime,
+        autosaveStatus: response.status,
+        finalJobState: saved.job.state,
+        sends: f.sendCount,
+        billing: JSON.parse(evidence.calls[0].payload).result.billing,
+      }),
+    );
+    assert.equal(response.status, 409);
+    assert.deepEqual(
+      after,
+      before,
+      "autosave must not alter a claimed job or its finances",
+    );
+    assert.equal(saved.job.state, "complete");
+    assert.equal(saved.answers[0].text, "SYNTHETIC_SOURCE_ONLY");
+    assert.ok(saved.answers[0].grade);
+    assert.equal(f.sendCount, 1);
+    assert.equal(evidence.calls.length, 1);
+  });
+
+  test(`${runtime}: autosave preserves queued, validated and unknown jobs; explicit edits cannot remove the unknown send fence`, async (t) => {
+    let uncertain = false;
+    const f = await ready(t, {
+      runtime,
+      transport: async (request) => {
+        if (uncertain) throw new Error("synthetic uncertain delivery");
+        return {
+          output: grade(request),
+          usage: { inputTokens: 10, outputTokens: 20 },
+        };
+      },
+    });
+    const blocked = async (pending, state) => {
+      const session = (await json(await pending.read())).session;
+      assert.equal(session.job.state, state);
+      const before = await savedEvidence(f, pending.input.sessionId);
+      await assertAnswerReplay(f, pending);
+      const response = await autosave(f, session);
+      assert.equal(response.status, 409);
+      assert.deepEqual(await savedEvidence(f, pending.input.sessionId), before);
+      return session;
+    };
+    await json(await f.submit());
+    await blocked(f, "queued");
+    await f.instance.reconcileLearning(false);
+    assert.equal((await json(await f.read())).session.job.state, "complete");
+    const validated = await answeredGrade(f);
+    await json(await validated.submit());
+    await f.run(
+      "CREATE TRIGGER synthetic_interrupt_completion BEFORE INSERT ON private_learning_operations WHEN NEW.route='grade.complete' BEGIN SELECT RAISE(ABORT,'synthetic completion interruption'); END",
+    );
+    await f.instance.reconcileLearning(false);
+    await f.run("DROP TRIGGER synthetic_interrupt_completion");
+    await blocked(validated, "validated");
+    await f.instance.reconcileLearning(false);
+    assert.equal(
+      (await json(await validated.read())).session.job.state,
+      "complete",
+    );
+    const unknown = await answeredGrade(f);
+    await json(await unknown.submit());
+    uncertain = true;
+    await f.instance.reconcileLearning(false);
+    const original = await blocked(unknown, "unknown");
+    assert.equal(original.job.delivery, "possibly_sent");
+    const finances = await savedEvidence(f, unknown.input.sessionId);
+    await json(
+      await f.call(ALICE, "/learning/answer", {
+        method: "POST",
+        input: {
+          contractVersion: version,
+          operationId: crypto.randomUUID(),
+          sessionId: original.sessionId,
+          expectedRevision: original.revision,
+          questionId: original.source.questions[0].questionId,
+          answer: "SYNTHETIC_EXPLICIT_EDIT",
+        },
+      }),
+    );
+    const edited = (await json(await unknown.read())).session;
+    assert.deepEqual(edited.job, original.job);
+    assert.deepEqual(
+      edited.answers.slice(0, original.answers.length),
+      original.answers,
+    );
+    const retry = await unknown.submit(ALICE, {
+      operationId: crypto.randomUUID(),
+      expectedRevision: edited.revision,
+    });
+    assert.equal(retry.status, 409);
+    assert.equal((await retry.json()).error.code, "GRADE_UNCERTAIN");
+    await f.instance.reconcileLearning(false);
+    const after = await savedEvidence(f, unknown.input.sessionId);
+    assert.deepEqual(after.calls, finances.calls);
+    assert.deepEqual(after.budget, finances.budget);
+    assert.equal(f.sendCount, 3);
+  });
+
   test(`${runtime}: a large source-revoked validated backlog permits two new attempts, concurrent wakeups and later result recovery without another charge`, async (t) => {
     let hold = false,
       enteredCount = 0;

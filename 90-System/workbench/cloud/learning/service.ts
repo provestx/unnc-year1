@@ -810,6 +810,10 @@ export class PrivateLearningService {
     if (receipt) return receipt;
     if (old.state !== "active")
       throw new LearningError("REVISION_CONFLICT", 409);
+    // A delayed autosave is not consent to cancel submitted grading. Keep the
+    // claimed answers/result and uncertain delivery intact until resolved.
+    if (request.draft === true && archiveBlockedByGrade(old.job))
+      throw new LearningError("REVISION_CONFLICT", 409);
     if (old.guided?.state === "passed")
       throw new LearningError("REVISION_CONFLICT", 409);
     if (!old.source.questions.some((q) => q.questionId === request.questionId))
