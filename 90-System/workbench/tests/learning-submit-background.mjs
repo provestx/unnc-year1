@@ -20,22 +20,25 @@ async function json(response) {
 }
 async function ready(t, options = {}) {
   const f = await stage3Fixture(t, { runtime: "SQLite", ...options });
-  const uploaded = await f.upload(ALICE);
+  return answeredGrade(f);
+}
+async function answeredGrade(f, owner = ALICE) {
+  const uploaded = await f.upload(owner);
   const confirmed = await json(
-    await f.call(ALICE, "/intake/confirm", {
+    await f.call(owner, "/intake/confirm", {
       method: "POST",
       input: f.confirmation(uploaded),
     }),
   );
   const source = await json(
     await f.call(
-      ALICE,
+      owner,
       "/materials/initial-questions?materialVersionId=" +
         confirmed.materialVersionId,
     ),
   );
   let envelope = await json(
-    await f.call(ALICE, "/learning/open", {
+    await f.call(owner, "/learning/open", {
       method: "POST",
       headers: { "X-Learning-Readback": "session" },
       input: {
@@ -51,7 +54,7 @@ async function ready(t, options = {}) {
     }),
   );
   envelope = await json(
-    await f.call(ALICE, "/learning/answer", {
+    await f.call(owner, "/learning/answer", {
       method: "POST",
       headers: { "X-Learning-Readback": "session" },
       input: {
@@ -71,7 +74,7 @@ async function ready(t, options = {}) {
     sessionId: envelope.receipt.sessionId,
     expectedRevision: envelope.receipt.revision,
   };
-  const submit = (actor = ALICE, extra = {}) =>
+  const submit = (actor = owner, extra = {}) =>
     f.call(actor, "/learning/grade", {
       method: "POST",
       headers: {
@@ -81,7 +84,7 @@ async function ready(t, options = {}) {
       input: { ...input, ...extra },
     });
   const read = () =>
-    f.call(ALICE, "/learning/session?sessionId=" + input.sessionId);
+    f.call(owner, "/learning/session?sessionId=" + input.sessionId);
   return {
     ...f,
     get sendCount() {
@@ -269,3 +272,86 @@ test("uncertain delivery stays fenced and is never restarted by report reads or 
   await json(await f.read());
   assert.equal(f.sendCount, 1);
 });
+
+for (const runtime of ["SQLite", "D1"]) {
+  test(`${runtime}: two oldest grades with revoked authorization do not starve a later authorized owner`, async (t) => {
+    const f = await ready(t, { runtime });
+    await json(await f.submit());
+    const second = await answeredGrade(f);
+    await json(await second.submit());
+    const later = await answeredGrade(f, BOB);
+    await json(await later.submit());
+    assert.deepEqual(await f.instance.reconcileLearning(true), [
+      f.input.sessionId,
+      second.input.sessionId,
+    ]);
+    const pendingRows = async () =>
+      (
+        await f.DB.prepare(
+          "SELECT payload FROM private_learning_sessions WHERE owner_id=? ORDER BY session_id",
+        )
+          .bind(ALICE)
+          .all()
+      ).results;
+    const prior = await pendingRows();
+    await f.run(
+      "INSERT INTO account_grant_state VALUES(?,'revoked-after-acceptance') ON CONFLICT(user_id) DO UPDATE SET revision=excluded.revision",
+      ALICE,
+    );
+    assert.deepEqual(await f.instance.reconcileLearning(true), [
+      later.input.sessionId,
+    ]);
+    await f.instance.reconcileLearning(false);
+    assert.equal(
+      (await json(await later.read())).session.job.state,
+      "complete",
+    );
+    assert.equal(f.sendCount, 1);
+    assert.deepEqual(
+      await pendingRows(),
+      prior,
+      "revoked acceptance and original answers remain unchanged",
+    );
+    await f.instance.reconcileLearning(false);
+    assert.equal(f.sendCount, 1);
+  });
+
+  test(`${runtime}: interrupted completion recovers the persisted validated result without another model call or charge`, async (t) => {
+    const f = await ready(t, { runtime });
+    await json(await f.submit());
+    await f.run(
+      "CREATE TRIGGER synthetic_interrupt_completion BEFORE INSERT ON private_learning_operations WHEN NEW.route='grade.complete' BEGIN SELECT RAISE(ABORT,'synthetic completion interruption'); END",
+    );
+    await f.instance.reconcileLearning(false);
+    const interrupted = (await json(await f.read())).session;
+    assert.equal(interrupted.job.state, "validated");
+    assert.equal(interrupted.job.delivery, "returned");
+    assert.ok(interrupted.job.validatedGrade);
+    assert.equal(interrupted.answers[0].grade, null);
+    assert.equal(f.sendCount, 1);
+    const ledgerRows = async () =>
+      (
+        await f.DB.prepare(
+          "SELECT payload FROM private_learning_model_calls WHERE session_id=?",
+        )
+          .bind(f.input.sessionId)
+          .all()
+      ).results;
+    const ledgerBefore = await ledgerRows();
+    assert.equal(ledgerBefore.length, 1);
+    const budgetRow = () =>
+      f.DB.prepare(
+        "SELECT payload FROM workbench_snapshot WHERE id='stage2-budget:platform-ai-budget'",
+      ).first();
+    const budgetBefore = await budgetRow();
+    assert.ok(budgetBefore);
+    await f.run("DROP TRIGGER synthetic_interrupt_completion");
+    await f.instance.reconcileLearning(false);
+    const recovered = (await json(await f.read())).session;
+    assert.equal(recovered.job.state, "complete");
+    assert.ok(recovered.answers[0].grade);
+    assert.equal(f.sendCount, 1);
+    assert.deepEqual(await ledgerRows(), ledgerBefore);
+    assert.deepEqual(await budgetRow(), budgetBefore);
+  });
+}
