@@ -23,6 +23,7 @@ const privacyBlocked = () =>
 // The same native dialog and editor remain mounted in both presentations.
 // showModal moves the existing node into the top layer without a React portal.
 export function PracticeUploadCard({
+  title = "上传资料",
   floating,
   canUpload,
   showTrigger = true,
@@ -31,6 +32,7 @@ export function PracticeUploadCard({
   id,
   children,
 }: {
+  title?: string;
   floating: boolean;
   canUpload: boolean;
   showTrigger?: boolean;
@@ -139,7 +141,7 @@ export function PracticeUploadCard({
       >
         <header className="practice-upload-card-heading" hidden={!floating}>
           <div>
-            <h2 id={titleId}>上传资料</h2>
+            <h2 id={titleId}>{title}</h2>
             <p id={descriptionId}>关闭卡片后，当前文件与上传草稿仍会保留。</p>
           </div>
           <Button

@@ -1,3 +1,6 @@
+import type { OwnedMaterial } from "../../lib/materials/display";
+import type { CourseMonitoring } from "../../lib/learning/monitor";
+import { reviewTime } from "../../lib/learning/review";
 import { timeLearning } from "./timing";
 import { z } from "zod";
 import {
@@ -429,6 +432,213 @@ export class PrivateLearningService {
       ...(source.fingerprint !== value.source.fingerprint
         ? { readOnly: true }
         : {}),
+    };
+  }
+  async readMonitoring(
+    principal: TrustedPrincipal,
+    library: readonly OwnedMaterial[],
+  ): Promise<CourseMonitoring> {
+    const ownerId = await this.actor(principal);
+    if (!this.deps.repository.monitoringSessions)
+      throw new LearningError("UNAVAILABLE", 503);
+    const sessions = await this.deps.repository.monitoringSessions(
+      ownerId,
+      100,
+    );
+    if (sessions.some((session) => session.ownerId !== ownerId))
+      throw new LearningError("FORBIDDEN", 403);
+    const materials: CourseMonitoring["materials"] = [];
+    const chosen = library.slice(0, 100);
+    let cursor = 0;
+    await Promise.all(
+      Array.from({ length: Math.min(4, chosen.length) }, async () => {
+        while (cursor < chosen.length) {
+          const material = chosen[cursor++];
+          const row: CourseMonitoring["materials"][number] = {
+            materialVersionId: material.materialVersionId,
+            title: material.filename,
+            courseId: material.courseId ?? null,
+            available: false,
+            points: [],
+          };
+          const metadata = await this.deps.materials.learningSourceMetadata?.(
+            principal,
+            material.materialVersionId,
+          );
+          if (metadata?.eligibility.eligible && metadata.initialQuestions) {
+            const set = metadata.initialQuestions;
+            const eligibleSessions: LearningSession[] = [];
+            for (const session of sessions.filter(
+              (s) =>
+                s.state === "active" &&
+                s.mode !== "drill" &&
+                !s.guided &&
+                s.source.selection.materialVersionId ===
+                  material.materialVersionId,
+            )) {
+              try {
+                const current = await resolveLearningSource(
+                  {
+                    ...this.deps.materials,
+                    learningSourceSnapshot: async () => metadata,
+                  },
+                  principal,
+                  session.source.selection,
+                );
+                if (current.fingerprint === session.source.fingerprint)
+                  eligibleSessions.push(session);
+              } catch (error) {
+                if (
+                  !(error instanceof LearningError) ||
+                  error.code !== "SOURCE_UNAVAILABLE"
+                )
+                  throw error;
+              }
+            }
+            row.available = true;
+            row.points = set.questions.map((question) => {
+              const records = eligibleSessions
+                .flatMap((session) =>
+                  session.answers
+                    .filter(
+                      (answer) => answer.questionId === question.questionId,
+                    )
+                    .map((answer) => ({ session, answer })),
+                )
+                .sort((a, b) =>
+                  b.answer.savedAt.localeCompare(a.answer.savedAt),
+                );
+              const pending = Boolean(records[0] && !records[0].answer.grade);
+              const latest =
+                records.find((record) => record.answer.grade) ?? records[0];
+              const grade = latest?.answer.grade;
+              return {
+                questionId: question.questionId,
+                prompt: question.prompt.slice(0, 180),
+                pending,
+                state: !latest
+                  ? sessions.length === 100
+                    ? ("unknown" as const)
+                    : ("untested" as const)
+                  : !grade
+                    ? ("pending" as const)
+                    : grade.verdict === "correct"
+                      ? ("initial" as const)
+                      : ("review" as const),
+                sessionId: latest?.session.sessionId ?? null,
+                answerId: latest?.answer.answerId ?? null,
+                reviewAnswerIds: records
+                  .filter((r) => r.answer.grade?.report?.review)
+                  .map((r) => r.answer.answerId),
+                lastAt: latest?.answer.savedAt ?? null,
+                feedback: grade?.feedback.slice(0, 300) ?? null,
+                sources: question.sources.map((source) => ({
+                  page: source.page,
+                  ...(source.unit ? { unit: source.unit } : {}),
+                })),
+              };
+            });
+          }
+          materials.push(row);
+        }
+      }),
+    );
+    await this.actor(principal);
+    materials.sort((a, b) => a.title.localeCompare(b.title));
+    return {
+      materials,
+      historyLimited: sessions.length === 100,
+      materialsLimited: library.length > 100,
+      updatedAt: this.now(),
+    };
+  }
+  async reviewSelection(principal: TrustedPrincipal, answerId: string) {
+    const ownerId = await this.actor(principal);
+    if (!this.deps.repository.answerSession)
+      throw new LearningError("UNAVAILABLE", 503);
+    const stored = await this.deps.repository.answerSession(
+      ownerId,
+      parse(uuid, answerId),
+    );
+    if (!stored || stored.ownerId !== ownerId)
+      throw new LearningError("NOT_FOUND", 404);
+    const session = await this.readSession(principal, stored.sessionId);
+    const answer = session.answers.find((a) => a.answerId === answerId);
+    if (
+      session.state !== "active" ||
+      session.readOnly ||
+      session.mode === "drill" ||
+      !answer?.grade?.report?.review
+    )
+      throw new LearningError("SOURCE_UNAVAILABLE", 403);
+    await this.actor(principal);
+    return { ...session.source.selection, questionIds: [answer.questionId] };
+  }
+  async reviewTaskInput(
+    principal: TrustedPrincipal,
+    input: unknown,
+    library: readonly OwnedMaterial[],
+  ) {
+    if (
+      principal.kind !== "account" ||
+      !principal.capabilities.includes("own:learning:read")
+    )
+      throw new LearningError("FORBIDDEN", 403);
+    const request = parse(
+      z
+        .object({
+          sessionId: uuid,
+          answerId: uuid,
+          choice: z.number().int().min(0).max(2),
+        })
+        .strict(),
+      input,
+    );
+    const session = await this.readSession(principal, request.sessionId);
+    if (
+      session.state !== "active" ||
+      session.readOnly ||
+      session.mode === "drill"
+    )
+      throw new LearningError("SOURCE_UNAVAILABLE", 403);
+    const answer = session.answers.find((a) => a.answerId === request.answerId);
+    const plan = answer?.grade?.report?.review;
+    if (!answer || !plan) throw new LearningError("INVALID_INPUT");
+    const due = reviewTime(plan, request.choice);
+    if (!due) throw new LearningError("INVALID_INPUT");
+    const material = library.find(
+      (m) => m.materialVersionId === session.source.selection.materialVersionId,
+    );
+    if (!material) throw new LearningError("SOURCE_UNAVAILABLE", 403);
+    const option = plan.options[request.choice];
+    const question = session.source.questions.find(
+      (q) => q.questionId === answer.questionId,
+    )!;
+    await this.actor(principal);
+    return {
+      replayOnly: Date.parse(due) <= Date.parse(this.now()),
+      taskInput: {
+        opId: answer.answerId,
+        kind: "create" as const,
+        patch: {
+          title: (
+            "复测 · " +
+            material.filename +
+            " · " +
+            question.prompt
+          ).slice(0, 200),
+          start: due.slice(0, 16).replace("T", " "),
+          due: new Date(
+            Date.parse(due) + option.durationMinutes * 60000 + 8 * 3600000,
+          )
+            .toISOString()
+            .slice(0, 16)
+            .replace("T", " "),
+          courseIds: material.courseId ? [material.courseId] : [],
+          type: "事务",
+          optional: false,
+        },
+      },
     };
   }
   async readHistory(
@@ -932,6 +1142,7 @@ export class PrivateLearningService {
     const next = this.next(old);
     for (const item of grade.items) {
       const answer = next.answers.find((a) => a.answerId === item.answerId)!;
+      if (item.report?.review) item.report.review.generatedAt = next.updatedAt;
       answer.grade = item;
       if (next.guided)
         next.guided.state =

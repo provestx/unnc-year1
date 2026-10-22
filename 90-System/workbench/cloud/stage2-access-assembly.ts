@@ -204,11 +204,16 @@ export function createStage2AccessAssembly(
             }).assign(principal, input)
           : grants.assign(principal, input),
       ),
-    saveTask: (principal, input) =>
+    saveTask: (principal, input, saveOptions) =>
       remap(async () => {
         if (!input || typeof input !== "object" || Array.isArray(input))
           throw new AccessError("INVALID_INPUT", 422);
-        return tasks.save(principal, input as Record<string, unknown>);
+        return tasks.save(
+          principal,
+          input as Record<string, unknown>,
+          undefined,
+          saveOptions,
+        );
       }),
     intake,
     materialLifecycle: options.materialLifecycle ?? modules?.materialLifecycle,

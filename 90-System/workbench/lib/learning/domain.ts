@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { reviewPlanSchema } from "./review";
 import type { LearningHistoryStatus } from "./history-status";
 import { uuid, sha256, sourceUnitSchema } from "../stage2-contracts";
 import type { InitialQuestionSet, TrustedPrincipal } from "../stage2-contracts";
@@ -157,6 +158,7 @@ export const gradeSchema = z
             // [] explicitly records that no omissions were found.
             report: z
               .object({
+                review: reviewPlanSchema.nullable().optional(),
                 missingPoints: z
                   .array(z.string().trim().min(1).max(300))
                   .max(12)
@@ -307,6 +309,14 @@ export type LearningHistorySnapshot = {
   hasFeedback: boolean;
 };
 export interface LearningRepository {
+  answerSession?(
+    ownerId: string,
+    answerId: string,
+  ): Promise<LearningSession | null>;
+  monitoringSessions?(
+    ownerId: string,
+    limit: number,
+  ): Promise<readonly LearningSession[]>;
   session(ownerId: string, sessionId: string): Promise<LearningSession | null>;
   history(
     ownerId: string,

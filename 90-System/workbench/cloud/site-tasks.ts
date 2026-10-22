@@ -375,6 +375,7 @@ export async function saveSiteTask(
   data: Data,
   input: Record<string, unknown>,
   inputScope: SiteTaskScope,
+  saveOptions: { replayOnly?: boolean } = {},
 ): Promise<SaveResult> {
   try {
     const scope = storeScope(inputScope);
@@ -393,6 +394,8 @@ export async function saveSiteTask(
       requestHash = await hash({ ...input, opId }),
       replay = await receipt(env, opId, requestHash, scope);
     if (replay) return replay;
+    if (saveOptions.replayOnly)
+      throw new SiteTaskInputError("建议时间已过期，请选择新的复测安排");
     const { state, payload } = await current(env, data, scope),
       create = input.kind === "create";
     if (

@@ -1,3 +1,4 @@
+import { navigateWorkbench } from "./navigation-helpers.mjs";
 // Actual Workbench React tree and clients, synthetic loopback HTTP responses.
 // This verifies UI wiring; configured Worker/R2/model acceptance is separate.
 import { after, test } from "node:test";
@@ -265,6 +266,16 @@ async function open(t, role, display = {}) {
         material: lifecycleView(false),
       });
     }
+    if (url.pathname === "/api/local/v2/learning/monitor")
+      return json({
+        contractVersion: version,
+        monitor: {
+          materials: [],
+          historyLimited: false,
+          materialsLimited: false,
+          updatedAt: date,
+        },
+      });
     if (url.pathname === "/api/local/v2/learning/history")
       return json({ contractVersion: version, history: [] });
     if (
@@ -484,10 +495,7 @@ for (const role of ["user", "platform_owner"]) {
     await page
       .getByRole("region", { name: "我的私人练习", exact: true })
       .waitFor();
-    await page
-      .getByRole("link", { name: "课程与资料", exact: true })
-      .first()
-      .click();
+    await navigateWorkbench(page, "课程与资料");
     await page
       .locator(".course-card")
       .filter({ hasText: "Fresh Native Course" })
@@ -557,10 +565,7 @@ for (const role of ["user", "platform_owner"]) {
       await page.getByRole("dialog", { name: "上传资料", exact: true }).count(),
       0,
     );
-    await page
-      .getByRole("link", { name: "处理队列", exact: true })
-      .first()
-      .click();
+    await navigateWorkbench(page, "处理队列");
     await page.waitForURL((url) => url.pathname === "/processing");
     await page.getByText("队列里还没有资料", { exact: true }).waitFor();
     await page.getByRole("button", { name: "返回课程", exact: true }).click();
@@ -691,7 +696,9 @@ for (const role of ["user", "platform_owner"]) {
       .getByRole("button", { name: "核对本次取消操作", exact: true })
       .click();
     await page
-      .getByText("已核对：处理已取消，不会继续自动归档。", { exact: true })
+      .getByText("已核对：处理已取消，历史记录仍保留，不会继续自动归档。", {
+        exact: true,
+      })
       .waitFor();
     assert.equal(
       requests.filter((item) => item.path.endsWith("/cancel")).length,
@@ -733,10 +740,7 @@ for (const role of ["user", "platform_owner"]) {
       courseReads,
     );
     page.once("dialog", (dialog) => dialog.accept());
-    await page
-      .getByRole("link", { name: "练习记录", exact: true })
-      .first()
-      .click();
+    await navigateWorkbench(page, "练习记录");
     await page
       .getByRole("region", { name: "我的私人练习", exact: true })
       .waitFor();

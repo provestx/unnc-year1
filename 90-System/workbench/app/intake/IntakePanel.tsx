@@ -44,6 +44,7 @@ import { preparePdfUpload } from "../../lib/intake/pdf-upload";
 import { uploadErrorMessage } from "../../lib/intake/upload-error";
 
 export type IntakePanelProps = {
+  uploadKind?: "schedule" | "material";
   principal: TrustedPrincipal | null;
   exactCourses: readonly CourseIdentity[];
   intakeId?: string | null;
@@ -159,6 +160,7 @@ export function IntakePanel(props: IntakePanelProps) {
 }
 
 function OwnedIntakePanel({
+  uploadKind = "material",
   principal,
   exactCourses: providedCourses,
   intakeId,
@@ -667,7 +669,11 @@ function OwnedIntakePanel({
         operationId: crypto.randomUUID(),
         intakeId: status.intakeId,
         expectedRevision: status.revision,
-        autoProcess: { courseId: activeCourseId!, generateExercises },
+        autoProcess: {
+          courseId: activeCourseId!,
+          generateExercises:
+            uploadKind === "schedule" ? false : generateExercises,
+        },
       };
       backgroundAttempt.current = input;
       retainAcceptance(accountId!, input);
@@ -991,7 +997,8 @@ function OwnedIntakePanel({
                   ? {
                       autoProcess: {
                         courseId: selectedCourse.courseId,
-                        generateExercises,
+                        generateExercises:
+                          uploadKind === "schedule" ? false : generateExercises,
                       },
                     }
                   : {}),
@@ -1151,20 +1158,24 @@ function OwnedIntakePanel({
             </p>
           </fieldset>
         )}
-      {!status && !intakeId && canUpload && queueUploads && (
-        <label className="intake-generation-option">
-          <input
-            type="checkbox"
-            checked={generateExercises}
-            disabled={busy || Boolean(pendingUpload)}
-            onChange={(event) => setGenerateExercises(event.target.checked)}
-          />
-          <span>
-            <strong>同时生成练习题</strong>
-            <small>不勾选时仍识别、整理并归档资料，不生成练习题。</small>
-          </span>
-        </label>
-      )}
+      {!status &&
+        !intakeId &&
+        canUpload &&
+        queueUploads &&
+        uploadKind !== "schedule" && (
+          <label className="intake-generation-option">
+            <input
+              type="checkbox"
+              checked={generateExercises}
+              disabled={busy || Boolean(pendingUpload)}
+              onChange={(event) => setGenerateExercises(event.target.checked)}
+            />
+            <span>
+              <strong>同时生成练习题</strong>
+              <small>不勾选时仍识别、整理并归档资料，不生成练习题。</small>
+            </span>
+          </label>
+        )}
       {!status && !intakeId && canUpload && (
         <div className="intake-actions">
           <button

@@ -130,6 +130,7 @@ export function createTaskConfirmationPort(
     principal: TrustedPrincipal,
     input: Record<string, unknown>,
     data?: Data,
+    saveOptions?: { replayOnly?: boolean },
   ): ReturnType<typeof saveSiteTask>;
 } {
   const prepared = new WeakMap<TaskWritePlan, Prepared>();
@@ -630,7 +631,7 @@ export function createTaskConfirmationPort(
       ]);
       await verifyPlan(plan);
     },
-    async save(principal, input, data) {
+    async save(principal, input, data, saveOptions) {
       const actor = await identity.revalidate(principal, "own:tasks:write");
       try {
         return await saveSiteTask(
@@ -638,6 +639,7 @@ export function createTaskConfirmationPort(
           data || (await load(actor.accountId)),
           input,
           { ownerId: actor.accountId, source: "provided" },
+          saveOptions,
         );
       } catch (error) {
         if (error instanceof AccessError) throw error;

@@ -1,4 +1,6 @@
 "use client";
+import { ReviewSchedule } from "./ReviewSchedule";
+import type { Task } from "../../lib/workbench-types";
 import { StudyText } from "../../components/StudyText";
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -122,11 +124,17 @@ export function GradingReportPage({
   onBack,
   onResume,
   onFollowup,
+  tasks,
+  onScheduled,
+  onTasks,
 }: {
   principal: TrustedPrincipal;
   csrfToken: string;
   sessionId: string;
   operationId?: string;
+  tasks?: Task[];
+  onScheduled?: () => void;
+  onTasks?: () => void;
   onBack: () => void;
   onResume?: () => void;
   onFollowup?: (basis: FollowupBasis) => void;
@@ -417,6 +425,23 @@ export function GradingReportPage({
                         >
                           针对这题精细追问
                         </button>
+                      )}
+                    {answer?.grade &&
+                      report.mode === "recall" &&
+                      !report.readOnly &&
+                      report.state === "active" &&
+                      !processing &&
+                      (!operationId ||
+                        report.jobOperationId === operationId) && (
+                        <ReviewSchedule
+                          key={answer.answerId}
+                          sessionId={report.sessionId}
+                          answer={answer}
+                          csrfToken={csrfToken}
+                          tasks={tasks}
+                          onScheduled={onScheduled}
+                          onTasks={onTasks}
+                        />
                       )}
                     {earlier.length > 0 && (
                       <details>

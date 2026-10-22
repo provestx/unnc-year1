@@ -330,6 +330,37 @@ export class D1LearningRepository implements LearningRepository {
       throw unavailable();
     }
   }
+  async answerSession(
+    ownerId: string,
+    answerId: string,
+  ): Promise<LearningSession | null> {
+    owner(ownerId);
+    if (!uuid.safeParse(answerId).success)
+      throw new LearningError("INVALID_INPUT");
+    const row = await this.db
+      .prepare(
+        "SELECT owner_id,session_id,revision,state,created_at,updated_at,payload FROM private_learning_sessions s WHERE owner_id=? AND EXISTS(SELECT 1 FROM json_each(s.payload,'$.answers') a WHERE json_extract(a.value,'$.answerId')=?) LIMIT 1",
+      )
+      .bind(ownerId, answerId)
+      .first<SessionRow>();
+    return row ? this.decodeSession(row) : null;
+  }
+  async monitoringSessions(
+    ownerId: string,
+    limit: number,
+  ): Promise<readonly LearningSession[]> {
+    owner(ownerId);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100)
+      throw new LearningError("INVALID_INPUT");
+    const result = await this.db
+      .prepare(
+        "SELECT owner_id,session_id,revision,state,created_at,updated_at,payload FROM private_learning_sessions WHERE owner_id=? AND state='active' AND COALESCE(json_extract(payload,'$.mode'),'recall')!='drill' AND json_type(payload,'$.guided') IS NULL ORDER BY updated_at DESC,session_id LIMIT ?",
+      )
+      .bind(ownerId, limit)
+      .all<SessionRow>();
+    if (!result.success) throw unavailable();
+    return result.results.map((row) => this.decodeSession(row));
+  }
   async history(
     ownerId: string,
     limit: number,

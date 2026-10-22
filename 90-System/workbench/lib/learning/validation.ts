@@ -1,3 +1,4 @@
+import { reviewPlanSchema } from "./review";
 import { gradeSchema, LearningError, type ValidatedGrade } from "./domain";
 import { canonical } from "../intake/primitives";
 import {
@@ -58,6 +59,25 @@ export const strictGradeValidator: LearningGradeValidatorPort = {
     request: LearningModelRequest,
   ): Promise<ValidatedGrade> {
     bounded(value);
+    // A malformed optional schedule cannot invalidate otherwise useful feedback.
+    if (
+      value &&
+      typeof value === "object" &&
+      Array.isArray((value as { items?: unknown }).items)
+    ) {
+      value = structuredClone(value);
+      for (const item of (value as { items: unknown[] }).items) {
+        if (!item || typeof item !== "object") continue;
+        const report = (item as { report?: Record<string, unknown> }).report;
+        if (
+          report &&
+          typeof report === "object" &&
+          Object.hasOwn(report, "review") &&
+          !reviewPlanSchema.safeParse(report.review).success
+        )
+          report.review = null;
+      }
+    }
     const parsed = gradeSchema.safeParse(value);
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
