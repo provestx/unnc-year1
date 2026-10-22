@@ -1,5 +1,11 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-10-22：PR167 精简文案和维护操作枚举未同步旧断言
+
+- Run [39738103832](https://github.com/provestx/unnc-year1/actions/runs/39738103832)，job `119688485746`；候选及实际 checkout 为 `c2f16e85aa5f3b100d9b18bac285ecf31c1a8d13`。类型与格式通过；相关 Node 测试有两项断言失败，不计为整体通过。
+- 已确认：`processing-queue-reads.mjs` 仍匹配已按用户要求删掉的说明文字；`release-1-1.mjs` 仍要求维护工作流的操作枚举仅有 owner 绑定。原队列读取与草稿保护行为不变，新增的固定结束任务操作有单独的 main 与操作名条件。
+- 最小修复：同步新简短文案及准确的两项枚举，补核结束任务 job 的 main 条件、备份和私有恢复包均先于 apply；保留原读取失败、队列数据、租约、原件与费用保护断言。定向重测这两个文件，并让新候选运行实际相关测试；不重跑旧候选冒充修复验证。
+
 ## 2026-10-22：PR162 正式 main 验证的 PDF 夹具仍等待旧后台处理
 
 - Run [39732748507](https://github.com/provestx/unnc-year1/actions/runs/39732748507)，job `119671312058`；候选及实际 checkout 均为 `9f4ea97dc1b2ba0af19dde674f527d7cf255ceb6`。发布文档预检、运行时预检215/215、定向Node192/192、类型、lint、格式及构建通过。`production-smoke-pdf.mjs` 的唯一用例失败，`frontend-focus-usability.mjs` 未启动；未生成可发布产物，未触发部署，不计为验证通过。

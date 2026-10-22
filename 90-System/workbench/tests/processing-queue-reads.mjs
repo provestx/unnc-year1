@@ -212,7 +212,7 @@ test("failed queue GET retains confirmed data and never dispatches recognition",
   assert.equal(f.context.page, saved);
   assert.equal(f.context.busy, false);
   assert.match(f.context.error, /刷新只读取进度，不会重新识别或扣额/);
-  assert.match(source, /待办仅在你确认后保存/);
+  assert.match(source, /关闭窗口会保留未确认的编辑/);
   assert.match(source, /核对资料与待办/);
 });
 

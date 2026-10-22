@@ -223,7 +223,26 @@ test("owner workflow has one operation input, backup before apply, shared lease 
     new URL("../../../.github/workflows/owner-operation.yml", import.meta.url),
     "utf8",
   );
-  assert.match(workflow, /options: \[bind-native-owner\]/);
+  assert.match(workflow, /options: \[bind-native-owner, end-stalled-intake\]/);
+  assert.match(
+    workflow,
+    /github.ref == 'refs\/heads\/main' && inputs.operation == 'bind-native-owner'/,
+  );
+  const cancellation = workflow.slice(
+    workflow.indexOf("  end-stalled-intake:"),
+  );
+  assert.match(
+    cancellation,
+    /github.ref == 'refs\/heads\/main' && inputs.operation == 'end-stalled-intake'/,
+  );
+  assert.ok(
+    cancellation.indexOf("release-backup.mjs") <
+      cancellation.indexOf("end-stalled-intake.mjs --apply"),
+  );
+  assert.ok(
+    cancellation.indexOf("actions/upload-artifact@v4") <
+      cancellation.indexOf("end-stalled-intake.mjs --apply"),
+  );
   assert.match(workflow, /group: publish-site/);
   assert.match(workflow, /retention-days: 7/);
   assert.ok(
