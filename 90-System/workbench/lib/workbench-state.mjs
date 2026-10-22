@@ -4,6 +4,8 @@ export const locationDefaults = {
   view: "today",
   mode: "recall",
   psid: "",
+  mid: "",
+  intake: "",
   rroute: "",
   rop: "",
   pbsid: "",
@@ -72,6 +74,15 @@ export function readLocation(search, pathname = "") {
   const p = new URLSearchParams(search),
     state = { ...locationDefaults };
   if (views.includes(p.get("view"))) state.view = p.get("view");
+  for (const key of ["mid", "intake"]) {
+    const value = p.get(key);
+    if (
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+        value || "",
+      )
+    )
+      state[key] = value;
+  }
   const path = pathname.replace(/\/$/, "") || "/";
   const mapped = Object.entries(paths).find(
     ([key, value]) => key !== "today" && value === path,
@@ -232,9 +243,19 @@ const pageLocationKeys = {
   today: [],
   sync: [],
   tasks: ["troute", ...taskLocationKeys],
-  courses: ["course", "week", "file", "page", "fpage", "ctab", "type", "q"],
-  processing: [],
-  practice: ["mode", "pcourse", "psid", "pbsid", "pbaid", "pbinvalid"],
+  courses: [
+    "course",
+    "mid",
+    "week",
+    "file",
+    "page",
+    "fpage",
+    "ctab",
+    "type",
+    "q",
+  ],
+  processing: ["intake"],
+  practice: ["mode", "pcourse", "psid", "mid", "pbsid", "pbaid", "pbinvalid"],
   report: ["rroute", "rop"],
   history: [
     "hroute",

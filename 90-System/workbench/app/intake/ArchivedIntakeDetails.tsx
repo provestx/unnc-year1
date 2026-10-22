@@ -12,10 +12,14 @@ export function ArchivedIntakeDetails({
   status,
   courses,
   csrfToken,
+  onPractice,
+  onMaterial,
 }: {
   status: IntakeStatus;
   courses: readonly CourseIdentity[];
   csrfToken: string;
+  onPractice?: (materialVersionId: string) => void;
+  onMaterial?: (materialVersionId: string, courseId?: string) => void;
 }) {
   const receipt = status.receipt;
   const version = receipt?.materialVersionId;
@@ -68,6 +72,18 @@ export function ArchivedIntakeDetails({
   return (
     <section className="archived-intake-details" aria-label="已归档资料详情">
       <p role="status">资料已归档，当前为只读详情。</p>
+      <div className="intake-actions" aria-label="归档后的下一步">
+        {onPractice && (
+          <button type="button" onClick={() => onPractice(version)}>
+            开始这份资料的练习
+          </button>
+        )}
+        {onMaterial && (
+          <button type="button" onClick={() => onMaterial(version)}>
+            查看这份课程资料
+          </button>
+        )}
+      </div>
       <h3>
         {classification?.title
           ? "识别草稿 · " + classification.title
