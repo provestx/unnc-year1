@@ -43,6 +43,7 @@ const sessions = new Map(),
   requests = [],
   errors = [];
 let saveGate = Promise.resolve();
+const failingSaves = new Map();
 fs.writeFileSync(
   path.join(temp, "harness.tsx"),
   `
@@ -52,12 +53,13 @@ import {RecallAnswerPage} from ${JSON.stringify(path.join(app, "app/learning/Rec
 function Harness(){
  const[session,setSession]=useState(window.initialSession);
  const[locked,setLocked]=useState(false);
+ window.refreshSession=async()=>setSession(await (await fetch('/session'+location.search)).json());
  const onDraftChange=useCallback(()=>{},[]);
  return <RecallAnswerPage session={session} locked={locked} pending={false} conflict={false}
  gradeable={session.source.questions.every(q=>session.answers.findLast(a=>a.questionId===q.questionId)?.text.trim()) && session.answers.some(a=>!a.grade)}
- grading={false} aiEnabled initialShowFeedback={new URLSearchParams(location.search).has('feedback')}
+ grading={['queued','running','validated'].includes(session.job?.state)} aiEnabled initialShowFeedback={new URLSearchParams(location.search).has('feedback')}
  messages={null} onDraftChange={onDraftChange} onGrade={()=>window.gradeCalls++} onRefresh={()=>{}} onBack={()=>{}}
- onSave={async(questionId,text)=>{setLocked(true);try{const response=await fetch('/answer'+location.search,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({questionId,text})});const value=await response.json();setSession(value);return value;}finally{setLocked(false);}}}/>;
+ onSave={async(questionId,text)=>{setLocked(true);try{const response=await fetch('/answer'+location.search,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({questionId,text})});if(!response.ok)return;const value=await response.json();setSession(value);return value;}finally{setLocked(false);}}}/>;
 }
 window.gradeCalls=0;
 createRoot(document.getElementById('root')).render(<Harness/>);`,
@@ -91,11 +93,21 @@ const server = http.createServer(async (request, response) => {
     sessions.set(scenario, session);
   }
   if (url.pathname === "/answer") {
-    requests.push({ method: request.method, path: url.pathname, scenario });
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
     const body = JSON.parse(Buffer.concat(chunks).toString());
+    requests.push({
+      method: request.method,
+      path: url.pathname,
+      scenario,
+      body,
+    });
     await saveGate;
+    if (failingSaves.get(scenario)) {
+      failingSaves.set(scenario, failingSaves.get(scenario) - 1);
+      response.writeHead(503);
+      return response.end("Synthetic save failure");
+    }
     const answer = {
       answerId: randomUUID(),
       questionId: body.questionId,
@@ -110,6 +122,10 @@ const server = http.createServer(async (request, response) => {
       answer,
     ];
     session.revision = randomUUID();
+    response.setHeader("Content-Type", "application/json");
+    return response.end(JSON.stringify(session));
+  }
+  if (url.pathname === "/session") {
     response.setHeader("Content-Type", "application/json");
     return response.end(JSON.stringify(session));
   }
@@ -284,6 +300,164 @@ try {
       .getByRole("link", { name: "查看批改报告", exact: true })
       .count(),
     1,
+  );
+  for (const page of pages) await page.close();
+  pages.length = 0;
+  const editor = (page, number) =>
+    page.getByRole("textbox", { name: `第 ${number} 题作答`, exact: true });
+  const settled = (page) =>
+    page.waitForFunction(() =>
+      document
+        .querySelector('header p[role="status"]')
+        ?.textContent.includes("作答已自动保存并确认"),
+    );
+  const ownRequests = (scenario) =>
+    requests.filter((entry) => entry.scenario === scenario);
+  const savedText = (scenario, number) =>
+    sessions
+      .get(scenario)
+      .answers.findLast((answer) => answer.questionId === `Q${number}`)?.text ??
+    "";
+  for (const [number, original] of [
+    [2, ""],
+    [1, "Saved answer 1"],
+  ]) {
+    const scenario = `revert-in-flight-${number}`;
+    const page = await open(390, scenario);
+    let release;
+    saveGate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const sent = page.waitForRequest(
+      (request) => new URL(request.url()).pathname === "/answer",
+    );
+    await editor(page, number).fill("Synthetic answer in flight");
+    await sent;
+    await editor(page, number).fill(original);
+    release();
+    saveGate = Promise.resolve();
+    await settled(page);
+    assert.equal(await editor(page, number).inputValue(), original);
+    assert.equal(savedText(scenario, number).trim(), original);
+    assert.equal(ownRequests(scenario).length, 2);
+    await page.close();
+  }
+  const scenario = "multiple-local-edits";
+  const boundary = await open(390, scenario);
+  await boundary.clock.install();
+  await boundary.clock.pauseAt(new Date());
+  await editor(boundary, 1).fill("");
+  await editor(boundary, 2).fill("Synthetic local second draft");
+  const changed = sessions.get(scenario);
+  changed.answers = [1, 2, 3].map((number) => ({
+    answerId: randomUUID(),
+    questionId: `Q${number}`,
+    text: `Synthetic remote answer ${number}`,
+    savedAt: new Date().toISOString(),
+    grade: null,
+  }));
+  changed.revision = randomUUID();
+  await boundary.evaluate(() => window.refreshSession());
+  assert.equal(await editor(boundary, 1).inputValue(), "");
+  assert.equal(
+    await editor(boundary, 2).inputValue(),
+    "Synthetic local second draft",
+  );
+  await boundary.waitForFunction(
+    () =>
+      document.querySelector("#recall-Q3").value ===
+      "Synthetic remote answer 3",
+  );
+  assert.equal(ownRequests(scenario).length, 0);
+  await boundary.clock.resume();
+  await settled(boundary);
+  assert.equal(savedText(scenario, 1).trim(), "");
+  assert.equal(savedText(scenario, 2), "Synthetic local second draft");
+  assert.deepEqual(
+    ownRequests(scenario).map((entry) => entry.body.questionId),
+    ["Q1", "Q2"],
+  );
+  changed.answers.find((answer) => answer.questionId === "Q3").text = "";
+  await boundary.evaluate(() => window.refreshSession());
+  await boundary.waitForFunction(
+    () => document.querySelector("#recall-Q3").value === "",
+  );
+  // A server snapshot confirming the current local value must release its
+  // edit marker, so a later remote update is adopted rather than overwritten.
+  await boundary.clock.pauseAt(new Date());
+  await editor(boundary, 2).fill("Synthetic externally confirmed local value");
+  changed.answers.find((answer) => answer.questionId === "Q2").text =
+    "Synthetic externally confirmed local value";
+  await boundary.evaluate(() => window.refreshSession());
+  await settled(boundary);
+  changed.answers.find((answer) => answer.questionId === "Q2").text =
+    "Synthetic later remote value";
+  await boundary.evaluate(() => window.refreshSession());
+  await boundary.waitForFunction(
+    () =>
+      document.querySelector("#recall-Q2").value ===
+      "Synthetic later remote value",
+  );
+  await boundary.clock.resume();
+  failingSaves.set(scenario, 2);
+  await editor(boundary, 2).fill(
+    "Synthetic draft retained through two failures",
+  );
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await boundary
+      .getByRole("button", { name: "重试自动保存", exact: true })
+      .waitFor();
+    assert.equal(
+      await editor(boundary, 2).inputValue(),
+      "Synthetic draft retained through two failures",
+    );
+    await boundary
+      .getByRole("button", { name: "重试自动保存", exact: true })
+      .click();
+  }
+  await settled(boundary);
+  assert.equal(
+    savedText(scenario, 2),
+    "Synthetic draft retained through two failures",
+  );
+  const beforeGrading = ownRequests(scenario).length;
+  await boundary.clock.pauseAt(new Date());
+  await editor(boundary, 2).fill(
+    "Synthetic draft retained during background grading",
+  );
+  for (const job of [
+    { state: "queued" },
+    { state: "running" },
+    { state: "validated" },
+    { state: "unknown" },
+    { state: "failed", delivery: "possibly_sent" },
+  ]) {
+    changed.job = job;
+    changed.revision = randomUUID();
+    await boundary.evaluate(() => window.refreshSession());
+    await boundary.waitForFunction(
+      () => document.querySelector("#recall-Q2").disabled,
+    );
+    await boundary.clock.runFor(2000);
+    assert.equal(ownRequests(scenario).length, beforeGrading);
+    assert.equal(
+      await editor(boundary, 2).inputValue(),
+      "Synthetic draft retained during background grading",
+    );
+  }
+  changed.job = null;
+  await boundary.evaluate(() => window.refreshSession());
+  await boundary.clock.resume();
+  await settled(boundary);
+  assert.equal(
+    savedText(scenario, 2),
+    "Synthetic draft retained during background grading",
+  );
+  assert.equal(await boundary.evaluate(() => window.gradeCalls), 0);
+  assert.equal(
+    ownRequests(scenario).filter((entry) => entry.body.questionId === "Q3")
+      .length,
+    0,
   );
   assert.deepEqual(errors, []);
   console.log(

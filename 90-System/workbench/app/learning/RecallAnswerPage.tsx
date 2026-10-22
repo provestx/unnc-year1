@@ -46,6 +46,28 @@ export function RecallAnswerPage(props: Props) {
       ]),
     ),
   );
+  const editedQuestions = useRef(new Set<string>());
+  useEffect(() => {
+    const confirmedAnswers = latestAnswers(session);
+    setDrafts((current) => {
+      const next = { ...current };
+      let changed = false;
+      for (const { questionId } of session.source.questions) {
+        const confirmed = editorText(confirmedAnswers.get(questionId)?.text);
+        // A user may clear/revert an answer while its earlier save is in
+        // flight. Text equality with the previous snapshot is not proof that
+        // this question was untouched. Release the edit marker only once a
+        // new confirmed snapshot matches the current input (also on retry).
+        if (editorText(current[questionId]) === confirmed) {
+          editedQuestions.current.delete(questionId);
+        } else if (!editedQuestions.current.has(questionId)) {
+          next[questionId] = confirmed;
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+  }, [session]);
   const [saveFailed, setSaveFailed] = useState(false);
   const [savingQuestion, setSavingQuestion] = useState("");
   const [lastSaveQuestion, setLastSaveQuestion] = useState("");
@@ -87,7 +109,9 @@ export function RecallAnswerPage(props: Props) {
       grading ||
       session.readOnly ||
       props.withdrawn ||
-      session.state !== "active"
+      session.state !== "active" ||
+      session.job?.state === "unknown" ||
+      session.job?.delivery === "possibly_sent"
     )
       return;
     const answers = latestAnswers(session);
@@ -262,6 +286,7 @@ export function RecallAnswerPage(props: Props) {
             placeholder="在这里填写你的回答"
             onChange={(event) => {
               const text = event.target.value;
+              editedQuestions.current.add(question.questionId);
               setSaveFailed(false);
               setDrafts((previous) => ({
                 ...previous,
@@ -308,12 +333,11 @@ export function RecallAnswerPage(props: Props) {
         >
           {grading ? "AI 批改中…" : "开始 AI 批改"}
         </button>
-        {(grading || hasGrades || session.job?.state === "unknown") && (
-          <button
-            type="button"
-            disabled={locked || Boolean(draftContent)}
-            onClick={props.onRefresh}
-          >
+        {(grading ||
+          hasGrades ||
+          session.job?.state === "unknown" ||
+          session.job?.delivery === "possibly_sent") && (
+          <button type="button" disabled={locked} onClick={props.onRefresh}>
             查看上次批改状态
           </button>
         )}
