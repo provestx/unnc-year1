@@ -206,7 +206,54 @@ try {
   await dialog
     .getByRole("heading", { name: source.filename, exact: true })
     .waitFor();
-  await page.getByRole("button", { name: "关闭资料操作", exact: true }).click();
+  await dialog
+    .getByRole("button", { name: "查看掌握情况", exact: true })
+    .click();
+  const evidencePanel = page.getByRole("region", {
+    name: "掌握情况",
+    exact: true,
+  });
+  await evidencePanel.locator(".monitor-evidence > li").first().waitFor();
+  const evidenceCount = await evidencePanel
+    .locator(".monitor-evidence > li")
+    .count();
+  assert.equal(
+    new URL(page.url()).searchParams.get("mid"),
+    source.materialVersionId,
+  );
+  const monitorRead = await api("learning/monitor");
+  const evidenceRow = monitorRead.monitor.materials.find(
+    (m) => m.materialVersionId === source.materialVersionId,
+  ).evidence[0];
+  assert.equal(evidenceRow.state, "graded");
+  assert.equal(evidenceRow.sessionId, current.session.sessionId);
+  await evidencePanel
+    .getByRole("button", { name: "刷新", exact: true })
+    .click();
+  await evidencePanel.locator(".monitor-evidence > li").first().waitFor();
+  assert.equal(
+    await evidencePanel.locator(".monitor-evidence > li").count(),
+    evidenceCount,
+  );
+  await shot("mastery-evidence-native");
+  await evidencePanel
+    .getByRole("button", { name: "回看原题、原答与报告" })
+    .first()
+    .click();
+  await page
+    .locator(`[data-selected-answer="${evidenceRow.answerId}"]`)
+    .waitFor();
+  await page.reload();
+  await page
+    .locator(`[data-selected-answer="${evidenceRow.answerId}"]`)
+    .waitFor();
+  assert.equal(
+    new URL(page.url()).searchParams.get("raid"),
+    evidenceRow.answerId,
+  );
+  checks.push(
+    "real local Worker evidence uses exact answer ids, keeps counts on refresh and restores report after reload",
+  );
   checks.push(
     "completed homepage opens exact report; report opens same material under default course filter and survives reload",
   );

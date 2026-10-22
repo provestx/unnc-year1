@@ -121,6 +121,8 @@ export function GradingReportPage({
   csrfToken,
   sessionId,
   operationId,
+  answerId,
+  onMastery,
   onBack,
   onResume,
   onFollowup,
@@ -133,6 +135,8 @@ export function GradingReportPage({
   csrfToken: string;
   sessionId: string;
   operationId?: string;
+  answerId?: string;
+  onMastery?: (materialVersionId: string) => void;
   tasks?: Task[];
   onScheduled?: () => void;
   onTasks?: () => void;
@@ -381,10 +385,27 @@ export function GradingReportPage({
                   </button>
                 </nav>
               )}
+              {state === "ready" && report.materialVersionId && onMastery && (
+                <button
+                  type="button"
+                  onClick={() => onMastery(report.materialVersionId!)}
+                >
+                  查看此资料的掌握情况
+                </button>
+              )}
+              {answerId &&
+                !report.questions.some((q) =>
+                  q.answers.some((a) => a.answerId === answerId),
+                ) && (
+                  <p role="alert">指定作答未在此报告中找到，请核对原记录。</p>
+                )}
               {!report.questions.length && (
                 <p role="status">这份记录中没有可展示的题目。</p>
               )}
               {report.questions.map((question, index) => {
+                const selectedAnswer = answerId
+                  ? question.answers.find((a) => a.answerId === answerId)
+                  : undefined;
                 const target =
                   operationId && report.jobOperationId === operationId
                     ? question.answers.findLast((a) =>
@@ -393,9 +414,10 @@ export function GradingReportPage({
                     : undefined;
                 const latest = question.answers.at(-1);
                 const answer =
-                  operationId && report.jobOperationId !== operationId
+                  selectedAnswer ??
+                  (operationId && report.jobOperationId !== operationId
                     ? latest && { ...latest, grade: null }
-                    : (target ?? reportedAnswer(question));
+                    : (target ?? reportedAnswer(question)));
                 const earlier = question.answers.filter(
                   (item) => item !== answer && item.grade,
                 );
@@ -406,8 +428,25 @@ export function GradingReportPage({
                   <article
                     key={question.questionId}
                     className="report-question"
+                    ref={(element) => {
+                      if (element && selectedAnswer)
+                        element.scrollIntoView({ block: "start" });
+                    }}
+                    data-selected-answer={selectedAnswer?.answerId}
                   >
-                    <h3>第 {index + 1} 题</h3>
+                    <h3>
+                      第 {index + 1} 题{selectedAnswer ? " · 所选作答" : ""}
+                    </h3>
+                    {answer && (
+                      <p>
+                        作答时间：
+                        {new Date(answer.savedAt).toLocaleString("zh-CN", {
+                          timeZone: "Asia/Shanghai",
+                          hour12: false,
+                        })}
+                        （北京时间）
+                      </p>
+                    )}
                     <section>
                       <h4>原题</h4>
                       <p>
@@ -416,7 +455,7 @@ export function GradingReportPage({
                     </section>
                     {newer && (
                       <p className="report-unavailable">
-                        本题之后还有未批改的保存记录；以下回答与这份点评对应。
+                        本题之后还有保存记录；以下展示所选回答及其对应反馈。
                       </p>
                     )}
                     <GradingAnswerFeedback answer={answer} />

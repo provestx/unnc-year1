@@ -76,6 +76,7 @@ type WorkspaceProps = {
   uploadDialogId?: string;
   onQueued?: (intakeId: string) => void;
   onMaterial?: (materialVersionId: string, courseId?: string) => void;
+  onMastery?: (materialVersionId: string, courseId?: string) => void;
   materialChange?: MaterialChange;
   principal: TrustedPrincipal;
   csrfToken: string;
@@ -138,6 +139,7 @@ function WorkspaceSession({
   uploadDialogId,
   onQueued,
   onMaterial,
+  onMastery,
   materialChange,
   principal,
   csrfToken,
@@ -1152,6 +1154,7 @@ function WorkspaceSession({
             onClose={() => setActionMaterial(null)}
             onPractice={onPractice}
             onFollowup={onFollowup}
+            onMastery={onMastery}
             onChanged={onChanged}
             onBeforeWithdraw={async () => confirmLearningDiscard()}
             onProtectionChange={protectMaterials}

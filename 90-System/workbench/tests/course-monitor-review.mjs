@@ -18,7 +18,6 @@ import {
   mutation,
   op,
   aliceId,
-  bobId,
   rejects,
 } from "./stage3-learning-fixture.mjs";
 const require = createRequire(import.meta.url);
@@ -39,6 +38,18 @@ await build({
   platform: "node",
   format: "esm",
 });
+await build({
+  stdin: {
+    contents: 'export * from "./lib/learning/evidence.ts";',
+    resolveDir: path.resolve(import.meta.dirname, ".."),
+    loader: "ts",
+  },
+  outfile: path.join(temp, "evidence.mjs"),
+  bundle: true,
+  platform: "node",
+  format: "esm",
+});
+const evidenceCode = import(pathToFileURL(path.join(temp, "evidence.mjs")));
 const { saveSiteTask, reviewTime } = await import(
   pathToFileURL(path.join(temp, "code.mjs"))
 );
@@ -297,4 +308,114 @@ test("monitor endpoint enforces authentication and private no-store responses", 
   assert.equal(ok.headers.get("cache-control"), "private, no-store");
   const body = await ok.json();
   assert.equal(body.monitor.materials[0].points[0].state, "review");
+});
+
+test("evidence is a bounded read projection: replay, refresh and draft saves never multiply graded evidence", async (t) => {
+  const f = await fixture(t),
+    session = await graded(f);
+  const before = f.sql
+    .prepare(
+      "SELECT payload FROM private_learning_sessions ORDER BY session_id",
+    )
+    .all();
+  const monitor = await f.service.readMonitoring(f.alice, library);
+  assert.equal(monitor.materials[0].evidence.length, 1);
+  assert.equal(
+    monitor.materials[0].evidence[0].answerId,
+    session.answers[0].answerId,
+  );
+  assert.deepEqual(monitor.materials[0].evidence[0].missingPoints, [
+    "Inner derivative",
+  ]);
+  assert.equal(monitor.materials[0].evidence[0].state, "graded");
+  const repeat = await f.service.readMonitoring(f.alice, library);
+  assert.deepEqual(repeat, monitor);
+  assert.deepEqual(
+    f.sql
+      .prepare(
+        "SELECT payload FROM private_learning_sessions ORDER BY session_id",
+      )
+      .all(),
+    before,
+  );
+  let draftSession = session;
+  for (let i = 0; i < 3; i++) {
+    const saveRequest = {
+      ...mutation(draftSession),
+      questionId: session.answers[0].questionId,
+      answer: "Synthetic updated draft " + i,
+      draft: true,
+    };
+    const receipt = await f.service.saveAnswer(f.alice, saveRequest);
+    assert.deepEqual(await f.service.saveAnswer(f.alice, saveRequest), receipt);
+    draftSession = await f.service.readSession(f.alice, session.sessionId);
+  }
+  const afterDraft = (await f.service.readMonitoring(f.alice, library))
+    .materials[0].evidence;
+  assert.equal(
+    afterDraft.length,
+    2,
+    "autosaves replace the ungraded draft instead of adding evidence",
+  );
+  assert.equal(afterDraft.filter((row) => row.state === "graded").length, 1);
+  const ownerOther = await f.service.readMonitoring(f.bob, library);
+  assert.deepEqual(ownerOther.materials[0].evidence, []);
+  f.source({ ...initialSet, revision: "replaced-source" });
+  const changed = await f.service.readMonitoring(f.alice, library);
+  assert.equal(changed.materials[0].sourceExcluded, true);
+  assert.deepEqual(changed.materials[0].evidence, []);
+  assert.equal(f.counters.sends, 1, "reads never dispatch another model call");
+});
+
+test("evidence distinguishes saved, grading, failed, uncertain and cancelled per answer, preserving earlier grades", async (t) => {
+  const f = await fixture(t),
+    session = await graded(f);
+  const { learningEvidence } = await evidenceCode;
+  const answer = { ...session.answers[0], answerId: op(), grade: null };
+  const view = (state) => ({
+    ...session,
+    answers: [...session.answers, answer],
+    job: {
+      ...session.job,
+      answerIds: [answer.answerId],
+      state,
+      delivery: "not_sent",
+    },
+  });
+  for (const [state, expected] of [
+    ["queued", "grading"],
+    ["running", "grading"],
+    ["validated", "grading"],
+    ["failed", "failed"],
+    ["unknown", "unknown"],
+    ["cancelled", "cancelled"],
+    ["complete", "unknown"],
+  ]) {
+    const rows = learningEvidence([view(state), view(state)]);
+    assert.equal(rows.length, 2, "stable ids deduplicate reads");
+    assert.equal(
+      rows.find((r) => r.answerId === answer.answerId).state,
+      expected,
+    );
+    assert.equal(
+      rows.find((r) => r.answerId === session.answers[0].answerId).state,
+      "graded",
+    );
+  }
+  assert.equal(
+    learningEvidence([{ ...view("failed"), job: null }]).find(
+      (r) => r.answerId === answer.answerId,
+    ).state,
+    "awaiting_grade",
+  );
+  assert.equal(
+    learningEvidence([
+      {
+        ...view("failed"),
+        job: { ...view("failed").job, delivery: "possibly_sent" },
+      },
+    ]).find((r) => r.answerId === answer.answerId).state,
+    "unknown",
+  );
+  assert.deepEqual(learningEvidence([{ ...session, mode: "drill" }]), []);
 });

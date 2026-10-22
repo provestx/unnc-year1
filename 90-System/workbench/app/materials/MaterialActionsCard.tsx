@@ -24,6 +24,7 @@ export function MaterialActionsCard({
   onClose,
   onPractice,
   onFollowup,
+  onMastery,
   onChanged,
   onMaterialChange,
   onProtectionChange,
@@ -43,6 +44,7 @@ export function MaterialActionsCard({
     materialVersionId?: string,
   ) => void;
   onFollowup?: (basis: FollowupBasis) => void;
+  onMastery?: (materialVersionId: string, courseId?: string) => void;
   onChanged: () => void;
   onMaterialChange: (change: {
     materialVersionId: string;
@@ -272,6 +274,25 @@ export function MaterialActionsCard({
             {learningEnabled ? "只显示此资料的记录" : "当前记录入口不可用"}
           </small>
         </div>
+        {onMastery && (
+          <div>
+            <Button
+              variant="outline"
+              disabled={!learningEnabled}
+              onClick={() => {
+                if (!canLeaveDetail()) return;
+                onMastery(
+                  material.materialVersionId,
+                  material.courseId ?? undefined,
+                );
+                onClose();
+              }}
+            >
+              查看掌握情况
+            </Button>
+            <small>查看此资料的作答证据与缺漏</small>
+          </div>
+        )}
       </div>
       {error && <p role="alert">{error}</p>}
       {detail === "delete" && (
