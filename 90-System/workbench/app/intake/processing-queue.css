@@ -328,6 +328,70 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.legacy-intake-heading h3 {
+  font-size: 16px;
+  font-weight: 600;
+}
+.legacy-intake-heading h4 {
+  flex: 1;
+  font-size: 15px;
+  font-weight: 600;
+}
+.legacy-intake-count {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.legacy-intake-state {
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: var(--muted);
+  color: var(--foreground);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.legacy-intake-state[data-state="awaiting_confirmation"],
+.legacy-intake-state[data-state="unknown"] {
+  background: #fff4df;
+  color: #7a4b00;
+}
+.legacy-intake-state[data-state="failed"] {
+  background: #fcecef;
+  color: var(--destructive);
+}
+.legacy-intake-meta,
+.legacy-intake-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 10px;
+}
+.legacy-intake-meta {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.legacy-intake-meta time {
+  overflow-wrap: anywhere;
+}
+.legacy-intake-actions {
+  gap: 8px;
+  margin-top: 14px;
+}
+.legacy-intake-history button {
+  min-height: 40px;
+  max-width: 100%;
+  height: auto;
+  padding: 8px 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .legacy-intake-list {
   list-style: none;
   margin: 0;
@@ -346,6 +410,8 @@
 }
 .legacy-intake-detail {
   margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
 }
 .legacy-intake-detail dl {
   display: grid;

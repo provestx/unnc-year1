@@ -6,7 +6,6 @@ import { useRetainedState } from "../../hooks/use-retained-state";
 import {
   canContinueLegacyIntake,
   canCancelLegacyIntake,
-  legacyCapacityReason,
 } from "../../lib/intake/legacy-actions";
 import type { IntakeClient } from "../../lib/intake/client";
 import type {
@@ -258,33 +257,24 @@ export function LegacyIntakeList({
       aria-label={pending ? "占用上传名额的资料" : "待核对资料"}
     >
       <div className="legacy-intake-heading">
-        <h3>{pending ? "占用上传名额的资料" : "待核对资料"}</h3>
+        <h3>
+          {pending ? "占用上传名额的资料" : "待核对资料"}
+          {page && (
+            <span
+              className="legacy-intake-count"
+              aria-label={`已列出 ${page.items.length} 份资料${page.nextCursor ? "，还有更多" : ""}`}
+            >
+              {page.items.length}
+              {page.nextCursor ? "+" : ""}
+            </span>
+          )}
+        </h3>
         <Button variant="outline" disabled={busy} onClick={() => void load()}>
-          {busy
-            ? "正在读取…"
-            : pending
-              ? "刷新占用名额资料"
-              : page
-                ? "刷新待核对资料"
-                : "查看待核对资料"}
+          {busy ? "刷新中…" : "刷新"}
         </Button>
       </div>
-      <p className="processing-help">
-        {pending
-          ? "这里列出实际占用上传名额的资料，包括较早的手动上传，不受课程和下方队列筛选影响。"
-          : "只列出仍需核对的资料，已有草稿与识别结果保留。"}
-      </p>
-      <p className="processing-help">
-        上传名额与执行名额分别计算，以下标识来自服务器本次读取；归档、处理结束或暂存到期后，可刷新核对。
-      </p>
       {pending && !page && busy && (
         <p role="status">正在读取占用上传名额的资料…</p>
-      )}
-      {pending && page && (
-        <p>
-          已列出 {page.items.length} 份
-          {page.nextCursor ? "，还有更多待查看" : ""}。
-        </p>
       )}
       {error && (
         <p role="alert" className="processing-error">
@@ -302,55 +292,78 @@ export function LegacyIntakeList({
             <li key={item.intakeId}>
               <div className="legacy-intake-heading">
                 <h4>{item.filename}</h4>
-                <span>{states[item.state]}</span>
-              </div>
-              <p>{item.course?.name ?? "课程待核对"}</p>
-              <p className="processing-help">
-                上传于 {date(item.uploadedAt)}（北京时间）
-              </p>
-              {item.hasDraft && <p>有已保存草稿</p>}
-              {item.hasMaterial && <p>有已归档成果</p>}
-              {item.modelState && <p>{modelStates[item.modelState]}</p>}
-              <div className="legacy-intake-capacity" aria-label="名额占用状态">
-                <span>
-                  上传名额：{item.capacity.pending ? "占用" : "不占用"}
-                </span>
-                <span>
-                  执行名额：{item.capacity.executing ? "占用" : "不占用"}
+                <span
+                  className="legacy-intake-state"
+                  data-state={
+                    item.modelState === "unknown" ? "unknown" : item.state
+                  }
+                >
+                  {item.modelState &&
+                  ["queued", "running", "unknown", "failed"].includes(
+                    item.modelState,
+                  )
+                    ? modelStates[item.modelState]
+                    : states[item.state]}
                 </span>
               </div>
-              <p className="processing-help">{legacyCapacityReason(item)}</p>
-              <Button
-                variant="outline"
-                disabled={busy}
-                aria-expanded={selected === item.intakeId}
-                onClick={() => void inspect(item.intakeId)}
-              >
-                {selected === item.intakeId ? "刷新这条状态" : "查看状态"}
-              </Button>
-              {onReview &&
-                (canContinueLegacyIntake(item) ||
-                  (item.hasDraft &&
-                    !item.hasMaterial &&
-                    item.state === "awaiting_confirmation") ||
-                  ["unknown", "running"].includes(item.modelState ?? "")) && (
-                  <Button
-                    variant="outline"
-                    disabled={busy}
-                    aria-haspopup="dialog"
-                    onClick={(event) =>
-                      onReview(item, event.currentTarget, () => void load())
-                    }
-                  >
-                    {canContinueLegacyIntake(item)
-                      ? "继续处理已有资料"
-                      : ["unknown", "running", "queued"].includes(
-                            item.modelState ?? "",
-                          )
-                        ? "核对上次识别结果"
-                        : "继续核对并归档"}
-                  </Button>
-                )}
+              <div className="legacy-intake-meta">
+                {item.course && <span>{item.course.name}</span>}
+                <time dateTime={item.uploadedAt}>
+                  {date(item.uploadedAt)}（北京时间）
+                </time>
+              </div>
+              <div className="legacy-intake-actions">
+                <Button
+                  variant="outline"
+                  disabled={busy}
+                  aria-expanded={selected === item.intakeId}
+                  onClick={() => void inspect(item.intakeId)}
+                >
+                  {selected === item.intakeId ? "刷新这条状态" : "查看状态"}
+                </Button>
+                {onReview &&
+                  (canContinueLegacyIntake(item) ||
+                    (item.hasDraft &&
+                      !item.hasMaterial &&
+                      item.state === "awaiting_confirmation") ||
+                    ["unknown", "running"].includes(item.modelState ?? "")) && (
+                    <Button
+                      variant="outline"
+                      disabled={busy}
+                      aria-haspopup="dialog"
+                      onClick={(event) =>
+                        onReview(item, event.currentTarget, () => void load())
+                      }
+                    >
+                      {canContinueLegacyIntake(item)
+                        ? "继续处理已有资料"
+                        : ["unknown", "running", "queued"].includes(
+                              item.modelState ?? "",
+                            )
+                          ? "核对上次识别结果"
+                          : "继续核对并归档"}
+                    </Button>
+                  )}
+                {onCancel &&
+                  (canCancelLegacyIntake(item) ||
+                    pendingCancelId === item.intakeId) && (
+                    <Button
+                      variant="outline"
+                      disabled={
+                        busy ||
+                        cancelling ||
+                        Boolean(
+                          pendingCancelId && pendingCancelId !== item.intakeId,
+                        )
+                      }
+                      onClick={() => onCancel(item.intakeId, () => void load())}
+                    >
+                      {pendingCancelId === item.intakeId
+                        ? "核对取消操作"
+                        : "取消并清除草稿和未归档题"}
+                    </Button>
+                  )}
+              </div>
               {selected === item.intakeId && (
                 <section
                   className="legacy-intake-detail"
@@ -364,6 +377,17 @@ export function LegacyIntakeList({
                       <dd>{states[detail.state]}</dd>
                       <dt>课程</dt>
                       <dd>{detail.course?.name ?? "课程待核对"}</dd>
+                      <dt>名额占用</dt>
+                      <dd className="legacy-intake-capacity">
+                        <span>
+                          上传名额：
+                          {detail.capacity.pending ? "占用" : "不占用"}
+                        </span>
+                        <span>
+                          执行名额：
+                          {detail.capacity.executing ? "占用" : "不占用"}
+                        </span>
+                      </dd>
                       <dt>已保存草稿</dt>
                       <dd>{detail.hasDraft ? "有，仍保留" : "无"}</dd>
                       <dt>归档成果</dt>
@@ -390,25 +414,6 @@ export function LegacyIntakeList({
                   )}
                 </section>
               )}
-              {onCancel &&
-                (canCancelLegacyIntake(item) ||
-                  pendingCancelId === item.intakeId) && (
-                  <Button
-                    variant="outline"
-                    disabled={
-                      busy ||
-                      cancelling ||
-                      Boolean(
-                        pendingCancelId && pendingCancelId !== item.intakeId,
-                      )
-                    }
-                    onClick={() => onCancel(item.intakeId, () => void load())}
-                  >
-                    {pendingCancelId === item.intakeId
-                      ? "核对取消操作"
-                      : "取消并清除草稿和未归档题"}
-                  </Button>
-                )}
             </li>
           ))}
         </ul>

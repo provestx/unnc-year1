@@ -6,13 +6,15 @@ export function ReviewReasons({
 }: {
   reasons: readonly IntakeReviewReason[];
 }) {
-  if (!reasons.length) return null;
+  // The original model warnings are shown in the draft itself.
+  const actionable = reasons.filter((reason) => reason !== "MODEL_NOTES");
+  if (!actionable.length) return null;
   return (
     <ul
       aria-label="需要核对的原因"
       style={{ margin: "8px 0", paddingLeft: 20, listStyle: "disc" }}
     >
-      {reasons.map((reason) => (
+      {actionable.map((reason) => (
         <li key={reason}>{intakeReviewMessages[reason]}</li>
       ))}
     </ul>

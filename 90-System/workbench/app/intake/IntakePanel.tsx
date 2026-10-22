@@ -947,15 +947,17 @@ function OwnedIntakePanel({
           <h2 id="intake-title">
             {recoveryOnly ? "核对已有资料" : "上传资料"}
           </h2>
-          <p>
-            {recoveryOnly
-              ? "读取上次状态 → 核对已有草稿 → 确认归档。"
-              : queueUploads
-                ? "选择资料与课程 → 加入处理队列 → 自动整理归档。"
-                : "选择资料 → 选择或新建课程 → 识别核对 → 保存。"}
-          </p>
+          {!status && (
+            <p>
+              {recoveryOnly
+                ? "读取上次状态 → 核对已有草稿 → 确认归档。"
+                : queueUploads
+                  ? "选择资料与课程 → 加入处理队列 → 自动整理归档。"
+                  : "选择资料 → 选择或新建课程 → 识别核对 → 保存。"}
+            </p>
+          )}
         </div>
-        {status && (
+        {status && !recognitionNeedsReview && (
           <span className="intake-state" role="status">
             {session.receipt
               ? stateLabels.committed
@@ -1151,11 +1153,6 @@ function OwnedIntakePanel({
                 }}
               />
             )}
-            <p className="intake-help">
-              {queueUploads && !status
-                ? "资料会归档到这里选择的课程，只保存在你的账号中。"
-                : "课程只保存在你的账号中。整理期间也可调整课程；不会重新触发识别。"}
-            </p>
           </fieldset>
         )}
       {!status &&
@@ -1224,28 +1221,12 @@ function OwnedIntakePanel({
       {status && (
         <>
           <div className="intake-status-detail">
-            <p>
-              {session.receipt || status.state === "committed" ? (
-                "资料已转为正式保存。"
-              ) : (
-                <>
-                  暂存保留至{" "}
-                  <time dateTime={status.retentionUntil}>
-                    {status.retentionUntil}
-                  </time>
-                  ，确认后正式保存。
-                </>
-              )}
-            </p>
             {recognitionNeedsReview && (
               <div className="intake-notice" role="status">
-                <p>
-                  识别完成，请核对后归档。草稿和已生成题目已保留；确认使用已有结果，无需重新识别。
-                </p>
+                <p>识别完成，请核对后归档。</p>
                 {(status.draft?.value.recallQuestions?.length ?? 0) > 0 && (
-                  <p>
-                    已保留 {status.draft!.value.recallQuestions!.length}{" "}
-                    道练习题，确认归档时一并保存。
+                  <p className="intake-help">
+                    含 {status.draft!.value.recallQuestions!.length} 道练习题
                   </p>
                 )}
                 <ReviewReasons
@@ -1261,15 +1242,12 @@ function OwnedIntakePanel({
             {status.modelJob?.state === "unknown" && (
               <p className="intake-notice" role="status">
                 {recoveryOnly && status.state === "cancelled"
-                  ? "此记录已结束等待，原件仍保留。上次识别和费用仍待确认，不会重新识别或自动退额。"
-                  : "处理异常，结果待确认。资料仍保留，请读取最新状态核对；为避免重复识别，不会自动重发，也不会自动退额。"}
+                  ? "已结束等待，上次识别结果仍待确认。"
+                  : "识别结果待确认，请刷新状态。请勿重复上传。"}
               </p>
             )}
             {status.modelJob?.state === "unknown" && onDismiss && (
               <div className="intake-notice">
-                <p>
-                  关闭面板只收起此窗口，不会取消识别或放弃晚到结果；不会重新识别或退额。结果仍可能无法找回，请稍后核对。
-                </p>
                 <button type="button" onClick={onDismiss}>
                   暂不处理，关闭面板
                 </button>
@@ -1304,12 +1282,25 @@ function OwnedIntakePanel({
             >
               {recoveryOnly ? "核对上次识别结果" : "读取最新状态"}
             </button>
-            {intakeId && !foregroundChain.current && (
-              <p className="intake-notice">
-                {recoveryOnly
-                  ? "已读取上次保存的状态。有草稿时可核对后确认归档；结果未确认时只核对，不重新发起识别。"
-                  : "已恢复上次上传的只读状态；刷新页面不会自动重新识别，也不会自动退额。"}
-              </p>
+            {!session.receipt && status.state !== "committed" && (
+              <details className="intake-retention intake-help">
+                <summary>暂存期限</summary>
+                <p>
+                  请在{" "}
+                  <time dateTime={status.retentionUntil}>
+                    {new Date(status.retentionUntil).toLocaleString("zh-CN", {
+                      timeZone: "Asia/Shanghai",
+                      year: "numeric",
+                      month: "2-digit",
+                      day: "2-digit",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      hour12: false,
+                    })}
+                  </time>
+                  （北京时间）前确认归档。
+                </p>
+              </details>
             )}
           </div>
           {session.retainedEdits && (
@@ -1335,11 +1326,11 @@ function OwnedIntakePanel({
                     只识别了前8页。请核对识别内容；其余页面尚未识别。
                   </p>
                 )}
-              <p className="intake-help">
-                {status.draft
-                  ? "所选待办会随资料一起保存；可以编辑或取消选择全部待办。"
-                  : "自动草稿暂不可用。可以先保存资料；没有可核验任务来源时不新增待办。"}
-              </p>
+              {!status.draft && (
+                <p className="intake-help">
+                  自动草稿不可用，请核对分类后保存资料。
+                </p>
+              )}
               <fieldset disabled={!editable}>
                 <legend>资料分类</legend>
                 <div className="intake-fields">

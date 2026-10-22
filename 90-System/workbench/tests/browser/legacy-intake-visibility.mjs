@@ -183,10 +183,16 @@ test("mobile pending/review lists remove historical browsing while retaining pag
   await pending.getByText("automatic.png", { exact: true }).waitFor();
   assert.equal(await pending.locator("li").count(), 4);
   const executing = pending.locator("li").filter({ hasText: "old-02.png" });
+  await executing.getByText("识别中", { exact: true }).waitFor();
+  assert.equal(await executing.locator(".legacy-intake-capacity").count(), 0);
+  assert.doesNotMatch(await pending.textContent(), /服务器|分别计算|不受课程/);
+  await executing
+    .getByRole("button", { name: "查看状态", exact: true })
+    .click();
   await executing.getByText("上传名额：占用", { exact: true }).waitFor();
   await executing.getByText("执行名额：占用", { exact: true }).waitFor();
-  assert.match(await executing.textContent(), /服务器仍保留本次执行占位/);
   const queued = pending.locator("li").filter({ hasText: "old-03.png" });
+  await queued.getByRole("button", { name: "查看状态", exact: true }).click();
   await queued.getByText("上传名额：占用", { exact: true }).waitFor();
   await queued.getByText("执行名额：不占用", { exact: true }).waitFor();
   assert.ok(calls.some((call) => call.url.includes("/intake/pending")));
@@ -233,7 +239,7 @@ test("mobile pending/review lists remove historical browsing while retaining pag
     await page.locator("body").textContent(),
     /PRIVATE_DRAFT_BODY_SENTINEL|serverSha256|privateStorageKey|receiptId/,
   );
-  for (const width of [390, 320]) {
+  for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
     assert.equal(
       await page.evaluate(

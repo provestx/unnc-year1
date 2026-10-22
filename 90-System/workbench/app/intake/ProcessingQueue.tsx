@@ -738,8 +738,8 @@ export function ProcessingQueue({
                                           ? "PDF 需要密码才能读取。请先在本机解锁，再选择解锁后的文件上传。"
                                           : "本次处理未完成，资料仍保留。不会自动重试识别。"
                                       : item.reviewReasons?.length
-                                        ? "识别完成，请核对后归档。草稿和已生成题目已保留；确认使用已有结果，无需重新识别。"
-                                        : "资料需要核对，请打开面板查看已保存的处理状态。不会自动重试识别。"}
+                                        ? "识别完成，请核对后归档。"
+                                        : "请打开资料核对。"}
                     </p>
                     {item.state === "needs_review" && (
                       <ReviewReasons reasons={item.reviewReasons ?? []} />
@@ -893,10 +893,8 @@ export function ProcessingQueue({
               </h2>
               <p id={reviewDescriptionId}>
                 {reviewState === "committed"
-                  ? "查看已保存资料及原件；不会重新上传、识别或修改归档。"
-                  : reviewRecovery.only
-                    ? "核对已保存的草稿或上次识别状态。关闭窗口后，未确认的编辑仍会保留；资料与待办仅在你确认后保存。"
-                    : "关闭窗口后，未确认的编辑仍会保留。资料与待办仅在你确认后保存。"}
+                  ? "资料已归档，可查看原件。"
+                  : "关闭窗口会保留未确认的编辑。"}
               </p>
             </div>
             <Button

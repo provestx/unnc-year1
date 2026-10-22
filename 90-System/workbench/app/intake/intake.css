@@ -194,6 +194,15 @@
 .intake-status-detail time {
   overflow-wrap: anywhere;
 }
+.intake-status-detail .intake-notice p {
+  margin: 6px 0;
+}
+.intake-retention {
+  margin-top: 12px;
+}
+.intake-retention summary {
+  cursor: pointer;
+}
 .intake-actions {
   display: flex;
   flex-wrap: wrap;

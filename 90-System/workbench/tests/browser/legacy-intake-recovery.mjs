@@ -236,9 +236,29 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   const draftRow = history
     .locator("li")
     .filter({ hasText: "legacy-ready.pdf" });
+  if (process.env.BROWSER_EVIDENCE_DIR) {
+    fs.mkdirSync(process.env.BROWSER_EVIDENCE_DIR, { recursive: true });
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await draftRow.screenshot({
+        path: `${process.env.BROWSER_EVIDENCE_DIR}/compact-card-${width}.png`,
+      });
+      assert.equal(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+        true,
+      );
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+  }
+  await draftRow.getByRole("button", { name: "查看状态", exact: true }).click();
   await draftRow.getByText("上传名额：不占用", { exact: true }).waitFor();
   await draftRow.getByText("执行名额：不占用", { exact: true }).waitFor();
-  assert.match(await draftRow.textContent(), /等待核对并确认归档/);
+  await draftRow
+    .locator(".legacy-intake-state")
+    .getByText("待核对", { exact: true })
+    .waitFor();
   await draftRow.getByRole("button", { name: "继续核对并归档" }).click();
   let dialog = page.getByRole("dialog");
   await dialog
@@ -312,9 +332,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   await automatic
     .getByText("识别完成，请核对后归档。", { exact: false })
     .waitFor();
-  await automatic
-    .getByText("分类把握为中等，按当前归档规则需要你核对。", { exact: true })
-    .waitFor();
+  await automatic.getByText("请核对资料分类。", { exact: true }).waitFor();
   assert.equal(
     await automatic
       .getByText("状态代码：INVALID_INPUT", { exact: true })
@@ -333,22 +351,26 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   await dialog
     .getByText("识别完成，请核对后归档。", { exact: false })
     .waitFor();
-  await dialog
-    .getByText("分类把握为中等，按当前归档规则需要你核对。", { exact: true })
-    .waitFor();
-  await dialog
-    .getByText("识别结果附有提示，需要核对下方保留的原始提示。", {
-      exact: true,
-    })
-    .waitFor();
-  await dialog
-    .getByText("草稿和已生成题目已保留；确认使用已有结果，无需重新识别。", {
-      exact: false,
-    })
-    .waitFor();
-  await dialog
-    .getByText("已保留 1 道练习题，确认归档时一并保存。", { exact: true })
-    .waitFor();
+  await dialog.getByText("请核对资料分类。", { exact: true }).waitFor();
+  assert.equal(
+    await dialog.getByText("请核对下方识别提示。", { exact: true }).count(),
+    0,
+  );
+  assert.doesNotMatch(
+    await dialog.textContent(),
+    /只读状态|自动退额|无需重新识别/,
+  );
+  const retention = dialog.locator(".intake-retention");
+  assert.equal(await retention.getAttribute("open"), null);
+  if (process.env.BROWSER_EVIDENCE_DIR)
+    await dialog.screenshot({
+      path: `${process.env.BROWSER_EVIDENCE_DIR}/compact-review-390.png`,
+    });
+  await retention.getByText("暂存期限", { exact: true }).click();
+  await retention.locator("time").waitFor();
+  assert.match(await retention.textContent(), /北京时间/);
+  assert.doesNotMatch(await retention.locator("time").textContent(), /T\d|Z$/);
+  await dialog.getByText("含 1 道练习题", { exact: true }).waitFor();
   await dialog
     .getByText("本次只保存资料，不新增待办。", { exact: true })
     .waitFor();
@@ -774,6 +796,9 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   const unfinished = occupied
     .locator("li")
     .filter({ hasText: "legacy-unfinished.pdf" });
+  await unfinished
+    .getByRole("button", { name: "查看状态", exact: true })
+    .click();
   await unfinished.getByText("上传名额：占用", { exact: true }).waitFor();
   await unfinished.getByText("执行名额：不占用", { exact: true }).waitFor();
   await unfinished.getByRole("button", { name: "继续处理已有资料" }).click();
