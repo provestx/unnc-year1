@@ -7,7 +7,11 @@ import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { verifiedBuild } from "../scripts/release-ci-status.mjs";
-import { requireDispatch } from "../scripts/release-backup.mjs";
+import {
+  requireDispatch,
+  cloudflare,
+  ReleaseOperationError,
+} from "../scripts/release-backup.mjs";
 import {
   smokeRelease,
   readOnlyReleaseSmoke,
@@ -17,6 +21,7 @@ import {
 } from "../scripts/release-smoke.mjs";
 import {
   uploadRetained,
+  readUploadedCandidate,
   readActiveVersion,
   releaseVariables,
 } from "../scripts/release-retained-upload.mjs";
@@ -738,7 +743,7 @@ test("emergency one-click recovery uses the saved point even when deploy respons
   assert.equal(JSON.parse(maintenancePayload).enabled, false);
 });
 
-test("real Wrangler serialization retains assets and inherits every existing binding without four-addition logic", async (t) => {
+function retainedUploadFixture(t) {
   const directory = fs.mkdtempSync(
     path.join(os.tmpdir(), "unnc-retained-upload-"),
   );
@@ -819,12 +824,30 @@ test("real Wrangler serialization retains assets and inherits every existing bin
       },
     },
   };
+  return { active, configPath, names };
+}
+const candidateId = "11111111-2222-4333-8444-555555555555";
+const missingCandidate = () =>
+  Object.assign(new ReleaseOperationError("not readable"), {
+    httpStatus: 404,
+    serviceCodes: [100146],
+  });
+test("real Wrangler serialization retains assets and inherits every existing binding without four-addition logic", async (t) => {
+  const { active, configPath, names } = retainedUploadFixture(t);
+  const calls = [],
+    logs = [],
+    waits = [];
+  let reads = 0;
   const id = await uploadRetained({
     active,
     sha,
     configPath,
+    wait: async (ms) => waits.push(ms),
+    log: (record) => logs.push(record),
     read: async (_route, init) => {
-      if (!init)
+      calls.push({ route: _route, method: init?.method ?? "GET" });
+      if (!init) {
+        if (++reads < 3) throw missingCandidate();
         return {
           resources: {
             bindings: active.version.resources.bindings.map((row) =>
@@ -839,6 +862,7 @@ test("real Wrangler serialization retains assets and inherits every existing bin
             script_runtime: { assets: { run_worker_first: true } },
           },
         };
+      }
       assert.equal(init.method, "POST");
       const form = await new Response(init.body, {
         headers: { "Content-Type": init.headers["Content-Type"] },
@@ -857,10 +881,24 @@ test("real Wrangler serialization retains assets and inherits every existing bin
         })),
       ]);
       assert.equal(JSON.stringify(metadata).includes("LOCAL_FIXTURE"), false);
-      return { id: "candidate" };
+      return { id: candidateId };
     },
   });
-  assert.equal(id, "candidate");
+  assert.equal(id, candidateId);
+  assert.deepEqual(
+    calls.map((row) => row.method),
+    ["POST", "GET", "GET", "GET"],
+  );
+  assert.equal(new Set(calls.slice(1).map((row) => row.route)).size, 1);
+  assert.equal(calls[1].route.endsWith(`/versions/${candidateId}`), true);
+  assert.deepEqual(waits, [1000, 2000]);
+  assert.deepEqual(logs, [
+    {
+      event: "retained-version-uploaded",
+      candidateVersionId: candidateId,
+      sourceSha: sha,
+    },
+  ]);
   const observed = await readActiveVersion(async (route) =>
     route.endsWith("/deployments")
       ? {
@@ -871,6 +909,145 @@ test("real Wrangler serialization retains assets and inherits every existing bin
       : active.version,
   );
   assert.equal(observed.id, "active");
+});
+test("Cloudflare errors expose only structured status and codes, never response bodies", async () => {
+  await assert.rejects(
+    cloudflare("/synthetic", {}, async () =>
+      Response.json(
+        {
+          success: false,
+          errors: [{ code: 100146, message: "private-secret" }],
+          result: { binding: "private-value" },
+        },
+        { status: 404 },
+      ),
+    ),
+    (error) => {
+      assert.equal(error instanceof ReleaseOperationError, true);
+      assert.equal(error.httpStatus, 404);
+      assert.deepEqual(error.serviceCodes, [100146]);
+      assert.equal(JSON.stringify(error).includes("private"), false);
+      assert.equal(error.message.includes("private"), false);
+      return true;
+    },
+  );
+});
+test("candidate visibility waits stop after five reads of the same ID", async () => {
+  const routes = [],
+    waits = [],
+    error = missingCandidate();
+  await assert.rejects(
+    readUploadedCandidate(candidateId, {
+      read: async (route) => {
+        routes.push(route);
+        throw error;
+      },
+      wait: async (ms) => waits.push(ms),
+    }),
+    (actual) => actual === error,
+  );
+  assert.equal(routes.length, 5);
+  assert.equal(new Set(routes).size, 1);
+  assert.deepEqual(waits, [1000, 2000, 4000, 8000]);
+});
+test("candidate reads never retry authentication, other errors, mixed codes or uncertain responses", async () => {
+  for (const error of [
+    Object.assign(missingCandidate(), { httpStatus: 401 }),
+    Object.assign(missingCandidate(), { httpStatus: 403 }),
+    Object.assign(missingCandidate(), { httpStatus: 500 }),
+    Object.assign(missingCandidate(), { serviceCodes: [100147] }),
+    Object.assign(missingCandidate(), { serviceCodes: [100146, 100147] }),
+    Object.assign(new Error("404"), {
+      httpStatus: 404,
+      serviceCodes: [100146],
+    }),
+    new DOMException("timeout", "TimeoutError"),
+  ]) {
+    let reads = 0;
+    await assert.rejects(
+      readUploadedCandidate(candidateId, {
+        read: async () => {
+          reads++;
+          throw error;
+        },
+        wait: async () => assert.fail("must not wait"),
+      }),
+      (actual) => actual === error,
+    );
+    assert.equal(reads, 1);
+  }
+});
+test("candidate reads reject unsafe IDs before any request", async () => {
+  for (const id of [
+    undefined,
+    "candidate",
+    `${candidateId}/private`,
+    `${candidateId}\nsecret`,
+  ])
+    await assert.rejects(
+      readUploadedCandidate(id, {
+        read: async () => assert.fail("must not read"),
+      }),
+      /no candidate ID/,
+    );
+});
+test("uncertain upload responses never repeat POST or attempt readback", async (t) => {
+  const { active, configPath } = retainedUploadFixture(t);
+  let posts = 0;
+  const error = new DOMException("uncertain", "TimeoutError");
+  await assert.rejects(
+    uploadRetained({
+      active,
+      sha,
+      configPath,
+      read: async (_route, init) => {
+        assert.equal(init.method, "POST");
+        posts++;
+        throw error;
+      },
+      log: () => assert.fail("must not log"),
+      wait: () => assert.fail("must not wait"),
+    }),
+    (actual) => actual === error,
+  );
+  assert.equal(posts, 1);
+});
+test("unsafe upload IDs never enter logs or readback", async (t) => {
+  const { active, configPath } = retainedUploadFixture(t);
+  let posts = 0;
+  await assert.rejects(
+    uploadRetained({
+      active,
+      sha,
+      configPath,
+      read: async (_route, init) => {
+        assert.equal(init.method, "POST");
+        posts++;
+        return { id: "private-binding-value" };
+      },
+      log: () => assert.fail("must not log"),
+    }),
+    /no candidate ID/,
+  );
+  assert.equal(posts, 1);
+});
+test("a visible candidate still must pass the unchanged configuration guard", async (t) => {
+  const { active, configPath } = retainedUploadFixture(t);
+  const calls = [];
+  await assert.rejects(
+    uploadRetained({
+      active,
+      sha,
+      configPath,
+      log: () => {},
+      read: async (_route, init) => {
+        calls.push(init?.method ?? "GET");
+        return init ? { id: candidateId } : active.version;
+      },
+    }),
+    /configuration did not read back/,
+  );
+  assert.deepEqual(calls, ["POST", "GET"]);
 });
 test("the automatically uploaded smoke PDF is readable by the actual production text parser", async (t) => {
   const require = createRequire(import.meta.url);

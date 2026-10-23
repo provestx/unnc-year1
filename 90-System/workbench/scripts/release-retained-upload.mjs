@@ -6,6 +6,7 @@ import path from "node:path";
 import { prepareRetainedAssets } from "./retain-production-assets.mjs";
 import {
   cloudflare,
+  ReleaseOperationError,
   accountId,
   workerName,
   wrangler,
@@ -154,12 +155,43 @@ export async function serializeRetained({
     fs.rmSync(temporary, { recursive: true, force: true });
   }
 }
+const candidateIdPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+const candidateReadWaits = [1000, 2000, 4000, 8000];
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// A successful POST is never repeated. Only this exact candidate's explicit
+// not-yet-readable response gets bounded GET retries; all other errors fail.
+export async function readUploadedCandidate(
+  id,
+  { read = cloudflare, wait = pause } = {},
+) {
+  if (typeof id !== "string" || !candidateIdPattern.test(id))
+    throw new Error("Version upload returned no candidate ID");
+  const route = `${workerRoute}/versions/${encodeURIComponent(id)}`;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await read(route);
+    } catch (error) {
+      if (
+        !(error instanceof ReleaseOperationError) ||
+        error.httpStatus !== 404 ||
+        !Array.isArray(error.serviceCodes) ||
+        error.serviceCodes.length !== 1 ||
+        error.serviceCodes[0] !== 100146 ||
+        attempt >= candidateReadWaits.length
+      )
+        throw error;
+      await wait(candidateReadWaits[attempt]);
+    }
+  }
+}
 export async function uploadRetained({
   active,
   sha,
   configPath,
   run,
   read = cloudflare,
+  wait = pause,
+  log = (record) => console.log(JSON.stringify(record)),
 }) {
   const multipart = await serializeRetained({ active, sha, configPath, run });
   const result = await read(`${workerRoute}/versions?bindings_inherit=strict`, {
@@ -167,11 +199,14 @@ export async function uploadRetained({
     body: multipart.bytes,
     headers: { "Content-Type": multipart.contentType },
   });
-  if (typeof result?.id !== "string")
+  if (typeof result?.id !== "string" || !candidateIdPattern.test(result.id))
     throw new Error("Version upload returned no candidate ID");
-  const candidate = await read(
-    `${workerRoute}/versions/${encodeURIComponent(result.id)}`,
-  );
+  log({
+    event: "retained-version-uploaded",
+    candidateVersionId: result.id,
+    sourceSha: sha,
+  });
+  const candidate = await readUploadedCandidate(result.id, { read, wait });
   if (!candidateConfiguration(active.version, candidate).valid)
     throw new Error("Uploaded candidate configuration did not read back");
   return result.id;
