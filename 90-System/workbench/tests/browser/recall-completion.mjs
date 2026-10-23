@@ -49,6 +49,7 @@ let session,
   historyFailure = true,
   failNextSessionRead = false,
   rejectNextAnswerRevision = false,
+  conflictJobState = null,
   completeGrade = false,
   releaseInitial;
 let initialGate = Promise.resolve();
@@ -167,6 +168,7 @@ const server = http.createServer(async (request, response) => {
       session.job.state = "complete";
       session.job.delivery = "returned";
       session.answers.forEach((answer) => {
+        if (!session.job.answerIds.includes(answer.answerId)) return;
         answer.grade = {
           answerId: answer.answerId,
           questionId: answer.questionId,
@@ -214,6 +216,21 @@ const server = http.createServer(async (request, response) => {
     };
   if (route === "answer" && rejectNextAnswerRevision) {
     rejectNextAnswerRevision = false;
+    // Another tab saved a different question before this stale write arrived.
+    session.answers.find((answer) => answer.questionId === "Q2").text =
+      "Concurrent updated second answer";
+    session.revision = randomUUID();
+    if (conflictJobState) {
+      session.job = {
+        operationId: randomUUID(),
+        attemptId: randomUUID(),
+        requestHash: "d".repeat(64),
+        state: conflictJobState,
+        delivery: "possibly_sent",
+        answerIds: session.answers.map((answer) => answer.answerId),
+      };
+      conflictJobState = null;
+    }
     response.writeHead(409, { "Content-Type": "application/json" });
     return response.end(
       JSON.stringify({
@@ -238,7 +255,13 @@ const server = http.createServer(async (request, response) => {
       savedAt: now,
       grade: null,
     };
-    if (body.draft && index >= 0) session.answers[index] = answer;
+    if (
+      body.draft &&
+      index >= 0 &&
+      !session.answers[index].grade &&
+      !session.job?.answerIds.includes(session.answers[index].answerId)
+    )
+      session.answers[index] = answer;
     else session.answers.push(answer);
   }
   if (route === "grade") {
@@ -258,7 +281,12 @@ const server = http.createServer(async (request, response) => {
       requestHash: "d".repeat(64),
       state: "queued",
       delivery: "not_sent",
-      answerIds: session.answers.map((answer) => answer.answerId),
+      answerIds: questions.map(
+        (question) =>
+          session.answers.findLast(
+            (answer) => answer.questionId === question.questionId,
+          ).answerId,
+      ),
     };
   }
   session.revision = randomUUID();
@@ -421,11 +449,81 @@ try {
       .inputValue(),
     "Final first answer",
   );
+  assert.equal(
+    await page
+      .getByRole("textbox", { name: "第 2 题作答", exact: true })
+      .inputValue(),
+    "Concurrent updated second answer",
+  );
   await page.getByRole("button", { name: "重试自动保存", exact: true }).click();
   await page.waitForFunction(
     () =>
       !document.querySelector(".recall-answer-page footer button")?.disabled,
   );
+  assert.equal(seenSaves.length, priorSaveCount + 1);
+  assert.equal(
+    session.answers.find((answer) => answer.questionId === "Q2").text,
+    "Concurrent updated second answer",
+  );
+  for (const state of ["unknown", "failed"]) {
+    rejectNextAnswerRevision = true;
+    conflictJobState = state;
+    const retained = `Synthetic local draft while ${state}`;
+    const editor = page.getByRole("textbox", {
+      name: "第 1 题作答",
+      exact: true,
+    });
+    await editor.fill(retained);
+    await page
+      .getByText("保存失败，练习状态已变化，当前输入仍保留", { exact: false })
+      .waitFor();
+    await page
+      .getByRole("button", { name: "刷新当前练习并保留作答", exact: true })
+      .click();
+    await page.waitForFunction(
+      () => document.querySelector("#recall-Q1").disabled,
+    );
+    const statusRefresh = page.getByRole("button", {
+      name: "查看上次批改状态",
+      exact: true,
+    });
+    assert.equal(await statusRefresh.isEnabled(), true);
+    assert.equal(await editor.inputValue(), retained);
+    assert.equal(
+      await page
+        .getByRole("button", { name: "返回练习列表", exact: true })
+        .isDisabled(),
+      true,
+      "leaving the current editor remains protected",
+    );
+    const savesWhileUncertain = seenSaves.length;
+    session.job.state = "failed";
+    session.job.delivery = "not_sent";
+    session.revision = randomUUID();
+    await statusRefresh.click();
+    await page.waitForFunction(
+      () => !document.querySelector("#recall-Q1").disabled,
+    );
+    assert.equal(await editor.inputValue(), retained);
+    assert.equal(
+      seenSaves.length,
+      savesWhileUncertain,
+      "status refresh is read-only",
+    );
+    await page
+      .getByRole("button", { name: "重试自动保存", exact: true })
+      .click();
+    await page.waitForFunction(() =>
+      document
+        .querySelector('.recall-answer-page header p[role="status"]')
+        ?.textContent.includes("作答已自动保存并确认"),
+    );
+    assert.equal(
+      session.answers.findLast((answer) => answer.questionId === "Q1").text,
+      retained,
+    );
+    assert.equal(gradeCalls, 0);
+  }
   assert.equal(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,

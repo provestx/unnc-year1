@@ -354,6 +354,232 @@ try {
   checks.push(
     "closing target material A and choosing library material B updates the target and opens B",
   );
+  // A second tab changes another answer before this tab's autosave arrives.
+  // Only the browser transport is delayed: both writes and the revision
+  // conflict/recovery run through the configured Worker and isolated D1.
+  const conflictOpen = await api("learning/open", {
+    operationId: randomUUID(),
+    source: {
+      materialVersionId: source.materialVersionId,
+      setId: source.initial.setId,
+      setRevision: source.initial.revision,
+      questionIds: source.initial.questions.map(
+        (question) => question.questionId,
+      ),
+    },
+    mode: "recall",
+  });
+  const conflictSessionId = conflictOpen.receipt.sessionId;
+  let conflictSession = (
+    await api("learning/session?sessionId=" + conflictSessionId)
+  ).session;
+  const [firstQuestion, secondQuestion] = conflictSession.source.questions;
+  await api("learning/answer", {
+    operationId: randomUUID(),
+    sessionId: conflictSessionId,
+    expectedRevision: conflictSession.revision,
+    questionId: secondQuestion.questionId,
+    answer: "Synthetic earlier second answer",
+    draft: true,
+  });
+  await page.goto(
+    fixture.url +
+      "/practice/recall?mid=" +
+      source.materialVersionId +
+      "&psid=" +
+      conflictSessionId,
+  );
+  const firstEditor = page.getByRole("textbox", {
+    name: "第 1 题作答",
+    exact: true,
+  });
+  const secondEditor = page.getByRole("textbox", {
+    name: "第 2 题作答",
+    exact: true,
+  });
+  await firstEditor.waitFor();
+  let concurrentWrites = 0;
+  const concurrentAnswer = async (route) => {
+    if (concurrentWrites) return route.continue();
+    concurrentWrites++;
+    conflictSession = (
+      await api("learning/session?sessionId=" + conflictSessionId)
+    ).session;
+    await api("learning/answer", {
+      operationId: randomUUID(),
+      sessionId: conflictSessionId,
+      expectedRevision: conflictSession.revision,
+      questionId: firstQuestion.questionId,
+      answer: "Synthetic competing first answer from another tab",
+      draft: true,
+    });
+    conflictSession = (
+      await api("learning/session?sessionId=" + conflictSessionId)
+    ).session;
+    await api("learning/answer", {
+      operationId: randomUUID(),
+      sessionId: conflictSessionId,
+      expectedRevision: conflictSession.revision,
+      questionId: secondQuestion.questionId,
+      answer: "Synthetic latest answer from another tab",
+      draft: true,
+    });
+    await route.continue();
+  };
+  await page.route("**/api/local/v2/learning/answer", concurrentAnswer);
+  await firstEditor.fill("Synthetic unsaved first answer to preserve");
+  await page
+    .getByRole("button", { name: "刷新当前练习并保留作答", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "重试自动保存", exact: true })
+    .waitFor();
+  await page.unroute("**/api/local/v2/learning/answer", concurrentAnswer);
+  await shot("conflict-refreshed");
+  assert.equal(
+    await firstEditor.inputValue(),
+    "Synthetic unsaved first answer to preserve",
+  );
+  await page.getByRole("button", { name: "重试自动保存", exact: true }).click();
+  await page.getByText("作答已自动保存并确认", { exact: false }).waitFor();
+  conflictSession = (
+    await api("learning/session?sessionId=" + conflictSessionId)
+  ).session;
+  const latestSecond = conflictSession.answers
+    .filter((answer) => answer.questionId === secondQuestion.questionId)
+    .at(-1);
+  console.log(
+    "CONCURRENT_ANSWER_RECOVERY " +
+      JSON.stringify({
+        concurrentWrites,
+        editor: await secondEditor.inputValue(),
+        saved: latestSecond.text,
+      }),
+  );
+  await shot("conflict-saved");
+  assert.equal(concurrentWrites, 1);
+  assert.equal(latestSecond.text, "Synthetic latest answer from another tab");
+  assert.equal(await secondEditor.inputValue(), latestSecond.text);
+  await page.reload();
+  await firstEditor.waitFor();
+  assert.equal(
+    await firstEditor.inputValue(),
+    "Synthetic unsaved first answer to preserve",
+  );
+  assert.equal(await secondEditor.inputValue(), latestSecond.text);
+  checks.push(
+    "same-question revision conflict recovery retains the local draft for explicit retry and adopts untouched answers from the latest server session",
+  );
+  // The Worker commits an answer while its response is held back. Clearing
+  // the editor before that response arrives must schedule a second save.
+  await firstEditor.fill("");
+  await page.getByText("作答已自动保存并确认", { exact: false }).waitFor();
+  let releaseReply, committed;
+  const replyGate = new Promise((resolve) => {
+    releaseReply = resolve;
+  });
+  const committedGate = new Promise((resolve) => {
+    committed = resolve;
+  });
+  let held = false;
+  const holdAnswerReply = async (route) => {
+    if (held) return route.continue();
+    held = true;
+    const response = await route.fetch();
+    assert.equal(response.status(), 200);
+    committed();
+    await replyGate;
+    await route.fulfill({ response });
+  };
+  await page.route("**/api/local/v2/learning/answer", holdAnswerReply);
+  await firstEditor.fill("Synthetic in-flight answer then cleared");
+  await committedGate;
+  await firstEditor.fill("");
+  releaseReply();
+  await page.getByText("作答已自动保存并确认", { exact: false }).waitFor();
+  await page.unroute("**/api/local/v2/learning/answer", holdAnswerReply);
+  conflictSession = (
+    await api("learning/session?sessionId=" + conflictSessionId)
+  ).session;
+  assert.equal(await firstEditor.inputValue(), "");
+  assert.equal(
+    conflictSession.answers
+      .findLast((answer) => answer.questionId === firstQuestion.questionId)
+      .text.trim(),
+    "",
+  );
+  assert.equal(
+    conflictSession.answers.findLast(
+      (answer) => answer.questionId === secondQuestion.questionId,
+    ).text,
+    latestSecond.text,
+  );
+  await shot("cleared-after-in-flight-save");
+  checks.push(
+    "clearing an answer before its committed save reply returns remains blank in the editor and actual D1",
+  );
+  // Lose two successful responses. Confirmation must keep retrying the same
+  // operation, retaining input and never appending duplicate answer records.
+  const retryBodies = [];
+  const loseSaveReplies = async (route) => {
+    retryBodies.push(route.request().postData());
+    if (retryBodies.length > 2) return route.continue();
+    const response = await route.fetch();
+    assert.equal(response.status(), 200);
+    await route.abort();
+  };
+  await page.route("**/api/local/v2/learning/answer", loseSaveReplies);
+  await firstEditor.fill("Synthetic answer after repeated lost replies");
+  const confirmSave = page.getByRole("button", {
+    name: "确认上次保存结果",
+    exact: true,
+  });
+  await confirmSave.waitFor();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await confirmSave.click();
+    if (attempt === 0) {
+      await page.waitForFunction(() => {
+        const button = Array.from(document.querySelectorAll("button")).find(
+          (item) => item.textContent === "确认上次保存结果",
+        );
+        return button && !button.disabled;
+      });
+      assert.equal(
+        await firstEditor.inputValue(),
+        "Synthetic answer after repeated lost replies",
+      );
+    }
+  }
+  await page.getByText("作答已自动保存并确认", { exact: false }).waitFor();
+  await page.unroute("**/api/local/v2/learning/answer", loseSaveReplies);
+  assert.equal(retryBodies.length, 3);
+  assert.equal(new Set(retryBodies).size, 1);
+  conflictSession = (
+    await api("learning/session?sessionId=" + conflictSessionId)
+  ).session;
+  assert.equal(
+    conflictSession.answers.filter(
+      (answer) => answer.questionId === firstQuestion.questionId,
+    ).length,
+    1,
+  );
+  assert.equal(
+    conflictSession.answers.find(
+      (answer) => answer.questionId === firstQuestion.questionId,
+    ).text,
+    "Synthetic answer after repeated lost replies",
+  );
+  await page.reload();
+  await firstEditor.waitFor();
+  assert.equal(
+    await firstEditor.inputValue(),
+    "Synthetic answer after repeated lost replies",
+  );
+  assert.equal(await secondEditor.inputValue(), latestSecond.text);
+  await shot("repeated-save-recovery");
+  checks.push(
+    "two lost successful save replies retry the identical operation, preserve input and leave one confirmed answer per question after reload",
+  );
   const peer = await browser.newContext();
   const peerPage = await peer.newPage();
   await fixture.login(peerPage, "flow_peer");
@@ -366,9 +592,35 @@ try {
       .count(),
     0,
   );
+  const ownBefore = (
+    await api("learning/session?sessionId=" + conflictSessionId)
+  ).session;
+  const foreignRead = await fixture.api(
+    peer,
+    "/api/local/v2/learning/session?sessionId=" + conflictSessionId,
+  );
+  assert.equal(foreignRead.status(), 404);
+  const foreignWrite = await fixture.api(
+    peer,
+    "/api/local/v2/learning/answer",
+    {
+      operationId: randomUUID(),
+      sessionId: conflictSessionId,
+      expectedRevision: ownBefore.revision,
+      questionId: firstQuestion.questionId,
+      answer: "Synthetic foreign write must be rejected",
+      draft: true,
+    },
+  );
+  assert.equal(foreignWrite.status(), 404);
+  const ownAfter = (
+    await api("learning/session?sessionId=" + conflictSessionId)
+  ).session;
+  assert.equal(ownAfter.revision, ownBefore.revision);
+  assert.deepEqual(ownAfter.answers, ownBefore.answers);
   await peer.close();
   checks.push(
-    "isolated second synthetic account does not inherit saved continuation",
+    "isolated second synthetic account does not inherit saved continuation and cannot read or alter the first account's session through native APIs",
   );
   assert.deepEqual(errors, []);
   assert.deepEqual(external, []);
