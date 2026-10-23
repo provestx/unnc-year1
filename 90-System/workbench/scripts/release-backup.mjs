@@ -25,10 +25,17 @@ export async function cloudflare(route, init = {}, request = fetch) {
     },
   );
   const body = await response.json();
-  if (!response.ok || body.success !== true)
-    throw new ReleaseOperationError(
-      `Cloudflare ${init.method ?? "GET"} failed: HTTP ${response.status}; codes ${(body.errors ?? []).map((error) => Number(error.code) || "unknown").join(",")}`,
+  if (!response.ok || body.success !== true) {
+    const serviceCodes = (body.errors ?? []).map(
+      (error) => Number(error.code) || "unknown",
     );
+    throw Object.assign(
+      new ReleaseOperationError(
+        `Cloudflare ${init.method ?? "GET"} failed: HTTP ${response.status}; codes ${serviceCodes.join(",")}`,
+      ),
+      { httpStatus: response.status, serviceCodes },
+    );
+  }
   return body.result;
 }
 export function requireDispatch(env = process.env) {
