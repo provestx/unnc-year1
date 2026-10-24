@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { z } from "zod";
-import { BookOpen, FileCheck2, RefreshCw } from "lucide-react";
+import { BookOpen, ChevronDown, FileCheck2, RefreshCw } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { StudyText } from "../../components/StudyText";
 import { uuid, type TrustedPrincipal } from "../../lib/stage2-contracts";
@@ -120,15 +120,48 @@ export function CourseMonitor({
       aria-label="掌握情况"
       aria-busy={loading}
     >
-      <header className="monitor-toolbar">
+      <details className="monitor-boundary" aria-label="作答证据的范围与限制">
+        <summary>
+          <strong>
+            <FileCheck2 size={18} aria-hidden="true" /> 作答条件：未知
+          </strong>
+          <span>仅作答证据</span>
+          <ChevronDown
+            className="monitor-disclosure-icon"
+            size={16}
+            aria-hidden="true"
+          />
+        </summary>
         <div>
-          <p className="monitor-eyebrow">
-            <FileCheck2 size={18} aria-hidden="true" /> 从作答证据看下一步
+          <p>仅描述已保存作答及 AI 判读，不代表长期掌握或全课程覆盖率。</p>
+          <p>
+            未保存可核验的站内提示访问记录；是否借助提示、是否站外查阅均无法确认。精细追问与引导补练不计入此处作答证据。
           </p>
           <p>
-            回看哪些回答有缺漏、依据来自哪里。这里只描述已保存的作答和 AI
-            判读，不代表长期掌握，也不代表全课程覆盖率。
+            按来源版本和原题展示；暂无可靠知识点映射，不合并为知识点或课程掌握分数。
           </p>
+          <p>
+            仅含当前资料及最近最多 100
+            轮有效回忆练习；旧版记录可从练习记录查看。
+          </p>
+        </div>
+      </details>
+      <header className="monitor-toolbar">
+        <div className="monitor-filters" role="group" aria-label="证据筛选">
+          {[
+            { id: "all", label: "全部证据" },
+            { id: "gaps", label: "查看缺漏" },
+            { id: "pending", label: "待确认结果" },
+          ].map((item) => (
+            <Button
+              key={item.id}
+              variant={filter === item.id ? "default" : "ghost"}
+              aria-pressed={filter === item.id}
+              onClick={() => setFilter(item.id)}
+            >
+              {item.label}
+            </Button>
+          ))}
         </div>
         <Button
           variant="outline"
@@ -144,46 +177,23 @@ export function CourseMonitor({
           刷新
         </Button>
       </header>
-      <aside className="monitor-boundary">
-        <strong>作答条件：未知</strong>
-        <p>
-          现有记录未保存可核验的站内提示访问情况，不能确认是否借助提示。站外查阅无法由本站确认。精细追问与引导补练不计入这里的作答证据。
-        </p>
-        <p>
-          目前按来源版本和原题展示；尚无可靠知识点映射，不合并成知识点或课程掌握分数。
-        </p>
-      </aside>
-      <div className="monitor-filters" role="group" aria-label="证据筛选">
-        {[
-          { id: "all", label: "全部证据" },
-          { id: "gaps", label: "查看缺漏" },
-          { id: "pending", label: "待确认结果" },
-        ].map((item) => (
-          <Button
-            key={item.id}
-            variant={filter === item.id ? "default" : "outline"}
-            aria-pressed={filter === item.id}
-            onClick={() => setFilter(item.id)}
-          >
-            {item.label}
-          </Button>
-        ))}
-      </div>
       {loading && <p role="status">正在读取资料和作答证据…</p>}
       {error && <p role="alert">{error}</p>}
       {result && (
         <>
           <p className="monitor-note">
-            读取时间：
+            读取于
             {new Date(result.updatedAt).toLocaleString("zh-CN", {
               timeZone: "Asia/Shanghai",
               hour12: false,
             })}
-            （北京时间）。仅含当前资料及最近最多 100
-            轮有效回忆练习；旧版记录仍可从练习记录查看。
-            {(result.historyLimited || result.materialsLimited) &&
-              "本次读取范围已达上限，未显示的记录不能视为不存在。"}
+            （北京时间） · 当前资料，最近最多 100 轮有效回忆练习
           </p>
+          {(result.historyLimited || result.materialsLimited) && (
+            <p className="monitor-unavailable" role="status">
+              读取已达上限；未显示的记录不能视为不存在。
+            </p>
+          )}
           {!materials.length && (
             <div className="monitor-empty">
               <BookOpen aria-hidden="true" />
@@ -228,9 +238,12 @@ export function CourseMonitor({
                       : "课程归属待确认"}
                   </p>
                   <h2>{material.title}</h2>
-                  <p>
-                    当前资料题目 {material.points.length} 道 · 本页作答记录{" "}
-                    {material.evidence.length} 条（{answered.size} 道原题）
+                  <p className="monitor-counts">
+                    <span>当前资料题目 {material.points.length} 道</span>
+                    <span>
+                      本页作答记录 {material.evidence.length} 条（
+                      {answered.size} 道原题）
+                    </span>
                   </p>
                   {!material.available && (
                     <p className="monitor-unavailable" role="status">
@@ -262,10 +275,9 @@ export function CourseMonitor({
                     </Button>
                     {material.available && (
                       <Button
-                        variant="outline"
                         onClick={() => onPractice(material.materialVersionId)}
                       >
-                        继续此资料练习
+                        继续回忆练习
                       </Button>
                     )}
                   </div>
@@ -316,14 +328,13 @@ export function CourseMonitor({
                                 (s) =>
                                   `${s.unit === "image" ? "图片" : "第"} ${s.page}${s.unit === "image" ? "" : " 页"}`,
                               )
-                              .join("、") || "位置未知"}{" "}
-                            · 作答条件未知
+                              .join("、") || "位置未知"}
                           </p>
                           {item.missingPoints === null ? (
                             <p>
                               {item.verdict
-                                ? "报告未提供具体遗漏列表，不能认定没有遗漏。"
-                                : "尚无已确认的批改反馈，缺漏未知。"}
+                                ? "报告未列遗漏，缺漏未知。"
+                                : "尚无确认的批改反馈，缺漏未知。"}
                             </p>
                           ) : item.missingPoints.length ? (
                             <div className="monitor-weak">

@@ -127,7 +127,7 @@ async function open(t, role, display = {}) {
     kind: "account",
     accountId: account,
     dataOwner: account,
-    username: "Synthetic",
+    username: "provest",
     role,
     grantRevision: "test-1",
     capabilities: [
@@ -147,7 +147,7 @@ async function open(t, role, display = {}) {
     project: "Synthetic private account",
     storageMode: "cloud",
     userRole: "user",
-    account: { id: account, username: "Synthetic" },
+    account: { id: account, username: "provest" },
     accountPreview: true,
     courses: [],
     tasks,
@@ -183,7 +183,7 @@ async function open(t, role, display = {}) {
       route.fulfill({ json: value, headers });
     if (url.pathname === "/auth/me")
       return json({
-        account: { id: account, username: "Synthetic", role: "user" },
+        account: { id: account, username: "provest", role: "user" },
         accountPreview: true,
         csrfToken: csrf,
       });
@@ -284,6 +284,8 @@ async function open(t, role, display = {}) {
       return json({ contractVersion: version, session: display.session });
     if (url.pathname === "/api/local/v2/learning/history")
       return json({ contractVersion: version, history: [] });
+    if (url.pathname === "/api/local/v2/learning/followups")
+      return json({ contractVersion: version, candidates: [] });
     if (
       ["/api/local/v2/intake/pending", "/api/local/v2/intake/review"].includes(
         url.pathname,
@@ -461,6 +463,10 @@ for (const width of [320, 390, 1280])
         .locator('[aria-label="主要导航"]')
         .getByRole("link", { name: label, exact: true });
       await links.first().click();
+      if (width < 768)
+        await page
+          .locator('[data-sidebar="sidebar"][data-mobile="true"]')
+          .waitFor({ state: "detached" });
     }
     await go("今天");
     await page.getByRole("heading", { name: "今天，从这里开始。" }).waitFor();
@@ -503,6 +509,7 @@ for (const width of [320, 390, 1280])
     );
     await scheduleDialog.getByRole("button", { name: "关闭上传卡片" }).click();
     await go("课程与资料");
+    await go("掌握情况");
     await page
       .getByRole("heading", { name: "掌握情况", exact: true })
       .waitFor();
@@ -526,7 +533,7 @@ for (const width of [320, 390, 1280])
         .locator('[aria-label="主要导航"] .practice-sub-menu')
         .getByRole("link")
         .allTextContents(),
-      ["掌握检测", "精细追问"],
+      ["回忆练习", "精细追问"],
     );
     await go("任务中心");
     await page
@@ -615,6 +622,10 @@ test("upload draft remains protected after moving through course monitoring", as
   await page
     .locator('[aria-label="主要导航"]')
     .getByRole("link", { name: "课程与资料", exact: true })
+    .click();
+  await page
+    .locator('[aria-label="主要导航"]')
+    .getByRole("link", { name: "掌握情况", exact: true })
     .click();
   await page.getByRole("heading", { name: "掌握情况", exact: true }).waitFor();
   let prompts = 0;
@@ -857,8 +868,22 @@ test("mastery separates loading, read failure, no evidence and unavailable sourc
     .waitFor();
   display.monitor.materials[0].available = false;
   display.monitor.materials[0].points = [];
+  display.monitor.materials[0].sourceExcluded = true;
+  display.monitor.historyLimited = true;
   await page.getByRole("button", { name: "刷新", exact: true }).click();
   await page.getByText(/来源不可用：当前无法核对题目来源/).waitFor();
+  assert.ok(
+    await page
+      .getByText(/读取已达上限；未显示的记录不能视为不存在/)
+      .isVisible(),
+  );
+  assert.ok(
+    await page.getByText(/来源已变更，相关旧记录未继承到当前题目/).isVisible(),
+  );
+  assert.equal(
+    await page.locator(".monitor-boundary").getAttribute("open"),
+    null,
+  );
   assert.equal(await page.getByText(/暂无当前来源的作答记录/).count(), 0);
 });
 
@@ -883,3 +908,110 @@ test("course and sidebar mastery entries preserve explicit scope and clear impli
   assert.equal(new URL(page.url()).searchParams.has("mid"), false);
   assert.equal(new URL(page.url()).searchParams.has("course"), false);
 });
+
+for (const width of [320, 390, 768, 1024, 1440])
+  test(`mastery layout, long filenames and evidence filters at ${width}px`, async (t) => {
+    const monitor = monitorFixture();
+    const first = monitor.materials[0];
+    first.title =
+      "Synthetic-Week03-复合函数求导与来源核对-" +
+      "long-filename-".repeat(5) +
+      ".pdf";
+    monitor.materials.push({
+      ...structuredClone(first),
+      materialVersionId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      title: "Synthetic-Week04-暂无作答记录.pdf",
+      evidence: [],
+    });
+    const { page, requests } = await open(t, "user", {
+      catalog: structuredClone(catalog),
+      monitor,
+    });
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(origin + "/courses/monitor");
+    const panel = page.getByRole("region", { name: "掌握情况", exact: true });
+    await panel.getByText("内层导数及其乘法步骤", { exact: true }).waitFor();
+    const cards = panel.locator(".monitor-course");
+    assert.equal(await cards.count(), 2);
+    assert.equal(await cards.first().locator("h2").innerText(), first.title);
+    const boxes = await cards.evaluateAll((elements) =>
+      elements.map((element) => {
+        const { x, y, width } = element.getBoundingClientRect();
+        return { x, y, width };
+      }),
+    );
+    await page.screenshot({
+      path: `/tmp/mastery-layout-${width}.png`,
+      fullPage: true,
+    });
+    await page.screenshot({
+      path: `/tmp/mastery-layout-viewport-${width}.png`,
+    });
+    console.log("mastery layout", JSON.stringify({ width, cards: boxes }));
+    assert.ok(
+      boxes[0].y < (width >= 1024 ? 570 : 900),
+      "first card in initial viewport",
+    );
+    if (width === 1440) {
+      assert.ok(
+        Math.abs(boxes[0].y - boxes[1].y) < 1,
+        "wide screens use two columns",
+      );
+      assert.ok(boxes[1].x > boxes[0].x);
+    } else {
+      assert.ok(
+        boxes[1].y > boxes[0].y,
+        "narrow content uses readable full-width cards",
+      );
+    }
+    assert.equal(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth > innerWidth + 1,
+      ),
+      false,
+    );
+    assert.equal(
+      await panel
+        .locator("button")
+        .evaluateAll((buttons) =>
+          buttons.every(
+            (button) => button.getBoundingClientRect().height >= 44,
+          ),
+        ),
+      true,
+      "actions retain a 44px touch target",
+    );
+    const boundary = panel.getByLabel("作答证据的范围与限制");
+    assert.equal(await boundary.getAttribute("open"), null);
+    assert.equal(await boundary.getByText(/不代表长期掌握/).isVisible(), false);
+    await boundary.locator("summary").focus();
+    await page.keyboard.press("Space");
+    assert.ok(await boundary.getByText(/不代表长期掌握/).isVisible());
+    assert.ok(await boundary.getByText(/精细追问与引导补练不计入/).isVisible());
+    assert.ok(await boundary.getByText(/尚无可靠|暂无可靠/).isVisible());
+    await page.keyboard.press("Space");
+    assert.equal(await boundary.getAttribute("open"), null);
+    assert.ok(
+      await panel.getByText("作答条件：未知", { exact: true }).isVisible(),
+    );
+    const gaps = panel.getByRole("button", { name: "查看缺漏", exact: true });
+    await gaps.focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await gaps.getAttribute("aria-pressed"), "true");
+    assert.equal(await panel.locator(".monitor-evidence > li").count(), 1);
+    await panel
+      .getByRole("button", { name: "待确认结果", exact: true })
+      .click();
+    assert.equal(await panel.locator(".monitor-evidence > li").count(), 5);
+    await panel.getByRole("button", { name: "全部证据", exact: true }).click();
+    assert.equal(await panel.locator(".monitor-evidence > li").count(), 6);
+    const questions = cards.first().locator(".monitor-questions");
+    await questions.locator("summary").focus();
+    await page.keyboard.press("Space");
+    assert.equal(await questions.getAttribute("open"), "");
+    assert.equal(
+      requests.some((request) => request.method !== "GET"),
+      false,
+      "filtering and question expansion are read-only",
+    );
+  });

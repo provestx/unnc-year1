@@ -106,7 +106,6 @@ const secondaryPages = [
 ];
 const pageDescriptions: Record<string, string> = {
   today: "先看今天的安排，再继续你的学习。",
-  monitor: "回看已有作答证据、具体缺漏与来源，找到下一步练习的重点。",
   courses: "浏览课程资料，上传后到处理队列查看整理进度。",
   processing: "资料自动排队整理，查看归档进度与需要核对的内容。",
   practice: "先独立回忆并保存作答，再查看批改与反馈。",
@@ -1712,7 +1711,9 @@ export default function Workbench() {
                   ? " practice-workspace"
                   : view === "processing"
                     ? " processing-workspace"
-                    : "")
+                    : view === "monitor"
+                      ? " monitor-workspace"
+                      : "")
             }
           >
             <SiteMaintenance
@@ -1782,10 +1783,18 @@ export default function Workbench() {
                 className="account-preview-banner account-learning-banner"
                 role="status"
               >
-                <strong>我的学习空间</strong>
+                <strong>
+                  {view === "monitor" ? account?.username : "我的学习空间"}
+                </strong>
                 <p>
-                  当前账号：<b>{account?.username}</b>
-                  。课程资料、作答和学习记录保存到本人账号。
+                  {view === "monitor" ? (
+                    "资料与作答仅保存到本人账号。"
+                  ) : (
+                    <>
+                      当前账号：<b>{account?.username}</b>
+                      。课程资料、作答和学习记录保存到本人账号。
+                    </>
+                  )}
                 </p>
               </div>
             )}
@@ -1851,7 +1860,11 @@ export default function Workbench() {
                                 (n) => n.id === view,
                               )?.label}
                     </h1>
-                    <p className="page-description">{pageDescriptions[view]}</p>
+                    {pageDescriptions[view] && (
+                      <p className="page-description">
+                        {pageDescriptions[view]}
+                      </p>
+                    )}
                   </div>
                   {view === "practice" && (
                     <Button variant="outline" onClick={() => openHistory()}>
