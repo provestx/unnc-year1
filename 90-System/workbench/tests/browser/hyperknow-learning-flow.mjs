@@ -239,6 +239,66 @@ try {
   checks.push(
     "task groups retain all tasks with overdue expansion, both viewports fit; failed history never invents progress",
   );
+  await page.unroute("**/api/local/v2/learning/history");
+  const assisted = await api("learning/open", {
+    operationId: randomUUID(),
+    mode: "understanding",
+    understanding: { question: "Explain this synthetic source." },
+    source: {
+      materialVersionId: source.materialVersionId,
+      setId: source.initial.setId,
+      setRevision: source.initial.revision,
+      questionIds: [source.initial.questions[0].questionId],
+    },
+  });
+  await home();
+  assert.equal(
+    await page
+      .locator(
+        `.today-learning-choice option[value="${assisted.receipt.sessionId}"]`,
+      )
+      .count(),
+    0,
+    "understanding remains outside normal homepage practice continuation",
+  );
+  await page.goto(
+    fixture.url +
+      "/practice/recall?mid=" +
+      source.materialVersionId +
+      "&psid=" +
+      assisted.receipt.sessionId,
+  );
+  await page
+    .getByText("这份记录属于理解辅助，请从对应资料的“帮我理解”入口继续。", {
+      exact: true,
+    })
+    .waitFor();
+  assert.equal(
+    await page
+      .getByRole("textbox", { name: "第 1 题作答", exact: true })
+      .count(),
+    0,
+  );
+  await page.goto(fixture.url + "/courses?ctab=materials");
+  await page.getByLabel("资料课程范围").selectOption("all");
+  await page
+    .getByRole("button", { name: source.filename, exact: true })
+    .click();
+  const materialCard = page.getByRole("dialog", {
+    name: source.filename,
+    exact: true,
+  });
+  await materialCard
+    .getByRole("button", { name: "帮我理解", exact: true })
+    .click();
+  await materialCard
+    .getByRole("region", { name: "帮我理解当前资料", exact: true })
+    .getByText(/资料原文 · 可核对来源/)
+    .waitFor();
+  await shot("integrated-understanding-material-card");
+  checks.push(
+    "understanding omitted from ordinary continuation; recall deep link rejected; course modal exposes actual source-scoped understanding entry",
+  );
   assert.deepEqual(errors, []);
   assert.deepEqual(external, []);
   console.log(

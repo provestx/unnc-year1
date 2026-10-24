@@ -659,6 +659,10 @@ function BoundPrivateLearningPanel({
     try {
       const value = await scope.client.session(sessionId);
       if (scope.controller.signal.aborted) return;
+      if (value.mode === "understanding") {
+        setError("这份记录属于理解辅助，请从对应资料的“帮我理解”入口继续。");
+        return;
+      }
       if (!fromCard && presentation !== "history" && value.mode === "drill") {
         setError("这份记录属于精细追问，请从精细追问入口继续。");
         return;

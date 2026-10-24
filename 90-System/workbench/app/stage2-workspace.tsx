@@ -280,9 +280,10 @@ function WorkspaceSession({
   });
   const [learningProtectionId] = useState(() => crypto.randomUUID());
   const learningVersion = useRef({ content: "", version: 0 });
+  const practiceVersion = useRef(0);
   const withdrawalConsent = useRef<{
     materialVersionId: string;
-    learningVersion: number;
+    practiceVersion: number;
   } | null>(null);
   const protectionMounted = useRef(true);
   const leavePrompts = useRef(new LeavePromptCoordinator());
@@ -311,6 +312,11 @@ function WorkspaceSession({
   );
   const protectLearning = useCallback(
     (value: boolean, content = "") => {
+      if (
+        protection.current.learning.active !== value ||
+        learningVersion.current.content !== content
+      )
+        practiceVersion.current++;
       if (learningVersion.current.content !== content) {
         learningVersion.current.content = content;
         learningVersion.current.version += 1;
@@ -348,6 +354,11 @@ function WorkspaceSession({
   );
   const protectFollowup = useCallback(
     (value: boolean, content = "") => {
+      if (
+        protection.current.followup.active !== value ||
+        protection.current.followup.contents[0]?.content !== content
+      )
+        practiceVersion.current++;
       protection.current.followup = {
         active: value,
         contents: [{ id: `${learningProtectionId}:followup`, content }],
@@ -361,6 +372,11 @@ function WorkspaceSession({
   );
   const protectUnderstanding = useCallback(
     (value: boolean, content = "") => {
+      if (
+        protection.current.understanding.active !== value ||
+        protection.current.understanding.contents[0]?.content !== content
+      )
+        practiceVersion.current++;
       protection.current.understanding = {
         active: value,
         contents: [{ id: `${learningProtectionId}:understanding`, content }],
@@ -410,7 +426,8 @@ function WorkspaceSession({
               // while a draft or unresolved learning operation still lives here;
               // lifecycle readback hides the source, and explicit leave is guarded.
               (protection.current.learning.active ||
-              protection.current.followup.active
+              protection.current.followup.active ||
+              protection.current.understanding.active
                 ? current
                 : null))
             : null,
@@ -550,8 +567,10 @@ function WorkspaceSession({
       confirm: (message: string) => window.confirm(message),
     });
   const getWithdrawWarning = () =>
-    protection.current.learning.active || protection.current.followup.active
-      ? "当前练习有未保存的作答或待核对操作。继续可能关闭当前资料练习，未保存内容不会自动保存。"
+    protection.current.learning.active ||
+    protection.current.followup.active ||
+    protection.current.understanding.active
+      ? "当前练习或理解辅助有未保存的内容或待核对操作。继续可能关闭当前资料窗口，未保存内容不会自动保存。"
       : "";
   const markWithdrawn = (versionId: string) => {
     setWithdrawnPreview(versionId);
@@ -1267,9 +1286,8 @@ function WorkspaceSession({
             </ul>
           </section>
         )}
-        {learningEnabled &&
-          previewVersion &&
-          previewVersion !== withdrawnPreview && (
+        {learningEnabled && presentation !== "courses" && previewVersion && (
+          <div hidden={unavailablePreview === previewVersion}>
             <MaterialUnderstanding
               principal={principal}
               csrfToken={csrfToken}
@@ -1278,7 +1296,8 @@ function WorkspaceSession({
               mode={learningMode}
               onProtectionChange={protectUnderstanding}
             />
-          )}
+          </div>
+        )}
         {learningEnabled &&
           presentation !== "courses" &&
           (presentation !== "practice" || practiceMode === "recall") &&
@@ -1372,7 +1391,7 @@ function WorkspaceSession({
               if (versionId !== previewVersion) return true;
               withdrawalConsent.current = {
                 materialVersionId: versionId,
-                learningVersion: learningVersion.current.version,
+                practiceVersion: practiceVersion.current,
               };
               return true;
             }}
@@ -1383,8 +1402,7 @@ function WorkspaceSession({
                 const consent = withdrawalConsent.current;
                 if (
                   (consent?.materialVersionId === savedVersion &&
-                    consent.learningVersion ===
-                      learningVersion.current.version) ||
+                    consent.practiceVersion === practiceVersion.current) ||
                   confirmLearningDiscard()
                 )
                   clearPreview();

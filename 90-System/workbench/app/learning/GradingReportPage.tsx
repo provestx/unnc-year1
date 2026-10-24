@@ -336,6 +336,7 @@ export function GradingReportPage({
     overview &&
     state === "ready" &&
     report.mode !== "drill" &&
+    report.mode !== "understanding" &&
     report.state === "active" &&
     !report.readOnly &&
     !processing &&

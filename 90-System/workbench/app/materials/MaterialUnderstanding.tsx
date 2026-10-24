@@ -25,6 +25,7 @@ type Props = {
   csrfToken: string;
   materialVersionId: string;
   originalId?: string;
+  initialOpen?: boolean;
   mode: "disabled" | "synthetic" | "approved_live";
   onProtectionChange?: (value: boolean, content?: string) => void;
 };
@@ -104,6 +105,7 @@ function BoundUnderstanding({
   csrfToken,
   materialVersionId,
   originalId,
+  initialOpen = false,
   mode,
   onProtectionChange,
 }: Props & { accountId: string }) {
@@ -113,6 +115,9 @@ function BoundUnderstanding({
     "understanding:draft:" + materialVersionId,
     freshDraft,
   );
+  useEffect(() => {
+    if (initialOpen) setDraft((value) => ({ ...value, open: true }));
+  }, [initialOpen, setDraft]);
   const [initial, setInitial] = useState<InitialQuestionSet | null>(null);
   const [session, setSession] = useState<LearningSession | null>(null);
   const [busy, setBusy] = useState(false);

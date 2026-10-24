@@ -11,6 +11,7 @@ import type { TrustedPrincipal } from "../../lib/stage2-contracts";
 import type { FollowupBasis } from "../../lib/learning/followup-context";
 import type { RecallMode } from "../../lib/workbench-types";
 import { MaterialLifecyclePanel } from "./MaterialLifecyclePanel";
+import { MaterialUnderstanding } from "./MaterialUnderstanding";
 import { PrivateLearningPanel } from "../learning/PrivateLearningPanel";
 
 export function MaterialActionsCard({
@@ -61,22 +62,25 @@ export function MaterialActionsCard({
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const entry = useRef<HTMLElement | null>(null);
-  const [detail, setDetail] = useState<"history" | null>(null);
+  const [detail, setDetail] = useState<"history" | "understanding" | null>(
+    null,
+  );
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const historyRevision = useRef(0);
-  const withdrawHistoryRevision = useRef<number | null>(null);
+  const [withdrawn, setWithdrawn] = useState(false);
+  const detailRevision = useRef(0);
+  const withdrawDetailRevision = useRef<number | null>(null);
   const protectedSlots = useRef(new Map<string, string>());
   const protect = useCallback(
     (active: boolean, contents: Array<{ id: string; content: string }>) => {
       for (const item of contents) {
         if (
-          item.id === "material-history" &&
+          ["material-history", "material-understanding"].includes(item.id) &&
           protectedSlots.current.get(item.id) !==
             (active ? item.content : undefined)
         )
-          historyRevision.current++;
+          detailRevision.current++;
         if (active) protectedSlots.current.set(item.id, item.content);
         else protectedSlots.current.delete(item.id);
       }
@@ -89,6 +93,14 @@ export function MaterialActionsCard({
       protect(active, [{ id: "material-history", content }]),
     [protect],
   );
+  const protectUnderstanding = useCallback(
+    (active: boolean, content = "") =>
+      protect(active, [{ id: "material-understanding", content }]),
+    [protect],
+  );
+  const hasProtectedDetail = () =>
+    protectedSlots.current.has("material-history") ||
+    protectedSlots.current.has("material-understanding");
   const close = () => {
     if (opening) return;
     if (
@@ -112,7 +124,7 @@ export function MaterialActionsCard({
   const canLeaveDetail = () =>
     !protectedSlots.current.size ||
     window.confirm("当前资料操作或练习尚未保存、核对，确认切换？");
-  const chooseDetail = (value: "history") => {
+  const chooseDetail = (value: "history" | "understanding") => {
     if (detail !== value && canLeaveDetail()) setDetail(value);
   };
   const practice = (mode: RecallMode) => {
@@ -253,30 +265,31 @@ export function MaterialActionsCard({
               csrfToken={csrfToken}
               materialVersionId={material.materialVersionId}
               onProtectionChange={protect}
-              onReconciled={() => {}}
+              onReconciled={(view) => setWithdrawn(view.state === "withdrawn")}
               getWithdrawWarning={() =>
                 [
                   getWithdrawWarning?.(),
-                  protectedSlots.current.has("material-history")
-                    ? "当前资料有未保存的作答或待核对练习操作；继续将关闭资料窗口，未保存内容不会自动保存。"
+                  hasProtectedDetail()
+                    ? "当前资料有未保存的内容或待核对学习操作；继续将关闭资料窗口，未保存内容不会自动保存。"
                     : "",
                 ]
                   .filter(Boolean)
                   .join("")
               }
               onBeforeWithdraw={async (id) => {
-                const consentRevision = historyRevision.current;
+                const consentRevision = detailRevision.current;
                 const allowed = await onBeforeWithdraw(id);
-                if (allowed) withdrawHistoryRevision.current = consentRevision;
+                if (allowed) withdrawDetailRevision.current = consentRevision;
                 return allowed;
               }}
               onChange={(change) => {
+                setWithdrawn(change.action === "withdraw");
                 onMaterialChange(change);
                 onChanged();
                 if (change.action === "withdraw") {
                   if (
-                    protectedSlots.current.has("material-history") &&
-                    withdrawHistoryRevision.current !== historyRevision.current
+                    hasProtectedDetail() &&
+                    withdrawDetailRevision.current !== detailRevision.current
                   )
                     setNotice(
                       "资料已移入回收站。确认后产生的练习操作仍留在当前窗口，请先核对后再关闭。",
@@ -328,6 +341,18 @@ export function MaterialActionsCard({
             {learningEnabled ? "只显示此资料的记录" : "当前记录入口不可用"}
           </small>
         </div>
+        {learningEnabled && (
+          <div>
+            <Button
+              variant="outline"
+              disabled={withdrawn}
+              onClick={() => chooseDetail("understanding")}
+            >
+              帮我理解
+            </Button>
+            <small>围绕当前资料提问与检查理解</small>
+          </div>
+        )}
         {onMastery && (
           <div>
             <Button
@@ -350,6 +375,19 @@ export function MaterialActionsCard({
       </div>
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
+      {detail === "understanding" && (
+        <div hidden={withdrawn}>
+          <MaterialUnderstanding
+            initialOpen
+            principal={principal}
+            csrfToken={csrfToken}
+            materialVersionId={material.materialVersionId}
+            originalId={material.originalId ?? undefined}
+            mode={mode}
+            onProtectionChange={protectUnderstanding}
+          />
+        </div>
+      )}
       {detail === "history" && (
         <PrivateLearningPanel
           principal={principal}
