@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+  understandingRequestSchema,
+  understandingExplanationSchema,
+  type UnderstandingContext,
+} from "./understanding";
 import { reviewPlanSchema } from "./review";
 import type { LearningHistoryStatus } from "./history-status";
 import { uuid, sha256, sourceUnitSchema } from "../stage2-contracts";
@@ -119,10 +124,16 @@ export const openSchema = z
   .object({
     operationId: uuid,
     source: selectionSchema,
-    mode: z.enum(["recall", "drill"]).optional(),
+    mode: z.enum(["recall", "drill", "understanding"]).optional(),
+    understanding: understandingRequestSchema.optional(),
     basis: guidedBasisSchema.optional(),
   })
   .strict()
+  .refine(
+    (v) =>
+      (v.mode === "understanding") === !!v.understanding &&
+      (v.mode !== "understanding" || v.source.questionIds.length === 1),
+  )
   .refine((v) =>
     v.mode === "drill"
       ? !!v.basis && v.source.questionIds.length === 1
@@ -149,6 +160,7 @@ export const gradeSchema = z
             verdict: z.enum(["correct", "partial", "incorrect"]),
             errorKind: z.enum(["none", "minor", "core"]),
             feedback: z.string().min(1).max(2000),
+            understanding: understandingExplanationSchema.optional(),
             keyPoints: z
               .array(z.string().min(1).max(300))
               .min(1)
@@ -242,7 +254,8 @@ export type LearningSession = {
   sessionId: string;
   revision: string;
   source: VerifiedSource;
-  mode?: "recall" | "drill";
+  mode?: "recall" | "drill" | "understanding";
+  understanding?: UnderstandingContext;
   guided?: GuidedContext;
   answers: Answer[];
   job: GradeJob | null;
@@ -321,6 +334,7 @@ export interface LearningRepository {
   history(
     ownerId: string,
     limit: number,
+    kind?: "practice" | "understanding",
   ): Promise<
     readonly Pick<
       LearningSession,
@@ -330,6 +344,7 @@ export interface LearningRepository {
   historySummaries?(
     ownerId: string,
     limit: number,
+    kind?: "practice" | "understanding",
   ): Promise<readonly LearningHistorySnapshot[]>;
   operation(
     ownerId: string,

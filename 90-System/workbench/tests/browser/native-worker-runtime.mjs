@@ -100,6 +100,20 @@ const runtime = new Miniflare({
                   ).sources,
                 })),
               };
+        if (output.recallQuestions) {
+          const count = Number(
+            workerOptions.bindings?.SYNTHETIC_QUESTION_COUNT ?? 2,
+          );
+          output.recallQuestions = Array.from(
+            { length: count },
+            (_, index) => ({
+              ...output.recallQuestions[index % 2],
+              prompt:
+                output.recallQuestions[index % 2].prompt +
+                ` (synthetic item ${index + 1})`,
+            }),
+          );
+        }
         return Response.json({
           model: "deepseek-flash",
           choices: [

@@ -430,7 +430,7 @@ try {
   );
   releaseHistory();
   await mastery
-    .getByRole("button", { name: "返回练习列表", exact: true })
+    .getByRole("button", { name: "返回回忆练习", exact: true })
     .click();
   assert.equal(await start.isEnabled(), true);
   assert.equal(
@@ -479,7 +479,7 @@ try {
       .getByRole("textbox", { name: "第 1 题作答", exact: true })
       .waitFor();
     await mastery
-      .getByRole("button", { name: "返回练习列表", exact: true })
+      .getByRole("button", { name: "返回回忆练习", exact: true })
       .click();
     assert.equal(await mastery.locator(".learning-current").count(), 0);
   }

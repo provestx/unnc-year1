@@ -28,6 +28,7 @@ export function learningEvidence(
     if (
       session.state !== "active" ||
       session.mode === "drill" ||
+      session.mode === "understanding" ||
       session.guided
     )
       continue;

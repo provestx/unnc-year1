@@ -20,6 +20,7 @@ import { canUseIntake } from "../lib/intake/client";
 import { IntakePanel } from "./intake/IntakePanel";
 import { MaterialActionsCard } from "./materials/MaterialActionsCard";
 import { ProcessingQueue } from "./intake/ProcessingQueue";
+import { MaterialUnderstanding } from "./materials/MaterialUnderstanding";
 import { MaterialPreview } from "./materials/material-preview";
 import { ConnectedAdminBodyView } from "./admin/connected-body-view";
 import { AdminTargetView } from "./admin/target-view";
@@ -264,6 +265,10 @@ function WorkspaceSession({
       active: false,
       contents: [] as Array<{ id: string; content: string }>,
     },
+    understanding: {
+      active: false,
+      contents: [] as Array<{ id: string; content: string }>,
+    },
     followup: {
       active: false,
       contents: [] as Array<{ id: string; content: string }>,
@@ -275,9 +280,10 @@ function WorkspaceSession({
   });
   const [learningProtectionId] = useState(() => crypto.randomUUID());
   const learningVersion = useRef({ content: "", version: 0 });
+  const practiceVersion = useRef(0);
   const withdrawalConsent = useRef<{
     materialVersionId: string;
-    learningVersion: number;
+    practiceVersion: number;
   } | null>(null);
   const protectionMounted = useRef(true);
   const leavePrompts = useRef(new LeavePromptCoordinator());
@@ -306,6 +312,11 @@ function WorkspaceSession({
   );
   const protectLearning = useCallback(
     (value: boolean, content = "") => {
+      if (
+        protection.current.learning.active !== value ||
+        learningVersion.current.content !== content
+      )
+        practiceVersion.current++;
       if (learningVersion.current.content !== content) {
         learningVersion.current.content = content;
         learningVersion.current.version += 1;
@@ -343,6 +354,11 @@ function WorkspaceSession({
   );
   const protectFollowup = useCallback(
     (value: boolean, content = "") => {
+      if (
+        protection.current.followup.active !== value ||
+        protection.current.followup.contents[0]?.content !== content
+      )
+        practiceVersion.current++;
       protection.current.followup = {
         active: value,
         contents: [{ id: `${learningProtectionId}:followup`, content }],
@@ -350,6 +366,24 @@ function WorkspaceSession({
       reportProtection();
       leavePrompts.current.set("followup", value, [
         { id: "followup", content },
+      ]);
+    },
+    [reportProtection, learningProtectionId],
+  );
+  const protectUnderstanding = useCallback(
+    (value: boolean, content = "") => {
+      if (
+        protection.current.understanding.active !== value ||
+        protection.current.understanding.contents[0]?.content !== content
+      )
+        practiceVersion.current++;
+      protection.current.understanding = {
+        active: value,
+        contents: [{ id: `${learningProtectionId}:understanding`, content }],
+      };
+      reportProtection();
+      leavePrompts.current.set("understanding", value, [
+        { id: "understanding", content },
       ]);
     },
     [reportProtection, learningProtectionId],
@@ -387,7 +421,15 @@ function WorkspaceSession({
           current
             ? (materials.find(
                 (item) => item.materialVersionId === current.materialVersionId,
-              ) ?? null)
+              ) ??
+              // A refreshed list can omit a withdrawn source. Keep its scope
+              // while a draft or unresolved learning operation still lives here;
+              // lifecycle readback hides the source, and explicit leave is guarded.
+              (protection.current.learning.active ||
+              protection.current.followup.active ||
+              protection.current.understanding.active
+                ? current
+                : null))
             : null,
         );
       },
@@ -428,6 +470,16 @@ function WorkspaceSession({
   ]);
   const previewVersion =
     selectedMaterial?.materialVersionId ?? receipt?.materialVersionId;
+  // A missing row is not proof of withdrawal. Hide cached source content while
+  // retaining its identity for drafts and pending operations until readback.
+  const unavailablePreview =
+    selectedMaterial &&
+    libraryLoaded &&
+    !library.some(
+      (item) => item.materialVersionId === selectedMaterial.materialVersionId,
+    )
+      ? selectedMaterial.materialVersionId
+      : withdrawnPreview;
   const previewCourseId =
     selectedMaterial?.courseId ??
     library.find(
@@ -448,7 +500,7 @@ function WorkspaceSession({
       reader:
         initialAccountId &&
         previewVersion &&
-        previewVersion !== withdrawnPreview
+        previewVersion !== unavailablePreview
           ? createInitialQuestionReader({
               accountId: initialAccountId,
               csrfToken,
@@ -461,7 +513,7 @@ function WorkspaceSession({
       csrfToken,
       previewVersion,
       questionRevision,
-      withdrawnPreview,
+      unavailablePreview,
     ],
   );
   const initialQuestionReader = initialQuestionRead.reader;
@@ -509,11 +561,17 @@ function WorkspaceSession({
   };
   const confirmLearningDiscard = () =>
     leavePrompts.current.request({
-      sources: ["learning", "followup"],
+      sources: ["learning", "followup", "understanding"],
       destructive: true,
       message: "当前练习有未保存的作答或待核对操作。是否继续并离开本页练习？",
       confirm: (message: string) => window.confirm(message),
     });
+  const getWithdrawWarning = () =>
+    protection.current.learning.active ||
+    protection.current.followup.active ||
+    protection.current.understanding.active
+      ? "当前练习或理解辅助有未保存的内容或待核对操作。继续可能关闭当前资料窗口，未保存内容不会自动保存。"
+      : "";
   const markWithdrawn = (versionId: string) => {
     setWithdrawnPreview(versionId);
     setPersonalOriginal(null);
@@ -544,7 +602,7 @@ function WorkspaceSession({
       : null;
   useEffect(() => {
     if (!previewVersion) return;
-    if (withdrawnPreview === previewVersion) return;
+    if (unavailablePreview === previewVersion) return;
     let alive = true;
     const controller = new AbortController();
     const locks = readLocks.current;
@@ -594,7 +652,7 @@ function WorkspaceSession({
       controller.abort();
       locks.original = false;
     };
-  }, [previewVersion, withdrawnPreview, libraryRevision, originalRetry]);
+  }, [previewVersion, unavailablePreview, libraryRevision, originalRetry]);
   useEffect(() => {
     const accountId = queryAccountId;
     let alive = true;
@@ -685,6 +743,7 @@ function WorkspaceSession({
         sources: [
           "learning",
           "followup",
+          "understanding",
           ...protection.current.materials.contents.map((content) => content.id),
         ],
         destructive: true,
@@ -1087,7 +1146,8 @@ function WorkspaceSession({
                       setLibraryRevision((value) => value + 1);
                       onChanged();
                     }}
-                    onBeforeWithdraw={async () => confirmLearningDiscard()}
+                    getWithdrawWarning={getWithdrawWarning}
+                    onBeforeWithdraw={async () => true}
                     onMaterialChange={({ materialVersionId, action }) => {
                       if (action === "withdraw")
                         setLibrary((items) =>
@@ -1117,7 +1177,8 @@ function WorkspaceSession({
                     csrfToken={csrfToken}
                     onProtectionChange={protectMaterials}
                     onReconciled={reconcileLifecycle}
-                    onBeforeWithdraw={async () => confirmLearningDiscard()}
+                    getWithdrawWarning={getWithdrawWarning}
+                    onBeforeWithdraw={async () => true}
                     onChange={() => {
                       setLibraryRevision((value) => value + 1);
                       onChanged();
@@ -1156,7 +1217,8 @@ function WorkspaceSession({
             onFollowup={onFollowup}
             onMastery={onMastery}
             onChanged={onChanged}
-            onBeforeWithdraw={async () => confirmLearningDiscard()}
+            getWithdrawWarning={getWithdrawWarning}
+            onBeforeWithdraw={async () => true}
             onProtectionChange={protectMaterials}
             onMaterialChange={({ materialVersionId, action }) => {
               if (action === "withdraw") {
@@ -1177,9 +1239,11 @@ function WorkspaceSession({
         {selectedMaterial && presentation === "inline" && (
           <section aria-label="当前本人课件">
             <h3>{selectedMaterial.filename}</h3>
-            {withdrawnPreview === selectedMaterial.materialVersionId ? (
+            {unavailablePreview === selectedMaterial.materialVersionId ? (
               <p role="alert">
-                此版本已撤回，本页作答仍保留。离开前请处理未保存的内容。
+                {withdrawnPreview === selectedMaterial.materialVersionId
+                  ? "此版本已撤回，本页作答仍保留。离开前请处理未保存的内容。"
+                  : "此资料暂不在本人列表中，原件与题目暂不可用。本页作答仍保留，请先核对资料状态。"}
               </p>
             ) : (
               <MaterialPreview
@@ -1222,11 +1286,23 @@ function WorkspaceSession({
             </ul>
           </section>
         )}
+        {learningEnabled && presentation !== "courses" && previewVersion && (
+          <div hidden={unavailablePreview === previewVersion}>
+            <MaterialUnderstanding
+              principal={principal}
+              csrfToken={csrfToken}
+              materialVersionId={previewVersion}
+              originalId={currentOriginal?.originalId}
+              mode={learningMode}
+              onProtectionChange={protectUnderstanding}
+            />
+          </div>
+        )}
         {learningEnabled &&
           presentation !== "courses" &&
           (presentation !== "practice" || practiceMode === "recall") &&
           previewVersion &&
-          previewVersion !== withdrawnPreview &&
+          previewVersion !== unavailablePreview &&
           principal.kind === "account" &&
           principal.capabilities.includes("own:uploads:write") && (
             <QuestionRegeneration
@@ -1264,7 +1340,7 @@ function WorkspaceSession({
                 suspended={reportOpen}
                 initialRevision={questionRevision}
                 initialQuestionReader={initialQuestionReader}
-                withdrawnMaterialVersionId={withdrawnPreview ?? undefined}
+                withdrawnMaterialVersionId={unavailablePreview ?? undefined}
                 onProtectionChange={protectLearning}
               />
             </div>
@@ -1307,14 +1383,15 @@ function WorkspaceSession({
             principal={principal}
             csrfToken={csrfToken}
             materialVersionId={previewVersion}
+            materialName={selectedMaterial?.filename}
             onProtectionChange={protectMaterials}
             onReconciled={reconcileLifecycle}
+            getWithdrawWarning={getWithdrawWarning}
             onBeforeWithdraw={async (versionId) => {
               if (versionId !== previewVersion) return true;
-              if (!confirmLearningDiscard()) return false;
               withdrawalConsent.current = {
                 materialVersionId: versionId,
-                learningVersion: learningVersion.current.version,
+                practiceVersion: practiceVersion.current,
               };
               return true;
             }}
@@ -1325,8 +1402,7 @@ function WorkspaceSession({
                 const consent = withdrawalConsent.current;
                 if (
                   (consent?.materialVersionId === savedVersion &&
-                    consent.learningVersion ===
-                      learningVersion.current.version) ||
+                    consent.practiceVersion === practiceVersion.current) ||
                   confirmLearningDiscard()
                 )
                   clearPreview();

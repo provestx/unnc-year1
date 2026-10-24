@@ -1294,8 +1294,13 @@ test("approved CNY ceilings cannot increase; bounded valid response usage settle
   assert.equal(f.sends(), 0);
 });
 
-for (const background of [false, true])
-  test(`D1: ${background ? "accepted background" : "foreground"} native account grades its own real job once; forged actors, altered answers and withdrawn sources refuse before dispatch`, async (t) => {
+for (const [assisted, background] of [
+  [false, false],
+  [false, true],
+  [true, false],
+  [true, true],
+])
+  test(`D1: ${background ? "accepted background" : "foreground"} native account ${assisted ? "understanding" : "recall"} grades its own real job once; forged actors, altered answers and withdrawn sources refuse before dispatch`, async (t) => {
     const f = await setup(t);
     const h = await stage3Fixture(t, {
       api: f.api,
@@ -1339,6 +1344,15 @@ for (const background of [false, true])
           contractVersion: "unnc-stage2-v1",
           operationId: crypto.randomUUID(),
           source,
+          ...(assisted
+            ? {
+                mode: "understanding",
+                understanding: {
+                  question: "SYNTHETIC_SOURCE_ONLY",
+                  excerpt: initial.questions[0].sourceText[0].text,
+                },
+              }
+            : {}),
         },
       }),
     );
@@ -1392,7 +1406,21 @@ for (const background of [false, true])
                     verdict: "correct",
                     errorKind: "none",
                     feedback: "SYNTHETIC_ONLY",
-                    nextPrompt: "SYNTHETIC_ONLY",
+                    nextPrompt: assisted
+                      ? "What is the synthetic SOURCE marker?"
+                      : "SYNTHETIC_ONLY",
+                    ...(input.understanding && !input.understanding.checkPrompt
+                      ? {
+                          understanding: {
+                            explanation:
+                              "The synthetic marker is literally supplied by this source.",
+                            example:
+                              "Hypothetical extra marker example, not a quotation.",
+                            limitation:
+                              "Only the supplied synthetic excerpt is confirmed.",
+                          },
+                        }
+                      : {}),
                     sources: input.source.questions.find(
                       (q) => q.questionId === answer.questionId,
                     ).sources,
@@ -1447,6 +1475,21 @@ for (const background of [false, true])
               ),
               (e) => e.code === "FORBIDDEN",
             );
+          if (request.understanding) {
+            const changedContext = {
+              ...request,
+              understanding: {
+                ...request.understanding,
+                question: "ALTERED_HELP",
+              },
+            };
+            changedContext.requestHash =
+              await f.api.learningModelHash(changedContext);
+            await assert.rejects(
+              pair.learningModel.grade(changedContext, signal, authorize),
+              (e) => e.code === "FORBIDDEN",
+            );
+          }
           const altered = {
             ...request,
             answers: request.answers.map((a) => ({ ...a, text: "ALTERED" })),
@@ -1495,7 +1538,18 @@ for (const background of [false, true])
     assert.ok(executor);
     await service.executeGrade(executor, queued.sessionId, queued.operationId);
     const session = await service.readSession(actor, queued.sessionId);
-    assert.equal(session.answers[0].grade.verdict, "correct");
+    assert.equal(
+      session.answers[0].grade.verdict,
+      assisted ? "incorrect" : "correct",
+    );
+    if (assisted) {
+      assert.ok(session.answers[0].grade.understanding);
+      assert.equal(
+        session.understanding.checkPrompt,
+        "What is the synthetic SOURCE marker?",
+      );
+      assert.equal(session.answers[0].grade.report, undefined);
+    }
     assert.equal(session.job.state, "complete");
     assert.deepEqual(await service.requestGrade(actor, gradeInput), queued);
     await service.executeGrade(actor, queued.sessionId, queued.operationId);

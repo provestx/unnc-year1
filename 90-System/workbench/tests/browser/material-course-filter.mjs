@@ -5,6 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import http from "node:http";
+import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 const app = path.resolve(import.meta.dirname, "../..");
@@ -52,16 +53,18 @@ import { createRoot } from "react-dom/client";
 import { ViewReadCacheProvider } from ${JSON.stringify(path.join(app, "hooks/use-retained-state.tsx"))};
 import { useWorkbenchLocation } from ${JSON.stringify(path.join(app, "hooks/use-workbench-location.ts"))};
 import { Stage2Workspace } from ${JSON.stringify(path.join(app, "app/stage2-workspace.tsx"))};
+import { ProcessingQueue } from ${JSON.stringify(path.join(app, "app/intake/ProcessingQueue.tsx"))};
 const root = createRoot(document.getElementById("root"));
-const props = { presentation: "courses", principal: { kind: "account", accountId: "99999999-9999-4999-8999-999999999999", dataOwner: "99999999-9999-4999-8999-999999999999", username: "synthetic", role: "user", capabilities: ["own:uploads:write", "own:intake:confirm", "own:learning:read", "own:learning:write"], grantRevision: "one" }, csrfToken: "synthetic", mode: "disabled", currentCourseId: ${JSON.stringify(A)}, onChanged() {}, onProtectionChange() {} };
+const props = { presentation: "courses", principal: { kind: "account", accountId: "99999999-9999-4999-8999-999999999999", dataOwner: "99999999-9999-4999-8999-999999999999", username: "provest", role: "user", capabilities: ["own:uploads:write", "own:intake:confirm", "own:learning:read", "own:learning:write"], grantRevision: "one" }, csrfToken: "synthetic", mode: "disabled", currentCourseId: ${JSON.stringify(A)}, onChanged() {}, onProtectionChange() {} };
 function ReturnHarness() {
  const {location,navigate}=useWorkbenchLocation(()=>false);
  return location.view === "practice" ? <p>练习目的地</p> : <div style={{paddingTop:600,paddingBottom:600}}><Stage2Workspace {...props} currentCourseId={location.course} learningEnabled onPractice={()=>navigate({view:"practice"})}/></div>;
 }
 let visible = true;
-const render = () => root.render(<ViewReadCacheProvider scope={props.principal.accountId}>{visible ? (["/courses","/practice"].includes(location.pathname) ? <ReturnHarness/> : <Stage2Workspace {...props} />) : <p>其他页面</p>}</ViewReadCacheProvider>);
+const render = () => root.render(<ViewReadCacheProvider scope={props.principal.accountId}>{visible ? (location.pathname === "/delete-processing" ? <ProcessingQueue {...props} courses={[]} onCourses={()=>{}} onPractice={()=>{}} onArchived={()=>{}} onBeforeWithdraw={async()=>true} getWithdrawWarning={()=>"当前另有未保存的上传草稿；草稿仍留在本页。"} onMaterialChange={change=>{window.__change=change}}/> : ["/courses","/practice"].includes(location.pathname) ? <ReturnHarness/> : <Stage2Workspace {...props} />) : <p>其他页面</p>}</ViewReadCacheProvider>);
 window.__course = (course) => { props.currentCourseId = course; render(); };
 window.__visible = (value) => { visible = value; render(); };
+window.__inline = () => { props.presentation = "inline"; props.materialLifecycleEnabled = true; render(); };
 window.__drill = () => { props.presentation = "practice"; props.learningEnabled = true; props.practiceMode = "drill"; props.practiceMaterialVersionId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"; render(); };
 window.__enable = () => { props.learningEnabled = true; props.materialLifecycleEnabled = true; props.onPractice = (id, mode, materialVersionId) => { window.__practice = {id, mode, materialVersionId}; }; render(); };
 window.__course(props.currentCourseId);
@@ -78,6 +81,41 @@ await build({
   tsconfig: path.join(app, "tsconfig.json"),
   define: { "process.env.NODE_ENV": '"production"' },
 });
+// Contract-level race test: only the history child's protection reporter is a stub.
+// The material card, lifecycle panel, confirmation and HTTP client remain real.
+await build({
+  stdin: {
+    contents: `import {createRoot} from "react-dom/client";
+import {MaterialActionsCard} from "${app}/app/materials/MaterialActionsCard.tsx";
+createRoot(document.getElementById("root")).render(<MaterialActionsCard material={${JSON.stringify(materials[0])}} principal={{kind:"account",accountId:"99999999-9999-4999-8999-999999999999",dataOwner:"99999999-9999-4999-8999-999999999999",username:"provest",role:"user",capabilities:["own:uploads:write","own:learning:read","own:learning:write"],grantRevision:"one"}} csrfToken="synthetic" lifecycleEnabled learningEnabled mode="disabled" onClose={()=>{document.body.dataset.closed="yes"}} onChanged={()=>{}} onMaterialChange={()=>{}} onBeforeWithdraw={async()=>true} onProtectionChange={()=>{}}/>);`,
+    resolveDir: app,
+    loader: "tsx",
+  },
+  outfile: path.join(temp, "race.js"),
+  bundle: true,
+  platform: "browser",
+  format: "iife",
+  jsx: "automatic",
+  nodePaths: [path.join(app, "node_modules")],
+  tsconfig: path.join(app, "tsconfig.json"),
+  plugins: [
+    {
+      name: "history-protection-contract",
+      setup(builder) {
+        builder.onResolve({ filter: /PrivateLearningPanel$/ }, () => ({
+          path: "history-protection",
+          namespace: "test",
+        }));
+        builder.onLoad({ filter: /.*/, namespace: "test" }, () => ({
+          contents:
+            'import {useEffect} from "react";export function PrivateLearningPanel({onProtectionChange}){useEffect(()=>{window.reportHistoryProtection=(active)=>onProtectionChange(active,"pending");return ()=>onProtectionChange(false);},[onProtectionChange]);return null;}',
+          loader: "jsx",
+          resolveDir: app,
+        }));
+      },
+    },
+  ],
+});
 await build({
   entryPoints: [path.join(app, "lib/materials/lifecycle.ts")],
   outfile: path.join(temp, "lifecycle.mjs"),
@@ -89,18 +127,22 @@ const { materialLifecycleRequestHash } = await import(
   pathToFileURL(path.join(temp, "lifecycle.mjs"))
 );
 let deleted = false;
-const lifecycle = (id) => ({
+const deletedScenarios = new Set();
+const withdrawInputs = [];
+const lifecycle = (id, scenario = "") => ({
   materialVersionId: id,
   revision: A,
-  state: deleted ? "withdrawn" : "active",
+  state: deletedScenarios.has(scenario) ? "withdrawn" : "active",
   receiptIds: [B],
-  withdrawnAt: deleted ? "2026-10-19T08:30:00Z" : null,
-  retentionUntil: deleted ? "2026-11-18T08:30:00Z" : null,
-  canRestore: deleted,
+  withdrawnAt: deletedScenarios.has(scenario) ? "2026-10-19T08:30:00Z" : null,
+  retentionUntil: deletedScenarios.has(scenario)
+    ? "2026-11-18T08:30:00Z"
+    : null,
+  canRestore: deletedScenarios.has(scenario),
   sharedMaterial: "retain",
   otherActiveReferences: 0,
   permanentCleanupRequiresConfirmation: true,
-  affectedQuestionCount: 2,
+  affectedQuestionCount: scenario === "/delete-unknown" ? null : 2,
 });
 const reads = new Map();
 const mutations = [];
@@ -116,7 +158,7 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(code, { "Content-Type": "application/json" });
     res.end(JSON.stringify(value));
   };
-  if (url.pathname === "/harness.js" || url.pathname === "/harness.css") {
+  if (["/harness.js", "/harness.css", "/race.js"].includes(url.pathname)) {
     res.writeHead(200, {
       "Content-Type": url.pathname.endsWith("js")
         ? "application/javascript"
@@ -156,21 +198,96 @@ const server = http.createServer(async (req, res) => {
                   originalId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
                 }),
               )
-            : materials,
+            : deletedScenarios.has(scenario)
+              ? materials.filter((item) => item.materialVersionId !== material)
+              : materials,
     });
   }
   if (url.pathname === "/api/local/v2/materials/trash")
     return json({ contractVersion: "unnc-stage2-v1", materials: [] });
+  const scenario = new URL(req.headers.referer || "http://127.0.0.1").pathname;
   if (url.pathname === "/api/local/v2/materials/lifecycle")
     return json({
       contractVersion: "unnc-stage2-v1",
-      lifecycle: lifecycle(url.searchParams.get("materialVersionId")),
+      lifecycle: lifecycle(url.searchParams.get("materialVersionId"), scenario),
     });
+  if (
+    url.pathname === "/api/local/v2/materials/initial-questions" &&
+    scenario.startsWith("/delete-understanding")
+  ) {
+    const text = "SYNTHETIC_UNDERSTANDING_SOURCE";
+    const source = {
+      page: 1,
+      unit: "page",
+      excerptHash: createHash("sha256").update(text).digest("hex"),
+    };
+    return json({
+      materialVersionId: material,
+      setId: A,
+      revision: "synthetic-one",
+      provenance: "existing_verified",
+      questions: [
+        {
+          questionId: "Q1",
+          prompt: "Synthetic question",
+          sources: [source],
+          sourceText: [{ ...source, text }],
+        },
+      ],
+    });
+  }
+  if (url.pathname === "/api/local/v2/materials/restore") {
+    let raw = "";
+    for await (const chunk of req) raw += chunk;
+    const { contractVersion, ...input } = JSON.parse(raw);
+    deletedScenarios.delete(scenario);
+    return json({
+      contractVersion,
+      operationId: input.operationId,
+      requestHash: await materialLifecycleRequestHash(
+        "99999999-9999-4999-8999-999999999999",
+        "restore",
+        input,
+      ),
+      action: "restore",
+      material: lifecycle(input.materialVersionId, scenario),
+    });
+  }
   if (url.pathname === "/api/local/v2/materials/withdraw") {
     let raw = "";
     for await (const chunk of req) raw += chunk;
     const { contractVersion, ...input } = JSON.parse(raw);
+    withdrawInputs.push({ scenario, input });
+    if (
+      [
+        "/delete-conflict",
+        "/delete-understanding-card",
+        "/delete-understanding-inline",
+      ].includes(scenario) &&
+      withdrawInputs.filter((row) => row.scenario === scenario).length === 1
+    ) {
+      if (scenario.startsWith("/delete-understanding"))
+        deletedScenarios.add(scenario);
+      return json(
+        {
+          contractVersion,
+          error: {
+            code: "REVISION_CONFLICT",
+            retryable: false,
+            requestId: crypto.randomUUID(),
+          },
+        },
+        409,
+      );
+    }
     deleted = true;
+    deletedScenarios.add(scenario);
+    if (
+      scenario === "/delete-retry" &&
+      withdrawInputs.filter((row) => row.scenario === scenario).length === 1
+    )
+      return json({}, 503);
+    await new Promise((resolve) => setTimeout(resolve, 150));
     return json({
       contractVersion,
       operationId: input.operationId,
@@ -180,9 +297,30 @@ const server = http.createServer(async (req, res) => {
         input,
       ),
       action: "withdraw",
-      material: lifecycle(input.materialVersionId),
+      material: lifecycle(input.materialVersionId, scenario),
     });
   }
+  if (url.pathname === "/api/local/v2/intake/queue")
+    return json({
+      contractVersion: "unnc-stage2-v1",
+      items: [
+        {
+          intakeId: A,
+          filename: "SYNTHETIC-processing.pdf",
+          courseId: A,
+          courseName: "Course 0",
+          uploadedAt: "2026-10-18T09:00:00Z",
+          updatedAt: "2026-10-18T09:00:00Z",
+          generateExercises: false,
+          state: deletedScenarios.has(scenario) ? "deleted" : "archived",
+          stage: null,
+          errorCode: null,
+          materialVersionId: material,
+          reviewRequired: false,
+        },
+      ],
+      nextCursor: null,
+    });
   if (url.pathname === "/api/local/v2/learning/followups")
     return json({
       contractVersion: "unnc-stage2-v1",
@@ -245,7 +383,9 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname.startsWith("/api/")) return json({}, 503);
   res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
   res.end(
-    '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/harness.css"><style>body{margin:0;padding:12px} [hidden]{display:none!important}</style></head><body><div id="root" class="workspace"></div><script src="/harness.js"></script></body></html>',
+    '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/harness.css"><style>body{margin:0;padding:12px} [hidden]{display:none!important}</style></head><body><div id="root" class="workspace"></div><script src="' +
+      (url.pathname === "/delete-history-race" ? "/race.js" : "/harness.js") +
+      '"></script></body></html>',
   );
 });
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -532,9 +672,8 @@ test("confirmed synthetic deletion of final row returns to a valid page and canc
       .getByRole("button", { name: "Lecture 21.pdf", exact: true })
       .click();
     const card = page.getByRole("dialog");
-    await card.getByRole("button", { name: "删除资料", exact: true }).click();
     const remove = card.getByRole("button", {
-      name: "删除此资料",
+      name: "删除资料",
       exact: true,
     });
     await remove.waitFor();
@@ -707,6 +846,460 @@ test("search-style numeric pagination highlights the current page and shortens i
     );
     assert.deepEqual(f.errors, []);
   } finally {
+    await f.context.close();
+  }
+});
+
+async function deleteCard(f) {
+  await f.page
+    .getByRole("button", { name: "B-misleading-name.pdf", exact: true })
+    .waitFor();
+  await f.page.evaluate(() => window.__enable());
+  await f.page
+    .getByRole("button", { name: "B-misleading-name.pdf", exact: true })
+    .click();
+  const card = f.page.getByRole("dialog");
+  const remove = card.getByRole("button", { name: "删除资料", exact: true });
+  await remove.waitFor();
+  await f.page.waitForFunction(
+    () => !document.querySelector(".material-delete-trigger")?.disabled,
+  );
+  return { card, remove };
+}
+
+test("compact delete: one accurate confirmation, double clicks send one operation and cancel restores entry focus", async () => {
+  const f = await open("delete-once");
+  try {
+    const { page } = f;
+    const { card, remove } = await deleteCard(f);
+    let confirmations = 0;
+    page.on("dialog", async (dialog) => {
+      confirmations++;
+      assert.match(dialog.message(), /B-misleading-name.pdf/);
+      assert.match(dialog.message(), /隐藏 2 道关联练习题/);
+      assert.match(
+        dialog.message(),
+        /已保存的作答与评分历史、原件及其他上传者的有效引用仍保留/,
+      );
+      assert.match(dialog.message(), /30 天/);
+      await (confirmations === 1 ? dialog.dismiss() : dialog.accept());
+    });
+    const before = mutations.length;
+    await remove.click();
+    assert.equal(mutations.length, before);
+    assert.ok(await card.isVisible());
+    await page.keyboard.press("Escape");
+    await card.waitFor({ state: "detached" });
+    assert.equal(
+      await page
+        .getByRole("button", { name: "B-misleading-name.pdf", exact: true })
+        .evaluate((el) => el === document.activeElement),
+      true,
+    );
+    await page
+      .getByRole("button", { name: "B-misleading-name.pdf", exact: true })
+      .click();
+    await page.waitForFunction(
+      () => !document.querySelector(".material-delete-trigger")?.disabled,
+    );
+    await page.locator(".material-delete-trigger").evaluate((el) => {
+      el.click();
+      el.click();
+    });
+    await card.waitFor({ state: "detached" });
+    assert.equal(confirmations, 2, "one cancel plus one confirmed action");
+    assert.equal(mutations.length - before, 1);
+    await page.getByText("当前课程暂无已上传课件。", { exact: true }).waitFor();
+    await page.evaluate(() => window.__visible(false));
+    await page.getByText("其他页面", { exact: true }).waitFor();
+    await page.evaluate(() => window.__visible(true));
+    await page.getByText("当前课程暂无已上传课件。", { exact: true }).waitFor();
+    await page.evaluate((course) => window.__course(course), B);
+    await page
+      .getByRole("button", { name: "A-misleading-name.pdf", exact: true })
+      .waitFor();
+    await page.evaluate((course) => window.__course(course), A);
+    await page.getByText("当前课程暂无已上传课件。", { exact: true }).waitFor();
+    assert.deepEqual(f.errors, []);
+    assert.deepEqual(f.external, []);
+  } finally {
+    await f.context.close();
+  }
+});
+
+test("compact delete: unknown reply retains original operation, navigation cancel and exact retry", async () => {
+  const f = await open("delete-retry");
+  try {
+    const { page } = f;
+    const { card, remove } = await deleteCard(f);
+    page.once("dialog", (dialog) => dialog.accept());
+    await remove.click();
+    const retry = card.getByRole("button", {
+      name: "继续核对原材料操作",
+      exact: true,
+    });
+    await retry.waitFor();
+    assert.ok(await remove.isDisabled());
+    page.once("dialog", (dialog) => dialog.dismiss());
+    await page.keyboard.press("Escape");
+    assert.ok(await card.isVisible());
+    await retry.click();
+    await card.waitFor({ state: "detached" });
+    const inputs = withdrawInputs.filter(
+      (row) => row.scenario === "/delete-retry",
+    );
+    assert.equal(inputs.length, 2);
+    assert.deepEqual(inputs[0].input, inputs[1].input);
+    assert.deepEqual(f.errors, []);
+  } finally {
+    await f.context.close();
+  }
+});
+
+test("compact delete: conflict readback sends no replacement, fresh consent starts a new operation", async () => {
+  const f = await open("delete-conflict");
+  try {
+    const { page } = f;
+    const { card, remove } = await deleteCard(f);
+    let confirmations = 0;
+    page.on("dialog", (dialog) => {
+      confirmations++;
+      void dialog.accept();
+    });
+    await remove.click();
+    const reconcile = card.getByRole("button", {
+      name: "核对冲突材料最新状态",
+      exact: true,
+    });
+    await reconcile.waitFor();
+    assert.ok(await remove.isDisabled());
+    await reconcile.click();
+    await page.waitForFunction(
+      () => !document.querySelector(".material-delete-trigger")?.disabled,
+    );
+    assert.equal(
+      withdrawInputs.filter((row) => row.scenario === "/delete-conflict")
+        .length,
+      1,
+    );
+    await remove.click();
+    await card.waitFor({ state: "detached" });
+    const inputs = withdrawInputs.filter(
+      (row) => row.scenario === "/delete-conflict",
+    );
+    assert.equal(inputs.length, 2);
+    assert.notEqual(inputs[0].input.operationId, inputs[1].input.operationId);
+    assert.equal(confirmations, 2);
+    assert.deepEqual(f.errors, []);
+  } finally {
+    await f.context.close();
+  }
+});
+
+test("compact delete: unknown impact blocks deletion and supports read-only refresh", async () => {
+  const f = await open("delete-unknown");
+  try {
+    const { page } = f;
+    await page
+      .getByRole("button", { name: "B-misleading-name.pdf", exact: true })
+      .waitFor();
+    await page.evaluate(() => window.__enable());
+    await page
+      .getByRole("button", { name: "B-misleading-name.pdf", exact: true })
+      .click();
+    const card = page.getByRole("dialog");
+    const refresh = card.getByRole("button", {
+      name: "刷新本人材料状态",
+      exact: true,
+    });
+    await refresh.waitFor();
+    assert.ok(
+      await card
+        .getByRole("button", { name: "删除资料", exact: true })
+        .isDisabled(),
+    );
+    const before = mutations.length;
+    await refresh.click();
+    assert.equal(mutations.length, before);
+    assert.deepEqual(f.errors, []);
+  } finally {
+    await f.context.close();
+  }
+});
+
+test("inline material details use the same single confirmation and clear withdrawn preview", async () => {
+  const f = await open("delete-inline");
+  try {
+    const { page } = f;
+    await page
+      .getByRole("button", { name: "B-misleading-name.pdf", exact: true })
+      .waitFor();
+    await page.evaluate(() => window.__inline());
+    await page
+      .getByRole("button", { name: "B-misleading-name.pdf", exact: true })
+      .click();
+    const remove = page.getByRole("button", {
+      name: "删除此资料",
+      exact: true,
+    });
+    await remove.waitFor();
+    await page.waitForFunction(
+      () => !document.querySelector(".material-delete-trigger")?.disabled,
+    );
+    let confirmations = 0;
+    page.on("dialog", (dialog) => {
+      confirmations++;
+      assert.match(dialog.message(), /B-misleading-name.pdf/);
+      void dialog.accept();
+    });
+    await remove.click();
+    await page
+      .getByRole("region", { name: "当前本人课件", exact: true })
+      .waitFor({ state: "detached" });
+    assert.equal(confirmations, 1);
+    assert.equal(
+      withdrawInputs.filter((row) => row.scenario === "/delete-inline").length,
+      1,
+    );
+    assert.deepEqual(f.errors, []);
+  } finally {
+    await f.context.close();
+  }
+});
+
+test("processing entry includes retained draft warning in one confirmation and updates deleted state", async () => {
+  const f = await open("delete-processing");
+  try {
+    const { page } = f;
+    await page
+      .getByRole("button", { name: "管理与删除资料", exact: true })
+      .click();
+    const remove = page.getByRole("button", {
+      name: "删除此资料",
+      exact: true,
+    });
+    await remove.waitFor();
+    await page.waitForFunction(
+      () => !document.querySelector(".material-delete-trigger")?.disabled,
+    );
+    let confirmations = 0;
+    page.on("dialog", (dialog) => {
+      confirmations++;
+      assert.match(dialog.message(), /SYNTHETIC-processing.pdf/);
+      assert.match(dialog.message(), /未保存的上传草稿；草稿仍留在本页/);
+      void dialog.accept();
+    });
+    await remove.click();
+    await page
+      .getByRole("button", { name: "查看恢复选项", exact: true })
+      .waitFor();
+    assert.equal(confirmations, 1);
+    assert.equal(await page.evaluate(() => window.__change.action), "withdraw");
+    assert.deepEqual(f.errors, []);
+  } finally {
+    await f.context.close();
+  }
+});
+
+test("material card retains a newer history operation even when its protection text repeats", async () => {
+  const f = await open("delete-history-race");
+  try {
+    const { page } = f;
+    const card = page.getByRole("dialog");
+    await card
+      .getByRole("button", { name: "查看相关练习记录", exact: true })
+      .click();
+    await page.waitForFunction(
+      () => typeof window.reportHistoryProtection === "function",
+    );
+    await page.evaluate(() => window.reportHistoryProtection(true));
+    let confirmations = 0;
+    page.on("dialog", (dialog) => {
+      confirmations++;
+      void dialog.accept();
+    });
+    await page.waitForFunction(
+      () => !document.querySelector(".material-delete-trigger")?.disabled,
+    );
+    const posted = page.waitForRequest((request) =>
+      request.url().endsWith("/materials/withdraw"),
+    );
+    await card.getByRole("button", { name: "删除资料", exact: true }).click();
+    await posted;
+    await page.evaluate(() => {
+      window.reportHistoryProtection(false);
+      window.reportHistoryProtection(true);
+    });
+    await card
+      .getByRole("status")
+      .filter({ hasText: "确认后产生的练习操作仍留在当前窗口" })
+      .waitFor();
+    assert.equal(
+      await page.evaluate(() => document.body.dataset.closed),
+      undefined,
+    );
+    assert.equal(confirmations, 1);
+    assert.deepEqual(f.errors, []);
+  } finally {
+    await f.context.close();
+  }
+});
+
+for (const entry of ["card", "inline"])
+  test(`combined understanding ${entry}: delete cancel and 409 readback retain draft, hide source and restore`, async () => {
+    const f = await open("delete-understanding-" + entry);
+    try {
+      const { page } = f;
+      await page
+        .getByRole("button", { name: "B-misleading-name.pdf", exact: true })
+        .waitFor();
+      await page.evaluate(() => window.__enable());
+      if (entry === "inline") await page.evaluate(() => window.__inline());
+      await page
+        .getByRole("button", { name: "B-misleading-name.pdf", exact: true })
+        .click();
+      if (entry === "card")
+        await page
+          .getByRole("dialog")
+          .getByRole("button", { name: "帮我理解", exact: true })
+          .click();
+      else
+        await page
+          .getByRole("region", { name: "帮我理解当前资料", exact: true })
+          .getByRole("button", { name: "帮我理解", exact: true })
+          .click();
+      const understanding = page.getByRole("region", {
+        name: "帮我理解当前资料",
+        exact: true,
+      });
+      await understanding
+        .getByText("SYNTHETIC_UNDERSTANDING_SOURCE", { exact: true })
+        .waitFor();
+      const question = understanding.getByRole("textbox", {
+        name: "针对当前资料的问题",
+        exact: true,
+      });
+      await question.fill("SYNTHETIC_UNDERSTANDING_DRAFT");
+      const remove = page.getByRole("button", {
+        name: entry === "card" ? "删除资料" : "删除此资料",
+        exact: true,
+      });
+      let confirmations = 0;
+      page.on("dialog", async (dialog) => {
+        confirmations++;
+        assert.match(dialog.message(), /未保存/);
+        await (confirmations === 1 ? dialog.dismiss() : dialog.accept());
+      });
+      const before = mutations.length;
+      await remove.click();
+      assert.equal(mutations.length, before);
+      assert.equal(
+        await question.inputValue(),
+        "SYNTHETIC_UNDERSTANDING_DRAFT",
+      );
+      await remove.click();
+      await page
+        .getByRole("button", { name: "核对冲突材料最新状态", exact: true })
+        .click();
+      await page
+        .getByRole("button", { name: "恢复此资料", exact: true })
+        .waitFor();
+      await understanding.waitFor({ state: "hidden" });
+      assert.equal(
+        await page
+          .locator(
+            '.material-understanding textarea[aria-label="针对当前资料的问题"]',
+          )
+          .inputValue(),
+        "SYNTHETIC_UNDERSTANDING_DRAFT",
+      );
+      await page
+        .getByRole("button", { name: "恢复此资料", exact: true })
+        .click();
+      await understanding.waitFor({ state: "visible" });
+      assert.equal(
+        await question.inputValue(),
+        "SYNTHETIC_UNDERSTANDING_DRAFT",
+      );
+      assert.equal(confirmations, 2);
+      assert.deepEqual(f.errors, []);
+    } finally {
+      await f.context.close();
+    }
+  });
+
+test("combined inline delete consent does not discard an understanding draft changed while awaiting receipt", async () => {
+  const f = await open("delete-understanding-race");
+  let release;
+  const held = new Promise((resolve) => {
+    release = resolve;
+  });
+  try {
+    const { page } = f;
+    await page
+      .getByRole("button", { name: "B-misleading-name.pdf", exact: true })
+      .waitFor();
+    await page.evaluate(() => {
+      window.__enable();
+      window.__inline();
+    });
+    await page
+      .getByRole("button", { name: "B-misleading-name.pdf", exact: true })
+      .click();
+    const understanding = page.getByRole("region", {
+      name: "帮我理解当前资料",
+      exact: true,
+    });
+    await understanding
+      .getByRole("button", { name: "帮我理解", exact: true })
+      .click();
+    const question = understanding.getByRole("textbox", {
+      name: "针对当前资料的问题",
+      exact: true,
+    });
+    await question.fill("CONSENTED_DRAFT");
+    await page.route("**/api/local/v2/materials/withdraw", async (route) => {
+      const response = await route.fetch();
+      await held;
+      await route.fulfill({ response });
+    });
+    let confirmations = 0;
+    page.on("dialog", async (dialog) => {
+      confirmations++;
+      await (confirmations === 1 ? dialog.accept() : dialog.dismiss());
+    });
+    const posted = page.waitForRequest((request) =>
+      request.url().endsWith("/materials/withdraw"),
+    );
+    await page.getByRole("button", { name: "删除此资料", exact: true }).click();
+    await posted;
+    await question.fill("NEW_UNDERSTANDING_DRAFT_AFTER_CONSENT");
+    release();
+    await page
+      .getByRole("button", { name: "恢复此资料", exact: true })
+      .waitFor();
+    assert.equal(
+      confirmations,
+      2,
+      "only new post-consent content requires a fresh leave decision",
+    );
+    assert.equal(
+      await page
+        .locator(
+          '.material-understanding textarea[aria-label="针对当前资料的问题"]',
+        )
+        .inputValue(),
+      "NEW_UNDERSTANDING_DRAFT_AFTER_CONSENT",
+    );
+    await page.getByRole("button", { name: "恢复此资料", exact: true }).click();
+    await understanding.waitFor({ state: "visible" });
+    assert.equal(
+      await question.inputValue(),
+      "NEW_UNDERSTANDING_DRAFT_AFTER_CONSENT",
+    );
+    assert.deepEqual(f.errors, []);
+  } finally {
+    release();
     await f.context.close();
   }
 });

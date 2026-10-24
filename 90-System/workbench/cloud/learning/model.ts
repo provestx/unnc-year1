@@ -55,6 +55,9 @@ export const modelPayload = (r: LearningModelRequest) => ({
   attemptId: r.attemptId,
   source: structuredClone(r.source),
   ...(r.guided ? { guided: structuredClone(r.guided) } : {}),
+  ...(r.understanding
+    ? { understanding: structuredClone(r.understanding) }
+    : {}),
   answers: r.answers.map((a) => ({
     answerId: a.answerId,
     questionId: a.questionId,

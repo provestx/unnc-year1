@@ -20,11 +20,16 @@ import {
   GRADING_REPORT_CACHE_KEY,
   gradingReport,
   rememberGradingReport,
-  reportedAnswer,
+  reportOverview,
+  reportAnswer,
   cachedGradingReport,
   type GradingReportCache,
 } from "../../lib/learning/report";
-import { usableGuidedPrompt, type Answer } from "../../lib/learning/domain";
+import {
+  usableGuidedPrompt,
+  type Answer,
+  type FollowupCandidate,
+} from "../../lib/learning/domain";
 import type { FollowupBasis } from "../../lib/learning/followup-context";
 import "./grading-report.css";
 import { reportProgress } from "../../lib/learning/report-progress";
@@ -170,6 +175,7 @@ export function GradingReportPage({
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  const [overviewQuestion, setOverviewQuestion] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
@@ -274,10 +280,81 @@ export function GradingReportPage({
     setReports,
     setLoaded,
   ]);
+  const [followupRead, setFollowupRead] = useState<{
+    revision: string;
+    state: "ready" | "failed";
+    candidates: FollowupCandidate[];
+  } | null>(null);
+  const [followupRetry, setFollowupRetry] = useState(0);
+  const reportRevision = report?.revision;
+  const followupAvailable = Boolean(onFollowup);
+  useEffect(() => {
+    if (!eligible || state !== "ready" || !reportRevision || !followupAvailable)
+      return;
+    const controller = new AbortController();
+    void createLearningClient({
+      accountId,
+      csrfToken,
+      signal: controller.signal,
+    })
+      .followups()
+      .then(
+        (candidates) => {
+          if (!controller.signal.aborted)
+            setFollowupRead({
+              revision: reportRevision,
+              state: "ready",
+              candidates,
+            });
+        },
+        () => {
+          if (!controller.signal.aborted)
+            setFollowupRead({
+              revision: reportRevision,
+              state: "failed",
+              candidates: [],
+            });
+        },
+      );
+    return () => controller.abort();
+  }, [
+    eligible,
+    accountId,
+    csrfToken,
+    state,
+    reportRevision,
+    followupAvailable,
+    followupRetry,
+  ]);
   const progress = reportProgress(report, operationId, state === "ready");
   const processing =
     report?.jobState &&
     ["queued", "running", "validated"].includes(report.jobState);
+  const overview = report && reportOverview(report, operationId);
+  const followup =
+    report &&
+    overview &&
+    state === "ready" &&
+    report.mode !== "drill" &&
+    report.mode !== "understanding" &&
+    report.state === "active" &&
+    !report.readOnly &&
+    !processing &&
+    (!operationId || report.jobOperationId === operationId)
+      ? overview.rows.find(
+          ({ question, answer }) =>
+            answer?.grade &&
+            answer.grade.verdict !== "correct" &&
+            usableGuidedPrompt(answer.grade.nextPrompt, question.prompt) &&
+            followupRead?.revision === report.revision &&
+            followupRead.state === "ready" &&
+            followupRead.candidates.some(
+              (candidate) =>
+                candidate.basis.sessionId === report.sessionId &&
+                candidate.basis.answerId === answer.answerId,
+            ),
+        )
+      : undefined;
   return (
     <section
       className="grading-report-page"
@@ -363,13 +440,96 @@ export function GradingReportPage({
             <>
               <p className="report-meta">
                 共 {report.questions.length} 题 ·{" "}
-                {report.mode === "drill" ? "精细追问" : "回忆练习"} ·{" "}
+                {report.mode === "understanding"
+                  ? "帮我理解（有讲解辅助）"
+                  : report.mode === "drill"
+                    ? "精细追问"
+                    : "回忆练习"}{" "}
+                ·{" "}
                 {new Date(report.updatedAt).toLocaleString("zh-CN", {
                   timeZone: "Asia/Shanghai",
                   hour12: false,
                 })}{" "}
                 北京时间{report.state === "archived" ? " · 已归档" : ""}
               </p>
+              {overview && (
+                <section className="report-overview" aria-label="本轮反馈概览">
+                  <h3>
+                    本轮已批改 {overview.graded} 题 · 待确认 {overview.pending}{" "}
+                    题
+                  </h3>
+                  <p>
+                    以下是当前已返回并保存的结果
+                    {state !== "ready" ? "，最新状态尚未核对" : ""}
+                    {overview.pending > 0
+                      ? "；待确认题目的反馈尚不完整。"
+                      : "。"}
+                  </p>
+                  {overview.gaps.length ? (
+                    <ul>
+                      {overview.gaps.map((gap, i) => (
+                        <li key={i}>
+                          <a
+                            href={`#report-question-${gap.index}`}
+                            onClick={() => setOverviewQuestion(gap.questionId)}
+                          >
+                            第 {gap.index + 1} 题：
+                            <StudyText>{gap.point}</StudyText> · 查看原答和反馈
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p>当前已保存的结构化反馈中没有可列出的缺漏。</p>
+                  )}
+                  {overview.missingUnknown > 0 && (
+                    <p>
+                      {overview.missingUnknown}{" "}
+                      题尚无独立的缺漏字段或反馈；缺失不代表没有缺漏。
+                    </p>
+                  )}
+                  {followup && onFollowup ? (
+                    <>
+                      <p>
+                        下一步：按报告顺序，从第 {followup.index + 1}{" "}
+                        题开始补练。这是首道已有可用追问且需要修正的题。
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onFollowup({
+                            sessionId: report.sessionId,
+                            answerId: followup.answer!.answerId,
+                          })
+                        }
+                      >
+                        从第 {followup.index + 1} 题开始补练
+                      </button>
+                    </>
+                  ) : (
+                    <p>
+                      {followupAvailable &&
+                      (followupRead?.revision !== report.revision ||
+                        followupRead.state !== "ready")
+                        ? "补练资格尚未确认，可先回看资料，或重新读取报告核对。"
+                        : "当前没有已确认可进入的追问，可先回看本轮资料，再核对原答和反馈。"}
+                    </p>
+                  )}
+                  {followupAvailable &&
+                    followupRead?.revision === report.revision &&
+                    followupRead.state === "failed" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFollowupRead(null);
+                          setFollowupRetry((value) => value + 1);
+                        }}
+                      >
+                        重新核对补练资格
+                      </button>
+                    )}
+                </section>
+              )}
               {state === "ready" && report.materialVersionId && onMaterial && (
                 <nav aria-label="报告后的下一步">
                   <p>
@@ -403,21 +563,18 @@ export function GradingReportPage({
                 <p role="status">这份记录中没有可展示的题目。</p>
               )}
               {report.questions.map((question, index) => {
-                const selectedAnswer = answerId
-                  ? question.answers.find((a) => a.answerId === answerId)
-                  : undefined;
-                const target =
-                  operationId && report.jobOperationId === operationId
-                    ? question.answers.findLast((a) =>
-                        report.jobAnswerIds?.includes(a.answerId),
-                      )
+                const selectedAnswer =
+                  answerId && overviewQuestion !== question.questionId
+                    ? question.answers.find((a) => a.answerId === answerId)
                     : undefined;
-                const latest = question.answers.at(-1);
-                const answer =
-                  selectedAnswer ??
-                  (operationId && report.jobOperationId !== operationId
-                    ? latest && { ...latest, grade: null }
-                    : (target ?? reportedAnswer(question)));
+                const answer = reportAnswer(
+                  report,
+                  question,
+                  operationId,
+                  overviewQuestion === question.questionId
+                    ? undefined
+                    : answerId,
+                );
                 const earlier = question.answers.filter(
                   (item) => item !== answer && item.grade,
                 );
@@ -428,6 +585,8 @@ export function GradingReportPage({
                   <article
                     key={question.questionId}
                     className="report-question"
+                    id={`report-question-${index}`}
+                    tabIndex={-1}
                     ref={(element) => {
                       if (element && selectedAnswer)
                         element.scrollIntoView({ block: "start" });
@@ -461,6 +620,7 @@ export function GradingReportPage({
                     <GradingAnswerFeedback answer={answer} />
                     {onFollowup &&
                       report.mode !== "drill" &&
+                      report.mode !== "understanding" &&
                       report.state === "active" &&
                       !report.readOnly &&
                       !processing &&

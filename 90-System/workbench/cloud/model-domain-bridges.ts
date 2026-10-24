@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { understandingContextSchema } from "../lib/learning/understanding";
 import {
   uuid,
   sha256,
@@ -192,6 +193,7 @@ const learningSchema = z
     requestHash: sha256,
     source: sourceSchema,
     guided: guidedSchema.optional(),
+    understanding: understandingContextSchema.optional(),
     answers: z
       .array(
         z
@@ -535,6 +537,7 @@ function bridge(
           "source",
           "answers",
           "guided",
+          "understanding",
         ]);
         account(raw.actor, "own:learning:grade");
         if (!authorizeExecution || signal?.aborted)

@@ -1,3 +1,4 @@
+import { understandingContextSchema } from "./understanding";
 import { storedRecallModeSchema } from "./legacy-mode";
 import { z } from "zod";
 import { learningHistoryStatuses } from "./history-status";
@@ -53,8 +54,11 @@ const sessionSchema = z
         qualificationRevision: uuid.optional(),
       })
       .strict(),
-    mode: storedRecallModeSchema.optional(),
+    mode: z
+      .union([storedRecallModeSchema, z.literal("understanding")])
+      .optional(),
     guided: guidedSchema.optional(),
+    understanding: understandingContextSchema.optional(),
     answers: z
       .array(
         z
@@ -117,7 +121,9 @@ const historyEntry = z
     state: z.enum(["active", "archived"]),
     createdAt: timestamp,
     updatedAt: timestamp,
-    mode: storedRecallModeSchema.optional(),
+    mode: z
+      .union([storedRecallModeSchema, z.literal("understanding")])
+      .optional(),
     summary: z
       .object({
         materialVersionId: uuid,
@@ -258,6 +264,9 @@ export function validatedLearningSession(
   if (
     session.ownerId !== accountId ||
     session.sessionId !== expectedSessionId ||
+    (session.mode === "understanding") !== !!session.understanding ||
+    (session.understanding &&
+      (session.source.questions.length !== 1 || session.guided)) ||
     (session.mode === "drill") !== !!session.guided ||
     (session.guided &&
       (session.source.questions.length !== 1 ||
@@ -334,6 +343,7 @@ export function createLearningClient(options: {
     responseLimit = LEARNING_DEFAULT_RESPONSE_MAX_BYTES,
     includeSession = false,
     backgroundGrade = false,
+    understandingHistory = false,
   ): Promise<unknown> => {
     if (options.signal.aborted) throw new LearningClientError("ABORTED");
     // Material initial-question reads do not carry quota and must not suppress
@@ -344,7 +354,13 @@ export function createLearningClient(options: {
       cache: "no-store",
       signal: options.signal,
       ...(path === "learning/history"
-        ? { headers: { "X-Learning-History": "summary" } }
+        ? {
+            headers: {
+              "X-Learning-History": understandingHistory
+                ? "understanding-summary"
+                : "summary",
+            },
+          }
         : {}),
       ...(body === undefined
         ? {}
@@ -460,11 +476,20 @@ export function createLearningClient(options: {
         throw invalid();
       return parsed.data;
     },
-    async history(): Promise<LearningHistory> {
+    async history(understanding = false): Promise<LearningHistory> {
       const parsed = z
         .object({ ...envelope, history: z.array(historyEntry).max(100) })
         .strict()
-        .safeParse(await request("learning/history"));
+        .safeParse(
+          await request(
+            "learning/history",
+            undefined,
+            LEARNING_DEFAULT_RESPONSE_MAX_BYTES,
+            false,
+            false,
+            understanding,
+          ),
+        );
       if (
         !parsed.success ||
         new Set(parsed.data.history.map((s) => s.sessionId)).size !==

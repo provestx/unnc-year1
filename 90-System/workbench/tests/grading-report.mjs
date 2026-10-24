@@ -276,3 +276,38 @@ test("report progress binds the submitted operation, distinguishes failures from
     "unconfirmed",
   );
 });
+
+test("overview counts the current job, never a different operation or older graded answer", async () => {
+  const { reportOverview } = await import(
+    pathToFileURL(path.join(temp, "report.mjs"))
+  );
+  const old = {
+    answerId: op(),
+    questionId: "Q1",
+    grade: { report: { missingPoints: ["OLD_GAP"] } },
+  };
+  const current = { answerId: op(), questionId: "Q1", grade: null };
+  const graded = {
+    answerId: op(),
+    questionId: "Q2",
+    grade: { report: { missingPoints: ["A", "B", "C", "D"] } },
+  };
+  const operationId = op();
+  const report = {
+    jobOperationId: operationId,
+    jobAnswerIds: [current.answerId, graded.answerId],
+    questions: [
+      { questionId: "Q1", answers: [old, current] },
+      { questionId: "Q2", answers: [graded] },
+    ],
+  };
+  const overview = reportOverview(report, operationId);
+  assert.equal(overview.graded, 1);
+  assert.equal(overview.pending, 1);
+  assert.equal(overview.missingUnknown, 1);
+  assert.deepEqual(
+    overview.gaps.map((gap) => gap.point),
+    ["A", "B", "C"],
+  );
+  assert.equal(reportOverview(report, op()).graded, 0);
+});

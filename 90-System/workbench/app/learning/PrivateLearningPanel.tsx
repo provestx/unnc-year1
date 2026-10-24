@@ -183,6 +183,7 @@ function BoundPrivateLearningPanel({
   const [initialRetry, setInitialRetry] = useState(0);
   const [initial, setInitial] = useState<InitialQuestionSet | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
+  const customQuestions = useRef<HTMLDivElement>(null);
   const [session, setSession] = useState<LearningSession | null>(null);
   const [focused, setFocused] = useState(false);
   const [historyFeedbackSessionId, setHistoryFeedbackSessionId] = useState<
@@ -306,7 +307,7 @@ function BoundPrivateLearningPanel({
               previous === "当前课件的验证初始题尚不可用。" ? "" : previous,
             );
           setSelected(
-            value?.questions.slice(0, 20).map((q) => q.questionId) ?? [],
+            value?.questions.slice(0, 3).map((q) => q.questionId) ?? [],
           );
         }
       })
@@ -658,6 +659,10 @@ function BoundPrivateLearningPanel({
     try {
       const value = await scope.client.session(sessionId);
       if (scope.controller.signal.aborted) return;
+      if (value.mode === "understanding") {
+        setError("这份记录属于理解辅助，请从对应资料的“帮我理解”入口继续。");
+        return;
+      }
       if (!fromCard && presentation !== "history" && value.mode === "drill") {
         setError("这份记录属于精细追问，请从精细追问入口继续。");
         return;
@@ -920,7 +925,7 @@ function BoundPrivateLearningPanel({
       {withdrawnMaterialVersionId &&
         withdrawnMaterialVersionId === materialVersionId && (
           <p role="status">
-            资料已移入回收站，关联题目暂时隐藏。作答草稿仍留在本页，恢复资料后可继续。
+            资料当前不可用，关联题目暂时隐藏。作答草稿仍留在本页，请核对资料状态，恢复可用后可继续。
           </p>
         )}
       {!historyOnly && initial && (
@@ -929,27 +934,65 @@ function BoundPrivateLearningPanel({
           disabled={locked}
           className="learning-question-picker"
         >
-          <legend>选择此课件的验证初始题（最多 20 题）</legend>
-          {initial.questions.map((q, index) => (
-            <label key={q.questionId} style={{ display: "block" }}>
-              <input
-                type="checkbox"
-                checked={selected.includes(q.questionId)}
-                disabled={
-                  locked ||
-                  (!selected.includes(q.questionId) && selected.length >= 20)
-                }
-                onChange={(event) =>
-                  setSelected((ids) =>
-                    event.target.checked
-                      ? [...ids, q.questionId]
-                      : ids.filter((id) => id !== q.questionId),
+          <legend>回忆练习 · 选择题目（最多 20 题）</legend>
+          <div className="learning-round-options" aria-label="练习长度">
+            {[
+              { label: "快速 3 题", count: 3 },
+              { label: "标准 5 题", count: 5 },
+              { label: "长练习（最多 20 题）", count: 20 },
+            ].map(({ label, count }) => (
+              <button
+                key={count}
+                type="button"
+                onClick={() =>
+                  setSelected(
+                    initial.questions.slice(0, count).map((q) => q.questionId),
                   )
                 }
-              />
-              第 {index + 1} 题：<StudyText>{q.prompt}</StudyText>
-            </label>
-          ))}
+              >
+                {label}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => {
+                setSelected([]);
+                customQuestions.current?.focus();
+              }}
+            >
+              自选题目
+            </button>
+          </div>
+          <p role="status">
+            本轮实际 {selected.length} 题 · 此资料可用{" "}
+            {initial.questions.length}{" "}
+            题。按现有题目顺序选取，可在开始前勾选调整；题数不足时只使用可用题目。
+          </p>
+          <p>
+            开始会建立新练习；原有长练习和已保存进度仍可从练习记录续答。所有题目保存完成后才能批改。
+          </p>
+          <div ref={customQuestions} tabIndex={-1}>
+            {initial.questions.map((q, index) => (
+              <label key={q.questionId} style={{ display: "block" }}>
+                <input
+                  type="checkbox"
+                  checked={selected.includes(q.questionId)}
+                  disabled={
+                    locked ||
+                    (!selected.includes(q.questionId) && selected.length >= 20)
+                  }
+                  onChange={(event) =>
+                    setSelected((ids) =>
+                      event.target.checked
+                        ? [...ids, q.questionId]
+                        : ids.filter((id) => id !== q.questionId),
+                    )
+                  }
+                />
+                第 {index + 1} 题：<StudyText>{q.prompt}</StudyText>
+              </label>
+            ))}
+          </div>
           <button
             type="button"
             disabled={locked || selected.length === 0}
@@ -1055,7 +1098,10 @@ function BoundPrivateLearningPanel({
               return;
             setHistoryCard(null);
             if (onContinue)
-              onContinue(session.sessionId, session.mode || "recall");
+              onContinue(
+                session.sessionId,
+                session.mode === "drill" ? "drill" : "recall",
+              );
             else {
               setFocused(true);
               onSessionOpen?.(session.sessionId);
@@ -1318,7 +1364,10 @@ function BoundPrivateLearningPanel({
                   type="button"
                   disabled={locked || session.readOnly}
                   onClick={() =>
-                    onContinue(session.sessionId, session.mode || "recall")
+                    onContinue(
+                      session.sessionId,
+                      session.mode === "drill" ? "drill" : "recall",
+                    )
                   }
                 >
                   去练习页继续
