@@ -551,6 +551,7 @@ export function selectRelatedRegression({ cwd = process.cwd(), base, head }) {
     appPrefix: prefix,
     changedPaths,
     selectedFiles,
+    requiresBuild: selectedFiles.includes("tests/processing-shell-http.mjs"),
     unavailableDomainSuites: [...unavailableDomainSuites].sort(),
     reasons: Object.fromEntries([...selected].sort()),
     reason: selectedFiles.length ? "related-node-tests" : "type-format-only",
@@ -573,6 +574,7 @@ export function runRelatedRegression({
   console.log("RELATED_REGRESSION_SELECTION " + JSON.stringify(report));
   let status = 0;
   report.commands = [];
+  report.prerequisites = [];
   report.completedFiles = [];
   report.signal = null;
   report.spawnError = null;
@@ -583,7 +585,38 @@ export function runRelatedRegression({
     // Keep every selected file, bounded children and a bounded overall run;
     // never describe an interrupted or unattempted tail as passing.
     const deadline = now() + 510000;
-    for (let offset = 0; offset < report.selectedFiles.length; offset += 20) {
+    if (report.requiresBuild) {
+      const args = ["scripts/run-framework.mjs", "build"];
+      const timeout = Math.min(300000, deadline - now());
+      const result =
+        timeout > 0
+          ? execute(process.execPath, args, {
+              cwd,
+              env: { ...childEnv, CLOUDFLARE_DEPLOY: "1" },
+              stdio: "inherit",
+              timeout,
+            })
+          : { status: null, error: { code: "ETIMEDOUT" } };
+      status =
+        result.error || result.signal || result.status === null
+          ? 1
+          : result.status;
+      report.signal = result.signal ?? null;
+      report.spawnError = result.error?.code ?? null;
+      report.prerequisites.push({
+        kind: "cloud-build",
+        args,
+        timeoutMs: Math.max(0, timeout),
+        exitCode: status,
+        signal: report.signal,
+        spawnError: report.spawnError,
+      });
+    }
+    for (
+      let offset = 0;
+      status === 0 && offset < report.selectedFiles.length;
+      offset += 20
+    ) {
       const remaining = deadline - now();
       if (remaining <= 0) {
         status = 1;

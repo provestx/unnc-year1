@@ -552,6 +552,59 @@ test("batch failure or overall deadline cannot confirm the remaining selected ta
   assert.equal(report.spawnError, "ETIMEDOUT");
 });
 
+for (const buildFailure of [false, true]) {
+  test(`compiled-Worker HTTP suite builds once before related tests; build failure=${buildFailure}`, (t) => {
+    const f = fixture(t);
+    f.write(
+      "tests/processing-shell-http.mjs",
+      'import "../lib/concept.mjs";\n',
+    );
+    const base = f.commit();
+    f.write("lib/concept.mjs", "export const value=4;\n");
+    const head = f.commit();
+    const lines = [];
+    t.mock.method(console, "log", (line) => lines.push(line));
+    const calls = [];
+    const status = runRelatedRegression({
+      cwd: f.cwd,
+      env: {
+        RELATED_BASE_SHA: base,
+        RELATED_HEAD_SHA: head,
+        NODE_TEST_CONTEXT: "child-v8",
+      },
+      execute(exe, args, options) {
+        calls.push(args);
+        assert.equal(exe, process.execPath);
+        assert.equal(options.env.NODE_TEST_CONTEXT, undefined);
+        if (calls.length === 1) {
+          assert.deepEqual(args, ["scripts/run-framework.mjs", "build"]);
+          assert.equal(options.env.CLOUDFLARE_DEPLOY, "1");
+          assert.ok(options.timeout > 0 && options.timeout <= 300000);
+          return { status: buildFailure ? 17 : 0 };
+        }
+        assert.equal(args[0], "--test");
+        assert.ok(args.includes("tests/processing-shell-http.mjs"));
+        return { status: 0 };
+      },
+    });
+    const report = JSON.parse(
+      lines.at(-1).slice("RELATED_REGRESSION_RESULT ".length),
+    );
+    assert.equal(status, buildFailure ? 1 : 0);
+    assert.equal(calls.length, buildFailure ? 1 : 2);
+    assert.equal(report.prerequisites.length, 1);
+    assert.equal(report.prerequisites[0].exitCode, buildFailure ? 17 : 0);
+    assert.deepEqual(
+      report.completedFiles,
+      buildFailure ? [] : report.selectedFiles,
+    );
+    assert.deepEqual(
+      report.uncompletedFiles,
+      buildFailure ? report.selectedFiles : [],
+    );
+  });
+}
+
 function retirementFixture(t) {
   const f = fixture(t);
   for (const file of [
