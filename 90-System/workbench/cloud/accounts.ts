@@ -91,6 +91,8 @@ export type AccountEnv = {
   PREVIEW_PASSWORD_HASH?: string;
   SESSION_SECRET?: string;
   STAGE2_ACCESS_ENABLED?: string;
+  // Default closed. Installing the proposed schema/grants is a separate action.
+  LEARNING_ERASURE_ENABLED?: string;
 };
 export type Identity = {
   id: string;

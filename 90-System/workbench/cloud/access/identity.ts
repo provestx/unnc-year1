@@ -45,6 +45,8 @@ export { AccessError } from "./grants";
 export type { AccountPrincipal } from "./grants";
 
 export type AccessIdentityPort = IdentityPort & {
+  // Permanent erasure must not inherit a durable background grade consent.
+  browserSessionHash(principal: TrustedPrincipal): Promise<string>;
   revalidateLegacyOwner(
     principal: TrustedPrincipal,
   ): Promise<LegacyOwnerPrincipal>;
@@ -210,6 +212,19 @@ export function createIdentityPort(
     return principal;
   };
   const port: AccessIdentityPort = {
+    async browserSessionHash(principal) {
+      const context = contexts.get(principal);
+      if (
+        !context ||
+        principal.kind !== "account" ||
+        context.identity.role !== "user" ||
+        context.identity.legacy ||
+        !/^v2\.[a-f0-9]{64}$/.test(context.identity.token)
+      )
+        throw new AccessError("FORBIDDEN");
+      await port.revalidate(principal);
+      return tokenHash(context.identity.token);
+    },
     async revalidateLegacyOwner(principal) {
       const context = contexts.get(principal);
       if (

@@ -107,6 +107,33 @@ test("changed source and fixtures select transitive Node consumers and literal p
   );
 });
 
+test("erasure code and native identity/router seams retain the focused security regression", (t) => {
+  const f = fixture(t);
+  f.write(
+    "tests/learning-erasure.mjs",
+    "// Isolated erasure regression sentinel.\n",
+  );
+  const base = f.commit();
+  for (const name of [
+    "cloud/learning/erasure.ts",
+    "cloud/learning/erasure-schema.ts",
+    "cloud/access/identity.ts",
+    "cloud/stage2-access-assembly.ts",
+    "cloud/stage2-router.ts",
+  ]) {
+    f.write(name, "export const syntheticChange = true;\n");
+    const head = f.commit();
+    assert.ok(
+      selectRelatedRegression({
+        cwd: f.cwd,
+        base,
+        head,
+      }).selectedFiles.includes("tests/learning-erasure.mjs"),
+      name,
+    );
+  }
+});
+
 test("changed tests execute and propagate real failure despite inherited Node test context", (t) => {
   const f = fixture(t);
   f.write(

@@ -38,6 +38,7 @@ import type {
 } from "../lib/stage2-contracts";
 import type { Data } from "../lib/workbench-types";
 import type { PrivateLearningService } from "./learning/service";
+import { createLearningErasure } from "./learning/erasure";
 import type { PersonalOriginal, OwnedMaterial } from "../lib/materials/display";
 
 // Integrator-owned assembly of actual A ports. Not registered in production.
@@ -223,6 +224,10 @@ export function createStage2AccessAssembly(
     courses,
     createCourse: options.createCourse ?? modules?.createCourse,
     learning: options.learning ?? modules?.learning,
+    learningErasure:
+      env.LEARNING_ERASURE_ENABLED === "true"
+        ? createLearningErasure(env.DB, identity)
+        : undefined,
     learningBackground: modules?.learningBackground,
     materialLibrary: options.materialLibrary ?? modules?.materialLibrary,
     materialPreview: options.materialPreview ?? modules?.materialPreview,

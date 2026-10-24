@@ -93,6 +93,7 @@ export type CloudEnv = GraderEnv & {
   SESSION_SECRET?: string;
   ROUTINE_FIRE?: RoutineFireNamespace;
   STAGE2_ACCESS_ENABLED?: string;
+  LEARNING_ERASURE_ENABLED?: string;
   STAGE2_MAINTENANCE_ENABLED?: string;
 };
 // 账号身份只来自服务端签名会话：admin 可上云保存、批改、入账；preview 只读 admin 当前状态，所有操作留在浏览器内存（AGENTS.md 工具与资料分工第 10 条）。

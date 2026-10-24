@@ -6,6 +6,7 @@ import { IntakeError, uploadResourceErrorHeaders } from "../lib/intake/errors";
 import { DailyUsageError } from "./intake/daily-usage";
 import { AccessError } from "./access/grants";
 import type { PrivateLearningService } from "./learning/service";
+import { erasureReceiptInput, type LearningErasure } from "./learning/erasure";
 import {
   personalOriginalSchema,
   ownedMaterialSchema,
@@ -83,6 +84,7 @@ export type Stage2Adapters = {
     saveOptions?: { replayOnly?: boolean },
   ) => Promise<unknown>;
   learning?: PrivateLearningService;
+  learningErasure?: LearningErasure;
   learningBackground?: boolean;
   materialLibrary?: (
     principal: TrustedPrincipal,
@@ -321,7 +323,9 @@ async function readUpload(request: Request) {
   };
 }
 function adapterAvailable(route: RouteSpec, adapters: Stage2Adapters) {
-  if (route.path.endsWith("/admin/body-target"))
+  if (route.path.startsWith("/api/local/v2/learning-erasure/"))
+    requireAdapter(adapters.learningErasure);
+  else if (route.path.endsWith("/admin/body-target"))
     requireAdapter(adapters.lookupBodyTarget);
   else if (route.path.endsWith("/admin/body-resources"))
     requireAdapter(adapters.listBodyResources);
@@ -359,6 +363,24 @@ async function dispatch(
   requestId: string,
 ) {
   const path = url.pathname;
+  if (path.startsWith("/api/local/v2/learning-erasure/")) {
+    const erasure = requireAdapter(adapters.learningErasure);
+    if (path.endsWith("/accounts")) {
+      query(url, z.object({}).strict());
+      return json(await erasure.accounts(principal));
+    }
+    if (path.endsWith("/receipt"))
+      return json(
+        await erasure.receipt(principal, query(url, erasureReceiptInput)),
+      );
+    query(url, z.object({}).strict());
+    const input = await readJson(request);
+    return json(
+      path.endsWith("/preview")
+        ? await erasure.preview(principal, input)
+        : await erasure.execute(principal, input),
+    );
+  }
   if (path.startsWith("/api/local/v2/learning/")) {
     const learning = requireAdapter(adapters.learning);
     const learningJson = async (value: object) =>

@@ -10,6 +10,12 @@ const sha = /^[a-f0-9]{40}$/;
 const suite = /^tests\/(?:[^/]+|preflight\/[^/]+)\.mjs$/;
 const code = /\.(?:[cm]?[jt]sx?|json|sql|css|yml)$/;
 const domains = [
+  // Permanent-erasure guards must keep their focused security suite even when
+  // a shared authentication/router seam uses bounded domain selection.
+  [
+    /^(?:cloud\/learning\/erasure(?:-schema)?\.ts|cloud\/(?:stage2-router|stage2-access-assembly|access\/identity)\.ts)$/,
+    ["learning-erasure"],
+  ],
   // Route allowlists are imported by every account/server fixture. Exercise
   // the route contract, native account guard and retained static consumers;
   // global fixture assembly is not evidence of an affected feature domain.
