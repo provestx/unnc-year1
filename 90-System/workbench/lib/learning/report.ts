@@ -163,3 +163,51 @@ export function reportedAnswer(question: GradingReport["questions"][number]) {
     question.answers.at(-1)
   );
 }
+
+// Keep the summary and each question bound to the same saved submission.
+export function reportAnswer(
+  report: GradingReport,
+  question: GradingReport["questions"][number],
+  operationId?: string,
+  answerId?: string,
+) {
+  const selected =
+    answerId && question.answers.find((a) => a.answerId === answerId);
+  if (selected) return selected;
+  const latest = question.answers.at(-1);
+  if (operationId && report.jobOperationId !== operationId)
+    return latest && { ...latest, grade: null };
+  if (report.jobAnswerIds?.length) {
+    const target = question.answers.findLast((a) =>
+      report.jobAnswerIds!.includes(a.answerId),
+    );
+    return target ?? (latest && { ...latest, grade: null });
+  }
+  return reportedAnswer(question);
+}
+
+export function reportOverview(report: GradingReport, operationId?: string) {
+  const rows = report.questions.map((question, index) => ({
+    question,
+    index,
+    answer: reportAnswer(report, question, operationId),
+  }));
+  const graded = rows.filter(({ answer }) => answer?.grade).length;
+  return {
+    rows,
+    graded,
+    pending: rows.length - graded,
+    missingUnknown: rows.filter(
+      ({ answer }) => !answer?.grade?.report?.missingPoints,
+    ).length,
+    gaps: rows
+      .flatMap(({ question, index, answer }) =>
+        (answer?.grade?.report?.missingPoints ?? []).map((point) => ({
+          questionId: question.questionId,
+          index,
+          point,
+        })),
+      )
+      .slice(0, 3),
+  };
+}

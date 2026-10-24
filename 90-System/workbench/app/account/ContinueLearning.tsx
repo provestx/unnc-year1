@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import {
   canUsePrivateLearning,
   createLearningClient,
+  type LearningHistory,
 } from "@/lib/learning/client";
 import { learningContinuation } from "@/lib/learning/continuation";
 import type { LearningSession } from "@/lib/learning/domain";
@@ -29,6 +30,8 @@ export function ContinueLearning({
     session: LearningSession;
     title: string;
   } | null>(null);
+  const [choices, setChoices] = useState<LearningHistory>([]);
+  const [chosen, setChosen] = useState("");
   const [state, setState] = useState("loading");
   const [retry, setRetry] = useState(0);
   useEffect(() => {
@@ -47,10 +50,25 @@ export function ContinueLearning({
       });
       try {
         const history = await client.history();
-        const latest = history
+        const active = history
           .filter((entry) => entry.state === "active")
-          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+          .sort((a, b) => {
+            const incomplete = (entry: LearningHistory[number]) =>
+              entry.summary &&
+              !entry.summary.readOnly &&
+              entry.summary.sourceAvailable &&
+              entry.summary.answeredQuestions < entry.summary.totalQuestions
+                ? 1
+                : 0;
+            return (
+              incomplete(b) - incomplete(a) ||
+              b.updatedAt.localeCompare(a.updatedAt)
+            );
+          });
+        const latest =
+          active.find((entry) => entry.sessionId === chosen) ?? active[0];
         if (controller.signal.aborted) return;
+        setChoices(active);
         if (!latest) {
           setState("empty");
           return;
@@ -76,14 +94,37 @@ export function ContinueLearning({
       }
     })();
     return () => controller.abort();
-  }, [principal, csrfToken, retry]);
+  }, [principal, csrfToken, retry, chosen]);
   const continuation = result && learningContinuation(result.session);
+  const effectiveChosen = choices.some((entry) => entry.sessionId === chosen)
+    ? chosen
+    : "";
   return (
     <div
       className="today-continuation"
       aria-label="最近保存的学习"
       aria-busy={state === "loading"}
     >
+      {choices.length > 0 && (
+        <label className="today-learning-choice">
+          改选本次学习
+          <select
+            aria-label="改选本次学习"
+            value={effectiveChosen || choices[0]?.sessionId || ""}
+            onChange={(event) => setChosen(event.target.value)}
+          >
+            {choices.map((entry) => (
+              <option key={entry.sessionId} value={entry.sessionId}>
+                {entry.summary?.materialTitle || "资料暂不可用"} ·{" "}
+                {entry.updatedAt.slice(0, 10)} ·{" "}
+                {state === "ready" && entry.summary
+                  ? `上次保存剩余 ${entry.summary.totalQuestions - entry.summary.answeredQuestions} 题`
+                  : "进度待核对"}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {state === "ready" && result && continuation ? (
         <>
           <h3>
@@ -94,6 +135,25 @@ export function ContinueLearning({
           <p>
             {result.session.mode === "drill" ? "精细追问" : "回忆练习"} ·{" "}
             {continuation.label} · {continuation.detail}
+          </p>
+          <p>
+            剩余{" "}
+            {result.session.source.questions.length -
+              result.session.source.questions.filter((q) =>
+                result.session.answers
+                  .findLast((a) => a.questionId === q.questionId)
+                  ?.text.trim(),
+              ).length}{" "}
+            题待作答。
+            {effectiveChosen
+              ? "按你的改选显示本次学习。"
+              : "优先继续未完成且资料可用的练习，同类按最近保存日期排序。"}
+            最近保存：
+            {new Date(result.session.updatedAt).toLocaleString("zh-CN", {
+              timeZone: "Asia/Shanghai",
+              hour12: false,
+            })}
+            （北京时间）。改选只切换练习，不修改复习期限。
           </p>
           <Button
             onClick={() =>
@@ -113,6 +173,9 @@ export function ContinueLearning({
             {continuation.action === "history"
               ? "查看只读练习记录"
               : continuation.actionLabel}
+          </Button>
+          <Button variant="ghost" onClick={onCourses}>
+            改选课程资料
           </Button>
         </>
       ) : (

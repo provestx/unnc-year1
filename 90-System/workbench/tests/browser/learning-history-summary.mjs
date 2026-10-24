@@ -244,7 +244,7 @@ try {
       0,
     );
     await page
-      .getByRole("button", { name: "返回练习列表", exact: true })
+      .getByRole("button", { name: "返回回忆练习", exact: true })
       .click();
     await page
       .getByRole("button", { name: "查看批改报告", exact: true })

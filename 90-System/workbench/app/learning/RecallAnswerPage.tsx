@@ -180,7 +180,7 @@ export function RecallAnswerPage(props: Props) {
           disabled={locked || Boolean(draftContent)}
           onClick={props.onBack}
         >
-          返回练习列表
+          返回回忆练习
         </button>
         <h2 tabIndex={-1}>回忆练习</h2>
         <p role="status">

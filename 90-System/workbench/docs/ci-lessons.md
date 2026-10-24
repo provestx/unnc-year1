@@ -504,3 +504,14 @@
 - 本地整合后的相关选择预检触及既有100文件上限（共享任务依赖扩散）；没有修改选择上限、白名单或断言。该预检不是CI实际测试，超范围按既有精确main正式验证流程处理，不能把PR诊断检查当发布资质。
 
 - 新候选实际 CI：run [39732153522](https://github.com/provestx/unnc-year1/actions/runs/39732153522)，job `119669411886`，候选及实际 checkout 均为 `5416fe4355dd229d16e85b384684bbe6f80fbe8a`。安装、完整格式和 TypeScript 成功；相关测试入口在执行子测试前明确拒绝 `Related suite budget exceeds 100; use integration validation`，不计为测试断言失败或回归通过。独立格式 run [39732153556](https://github.com/provestx/unnc-year1/actions/runs/39732153556) 成功。发布仍须另跑精确 main 验证并复用其原产物；本记录补充不改产品、测试或预算。
+
+
+## 2026-10-24：PR172 的相关 Node 测试缺少编译 Worker 前置构建
+
+- Run [40069371859](https://github.com/provestx/unnc-year1/actions/runs/40069371859)，feature job `120799289317`；候选与实际 checkout 均 `4be576abdd2e84ce6bd2a5e384f169e944954198`。格式、TypeScript 成功，首批150项149通过／1失败，后续不计通过。
+- 已确认根因：本次扩展共享 `tests/browser/native-fixture.mjs`，相关选择器正确选入 `tests/processing-shell-http.mjs`。该文件读取编译 Worker 并复制 `dist/client`；feature job 原来只有安装、格式、类型和 Node 执行，没有构建，故 `ENOENT .../dist/client`，业务断言尚未执行。本地此前的浏览器验证已有构建，未暴露这一干净 CI 差异。
+- 最小修复：保留该 HTTP 套件及所有相关选择，只在选中它时先执行一次现有云端构建入口，再运行原 Node 批次；构建纳入既有整体时限并单独记录结果，失败或超时不得执行或确认剩余套件。不修改工作流权限、测试预算或服务端保护。
+- 本地修复工作树验证：选择器完整26项通过（含新增成功／构建失败两项），移走旧 `dist` 后实际相关选择先构建，再执行10个完整文件152项，全部通过；构建前置和批次退出均0，没有未执行尾部。该次本地 checkout 仍为旧 SHA 加未提交的3文件修复，不冒称新 SHA 的 CI 实测。最终修复 SHA 和新 CI run 以 PR 实际结果为准，原失败 run 不重跑，不记作成功。
+
+- 修复后 run [40069721296](https://github.com/provestx/unnc-year1/actions/runs/40069721296)，job `120800349591`，候选／实际 checkout `c1d6cc942c2bdde5187e617eb3aaf309ae97ac9e`。格式、类型通过，构建在 `GITHUB_SHA 与实际 checkout HEAD 不一致` 停止，Node 批次未运行且 completedFiles 为空。已确认：该 PR 作业显式检出 head，Actions 的事件 SHA 则对应合并预览；构建校验正确拒绝不一致。后续将构建预期绑定选择器已验证等于实际 checkout 的 requested head，并单独保留原 event SHA；版本构建守卫和选择器 HEAD 不一致拒绝保持不变。新增用真实 Git 的 `readBuildCommit` 验证 PR 事件／head 绑定，不移除来源检查。
+- 后续本地工作树验证：模拟 PR 事件 SHA 与 head 不同，现有构建守卫通过已核实 head，构建与10文件152项均通过；另外构建／生产来源保护相关58项通过，原 HEAD 不一致负例仍通过。该次 checkout 为 `c1d6cc9` 加未提交的来源传递修复，原事件和实际预期已分别记录；新候选仍需真实 CI 确认。
