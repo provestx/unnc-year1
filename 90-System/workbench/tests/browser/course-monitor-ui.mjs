@@ -868,8 +868,22 @@ test("mastery separates loading, read failure, no evidence and unavailable sourc
     .waitFor();
   display.monitor.materials[0].available = false;
   display.monitor.materials[0].points = [];
+  display.monitor.materials[0].sourceExcluded = true;
+  display.monitor.historyLimited = true;
   await page.getByRole("button", { name: "刷新", exact: true }).click();
   await page.getByText(/来源不可用：当前无法核对题目来源/).waitFor();
+  assert.ok(
+    await page
+      .getByText(/读取已达上限；未显示的记录不能视为不存在/)
+      .isVisible(),
+  );
+  assert.ok(
+    await page.getByText(/来源已变更，相关旧记录未继承到当前题目/).isVisible(),
+  );
+  assert.equal(
+    await page.locator(".monitor-boundary").getAttribute("open"),
+    null,
+  );
   assert.equal(await page.getByText(/暂无当前来源的作答记录/).count(), 0);
 });
 
@@ -967,10 +981,16 @@ for (const width of [320, 390, 768, 1024, 1440])
       true,
       "actions retain a 44px touch target",
     );
-    await panel
-      .getByLabel("作答证据的范围与限制")
-      .getByText(/不代表长期掌握/)
-      .waitFor();
+    const boundary = panel.getByLabel("作答证据的范围与限制");
+    assert.equal(await boundary.getAttribute("open"), null);
+    assert.equal(await boundary.getByText(/不代表长期掌握/).isVisible(), false);
+    await boundary.locator("summary").focus();
+    await page.keyboard.press("Space");
+    assert.ok(await boundary.getByText(/不代表长期掌握/).isVisible());
+    assert.ok(await boundary.getByText(/精细追问与引导补练不计入/).isVisible());
+    assert.ok(await boundary.getByText(/尚无可靠|暂无可靠/).isVisible());
+    await page.keyboard.press("Space");
+    assert.equal(await boundary.getAttribute("open"), null);
     assert.ok(
       await panel.getByText("作答条件：未知", { exact: true }).isVisible(),
     );

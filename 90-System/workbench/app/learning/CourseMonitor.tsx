@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { z } from "zod";
-import { BookOpen, FileCheck2, RefreshCw } from "lucide-react";
+import { BookOpen, ChevronDown, FileCheck2, RefreshCw } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { StudyText } from "../../components/StudyText";
 import { uuid, type TrustedPrincipal } from "../../lib/stage2-contracts";
@@ -120,10 +120,18 @@ export function CourseMonitor({
       aria-label="掌握情况"
       aria-busy={loading}
     >
-      <aside className="monitor-boundary" aria-label="作答证据的范围与限制">
-        <strong>
-          <FileCheck2 size={18} aria-hidden="true" /> 作答条件：未知
-        </strong>
+      <details className="monitor-boundary" aria-label="作答证据的范围与限制">
+        <summary>
+          <strong>
+            <FileCheck2 size={18} aria-hidden="true" /> 作答条件：未知
+          </strong>
+          <span>仅作答证据</span>
+          <ChevronDown
+            className="monitor-disclosure-icon"
+            size={16}
+            aria-hidden="true"
+          />
+        </summary>
         <div>
           <p>仅描述已保存作答及 AI 判读，不代表长期掌握或全课程覆盖率。</p>
           <p>
@@ -132,8 +140,12 @@ export function CourseMonitor({
           <p>
             按来源版本和原题展示；暂无可靠知识点映射，不合并为知识点或课程掌握分数。
           </p>
+          <p>
+            仅含当前资料及最近最多 100
+            轮有效回忆练习；旧版记录可从练习记录查看。
+          </p>
         </div>
-      </aside>
+      </details>
       <header className="monitor-toolbar">
         <div className="monitor-filters" role="group" aria-label="证据筛选">
           {[
@@ -170,16 +182,18 @@ export function CourseMonitor({
       {result && (
         <>
           <p className="monitor-note">
-            读取时间：
+            读取于
             {new Date(result.updatedAt).toLocaleString("zh-CN", {
               timeZone: "Asia/Shanghai",
               hour12: false,
             })}
-            （北京时间）。仅含当前资料及最近最多 100
-            轮有效回忆练习；旧版记录仍可从练习记录查看。
-            {(result.historyLimited || result.materialsLimited) &&
-              "本次读取范围已达上限，未显示的记录不能视为不存在。"}
+            （北京时间） · 当前资料，最近最多 100 轮有效回忆练习
           </p>
+          {(result.historyLimited || result.materialsLimited) && (
+            <p className="monitor-unavailable" role="status">
+              读取已达上限；未显示的记录不能视为不存在。
+            </p>
+          )}
           {!materials.length && (
             <div className="monitor-empty">
               <BookOpen aria-hidden="true" />
@@ -314,14 +328,13 @@ export function CourseMonitor({
                                 (s) =>
                                   `${s.unit === "image" ? "图片" : "第"} ${s.page}${s.unit === "image" ? "" : " 页"}`,
                               )
-                              .join("、") || "位置未知"}{" "}
-                            · 作答条件未知
+                              .join("、") || "位置未知"}
                           </p>
                           {item.missingPoints === null ? (
                             <p>
                               {item.verdict
-                                ? "报告未提供具体遗漏列表，不能认定没有遗漏。"
-                                : "尚无已确认的批改反馈，缺漏未知。"}
+                                ? "报告未列遗漏，缺漏未知。"
+                                : "尚无确认的批改反馈，缺漏未知。"}
                             </p>
                           ) : item.missingPoints.length ? (
                             <div className="monitor-weak">
