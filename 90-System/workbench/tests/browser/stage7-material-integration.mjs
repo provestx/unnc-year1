@@ -396,7 +396,29 @@ test(
       session: Object.entries(sessionStorage),
       databases: (await indexedDB.databases()).map((db) => db.name),
     }));
-    assert.deepEqual(storage, { local: [], session: [], databases: [] });
+    assert.deepEqual(storage.session, []);
+    assert.deepEqual(storage.databases, []);
+    // Confirmed account-scoped catalog/list metadata is intentionally cached.
+    // Drafts, credentials and unconfirmed operations must remain in memory.
+    assert.equal(storage.local.length, 2);
+    for (const [key, raw] of storage.local) {
+      const entry = JSON.parse(raw);
+      assert.equal(entry.accountId, ALICE);
+      assert.ok(["materials:library", "courses:catalog"].includes(entry.key));
+      assert.equal(key, `unnc:device-result:v1:${ALICE}:${entry.key}`);
+      assert.equal(typeof entry.savedAt, "number");
+      assert.doesNotMatch(
+        raw,
+        /"(?:answer|operationId|csrfToken|password)"\s*:/,
+      );
+      assert.ok(!raw.includes(firstDraft) && !raw.includes(secondDraft));
+      if (entry.key === "materials:library")
+        assert.deepEqual(
+          entry.value.map((row) => row.materialVersionId),
+          [b.materialVersionId],
+        );
+      else assert.deepEqual(entry.value, [COURSE, otherCourse]);
+    }
     assert.equal(f.sendCount, 0);
     console.log(
       "STAGE7_MATERIAL_INTEGRATION_RESULT " +

@@ -225,7 +225,7 @@ export function RecallAnswerPage(props: Props) {
       {props.messages}
       {props.withdrawn && (
         <p role="status">
-          资料已移入回收站。作答草稿仍保留，恢复资料后可继续。
+          资料当前不可用。作答草稿仍保留，请核对资料状态，恢复可用后可继续。
         </p>
       )}
       {saveFailed && dirty.length > 0 && !locked && !props.pending && (
