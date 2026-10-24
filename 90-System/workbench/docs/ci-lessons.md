@@ -470,6 +470,7 @@
 - 集成检查同时发现S025混合“不会+正常回答”的模型调用计划数与真正发送数不符，并须保留原题数计数；修复和验证在新候选完成后单独记录，不以原单一路径检查冒充混合场景已通过。
 - 新候选已修正实际调用数与题数分离，零模型专用入口仅新增零预占/零费用的幂等settled计题，不修改旧unknown。完整recall27/27、原生D1预算及正式bootstrap11/11通过；修复两处不存在的Question知识点字段后，TypeScript与相关recall5/5通过。真实schema只读 [39011386657](https://github.com/provestx/unnc-year1/actions/runs/39011386657) 的7个约束旗标、1表/7约束/14列均匹配，零写入；不把结构读取冒称生产零模型计题业务已执行。
 - 下次最小检查：发布前核对所有并行合入内容；源码tree不同必须形成新的完整候选，再验证受影响路径，不把来源检查视为可豁免的CI。
+- 2026-10-24 同类复现：发布 [40075009145](https://github.com/provestx/unnc-year1/actions/runs/40075009145)，job `120816380815`，候选及实际 checkout `88c0173c11b5928d34bbd35dec8299bb82a5fa4c`。先合入只读统计 PR176，再合入仍基于旧 main 的 UI PR175（head `8bfc4faf27f36014114280a75fa6070f8cc827ee`），使最终 main 另含 PR176 的三个文件；即使最终 main 定向验证 [40074632665](https://github.com/provestx/unnc-year1/actions/runs/40074632665) 成功，来源校验仍正确以 `Merged main tree differs from the merged PR head` 拒绝发布，构建下载、租约和全部生产修改步骤均未执行。此次漏检发生在顺序合入，不是并发操作。保持来源守卫不变，从包含两路的当前 main 建立集成 PR；产品代码与已完成的最终 main 浏览器 15/15、专门统计 6/6 相同，仅补充本条既有经验，再将合并后的精确 SHA 绑定正式验证与原始构建。合并前必须确认最新 main 已包含在待合入 head，并预先比较预期合并 tree 与 head tree；这些检查不替代最终候选验证。
 
 ## 2026-10-17：性能验收固定 SELECT 被真实 D1 以 HTTP400 拒绝
 
