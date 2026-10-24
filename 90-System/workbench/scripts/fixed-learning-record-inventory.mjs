@@ -55,7 +55,7 @@ export const inventorySql = `WITH
        WHERE o.owner_id=s.owner_id AND o.session_id=s.session_id
        AND json_extract(o.evidence,'$.session.mode')='mastery') AS historicalMastery
    FROM accounts a JOIN private_learning_sessions s ON s.owner_id=a.accountId
-   WHERE a.matches=1
+   WHERE a.matches=1 AND json_extract(s.payload,'$.erased') IS NOT 1
  ),
  classified AS (
    SELECT *,CASE

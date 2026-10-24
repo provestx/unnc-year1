@@ -11,10 +11,15 @@ export function createNativeLearningBodyReader(
   const metadata = (id: string) =>
     db
       .prepare(
-        "SELECT owner_id ownerId,session_id resourceId,revision FROM private_learning_sessions WHERE session_id=?",
+        "SELECT owner_id ownerId,session_id resourceId,revision,CASE WHEN json_extract(payload,'$.erased')=1 THEN 1 ELSE 0 END erased FROM private_learning_sessions WHERE session_id=?",
       )
       .bind(id)
-      .first<{ ownerId: string; resourceId: string; revision: string }>();
+      .first<{
+        ownerId: string;
+        resourceId: string;
+        revision: string;
+        erased: number;
+      }>();
   return {
     async describe(kind, resourceId, page) {
       if (
@@ -23,10 +28,9 @@ export function createNativeLearningBodyReader(
         !uuid.safeParse(resourceId).success
       )
         return null;
-      const [row, legacy] = await Promise.all([
-        metadata(resourceId),
-        legacyReader?.describe(kind, resourceId, page),
-      ]);
+      const row = await metadata(resourceId);
+      if (row?.erased === 1) return null;
+      const legacy = await legacyReader?.describe(kind, resourceId, page);
       if (row && legacy) throw new AccessError("UNAVAILABLE", 503, true);
       if (
         row &&
@@ -37,7 +41,15 @@ export function createNativeLearningBodyReader(
       )
         throw new AccessError("UNAVAILABLE", 503, true);
       if (!row && !legacy) return null;
-      const target = legacy ?? Object.freeze({ kind, ...row!, page });
+      const target =
+        legacy ??
+        Object.freeze({
+          kind,
+          ownerId: row!.ownerId,
+          resourceId: row!.resourceId,
+          revision: row!.revision,
+          page,
+        });
       descriptions.set(target, !legacy);
       return target;
     },
@@ -49,6 +61,7 @@ export function createNativeLearningBodyReader(
       const unchanged = async () => {
         const row = await metadata(target.resourceId);
         if (
+          row?.erased === 1 ||
           row?.ownerId !== target.ownerId ||
           row?.revision !== target.revision
         )

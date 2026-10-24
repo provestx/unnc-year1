@@ -17,6 +17,7 @@ import {
 } from "./access/site-maintenance";
 import { logIntakeFailure } from "../lib/intake/errors";
 import { ReleaseMaintenanceError } from "../lib/access/release-maintenance";
+import { runFixedErasure } from "./learning/fixed-erasure";
 function versioned(response: Response) {
   const headers = new Headers(response.headers);
   headers.set("X-Workbench-Version", appVersion);
@@ -32,12 +33,32 @@ export default {
   async scheduled(_event: ScheduledController, env: CloudEnv) {
     // Website tasks are saved directly in D1. Existing cron configuration
     // must not reintroduce external task reads or writes.
+    let erasureRuntimeReady = false;
     try {
       if (env?.DB) bindSiteMaintenance(env.DB);
-      if (env) await ensureConfiguredProductionRuntime(env);
+      const runtime = env
+        ? await ensureConfiguredProductionRuntime(env)
+        : undefined;
+      erasureRuntimeReady =
+        Boolean(runtime) &&
+        !isolatedAccountMode(env) &&
+        env.STAGE2_ACCESS_ENABLED === "true" &&
+        env.ACCOUNTS_ENABLED === "true";
     } catch {
       // Missing configured resources leave background work unavailable.
       return;
+    }
+    if (
+      erasureRuntimeReady &&
+      env?.DB &&
+      appCommit &&
+      _event.cron === "* * * * *"
+    ) {
+      try {
+        await runFixedErasure(env.DB, appCommit);
+      } catch {
+        console.warn("FIXED_ERASURE_NOT_CONFIRMED");
+      }
     }
     if (env) await reconcileScheduledStage2(env, _event.cron);
   },
