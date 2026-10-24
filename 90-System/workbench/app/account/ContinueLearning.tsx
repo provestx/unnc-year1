@@ -106,7 +106,7 @@ export function ContinueLearning({
                     )
                   : onResume(
                       result.session.sessionId,
-                      result.session.mode ?? "recall",
+                      result.session.mode === "drill" ? "drill" : "recall",
                     )
             }
           >

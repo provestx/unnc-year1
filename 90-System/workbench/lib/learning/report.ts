@@ -15,7 +15,7 @@ export type GradingReport = {
   updatedAt: string;
   state: LearningSession["state"];
   readOnly: boolean;
-  mode: "recall" | "drill";
+  mode: "recall" | "drill" | "understanding";
   jobOperationId?: string;
   jobDelivery?: NonNullable<LearningSession["job"]>["delivery"];
   jobAnswerIds?: readonly string[];
@@ -33,7 +33,7 @@ const reportSchema = z
     updatedAt: z.string().datetime({ offset: true }),
     state: z.enum(["active", "archived"]),
     readOnly: z.boolean(),
-    mode: storedRecallModeSchema,
+    mode: z.union([storedRecallModeSchema, z.literal("understanding")]),
     jobOperationId: uuid.optional(),
     jobDelivery: z.enum(["not_sent", "possibly_sent", "returned"]).optional(),
     jobAnswerIds: z.array(uuid).min(1).max(20).optional(),

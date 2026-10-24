@@ -1,6 +1,7 @@
 import { reviewPlanSchema } from "./review";
 import { gradeSchema, LearningError, type ValidatedGrade } from "./domain";
 import { canonical } from "../intake/primitives";
+import { understandingHasExcerpt } from "./understanding";
 import {
   registerModelOutputDiagnostic,
   unsafeModelSchema,
@@ -97,6 +98,18 @@ export const strictGradeValidator: LearningGradeValidatorPort = {
     if (parsed.data.items.length !== request.answers.length)
       reject("grade_count", "items");
     if (
+      request.understanding &&
+      (request.guided ||
+        request.answers.length !== 1 ||
+        request.source.questions.length !== 1 ||
+        !request.source.questions[0].sourceText?.length ||
+        !understandingHasExcerpt(
+          request.understanding,
+          request.source.questions,
+        ))
+    )
+      reject("grade_guided_context", "items");
+    if (
       request.guided &&
       (request.answers.length !== 1 ||
         request.answers[0].questionId !== request.guided.questionId)
@@ -125,6 +138,33 @@ export const strictGradeValidator: LearningGradeValidatorPort = {
         reject("forbidden_text", "items.[].nextPrompt");
       if (item.keyPoints?.some(unsafe))
         reject("forbidden_text", "items.[].keyPoints.[]");
+      if (request.understanding) {
+        if (canonical(item.sources) !== canonical(question.sources))
+          reject("grade_source_binding", "items.[].sources");
+        const explaining = !request.understanding.checkPrompt;
+        if (
+          explaining !== !!item.understanding ||
+          (explaining &&
+            (item.nextPrompt.length > 600 ||
+              (item.nextPrompt.match(/[?？]/gu)?.length ?? 0) !== 1 ||
+              !/[?？]\s*$/u.test(item.nextPrompt)))
+        )
+          reject("grade_guided_context", "items");
+        if (
+          item.understanding &&
+          Object.values(item.understanding).some(unsafe)
+        )
+          reject("forbidden_text", "items.[].feedback");
+        if (explaining) {
+          // The help request was never an independent student response.
+          item.verdict = "incorrect";
+          item.errorKind = "core";
+        }
+        delete item.report;
+        delete item.keyPoints;
+      } else if (item.understanding) {
+        reject("grade_guided_context", "items");
+      }
       if (
         item.report?.missingPoints?.some(unsafe) ||
         item.report?.allPoints?.some(unsafe)
@@ -138,14 +178,16 @@ export const strictGradeValidator: LearningGradeValidatorPort = {
       // Seeing the key points after saying "I don't know" is guided practice,
       // never a passed check. The original response remains stored unchanged.
       if (
-        request.guided &&
+        (request.guided || request.understanding?.checkPrompt) &&
         /^\s*(?:不会|不知道|不清楚|不懂|i (?:do not|don't) know)\s*[.!。！]?\s*$/iu.test(
           answer.text,
         )
       ) {
         item.verdict = "incorrect";
         item.errorKind = "core";
-        item.feedback = "已显示当前小问要点，请补答后再继续。";
+        item.feedback = request.understanding
+          ? "尚未完成这道理解检查，请尝试用自己的话补答。"
+          : "已显示当前小问要点，请补答后再继续。";
       }
     }
     return parsed.data;

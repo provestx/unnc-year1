@@ -389,7 +389,10 @@ async function dispatch(
         history: await learning.readHistory(
           principal,
           input.limit,
-          request.headers.get("X-Learning-History") === "summary",
+          ["summary", "understanding-summary"].includes(
+            request.headers.get("X-Learning-History") ?? "",
+          ),
+          request.headers.get("X-Learning-History") === "understanding-summary",
         ),
       });
     }

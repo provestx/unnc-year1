@@ -1,0 +1,616 @@
+"use client";
+import { useEffect, useState } from "react";
+import { StudyText } from "../../components/StudyText";
+import { Button } from "../../components/ui/button";
+import {
+  useRetainedState,
+  useRetainedOperation,
+} from "../../hooks/use-retained-state";
+import {
+  canUsePrivateLearning,
+  createLearningClient,
+  LearningMutationQueue,
+  type LearningMutationInput,
+  type LearningRoute,
+} from "../../lib/learning/client";
+import type { LearningSession } from "../../lib/learning/domain";
+import type {
+  InitialQuestionSet,
+  TrustedPrincipal,
+} from "../../lib/stage2-contracts";
+import "./material-understanding.css";
+
+type Props = {
+  principal: TrustedPrincipal;
+  csrfToken: string;
+  materialVersionId: string;
+  originalId?: string;
+  mode: "disabled" | "synthetic" | "approved_live";
+  onProtectionChange?: (value: boolean, content?: string) => void;
+};
+type Draft = {
+  open: boolean;
+  question: string;
+  excerpt: string;
+  answer: string;
+  questionId: string;
+  sessionId?: string;
+  newQuestion?: boolean;
+};
+const freshDraft = (): Draft => ({
+  open: false,
+  question: "",
+  excerpt: "",
+  answer: "",
+  questionId: "",
+});
+class UnderstandingOperation {
+  readonly controller = new AbortController();
+  readonly client: ReturnType<typeof createLearningClient>;
+  readonly queue: LearningMutationQueue;
+  readonly listeners = new Set<() => void>();
+  working = false;
+  session: LearningSession | null = null;
+  constructor(accountId: string, csrfToken: string) {
+    this.client = createLearningClient({
+      accountId,
+      csrfToken,
+      signal: this.controller.signal,
+    });
+    this.queue = new LearningMutationQueue(this.client);
+  }
+  notify() {
+    this.listeners.forEach((listener) => listener());
+  }
+  begin() {
+    if (this.working) return false;
+    this.working = true;
+    this.notify();
+    return true;
+  }
+  finish() {
+    this.working = false;
+    this.notify();
+  }
+  remember(session: LearningSession | null) {
+    this.session = session;
+    this.notify();
+  }
+}
+const disposeScope = (value: { controller: AbortController }) =>
+  value.controller.abort();
+export function MaterialUnderstanding(props: Props) {
+  if (
+    props.principal.kind !== "account" ||
+    !canUsePrivateLearning(props.principal)
+  )
+    return null;
+  return (
+    <BoundUnderstanding
+      key={
+        props.principal.accountId +
+        ":" +
+        props.materialVersionId +
+        ":" +
+        props.csrfToken
+      }
+      {...props}
+      accountId={props.principal.accountId}
+    />
+  );
+}
+function BoundUnderstanding({
+  accountId,
+  csrfToken,
+  materialVersionId,
+  originalId,
+  mode,
+  onProtectionChange,
+}: Props & { accountId: string }) {
+  // Input remains in the established identity-scoped page cache through app
+  // navigation. Credentials and pending mutations are never written to storage.
+  const [draft, setDraft] = useRetainedState<Draft>(
+    "understanding:draft:" + materialVersionId,
+    freshDraft,
+  );
+  const [initial, setInitial] = useState<InitialQuestionSet | null>(null);
+  const [session, setSession] = useState<LearningSession | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const scope = useRetainedOperation(
+    "understanding:operation:" + materialVersionId + ":" + csrfToken,
+    () => new UnderstandingOperation(accountId, csrfToken),
+    disposeScope,
+  );
+  const [, render] = useState(0);
+  useEffect(() => {
+    const changed = () => {
+      render((n) => n + 1);
+      if (scope.session) setSession(scope.session);
+    };
+    scope.listeners.add(changed);
+    return () => {
+      scope.listeners.delete(changed);
+    };
+  }, [scope]);
+  const setField = (patch: Partial<Draft>) =>
+    setDraft((value) => ({ ...value, ...patch }));
+  const accept = (value: LearningSession) => {
+    if (
+      value.mode !== "understanding" ||
+      value.source.selection.materialVersionId !== materialVersionId
+    )
+      throw new Error("Source mismatch");
+    scope.remember(value);
+    setSession(value);
+    setField({ sessionId: value.sessionId, newQuestion: false });
+    return value;
+  };
+  useEffect(() => {
+    if (!draft.open) return;
+    const current = scope;
+    if (!current) return;
+    let active = true;
+    void (async () => {
+      setBusy(true);
+      setError("");
+      try {
+        const value = await current.client.initial(materialVersionId);
+        if (!active) return;
+        setInitial(value);
+        // Recover only a confirmed server session. Navigation never replays a
+        // paid request; queued/running/unknown jobs are read-only until settled.
+        const pointer = draft.sessionId ?? scope.session?.sessionId;
+        const history =
+          pointer || draft.newQuestion || draft.question.trim() || draft.excerpt
+            ? null
+            : await current.client.history(true);
+        const id =
+          pointer ??
+          history?.find(
+            (e) =>
+              e.state === "active" &&
+              e.summary?.materialVersionId === materialVersionId,
+          )?.sessionId;
+        if (id) {
+          const saved = await current.client.session(id);
+          if (active) accept(saved);
+        }
+      } catch {
+        if (active)
+          setError("资料或讲解记录读取未完成。输入仍保留，请重新读取。");
+      } finally {
+        if (active) setBusy(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+    // Opening or changing material creates a fresh authenticated read.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft.open, accountId, csrfToken, materialVersionId]);
+  const pendingJob =
+    session?.job &&
+    ["queued", "running", "validated"].includes(session.job.state);
+  useEffect(() => {
+    const current = scope;
+    if (!draft.open || !current || !session || !pendingJob) return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      void current.client
+        .session(session.sessionId)
+        .then((value) => {
+          if (active) accept(value);
+        })
+        .catch(() => {
+          if (active)
+            setError("讲解状态读取中断，输入仍保留；请重新读取，勿重复生成。");
+        });
+    }, 2000);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft.open, session, pendingJob]);
+  const sourceQuestion =
+    session?.source.questions[0] ??
+    initial?.questions.find((q) => q.questionId === draft.questionId) ??
+    initial?.questions.find((q) => q.sourceText?.length);
+  const explanationAnswer = session?.answers.find(
+    (a) => a.grade?.understanding,
+  );
+  const explanation = explanationAnswer?.grade?.understanding;
+  const latest = session?.answers.at(-1);
+  const checkAnswer =
+    explanationAnswer && latest?.answerId !== explanationAnswer.answerId
+      ? latest
+      : null;
+  const protectedInput =
+    scope.queue.hasPending ||
+    scope.working ||
+    (!session && Boolean(draft.question || draft.excerpt)) ||
+    Boolean(draft.answer && draft.answer !== latest?.text);
+  useEffect(() => {
+    onProtectionChange?.(
+      protectedInput,
+      JSON.stringify([
+        draft.question,
+        draft.excerpt,
+        draft.answer,
+        scope.queue.pendingOperationId,
+      ]),
+    );
+  }, [
+    protectedInput,
+    draft.question,
+    draft.excerpt,
+    draft.answer,
+    scope.queue.pendingOperationId,
+    onProtectionChange,
+  ]);
+  useEffect(() => () => onProtectionChange?.(false), [onProtectionChange]);
+  const uncertain =
+    session?.job?.state === "unknown" ||
+    session?.job?.delivery === "possibly_sent";
+  const locked =
+    busy ||
+    scope.working ||
+    !!pendingJob ||
+    !!uncertain ||
+    !!session?.readOnly ||
+    session?.state === "archived";
+  const run = async (work: (current: typeof scope) => Promise<void>) => {
+    const current = scope;
+    if (!current.begin()) return;
+    setBusy(true);
+    setError("");
+    try {
+      await work(current);
+    } catch {
+      if (!current.controller.signal.aborted)
+        setError(
+          "操作结果未确认，输入仍保留。先核对当前状态或重试同一操作；不要另开讲解重复提交。",
+        );
+    } finally {
+      current.finish();
+      if (!current.controller.signal.aborted) setBusy(false);
+    }
+  };
+  const perform = async (
+    current: typeof scope,
+    route: LearningRoute,
+    input: LearningMutationInput,
+  ) => {
+    const result = await current.queue.perform(
+      route,
+      input,
+      route === "grade" ? { backgroundGrade: true } : undefined,
+    );
+    return accept(result.session);
+  };
+  const generate = () =>
+    run(async (current) => {
+      if (!session && (!sourceQuestion || !initial)) return;
+      let value = session;
+      if (!value) {
+        const question = draft.question.trim() || "请解释我选中的这段资料。";
+        value = await perform(current, "open", {
+          mode: "understanding",
+          source: {
+            materialVersionId,
+            setId: initial!.setId,
+            setRevision: initial!.revision,
+            questionIds: [sourceQuestion!.questionId],
+          },
+          understanding: {
+            question,
+            ...(draft.excerpt ? { excerpt: draft.excerpt } : {}),
+          },
+        });
+      }
+      if (!value.answers.length)
+        value = await perform(current, "answer", {
+          sessionId: value.sessionId,
+          expectedRevision: value.revision,
+          questionId: value.source.questions[0].questionId,
+          answer: value.understanding!.question,
+        });
+      if (value.answers.at(-1)?.grade || value.job?.state === "unknown") return;
+      await perform(current, "grade", {
+        sessionId: value.sessionId,
+        expectedRevision: value.revision,
+      });
+    });
+  const submitCheck = () =>
+    run(async (current) => {
+      if (!session || !draft.answer.trim()) return;
+      let value = session;
+      if (
+        value.answers.at(-1)?.text !== draft.answer ||
+        value.answers.at(-1)?.grade
+      )
+        value = await perform(current, "answer", {
+          sessionId: value.sessionId,
+          expectedRevision: value.revision,
+          questionId: value.source.questions[0].questionId,
+          answer: draft.answer,
+        });
+      await perform(current, "grade", {
+        sessionId: value.sessionId,
+        expectedRevision: value.revision,
+      });
+    });
+  const refresh = () =>
+    run(async (current) => {
+      if (current.queue.hasPending) {
+        const result = current.queue.hasConflict
+          ? await current.queue.recoverConflict()
+          : (await current.queue.retry()).session;
+        accept(result);
+      } else if (session || draft.sessionId)
+        accept(
+          await current.client.session(session?.sessionId ?? draft.sessionId!),
+        );
+      else {
+        setInitial(await current.client.initial(materialVersionId));
+        if (draft.newQuestion || draft.question.trim() || draft.excerpt) return;
+        const history = await current.client.history(true);
+        const found = history.find(
+          (e) =>
+            e.state === "active" &&
+            e.summary?.materialVersionId === materialVersionId,
+        );
+        if (found) accept(await current.client.session(found.sessionId));
+      }
+    });
+  return (
+    <section className="material-understanding" aria-label="帮我理解当前资料">
+      <Button
+        variant="outline"
+        onClick={() => setField({ open: !draft.open })}
+        aria-expanded={draft.open}
+      >
+        帮我理解
+      </Button>
+      {draft.open && (
+        <div className="understanding-content">
+          <h3>理解当前资料</h3>
+          <p>
+            围绕这份资料的可核对片段提问。讲解后回答一道小问；结果单独保存为有讲解辅助的学习记录，不计入独立检测通过。
+          </p>
+          <p className="understanding-muted">
+            内容会交给
+            DeepSeek；管理员可按审计规则查看。讲解和答案检查各占用一次现有练习额度。
+          </p>
+          {originalId && (
+            <a
+              href={
+                "/api/local/v2/materials/original?originalId=" +
+                encodeURIComponent(originalId)
+              }
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              返回原资料
+            </a>
+          )}
+          {!session && initial && (
+            <label>
+              当前资料片段
+              <select
+                aria-label="当前资料片段"
+                value={sourceQuestion?.questionId ?? ""}
+                disabled={locked}
+                onChange={(event) =>
+                  setField({ questionId: event.target.value, excerpt: "" })
+                }
+              >
+                {initial.questions
+                  .filter((q) => q.sourceText?.length)
+                  .map((q) => (
+                    <option key={q.questionId} value={q.questionId}>
+                      {q.prompt.slice(0, 100)}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          )}
+          {sourceQuestion?.sourceText?.length ? (
+            <div aria-label="资料原文">
+              <h4>资料原文 · 可核对来源</h4>
+              <p className="understanding-muted">
+                仅使用下面已核对的片段；它们可能不覆盖整份资料。可选中一段文字，或使用整段。
+              </p>
+              {sourceQuestion.sourceText.map((text, index) => (
+                <div key={index} className="understanding-source">
+                  <strong>
+                    {text.unit === "slide"
+                      ? `第 ${text.page} 张幻灯片`
+                      : text.unit === "document"
+                        ? `文档单位 ${text.page}（非页码）`
+                        : text.unit === "image"
+                          ? `第 ${text.page} 张图片`
+                          : `第 ${text.page} 页`}
+                  </strong>
+                  <blockquote
+                    onMouseUp={(event) => {
+                      if (session || locked) return;
+                      const selection = window.getSelection();
+                      const selected = selection?.toString().trim() ?? "";
+                      if (
+                        selected &&
+                        text.text.includes(selected) &&
+                        event.currentTarget.contains(
+                          selection?.anchorNode ?? null,
+                        ) &&
+                        event.currentTarget.contains(
+                          selection?.focusNode ?? null,
+                        )
+                      )
+                        setField({ excerpt: selected });
+                    }}
+                  >
+                    {text.text}
+                  </blockquote>
+                  {!session && (
+                    <Button
+                      variant="ghost"
+                      disabled={locked}
+                      onClick={() => setField({ excerpt: text.text })}
+                    >
+                      使用这一段
+                    </Button>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : (
+            initial && (
+              <p role="status">
+                此资料暂无可核对的文字片段，暂不能生成讲解。请返回原资料，或先补全资料识别与回忆题。
+              </p>
+            )
+          )}
+          {!session && (
+            <>
+              {draft.excerpt && (
+                <div>
+                  <p>已选择：{draft.excerpt}</p>
+                  <Button
+                    variant="ghost"
+                    disabled={locked}
+                    onClick={() => setField({ excerpt: "" })}
+                  >
+                    清除选择
+                  </Button>
+                </div>
+              )}
+              <label>
+                你想理解什么？
+                <textarea
+                  aria-label="针对当前资料的问题"
+                  value={draft.question}
+                  maxLength={2000}
+                  disabled={locked}
+                  placeholder="例如：这段推理为什么成立？"
+                  onChange={(event) =>
+                    setField({ question: event.target.value })
+                  }
+                />
+              </label>
+            </>
+          )}
+          {session && <p>你的问题：{session.understanding?.question}</p>}
+          {!explanation && (
+            <Button
+              disabled={
+                locked ||
+                mode === "disabled" ||
+                !sourceQuestion?.sourceText?.length ||
+                (!session && !draft.question.trim() && !draft.excerpt) ||
+                !!scope.queue.hasPending
+              }
+              onClick={() => void generate()}
+            >
+              {mode === "synthetic"
+                ? "生成合成讲解"
+                : session
+                  ? "继续生成讲解"
+                  : "解释这段资料"}
+            </Button>
+          )}
+          {mode === "disabled" && <p>当前模型未启用，输入仍保留。</p>}
+          {explanation && (
+            <>
+              <div aria-label="AI解释">
+                <h4>AI 解释</h4>
+                <StudyText>{explanation.explanation}</StudyText>
+              </div>
+              <div aria-label="补充例子">
+                <h4>补充例子 · AI 假设情境，非资料原文</h4>
+                <StudyText>{explanation.example}</StudyText>
+              </div>
+              <p className="understanding-muted">
+                资料可确认范围：{explanation.limitation}{" "}
+                请对照上方实际来源核对。
+              </p>
+              <label>
+                <strong>理解检查 · 有讲解辅助</strong>
+                <StudyText>
+                  {session?.understanding?.checkPrompt ?? ""}
+                </StudyText>
+                <textarea
+                  aria-label="理解检查答案"
+                  value={draft.answer}
+                  maxLength={8000}
+                  disabled={locked}
+                  onChange={(event) => setField({ answer: event.target.value })}
+                />
+              </label>
+              <Button
+                disabled={
+                  locked ||
+                  mode === "disabled" ||
+                  !draft.answer.trim() ||
+                  !!scope.queue.hasPending
+                }
+                onClick={() => void submitCheck()}
+              >
+                保存并检查我的理解
+              </Button>
+              {checkAnswer && (
+                <div aria-label="辅助检查记录">
+                  <h4>辅助检查记录</h4>
+                  <StudyText>{checkAnswer.text}</StudyText>
+                  {checkAnswer.grade && (
+                    <>
+                      <p>
+                        {checkAnswer.grade.verdict === "correct"
+                          ? "本次辅助检查通过；这不代表无提示独立检测通过。"
+                          : "还可以再想一想，补答会另外保留。"}
+                      </p>
+                      <StudyText>{checkAnswer.grade.feedback}</StudyText>
+                    </>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+          {busy || pendingJob ? (
+            <p role="status">正在处理。输入仍保留，可以稍后回来核对。</p>
+          ) : null}
+          {uncertain && (
+            <p role="status">
+              模型投递或结果仍待确认，已保留原任务与输入，不会自动重发。
+            </p>
+          )}
+          {error && <p role="alert">{error}</p>}
+          <div className="understanding-actions">
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() => void refresh()}
+            >
+              {scope.queue.hasPending
+                ? "核对／重试同一操作"
+                : "重新读取当前状态"}
+            </Button>
+            {session && !locked && !scope.queue.hasPending && (
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  scope.remember(null);
+                  setSession(null);
+                  setDraft({ ...freshDraft(), open: true, newQuestion: true });
+                }}
+              >
+                提出新的资料问题
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

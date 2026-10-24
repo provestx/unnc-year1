@@ -1,0 +1,54 @@
+.material-understanding {
+  margin-block: 20px;
+}
+.understanding-content {
+  max-width: 760px;
+  padding-block: 16px;
+  line-height: 1.65;
+}
+.understanding-content h3 {
+  margin-top: 0;
+}
+.understanding-content h4 {
+  margin-block: 20px 8px;
+}
+.understanding-content label {
+  display: grid;
+  gap: 8px;
+  margin-block: 16px;
+}
+.understanding-content textarea,
+.understanding-content select {
+  width: 100%;
+  min-height: 48px;
+  padding: 12px;
+  border: 1px solid var(--border, #dce6df);
+  border-radius: 8px;
+  font: inherit;
+  background: var(--background, white);
+  color: inherit;
+}
+.understanding-content textarea {
+  min-height: 110px;
+  resize: vertical;
+}
+.understanding-source {
+  margin-block: 16px;
+  padding-left: 16px;
+  border-left: 3px solid var(--border, #dce6df);
+}
+.understanding-source blockquote {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 8px 0;
+}
+.understanding-muted {
+  color: var(--muted-foreground, #64776c);
+  font-size: 0.9em;
+}
+.understanding-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
