@@ -1,3 +1,4 @@
+import { understandingHasExcerpt } from "../../lib/learning/understanding";
 import { learningEvidence } from "../../lib/learning/evidence";
 import type { OwnedMaterial } from "../../lib/materials/display";
 import type { CourseMonitoring } from "../../lib/learning/monitor";
@@ -174,7 +175,8 @@ export class PrivateLearningService {
     session: LearningSession,
     answerId: string,
   ): Promise<FollowupCandidate | null> {
-    if (session.mode === "drill") return null;
+    if (session.mode === "drill" || session.mode === "understanding")
+      return null;
     const answer = session.answers.find((value) => value.answerId === answerId);
     const question = session.source.questions.find(
       (q) => q.questionId === answer?.questionId,
@@ -317,7 +319,8 @@ export class PrivateLearningService {
     }
     for (const entry of await this.deps.repository.history(ownerId, 100)) {
       const session = await this.owned(principal, entry.sessionId);
-      if (session.mode === "drill") continue;
+      if (session.mode === "drill" || session.mode === "understanding")
+        continue;
       for (const question of session.source.questions) {
         const latest = session.answers
           .filter((a) => a.questionId === question.questionId && a.grade)
@@ -348,6 +351,12 @@ export class PrivateLearningService {
       ownerId = await this.actor(principal);
     const hash = await requestHash(request);
     const source = await this.source(principal, request.source);
+    if (
+      request.understanding &&
+      (!source.questions.every((q) => q.sourceText?.length) ||
+        !understandingHasExcerpt(request.understanding, source.questions))
+    )
+      throw new LearningError("SOURCE_UNAVAILABLE", 403);
     const existing = await this.existing(
       ownerId,
       "open",
@@ -389,6 +398,9 @@ export class PrivateLearningService {
       source,
       ...(request.mode ? { mode: request.mode } : {}),
       ...(guided ? { guided } : {}),
+      ...(request.understanding
+        ? { understanding: request.understanding }
+        : {}),
       answers: [],
       job: null,
       state: "active",
@@ -476,6 +488,7 @@ export class PrivateLearningService {
               (s) =>
                 s.state === "active" &&
                 s.mode !== "drill" &&
+                s.mode !== "understanding" &&
                 !s.guided &&
                 s.source.selection.materialVersionId ===
                   material.materialVersionId,
@@ -578,6 +591,7 @@ export class PrivateLearningService {
       session.state !== "active" ||
       session.readOnly ||
       session.mode === "drill" ||
+      session.mode === "understanding" ||
       !answer?.grade?.report?.review
     )
       throw new LearningError("SOURCE_UNAVAILABLE", 403);
@@ -608,7 +622,8 @@ export class PrivateLearningService {
     if (
       session.state !== "active" ||
       session.readOnly ||
-      session.mode === "drill"
+      session.mode === "drill" ||
+      session.mode === "understanding"
     )
       throw new LearningError("SOURCE_UNAVAILABLE", 403);
     const answer = session.answers.find((a) => a.answerId === request.answerId);
@@ -655,17 +670,30 @@ export class PrivateLearningService {
     principal: TrustedPrincipal,
     limit = 50,
     summaries = false,
+    understanding = false,
   ) {
     if (!Number.isInteger(limit) || limit < 1 || limit > 100)
       throw new LearningError("INVALID_INPUT");
     const ownerId = await this.actor(principal);
     const repository = this.deps.repository;
     if (!summaries || !repository.historySummaries) {
-      const history = await repository.history(ownerId, limit);
+      const history = await repository.history(
+        ownerId,
+        limit,
+        understanding ? "understanding" : "practice",
+      );
       await this.actor(principal);
-      return history;
+      return history.filter(
+        (e) => (e.mode === "understanding") === understanding,
+      );
     }
-    const rows = await repository.historySummaries(ownerId, limit);
+    const rows = (
+      await repository.historySummaries(
+        ownerId,
+        limit,
+        understanding ? "understanding" : "practice",
+      )
+    ).filter((e) => (e.entry.mode === "understanding") === understanding);
     const resolver = this.deps.materials.learningSourceMetadata;
     const versions = [
       ...new Set(rows.map((row) => row.source.selection.materialVersionId)),
@@ -814,6 +842,13 @@ export class PrivateLearningService {
     // claimed answers/result and uncertain delivery intact until resolved.
     if (request.draft === true && archiveBlockedByGrade(old.job))
       throw new LearningError("REVISION_CONFLICT", 409);
+    if (
+      old.understanding &&
+      (archiveBlockedByGrade(old.job) ||
+        (!old.understanding.checkPrompt &&
+          request.answer !== old.understanding.question))
+    )
+      throw new LearningError("REVISION_CONFLICT", 409);
     if (old.guided?.state === "passed")
       throw new LearningError("REVISION_CONFLICT", 409);
     if (!old.source.questions.some((q) => q.questionId === request.questionId))
@@ -895,6 +930,7 @@ export class PrivateLearningService {
       source: old.source,
       answers: latest,
       ...(old.guided ? { guided: old.guided } : {}),
+      ...(old.understanding ? { understanding: old.understanding } : {}),
     };
     next.job = {
       operationId: request.operationId,
@@ -1002,6 +1038,7 @@ export class PrivateLearningService {
         return structuredClone(answer);
       }),
       ...(old.guided ? { guided: old.guided } : {}),
+      ...(old.understanding ? { understanding: old.understanding } : {}),
     };
     try {
       // Recheck immediately before the potentially billable adapter is entered.
@@ -1146,6 +1183,7 @@ export class PrivateLearningService {
         return answer;
       }),
       ...(old.guided ? { guided: old.guided } : {}),
+      ...(old.understanding ? { understanding: old.understanding } : {}),
     };
     if ((await learningModelHash(request)) !== request.requestHash)
       throw new LearningError("UNAVAILABLE", 503);
@@ -1158,6 +1196,8 @@ export class PrivateLearningService {
       const answer = next.answers.find((a) => a.answerId === item.answerId)!;
       if (item.report?.review) item.report.review.generatedAt = next.updatedAt;
       answer.grade = item;
+      if (next.understanding && item.understanding)
+        next.understanding.checkPrompt = item.nextPrompt;
       if (next.guided)
         next.guided.state =
           item.verdict === "correct" ? "passed" : "needs_correction";

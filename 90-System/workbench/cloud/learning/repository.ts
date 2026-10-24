@@ -1,3 +1,4 @@
+import { understandingContextSchema } from "../../lib/learning/understanding";
 import { storedRecallModeSchema } from "../../lib/learning/legacy-mode";
 import { learningHistoryStatus } from "../../lib/learning/history-status";
 import { timeLearning } from "./timing";
@@ -33,8 +34,11 @@ const sessionSchema = z
     sessionId: uuid,
     revision: uuid,
     source: sourceSchema,
-    mode: storedRecallModeSchema.optional(),
+    mode: z
+      .union([storedRecallModeSchema, z.literal("understanding")])
+      .optional(),
     guided: guidedSchema.optional(),
+    understanding: understandingContextSchema.optional(),
     answers: z
       .array(
         z
@@ -168,6 +172,9 @@ function consistentSession(value: LearningSession) {
   const questions = new Set(value.source.questions.map((q) => q.questionId));
   const answers = new Map(value.answers.map((a) => [a.answerId, a]));
   if (
+    (value.mode === "understanding") !== !!value.understanding ||
+    (value.understanding &&
+      (value.source.questions.length !== 1 || value.guided)) ||
     (value.mode === "drill") !== !!value.guided ||
     (value.guided &&
       (value.source.questions.length !== 1 ||
@@ -221,7 +228,7 @@ export class D1LearningRepository implements LearningRepository {
               json_extract(a.value,'$.savedAt') DESC,s.rowid DESC,CAST(a.key AS INTEGER) DESC
           ) AS rank
         FROM private_learning_sessions s, json_each(s.payload,'$.answers') a
-        WHERE s.owner_id=? AND COALESCE(json_extract(s.payload,'$.mode'),'recall')!='drill'
+        WHERE s.owner_id=? AND COALESCE(json_extract(s.payload,'$.mode'),'recall') NOT IN ('drill','understanding')
           AND json_extract(a.value,'$.grade') IS NOT NULL
       )
       SELECT s.owner_id,s.session_id,s.revision,s.state,s.created_at,s.updated_at,s.payload,s.answerId
@@ -354,7 +361,7 @@ export class D1LearningRepository implements LearningRepository {
       throw new LearningError("INVALID_INPUT");
     const result = await this.db
       .prepare(
-        "SELECT owner_id,session_id,revision,state,created_at,updated_at,payload FROM private_learning_sessions WHERE owner_id=? AND state='active' AND COALESCE(json_extract(payload,'$.mode'),'recall')!='drill' AND json_type(payload,'$.guided') IS NULL ORDER BY updated_at DESC,session_id LIMIT ?",
+        "SELECT owner_id,session_id,revision,state,created_at,updated_at,payload FROM private_learning_sessions WHERE owner_id=? AND state='active' AND COALESCE(json_extract(payload,'$.mode'),'recall') NOT IN ('drill','understanding') AND json_type(payload,'$.guided') IS NULL ORDER BY updated_at DESC,session_id LIMIT ?",
       )
       .bind(ownerId, limit)
       .all<SessionRow>();
@@ -364,6 +371,7 @@ export class D1LearningRepository implements LearningRepository {
   async history(
     ownerId: string,
     limit: number,
+    kind?: "practice" | "understanding",
   ): Promise<
     readonly Pick<
       LearningSession,
@@ -377,9 +385,9 @@ export class D1LearningRepository implements LearningRepository {
       const result = await timeLearning("db_read", () =>
         this.db
           .prepare(
-            "SELECT owner_id,session_id,revision,state,created_at,updated_at,payload FROM private_learning_sessions WHERE owner_id=? ORDER BY updated_at DESC,session_id LIMIT ?",
+            "SELECT owner_id,session_id,revision,state,created_at,updated_at,payload FROM private_learning_sessions WHERE owner_id=? AND (? IS NULL OR CASE WHEN json_extract(payload,'$.mode')='understanding' THEN 'understanding' ELSE 'practice' END=?) ORDER BY updated_at DESC,session_id LIMIT ?",
           )
-          .bind(ownerId, limit)
+          .bind(ownerId, kind ?? null, kind ?? null, limit)
           .all<SessionRow>(),
       );
       if (!result.success) throw unavailable();
@@ -402,6 +410,7 @@ export class D1LearningRepository implements LearningRepository {
   async historySummaries(
     ownerId: string,
     limit: number,
+    kind?: "practice" | "understanding",
   ): Promise<readonly LearningHistorySnapshot[]> {
     owner(ownerId);
     if (!Number.isInteger(limit) || limit < 1 || limit > 100)
@@ -410,9 +419,9 @@ export class D1LearningRepository implements LearningRepository {
       const result = await timeLearning("db_read", () =>
         this.db
           .prepare(
-            "SELECT owner_id,session_id,revision,state,created_at,updated_at,payload FROM private_learning_sessions WHERE owner_id=? ORDER BY updated_at DESC,session_id LIMIT ?",
+            "SELECT owner_id,session_id,revision,state,created_at,updated_at,payload FROM private_learning_sessions WHERE owner_id=? AND (? IS NULL OR CASE WHEN json_extract(payload,'$.mode')='understanding' THEN 'understanding' ELSE 'practice' END=?) ORDER BY updated_at DESC,session_id LIMIT ?",
           )
-          .bind(ownerId, limit)
+          .bind(ownerId, kind ?? null, kind ?? null, limit)
           .all<SessionRow>(),
       );
       if (!result.success) throw unavailable();

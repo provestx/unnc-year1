@@ -439,7 +439,12 @@ export function GradingReportPage({
             <>
               <p className="report-meta">
                 共 {report.questions.length} 题 ·{" "}
-                {report.mode === "drill" ? "精细追问" : "回忆练习"} ·{" "}
+                {report.mode === "understanding"
+                  ? "帮我理解（有讲解辅助）"
+                  : report.mode === "drill"
+                    ? "精细追问"
+                    : "回忆练习"}{" "}
+                ·{" "}
                 {new Date(report.updatedAt).toLocaleString("zh-CN", {
                   timeZone: "Asia/Shanghai",
                   hour12: false,
@@ -614,6 +619,7 @@ export function GradingReportPage({
                     <GradingAnswerFeedback answer={answer} />
                     {onFollowup &&
                       report.mode !== "drill" &&
+                      report.mode !== "understanding" &&
                       report.state === "active" &&
                       !report.readOnly &&
                       !processing &&

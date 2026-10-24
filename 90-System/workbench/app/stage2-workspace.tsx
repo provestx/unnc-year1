@@ -20,6 +20,7 @@ import { canUseIntake } from "../lib/intake/client";
 import { IntakePanel } from "./intake/IntakePanel";
 import { MaterialActionsCard } from "./materials/MaterialActionsCard";
 import { ProcessingQueue } from "./intake/ProcessingQueue";
+import { MaterialUnderstanding } from "./materials/MaterialUnderstanding";
 import { MaterialPreview } from "./materials/material-preview";
 import { ConnectedAdminBodyView } from "./admin/connected-body-view";
 import { AdminTargetView } from "./admin/target-view";
@@ -264,6 +265,10 @@ function WorkspaceSession({
       active: false,
       contents: [] as Array<{ id: string; content: string }>,
     },
+    understanding: {
+      active: false,
+      contents: [] as Array<{ id: string; content: string }>,
+    },
     followup: {
       active: false,
       contents: [] as Array<{ id: string; content: string }>,
@@ -350,6 +355,19 @@ function WorkspaceSession({
       reportProtection();
       leavePrompts.current.set("followup", value, [
         { id: "followup", content },
+      ]);
+    },
+    [reportProtection, learningProtectionId],
+  );
+  const protectUnderstanding = useCallback(
+    (value: boolean, content = "") => {
+      protection.current.understanding = {
+        active: value,
+        contents: [{ id: `${learningProtectionId}:understanding`, content }],
+      };
+      reportProtection();
+      leavePrompts.current.set("understanding", value, [
+        { id: "understanding", content },
       ]);
     },
     [reportProtection, learningProtectionId],
@@ -526,7 +544,7 @@ function WorkspaceSession({
   };
   const confirmLearningDiscard = () =>
     leavePrompts.current.request({
-      sources: ["learning", "followup"],
+      sources: ["learning", "followup", "understanding"],
       destructive: true,
       message: "当前练习有未保存的作答或待核对操作。是否继续并离开本页练习？",
       confirm: (message: string) => window.confirm(message),
@@ -706,6 +724,7 @@ function WorkspaceSession({
         sources: [
           "learning",
           "followup",
+          "understanding",
           ...protection.current.materials.contents.map((content) => content.id),
         ],
         destructive: true,
@@ -1248,6 +1267,18 @@ function WorkspaceSession({
             </ul>
           </section>
         )}
+        {learningEnabled &&
+          previewVersion &&
+          previewVersion !== withdrawnPreview && (
+            <MaterialUnderstanding
+              principal={principal}
+              csrfToken={csrfToken}
+              materialVersionId={previewVersion}
+              originalId={currentOriginal?.originalId}
+              mode={learningMode}
+              onProtectionChange={protectUnderstanding}
+            />
+          )}
         {learningEnabled &&
           presentation !== "courses" &&
           (presentation !== "practice" || practiceMode === "recall") &&

@@ -1094,7 +1094,10 @@ function BoundPrivateLearningPanel({
               return;
             setHistoryCard(null);
             if (onContinue)
-              onContinue(session.sessionId, session.mode || "recall");
+              onContinue(
+                session.sessionId,
+                session.mode === "drill" ? "drill" : "recall",
+              );
             else {
               setFocused(true);
               onSessionOpen?.(session.sessionId);
@@ -1357,7 +1360,10 @@ function BoundPrivateLearningPanel({
                   type="button"
                   disabled={locked || session.readOnly}
                   onClick={() =>
-                    onContinue(session.sessionId, session.mode || "recall")
+                    onContinue(
+                      session.sessionId,
+                      session.mode === "drill" ? "drill" : "recall",
+                    )
                   }
                 >
                   去练习页继续

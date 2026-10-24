@@ -21,6 +21,7 @@ export type LearningModelRequest = {
   source: VerifiedSource;
   answers: readonly Answer[];
   guided?: GuidedContext;
+  understanding?: import("../../lib/learning/understanding").UnderstandingContext;
 };
 export interface LearningModelPort {
   readonly enabled: boolean;
