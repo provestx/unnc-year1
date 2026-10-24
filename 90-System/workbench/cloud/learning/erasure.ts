@@ -21,7 +21,7 @@ import {
 } from "./fixed-erasure";
 import fixedManifest from "./fixed-erasure-manifest.json" with { type: "json" };
 
-export const erasureCategories = [
+const erasureCategories = [
   "recall",
   "legacy_mastery",
   "drill",
@@ -33,10 +33,8 @@ const categories = z
   .min(1)
   .max(5)
   .refine((values) => new Set(values).size === values.length);
-export const erasurePreviewInput = z
-  .object({ ownerId: uuid, categories })
-  .strict();
-export const erasureExecuteInput = z
+const erasurePreviewInput = z.object({ ownerId: uuid, categories }).strict();
+const erasureExecuteInput = z
   .object({
     ownerId: uuid,
     planId: uuid,
@@ -47,9 +45,9 @@ export const erasureExecuteInput = z
 export const erasureReceiptInput = z
   .object({ ownerId: uuid, planId: uuid })
   .strict();
-export const erasureWarning =
+const erasureWarning =
   "永久擦除后不可恢复。重新预览会替代本人尚未执行的计划。保留课程资料、其他账号、账务和全站备份；线上正文清除不等于供应商备份销毁，不承诺备份已清。";
-export const erasureConfirmation = (id: string, hash: string) =>
+const erasureConfirmation = (id: string, hash: string) =>
   `我确认不可恢复地永久擦除计划 ${id} ${hash}`;
 const sqlNow =
   "(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
@@ -126,6 +124,22 @@ type Snapshot = {
   taskLinks: number;
 };
 const parsed = (value: string) => JSON.parse(value);
+type SchemaRow = { name: string; sql: string };
+function schemaChecks(
+  rows: readonly SchemaRow[],
+  expected: readonly string[] = learningErasureRequiredSchema,
+): Check[] {
+  const actual = new Map(rows.map(({ name, sql }) => [name, sql]));
+  return expected.map((sql) => {
+    const name = sql.match(/^CREATE (?:TABLE|TRIGGER) ([a-z_]+)/)![1];
+    const raw = actual.get(name);
+    if (!raw || normalizeErasureSql(raw) !== normalizeErasureSql(sql)) fail();
+    return check("(SELECT sql FROM sqlite_schema WHERE name=?) IS ?", [
+      name,
+      raw,
+    ]);
+  });
+}
 const classify = (mode: unknown): (typeof erasureCategories)[number] =>
   mode === "mastery"
     ? "legacy_mastery"
@@ -305,22 +319,9 @@ export function createLearningErasure(
       .prepare(
         "SELECT name,sql FROM sqlite_schema WHERE type IN ('table','trigger')",
       )
-      .all<{ name: string; sql: string }>();
+      .all<SchemaRow>();
     if (!rows.success) fail();
-    const actual = new Map(
-      rows.results.map((r) => [r.name, normalizeErasureSql(r.sql)]),
-    );
-    for (const sql of learningErasureRequiredSchema) {
-      const name = sql.match(/^CREATE (?:TABLE|TRIGGER) ([a-z_]+)/)![1];
-      if (actual.get(name) !== normalizeErasureSql(sql)) fail();
-    }
-    return learningErasureRequiredSchema.map((sql) => {
-      const name = sql.match(/^CREATE (?:TABLE|TRIGGER) ([a-z_]+)/)![1];
-      return check("(SELECT sql FROM sqlite_schema WHERE name=?) IS ?", [
-        name,
-        rows.results.find((r) => r.name === name)!.sql,
-      ]);
-    });
+    return schemaChecks(rows.results);
   }
   async function actor(principal: TrustedPrincipal, ownerId?: string) {
     const browserHash = await identity.browserSessionHash(principal);
@@ -781,7 +782,7 @@ async function captureFixedRetention(
     invalidEvidence: number;
     projections: number;
     calls: Row[];
-    schema: Array<{ name: string; sql: string }>;
+    schema: SchemaRow[];
   };
   if (snapshot.commands.length !== 1) fail();
   const command = snapshot.commands[0];
@@ -815,17 +816,11 @@ async function captureFixedRetention(
     snapshot.calls.length !== fixedCounts.preservedModelCalls
   )
     fail();
-  const actual = new Map(
-    snapshot.schema.map((s) => [s.name, normalizeErasureSql(s.sql)]),
-  );
-  for (const sql of [
+  schemaChecks(snapshot.schema, [
     ...fixedErasureSetup,
     ...fixedErasureTombstoneGuards,
     ...learningOperationGuards,
-  ]) {
-    const name = sql.match(/^CREATE (?:TABLE|TRIGGER) ([a-z_]+)/)![1];
-    if (actual.get(name) !== normalizeErasureSql(sql)) fail();
-  }
+  ]);
   return {
     kind: "fixed",
     ownerId: command.owner_id,
@@ -946,17 +941,7 @@ export async function verifyLearningErasureRetention(
     .prepare(
       "SELECT name,sql FROM sqlite_schema WHERE type IN ('table','trigger')",
     )
-    .all<{ name: string; sql: string }>();
+    .all<SchemaRow>();
   if (!schema.success) fail();
-  for (const sql of learningErasureRequiredSchema) {
-    const name = sql.match(/^CREATE (?:TABLE|TRIGGER) ([a-z_]+)/)![1];
-    if (
-      !schema.results.some(
-        (row) =>
-          row.name === name &&
-          normalizeErasureSql(row.sql) === normalizeErasureSql(sql),
-      )
-    )
-      fail();
-  }
+  schemaChecks(schema.results);
 }

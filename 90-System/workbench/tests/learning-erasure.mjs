@@ -179,39 +179,42 @@ function seedFixedHeaders(db) {
   db.exec(api.fixedErasureTombstoneGuards.join(";\n"));
 }
 
-function restoredFixture(t, original) {
-  const copy = new DatabaseSync(":memory:");
-  t.after(() => copy.close());
+// Both local engines restore the same synthetic schema/data/trigger sequence.
+function* restoreStatements(original) {
   const objects = original
     .prepare(
       "SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY rowid",
     )
     .all();
-  // Model an isolated database restore, then install the unchanged triggers.
   for (const { sql } of objects.filter(
     (o) => !o.sql.startsWith("CREATE TRIGGER"),
   ))
-    copy.exec(sql);
+    yield { sql, bindings: [] };
   for (const { name } of original
     .prepare(
       "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'",
     )
     .all()) {
     for (const row of original.prepare(`SELECT * FROM ${name}`).all())
-      copy
-        .prepare(
-          `INSERT INTO ${name}(${Object.keys(row).join(",")}) VALUES(${Object.keys(
-            row,
-          )
-            .map(() => "?")
-            .join(",")})`,
+      yield {
+        sql: `INSERT INTO ${name}(${Object.keys(row).join(",")}) VALUES(${Object.keys(
+          row,
         )
-        .run(...Object.values(row));
+          .map(() => "?")
+          .join(",")})`,
+        bindings: Object.values(row),
+      };
   }
   for (const { sql } of objects.filter((o) =>
     o.sql.startsWith("CREATE TRIGGER"),
   ))
-    copy.exec(sql);
+    yield { sql, bindings: [] };
+}
+function restoredFixture(t, original) {
+  const copy = new DatabaseSync(":memory:");
+  t.after(() => copy.close());
+  for (const { sql, bindings } of restoreStatements(original))
+    copy.prepare(sql).run(...bindings);
   return copy;
 }
 async function fixture(t, options = {}) {
@@ -353,7 +356,7 @@ async function fixture(t, options = {}) {
         historicalCost: 123,
       }),
     );
-    return { id, revision, answerId, payload, op, account };
+    return { id, revision, answerId, payload, op };
   }
   const target = addSession();
   const preserved = addSession({ account: other });
@@ -369,36 +372,10 @@ async function fixture(t, options = {}) {
     });
     t.after(() => mf.dispose());
     DB = await mf.getD1Database("DB");
-    const objects = db
-      .prepare(
-        "SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY rowid",
-      )
-      .all();
     await DB.batch(
-      objects
-        .filter(({ sql }) => !sql.startsWith("CREATE TRIGGER"))
-        .map(({ sql }) => DB.prepare(sql)),
-    );
-    for (const { name } of db
-      .prepare(
-        "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'",
-      )
-      .all()) {
-      for (const row of db.prepare(`SELECT * FROM ${name}`).all())
-        await DB.prepare(
-          `INSERT INTO ${name}(${Object.keys(row).join(",")}) VALUES(${Object.keys(
-            row,
-          )
-            .map(() => "?")
-            .join(",")})`,
-        )
-          .bind(...Object.values(row))
-          .run();
-    }
-    await DB.batch(
-      objects
-        .filter(({ sql }) => sql.startsWith("CREATE TRIGGER"))
-        .map(({ sql }) => DB.prepare(sql)),
+      [...restoreStatements(db)].map(({ sql, bindings }) =>
+        DB.prepare(sql).bind(...bindings),
+      ),
     );
   }
   const env = {
@@ -481,9 +458,6 @@ async function fixture(t, options = {}) {
     other,
     target,
     preserved,
-    token,
-    env,
-    assembly,
     principal,
     service,
     addSession,
