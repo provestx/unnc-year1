@@ -165,3 +165,18 @@
 .review-options button:disabled {
   opacity: 0.55;
 }
+
+.report-overview {
+  padding: 18px;
+  border: 1px solid #93ad9c;
+  border-radius: 12px;
+  background: var(--card);
+  overflow-wrap: anywhere;
+}
+.report-overview a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.report-question {
+  scroll-margin-top: 24px;
+}

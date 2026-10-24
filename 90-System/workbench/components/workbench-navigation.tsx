@@ -58,14 +58,18 @@ export function WorkbenchNavigation({
               <SidebarMenuButton
                 asChild
                 isActive={
-                  view === n.id && !["courses", "practice"].includes(n.id)
+                  n.id === "courses"
+                    ? ["courses", "monitor", "processing"].includes(view)
+                    : n.id === "practice"
+                      ? ["practice", "report", "history"].includes(view)
+                      : view === n.id
                 }
                 className="nav-item"
               >
                 <a
                   href={locationHref({
                     ...locationDefaults,
-                    view: n.id === "courses" ? "monitor" : n.id,
+                    view: n.id,
                   })}
                   onClick={(e) => {
                     if (
@@ -76,7 +80,7 @@ export function WorkbenchNavigation({
                       !e.altKey
                     ) {
                       e.preventDefault();
-                      go(n.id === "courses" ? "monitor" : n.id);
+                      go(n.id);
                     }
                   }}
                   aria-current={
@@ -164,7 +168,7 @@ export function WorkbenchNavigation({
                           }
                         >
                           <span>
-                            {m === "recall" ? "掌握检测" : "精细追问"}
+                            {m === "recall" ? "回忆练习" : "精细追问"}
                           </span>
                         </a>
                       </SidebarMenuSubButton>

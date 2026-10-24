@@ -115,7 +115,7 @@ function App(){const {location:route,navigate,backFromReport}=useWorkbenchLocati
 <div hidden={route.view==='report'}><button onClick={()=>navigate({view:'history'})}>显示历史</button><RecallAnswerPage session={session} locked={false} pending={false} conflict={false} grading={false} gradeable={false} aiEnabled={false} messages={null} onSave={async()=>undefined} onGrade={()=>{}} onRefresh={()=>{}} onBack={()=>{}} onDraftChange={()=>{}} onViewReport={()=>open(session.sessionId)}/></div>
 {route.view==='history'&&<PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='disabled' presentation='history' onViewReport={open}/>}
 {route.view==='report'&&<div hidden><PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='disabled' presentation='practice' practiceSessionId={session.sessionId} suspended/></div>}
-{route.view==='report'&&<GradingReportPage key={route.rroute} principal={principal} csrfToken='synthetic' sessionId={route.rroute} onBack={backFromReport}/>}</ViewReadCacheProvider>}
+{route.view==='report'&&<GradingReportPage key={route.rroute} principal={principal} csrfToken='synthetic' sessionId={route.rroute} onBack={backFromReport} onFollowup={basis=>window.selectedFollowup=basis} onMaterial={id=>window.selectedMaterial=id}/>}</ViewReadCacheProvider>}
 createRoot(document.getElementById('root')).render(<App/>);
 `,
 );
@@ -168,6 +168,39 @@ const server = http.createServer(async (request, response) => {
       },
       500,
     );
+  if (url.pathname.endsWith("/followups")) {
+    if (behavior === "followup-failed")
+      return json(
+        {
+          error: {
+            code: "UNAVAILABLE",
+            retryable: true,
+            requestId: randomUUID(),
+          },
+        },
+        503,
+      );
+    const answer = behavior === "followup-second" ? answers[1] : answers[0];
+    return json({
+      candidates:
+        behavior === "followup-empty"
+          ? []
+          : [
+              {
+                basis: { sessionId, answerId: answer.answerId },
+                source: {
+                  materialVersionId: material,
+                  setId,
+                  setRevision: "v1",
+                  questionIds: [answer.questionId],
+                },
+                questionId: answer.questionId,
+                prompt: "Which condition was missing?",
+                feedback: "Synthetic eligibility",
+              },
+            ],
+    });
+  }
   if (url.pathname.endsWith("/history"))
     return json({
       history: [
@@ -213,6 +246,10 @@ const server = http.createServer(async (request, response) => {
       });
     const value = structuredClone(session);
     if (current === "empty") value.answers = [];
+    if (current === "followup-second") {
+      value.answers[1].grade.verdict = "partial";
+      value.answers[1].grade.errorKind = "minor";
+    }
     if (["running", "job-failed", "unknown"].includes(current))
       value.job = {
         operationId: randomUUID(),
@@ -316,9 +353,7 @@ try {
       .waitFor();
     assert.equal(
       await page
-        .locator(
-          ".grading-report-page nav, .grading-report-page aside, .grading-report-page img",
-        )
+        .locator(".grading-report-page aside, .grading-report-page img")
         .count(),
       0,
     );
@@ -436,6 +471,63 @@ try {
     await page.reload();
     await page.getByText(message, { exact: true }).waitFor();
   }
+  behavior = "success";
+  await page.reload();
+  await page
+    .getByRole("heading", {
+      name: "本轮已批改 2 题 · 待确认 2 题",
+      exact: true,
+    })
+    .waitFor();
+  await page.getByRole("link", { name: /第 1 题：MISSING_CONDITION/ }).click();
+  await page
+    .getByRole("button", { name: "从第 1 题开始补练", exact: true })
+    .click();
+  assert.equal(
+    (await page.evaluate(() => window.selectedFollowup)).answerId,
+    answers[0].answerId,
+  );
+  behavior = "followup-second";
+  await page.reload();
+  await page
+    .getByRole("button", { name: "从第 2 题开始补练", exact: true })
+    .click();
+  assert.equal(
+    (await page.evaluate(() => window.selectedFollowup)).answerId,
+    answers[1].answerId,
+  );
+  behavior = "followup-empty";
+  await page.reload();
+  await page
+    .getByText(
+      "当前没有已确认可进入的追问，可先回看本轮资料，再核对原答和反馈。",
+      { exact: true },
+    )
+    .waitFor();
+  assert.equal(
+    await page.getByRole("button", { name: /从第 .* 题开始补练/ }).count(),
+    0,
+  );
+  await page.getByRole("button", { name: "回看本轮资料", exact: true }).click();
+  assert.equal(await page.evaluate(() => window.selectedMaterial), material);
+  behavior = "followup-failed";
+  await page.reload();
+  await page
+    .getByText("补练资格尚未确认，可先回看资料，或重新读取报告核对。", {
+      exact: true,
+    })
+    .waitFor();
+  assert.equal(
+    await page.getByRole("button", { name: /从第 .* 题开始补练/ }).count(),
+    0,
+  );
+  behavior = "success";
+  await page
+    .getByRole("button", { name: "重新核对补练资格", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "从第 1 题开始补练", exact: true })
+    .waitFor();
   assert.equal(
     calls.some((c) => c.method !== "GET"),
     false,
@@ -449,7 +541,7 @@ try {
       mutations: 0,
       screenshots: temp,
       checks:
-        "five sections; snapshot binding; legacy/missing/empty; loading/failure; refresh/back; one read per navigation; cached reopen without skeleton; revoked/foreign isolation; escaped HTML; no report navigation bar",
+        "five sections; snapshot binding; legacy/missing/empty; loading/failure; refresh/back; one read per navigation; cached reopen without skeleton; revoked/foreign isolation; escaped HTML; overview counts/gap links; eligible followup order; completed/stale candidates excluded; failed qualification and material fallback",
     }),
   );
 } finally {

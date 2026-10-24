@@ -14,6 +14,7 @@ const quote = (text) => "'" + text.replaceAll("'", "''") + "'";
 export async function startNativeFixture({
   usernames = ["native_alice", "native_bob"],
   ownerUsername,
+  questionCount = 2,
 } = {}) {
   const users = Object.fromEntries(
     usernames.map((username, i) => [
@@ -36,6 +37,7 @@ export async function startNativeFixture({
       publicRevision,
       seedPath,
     }) {
+      config.vars.SYNTHETIC_QUESTION_COUNT = String(questionCount);
       const schema = [
         ...stage2SchemaPlan().map((item) => item.sql),
         ...[

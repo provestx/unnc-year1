@@ -185,7 +185,7 @@ try {
           .click();
         await page.getByRole("heading", { name: title, exact: true }).waitFor();
         await page
-          .getByRole("button", { name: "返回练习列表", exact: true })
+          .getByRole("button", { name: "返回回忆练习", exact: true })
           .click();
         await page.waitForURL(/\/history(?:\?|$)/);
         await page.locator(".history-record").first().waitFor();
@@ -229,7 +229,7 @@ try {
         await page
           .locator(".practice-main .session-actions button")
           .allTextContents(),
-        ["导出原始回答", "返回练习列表", "删除本轮记录"],
+        ["导出原始回答", "返回回忆练习", "删除本轮记录"],
       );
       for (const name of ["云端同步", "重试云端同步", "立即入账"])
         assert.equal(

@@ -62,7 +62,6 @@ export function AccountToday({
           : "\uffff";
       return order(a.due).localeCompare(order(b.due));
     });
-  const visible = pending.slice(0, 4);
   const overdue = (item: (typeof pending)[number]) =>
     !!item.due &&
     (item.due.date < data.today ||
@@ -70,15 +69,33 @@ export function AccountToday({
         item.due.date === data.today &&
         readAt?.date === data.today &&
         item.due.sortKey < readAt.sortKey));
-  const overdueCount = pending.filter(overdue).length;
+  const groups = [
+    { label: "逾期", items: pending.filter(overdue) },
+    {
+      label: "今日",
+      items: pending.filter(
+        (item) => !overdue(item) && item.due?.date === data.today,
+      ),
+    },
+    {
+      label: "之后",
+      items: pending.filter(
+        (item) => !overdue(item) && item.due?.date !== data.today,
+      ),
+    },
+  ];
 
   return (
     <section className="today-workspace" aria-label="今日学习">
-      {quote && (
-        <blockquote className="today-quote" aria-label="今日金句">
-          {quote}
-        </blockquote>
-      )}
+      <section
+        className="today-surface today-current-learning"
+        aria-label="本次学习"
+      >
+        <h2>本次学习</h2>
+        {continuation || (
+          <p role="status">正在确认练习权限，暂时无法读取进度。</p>
+        )}
+      </section>
       <section
         className="today-tasks today-surface"
         aria-labelledby={`${id}-tasks`}
@@ -91,7 +108,7 @@ export function AccountToday({
             <h2 id={`${id}-tasks`}>接下来要做</h2>
             <p>
               {pending.length
-                ? "按截止时间排序，先处理眼前的事。"
+                ? "按逾期、今日、之后分组，各组按截止时间排序；展开可查看其余任务。"
                 : "留一点时间，安排下一步。"}
             </p>
           </div>
@@ -100,67 +117,95 @@ export function AccountToday({
             <ArrowRight aria-hidden="true" />
           </Button>
         </header>
-        {visible.length ? (
+        {pending.length ? (
           <>
-            <ul className="today-task-list">
-              {visible.map((item, index) => {
-                const { task, due } = item;
-                const course = taskCourseLabel(task, data.courses);
-                const taskId = taskPublicId(task);
-                return (
-                  <li key={task.pageId || task.id || index}>
-                    <button
-                      type="button"
-                      className="today-task-open"
-                      data-task-open={taskRouteId(task)}
-                      onClick={() => onTask(task)}
-                      aria-label={`查看任务：${task.title}`}
-                    >
-                      <span className="today-task-number" aria-hidden="true">
-                        {String(index + 1).padStart(2, "0")}
-                      </span>
-                      <span className="today-task-copy">
-                        <strong>{task.title}</strong>
-                        <span className="today-task-meta">
+            {groups.map((group) => {
+              const renderItems = (items: typeof pending) => (
+                <ul className="today-task-list">
+                  {items.map((item, index) => {
+                    const { task, due } = item;
+                    const course = taskCourseLabel(task, data.courses);
+                    const taskId = taskPublicId(task);
+                    return (
+                      <li key={task.pageId || task.id || index}>
+                        <button
+                          type="button"
+                          className="today-task-open"
+                          data-task-open={taskRouteId(task)}
+                          onClick={() => onTask(task)}
+                          aria-label={`查看任务：${task.title}`}
+                        >
                           <span
-                            className={
-                              overdue(item)
-                                ? "today-overdue"
-                                : due?.date === data.today
-                                  ? "today-due"
-                                  : undefined
-                            }
+                            className="today-task-number"
+                            aria-hidden="true"
                           >
-                            {overdue(item)
-                              ? "已逾期 · "
-                              : due?.date === data.today
-                                ? "今天 · "
-                                : ""}
-                            {due
-                              ? `${due.date.slice(5).replace("-", "/")}${due.time ? ` ${due.time}` : " 全天"}`
-                              : "未设截止"}
+                            {String(index + 1).padStart(2, "0")}
                           </span>
-                          {course && <span>{course}</span>}
-                          {task.optional && <span>按需</span>}
-                          {taskId && <span>{taskId}</span>}
-                        </span>
-                      </span>
-                      <ArrowRight
-                        className="today-row-arrow"
-                        size={17}
-                        aria-hidden="true"
-                      />
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-            <p className="today-task-note">
-              {overdueCount > 0 && `${overdueCount} 项已逾期。`}
-              {pending.length > visible.length
-                ? `还有 ${pending.length - visible.length} 项待办，可在全部任务中查看。`
-                : "打开任务查看详情，或更新完成状态。"}
-            </p>
+                          <span className="today-task-copy">
+                            <strong>{task.title}</strong>
+                            <span className="today-task-meta">
+                              <span
+                                className={
+                                  overdue(item)
+                                    ? "today-overdue"
+                                    : due?.date === data.today
+                                      ? "today-due"
+                                      : undefined
+                                }
+                              >
+                                {overdue(item)
+                                  ? "已逾期 · "
+                                  : due?.date === data.today
+                                    ? "今天 · "
+                                    : ""}
+                                {due
+                                  ? `${due.date.slice(5).replace("-", "/")}${due.time ? ` ${due.time}` : " 全天"}`
+                                  : "未设截止"}
+                              </span>
+                              {course && <span>{course}</span>}
+                              {task.optional && <span>按需</span>}
+                              {taskId && <span>{taskId}</span>}
+                            </span>
+                          </span>
+                          <ArrowRight
+                            className="today-row-arrow"
+                            size={17}
+                            aria-hidden="true"
+                          />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              );
+              return (
+                <section
+                  key={group.label}
+                  className="today-task-group"
+                  aria-label={`${group.label}任务`}
+                >
+                  <h3>
+                    {group.label} · {group.items.length} 项
+                  </h3>
+                  {group.items.length ? (
+                    <>
+                      {renderItems(group.items.slice(0, 2))}
+                      {group.items.length > 2 && (
+                        <details>
+                          <summary>
+                            展开其余 {group.items.length - 2} 项{group.label}
+                            任务
+                          </summary>
+                          {renderItems(group.items.slice(2))}
+                        </details>
+                      )}
+                    </>
+                  ) : (
+                    <p>暂无{group.label}任务。</p>
+                  )}
+                </section>
+              );
+            })}
           </>
         ) : (
           <div className="today-empty">
@@ -188,7 +233,6 @@ export function AccountToday({
               <h2 id={`${id}-practice`}>继续学习</h2>
             </div>
           </header>
-          {continuation}
           <div className="today-practice-options">
             <div>
               <h3>
@@ -255,6 +299,11 @@ export function AccountToday({
           </Button>
         </section>
       </div>
+      {quote && (
+        <blockquote className="today-quote" aria-label="今日金句">
+          {quote}
+        </blockquote>
+      )}
     </section>
   );
 }

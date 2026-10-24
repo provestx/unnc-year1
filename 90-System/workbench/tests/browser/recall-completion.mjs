@@ -339,6 +339,17 @@ try {
   historyFailure = false;
   await page.getByRole("button", { name: "刷新练习列表", exact: true }).click();
   await page.getByText("暂无练习记录。", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "标准 5 题", exact: true }).click();
+  await page.getByText(/本轮实际 2 题 · 此资料可用 2 题/).waitFor();
+  assert.equal(
+    await page.locator(".learning-question-picker input:checked").count(),
+    2,
+  );
+  await page.getByRole("button", { name: "快速 3 题", exact: true }).click();
+  assert.equal(
+    await page.locator(".learning-question-picker input:checked").count(),
+    2,
+  );
   await page.getByRole("button", { name: "开始个人练习", exact: true }).click();
   const focused = page.getByRole("region", {
     name: "回忆练习作答页",
@@ -363,7 +374,7 @@ try {
     .getByRole("button", { name: "确认上次保存结果", exact: true })
     .click();
   await page
-    .getByRole("button", { name: "返回练习列表", exact: true })
+    .getByRole("button", { name: "返回回忆练习", exact: true })
     .waitFor();
   await page.waitForFunction(() =>
     document
@@ -491,7 +502,7 @@ try {
     assert.equal(await editor.inputValue(), retained);
     assert.equal(
       await page
-        .getByRole("button", { name: "返回练习列表", exact: true })
+        .getByRole("button", { name: "返回回忆练习", exact: true })
         .isDisabled(),
       true,
       "leaving the current editor remains protected",
