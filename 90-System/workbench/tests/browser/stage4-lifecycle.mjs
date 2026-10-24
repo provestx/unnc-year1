@@ -96,7 +96,7 @@ async function open(t) {
     });
     const page = await context.newPage();
     page.on("dialog", (dialog) =>
-      /^删除此资料会同时移除 \d+ 道关联练习题/.test(dialog.message())
+      /从本人资料中移除，并隐藏 \d+ 道关联练习题/.test(dialog.message())
         ? dialog.accept()
         : dialog.dismiss(),
     );

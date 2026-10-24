@@ -514,6 +514,10 @@ function WorkspaceSession({
       message: "当前练习有未保存的作答或待核对操作。是否继续并离开本页练习？",
       confirm: (message: string) => window.confirm(message),
     });
+  const getWithdrawWarning = () =>
+    protection.current.learning.active || protection.current.followup.active
+      ? "当前练习有未保存的作答或待核对操作。继续可能关闭当前资料练习，未保存内容不会自动保存。"
+      : "";
   const markWithdrawn = (versionId: string) => {
     setWithdrawnPreview(versionId);
     setPersonalOriginal(null);
@@ -1087,7 +1091,8 @@ function WorkspaceSession({
                       setLibraryRevision((value) => value + 1);
                       onChanged();
                     }}
-                    onBeforeWithdraw={async () => confirmLearningDiscard()}
+                    getWithdrawWarning={getWithdrawWarning}
+                    onBeforeWithdraw={async () => true}
                     onMaterialChange={({ materialVersionId, action }) => {
                       if (action === "withdraw")
                         setLibrary((items) =>
@@ -1117,7 +1122,8 @@ function WorkspaceSession({
                     csrfToken={csrfToken}
                     onProtectionChange={protectMaterials}
                     onReconciled={reconcileLifecycle}
-                    onBeforeWithdraw={async () => confirmLearningDiscard()}
+                    getWithdrawWarning={getWithdrawWarning}
+                    onBeforeWithdraw={async () => true}
                     onChange={() => {
                       setLibraryRevision((value) => value + 1);
                       onChanged();
@@ -1156,7 +1162,8 @@ function WorkspaceSession({
             onFollowup={onFollowup}
             onMastery={onMastery}
             onChanged={onChanged}
-            onBeforeWithdraw={async () => confirmLearningDiscard()}
+            getWithdrawWarning={getWithdrawWarning}
+            onBeforeWithdraw={async () => true}
             onProtectionChange={protectMaterials}
             onMaterialChange={({ materialVersionId, action }) => {
               if (action === "withdraw") {
@@ -1307,11 +1314,12 @@ function WorkspaceSession({
             principal={principal}
             csrfToken={csrfToken}
             materialVersionId={previewVersion}
+            materialName={selectedMaterial?.filename}
             onProtectionChange={protectMaterials}
             onReconciled={reconcileLifecycle}
+            getWithdrawWarning={getWithdrawWarning}
             onBeforeWithdraw={async (versionId) => {
               if (versionId !== previewVersion) return true;
-              if (!confirmLearningDiscard()) return false;
               withdrawalConsent.current = {
                 materialVersionId: versionId,
                 learningVersion: learningVersion.current.version,
