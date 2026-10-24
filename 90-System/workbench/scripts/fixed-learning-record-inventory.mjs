@@ -4,6 +4,11 @@ import { pathToFileURL } from "node:url";
 
 const endpoint =
   "https://api.cloudflare.com/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/d1/database/9ff1205b-a4b4-4462-8b10-1c04bdb70fe6/query";
+export const plannedAccounts = Object.freeze({
+  provest: "1d85b241-3c48-4282-88e8-83e24fa950e0",
+  provestx: "8be53927-8069-4a84-ab8d-ff74a26a420c",
+});
+export const originalSnapshot = "2026-10-24T07:32:34.753Z";
 export const categories = Object.freeze([
   "raw_mastery",
   "recall_with_mastery_evidence",
@@ -30,6 +35,7 @@ const metrics = Object.freeze([
   "answerIdKeyedTaskCandidates",
   "basisParentPresent",
   "basisParentMissing",
+  "externalDrillReferences",
 ]);
 // Raw JSON mode is deliberately inspected before the application's mastery →
 // recall compatibility decoder. Historical proof is positive evidence only;
@@ -63,8 +69,12 @@ export const inventorySql = `WITH
      ELSE 'unrecognized_mode' END AS category
    FROM sessions
  ),
- counts AS (
-   SELECT username,category,COUNT(*) AS sessions,
+ session_counts AS (
+   SELECT username,owner_id,session_id,revision,created_at,category,
+     CASE WHEN json_extract(payload,'$.job.state') IN ('queued','running','validated','complete','failed','unknown','cancelled')
+       THEN json_extract(payload,'$.job.state')
+       WHEN json_type(payload,'$.job') IS NULL OR json_type(payload,'$.job')='null' THEN 'none'
+       ELSE 'unrecognized' END AS jobState,COUNT(*) AS sessions,
      SUM(state='active') AS active,SUM(state='archived') AS archived,
      SUM(state NOT IN ('active','archived')) AS otherState,
      SUM(CASE WHEN json_type(payload,'$.answers')='array' THEN json_array_length(payload,'$.answers') ELSE 0 END) AS answers,
@@ -83,8 +93,15 @@ export const inventorySql = `WITH
      SUM(category='drill' AND EXISTS(SELECT 1 FROM private_learning_sessions p
        WHERE p.owner_id=c.owner_id AND p.session_id=json_extract(c.payload,'$.guided.basis.sessionId'))) AS basisParentPresent,
      SUM(category='drill' AND NOT EXISTS(SELECT 1 FROM private_learning_sessions p
-       WHERE p.owner_id=c.owner_id AND p.session_id=json_extract(c.payload,'$.guided.basis.sessionId'))) AS basisParentMissing
-   FROM classified c GROUP BY username,category
+       WHERE p.owner_id=c.owner_id AND p.session_id=json_extract(c.payload,'$.guided.basis.sessionId'))) AS basisParentMissing,
+     SUM((SELECT COUNT(*) FROM classified d WHERE d.owner_id=c.owner_id AND d.category='drill'
+       AND json_extract(d.payload,'$.guided.basis.sessionId')=c.session_id
+       AND NOT (d.owner_id='${plannedAccounts.provestx}' AND julianday(d.created_at)<=julianday('${originalSnapshot}')))) AS externalDrillReferences
+   FROM classified c GROUP BY username,category,session_id
+ ),
+ counts AS (
+   SELECT username,category,${metrics.map((key) => `SUM(${key}) AS ${key}`).join(",")}
+   FROM session_counts GROUP BY username,category
  )
  SELECT a.username,a.matches,
    CASE WHEN a.matches=1 THEN a.accountId ELSE NULL END AS accountId,
@@ -99,13 +116,23 @@ export const inventorySql = `WITH
      'operationSnapshots',operationSnapshots,'masteryProjections',masteryProjections,
      'modelCalls',modelCalls,'pendingModelCalls',pendingModelCalls,'unknownModelCalls',unknownModelCalls,
      'answerIdKeyedTaskCandidates',answerIdKeyedTaskCandidates,
-     'basisParentPresent',basisParentPresent,'basisParentMissing',basisParentMissing
+     'basisParentPresent',basisParentPresent,'basisParentMissing',basisParentMissing,
+     'externalDrillReferences',externalDrillReferences
    )) FROM counts WHERE username=a.username) ELSE NULL END AS categories,
    CASE WHEN a.matches=1 THEN (SELECT json_object(
      'sessions',COUNT(*),
      'reports',(SELECT COUNT(*) FROM cloud_reviews r JOIN cloud_sessions s ON s.id=r.session_id WHERE s.owner=a.accountId AND r.result IS NOT NULL),
      'archived',(SELECT COUNT(*) FROM practice_archives p JOIN cloud_sessions s ON s.id=p.session_id WHERE s.owner=a.accountId AND p.restored_at IS NULL)
-   ) FROM cloud_sessions s WHERE s.owner=a.accountId) ELSE NULL END AS legacy
+   ) FROM cloud_sessions s WHERE s.owner=a.accountId) ELSE NULL END AS legacy,
+   CASE WHEN a.matches=1 THEN (SELECT json_group_array(json_object(
+     'sessionId',session_id,'revision',revision,'category',category,'jobState',jobState,
+     ${metrics.map((key) => `'${key}',${key}`).join(",")}
+   )) FROM (SELECT * FROM session_counts c WHERE c.username=a.username
+     AND ((c.username='provest' AND c.owner_id='${plannedAccounts.provest}')
+       OR (c.username='provestx' AND c.owner_id='${plannedAccounts.provestx}'))
+     AND julianday(c.created_at)<=julianday('${originalSnapshot}')
+     AND category IN ('missing_mode_without_mastery_evidence','drill')
+     ORDER BY session_id LIMIT 18)) ELSE NULL END AS manifest
  FROM accounts a ORDER BY a.username`;
 
 const safeInteger = (v) => Number.isSafeInteger(v) && v >= 0;
@@ -138,6 +165,7 @@ export function validateInventoryRows(rows) {
         "namedImmutableTriggers",
         "categories",
         "legacy",
+        "manifest",
       ]) ||
       !["provest", "provestx"].includes(row.username) ||
       found.has(row.username) ||
@@ -158,7 +186,8 @@ export function validateInventoryRows(rows) {
       if (
         row.accountId !== null ||
         row.categories !== null ||
-        row.legacy !== null
+        row.legacy !== null ||
+        row.manifest !== null
       )
         stop();
       return {
@@ -167,26 +196,70 @@ export function validateInventoryRows(rows) {
         accountId: null,
         categories: null,
         legacy: null,
+        manifest: null,
       };
     }
     if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(row.accountId))
       stop();
-    let groups, legacy;
+    let groups, legacy, manifest;
     try {
       groups = JSON.parse(row.categories);
       legacy = JSON.parse(row.legacy);
+      manifest = JSON.parse(row.manifest);
     } catch {
       stop();
     }
     if (
       !Array.isArray(groups) ||
       groups.length > categories.length ||
+      !Array.isArray(manifest) ||
+      manifest.length > 17 ||
       !exact(legacy, ["sessions", "reports", "archived"]) ||
       !Object.values(legacy).every(safeInteger) ||
       legacy.reports > legacy.sessions ||
       legacy.archived > legacy.sessions
     )
       stop();
+    const ids = new Set();
+    for (const item of manifest) {
+      if (
+        !exact(item, [
+          "sessionId",
+          "revision",
+          "category",
+          "jobState",
+          ...metrics,
+        ]) ||
+        ![
+          "none",
+          "queued",
+          "running",
+          "validated",
+          "complete",
+          "failed",
+          "unknown",
+          "cancelled",
+          "unrecognized",
+        ].includes(item.jobState) ||
+        !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(
+          item.sessionId,
+        ) ||
+        !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(item.revision) ||
+        ids.has(item.sessionId) ||
+        !["drill", "missing_mode_without_mastery_evidence"].includes(
+          item.category,
+        ) ||
+        !metrics.every((key) => safeInteger(item[key])) ||
+        item.sessions !== 1 ||
+        item.active + item.archived + item.otherState !== 1 ||
+        item.reports > item.answers ||
+        item.pendingModelCalls + item.unknownModelCalls > item.modelCalls ||
+        item.basisParentPresent + item.basisParentMissing !==
+          (item.category === "drill" ? 1 : 0)
+      )
+        stop();
+      ids.add(item.sessionId);
+    }
     const byCategory = new Map();
     for (const group of groups) {
       if (
@@ -217,11 +290,61 @@ export function validateInventoryRows(rows) {
           },
       ),
       legacy,
+      manifest,
     };
   });
 }
 
-export async function inventory({ env = process.env, request = fetch } = {}) {
+export function fixedPlan(accounts) {
+  const owner = accounts.find((a) => a.username === "provestx"),
+    other = accounts.find((a) => a.username === "provest");
+  if (
+    !owner ||
+    !other ||
+    owner.status !== "matched" ||
+    other.status !== "matched" ||
+    owner.accountId !== plannedAccounts.provestx ||
+    other.accountId !== plannedAccounts.provest ||
+    other.manifest.length !== 0 ||
+    owner.manifest.length !== 17 ||
+    owner.manifest.filter((s) => s.category === "drill").length !== 3 ||
+    owner.manifest.filter(
+      (s) => s.category === "missing_mode_without_mastery_evidence",
+    ).length !== 14
+  )
+    stop("PLAN_SCOPE_CHANGED");
+  const sessions = [...owner.manifest].sort((a, b) =>
+    a.sessionId.localeCompare(b.sessionId),
+  );
+  return {
+    status: "read-only-plan",
+    originalSnapshot,
+    ownerId: owner.accountId,
+    sessionCount: 17,
+    manifestSha256: createHash("sha256")
+      .update(JSON.stringify(sessions))
+      .digest("hex"),
+    sessions,
+    totals: Object.fromEntries(
+      metrics.map((key) => [key, sessions.reduce((n, s) => n + s[key], 0)]),
+    ),
+    jobStates: Object.fromEntries(
+      [...new Set(sessions.map((s) => s.jobState))]
+        .sort()
+        .map((state) => [
+          state,
+          sessions.filter((s) => s.jobState === state).length,
+        ]),
+    ),
+    mutationAuthorized: false,
+  };
+}
+
+export async function inventory({
+  env = process.env,
+  request = fetch,
+  requirePlan = false,
+} = {}) {
   const failed = (code) => ({ status: "failed", code });
   try {
     if (
@@ -302,15 +425,17 @@ export async function inventory({ env = process.env, request = fetch } = {}) {
         accounts[0].accountId === accounts[1].accountId)
     )
       stop();
+    const plan = requirePlan ? fixedPlan(accounts) : null;
     return {
       status: accounts.every((a) => a.status === "matched")
         ? "success"
         : "incomplete",
-      scope: "fixed-provest-provestx-learning-counts-v1",
+      scope: "fixed-provest-provestx-learning-plan-v2",
       sourceSha: env.GITHUB_SHA,
       querySha256: createHash("sha256").update(inventorySql).digest("hex"),
       readOnly: { rowsWritten: 0, changedDb: false },
       accounts,
+      plan,
       interpretation: {
         recallWithoutEvidence:
           "unresolved; absence of historical mastery is not proof of ordinary recall",
@@ -337,7 +462,7 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  const report = await inventory();
+  const report = await inventory({ requirePlan: true });
   console.log(JSON.stringify(report, null, 2));
   if (report.status !== "success") process.exitCode = 1;
 }

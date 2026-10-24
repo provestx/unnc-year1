@@ -8,6 +8,9 @@ import {
   inventorySql,
   categories,
   validateInventoryRows,
+  fixedPlan,
+  plannedAccounts,
+  originalSnapshot,
 } from "../scripts/fixed-learning-record-inventory.mjs";
 
 const secret = "PRIVATE_ANSWER_REPORT_OR_CREDENTIAL_MUST_NOT_BE_RETURNED";
@@ -20,7 +23,7 @@ const env = {
   EXPECTED_SHA: "a".repeat(40),
   CLOUDFLARE_API_TOKEN: secret,
 };
-function fixture(t, { second = true } = {}) {
+function fixture(t, { second = true, fixedIds = false } = {}) {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   db.exec(
@@ -36,8 +39,8 @@ function fixture(t, { second = true } = {}) {
     ),
   );
   const owners = {
-    provest: randomUUID(),
-    provestx: randomUUID(),
+    provest: fixedIds ? plannedAccounts.provest : randomUUID(),
+    provestx: fixedIds ? plannedAccounts.provestx : randomUUID(),
     unrelated: randomUUID(),
   };
   for (const [username, id] of Object.entries(owners))
@@ -49,12 +52,18 @@ function fixture(t, { second = true } = {}) {
   function session(
     owner,
     mode,
-    { historical = false, archived = false, answers = true, basis = null } = {},
+    {
+      historical = false,
+      archived = false,
+      answers = true,
+      basis = null,
+      createdAt = "2026-10-24T00:00:00.000Z",
+    } = {},
   ) {
     const id = randomUUID(),
       revision = randomUUID(),
       answerId = randomUUID(),
-      now = "2026-10-24T00:00:00.000Z";
+      now = createdAt;
     const payload = {
       ownerId: owner,
       sessionId: id,
@@ -262,7 +271,86 @@ test("missing account remains null, existing empty account is genuinely zero", a
     accountId: null,
     categories: null,
     legacy: null,
+    manifest: null,
   });
+});
+
+test("fixed plan returns only the 17 pre-snapshot IDs/revisions, preserves later sessions and binds exact owner identities", async (t) => {
+  const f = fixture(t, { fixedIds: true }),
+    owner = f.owners.provestx,
+    ids = [];
+  for (let n = 0; n < 14; n++)
+    ids.push(f.session(owner, undefined, { archived: n === 0 }).id);
+  for (let n = 0; n < 3; n++) ids.push(f.session(owner, "drill").id);
+  const later = f.session(owner, undefined, {
+    createdAt: "2026-10-24T08:00:00.000Z",
+  });
+  const laterDrill = f.session(owner, "drill", {
+    createdAt: "2026-10-24T08:00:00.000Z",
+    basis: ids[0],
+  });
+  f.session(f.owners.unrelated, "drill");
+  const before = f.db.prepare("SELECT total_changes() AS n").get().n;
+  const report = await inventory({
+    env,
+    requirePlan: true,
+    request: async () => response(f.rows()),
+  });
+  assert.equal(report.status, "success");
+  assert.equal(report.plan.ownerId, plannedAccounts.provestx);
+  assert.equal(report.plan.originalSnapshot, originalSnapshot);
+  assert.equal(report.plan.sessionCount, 17);
+  assert.equal(report.plan.mutationAuthorized, false);
+  assert.match(report.plan.manifestSha256, /^[a-f0-9]{64}$/);
+  assert.deepEqual(
+    report.plan.sessions.map((s) => s.sessionId).sort(),
+    ids.sort(),
+  );
+  assert.ok(!report.plan.sessions.some((s) => s.sessionId === later.id));
+  assert.ok(!report.plan.sessions.some((s) => s.sessionId === laterDrill.id));
+  assert.equal(report.plan.totals.externalDrillReferences, 1);
+  assert.equal(report.plan.totals.answers, 17);
+  assert.equal(report.plan.totals.reports, 17);
+  assert.equal(report.plan.totals.archived, 1);
+  assert.equal(
+    report.accounts
+      .find((a) => a.username === "provestx")
+      .categories.find(
+        (c) => c.category === "missing_mode_without_mastery_evidence",
+      ).sessions,
+    15,
+  );
+  assert.ok(!JSON.stringify(report).includes(secret));
+  assert.equal(f.db.prepare("SELECT total_changes() AS n").get().n, before);
+});
+
+test("changed identities, missing IDs, duplicate revisions and expanded pre-snapshot scope cannot yield an executable plan", async (t) => {
+  const f = fixture(t, { fixedIds: true });
+  for (let n = 0; n < 14; n++) f.session(f.owners.provestx, undefined);
+  for (let n = 0; n < 3; n++) f.session(f.owners.provestx, "drill");
+  const accounts = validateInventoryRows(f.rows());
+  assert.equal(fixedPlan(accounts).sessionCount, 17);
+  const changed = structuredClone(accounts);
+  changed.find((a) => a.username === "provestx").accountId = randomUUID();
+  assert.throws(() => fixedPlan(changed), /PLAN_SCOPE_CHANGED/);
+  const missing = structuredClone(accounts);
+  missing.find((a) => a.username === "provestx").manifest.pop();
+  assert.throws(() => fixedPlan(missing), /PLAN_SCOPE_CHANGED/);
+  const rows = f.rows(),
+    row = rows.find((a) => a.username === "provestx"),
+    manifest = JSON.parse(row.manifest);
+  manifest[1].sessionId = manifest[0].sessionId;
+  row.manifest = JSON.stringify(manifest);
+  assert.throws(() => validateInventoryRows(rows), /INVALID_AGGREGATE/);
+  f.session(f.owners.provestx, undefined);
+  assert.deepEqual(
+    await inventory({
+      env,
+      requirePlan: true,
+      request: async () => response(f.rows()),
+    }),
+    { status: "failed", code: "INVALID_AGGREGATE" },
+  );
 });
 
 test("one fixed request on exact reviewed main; no SQL, usernames or endpoint accepted from environment", async (t) => {
