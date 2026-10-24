@@ -9,9 +9,17 @@ import { AccessError } from "../access/grants";
 import type { AccessIdentityPort } from "../access/identity";
 import {
   learningErasureRequiredSchema,
+  learningOperationGuards,
   normalizeErasureSql,
   operationUpdateGuard,
 } from "./erasure-schema";
+// Only read-only metadata/constants from the completed fixed operation. Never
+// import or invoke its command runner to capture or validate recovery history.
+import {
+  fixedErasureSetup,
+  fixedErasureTombstoneGuards,
+} from "./fixed-erasure";
+import fixedManifest from "./fixed-erasure-manifest.json" with { type: "json" };
 
 export const erasureCategories = [
   "recall",
@@ -658,29 +666,186 @@ export function createLearningErasure(
 }
 export type LearningErasure = ReturnType<typeof createLearningErasure>;
 
+const reusableRetentionSchema = z
+  .object({
+    kind: z.literal("reusable"),
+    planId: uuid,
+    ownerId: uuid,
+    planHash: sha256,
+    manifestHash: sha256,
+    receiptHash: sha256,
+  })
+  .strict();
+const fixedRetentionSchema = z
+  .object({
+    kind: z.literal("fixed"),
+    ownerId: uuid,
+    manifestSha256: sha256,
+    commandHash: sha256,
+    callsHash: sha256,
+  })
+  .strict();
 const retentionSchema = z
   .array(
-    z
-      .object({
-        planId: uuid,
-        ownerId: uuid,
-        planHash: sha256,
-        manifestHash: sha256,
-        receiptHash: sha256,
-      })
-      .strict(),
+    z.discriminatedUnion("kind", [
+      reusableRetentionSchema,
+      fixedRetentionSchema,
+    ]),
   )
-  .max(10000);
+  .max(10001);
 export type LearningErasureRetention = z.infer<typeof retentionSchema>;
+
+const fixedReceiptSchema = z
+  .object({
+    version: z.literal(1),
+    status: z.literal("erased"),
+    ownerId: uuid,
+    manifestSha256: sha256,
+    sessions: count,
+    answers: count,
+    reports: count,
+    redactedEvidence: count,
+    removedMasteryProjections: count,
+    preservedModelCalls: count,
+    unknownModelCalls: count,
+    erasedAt: z.string().datetime(),
+    sourceSha: z.string().regex(/^[a-f0-9]{40}$/),
+  })
+  .strict();
+const fixedCounts = {
+  sessions: fixedManifest.sessions.length,
+  answers: fixedManifest.sessions.reduce((n, s) => n + s.answers, 0),
+  reports: fixedManifest.sessions.reduce((n, s) => n + s.reports, 0),
+  redactedEvidence: fixedManifest.sessions.reduce(
+    (n, s) => n + s.operationSnapshots,
+    0,
+  ),
+  removedMasteryProjections: fixedManifest.sessions.reduce(
+    (n, s) => n + s.masteryProjections,
+    0,
+  ),
+  preservedModelCalls: fixedManifest.sessions.reduce(
+    (n, s) => n + s.modelCalls,
+    0,
+  ),
+  unknownModelCalls: fixedManifest.sessions.reduce(
+    (n, s) => n + s.unknownModelCalls,
+    0,
+  ),
+};
+const fixedScope = [
+  fixedManifest.ownerId,
+  JSON.stringify(fixedManifest.sessions.map((s) => s.sessionId)),
+];
+
+// One read-only SELECT observes the fixed completion metadata, every target
+// header/evidence count, current billing and schema together. No answer/report
+// body is selected, and no approved/complete command is modified or executed.
+async function captureFixedRetention(
+  db: D1Database,
+): Promise<z.infer<typeof fixedRetentionSchema>> {
+  const exists = await db
+    .prepare(
+      "SELECT COUNT(*) AS count FROM sqlite_schema WHERE type='table' AND name='private_learning_fixed_erasure'",
+    )
+    .first<{ count: number }>();
+  if (exists?.count !== 1) fail();
+  const row = await db
+    .prepare(
+      `SELECT json_object(
+    'commands',json((SELECT json_group_array(json_object('manifest_sha',manifest_sha,'owner_id',owner_id,'source_sha',source_sha,'state',state,'created_at',created_at,'deadline_ms',deadline_ms,'completed_at',completed_at,'receipt',receipt)) FROM private_learning_fixed_erasure)),
+    'validSessions',(SELECT COUNT(*) FROM private_learning_sessions WHERE owner_id=?1 AND session_id IN (SELECT value FROM json_each(?2)) AND state='archived' AND payload=${tombstoneHeader}),
+    'evidence',(SELECT COUNT(*) FROM private_learning_operations WHERE owner_id=?1 AND session_id IN (SELECT value FROM json_each(?2))),
+    'invalidEvidence',(SELECT COUNT(*) FROM private_learning_operations WHERE owner_id=?1 AND session_id IN (SELECT value FROM json_each(?2)) AND evidence<>${header}),
+    'projections',(SELECT COUNT(*) FROM private_learning_mastery WHERE owner_id=?1 AND session_id IN (SELECT value FROM json_each(?2))),
+    'calls',json((SELECT json_group_array(json_object('attempt_id',attempt_id,'owner_id',owner_id,'session_id',session_id,'state',state,'payload',payload)) FROM (SELECT * FROM private_learning_model_calls WHERE owner_id=?1 AND session_id IN (SELECT value FROM json_each(?2)) ORDER BY attempt_id))),
+    'schema',json((SELECT json_group_array(json_object('name',name,'sql',sql)) FROM (SELECT name,sql FROM sqlite_schema WHERE type IN ('table','trigger') ORDER BY name)))
+  ) AS payload`,
+    )
+    .bind(...fixedScope)
+    .first<{ payload: string }>();
+  if (!row) fail();
+  const snapshot = parsed(row.payload) as {
+    commands: Array<{
+      manifest_sha: string;
+      owner_id: string;
+      source_sha: string;
+      state: string;
+      created_at: string;
+      deadline_ms: number;
+      completed_at: string | null;
+      receipt: string | null;
+    }>;
+    validSessions: number;
+    evidence: number;
+    invalidEvidence: number;
+    projections: number;
+    calls: Row[];
+    schema: Array<{ name: string; sql: string }>;
+  };
+  if (snapshot.commands.length !== 1) fail();
+  const command = snapshot.commands[0];
+  const receipt = fixedReceiptSchema.safeParse(
+    command.receipt ? parsed(command.receipt) : null,
+  );
+  if (
+    command.state !== "complete" ||
+    command.manifest_sha !== fixedManifest.manifestSha256 ||
+    command.owner_id !== fixedManifest.ownerId ||
+    !receipt.success
+  )
+    fail();
+  if (
+    receipt.data.ownerId !== command.owner_id ||
+    receipt.data.manifestSha256 !== command.manifest_sha ||
+    receipt.data.sourceSha !== command.source_sha ||
+    command.completed_at !== receipt.data.erasedAt ||
+    !Number.isSafeInteger(command.deadline_ms) ||
+    command.deadline_ms <= 0 ||
+    !Number.isFinite(Date.parse(command.created_at))
+  )
+    fail();
+  for (const key of Object.keys(fixedCounts) as Array<keyof typeof fixedCounts>)
+    if (receipt.data[key] !== fixedCounts[key]) fail();
+  if (
+    snapshot.validSessions !== fixedCounts.sessions ||
+    snapshot.evidence !== fixedCounts.redactedEvidence ||
+    snapshot.invalidEvidence !== 0 ||
+    snapshot.projections !== 0 ||
+    snapshot.calls.length !== fixedCounts.preservedModelCalls
+  )
+    fail();
+  const actual = new Map(
+    snapshot.schema.map((s) => [s.name, normalizeErasureSql(s.sql)]),
+  );
+  for (const sql of [
+    ...fixedErasureSetup,
+    ...fixedErasureTombstoneGuards,
+    ...learningOperationGuards,
+  ]) {
+    const name = sql.match(/^CREATE (?:TABLE|TRIGGER) ([a-z_]+)/)![1];
+    if (actual.get(name) !== normalizeErasureSql(sql)) fail();
+  }
+  return {
+    kind: "fixed",
+    ownerId: command.owner_id,
+    manifestSha256: command.manifest_sha,
+    commandHash: await requestHash(command),
+    callsHash: await requestHash(JSON.stringify(snapshot.calls)),
+  };
+}
 
 // Trusted offline recovery seam, deliberately absent from HTTP. Capture from
 // the current database BEFORE a restore, retain outside the restore target, and
 // verify on the isolated restored copy before allowing it to serve. An older
-// provider backup cannot prove its own erasure history. This neither deletes
-// backups nor claims to prevent an out-of-band provider restore.
-// Scope: this API's plans only. private_learning_fixed_erasure (PR179) is NOT
-// covered. Full-history verification including that fixed operation remains a
-// deployment blocker; these helpers alone must never authorize production use.
+// provider backup cannot prove its own erasure history. Exactly two known
+// sources are supported: this API and PR179's REQUIRED fixed completion. A
+// source predating that known completion cannot generate a valid empty proof.
+// The trusted
+// recovery workflow must hold its existing shared writer lease from capture
+// through cutover and verify an isolated, quiescent copy. The whole multi-read
+// helper is not an atomic database snapshot and does not acquire a lease,
+// restore a database, delete backups or authorize out-of-band provider recovery.
 export async function captureLearningErasureRetention(
   db: D1Database,
 ): Promise<LearningErasureRetention> {
@@ -690,8 +855,9 @@ export async function captureLearningErasureRetention(
     )
     .all<PlanRow>();
   if (!result.success || result.results.length > 10000) fail();
-  return Promise.all(
+  const reusable = await Promise.all(
     result.results.map(async (row) => ({
+      kind: "reusable" as const,
       planId: row.plan_id,
       ownerId: row.owner_id,
       planHash: row.plan_hash,
@@ -699,6 +865,8 @@ export async function captureLearningErasureRetention(
       receiptHash: await requestHash(row.receipt),
     })),
   );
+  const fixed = await captureFixedRetention(db);
+  return [...reusable, fixed];
 }
 export async function verifyLearningErasureRetention(
   db: D1Database,
@@ -707,8 +875,17 @@ export async function verifyLearningErasureRetention(
   const input = retentionSchema.safeParse(expected);
   if (!input.success) fail("INVALID_INPUT");
   const actual = await captureLearningErasureRetention(db);
+  const sorted = (entries: LearningErasureRetention) =>
+    entries.map((entry) => canonical(entry)).sort();
+  if (
+    new Set(sorted(input.data)).size !== input.data.length ||
+    canonical(sorted(actual)) !== canonical(sorted(input.data))
+  )
+    fail();
   for (const entry of input.data) {
-    if (!actual.some((a) => canonical(a) === canonical(entry))) fail();
+    // captureFixedRetention already validates the exact frozen scope, guards,
+    // counts and current billing, and the proof above binds its completion row.
+    if (entry.kind === "fixed") continue;
     const row = await db
       .prepare(
         "SELECT manifest FROM private_learning_erasure_plans WHERE plan_id=? AND owner_id=?",

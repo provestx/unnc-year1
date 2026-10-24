@@ -18,15 +18,17 @@ const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-learning-erasure-"));
 after(() => fs.rmSync(temp, { recursive: true, force: true }));
 await build({
   stdin: {
-    contents: [
-      "cloud/learning/erasure.ts",
-      "cloud/learning/erasure-schema.ts",
-      "cloud/stage2-access-assembly.ts",
-      "cloud/accounts.ts",
-      "cloud/learning/repository.ts",
-    ]
-      .map((f) => `export * from ${JSON.stringify("./" + f)};`)
-      .join("\n"),
+    contents:
+      [
+        "cloud/learning/erasure.ts",
+        "cloud/learning/erasure-schema.ts",
+        "cloud/stage2-access-assembly.ts",
+        "cloud/accounts.ts",
+        "cloud/learning/repository.ts",
+      ]
+        .map((f) => `export * from ${JSON.stringify("./" + f)};`)
+        .join("\n") +
+      '\nexport {fixedErasureSetup,fixedErasureTombstoneGuards} from "./cloud/learning/fixed-erasure.ts";',
     resolveDir: app,
     loader: "ts",
   },
@@ -37,6 +39,12 @@ await build({
 });
 const api = await import(pathToFileURL(path.join(temp, "harness.mjs")));
 const secret = "SYNTHETIC_PRIVATE_LEARNING_BODY";
+const fixedManifest = JSON.parse(
+  fs.readFileSync(
+    path.join(app, "cloud/learning/fixed-erasure-manifest.json"),
+    "utf8",
+  ),
+);
 const schema = [
   fs.readFileSync(path.join(app, "cloud/schema.sql"), "utf8"),
   fs.readFileSync(
@@ -53,13 +61,166 @@ const schema = [
    CREATE TABLE platform_owner(singleton INTEGER PRIMARY KEY,user_id TEXT,revision TEXT);
    CREATE TABLE ai_daily_usage(id TEXT PRIMARY KEY,payload TEXT);
    CREATE TABLE retained_materials(id TEXT PRIMARY KEY,payload TEXT);`,
-  ...api.learningErasureSetup,
 ].join(";\n");
+
+// Metadata-only compatibility fixture. IDs bind the already-reviewed scope,
+// but every operation/attempt/revision below is fresh synthetic data. Never
+// create old answers/reports or call a fixed erasure command/runner.
+function seedFixedHeaders(db) {
+  const owner = fixedManifest.ownerId,
+    now = new Date().toISOString();
+  const insert = (sql, ...values) => db.prepare(sql).run(...values);
+  insert(
+    "INSERT INTO auth_users VALUES(?,?,'synthetic','user',?)",
+    owner,
+    "fixed_history_fixture",
+    Date.now(),
+  );
+  for (const s of fixedManifest.sessions) {
+    const revision = crypto.randomUUID();
+    insert(
+      "INSERT INTO private_learning_sessions VALUES(?,?,?,?,?,?,?)",
+      owner,
+      s.sessionId,
+      revision,
+      "archived",
+      now,
+      now,
+      JSON.stringify({
+        ownerId: owner,
+        sessionId: s.sessionId,
+        revision,
+        state: "archived",
+        createdAt: now,
+        updatedAt: now,
+        erased: true,
+      }),
+    );
+    for (let i = 0; i < s.operationSnapshots; i++) {
+      const op = crypto.randomUUID(),
+        prior = crypto.randomUUID(),
+        hash = "f".repeat(64);
+      insert(
+        "INSERT INTO private_learning_operations VALUES(?,?,?,?,?,?,?,?)",
+        owner,
+        "synthetic.header",
+        op,
+        hash,
+        s.sessionId,
+        prior,
+        JSON.stringify({
+          status: "saved",
+          operationId: op,
+          requestHash: hash,
+          sessionId: s.sessionId,
+          revision: prior,
+        }),
+        JSON.stringify({
+          version: 1,
+          session: {
+            ownerId: owner,
+            sessionId: s.sessionId,
+            revision: prior,
+            erased: true,
+          },
+        }),
+      );
+    }
+    for (let i = 0; i < s.modelCalls; i++) {
+      const attempt = crypto.randomUUID();
+      insert(
+        "INSERT INTO private_learning_model_calls VALUES(?,?,?,?,?)",
+        attempt,
+        owner,
+        s.sessionId,
+        i < s.unknownModelCalls ? "unknown" : "complete",
+        JSON.stringify({
+          version: 1,
+          start: {
+            attemptId: attempt,
+            ownerId: owner,
+            resource: { kind: "learning_session", id: s.sessionId },
+          },
+          syntheticCost: 123,
+        }),
+      );
+    }
+  }
+  db.exec(api.fixedErasureSetup.join(";\n"));
+  const sum = (key) => fixedManifest.sessions.reduce((n, s) => n + s[key], 0);
+  const receipt = {
+    version: 1,
+    status: "erased",
+    ownerId: owner,
+    manifestSha256: fixedManifest.manifestSha256,
+    sessions: fixedManifest.sessions.length,
+    answers: sum("answers"),
+    reports: sum("reports"),
+    redactedEvidence: sum("operationSnapshots"),
+    removedMasteryProjections: sum("masteryProjections"),
+    preservedModelCalls: sum("modelCalls"),
+    unknownModelCalls: sum("unknownModelCalls"),
+    erasedAt: now,
+    sourceSha: "d".repeat(40),
+  };
+  insert(
+    "INSERT INTO private_learning_fixed_erasure VALUES(?,?,?,'approved',?,?,NULL,NULL)",
+    fixedManifest.manifestSha256,
+    owner,
+    receipt.sourceSha,
+    now,
+    Date.now() + 120000,
+  );
+  insert(
+    "UPDATE private_learning_fixed_erasure SET state='complete',completed_at=?,receipt=?",
+    now,
+    JSON.stringify(receipt),
+  );
+  db.exec(api.fixedErasureTombstoneGuards.join(";\n"));
+}
+
+function restoredFixture(t, original) {
+  const copy = new DatabaseSync(":memory:");
+  t.after(() => copy.close());
+  const objects = original
+    .prepare(
+      "SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY rowid",
+    )
+    .all();
+  // Model an isolated database restore, then install the unchanged triggers.
+  for (const { sql } of objects.filter(
+    (o) => !o.sql.startsWith("CREATE TRIGGER"),
+  ))
+    copy.exec(sql);
+  for (const { name } of original
+    .prepare(
+      "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+    )
+    .all()) {
+    for (const row of original.prepare(`SELECT * FROM ${name}`).all())
+      copy
+        .prepare(
+          `INSERT INTO ${name}(${Object.keys(row).join(",")}) VALUES(${Object.keys(
+            row,
+          )
+            .map(() => "?")
+            .join(",")})`,
+        )
+        .run(...Object.values(row));
+  }
+  for (const { sql } of objects.filter((o) =>
+    o.sql.startsWith("CREATE TRIGGER"),
+  ))
+    copy.exec(sql);
+  return copy;
+}
 async function fixture(t, options = {}) {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   db.exec("PRAGMA foreign_keys=ON");
   db.exec(schema);
+  if (options.fixedHistory) seedFixedHeaders(db);
+  db.exec(api.learningErasureSetup.join(";\n"));
   const owner = crypto.randomUUID(),
     other = crypto.randomUUID(),
     token = "v2." + crypto.randomUUID().replaceAll("-", "").repeat(2);
@@ -213,7 +374,11 @@ async function fixture(t, options = {}) {
         "SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY rowid",
       )
       .all();
-    await DB.batch(objects.map(({ sql }) => DB.prepare(sql)));
+    await DB.batch(
+      objects
+        .filter(({ sql }) => !sql.startsWith("CREATE TRIGGER"))
+        .map(({ sql }) => DB.prepare(sql)),
+    );
     for (const { name } of db
       .prepare(
         "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'",
@@ -230,6 +395,11 @@ async function fixture(t, options = {}) {
           .bind(...Object.values(row))
           .run();
     }
+    await DB.batch(
+      objects
+        .filter(({ sql }) => sql.startsWith("CREATE TRIGGER"))
+        .map(({ sql }) => DB.prepare(sql)),
+    );
   }
   const env = {
     DB,
@@ -1345,36 +1515,13 @@ test("oversized and empty selection never silently truncate into executable plan
 });
 
 test("restoring an older database fails externally retained erasure verification; current tombstones pass", async (t) => {
-  const f = await fixture(t),
+  const f = await fixture(t, { fixedHistory: true }),
     p = await f.preview();
   // A complete isolated pre-erasure copy includes its otherwise valid schema.
-  const older = new DatabaseSync(":memory:");
-  t.after(() => older.close());
-  for (const { sql } of f.db
-    .prepare(
-      "SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY rowid",
-    )
-    .all())
-    older.exec(sql);
-  for (const { name } of f.db
-    .prepare(
-      "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'",
-    )
-    .all()) {
-    for (const row of f.rows(name))
-      older
-        .prepare(
-          `INSERT INTO ${name}(${Object.keys(row).join(",")}) VALUES(${Object.keys(
-            row,
-          )
-            .map(() => "?")
-            .join(",")})`,
-        )
-        .run(...Object.values(row));
-  }
+  const older = restoredFixture(t, f.db);
   await f.execute(p);
   const retained = await api.captureLearningErasureRetention(f.DB);
-  assert.equal(retained.length, 1);
+  assert.equal(retained.length, 2);
   assert.equal(JSON.stringify(retained).includes(secret), false);
   await api.verifyLearningErasureRetention(f.DB, retained);
   await rejects(
@@ -1425,5 +1572,151 @@ test("native D1 late receipt failure rolls back tombstones, evidence, projection
         "UPDATE private_learning_operations SET evidence=evidence",
       ).run(),
     /immutable/,
+  );
+});
+
+test("recovery requires fixed completion and exact proof set, including new and fixed erasures", async (t) => {
+  const missing = await fixture(t);
+  await rejects(
+    () => api.captureLearningErasureRetention(missing.DB),
+    "UNAVAILABLE",
+  );
+  await rejects(
+    () => api.verifyLearningErasureRetention(missing.DB, []),
+    "UNAVAILABLE",
+  );
+  const f = await fixture(t, { fixedHistory: true });
+  const fixedOnly = await api.captureLearningErasureRetention(f.DB);
+  assert.equal(fixedOnly.length, 1);
+  assert.equal(fixedOnly[0].kind, "fixed");
+  await api.verifyLearningErasureRetention(f.DB, fixedOnly);
+  await rejects(
+    () => api.verifyLearningErasureRetention(f.DB, []),
+    "UNAVAILABLE",
+  );
+  await rejects(
+    () =>
+      api.verifyLearningErasureRetention(f.DB, [...fixedOnly, ...fixedOnly]),
+    "UNAVAILABLE",
+  );
+  await f.execute(await f.preview());
+  const both = await api.captureLearningErasureRetention(f.DB);
+  assert.equal(both.length, 2);
+  await api.verifyLearningErasureRetention(f.DB, [...both].reverse());
+  await rejects(
+    () => api.verifyLearningErasureRetention(f.DB, fixedOnly),
+    "UNAVAILABLE",
+  );
+  await rejects(
+    () =>
+      api.verifyLearningErasureRetention(
+        f.DB,
+        both.filter((p) => p.kind === "reusable"),
+      ),
+    "UNAVAILABLE",
+  );
+  const before = f.rows("private_learning_fixed_erasure");
+  await api.captureLearningErasureRetention(f.DB);
+  assert.deepEqual(f.rows("private_learning_fixed_erasure"), before);
+});
+
+for (const damage of [
+  "fixed table",
+  "fixed command",
+  "approved command",
+  "fixed tombstone",
+  "fixed evidence",
+  "fixed billing",
+  "fixed guard",
+])
+  test(`restored copy rejects missing or stale ${damage} without rewriting completed state`, async (t) => {
+    const f = await fixture(t, { fixedHistory: true });
+    const proof = await api.captureLearningErasureRetention(f.DB);
+    const copy = restoredFixture(t, f.db),
+      DB = sqliteD1(copy);
+    const guards = copy
+      .prepare("SELECT name,sql FROM sqlite_schema WHERE type='trigger'")
+      .all();
+    const id = fixedManifest.sessions[0].sessionId;
+    if (damage === "fixed table")
+      copy.exec("DROP TABLE private_learning_fixed_erasure");
+    if (damage === "fixed command") {
+      copy.exec("DROP TRIGGER private_learning_fixed_erasure_no_delete");
+      copy.exec("DELETE FROM private_learning_fixed_erasure");
+    }
+    if (damage === "approved command") {
+      copy.exec("DROP TRIGGER private_learning_fixed_erasure_complete_only");
+      copy.exec(
+        "UPDATE private_learning_fixed_erasure SET state='approved',completed_at=NULL,receipt=NULL",
+      );
+    }
+    if (damage === "fixed tombstone") {
+      copy.exec(
+        "DROP TRIGGER private_learning_erased_no_update; DROP TRIGGER learning_erasure_session_update",
+      );
+      copy
+        .prepare(
+          "UPDATE private_learning_sessions SET payload=json_set(payload,'$.synthetic_restore','STALE_SYNTHETIC_BODY') WHERE session_id=?",
+        )
+        .run(id);
+    }
+    if (damage === "fixed evidence") {
+      copy.exec("DROP TRIGGER private_learning_operations_immutable_delete");
+      copy
+        .prepare("DELETE FROM private_learning_operations WHERE owner_id=?")
+        .run(fixedManifest.ownerId);
+    }
+    if (damage === "fixed billing")
+      copy
+        .prepare("DELETE FROM private_learning_model_calls WHERE owner_id=?")
+        .run(fixedManifest.ownerId);
+    if (damage === "fixed guard")
+      copy.exec("DROP TRIGGER private_learning_erased_no_replace");
+    // Keep data-fault cases independent from the separate missing-guard case.
+    if (damage !== "fixed guard" && damage !== "fixed table") {
+      for (const guard of guards)
+        if (
+          !copy
+            .prepare(
+              "SELECT 1 FROM sqlite_schema WHERE type='trigger' AND name=?",
+            )
+            .get(guard.name)
+        )
+          copy.exec(guard.sql);
+    }
+    await rejects(() => api.captureLearningErasureRetention(DB), "UNAVAILABLE");
+    await rejects(
+      () => api.verifyLearningErasureRetention(DB, proof),
+      "UNAVAILABLE",
+    );
+  });
+
+test("fixed billing reconciliation changes the captured proof without changing the completed receipt", async (t) => {
+  const f = await fixture(t, { fixedHistory: true });
+  const before = await api.captureLearningErasureRetention(f.DB),
+    command = f.rows("private_learning_fixed_erasure");
+  f.run(
+    "UPDATE private_learning_model_calls SET state='complete',payload=json_set(payload,'$.syntheticCost',456) WHERE owner_id=? AND state='unknown'",
+    fixedManifest.ownerId,
+  );
+  await rejects(
+    () => api.verifyLearningErasureRetention(f.DB, before),
+    "UNAVAILABLE",
+  );
+  const after = await api.captureLearningErasureRetention(f.DB);
+  assert.notEqual(after[0].callsHash, before[0].callsHash);
+  await api.verifyLearningErasureRetention(f.DB, after);
+  assert.deepEqual(f.rows("private_learning_fixed_erasure"), command);
+});
+
+test("native Miniflare D1 verifies metadata-only fixed and reusable recovery evidence together", async (t) => {
+  const f = await fixture(t, { fixedHistory: true, native: true });
+  await f.execute(await f.preview());
+  const proof = await api.captureLearningErasureRetention(f.DB);
+  assert.equal(proof.length, 2);
+  await api.verifyLearningErasureRetention(f.DB, proof);
+  await rejects(
+    () => api.verifyLearningErasureRetention(f.DB, []),
+    "UNAVAILABLE",
   );
 });

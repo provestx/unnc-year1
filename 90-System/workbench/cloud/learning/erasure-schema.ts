@@ -76,12 +76,15 @@ export const normalizeErasureSql = (sql: string) =>
     .replace(/;\s*$/, "")
     .trim();
 
-export const learningErasureRequiredSchema = [
-  ...learningErasureSetup,
+export const learningOperationGuards = [
   operationUpdateGuard,
   `CREATE TRIGGER private_learning_operations_immutable_delete BEFORE DELETE ON private_learning_operations BEGIN SELECT RAISE(ABORT, 'private-learning-operation-evidence-is-immutable'); END`,
   `CREATE TRIGGER private_learning_operations_immutable_replace BEFORE INSERT ON private_learning_operations
     WHEN EXISTS ( SELECT 1 FROM private_learning_operations WHERE owner_id = NEW.owner_id AND (
       (route = NEW.route AND operation_id = NEW.operation_id) OR (session_id = NEW.session_id AND revision = NEW.revision) ) )
     BEGIN SELECT RAISE(ABORT, 'private-learning-operation-evidence-is-immutable'); END`,
+];
+export const learningErasureRequiredSchema = [
+  ...learningErasureSetup,
+  ...learningOperationGuards,
 ];
