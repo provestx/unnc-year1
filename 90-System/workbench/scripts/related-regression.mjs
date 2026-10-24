@@ -592,7 +592,15 @@ export function runRelatedRegression({
         timeout > 0
           ? execute(process.execPath, args, {
               cwd,
-              env: { ...childEnv, CLOUDFLARE_DEPLOY: "1" },
+              // This job checks out the explicit PR head, while GITHUB_SHA
+              // names the event's merge preview. selectRelatedRegression has
+              // already required requested head === actual checkout; retain
+              // the original event below and keep the build's HEAD guard exact.
+              env: {
+                ...childEnv,
+                CLOUDFLARE_DEPLOY: "1",
+                GITHUB_SHA: report.head,
+              },
               stdio: "inherit",
               timeout,
             })
@@ -605,6 +613,8 @@ export function runRelatedRegression({
       report.spawnError = result.error?.code ?? null;
       report.prerequisites.push({
         kind: "cloud-build",
+        eventSha: env.GITHUB_SHA ?? null,
+        expectedCheckout: report.head,
         args,
         timeoutMs: Math.max(0, timeout),
         exitCode: status,

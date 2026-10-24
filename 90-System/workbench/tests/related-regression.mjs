@@ -14,6 +14,7 @@ import {
   retirementFollowupEvidenceBase,
 } from "../scripts/related-regression.mjs";
 import { browserRegressionNames } from "../scripts/browser-regression.mjs";
+import { readBuildCommit } from "../build/version-plugin.mjs";
 
 const runner = fileURLToPath(
   new URL("../scripts/related-regression.mjs", import.meta.url),
@@ -571,6 +572,7 @@ for (const buildFailure of [false, true]) {
         RELATED_BASE_SHA: base,
         RELATED_HEAD_SHA: head,
         NODE_TEST_CONTEXT: "child-v8",
+        GITHUB_SHA: "f".repeat(40),
       },
       execute(exe, args, options) {
         calls.push(args);
@@ -579,6 +581,14 @@ for (const buildFailure of [false, true]) {
         if (calls.length === 1) {
           assert.deepEqual(args, ["scripts/run-framework.mjs", "build"]);
           assert.equal(options.env.CLOUDFLARE_DEPLOY, "1");
+          assert.equal(
+            readBuildCommit({
+              required: true,
+              cwd: f.cwd,
+              githubSha: options.env.GITHUB_SHA,
+            }),
+            head,
+          );
           assert.ok(options.timeout > 0 && options.timeout <= 300000);
           return { status: buildFailure ? 17 : 0 };
         }
@@ -593,6 +603,8 @@ for (const buildFailure of [false, true]) {
     assert.equal(status, buildFailure ? 1 : 0);
     assert.equal(calls.length, buildFailure ? 1 : 2);
     assert.equal(report.prerequisites.length, 1);
+    assert.equal(report.prerequisites[0].eventSha, "f".repeat(40));
+    assert.equal(report.prerequisites[0].expectedCheckout, head);
     assert.equal(report.prerequisites[0].exitCode, buildFailure ? 17 : 0);
     assert.deepEqual(
       report.completedFiles,
