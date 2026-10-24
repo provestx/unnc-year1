@@ -978,6 +978,52 @@ test("parallel same-plan retries yield one receipt; overlapping second plan cann
   f.unchanged();
 });
 
+test("plan deadline expiring after preflight rolls back despite still-valid account/session grants", async (t) => {
+  const f = await fixture(t);
+  const prepare = f.DB.prepare.bind(f.DB);
+  // Move only the fixture preview's creation clock near the end of its two
+  // minutes. Execution and the atomic SQL gate use the real database clock.
+  f.DB.prepare = (sql) => {
+    const wrap = (s) => ({
+      ...s,
+      bind(...args) {
+        return wrap(s.bind(...args));
+      },
+      async first() {
+        const row = await s.first();
+        if (sql.includes("AS now_ms FROM private_learning_erasure_access"))
+          row.now_ms = Date.now() - 119500;
+        return row;
+      },
+    });
+    return wrap(prepare(sql));
+  };
+  const p = await f.preview();
+  f.DB.prepare = prepare;
+  const batch = f.DB.batch.bind(f.DB);
+  f.DB.batch = async (statements) => {
+    if (statements.some((s) => /DROP TRIGGER/.test(s.sql)))
+      await new Promise((resolve) =>
+        setTimeout(
+          resolve,
+          Math.max(0, Date.parse(p.expiresAt) - Date.now() + 50),
+        ),
+      );
+    return batch(statements);
+  };
+  await rejects(() => f.execute(p), "REVISION_CONFLICT");
+  assert.ok(
+    f.rows("private_learning_erasure_access")[0].expires_ms > Date.now(),
+  );
+  assert.equal(f.rows("private_learning_erasure_plans")[0].receipt, null);
+  assert.equal(
+    f
+      .rows("private_learning_sessions")
+      .find((s) => s.session_id === f.target.id).payload,
+    JSON.stringify(f.target.payload),
+  );
+});
+
 test("schema mutation after preflight aborts before guard replacement", async (t) => {
   const f = await fixture(t),
     p = await f.preview(),
