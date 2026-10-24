@@ -106,7 +106,7 @@ const secondaryPages = [
 ];
 const pageDescriptions: Record<string, string> = {
   today: "先看今天的安排，再继续你的学习。",
-  monitor: "回看已有作答证据、具体缺漏与来源，找到下一步练习的重点。",
+  monitor: "查看已保存的作答证据、具体缺漏与来源。",
   courses: "浏览课程资料，上传后到处理队列查看整理进度。",
   processing: "资料自动排队整理，查看归档进度与需要核对的内容。",
   practice: "先独立回忆并保存作答，再查看批改与反馈。",
@@ -1712,7 +1712,9 @@ export default function Workbench() {
                   ? " practice-workspace"
                   : view === "processing"
                     ? " processing-workspace"
-                    : "")
+                    : view === "monitor"
+                      ? " monitor-workspace"
+                      : "")
             }
           >
             <SiteMaintenance

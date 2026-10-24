@@ -120,15 +120,36 @@ export function CourseMonitor({
       aria-label="掌握情况"
       aria-busy={loading}
     >
-      <header className="monitor-toolbar">
+      <aside className="monitor-boundary" aria-label="作答证据的范围与限制">
+        <strong>
+          <FileCheck2 size={18} aria-hidden="true" /> 作答条件：未知
+        </strong>
         <div>
-          <p className="monitor-eyebrow">
-            <FileCheck2 size={18} aria-hidden="true" /> 从作答证据看下一步
+          <p>仅描述已保存作答及 AI 判读，不代表长期掌握或全课程覆盖率。</p>
+          <p>
+            未保存可核验的站内提示访问记录；是否借助提示、是否站外查阅均无法确认。精细追问与引导补练不计入此处作答证据。
           </p>
           <p>
-            回看哪些回答有缺漏、依据来自哪里。这里只描述已保存的作答和 AI
-            判读，不代表长期掌握，也不代表全课程覆盖率。
+            按来源版本和原题展示；暂无可靠知识点映射，不合并为知识点或课程掌握分数。
           </p>
+        </div>
+      </aside>
+      <header className="monitor-toolbar">
+        <div className="monitor-filters" role="group" aria-label="证据筛选">
+          {[
+            { id: "all", label: "全部证据" },
+            { id: "gaps", label: "查看缺漏" },
+            { id: "pending", label: "待确认结果" },
+          ].map((item) => (
+            <Button
+              key={item.id}
+              variant={filter === item.id ? "default" : "ghost"}
+              aria-pressed={filter === item.id}
+              onClick={() => setFilter(item.id)}
+            >
+              {item.label}
+            </Button>
+          ))}
         </div>
         <Button
           variant="outline"
@@ -144,31 +165,6 @@ export function CourseMonitor({
           刷新
         </Button>
       </header>
-      <aside className="monitor-boundary">
-        <strong>作答条件：未知</strong>
-        <p>
-          现有记录未保存可核验的站内提示访问情况，不能确认是否借助提示。站外查阅无法由本站确认。精细追问与引导补练不计入这里的作答证据。
-        </p>
-        <p>
-          目前按来源版本和原题展示；尚无可靠知识点映射，不合并成知识点或课程掌握分数。
-        </p>
-      </aside>
-      <div className="monitor-filters" role="group" aria-label="证据筛选">
-        {[
-          { id: "all", label: "全部证据" },
-          { id: "gaps", label: "查看缺漏" },
-          { id: "pending", label: "待确认结果" },
-        ].map((item) => (
-          <Button
-            key={item.id}
-            variant={filter === item.id ? "default" : "outline"}
-            aria-pressed={filter === item.id}
-            onClick={() => setFilter(item.id)}
-          >
-            {item.label}
-          </Button>
-        ))}
-      </div>
       {loading && <p role="status">正在读取资料和作答证据…</p>}
       {error && <p role="alert">{error}</p>}
       {result && (
@@ -228,9 +224,12 @@ export function CourseMonitor({
                       : "课程归属待确认"}
                   </p>
                   <h2>{material.title}</h2>
-                  <p>
-                    当前资料题目 {material.points.length} 道 · 本页作答记录{" "}
-                    {material.evidence.length} 条（{answered.size} 道原题）
+                  <p className="monitor-counts">
+                    <span>当前资料题目 {material.points.length} 道</span>
+                    <span>
+                      本页作答记录 {material.evidence.length} 条（
+                      {answered.size} 道原题）
+                    </span>
                   </p>
                   {!material.available && (
                     <p className="monitor-unavailable" role="status">
@@ -262,10 +261,9 @@ export function CourseMonitor({
                     </Button>
                     {material.available && (
                       <Button
-                        variant="outline"
                         onClick={() => onPractice(material.materialVersionId)}
                       >
-                        继续此资料练习
+                        继续回忆练习
                       </Button>
                     )}
                   </div>

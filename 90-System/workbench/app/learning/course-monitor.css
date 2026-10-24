@@ -1,86 +1,107 @@
+.workspace.monitor-workspace {
+  max-width: 1400px;
+  padding-top: 24px;
+}
+.monitor-workspace .account-learning-banner {
+  display: block;
+  margin-bottom: 18px;
+  padding: 9px 14px;
+}
+.monitor-workspace .account-learning-banner p {
+  display: inline;
+  margin-left: 10px;
+}
+.monitor-workspace .page-heading {
+  margin-bottom: 18px;
+}
+.monitor-workspace .page-description {
+  margin-top: 6px;
+}
 .course-monitor {
+  container-type: inline-size;
   display: grid;
-  gap: 20px;
+  gap: 16px;
   min-width: 0;
 }
 .monitor-toolbar {
   display: flex;
-  align-items: flex-start;
-  gap: 20px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
   justify-content: space-between;
 }
-.monitor-toolbar p,
 .monitor-course p,
 .monitor-note {
-  color: #62736b;
+  color: #52665b;
   font-size: 14px;
-  line-height: 1.8;
+  line-height: 1.65;
   overflow-wrap: anywhere;
 }
-.monitor-filters,
+.monitor-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+}
+.monitor-filters button {
+  padding-inline: 14px;
+  border-radius: 8px;
+}
 .monitor-actions {
   display: flex;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
+  margin: 16px 0;
 }
 .monitor-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  align-items: start;
+  gap: 16px;
 }
 .monitor-course,
 .monitor-empty {
-  padding: 24px;
+  padding: 20px;
   border: 1px solid #dce5dd;
-  border-radius: 16px;
+  border-radius: 14px;
   background: var(--card);
   min-width: 0;
 }
 .monitor-course h2 {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 21px;
+  margin: 8px 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.5;
   color: var(--primary);
   overflow-wrap: anywhere;
 }
 .monitor-course p {
-  margin: 10px 0;
+  margin: 8px 0;
 }
-.monitor-course .monitor-coverage {
-  font-weight: 600;
-  color: #315a45;
+.monitor-course > .monitor-eyebrow {
+  margin: 0;
+  font-size: 12px;
+}
+.monitor-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
 }
 .monitor-course .monitor-weak {
   padding: 12px;
   background: #f6f7ed;
   border-radius: 8px;
 }
-.monitor-details {
-  margin-top: 20px;
-  border-top: 1px solid #dce5dd;
-}
-.monitor-details summary {
-  padding: 16px 0;
-  cursor: pointer;
-  overflow-wrap: anywhere;
-}
-.monitor-details ul {
-  padding: 0;
-  list-style: none;
-}
-.monitor-details li {
-  padding: 16px 0;
-  border-bottom: 1px solid #e8ede8;
-  overflow-wrap: anywhere;
-}
 .monitor-state {
   display: inline-block;
   padding: 3px 8px;
   border-radius: 6px;
   background: #edf2e8;
+  color: #315a45;
   font-size: 12px;
-  margin-left: 8px;
 }
 .monitor-state-review {
   background: #fff0dc;
@@ -88,49 +109,56 @@
 }
 .course-monitor button {
   min-height: 44px;
+  height: auto;
   white-space: normal;
-}
-@media (max-width: 1000px) {
-  .monitor-grid {
-    grid-template-columns: 1fr;
-  }
-}
-@media (max-width: 480px) {
-  .monitor-course {
-    padding: 18px 14px;
-  }
-  .monitor-toolbar {
-    flex-wrap: wrap;
-  }
-  .monitor-actions button {
-    flex: 1;
-  }
+  overflow-wrap: anywhere;
 }
 .monitor-eyebrow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   font-weight: 600;
 }
 .monitor-boundary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 10px 20px;
   border: 1px solid var(--border);
   background: #f0f5ef;
   border-radius: 12px;
-  padding: 16px 20px;
+  padding: 14px 16px;
   color: #315a45;
 }
-.monitor-boundary p {
+.monitor-boundary > strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-size: 14px;
-  line-height: 1.8;
-  margin: 5px 0;
+  line-height: 1.7;
+}
+.monitor-boundary svg {
+  flex-shrink: 0;
+}
+.monitor-boundary p {
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.monitor-boundary p + p {
+  margin-top: 5px;
+}
+.monitor-note {
+  font-size: 12px;
+  margin: 0;
 }
 .monitor-evidence {
   list-style: none;
   padding: 0;
-  margin: 20px 0 0;
+  margin: 16px 0 0;
+}
+.monitor-evidence:empty {
+  margin: 0;
 }
 .monitor-evidence > li {
-  padding: 20px 0;
+  padding: 16px 0;
   border-top: 1px solid var(--border);
   overflow-wrap: anywhere;
 }
@@ -138,17 +166,17 @@
   display: flex;
   gap: 8px;
   justify-content: space-between;
-  align-items: start;
+  align-items: center;
   flex-wrap: wrap;
 }
 .monitor-evidence time {
   font-size: 12px;
-  color: #62736b;
+  color: #52665b;
 }
 .monitor-evidence h3 {
   font-size: 16px;
   font-weight: 600;
-  margin: 12px 0;
+  margin: 10px 0;
 }
 .monitor-evidence .monitor-weak ul {
   list-style: disc;
@@ -157,10 +185,14 @@
 }
 .monitor-questions {
   border-top: 1px solid var(--border);
-  padding-top: 16px;
+  padding-top: 4px;
 }
 .monitor-questions summary {
   cursor: pointer;
+  padding-block: 12px;
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 .monitor-questions ul {
   list-style: none;
@@ -169,10 +201,11 @@
 .monitor-questions li {
   padding: 12px 0;
   border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
 }
 .monitor-questions small {
   display: block;
-  color: #62736b;
+  color: #52665b;
   margin-top: 6px;
 }
 .monitor-unavailable {
@@ -180,9 +213,39 @@
   background: #fff3e4;
   border-radius: 8px;
 }
-@media (max-width: 480px) {
+.course-monitor > button {
+  justify-self: start;
+}
+@container (max-width: 620px) {
+  .monitor-boundary {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+}
+@container (max-width: 420px) {
+  .monitor-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .monitor-toolbar > button {
+    justify-self: end;
+  }
+  .monitor-filters {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .monitor-filters button {
+    padding-inline: 6px;
+    font-size: 13px;
+  }
+  .monitor-course,
+  .monitor-empty,
   .monitor-boundary {
     padding: 14px;
+  }
+  .monitor-actions button {
+    flex: 1 1 140px;
   }
   .monitor-evidence > li > button {
     width: 100%;
