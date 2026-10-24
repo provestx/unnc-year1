@@ -327,7 +327,7 @@ export class D1LearningRepository implements LearningRepository {
       const row = await timeLearning("db_read", () =>
         this.db
           .prepare(
-            "SELECT owner_id,session_id,revision,state,created_at,updated_at,payload FROM private_learning_sessions WHERE owner_id=? AND session_id=?",
+            "SELECT owner_id,session_id,revision,state,created_at,updated_at,payload FROM private_learning_sessions WHERE owner_id=? AND session_id=? AND json_extract(payload,'$.erased') IS NOT 1",
           )
           .bind(ownerId, sessionId)
           .first<SessionRow>(),
@@ -361,7 +361,7 @@ export class D1LearningRepository implements LearningRepository {
       throw new LearningError("INVALID_INPUT");
     const result = await this.db
       .prepare(
-        "SELECT owner_id,session_id,revision,state,created_at,updated_at,payload FROM private_learning_sessions WHERE owner_id=? AND state='active' AND COALESCE(json_extract(payload,'$.mode'),'recall') NOT IN ('drill','understanding') AND json_type(payload,'$.guided') IS NULL ORDER BY updated_at DESC,session_id LIMIT ?",
+        "SELECT owner_id,session_id,revision,state,created_at,updated_at,payload FROM private_learning_sessions WHERE owner_id=? AND json_extract(payload,'$.erased') IS NOT 1 AND state='active' AND COALESCE(json_extract(payload,'$.mode'),'recall') NOT IN ('drill','understanding') AND json_type(payload,'$.guided') IS NULL ORDER BY updated_at DESC,session_id LIMIT ?",
       )
       .bind(ownerId, limit)
       .all<SessionRow>();
@@ -385,7 +385,7 @@ export class D1LearningRepository implements LearningRepository {
       const result = await timeLearning("db_read", () =>
         this.db
           .prepare(
-            "SELECT owner_id,session_id,revision,state,created_at,updated_at,payload FROM private_learning_sessions WHERE owner_id=? AND (? IS NULL OR CASE WHEN json_extract(payload,'$.mode')='understanding' THEN 'understanding' ELSE 'practice' END=?) ORDER BY updated_at DESC,session_id LIMIT ?",
+            "SELECT owner_id,session_id,revision,state,created_at,updated_at,payload FROM private_learning_sessions WHERE owner_id=? AND json_extract(payload,'$.erased') IS NOT 1 AND (? IS NULL OR CASE WHEN json_extract(payload,'$.mode')='understanding' THEN 'understanding' ELSE 'practice' END=?) ORDER BY updated_at DESC,session_id LIMIT ?",
           )
           .bind(ownerId, kind ?? null, kind ?? null, limit)
           .all<SessionRow>(),
@@ -419,7 +419,7 @@ export class D1LearningRepository implements LearningRepository {
       const result = await timeLearning("db_read", () =>
         this.db
           .prepare(
-            "SELECT owner_id,session_id,revision,state,created_at,updated_at,payload FROM private_learning_sessions WHERE owner_id=? AND (? IS NULL OR CASE WHEN json_extract(payload,'$.mode')='understanding' THEN 'understanding' ELSE 'practice' END=?) ORDER BY updated_at DESC,session_id LIMIT ?",
+            "SELECT owner_id,session_id,revision,state,created_at,updated_at,payload FROM private_learning_sessions WHERE owner_id=? AND json_extract(payload,'$.erased') IS NOT 1 AND (? IS NULL OR CASE WHEN json_extract(payload,'$.mode')='understanding' THEN 'understanding' ELSE 'practice' END=?) ORDER BY updated_at DESC,session_id LIMIT ?",
           )
           .bind(ownerId, kind ?? null, kind ?? null, limit)
           .all<SessionRow>(),
@@ -471,6 +471,27 @@ export class D1LearningRepository implements LearningRepository {
           .first<OperationRow>(),
       );
       if (!row) return null;
+      const erased = z
+        .object({
+          version: z.literal(1),
+          session: z
+            .object({
+              ownerId: uuid,
+              sessionId: uuid,
+              revision: uuid,
+              erased: z.literal(true),
+            })
+            .strict(),
+        })
+        .strict()
+        .safeParse(JSON.parse(row.evidence));
+      if (
+        erased.success &&
+        erased.data.session.ownerId === ownerId &&
+        erased.data.session.sessionId === row.session_id &&
+        erased.data.session.revision === row.revision
+      )
+        throw new LearningError("NOT_FOUND", 404);
       const receipt = parsed(receiptSchema, row.receipt),
         evidence = parsed(evidenceSchema, row.evidence);
       if (
@@ -488,7 +509,9 @@ export class D1LearningRepository implements LearningRepository {
         throw unavailable();
       consistentSession(evidence.session);
       return { row, receipt, evidence };
-    } catch {
+    } catch (error) {
+      if (error instanceof LearningError && error.code === "NOT_FOUND")
+        throw error;
       throw unavailable();
     }
   }
@@ -544,7 +567,9 @@ export class D1LearningRepository implements LearningRepository {
     try {
       const op = await this.storedOperation(ownerId, route, operationId);
       return op ? await this.readback(op, false) : null;
-    } catch {
+    } catch (error) {
+      if (error instanceof LearningError && error.code === "NOT_FOUND")
+        throw error;
       throw unavailable();
     }
   }
