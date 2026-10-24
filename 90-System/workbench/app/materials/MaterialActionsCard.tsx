@@ -265,9 +265,9 @@ export function MaterialActionsCard({
                   .join("")
               }
               onBeforeWithdraw={async (id) => {
+                const consentRevision = historyRevision.current;
                 const allowed = await onBeforeWithdraw(id);
-                if (allowed)
-                  withdrawHistoryRevision.current = historyRevision.current;
+                if (allowed) withdrawHistoryRevision.current = consentRevision;
                 return allowed;
               }}
               onChange={(change) => {

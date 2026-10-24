@@ -920,7 +920,7 @@ function BoundPrivateLearningPanel({
       {withdrawnMaterialVersionId &&
         withdrawnMaterialVersionId === materialVersionId && (
           <p role="status">
-            资料已移入回收站，关联题目暂时隐藏。作答草稿仍留在本页，恢复资料后可继续。
+            资料当前不可用，关联题目暂时隐藏。作答草稿仍留在本页，请核对资料状态，恢复可用后可继续。
           </p>
         )}
       {!historyOnly && initial && (

@@ -387,7 +387,14 @@ function WorkspaceSession({
           current
             ? (materials.find(
                 (item) => item.materialVersionId === current.materialVersionId,
-              ) ?? null)
+              ) ??
+              // A refreshed list can omit a withdrawn source. Keep its scope
+              // while a draft or unresolved learning operation still lives here;
+              // lifecycle readback hides the source, and explicit leave is guarded.
+              (protection.current.learning.active ||
+              protection.current.followup.active
+                ? current
+                : null))
             : null,
         );
       },
@@ -428,6 +435,16 @@ function WorkspaceSession({
   ]);
   const previewVersion =
     selectedMaterial?.materialVersionId ?? receipt?.materialVersionId;
+  // A missing row is not proof of withdrawal. Hide cached source content while
+  // retaining its identity for drafts and pending operations until readback.
+  const unavailablePreview =
+    selectedMaterial &&
+    libraryLoaded &&
+    !library.some(
+      (item) => item.materialVersionId === selectedMaterial.materialVersionId,
+    )
+      ? selectedMaterial.materialVersionId
+      : withdrawnPreview;
   const previewCourseId =
     selectedMaterial?.courseId ??
     library.find(
@@ -448,7 +465,7 @@ function WorkspaceSession({
       reader:
         initialAccountId &&
         previewVersion &&
-        previewVersion !== withdrawnPreview
+        previewVersion !== unavailablePreview
           ? createInitialQuestionReader({
               accountId: initialAccountId,
               csrfToken,
@@ -461,7 +478,7 @@ function WorkspaceSession({
       csrfToken,
       previewVersion,
       questionRevision,
-      withdrawnPreview,
+      unavailablePreview,
     ],
   );
   const initialQuestionReader = initialQuestionRead.reader;
@@ -548,7 +565,7 @@ function WorkspaceSession({
       : null;
   useEffect(() => {
     if (!previewVersion) return;
-    if (withdrawnPreview === previewVersion) return;
+    if (unavailablePreview === previewVersion) return;
     let alive = true;
     const controller = new AbortController();
     const locks = readLocks.current;
@@ -598,7 +615,7 @@ function WorkspaceSession({
       controller.abort();
       locks.original = false;
     };
-  }, [previewVersion, withdrawnPreview, libraryRevision, originalRetry]);
+  }, [previewVersion, unavailablePreview, libraryRevision, originalRetry]);
   useEffect(() => {
     const accountId = queryAccountId;
     let alive = true;
@@ -1184,9 +1201,11 @@ function WorkspaceSession({
         {selectedMaterial && presentation === "inline" && (
           <section aria-label="当前本人课件">
             <h3>{selectedMaterial.filename}</h3>
-            {withdrawnPreview === selectedMaterial.materialVersionId ? (
+            {unavailablePreview === selectedMaterial.materialVersionId ? (
               <p role="alert">
-                此版本已撤回，本页作答仍保留。离开前请处理未保存的内容。
+                {withdrawnPreview === selectedMaterial.materialVersionId
+                  ? "此版本已撤回，本页作答仍保留。离开前请处理未保存的内容。"
+                  : "此资料暂不在本人列表中，原件与题目暂不可用。本页作答仍保留，请先核对资料状态。"}
               </p>
             ) : (
               <MaterialPreview
@@ -1233,7 +1252,7 @@ function WorkspaceSession({
           presentation !== "courses" &&
           (presentation !== "practice" || practiceMode === "recall") &&
           previewVersion &&
-          previewVersion !== withdrawnPreview &&
+          previewVersion !== unavailablePreview &&
           principal.kind === "account" &&
           principal.capabilities.includes("own:uploads:write") && (
             <QuestionRegeneration
@@ -1271,7 +1290,7 @@ function WorkspaceSession({
                 suspended={reportOpen}
                 initialRevision={questionRevision}
                 initialQuestionReader={initialQuestionReader}
-                withdrawnMaterialVersionId={withdrawnPreview ?? undefined}
+                withdrawnMaterialVersionId={unavailablePreview ?? undefined}
                 onProtectionChange={protectLearning}
               />
             </div>
