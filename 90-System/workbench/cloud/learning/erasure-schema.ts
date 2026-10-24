@@ -4,11 +4,6 @@ export const operationUpdateGuard = `CREATE TRIGGER private_learning_operations_
 BEFORE UPDATE ON private_learning_operations
 BEGIN SELECT RAISE(ABORT, 'private-learning-operation-evidence-is-immutable'); END`;
 
-const immutable = (table: string) => [
-  `CREATE TRIGGER ${table}_no_delete BEFORE DELETE ON ${table} BEGIN SELECT RAISE(ABORT,'erasure-audit-is-immutable'); END`,
-  `CREATE TRIGGER ${table}_no_replace BEFORE INSERT ON ${table} WHEN EXISTS(SELECT 1 FROM ${table} WHERE plan_id=NEW.plan_id) BEGIN SELECT RAISE(ABORT,'erasure-audit-is-immutable'); END`,
-];
-
 export const learningErasureSetup: readonly string[] = [
   `CREATE TABLE private_learning_erasure_access (
     owner_id TEXT PRIMARY KEY NOT NULL REFERENCES auth_users(id),
@@ -24,9 +19,11 @@ export const learningErasureSetup: readonly string[] = [
     CHECK(json_extract(manifest,'$.planId') IS plan_id),
     CHECK(json_extract(manifest,'$.ownerId') IS owner_id)
   )`,
-  ...immutable("private_learning_erasure_plans"),
-  `CREATE TRIGGER private_learning_erasure_plans_insert BEFORE INSERT ON private_learning_erasure_plans
-    WHEN NEW.receipt IS NOT NULL BEGIN SELECT RAISE(ABORT,'erasure-audit-is-immutable'); END`,
+  `CREATE TRIGGER private_learning_erasure_plans_no_delete BEFORE DELETE ON private_learning_erasure_plans
+    WHEN OLD.receipt IS NOT NULL BEGIN SELECT RAISE(ABORT,'erasure-audit-is-immutable'); END`,
+  `CREATE TRIGGER private_learning_erasure_plans_no_replace BEFORE INSERT ON private_learning_erasure_plans
+    WHEN NEW.receipt IS NOT NULL OR EXISTS(SELECT 1 FROM private_learning_erasure_plans WHERE plan_id=NEW.plan_id)
+    BEGIN SELECT RAISE(ABORT,'erasure-audit-is-immutable'); END`,
   `CREATE TRIGGER private_learning_erasure_plans_complete BEFORE UPDATE ON private_learning_erasure_plans
     WHEN COALESCE(OLD.receipt IS NULL AND NEW.receipt IS NOT NULL
       AND NEW.plan_id IS OLD.plan_id AND NEW.owner_id IS OLD.owner_id
@@ -39,14 +36,16 @@ export const learningErasureSetup: readonly string[] = [
   // Survive application rollback, including INSERT OR REPLACE with recursive
   // triggers off. These supplement, and never replace, PR179's frozen guards.
   `CREATE TRIGGER learning_erasure_session_update BEFORE UPDATE ON private_learning_sessions
-    WHEN json_extract(OLD.payload,'$.erased')=1 BEGIN SELECT RAISE(ABORT,'learning-content-was-erased'); END`,
+    WHEN json_extract(OLD.payload,'$.erased')=1
+      OR EXISTS(SELECT 1 FROM private_learning_sessions WHERE session_id=NEW.session_id AND json_extract(payload,'$.erased')=1)
+    BEGIN SELECT RAISE(ABORT,'learning-content-was-erased'); END`,
   `CREATE TRIGGER learning_erasure_session_delete BEFORE DELETE ON private_learning_sessions
     WHEN json_extract(OLD.payload,'$.erased')=1 BEGIN SELECT RAISE(ABORT,'learning-content-was-erased'); END`,
   `CREATE TRIGGER learning_erasure_session_replace BEFORE INSERT ON private_learning_sessions
     WHEN EXISTS(SELECT 1 FROM private_learning_sessions WHERE session_id=NEW.session_id AND json_extract(payload,'$.erased')=1)
     BEGIN SELECT RAISE(ABORT,'learning-content-was-erased'); END`,
-  ...["operations", "mastery", "model_calls"].flatMap((name) =>
-    ["INSERT", "UPDATE"].map(
+  ...["operations", "mastery"].flatMap((name) =>
+    (name === "operations" ? ["INSERT"] : ["INSERT", "UPDATE"]).map(
       (
         event,
       ) => `CREATE TRIGGER learning_erasure_${name}_${event.toLowerCase()} BEFORE ${event} ON private_learning_${name}
@@ -54,6 +53,19 @@ export const learningErasureSetup: readonly string[] = [
       BEGIN SELECT RAISE(ABORT,'learning-content-was-erased'); END`,
     ),
   ),
+  `CREATE TRIGGER learning_erasure_model_calls_insert BEFORE INSERT ON private_learning_model_calls
+    WHEN EXISTS(SELECT 1 FROM private_learning_sessions WHERE session_id=NEW.session_id AND json_extract(payload,'$.erased')=1)
+      OR EXISTS(SELECT 1 FROM private_learning_model_calls old JOIN private_learning_sessions s ON s.session_id=old.session_id
+        WHERE old.attempt_id=NEW.attempt_id AND json_extract(s.payload,'$.erased')=1)
+    BEGIN SELECT RAISE(ABORT,'learning-content-was-erased'); END`,
+  // Existing billing may still be reconciled, especially historical fixed
+  // erasures with unknown costs. Forbid reparenting; do not freeze settlement.
+  `CREATE TRIGGER learning_erasure_model_calls_update BEFORE UPDATE OF attempt_id,owner_id,session_id ON private_learning_model_calls
+    WHEN (NEW.attempt_id IS NOT OLD.attempt_id OR NEW.owner_id IS NOT OLD.owner_id OR NEW.session_id IS NOT OLD.session_id)
+      AND (EXISTS(SELECT 1 FROM private_learning_sessions WHERE session_id IN (OLD.session_id,NEW.session_id) AND json_extract(payload,'$.erased')=1)
+        OR EXISTS(SELECT 1 FROM private_learning_model_calls old JOIN private_learning_sessions s ON s.session_id=old.session_id
+          WHERE old.attempt_id=NEW.attempt_id AND json_extract(s.payload,'$.erased')=1))
+    BEGIN SELECT RAISE(ABORT,'learning-content-was-erased'); END`,
 ];
 
 export const normalizeErasureSql = (sql: string) =>

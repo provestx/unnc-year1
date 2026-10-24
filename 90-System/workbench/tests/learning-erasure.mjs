@@ -518,6 +518,31 @@ test("ordinary synthetic account needs its own grant and has identical self-only
   );
 });
 
+test("revocation after preview and fresh reauthorization do not revive the old plan", async (t) => {
+  const f = await fixture(t),
+    p = await f.preview();
+  f.run(
+    "DELETE FROM private_learning_erasure_access WHERE owner_id=?",
+    f.owner,
+  );
+  await rejects(() => f.execute(p), "FORBIDDEN");
+  assert.deepEqual(
+    await f.service.receipt(f.principal, {
+      ownerId: f.owner,
+      planId: p.planId,
+    }),
+    { status: "not-executed", planId: p.planId },
+  );
+  f.run(
+    "INSERT INTO private_learning_erasure_access VALUES(?,?,?)",
+    f.owner,
+    crypto.randomUUID(),
+    Date.now() + 600000,
+  );
+  await rejects(() => f.execute(p), "FORBIDDEN");
+  assert.equal((await f.execute(await f.preview())).status, "erased");
+});
+
 test("HTTP uses native authentication, exact methods/strict DTO, CSRF and Origin; no SQL/target widening", async (t) => {
   const f = await fixture(t);
   const body = { ownerId: f.owner, categories: ["recall"] };
@@ -910,6 +935,43 @@ test("tombstones reject old-code restore/replace/delete and recreating operation
   );
 });
 
+test("UPDATE OR REPLACE from a bare live session cannot collide with and restore a tombstone", async (t) => {
+  const f = await fixture(t);
+  await f.execute(await f.preview());
+  const id = crypto.randomUUID(),
+    revision = crypto.randomUUID();
+  const value = { ...f.target.payload, sessionId: id, revision };
+  f.run(
+    "INSERT INTO private_learning_sessions VALUES(?,?,?,?,?,?,?)",
+    f.owner,
+    id,
+    revision,
+    "active",
+    value.createdAt,
+    value.updatedAt,
+    JSON.stringify(value),
+  );
+  assert.throws(
+    () =>
+      f.run(
+        "UPDATE OR REPLACE private_learning_sessions SET session_id=?,payload=json_set(payload,'$.sessionId',?) WHERE session_id=?",
+        f.target.id,
+        f.target.id,
+        id,
+      ),
+    /erased/,
+  );
+  const target = f
+    .rows("private_learning_sessions")
+    .find((s) => s.session_id === f.target.id);
+  assert.equal(JSON.parse(target.payload).erased, true);
+  assert.equal(target.payload.includes(secret), false);
+  assert.equal(
+    f.rows("private_learning_sessions").some((s) => s.session_id === id),
+    true,
+  );
+});
+
 test("Miniflare native D1 executes dynamic trigger DDL atomically and preserves immutable audit", async (t) => {
   const f = await fixture(t, { native: true });
   const p = await f.preview();
@@ -963,19 +1025,213 @@ test("expired plan, shared writer lease and maintenance all refuse execution", a
   );
 });
 
-test("parallel same-plan retries yield one receipt; overlapping second plan cannot erase a new scope", async (t) => {
+test("fresh preview supersedes unexecuted plan; parallel retries yield one immutable receipt", async (t) => {
   const f = await fixture(t),
     p = await f.preview(),
     second = await f.preview();
-  const [left, right] = await Promise.all([f.execute(p), f.execute(p)]);
+  await rejects(() => f.execute(p), "FORBIDDEN");
+  const [left, right] = await Promise.all([
+    f.execute(second),
+    f.execute(second),
+  ]);
   assert.deepEqual(left, right);
-  await rejects(() => f.execute(second), "REVISION_CONFLICT");
   assert.equal(
     f.rows("private_learning_erasure_plans").filter((r) => r.receipt !== null)
       .length,
     1,
   );
   f.unchanged();
+});
+
+test("repeated and different-browser previews retain one pending plan without removing completed receipts", async (t) => {
+  const f = await fixture(t),
+    original = await f.preview();
+  for (let i = 0; i < 20; i++) await f.preview();
+  assert.equal(f.rows("private_learning_erasure_plans").length, 1);
+  await rejects(() => f.execute(original), "FORBIDDEN");
+  const pending = await f.preview(),
+    cookie = "v2." + "f".repeat(64),
+    time = Date.now();
+  f.run(
+    "INSERT INTO auth_sessions VALUES(?,?,'user',?,?,?)",
+    await api.tokenHash(cookie),
+    f.owner,
+    time,
+    time,
+    time + 600000,
+  );
+  const response = await f.request("preview", {
+    method: "POST",
+    cookie,
+    body: { ownerId: f.owner, categories: ["recall"] },
+  });
+  assert.equal(response.status, 200);
+  const newest = await response.json();
+  await rejects(() => f.execute(pending), "FORBIDDEN");
+  assert.equal(
+    (
+      await f.request("execute", {
+        method: "POST",
+        cookie,
+        body: f.confirm(newest),
+      })
+    ).status,
+    200,
+  );
+  const receipt = f.rows("private_learning_erasure_plans")[0].receipt;
+  await f.preview(["unknown"]);
+  assert.equal(
+    f.rows("private_learning_erasure_plans").filter((r) => r.receipt === null)
+      .length,
+    1,
+  );
+  assert.equal(
+    f
+      .rows("private_learning_erasure_plans")
+      .find((r) => r.plan_id === newest.planId).receipt,
+    receipt,
+  );
+});
+
+for (const first of ["preview", "execute"])
+  test(`preview/execute race: ${first} commits first without widening a plan`, async (t) => {
+    const f = await fixture(t),
+      p = await f.preview(),
+      original = f.DB.batch.bind(f.DB);
+    let raced = false;
+    if (first === "preview") {
+      f.DB.batch = async (statements) => {
+        if (!raced && statements.some((s) => /DROP TRIGGER/.test(s.sql))) {
+          raced = true;
+          await f.preview();
+        }
+        return original(statements);
+      };
+      await rejects(() => f.execute(p), "REVISION_CONFLICT");
+      assert.equal(
+        f
+          .rows("private_learning_sessions")
+          .find((s) => s.session_id === f.target.id).payload,
+        JSON.stringify(f.target.payload),
+      );
+      assert.equal(f.rows("private_learning_erasure_plans").length, 1);
+      assert.equal(f.rows("private_learning_erasure_plans")[0].receipt, null);
+    } else {
+      f.DB.batch = async (statements) => {
+        if (
+          !raced &&
+          statements.some((s) =>
+            /DELETE FROM private_learning_erasure_plans/.test(s.sql),
+          )
+        ) {
+          raced = true;
+          await f.execute(p);
+        }
+        return original(statements);
+      };
+      await assert.rejects(() => f.preview());
+      assert.equal(f.rows("private_learning_erasure_plans").length, 1);
+      assert.equal(
+        JSON.parse(f.rows("private_learning_erasure_plans")[0].receipt).status,
+        "erased",
+      );
+    }
+    f.unchanged();
+  });
+
+test("historical erased-session billing can reconcile without enabling new calls or reparenting", async (t) => {
+  const f = await fixture(t);
+  // Model the pre-existing fixed-erasure state using only a random fixture
+  // session and synthetic financial metadata; never execute its old command.
+  f.run(
+    "UPDATE private_learning_sessions SET payload=json_set(payload,'$.erased',json('true')) WHERE session_id=?",
+    f.target.id,
+  );
+  const call = f
+    .rows("private_learning_model_calls")
+    .find((r) => r.session_id === f.target.id);
+  f.run(
+    "UPDATE private_learning_model_calls SET state='unknown' WHERE attempt_id=?",
+    call.attempt_id,
+  );
+  f.run(
+    "UPDATE private_learning_model_calls SET state='complete',payload=json_set(payload,'$.historicalCost',321) WHERE attempt_id=?",
+    call.attempt_id,
+  );
+  assert.equal(
+    JSON.parse(
+      f
+        .rows("private_learning_model_calls")
+        .find((r) => r.attempt_id === call.attempt_id).payload,
+    ).historicalCost,
+    321,
+  );
+  assert.throws(
+    () =>
+      f.run(
+        "INSERT OR REPLACE INTO private_learning_model_calls VALUES(?,?,?,?,?)",
+        call.attempt_id,
+        f.other,
+        f.preserved.id,
+        "complete",
+        JSON.stringify({
+          version: 1,
+          start: {
+            attemptId: call.attempt_id,
+            ownerId: f.other,
+            resource: { kind: "learning_session", id: f.preserved.id },
+          },
+        }),
+      ),
+    /erased/,
+  );
+  for (const [sql, value] of [
+    ["attempt_id", crypto.randomUUID()],
+    ["session_id", f.preserved.id],
+    ["owner_id", f.other],
+  ])
+    assert.throws(
+      () =>
+        f.run(
+          `UPDATE private_learning_model_calls SET ${sql}=? WHERE attempt_id=?`,
+          value,
+          call.attempt_id,
+        ),
+      /erased/,
+    );
+  const next = crypto.randomUUID();
+  const liveCall = f
+    .rows("private_learning_model_calls")
+    .find((r) => r.session_id === f.preserved.id);
+  assert.throws(
+    () =>
+      f.run(
+        "UPDATE OR REPLACE private_learning_model_calls SET attempt_id=?,payload=json_set(payload,'$.start.attemptId',?) WHERE attempt_id=?",
+        call.attempt_id,
+        call.attempt_id,
+        liveCall.attempt_id,
+      ),
+    /erased/,
+  );
+  assert.throws(
+    () =>
+      f.run(
+        "INSERT INTO private_learning_model_calls VALUES(?,?,?,?,?)",
+        next,
+        f.owner,
+        f.target.id,
+        "pending",
+        JSON.stringify({
+          version: 1,
+          start: {
+            attemptId: next,
+            ownerId: f.owner,
+            resource: { kind: "learning_session", id: f.target.id },
+          },
+        }),
+      ),
+    /erased/,
+  );
 });
 
 test("plan deadline expiring after preflight rolls back despite still-valid account/session grants", async (t) => {

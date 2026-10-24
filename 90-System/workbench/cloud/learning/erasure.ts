@@ -40,7 +40,7 @@ export const erasureReceiptInput = z
   .object({ ownerId: uuid, planId: uuid })
   .strict();
 export const erasureWarning =
-  "永久擦除后不可恢复。保留课程资料、其他账号、账务和全站备份；线上正文清除不等于供应商备份销毁，不承诺备份已清。";
+  "永久擦除后不可恢复。重新预览会替代本人尚未执行的计划。保留课程资料、其他账号、账务和全站备份；线上正文清除不等于供应商备份销毁，不承诺备份已清。";
 export const erasureConfirmation = (id: string, hash: string) =>
   `我确认不可恢复地永久擦除计划 ${id} ${hash}`;
 const sqlNow =
@@ -494,6 +494,12 @@ export function createLearningErasure(
         ...schemaChecks,
         accessCheck(ownerId, grant.revision),
         check(`(${snapshotSql})=?`, [...snap.bindings, snap.raw]),
+        // A fresh preview supersedes only this owner's unexecuted plan. Keep
+        // completed receipts immutable without retaining abandoned previews.
+        statement(
+          "DELETE FROM private_learning_erasure_plans WHERE owner_id=? AND receipt IS NULL",
+          [ownerId],
+        ),
         statement(
           "INSERT INTO private_learning_erasure_plans(plan_id,owner_id,plan_hash,manifest) VALUES(?,?,?,?)",
           [manifest.planId, ownerId, hash, canonical(manifest)],
@@ -672,6 +678,9 @@ export type LearningErasureRetention = z.infer<typeof retentionSchema>;
 // verify on the isolated restored copy before allowing it to serve. An older
 // provider backup cannot prove its own erasure history. This neither deletes
 // backups nor claims to prevent an out-of-band provider restore.
+// Scope: this API's plans only. private_learning_fixed_erasure (PR179) is NOT
+// covered. Full-history verification including that fixed operation remains a
+// deployment blocker; these helpers alone must never authorize production use.
 export async function captureLearningErasureRetention(
   db: D1Database,
 ): Promise<LearningErasureRetention> {

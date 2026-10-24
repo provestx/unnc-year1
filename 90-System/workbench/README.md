@@ -77,7 +77,7 @@ node --test tests/*.mjs
 
 ### 可复用学习记录擦除接口（未启用的开发候选）
 
-入口位于 `/api/local/v2/learning-erasure/`，沿用原生账号会话、Origin、CSRF、维护和事务内权限检查。`LEARNING_ERASURE_ENABLED` 默认关闭；还需单独安装 `cloud/learning/erasure-schema.ts` 的两张表和守卫，并为具体账号设置 `private_learning_erasure_access` 的 UUID revision 与截止时间。候选不注册迁移、不写入授权、不新增凭据或 Cloudflare/GitHub 权限；owner/管理员均不能跨账号擦除，也不提供授权管理或任意 SQL 接口。
+入口位于 `/api/local/v2/learning-erasure/`，沿用原生账号会话、Origin、CSRF、维护和事务内权限检查。`LEARNING_ERASURE_ENABLED` 默认关闭；还需单独安装 `cloud/learning/erasure-schema.ts` 的两张表和 11 个守卫，并为具体账号设置 `private_learning_erasure_access` 的 UUID revision 与截止时间。每次授权变更须生成新 UUID revision，不得复用旧 revision；通过到期或撤销取消权限。候选不注册迁移、不写入授权、不新增凭据或 Cloudflare/GitHub 权限；owner/管理员均不能跨账号擦除，也不提供授权管理或任意 SQL 接口。
 
 | 请求 | 用途 |
 | --- | --- |
@@ -88,9 +88,9 @@ node --test tests/*.mjs
 
 类别为 `recall`、`legacy_mastery`（存储的旧 `mastery`）、`drill`（追问）、`understanding`（理解）和 `unknown`。旧读接口把 mastery 转 recall 不改变这里的存储分类；缺失或不识别的 mode 均为 unknown，须明确选择。计划最长两分钟，绑定原生浏览器会话、账号、授权 revision、ID/revision 及精确快照 hash。预览包含当前答案/报告、历史凭证中的答案/报告副本、投影、保留模型账务调用、pending/unknown 和计划外关联数量，不返回正文。每计划最多 100 条会话、每类关联最多 1000 行、瞬时快照最多 1 MB；超限拒绝，不静默截断。当前最小接口按类别选择，无网页或跨账号管理界面。
 
-执行在同一 D1 batch 内复核身份、授权、期限、记录与所有历史凭证、投影、账务和新关联；后台 job 不确定、模型调用 pending/unknown、计划外追问/历史关联或关联任务均阻止执行。可重新预览并明确选择有关类别，不能把确认扩大为任意范围。成功后只留下无正文 tombstone、凭证头和不含正文的不可变回执；账务、额度与费用预占不改，不重发模型或退额，资料课程、其他账号和全站备份保留。失败整批回滚，重复执行同一计划返回原回执；撤销/过期授权不允许再次执行，但本人仍可查询已有回执。
+执行在同一 D1 batch 内复核身份、授权、期限、记录与所有历史凭证、投影、账务和新关联；后台 job 不确定、模型调用 pending/unknown、计划外追问/历史关联或关联任务均阻止执行。可重新预览并明确选择有关类别，不能把确认扩大为任意范围。每账号只保留一个未执行计划，新预览原子取代旧计划，旧确认立即失效；已完成回执保留且不可变。成功后只留下无正文 tombstone、凭证头和不含正文的不可变回执；账务、额度与费用预占不改，不重发模型或退额，资料课程、其他账号和全站备份保留。失败整批回滚，重复执行同一计划返回原回执；撤销/过期授权不允许再次执行，但本人仍可查询已有回执。新守卫阻止已擦除会话的新模型工作和账务身份重定向，不冻结既有账务 state/payload 的后续获批对账。
 
-数据库守卫防止旧应用 UPDATE/DELETE/REPLACE 或重建已擦除正文。全库恢复另须在恢复前从当前库调用 `captureLearningErasureRetention`，将纯元数据保留在恢复目标之外；恢复到隔离库后，用 `verifyLearningErasureRetention` 核验既有回执、tombstone、凭证头、投影和守卫，失败禁止切换服务。这两个离线函数不接 HTTP，不执行恢复；当前生产没有自动接入它们的全库恢复流程，部署启用前须落实恢复检查。供应商后台绕过该流程的恢复不在应用控制内；线上正文清除不等于销毁供应商备份，不承诺备份已清。
+数据库守卫防止旧应用 UPDATE/DELETE/REPLACE 或重建已擦除正文。`captureLearningErasureRetention` / `verifyLearningErasureRetention` 仅覆盖本接口的 `private_learning_erasure_plans`，忽略 `private_learning_fixed_erasure`，不能证明 PR179 已完成擦除仍保留。这两个离线函数不接 HTTP、不执行恢复，也尚未接入生产全库恢复流程。启用前的实质阻塞是：先实现并演练完整擦除历史的恢复核验，覆盖 PR179 固定回执、tombstone、保留账务与原守卫，以及本接口的新回执；在恢复前将纯元数据保留在恢复目标之外，并在隔离恢复副本上验证，失败禁止切换服务。当前候选不能直接启用。供应商后台绕过流程的恢复不在应用控制内；线上正文清除不等于销毁供应商备份，不承诺备份已清。
 
 隔离验证：`node --test tests/learning-erasure.mjs` 使用随机 UUID 的合成 provest/普通账号及本地 SQLite、Miniflare D1，不登录生产、不重建真实内容。PR179 的固定清单、命令、工作流和已完成回执保持原样；本候选不触发它们。部署前需具体批准最终候选的合并/发布、schema/守卫安装、入口开关、明确账号及授权期限，以及恢复流程接入；这些批准与以后每次不可恢复确认分别生效。
 
