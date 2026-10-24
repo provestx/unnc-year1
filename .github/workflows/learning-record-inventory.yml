@@ -1,0 +1,31 @@
+name: 固定双账号学习记录只读统计
+
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: "经审阅的 main 完整 SHA；只统计 provest 和 provestx"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  inventory:
+    if: github.repository == 'provestx/unnc-year1' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.expected_sha == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Read fixed aggregates; no content, mutations or model requests
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: node 90-System/workbench/scripts/fixed-learning-record-inventory.mjs
