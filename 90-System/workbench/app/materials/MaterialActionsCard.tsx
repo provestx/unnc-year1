@@ -29,6 +29,7 @@ export function MaterialActionsCard({
   onMaterialChange,
   onProtectionChange,
   onBeforeWithdraw,
+  getWithdrawWarning,
 }: {
   material: OwnedMaterial;
   courseName?: string;
@@ -51,6 +52,7 @@ export function MaterialActionsCard({
     action: "withdraw" | "restore";
   }) => void;
   onBeforeWithdraw: (id: string) => Promise<boolean>;
+  getWithdrawWarning?: () => string;
   onProtectionChange: (
     active: boolean,
     contents: Array<{ id: string; content: string }>,
@@ -59,19 +61,33 @@ export function MaterialActionsCard({
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const entry = useRef<HTMLElement | null>(null);
-  const [detail, setDetail] = useState<"delete" | "history" | null>(null);
+  const [detail, setDetail] = useState<"history" | null>(null);
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const historyRevision = useRef(0);
+  const withdrawHistoryRevision = useRef<number | null>(null);
   const protectedSlots = useRef(new Map<string, string>());
   const protect = useCallback(
     (active: boolean, contents: Array<{ id: string; content: string }>) => {
       for (const item of contents) {
+        if (
+          item.id === "material-history" &&
+          protectedSlots.current.get(item.id) !==
+            (active ? item.content : undefined)
+        )
+          historyRevision.current++;
         if (active) protectedSlots.current.set(item.id, item.content);
         else protectedSlots.current.delete(item.id);
       }
       onProtectionChange(active, contents);
     },
     [onProtectionChange],
+  );
+  const protectHistory = useCallback(
+    (active: boolean, content = "") =>
+      protect(active, [{ id: "material-history", content }]),
+    [protect],
   );
   const close = () => {
     if (opening) return;
@@ -96,7 +112,7 @@ export function MaterialActionsCard({
   const canLeaveDetail = () =>
     !protectedSlots.current.size ||
     window.confirm("当前资料操作或练习尚未保存、核对，确认切换？");
-  const chooseDetail = (value: "delete" | "history") => {
+  const chooseDetail = (value: "history") => {
     if (detail !== value && canLeaveDetail()) setDetail(value);
   };
   const practice = (mode: RecallMode) => {
@@ -229,16 +245,54 @@ export function MaterialActionsCard({
           <small>{opening ? "正在打开原件…" : "查看本人上传的原件"}</small>
         </div>
         <div>
-          <Button
-            variant="outline"
-            disabled={!lifecycleEnabled}
-            onClick={() => chooseDetail("delete")}
-          >
-            删除资料
-          </Button>
-          <small>
-            {lifecycleEnabled ? "确认后移入回收站" : "当前不可删除"}
-          </small>
+          {lifecycleEnabled ? (
+            <MaterialLifecyclePanel
+              compact
+              materialName={material.filename}
+              principal={principal}
+              csrfToken={csrfToken}
+              materialVersionId={material.materialVersionId}
+              onProtectionChange={protect}
+              onReconciled={() => {}}
+              getWithdrawWarning={() =>
+                [
+                  getWithdrawWarning?.(),
+                  protectedSlots.current.has("material-history")
+                    ? "当前资料有未保存的作答或待核对练习操作；继续将关闭资料窗口，未保存内容不会自动保存。"
+                    : "",
+                ]
+                  .filter(Boolean)
+                  .join("")
+              }
+              onBeforeWithdraw={async (id) => {
+                const consentRevision = historyRevision.current;
+                const allowed = await onBeforeWithdraw(id);
+                if (allowed) withdrawHistoryRevision.current = consentRevision;
+                return allowed;
+              }}
+              onChange={(change) => {
+                onMaterialChange(change);
+                onChanged();
+                if (change.action === "withdraw") {
+                  if (
+                    protectedSlots.current.has("material-history") &&
+                    withdrawHistoryRevision.current !== historyRevision.current
+                  )
+                    setNotice(
+                      "资料已移入回收站。确认后产生的练习操作仍留在当前窗口，请先核对后再关闭。",
+                    );
+                  else onClose();
+                }
+              }}
+            />
+          ) : (
+            <>
+              <Button variant="outline" disabled>
+                删除资料
+              </Button>
+              <small>当前不可删除</small>
+            </>
+          )}
         </div>
         <div>
           <Button
@@ -295,21 +349,7 @@ export function MaterialActionsCard({
         )}
       </div>
       {error && <p role="alert">{error}</p>}
-      {detail === "delete" && (
-        <MaterialLifecyclePanel
-          principal={principal}
-          csrfToken={csrfToken}
-          materialVersionId={material.materialVersionId}
-          onProtectionChange={protect}
-          onReconciled={() => {}}
-          onBeforeWithdraw={onBeforeWithdraw}
-          onChange={(change) => {
-            onMaterialChange(change);
-            onChanged();
-            if (change.action === "withdraw") onClose();
-          }}
-        />
-      )}
+      {notice && <p role="status">{notice}</p>}
       {detail === "history" && (
         <PrivateLearningPanel
           principal={principal}
@@ -329,9 +369,7 @@ export function MaterialActionsCard({
                 }
               : undefined
           }
-          onProtectionChange={(active, content = "") =>
-            protect(active, [{ id: "material-history", content }])
-          }
+          onProtectionChange={protectHistory}
         />
       )}
     </dialog>

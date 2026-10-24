@@ -2441,14 +2441,12 @@ export default function Workbench() {
                       onArchived={() => void refreshTasks()}
                       onProtectionChange={onProcessingProtection}
                       onMaterialChange={updateMaterialChange}
-                      onBeforeWithdraw={async () =>
-                        !protections.current.intake ||
-                        confirmLeave(
-                          "intake",
-                          "当前另有未保存的作答或上传草稿。删除后，关联题目在恢复资料前不可继续使用；草稿仍留在本页。确认继续？",
-                          false,
-                        )
+                      getWithdrawWarning={() =>
+                        protections.current.intake
+                          ? "当前另有未保存的作答或上传草稿。关联题目在恢复资料前不可继续使用；草稿仍留在本页。"
+                          : ""
                       }
+                      onBeforeWithdraw={async () => true}
                     />
                   )}
                 {(view === "courses" ||

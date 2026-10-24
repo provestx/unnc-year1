@@ -101,6 +101,7 @@ export function ProcessingQueue({
   onArchived,
   onProtectionChange,
   onBeforeWithdraw,
+  getWithdrawWarning,
   onMaterialChange,
   targetIntakeId,
 }: {
@@ -113,6 +114,7 @@ export function ProcessingQueue({
   onPractice: (materialVersionId?: string) => void;
   onArchived: () => void;
   onBeforeWithdraw: (materialVersionId: string) => Promise<boolean>;
+  getWithdrawWarning?: () => string;
   onMaterialChange: (change: {
     materialVersionId: string;
     action: "withdraw" | "restore";
@@ -1020,6 +1022,8 @@ export function ProcessingQueue({
             csrfToken={csrfToken}
             materialVersionId={managed.materialVersionId}
             onProtectionChange={protectLifecycle}
+            materialName={managed.filename}
+            getWithdrawWarning={getWithdrawWarning}
             onBeforeWithdraw={onBeforeWithdraw}
             onReconciled={() => void refresh()}
             onChange={(change) => {

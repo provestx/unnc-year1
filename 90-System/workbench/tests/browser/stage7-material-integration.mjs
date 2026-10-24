@@ -75,7 +75,7 @@ const life = (page) =>
   page.getByRole("region", { name: "本人材料撤回与回收站", exact: true });
 const withdraw = (page) =>
   life(page).getByRole("button", {
-    name: "撤回此材料的本人上传资格",
+    name: "删除此资料",
     exact: true,
   });
 const library = (page) =>
@@ -224,6 +224,14 @@ test(
     });
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
+    const deleteConfirmations = [];
+    page.on("dialog", (dialog) => {
+      if (/确认移入回收站/.test(dialog.message())) {
+        deleteConfirmations.push(dialog.message());
+        // A scenario-specific once handler owns cancellation or explicit consent.
+        if (page.listenerCount("dialog") === 1) void dialog.accept();
+      }
+    });
     page.on("pageerror", (error) => errors.push(error.message));
     let loseFirst = true;
     await page.route("**/api/local/v2/materials/withdraw", (route) => {
@@ -265,6 +273,12 @@ test(
     const cancelledWithdraw = decide(page, false);
     await withdraw(page).click();
     assert.match(await cancelledWithdraw, /当前.*未保存/);
+    assert.match(deleteConfirmations[0], /隐藏 1 道关联练习题/);
+    assert.equal(
+      deleteConfirmations.length,
+      1,
+      "Dirty warning and delete scope share one confirmation",
+    );
     assert.equal(await answer.inputValue(), firstDraft);
     assert.equal(
       mutations.length,
@@ -382,7 +396,29 @@ test(
       session: Object.entries(sessionStorage),
       databases: (await indexedDB.databases()).map((db) => db.name),
     }));
-    assert.deepEqual(storage, { local: [], session: [], databases: [] });
+    assert.deepEqual(storage.session, []);
+    assert.deepEqual(storage.databases, []);
+    // Confirmed account-scoped catalog/list metadata is intentionally cached.
+    // Drafts, credentials and unconfirmed operations must remain in memory.
+    assert.equal(storage.local.length, 2);
+    for (const [key, raw] of storage.local) {
+      const entry = JSON.parse(raw);
+      assert.equal(entry.accountId, ALICE);
+      assert.ok(["materials:library", "courses:catalog"].includes(entry.key));
+      assert.equal(key, `unnc:device-result:v1:${ALICE}:${entry.key}`);
+      assert.equal(typeof entry.savedAt, "number");
+      assert.doesNotMatch(
+        raw,
+        /"(?:answer|operationId|csrfToken|password)"\s*:/,
+      );
+      assert.ok(!raw.includes(firstDraft) && !raw.includes(secondDraft));
+      if (entry.key === "materials:library")
+        assert.deepEqual(
+          entry.value.map((row) => row.materialVersionId),
+          [b.materialVersionId],
+        );
+      else assert.deepEqual(entry.value, [COURSE, otherCourse]);
+    }
     assert.equal(f.sendCount, 0);
     console.log(
       "STAGE7_MATERIAL_INTEGRATION_RESULT " +

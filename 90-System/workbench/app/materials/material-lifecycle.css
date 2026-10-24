@@ -32,7 +32,8 @@
   opacity: 0.5;
   cursor: default;
 }
-.material-lifecycle-panel .material-delete-trigger {
+.material-lifecycle-panel .material-delete-trigger,
+.material-lifecycle-action .material-delete-trigger {
   background: #fff5f4;
   color: #a0443d;
   border-color: #e8c9c5;
