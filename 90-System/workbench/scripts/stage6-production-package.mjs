@@ -294,6 +294,7 @@ export const PERSONAL_REVIEW_INPUT_PATHS = Object.freeze([
     "tests/fixtures/personal-release.mjs",
     "tests/personal-json-transport.mjs",
     "tests/personal-release-entry.mjs",
+    "tests/personal-capability-boundary.mjs",
     "tests/minimal-aggregate-native-providers.mjs",
     "tests/minimal-personal-release.mjs",
     "tests/fixtures/minimal-personal-release.mjs",

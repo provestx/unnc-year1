@@ -1727,8 +1727,9 @@ export async function createReleaseBackupPreflight(
 }
 
 // Server-only 0013 capability. It does not grant a general closed-state writer.
-// Every non-read SQL must be the exact eleven immutable statements followed by
-// the one approved journal insertion; only wrapped statements from this DB pass.
+// Trusted composition primitive for the fixed reviewed runner, never an operator
+// SQL port. The runner owns full data/protection fences. Every non-read SQL must
+// be the exact eleven immutable statements plus its approved journal insertion.
 export function createProductionPersonalMigrationPort({
   database,
   authority,
@@ -1782,6 +1783,12 @@ export function createProductionPersonalMigrationPort({
         root.closedEpoch.resourceId !== root.resourceId ||
         root.expiresAt <= now() ||
         root.approvedAt > now() ||
+        root.approvedAt >= root.expiresAt ||
+        root.migration.sha256 !== personalMigrationSqlHash ||
+        releaseCanonicalJson(root.migration.statementHashes) !==
+          releaseCanonicalJson(personalMigrationStatementHashes) ||
+        root.lease.owner !== "publish-" + root.lease.runId ||
+        root.lease.expiresAt <= now() ||
         !Array.isArray(input) ||
         input.length < 12 ||
         input.length > 512
@@ -1840,6 +1847,18 @@ export function createProductionPersonalMigrationPort({
         throw new ReleaseMaintenanceError("FORBIDDEN", 403);
       const guards = (await maintenanceClosedChecks(database, expected)).map(
         (check) => checkpoint(b, check),
+      );
+      // Independently enforce the exact held writer lease and confirmed close
+      // operation inside the same transaction, including at its tail.
+      guards.push(
+        checkpoint(b, {
+          sql: "SELECT (SELECT count(*) FROM study_writer_lease)=1 AND EXISTS(SELECT 1 FROM study_writer_lease WHERE id='study' AND owner=? AND expires_at=? AND expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER)) AND EXISTS(SELECT 1 FROM release_maintenance m JOIN release_maintenance_operations o ON o.operation_id=m.operation_id WHERE m.singleton=1 AND m.operation_id=? AND o.action='close')",
+          bindings: [
+            root.lease.owner,
+            root.lease.expiresAt,
+            root.closeOperationId,
+          ],
+        }),
       );
       if (
         releaseCanonicalJson(root) !==

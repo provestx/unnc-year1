@@ -797,6 +797,14 @@ export async function minimalReleaseFixture(
     protect,
     attachProof,
     reopen: () => open(),
+    personalMigrationPort: () =>
+      api.createProductionPersonalMigrationPort({
+        database: f.db,
+        authority,
+        admissionState,
+        approvalRoot: f.options.approvalRoot,
+        approvalId: f.options.approvalId,
+      }),
     get proof() {
       return proof;
     },

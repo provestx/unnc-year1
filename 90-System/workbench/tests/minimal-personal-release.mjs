@@ -269,7 +269,7 @@ test(
     const result = await f.run();
     assert.ok(result);
     assert.equal(f.deliveries.mutation, 1);
-    assert.equal(f.deliveries.statements, 197);
+    assert.equal(f.deliveries.statements, 199);
     assert.equal(f.seals, 2);
     assert.equal(
       f.verificationCalls,
@@ -394,7 +394,7 @@ test(
     const f = await releaseFixture(t, { migrationMode: "tail-failure" });
     await assert.rejects(f.run());
     assert.equal(f.deliveries.mutation, 1);
-    assert.equal(f.deliveries.statements, 197);
+    assert.equal(f.deliveries.statements, 199);
     assert.equal(f.seals, 2);
     assert.equal(f.verificationCalls, 1);
     assert.equal(

@@ -258,8 +258,9 @@ export async function loadReviewedMigrationExecution({
       verification,
       now,
     };
-    await prepareReviewedPersonalMigrationExecution(ports);
-    return Object.freeze(ports);
+    // Grant only the fixed reviewed runner. Do not hand an operator the raw
+    // closed-state batch primitive, DB, root or mutable preparation ports.
+    return prepareReviewedPersonalMigrationExecution(ports);
   }
   const admission = api.createReviewedProductionAdmissionController({
     database: db,

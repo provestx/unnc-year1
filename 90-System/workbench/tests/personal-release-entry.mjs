@@ -20,6 +20,10 @@ function fixture(t) {
   const files = {
     "dist/server/index.js": "SYNTHETIC_SERVER",
     "dist/client/index.html": "SYNTHETIC_CLIENT",
+    "dist/server/wrangler.json": JSON.stringify({
+      main: "index.js",
+      assets: { directory: "../client" },
+    }),
     "package-lock.json": "{}",
     "outputs/release-build/workbench-build.tar.gz": "SYNTHETIC_TESTED_ARCHIVE",
   };
@@ -58,6 +62,12 @@ function fixture(t) {
         validationScope: "targeted-main",
         runId: 1,
         artifactId: 2,
+        artifactSha256: binding.artifactSha256,
+        buildEvidenceSha256: hash(
+          fs.readFileSync(
+            path.join(root, "outputs/release-build/regression/build.json"),
+          ),
+        ),
       }),
       backupOperationId: crypto.randomUUID(),
       backup: {
@@ -109,6 +119,19 @@ test("wrong archive or unvalidated source stops before maintenance and protected
   );
   assert.equal(f.calls.includes("freeze"), false);
   assert.equal(f.calls.includes("capture"), false);
+  const badCI = fixture(t);
+  badCI.runtime.verifySource = async () => ({
+    sha: badCI.binding.sourceRevision,
+    tree: badCI.binding.sourceTree,
+    validationScope: "full",
+    runId: 1,
+    artifactId: 2,
+    artifactSha256: "0".repeat(64),
+    buildEvidenceSha256: "0".repeat(64),
+  });
+  await assert.rejects(
+    createReviewedPersonalReleaseProvider(badCI).verifyCandidate(badCI.binding),
+  );
   const g = fixture(t);
   fs.writeFileSync(
     path.join(g.root, "outputs/release-build/workbench-build.tar.gz"),
@@ -118,24 +141,28 @@ test("wrong archive or unvalidated source stops before maintenance and protected
     createReviewedPersonalReleaseProvider(g).verifyCandidate(g.binding),
   );
 });
-test("retained publication confirms a lost selection ACK by GET and never repeats upload/select", async () => {
+test("retained publication confirms a lost selection ACK by GET and never repeats upload/select", async (t) => {
+  const f = fixture(t);
   let active = "old",
     uploads = 0,
     selects = 0,
     smokes = 0;
   const binding = {
-      sourceRevision: "a".repeat(40),
-      artifactSha256: "b".repeat(64),
+      ...f.binding,
     },
     freeze = { closedEpoch: { revision: "closed" } };
   const p = createRetainedPersonalPublication({
     assertFrozen: async () => {},
-    assertSource: async () => {},
-    configPath: "synthetic-worker.json",
-    selectionConfig: "synthetic-selection.json",
+    assertSource: createReviewedPersonalReleaseProvider(f).verifyCandidate,
+    root: f.root,
     readActive: async () => ({ id: active }),
-    upload: async () => {
+    upload: async ({ configPath }) => {
       uploads++;
+      assert.notEqual(
+        path.dirname(path.dirname(path.dirname(configPath))),
+        f.root,
+      );
+      fs.writeFileSync(configPath, "SERIALIZER_CHANGED_ITS_COPY");
       return "candidate";
     },
     select: async () => {
@@ -159,14 +186,14 @@ test("retained publication confirms a lost selection ACK by GET and never repeat
   );
   assert.equal(smokes, 1);
 });
-test("unknown traffic selection or missing migration receipt never reopens or repeats", async () => {
+test("unknown traffic selection or missing migration receipt never reopens or repeats", async (t) => {
+  const f = fixture(t);
   let uploads = 0,
     selects = 0;
   const p = createRetainedPersonalPublication({
     assertFrozen: async () => {},
     assertSource: async () => {},
-    configPath: "x",
-    selectionConfig: "y",
+    root: f.root,
     readActive: async () => ({ id: "old" }),
     upload: async () => {
       uploads++;
@@ -181,7 +208,7 @@ test("unknown traffic selection or missing migration receipt never reopens or re
   assert.equal(uploads, 0);
   await assert.rejects(
     p.deploy({
-      binding: { sourceRevision: "a".repeat(40) },
+      binding: f.binding,
       freeze: { closedEpoch: { revision: "x" } },
       receipt: { migrationId: "0013", closedRevision: "x" },
     }),

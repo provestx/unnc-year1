@@ -64,6 +64,8 @@ export function createReviewedPersonalReleaseProvider({
       if (
         ci?.sha !== binding.sourceRevision ||
         ci.tree !== binding.sourceTree ||
+        ci.artifactSha256 !== binding.artifactSha256 ||
+        ci.buildEvidenceSha256 !== digest(fs.readFileSync(evidenceFile)) ||
         !["full", "targeted-linux", "targeted-main"].includes(
           ci.validationScope,
         ) ||
