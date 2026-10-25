@@ -8,7 +8,10 @@ import {
   materialNameViewSchema,
   type MaterialNameView,
 } from "../../lib/materials/names";
-import { revalidateResultQueries } from "../../lib/device-result-cache";
+import {
+  deviceReadEpoch,
+  revalidateResultQueries,
+} from "../../lib/device-result-cache";
 import { Button } from "../../components/ui/button";
 
 type Props = {
@@ -91,22 +94,30 @@ function Editor({
     return () => protect.current?.(false, [{ id, content: "" }]);
   }, [protectionId]);
   const read = async () => {
-    const response = await fetch(
-      "/api/local/v2/materials/name?materialVersionId=" +
-        encodeURIComponent(materialVersionId),
-      {
-        credentials: "same-origin",
-        cache: "no-store",
-        signal: AbortSignal.any([
-          scope.current.signal,
-          AbortSignal.timeout(30000),
-        ]),
-      },
-    );
-    if (!response.ok) throw Error();
-    const current = materialNameViewSchema.parse(await response.json());
-    if (current.materialVersionId !== materialVersionId) throw Error();
-    return current;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const epoch = deviceReadEpoch(scopeKey);
+      const response = await fetch(
+        "/api/local/v2/materials/name?materialVersionId=" +
+          encodeURIComponent(materialVersionId),
+        {
+          credentials: "same-origin",
+          cache: "no-store",
+          signal: AbortSignal.any([
+            scope.current.signal,
+            AbortSignal.timeout(30000),
+          ]),
+        },
+      );
+      if (!response.ok) throw Error();
+      const current = materialNameViewSchema.parse(await response.json());
+      if (current.materialVersionId !== materialVersionId) throw Error();
+      if (scope.current.signal.aborted) throw Error();
+      // A verified receipt is immutable; its follow-up descriptor is a read.
+      // Another write may supersede that GET before JSON consumption finishes.
+      if (deviceReadEpoch(scopeKey) !== epoch) continue;
+      return { current, epoch };
+    }
+    throw Error("Name verification superseded");
   };
   const begin = async () => {
     if (running.current || disabled) return;
@@ -115,8 +126,9 @@ function Editor({
     setError("");
     const request = ++sequence.current;
     try {
-      const current = await read();
+      const { current, epoch } = await read();
       if (scope.current.signal.aborted || request !== sequence.current) return;
+      if (deviceReadEpoch(scopeKey) !== epoch) throw Error();
       setView(current);
       setInput(current.displayName);
       setEditing(true);
@@ -185,8 +197,12 @@ function Editor({
           setPending(false);
           if (response.status === 409) {
             try {
-              const current = await read();
-              if (request === sequence.current && !scope.current.signal.aborted)
+              const { current, epoch } = await read();
+              if (
+                request === sequence.current &&
+                !scope.current.signal.aborted &&
+                deviceReadEpoch(scopeKey) === epoch
+              )
                 setView(current);
             } catch {
               /* Keep the user's input and the definite rejection. */
@@ -207,8 +223,9 @@ function Editor({
         throw Error();
       receiptConfirmed.current = true;
       // A replay receipt can predate another rename. Only a fresh current read updates display.
-      const current = await read();
+      const { current, epoch } = await read();
       if (scope.current.signal.aborted || request !== sequence.current) return;
+      if (deviceReadEpoch(scopeKey) !== epoch) throw Error();
       mutation.current = null;
       setPending(false);
       setView(current);

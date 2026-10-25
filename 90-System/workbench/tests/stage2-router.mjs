@@ -536,7 +536,7 @@ test("queue GET is own authenticated metadata only, bounded and never dispatches
   );
   assert.equal(f.calls.service, 1);
 });
-test("clean-page redirect fallback is refused without reading an original", async () => {
+test("retired clean-page route stays unavailable without reading an original", async () => {
   const f = fixture();
   let originalReads = 0;
   f.adapters.materials = {
@@ -558,8 +558,8 @@ test("clean-page redirect fallback is refused without reading an original", asyn
       ),
       f.adapters,
     ),
-    503,
-    "UNAVAILABLE",
+    404,
+    "NOT_FOUND",
   );
   assert.equal(originalReads, 0);
 });

@@ -9,6 +9,7 @@ import { officeSample } from "../fixtures/stage2-dataset.mjs";
 import { testWorker } from "./fixture.mjs";
 import { stage2SchemaPlan } from "../../scripts/stage2-schema-plan.mjs";
 import { stage3SchemaPlan } from "../../scripts/stage3-schema-plan.mjs";
+import { personalMaterialsSchemaPlan } from "../../scripts/personal-materials-schema-plan.mjs";
 const version = "unnc-stage2-v1";
 const quote = (text) => "'" + text.replaceAll("'", "''") + "'";
 export async function startNativeFixture({
@@ -52,6 +53,8 @@ export async function startNativeFixture({
         ].map((name) => stage3SchemaPlan(name).sql),
       ];
       let seed = schema.join("\n");
+      // Local disposable D1 only; production registration remains untouched.
+      seed += "\n" + personalMaterialsSchemaPlan().sql;
       for (const [username, user] of Object.entries(users)) {
         const salt = crypto.randomBytes(16),
           hash =

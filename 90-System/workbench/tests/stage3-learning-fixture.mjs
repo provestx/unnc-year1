@@ -181,7 +181,7 @@ export async function setup(t, options = {}) {
   const preview = await resolve("preview"),
     admin = await resolve("admin");
   const materials = {
-    async eligibility(principal, version) {
+    async availability(principal, version) {
       const row = sql
         .prepare(
           "SELECT eligible FROM fixture_learning_sources WHERE owner_id=? AND material_version_id=?",
@@ -190,7 +190,7 @@ export async function setup(t, options = {}) {
       return {
         materialVersionId: version,
         receiptId: null,
-        eligible: row?.eligible === 1,
+        available: row?.eligible === 1,
         reason: row?.eligible === 1 ? "verified_upload" : "reclaimed",
         cleanState: "ready",
         availablePages: [1, 2],
