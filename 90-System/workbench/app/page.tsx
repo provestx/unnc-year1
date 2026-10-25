@@ -85,7 +85,15 @@ import { cacheTaskWorkspace, readTaskWorkspace } from "@/lib/task-result-cache";
 import {
   clearResultQueries,
   revalidateResultQueries,
+  invalidatePrivateReads,
+  activateDeviceReadScope,
 } from "@/lib/device-result-cache";
+import {
+  READ_SCOPE_REQUEST,
+  PrivateReadScopeError,
+  scopedPrivateReadResponse,
+  type PrivateReadScope,
+} from "@/lib/private-read-scope";
 import { restoreSessionFocus } from "@/lib/session-focus";
 import { canUsePrivateLearning } from "@/lib/learning/client";
 import { canUseIntake } from "@/lib/intake/client";
@@ -212,6 +220,7 @@ export default function Workbench() {
     lastSessionValidation = useRef(0),
     confirmedSession = useRef(false),
     confirmedAccountSession = useRef<AccountSession | null>(null),
+    confirmedReadScope = useRef<PrivateReadScope | null>(null),
     retrySessionValidation = useRef<(() => Promise<void>) | null>(null);
   const revealSession = useCallback(() => {
     cancelFocusRestore.current?.();
@@ -294,49 +303,80 @@ export default function Workbench() {
         url.origin === window.location.origin &&
         url.pathname.startsWith("/api/local/") &&
         !["GET", "HEAD", "OPTIONS"].includes(method);
-      // Fence reads when a write starts and again when its result arrives,
-      // including UNKNOWN/network failures. This never retries the write.
-      if (changesPrivateData)
-        window.dispatchEvent(new Event("workbench-private-write"));
+      const prefixes =
+        url.pathname === "/api/local/v2/courses"
+          ? ["courses:", "materials:", "tasks:"]
+          : url.pathname.includes("/tasks/")
+            ? ["tasks:", "courses:", "reports:"]
+            : url.pathname.includes("/intake/")
+              ? [
+                  "queue:",
+                  "materials:",
+                  "courses:",
+                  "tasks:",
+                  "reports:",
+                  "learning:reports:",
+                ]
+              : url.pathname.includes("/materials/")
+                ? [
+                    "materials:",
+                    "queue:",
+                    "courses:",
+                    "learning:",
+                    "followup:",
+                    "reports:",
+                  ]
+                : url.pathname.includes("/learning/")
+                  ? ["learning:", "followup:", "reports:"]
+                  : [];
+      // Capture the dispatch identity: a later account switch must never aim
+      // settlement invalidation at the new account. This path never retries a write.
+      const writeAccountId = confirmedAccountSession.current?.account.id;
+      const fence = () => {
+        if (!changesPrivateData) return;
+        if (writeAccountId) invalidatePrivateReads(writeAccountId, prefixes);
+        else window.dispatchEvent(new Event("workbench-private-write"));
+      };
+      const readScope =
+        method === "GET" &&
+        url.origin === window.location.origin &&
+        url.pathname.startsWith("/api/local/v2/") &&
+        url.pathname !== "/api/local/v2/me"
+          ? confirmedReadScope.current
+          : null;
+      let scopedInit = init;
+      if (readScope) {
+        const headers = new Headers(
+          init?.headers ??
+            (input instanceof Request ? input.headers : undefined),
+        );
+        headers.set(READ_SCOPE_REQUEST, "1");
+        scopedInit = { ...init, headers };
+      }
+      fence();
       return previousFetch
-        .call(window, input, init)
+        .call(window, input, scopedInit)
         .finally(() => {
-          if (changesPrivateData)
-            window.dispatchEvent(new Event("workbench-private-write"));
+          fence();
+          if (changesPrivateData && writeAccountId)
+            revalidateResultQueries(writeAccountId, prefixes);
         })
         .then((response) => {
-          if (
-            changesPrivateData &&
-            response.ok &&
-            confirmedAccountSession.current?.account.id
-          ) {
-            const prefixes = url.pathname.includes("/tasks/")
-              ? ["tasks:", "courses:", "reports:"]
-              : url.pathname.includes("/intake/")
-                ? [
-                    "queue:",
-                    "materials:",
-                    "courses:",
-                    "tasks:",
-                    "reports:",
-                    "learning:reports:",
-                  ]
-                : url.pathname.includes("/materials/")
-                  ? [
-                      "materials:",
-                      "queue:",
-                      "courses:",
-                      "learning:",
-                      "followup:",
-                      "reports:",
-                    ]
-                  : url.pathname.includes("/learning/")
-                    ? ["learning:", "followup:", "reports:"]
-                    : [];
-            revalidateResultQueries(
-              confirmedAccountSession.current.account.id,
-              prefixes,
-            );
+          if (readScope) {
+            try {
+              response = scopedPrivateReadResponse(
+                response,
+                readScope,
+                () => confirmedReadScope.current,
+              );
+            } catch (error) {
+              void response.body?.cancel().catch(() => {});
+              if (error instanceof PrivateReadScopeError)
+                window.dispatchEvent(
+                  new Event("workbench-private-read-mismatch"),
+                );
+              throw error;
+            }
           }
           if (
             response.status === 503 &&
@@ -660,6 +700,7 @@ export default function Workbench() {
     document.documentElement.dataset.workbenchSessionHidden = "true";
     confirmedSession.current = false;
     confirmedAccountSession.current = null;
+    confirmedReadScope.current = null;
     validationFocus.current = null;
     protection.current = false;
     protections.current = {};
@@ -1252,6 +1293,29 @@ export default function Workbench() {
               return;
           }
           sessionIdentity.current = session.account.id;
+          const nextReadScope =
+            access?.principal.kind === "account"
+              ? {
+                  ownerId: access.principal.accountId,
+                  grantRevision: access.principal.grantRevision,
+                }
+              : null;
+          if (
+            confirmedReadScope.current?.ownerId !== nextReadScope?.ownerId ||
+            confirmedReadScope.current?.grantRevision !==
+              nextReadScope?.grantRevision
+          ) {
+            if (nextReadScope)
+              activateDeviceReadScope(
+                nextReadScope.ownerId,
+                nextReadScope.grantRevision,
+              );
+            if (confirmedReadScope.current) {
+              readSequence.current++;
+              void refresh(false);
+            }
+            confirmedReadScope.current = nextReadScope;
+          }
           const cachedWorkspace = readTaskWorkspace(session.account.id);
           if (cachedWorkspace)
             setData(
@@ -1309,6 +1373,11 @@ export default function Workbench() {
         void validate(confirmedSession.current);
     };
     void validate();
+    const onReadMismatch = () => {
+      concealSession();
+      if (!validationController) void validate();
+    };
+    window.addEventListener("workbench-private-read-mismatch", onReadMismatch);
     window.addEventListener("workbench-auth-expired", login);
     window.addEventListener("pageshow", onPageShow);
     window.addEventListener("focus", onVisible);
@@ -1324,6 +1393,10 @@ export default function Workbench() {
       validationFocus.current = null;
       if (retrySessionValidation.current === retry)
         retrySessionValidation.current = null;
+      window.removeEventListener(
+        "workbench-private-read-mismatch",
+        onReadMismatch,
+      );
       window.removeEventListener("workbench-auth-expired", login);
       window.removeEventListener("pageshow", onPageShow);
       window.removeEventListener("focus", onVisible);

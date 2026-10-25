@@ -1,4 +1,5 @@
 "use client";
+import { reconcileRead } from "../../lib/read-reconciliation";
 import { StudyText } from "../../components/StudyText";
 import {
   useCallback,
@@ -258,7 +259,6 @@ function BoundFollowupPanel({
   useEffect(() => () => onProtectionChange?.(false), [onProtectionChange]);
   const refresh = useCallback(
     async (scope: Scope) => {
-      const confirmHistory = beginHistoryRead();
       const read = ++scope.read;
       const current = () => live(scope) && read === scope.read;
       if (!current()) return;
@@ -274,9 +274,11 @@ function BoundFollowupPanel({
           setCandidates(value);
           setLoaded(true);
         }, failed),
-        scope.client.history().then((value) => {
-          if (current()) confirmHistory(value);
-        }, failed),
+        reconcileRead(
+          beginHistoryRead,
+          () => scope.client.history(),
+          current,
+        ).catch(failed),
       ]);
       if (current()) setRefreshLoading(false);
     },

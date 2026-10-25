@@ -1,4 +1,5 @@
 "use client";
+import { reconcileRead } from "../../lib/read-reconciliation";
 import { StudyText } from "../../components/StudyText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -257,13 +258,14 @@ function BoundPrivateLearningPanel({
     const scope = scopeRef.current;
     if (!scope || suspended) return;
     const { signal } = scope.controller;
-    const confirmHistory = beginHistoryRead();
     const historyRead = ++scope.historyRead;
-    void scope.client
-      .history()
-      .then((value) => {
+    void reconcileRead(
+      beginHistoryRead,
+      () => scope.client.history(),
+      () => !signal.aborted && historyRead === scope.historyRead,
+    )
+      .then(() => {
         if (!signal.aborted && historyRead === scope.historyRead) {
-          confirmHistory(value);
           setHistoryState("ready");
         }
       })
@@ -333,7 +335,6 @@ function BoundPrivateLearningPanel({
     scope: LearningScope,
     failureMessage = "练习记录读取未完成，请重试。",
   ) => {
-    const confirmHistory = beginHistoryRead();
     const historyRead = ++scope.historyRead;
     setHistoryState("loading");
     const current = () =>
@@ -341,9 +342,12 @@ function BoundPrivateLearningPanel({
       scopeRef.current === scope &&
       historyRead === scope.historyRead;
     try {
-      const value = await scope.client.history();
+      await reconcileRead(
+        beginHistoryRead,
+        () => scope.client.history(),
+        current,
+      );
       if (current()) {
-        confirmHistory(value);
         setHistoryState("ready");
         setHistoryError("");
       }

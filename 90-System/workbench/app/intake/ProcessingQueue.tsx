@@ -195,68 +195,77 @@ export function ProcessingQueue({
   const refresh = useCallback(
     async (cursor?: string) => {
       if (legacyOnly || reading.current !== null) return;
-      const confirmPage = beginPageRead();
       const request = ++revision.current;
       reading.current = request;
       setBusy(true);
       try {
-        let next = await client.queue(cursor);
-        if (!mounted.current || request !== revision.current) return;
-        let pages = 1;
-        const seenCursors = new Set<string>();
-        // A poll must cover the already visible older rows. New uploads can
-        // shift page boundaries, so continue to the previous oldest item.
-        const oldest = cursor ? null : queueWindow.current.oldestId;
-        while (
-          oldest &&
-          next.nextCursor &&
-          !next.items.some((item) => item.intakeId === oldest)
-        ) {
-          // Bounded reads: on excessive churn or a cyclic cursor preserve the
-          // entire confirmed window and keep its active polling/error state.
-          if (
-            pages >= queueWindow.current.pages + 4 ||
-            seenCursors.has(next.nextCursor)
-          )
-            throw new Error("Queue window changed during refresh");
-          seenCursors.add(next.nextCursor);
-          const older = await client.queue(next.nextCursor);
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const confirmPage = beginPageRead();
+          let next = await client.queue(cursor);
           if (!mounted.current || request !== revision.current) return;
-          next = {
-            ...older,
-            items: Array.from(
-              new Map(
-                [...next.items, ...older.items].map((item) => [
-                  item.intakeId,
-                  item,
-                ]),
-              ).values(),
-            ),
+          let pages = 1;
+          const seenCursors = new Set<string>();
+          // A poll must cover the already visible older rows. New uploads can
+          // shift page boundaries, so continue to the previous oldest item.
+          const oldest = cursor ? null : queueWindow.current.oldestId;
+          while (
+            oldest &&
+            next.nextCursor &&
+            !next.items.some((item) => item.intakeId === oldest)
+          ) {
+            // Bounded reads: on excessive churn or a cyclic cursor preserve the
+            // entire confirmed window and keep its active polling/error state.
+            if (
+              pages >= queueWindow.current.pages + 4 ||
+              seenCursors.has(next.nextCursor)
+            )
+              throw new Error("Queue window changed during refresh");
+            seenCursors.add(next.nextCursor);
+            const older = await client.queue(next.nextCursor);
+            if (!mounted.current || request !== revision.current) return;
+            next = {
+              ...older,
+              items: Array.from(
+                new Map(
+                  [...next.items, ...older.items].map((item) => [
+                    item.intakeId,
+                    item,
+                  ]),
+                ).values(),
+              ),
+            };
+            pages++;
+          }
+          const nextWindow = {
+            pages: cursor ? queueWindow.current.pages + 1 : pages,
+            oldestId:
+              next.items.at(-1)?.intakeId ??
+              (cursor ? queueWindow.current.oldestId : null),
           };
-          pages++;
+          const accepted = confirmPage((previous) =>
+            cursor && previous
+              ? {
+                  ...next,
+                  items: Array.from(
+                    new Map(
+                      [...previous.items, ...next.items].map((item) => [
+                        item.intakeId,
+                        item,
+                      ]),
+                    ).values(),
+                  ),
+                }
+              : next,
+          );
+          if (!accepted) {
+            if (attempt === 2)
+              throw new Error("Queue read superseded; verification paused");
+            continue;
+          }
+          queueWindow.current = nextWindow;
+          setError("");
+          return;
         }
-        queueWindow.current = {
-          pages: cursor ? queueWindow.current.pages + 1 : pages,
-          oldestId:
-            next.items.at(-1)?.intakeId ??
-            (cursor ? queueWindow.current.oldestId : null),
-        };
-        confirmPage((previous) =>
-          cursor && previous
-            ? {
-                ...next,
-                items: Array.from(
-                  new Map(
-                    [...previous.items, ...next.items].map((item) => [
-                      item.intakeId,
-                      item,
-                    ]),
-                  ).values(),
-                ),
-              }
-            : next,
-        );
-        setError("");
       } catch {
         if (mounted.current && request === revision.current)
           setError(

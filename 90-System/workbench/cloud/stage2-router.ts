@@ -1,4 +1,9 @@
 import { timeLearning, withLearningTiming } from "./learning/timing";
+import {
+  READ_SCOPE_REQUEST,
+  READ_SCOPE_OWNER,
+  READ_SCOPE_GRANT,
+} from "../lib/private-read-scope";
 import type { MaterialLifecyclePort } from "../lib/materials/lifecycle";
 import { z } from "zod";
 import { LearningError } from "../lib/learning/domain";
@@ -829,9 +834,31 @@ export async function stage2Request(
         );
         contentLength(request, requestLimit(request));
       }
-      return privateResponse(
+      const response = privateResponse(
         await dispatch(request, url, principal, adapters, requestId),
       );
+      if (
+        request.method === "GET" &&
+        request.headers.get(READ_SCOPE_REQUEST) === "1" &&
+        principal.kind === "account"
+      ) {
+        // Bind to the principal actually used by this request, never to a
+        // caller-supplied owner. Revalidate before releasing its private body.
+        await adapters.identity.authorize(principal, route);
+        const headers = new Headers(response.headers);
+        headers.set(READ_SCOPE_OWNER, principal.accountId);
+        headers.set(
+          READ_SCOPE_GRANT,
+          encodeURIComponent(principal.grantRevision),
+        );
+        headers.set("Vary", "Cookie, " + READ_SCOPE_REQUEST);
+        return new Response(response.body, {
+          status: response.status,
+          statusText: response.statusText,
+          headers,
+        });
+      }
+      return response;
     } catch (error) {
       return errorResponse(error, requestId);
     }
