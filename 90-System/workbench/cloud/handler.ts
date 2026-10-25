@@ -1333,13 +1333,19 @@ async function cloudRequestInMaintenanceEpoch(
     if (identity.role === "user") {
       if (
         request.method === "GET" &&
-        ["/api/local/data", "/api/local/tasks/data"].includes(url.pathname)
+        [
+          "/api/local/data",
+          "/api/local/tasks/data",
+          "/api/local/tasks/detail",
+        ].includes(url.pathname)
       ) {
         const runtime = stage2Runtime(env);
         if (runtime) {
           try {
             const own = await runtime.project(request);
             if (own) {
+              if (url.pathname === "/api/local/tasks/detail")
+                return userRequest(request, env, identity, own);
               own.account = { id: identity.id, username: identity.username };
               own.userRole = "user";
               own.accountPreview = true;

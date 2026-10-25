@@ -316,6 +316,9 @@ test("assisted records cannot crowd independent history out of its bounded list"
   const assistedRows = await f.service.readHistory(f.alice, 1, true, true);
   assert.equal(practiceRows[0].sessionId, independent.sessionId);
   assert.equal(assistedRows[0].sessionId, assisted.sessionId);
+  assert.equal(assistedRows[0].summary.understandingQuestion, help.question);
+  assert.equal(practiceRows[0].summary?.understandingQuestion, undefined);
+  assert.equal((await f.service.readHistory(f.bob, 50, true, true)).length, 0);
   assert.equal(
     (await f.repository.historySummaries(aliceId, 1, "practice"))[0].entry
       .sessionId,

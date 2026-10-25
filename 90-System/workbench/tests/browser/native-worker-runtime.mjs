@@ -41,6 +41,17 @@ const runtime = new Miniflare({
           throw Error("External egress forbidden in native browser fixture");
         const body = await request.json();
         const input = JSON.parse(JSON.parse(body.messages[1].content).source);
+        console.log(
+          "SYNTHETIC_MODEL_SEND " +
+            (input.understanding ? "understanding" : input.domain),
+        );
+        if (input.understanding) {
+          const delay = Number(
+            workerOptions.bindings?.SYNTHETIC_LEARNING_DELAY_MS ?? 0,
+          );
+          if (delay > 0 && delay <= 10000)
+            await new Promise((resolve) => setTimeout(resolve, delay));
+        }
         const output =
           input.domain === "unnc-intake-model-v1"
             ? {
@@ -113,6 +124,16 @@ const runtime = new Miniflare({
                 ` (synthetic item ${index + 1})`,
             }),
           );
+        }
+        if (input.understanding && !input.understanding.checkPrompt) {
+          output.items[0].nextPrompt = "Which condition must stay fixed?";
+          output.items[0].understanding = {
+            explanation:
+              "Synthetic explanation: only change one condition in this comparison.",
+            example:
+              "Hypothetical example: compare two choices while keeping the available time fixed.",
+            limitation: "Only the supplied synthetic source is confirmed.",
+          };
         }
         return Response.json({
           model: "deepseek-flash",

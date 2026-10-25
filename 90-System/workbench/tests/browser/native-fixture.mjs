@@ -15,6 +15,7 @@ export async function startNativeFixture({
   usernames = ["native_alice", "native_bob"],
   ownerUsername,
   questionCount = 2,
+  learningDelayMs = 0,
 } = {}) {
   const users = Object.fromEntries(
     usernames.map((username, i) => [
@@ -38,6 +39,7 @@ export async function startNativeFixture({
       seedPath,
     }) {
       config.vars.SYNTHETIC_QUESTION_COUNT = String(questionCount);
+      config.vars.SYNTHETIC_LEARNING_DELAY_MS = String(learningDelayMs);
       const schema = [
         ...stage2SchemaPlan().map((item) => item.sql),
         ...[

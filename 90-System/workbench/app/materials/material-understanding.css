@@ -1,6 +1,11 @@
 .material-understanding {
   margin-block: 20px;
 }
+.understanding-record-link {
+  display: inline-block;
+  margin-inline-start: 12px;
+  padding-block: 10px;
+}
 .understanding-content {
   max-width: 760px;
   padding-block: 16px;

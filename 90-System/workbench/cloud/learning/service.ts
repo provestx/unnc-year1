@@ -730,6 +730,9 @@ export class PrivateLearningService {
           metadata.get(row.source.selection.materialVersionId) ?? null;
         const summary: LearningHistorySummary = {
           ...(row.status ? { status: row.status } : {}),
+          ...(understanding && row.understandingQuestion
+            ? { understandingQuestion: row.understandingQuestion }
+            : {}),
           materialVersionId: row.source.selection.materialVersionId,
           materialTitle: null,
           answeredQuestions: row.answeredQuestions,

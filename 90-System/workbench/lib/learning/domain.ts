@@ -303,6 +303,7 @@ export type LearningHistoryEntry = Pick<
 >;
 export type LearningHistorySummary = {
   status?: LearningHistoryStatus;
+  understandingQuestion?: string;
   materialVersionId: string;
   materialTitle: string | null;
   answeredQuestions: number;
@@ -315,6 +316,7 @@ export type LearningHistorySummary = {
 // needed by the service to enrich the public recovery list.
 export type LearningHistorySnapshot = {
   status?: LearningHistoryStatus;
+  understandingQuestion?: string;
   entry: LearningHistoryEntry;
   source: VerifiedSource;
   answeredQuestions: number;

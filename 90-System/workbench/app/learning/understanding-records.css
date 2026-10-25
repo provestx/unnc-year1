@@ -1,0 +1,27 @@
+.understanding-records {
+  min-width: 0;
+}
+.understanding-records ul {
+  list-style: none;
+  padding: 0;
+}
+.understanding-records li {
+  padding: 16px;
+  margin-block: 12px;
+  border: 1px solid var(--border, #dce6df);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.understanding-records button,
+.understanding-records a {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 12px;
+  border: 1px solid var(--border, #dce6df);
+  border-radius: 8px;
+  margin: 4px 8px 4px 0;
+}
+.understanding-records .material-understanding a {
+  overflow-wrap: anywhere;
+}

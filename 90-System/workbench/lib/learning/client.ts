@@ -132,6 +132,7 @@ const historyEntry = z
         totalQuestions: z.number().int().min(1).max(20),
         hasFeedback: z.boolean(),
         status: z.enum(learningHistoryStatuses).optional(),
+        understandingQuestion: z.string().trim().min(1).max(2000).optional(),
         sourceAvailable: z.boolean(),
         readOnly: z.boolean(),
       })
