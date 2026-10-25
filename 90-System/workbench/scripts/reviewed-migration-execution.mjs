@@ -73,7 +73,7 @@ export async function loadReviewedMigrationExecution({
   const { outputFiles } = await build({
     stdin: {
       contents:
-        'export * from "./cloud/production-authority.ts";export * from "./cloud/production-admission.ts";export {bindProductionReleaseMaintenance} from "./cloud/access/release-maintenance.ts";export {createProductionReviewReaders} from "./cloud/production-bootstrap.ts";export {productionResourceIds} from "./cloud/production-resource-bindings.ts";export {createPersonalReleaseVerification} from "./cloud/release/personal-release-verification.ts";export * from "./cloud/production-backup-aggregate.ts";',
+        'export * from "./cloud/production-authority.ts";export * from "./cloud/production-admission.ts";export {bindProductionReleaseMaintenance,createProductionPersonalMigrationPort} from "./cloud/access/release-maintenance.ts";export {createProductionReviewReaders} from "./cloud/production-bootstrap.ts";export {productionResourceIds} from "./cloud/production-resource-bindings.ts";export {createPersonalReleaseVerification} from "./cloud/release/personal-release-verification.ts";export * from "./cloud/production-backup-aggregate.ts";',
       resolveDir: fileURLToPath(new URL("..", import.meta.url)),
       loader: "ts",
     },
@@ -236,8 +236,17 @@ export async function loadReviewedMigrationExecution({
       (production && process.env.UNNC_LEASE_OWNER !== held.owner)
     )
       closed();
+    const migrationPort = api.createProductionPersonalMigrationPort({
+      database: db,
+      authority,
+      admissionState,
+      approvalRoot,
+      approvalId: review.approvalId,
+      now,
+    });
     const ports = {
       kind: "personal-materials-rebuild-v1",
+      migrationPort,
       target,
       db,
       ...review,

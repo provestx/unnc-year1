@@ -18,11 +18,15 @@ import {
 } from "../../scripts/personal-materials-transform.mjs";
 export async function personalReleaseFixture(
   t,
-  { runtime = "SQLite", database } = {},
+  {
+    runtime = "SQLite",
+    database,
+    resourceId = "synthetic:personal-release",
+    databaseWrapper,
+  } = {},
 ) {
   const stamp = Date.now(),
     sourceRevision = "b".repeat(40),
-    resourceId = "synthetic:personal-release",
     assemblyApprovalId = "synthetic:assembly";
   let sql, base, mf;
   if (database) {
@@ -52,11 +56,12 @@ export async function personalReleaseFixture(
     base = await mf.getD1Database("DB");
   }
   const hooks = { batch: null };
-  const wrap = (native, query) => ({
+  const wrap = (native, query, params = []) => ({
     query,
+    params,
     _native: native,
     bind(...values) {
-      return wrap(native.bind(...values), query);
+      return wrap(native.bind(...values), query, values);
     },
     all: () => native.all(),
     first: (...args) => native.first(...args),
@@ -68,12 +73,13 @@ export async function personalReleaseFixture(
     prepare: (query) => wrap(original.prepare(query), query),
     batch: (stmts) => original.batch(stmts.map((s) => s._native ?? s)),
   };
-  const db = {
+  const localDb = {
     prepare: base.prepare,
     async batch(stmts) {
       return hooks.batch ? hooks.batch(stmts, base) : base.batch(stmts);
     },
   };
+  const db = databaseWrapper ? await databaseWrapper(localDb) : localDb;
   if (!database)
     for (const name of [
       "schema.sql",

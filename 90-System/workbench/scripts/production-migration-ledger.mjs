@@ -128,7 +128,9 @@ export async function migrationDataSnapshot(
   );
   const quote = (name) => '"' + name.replaceAll('"', '""') + '"';
   const columns = await db.batch(
-    tables.map(({ name }) => db.prepare(`PRAGMA table_xinfo(${quote(name)})`)),
+    tables.map(({ name }) =>
+      db.prepare("SELECT * FROM pragma_table_xinfo(?)").bind(name),
+    ),
   );
   const valid = (rows, count) => {
     if (

@@ -1,6 +1,6 @@
 // Reviewed successor epoch, injected DB/root ports only; importing performs no IO.
 // No reverse transform or automatic maintenance opening exists.
-import { z } from "zod";
+import { personalMigrationRootSchema as rootSchema } from "../lib/release/personal-migration-contract.mjs";
 import {
   migrationCatalog,
   migrationDataSnapshot,
@@ -49,61 +49,6 @@ const shape = (rows) =>
     )
     .map(({ name, type, sql }) => ({ name, type, sql: normalize(sql) }))
     .sort((a, b) => a.name.localeCompare(b.name));
-const rootSchema = z
-  .object({
-    schemaVersion: z.literal("unnc-reviewed-personal-migration-v1"),
-    approvalId: z.string(),
-    resourceId: z.string(),
-    sourceRevision: z.string().regex(/^[a-f0-9]{40}$/),
-    assemblyApprovalId: z.string(),
-    approvedAt: z.number().int().nonnegative(),
-    expiresAt: z.number().int().positive(),
-    migration: z
-      .object({
-        id: z.literal("0013"),
-        sha256: z.string(),
-        statementHashes: z.array(z.string()).length(11),
-      })
-      .strict(),
-    beforeCatalogHash: z.string(),
-    afterCatalogHash: z.string(),
-    beforeDataHash: z.string(),
-    predecessor: z
-      .object({
-        approvalId: z.string(),
-        approvalHash: z.string(),
-        terminalDigest: z.string(),
-      })
-      .strict(),
-    closedEpoch: z
-      .object({
-        state: z.literal("closed"),
-        revision: z.string().uuid(),
-        manifestHash: z.string(),
-        deploymentRevision: z.string(),
-        resourceId: z.string(),
-      })
-      .strict(),
-    closeOperationId: z.string().uuid(),
-    lease: z
-      .object({
-        owner: z.string(),
-        expiresAt: z.number().int(),
-        runId: z.string().regex(/^[0-9]+-[0-9]+$/),
-      })
-      .strict(),
-    protection: z
-      .object({
-        artifactRef: z.string().min(1).max(1024),
-        artifactSha256: z.string().regex(/^[a-f0-9]{64}$/),
-        restoreEvidenceSha256: z.string().regex(/^[a-f0-9]{64}$/),
-        sourceResourceId: z.string(),
-        targetResourceId: z.string(),
-        sourceSnapshotSha256: z.string().regex(/^[a-f0-9]{64}$/),
-      })
-      .strict(),
-  })
-  .strict();
 function history(anchor, entries) {
   const steps = reviewedMigrationSteps();
   if (
@@ -221,6 +166,7 @@ export function createReviewedPersonalMigrationRunner({
   lease,
   readReviewedSql,
   verification,
+  migrationPort,
   now = Date.now,
 } = {}) {
   // Validate immutable SQL and fixed profiles BEFORE invoking even prepare.
@@ -246,6 +192,11 @@ export function createReviewedPersonalMigrationRunner({
     typeof now !== "function"
   )
     fail("independent root, assembly, DB fence and exact lease required");
+  if (
+    migrationPort &&
+    (migrationPort.database !== db || typeof migrationPort.batch !== "function")
+  )
+    fail("same-database personal migration port required");
   const capturedLease = structuredClone(lease);
   let pinned;
   const force = (sql, values = []) =>
@@ -461,7 +412,8 @@ export function createReviewedPersonalMigrationRunner({
     for (const table of before.tables) {
       const q = (name) => '"' + name.replaceAll('"', '""') + '"';
       const cols = await db
-        .prepare(`PRAGMA table_xinfo(${q(table.name)})`)
+        .prepare("SELECT * FROM pragma_table_xinfo(?)")
+        .bind(table.name)
         .all();
       if (cols.success !== true || !cols.results?.length)
         fail("preservation columns");
@@ -555,7 +507,9 @@ export function createReviewedPersonalMigrationRunner({
     ];
     let error;
     try {
-      const results = await db.batch([
+      const results = await (
+        migrationPort ? migrationPort.batch : db.batch.bind(db)
+      )([
         (await gate()).check,
         catalogFence(initial.catalog, initial.entries),
         ...rowFences(false),

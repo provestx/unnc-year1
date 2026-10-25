@@ -1,3 +1,8 @@
+import {
+  personalMigrationRootSchema,
+  personalMigrationStatementHashes,
+  personalMigrationSqlHash,
+} from "../../lib/release/personal-migration-contract.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
 import {
   hasSiteMaintenance,
@@ -45,7 +50,12 @@ type Bound = {
   exec: D1Database["exec"];
   authority?: ProductionAssemblyAuthority;
 };
-type Wrapped = { db: D1Database; statement: D1PreparedStatement; sql: string };
+type Wrapped = {
+  db: D1Database;
+  statement: D1PreparedStatement;
+  sql: string;
+  bindings: readonly unknown[];
+};
 const bindings = new WeakMap<object, Bound>();
 type FailedProductionBinding = {
   previous?: Bound;
@@ -488,10 +498,11 @@ function wrapStatement(
   db: D1Database,
   base: D1PreparedStatement,
   sql: string,
+  values: readonly unknown[] = [],
 ): D1PreparedStatement {
   const wrapped = {
     bind(...values: unknown[]) {
-      return wrapStatement(db, base.bind(...values), sql);
+      return wrapStatement(db, base.bind(...values), sql, values);
     },
     async run<T>() {
       return (await ordinaryBatch<T>(db, [wrapped as D1PreparedStatement]))[0];
@@ -525,7 +536,12 @@ function wrapStatement(
       return result.results.map((row) => Object.values(row)) as T[];
     },
   } as D1PreparedStatement;
-  statements.set(wrapped, { db, statement: base, sql });
+  statements.set(wrapped, {
+    db,
+    statement: base,
+    sql,
+    bindings: Object.freeze([...values]),
+  });
   return wrapped;
 }
 export function bindReleaseMaintenance(
@@ -1708,4 +1724,138 @@ export async function createReleaseBackupPreflight(
   } catch (error) {
     return fail(error);
   }
+}
+
+// Server-only 0013 capability. It does not grant a general closed-state writer.
+// Every non-read SQL must be the exact eleven immutable statements followed by
+// the one approved journal insertion; only wrapped statements from this DB pass.
+export function createProductionPersonalMigrationPort({
+  database,
+  authority,
+  admissionState,
+  approvalRoot,
+  approvalId,
+  now = Date.now,
+}: {
+  database: D1Database;
+  authority: ProductionAssemblyAuthority;
+  admissionState: import("../production-admission").ReviewedProductionAdmissionState;
+  approvalRoot: { read(id: string): Promise<unknown> };
+  approvalId: string;
+  now?: () => number;
+}) {
+  const b = boundFor(database);
+  if (
+    b.authority !== authority ||
+    b.config.mode !== "reviewed-production" ||
+    typeof approvalRoot?.read !== "function"
+  )
+    throw new ReleaseMaintenanceError("FORBIDDEN", 403);
+  const port = {
+    database,
+    async batch<T>(
+      input: readonly D1PreparedStatement[],
+    ): Promise<D1Result<T>[]> {
+      const { assertReviewedProductionAdmissionState } =
+        await import("../production-admission");
+      const review = productionAssemblyReview(authority, database),
+        root = personalMigrationRootSchema.parse(
+          await approvalRoot.read(approvalId),
+        );
+      const expected = {
+        revision: root.closedEpoch.revision,
+        manifestHash: root.closedEpoch.manifestHash,
+        deploymentRevision: root.closedEpoch.deploymentRevision,
+      };
+      assertReviewedProductionAdmissionState(
+        admissionState,
+        database,
+        authority,
+        { state: "closed", ...expected },
+      );
+      if (
+        boundFor(database) !== b ||
+        root.approvalId !== approvalId ||
+        root.sourceRevision !== review.sourceRevision ||
+        root.assemblyApprovalId !== review.approvalId ||
+        root.resourceId !== review.resourceIds.database ||
+        root.closedEpoch.resourceId !== root.resourceId ||
+        root.expiresAt <= now() ||
+        root.approvedAt > now() ||
+        !Array.isArray(input) ||
+        input.length < 12 ||
+        input.length > 512
+      )
+        throw new ReleaseMaintenanceError("FORBIDDEN", 403);
+      const records = input.map((s) => unwrap(database, s));
+      const writes = records.filter((r) => !readOnlySql(r.sql));
+      if (writes.length !== 12)
+        throw new ReleaseMaintenanceError("FORBIDDEN", 403);
+      for (let i = 0; i < 11; i++)
+        if (
+          (await releaseDigest(writes[i].sql)) !==
+          personalMigrationStatementHashes[i]
+        )
+          throw new ReleaseMaintenanceError("FORBIDDEN", 403);
+      const last = writes[11];
+      const approvalHash = await releaseDigest(releaseCanonicalJson(root));
+      const operationHash = await releaseDigest(
+        releaseCanonicalJson({
+          approvalHash,
+          migration: "0013",
+          predecessor: root.predecessor.terminalDigest,
+        }),
+      );
+      const receipt = {
+        migrationId: "0013",
+        sqlHash: personalMigrationSqlHash,
+        approvalHash,
+        operationHash,
+        beforeSchemaHash: root.beforeCatalogHash,
+        afterSchemaHash: root.afterCatalogHash,
+        closedRevision: root.closedEpoch.revision,
+        predecessorDigest: root.predecessor.terminalDigest,
+        beforeDataHash: root.beforeDataHash,
+        protectionHash: await releaseDigest(
+          releaseCanonicalJson(root.protection),
+        ),
+        runId: root.lease.runId,
+        closeOperationId: root.closeOperationId,
+      };
+      if (
+        last.sql !==
+          "INSERT INTO workbench_migration_journal VALUES(?,?,?,?,?,?,?,?)" ||
+        releaseCanonicalJson(last.bindings) !==
+          releaseCanonicalJson([
+            "0013",
+            personalMigrationSqlHash,
+            approvalHash,
+            operationHash,
+            root.beforeCatalogHash,
+            root.afterCatalogHash,
+            root.closedEpoch.revision,
+            JSON.stringify(receipt),
+          ])
+      )
+        throw new ReleaseMaintenanceError("FORBIDDEN", 403);
+      const guards = (await maintenanceClosedChecks(database, expected)).map(
+        (check) => checkpoint(b, check),
+      );
+      if (
+        releaseCanonicalJson(root) !==
+        releaseCanonicalJson(await approvalRoot.read(approvalId))
+      )
+        throw new ReleaseMaintenanceError("FORBIDDEN", 403);
+      const result = await b.batch<T>([
+        ...guards,
+        ...records.map((r) => r.statement),
+        ...guards,
+      ]);
+      if (boundFor(database) !== b)
+        throw new ReleaseMaintenanceError("FORBIDDEN", 403);
+      await maintenanceClosedChecks(database, expected);
+      return result.slice(guards.length, result.length - guards.length);
+    },
+  };
+  return Object.freeze(port);
 }
