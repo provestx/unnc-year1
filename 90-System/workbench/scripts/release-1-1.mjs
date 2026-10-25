@@ -465,6 +465,7 @@ export async function publishPersonalMaterialsRelease({
   artifact,
   ...binding
 } = {}) {
+  requireDispatch();
   const { createReviewedPersonalReleaseProvider } =
     await import("./personal-release-provider.mjs");
   const { runReviewedPersonalRelease } =

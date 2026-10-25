@@ -7,7 +7,21 @@ import { createHash } from "node:crypto";
 import { createReviewedPersonalReleaseProvider } from "../scripts/personal-release-provider.mjs";
 import { createRetainedPersonalPublication } from "../scripts/personal-release-publication.mjs";
 import { runReviewedPersonalRelease } from "../scripts/personal-release-orchestration.mjs";
+import { publishPersonalMaterialsRelease } from "../scripts/release-1-1.mjs";
 const hash = (v) => createHash("sha256").update(v).digest("hex");
+test("formal personal entry retains the existing dispatch-on-main guard before resource access", async () => {
+  const previous = process.env.GITHUB_EVENT_NAME;
+  process.env.GITHUB_EVENT_NAME = "push";
+  try {
+    await assert.rejects(
+      publishPersonalMaterialsRelease(),
+      /user-dispatched workflow on main/,
+    );
+  } finally {
+    if (previous === undefined) delete process.env.GITHUB_EVENT_NAME;
+    else process.env.GITHUB_EVENT_NAME = previous;
+  }
+});
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "personal-entry-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
