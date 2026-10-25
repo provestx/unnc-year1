@@ -125,6 +125,33 @@ const runtime = new Miniflare({
             }),
           );
         }
+        if (
+          !input.understanding &&
+          workerOptions.bindings?.SYNTHETIC_REVIEW_SUGGESTIONS === "true" &&
+          output.items
+        ) {
+          for (const item of output.items)
+            item.report = {
+              missingPoints: [],
+              allPoints: ["Synthetic source concept"],
+              review: {
+                options: [
+                  {
+                    afterDays: 1,
+                    localTime: "18:00",
+                    durationMinutes: 10,
+                    reason: "Synthetic next day review",
+                  },
+                  {
+                    afterDays: 3,
+                    localTime: "18:00",
+                    durationMinutes: 10,
+                    reason: "Synthetic spaced review",
+                  },
+                ],
+              },
+            };
+        }
         if (input.understanding && !input.understanding.checkPrompt) {
           output.items[0].nextPrompt = "Which condition must stay fixed?";
           output.items[0].understanding = {

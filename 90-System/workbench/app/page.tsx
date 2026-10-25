@@ -1433,20 +1433,63 @@ export default function Workbench() {
     const focusId = window.history.state?.workbenchTaskFocusId;
     if (typeof focusId !== "string" || !focusId) return;
     const scrollY = window.history.state?.workbenchScrollY;
-    const frame = requestAnimationFrame(() => {
-      const entry = Array.from(
-        document.querySelectorAll<HTMLElement>("[data-task-open]"),
-      ).find(
-        (element) =>
-          element.dataset.taskOpen === focusId &&
-          element.getClientRects().length > 0,
+    let frame = 0;
+    let observer: MutationObserver | undefined;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const interactions = ["pointerdown", "keydown", "wheel", "touchstart"];
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      observer?.disconnect();
+      clearTimeout(timeout);
+      for (const name of interactions)
+        window.removeEventListener(name, abandon);
+    };
+    const abandon = () => {
+      // User intent (or the bounded deadline) consumes this restoration even
+      // if a later task refresh reruns the effect for the same location.
+      restoredTaskFocus.current = location;
+      stop();
+    };
+    const restore = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const entry = Array.from(
+          document.querySelectorAll<HTMLElement>("[data-task-open]"),
+        ).find(
+          (element) =>
+            element.dataset.taskOpen === focusId &&
+            element.getClientRects().length > 0,
+        );
+        if (entry) {
+          entry.focus({ preventScroll: true });
+          restoredTaskFocus.current = location;
+          stop();
+        }
+        // Report height may arrive asynchronously. Its existing navigation
+        // scroll restoration owns the position; focus must not fight it.
+        if (
+          location.view !== "report" &&
+          typeof scrollY === "number" &&
+          Number.isFinite(scrollY)
+        )
+          window.scrollTo({ top: scrollY, behavior: "instant" });
+      });
+    };
+    if (location.view === "report") {
+      observer = new MutationObserver(restore);
+      observer.observe(
+        document.querySelector(".grading-report-page") ?? document.body,
+        {
+          childList: true,
+          subtree: true,
+        },
       );
-      entry?.focus({ preventScroll: true });
-      if (entry) restoredTaskFocus.current = location;
-      if (typeof scrollY === "number" && Number.isFinite(scrollY))
-        window.scrollTo({ top: scrollY, behavior: "instant" });
-    });
-    return () => cancelAnimationFrame(frame);
+      timeout = setTimeout(abandon, 5000);
+      for (const name of interactions)
+        window.addEventListener(name, abandon, { once: true, passive: true });
+    }
+    restore();
+    return stop;
   }, [data, location, sessionValidationPending, sessionUnconfirmed]);
   const open = data?.tasks.filter((t) => !t.completed) || [],
     week = open.filter((t) => t.withinWeek),
@@ -2594,6 +2637,7 @@ export default function Workbench() {
                     tasks={data.tasks}
                     onScheduled={() => void refreshTasks()}
                     onTasks={() => navigate({ view: "tasks" })}
+                    onTask={openTask}
                     key={
                       stage2ScopeKey +
                       location.rroute +

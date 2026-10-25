@@ -134,6 +134,7 @@ export function GradingReportPage({
   tasks,
   onScheduled,
   onTasks,
+  onTask,
   onMaterial,
 }: {
   principal: TrustedPrincipal;
@@ -145,6 +146,7 @@ export function GradingReportPage({
   tasks?: Task[];
   onScheduled?: () => void;
   onTasks?: () => void;
+  onTask?: (task: Task) => void;
   onBack: () => void;
   onResume?: () => void;
   onFollowup?: (basis: FollowupBasis) => void;
@@ -589,7 +591,10 @@ export function GradingReportPage({
                     tabIndex={-1}
                     ref={(element) => {
                       if (element && selectedAnswer)
-                        element.scrollIntoView({ block: "start" });
+                        // Returning from a task restores the report's saved
+                        // position, including after a delayed report refresh.
+                        if (!window.history.state?.workbenchTaskFocusId)
+                          element.scrollIntoView({ block: "start" });
                     }}
                     data-selected-answer={selectedAnswer?.answerId}
                   >
@@ -657,6 +662,7 @@ export function GradingReportPage({
                           tasks={tasks}
                           onScheduled={onScheduled}
                           onTasks={onTasks}
+                          onTask={onTask}
                         />
                       )}
                     {earlier.length > 0 && (

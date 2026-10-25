@@ -27,12 +27,11 @@ export function WorkbenchNavigation({
   practiceMode: RecallMode;
   accountPreview?: boolean;
   learningOpen?: boolean;
-  onNavigate: (view: string, mode?: RecallMode) => void;
+  onNavigate: (view: string, mode?: RecallMode) => boolean;
 }) {
   const { setOpenMobile } = useSidebar();
   const go = (v: string, m?: RecallMode) => {
-    onNavigate(v, m);
-    setOpenMobile(false);
+    if (onNavigate(v, m)) setOpenMobile(false);
   };
   return (
     <>

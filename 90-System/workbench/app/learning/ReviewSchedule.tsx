@@ -4,7 +4,12 @@ import type { Answer } from "../../lib/learning/domain";
 import type { Task } from "../../lib/workbench-types";
 import { reviewTime } from "../../lib/learning/review";
 import { confirmedSiteTask } from "../../lib/site-task-save";
-import { taskRouteId, parseDue } from "../../lib/workbench-state.mjs";
+import {
+  taskRouteId,
+  parseDue,
+  locationDefaults,
+  locationHref,
+} from "../../lib/workbench-state.mjs";
 import { boundedLearningJson } from "../../lib/learning/response-capacity";
 export function ReviewSchedule({
   sessionId,
@@ -13,6 +18,7 @@ export function ReviewSchedule({
   tasks = [],
   onScheduled,
   onTasks,
+  onTask,
 }: {
   sessionId: string;
   answer: Answer;
@@ -20,6 +26,7 @@ export function ReviewSchedule({
   tasks?: Task[];
   onScheduled?: () => void;
   onTasks?: () => void;
+  onTask?: (task: Task) => void;
 }) {
   const plan = answer.grade?.report?.review;
   const lock = useRef(false);
@@ -44,7 +51,31 @@ export function ReviewSchedule({
           {existing.start || existing.due}（北京时间）
           {existing.completed ? " · 任务已完成" : " · 已加入任务中心"}
         </p>
-        {onTasks && <button onClick={onTasks}>在任务中心查看或调整</button>}
+        {taskRouteId(existing) && (
+          <a
+            href={locationHref({
+              ...locationDefaults,
+              view: "tasks",
+              troute: taskRouteId(existing),
+            })}
+            data-task-open={taskRouteId(existing)}
+            onClick={(event) => {
+              if (
+                onTask &&
+                event.button === 0 &&
+                !event.metaKey &&
+                !event.ctrlKey &&
+                !event.shiftKey &&
+                !event.altKey
+              ) {
+                event.preventDefault();
+                onTask(existing);
+              }
+            }}
+          >
+            在任务中心查看或调整
+          </a>
+        )}
       </section>
     );
   if (!plan?.generatedAt)

@@ -226,7 +226,7 @@ export function useWorkbenchLocation(
         next.view === "tasks" && next.troute
           ? previous.view === "tasks" && previous.troute
             ? window.history.state?.workbenchTaskSource
-            : ["today", "tasks", "courses"].includes(previous.view)
+            : ["today", "tasks", "courses", "report"].includes(previous.view)
               ? {
                   location: previous,
                   scrollY,
@@ -310,8 +310,8 @@ export function useWorkbenchLocation(
     );
     if (
       source?.location &&
-      !source.location.troute &&
-      ["today", "tasks", "courses"].includes(source.location.view) &&
+      !(source.location.view === "tasks" && source.location.troute) &&
+      ["today", "tasks", "courses", "report"].includes(source.location.view) &&
       Number.isSafeInteger(source.index) &&
       source.index >= 0 &&
       source.index < index.current
