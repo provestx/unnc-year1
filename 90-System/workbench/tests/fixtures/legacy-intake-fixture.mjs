@@ -17,7 +17,7 @@ export async function legacyFixture(
 ) {
   const api = await stage2Api(t, {
     additionalExports:
-      'export {createIntakeClient,IntakeSession} from "./lib/intake/client.ts";',
+      'export {createIntakeClient,IntakeSession} from "./lib/intake/client.ts"; export {canCancelLegacyIntake} from "./lib/intake/legacy-actions.ts";',
   });
   const counters = { models: 0, parsers: 0, storage: 0 };
   const f = await runtimeFixture(t, {
