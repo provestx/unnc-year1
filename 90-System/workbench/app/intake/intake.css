@@ -203,15 +203,7 @@
 .intake-success {
   border: 1px solid #8fb9a7;
 }
-.intake-contributor {
-  display: inline-block;
-  color: #80610b;
-  border: 1px solid #c3a350;
-  background: #fff6d6;
-  border-radius: 20px;
-  padding: 5px 12px;
-  font-size: 0.85rem;
-}
+
 .intake-warnings {
   font-size: 0.9rem;
   color: var(--muted-foreground, #556477);

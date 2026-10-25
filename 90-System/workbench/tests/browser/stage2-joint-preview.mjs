@@ -10,7 +10,7 @@ const executablePath =
   process.env.CHROMIUM_EXECUTABLE_PATH ??
   (fs.existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined);
 
-test("browser uploads a real PDF, receives queued draft, edits and confirms exactly once, sees gold contributor, then switches isolated owner", async (t) => {
+test("browser uploads a real PDF, receives queued draft, edits and confirms exactly once, shows only personal material actions, then switches isolated owner", async (t) => {
   const preview = await startStage2Preview();
   t.after(() => preview.close());
   const browser = await chromium.launch({
@@ -88,36 +88,18 @@ test("browser uploads a real PDF, receives queued draft, edits and confirms exac
     .getByText("Browser edited synthetic task", { exact: true })
     .waitFor();
   const badge = page.locator(".material-preview-toolbar .contributor-badge");
-  await badge.waitFor();
-  assert.match(await badge.innerText(), /Alice_Demo/);
+  assert.equal(await badge.count(), 0);
   await metadataRequest;
   await metadataReady;
-  const oldBadge = await badge.elementHandle();
-  assert.ok(oldBadge);
   releaseMetadata();
   await metadataDone;
-  await page.waitForFunction((element) => !element.isConnected, oldBadge);
-  assert.equal(
-    await oldBadge.evaluate((element) => element.isConnected),
-    false,
-  );
-  // Re-query and read style in one DOM turn. A locator previously resolved
-  // before the descriptor remount can otherwise evaluate a detached node.
-  const color = await page.waitForFunction(() => {
-    const current = document.querySelector(
-      ".material-preview-toolbar .contributor-badge",
-    );
-    if (!current?.isConnected || !current.getClientRects().length) return false;
-    return getComputedStyle(current).backgroundColor || false;
-  });
-  assert.equal(await color.jsonValue(), "rgb(255, 243, 206)");
-  await color.dispose();
-  await oldBadge.dispose();
+  await page.getByRole("link", { name: "我的私人原件", exact: true }).waitFor();
+  assert.equal(await badge.count(), 0);
   assert.equal(
     await page
       .getByRole("button", { name: "净副本尚未验证", exact: true })
-      .isDisabled(),
-    true,
+      .count(),
+    0,
   );
   await page.screenshot({
     path: "/tmp/unnc-stage2-joint-preview.png",

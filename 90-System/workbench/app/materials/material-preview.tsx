@@ -8,8 +8,7 @@ import {
   type InitialQuestionSet,
 } from "../../lib/stage2-contracts";
 import { initialSetSchema } from "../../lib/learning/domain";
-import { sharedMaterialBusinessPaused } from "../../lib/materials/business-policy";
-import { ContributorBadge, type Contributor } from "./contributor-badge";
+import type { Contributor } from "../../lib/stage2-contracts";
 import {
   selectMaterialPreview,
   type PersonalOriginal,
@@ -58,7 +57,6 @@ export function MaterialPreview(props: PreviewProps) {
 function BoundPreview({
   materialVersionId,
   csrfToken,
-  contributor,
   personalOriginal = null,
   isOwned = false,
 }: PreviewProps) {
@@ -166,7 +164,6 @@ function BoundPreview({
         role="toolbar"
         aria-label="课件预览按钮栏"
       >
-        <ContributorBadge contributor={contributor} />
         {display.originalId ? (
           <a
             href={
@@ -189,29 +186,6 @@ function BoundPreview({
             我的私人原件
           </button>
         ) : null}
-        {!sharedMaterialBusinessPaused &&
-          (display.cleanPages.length ? (
-            display.cleanPages.map((page) => (
-              <a
-                key={page}
-                href={
-                  "/api/local/v2/materials/clean-page?materialVersionId=" +
-                  encodeURIComponent(materialVersionId) +
-                  "&page=" +
-                  page
-                }
-                target="_blank"
-                rel="noopener noreferrer"
-                data-preferred={display.preferred === "verified_clean"}
-              >
-                净副本 · 第 {page} 单位
-              </a>
-            ))
-          ) : (
-            <button type="button" disabled>
-              净副本尚未验证
-            </button>
-          ))}
         <button
           type="button"
           disabled={!display.initialReady || initialBusy}
@@ -224,8 +198,6 @@ function BoundPreview({
       <p>
         {(display.originalId || personalOriginal || isOwned) &&
           "本人课件优先查看私人原件。"}
-        {!sharedMaterialBusinessPaused &&
-          "仅已验证的净副本和可靠初始题可共享。"}
         本人待办、作答与评分保持私有。
       </p>
       {accessBusy && <p role="status">正在读取课件资格。</p>}

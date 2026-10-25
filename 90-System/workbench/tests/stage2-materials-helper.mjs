@@ -17,7 +17,6 @@ export async function loadMaterialModules() {
     for (const [name, entry] of Object.entries({
       service: "cloud/materials/service.ts",
       cleaning: "lib/materials/cleaning.ts",
-      badge: "app/materials/contributor-badge.tsx",
       primitives: "lib/intake/primitives.ts",
     })) {
       const outfile = path.join(temp, `${name}.mjs`);

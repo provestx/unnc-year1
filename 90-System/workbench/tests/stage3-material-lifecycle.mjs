@@ -14,6 +14,7 @@ import {
 } from "./fixtures/stage2-runtime-fixture.mjs";
 import { textPdf, COURSE_ID } from "./fixtures/stage2-dataset.mjs";
 import { stage2Api } from "./fixtures/stage2-api.mjs";
+import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
 
 const app = path.resolve(import.meta.dirname, "..");
 async function fixture(
@@ -46,16 +47,16 @@ async function fixture(
     pathToFileURL(path.join(temp, "lifecycle.mjs"))
   );
   const f = await runtimeFixture(t, { api, runtime });
-  const proposal = fs.readFileSync(
-    path.join(app, "docs/stage4-material-lifecycle.md"),
-    "utf8",
+  // Test setup must use the canonical migration DDL, not prose examples.
+  const ddl = stage3SchemaPlan(
+    "0010-owner-material-lifecycle.sql",
+  ).statements.filter((sql) =>
+    /^CREATE (?:TABLE|INDEX) IF NOT EXISTS material_(?:lifecycle|receipts_version_scope)/.test(
+      sql,
+    ),
   );
-  const ddl = proposal.match(/```sql\n([\s\S]*?)\n```/)[1];
-  for (const sql of ddl
-    .split(";")
-    .map((s) => s.trim())
-    .filter(Boolean))
-    await f.run(sql);
+  assert.equal(ddl.length, 5, "both lifecycle tables and all three indexes");
+  for (const sql of ddl) await f.run(sql);
   await f.run(
     "CREATE TABLE IF NOT EXISTS account_lifecycle(user_id TEXT PRIMARY KEY REFERENCES auth_users(id),state TEXT NOT NULL CHECK(state IN ('active','deactivated')),revision TEXT NOT NULL,updated_at TEXT NOT NULL)",
   );

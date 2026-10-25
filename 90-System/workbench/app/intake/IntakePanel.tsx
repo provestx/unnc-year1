@@ -1082,7 +1082,7 @@ function OwnedIntakePanel({
               {queueUploads
                 ? "AI 整理归档后仍请核对文字、分类和截止时间。"
                 : "请核对识别文字、课程与截止时间后再保存。"}
-              不要上传他人的个人信息、成绩或证件；原件保持私有，未经验证的内容不会共享。
+              不要上传他人的个人信息、成绩或证件；资料与原件仅供本人使用。
             </p>
           </details>
         </form>
@@ -1627,14 +1627,6 @@ function OwnedIntakePanel({
                 >
                   查看这份归档资料
                 </button>
-              )}
-              {session.receipt.contributor && (
-                <span className="intake-contributor">
-                  首位贡献者 ·{" "}
-                  {"deleted" in session.receipt.contributor
-                    ? "匿名"
-                    : session.receipt.contributor.displayName}
-                </span>
               )}
             </div>
           )}

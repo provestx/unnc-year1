@@ -6,7 +6,6 @@ import {
   ids,
   principal,
   loadMaterialModules,
-  requireFromApp,
 } from "./stage2-materials-helper.mjs";
 
 const m = await loadMaterialModules();
@@ -756,27 +755,4 @@ test("cleaner rejects wrong original document and bounded batch overflow before 
     code("INVALID_INPUT"),
   );
   assert.equal(calls, 0);
-});
-
-test("contributor badge is golden, escaped and tied to stable account UUID", () => {
-  const { createElement } = requireFromApp("react");
-  const { renderToStaticMarkup } = requireFromApp("react-dom/server");
-  const render = (contributor) =>
-    renderToStaticMarkup(
-      createElement(m.badge.ContributorBadge, { contributor }),
-    );
-  const html = render({
-    accountId: ids.owner,
-    displayName: '<script>alert("synthetic")</script>',
-  });
-  assert.match(
-    html,
-    /data-contributor-account-id="11111111-1111-4111-8111-111111111111"/,
-  );
-  assert.match(html, /bg-amber-100/);
-  assert.match(html, /&lt;script&gt;/);
-  assert.equal(html.includes("<script>"), false);
-  assert.equal(render(null), "");
-  assert.equal(render({ accountId: ids.owner, displayName: "" }), "");
-  assert.equal(render({ accountId: "admin", displayName: "Unknown" }), "");
 });
