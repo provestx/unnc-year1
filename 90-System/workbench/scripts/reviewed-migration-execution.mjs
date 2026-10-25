@@ -34,6 +34,7 @@ export async function loadReviewedMigrationExecution({
   production = false,
   execute = promisify(execFile),
   now = Date.now,
+  preparePersonalProtection,
 } = {}) {
   if (
     !/^[a-f0-9]{40}$/.test(review?.sourceRevision ?? "") ||
@@ -71,7 +72,7 @@ export async function loadReviewedMigrationExecution({
   const { outputFiles } = await build({
     stdin: {
       contents:
-        'export * from "./cloud/production-authority.ts";export * from "./cloud/production-admission.ts";export {createProductionReviewReaders} from "./cloud/production-bootstrap.ts";export {productionResourceIds} from "./cloud/production-resource-bindings.ts";',
+        'export * from "./cloud/production-authority.ts";export * from "./cloud/production-admission.ts";export {createProductionReviewReaders} from "./cloud/production-bootstrap.ts";export {productionResourceIds} from "./cloud/production-resource-bindings.ts";export {createPersonalReleaseVerification} from "./cloud/release/personal-release-verification.ts";export * from "./cloud/production-backup-aggregate.ts";',
       resolveDir: fileURLToPath(new URL("..", import.meta.url)),
       loader: "ts",
     },
@@ -147,7 +148,8 @@ export async function loadReviewedMigrationExecution({
     anchor.resourceId !== selected.resourceId ||
     (production &&
       anchor.assemblyApprovalId !== deployment.assemblyApprovalId) ||
-    !anchor.firstInstall
+    (!anchor.firstInstall &&
+      anchor.schemaVersion !== "unnc-reviewed-personal-migration-v1")
   )
     closed();
   const db = await createReviewedMigrationDatabase({
@@ -167,6 +169,74 @@ export async function loadReviewedMigrationExecution({
     root: readers.assembly,
     now,
   });
+  if (anchor.schemaVersion === "unnc-reviewed-personal-migration-v1") {
+    // Explicit trusted composition only. A review JSON/env flag cannot supply
+    // an opaque proof, authority verifier or the artifact key.
+    if (typeof preparePersonalProtection !== "function" || anchor.firstInstall)
+      closed();
+    const verification = await preparePersonalProtection({
+      api,
+      database: db,
+      authority,
+      anchor: structuredClone(anchor),
+    });
+    const read = async () => {
+      const row = await db
+        .prepare("SELECT * FROM release_maintenance WHERE singleton=1")
+        .first();
+      if (!row || row.receipt_state !== "confirmed") closed();
+      return {
+        state: row.state,
+        revision: row.revision,
+        manifestHash: row.manifest_hash,
+        deploymentRevision: row.deployment_revision,
+        resourceId: selected.resourceId,
+      };
+    };
+    const closedFence = {
+      database: db,
+      read,
+      check(epoch) {
+        if (migrationDigest(epoch) !== migrationDigest(anchor.closedEpoch))
+          closed();
+        return {
+          sql: "SELECT EXISTS(SELECT 1 FROM release_maintenance WHERE singleton=1 AND state='closed' AND revision=? AND manifest_hash=? AND deployment_revision=? AND receipt_state='confirmed')",
+          bindings: [
+            epoch.revision,
+            epoch.manifestHash,
+            epoch.deploymentRevision,
+          ],
+        };
+      },
+    };
+    const held = await db
+      .prepare(
+        "SELECT owner,expires_at FROM study_writer_lease WHERE id='study'",
+      )
+      .first();
+    if (
+      !held ||
+      held.owner !== anchor.lease?.owner ||
+      held.expires_at !== anchor.lease.expiresAt ||
+      (production && process.env.UNNC_LEASE_OWNER !== held.owner)
+    )
+      closed();
+    const ports = {
+      kind: "personal-materials-rebuild-v1",
+      target,
+      db,
+      ...review,
+      resourceId: selected.resourceId,
+      assemblyApprovalId: anchor.assemblyApprovalId,
+      approvalRoot,
+      closedFence,
+      lease: anchor.lease,
+      verification,
+      now,
+    };
+    await prepareReviewedPersonalMigrationExecution(ports);
+    return Object.freeze(ports);
+  }
   const admission = api.createReviewedProductionAdmissionController({
     database: db,
     authority,
@@ -344,4 +414,14 @@ if (
     console.error("Reviewed migration execution unavailable; migration closed");
     process.exitCode = 1;
   }
+}
+
+// Successor operator composition is explicitly injected. It neither discovers
+// production resources nor initializes maintenance, renews leases or opens writes.
+export async function prepareReviewedPersonalMigrationExecution(ports) {
+  const { createReviewedPersonalMigrationRunner } =
+    await import("./personal-migration-ledger.mjs");
+  const runner = createReviewedPersonalMigrationRunner(ports);
+  await runner.inspect();
+  return Object.freeze({ inspect: runner.inspect, apply: runner.apply });
 }

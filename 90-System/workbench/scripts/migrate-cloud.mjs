@@ -443,6 +443,14 @@ export async function migrateStage2Schema({
   verifyPreservation,
   ...reviewed
 } = {}) {
+  if (reviewed.kind === "personal-materials-rebuild-v1") {
+    const { createReviewedPersonalMigrationRunner } =
+      await import("./personal-migration-ledger.mjs");
+    const runner = createReviewedPersonalMigrationRunner(reviewed);
+    await runner.inspect();
+    const receipt = await runner.apply();
+    return { receipts: [receipt], schema: await runner.inspect() };
+  }
   const runner = createReviewedMigrationRunner(reviewed);
   await runner.inspect();
   const receipts = [];

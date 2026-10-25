@@ -694,3 +694,8 @@ export function createReviewedMigrationRunner({
   }
   return Object.freeze({ inspect, applyNext });
 }
+
+// Detached copies for the successor verifier; the v1 runner remains frozen.
+export function reviewedMigrationJournalDefinitions() {
+  return structuredClone(internalObjects);
+}

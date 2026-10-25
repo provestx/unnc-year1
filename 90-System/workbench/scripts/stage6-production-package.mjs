@@ -257,3 +257,33 @@ if (
     process.exitCode = 2;
   }
 }
+
+// Separate successor registration: never reinterpret a v1 approval with 0013.
+export const PERSONAL_REVIEW_MIGRATION = Object.freeze({
+  id: "0013",
+  path: "cloud/migrations/0013-personal-materials.sql",
+  sha256: "7e75a1d5f537162ea3b59883b54f06979e4597025cfdb72f44b708937f0b18bb",
+  dependsOn: "0012",
+  kind: "personal-materials-rebuild-v1",
+  runner: "scripts/personal-migration-ledger.mjs",
+});
+export const PERSONAL_REVIEW_INPUT_PATHS = Object.freeze([
+  ...new Set([
+    ...REVIEW_INPUT_PATHS,
+    PERSONAL_REVIEW_MIGRATION.path,
+    "scripts/personal-migration-ledger.mjs",
+    "scripts/personal-materials-transform.mjs",
+    "scripts/personal-schema-profiles.json",
+    "scripts/production-migration-ledger.mjs",
+    "scripts/reviewed-migration-execution.mjs",
+    "cloud/release/personal-release-verification.ts",
+    "cloud/production-backup-projection.ts",
+    "cloud/production-backup-aggregate.ts",
+    "cloud/production-backup-adapters.ts",
+    "cloud/production-authority.ts",
+    "tests/personal-release-migrations.mjs",
+    "tests/fixtures/personal-release.mjs",
+    "tests/stage9-production-backup-projection.mjs",
+    "tests/stage6-production-metadata.mjs",
+  ]),
+]);

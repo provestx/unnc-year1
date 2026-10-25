@@ -5,6 +5,11 @@ import { execFileSync } from "node:child_process";
 import { Miniflare, NoOpLog } from "miniflare";
 import { stage2SchemaPlan } from "../../scripts/stage2-schema-plan.mjs";
 import { stage3SchemaPlan } from "../../scripts/stage3-schema-plan.mjs";
+import { reviewedMigrationJournalDefinitions } from "../../scripts/production-migration-ledger.mjs";
+import {
+  personalSchemaProfiles,
+  reviewedPersonalTransform,
+} from "../../scripts/personal-materials-transform.mjs";
 export const FORMER = "11111111-1111-4111-8111-111111111111";
 export const DESTINY = "22222222-2222-4222-8222-222222222222";
 export const OTHER = "33333333-3333-4333-8333-333333333333";
@@ -16,8 +21,20 @@ export const PRIVATE = "SYNTHETIC_PRIVATE_SENTINEL_MUST_NOT_BE_READ";
 export async function productionMetadataFixture(
   t,
   api,
-  { prepared = false } = {},
+  { prepared = false, profile } = {},
 ) {
+  // An explicit profile uses the pinned, offline repository contract. Keep the
+  // original legacy/prepared (through 0011) fixture defaults for existing tests.
+  const fixedProfile =
+    profile === undefined
+      ? null
+      : personalSchemaProfiles().metadata.find(
+          (item) => item.profileId === profile,
+        );
+  if (profile !== undefined && (!fixedProfile || prepared))
+    throw Error("Unknown or conflicting synthetic metadata profile");
+  const phase = fixedProfile?.phase ?? (prepared ? "prepared" : "legacy");
+  const hasProposals = phase !== "legacy";
   const mf = new Miniflare({
     modules: true,
     script:
@@ -51,7 +68,7 @@ export async function productionMetadataFixture(
       .map((query) => query.trim())
       .filter(Boolean),
   );
-  if (prepared) {
+  if (hasProposals) {
     statements.push(
       ...stage2SchemaPlan().flatMap((step) =>
         step.sql
@@ -68,6 +85,14 @@ export async function productionMetadataFixture(
     ])
       statements.push(...stage3SchemaPlan(name).statements);
   }
+  if (phase === "daily" || phase === "personal")
+    statements.push(...stage3SchemaPlan("0012-ai-daily-usage.sql").statements);
+  if (phase === "personal")
+    statements.push(...reviewedPersonalTransform().statements);
+  if (fixedProfile?.journal)
+    statements.push(
+      ...reviewedMigrationJournalDefinitions().map((item) => item.sql),
+    );
   await db.batch(statements.map((sql) => db.prepare(sql)));
   await db.batch([
     db
@@ -95,7 +120,7 @@ export async function productionMetadataFixture(
       .prepare("INSERT INTO auth_sessions VALUES(?,?,'user',1,1,9999999999999)")
       .bind("a".repeat(64), FORMER),
   ]);
-  if (prepared)
+  if (hasProposals)
     await db
       .prepare(
         "INSERT INTO platform_owner VALUES(1,?,'synthetic-reviewed-owner')",
@@ -133,21 +158,32 @@ export async function productionMetadataFixture(
   };
   const port = api.createProductionMetadataReadPort(readonlyDb, binding);
   const schema = await api.readProductionSchemaMetadata(port);
+  if (
+    fixedProfile &&
+    (schema.catalogHash !== fixedProfile.catalogHash ||
+      schema.structureHash !== fixedProfile.structureHash ||
+      schema.phase !== fixedProfile.phase ||
+      api.productionMetadataCanonicalJson(schema.tables) !==
+        api.productionMetadataCanonicalJson(fixedProfile.tables))
+  )
+    throw Error("Fixed repository metadata profile does not match local D1");
   // This fixture approves only its fixed repository DDL in an isolated DB;
   // production observations must never self-register a schema profile.
   const expected = {
     ...binding,
     identityEvidenceRef: "synthetic:manual-stable-id-review",
     expectedNativeIds: { formerProvestId: FORMER, destinyId: DESTINY },
-    schemaRegistry: [
-      {
-        profileId: prepared ? "synthetic-prepared" : "synthetic-legacy",
-        phase: schema.phase,
-        catalogHash: schema.catalogHash,
-        structureHash: schema.structureHash,
-        tables: schema.tables,
-      },
-    ],
+    schemaRegistry: fixedProfile
+      ? [fixedProfile]
+      : [
+          {
+            profileId: prepared ? "synthetic-prepared" : "synthetic-legacy",
+            phase: schema.phase,
+            catalogHash: schema.catalogHash,
+            structureHash: schema.structureHash,
+            tables: schema.tables,
+          },
+        ],
   };
   trace.length = 0;
   const applicationDigest = async () => {
@@ -169,6 +205,7 @@ export async function productionMetadataFixture(
     binding,
     expected,
     schema,
+    fixedProfile,
     trace,
     hooks,
     applicationDigest,

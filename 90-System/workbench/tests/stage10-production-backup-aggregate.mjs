@@ -25,6 +25,8 @@ await build({
       'export * from "./cloud/production-backup-aggregate.ts";',
       'export * from "./cloud/production-backup.ts";',
       'export * from "./cloud/production-backup-adapters.ts";',
+      'export * from "./cloud/production-authority.ts";',
+      'export * from "./cloud/release/personal-release-verification.ts";',
     ].join("\n"),
     resolveDir: app,
     loader: "ts",
@@ -432,6 +434,112 @@ test("actual D1/R2/ASSETS aggregate persists one record and cold-start recovers 
     aggregate = api.createProductionBackupAggregate(f.options);
   const proof = await aggregate.captureAndRestore(f.input),
     summary = api.productionBackupAggregateProofSummary(proof);
+  // Bind the real opaque aggregate proof and real assembly brand. Summaries
+  // alone or a cloned proof cannot authorize a personal-schema transform.
+  const names = [
+    "schema",
+    "nativeIdentity",
+    "privateResources",
+    "backgroundRecovery",
+    "completeBackupRestore",
+    "permissionAudit",
+    "sourceValidation",
+  ];
+  const review = {
+    schemaVersion: "unnc-production-assembly-approval-v1",
+    approvalId: "synthetic:personal-assembly",
+    sourceRevision,
+    deploymentRevision: summary.core.deploymentRevision,
+    resourceIds: {
+      database: f.options.source.database.resourceId,
+      originals: f.options.source.originals.identity.resourceId,
+      clean: f.options.source.clean.identity.resourceId,
+      background: f.options.source.database.resourceId,
+    },
+    backgroundKind: "durable_outbox",
+    initialClosedRevision: summary.core.closedRevision,
+    manifestHash: summary.core.manifestHash,
+    schemaHash: "9".repeat(64),
+    modelDispatch: "disabled",
+    evidence: Object.fromEntries(names.map((n) => [n, "8".repeat(64)])),
+    expiresAt: Date.now() + 600000,
+  };
+  const authority = await api.loadProductionAssemblyAuthority({
+    database: f.options.source.database.db,
+    approvalId: review.approvalId,
+    sourceRevision,
+    resourceIds: review.resourceIds,
+    root: {
+      read: async () => review,
+      readEvidence: async (kind, digest) => ({
+        kind,
+        digest,
+        approvalId: review.approvalId,
+        sourceRevision,
+        manifestHash: review.manifestHash,
+        method:
+          kind === "permissionAudit"
+            ? "review"
+            : kind === "completeBackupRestore"
+              ? "d1-export-restore"
+              : "verified",
+        summary: "local synthetic evidence only",
+      }),
+    },
+  });
+  const scope = {
+    sourceRevision,
+    resourceId: review.resourceIds.database,
+    assemblyApprovalId: review.approvalId,
+    closedEpoch: {
+      revision: summary.core.closedRevision,
+      manifestHash: summary.core.manifestHash,
+      deploymentRevision: summary.core.deploymentRevision,
+    },
+    protection: {
+      artifactRef: summary.core.protectedArtifact.ref,
+      artifactSha256: summary.core.protectedArtifact.ciphertextSha256,
+      restoreEvidenceSha256: summary.aggregateSha256,
+      sourceResourceId: review.resourceIds.database,
+      targetResourceId: f.options.target.database.resourceId,
+      sourceSnapshotSha256: summary.snapshotSha256,
+    },
+  };
+  const verification = api.createPersonalReleaseVerification({
+    database: f.options.source.database.db,
+    authority,
+    aggregate,
+    proof,
+  });
+  assert.equal(await verification.assembly(scope), true);
+  assert.equal(await verification.protection(scope), true);
+  assert.equal(
+    await verification.protection({
+      ...scope,
+      protection: { ...scope.protection, artifactSha256: "0".repeat(64) },
+    }),
+    false,
+  );
+  assert.equal(
+    await verification.assembly({ ...scope, sourceRevision: "d".repeat(40) }),
+    false,
+  );
+  assert.throws(() =>
+    api.createPersonalReleaseVerification({
+      database: f.options.source.database.db,
+      authority: {},
+      aggregate,
+      proof,
+    }),
+  );
+  assert.throws(() =>
+    api.createPersonalReleaseVerification({
+      database: f.options.source.database.db,
+      authority,
+      aggregate,
+      proof: clone(proof),
+    }),
+  );
   assert.equal(summary.core.tableCount, 22);
   assert.equal(summary.core.rowCount, 1);
   assert.equal(summary.core.objectCount, 2);
