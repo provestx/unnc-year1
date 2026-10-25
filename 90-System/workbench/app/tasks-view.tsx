@@ -19,7 +19,6 @@ import {
   taskDateFromEditor,
 } from "@/lib/task-due-time.mjs";
 import { confirmedSiteTask, type TaskSaveInput } from "@/lib/site-task-save";
-import { writeDeviceResult } from "@/lib/device-result-cache";
 import "./tasks.css";
 import type { WorkbenchLocation } from "@/hooks/use-workbench-location";
 import {
@@ -391,12 +390,6 @@ export function TasksView({
         ...request,
         opId: editorAttempt.current!.opId,
       });
-      if (stage2Access)
-        writeDeviceResult(
-          stage2Access.accountId,
-          "tasks:result:" + taskRouteId(saved),
-          saved,
-        );
       setShow(false);
       setAttempted(false);
       setUncertain(false);
@@ -446,12 +439,6 @@ export function TasksView({
         ...previous,
         [taskRouteId(saved)]: { baseVersion: t.version, task: saved },
       }));
-      if (stage2Access)
-        writeDeviceResult(
-          stage2Access.accountId,
-          "tasks:result:" + taskRouteId(saved),
-          saved,
-        );
       setSuccess(
         `“${saved.title}”${saved.completed ? "已完成" : "已重新打开"}，已保存到网站。`,
       );
