@@ -152,8 +152,7 @@ test("staging is private, receipt follows validation, confirmation atomically wr
   const s = await service.draft(principal(), operation(parsed));
   const result = await service.confirm(principal(), confirmation(s));
   assert.equal(result.saved, true);
-  assert.equal(result.contributor.accountId, aliceId);
-  assert.equal(result.contributor.displayName, "Alice_1");
+  assert.equal("contributor" in result, false);
   assert.equal(result.taskIds.length, 1);
   assert.equal(
     d1.db.prepare("SELECT count(*) n FROM material_task_links").get().n,
@@ -598,24 +597,25 @@ test("same confirmation operation survives lost response and simultaneous replay
   );
   assert.equal(
     d1.db.prepare("SELECT count(*) n FROM material_contributors").get().n,
-    1,
+    0,
   );
   await assert.rejects(service.confirm(principal(), { ...input, tasks: [] }), {
     code: "IDEMPOTENCY_CONFLICT",
   });
 });
-test("exact duplicate across owners reuses a version and stable winner, keeps separate originals", async () => {
+test("same bytes across owners create independent versions and private originals", async () => {
   const a = await drafted(principal(aliceId)),
     b = await drafted(principal(bobId));
   const [ra, rb] = await Promise.all([
     service.confirm(principal(aliceId), confirmation(a)),
     service.confirm(principal(bobId), confirmation(b)),
   ]);
-  assert.equal(ra.materialVersionId, rb.materialVersionId);
-  assert.deepEqual(ra.contributor, rb.contributor);
+  assert.notEqual(ra.materialVersionId, rb.materialVersionId);
+  assert.equal("contributor" in ra, false);
+  assert.equal("contributor" in rb, false);
   assert.equal(
     d1.db.prepare("SELECT count(*) n FROM material_versions").get().n,
-    1,
+    2,
   );
   assert.equal(
     d1.db.prepare("SELECT count(*) n FROM material_originals").get().n,
@@ -949,58 +949,40 @@ test("a corrupted exact-version payload cannot bind a new upload to a different 
   d1.db
     .prepare("UPDATE material_versions SET payload=? WHERE version_id=?")
     .run(JSON.stringify(stored), first.materialVersionId);
-  await assert.rejects(service.confirm(principal(bobId), confirmation(s)), {
-    code: "UNAVAILABLE",
-  });
+  const independent = await service.confirm(principal(bobId), confirmation(s));
+  assert.notEqual(independent.materialVersionId, first.materialVersionId);
   assert.equal(
-    (await repo.load(s.intakeId)).status.state,
-    "awaiting_confirmation",
+    (await repo.version(independent.materialVersionId)).version.courseId,
+    course.courseId,
   );
+  assert.equal((await repo.load(s.intakeId)).status.state, "committed");
 });
-test("empty cleaned page cannot acquire a formal verified manifest", async () => {
-  const s = await drafted();
-  service = create({
-    prepareClean: async (version) => ({
-      manifest: {
-        materialVersionId: version.materialVersionId,
-        revision: version.revision,
-        sanitizerVersion: "synthetic-proof-v1",
-        state: "ready",
-        pages: [
-          {
-            page: 1,
-            state: "verified",
-            cleanRef: `clean/${version.materialVersionId}/${version.revision}/1/${"0".repeat(64)}`,
-            reason: null,
-          },
-        ],
-      },
-      artifacts: [
-        {
-          page: 1,
-          cleanRef: `clean/${version.materialVersionId}/${version.revision}/1/${"0".repeat(64)}`,
-          sha256: "0".repeat(64),
-          bytes: new Uint8Array(),
-        },
-      ],
-    }),
-  });
-  await assert.rejects(service.confirm(principal(), confirmation(s)), {
-    code: "UNSAFE_OUTPUT",
-  });
+test("confirmation archives only its own original and publishes no shared clean manifest", async () => {
+  const result = await service.confirm(
+    principal(),
+    confirmation(await drafted()),
+  );
+  const version = await repo.version(result.materialVersionId);
+  assert.equal(version.initial, null);
+  assert.ok(
+    version.manifest.pages.every(
+      (page) => page.state === "blocked" && page.cleanRef === null,
+    ),
+  );
   assert.equal(
-    d1.db.prepare("SELECT count(*) n FROM material_versions").get().n,
+    d1.db.prepare("SELECT count(*) n FROM material_initial_questions").get().n,
     0,
   );
 });
 test("confirmation crossing the retention deadline fails before any formal write", async () => {
   const s = await drafted();
-  service = create({
-    initialCandidates: async () => {
-      clock = new Date(s.retentionUntil);
-      return [];
-    },
-  });
+  const prepare = tasks.prepare.bind(tasks);
+  tasks.prepare = async (...args) => {
+    const plan = await prepare(...args);
+    clock = new Date(s.retentionUntil);
+    return plan;
+  };
+  service = create();
   await assert.rejects(service.confirm(principal(), confirmation(s)), {
     code: "RECLAIMED",
   });

@@ -2,8 +2,6 @@
 // The only model is an explicitly synthetic provider; no external paid calls.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { stage2Api } from "./fixtures/stage2-api.mjs";
-import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
 import {
   runtimeFixture,
   ALICE,
@@ -16,232 +14,70 @@ import {
   textPdf,
 } from "./fixtures/stage2-dataset.mjs";
 
-test("actual shared readers require exact committed uploads, reuse existing verified initial questions and reject altered clean bytes", async (t) => {
-  const api = await stage2Api(t);
-  const proofs = new Map();
-  const questionSets = new Map();
-  let cleaningCalls = 0;
-  const cleanBytes = textPdf("SYNTHETIC_INDEPENDENT_TRUSTED_BASE");
-  const cleanHash = await api.bytesHash(cleanBytes);
-  const excerptHash = await api.bytesHash(
-    new TextEncoder().encode("SYNTHETIC_INDEPENDENT_TRUSTED_BASE"),
-  );
-  const adapters = {
-    async prepareClean(version) {
-      cleaningCalls++;
-      const cleanRef = `clean/${version.materialVersionId}/${version.revision}/1/${cleanHash}`;
-      return {
-        manifest: {
-          materialVersionId: version.materialVersionId,
-          revision: version.revision,
-          sanitizerVersion: "synthetic-independent-proof-only",
-          state: "ready",
-          pages: [{ page: 1, state: "verified", cleanRef, reason: null }],
-        },
-        artifacts: [
-          { page: 1, cleanRef, bytes: cleanBytes, sha256: cleanHash },
-        ],
-      };
-    },
-    async initialCandidates(version) {
-      if (questionSets.has(version.materialVersionId))
-        return questionSets.get(version.materialVersionId);
-      const existing = {
-        setId: crypto.randomUUID(),
-        materialVersionId: version.materialVersionId,
-        revision: "synthetic-existing-1",
-        provenance: "existing_verified",
-        questions: [
-          {
-            questionId: "synthetic-q1",
-            prompt: "What does the verified synthetic source say?",
-            sources: [{ page: 1, excerptHash, unit: "page" }],
-          },
-        ],
-      };
-      proofs.set(version.materialVersionId, {
-        materialVersionId: version.materialVersionId,
-        manifestRevision: version.revision,
-        questionSetSha256: await api.requestHash(existing),
-        pages: [
-          {
-            materialVersionId: version.materialVersionId,
-            manifestRevision: version.revision,
-            page: 1,
-            cleanPageSha256: cleanHash,
-            excerptHashes: [excerptHash],
-          },
-        ],
-      });
-      const result = [
-        {
-          ...existing,
-          setId: crypto.randomUUID(),
-          provenance: "generated_verified",
-        },
-        existing,
-      ];
-      questionSets.set(version.materialVersionId, result);
-      return result;
-    },
-    initialEvidence: api.questionEvidenceVerifier(
-      async (id) => proofs.get(id) ?? null,
-    ),
-  };
-  const f = await runtimeFixture(t, {
-    api,
-    runtime: "D1",
-    materialAdapters: adapters,
-    async beforeRuntime({ DB }) {
-      for (const name of [
-        "0009-private-learning.sql",
-        "0010-owner-material-lifecycle.sql",
-      ])
-        for (const sql of stage3SchemaPlan(name).statements)
-          await DB.prepare(sql).run();
-    },
-    extendModules(ports, options, { DB }) {
-      // Exercise the same lifecycle guard enabled by production assembly.
-      return api.createStage2Modules(DB, ports, {
-        ...options,
-        materialLifecycle: true,
-      });
-    },
-  });
+test("actual personal preview never calls retired shared routes and preserves original integrity", async (t) => {
+  const f = await runtimeFixture(t, { runtime: "D1" });
   const status = await f.upload();
-  const response = await f.call(ALICE, "/intake/confirm", {
+  const saved = await f.call(ALICE, "/intake/confirm", {
     method: "POST",
     input: f.confirmation(status),
   });
-  assert.equal(response.status, 200, await response.clone().text());
-  const receipt = await response.json();
-  const version = receipt.materialVersionId;
-  const eligibilityInput = {
-    contractVersion: "unnc-stage2-v1",
-    materialVersionId: version,
-  };
-  const eligible = await (
-    await f.call(ALICE, "/materials/eligibility", {
-      method: "POST",
-      input: eligibilityInput,
-    })
-  ).json();
-  assert.equal(eligible.eligible, true);
-  assert.equal(eligible.initialQuestions, "ready");
-  assert.deepEqual(eligible.availablePages, [1]);
-  const clean = await f.call(
+  assert.equal(saved.status, 200);
+  const receipt = await saved.json();
+  const own = await f.call(
     ALICE,
-    `/materials/clean-page?materialVersionId=${version}&page=1`,
+    "/materials/preview?materialVersionId=" + receipt.materialVersionId,
   );
-  assert.equal(clean.status, 200);
-  assert.deepEqual(new Uint8Array(await clean.arrayBuffer()), cleanBytes);
-  const initial = await (
-    await f.call(
-      ALICE,
-      "/materials/initial-questions?materialVersionId=" + version,
-    )
-  ).json();
-  assert.equal(initial.provenance, "existing_verified");
-  assert.equal("answer" in initial.questions[0], false);
-  assert.deepEqual(
-    JSON.parse(
+  assert.equal(own.status, 200);
+  assert.equal(
+    (await own.json()).personalOriginal.originalId,
+    status.receipt.originalId,
+  );
+  for (const actor of [ALICE, BOB]) {
+    assert.equal(
       (
-        await f.DB.prepare(
-          "SELECT payload FROM material_initial_questions WHERE version_id=? AND revision=?",
+        await f.call(actor, "/materials/eligibility", {
+          method: "POST",
+          input: {
+            contractVersion: "unnc-stage2-v1",
+            materialVersionId: receipt.materialVersionId,
+          },
+        })
+      ).status,
+      404,
+    );
+    assert.equal(
+      (
+        await f.call(
+          actor,
+          "/materials/clean-page?materialVersionId=" +
+            receipt.materialVersionId +
+            "&page=1",
         )
-          .bind(version, initial.revision)
-          .first()
-      ).payload,
-    ),
-    initial,
-  );
-  await f.run(
-    "UPDATE material_versions SET payload=json_set(payload,'$.initial',NULL) WHERE version_id=?",
-    version,
-  );
-  assert.deepEqual(
-    await (
-      await f.call(
-        ALICE,
-        "/materials/initial-questions?materialVersionId=" + version,
-      )
-    ).json(),
-    initial,
-  );
-  const denied = await (
-    await f.call(BOB, "/materials/eligibility", {
-      method: "POST",
-      input: eligibilityInput,
-    })
-  ).json();
-  assert.equal(denied.eligible, false);
-  assert.deepEqual(denied.availablePages, []);
-  for (const path of [
-    `/materials/clean-page?materialVersionId=${version}&page=1`,
-    `/materials/initial-questions?materialVersionId=${version}`,
-  ]) {
-    const refused = await f.call(BOB, path);
-    assert.equal(refused.status, 403, path);
-    assert.equal((await refused.json()).error.code, "UPLOAD_REQUIRED");
+      ).status,
+      404,
+    );
   }
-  const other = await f.upload(BOB);
-  const saved = await f.call(BOB, "/intake/confirm", {
-    method: "POST",
-    input: f.confirmation(other),
-  });
-  assert.equal(saved.status, 200, await saved.clone().text());
-  assert.equal((await saved.json()).materialVersionId, version);
-  assert.equal(cleaningCalls, 1);
-  assert.deepEqual(
-    await (
-      await f.call(
-        BOB,
-        "/materials/initial-questions?materialVersionId=" + version,
-      )
-    ).json(),
-    initial,
-  );
   assert.equal(
     (
       await f.call(
         BOB,
-        `/materials/clean-page?materialVersionId=${version}&page=1`,
+        "/materials/original?originalId=" + status.receipt.originalId,
       )
     ).status,
-    200,
+    404,
   );
-  const stored = JSON.parse(
-    (await f.DB.prepare("SELECT payload FROM material_versions").first())
-      .payload,
-  );
-  await f.storage.put(
-    stored.manifest.pages[0].cleanRef,
-    textPdf("SYNTHETIC_PRIVATE_NOTES_MUST_NEVER_FALLBACK"),
-  );
-  const failed = await f.call(
-    ALICE,
-    `/materials/clean-page?materialVersionId=${version}&page=1`,
-  );
-  assert.equal(failed.status, 503);
-  assert.doesNotMatch(await failed.text(), /PRIVATE_NOTES/);
-  stored.manifest.state = "failed";
-  stored.manifest.pages[0] = {
-    page: 1,
-    state: "failed",
-    cleanRef: status.receipt.originalId,
-    reason: "bad fallback",
-  };
-  stored.version.canonicalSha256 = null;
-  await f.run(
-    "UPDATE material_versions SET payload=? WHERE version_id=?",
-    JSON.stringify(stored),
-    version,
-  );
+  const original = await f.DB.prepare(
+    "SELECT payload FROM material_originals WHERE original_id=?",
+  )
+    .bind(status.receipt.originalId)
+    .first();
+  const key = JSON.parse(original.payload).original.privateStorageKey;
+  f.objects.set(key, new TextEncoder().encode("TAMPERED_SYNTHETIC_BYTES"));
   assert.equal(
     (
       await f.call(
         ALICE,
-        `/materials/clean-page?materialVersionId=${version}&page=1`,
+        "/materials/original?originalId=" + status.receipt.originalId,
       )
     ).status,
     503,
@@ -301,7 +137,7 @@ test("queue consumer acknowledges invalid/stale messages and requests bounded re
   assert.deepEqual(retries, [{ delaySeconds: 60 }]);
 });
 
-test("D1: concurrent different owners confirming identical bytes create one shared version/contributor and isolated tasks", async (t) => {
+test("D1: concurrent owners confirming identical bytes create independent versions and isolated tasks", async (t) => {
   const f = await runtimeFixture(t, { runtime: "D1" });
   const alice = await f.upload();
   const bob = await f.upload(BOB);
@@ -321,16 +157,17 @@ test("D1: concurrent different owners confirming identical bytes create one shar
     assert.equal(reply.status, 200, await reply.clone().text());
     receipts.push(await reply.json());
   }
-  assert.equal(receipts[0].materialVersionId, receipts[1].materialVersionId);
-  assert.deepEqual(receipts[0].contributor, receipts[1].contributor);
+  assert.notEqual(receipts[0].materialVersionId, receipts[1].materialVersionId);
+  assert.equal("contributor" in receipts[0], false);
+  assert.equal("contributor" in receipts[1], false);
   assert.equal(
     (await f.DB.prepare("SELECT count(*) n FROM material_contributors").first())
       .n,
-    1,
+    0,
   );
   assert.equal(
     (await f.DB.prepare("SELECT count(*) n FROM material_versions").first()).n,
-    1,
+    2,
   );
   for (const actor of [ALICE, BOB]) {
     const own = await (await f.call(actor, "/api/local/data")).json();
@@ -462,7 +299,7 @@ test("request-local background errors log the failed phase without private excep
   }
 });
 for (const runtime of ["SQLite", "D1"]) {
-  test(`${runtime}: simultaneous confirmation retries and duplicate uploader yield one version and first contributor`, async (t) => {
+  test(`${runtime}: simultaneous confirmation retries remain idempotent while another uploader gets an independent version`, async (t) => {
     const f = await runtimeFixture(t, { runtime });
     const status = await f.upload();
     const input = f.confirmation(status);
@@ -497,14 +334,11 @@ for (const runtime of ["SQLite", "D1"]) {
     });
     assert.equal(other.status, 200, await other.clone().text());
     const second = await other.json();
-    assert.equal(second.materialVersionId, receipt.materialVersionId);
-    assert.deepEqual(second.contributor, {
-      accountId: ALICE,
-      displayName: "Alice_Demo",
-    });
+    assert.notEqual(second.materialVersionId, receipt.materialVersionId);
+    assert.equal("contributor" in second, false);
     for (const [table, n] of [
-      ["material_versions", 1],
-      ["material_contributors", 1],
+      ["material_versions", 2],
+      ["material_contributors", 0],
       ["material_task_links", 2],
     ])
       assert.equal(
@@ -807,7 +641,7 @@ for (const runtime of ["SQLite", "D1"]) {
           "SELECT count(*) n FROM material_contributors",
         ).first()
       ).n,
-      1,
+      0,
     );
     assert.equal(
       (
@@ -817,17 +651,27 @@ for (const runtime of ["SQLite", "D1"]) {
       ).payload,
       '{"marker":"SYNTHETIC_LEGACY_UNCHANGED"}',
     );
-    const eligibility = await (
-      await f.call(ALICE, "/materials/eligibility", {
-        method: "POST",
-        input: {
-          contractVersion: "unnc-stage2-v1",
-          materialVersionId: receipt.materialVersionId,
-        },
-      })
-    ).json();
-    assert.equal(eligibility.eligible, true);
-    assert.equal(eligibility.availablePages.length, 0);
+    const preview = await f.call(
+      ALICE,
+      "/materials/preview?materialVersionId=" + receipt.materialVersionId,
+    );
+    assert.equal(preview.status, 200);
+    assert.equal(
+      (await preview.json()).personalOriginal.originalId,
+      status.receipt.originalId,
+    );
+    assert.equal(
+      (
+        await f.call(ALICE, "/materials/eligibility", {
+          method: "POST",
+          input: {
+            contractVersion: "unnc-stage2-v1",
+            materialVersionId: receipt.materialVersionId,
+          },
+        })
+      ).status,
+      404,
+    );
     assert.equal(
       (
         await f.call(
@@ -837,7 +681,7 @@ for (const runtime of ["SQLite", "D1"]) {
             "&page=1",
         )
       ).status,
-      503,
+      404,
     );
   });
   test(`${runtime}: ignored A task write rolls back B version/receipt/contribution as one batch`, async (t) => {

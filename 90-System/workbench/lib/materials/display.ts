@@ -1,10 +1,5 @@
 import { z } from "zod";
-import {
-  uuid,
-  contributorSchema,
-  type Eligibility,
-  type CourseIdentity,
-} from "../stage2-contracts";
+import { uuid, type CourseIdentity } from "../stage2-contracts";
 
 // Only MaterialService.personalOriginal supplies this per-session descriptor.
 // It is display metadata, never a grant to read the original endpoint.
@@ -13,6 +8,7 @@ export const personalOriginalSchema = z
     materialVersionId: uuid,
     receiptId: uuid,
     originalId: uuid,
+    initialQuestions: z.enum(["ready", "pending", "unavailable"]).optional(),
   })
   .strict();
 export type PersonalOriginal = z.infer<typeof personalOriginalSchema>;
@@ -20,48 +16,36 @@ export const ownedMaterialSchema = z
   .object({
     materialVersionId: uuid,
     filename: z.string().min(1).max(200),
+    displayName: z.string().trim().min(1).max(200).optional(),
+    nameRevision: uuid.nullable().optional(),
     // Absent on older responses; unknown affiliation is never inferred.
     courseId: uuid.nullable().optional(),
     committedAt: z.string().datetime({ offset: true }),
     uploadedAt: z.string().datetime({ offset: true }).optional(),
     originalId: uuid.optional(),
-    contributor: contributorSchema.nullable(),
   })
   .strict();
 export type OwnedMaterial = z.infer<typeof ownedMaterialSchema>;
 
 export function selectMaterialPreview(
   materialVersionId: string,
-  access: Eligibility | null,
   personalOriginal: PersonalOriginal | null = null,
 ) {
-  const qualified =
-    uuid.safeParse(materialVersionId).success &&
-    access?.materialVersionId === materialVersionId &&
-    access.eligible &&
-    access.reason === "verified_upload" &&
-    uuid.safeParse(access.receiptId).success;
   const parsed = personalOriginalSchema.safeParse(personalOriginal);
   const originalId =
-    qualified &&
+    uuid.safeParse(materialVersionId).success &&
     parsed.success &&
-    parsed.data.materialVersionId === materialVersionId &&
-    parsed.data.receiptId === access.receiptId
+    parsed.data.materialVersionId === materialVersionId
       ? parsed.data.originalId
       : null;
-  const cleanPages =
-    qualified && ["partial", "ready"].includes(access.cleanState)
-      ? access.availablePages
-      : [];
   return {
     originalId,
-    cleanPages,
     preferred: originalId
       ? ("private_original" as const)
-      : cleanPages.length
-        ? ("verified_clean" as const)
-        : ("unavailable" as const),
-    initialReady: qualified && access.initialQuestions === "ready",
+      : ("unavailable" as const),
+    initialReady: Boolean(
+      originalId && parsed.success && parsed.data.initialQuestions === "ready",
+    ),
   };
 }
 

@@ -1,3 +1,5 @@
+import { stage3SchemaPlan } from "../../scripts/stage3-schema-plan.mjs";
+import { personalMaterialsSchemaPlan } from "../../scripts/personal-materials-schema-plan.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -94,6 +96,7 @@ export async function runtimeFixture(
     namePolicy,
     runtimeOptions,
     r2Buckets = [],
+    personalSchema = true,
   } = {},
 ) {
   api ??= await stage2Api(t);
@@ -162,6 +165,18 @@ export async function runtimeFixture(
     (await DB.prepare("SELECT name,type,sql FROM sqlite_master").all()).results,
     { requireAll: true },
   );
+  if (personalSchema)
+    await DB.batch(
+      personalMaterialsSchemaPlan().statements.map((sql) => DB.prepare(sql)),
+    );
+  for (const sql of stage3SchemaPlan(
+    "0010-owner-material-lifecycle.sql",
+  ).statements.filter((sql) =>
+    /^CREATE (?:TABLE|INDEX) IF NOT EXISTS material_(?:lifecycle|receipts_version_scope)/.test(
+      sql,
+    ),
+  ))
+    await run(sql);
   const tokens = new Map();
   for (const [id, username, display, digit] of [
     [ALICE, "alice_demo", "Alice_Demo", "1"],

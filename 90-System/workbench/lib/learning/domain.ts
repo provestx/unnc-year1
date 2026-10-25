@@ -279,7 +279,7 @@ export type SqlCheck = {
   bindings: readonly (string | number | null)[];
 };
 // Checks must throw in the SAME D1 batch when the exact authenticated session,
-// grant revision or source eligibility is no longer valid. Never accept these
+// grant revision or source availability is no longer valid. Never accept these
 // statements from HTTP input. No permissive/default guard is provided.
 export interface LearningCommitGuard {
   checks(

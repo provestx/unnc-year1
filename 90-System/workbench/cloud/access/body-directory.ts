@@ -90,15 +90,6 @@ export function createAdminBodyDirectory(
               FROM material_originals o LEFT JOIN material_intakes i
                 ON i.intake_id=o.intake_id AND i.owner_id=o.owner_id
               WHERE o.owner_id=?
-              UNION ALL
-              SELECT 'material_clean_page' kind,v.version_id resource_id,
-                CAST(p.key AS INTEGER)+1 page,json_extract(v.payload,'$.title') label,
-                '1:'||v.version_id||':'||printf('%04d',CAST(p.key AS INTEGER)+1) sort_key
-              FROM material_versions v JOIN material_contributors c ON c.version_id=v.version_id,
-                json_each(v.payload,'$.manifest.pages') p
-              WHERE c.account_id=? AND p.type='object'
-                AND CAST(p.key AS INTEGER) BETWEEN 0 AND 1999
-                AND json_extract(p.value,'$.state')='verified'
               ${
                 options.nativePractice
                   ? `UNION ALL
@@ -110,7 +101,6 @@ export function createAdminBodyDirectory(
             ) WHERE sort_key>? ORDER BY sort_key LIMIT ?`,
           )
           .bind(
-            accountId,
             accountId,
             ...(options.nativePractice ? [accountId] : []),
             after,
@@ -155,7 +145,7 @@ export function createAdminBodyDirectory(
                   ? `原件 · ${name || candidate.resource_id.slice(0, 8)}`
                   : candidate.kind === "practice_body"
                     ? `练习作答与批改 · ${name || candidate.resource_id.slice(0, 8)}`
-                    : name || "清洁资料",
+                    : name || "正文",
             }),
           );
         }

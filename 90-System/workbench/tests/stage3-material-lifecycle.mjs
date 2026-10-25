@@ -207,6 +207,15 @@ async function rows(f) {
   ).results;
 }
 
+async function internalLifecycle(f) {
+  const row = await f.DB.prepare(
+    "SELECT payload FROM material_lifecycle WHERE owner_id=? AND version_id=?",
+  )
+    .bind(ALICE, f.materialVersionId)
+    .first();
+  return JSON.parse(row.payload);
+}
+
 for (const runtime of ["SQLite", "D1"]) {
   test(`${runtime}: competing withdrawals from the same revision have exactly one complete winner`, async (t) => {
     const f = await fixture(t, runtime);
@@ -259,8 +268,8 @@ for (const runtime of ["SQLite", "D1"]) {
       saved.requestHash,
       await f.materialLifecycleRequestHash(ALICE, "withdraw", input),
     );
-    assert.equal(saved.material.otherActiveReferences, 1);
-    assert.equal(saved.material.sharedMaterial, "retain");
+    assert.equal((await internalLifecycle(f)).otherActiveReferences, 1);
+    assert.equal((await internalLifecycle(f)).sharedMaterial, "retain");
     assert.equal(saved.material.receiptIds.length, 2);
     assert.equal((await f.service.listTrash(f.principal)).length, 1);
     assert.deepEqual(await f.service.listTrash(f.bob), []);
@@ -304,7 +313,7 @@ for (const runtime of ["SQLite", "D1"]) {
         materialVersionId: f.materialVersionId,
       },
     });
-    assert.equal((await eligibility.json()).eligible, false);
+    assert.equal(eligibility.status, 404);
     assert.equal(
       (
         await f.call(
@@ -312,7 +321,7 @@ for (const runtime of ["SQLite", "D1"]) {
           `/materials/clean-page?materialVersionId=${f.materialVersionId}&page=1`,
         )
       ).status,
-      200,
+      404,
     );
     const restored = await f.service.restore(
       f.principal,
@@ -362,8 +371,11 @@ for (const runtime of ["SQLite", "D1"]) {
     const input = f.mutation();
     const saved = await f.service.withdraw(f.principal, input);
     assert.equal(lost, true);
-    assert.equal(saved.material.sharedMaterial, "trash_restore_only");
-    assert.equal(saved.material.otherActiveReferences, 0);
+    assert.equal(
+      (await internalLifecycle(f)).sharedMaterial,
+      "trash_restore_only",
+    );
+    assert.equal((await internalLifecycle(f)).otherActiveReferences, 0);
     assert.deepEqual(await f.service.withdraw(f.principal, input), saved);
     await expectCode(
       f.service.withdraw(f.principal, {
@@ -602,8 +614,8 @@ test("unknown other qualification retains without claiming zero; deactivated oth
     other.originalId,
   );
   const withdrawn = await f.service.withdraw(f.principal, f.mutation());
-  assert.equal(withdrawn.material.sharedMaterial, "retain");
-  assert.equal(withdrawn.material.otherActiveReferences, null);
+  assert.equal((await internalLifecycle(f)).sharedMaterial, "retain");
+  assert.equal((await internalLifecycle(f)).otherActiveReferences, null);
   const restored = await f.service.restore(
     f.principal,
     f.mutation(withdrawn.material.revision),
@@ -618,8 +630,12 @@ test("unknown other qualification retains without claiming zero; deactivated oth
     f.principal,
     f.mutation(restored.material.revision),
   );
-  assert.equal(next.material.otherActiveReferences, 0);
-  assert.equal(next.material.sharedMaterial, "trash_restore_only");
+  assert.equal(next.action, "withdraw");
+  assert.equal((await internalLifecycle(f)).otherActiveReferences, 0);
+  assert.equal(
+    (await internalLifecycle(f)).sharedMaterial,
+    "trash_restore_only",
+  );
 });
 
 test("forged principal, foreign tombstone and unexpected client identity/time fields deny without changes", async (t) => {

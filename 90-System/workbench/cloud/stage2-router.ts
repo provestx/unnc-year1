@@ -1,3 +1,5 @@
+import { materialNameMutationSchema } from "../lib/materials/names";
+import type { MaterialNamePort } from "../lib/materials/names";
 import { timeLearning, withLearningTiming } from "./learning/timing";
 import {
   READ_SCOPE_REQUEST,
@@ -29,7 +31,6 @@ import {
   adminBodyResourcesQuerySchema,
   adminBodyResourcesResponseSchema,
   confirmationSchema,
-  eligibilitySchema,
   intakeOperationSchema,
   enqueueIntakeSchema,
   regenerateQuestionsSchema,
@@ -55,6 +56,7 @@ export type Stage2Adapters = {
   ) => Promise<void>;
   intake?: IntakePort;
   materialLifecycle?: MaterialLifecyclePort;
+  materialNames?: MaterialNamePort;
   projectConfirmation?: (
     receipt: import("../lib/stage2-contracts").ConfirmationReceipt,
   ) => Promise<import("../lib/stage2-contracts").ConfirmationReceipt>;
@@ -144,9 +146,6 @@ const queryQueue = z
   .strict();
 const queryOriginal = z.object({ originalId: uuid }).strict();
 const queryVersion = z.object({ materialVersionId: uuid }).strict();
-const queryPage = queryVersion
-  .extend({ page: z.coerce.number().int().min(1).max(2000) })
-  .strict();
 const legacyUploadFields = z
   .object({
     contractVersion: z.literal(CONTRACT_VERSION),
@@ -696,13 +695,35 @@ async function dispatch(
   }
   if (path.startsWith("/api/local/v2/materials/")) {
     const materials = requireAdapter(adapters.materials);
+    if (path.endsWith("/name")) {
+      const names = requireAdapter(adapters.materialNames);
+      return json(
+        request.method === "GET"
+          ? await names.read(
+              principal,
+              query(url, queryVersion).materialVersionId,
+            )
+          : await names.rename(
+              principal,
+              parsed(
+                materialNameMutationSchema
+                  .extend({ contractVersion: z.literal(CONTRACT_VERSION) })
+                  .transform(({ contractVersion, ...input }) => {
+                    void contractVersion;
+                    return input;
+                  }),
+                await readJson(request),
+              ),
+            ),
+      );
+    }
     if (path.endsWith("/mine")) {
       query(url, z.object({}).strict());
       const library = await requireAdapter(adapters.materialLibrary)(principal);
       const valid = ownedMaterialSchema.array().max(1000).safeParse(library);
       if (!valid.success) throw new Stage2BoundaryError("UNAVAILABLE");
       // Older cached clients use a strict item schema. Only upgraded clients
-      // opt into the extra display metadata; identity/eligibility is unchanged.
+      // opt into the extra display metadata; identity/availability is unchanged.
       const courseMetadata =
         request.headers.get("X-Workbench-Material-Course") === "1";
       return json({
@@ -746,30 +767,11 @@ async function dispatch(
         personalOriginal: descriptor,
       });
     }
-    if (path.endsWith("/eligibility"))
-      return json(
-        await materials.eligibility(
-          principal,
-          parsed(eligibilitySchema, await readJson(request)).materialVersionId,
-        ),
-      );
     if (path.endsWith("/original"))
       return materials.original(
         principal,
         query(url, queryOriginal).originalId,
       );
-    if (path.endsWith("/clean-page")) {
-      const input = query(url, queryPage);
-      const response = await materials.cleanPage(
-        principal,
-        input.materialVersionId,
-        input.page,
-      );
-      // No redirect fallback from a failed cleaned page to an original asset.
-      if (response.status >= 300 && response.status < 400)
-        throw new Stage2BoundaryError("UNAVAILABLE");
-      return response;
-    }
     if (path.endsWith("/initial-questions"))
       return json(
         await materials.initialQuestions(

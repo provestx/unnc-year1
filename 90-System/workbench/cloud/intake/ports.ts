@@ -84,5 +84,4 @@ export interface MaterialReadRepository {
   version(id: string): Promise<StoredVersion | null>;
   original(id: string): Promise<StoredOriginal | null>;
   receipt(ownerId: string, versionId: string): Promise<StoredReceipt | null>;
-  initialCandidates?(versionId: string): Promise<readonly unknown[]>;
 }

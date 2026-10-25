@@ -1,5 +1,12 @@
 "use client";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { MaterialNameEditor } from "./MaterialNameEditor";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "../../components/ui/button";
 import { uuid, type TrustedPrincipal } from "../../lib/stage2-contracts";
 import type {
@@ -89,13 +96,26 @@ function BoundMaterialLifecyclePanel({
   const [trashStatus, setTrashStatus] = useState<"loading" | "ready" | "error">(
     "loading",
   );
+  const nameProtections = useRef(new Set<string>());
+  const [namesLocked, setNamesLocked] = useState(false);
+  const protectName = useCallback(
+    (active: boolean, contents: Array<{ id: string; content: string }>) => {
+      for (const item of contents) {
+        if (active) nameProtections.current.add(item.id);
+        else nameProtections.current.delete(item.id);
+      }
+      setNamesLocked(nameProtections.current.size > 0);
+      onProtectionChange(active, contents);
+    },
+    [onProtectionChange],
+  );
   const [batchLocked, setBatchLocked] = useState(false);
   const [trashPage, setTrashPage] = useState(1);
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState(false);
   useLayoutEffect(() => {
-    onBusyChange?.(busy || pending || batchLocked);
-  }, [busy, pending, batchLocked, onBusyChange]);
+    onBusyChange?.(busy || pending || batchLocked || namesLocked);
+  }, [busy, pending, batchLocked, namesLocked, onBusyChange]);
   useLayoutEffect(() => () => onBusyChange?.(false), [onBusyChange]);
   const [rejected, setRejected] = useState<
     MaterialLifecycleMutationQueue["rejectedOperations"]
@@ -180,7 +200,15 @@ function BoundMaterialLifecyclePanel({
   }, [accountId, csrfToken, materialVersionId, compact]);
   const refreshTrash = async () => {
     const scope = scopeRef.current;
-    if (!scope || busy || pending || batchLocked || externallyLocked) return;
+    if (
+      !scope ||
+      busy ||
+      pending ||
+      batchLocked ||
+      namesLocked ||
+      externallyLocked
+    )
+      return;
     protectionVersion.current++;
     setBusy(true);
     setError("");
@@ -242,7 +270,15 @@ function BoundMaterialLifecyclePanel({
   };
   const refreshRejected = async (versionId: string) => {
     const scope = scopeRef.current;
-    if (!scope || busy || pending || batchLocked || externallyLocked) return;
+    if (
+      !scope ||
+      busy ||
+      pending ||
+      batchLocked ||
+      namesLocked ||
+      externallyLocked
+    )
+      return;
     protectionVersion.current++;
     setBusy(true);
     setError("");
@@ -259,10 +295,10 @@ function BoundMaterialLifecyclePanel({
         view.state === "active"
           ? view.receiptIds.length
             ? "已核对最新状态：此材料当前在本人资料中。如需撤回，请再次选择撤回。"
-            : "已核对最新状态：当前没有可撤回的本人上传资格。"
+            : "已核对最新状态：当前没有可撤回的本人上传记录。"
           : view.canRestore
             ? "已核对最新状态：此材料当前已撤回。如需恢复，请再次选择恢复。"
-            : "已核对最新状态：此材料当前不能恢复，请核对保留期限与上传资格。",
+            : "已核对最新状态：此材料当前不能恢复，请核对保留期限与本人上传记录。",
       );
       onReconciled(view);
     } catch {
@@ -353,7 +389,8 @@ function BoundMaterialLifecyclePanel({
       if (!scope.controller.signal.aborted) setBusy(false);
     }
   };
-  const locked = busy || pending || batchLocked || externallyLocked;
+  const locked =
+    busy || pending || batchLocked || namesLocked || externallyLocked;
   const trashPages = Math.max(1, Math.ceil(trash.length / 10));
   const currentTrashPage = Math.min(trashPage, trashPages);
   if (trashPage !== currentTrashPage) setTrashPage(currentTrashPage);
@@ -512,17 +549,22 @@ function BoundMaterialLifecyclePanel({
                 action="restore"
                 rows={pagedTrash.map((material, index) => ({
                   materialVersionId: material.materialVersionId,
-                  name: `已撤回材料 ${(currentTrashPage - 1) * 10 + index + 1}`,
+                  name:
+                    material.displayName ??
+                    `已撤回材料 ${(currentTrashPage - 1) * 10 + index + 1}`,
                 }))}
                 selectionScope={`trash:${currentTrashPage}`}
                 disabled={
                   busy ||
                   pending ||
                   externallyLocked ||
+                  namesLocked ||
                   trashStatus !== "ready" ||
                   rejected.length > 0
                 }
-                retryDisabled={busy || pending || externallyLocked}
+                retryDisabled={
+                  busy || pending || namesLocked || externallyLocked
+                }
                 onLockChange={setBatchLocked}
                 onProtectionChange={onProtectionChange}
                 onBeforeWithdraw={onBeforeWithdraw}
@@ -547,6 +589,24 @@ function BoundMaterialLifecyclePanel({
                   )!;
                   return (
                     <>
+                      <MaterialNameEditor
+                        materialVersionId={row.materialVersionId}
+                        csrfToken={csrfToken}
+                        scopeKey={accountId}
+                        disabled={
+                          batchLocked || busy || pending || externallyLocked
+                        }
+                        onProtectionChange={protectName}
+                        onChanged={(view) =>
+                          setTrash((items) =>
+                            items.map((item) =>
+                              item.materialVersionId === view.materialVersionId
+                                ? { ...item, displayName: view.displayName }
+                                : item,
+                            ),
+                          )
+                        }
+                      />
                       <p>
                         {row.name} ·{" "}
                         {new Date(material.withdrawnAt!).toLocaleString(

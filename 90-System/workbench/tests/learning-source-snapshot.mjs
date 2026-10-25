@@ -129,7 +129,7 @@ for (const runtime of ["SQLite", "D1"]) {
     const f = await setup(t, runtime);
     const old = await code.resolveLearningSource(
       {
-        eligibility: f.privateSource.eligibility,
+        availability: f.privateSource.availability,
         initialQuestions: f.privateSource.initialQuestions,
         learningSourceRevision: f.privateSource.learningSourceRevision,
       },
@@ -248,10 +248,10 @@ test("legacy material ports remain compatible and stop between I/O on abort", as
   const controller = new AbortController(),
     calls = [];
   const materials = {
-    async eligibility() {
-      calls.push("eligibility");
+    async availability() {
+      calls.push("availability");
       controller.abort();
-      return { eligible: true };
+      return { available: true };
     },
     async initialQuestions() {
       calls.push("questions");
@@ -267,5 +267,5 @@ test("legacy material ports remain compatible and stop between I/O on abort", as
     ),
     unavailable,
   );
-  assert.deepEqual(calls, ["eligibility"]);
+  assert.deepEqual(calls, ["availability"]);
 });

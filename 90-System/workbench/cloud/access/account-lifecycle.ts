@@ -1,6 +1,5 @@
 import { uuid } from "../../lib/stage2-contracts";
 import { AccessError, assertAccessReadActive } from "./grants";
-import type { Contributor } from "../../lib/stage2-contracts";
 
 // Explicit server construction only. No env string or client flag enables this
 // optional persistence adapter on the old production schema.
@@ -60,19 +59,6 @@ export async function accountLifecycleChecks(
     },
   ];
 }
-export async function projectContributor(
-  db: D1Database,
-  contributor: Contributor | null,
-): Promise<Contributor | null> {
-  if (!contributor || "deleted" in contributor) return contributor;
-  if (
-    (await accountLifecycleState(db, contributor.accountId)).state ===
-    "deactivated"
-  )
-    return { deleted: true };
-  return { ...contributor };
-}
-
 // No HTTP endpoint. Disposable fixtures may exercise persisted deactivation for
 // only the explicit synthetic UUID allowlist; it never deletes the stable user
 // or their data. The production account-deletion policy remains separate.

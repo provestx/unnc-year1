@@ -163,14 +163,6 @@ export const capabilities = [
 export type Capability = (typeof capabilities)[number];
 export type AccountId = string; // UUID, validated at every server boundary.
 export type DataOwner = AccountId | "legacy:admin";
-export type Contributor =
-  { accountId: AccountId; displayName: string } | { deleted: true };
-export const contributorSchema = z.union([
-  z
-    .object({ accountId: uuid, displayName: z.string().min(1).max(200) })
-    .strict(),
-  z.object({ deleted: z.literal(true) }).strict(),
-]);
 export type LegacyOwnerPrincipal = {
   kind: "legacy_admin";
   accountId: null;
@@ -409,11 +401,18 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
     scope: "self",
   },
   {
-    method: "POST",
-    path: "/api/local/v2/materials/eligibility",
+    method: "GET",
+    path: "/api/local/v2/materials/name",
     module: "B",
     capability: "authenticated",
-    scope: "exact-version",
+    scope: "self",
+  },
+  {
+    method: "POST",
+    path: "/api/local/v2/materials/name",
+    module: "B",
+    capability: "own:uploads:write",
+    scope: "self",
   },
   {
     method: "GET",
@@ -421,13 +420,6 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
     module: "B",
     capability: "authenticated",
     scope: "self",
-  },
-  {
-    method: "GET",
-    path: "/api/local/v2/materials/clean-page",
-    module: "B",
-    capability: "authenticated",
-    scope: "exact-version",
   },
   {
     method: "GET",
@@ -646,12 +638,6 @@ export const adminBodyResourcesResponseSchema = z
     nextCursor: z.string().min(1).max(120).nullable(),
   })
   .strict();
-export const eligibilitySchema = z
-  .object({
-    contractVersion: z.literal(CONTRACT_VERSION),
-    materialVersionId: uuid,
-  })
-  .strict();
 export const intakeStates = [
   "staged",
   "validating",
@@ -794,17 +780,12 @@ export type ConfirmationReceipt = {
   materialVersionId: string;
   uploadReceiptId: string;
   taskIds: readonly string[];
-  contributor: Contributor | null;
   savedAt: string;
 };
-export type Eligibility = {
+export type MaterialAvailability = {
   materialVersionId: string;
   receiptId: string | null;
-  eligible: boolean;
-  reason:
-    "verified_upload" | "upload_required" | "version_mismatch" | "reclaimed";
-  cleanState: CleanManifest["state"];
-  availablePages: readonly number[];
+  available: boolean;
   initialQuestions: "ready" | "pending" | "unavailable";
 };
 export type InitialQuestionSet = {
@@ -875,7 +856,7 @@ export type TaskWritePlan = {
 };
 export interface TaskConfirmationPort {
   // No commit or external calls: B combines this plan with intake/version/receipt
-  // and contributor writes in ONE D1 atomic batch; A verifies owner/CAS readback.
+  // and receipt writes in ONE D1 atomic batch; A verifies owner/CAS readback.
   prepare(
     principal: TrustedPrincipal,
     operationId: string,
@@ -1033,7 +1014,7 @@ export interface IntakePort {
 export type LearningSourceSnapshot = {
   // Display metadata only; never part of verified source fingerprints.
   title?: string;
-  eligibility: Eligibility;
+  availability: MaterialAvailability;
   initialQuestions: InitialQuestionSet | null;
   qualificationRevision: string | null;
 };
@@ -1057,16 +1038,11 @@ export interface MaterialPort {
     principal: TrustedPrincipal,
     versionId: string,
   ): Promise<string | null>;
-  eligibility(
+  availability(
     principal: TrustedPrincipal,
     materialVersionId: string,
-  ): Promise<Eligibility>;
+  ): Promise<MaterialAvailability>;
   original(principal: TrustedPrincipal, originalId: string): Promise<Response>;
-  cleanPage(
-    principal: TrustedPrincipal,
-    materialVersionId: string,
-    page: number,
-  ): Promise<Response>;
   initialQuestions(
     principal: TrustedPrincipal,
     materialVersionId: string,

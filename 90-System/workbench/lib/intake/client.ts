@@ -5,7 +5,6 @@ import {
 } from "./upload-resource-error";
 import {
   CONTRACT_VERSION,
-  contributorSchema,
   aiDraftSchema,
   classificationSchema,
   confirmationSchema,
@@ -97,7 +96,6 @@ const confirmationReceiptSchema = z
     materialVersionId: uuid,
     uploadReceiptId: uuid,
     taskIds: z.array(taskIdSchema).max(30),
-    contributor: contributorSchema.nullable(),
     savedAt: timestamp,
   })
   .strict();

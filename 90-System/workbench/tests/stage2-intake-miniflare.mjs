@@ -204,7 +204,7 @@ test("actual local D1 batch rolls back earlier writes when assertion fails after
     null,
   );
 });
-test("actual local D1 concurrent exact uploads select one contributor/version with separate private originals", async () => {
+test("actual local D1 concurrent same-byte uploads create independent versions and originals", async () => {
   const [a, b] = await Promise.all([
     ready(principal(aliceId)),
     ready(principal(bobId)),
@@ -213,16 +213,17 @@ test("actual local D1 concurrent exact uploads select one contributor/version wi
     service.confirm(principal(aliceId), confirm(a)),
     service.confirm(principal(bobId), confirm(b)),
   ]);
-  assert.equal(ra.materialVersionId, rb.materialVersionId);
-  assert.deepEqual(ra.contributor, rb.contributor);
+  assert.notEqual(ra.materialVersionId, rb.materialVersionId);
+  assert.equal("contributor" in ra, false);
+  assert.equal("contributor" in rb, false);
   assert.equal(
     (await db.prepare("SELECT count(*) n FROM material_versions").first()).n,
-    1,
+    2,
   );
   assert.equal(
     (await db.prepare("SELECT count(*) n FROM material_contributors").first())
       .n,
-    1,
+    0,
   );
   assert.equal(
     (await db.prepare("SELECT count(*) n FROM material_originals").first()).n,

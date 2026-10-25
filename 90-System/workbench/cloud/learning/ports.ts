@@ -84,7 +84,7 @@ export type LearningDependencies = {
   commitGuard: LearningCommitGuard;
   materials: Pick<
     import("../../lib/stage2-contracts").MaterialPort,
-    | "eligibility"
+    | "availability"
     | "initialQuestions"
     | "learningSourceRevision"
     | "learningSourceSnapshot"

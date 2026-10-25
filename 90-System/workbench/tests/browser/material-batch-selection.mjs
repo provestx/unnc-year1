@@ -38,8 +38,6 @@ const active = (id) => ({
   withdrawnAt: null,
   retentionUntil: null,
   canRestore: false,
-  sharedMaterial: "retain",
-  otherActiveReferences: 1,
   permanentCleanupRequiresConfirmation: true,
   affectedQuestionCount: 2,
 });

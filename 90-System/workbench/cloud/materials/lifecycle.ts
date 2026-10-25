@@ -282,8 +282,6 @@ export class MaterialLifecycleService implements MaterialLifecyclePort {
         record.state === "withdrawn" &&
         now >= Date.parse(record.withdrawnAt!) &&
         now < Date.parse(record.retentionUntil!),
-      sharedMaterial: record.sharedMaterial,
-      otherActiveReferences: record.otherActiveReferences,
       permanentCleanupRequiresConfirmation: true,
     });
   }
@@ -312,6 +310,11 @@ export class MaterialLifecycleService implements MaterialLifecyclePort {
       )
         throw unavailable();
     }
+    if (
+      record.sharedMaterial === "trash_restore_only" &&
+      (record.state !== "withdrawn" || record.otherActiveReferences !== 0)
+    )
+      throw unavailable();
     this.view(record);
     return record;
   }
@@ -457,11 +460,10 @@ export class MaterialLifecycleService implements MaterialLifecyclePort {
         withdrawnAt: null,
         retentionUntil: null,
         canRestore: false,
-        sharedMaterial: "retain",
-        otherActiveReferences: this.others(actor.accountId, snapshot),
         permanentCleanupRequiresConfirmation: true,
       });
     }
+    if (!view.receiptIds.length) throw new IntakeError("NOT_FOUND", 404);
     let affectedQuestionCount: number | null = null;
     if (view.state === "active" && view.receiptIds.length) {
       try {
@@ -512,7 +514,19 @@ export class MaterialLifecycleService implements MaterialLifecyclePort {
       .bind(ownerId, operationId)
       .first<StoredOperation>();
     if (!op) return null;
-    const receipt = decode(materialLifecycleReceiptSchema, op.receipt);
+    const rawReceipt = JSON.parse(op.receipt);
+    // Old immutable receipts may contain retention metadata. Validate it against
+    // their captured owner evidence, then project only the current private DTO.
+    const legacyEvidence = JSON.parse(op.evidence);
+    for (const key of ["sharedMaterial", "otherActiveReferences"]) {
+      if (
+        Object.hasOwn(rawReceipt.material, key) &&
+        rawReceipt.material[key] !== legacyEvidence[key]
+      )
+        throw unavailable();
+      Reflect.deleteProperty(rawReceipt.material, key);
+    }
+    const receipt = materialLifecycleReceiptSchema.parse(rawReceipt);
     const evidence = this.decodeRow({
       owner_id: op.owner_id,
       version_id: op.version_id,

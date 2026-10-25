@@ -1,4 +1,5 @@
 "use client";
+import { MaterialNameEditor } from "./materials/MaterialNameEditor";
 import {
   useCallback,
   useEffect,
@@ -245,9 +246,43 @@ function WorkspaceSession({
   const [selectedMaterial, setSelectedMaterial] =
     useState<OwnedMaterial | null>(null);
   const [withdrawnPreview, setWithdrawnPreview] = useState<string | null>(null);
+  const [nameEditing, setNameEditing] = useState(false);
+  const [nameLifecycleBusy, setNameLifecycleBusy] = useState(false);
   const [libraryRevision, setLibraryRevision] = useState(0);
   const [questionRevision, setQuestionRevision] = useState(0);
   const [libraryRetry, setLibraryRetry] = useState(0);
+  useEffect(() => {
+    const changed = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      if (detail && detail.accountId !== queryAccountId) return;
+      if (detail?.material) {
+        const view = detail.material;
+        setLibrary((items) =>
+          items.map((item) =>
+            item.materialVersionId === view.materialVersionId
+              ? {
+                  ...item,
+                  displayName: view.displayName,
+                  nameRevision: view.revision,
+                }
+              : item,
+          ),
+        );
+        setSelectedMaterial((item) =>
+          item && item.materialVersionId === view.materialVersionId
+            ? {
+                ...item,
+                displayName: view.displayName,
+                nameRevision: view.revision,
+              }
+            : item,
+        );
+      }
+      setLibraryRevision((value) => value + 1);
+    };
+    window.addEventListener("material-name-changed", changed);
+    return () => window.removeEventListener("material-name-changed", changed);
+  }, [queryAccountId, setLibrary]);
   const [coursesRetry, setCoursesRetry] = useState(0);
   const [originalRetry, setOriginalRetry] = useState(0);
   const [libraryBusy, setLibraryBusy] = useState(false);
@@ -950,7 +985,7 @@ function WorkspaceSession({
                     key={item.materialVersionId}
                     value={item.materialVersionId}
                   >
-                    {item.filename}
+                    {item.displayName ?? item.filename}
                   </option>
                 ))}
               </select>
@@ -1036,7 +1071,7 @@ function WorkspaceSession({
                 action="withdraw"
                 rows={pagedLibrary.map((item) => ({
                   materialVersionId: item.materialVersionId,
-                  name: item.filename,
+                  name: item.displayName ?? item.filename,
                 }))}
                 selectionScope={JSON.stringify([
                   presentation,
@@ -1077,7 +1112,7 @@ function WorkspaceSession({
                     <button
                       type="button"
                       disabled={locked}
-                      aria-label={item.filename}
+                      aria-label={item.displayName ?? item.filename}
                       aria-haspopup="dialog"
                       onClick={() =>
                         onMaterial
@@ -1088,7 +1123,7 @@ function WorkspaceSession({
                           : setActionMaterial(item)
                       }
                     >
-                      <span>{item.filename}</span>
+                      <span>{item.displayName ?? item.filename}</span>
                       <span className="material-library-open">资料操作 →</span>
                     </button>
                   );
@@ -1100,7 +1135,7 @@ function WorkspaceSession({
                   <li key={item.materialVersionId}>
                     <button
                       type="button"
-                      aria-label={item.filename}
+                      aria-label={item.displayName ?? item.filename}
                       aria-haspopup="dialog"
                       onClick={() =>
                         presentation === "courses"
@@ -1113,7 +1148,7 @@ function WorkspaceSession({
                           : selectMaterial(item)
                       }
                     >
-                      <span>{item.filename}</span>
+                      <span>{item.displayName ?? item.filename}</span>
                       <span className="material-library-open">资料操作 →</span>
                     </button>
                   </li>
@@ -1321,7 +1356,17 @@ function WorkspaceSession({
       <div hidden={!previewInCourse}>
         {selectedMaterial && presentation === "inline" && (
           <section aria-label="当前本人课件">
-            <h3>{selectedMaterial.filename}</h3>
+            <h3>{selectedMaterial.displayName ?? selectedMaterial.filename}</h3>
+            <MaterialNameEditor
+              materialVersionId={selectedMaterial.materialVersionId}
+              csrfToken={csrfToken}
+              scopeKey={queryAccountId}
+              disabled={nameLifecycleBusy}
+              onProtectionChange={(active, contents) => {
+                setNameEditing(active);
+                protectMaterials(active, contents);
+              }}
+            />
             {unavailablePreview === selectedMaterial.materialVersionId ? (
               <p role="alert">
                 {withdrawnPreview === selectedMaterial.materialVersionId
@@ -1333,7 +1378,6 @@ function WorkspaceSession({
                 scopeKey={`${courseScope}:${libraryRevision}:${questionRevision}`}
                 materialVersionId={selectedMaterial.materialVersionId}
                 csrfToken={csrfToken}
-                contributor={selectedMaterial.contributor}
                 personalOriginal={currentOriginal}
                 isOwned={true}
               />
@@ -1356,7 +1400,6 @@ function WorkspaceSession({
                 scopeKey={`${courseScope}:${libraryRevision}:${questionRevision}`}
                 materialVersionId={receipt.materialVersionId}
                 csrfToken={csrfToken}
-                contributor={receipt.contributor}
                 personalOriginal={currentOriginal}
                 isOwned={true}
               />
@@ -1467,7 +1510,11 @@ function WorkspaceSession({
             principal={principal}
             csrfToken={csrfToken}
             materialVersionId={previewVersion}
-            materialName={selectedMaterial?.filename}
+            materialName={
+              selectedMaterial?.displayName ?? selectedMaterial?.filename
+            }
+            externallyLocked={nameEditing}
+            onBusyChange={setNameLifecycleBusy}
             onProtectionChange={protectMaterials}
             onReconciled={reconcileLifecycle}
             getWithdrawWarning={getWithdrawWarning}

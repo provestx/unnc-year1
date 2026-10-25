@@ -50,8 +50,6 @@ function active(overrides = {}) {
     withdrawnAt: null,
     retentionUntil: null,
     canRestore: false,
-    sharedMaterial: "retain",
-    otherActiveReferences: 1,
     permanentCleanupRequiresConfirmation: true,
     ...overrides,
   };
@@ -63,8 +61,6 @@ function withdrawn(overrides = {}) {
     withdrawnAt,
     retentionUntil,
     canRestore: true,
-    sharedMaterial: "trash_restore_only",
-    otherActiveReferences: 0,
     ...overrides,
   });
 }

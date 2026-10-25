@@ -928,6 +928,7 @@ function OwnedIntakePanel({
         <ArchivedIntakeDetails
           key={status.intakeId}
           status={status}
+          accountId={accountId ?? ""}
           courses={exactCourses}
           csrfToken={csrfToken ?? ""}
           onPractice={onPractice}

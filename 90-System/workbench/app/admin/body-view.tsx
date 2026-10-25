@@ -34,7 +34,6 @@ const failureMessage = "读取未完成，请检查目标与权限后重新确�
 const kinds: ReadonlyArray<[AdminBodyInput["kind"], string]> = [
   ["task_body", "待办正文"],
   ["material_original", "课件原件"],
-  ["material_clean_page", "课件净化页"],
   ["practice_body", "练习正文"],
 ];
 const purposes: ReadonlyArray<[AdminBodyInput["purpose"], string]> = [
@@ -318,7 +317,7 @@ function AdminBodyPanel({
         blobUrl.current = url;
         setBody({ kind: "pdf", url });
       } else if (
-        input.kind === "material_clean_page" &&
+        input.kind === "material_original" &&
         (mediaType === "image/png" || mediaType === "image/jpeg")
       ) {
         const blob = await response.blob();
@@ -576,11 +575,11 @@ function AdminBodyPanel({
           ) : body.kind === "image" ? (
             <>
               <p>图片仅暂存在本页内存。</p>
-              {/* Only decoded PNG/JPEG clean pages enter this Blob preview. */}
+              {/* Only decoded PNG/JPEG originals enter this audited Blob preview. */}
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={body.url}
-                alt="本次审计读取的课件净化页"
+                alt="本次审计读取的图片原件"
                 onError={() => imageFailed(body.url)}
               />
             </>

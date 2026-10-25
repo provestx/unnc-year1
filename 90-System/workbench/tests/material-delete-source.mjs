@@ -121,7 +121,7 @@ for (const runtime of ["SQLite", "D1"]) {
         await f.ready(ALICE, textPdf("SYNTHETIC_SOURCE_ONLY Other version")),
       ),
     );
-    assert.equal(a.materialVersionId, b.materialVersionId);
+    assert.notEqual(a.materialVersionId, b.materialVersionId);
     assert.notEqual(a.materialVersionId, other.materialVersionId);
     const principal = await f.actor(ALICE);
     const initial = await f.modules.materials.initialQuestions(
@@ -155,7 +155,7 @@ for (const runtime of ["SQLite", "D1"]) {
       2,
     );
     assert.equal(
-      (await f.impact(BOB, a.materialVersionId)).affectedQuestionCount,
+      (await f.impact(BOB, b.materialVersionId)).affectedQuestionCount,
       2,
     );
     const input = f.mutation(a.materialVersionId);
@@ -242,7 +242,7 @@ for (const runtime of ["SQLite", "D1"]) {
     );
   });
 
-  test(`${runtime}: withdrawal racing a pending duplicate's commit cannot recreate an active receipt`, async (t) => {
+  test(`${runtime}: withdrawal racing another upload cannot revoke or merge that independent upload`, async (t) => {
     const f = await fixture(t, runtime);
     const saved = await f.body(await f.confirm(ALICE, await f.ready()));
     const pending = await f.ready();
@@ -270,8 +270,8 @@ for (const runtime of ["SQLite", "D1"]) {
     };
     assert.equal(
       (await f.confirm(ALICE, pending)).status,
-      503,
-      "atomic lifecycle fence rejects a change after preparation",
+      200,
+      "independent upload commits without recreating the withdrawn source",
     );
     assert.equal(raced, true);
     const after = (
@@ -286,8 +286,8 @@ for (const runtime of ["SQLite", "D1"]) {
     const fresh = await f.ready();
     assert.equal(
       (await f.confirm(ALICE, fresh)).status,
-      409,
-      "fresh upload requires explicit restoration too",
+      200,
+      "fresh upload remains independent of the withdrawn material",
     );
     assert.equal(
       (await f.impact(ALICE, saved.materialVersionId)).state,

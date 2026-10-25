@@ -44,7 +44,6 @@ const materials = [
 ].map((item) => ({
   ...item,
   committedAt: "2026-10-18T09:00:00Z",
-  contributor: null,
 }));
 fs.writeFileSync(
   path.join(temp, "harness.tsx"),
@@ -139,8 +138,6 @@ const lifecycle = (id, scenario = "") => ({
     ? "2026-11-18T08:30:00Z"
     : null,
   canRestore: deletedScenarios.has(scenario),
-  sharedMaterial: "retain",
-  otherActiveReferences: 0,
   permanentCleanupRequiresConfirmation: true,
   affectedQuestionCount: scenario === "/delete-unknown" ? null : 2,
 });

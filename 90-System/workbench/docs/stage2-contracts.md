@@ -4,7 +4,7 @@
 
 # 第 2 阶段共享契约 v1
 
-状态：历史接口版本 `unnc-stage2-v1`。旧资料 DTO 和路由仍待后端替换；本次界面与死代码清理不代表完整机制退役，也不提供生产迁移授权。
+状态：历史接口版本 `unnc-stage2-v1`。本人资料身份、名称和读取已替换，旧公开资格／净页接口与贡献者 DTO 已退役；生产迁移未执行。
 
 格式范围与原子任务接缝现按 [兼容修订 2](stage2-contract-revision2.md) 扩展；其中 PDF/PPTX/DOCX/PNG/JPEG 白名单和真实来源单位覆盖本文初版的“首个 adapter 仅 PDF”限制。旧 PDF/路由/权限请求保持有效，未验证的本人资料来源继续拒绝读取。
 
@@ -63,10 +63,9 @@
 | POST `/intake/confirm` | confirmationSchema / ConfirmationReceipt | B；`own:intake:confirm`；调用 A 事务计划端口 |
 | POST `/intake/cancel` | intakeOperationSchema / IntakeStatus | B；仅本人，CAS |
 | POST `/intake/resume` | intakeOperationSchema / IntakeStatus | B；仅本人，CAS；只恢复尚未回收原件 |
-| POST `/materials/eligibility` | 旧接口，待移除 | 不作为新资料所有权接口设计依据 |
 | GET `/materials/original` | query originalId / 私有原件 | B；本人原件；管理员另走 audited body |
-| GET `/materials/clean-page` | 旧接口，待移除 | 不增加新调用方 |
-| GET `/materials/initial-questions` | query materialVersionId / InitialQuestionSet 或 null | B；按确切版本资格与可靠来源，优先已有题 |
+| GET `/materials/initial-questions` | query materialVersionId / InitialQuestionSet 或 null | B；本人上传原件及本次草稿来源 |
+| GET/POST `/materials/name` | 本人显示名称／CAS 幂等保存 | B；可信 owner；原始 filename 与 evidence 不变 |
 
 普通 UUID 的 v2 新能力不能解锁旧 `/api/local/sessions`、`/sessions/drill-answer`、`/sessions/grade`、`/sessions/import`、`/questions/split`、`/sync`、`/history/archive` 或旧任务写入口。新角色也不许把这些旧路由直接按 `role==='admin'` 放到原固定管理员 scope。`/api/local/file` 保持旧公开白名单/本人旧文件映射，不成为新共享资料下载旁路。preview 的旧 `/preview/grade` 和 `/preview/drill-answer` 保留精确白名单与无持久化。历史已退役任务 mutation、Notion refresh 继续既有退役行为。任一删接口必须 `rg` 追踪调用、适配、mock 与断言，不删测试、不 skip 来换绿。
 
@@ -76,7 +75,7 @@
 
 上传回执在格式、字节与来源校验后由服务器发出；确认状态和回执同批保存，客户端自报 receiptId、owner 或存储路径不得授权。私人原件下载始终重新验证当前会话与本人归属；管理员正文读取仍经独立审计。
 
-目标与当前实现边界见 [本人资料上传实现](stage2-materials.md)。当前底层独立化尚未完成，本文旧契约不再作为启用已退役资料产品机制的依据。
+目标与当前实现边界见 [本人资料上传实现](stage2-materials.md)。新本地前向迁移保留历史 ID／JSON；本文历史契约不提供生产迁移授权。
 
 ## 3. 暂存、确认、失败、取消恢复及 AI 草稿
 
@@ -98,7 +97,7 @@ Operation 使用 operationId UUID 与 expectedRevision；确认还含 intakeId�
 
 同 actor+route+operationId 与同 hash 返回原回执，即使当前状态之后已变；不同 hash 返回 409，禁止覆盖。新操作的 intakeRevision/draftRevision 或任务状态版本过期返回 409 保留编辑。HTTP 响应丢失显示“确认结果待核对”，用原 operationId/原请求重试，不生成新 ID 或以 status=committed 代替匹配回执。
 
-一个 D1 原子事务/原子 batch 完成：确认 gate CAS、版本/旧映射、上传有效回执、本人正式任务状态与任务证据链接、contributor 唯一行、intake committed、确认幂等回执。A 提供 TaskConfirmationPort.prepare 的参数化无副作用计划；B 组装执行单一 batch，并调用 verify 和回读完整 ConfirmationReceipt。禁止 B 调用 A 的常规 tasks/save 后再写 intake；那会造成一半入库。
+一个 D1 原子事务/原子 batch 完成：确认 gate CAS、版本/旧映射、上传有效回执、本人正式任务状态与任务证据链接、intake committed、确认幂等回执。A 提供 TaskConfirmationPort.prepare 的参数化无副作用计划；B 组装执行单一 batch，并调用 verify 和回读完整 ConfirmationReceipt。禁止 B 调用 A 的常规 tasks/save 后再写 intake；那会造成一半入库。
 
 task plan 保留现有 site-tasks:<owner> 独立存储和 CAS，不覆盖旧缓存/队列。所有 statements 必须受同一事务 gate 与 task expectedStateRevision 控制：D1 batch 中零行 CAS 不会自动回滚，因此任何实际 INSERT/UPDATE 都必须条件依赖成功 gate/预期值，或采用经真实运行时验证的事务封装；禁止先插任务再检查失败。batch success=true 也不算保存，必须回读匹配 actor、hash、operationId、intake/version、taskIds 和 committed 状态。数据库拒绝/审计失败/缺回执时不返回 saved。并发重复确认只产生一份任务、一份本人资料与一个回执。
 
@@ -106,7 +105,7 @@ task plan 保留现有 site-tasks:<owner> 独立存储和 CAS，不覆盖旧缓�
 
 本人资料读取验证服务器会话、本人上传记录和当前生命周期，不通过识别相同文件取得他人内容。缺少、失效、撤回或损坏的来源拒绝访问。管理员正文访问必须保留目的、目标 revision 及审计成功后读取的规则，不能由前端显示状态替代。
 
-现有旧 DTO／路由仍待完整后端替换；界面移除不代表接口退役。历史回执原样保留，兼容投影不能改写其 request hash 或不可变证据。
+旧公开资格／净页接口已从路由白名单与 handler 删除。历史回执原样保留，兼容投影移除退役展示字段，不改写 request hash 或不可变证据。
 
 ## 现行实施入口
 

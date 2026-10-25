@@ -20,7 +20,7 @@ export function assertLearningSourceSignal(signal?: AbortSignal): void {
 export async function resolveLearningSource(
   materials: Pick<
     MaterialPort,
-    | "eligibility"
+    | "availability"
     | "initialQuestions"
     | "learningSourceRevision"
     | "learningSourceSnapshot"
@@ -39,14 +39,14 @@ export async function resolveLearningSource(
     : undefined;
   assertLearningSourceSignal(signal);
   if (snapshot === null) throw new LearningError("SOURCE_UNAVAILABLE", 403);
-  const eligibility = snapshot
-    ? snapshot.eligibility
-    : await materials.eligibility(actor, selection.materialVersionId);
+  const availability = snapshot
+    ? snapshot.availability
+    : await materials.availability(actor, selection.materialVersionId);
   assertLearningSourceSignal(signal);
   if (
-    !eligibility.eligible ||
-    eligibility.materialVersionId !== selection.materialVersionId ||
-    eligibility.initialQuestions !== "ready"
+    !availability.available ||
+    availability.materialVersionId !== selection.materialVersionId ||
+    availability.initialQuestions !== "ready"
   )
     throw new LearningError("SOURCE_UNAVAILABLE", 403);
   const parsed = initialSetSchema.safeParse(
@@ -56,8 +56,8 @@ export async function resolveLearningSource(
   );
   assertLearningSourceSignal(signal);
   if (
-    !eligibility.eligible ||
-    eligibility.materialVersionId !== selection.materialVersionId ||
+    !availability.available ||
+    availability.materialVersionId !== selection.materialVersionId ||
     !parsed.success ||
     parsed.data.materialVersionId !== selection.materialVersionId ||
     parsed.data.setId !== selection.setId ||

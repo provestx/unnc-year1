@@ -203,8 +203,7 @@ try {
     await page.getByLabel("正文类型", { exact: true }).selectOption(kind);
     await page.getByLabel("资源 ID（UUID）", { exact: true }).fill(resourceId);
     await page.getByLabel("读取用途", { exact: true }).selectOption(purpose);
-    if (pageNumber !== undefined)
-      await page.getByLabel("页码（1–2000）", { exact: true }).fill(pageNumber);
+    void pageNumber;
   };
   const confirm = async (page) => {
     await page.getByRole("checkbox").check();
@@ -280,27 +279,29 @@ try {
   );
 
   await scenario(
-    "purpose, UUID, page and explicit confirmation required",
+    "purpose, UUID and explicit confirmation required; retired cleaned-page choice absent",
     async (page) => {
       await enable(page);
-      await fill(page, "material_clean_page", "not-a-uuid", "", "1");
+      await fill(page, "material_original", "not-a-uuid", "", "1");
       assert.equal(await page.getByRole("checkbox").isDisabled(), true);
-      await fill(page, "material_clean_page", uuid, "moderation");
+      await fill(page, "material_original", uuid, "");
       assert.equal(await page.getByRole("checkbox").isDisabled(), true);
-      for (const invalid of ["0", "2001", "1.5"]) {
-        await page.getByLabel("页码（1–2000）").fill(invalid);
-        assert.equal(await page.getByRole("checkbox").isDisabled(), true);
-      }
-      await page.getByLabel("页码（1–2000）").fill("2");
+      assert.equal(
+        await page
+          .getByRole("option", { name: "课件净化页", exact: true })
+          .count(),
+        0,
+      );
+      await page.getByLabel("读取用途").selectOption("moderation");
       await queue(page, { body: "clean page" });
       await confirm(page);
       await expectText(page, "clean page");
       assert.deepEqual(await calls(page), [
         {
           contractVersion: "unnc-stage2-v1",
-          kind: "material_clean_page",
+          kind: "material_original",
           resourceId: uuid,
-          page: 2,
+          page: null,
           purpose: "moderation",
         },
       ]);
@@ -309,7 +310,7 @@ try {
         await page.getByRole("button", { name: "确认并读取一次" }).isDisabled(),
         true,
       );
-      await page.getByLabel("正文类型").selectOption("material_original");
+      await page.getByLabel("正文类型").selectOption("task_body");
       await expectEmpty(page);
       await queue(page, { body: "original metadata" });
       await confirm(page);
@@ -613,14 +614,14 @@ try {
   );
 
   await scenario(
-    "PNG and JPEG clean pages preview only as memory Blobs and clear safely",
+    "PNG and JPEG personal originals preview only as memory Blobs and clear safely",
     async (page) => {
       await enable(page);
-      await fill(page, "material_clean_page", uuid, "support", "1");
+      await fill(page, "material_original", uuid, "support", "1");
       await queue(page, await imageReply(page));
       await confirm(page);
       const preview = page.getByRole("img", {
-        name: "本次审计读取的课件净化页",
+        name: "本次审计读取的图片原件",
       });
       await preview.waitFor();
       await page.waitForFunction(
@@ -676,26 +677,25 @@ try {
   );
 
   await scenario(
-    "image MIME allowlist is exact and restricted to material clean pages",
+    "image MIME allowlist is exact and restricted to personal originals",
     async (page) => {
       await enable(page);
       const png = await imageReply(page);
       for (const [kind, type] of [
         ["task_body", "image/png"],
-        ["material_original", "image/jpeg"],
         ["practice_body", "image/png"],
-        ["material_clean_page", "image/svg+xml"],
-        ["material_clean_page", "image/gif"],
-        ["material_clean_page", "image/webp"],
-        ["material_clean_page", "image/jpg"],
-        ["material_clean_page", "image/html"],
+        ["material_original", "image/svg+xml"],
+        ["material_original", "image/gif"],
+        ["material_original", "image/webp"],
+        ["material_original", "image/jpg"],
+        ["material_original", "image/html"],
       ]) {
         await fill(
           page,
           kind,
           uuid,
           "support",
-          kind === "material_clean_page" ? "1" : undefined,
+          kind === "material_original" ? "1" : undefined,
         );
         await queue(page, { type, base64: png.base64 });
         await confirm(page);
@@ -714,7 +714,7 @@ try {
     "wrong magic and undecodable PNG or JPEG show stable failure with no garbage image",
     async (page) => {
       await enable(page);
-      await fill(page, "material_clean_page", uuid, "support", "1");
+      await fill(page, "material_original", uuid, "support", "1");
       const jpeg = await imageReply(page, "image/jpeg");
       for (const spec of [
         { type: "image/png", body: "private malformed image bytes" },
@@ -758,7 +758,7 @@ try {
       await enable(page);
       const png = await imageReply(page);
       const readImage = async () => {
-        await fill(page, "material_clean_page", uuid, "support", "1");
+        await fill(page, "material_original", uuid, "support", "1");
         await queue(page, png);
         await confirm(page);
         await page.getByRole("img").waitFor();
@@ -784,10 +784,10 @@ try {
         await page.evaluate(() => window.synthetic.revoked),
       );
       await page.evaluate(() => window.controls.setMounted(true));
-      await fill(page, "material_clean_page", uuid, "support", "1");
+      await fill(page, "material_original", uuid, "support", "1");
       await queue(page, { delay: true });
       await confirm(page);
-      await page.getByLabel("页码（1–2000）").fill("2");
+      await page.getByLabel("资源 ID（UUID）").fill(otherUuid);
       await resolve(page, 3, png);
       await expectEmpty(page);
       assert.equal(
@@ -801,7 +801,7 @@ try {
     "late image decoding cannot render after a purpose or resource change",
     async (page) => {
       await enable(page);
-      await fill(page, "material_clean_page", uuid, "support", "1");
+      await fill(page, "material_original", uuid, "support", "1");
       await page.evaluate(() => {
         window.synthetic.delayImageDecode = "old";
       });

@@ -2,32 +2,19 @@
 import { StudyText } from "../../components/StudyText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
-import {
-  uuid,
-  type Eligibility,
-  type InitialQuestionSet,
-} from "../../lib/stage2-contracts";
+import { uuid, type InitialQuestionSet } from "../../lib/stage2-contracts";
 import { initialSetSchema } from "../../lib/learning/domain";
-import type { Contributor } from "../../lib/stage2-contracts";
 import {
+  personalOriginalSchema,
   selectMaterialPreview,
   type PersonalOriginal,
 } from "../../lib/materials/display";
 
-const eligibility = z
+const previewDescriptor = z
   .object({
+    contractVersion: z.literal("unnc-stage2-v1"),
     materialVersionId: uuid,
-    receiptId: uuid.nullable(),
-    eligible: z.boolean(),
-    reason: z.enum([
-      "verified_upload",
-      "upload_required",
-      "version_mismatch",
-      "reclaimed",
-    ]),
-    cleanState: z.enum(["pending", "partial", "ready", "failed"]),
-    availablePages: z.array(z.number().int().min(1).max(2000)).max(2000),
-    initialQuestions: z.enum(["ready", "pending", "unavailable"]),
+    personalOriginal: personalOriginalSchema.nullable(),
   })
   .strict();
 const questions = initialSetSchema;
@@ -35,7 +22,6 @@ const questions = initialSetSchema;
 type PreviewProps = {
   materialVersionId: string;
   csrfToken: string;
-  contributor: Contributor | null;
   personalOriginal?: PersonalOriginal | null;
   scopeKey?: string;
   isOwned?: boolean;
@@ -56,11 +42,12 @@ export function MaterialPreview(props: PreviewProps) {
 }
 function BoundPreview({
   materialVersionId,
-  csrfToken,
   personalOriginal = null,
   isOwned = false,
 }: PreviewProps) {
-  const [access, setAccess] = useState<Eligibility | null>(null);
+  const [access, setAccess] = useState<PersonalOriginal | null>(
+    personalOriginal,
+  );
   const [initial, setInitial] = useState<InitialQuestionSet | null>(null);
   const [accessError, setAccessError] = useState("");
   const [initialError, setInitialError] = useState("");
@@ -68,47 +55,39 @@ function BoundPreview({
   const [initialBusy, setInitialBusy] = useState(false);
   const accessRequest = useRef<AbortController | null>(null);
   const initialRequest = useRef<AbortController | null>(null);
-  const display = selectMaterialPreview(
-    materialVersionId,
-    access,
-    personalOriginal,
-  );
+  const display = selectMaterialPreview(materialVersionId, access);
   const loadAccess = useCallback(async () => {
     if (accessRequest.current) return;
     const controller = new AbortController();
     accessRequest.current = controller;
     try {
-      const response = await fetch("/api/local/v2/materials/eligibility", {
-        method: "POST",
-        credentials: "same-origin",
-        cache: "no-store",
-        signal: AbortSignal.any([
-          controller.signal,
-          AbortSignal.timeout(30000),
-        ]),
-        headers: {
-          "Content-Type": "application/json",
-          "X-Workbench-CSRF": csrfToken,
+      const response = await fetch(
+        "/api/local/v2/materials/preview?materialVersionId=" +
+          encodeURIComponent(materialVersionId),
+        {
+          credentials: "same-origin",
+          cache: "no-store",
+          signal: AbortSignal.any([
+            controller.signal,
+            AbortSignal.timeout(30000),
+          ]),
         },
-        body: JSON.stringify({
-          contractVersion: "unnc-stage2-v1",
-          materialVersionId,
-        }),
-      });
+      );
       if (!response.ok) throw Error();
-      const value = eligibility.parse(await response.json());
+      const value = previewDescriptor.parse(await response.json());
       if (value.materialVersionId !== materialVersionId) throw Error();
-      if (accessRequest.current === controller) setAccess(value);
+      if (accessRequest.current === controller)
+        setAccess(value.personalOriginal);
     } catch {
       if (accessRequest.current === controller)
-        setAccessError("课件资格读取未完成，请稍后重试。");
+        setAccessError("本人资料状态读取未完成，请稍后重试。");
     } finally {
       if (accessRequest.current === controller) {
         accessRequest.current = null;
         setAccessBusy(false);
       }
     }
-  }, [materialVersionId, csrfToken]);
+  }, [materialVersionId]);
   useEffect(() => {
     let active = true;
     void Promise.resolve().then(() => {
@@ -200,7 +179,7 @@ function BoundPreview({
           "本人课件优先查看私人原件。"}
         本人待办、作答与评分保持私有。
       </p>
-      {accessBusy && <p role="status">正在读取课件资格。</p>}
+      {accessBusy && <p role="status">正在读取本人资料状态。</p>}
       {accessError && (
         <div>
           <p role="alert">{accessError}</p>
@@ -214,7 +193,7 @@ function BoundPreview({
               void loadAccess();
             }}
           >
-            重新读取课件资格
+            重新读取本人资料状态
           </button>
         </div>
       )}

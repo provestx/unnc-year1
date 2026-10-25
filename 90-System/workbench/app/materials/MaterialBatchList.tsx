@@ -224,7 +224,7 @@ function BoundMaterialBatchList(props: Props) {
             report(
               row,
               action === "withdraw"
-                ? "没有可撤回的上传资格或关联题数尚未核对，未发送删除请求。"
+                ? "没有可撤回的本人上传记录或关联题数尚未核对，未发送删除请求。"
                 : "当前不支持恢复，未发送请求。",
             );
             continue;

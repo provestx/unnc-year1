@@ -131,10 +131,6 @@ async function matchingReceipt(input) {
     materialVersionId: ID.material,
     uploadReceiptId: ID.uploadReceipt,
     taskIds: input.tasks.map(() => ID.savedTask),
-    contributor: {
-      accountId: ID.firstContributor,
-      displayName: contributorName,
-    },
     savedAt: "2026-10-12T09:01:00.000Z",
   };
 }
