@@ -8,7 +8,7 @@ import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
 async function fixture(t, fault, runtime) {
   const api = await stage2Api(t, {
     additionalExports:
-      'export * from "./cloud/production-model-ports.ts";export {MaterialService} from "./cloud/materials/service.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {createD1QuestionEvidenceVerifier} from "./cloud/materials/question-evidence.ts";export {PrivateLearningService} from "./cloud/learning/service.ts";export {D1LearningRepository} from "./cloud/learning/repository.ts";export {createD1LearningCommitGuard} from "./cloud/learning/commit-guard.ts";',
+      'export * from "./cloud/production-model-ports.ts";export {createD1PrivateLearningSource} from "./cloud/learning/private-source.ts";export {PrivateLearningService} from "./cloud/learning/service.ts";export {D1LearningRepository} from "./cloud/learning/repository.ts";export {createD1LearningCommitGuard} from "./cloud/learning/commit-guard.ts";',
   });
   const h = await stage3Fixture(t, { runtime, modelMode: "disabled" });
   for (const name of [
@@ -69,11 +69,9 @@ async function fixture(t, fault, runtime) {
   const actor = await identity.resolve(
     await h.request(ALICE, "/learning/history"),
   );
-  const materials = new api.MaterialService(
-    new api.IntakeRepository(h.DB, { materialLifecycle: true }),
-    h.storage,
-    { questionEvidence: api.createD1QuestionEvidenceVerifier(h.DB) },
-  );
+  const materials = api.createD1PrivateLearningSource(h.DB, h.storage, {
+    materialLifecycle: true,
+  });
   const monetary = { ...api.RUNTIME_PLATFORM_BUDGET_POLICY };
   delete monetary.intakeIds;
   delete monetary.resourceScopes;

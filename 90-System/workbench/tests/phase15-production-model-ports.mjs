@@ -15,7 +15,7 @@ import { stage3Fixture } from "./fixtures/stage3-runtime-fixture.mjs";
 const apiFor = (t) =>
   stage2Api(t, {
     additionalExports:
-      'export {acceptedLearningPrincipal} from "./cloud/learning/background-authority.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {createDeepSeekDraftProvider} from "./cloud/intake/deepseek.ts";export {MaterialService} from "./cloud/materials/service.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {createD1QuestionEvidenceVerifier} from "./cloud/materials/question-evidence.ts";export {learningModelHash} from "./cloud/learning/model.ts";export {PrivateLearningService} from "./cloud/learning/service.ts";export {D1LearningRepository} from "./cloud/learning/repository.ts";export {createD1LearningCommitGuard} from "./cloud/learning/commit-guard.ts";export * from "./cloud/intake/daily-usage.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";',
+      'export {acceptedLearningPrincipal} from "./cloud/learning/background-authority.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {createDeepSeekDraftProvider} from "./cloud/intake/deepseek.ts";export {createD1PrivateLearningSource} from "./cloud/learning/private-source.ts";export {learningModelHash} from "./cloud/learning/model.ts";export {PrivateLearningService} from "./cloud/learning/service.ts";export {D1LearningRepository} from "./cloud/learning/repository.ts";export {createD1LearningCommitGuard} from "./cloud/learning/commit-guard.ts";export * from "./cloud/intake/daily-usage.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";',
   });
 const draft = (input) => ({
   schemaVersion: "unnc-stage2-v1",
@@ -1375,11 +1375,9 @@ for (const [assisted, background] of [
     );
     assert.equal(actor.kind, "account");
     assert.equal(actor.role, "user");
-    const materials = new f.api.MaterialService(
-      new f.api.IntakeRepository(h.DB, { materialLifecycle: true }),
-      h.storage,
-      { questionEvidence: f.api.createD1QuestionEvidenceVerifier(h.DB) },
-    );
+    const materials = f.api.createD1PrivateLearningSource(h.DB, h.storage, {
+      materialLifecycle: true,
+    });
     let sends = 0,
       keyReads = 0;
     const options = {
@@ -1498,17 +1496,34 @@ for (const [assisted, background] of [
             pair.learningModel.grade(altered, signal, authorize),
             (e) => e.code === "INVALID_INPUT",
           );
-          await h.run(
-            "UPDATE material_question_proofs SET state='revoked' WHERE version_id=?",
-            source.materialVersionId,
+          // Withdraw the actual owner source, rather than the retired shared
+          // proof store. Restore the exact original JSON before the valid send.
+          const receipts = (
+            await h.DB.prepare(
+              "SELECT receipt_id,payload FROM material_upload_receipts WHERE owner_id=? AND version_id=? AND revoked_at IS NULL",
+            )
+              .bind(actor.accountId, source.materialVersionId)
+              .all()
+          ).results;
+          assert.equal(receipts.length, 1);
+          const revokedAt = new Date().toISOString();
+          await h.DB.batch(
+            receipts.map((receipt) =>
+              h.DB.prepare(
+                "UPDATE material_upload_receipts SET revoked_at=?,payload=json_set(payload,'$.revokedAt',?) WHERE receipt_id=?",
+              ).bind(revokedAt, revokedAt, receipt.receipt_id),
+            ),
           );
           await assert.rejects(
             pair.learningModel.grade(request, signal, authorize),
             (e) => ["SOURCE_UNAVAILABLE", "FORBIDDEN"].includes(e.code),
           );
-          await h.run(
-            "UPDATE material_question_proofs SET state='verified' WHERE version_id=?",
-            source.materialVersionId,
+          await h.DB.batch(
+            receipts.map((receipt) =>
+              h.DB.prepare(
+                "UPDATE material_upload_receipts SET revoked_at=NULL,payload=? WHERE receipt_id=?",
+              ).bind(receipt.payload, receipt.receipt_id),
+            ),
           );
           assert.equal(keyReads, 0);
           assert.equal(sends, 0);
