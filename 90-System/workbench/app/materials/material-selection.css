@@ -1,0 +1,62 @@
+.material-selection-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin: 16px 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.material-selection-bar small {
+  flex-basis: 100%;
+  color: var(--muted-foreground);
+}
+.material-selection-bar button {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+}
+.material-selection-bar button:disabled {
+  opacity: 0.5;
+}
+.material-selection-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  min-width: 44px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.material-selection-check input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--primary);
+}
+.material-selection-check:focus-within {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.material-batch-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.material-batch-content {
+  flex: 1;
+  min-width: 0;
+}
+.material-batch-results {
+  overflow-wrap: anywhere;
+}
+.material-batch-results:focus {
+  outline: 2px solid var(--primary);
+  outline-offset: 4px;
+}

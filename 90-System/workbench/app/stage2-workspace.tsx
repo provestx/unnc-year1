@@ -18,6 +18,8 @@ import { Button } from "../components/ui/button";
 import { PracticeUploadCard } from "../components/practice-upload-card";
 import { canUseIntake } from "../lib/intake/client";
 import { IntakePanel } from "./intake/IntakePanel";
+import { MaterialBatchList } from "./materials/MaterialBatchList";
+import { canUseMaterialLifecycle } from "../lib/materials/lifecycle-client";
 import { MaterialActionsCard } from "./materials/MaterialActionsCard";
 import { ProcessingQueue } from "./intake/ProcessingQueue";
 import { MaterialUnderstanding } from "./materials/MaterialUnderstanding";
@@ -226,6 +228,8 @@ function WorkspaceSession({
     (materialPage - 1) * 10,
     materialPage * 10,
   );
+  const [batchLocked, setBatchLocked] = useState(false);
+  const [trashLocked, setTrashLocked] = useState(false);
   const [actionMaterial, setActionMaterial] = useState<OwnedMaterial | null>(
     null,
   );
@@ -865,7 +869,7 @@ function WorkspaceSession({
           </p>
         ) : (
           <p className="stage2-preview-notice">
-            AI 草稿服务尚未启用。上传原件保持私有，未验证内容不会共享。
+            AI 草稿服务尚未启用。上传资料与原件仅供本人使用。
           </p>
         )}
         {coursesError && (
@@ -987,6 +991,7 @@ function WorkspaceSession({
               <label className="material-library-scope">
                 资料课程范围
                 <select
+                  disabled={batchLocked || trashLocked}
                   value={showAllCourses ? "all" : "current"}
                   onChange={(event) =>
                     setLibraryFilter({
@@ -1021,30 +1026,100 @@ function WorkspaceSession({
             {libraryError && libraryLoaded && (
               <p>以下是上次成功读取的资料；最新列表尚未确认。</p>
             )}
-            <ul className="material-library-list">
-              {pagedLibrary.map((item) => (
-                <li key={item.materialVersionId}>
-                  <button
-                    type="button"
-                    aria-label={item.filename}
-                    aria-haspopup="dialog"
-                    onClick={() =>
-                      presentation === "courses"
-                        ? onMaterial
+            {presentation === "courses" &&
+            materialLifecycleEnabled &&
+            canUseMaterialLifecycle(principal) &&
+            principal.kind === "account" ? (
+              <MaterialBatchList
+                accountId={principal.accountId}
+                csrfToken={csrfToken}
+                action="withdraw"
+                rows={pagedLibrary.map((item) => ({
+                  materialVersionId: item.materialVersionId,
+                  name: item.filename,
+                }))}
+                selectionScope={JSON.stringify([
+                  presentation,
+                  libraryCourseScope,
+                  showAllCourses,
+                  materialPage,
+                ])}
+                disabled={!libraryLoaded || !!libraryError || trashLocked}
+                retryDisabled={trashLocked}
+                className="material-library-list"
+                onLockChange={setBatchLocked}
+                onProtectionChange={protectMaterials}
+                getWithdrawWarning={getWithdrawWarning}
+                onBeforeWithdraw={async () => true}
+                onReconciled={reconcileLifecycle}
+                onResult={({ receipt, lifecycle }) => {
+                  if (lifecycle.state === "withdrawn") {
+                    setLibrary((items) =>
+                      items.filter(
+                        (item) =>
+                          item.materialVersionId !==
+                          lifecycle.materialVersionId,
+                      ),
+                    );
+                    if (lifecycle.materialVersionId === previewVersion)
+                      markWithdrawn(lifecycle.materialVersionId);
+                  }
+                  reconcileLifecycle(lifecycle);
+                  setLibraryRevision((value) => value + 1);
+                  if (receipt.action === "withdraw") onChanged();
+                }}
+              >
+                {(row, locked) => {
+                  const item = pagedLibrary.find(
+                    (item) => item.materialVersionId === row.materialVersionId,
+                  )!;
+                  return (
+                    <button
+                      type="button"
+                      disabled={locked}
+                      aria-label={item.filename}
+                      aria-haspopup="dialog"
+                      onClick={() =>
+                        onMaterial
                           ? onMaterial(
                               item.materialVersionId,
                               item.courseId ?? undefined,
                             )
                           : setActionMaterial(item)
-                        : selectMaterial(item)
-                    }
-                  >
-                    <span>{item.filename}</span>
-                    <span className="material-library-open">资料操作 →</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+                      }
+                    >
+                      <span>{item.filename}</span>
+                      <span className="material-library-open">资料操作 →</span>
+                    </button>
+                  );
+                }}
+              </MaterialBatchList>
+            ) : (
+              <ul className="material-library-list">
+                {pagedLibrary.map((item) => (
+                  <li key={item.materialVersionId}>
+                    <button
+                      type="button"
+                      aria-label={item.filename}
+                      aria-haspopup="dialog"
+                      onClick={() =>
+                        presentation === "courses"
+                          ? onMaterial
+                            ? onMaterial(
+                                item.materialVersionId,
+                                item.courseId ?? undefined,
+                              )
+                            : setActionMaterial(item)
+                          : selectMaterial(item)
+                      }
+                    >
+                      <span>{item.filename}</span>
+                      <span className="material-library-open">资料操作 →</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
             <nav className="material-pagination" aria-label="资料分页">
               <span>
                 每页 10 份 · 共 {visibleLibrary.length} 份 · 第 {materialPage} /{" "}
@@ -1053,7 +1128,7 @@ function WorkspaceSession({
               <div>
                 <Button
                   variant="outline"
-                  disabled={materialPage <= 1}
+                  disabled={batchLocked || trashLocked || materialPage <= 1}
                   onClick={() =>
                     setPagination({
                       scope: libraryCourseScope,
@@ -1094,6 +1169,7 @@ function WorkspaceSession({
                             variant={
                               page === materialPage ? "default" : "outline"
                             }
+                            disabled={batchLocked || trashLocked}
                             aria-label={`第 ${page} 页`}
                             aria-current={
                               page === materialPage ? "page" : undefined
@@ -1114,7 +1190,9 @@ function WorkspaceSession({
                 ))}
                 <Button
                   variant="outline"
-                  disabled={materialPage >= pageCount}
+                  disabled={
+                    batchLocked || trashLocked || materialPage >= pageCount
+                  }
                   onClick={() =>
                     setPagination({
                       scope: libraryCourseScope,
@@ -1177,6 +1255,8 @@ function WorkspaceSession({
                   <MaterialLifecyclePanel
                     principal={principal}
                     csrfToken={csrfToken}
+                    externallyLocked={batchLocked}
+                    onBusyChange={setTrashLocked}
                     onProtectionChange={protectMaterials}
                     onReconciled={reconcileLifecycle}
                     getWithdrawWarning={getWithdrawWarning}
