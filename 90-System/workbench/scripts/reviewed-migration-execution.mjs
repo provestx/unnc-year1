@@ -35,6 +35,7 @@ export async function loadReviewedMigrationExecution({
   execute = promisify(execFile),
   now = Date.now,
   preparePersonalProtection,
+  migrationRequest,
 } = {}) {
   if (
     !/^[a-f0-9]{40}$/.test(review?.sourceRevision ?? "") ||
@@ -152,10 +153,17 @@ export async function loadReviewedMigrationExecution({
       anchor.schemaVersion !== "unnc-reviewed-personal-migration-v1")
   )
     closed();
+  if (
+    anchor.schemaVersion === "unnc-reviewed-personal-migration-v1" &&
+    typeof migrationRequest !== "function"
+  )
+    closed();
   const db = await createReviewedMigrationDatabase({
     target,
     production,
-    request: createWranglerMigrationRequest({ target, production, execute }),
+    request:
+      migrationRequest ??
+      createWranglerMigrationRequest({ target, production, execute }),
   });
   const authority = await api.loadProductionAssemblyAuthority({
     database: db,

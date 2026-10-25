@@ -161,6 +161,86 @@ export function createWranglerMigrationRequest({
   };
 }
 
+// Explicit server-owned authenticated HTTP port only. No token/file/env lookup.
+// Keep the complete prepared batch in one JSON body: never argv or import chunks.
+export function createReviewedD1JsonRequest({
+  target,
+  production = false,
+  send,
+  maxBodyBytes = 16 * 1024 * 1024,
+} = {}) {
+  const selected = validateMigrationTarget(target, production);
+  if (
+    typeof send !== "function" ||
+    !Number.isSafeInteger(maxBodyBytes) ||
+    maxBodyBytes < 1 ||
+    maxBodyBytes > 16 * 1024 * 1024
+  )
+    restoreClosed();
+  const endpoint = `https://api.cloudflare.com/client/v4/accounts/${selected.accountId}/d1/database/${selected.resourceId}`;
+  return async (url, options = {}) => {
+    if (
+      options.redirect !== "error" ||
+      !(options.signal instanceof AbortSignal) ||
+      options.signal.aborted
+    )
+      restoreClosed();
+    if (
+      url === endpoint &&
+      options.method === "GET" &&
+      options.body === undefined
+    )
+      return send(url, { ...options });
+    if (
+      url !== endpoint + "/query" ||
+      options.method !== "POST" ||
+      typeof options.body !== "string" ||
+      Buffer.byteLength(options.body) > maxBodyBytes
+    )
+      restoreClosed();
+    let body;
+    try {
+      body = JSON.parse(options.body);
+    } catch {
+      restoreClosed();
+    }
+    if (
+      !body ||
+      Object.keys(body).join(",") !== "batch" ||
+      !Array.isArray(body.batch) ||
+      body.batch.length < 1 ||
+      body.batch.length > 1000
+    )
+      restoreClosed();
+    for (const item of body.batch) {
+      if (
+        !item ||
+        Object.keys(item).sort().join(",") !== "params,sql" ||
+        typeof item.sql !== "string" ||
+        !item.sql ||
+        Buffer.byteLength(item.sql) > 100000 ||
+        !Array.isArray(item.params) ||
+        item.params.length > 100 ||
+        item.params.some(
+          (v) =>
+            !(
+              v === null ||
+              (typeof v === "string" && Buffer.byteLength(v) <= 2000000) ||
+              (typeof v === "number" && Number.isFinite(v))
+            ),
+        )
+      )
+        restoreClosed();
+    }
+    // One delivery only. A rejection/timeout is not proof that SQL did not commit.
+    return send(url, {
+      ...options,
+      headers: { "Content-Type": "application/json" },
+      body: options.body,
+    });
+  };
+}
+
 // Local exported SQL only; target selection is not a remote identity receipt.
 export async function compareRestoredSqlSnapshots({ target, files } = {}) {
   const selected = validateRestoreMigrationTarget(target);
