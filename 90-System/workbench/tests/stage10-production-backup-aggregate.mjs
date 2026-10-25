@@ -10,6 +10,8 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { Miniflare, NoOpLog } from "miniflare";
+import { personalReleaseFixture } from "./fixtures/personal-release.mjs";
+import { reviewedMigrationSteps } from "../scripts/production-migration-ledger.mjs";
 import { sqliteD1 } from "./stage2-intake-storage-helper.mjs";
 
 const app = path.resolve(import.meta.dirname, ".."),
@@ -26,6 +28,8 @@ await build({
       'export * from "./cloud/production-backup.ts";',
       'export * from "./cloud/production-backup-adapters.ts";',
       'export * from "./cloud/production-authority.ts";',
+      'export * from "./cloud/production-admission.ts";',
+      'export * from "./cloud/access/release-maintenance.ts";',
       'export * from "./cloud/release/personal-release-verification.ts";',
     ].join("\n"),
     resolveDir: app,
@@ -82,7 +86,7 @@ function d1(sql) {
     });
   return { ...base, prepare: (query) => wrap(base.prepare(query)) };
 }
-async function fixture(t) {
+async function fixture(t, { profile = "legacy-0005-6264621" } = {}) {
   const sourceSql = new DatabaseSync(":memory:"),
     targetSql = new DatabaseSync(":memory:"),
     control = new DatabaseSync(":memory:");
@@ -100,6 +104,9 @@ async function fixture(t) {
     ].map((v) => `migrations/${v}.sql`),
   ])
     sourceSql.exec(fs.readFileSync(path.join(app, "cloud", file), "utf8"));
+  if (profile === "daily-0012-v1")
+    for (const step of reviewedMigrationSteps())
+      for (const d of step.definitions) sourceSql.exec(d.sql);
   const id = crypto.randomUUID(),
     content = new TextEncoder().encode("SYNTHETIC_PRIVATE_ASSET_净副本"),
     assetKey = `__private/files/${hash(content)}.pdf`;
@@ -357,7 +364,10 @@ async function fixture(t) {
       database: {
         db: sourceDb,
         resourceId: `d1:source:${id}`,
-        limits: dbLimits,
+        limits:
+          profile === "daily-0012-v1"
+            ? { ...dbLimits, maxTables: 128, maxSchemaEntries: 256 }
+            : dbLimits,
       },
       originals: storage(sourceBucket, "source", "original/"),
       clean: storage(sourceBucket, "source", "clean/"),
@@ -367,7 +377,10 @@ async function fixture(t) {
       database: {
         db: targetDb,
         resourceId: `d1:target:${id}`,
-        limits: dbLimits,
+        limits:
+          profile === "daily-0012-v1"
+            ? { ...dbLimits, maxTables: 128, maxSchemaEntries: 256 }
+            : dbLimits,
       },
       originals: storage(targetBucket, "target", "original/"),
       clean: storage(targetBucket, "target", "clean/"),
@@ -379,7 +392,7 @@ async function fixture(t) {
       crypto: trackedCrypto,
     },
     projection: {
-      schemaProfile: "legacy-0005-6264621",
+      schemaProfile: profile,
       limits: {
         maxRows: 1000,
         maxBytes: 1024 * 1024,
@@ -434,112 +447,6 @@ test("actual D1/R2/ASSETS aggregate persists one record and cold-start recovers 
     aggregate = api.createProductionBackupAggregate(f.options);
   const proof = await aggregate.captureAndRestore(f.input),
     summary = api.productionBackupAggregateProofSummary(proof);
-  // Bind the real opaque aggregate proof and real assembly brand. Summaries
-  // alone or a cloned proof cannot authorize a personal-schema transform.
-  const names = [
-    "schema",
-    "nativeIdentity",
-    "privateResources",
-    "backgroundRecovery",
-    "completeBackupRestore",
-    "permissionAudit",
-    "sourceValidation",
-  ];
-  const review = {
-    schemaVersion: "unnc-production-assembly-approval-v1",
-    approvalId: "synthetic:personal-assembly",
-    sourceRevision,
-    deploymentRevision: summary.core.deploymentRevision,
-    resourceIds: {
-      database: f.options.source.database.resourceId,
-      originals: f.options.source.originals.identity.resourceId,
-      clean: f.options.source.clean.identity.resourceId,
-      background: f.options.source.database.resourceId,
-    },
-    backgroundKind: "durable_outbox",
-    initialClosedRevision: summary.core.closedRevision,
-    manifestHash: summary.core.manifestHash,
-    schemaHash: "9".repeat(64),
-    modelDispatch: "disabled",
-    evidence: Object.fromEntries(names.map((n) => [n, "8".repeat(64)])),
-    expiresAt: Date.now() + 600000,
-  };
-  const authority = await api.loadProductionAssemblyAuthority({
-    database: f.options.source.database.db,
-    approvalId: review.approvalId,
-    sourceRevision,
-    resourceIds: review.resourceIds,
-    root: {
-      read: async () => review,
-      readEvidence: async (kind, digest) => ({
-        kind,
-        digest,
-        approvalId: review.approvalId,
-        sourceRevision,
-        manifestHash: review.manifestHash,
-        method:
-          kind === "permissionAudit"
-            ? "review"
-            : kind === "completeBackupRestore"
-              ? "d1-export-restore"
-              : "verified",
-        summary: "local synthetic evidence only",
-      }),
-    },
-  });
-  const scope = {
-    sourceRevision,
-    resourceId: review.resourceIds.database,
-    assemblyApprovalId: review.approvalId,
-    closedEpoch: {
-      revision: summary.core.closedRevision,
-      manifestHash: summary.core.manifestHash,
-      deploymentRevision: summary.core.deploymentRevision,
-    },
-    protection: {
-      artifactRef: summary.core.protectedArtifact.ref,
-      artifactSha256: summary.core.protectedArtifact.ciphertextSha256,
-      restoreEvidenceSha256: summary.aggregateSha256,
-      sourceResourceId: review.resourceIds.database,
-      targetResourceId: f.options.target.database.resourceId,
-      sourceSnapshotSha256: summary.snapshotSha256,
-    },
-  };
-  const verification = api.createPersonalReleaseVerification({
-    database: f.options.source.database.db,
-    authority,
-    aggregate,
-    proof,
-  });
-  assert.equal(await verification.assembly(scope), true);
-  assert.equal(await verification.protection(scope), true);
-  assert.equal(
-    await verification.protection({
-      ...scope,
-      protection: { ...scope.protection, artifactSha256: "0".repeat(64) },
-    }),
-    false,
-  );
-  assert.equal(
-    await verification.assembly({ ...scope, sourceRevision: "d".repeat(40) }),
-    false,
-  );
-  assert.throws(() =>
-    api.createPersonalReleaseVerification({
-      database: f.options.source.database.db,
-      authority: {},
-      aggregate,
-      proof,
-    }),
-  );
-  assert.throws(() =>
-    api.createPersonalReleaseVerification({
-      database: f.options.source.database.db,
-      authority,
-      aggregate,
-      proof: clone(proof),
-    }),
-  );
   assert.equal(summary.core.tableCount, 22);
   assert.equal(summary.core.rowCount, 1);
   assert.equal(summary.core.objectCount, 2);
@@ -580,6 +487,242 @@ test("actual D1/R2/ASSETS aggregate persists one record and cold-start recovers 
   assert.deepEqual(await cold.verify(recovered), summary);
   assert.equal(f.counts.writes, writes);
   assert.equal(f.counts.seals, 2);
+  // The original 0005 artifact remains immutable. Only its independent restored
+  // target advances through 0006–0012 and then the successor transform.
+  const restored = await personalReleaseFixture(t, {
+    database: f.options.target.database.db,
+  });
+  await restored.runner().apply();
+  assert.equal((await restored.runner().inspect()).complete, true);
+  assert.equal(
+    (
+      await restored.db
+        .prepare(
+          "SELECT count(*) n FROM material_personal_schema WHERE version=1",
+        )
+        .first()
+    ).n,
+    1,
+  );
+  for (const name of [
+    "workbench_snapshot",
+    "cloud_sessions",
+    "task_cache",
+    "task_operations",
+    "private_learning_sessions",
+  ]) {
+    if (name === "private_learning_sessions") continue; // New empty native table.
+    assert.deepEqual(
+      f.targetSql.prepare('SELECT * FROM "' + name + '"').all(),
+      f.sourceSql.prepare('SELECT * FROM "' + name + '"').all(),
+    );
+  }
+});
+
+test("daily protected opaque proof binds the successor verifier; JSON and wrong scopes cannot substitute", async (t) => {
+  const f = await fixture(t, { profile: "daily-0012-v1" }),
+    aggregate = api.createProductionBackupAggregate(f.options);
+
+  // Bind the real opaque aggregate proof and real assembly brand. Summaries
+  // alone or a cloned proof cannot authorize a personal-schema transform.
+  const names = [
+    "schema",
+    "nativeIdentity",
+    "privateResources",
+    "backgroundRecovery",
+    "completeBackupRestore",
+    "permissionAudit",
+    "sourceValidation",
+  ];
+  const review = {
+    schemaVersion: "unnc-production-assembly-approval-v1",
+    approvalId: "synthetic:personal-assembly",
+    sourceRevision,
+    deploymentRevision: f.epoch.deploymentRevision,
+    resourceIds: {
+      database: f.options.source.database.resourceId,
+      originals: f.options.source.originals.identity.resourceId,
+      clean: f.options.source.clean.identity.resourceId,
+      background: f.options.source.database.resourceId,
+    },
+    backgroundKind: "durable_outbox",
+    initialClosedRevision: f.epoch.revision,
+    manifestHash: f.epoch.manifestHash,
+    schemaHash: "9".repeat(64),
+    modelDispatch: "disabled",
+    evidence: Object.fromEntries(names.map((n) => [n, "8".repeat(64)])),
+    expiresAt: Date.now() + 600000,
+  };
+  const authority = await api.loadProductionAssemblyAuthority({
+    database: f.options.source.database.db,
+    approvalId: review.approvalId,
+    sourceRevision,
+    resourceIds: review.resourceIds,
+    root: {
+      read: async () => review,
+      readEvidence: async (kind, digest) => ({
+        kind,
+        digest,
+        approvalId: review.approvalId,
+        sourceRevision,
+        manifestHash: review.manifestHash,
+        method:
+          kind === "permissionAudit"
+            ? "review"
+            : kind === "completeBackupRestore"
+              ? "d1-export-restore"
+              : "verified",
+        summary: "local synthetic evidence only",
+      }),
+    },
+  });
+  const operationId = crypto.randomUUID(),
+    expectedRevision = crypto.randomUUID();
+  const input = {
+    operationId,
+    expectedRevision,
+    revision: f.epoch.revision,
+    manifestHash: f.epoch.manifestHash,
+  };
+  const action = {
+    schemaVersion: "unnc-production-admission-action-v1",
+    approvalId: "synthetic:close",
+    resourceId: review.resourceIds.database,
+    sourceRevision,
+    assemblyDigest: api.productionAssemblyDigest(
+      authority,
+      f.options.source.database.db,
+    ),
+    action: "close",
+    inputDigest: await api.releaseDigest(canonical({ action: "close", input })),
+    expiresAt: Date.now() + 600000,
+    checks: [{ sql: "SELECT 1", bindings: [] }],
+  };
+  const requestHash = await api.releaseDigest(
+    canonical({
+      action: "close",
+      input,
+      deploymentRevision: review.deploymentRevision,
+      accountIds: [],
+      productionApproval: await api.releaseDigest(canonical(action)),
+    }),
+  );
+  const receipt = {
+    version: 1,
+    operationId,
+    action: "close",
+    expectedRevision,
+    newRevision: f.epoch.revision,
+    state: "closed",
+    manifestHash: f.epoch.manifestHash,
+    deploymentRevision: review.deploymentRevision,
+    requestHash,
+  };
+  f.sourceSql
+    .prepare(
+      "INSERT INTO release_maintenance VALUES(1,'closed',?,?,?,'confirmed',?,?,?)",
+    )
+    .run(
+      f.epoch.revision,
+      f.epoch.manifestHash,
+      review.deploymentRevision,
+      operationId,
+      requestHash,
+      JSON.stringify(receipt),
+    );
+  f.sourceSql
+    .prepare(
+      "INSERT INTO release_maintenance_operations VALUES(?,'close',?,?,?,?,?,?,?)",
+    )
+    .run(
+      operationId,
+      requestHash,
+      expectedRevision,
+      f.epoch.revision,
+      f.epoch.manifestHash,
+      review.deploymentRevision,
+      JSON.stringify(receipt),
+      new Date().toISOString(),
+    );
+  const admissionRoot = {
+    read: async () => action,
+    readOperation: async () => action,
+  };
+  api.bindProductionReleaseMaintenance(f.options.source.database.db, authority);
+  const admissionState = await api.verifyReviewedProductionAdmissionState(
+    f.options.source.database.db,
+    authority,
+    admissionRoot,
+  );
+  const proof = await aggregate.captureAndRestore(f.input),
+    summary = api.productionBackupAggregateProofSummary(proof);
+  const scope = {
+    sourceRevision,
+    resourceId: review.resourceIds.database,
+    assemblyApprovalId: review.approvalId,
+    closeOperationId: operationId,
+    closedEpoch: {
+      resourceId: review.resourceIds.database,
+      revision: summary.core.closedRevision,
+      manifestHash: summary.core.manifestHash,
+      deploymentRevision: summary.core.deploymentRevision,
+    },
+    protection: {
+      artifactRef: summary.core.protectedArtifact.ref,
+      artifactSha256: summary.core.protectedArtifact.ciphertextSha256,
+      restoreEvidenceSha256: summary.aggregateSha256,
+      sourceResourceId: review.resourceIds.database,
+      targetResourceId: f.options.target.database.resourceId,
+      sourceSnapshotSha256: summary.snapshotSha256,
+    },
+  };
+  const verification = api.createPersonalReleaseVerification({
+    database: f.options.source.database.db,
+    authority,
+    admissionState,
+    aggregate,
+    proof,
+  });
+  assert.equal(await verification.assembly(scope), true);
+  assert.equal(await verification.protection(scope), true);
+  assert.equal(
+    await verification.protection({
+      ...scope,
+      protection: { ...scope.protection, artifactSha256: "0".repeat(64) },
+    }),
+    false,
+  );
+  assert.equal(
+    await verification.assembly({ ...scope, sourceRevision: "d".repeat(40) }),
+    false,
+  );
+  assert.throws(() =>
+    api.createPersonalReleaseVerification({
+      database: f.options.source.database.db,
+      authority: {},
+      admissionState,
+      aggregate,
+      proof,
+    }),
+  );
+  assert.throws(() =>
+    api.createPersonalReleaseVerification({
+      database: f.options.source.database.db,
+      authority,
+      admissionState,
+      aggregate,
+      proof: clone(proof),
+    }),
+  );
+  const unbound = api.createPersonalReleaseVerification({
+    database: f.options.source.database.db,
+    authority,
+    admissionState: {},
+    aggregate,
+    proof,
+  });
+  await assert.rejects(unbound.assembly(scope));
+  assert.equal(summary.core.tableCount, 58);
 });
 
 test("CAS lost acknowledgment uses durable native receipt and exact readback without a second CAS", async (t) => {

@@ -1,3 +1,7 @@
+import {
+  assertReviewedProductionAdmissionState,
+  type ReviewedProductionAdmissionState,
+} from "../production-admission";
 // Server composition only: JSON summaries cannot substitute for branded proofs.
 import {
   productionAssemblyReview,
@@ -12,6 +16,7 @@ export type PersonalReleaseVerificationScope = {
   sourceRevision: string;
   resourceId: string;
   assemblyApprovalId: string;
+  closeOperationId: string;
   closedEpoch: {
     revision: string;
     manifestHash: string;
@@ -31,9 +36,11 @@ export function createPersonalReleaseVerification({
   authority,
   aggregate,
   proof,
+  admissionState,
 }: {
   database: D1Database;
   authority: ProductionAssemblyAuthority;
+  admissionState: ReviewedProductionAdmissionState;
   aggregate: {
     verify(
       proof: ProductionBackupAggregateProof,
@@ -47,6 +54,24 @@ export function createPersonalReleaseVerification({
   return Object.freeze({
     database,
     async assembly(scope: PersonalReleaseVerificationScope) {
+      assertReviewedProductionAdmissionState(
+        admissionState,
+        database,
+        authority,
+        {
+          state: "closed",
+          revision: scope.closedEpoch.revision,
+          manifestHash: scope.closedEpoch.manifestHash,
+          deploymentRevision: scope.closedEpoch.deploymentRevision,
+        },
+      );
+      const closedOperation = await database
+        .prepare(
+          "SELECT o.action FROM release_maintenance m JOIN release_maintenance_operations o ON o.operation_id=m.operation_id WHERE m.singleton=1 AND m.operation_id=?",
+        )
+        .bind(scope.closeOperationId)
+        .first<{ action: string }>();
+      if (closedOperation?.action !== "close") return false;
       const review = productionAssemblyReview(authority, database);
       return (
         review.approvalId === scope.assemblyApprovalId &&
@@ -70,6 +95,7 @@ export function createPersonalReleaseVerification({
       return (
         summary.aggregateSha256 === saved.aggregateSha256 &&
         summary.application.complete === true &&
+        summary.application.schemaProfile === "daily-0012-v1" &&
         summary.core.protectedArtifactPersisted === true &&
         summary.core.actualIndependentReadback === true &&
         summary.sourceRevision === scope.sourceRevision &&

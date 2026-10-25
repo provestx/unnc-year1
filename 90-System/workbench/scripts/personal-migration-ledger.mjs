@@ -388,6 +388,12 @@ export function createReviewedPersonalMigrationRunner({
       closeOperationId: anchor.closeOperationId,
     };
     if (complete) {
+      const marker = await db
+        .prepare(
+          "SELECT count(*) n FROM material_personal_schema WHERE version=1",
+        )
+        .first();
+      if (marker?.n !== 1) fail("personal marker missing");
       const row = entries[7];
       let parsed;
       try {
@@ -559,6 +565,9 @@ export function createReviewedPersonalMigrationRunner({
         insert,
         ...rowFences(true),
         catalogFence(expectedCatalog, expectedEntries),
+        force(
+          "SELECT (SELECT count(*) FROM material_personal_schema)=1 AND EXISTS(SELECT 1 FROM material_personal_schema WHERE version=1) AND NOT EXISTS(SELECT 1 FROM material_display_names) AND NOT EXISTS(SELECT 1 FROM material_name_operations)",
+        ),
         force("SELECT NOT EXISTS(SELECT 1 FROM pragma_foreign_key_check)"),
         (await gate()).check,
       ]);

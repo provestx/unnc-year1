@@ -231,6 +231,7 @@ for (const runtime of ["SQLite", "D1"])
       before = await migrationDataSnapshot(f.db);
     for (const sql of [
       "CREATE TABLE workbench_migration_journal_attack(x TEXT)",
+      "DELETE FROM material_personal_schema",
       "UPDATE workbench_migration_journal SET receipt='{}' WHERE migration_id='0013'",
       "INSERT INTO material_display_names VALUES('missing-owner','missing-version','bad','bad','bad')",
     ]) {
@@ -353,4 +354,12 @@ test("successor registry is separate and covers immutable transform and proof im
     "cloud/production-backup-projection.ts",
   ])
     assert.ok(PERSONAL_REVIEW_INPUT_PATHS.includes(path));
+});
+
+test("completed journal with missing personal marker is never accepted", async (t) => {
+  const f = await personalReleaseFixture(t);
+  await f.runner().apply();
+  await f.db.prepare("DELETE FROM material_personal_schema").run();
+  await rejected(f.runner().inspect());
+  await rejected(f.runner().apply());
 });

@@ -72,7 +72,7 @@ export async function loadReviewedMigrationExecution({
   const { outputFiles } = await build({
     stdin: {
       contents:
-        'export * from "./cloud/production-authority.ts";export * from "./cloud/production-admission.ts";export {createProductionReviewReaders} from "./cloud/production-bootstrap.ts";export {productionResourceIds} from "./cloud/production-resource-bindings.ts";export {createPersonalReleaseVerification} from "./cloud/release/personal-release-verification.ts";export * from "./cloud/production-backup-aggregate.ts";',
+        'export * from "./cloud/production-authority.ts";export * from "./cloud/production-admission.ts";export {bindProductionReleaseMaintenance} from "./cloud/access/release-maintenance.ts";export {createProductionReviewReaders} from "./cloud/production-bootstrap.ts";export {productionResourceIds} from "./cloud/production-resource-bindings.ts";export {createPersonalReleaseVerification} from "./cloud/release/personal-release-verification.ts";export * from "./cloud/production-backup-aggregate.ts";',
       resolveDir: fileURLToPath(new URL("..", import.meta.url)),
       loader: "ts",
     },
@@ -174,10 +174,17 @@ export async function loadReviewedMigrationExecution({
     // an opaque proof, authority verifier or the artifact key.
     if (typeof preparePersonalProtection !== "function" || anchor.firstInstall)
       closed();
+    api.bindProductionReleaseMaintenance(db, authority);
+    const admissionState = await api.verifyReviewedProductionAdmissionState(
+      db,
+      authority,
+      readers.admission,
+    );
     const verification = await preparePersonalProtection({
       api,
       database: db,
       authority,
+      admissionState,
       anchor: structuredClone(anchor),
     });
     const read = async () => {
