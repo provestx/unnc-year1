@@ -26,6 +26,8 @@ type Props = {
   materialVersionId: string;
   originalId?: string;
   initialOpen?: boolean;
+  initialSessionId?: string;
+  onViewRecord?: (sessionId?: string) => void;
   mode: "disabled" | "synthetic" | "approved_live";
   onProtectionChange?: (value: boolean, content?: string) => void;
 };
@@ -93,7 +95,9 @@ export function MaterialUnderstanding(props: Props) {
         ":" +
         props.materialVersionId +
         ":" +
-        props.csrfToken
+        props.csrfToken +
+        ":" +
+        (props.initialSessionId ?? "")
       }
       {...props}
       accountId={props.principal.accountId}
@@ -106,13 +110,17 @@ function BoundUnderstanding({
   materialVersionId,
   originalId,
   initialOpen = false,
+  initialSessionId,
+  onViewRecord,
   mode,
   onProtectionChange,
 }: Props & { accountId: string }) {
   // Input remains in the established identity-scoped page cache through app
   // navigation. Credentials and pending mutations are never written to storage.
   const [draft, setDraft] = useRetainedState<Draft>(
-    "understanding:draft:" + materialVersionId,
+    "understanding:draft:" +
+      materialVersionId +
+      (initialSessionId ? ":" + initialSessionId : ""),
     freshDraft,
   );
   useEffect(() => {
@@ -122,8 +130,15 @@ function BoundUnderstanding({
   const [session, setSession] = useState<LearningSession | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [pollState, setPollState] = useState<"active" | "retrying" | "paused">(
+    "active",
+  );
   const scope = useRetainedOperation(
-    "understanding:operation:" + materialVersionId + ":" + csrfToken,
+    "understanding:operation:" +
+      materialVersionId +
+      ":" +
+      csrfToken +
+      (initialSessionId ? ":" + initialSessionId : ""),
     () => new UnderstandingOperation(accountId, csrfToken),
     disposeScope,
   );
@@ -143,10 +158,12 @@ function BoundUnderstanding({
   const accept = (value: LearningSession) => {
     if (
       value.mode !== "understanding" ||
-      value.source.selection.materialVersionId !== materialVersionId
+      value.source.selection.materialVersionId !== materialVersionId ||
+      (initialSessionId && value.sessionId !== initialSessionId)
     )
       throw new Error("Source mismatch");
     scope.remember(value);
+    setPollState("active");
     setSession(value);
     setField({ sessionId: value.sessionId, newQuestion: false });
     return value;
@@ -160,6 +177,11 @@ function BoundUnderstanding({
       setBusy(true);
       setError("");
       try {
+        if (initialSessionId) {
+          const saved = await current.client.session(initialSessionId);
+          if (active) accept(saved);
+          return;
+        }
         const value = await current.client.initial(materialVersionId);
         if (!active) return;
         setInitial(value);
@@ -193,7 +215,7 @@ function BoundUnderstanding({
     };
     // Opening or changing material creates a fresh authenticated read.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft.open, accountId, csrfToken, materialVersionId]);
+  }, [draft.open, accountId, csrfToken, materialVersionId, initialSessionId]);
   const pendingJob =
     session?.job &&
     ["queued", "running", "validated"].includes(session.job.state);
@@ -201,17 +223,26 @@ function BoundUnderstanding({
     const current = scope;
     if (!draft.open || !current || !session || !pendingJob) return;
     let active = true;
-    const timer = window.setTimeout(() => {
-      void current.client
-        .session(session.sessionId)
-        .then((value) => {
-          if (active) accept(value);
-        })
-        .catch(() => {
-          if (active)
-            setError("讲解状态读取中断，输入仍保留；请重新读取，勿重复生成。");
-        });
-    }, 2000);
+    let failures = 0;
+    let timer: number;
+    const poll = async () => {
+      try {
+        const value = await current.client.session(session.sessionId);
+        if (active) {
+          setPollState("active");
+          accept(value);
+        }
+      } catch {
+        if (!active) return;
+        failures++;
+        setPollState(failures >= 3 ? "paused" : "retrying");
+        // Retry reads only, serially and with a finite budget. A failed GET
+        // never replays a paid request or changes an unknown job's delivery.
+        if (failures < 3)
+          timer = window.setTimeout(poll, 2000 * 2 ** (failures - 1));
+      }
+    };
+    timer = window.setTimeout(poll, 2000);
     return () => {
       active = false;
       window.clearTimeout(timer);
@@ -257,7 +288,7 @@ function BoundUnderstanding({
   useEffect(() => () => onProtectionChange?.(false), [onProtectionChange]);
   const uncertain =
     session?.job?.state === "unknown" ||
-    session?.job?.delivery === "possibly_sent";
+    (!pendingJob && session?.job?.delivery === "possibly_sent");
   const locked =
     busy ||
     scope.working ||
@@ -353,9 +384,11 @@ function BoundUnderstanding({
           ? await current.queue.recoverConflict()
           : (await current.queue.retry()).session;
         accept(result);
-      } else if (session || draft.sessionId)
+      } else if (initialSessionId || session || draft.sessionId)
         accept(
-          await current.client.session(session?.sessionId ?? draft.sessionId!),
+          await current.client.session(
+            initialSessionId ?? session?.sessionId ?? draft.sessionId!,
+          ),
         );
       else {
         setInitial(await current.client.initial(materialVersionId));
@@ -378,6 +411,25 @@ function BoundUnderstanding({
       >
         帮我理解
       </Button>
+      <a
+        className="understanding-record-link"
+        href="/history?hmode=understanding"
+        onClick={(event) => {
+          if (
+            onViewRecord &&
+            event.button === 0 &&
+            !event.metaKey &&
+            !event.ctrlKey &&
+            !event.shiftKey &&
+            !event.altKey
+          ) {
+            event.preventDefault();
+            onViewRecord();
+          }
+        }}
+      >
+        理解记录
+      </a>
       {draft.open && (
         <div className="understanding-content">
           <h3>理解当前资料</h3>
@@ -582,8 +634,39 @@ function BoundUnderstanding({
               )}
             </>
           )}
-          {busy || pendingJob ? (
-            <p role="status">正在处理。输入仍保留，可以稍后回来核对。</p>
+          {pendingJob ? (
+            <div
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+              aria-label="讲解处理状态"
+              data-understanding-phase={
+                pollState === "active" ? session?.job?.state : pollState
+              }
+            >
+              <strong>
+                {pollState === "paused"
+                  ? "自动核对已暂停"
+                  : pollState === "retrying"
+                    ? "正在重新核对讲解状态"
+                    : session?.job?.state === "queued"
+                      ? "等待生成讲解"
+                      : session?.job?.state === "validated"
+                        ? "正在保存讲解"
+                        : "正在生成讲解"}
+              </strong>
+              <p>
+                {pollState === "paused"
+                  ? "暂时无法读取结果。请重新读取当前状态，不会重新生成讲解。"
+                  : pollState === "retrying"
+                    ? "状态读取中断，正在重试读取；不会重复调用模型。"
+                    : "本次请求已保存，正在自动核对结果。可从理解记录回到这次任务。"}
+              </p>
+            </div>
+          ) : busy ? (
+            <p role="status">
+              正在核对并保存本次操作，请保留本页；确认前不要重复提交。
+            </p>
           ) : null}
           {uncertain && (
             <p role="status">
@@ -591,6 +674,29 @@ function BoundUnderstanding({
             </p>
           )}
           {error && <p role="alert">{error}</p>}
+          {session && (
+            <a
+              href={
+                "/history?hmode=understanding&hsid=" +
+                encodeURIComponent(session.sessionId)
+              }
+              onClick={(event) => {
+                if (
+                  onViewRecord &&
+                  event.button === 0 &&
+                  !event.metaKey &&
+                  !event.ctrlKey &&
+                  !event.shiftKey &&
+                  !event.altKey
+                ) {
+                  event.preventDefault();
+                  onViewRecord(session.sessionId);
+                }
+              }}
+            >
+              查看这次理解记录
+            </a>
+          )}
           <div className="understanding-actions">
             <Button
               variant="outline"
@@ -601,18 +707,25 @@ function BoundUnderstanding({
                 ? "核对／重试同一操作"
                 : "重新读取当前状态"}
             </Button>
-            {session && !locked && !scope.queue.hasPending && (
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  scope.remember(null);
-                  setSession(null);
-                  setDraft({ ...freshDraft(), open: true, newQuestion: true });
-                }}
-              >
-                提出新的资料问题
-              </Button>
-            )}
+            {session &&
+              !initialSessionId &&
+              !locked &&
+              !scope.queue.hasPending && (
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    scope.remember(null);
+                    setSession(null);
+                    setDraft({
+                      ...freshDraft(),
+                      open: true,
+                      newQuestion: true,
+                    });
+                  }}
+                >
+                  提出新的资料问题
+                </Button>
+              )}
           </div>
         </div>
       )}

@@ -62,6 +62,7 @@ import { AccountStatusView } from "./account/status-view";
 import { AccountManagement } from "./account/management-view";
 import { GradingReportPage } from "./learning/GradingReportPage";
 import { PrivateLearningPanel } from "./learning/PrivateLearningPanel";
+import { UnderstandingRecords } from "./learning/UnderstandingRecords";
 import { SiteMaintenance } from "./account/site-maintenance";
 import { Stage2Workspace, type MaterialChange } from "./stage2-workspace";
 import { ProcessingQueue } from "./intake/ProcessingQueue";
@@ -803,6 +804,20 @@ export default function Workbench() {
       hquestion: "",
       hfull: false,
       htpage: 1,
+    });
+  }
+  function openUnderstandingRecord(sessionId = "") {
+    navigate({
+      view: "history",
+      hmode: "understanding",
+      hsid: sessionId,
+      hroute: "",
+      hcourse: "",
+      hstatus: "",
+      hq: "",
+      hfrom: "",
+      hto: "",
+      hpage: 1,
     });
   }
   function returnToHistoryList() {
@@ -2557,6 +2572,7 @@ export default function Workbench() {
                         practiceMaterialVersionId={location.mid || undefined}
                         onPractice={openNativePractice}
                         onMaterial={openNativeMaterial}
+                        onUnderstandingRecord={openUnderstandingRecord}
                         onMastery={(mid, course) =>
                           navigate({
                             view: "monitor",
@@ -2604,37 +2620,67 @@ export default function Workbench() {
                   isAccountPreview &&
                   stage2 &&
                   accountSession?.csrfToken && (
-                    <PrivateLearningPanel
-                      principal={stage2.principal}
-                      csrfToken={accountSession.csrfToken}
-                      mode={stage2.mode}
-                      presentation="history"
-                      onContinue={openNativePractice}
-                      onViewReport={openGradingReport}
-                      onFollowup={openNativeFollowup}
-                      onProtectionChange={onHistoryProtection}
-                    />
+                    <div>
+                      <div
+                        className="understanding-actions"
+                        aria-label="学习记录类型"
+                      >
+                        <Button variant="outline" onClick={() => openHistory()}>
+                          回忆与追问记录
+                        </Button>
+                        <Button
+                          variant="outline"
+                          onClick={() => openUnderstandingRecord()}
+                        >
+                          理解记录
+                        </Button>
+                      </div>
+                      {location.hmode === "understanding" ? (
+                        <UnderstandingRecords
+                          principal={stage2.principal}
+                          csrfToken={accountSession.csrfToken}
+                          mode={stage2.mode}
+                          sessionId={location.hsid}
+                          onSelect={openUnderstandingRecord}
+                          onMaterial={openNativeMaterial}
+                          onProtectionChange={onHistoryProtection}
+                        />
+                      ) : (
+                        <PrivateLearningPanel
+                          principal={stage2.principal}
+                          csrfToken={accountSession.csrfToken}
+                          mode={stage2.mode}
+                          presentation="history"
+                          onContinue={openNativePractice}
+                          onViewReport={openGradingReport}
+                          onFollowup={openNativeFollowup}
+                          onProtectionChange={onHistoryProtection}
+                        />
+                      )}
+                    </div>
                   )}
-                {view === "history" && isAccountPreview && (
-                  <details
-                    open={showLegacyHistory}
-                    onToggle={(event) =>
-                      setShowLegacyHistory(event.currentTarget.open)
-                    }
-                  >
-                    <summary>旧版练习记录（只读）</summary>
-                    {showLegacyHistory && (
-                      <HistoryView
-                        data={data}
-                        location={location}
-                        navigate={navigate}
-                        onPractice={() => navigate({ view: "practice" })}
-                        learningOpen={learningOpen}
-                        onCourseBack={backToHistory}
-                      />
-                    )}
-                  </details>
-                )}
+                {view === "history" &&
+                  isAccountPreview &&
+                  location.hmode !== "understanding" && (
+                    <details
+                      open={showLegacyHistory}
+                      onToggle={(event) =>
+                        setShowLegacyHistory(event.currentTarget.open)
+                      }
+                    >
+                      <summary>旧版练习记录（只读）</summary>
+                      {showLegacyHistory && (
+                        <HistoryView
+                          data={data}
+                          location={location}
+                          navigate={navigate}
+                          onPractice={() => navigate({ view: "practice" })}
+                          learningOpen={learningOpen}
+                          onCourseBack={backToHistory}
+                        />
+                      )}
+                    </details>
+                  )}
                 {view === "history" && !isAccountPreview && (
                   <HistoryView
                     data={data}

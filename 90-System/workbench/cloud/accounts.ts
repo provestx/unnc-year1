@@ -1268,6 +1268,7 @@ export async function userRequest(
   request: Request,
   env: AccountEnv,
   identity: Identity,
+  projectedData?: Data,
 ): Promise<Response | null> {
   const url = new URL(request.url),
     path = url.pathname;
@@ -1276,13 +1277,18 @@ export async function userRequest(
     return accountJson({ error: "此账号预览暂未开放写入、批改或同步" }, 403);
   if (path === "/api/local/tasks/detail" && request.method === "GET") {
     try {
-      const row = await env.DB.prepare(
-        "SELECT payload FROM user_workbench_snapshots WHERE user_id=?",
-      )
-        .bind(identity.id)
-        .first<{ payload: string }>();
-      if (!row) throw new Error("missing");
-      const own = JSON.parse(row.payload) as Data;
+      // Native task lists and details must use the same revalidated, owner-
+      // scoped projection. Snapshot-only accounts retain their existing path.
+      let own = projectedData;
+      if (!own) {
+        const row = await env.DB.prepare(
+          "SELECT payload FROM user_workbench_snapshots WHERE user_id=?",
+        )
+          .bind(identity.id)
+          .first<{ payload: string }>();
+        if (!row) throw new Error("missing");
+        own = JSON.parse(row.payload) as Data;
+      }
       if (!Array.isArray(own.tasks)) throw new Error("invalid");
       const task = findOwnTask(own.tasks, url.searchParams.get("id") || "");
       if (!task) return accountJson({ error: "任务不存在或不属于此账号" }, 404);

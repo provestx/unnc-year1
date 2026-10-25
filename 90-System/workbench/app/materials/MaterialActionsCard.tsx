@@ -26,6 +26,7 @@ export function MaterialActionsCard({
   onPractice,
   onFollowup,
   onMastery,
+  onUnderstandingRecord,
   onChanged,
   onMaterialChange,
   onProtectionChange,
@@ -47,6 +48,7 @@ export function MaterialActionsCard({
   ) => void;
   onFollowup?: (basis: FollowupBasis) => void;
   onMastery?: (materialVersionId: string, courseId?: string) => void;
+  onUnderstandingRecord?: (sessionId?: string) => void;
   onChanged: () => void;
   onMaterialChange: (change: {
     materialVersionId: string;
@@ -384,6 +386,7 @@ export function MaterialActionsCard({
             materialVersionId={material.materialVersionId}
             originalId={material.originalId ?? undefined}
             mode={mode}
+            onViewRecord={onUnderstandingRecord}
             onProtectionChange={protectUnderstanding}
           />
         </div>

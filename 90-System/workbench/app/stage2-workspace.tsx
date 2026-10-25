@@ -78,6 +78,7 @@ type WorkspaceProps = {
   onQueued?: (intakeId: string) => void;
   onMaterial?: (materialVersionId: string, courseId?: string) => void;
   onMastery?: (materialVersionId: string, courseId?: string) => void;
+  onUnderstandingRecord?: (sessionId?: string) => void;
   materialChange?: MaterialChange;
   principal: TrustedPrincipal;
   csrfToken: string;
@@ -141,6 +142,7 @@ function WorkspaceSession({
   onQueued,
   onMaterial,
   onMastery,
+  onUnderstandingRecord,
   materialChange,
   principal,
   csrfToken,
@@ -1216,6 +1218,7 @@ function WorkspaceSession({
             onPractice={onPractice}
             onFollowup={onFollowup}
             onMastery={onMastery}
+            onUnderstandingRecord={onUnderstandingRecord}
             onChanged={onChanged}
             getWithdrawWarning={getWithdrawWarning}
             onBeforeWithdraw={async () => true}
@@ -1294,6 +1297,7 @@ function WorkspaceSession({
               materialVersionId={previewVersion}
               originalId={currentOriginal?.originalId}
               mode={learningMode}
+              onViewRecord={onUnderstandingRecord}
               onProtectionChange={protectUnderstanding}
             />
           </div>

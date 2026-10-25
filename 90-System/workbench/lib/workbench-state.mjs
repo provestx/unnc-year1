@@ -207,7 +207,7 @@ export function readLocation(search, pathname = "") {
   if (/^(Week\d{2}|未标注)$/.test(p.get("hweek") || ""))
     state.hweek = p.get("hweek");
   if (p.get("hmode") === "mastery") state.hmode = "recall";
-  if (["recall", "drill", "legacy"].includes(p.get("hmode")))
+  if (["recall", "drill", "legacy", "understanding"].includes(p.get("hmode")))
     state.hmode = p.get("hmode");
   if (p.get("htab") === "questions") state.htab = "questions";
   for (const key of ["hfrom", "hto"])

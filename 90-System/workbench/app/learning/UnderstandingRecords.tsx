@@ -1,0 +1,200 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { MaterialUnderstanding } from "../materials/MaterialUnderstanding";
+import {
+  canUsePrivateLearning,
+  createLearningClient,
+  type LearningHistory,
+} from "../../lib/learning/client";
+import type { LearningSession } from "../../lib/learning/domain";
+import { learningHistoryStatusLabels } from "../../lib/learning/history-status";
+import { uuid, type TrustedPrincipal } from "../../lib/stage2-contracts";
+import "./understanding-records.css";
+
+type Props = {
+  principal: TrustedPrincipal;
+  csrfToken: string;
+  mode: "disabled" | "synthetic" | "approved_live";
+  sessionId: string;
+  onSelect: (sessionId: string) => void;
+  onMaterial: (materialVersionId: string) => void;
+  onProtectionChange: (value: boolean, content?: string) => void;
+};
+
+export function UnderstandingRecords(props: Props) {
+  if (
+    props.principal.kind !== "account" ||
+    !canUsePrivateLearning(props.principal)
+  )
+    return null;
+  return (
+    <OwnedRecords
+      key={props.principal.accountId + ":" + props.csrfToken}
+      {...props}
+      accountId={props.principal.accountId}
+    />
+  );
+}
+
+function OwnedRecords({
+  accountId,
+  csrfToken,
+  mode,
+  sessionId,
+  onSelect,
+  onMaterial,
+  onProtectionChange,
+  principal,
+}: Props & { accountId: string }) {
+  const [history, setHistory] = useState<LearningHistory>([]);
+  const [record, setRecord] = useState<LearningSession | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    const client = createLearningClient({
+      accountId,
+      csrfToken,
+      signal: controller.signal,
+    });
+    let active = true;
+    void (async () => {
+      setLoading(true);
+      setError("");
+      try {
+        if (sessionId) {
+          uuid.parse(sessionId);
+          const saved = await client.session(sessionId);
+          if (saved.mode !== "understanding")
+            throw Error("Not an understanding record");
+          if (active) setRecord(saved);
+        } else {
+          const entries = await client.history(true);
+          if (active)
+            setHistory(
+              entries.filter((entry) => entry.mode === "understanding"),
+            );
+        }
+      } catch {
+        if (active)
+          setError("理解记录读取未完成。请重试读取，不会重新生成讲解。");
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [accountId, csrfToken, sessionId, retry]);
+  useEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+  }, [sessionId]);
+  const selected = record?.sessionId === sessionId ? record : null;
+  return (
+    <section
+      className="understanding-records"
+      aria-label="我的理解记录"
+      aria-busy={loading}
+    >
+      <h2 ref={heading} tabIndex={-1}>
+        理解记录
+      </h2>
+      <p>讲解和辅助检查单独保存，不计入无提示独立检测通过。</p>
+      {sessionId ? (
+        <button type="button" onClick={() => onSelect("")}>
+          返回理解记录
+        </button>
+      ) : (
+        <p>按最近更新排序，显示最近 50 条。选择一条回到原问题和已保存结果。</p>
+      )}
+      {loading && <p role="status">正在读取理解记录…</p>}
+      {error && <p role="alert">{error}</p>}
+      {(!sessionId || !selected) && (
+        <button
+          type="button"
+          disabled={loading}
+          onClick={() => setRetry((value) => value + 1)}
+        >
+          {error ? "重试读取理解记录" : "刷新理解记录"}
+        </button>
+      )}
+      {!sessionId && !loading && !error && history.length === 0 && (
+        <p>还没有理解记录。可从课程资料的“帮我理解”提出问题。</p>
+      )}
+      {!sessionId && (
+        <ul>
+          {history.map((entry) => (
+            <li key={entry.sessionId}>
+              <strong>
+                {entry.summary?.materialTitle ?? "资料名称暂不可用"}
+              </strong>
+              <p>
+                {entry.summary?.understandingQuestion ??
+                  "理解问题（提问摘要暂不可用）"}
+              </p>
+              <p>
+                <time dateTime={entry.updatedAt}>
+                  {new Date(entry.updatedAt).toLocaleString("zh-CN", {
+                    timeZone: "Asia/Shanghai",
+                  })}
+                  （北京时间）
+                </time>{" "}
+                ·{" "}
+                {entry.summary?.status
+                  ? learningHistoryStatusLabels[entry.summary.status]
+                  : "状态待核对"}
+                {entry.state === "archived" ? " · 已归档" : ""}
+              </p>
+              <a
+                href={
+                  "/history?hmode=understanding&hsid=" +
+                  encodeURIComponent(entry.sessionId)
+                }
+                onClick={(event) => {
+                  if (
+                    event.button === 0 &&
+                    !event.metaKey &&
+                    !event.ctrlKey &&
+                    !event.shiftKey &&
+                    !event.altKey
+                  ) {
+                    event.preventDefault();
+                    onSelect(entry.sessionId);
+                  }
+                }}
+              >
+                查看这次理解
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+      {sessionId && selected && (
+        <>
+          <button
+            type="button"
+            onClick={() =>
+              onMaterial(selected.source.selection.materialVersionId)
+            }
+          >
+            回到这份课程资料
+          </button>
+          <MaterialUnderstanding
+            principal={principal}
+            csrfToken={csrfToken}
+            materialVersionId={selected.source.selection.materialVersionId}
+            initialOpen
+            initialSessionId={selected.sessionId}
+            onViewRecord={(id) => onSelect(id ?? "")}
+            mode={mode}
+            onProtectionChange={onProtectionChange}
+          />
+        </>
+      )}
+    </section>
+  );
+}

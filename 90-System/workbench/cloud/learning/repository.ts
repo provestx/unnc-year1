@@ -443,6 +443,9 @@ export class D1LearningRepository implements LearningRepository {
           },
           source: session.source,
           status: learningHistoryStatus(session),
+          ...(session.mode === "understanding" && session.understanding
+            ? { understandingQuestion: session.understanding.question }
+            : {}),
           answeredQuestions: session.source.questions.filter((question) =>
             latest.get(question.questionId)?.text.trim(),
           ).length,

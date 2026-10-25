@@ -21,6 +21,19 @@ test("mastery resume links retain only a valid session ID, never answer text", (
   assert.equal(readLocation("?psid=invalid", "/practice/recall").psid, "");
 });
 
+test("understanding record links keep the exact session without private question text", () => {
+  const id = "44444444-4444-4444-8444-444444444444";
+  const state = readLocation(
+    `?hmode=understanding&hsid=${id}&question=private&answer=private`,
+    "/history",
+  );
+  assert.equal(state.view, "history");
+  assert.equal(state.hmode, "understanding");
+  assert.equal(state.hsid, id);
+  assert.equal(locationHref(state), `/history?hmode=understanding&hsid=${id}`);
+  assert.deepEqual(readLocation(locationSearch(state)), state);
+});
+
 test("processing queue deep link restores its own route without private upload data", () => {
   const state = readLocation(
     "?view=processing&answer=private&filename=private&course=CALC",
