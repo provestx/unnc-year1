@@ -333,30 +333,34 @@ export function GradingReportPage({
     report?.jobState &&
     ["queued", "running", "validated"].includes(report.jobState);
   const overview = report && reportOverview(report, operationId);
-  const followup =
-    report &&
-    overview &&
-    state === "ready" &&
-    report.mode !== "drill" &&
-    report.mode !== "understanding" &&
-    report.state === "active" &&
-    !report.readOnly &&
-    !processing &&
-    (!operationId || report.jobOperationId === operationId)
-      ? overview.rows.find(
-          ({ question, answer }) =>
-            answer?.grade &&
-            answer.grade.verdict !== "correct" &&
-            usableGuidedPrompt(answer.grade.nextPrompt, question.prompt) &&
-            followupRead?.revision === report.revision &&
-            followupRead.state === "ready" &&
-            followupRead.candidates.some(
-              (candidate) =>
-                candidate.basis.sessionId === report.sessionId &&
-                candidate.basis.answerId === answer.answerId,
-            ),
-        )
-      : undefined;
+  const canStartFollowup = (
+    question: { prompt: string },
+    answer: Answer | undefined,
+  ) =>
+    Boolean(
+      onFollowup &&
+      report &&
+      state === "ready" &&
+      report.mode !== "drill" &&
+      report.mode !== "understanding" &&
+      report.state === "active" &&
+      !report.readOnly &&
+      !processing &&
+      (!operationId || report.jobOperationId === operationId) &&
+      answer?.grade &&
+      answer.grade.verdict !== "correct" &&
+      usableGuidedPrompt(answer.grade.nextPrompt, question.prompt) &&
+      followupRead?.revision === report.revision &&
+      followupRead.state === "ready" &&
+      followupRead.candidates.some(
+        (candidate) =>
+          candidate.basis.sessionId === report.sessionId &&
+          candidate.basis.answerId === answer.answerId,
+      ),
+    );
+  const followup = overview?.rows.find(({ question, answer }) =>
+    canStartFollowup(question, answer),
+  );
   return (
     <section
       className="grading-report-page"
@@ -625,17 +629,8 @@ export function GradingReportPage({
                     )}
                     <GradingAnswerFeedback answer={answer} />
                     {onFollowup &&
-                      report.mode !== "drill" &&
-                      report.mode !== "understanding" &&
-                      report.state === "active" &&
-                      !report.readOnly &&
-                      !processing &&
-                      answer?.grade &&
-                      answer.grade.verdict !== "correct" &&
-                      usableGuidedPrompt(
-                        answer.grade.nextPrompt,
-                        question.prompt,
-                      ) && (
+                      answer &&
+                      canStartFollowup(question, answer) && (
                         <button
                           className="report-action-primary report-question-followup"
                           type="button"
