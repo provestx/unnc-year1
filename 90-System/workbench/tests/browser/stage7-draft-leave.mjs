@@ -401,27 +401,86 @@ async function subject(t) {
       }));
       assert.deepEqual(storage.session, []);
       assert.deepEqual(storage.databases, []);
-      assert.ok(storage.local.length <= 3);
+      assert.ok(
+        storage.local.length <= 5,
+        JSON.stringify(storage.local.map(([key]) => key)),
+      );
       for (const [key, raw] of storage.local) {
         const entry = JSON.parse(raw);
+        assert.deepEqual(Object.keys(entry).sort(), [
+          "accountId",
+          "key",
+          "savedAt",
+          "scope",
+          "value",
+        ]);
         assert.equal(entry.accountId, ALICE);
         assert.equal(key, `unnc:device-result:v2:${ALICE}:${entry.key}`);
         assert.equal(entry.scope, control.principal.grantRevision);
         assert.equal(typeof entry.savedAt, "number");
         assert.ok(
-          ["courses:catalog", "materials:library", "materials:loaded"].includes(
-            entry.key,
-          ),
+          [
+            "courses:catalog",
+            "materials:library",
+            "materials:loaded",
+            "queue:pending",
+            "queue:review",
+          ].includes(entry.key),
         );
         assert.doesNotMatch(
           raw,
           /"(?:answer|operationId|csrfToken|password|token|accessToken|refreshToken|authorization|cookie)"\s*:/i,
         );
+        assert.doesNotMatch(
+          raw,
+          /SYNTHETIC_(?:UNSAVED_LIBRARY_RECOVERY|DRAFT_A|DRAFT_B_CHANGED|TASK_SELECTION_RETAINED)/,
+        );
         if (entry.key === "courses:catalog")
           assert.deepEqual(entry.value, [COURSE]);
         else if (entry.key === "materials:loaded")
           assert.equal(typeof entry.value, "boolean");
-        else {
+        else if (["queue:pending", "queue:review"].includes(entry.key)) {
+          assert.deepEqual(Object.keys(entry.value).sort(), [
+            "contractVersion",
+            "items",
+            "nextCursor",
+          ]);
+          assert.equal(entry.value.contractVersion, "unnc-stage2-v1");
+          assert.ok(
+            Array.isArray(entry.value.items) && entry.value.items.length <= 50,
+          );
+          assert.ok(
+            entry.value.nextCursor === null ||
+              typeof entry.value.nextCursor === "string",
+          );
+          for (const item of entry.value.items) {
+            assert.deepEqual(Object.keys(item).sort(), [
+              "attempt",
+              "capacity",
+              "course",
+              "failureCode",
+              "filename",
+              "hasDraft",
+              "hasMaterial",
+              "intakeId",
+              "modelState",
+              "retentionUntil",
+              "revision",
+              "state",
+              "updatedAt",
+              "uploadedAt",
+            ]);
+            assert.deepEqual(Object.keys(item.capacity).sort(), [
+              "executing",
+              "pending",
+            ]);
+            if (item.course !== null)
+              assert.deepEqual(Object.keys(item.course).sort(), [
+                "courseId",
+                "name",
+              ]);
+          }
+        } else {
           assert.ok(Array.isArray(entry.value));
           for (const item of entry.value) {
             assert.ok(

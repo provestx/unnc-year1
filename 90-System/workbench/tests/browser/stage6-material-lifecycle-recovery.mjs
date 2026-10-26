@@ -626,7 +626,7 @@ async function reconcileRead(view, materialVersionId) {
     const denied = await deniedResponse.json();
     assert.equal(denied.contractVersion, "unnc-stage2-v1");
     assert.deepEqual(Object.keys(denied).sort(), ["contractVersion", "error"]);
-    assert.equal(denied.error.code, "UPLOAD_REQUIRED");
+    assert.equal(denied.error.code, "SOURCE_UNAVAILABLE");
     console.log(
       "STAGE6_QUESTION_AVAILABILITY " +
         JSON.stringify({
@@ -670,7 +670,7 @@ async function reconcileRead(view, materialVersionId) {
           "contractVersion",
           "error",
         ]);
-        assert.equal(denied.error.code, "UPLOAD_REQUIRED");
+        assert.equal(denied.error.code, "SOURCE_UNAVAILABLE");
         console.log(
           "STAGE6_QUESTION_AVAILABILITY " +
             JSON.stringify({

@@ -12,6 +12,7 @@ import { testWorker } from "./fixture.mjs";
 import { startStage2Preview } from "../../scripts/stage2-preview.mjs";
 import { ALICE, OWNER } from "../fixtures/stage2-runtime-fixture.mjs";
 import { textPdf } from "../fixtures/stage2-dataset.mjs";
+import { legacyIntakePageSchema } from "../../lib/stage2-contracts.ts";
 
 const app = path.resolve(import.meta.dirname, "../..");
 const fileSelector = ".intake-panel input[type=file]";
@@ -447,13 +448,24 @@ async function subject(t, actor = ALICE) {
       const effectivePrincipal = control.patch
         ? control.patch(control.principal)
         : control.principal;
+      if (control.expectedIntake)
+        console.log(
+          "STAGE6_CACHE_METADATA_KEYS " +
+            JSON.stringify({
+              accountId: actor,
+              keys: storage.local.map(([, raw]) => JSON.parse(raw).key),
+            }),
+        );
       for (const [key, raw] of storage.local) {
         const entry = JSON.parse(raw);
         assert.equal(entry.accountId, actor);
         assert.ok(
           ["materials:loaded", "materials:library", "courses:catalog"].includes(
             entry.key,
-          ),
+          ) ||
+            (control.expectedIntake &&
+              ["queue:pending", "queue:review"].includes(entry.key)),
+          "Unexpected persistent cache key: " + entry.key,
         );
         assert.equal(key, `unnc:device-result:v2:${actor}:${entry.key}`);
         assert.equal(typeof entry.savedAt, "number");
@@ -462,6 +474,30 @@ async function subject(t, actor = ALICE) {
           raw,
           /"(?:answer|operationId|csrfToken|password|token)"\s*:/,
         );
+        assert.ok(
+          !raw.includes("SYNTHETIC_UNSAVED_SCOPE_TEXTAREA_ONLY"),
+          "the actual unsaved draft must remain in memory",
+        );
+        if (
+          ["queue:pending", "queue:review"].includes(entry.key) &&
+          entry.value !== null
+        ) {
+          const metadata = legacyIntakePageSchema.parse(entry.value);
+          assert.equal(metadata.nextCursor, null);
+          assert.ok(metadata.items.length <= 1);
+          for (const item of metadata.items) {
+            assert.equal(item.intakeId, control.expectedIntake.intakeId);
+            assert.equal(item.filename, control.expectedIntake.filename);
+            assert.equal(item.state, "awaiting_confirmation");
+            assert.equal(item.modelState, "complete");
+            assert.equal(item.hasDraft, true);
+            assert.equal(item.hasMaterial, false);
+            assert.deepEqual(item.capacity, {
+              pending: false,
+              executing: false,
+            });
+          }
+        }
       }
     }
     await drainRoutes(context);
@@ -982,6 +1018,7 @@ test(
     assert.equal(draftState.value.state, "awaiting_confirmation");
     assert.equal(draftState.value.modelJob.operationId, modelOperationId);
     assert.equal(draftState.value.modelJob.state, "complete");
+    control.expectedIntake = { intakeId: draftState.value.intakeId, filename };
     await page.getByText("待归档与较早上传的资料", { exact: true }).click();
     const review = page.getByRole("region", {
       name: "待核对资料",
