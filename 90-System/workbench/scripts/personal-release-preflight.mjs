@@ -16,6 +16,52 @@ export async function inspectPersonalReleasePrerequisites({ read } = {}) {
     throw Error("PERSONAL_PREFLIGHT_TRANSPORT_MISSING");
   const checks = {},
     blockers = [];
+  const metadata = {
+    productionCatalog: { state: "unavailable" },
+    productionJournal: { state: "unavailable" },
+    restoreCatalog: { state: "unavailable" },
+  };
+  const rows = async (id, sql, observation) => {
+    let result;
+    try {
+      result = await read(`/d1/database/${id}/query`, {
+        method: "POST",
+        body: JSON.stringify({ sql, params: [] }),
+        headers: { "Content-Type": "application/json" },
+      });
+    } catch (error) {
+      if (Number.isInteger(error?.httpStatus))
+        observation.httpStatus = error.httpStatus;
+      throw error;
+    }
+    if (
+      !Array.isArray(result) ||
+      result.length !== 1 ||
+      result[0].success !== true ||
+      !Array.isArray(result[0].results) ||
+      result[0].results.length > 500
+    ) {
+      observation.state = "invalid-response";
+      throw Error("PERSONAL_METADATA_INVALID");
+    }
+    return result[0].results;
+  };
+  const catalog = (values, withSql = false) =>
+    values.map((row) => {
+      if (
+        !row ||
+        !["table", "index", "trigger", "view"].includes(row.type) ||
+        typeof row.name !== "string" ||
+        row.name.length > 128 ||
+        (withSql && (typeof row.sql !== "string" || row.sql.length > 64000))
+      )
+        throw Error("PERSONAL_CATALOG_METADATA_INVALID");
+      return {
+        name: row.name,
+        type: row.type,
+        ...(withSql ? { sql: row.sql } : {}),
+      };
+    });
   const check = async (name, action) => {
     try {
       checks[name] = await action();
@@ -37,62 +83,60 @@ export async function inspectPersonalReleasePrerequisites({ read } = {}) {
   );
   if (checks.restoreDatabaseIdentity)
     await check("restoreTargetEmpty", async () => {
-      const result = await read(
-        `/d1/database/${target.restoreDatabaseId}/query`,
-        {
-          method: "POST",
-          body: JSON.stringify({ sql: restoreSchemaQuery, params: [] }),
-          headers: { "Content-Type": "application/json" },
-        },
+      const observed = metadata.restoreCatalog;
+      const objects = catalog(
+        await rows(target.restoreDatabaseId, restoreSchemaQuery, observed),
       );
-      return (
-        Array.isArray(result) &&
-        result.length === 1 &&
-        result[0].success === true &&
-        Array.isArray(result[0].results) &&
-        result[0].results.length === 0
-      );
+      Object.assign(observed, {
+        state: objects.length ? "nonempty" : "empty",
+        objects,
+      });
+      return objects.length === 0;
     });
   else {
     checks.restoreTargetEmpty = false;
     blockers.push("restoreTargetEmpty");
   }
-  const sourceRows = async (sql) => {
-    const result = await read(`/d1/database/${target.databaseId}/query`, {
-      method: "POST",
-      body: JSON.stringify({ sql, params: [] }),
-      headers: { "Content-Type": "application/json" },
-    });
-    if (
-      !Array.isArray(result) ||
-      result.length !== 1 ||
-      result[0].success !== true ||
-      !Array.isArray(result[0].results)
-    )
-      throw Error("PERSONAL_SOURCE_METADATA_INVALID");
-    return result[0].results;
-  };
   if (checks.productionDatabaseIdentity) {
-    await check(
-      "production0012Catalog",
-      async () =>
-        personalCatalogHash(await sourceRows(sourceSchemaQuery)) ===
-        personalSchemaProfiles().beforeCatalogHash,
-    );
+    await check("production0012Catalog", async () => {
+      const observed = metadata.productionCatalog;
+      const objects = catalog(
+        await rows(target.databaseId, sourceSchemaQuery, observed),
+        true,
+      );
+      const actualHash = personalCatalogHash(objects),
+        expectedHash = personalSchemaProfiles().beforeCatalogHash;
+      const matched = actualHash === expectedHash;
+      Object.assign(observed, {
+        state: matched ? "matched" : "mismatch",
+        expectedHash,
+        actualHash,
+        ...(matched ? {} : { objects }),
+      });
+      return matched;
+    });
     await check("production0012Journal", async () => {
-      const actual = await sourceRows(sourceJournalQuery);
+      const observed = metadata.productionJournal;
+      const actual = (
+        await rows(target.databaseId, sourceJournalQuery, observed)
+      ).map(({ migration_id, sql_hash }) => {
+        if (
+          !/^[0-9]{4}$/.test(migration_id) ||
+          !/^[a-f0-9]{64}$/.test(sql_hash)
+        )
+          throw Error("PERSONAL_JOURNAL_METADATA_INVALID");
+        return { migration_id, sql_hash };
+      });
       const expected = reviewedMigrationSteps().map(({ id, sha256 }) => ({
         migration_id: id,
         sql_hash: sha256,
       }));
-      return (
-        JSON.stringify(
-          actual.map(({ migration_id, sql_hash }) => ({
-            migration_id,
-            sql_hash,
-          })),
-        ) === JSON.stringify(expected)
-      );
+      const matched = JSON.stringify(actual) === JSON.stringify(expected);
+      Object.assign(observed, {
+        state: matched ? "matched" : "mismatch",
+        entries: actual,
+      });
+      return matched;
     });
   } else {
     for (const name of ["production0012Catalog", "production0012Journal"]) {
@@ -130,6 +174,8 @@ export async function inspectPersonalReleasePrerequisites({ read } = {}) {
     schemaVersion: "unnc-personal-release-preflight-v1",
     targets: target,
     checks: Object.freeze(checks),
+    // Only the three existing fixed SELECTs. Never settings values or row bodies.
+    metadata: Object.freeze(metadata),
     blockers: Object.freeze(blockers),
     observationsComplete: blockers.length === 0,
     // Metadata alone does not establish a working backup, migration or deployment.

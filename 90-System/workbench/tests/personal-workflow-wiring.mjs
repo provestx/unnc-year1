@@ -76,7 +76,10 @@ function observation({
         params: [],
       });
       return [
-        { success: true, results: dirty ? [{ name: "PRIVATE_NAME" }] : [] },
+        {
+          success: true,
+          results: dirty ? [{ name: "restore_fixture", type: "table" }] : [],
+        },
       ];
     }
     if (route.endsWith("/settings"))
@@ -176,7 +179,9 @@ function fixture(t, overrides = {}) {
         "release:0013-atomic-probe:123-1",
         "{}",
       ]);
-      throw Object.assign(Error("synthetic tail rejection"), { code: "UNNC_D1_EXPECTED_ATOMIC_TAIL" });
+      throw Object.assign(Error("synthetic tail rejection"), {
+        code: "UNNC_D1_EXPECTED_ATOMIC_TAIL",
+      });
     },
   };
   const options = {
@@ -305,14 +310,63 @@ test("dirty or unreachable restore target reports selected blockers without clea
     observation({ dirty: true }),
   );
   assert.deepEqual(dirty.blockers, ["restoreTargetEmpty"]);
-  assert.doesNotMatch(JSON.stringify(dirty), /PRIVATE_NAME/);
+  assert.deepEqual(dirty.metadata.restoreCatalog, {
+    state: "nonempty",
+    objects: [{ name: "restore_fixture", type: "table" }],
+  });
   const failed = await inspectPersonalReleasePrerequisites({
     read: async () => {
       throw Error("SECRET_VALUE");
     },
   });
   assert.equal(failed.observationsComplete, false);
+  assert.equal(failed.metadata.restoreCatalog.state, "unavailable");
   assert.doesNotMatch(JSON.stringify(failed), /SECRET_VALUE/);
+});
+test("diagnostic metadata distinguishes textual catalog mismatch from failed reads without adding queries or disclosing bindings", async () => {
+  const f = observation();
+  const result = await inspectPersonalReleasePrerequisites({
+    read: async (route, init) => {
+      if (
+        route === `/d1/database/${target.databaseId}/query` &&
+        JSON.parse(init.body).sql === sourceSchemaQuery
+      ) {
+        const rows = sourceCatalog.map((row) => ({
+          ...row,
+          privatePayload: "DO_NOT_EXPORT",
+        }));
+        rows[0].sql += " ";
+        return [{ success: true, results: rows }];
+      }
+      return f.read(route, init);
+    },
+  });
+  assert.equal(result.metadata.productionCatalog.state, "mismatch");
+  assert.notEqual(
+    result.metadata.productionCatalog.actualHash,
+    result.metadata.productionCatalog.expectedHash,
+  );
+  assert.equal(
+    result.metadata.productionCatalog.objects[0].sql,
+    sourceCatalog[0].sql + " ",
+  );
+  assert.deepEqual(result.metadata.productionJournal.entries, sourceJournal);
+  assert.doesNotMatch(
+    JSON.stringify(result),
+    /DO_NOT_EXPORT|SECRET_NAME|SECRET_VALUE/,
+  );
+  const unavailable = await inspectPersonalReleasePrerequisites({
+    read: async (route, init) => {
+      if (route === `/d1/database/${target.restoreDatabaseId}/query`)
+        throw Object.assign(Error("PRIVATE_BODY"), { httpStatus: 403 });
+      return f.read(route, init);
+    },
+  });
+  assert.deepEqual(unavailable.metadata.restoreCatalog, {
+    state: "unavailable",
+    httpStatus: 403,
+  });
+  assert.doesNotMatch(JSON.stringify(unavailable), /PRIVATE_BODY/);
 });
 test("wrong source catalog or predecessor journal blocks prepare before maintenance, lease, backup or restore writes", async (t) => {
   for (const mismatch of [{ wrongCatalog: true }, { wrongJournal: true }]) {
@@ -415,18 +469,34 @@ test("prepare compares an actual SQL export through the default local snapshot r
   );
 });
 test("restore batch must reject its fixed tail and retain the source snapshot; resolved or partially committed batches stop", async (t) => {
-  for (const variant of ["no-error", "fake-success", "partial-commit", "undelivered", "auth"]) {
+  for (const variant of [
+    "no-error",
+    "fake-success",
+    "partial-commit",
+    "undelivered",
+    "auth",
+  ]) {
     const f = fixture(t);
     if (variant === "no-error") f.restored.batch = async () => undefined;
     if (variant === "fake-success")
       f.restored.batch = async () => [{ success: true }, { success: false }];
-    if (variant === "undelivered") f.restored.batch = async () => { throw Object.assign(Error("not delivered"), { code: "UNNC_D1_JSON_OUTCOME_UNKNOWN" }); };
-    if (variant === "auth") f.restored.batch = async () => { throw Error("authentication failed"); };
+    if (variant === "undelivered")
+      f.restored.batch = async () => {
+        throw Object.assign(Error("not delivered"), {
+          code: "UNNC_D1_JSON_OUTCOME_UNKNOWN",
+        });
+      };
+    if (variant === "auth")
+      f.restored.batch = async () => {
+        throw Error("authentication failed");
+      };
     if (variant === "partial-commit") {
       let partial = false;
       f.restored.batch = async () => {
         partial = true;
-        throw Object.assign(Error("partial commit"), { code: "UNNC_D1_EXPECTED_ATOMIC_TAIL" });
+        throw Object.assign(Error("partial commit"), {
+          code: "UNNC_D1_EXPECTED_ATOMIC_TAIL",
+        });
       };
       const snapshot = f.options.snapshot;
       f.options.snapshot = (db) =>
@@ -452,12 +522,15 @@ test("actual local D1 batch rejects the probe tail and preserves the complete re
         ? { all: async () => ({ success: true, results: [] }) }
         : local.db.prepare(sql),
     async batch(statements) {
-      try { return await local.db.batch(statements); }
-      catch (error) {
+      try {
+        return await local.db.batch(statements);
+      } catch (error) {
         if (!/malformed JSON/i.test(error.message)) throw error;
         // Project the positive local SQL runtime error into the same safe tag
         // supplied by the production transport, without treating delivery errors as proof.
-        throw Object.assign(Error("expected local probe tail"), { code: "UNNC_D1_EXPECTED_ATOMIC_TAIL" });
+        throw Object.assign(Error("expected local probe tail"), {
+          code: "UNNC_D1_EXPECTED_ATOMIC_TAIL",
+        });
       }
     },
   };
