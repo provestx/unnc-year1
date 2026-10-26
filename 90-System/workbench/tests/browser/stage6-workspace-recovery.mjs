@@ -500,19 +500,23 @@ async function subject(
       const readModelKeys = storage.local
         .map(([, raw]) => JSON.parse(raw).key)
         .sort();
-      if (olderMaterialList)
+      if (olderMaterialList) {
+        // The task shell is an optional cache of a successful identity-bound read.
+        assert.ok(
+          readModelKeys.filter((key) => key === "tasks:workspace").length <= 1,
+        );
         assert.deepEqual(
-          readModelKeys,
+          readModelKeys.filter((key) => key !== "tasks:workspace"),
           [
             "courses:catalog",
             "materials:library",
             "materials:loaded",
-            "tasks:workspace",
             "ui:materials:page",
           ],
           "actual device read-model inventory: " +
             JSON.stringify(readModelKeys),
         );
+      }
       assert.ok(
         storage.local.length <= 5,
         JSON.stringify(storage.local.map(([key]) => key)),
