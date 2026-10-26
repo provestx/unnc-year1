@@ -52,8 +52,14 @@ export async function navigateRetainedPractice(page, name) {
     const history = page
       .locator(".page-heading")
       .getByRole("button", { name, exact: true });
-    if (!(await history.isVisible()))
+    if (!(await history.isVisible())) {
       await navigateRetainedPractice(page, "回忆练习");
+      if (
+        (await page.evaluate(() => history.state?.workbenchLocation?.view)) !==
+        "practice"
+      )
+        return;
+    }
     return click(history);
   }
   if (name === "回忆练习" || name === "精细追问") {
