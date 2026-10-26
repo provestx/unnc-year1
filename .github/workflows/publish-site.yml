@@ -16,6 +16,14 @@ on:
         description: "Exact checkout SHA (main for publish; approved audit branch for metadata preflight)"
         type: string
         required: true
+      preflight_scope:
+        description: "Read-only metadata scope; schema-diagnostic runs only the two unresolved schema SELECTs"
+        type: choice
+        options:
+          - environment-metadata
+          - schema-diagnostic
+        default: environment-metadata
+        required: false
       reopen_after_verification:
         description: "Close maintenance only after exact version and read-only smoke pass"
         type: boolean
@@ -60,6 +68,7 @@ jobs:
           EXPECTED_RELEASE_SHA: ${{ inputs.expected_sha }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           PERSONAL_PREFLIGHT_OUTPUT: ${{ runner.temp }}/personal-preflight.json
+          PERSONAL_PREFLIGHT_SCOPE: ${{ inputs.preflight_scope }}
         run: node scripts/personal-release-workflow.mjs preflight
       - name: Save selected non-secret observations
         uses: actions/upload-artifact@v4

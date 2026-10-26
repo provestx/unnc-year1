@@ -320,7 +320,7 @@ test("dirty or unreachable restore target reports selected blockers without clea
     },
   });
   assert.equal(failed.observationsComplete, false);
-  assert.equal(failed.metadata.restoreCatalog.state, "unavailable");
+  assert.equal(failed.metadata.restoreCatalog.state, "not-read");
   assert.doesNotMatch(JSON.stringify(failed), /SECRET_VALUE/);
 });
 test("diagnostic metadata distinguishes textual catalog mismatch from failed reads without adding queries or disclosing bindings", async () => {
@@ -367,6 +367,32 @@ test("diagnostic metadata distinguishes textual catalog mismatch from failed rea
     httpStatus: 403,
   });
   assert.doesNotMatch(JSON.stringify(unavailable), /PRIVATE_BODY/);
+});
+test("targeted schema diagnostic runs only the two unresolved SELECTs and never rechecks identity, journal or bindings", async () => {
+  const f = observation({ dirty: true, wrongCatalog: true });
+  const result = await runPersonalReleaseWorkflow({
+    mode: "preflight",
+    expectedSha: sha,
+    checkout: () => sha,
+    env: {
+      ...env,
+      GITHUB_REF: "refs/heads/audit/simplified-personal-release-20261026",
+      PERSONAL_PREFLIGHT_SCOPE: "schema-diagnostic",
+    },
+    read: f.read,
+  });
+  assert.equal(result.scope, "schema-diagnostic");
+  assert.equal(f.calls.length, 2);
+  assert.deepEqual(
+    f.calls.map((c) => JSON.parse(c.init.body).sql),
+    [restoreSchemaQuery, sourceSchemaQuery],
+  );
+  assert.deepEqual(Object.keys(result.checks).sort(), [
+    "production0012Catalog",
+    "restoreTargetEmpty",
+  ]);
+  assert.equal(result.metadata.productionJournal.state, "not-read");
+  assert.equal(result.readyToPublish, false);
 });
 test("wrong source catalog or predecessor journal blocks prepare before maintenance, lease, backup or restore writes", async (t) => {
   for (const mismatch of [{ wrongCatalog: true }, { wrongJournal: true }]) {

@@ -170,7 +170,10 @@ export async function runPersonalReleaseWorkflow({
   verifySource({ mode, expectedSha, env, checkout });
   if (mode === "preflight")
     return {
-      ...(await inspectPersonalReleasePrerequisites({ read })),
+      ...(await inspectPersonalReleasePrerequisites({
+        read,
+        diagnosticOnly: env.PERSONAL_PREFLIGHT_SCOPE === "schema-diagnostic",
+      })),
       sourceRevision: expectedSha,
       readyToPublish: false,
     };
@@ -417,7 +420,9 @@ if (
         JSON.stringify(result, null, 2) + "\n",
         { mode: 0o600 },
       );
-    console.log(JSON.stringify(result));
+    console.log(
+      JSON.stringify(result, null, mode === "preflight" ? 2 : undefined),
+    );
   } catch {
     console.error(JSON.stringify(personalWorkflowFailure()));
     process.exitCode = 1;
