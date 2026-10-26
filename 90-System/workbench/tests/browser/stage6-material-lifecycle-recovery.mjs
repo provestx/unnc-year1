@@ -1107,7 +1107,11 @@ test(
     const latest = await reconcileRead(view, material.materialVersionId);
     assert.equal(latest.revision, winner.material.revision);
     await restore(view.page).waitFor();
-    assert.equal(await restore(view.page).isEnabled(), true);
+    assert.equal(
+      await restore(view.page).isDisabled(),
+      true,
+      "known row stays visible while the current batch guard waits for the full trash list",
+    );
     await panel(view.page)
       .getByText("回收站完整列表尚未核对，请刷新重试。", { exact: true })
       .waitFor();
@@ -1117,6 +1121,38 @@ test(
       })
       .waitFor();
     assert.equal(writes(view).length, 1);
+    await noRejectedCommit(view, rejected);
+    // Remove only this test's deliberate transport failure. The existing user
+    // refresh must read the real owned list before another restore is allowed.
+    await view.context.unroute("**/api/local/v2/materials/trash");
+    const refreshedTrash = view.page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === "/api/local/v2/materials/trash" &&
+        response.request().method() === "GET",
+    );
+    await panel(view.page)
+      .getByRole("button", { name: "刷新本人回收站", exact: true })
+      .click();
+    const fullTrash = await refreshedTrash;
+    assert.equal(fullTrash.status(), 200);
+    assert.equal(await fullTrash.finished(), null);
+    const realTrash = await fullTrash.json();
+    assert.equal(realTrash.contractVersion, "unnc-stage2-v1");
+    assert.equal(realTrash.materials.length, 1);
+    assert.equal(
+      realTrash.materials[0].materialVersionId,
+      material.materialVersionId,
+    );
+    assert.equal(realTrash.materials[0].revision, winner.material.revision);
+    await panel(view.page)
+      .getByText("回收站完整列表尚未核对，请刷新重试。", { exact: true })
+      .waitFor({ state: "hidden" });
+    assert.equal(await restore(view.page).isEnabled(), true);
+    assert.equal(
+      writes(view).length,
+      1,
+      "a read-only refresh never retries the rejected mutation",
+    );
     await noRejectedCommit(view, rejected);
     await invariant(view);
   },

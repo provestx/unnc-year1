@@ -507,6 +507,20 @@ async function subject(
             "queue:pending",
             "queue:review",
           ].includes(entry.key),
+          "Unexpected device read model: " +
+            JSON.stringify({
+              key: entry.key,
+              valueType: Array.isArray(entry.value)
+                ? "array"
+                : typeof entry.value,
+              fields:
+                entry.value && typeof entry.value === "object"
+                  ? Object.entries(entry.value).map(([field, value]) => ({
+                      field,
+                      type: Array.isArray(value) ? "array" : typeof value,
+                    }))
+                  : [],
+            }),
         );
         assert.doesNotMatch(
           raw,
