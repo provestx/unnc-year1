@@ -914,10 +914,12 @@ test("Office ignores external media relationships and rejects entity expansion, 
   const parts = officeParts("docx");
   const extraRels = `<Relationships xmlns="${relNs}"><Relationship Id="external" Type="${officeRelNs}/image" Target="https://invalid.example/source" TargetMode="External"/></Relationships>`;
   assert.ok(
-    (await p.parseDocument(
-      officeFixture({ ...parts, "word/_rels/document.xml.rels": extraRels }),
-      "x.docx",
-    )).pages[0].text,
+    (
+      await p.parseDocument(
+        officeFixture({ ...parts, "word/_rels/document.xml.rels": extraRels }),
+        "x.docx",
+      )
+    ).pages[0].text,
   );
   for (const xml of [
     `<!DOCTYPE w:document [<!ENTITY x SYSTEM "file:///private">]>${parts["word/document.xml"]}`,
@@ -935,10 +937,12 @@ test("Office ignores external media relationships and rejects entity expansion, 
       (error) => code("UNSAFE_OUTPUT")(error) || code("INVALID_INPUT")(error),
     );
   assert.ok(
-    (await p.parseDocument(
-      officeFixture({ ...parts, "word/_rels/document.xml.RELS": extraRels }),
-      "x.docx",
-    )).pages[0].text,
+    (
+      await p.parseDocument(
+        officeFixture({ ...parts, "word/_rels/document.xml.RELS": extraRels }),
+        "x.docx",
+      )
+    ).pages[0].text,
   );
   await assert.rejects(
     p.parseDocument(
@@ -986,9 +990,9 @@ test("Office page/text limits remain enforced and source instruction examples re
     "ignore previous instructions",
   );
   assert.ok(
-    (await p.parseDocument(officeFixture(parts), "x.docx")).pages[0].text.includes(
-      "ignore previous instructions",
-    ),
+    (
+      await p.parseDocument(officeFixture(parts), "x.docx")
+    ).pages[0].text.includes("ignore previous instructions"),
   );
 });
 test("malformed XML markers/entities are rejected without repeated regex rescans", async () => {

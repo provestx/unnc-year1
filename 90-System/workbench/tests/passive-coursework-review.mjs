@@ -118,8 +118,9 @@ test("new XML data handling still fails closed on declarations, malformed CDATA,
     main.replace("<w:p>", '<w:p value="one>two" value="duplicate">'),
   ]) {
     const bytes = packOffice({ ...base, "word/document.xml": strToU8(xml) });
-    assert.throws(() => parser.inspectDocument(bytes, "bad.docx"), (e) =>
-      ["INVALID_INPUT", "UNSAFE_OUTPUT"].includes(e.code),
+    assert.throws(
+      () => parser.inspectDocument(bytes, "bad.docx"),
+      (e) => ["INVALID_INPUT", "UNSAFE_OUTPUT"].includes(e.code),
     );
     await assert.rejects(parser.parseDocument(bytes, "bad.docx"), (e) =>
       ["INVALID_INPUT", "UNSAFE_OUTPUT"].includes(e.code),
@@ -183,10 +184,7 @@ test("relaxed passive metadata retains active package, fields, path, malformed m
         packOffice({
           ...base,
           "word/document.xml": strToU8(
-            main.replace(
-              "</w:p>",
-              `<w:instrText>${field}</w:instrText></w:p>`,
-            ),
+            main.replace("</w:p>", `<w:instrText>${field}</w:instrText></w:p>`),
           ),
         }),
         "field.docx",

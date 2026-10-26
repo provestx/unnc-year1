@@ -973,7 +973,8 @@ function relationships(
     )
       continue;
     if (!target) throw bad();
-    if (/vba|macro|oleObject|activeX|attachedTemplate/i.test(type)) throw unsafe();
+    if (/vba|macro|oleObject|activeX|attachedTemplate/i.test(type))
+      throw unsafe();
     // External references are omitted from the internal resolution map. A
     // linked image/media resource is not needed for text extraction; no URL
     // scheme is resolved, fetched or converted to an executable action.
@@ -1020,13 +1021,9 @@ function officeContext(
     const bytes = parts.get(name);
     if (!bytes) throw bad();
     let nodeCount = 0;
-    const root = parseXml(
-      bytes,
-      budget,
-      (count) => {
-        nodeCount = count;
-      },
-    );
+    const root = parseXml(bytes, budget, (count) => {
+      nodeCount = count;
+    });
     const reusable =
       name === "[Content_Types].xml" ||
       (extracting &&
