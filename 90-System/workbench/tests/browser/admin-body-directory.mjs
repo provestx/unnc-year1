@@ -118,7 +118,7 @@ async function open(t, width = 1100) {
     outbound = [];
   const state = {
     target,
-    resources: [original, clean],
+    resources: [original, nextOriginal],
     nextCursor: null,
     status: 200,
     hold: null,

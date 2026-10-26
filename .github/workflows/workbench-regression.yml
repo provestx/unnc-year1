@@ -1,7 +1,7 @@
 name: Workbench regression
 
-# Full regression remains an explicit manual option; this batch uses the
-# separately named user-authorized targeted validation on integration pushes.
+# PR checks compare the target baseline with the explicit candidate head.
+# Full regression remains a branch-independent manual diagnostic option.
 on:
   push:
     branches: [main]
@@ -24,9 +24,9 @@ concurrency:
 
 jobs:
   feature_checks:
-    if: github.event_name == 'pull_request' && github.head_ref != 'codex/1.1-integration' && github.head_ref != 'codex/retirement-history-integration-20261021' && !(github.head_ref == 'codex/1.1-draft409-fix' && github.event.pull_request.number == 51)
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: 90-System/workbench
@@ -39,6 +39,8 @@ jobs:
       NPM_CONFIG_FETCH_TIMEOUT: "30000"
       SHARP_IGNORE_GLOBAL_LIBVIPS: "1"
       REGRESSION_EVIDENCE_DIR: outputs/related
+      RELATED_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      RELATED_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -58,18 +60,39 @@ jobs:
           echo "STUDY_ROOT=$RELATED_STUDY_ROOT" >> "$GITHUB_ENV"
       - name: Clean dependency installation
         run: timeout --signal=TERM --kill-after=15s 5m npm ci --workspaces=false --include=dev --include=optional --no-audit --no-fund
-      - name: Formatting
-        run: npm run format:check
       - name: TypeScript
         run: npm exec tsc -- --noEmit
-      - name: Related Node tests only; complete regression remains a separate manual option
+      - name: Plan affected Node and browser coverage from target baseline
+        id: selection
+        run: node scripts/related-regression.mjs --candidate-plan
+      - name: Lint
+        run: npm run lint
+      - name: Build exact candidate once when selected tests require it
+        if: steps.selection.outputs.requires-build == 'true'
+        # GitHub default variables cannot be replaced by a step env mapping.
+        # Set the build child environment after checkout/selection proved head.
+        run: GITHUB_SHA="$RELATED_HEAD_SHA" npm run build
+      - name: Related Node tests only; preserve actual command results
         shell: bash
-        env:
-          RELATED_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-          RELATED_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node scripts/related-regression.mjs --candidate-node | tee outputs/related/selection.log
+      - name: Install complete Chromium for affected browser checks
+        if: steps.selection.outputs.browser-required == 'true'
+        run: npm exec playwright -- install --with-deps chromium
+      - name: Select complete Chromium executable
+        if: steps.selection.outputs.browser-required == 'true'
         run: |
-          mkdir -p outputs/related
-          node scripts/related-regression.mjs | tee outputs/related/selection.log
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import {chromium} from 'playwright';
+          const executable=chromium.executablePath();
+          if(!fs.statSync(executable).isFile() || /headless[_-]shell/.test(executable)) throw Error('Complete Chromium executable is required');
+          fs.appendFileSync(process.env.GITHUB_ENV,`CHROMIUM_EXECUTABLE=${executable}\n`);
+          NODE
+      - name: Prepare synthetic retained fixture and run affected browser files
+        if: steps.selection.outputs.browser-required == 'true'
+        run: |
+          node scripts/prepare-retained-test-build.mjs
+          node scripts/related-regression.mjs --candidate-browser
       - name: Save focused selection and actual results
         if: always()
         uses: actions/upload-artifact@v4
@@ -79,110 +102,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  retirement_scope:
-    if: github.event_name == 'pull_request' && github.head_ref == 'codex/retirement-history-integration-20261021'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 3
-    outputs:
-      mode: ${{ steps.scope.outputs.mode }}
-    defaults:
-      run:
-        working-directory: 90-System/workbench
-    env:
-      REGRESSION_EVIDENCE_DIR: outputs/retirement
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - name: Classify the actual merge tree against reusable product evidence
-        id: scope
-        run: node scripts/related-regression.mjs --retirement-scope
-      - name: Save exact selection and reuse boundary
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: retirement-selection-${{ github.sha }}
-          path: 90-System/workbench/outputs/retirement/*
-          if-no-files-found: error
-          retention-days: 7
-
-  retirement_checks:
-    needs: retirement_scope
-    if: github.event_name == 'pull_request' && needs.retirement_scope.outputs.mode == 'targeted'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: 90-System/workbench
-    env:
-      CLOUDFLARE_DEPLOY: "1"
-      CLOUDFLARE_CF_FETCH_ENABLED: "false"
-      WRANGLER_SEND_METRICS: "false"
-      WRANGLER_WRITE_LOGS: "false"
-      NPM_CONFIG_FETCH_RETRIES: "0"
-      NPM_CONFIG_FETCH_TIMEOUT: "30000"
-      SHARP_IGNORE_GLOBAL_LIBVIPS: "1"
-      REGRESSION_EVIDENCE_DIR: outputs/retirement
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: 90-System/workbench/package-lock.json
-      - name: Recheck actual source before installation
-        run: node scripts/related-regression.mjs --retirement-scope
-      - name: Create isolated study root
-        env:
-          RETIREMENT_STUDY_ROOT: ${{ runner.temp }}/unnc-retirement-${{ github.run_id }}-${{ github.run_attempt }}
-        run: |
-          mkdir "$RETIREMENT_STUDY_ROOT"
-          echo "STUDY_ROOT=$RETIREMENT_STUDY_ROOT" >> "$GITHUB_ENV"
-      - name: Clean dependency installation
-        run: timeout --signal=TERM --kill-after=15s 8m npm ci --workspaces=false --include=dev --include=optional --no-audit --no-fund
-      - name: Record installed dependencies and actual checkout
-        run: >-
-          node --input-type=module -e 'import fs from "node:fs"; import {regressionProvenance} from "./scripts/node-regression.mjs"; fs.writeFileSync("outputs/retirement/installed.json",JSON.stringify(regressionProvenance(process.cwd(),process.env),null,2)+"\n");'
-      - name: Formatting, types and lint
-        run: |
-          npm run format:check
-          npm exec tsc -- --noEmit
-          npm run lint
-      - name: Selected Node checks with explicit evidence reuse
-        run: node scripts/related-regression.mjs --retirement-node
-      - name: Install Chromium once
-        run: npm exec playwright -- install --with-deps chromium
-      - name: Build Worker once for selected browser files
-        run: npm run build
-      - name: Record original build before fixture preparation
-        run: >-
-          node --input-type=module -e 'import fs from "node:fs"; import {regressionProvenance} from "./scripts/node-regression.mjs"; fs.writeFileSync("outputs/retirement/build.json",JSON.stringify(regressionProvenance(process.cwd(),process.env,true),null,2)+"\n");'
-      - name: Selected complete browser files with isolated synthetic databases
-        run: |
-          node scripts/prepare-retained-test-build.mjs
-          node scripts/related-regression.mjs --retirement-browser
-      - name: Save limited scope results and actual provenance
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: retirement-targeted-${{ github.sha }}-${{ github.run_attempt }}
-          path: |
-            90-System/workbench/outputs/retirement/*
-            90-System/workbench/outputs/account-preview/
-            /tmp/unnc-browser-failures/*
-          if-no-files-found: error
-          retention-days: 7
-
   node_regression:
-    needs: retirement_scope
-    if: always() && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/1.1-integration') || (github.event_name == 'pull_request' && github.head_ref == 'codex/retirement-history-integration-20261021' && needs.retirement_scope.outputs.mode == 'full'))
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -266,8 +187,7 @@ jobs:
           retention-days: 7
 
   browser_regression:
-    needs: retirement_scope
-    if: always() && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/1.1-integration') || (github.event_name == 'pull_request' && github.head_ref == 'codex/retirement-history-integration-20261021' && needs.retirement_scope.outputs.mode == 'full'))
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -377,7 +297,7 @@ jobs:
 
   regression:
     needs: [node_regression, browser_regression]
-    if: always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/1.1-integration'
+    if: always() && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:

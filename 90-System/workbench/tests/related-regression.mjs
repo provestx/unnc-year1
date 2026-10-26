@@ -5,13 +5,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import {
   selectRelatedRegression,
   runRelatedRegression,
-  selectRetirementRegression,
-  runRetirementRegression,
-  retirementFollowupEvidenceBase,
+  selectCandidateRegression,
+  resolveReleaseBaseline,
+  runCandidateRegression,
+  releaseBaseNodeFiles,
 } from "../scripts/related-regression.mjs";
 import { browserRegressionNames } from "../scripts/browser-regression.mjs";
 import { readBuildCommit } from "../build/version-plugin.mjs";
@@ -294,7 +295,10 @@ test("CI bash pipeline preserves selector failure through tee", (t) => {
     .split("      - name: Related Node tests only;")[1]
     .split("      - name:")[0];
   assert.match(step, /shell: bash/);
-  assert.match(step, /node scripts\/related-regression\.mjs \| tee/);
+  assert.match(
+    step,
+    /node scripts\/related-regression\.mjs --candidate-node \| tee/,
+  );
   const result = spawnSync(
     "bash",
     [
@@ -617,354 +621,171 @@ for (const buildFailure of [false, true]) {
   });
 }
 
-function retirementFixture(t) {
+function candidateFixture(t) {
   const f = fixture(t);
-  for (const file of [
-    "access-read-cancellation",
-    "phase15-production-deepseek-native",
-    "stage6-intake-atomic",
-    "phase15-production-deepseek",
-    "stage2-joint-runtime",
-    "release-smoke-maintenance",
-    "stage8-production-assembly",
-    "native-account-policy-1-1",
-    "ordinary-site-maintenance",
-    "learning-history-summaries",
-    "mastery-retirement",
-    "notion-retirement",
-  ])
-    f.write("tests/" + file + ".mjs", "// Synthetic selected suite.\n");
+  for (const file of releaseBaseNodeFiles)
+    f.write(file, "// synthetic contract suite\n");
   for (const name of browserRegressionNames)
-    f.write("tests/browser/" + name + ".mjs", "// Synthetic browser suite.\n");
-  const baseline = f.commit();
-  const select = () =>
-    selectRetirementRegression({
-      cwd: f.cwd,
-      baseline,
-      env: { GITHUB_SHA: f.git("rev-parse", "HEAD") },
-    });
-  return { ...f, baseline, select };
+    f.write(`tests/browser/${name}.mjs`, "// synthetic browser suite\n");
+  f.write("tests/fixtures/test-schema.mjs", "// schema fixture\n");
+  f.write("cloud/materials/course.ts", "export const value=1;\n");
+  f.write("cloud/learning/session.ts", "export const value=1;\n");
+  const base = f.commit();
+  return { ...f, base };
 }
-test("retirement maps the reviewed test delta to repaired cases, core guards and three complete browser files", (t) => {
-  const f = retirementFixture(t);
-  f.write("tests/access-read-cancellation.mjs", "// Reviewed gate repair.\n");
-  f.write("../../AGENTS.md", "Reduce CI time.\n");
-  f.write(
-    "../../.github/workflows/workbench-regression.yml",
-    "name: Synthetic execution scope\n",
-  );
+
+test("release selects the whole live-to-candidate cumulative delta across multiple merged features", (t) => {
+  const f = candidateFixture(t);
+  f.write("cloud/learning/session.ts", "export const value=2;\n");
   f.commit();
-  const plan = f.select();
-  assert.equal(plan.scope, "targeted");
-  assert.equal(plan.fullRegression, false);
-  assert.deepEqual(plan.unknownPaths, []);
-  assert.equal(plan.productEvidenceBase, f.baseline);
-  assert.equal(plan.nodeGroups.length, 6);
-  assert.equal(
-    new Set(plan.nodeGroups.flatMap((group) => group.files)).size,
-    15,
-  );
-  assert.deepEqual(
-    plan.nodeGroups.map((group) => group.minimumTests),
-    [30, 2, 3, 6, 5, 3],
-  );
-  assert.deepEqual(plan.nodeGroups[3].env, { STAGE6_INTAKE_D1: "true" });
-  assert.deepEqual(plan.browserFiles, [
-    "tests/browser/workbench.mjs",
-    "tests/browser/multiuser-accounts.mjs",
-    "tests/browser/tasks-and-archives.mjs",
+  f.write("cloud/materials/course.ts", "export const value=2;\n");
+  const head = f.commit();
+  const result = selectCandidateRegression({ cwd: f.cwd, base: f.base, head });
+  assert.equal(result.fullRegression, false);
+  assert.ok(result.browserFiles.includes("tests/browser/practice-refresh.mjs"));
+  assert.ok(result.browserFiles.includes("tests/browser/course-history.mjs"));
+  for (const file of releaseBaseNodeFiles)
+    assert.ok(result.nodeFiles.includes(file));
+  assert.deepEqual(result.changedPaths, [
+    "90-System/workbench/cloud/learning/session.ts",
+    "90-System/workbench/cloud/materials/course.ts",
   ]);
+  assert.equal(result.base, f.base);
+  assert.equal(result.head, head);
+});
+
+test("unknown baseline, missing commit, divergent live history and unknown files select wider coverage with reasons", (t) => {
+  const f = candidateFixture(t);
+  f.write("mystery.config", "unclassified change\n");
+  const head = f.commit();
+  for (const base of [null, "f".repeat(40), f.base]) {
+    const result = selectCandidateRegression({
+      cwd: f.cwd,
+      base,
+      head,
+      baselineReason: "live unavailable",
+    });
+    assert.equal(result.fullRegression, true);
+    assert.equal(result.browserFiles.length, browserRegressionNames.length);
+    assert.ok(result.nodeFiles.includes("tests/unrelated.mjs"));
+    assert.match(result.reason, /baseline|unclassified/);
+  }
+  f.git("checkout", "-q", "-b", "divergent", f.base);
+  f.write("lib/other.mjs", "export const marker=1;\n");
+  const unrelated = f.commit();
+  f.git("checkout", "-q", head);
+  const result = selectCandidateRegression({
+    cwd: f.cwd,
+    base: unrelated,
+    head,
+  });
+  assert.equal(result.fullRegression, true);
+  assert.match(result.reason, /baseline-or-selection-unreliable/);
   assert.throws(
-    () =>
-      selectRetirementRegression({
-        cwd: f.cwd,
-        baseline: f.baseline,
-        env: { GITHUB_SHA: "0".repeat(40) },
-      }),
-    /differs from actual checkout/,
-  );
-});
-function reviewedFooterSource(file) {
-  return execFileSync(
-    "git",
-    [
-      "show",
-      "e6b91edc4b624686df9a42a38342468e4f829731:90-System/workbench/" + file,
-    ],
-    {
-      cwd: fileURLToPath(new URL("../../..", import.meta.url)),
-      encoding: "utf8",
-    },
-  );
-}
-function footerFollowupFixture(t) {
-  const f = retirementFixture(t);
-  const repo = fileURLToPath(new URL("../../..", import.meta.url));
-  const files = ["app/page.tsx", "app/globals.css"];
-  for (const file of files) {
-    f.write(
-      file,
-      execFileSync(
-        "git",
-        [
-          "show",
-          retirementFollowupEvidenceBase + ":90-System/workbench/" + file,
-        ],
-        { cwd: repo, encoding: "utf8" },
-      ),
-    );
-  }
-  const followupBaseline = f.commit();
-  for (const file of files) {
-    // Use the historical reviewed candidate, independent of later page edits.
-    f.write(file, reviewedFooterSource(file));
-  }
-  f.write(
-    "tests/browser/tasks-and-archives.mjs",
-    "// Failure stays latched until explicit retry.\n",
-  );
-  f.commit();
-  const select = () =>
-    selectRetirementRegression({
-      cwd: f.cwd,
-      baseline: f.baseline,
-      followupBaseline,
-      env: { GITHUB_SHA: f.git("rev-parse", "HEAD") },
-    });
-  return { ...f, select };
-}
-test("exact reviewed footer deletion reruns workbench/archive UI and selectors while reusing prior Node/account results", (t) => {
-  const f = footerFollowupFixture(t);
-  const plan = f.select();
-  assert.equal(plan.scope, "targeted");
-  assert.equal(plan.fullRegression, false);
-  assert.equal(plan.reusedEvidenceRun, "39583019379");
-  assert.deepEqual(plan.unknownPaths, []);
-  assert.deepEqual(plan.browserFiles, [
-    "tests/browser/workbench.mjs",
-    "tests/browser/tasks-and-archives.mjs",
-  ]);
-  assert.equal(plan.nodeGroups.length, 1);
-  assert.deepEqual(plan.nodeGroups[0].files, [
-    "tests/audit-docs.mjs",
-    "tests/related-regression.mjs",
-    "tests/regression-selectors.mjs",
-  ]);
-  assert.equal(plan.followupChangedPaths.length, 3);
-});
-test("any extra edit in the same page or CSS file rejects the footer exception", (t) => {
-  const f = footerFollowupFixture(t);
-  for (const file of ["app/page.tsx", "app/globals.css"]) {
-    fs.appendFileSync(
-      path.join(f.cwd, file),
-      "\n/* unrelated product change */\n",
-    );
-    f.commit();
-    assert.equal(f.select().scope, "full", file);
-    assert.equal(f.select().nodeGroups.length, 0);
-    f.write(file, reviewedFooterSource(file));
-    f.commit();
-    assert.equal(f.select().scope, "targeted");
-  }
-});
-test("footer follow-up still rejects dependencies and hidden product renames", (t) => {
-  const f = footerFollowupFixture(t);
-  fs.mkdirSync(path.join(f.cwd, "docs"), { recursive: true });
-  f.git(
-    "mv",
-    "90-System/workbench/lib/concept.mjs",
-    "90-System/workbench/docs/ci-lessons.md",
-  );
-  f.commit();
-  assert.equal(f.select().scope, "full");
-  f.git(
-    "mv",
-    "90-System/workbench/docs/ci-lessons.md",
-    "90-System/workbench/lib/concept.mjs",
-  );
-  f.commit();
-  assert.equal(f.select().scope, "targeted");
-  f.write("package-lock.json", '{"changed":true}\n');
-  f.commit();
-  assert.equal(f.select().scope, "full");
-});
-test("unknown product, dependency, shared fixture and release workflow changes require the original full jobs", (t) => {
-  const f = retirementFixture(t);
-  for (const file of [
-    "cloud/access/identity.ts",
-    "cloud/learning/service.ts",
-    "package-lock.json",
-    "tests/fixtures/shared.mjs",
-    "tests/unmapped.mjs",
-    "../../.github/workflows/publish-site.yml",
-  ]) {
-    f.write(file, "// Unknown change, not reusable evidence.\n");
-    f.commit();
-    const plan = f.select();
-    assert.equal(plan.scope, "full", file);
-    assert.equal(plan.fullRegression, true);
-    assert.equal(plan.nodeGroups.length, 0);
-    assert.deepEqual(
-      plan.browserFiles,
-      browserRegressionNames.map((name) => "tests/browser/" + name + ".mjs"),
-    );
-    assert.ok(
-      plan.unknownPaths.some((name) =>
-        name.endsWith(file.replace(/^\.\.\/\.\.\//, "")),
-      ),
-      file,
-    );
-  }
-});
-test("different ancestry selects full; missing selected tests fail rather than vanish", (t) => {
-  const f = retirementFixture(t);
-  fs.unlinkSync(path.join(f.cwd, "tests/access-read-cancellation.mjs"));
-  f.commit();
-  assert.throws(f.select, /ENOENT|Missing selected/);
-  f.write("tests/access-read-cancellation.mjs", "// Restore fixture.\n");
-  f.git("checkout", "--orphan", "unrelated");
-  f.commit();
-  assert.equal(f.select().scope, "full");
-});
-function executionSelection(groups, browserFiles = []) {
-  return () => ({
-    scope: "targeted",
-    fullRegression: false,
-    nodeGroups: groups,
-    browserFiles,
-  });
-}
-test("focused execution counts actual TAP cases and refuses a zero-match success", async (t) => {
-  const f = fixture(t);
-  f.write(
-    "tests/sentinel.mjs",
-    'import {test} from "node:test";test("observed-case",()=>{});\n',
-  );
-  const options = {
-    kind: "node",
-    cwd: f.cwd,
-    env: { NODE_TEST_CONTEXT: "child-v8" },
-    select: executionSelection([
-      { files: ["tests/sentinel.mjs"], minimumTests: 1 },
-    ]),
-  };
-  assert.equal(await runRetirementRegression(options), 0);
-  options.select = executionSelection([
-    {
-      files: ["tests/sentinel.mjs"],
-      pattern: "does-not-match",
-      minimumTests: 1,
-    },
-  ]);
-  assert.equal(await runRetirementRegression(options), 1);
-});
-test("focused failures, interrupted children and incomplete counts stop before later groups", async (t) => {
-  const f = fixture(t);
-  f.write("tests/fails.mjs", "process.exit(23);\n");
-  f.write("tests/later.mjs", 'throw Error("LATER_GROUP_MUST_NOT_RUN");\n');
-  let calls = 0;
-  const select = executionSelection([
-    { files: ["tests/fails.mjs"], minimumTests: 1 },
-    { files: ["tests/later.mjs"], minimumTests: 1 },
-  ]);
-  const status = await runRetirementRegression({
-    kind: "node",
-    cwd: f.cwd,
-    env: {},
-    select,
-    spawn(...args) {
-      calls++;
-      return spawnSync(...args);
-    },
-  });
-  assert.equal(status, 1);
-  assert.equal(calls, 1);
-  assert.equal(
-    await runRetirementRegression({
-      kind: "node",
-      cwd: f.cwd,
-      env: {},
-      select,
-      spawn: () => ({ status: null, signal: "SIGTERM" }),
-    }),
-    1,
-  );
-  await assert.rejects(
-    runRetirementRegression({
-      kind: "node",
-      cwd: f.cwd,
-      env: {},
-      select: () => ({ scope: "full" }),
-    }),
-    /Full jobs required/,
-  );
-});
-test("focused browser execution requires observed checks and propagates a real failing file", async (t) => {
-  const f = fixture(t);
-  f.write(
-    "fake-playwright.mjs",
-    'export const chromium={executablePath:()=>"SYNTHETIC_NOT_EXECUTED"};\n',
-  );
-  f.write(
-    "tests/browser/pass.mjs",
-    'console.log("PASS observed-browser-case");\n',
-  );
-  f.write("tests/browser/fail.mjs", "process.exit(23);\n");
-  const env = {
-    PLAYWRIGHT_MODULE: pathToFileURL(path.join(f.cwd, "fake-playwright.mjs"))
-      .href,
-  };
-  const select = executionSelection([], ["tests/browser/pass.mjs"]);
-  assert.equal(
-    await runRetirementRegression({ kind: "browser", cwd: f.cwd, env, select }),
-    0,
-  );
-  assert.equal(
-    await runRetirementRegression({
-      kind: "browser",
-      cwd: f.cwd,
-      env,
-      select: executionSelection([], ["tests/browser/fail.mjs"]),
-    }),
-    23,
-  );
-  f.write("tests/browser/pass.mjs", "// No checks executed.\n");
-  assert.equal(
-    await runRetirementRegression({ kind: "browser", cwd: f.cwd, env, select }),
-    1,
-  );
-  await assert.rejects(
-    runRetirementRegression({
-      kind: "browser",
-      cwd: f.cwd,
-      env: { ...env, BROWSER_CHECK_MATCH: "hidden-filter" },
-      select,
-    }),
-    /Unexpected browser case filter/,
+    () => selectCandidateRegression({ cwd: f.cwd, base: f.base, head: f.base }),
+    /actual checkout/,
   );
 });
 
-test("renaming product source into an allowed document path still requires full regression", (t) => {
-  const f = retirementFixture(t);
-  f.write(
-    "cloud/access/synthetic-product.ts",
-    "// A product module cannot disappear through a rename.\n",
+test("docs, ordinary UI, schema and release infrastructure have explicit coverage independent of branch name", (t) => {
+  const f = candidateFixture(t);
+  for (const [file, expected] of [
+    ["docs/change.md", "documentation"],
+    ["app/practice/page.tsx", "practice"],
+    ["tests/fixtures/test-schema.mjs", "wide"],
+    ["cloud/accounts.ts", "wide"],
+    ["cloud/model-deepseek.ts", "wide"],
+    ["../../.github/workflows/check.yml", "wide"],
+  ]) {
+    const base = f.git("rev-parse", "HEAD");
+    f.write(file, "// change " + file + "\n");
+    const head = f.commit();
+    const result = selectCandidateRegression({
+      cwd: f.cwd,
+      base,
+      head,
+      kind: "pr",
+    });
+    if (expected === "documentation") {
+      assert.deepEqual(result.nodeFiles, ["tests/audit-docs.mjs"]);
+      assert.deepEqual(result.browserFiles, []);
+    } else if (expected === "practice") {
+      assert.ok(
+        result.browserFiles.includes("tests/browser/practice-refresh.mjs"),
+      );
+      assert.ok(
+        result.browserReasons["tests/browser/practice-refresh.mjs"].some(
+          (reason) => reason.includes(file),
+        ),
+      );
+    } else {
+      assert.equal(result.fullRegression, true);
+      assert.equal(result.browserFiles.length, browserRegressionNames.length);
+    }
+  }
+});
+
+test("live baseline requires agreeing public version body and headers, otherwise explains fallback", async () => {
+  const commit = "a".repeat(40);
+  const response = (body, headers = {}, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers });
+  const valid = { commit, version: "1.1" };
+  const headers = {
+    "X-Workbench-Commit": commit,
+    "X-Workbench-Version": "1.1",
+  };
+  assert.deepEqual(
+    await resolveReleaseBaseline({
+      fetcher: async () => response(valid, headers),
+    }),
+    { base: commit, reason: "verified-public-live-version" },
   );
-  const baseline = f.commit();
-  fs.mkdirSync(path.join(f.root, "90-System/Versions/AGENTS"), {
-    recursive: true,
+  for (const fetcher of [
+    async () => response(valid),
+    async () => response({ ...valid, commit: "bad" }, headers),
+    async () => response(valid, headers, 503),
+    async () => {
+      throw Error("network failure");
+    },
+  ]) {
+    const result = await resolveReleaseBaseline({ fetcher });
+    assert.equal(result.base, null);
+    assert.match(result.reason, /live-version/);
+  }
+});
+
+test("candidate execution records exact commands and fails without confirming an unexecuted tail", (t) => {
+  const f = candidateFixture(t);
+  const selection = {
+    head: f.base,
+    nodeFiles: ["tests/unrelated.mjs", "tests/audit-docs.mjs"],
+    browserFiles: ["tests/browser/workbench.mjs", "tests/browser/privacy.mjs"],
+  };
+  const env = {
+    REGRESSION_EVIDENCE_DIR: "outputs/candidate",
+    NODE_TEST_CONTEXT: "child-v8",
+  };
+  const status = runCandidateRegression({
+    selection,
+    kind: "browser",
+    cwd: f.cwd,
+    env,
+    spawn(executable, args, options) {
+      assert.equal(executable, process.execPath);
+      assert.equal(options.env.NODE_TEST_CONTEXT, undefined);
+      assert.equal(options.env.GITHUB_SHA, f.base);
+      assert.deepEqual(args, ["tests/browser/workbench.mjs"]);
+      return { status: null, signal: "SIGTERM" };
+    },
   });
-  f.git(
-    "mv",
-    "90-System/workbench/cloud/access/synthetic-product.ts",
-    "90-System/Versions/AGENTS/2026-10-21-3.md",
-  );
-  f.commit();
-  const plan = selectRetirementRegression({ cwd: f.cwd, baseline, env: {} });
-  assert.equal(plan.scope, "full");
-  assert.ok(
-    plan.unknownPaths.includes(
-      "90-System/workbench/cloud/access/synthetic-product.ts",
+  assert.equal(status, 1);
+  const report = JSON.parse(
+    fs.readFileSync(
+      path.join(f.cwd, "outputs/candidate/candidate-browser.json"),
     ),
   );
+  assert.equal(report.commands.length, 1);
+  assert.deepEqual(report.commands[0].args, ["tests/browser/workbench.mjs"]);
+  assert.deepEqual(report.uncompletedFiles, selection.browserFiles);
+  assert.deepEqual(report.completedFiles, []);
 });

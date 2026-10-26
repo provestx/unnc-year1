@@ -1,3 +1,4 @@
+import { createTestSchema } from "./fixtures/test-schema.mjs";
 // Disposable physical R2, SQLite guards/CAS/receipts and an ephemeral nonextractable key.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -9,7 +10,6 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { Miniflare, NoOpLog } from "miniflare";
-import { reviewedMigrationSteps } from "../scripts/production-migration-ledger.mjs";
 
 const app = path.resolve(import.meta.dirname, "..");
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-stage10-assets-"));
@@ -87,21 +87,7 @@ function applicationSnapshot(t) {
   const sql = new DatabaseSync(":memory:");
   t.after(() => sql.close());
   sql.exec("PRAGMA foreign_keys=ON");
-  for (const name of [
-    "schema.sql",
-    "migrations/0001-task-sync-and-practice-archives.sql",
-    "migrations/0002-isolated-account-preview.sql",
-    "migrations/0003-owner-task-content.sql",
-    "migrations/0004-student-email.sql",
-    "migrations/0005-password-reset.sql",
-  ])
-    sql.exec(fs.readFileSync(path.join(app, "cloud", name), "utf8"));
-  // Frozen C-class stage8-6264621 profile covers 0006–0011 only; the 1.0
-  // launch backs up D1 by export instead, so 0012 stays outside it.
-  for (const step of reviewedMigrationSteps().filter(
-    (item) => item.id <= "0011",
-  ))
-    for (const definition of step.definitions) sql.exec(definition.sql);
+  sql.exec(createTestSchema({ profile: "before-0012" }).sql);
   const quote = (v) => '"' + v.replaceAll('"', '""') + '"';
   const schema = sql
     .prepare(

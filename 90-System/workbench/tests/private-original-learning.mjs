@@ -468,11 +468,30 @@ for (const runtime of ["SQLite", "D1"]) {
         aliceId,
         "Submission deadline: submit by Friday. ".repeat(5),
       );
-    const access = await f.materials.eligibility(
+    const access = await f.materials.availability(
       a.actor,
       a.receipt.materialVersionId,
     );
-    assert.equal(access.eligible, true);
+    assert.equal(access.available, true);
+    assert.equal(access.materialVersionId, a.receipt.materialVersionId);
+    assert.equal(access.receiptId, a.receipt.uploadReceiptId);
+    const stored = JSON.parse(
+      (
+        await f.row(
+          "SELECT payload FROM material_originals WHERE owner_id=?",
+          aliceId,
+        )
+      ).payload,
+    ).original;
+    const original = await f.call(
+      aliceId,
+      "/materials/original?originalId=" + stored.originalId,
+    );
+    assert.equal(original.status, 200);
+    assert.deepEqual(
+      new Uint8Array(await original.arrayBuffer()),
+      f.objects.get(stored.privateStorageKey),
+    );
     assert.equal(access.initialQuestions, "unavailable");
     assert.equal(
       await f.materials.initialQuestions(a.actor, a.receipt.materialVersionId),

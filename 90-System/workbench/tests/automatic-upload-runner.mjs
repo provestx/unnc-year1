@@ -27,7 +27,8 @@ async function setup(t, runtime, { classify, parser, beforeArchive } = {}) {
   });
   let modules,
     direct,
-    calls = 0;
+    calls = 0,
+    archivePreparations = 0;
   const provider = {
     provider: "deepseek",
     mode: "synthetic",
@@ -58,20 +59,24 @@ async function setup(t, runtime, { classify, parser, beforeArchive } = {}) {
       api.bindSiteMaintenance(DB);
     },
     extendModules(ports, options, { DB }) {
-      modules = api.createStage2Modules(DB, ports, {
+      const archivePorts = beforeArchive
+        ? {
+            ...ports,
+            tasks: {
+              ...ports.tasks,
+              async prepareAutomatic(...args) {
+                const plan = await ports.tasks.prepareAutomatic(...args);
+                archivePreparations++;
+                await beforeArchive();
+                return plan;
+              },
+            },
+          }
+        : ports;
+      modules = api.createStage2Modules(DB, archivePorts, {
         ...options,
         requestDrivenIntake: true,
         materialLifecycle: true,
-        ...(beforeArchive
-          ? {
-              materialAdapters: {
-                async initialCandidates() {
-                  await beforeArchive();
-                  return [];
-                },
-              },
-            }
-          : {}),
       });
       direct = new api.IntakeService({
         ...options,
@@ -119,6 +124,7 @@ async function setup(t, runtime, { classify, parser, beforeArchive } = {}) {
     direct,
     runAutomatic: (dryRun = false) => f.instance.automatic(dryRun),
     calls: () => calls,
+    archivePreparations: () => archivePreparations,
   };
 }
 
@@ -256,10 +262,25 @@ for (const runtime of ["SQLite", "D1"]) {
       b = await f.repository.load(on.intakeId);
     assert.equal(a.status.state, "committed");
     assert.equal(b.status.state, "committed");
-    assert.equal(
+    // Personal materials retain one version per upload, including identical
+    // source bytes; independent question choices must not share a version.
+    assert.notEqual(
       a.status.receipt.materialVersionId,
       b.status.receipt.materialVersionId,
     );
+    const versions = (
+      await f.DB.prepare(
+        "SELECT version_id,server_hash FROM material_versions ORDER BY version_id",
+      ).all()
+    ).results;
+    assert.deepEqual(
+      versions.map((row) => row.version_id),
+      [
+        a.status.receipt.materialVersionId,
+        b.status.receipt.materialVersionId,
+      ].sort(),
+    );
+    assert.equal(new Set(versions.map((row) => row.server_hash)).size, 1);
     assert.equal(a.draft.value.recallQuestions?.length ?? 0, 0);
     assert.equal(b.draft.value.recallQuestions.length, 1);
     assert.equal(a.draft.value.tasks.length, 0);
@@ -279,7 +300,7 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(
       (await f.DB.prepare("SELECT count(*) n FROM material_versions").first())
         .n,
-      1,
+      2,
     );
     assert.equal(
       (
@@ -542,6 +563,7 @@ for (const runtime of ["SQLite", "D1"]) {
     await f.runAutomatic();
     const r = await f.repository.load(s.intakeId);
     assert.equal(f.calls(), 1);
+    assert.equal(f.archivePreparations(), 1);
     assert.notEqual(r.status.state, "committed");
     assert.ok(r.draft);
     assert.equal(

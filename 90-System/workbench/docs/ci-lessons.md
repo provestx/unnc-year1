@@ -1,5 +1,61 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-10-26：课程历史正式通过后，导航 helper 状态竞态与未复现认证 503
+
+- PR185候选/checkout `fbd72cfb340551cf3152de68208f9b2e888ddc9e` 的 [40340330785](https://github.com/provestx/unnc-year1/actions/runs/40340330785) Node3405/3405；目录10/10、管理8/8、课程历史14项PASS；监控14/15，仅1280px首页导航到“掌握情况”真实click遇outside viewport，后42浏览器未执行。产品UI/依赖未变，无force/skip。
+- 原1280有界3次均通过，没有无限加压；正常链接唯一且x53/y311。受控test-only子菜单延迟确认旧helper逻辑缺陷：submenu尚未挂载时isVisible=false，但desktop仍expanded；旧helper误点trigger将侧栏折叠，目标x=-163/offcanvas。受控演示不是原CI直接复现，原CI未记录当时sidebar state。最小同步只按侧栏实际expanded/collapsed或mobile open/closed决定展开，目标限定同sidebar，继续真实click等待挂载；产品、权限断言及超时预算不变。修后锁定Chrome156完整15/15，0skip/0cancel，53.98s，格式/lint通过。
+- PR186候选/checkout `2261ab9a333544b7486b485409b1399e486cc583` 的 [40340341071](https://github.com/provestx/unnc-year1/actions/runs/40340341071) 第8批失败：已尝试160个Node文件1918pass/1fail，余84个Node及全部46浏览器未跑。runtime-configuration-1-1内answerOne helper的/learning/open认证读取返回UNAVAILABLE503，仅auth2/failures.auth1，无source/save/model阶段。该test、fixture和cloud/lib对前一通过45a551e无差异；本地完整7/7，0skip/0cancel，51.3s，未复现。Miniflare已cf:false且拒绝外发；认证层归一化了原始cause，不能猜成cf、RPC、资源、日期、费用或本次新增回归，不据此改产品或加入盲目重试。
+- 两轮format/安装/类型/lint/实际构建成功但宽验证仍失败，不签发发布资格；原记录与后续新候选证据分开，不把旧运行改记为新SHA通过。
+
+## 2026-10-26：目录修正验证通过后，课程历史独立元数据请求暴露等待遗漏
+
+- PR185候选/实际checkout `1401faa6753f8ccaa78f55b9ea65f3679298ebe6` 的 [40332940580](https://github.com/provestx/unnc-year1/actions/runs/40332940580) 与PR186候选/实际checkout `45a551ebb94be9990d516c57ee5409a1b289779b` 的 [40332958168](https://github.com/provestx/unnc-year1/actions/runs/40332958168) 均已失败终态。安装、TypeScript、lint、构建和独立format成功；完整Node分别3405/3405、3416/3416，0skip/0cancel。前次费用观测UNAVAILABLE503本轮未复现，原底层原因仍未定；不能称为已修复数据库问题。
+- 目录fixture在两轮正式浏览器CI均10/10，管理控件均8/8。PR185课程历史前5项通过，第6项断言期待“1轮练习”却读取到卡片“读取中…”；课程列表/记录与课程meta独立加载，原records等待只保证列表已完成。只在原回收站计数断言前等待同卡片实际计数出现，保留原计数、原答、owner、只读403和迟到响应断言。本地锁定Chrome156完整文件14/14，pageErrors0。
+- PR186课程历史完整14项PASS后，在course-monitor-ui出现1pass/14fail；移动抽屉detached及掌握情况内“内层导数及其乘法步骤”等可见等待超时，后42个浏览器文件未执行。该合成harness及其产品UI/依赖对5d9未改，需区分fixture合同与产品原因，不能归因为PDF。只核对此实际失败文件，不扩成全部历史UI清理。
+- course-monitor-ui临时诊断抓到精确PrivateReadScopeError：合成v2 GET回复缺X-Workbench-Read-Owner/Grant，客户端实际请求带X-Workbench-Read-Scope:1并验证读取身份；monitor payload本身通过现行strict schema。只在harness回复带scope的GET时补当前synthetic principal的owner和编码grant，不改产品身份校验。补头后11/15，剩4项是旧全页aria-current唯一性与1024强制单列断言；唯一性限定主要导航并明确掌握情况，布局按原基线已有auto-fit/min360 CSS在1024/1440断言双列及每卡至少360，320/390/768仍单列，原无溢出与证据/隔离断言保留。最终完整文件15/15，0skip/0cancel；格式/lint通过，未改产品。
+- PDF关闭缺陷已获用户明确安排与后续UI一起修，本流程PR不混入产品UI。失败验证仍不取得生产资格；无main合并、部署或0013重演。
+
+## 2026-10-26：最终候选宽覆盖终态与目录 fixture 悬空引用
+
+- PR185候选及实际checkout `c418cd492ebacfeb33f1cd5e685d28672d01b630` 的 [40322276495](https://github.com/provestx/unnc-year1/actions/runs/40322276495) 已失败终态：安装/类型/lint/实际构建成功；242个Node文件3405/3405通过，0skip/0cancel。浏览器按文件执行，首文件admin-body-directory为0/10，余45文件未执行，不能记作PDF失败或完整浏览器已运行。独立format成功。
+- 精确原因是目录fixture已定义nextOriginal，初始化resources却仍引用不存在的clean。原始5d9文件存在同样悬空引用，非本次产品回归；只同步为nextOriginal，保留所有用户/权限变化、迟到响应拒绝、正文0读取、分页绑定、CSRF及审计断言。锁定Chrome156配原34构建CSS完整该文件10/10，未改产品CSS或跳过测试。
+- PR186候选及实际checkout `7bc6ce0356458374bfa873acaf0468246510234f` 的 [40322273088](https://github.com/provestx/unnc-year1/actions/runs/40322273088) 也已失败终态：安装/类型/lint/构建成功；已尝试前220个Node文件3058pass/1fail，0skip/0cancel，余24个Node文件及全部46浏览器未执行。唯一失败为stage7-learning-usage-observation第二项grade收到UNAVAILABLE503；日志在最初DB读写/保存阶段失败，尚未进入source/model，同文件在PR185通过，本地整文件2/2及额外3次独立单项均通过；185与186的该测试、stage2/3 fixture及learning/access实现相同，失败时间不在午夜。不能据此认定费用结算或资源根因，费用/UNKNOWN/单次发送/重放断言不放宽。
+- 两个失败候选均不具备发布资格，未合并或部署；375px PDF真实tap边界保持原失败记录，产品修复授权尚待确认。
+
+## 2026-10-26：有限迁移旧测试合同并补全本地 SQL 只读适配器
+
+- PR185候选/checkout `c7f5280aaa4c47c5abd82e6c6892d18a892dad96` 的 [40314843077](https://github.com/provestx/unnc-year1/actions/runs/40314843077) 前8批通过，第9批346项344pass/2fail，阻塞在旧claimed-clean场景；PR186候选/checkout `7102c511cad2c3f57bcd8bea489d956494f52cd1` 的 [40314843406](https://github.com/provestx/unnc-year1/actions/runs/40314843406) 前9批通过，第10批380项365pass/15fail，涉及claimed-clean、旧共享来源与共享撤回场景，后续Node及浏览器未执行。格式均成功。旧5d9已复现这些合同差异，不归因为新发布身份守卫。
+- 此次只维护明确的当前合同：不再期待退役clean生成hook；验证原件不能被orphan claim抢走、真实取消竞态仍整批回滚；个人版本独立撤回/恢复、原件HTTP读权限、历史操作重放与contributor历史不披露仍覆盖。stage3用实际private pages/完成回执撤销覆盖原四种同批回滚，保留0持久化/0模型发送；stage6保留维护epoch/UNKNOWN/幂等；stage7保留45份8000字答案及丢回执重放。未改业务或权限边界。
+- strict D1零外发失败确认是Miniflare默认Request.cf元数据刷新触发TLS守卫：测试显式cf:false，严格输出拒绝/重试/缓存/加载继续执行，externalAttempts、externalCompleted和workerEgress均0。SQL comparison CLI实际错误是本地只读prepare漏bind接口（非推测环境缺依赖）；补参数绑定，固定恢复目标、私密文件、FK和全量保全校验不变，带引号表名/NULL/BLOB/重复行测试通过。
+- 本地各最终范围独立完成：材料offline/lifecycle两文件43/43，stage3 10/10、stage6维护5/5、stage7容量2/2、flow确认2/2、strict输出1/1、SQL CLI1/1。首次组合失败及修后结果分别保留，不把不同运行相加冒称全站通过。四项自身82及既有备份37有效证据不无变化重跑。
+- 对原本地单次protected PORT_FAILURE有界重现仍未复现：目标本地10次通过；仅临时诊断分支6f5b0f3的[40317710209](https://github.com/provestx/unnc-year1/actions/runs/40317710209)备份两文件37/37，artifact12646884179。诊断只观察cause/相位、仍拒绝PORT_FAILURE；不进入两PR。备份库/锁文件/目标测试对5d9相同，未发现本次可重复回归，但旧catch丢弃cause，不能据未复现认定端口资源根因。普通code实际备份走Time Travel与D1 export，不直接调用该protected coordinator；必要宽覆盖门禁仍保留。
+- workbench测试helper有限修复后真实完整运行17项通过，第18项关闭PDF真实tap失败，尾3项未运行。锁定Chrome156.0.8078.4的新375px native context、无clock且动画结束仍复现；唯一44px按钮在492px layout/偏移visualViewport下被错误命中，已排除151版本差异、未结束动画、背景重名按钮和冻结时钟。具体产品布局/坐标根因仍未定，不force、不改tap断言、不在此流程任务改产品UI。后续候选CI需如实记录此边界。
+- 新候选仍必须读取实际CI终态，验证失败使validate_build失败且publish整体skip，不取得lease、不执行生产备份/维护/部署；续接不放宽原验证与当前main资格。本轮不重放生产0013、不使用付费AI，不提前进入后续产品UI任务。
+
+
+## 2026-10-26：发布差异宽覆盖暴露已存在的个人资料测试合同漂移
+
+- [PR185 run40309791141/job121527808123](https://github.com/provestx/unnc-year1/actions/runs/40309791141/job/121527808123)，候选与 checkout 为 `f6c03db78361a28f3befd60b3b67b2e7bcded09a`。安装、类型、lint、构建成功；首20个Node文件207项196pass/11fail，后续Node与浏览器未执行。独立格式成功，不代表产品回归通过。
+- 原始 `5d9cd02` 隔离 worktree 复现同11项失败。仅维护确定的小fixture合同：0013独立精确runner清单、实际认证时钟、个人版本与格式协商、availability字段、retained读确认boolean及列表metadata形状，原权限/原子回滚/配额/UNKNOWN/原稿断言保留。修后同首20文件207/207，相关展示测试当前/旧产品各42/42，queue当前/旧产品各9/9；个人资料与joint runtime等相关文件也定向通过。没有改产品权限或按失败裁选择器。
+- 本地诊断枚举244个Node文件并分批保留实际结果；失败后继续仅用于定位尾部，不称完整回归成功。尚有28个失败记录未在本批解决：Stage2 offline/Stage4旧共享业务5项、Stage3旧共享来源10项；Stage6/7四文件11项（在旧基线复现四类代表性错误，未逐项重跑11项）；SQL comparison CLI1项在当前/旧基线同失败，具体环境根因未定；protected backup proof1项批次PORT_FAILURE，当前/旧基线单例各通过，原批次失败原因仍未知，不能抹除。需要重写历史共享业务场景的试改已撤回，未混入发布改造。
+- 浏览器原始5d9测试/fixture复用同产品源码的34e6cdb prepared build复现公开首页不含登录form；仅显式/auth/login并同步现行v2缓存键。workbench随后16项通过，第17项旧移动导航helper在drawer成功关闭后继续点已卸载链接而超时，后4项未运行。另8个同类fresh-login初始化仅静态检查，未记为浏览器全文件通过。实际PDF1/1与焦点8/8证据另列，不冒称全46浏览器覆盖。
+- 本批仅合并已确认兼容修复一次提交；上述宽覆盖残余作为draft阻塞保留，不改产品来迎合旧场景、不缩时限、不跳测试、不重跑旧候选冒充新候选证据。生产部署、0013重放和真实付费AI均未执行。
+
+
+## 2026-10-26：PR head 构建与 GitHub 默认事件 SHA
+
+- [PR185 run40308962210/job121525025909](https://github.com/provestx/unnc-year1/actions/runs/40308962210/job/121525025909) 候选与 checkout 日志均为 `429be534db05c13f66f0d33b6c71ca45185a8793`；安装、类型、选择与 lint 已通过，构建被 `GITHUB_SHA 与实际 checkout HEAD 不一致` 守卫拒绝，Node/browser 尚未运行，不计回归通过。
+- 原实现只在 step env 映射 `GITHUB_SHA=head`；GitHub 的默认 GITHUB_* 事件变量不能依靠该映射替换。PR event SHA 是 merge，当前 workflow 明确 checkout head。修复在 shell 启动构建子进程时传入已由 selection 核验的 `RELATED_HEAD_SHA`，保留 builder 对真实 checkout 的一致性检查，不修改发布准入或原事件记录。
+- 最小检查：两个 PR workflow 保持统一 head，构建子进程显式收到同一 head，selection 仍记录 base/head。旧失败不 rerun，新候选单独验证；本地精确候选 worktree 构建与对应测试作为补充证据。
+
+
+## 2026-10-26：发布验证入口的 runner context 放在 job env 导致零 job 拒绝
+
+- 候选 `429be534db05c13f66f0d33b6c71ca45185a8793` 推送后，[publish run40308870964](https://github.com/provestx/unnc-year1/actions/runs/40308870964) 与 [diagnostic run40308869650](https://github.com/provestx/unnc-year1/actions/runs/40308869650) 均因 workflow 文件问题在 job 创建前失败；没有实际 checkout、测试通过或生产动作。普通 PR format/feature checks 是另外两个运行，不混为发布成功。
+- 已确认根因：共享验证的 `STUDY_ROOT` 在 `jobs.<id>.env` 引用 `runner.temp`，该位置不允许 runner context；本地 actionlint 及 GitHub context availability 文档均确认。将它移到执行验证的 step env，继续使用同一独立临时目录，没有改变资格、覆盖或维护策略。
+- 最小验证：完整 workflow 语法校验、共享入口 wiring 测试增加 job env 禁用 runner/step env 解析断言，错误 SHA、当前 attempt、产物与 provenance 拒绝测试维持。旧失败 run 不 rerun、不计通过，新候选 CI 单独读回。
+
+
 ## 2026-10-22：PR162 正式 main 验证的 PDF 夹具仍等待旧后台处理
 
 - Run [39732748507](https://github.com/provestx/unnc-year1/actions/runs/39732748507)，job `119671312058`；候选及实际 checkout 均为 `9f4ea97dc1b2ba0af19dde674f527d7cf255ceb6`。发布文档预检、运行时预检215/215、定向Node192/192、类型、lint、格式及构建通过。`production-smoke-pdf.mjs` 的唯一用例失败，`frontend-focus-usability.mjs` 未启动；未生成可发布产物，未触发部署，不计为验证通过。

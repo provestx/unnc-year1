@@ -1,3 +1,4 @@
+import { createTestSchema } from "./fixtures/test-schema.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -295,24 +296,9 @@ async function fixture(
     },
   };
   if (options.wrap) db = await options.wrap(db);
-  for (const name of [
-    "schema.sql",
-    "migrations/0002-isolated-account-preview.sql",
-    "migrations/0003-owner-task-content.sql",
-    "migrations/0004-student-email.sql",
-    "migrations/0005-password-reset.sql",
-  ]) {
-    const source = fs.readFileSync(
-      new URL("../cloud/" + name, import.meta.url),
-      "utf8",
-    );
-    for (const statement of source
-      .replace(/--[^\n]*/g, "")
-      .split(";")
-      .map((s) => s.trim())
-      .filter(Boolean))
-      await db.prepare(statement).run();
-  }
+  for (const statement of createTestSchema({ profile: "before-0006" })
+    .statements)
+    await db.prepare(statement).run();
   await db
     .prepare(
       "CREATE TABLE synthetic_admission(singleton INTEGER PRIMARY KEY, state TEXT, revision TEXT, manifest_hash TEXT)",
@@ -1526,7 +1512,7 @@ test("local SQL comparison CLI reports complete preserved old tables without bod
     path.join(directory, name),
   );
   const sql =
-    "CREATE TABLE study_writer_lease(id TEXT,owner TEXT,expires_at INTEGER);INSERT INTO study_writer_lease VALUES('writer','expired-owner',1);CREATE TABLE old_data(value);INSERT INTO old_data VALUES('SYNTHETIC_PRIVATE_BODY'),(NULL),(x'0061'),('duplicate'),('duplicate');";
+    "CREATE TABLE study_writer_lease(id TEXT,owner TEXT,expires_at INTEGER);INSERT INTO study_writer_lease VALUES('writer','expired-owner',1);CREATE TABLE old_data(value);INSERT INTO old_data VALUES('SYNTHETIC_PRIVATE_BODY'),(NULL),(x'0061'),('duplicate'),('duplicate');CREATE TABLE \"quoted'table\"(value);INSERT INTO \"quoted'table\" VALUES('synthetic metadata');";
   fs.writeFileSync(config, JSON.stringify(recoveryTarget.configuration), {
     mode: 0o600,
   });
@@ -1551,6 +1537,12 @@ test("local SQL comparison CLI reports complete preserved old tables without bod
     report.snapshots[0].snapshot.tables.find((row) => row.name === "old_data")
       .rowCount,
     5,
+  );
+  assert.equal(
+    report.snapshots[0].snapshot.tables.find(
+      (row) => row.name === "quoted'table",
+    ).rowCount,
+    1,
   );
   assert.ok(
     report.snapshots[2].snapshot.tables.some(

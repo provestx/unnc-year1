@@ -644,31 +644,39 @@ test("first smoke source uses real PDF upload and recognition, confirms no tasks
         seen.indexOf("/api/local/v2/intake/confirm"),
   );
 });
-test("manual publish reuses tested builds except the two fixed no-CI main builds", () => {
+test("ordinary publish validates once and uses this attempt's original artifact without retired exceptions", () => {
   const workflow = fs.readFileSync(
     new URL("../../../.github/workflows/publish-site.yml", import.meta.url),
     "utf8",
   );
   assert.match(workflow, /actions\/download-artifact@v4/);
   assert.match(workflow, /retention-days: 7/);
+  assert.match(workflow, /needs: validate_build/);
   assert.match(
     workflow,
-    /RELEASE_UNVALIDATED_BUILD:.*inputs\.unvalidated_draft409 \|\| inputs\.unvalidated_timeout_ui/,
+    /RELEASE_VALIDATION_RUN_ID: \$\{\{ github.run_id \}\}/,
   );
-  const buildStep = workflow.slice(
-    workflow.indexOf("- name: Build this exact main without tests"),
-    workflow.indexOf("- name: Record this fresh build"),
-  );
-  assert.match(buildStep, /if: env\.RELEASE_UNVALIDATED_BUILD == 'true'/);
-  assert.match(buildStep, /run: npm run build/);
-  for (const name of ["- name: Keep maintenance enabled"]) {
-    const step = workflow.slice(workflow.indexOf(name)).split("- name:")[1];
-    assert.match(step, /env\.RELEASE_UNVALIDATED_TIMEOUT_UI != 'true'/);
-  }
-  assert.match(workflow, /release-maintenance-setting\.mjs --close/);
   assert.match(
     workflow,
-    /EXPECTED_RELEASE_SHA: \$\{\{ inputs\.expected_sha \}\}/,
+    /RELEASE_VALIDATION_RUN_ATTEMPT: \$\{\{ github.run_attempt \}\}/,
+  );
+  assert.match(
+    workflow,
+    /artifact-ids: \$\{\{ steps.ci.outputs.artifact-id \}\}/,
+  );
+  assert.doesNotMatch(
+    workflow,
+    /unvalidated_draft409|unvalidated_timeout_ui|RELEASE_UNVALIDATED|personal-release-workflow\.mjs (?:prepare|publish)|- personal\n/,
+  );
+  const publish = workflow.slice(workflow.indexOf("  publish:"));
+  assert.doesNotMatch(
+    publish,
+    /npm run build|release-validation\.mjs validate/,
+  );
+  assert.match(publish, /release-maintenance-setting\.mjs --close/);
+  assert.match(
+    workflow,
+    /EXPECTED_RELEASE_SHA: \$\{\{ inputs.expected_sha \}\}/,
   );
   assert.match(workflow, /RELEASE_REOPEN_AFTER_VERIFICATION:/);
   assert.doesNotMatch(

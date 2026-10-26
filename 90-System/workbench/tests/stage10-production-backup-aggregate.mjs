@@ -1,3 +1,4 @@
+import { createTestSchema } from "./fixtures/test-schema.mjs";
 // Frozen legacy SQL, local SQLite/R2 and an ephemeral key only. This test native
 // fence is a controlled fixture, not an installed distributed production lock.
 import { after, test } from "node:test";
@@ -11,7 +12,6 @@ import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { Miniflare, NoOpLog } from "miniflare";
 import { personalReleaseFixture } from "./fixtures/personal-release.mjs";
-import { reviewedMigrationSteps } from "../scripts/production-migration-ledger.mjs";
 import { sqliteD1 } from "./stage2-intake-storage-helper.mjs";
 
 const app = path.resolve(import.meta.dirname, ".."),
@@ -92,20 +92,11 @@ async function fixture(t, { profile = "legacy-0005-6264621" } = {}) {
   for (const sql of [sourceSql, targetSql, control]) t.after(() => sql.close());
   sourceSql.exec("PRAGMA foreign_keys=ON");
   targetSql.exec("PRAGMA foreign_keys=ON");
-  for (const file of [
-    "schema.sql",
-    ...[
-      "0001-task-sync-and-practice-archives",
-      "0002-isolated-account-preview",
-      "0003-owner-task-content",
-      "0004-student-email",
-      "0005-password-reset",
-    ].map((v) => `migrations/${v}.sql`),
-  ])
-    sourceSql.exec(fs.readFileSync(path.join(app, "cloud", file), "utf8"));
-  if (profile === "daily-0012-v1")
-    for (const step of reviewedMigrationSteps())
-      for (const d of step.definitions) sourceSql.exec(d.sql);
+  sourceSql.exec(
+    createTestSchema({
+      profile: profile === "daily-0012-v1" ? "before-0013" : "before-0006",
+    }).sql,
+  );
   const id = crypto.randomUUID(),
     content = new TextEncoder().encode("SYNTHETIC_PRIVATE_ASSET_净副本"),
     assetKey = `__private/files/${hash(content)}.pdf`;

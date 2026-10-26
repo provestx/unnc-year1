@@ -629,35 +629,26 @@ test("default D1 adapter uses only the original fixed production DB and one comp
     ],
   );
 });
-test("formal workflow persists the single export before migration and cleans personal leases on failure; branch preflight has no write steps", () => {
+test("ordinary workflow removes historical personal replay and keeps only main read-only preflight", () => {
   const workflow = fs.readFileSync(
     new URL("../../../.github/workflows/publish-site.yml", import.meta.url),
     "utf8",
   );
   const preflight = workflow
     .split("  personal-preflight:")[1]
-    .split("  publish:")[0];
-  assert.match(
-    preflight,
-    /refs\/heads\/audit\/simplified-personal-release-20261026/,
-  );
+    .split("  validate_build:")[0];
   assert.match(preflight, /personal-release-workflow.mjs preflight/);
+  assert.match(preflight, /github.ref == 'refs\/heads\/main'/);
   assert.doesNotMatch(
     preflight,
-    /lease\.mjs|release-backup\.mjs|reopen|--close/,
+    /lease\.mjs|release-backup\.mjs|--close|audit\//,
   );
-  const prepare = workflow.indexOf("personal-release-workflow.mjs prepare"),
-    save = workflow.indexOf("Save private recovery artifact"),
-    publish = workflow.indexOf("personal-release-workflow.mjs publish");
-  assert.ok(prepare < save && save < publish);
-  assert.equal((workflow.match(/name: release-backup-/g) ?? []).length, 1);
-  assert.match(
-    workflow,
-    /Release own study lease[\s\S]*steps.personal_prepare.outcome == 'failure'/,
-  );
-  assert.match(workflow, /publish:\n    if: github.ref == 'refs\/heads\/main'/);
   assert.doesNotMatch(
     workflow,
-    /native handles|PERSONAL_.*SECRET|BACKUP_.*TOKEN/,
+    /personal-release-workflow.mjs (?:prepare|publish|resume)/,
+  );
+  assert.doesNotMatch(
+    workflow,
+    /- personal\n|unvalidated_draft409:|unvalidated_timeout_ui:/,
   );
 });

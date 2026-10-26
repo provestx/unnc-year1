@@ -37,7 +37,7 @@ async function prepared(f, actor = ALICE) {
         receipt.materialVersionId,
     ),
   );
-  assert.equal(set.provenance, "existing_verified");
+  assert.equal(set.provenance, "private_original");
   const source = {
     materialVersionId: receipt.materialVersionId,
     setId: set.setId,
@@ -94,7 +94,7 @@ async function legacy(f) {
   ).payload;
 }
 
-test("actual D1 identity/display and exact upload entitlement preserve own original and verified shared source", async (t) => {
+test("actual D1 identity/display and exact upload entitlement preserve owner-isolated originals and question sources", async (t) => {
   const f = await stage3Fixture(t, {
     moduleOptions: { materialLifecycle: {} },
     async beforeRuntime({ DB }) {
@@ -129,7 +129,7 @@ test("actual D1 identity/display and exact upload entitlement preserve own origi
   assert.equal(aliceLibrary.materials.length, 1);
   assert.equal(aliceLibrary.materials[0].materialVersionId, versionId);
   assert.equal(aliceLibrary.materials[0].filename, "synthetic.pdf");
-  assert.equal(aliceLibrary.materials[0].contributor.accountId, ALICE);
+  assert.equal(aliceLibrary.materials[0].contributor, null);
   const bobEmptyLibraryResponse = await f.call(BOB, "/materials/mine");
   privateHeaders(bobEmptyLibraryResponse);
   assert.deepEqual((await json(bobEmptyLibraryResponse)).materials, []);
@@ -143,7 +143,6 @@ test("actual D1 identity/display and exact upload entitlement preserve own origi
   assert.equal(preview.personalOriginal.originalId, original.originalId);
   assert.equal(preview.personalOriginal.receiptId, receipt.uploadReceiptId);
   for (const path of [
-    `/materials/clean-page?materialVersionId=${versionId}&page=1`,
     `/materials/initial-questions?materialVersionId=${versionId}`,
   ])
     assert.equal((await f.call(BOB, path)).status, 403);
@@ -152,18 +151,39 @@ test("actual D1 identity/display and exact upload entitlement preserve own origi
   );
   assert.equal(bobPreview.personalOriginal, null);
   const bob = await prepared(f, BOB);
-  assert.equal(bob.receipt.materialVersionId, versionId);
+  assert.notEqual(bob.receipt.materialVersionId, versionId);
   assert.notEqual(bob.original.originalId, original.originalId);
-  assert.deepEqual(bob.set, set);
+  assert.notEqual(bob.set.setId, set.setId);
+  assert.notEqual(bob.set.revision, set.revision);
+  assert.notDeepEqual(
+    bob.set.questions.map((q) => q.questionId),
+    set.questions.map((q) => q.questionId),
+  );
+  assert.deepEqual(
+    bob.set.questions.map(({ questionId, ...question }) => {
+      void questionId;
+      return question;
+    }),
+    set.questions.map(({ questionId, ...question }) => {
+      void questionId;
+      return question;
+    }),
+  );
   const bobLibraryResponse = await f.call(BOB, "/materials/mine");
   privateHeaders(bobLibraryResponse);
   const bobLibrary = await json(bobLibraryResponse);
   assert.equal(bobLibrary.materials.length, 1);
-  assert.equal(bobLibrary.materials[0].materialVersionId, versionId);
+  assert.equal(
+    bobLibrary.materials[0].materialVersionId,
+    bob.receipt.materialVersionId,
+  );
   assert.equal(bobLibrary.materials[0].filename, "synthetic.pdf");
-  assert.equal(bobLibrary.materials[0].contributor.accountId, ALICE);
+  assert.equal(bobLibrary.materials[0].contributor, null);
   const ownBob = await json(
-    await f.call(BOB, "/materials/preview?materialVersionId=" + versionId),
+    await f.call(
+      BOB,
+      "/materials/preview?materialVersionId=" + bob.receipt.materialVersionId,
+    ),
   );
   assert.equal(ownBob.personalOriginal.originalId, bob.original.originalId);
   const deniedOriginal = await f.call(
@@ -180,13 +200,23 @@ test("actual D1 identity/display and exact upload entitlement preserve own origi
     ).status,
     200,
   );
-  const clean = await f.call(
+  for (const actor of [ALICE, BOB])
+    assert.equal(
+      (
+        await f.call(
+          actor,
+          `/materials/clean-page?materialVersionId=${versionId}&page=1`,
+        )
+      ).status,
+      404,
+    );
+  const ownOriginal = await f.call(
     BOB,
-    `/materials/clean-page?materialVersionId=${versionId}&page=1`,
+    `/materials/original?originalId=${bob.original.originalId}`,
   );
-  privateHeaders(clean);
-  assert.equal(clean.status, 200);
-  assert.ok((await clean.arrayBuffer()).byteLength > 0);
+  privateHeaders(ownOriginal);
+  assert.equal(ownOriginal.status, 200);
+  assert.ok((await ownOriginal.arrayBuffer()).byteLength > 0);
 });
 
 test("actual D1 private learning persists answer, grade, history with historical idempotency and UUID isolation", async (t) => {
@@ -248,8 +278,21 @@ test("actual D1 private learning persists answer, grade, history with historical
     [],
   );
   const bobMaterial = await prepared(f, BOB);
-  assert.deepEqual(bobMaterial.source, source);
-  const bobOpened = await open(f, source, BOB);
+  assert.notEqual(
+    bobMaterial.source.materialVersionId,
+    source.materialVersionId,
+  );
+  assert.notEqual(bobMaterial.source.setId, source.setId);
+  assert.equal(
+    (
+      await f.call(BOB, "/learning/open", {
+        method: "POST",
+        input: mutation({ operationId: operationId(), source }),
+      })
+    ).status,
+    403,
+  );
+  const bobOpened = await open(f, bobMaterial.source, BOB);
   const bobSession = await read(f, bobOpened.receipt.sessionId, BOB);
   assert.equal(bobSession.ownerId, BOB);
   assert.deepEqual(bobSession.answers, []);
@@ -331,8 +374,8 @@ test("learning HTTP boundary rejects CSRF/origin, extra query and bounded bodies
 for (const race of [
   "exact-session",
   "receipt",
-  "proof-content",
-  "proof-revoked",
+  "private-source-content",
+  "question-completion-revoked",
 ])
   test(`actual D1 same-batch fence rolls back learning open after last-moment ${race} revocation`, async (t) => {
     const f = await stage3Fixture(t);
@@ -365,16 +408,19 @@ for (const race of [
           ALICE,
           source.materialVersionId,
         );
-      else if (race === "proof-content")
+      else if (race === "private-source-content")
         await f.run(
-          "UPDATE material_question_proofs SET revision=?,payload=json_set(payload,'$.questionSetSha256',?) WHERE version_id=?",
-          operationId(),
-          "0".repeat(64),
+          "UPDATE material_intakes SET payload=json_set(payload,'$.pages[0].text',?) WHERE owner_id=? AND intake_id=(SELECT intake_id FROM material_upload_receipts WHERE owner_id=? AND version_id=?)",
+          "Changed persisted private source",
+          ALICE,
+          ALICE,
           source.materialVersionId,
         );
       else
         await f.run(
-          "UPDATE material_question_proofs SET state='revoked' WHERE version_id=?",
+          "DELETE FROM material_intake_operations WHERE actor_id=? AND intake_id=(SELECT intake_id FROM material_upload_receipts WHERE owner_id=? AND version_id=?) AND route='/intake/draft' AND state='complete'",
+          ALICE,
+          ALICE,
           source.materialVersionId,
         );
       return batch(statements);

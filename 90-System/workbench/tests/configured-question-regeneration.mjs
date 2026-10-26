@@ -27,22 +27,10 @@ async function learningSchema(f) {
 }
 
 test("configured production regenerates missing questions from confirmed original pages with quota and unknown replay protection", async (t) => {
-  const OriginalDate = Date;
-  // This case checks the ordinary finite-budget path before the separately
-  // authorized temporary quota window, not that window's opt-in behavior.
-  const fixedNow = Date.parse("2026-10-16T04:00:00.000Z");
-  class FixedDate extends OriginalDate {
-    constructor(...args) {
-      super(...(args.length ? args : [fixedNow]));
-    }
-    static now() {
-      return fixedNow;
-    }
-  }
-  globalThis.Date = FixedDate;
-  t.after(() => {
-    globalThis.Date = OriginalDate;
-  });
+  // The temporary quota window has ended. Use the same live clock as D1
+  // session fences; freezing only JavaScript would create sessions whose real
+  // SQL expiry exceeds the seven-day maximum. The cap assertions below still
+  // require the ordinary finite-budget path.
   const api = await apiFor(t);
   const f = await runtimeFixture(t, {
     api,
@@ -52,13 +40,6 @@ test("configured production regenerates missing questions from confirmed origina
     origin: "https://runtime.example.invalid",
   });
   await learningSchema(f);
-  // The real D1 SQL clock is not mocked. Keep these disposable auth sessions
-  // live for that clock while domain/model timestamps use the fixed test day.
-  await f.run(
-    "UPDATE auth_sessions SET last_seen_at=?,expires_at=?",
-    OriginalDate.now(),
-    OriginalDate.now() + 3_600_000,
-  );
   // Remove the fixture's shared synthetic course to start both accounts empty.
   await f.run("DELETE FROM course_catalog");
   await f.run(

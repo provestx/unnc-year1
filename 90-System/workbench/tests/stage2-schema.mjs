@@ -1,3 +1,4 @@
+import { createTestSchema } from "./fixtures/test-schema.mjs";
 // Isolated DDL-draft verification: in-memory SQLite and synthetic rows only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -16,16 +17,7 @@ function fixture(t) {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   db.exec("PRAGMA foreign_keys=ON");
-  for (const file of [
-    "schema.sql",
-    "migrations/0002-isolated-account-preview.sql",
-    "migrations/0003-owner-task-content.sql",
-    "migrations/0004-student-email.sql",
-    "migrations/0005-password-reset.sql",
-  ])
-    db.exec(
-      fs.readFileSync(new URL("../cloud/" + file, import.meta.url), "utf8"),
-    );
+  db.exec(createTestSchema({ profile: "before-0006" }).sql);
   for (const [id, name] of [
     [alice, "alice_demo"],
     [bob, "bob_demo"],

@@ -14,13 +14,18 @@ test("legacy saved draft confirms and replays after response loss without anothe
   const inputs = [];
   const client = f.api.createIntakeClient({
     accountId: ALICE,
-    csrfToken: "synthetic",
+    csrfToken: await f.api.tokenHash("csrf:" + f.tokens.get(ALICE)),
     async fetch(url, init = {}) {
       const options =
         init.method === "POST"
           ? { method: "POST", input: JSON.parse(init.body) }
           : {};
-      const response = await f.call(ALICE, url, options);
+      const request = await f.request(ALICE, url, options);
+      // Preserve the actual client's format negotiation and CSRF headers;
+      // dropping them would make the server return the legacy receipt shape.
+      for (const [name, value] of new Headers(init.headers))
+        request.headers.set(name, value);
+      const response = await f.api.cloudRequest(request, f.env);
       if (url.endsWith("/confirm")) {
         inputs.push(options.input);
         if (lost && response.ok) {

@@ -7,6 +7,8 @@ export function verifyTestedBuild({
   tree,
   evidence = "outputs/release-build/regression/build.json",
   root = process.cwd(),
+  runId = process.env.RELEASE_VALIDATION_RUN_ID,
+  runAttempt = process.env.RELEASE_VALIDATION_RUN_ATTEMPT,
 }) {
   const record = JSON.parse(fs.readFileSync(evidence, "utf8"));
   if (
@@ -20,6 +22,35 @@ export function verifyTestedBuild({
     !Object.keys(record.buildHashes).length
   )
     throw new Error("Tested build does not belong to the release commit");
+  if (runId !== undefined || runAttempt !== undefined) {
+    if (
+      !Number.isSafeInteger(Number(runId)) ||
+      Number(runId) <= 0 ||
+      !Number.isSafeInteger(Number(runAttempt)) ||
+      Number(runAttempt) <= 0 ||
+      Number(record.runId) !== Number(runId) ||
+      Number(record.runAttempt) !== Number(runAttempt) ||
+      record.validationScope !== "targeted-main" ||
+      typeof record.fullRegression !== "boolean"
+    )
+      throw new Error(
+        "Tested build does not belong to the qualified validation attempt",
+      );
+    if (
+      record.buildManifestSha256 !==
+        digest(JSON.stringify(record.buildHashes)) ||
+      record.validation?.result !== "success" ||
+      !Array.isArray(record.validation.commands) ||
+      !record.validation.commands.length ||
+      record.validation.commands.some(
+        (command) =>
+          command.exitCode !== 0 || command.signal || command.errorCode,
+      )
+    )
+      throw new Error(
+        "Qualified build validation evidence or aggregate digest is incomplete",
+      );
+  }
   const actual = {};
   const walk = (directory) => {
     for (const entry of fs.readdirSync(path.join(root, directory), {

@@ -233,6 +233,7 @@ test("followups: local Miniflare D1 failure, retry, cache reuse and load with ex
     compatibilityDate: "2026-05-15",
     compatibilityFlags: ["nodejs_compat"],
     host: "127.0.0.1",
+    cf: false,
     d1Databases: ["DB"],
     d1Persist: false,
     script:

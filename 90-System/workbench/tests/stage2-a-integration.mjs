@@ -1,3 +1,4 @@
+import { createTestSchema } from "./fixtures/test-schema.mjs";
 // Actual A ports + integrator's schema/assembly. B confirmation writes below are
 // explicitly synthetic ordering/gate fixtures, not the B implementation.
 import { test, after } from "node:test";
@@ -47,13 +48,6 @@ const resourceId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const origin = "https://a-integration.synthetic.invalid";
 const hash = "a".repeat(64);
 const now = () => new Date().toISOString();
-const oldFiles = [
-  "schema.sql",
-  "migrations/0002-isolated-account-preview.sql",
-  "migrations/0003-owner-task-content.sql",
-  "migrations/0004-student-email.sql",
-  "migrations/0005-password-reset.sql",
-];
 function sqliteD1(sql) {
   const reads = [];
   return {
@@ -138,8 +132,7 @@ async function fixture(t, runtime = "SQLite", { migrate = true, maps } = {}) {
       .filter(Boolean))
       await run(statement);
   };
-  for (const file of oldFiles)
-    await apply(fs.readFileSync(path.join(app, "cloud", file), "utf8"));
+  await apply(createTestSchema({ profile: "before-0006" }).sql);
   if (migrate) {
     for (const step of stage2SchemaPlan()) await apply(step.sql);
     inspectStage2DraftCatalog(

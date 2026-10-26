@@ -1,15 +1,10 @@
 // Only fixed repository DDL and explicitly synthetic rows in disposable local D1.
-import fs from "node:fs";
+import { createTestSchema } from "./test-schema.mjs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { Miniflare, NoOpLog } from "miniflare";
-import { stage2SchemaPlan } from "../../scripts/stage2-schema-plan.mjs";
-import { stage3SchemaPlan } from "../../scripts/stage3-schema-plan.mjs";
 import { reviewedMigrationJournalDefinitions } from "../../scripts/production-migration-ledger.mjs";
-import {
-  personalSchemaProfiles,
-  reviewedPersonalTransform,
-} from "../../scripts/personal-materials-transform.mjs";
+import { personalSchemaProfiles } from "../../scripts/personal-materials-transform.mjs";
 export const FORMER = "11111111-1111-4111-8111-111111111111";
 export const DESTINY = "22222222-2222-4222-8222-222222222222";
 export const OTHER = "33333333-3333-4333-8333-333333333333";
@@ -53,42 +48,18 @@ export async function productionMetadataFixture(
   });
   t.after(() => mf.dispose());
   const db = await mf.getD1Database("DB");
-  const app = path.resolve(import.meta.dirname, "../..");
-  const sources = [
-    "schema.sql",
-    "migrations/0002-isolated-account-preview.sql",
-    "migrations/0003-owner-task-content.sql",
-    "migrations/0004-student-email.sql",
-    "migrations/0005-password-reset.sql",
-  ].map((name) => fs.readFileSync(path.join(app, "cloud", name), "utf8"));
-  const statements = sources.flatMap((sql) =>
-    sql
-      .replace(/--[^\n]*/g, "")
-      .split(";")
-      .map((query) => query.trim())
-      .filter(Boolean),
-  );
-  if (hasProposals) {
-    statements.push(
-      ...stage2SchemaPlan().flatMap((step) =>
-        step.sql
-          .replace(/--[^\n]*/g, "")
-          .split(";")
-          .map((query) => query.trim())
-          .filter(Boolean),
-      ),
-    );
-    for (const name of [
-      "0009-private-learning.sql",
-      "0010-owner-material-lifecycle.sql",
-      "0011-release-maintenance.sql",
-    ])
-      statements.push(...stage3SchemaPlan(name).statements);
-  }
-  if (phase === "daily" || phase === "personal")
-    statements.push(...stage3SchemaPlan("0012-ai-daily-usage.sql").statements);
-  if (phase === "personal")
-    statements.push(...reviewedPersonalTransform().statements);
+  const statements = [
+    ...createTestSchema({
+      profile:
+        phase === "legacy"
+          ? "before-0006"
+          : phase === "prepared"
+            ? "before-0012"
+            : phase === "daily"
+              ? "before-0013"
+              : "current",
+    }).statements,
+  ];
   if (fixedProfile?.journal)
     statements.push(
       ...reviewedMigrationJournalDefinitions().map((item) => item.sql),

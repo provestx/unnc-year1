@@ -144,40 +144,24 @@ test("missing old cron, extra cron, or unapplied PUT fail without retry", async 
     assert.equal(calls.length, 4);
   }
 });
-test("workflow gates scheduling after release and keeps the maintenance failure boundary", () => {
+test("ordinary workflow retires completed schedule triggers and preserves the maintenance failure boundary", () => {
   const workflow = fs.readFileSync(
     new URL("../../../.github/workflows/publish-site.yml", import.meta.url),
     "utf8",
   );
+  assert.doesNotMatch(
+    workflow,
+    /upload-processing-schedule|upload-processing-schedule ==/,
+  );
   const release = workflow.indexOf("run: node scripts/release-1-1.mjs\n");
-  const schedule = workflow.indexOf(
-    "run: node scripts/upload-processing-schedule.mjs",
-  );
   assert.ok(release > workflow.indexOf("run: node scripts/release-backup.mjs"));
-  assert.ok(schedule > release);
-  assert.ok(
-    schedule < workflow.indexOf("run: node ../cloud-backup/lease.mjs release"),
-  );
-  assert.match(
-    workflow,
-    /if: success\(\) && steps\.release\.outcome == 'success' && steps\.ci\.outputs\.upload-processing-schedule == 'true'/,
-  );
-  assert.match(
-    workflow,
-    /if: always\(\) && steps\.ci\.outputs\.upload-processing-schedule == 'true'/,
-  );
-  assert.match(
-    workflow,
-    /path: \$\{\{ runner\.temp \}\}\/upload-processing-schedule\/structure\.json/,
-  );
   const close = workflow.slice(
     workflow.indexOf("- name: Keep maintenance enabled"),
     workflow.indexOf("- name: Release own study lease"),
   );
-  assert.match(close, /RELEASE_UNVALIDATED_TIMEOUT_UI != 'true'/);
   assert.match(
     close,
     /steps\.release\.outcome == 'failure' \|\| steps\.release\.outcome == 'cancelled'/,
   );
-  assert.doesNotMatch(close, /upload_schedule\.outcome/);
+  assert.match(close, /release-maintenance-setting\.mjs --close/);
 });

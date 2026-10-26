@@ -180,7 +180,21 @@ async function open(t, role, display = {}) {
       headers: request.headers(),
     });
     const json = (value, headers = {}) =>
-      route.fulfill({ json: value, headers });
+      route.fulfill({
+        json: value,
+        headers: {
+          ...(request.method() === "GET" &&
+          request.headers()["x-workbench-read-scope"] === "1"
+            ? {
+                "X-Workbench-Read-Owner": principal.accountId,
+                "X-Workbench-Read-Grant": encodeURIComponent(
+                  principal.grantRevision,
+                ),
+              }
+            : {}),
+          ...headers,
+        },
+      });
     if (url.pathname === "/auth/me")
       return json({
         account: { id: account, username: "provest", role: "user" },
@@ -454,15 +468,23 @@ for (const width of [320, 390, 1280])
     await page.setViewportSize({ width, height: 900 });
     // Sidebar components use an accessible list rather than a nav element.
     async function go(label) {
-      let links = page
-        .locator('[aria-label="主要导航"]')
-        .getByRole("link", { name: label, exact: true });
-      if (!(await links.first().isVisible()))
+      const sidebar = page.locator(
+        width < 768
+          ? '[data-sidebar="sidebar"][data-mobile="true"]'
+          : '[data-slot="sidebar"][data-side="left"]',
+      );
+      // A submenu can still be mounting inside an already expanded sidebar.
+      const needsOpen =
+        width < 768
+          ? !(await sidebar.count()) ||
+            (await sidebar.getAttribute("data-state")) !== "open"
+          : (await sidebar.getAttribute("data-state")) === "collapsed";
+      if (needsOpen)
         await page.locator('[data-slot="sidebar-trigger"]').first().click();
-      links = page
+      await sidebar
         .locator('[aria-label="主要导航"]')
-        .getByRole("link", { name: label, exact: true });
-      await links.first().click();
+        .getByRole("link", { name: label, exact: true })
+        .click();
       if (width < 768)
         await page
           .locator('[data-sidebar="sidebar"][data-mobile="true"]')
@@ -521,7 +543,11 @@ for (const width of [320, 390, 1280])
       "课程资料",
       "处理队列",
     ]);
-    assert.equal(await page.locator('[aria-current="page"]').count(), 1);
+    const selectedNavigation = page.locator(
+      '[aria-label="主要导航"] [aria-current="page"]',
+    );
+    assert.equal(await selectedNavigation.count(), 1);
+    assert.equal(await selectedNavigation.innerText(), "掌握情况");
     await go("回忆练习");
     await page
       .getByRole("heading", { name: "回忆练习", exact: true })
@@ -952,12 +978,13 @@ for (const width of [320, 390, 768, 1024, 1440])
       boxes[0].y < (width >= 1024 ? 570 : 900),
       "first card in initial viewport",
     );
-    if (width === 1440) {
+    if (width >= 1024) {
       assert.ok(
         Math.abs(boxes[0].y - boxes[1].y) < 1,
-        "wide screens use two columns",
+        "sufficient content width uses two readable columns",
       );
       assert.ok(boxes[1].x > boxes[0].x);
+      assert.ok(boxes.every((box) => box.width >= 360));
     } else {
       assert.ok(
         boxes[1].y > boxes[0].y,

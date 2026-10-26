@@ -19,7 +19,7 @@ const { build, transform } = createRequire(
 await build({
   stdin: {
     contents:
-      'export * from "./lib/learning/client.ts";export {uuid} from "./lib/stage2-contracts.ts";export {writeDeviceResult,removeDeviceResult} from "./lib/device-result-cache.ts";',
+      'export * from "./lib/learning/client.ts";export {uuid} from "./lib/stage2-contracts.ts";export {reconcileRead} from "./lib/read-reconciliation.ts";export {writeDeviceResult,removeDeviceResult} from "./lib/device-result-cache.ts";',
     resolveDir: app,
     loader: "ts",
   },
@@ -37,6 +37,7 @@ const {
   uuid,
   writeDeviceResult,
   removeDeviceResult,
+  reconcileRead,
 } = await import(pathToFileURL(path.join(temp, "client.mjs")));
 async function operationFactory(file, component, names) {
   const source = fs.readFileSync(path.join(app, file), "utf8");
@@ -258,6 +259,7 @@ function fixture(factory = privateFactory, drill = false) {
     restorePosition: { current: null },
     writeDeviceResult,
     removeDeviceResult,
+    reconcileRead,
     sessionStorage: {
       getItem: (key) => draftStorage.get(key) ?? null,
       setItem: (key, value) => draftStorage.set(key, value),
@@ -324,7 +326,10 @@ function fixture(factory = privateFactory, drill = false) {
       context[key] = typeof value === "function" ? value(context[key]) : value;
     };
   }
-  context.beginHistoryRead = () => context.setHistory;
+  context.beginHistoryRead = () => (value) => {
+    context.setHistory(value);
+    return true;
+  };
   const operations = factory(context);
   return {
     calls,

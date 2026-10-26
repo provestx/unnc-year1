@@ -149,6 +149,7 @@ test("D1: concurrent owners confirming identical bytes create independent versio
       f.call(actor, "/intake/confirm", {
         method: "POST",
         input: f.confirmation(status),
+        headers: { "X-Workbench-Material-Format": "personal-v1" },
       }),
     ),
   );
@@ -303,35 +304,24 @@ for (const runtime of ["SQLite", "D1"]) {
     const f = await runtimeFixture(t, { runtime });
     const status = await f.upload();
     const input = f.confirmation(status);
-    const replies = await Promise.all(
-      [1, 2].map(() =>
-        f.call(ALICE, "/intake/confirm", { method: "POST", input }),
-      ),
-    );
+    const confirm = (actor, body) =>
+      f.call(actor, "/intake/confirm", {
+        method: "POST",
+        input: body,
+        headers: { "X-Workbench-Material-Format": "personal-v1" },
+      });
+    const replies = await Promise.all([1, 2].map(() => confirm(ALICE, input)));
     assert.ok(replies.some((r) => r.status === 200));
     assert.ok(
       replies.every((r) => [200, 409].includes(r.status)),
       await Promise.all(replies.map((r) => r.clone().text())),
     );
-    const receipt = await (
-      await f.call(ALICE, "/intake/confirm", { method: "POST", input })
-    ).json();
+    const receipt = await (await confirm(ALICE, input)).json();
     const conflict = structuredClone(input);
     conflict.tasks[0].title = "Changed after receipt";
-    assert.equal(
-      (
-        await f.call(ALICE, "/intake/confirm", {
-          method: "POST",
-          input: conflict,
-        })
-      ).status,
-      409,
-    );
+    assert.equal((await confirm(ALICE, conflict)).status, 409);
     const duplicate = await f.upload(BOB);
-    const other = await f.call(BOB, "/intake/confirm", {
-      method: "POST",
-      input: f.confirmation(duplicate),
-    });
+    const other = await confirm(BOB, f.confirmation(duplicate));
     assert.equal(other.status, 200, await other.clone().text());
     const second = await other.json();
     assert.notEqual(second.materialVersionId, receipt.materialVersionId);

@@ -7,9 +7,6 @@ import crypto from "node:crypto";
 import { scryptAsync } from "@noble/hashes/scrypt.js";
 import { officeSample } from "../fixtures/stage2-dataset.mjs";
 import { testWorker } from "./fixture.mjs";
-import { stage2SchemaPlan } from "../../scripts/stage2-schema-plan.mjs";
-import { stage3SchemaPlan } from "../../scripts/stage3-schema-plan.mjs";
-import { personalMaterialsSchemaPlan } from "../../scripts/personal-materials-schema-plan.mjs";
 const version = "unnc-stage2-v1";
 const quote = (text) => "'" + text.replaceAll("'", "''") + "'";
 export async function startNativeFixture({
@@ -44,18 +41,7 @@ export async function startNativeFixture({
       config.vars.SYNTHETIC_QUESTION_COUNT = String(questionCount);
       config.vars.SYNTHETIC_LEARNING_DELAY_MS = String(learningDelayMs);
       config.vars.SYNTHETIC_REVIEW_SUGGESTIONS = String(reviewSuggestions);
-      const schema = [
-        ...stage2SchemaPlan().map((item) => item.sql),
-        ...[
-          "0009-private-learning.sql",
-          "0010-owner-material-lifecycle.sql",
-          "0011-release-maintenance.sql",
-          "0012-ai-daily-usage.sql",
-        ].map((name) => stage3SchemaPlan(name).sql),
-      ];
-      let seed = schema.join("\n");
-      // Local disposable D1 only; production registration remains untouched.
-      seed += "\n" + personalMaterialsSchemaPlan().sql;
+      let seed = "";
       for (const [username, user] of Object.entries(users)) {
         const salt = crypto.randomBytes(16),
           hash =

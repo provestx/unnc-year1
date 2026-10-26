@@ -1,0 +1,96 @@
+// Repository DDL for disposable local test databases only. This module has no
+// database discovery, credentials, network or production migration entrypoint.
+import fs from "node:fs";
+import { createHash } from "node:crypto";
+import { stage2SchemaPlan } from "../../scripts/stage2-schema-plan.mjs";
+import { stage3SchemaPlan } from "../../scripts/stage3-schema-plan.mjs";
+import { personalMaterialsSchemaPlan } from "../../scripts/personal-materials-schema-plan.mjs";
+
+export const TEST_SCHEMA_VERSION = "0013";
+const baseFiles = Object.freeze([
+  "schema.sql",
+  "migrations/0002-isolated-account-preview.sql",
+  "migrations/0003-owner-task-content.sql",
+  "migrations/0004-student-email.sql",
+  "migrations/0005-password-reset.sql",
+]);
+const laterFiles = Object.freeze([
+  "0009-private-learning.sql",
+  "0010-owner-material-lifecycle.sql",
+  "0011-release-maintenance.sql",
+  "0012-ai-daily-usage.sql",
+]);
+function statements(sql) {
+  return sql
+    .replace(/--[^\n]*/g, "")
+    .split(";")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+function orderedPlan() {
+  return [
+    ...baseFiles.map((name) => {
+      const sql = fs.readFileSync(
+        new URL("../../cloud/" + name, import.meta.url),
+        "utf8",
+      );
+      return { name, sql, statements: statements(sql) };
+    }),
+    ...stage2SchemaPlan().map((step) => ({
+      ...step,
+      statements: statements(step.sql),
+    })),
+    ...laterFiles.map((name) => stage3SchemaPlan(name)),
+    personalMaterialsSchemaPlan(),
+  ];
+}
+// Frozen historical cutoffs deliberately do not acquire future migrations.
+// Stage 2's runtime fixtures exercise later proposals separately, including
+// their absence/rejection paths; their explicit compatibility profiles retain
+// only the lifecycle dependencies those tests already required.
+export function createTestSchema({ profile = "current" } = {}) {
+  let steps = orderedPlan();
+  if (
+    profile.startsWith("before-") &&
+    /^before-00(?:0[2-9]|1[0-3])$/.test(profile)
+  ) {
+    const cutoff = Number(profile.slice(7));
+    steps = steps.filter(
+      ({ name }) =>
+        name === "schema.sql" ||
+        Number(name.match(/(?:^|\/)(\d{4})/)[1]) < cutoff,
+    );
+  } else if (["stage2-runtime", "stage2-runtime-personal"].includes(profile)) {
+    steps = steps.slice(0, 8);
+    if (profile === "stage2-runtime-personal")
+      steps.push(personalMaterialsSchemaPlan());
+    const lifecycle = stage3SchemaPlan(
+      "0010-owner-material-lifecycle.sql",
+    ).statements.filter((sql) =>
+      /^CREATE (?:TABLE|INDEX) IF NOT EXISTS material_(?:lifecycle|receipts_version_scope)/.test(
+        sql,
+      ),
+    );
+    steps.push({
+      name: "stage2-lifecycle-dependencies",
+      sql: lifecycle.join(";\n") + ";",
+      statements: lifecycle,
+    });
+  } else if (profile !== "current") {
+    throw Error("Unknown disposable test schema profile: " + profile);
+  }
+  const sql = steps.map((step) => step.sql).join("\n");
+  return Object.freeze({
+    profile,
+    version: TEST_SCHEMA_VERSION,
+    files: Object.freeze(steps.map((step) => step.name)),
+    steps: Object.freeze(
+      steps.map(({ name, statements }) =>
+        Object.freeze({ name, statements: Object.freeze(statements) }),
+      ),
+    ),
+    sql,
+    statements: Object.freeze(steps.flatMap((step) => step.statements)),
+    sha256: createHash("sha256").update(sql).digest("hex"),
+  });
+}

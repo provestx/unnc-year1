@@ -260,14 +260,21 @@ test("legacy owner assignments use trusted target UUID and original body reads r
   assert.equal((await denied.json()).error.code, "UNAVAILABLE");
 });
 
-test("withdraw revokes all valid own receipts and restore revives only its tombstone while another uploader keeps clean source", async (t) => {
+test("withdrawal and restoration affect only the exact personal upload while identical sources remain isolated", async (t) => {
   const f = await stage4Fixture(t);
-  const first = await prepared(f);
-  const second = await prepared(f);
-  const independent = await prepared(f);
-  const other = await prepared(f, BOB);
+  const first = await prepared(f),
+    second = await prepared(f),
+    independent = await prepared(f),
+    other = await prepared(f, BOB);
   const versionId = first.receipt.materialVersionId;
-  assert.equal(other.receipt.materialVersionId, versionId);
+  assert.equal(
+    new Set(
+      [first, second, independent, other].map(
+        (x) => x.receipt.materialVersionId,
+      ),
+    ).size,
+    4,
+  );
   const revokedAt = new Date().toISOString();
   await f.run(
     "UPDATE material_upload_receipts SET revoked_at=?,payload=json_set(payload,'$.revokedAt',?) WHERE receipt_id=?",
@@ -277,17 +284,14 @@ test("withdraw revokes all valid own receipts and restore revives only its tombs
   );
   const before = await lifecycle(f, ALICE, versionId);
   assert.equal(before.revision, null);
-  assert.equal(before.receiptIds.length, 2);
+  assert.deepEqual(before.receiptIds, [first.receipt.uploadReceiptId]);
   const storageBefore = [...f.objects];
   const withdrawn = await change(f, ALICE, "withdraw", versionId);
   const tombstone = withdrawn.receipt.material;
   assert.equal(tombstone.state, "withdrawn");
-  assert.deepEqual(
-    [...tombstone.receiptIds].sort(),
-    [first.receipt.uploadReceiptId, second.receipt.uploadReceiptId].sort(),
-  );
-  assert.equal(tombstone.otherActiveReferences, 1);
-  assert.equal(tombstone.sharedMaterial, "retain");
+  assert.deepEqual(tombstone.receiptIds, [first.receipt.uploadReceiptId]);
+  assert.equal("otherActiveReferences" in tombstone, false);
+  assert.equal("sharedMaterial" in tombstone, false);
   assert.equal(tombstone.canRestore, true);
   assert.equal(
     Date.parse(tombstone.retentionUntil) - Date.parse(tombstone.withdrawnAt),
@@ -295,10 +299,15 @@ test("withdraw revokes all valid own receipts and restore revives only its tombs
   );
   const mine = await f.call(ALICE, "/materials/mine");
   privateHeaders(mine);
-  assert.deepEqual((await json(mine)).materials, []);
-  const trashResponse = await f.call(ALICE, "/materials/trash");
-  privateHeaders(trashResponse);
-  assert.deepEqual((await json(trashResponse)).materials, [tombstone]);
+  assert.deepEqual(
+    (await json(mine)).materials.map((x) => x.materialVersionId),
+    [second.receipt.materialVersionId],
+  );
+  const trash = await f.call(ALICE, "/materials/trash");
+  privateHeaders(trash);
+  assert.deepEqual((await json(trash)).materials, [
+    { ...tombstone, displayName: "synthetic.pdf" },
+  ]);
   assert.deepEqual(
     (await json(await f.call(BOB, "/materials/trash"))).materials,
     [],
@@ -312,20 +321,22 @@ test("withdraw revokes all valid own receipts and restore revives only its tombs
     ).status,
     404,
   );
-  assert.equal(
-    (
-      await f.call(
-        ALICE,
-        `/materials/clean-page?materialVersionId=${versionId}&page=1`,
-      )
-    ).status,
-    403,
-  );
+  for (const actor of [ALICE, BOB])
+    assert.equal(
+      (
+        await f.call(
+          actor,
+          `/materials/clean-page?materialVersionId=${versionId}&page=1`,
+        )
+      ).status,
+      404,
+      "Retired shared-clean routes stay unavailable",
+    );
   assert.equal(
     (
       await f.call(
         BOB,
-        `/materials/clean-page?materialVersionId=${versionId}&page=1`,
+        "/materials/original?originalId=" + other.original.originalId,
       )
     ).status,
     200,
@@ -334,7 +345,17 @@ test("withdraw revokes all valid own receipts and restore revives only its tombs
     (
       await f.call(
         BOB,
-        "/materials/initial-questions?materialVersionId=" + versionId,
+        "/materials/original?originalId=" + first.original.originalId,
+      )
+    ).status,
+    404,
+  );
+  assert.equal(
+    (
+      await f.call(
+        BOB,
+        "/materials/initial-questions?materialVersionId=" +
+          other.receipt.materialVersionId,
       )
     ).status,
     200,
@@ -342,6 +363,14 @@ test("withdraw revokes all valid own receipts and restore revives only its tombs
   assert.equal(
     (await ownReceipts(f, versionId)).every((r) => r.revoked_at !== null),
     true,
+  );
+  assert.equal(
+    (await ownReceipts(f, second.receipt.materialVersionId))[0].revoked_at,
+    null,
+  );
+  assert.equal(
+    (await ownReceipts(f, independent.receipt.materialVersionId))[0].revoked_at,
+    revokedAt,
   );
   const restored = await change(
     f,
@@ -351,12 +380,24 @@ test("withdraw revokes all valid own receipts and restore revives only its tombs
     tombstone.revision,
   );
   assert.equal(restored.receipt.material.state, "active");
-  const rows = await ownReceipts(f, versionId);
-  assert.equal(rows.filter((r) => r.revoked_at === null).length, 2);
   assert.equal(
-    rows.find((r) => r.receipt_id === independent.receipt.uploadReceiptId)
-      .revoked_at,
+    (await ownReceipts(f, versionId)).filter((r) => r.revoked_at === null)
+      .length,
+    1,
+  );
+  assert.equal((await lifecycle(f, ALICE, versionId)).state, "active");
+  assert.equal(
+    (await ownReceipts(f, independent.receipt.materialVersionId))[0].revoked_at,
     revokedAt,
+  );
+  assert.equal(
+    (
+      await f.call(
+        ALICE,
+        "/materials/original?originalId=" + first.original.originalId,
+      )
+    ).status,
+    200,
   );
   assert.equal(
     (
@@ -371,7 +412,7 @@ test("withdraw revokes all valid own receipts and restore revives only its tombs
     (
       await f.call(
         ALICE,
-        "/materials/original?originalId=" + first.original.originalId,
+        "/materials/original?originalId=" + second.original.originalId,
       )
     ).status,
     200,
@@ -413,8 +454,9 @@ test("sole-owner trash retains private bytes and denies restore at the exact thi
     "withdraw",
     material.receipt.materialVersionId,
   );
-  assert.equal(receipt.material.sharedMaterial, "trash_restore_only");
-  assert.equal(receipt.material.otherActiveReferences, 0);
+  // Current private lifecycle DTOs do not disclose shared-reference metadata.
+  assert.equal("sharedMaterial" in receipt.material, false);
+  assert.equal("otherActiveReferences" in receipt.material, false);
   assert.equal(receipt.material.permanentCleanupRequiresConfirmation, true);
   f.lifecycleClock(receipt.material.retentionUntil);
   const expired = await lifecycle(f, ALICE, material.receipt.materialVersionId);
@@ -887,26 +929,72 @@ test(
   },
 );
 
-test("persisted contributor deactivation anonymizes library and confirmation replays without exposing prior account ID or display", async (t) => {
+test("deactivation preserves historical contributor evidence without exposing it in another owner's personal library or replay", async (t) => {
   const f = await stage4Fixture(t);
-  const contributor = await prepared(f);
-  const bob = await prepared(f, BOB);
-  assert.equal(bob.receipt.contributor.accountId, ALICE);
+  const contributor = await prepared(f),
+    bob = await prepared(f, BOB);
+  assert.notEqual(
+    bob.receipt.materialVersionId,
+    contributor.receipt.materialVersionId,
+  );
+  await f.run(
+    "INSERT INTO material_contributors(version_id,account_id,receipt_id,committed_at,display_name) VALUES(?,?,?,?,?)",
+    contributor.receipt.materialVersionId,
+    ALICE,
+    contributor.receipt.uploadReceiptId,
+    contributor.receipt.savedAt,
+    "Provestx",
+  );
+  const legacyBytes = JSON.stringify({
+    ...bob.receipt,
+    contributor: { accountId: ALICE, displayName: "Provestx" },
+  });
+  await f.run(
+    "UPDATE material_intake_operations SET receipt=? WHERE actor_id=? AND route='/intake/confirm' AND operation_id=?",
+    legacyBytes,
+    BOB,
+    bob.confirmation.operationId,
+  );
   await f.api.deactivateSyntheticAccount(f.DB, ALICE, null);
-  const library = await json(await f.call(BOB, "/materials/mine"));
+  const library = await json(
+    await f.call(BOB, "/materials/mine", {
+      headers: { "X-Workbench-Material-Format": "personal-v1" },
+    }),
+  );
   assert.equal(library.materials.length, 1);
-  assert.deepEqual(library.materials[0].contributor, { deleted: true });
+  assert.equal("contributor" in library.materials[0], false);
   const replay = await json(
     await f.call(BOB, "/intake/confirm", {
       method: "POST",
       input: bob.confirmation,
+      headers: { "X-Workbench-Material-Format": "personal-v1" },
     }),
   );
-  assert.deepEqual(replay.contributor, { deleted: true });
+  assert.equal("contributor" in replay, false);
   for (const output of [library, replay]) {
     assert.equal(JSON.stringify(output).includes(ALICE), false);
     assert.equal(JSON.stringify(output).includes("Provestx"), false);
   }
+  assert.equal(
+    (
+      await f.DB.prepare(
+        "SELECT receipt FROM material_intake_operations WHERE actor_id=? AND route='/intake/confirm' AND operation_id=?",
+      )
+        .bind(BOB, bob.confirmation.operationId)
+        .first()
+    ).receipt,
+    legacyBytes,
+  );
+  assert.equal(
+    (
+      await f.DB.prepare(
+        "SELECT display_name FROM material_contributors WHERE version_id=?",
+      )
+        .bind(contributor.receipt.materialVersionId)
+        .first()
+    ).display_name,
+    "Provestx",
+  );
   assert.equal(
     (
       await f.call(
@@ -915,6 +1003,15 @@ test("persisted contributor deactivation anonymizes library and confirmation rep
       )
     ).status,
     404,
+  );
+  assert.equal(
+    (
+      await f.call(
+        BOB,
+        "/materials/original?originalId=" + bob.original.originalId,
+      )
+    ).status,
+    200,
   );
   assert.equal(
     (
@@ -1199,50 +1296,88 @@ test("material lifecycle boundary rejects CSRF, owner and receipt injection, str
   );
 });
 
-test("prepared confirmation batch rolls back when a valid native uploader withdraws the existing material immediately before commit", async (t) => {
+test("withdrawing an older personal version leaves a new upload independent; cancelling its exact intake rolls back late confirmation", async (t) => {
   const f = await stage4Fixture(t);
-  const existing = await prepared(f);
-  const versionId = existing.receipt.materialVersionId;
+  const existing = await prepared(f),
+    versionId = existing.receipt.materialVersionId;
   const pending = await f.upload();
-  assert.equal(pending.state, "awaiting_confirmation");
-  const input = f.confirmation(pending);
-  const snapshot = async () => {
-    const values = await Promise.all(
-      [
-        "account_task_content",
-        "material_task_links",
-        "account_access_operations",
-        "material_versions",
-        "material_initial_questions",
-        "material_contributors",
-        "workbench_snapshot",
-        "user_workbench_snapshots",
-      ].map(async (table) => [
-        table,
-        (await f.DB.prepare("SELECT * FROM " + table + " ORDER BY rowid").all())
-          .results,
-      ]),
-    );
-    return Object.fromEntries(values);
-  };
-  const beforeWithdraw = await snapshot();
   const batch = f.DB.batch;
-  let intercepted = false;
-  let withdrawal;
+  let withdrawal,
+    intercepted = false;
   f.DB.batch = async (statements) => {
-    assert.equal(intercepted, false);
-    intercepted = true;
-    // Execute the intervening withdrawal through its real authenticated HTTP
-    // route and D1 batch, then dispatch the already prepared confirmation batch.
     f.DB.batch = batch;
+    intercepted = true;
     withdrawal = await change(f, ALICE, "withdraw", versionId);
+    return batch(statements);
+  };
+  const saved = await json(
+    await f.call(ALICE, "/intake/confirm", {
+      method: "POST",
+      input: f.confirmation(pending),
+    }),
+  );
+  assert.equal(intercepted, true);
+  assert.notEqual(saved.materialVersionId, versionId);
+  assert.equal((await lifecycle(f, ALICE, versionId)).state, "withdrawn");
+  assert.equal(
+    (await lifecycle(f, ALICE, saved.materialVersionId)).state,
+    "active",
+  );
+  assert.equal(
+    (await ownReceipts(f, versionId))[0].revoked_at,
+    withdrawal.receipt.material.withdrawnAt,
+  );
+  assert.equal(
+    (await ownReceipts(f, saved.materialVersionId))[0].revoked_at,
+    null,
+  );
+  const next = await f.upload(),
+    input = f.confirmation(next);
+  const snapshot = async () =>
+    Object.fromEntries(
+      await Promise.all(
+        [
+          "account_task_content",
+          "material_task_links",
+          "account_access_operations",
+          "material_versions",
+          "material_initial_questions",
+          "material_contributors",
+          "workbench_snapshot",
+          "user_workbench_snapshots",
+        ].map(async (table) => [
+          table,
+          (
+            await f.DB.prepare(
+              "SELECT * FROM " + table + " ORDER BY rowid",
+            ).all()
+          ).results,
+        ]),
+      ),
+    );
+  const before = await snapshot();
+  let cancelled;
+  intercepted = false;
+  f.DB.batch = async (statements) => {
+    f.DB.batch = batch;
+    intercepted = true;
+    cancelled = await json(
+      await f.call(ALICE, "/intake/cancel", {
+        method: "POST",
+        input: mutation({
+          operationId: uuid(),
+          intakeId: next.intakeId,
+          expectedRevision: next.revision,
+        }),
+      }),
+    );
     return batch(statements);
   };
   const failure = await json(
     await f.call(ALICE, "/intake/confirm", { method: "POST", input }),
-    503,
+    409,
   );
-  assert.equal(failure.error.code, "UNAVAILABLE");
+  assert.equal(failure.error.code, "REVISION_CONFLICT");
   assert.equal(intercepted, true);
   const me = await json(await f.call(ALICE, "/me"));
   assert.equal(me.accountId, ALICE);
@@ -1250,15 +1385,15 @@ test("prepared confirmation batch rolls back when a valid native uploader withdr
   const intake = await f.DB.prepare(
     "SELECT state,revision,payload FROM material_intakes WHERE intake_id=? AND owner_id=?",
   )
-    .bind(pending.intakeId, ALICE)
+    .bind(next.intakeId, ALICE)
     .first();
-  assert.equal(intake.state, "awaiting_confirmation");
-  assert.equal(intake.revision, pending.revision);
+  assert.equal(intake.state, "cancelled");
+  assert.equal(intake.revision, cancelled.revision);
   assert.equal(JSON.parse(intake.payload).status.receipt.committedAt, null);
   const receipt = await f.DB.prepare(
     "SELECT version_id,committed_at,payload FROM material_upload_receipts WHERE receipt_id=?",
   )
-    .bind(pending.receipt.receiptId)
+    .bind(next.receipt.receiptId)
     .first();
   assert.equal(receipt.version_id, null);
   assert.equal(receipt.committed_at, null);
@@ -1268,7 +1403,7 @@ test("prepared confirmation batch rolls back when a valid native uploader withdr
       await f.DB.prepare(
         "SELECT COUNT(*) AS n FROM material_intake_artifacts WHERE intake_id=? AND state='formal'",
       )
-        .bind(pending.intakeId)
+        .bind(next.intakeId)
         .first()
     ).n,
     0,
@@ -1283,27 +1418,33 @@ test("prepared confirmation batch rolls back when a valid native uploader withdr
     ).n,
     0,
   );
-  assert.deepEqual(await snapshot(), beforeWithdraw);
-  const current = await lifecycle(f, ALICE, versionId);
-  assert.equal(current.state, "withdrawn");
-  assert.equal(current.revision, withdrawal.receipt.material.revision);
-  const formal = (
-    await f.DB.prepare(
-      "SELECT revoked_at FROM material_upload_receipts WHERE owner_id=? AND version_id=? AND committed_at IS NOT NULL",
-    )
-      .bind(ALICE, versionId)
-      .all()
-  ).results;
-  assert.equal(formal.length, 1);
-  assert.equal(formal[0].revoked_at, withdrawal.receipt.material.withdrawnAt);
+  assert.deepEqual(await snapshot(), before);
+  assert.equal(
+    (await lifecycle(f, ALICE, versionId)).revision,
+    withdrawal.receipt.material.revision,
+  );
+  assert.equal((await lifecycle(f, ALICE, versionId)).state, "withdrawn");
+  assert.equal(
+    (await ownReceipts(f, versionId)).filter((row) => row.revoked_at === null)
+      .length,
+    0,
+  );
+  assert.equal((await ownReceipts(f, versionId)).length, 1);
+  assert.equal(
+    (await ownReceipts(f, versionId))[0].revoked_at,
+    withdrawal.receipt.material.withdrawnAt,
+  );
+  assert.equal(
+    (await ownReceipts(f, saved.materialVersionId))[0].revoked_at,
+    null,
+  );
   assert.equal(
     (
-      await f.DB.prepare(
-        "SELECT COUNT(*) AS n FROM material_upload_receipts WHERE owner_id=? AND version_id=? AND committed_at IS NOT NULL AND revoked_at IS NULL",
+      await f.call(
+        ALICE,
+        "/materials/original?originalId=" + next.receipt.originalId,
       )
-        .bind(ALICE, versionId)
-        .first()
-    ).n,
-    0,
+    ).status,
+    200,
   );
 });

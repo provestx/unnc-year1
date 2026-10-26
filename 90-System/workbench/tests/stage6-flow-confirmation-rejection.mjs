@@ -41,7 +41,17 @@ for (const runtime of ["SQLite", "D1"])
           new URL(url, f.origin).pathname + new URL(url, f.origin).search;
         const input = init.body ? JSON.parse(init.body) : undefined;
         if (input) sent.push(structuredClone(input));
-        return f.call(ALICE, route, { method: init.method, input });
+        const materialFormat = new Headers(init.headers).get(
+          "X-Workbench-Material-Format",
+        );
+        assert.equal(materialFormat, "personal-v1");
+        return f.call(ALICE, route, {
+          method: init.method,
+          input,
+          // Keep the real fixture's session/CSRF; preserve the client's DTO
+          // negotiation header instead of silently selecting the legacy DTO.
+          headers: { "X-Workbench-Material-Format": materialFormat },
+        });
       },
     });
     const session = new IntakeSession(client, {

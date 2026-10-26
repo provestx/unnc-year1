@@ -153,7 +153,7 @@ async function check(name, run) {
     assert.equal(await answer().inputValue(), expected);
   }
   try {
-    await page.goto(worker.url);
+    await page.goto(worker.url + "/auth/login");
     await page.getByLabel("用户名").fill("admin");
     await page.getByLabel("密码").fill("synthetic-admin-only");
     await page.getByRole("button", { name: "进入工作台" }).click();
