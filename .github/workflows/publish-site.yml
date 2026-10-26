@@ -1,19 +1,19 @@
 # Manual code release only; the validated source build contains no study import.
 name: 发布学习工作台
+run-name: "${{ inputs.release_kind }} ${{ inputs.expected_sha }} reopen=${{ inputs.reopen_after_verification }}"
 on:
   workflow_dispatch:
     inputs:
       release_kind:
-        description: "code: ordinary release; personal-preflight: metadata only; personal: Time Travel/export/local replay, exact 0013 and tested release"
+        description: "code: validate once then publish; personal-preflight: read-only metadata"
         type: choice
         options:
           - code
           - personal-preflight
-          - personal
         default: code
         required: true
       expected_sha:
-        description: "Exact checkout SHA (main for publish; approved audit branch for metadata preflight)"
+        description: "Exact current main SHA"
         type: string
         required: true
       preflight_scope:
@@ -29,26 +29,13 @@ on:
         type: boolean
         default: false
         required: false
-      unvalidated_draft409:
-        description: "仅固定 draft409 修复 PR：重新构建 main，不运行测试或 AI smoke，等待本人验收"
-        type: boolean
-        default: false
-        required: false
-      unvalidated_timeout_ui:
-        description: "仅已列明固定来源（含PR92–PR94、PR97）：构建 main，免 GitHub CI/smoke，保持完整维护设置"
-        type: boolean
-        default: false
-        required: false
 permissions:
   contents: read
   actions: read
   pull-requests: read
-concurrency:
-  group: publish-site
-  cancel-in-progress: false
 jobs:
   personal-preflight:
-    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/audit/simplified-personal-release-20261026') && inputs.release_kind == 'personal-preflight'
+    if: github.ref == 'refs/heads/main' && inputs.release_kind == 'personal-preflight'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     defaults:
@@ -77,17 +64,77 @@ jobs:
           path: ${{ runner.temp }}/personal-preflight.json
           if-no-files-found: error
           retention-days: 7
+  validate_build:
+    if: github.ref == 'refs/heads/main' && inputs.release_kind == 'code'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    concurrency:
+      group: release-validation-${{ github.workflow }}-${{ inputs.expected_sha }}
+      cancel-in-progress: true
+    defaults:
+      run:
+        working-directory: 90-System/workbench
+        shell: bash
+    env:
+      CLOUDFLARE_DEPLOY: "1"
+      CLOUDFLARE_CF_FETCH_ENABLED: "false"
+      WRANGLER_SEND_METRICS: "false"
+      WRANGLER_WRITE_LOGS: "false"
+      NPM_CONFIG_FETCH_RETRIES: "0"
+      NPM_CONFIG_FETCH_TIMEOUT: "30000"
+      SHARP_IGNORE_GLOBAL_LIBVIPS: "1"
+      REGRESSION_EVIDENCE_DIR: outputs/targeted
+      EXPECTED_SOURCE_SHA: ${{ inputs.expected_sha }}
+      RELEASE_VALIDATION_SCOPE: targeted-main
+      STUDY_ROOT: ${{ runner.temp }}/unnc-release-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: 90-System/workbench/package-lock.json
+      - name: Reject wrong checkout before installation
+        run: node scripts/release-validation.mjs check-source
+      - name: Validate and seal original build
+        run: node scripts/release-validation.mjs validate
+      - name: Save successful original build for this run and attempt
+        uses: actions/upload-artifact@v4
+        with:
+          name: workbench-build-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            90-System/workbench/outputs/workbench-build.tar.gz
+            90-System/workbench/outputs/regression/build.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Save actual selection commands results and provenance
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-validation-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            90-System/workbench/outputs/targeted/
+            90-System/workbench/outputs/frontend-focus/
+            /tmp/unnc-browser-failures/*
+          if-no-files-found: ignore
+          retention-days: 7
   publish:
-    if: github.ref == 'refs/heads/main' && inputs.release_kind != 'personal-preflight'
+    needs: validate_build
+    if: github.ref == 'refs/heads/main' && inputs.release_kind == 'code'
+    concurrency:
+      group: publish-site
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
       UNNC_LEASE_OWNER: publish-${{ github.run_id }}-${{ github.run_attempt }}
       CLOUDFLARE_ACCOUNT_ID: b47e61f0f5f8d4c78c85f941a07ffa50
-      RELEASE_UNVALIDATED_DRAFT409: ${{ inputs.unvalidated_draft409 && 'true' || 'false' }}
-      RELEASE_UNVALIDATED_TIMEOUT_UI: ${{ inputs.unvalidated_timeout_ui && 'true' || 'false' }}
-      RELEASE_UNVALIDATED_BUILD: ${{ (inputs.unvalidated_draft409 || inputs.unvalidated_timeout_ui) && 'true' || 'false' }}
       EXPECTED_RELEASE_SHA: ${{ inputs.expected_sha }}
+      RELEASE_VALIDATION_RUN_ID: ${{ github.run_id }}
+      RELEASE_VALIDATION_RUN_ATTEMPT: ${{ github.run_attempt }}
       RELEASE_REOPEN_AFTER_VERIFICATION: ${{ inputs.reopen_after_verification && 'true' || 'false' }}
     defaults:
       run:
@@ -99,11 +146,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Reject unvalidated exceptions for personal schema migration
-        if: inputs.release_kind == 'personal'
-        env:
-          UNVALIDATED: ${{ inputs.unvalidated_draft409 || inputs.unvalidated_timeout_ui }}
-        run: node --input-type=module -e 'if(process.env.UNVALIDATED!=="false")throw Error("Personal schema requires the tested artifact")'
       - name: Resolve backup directory in runner step context
         env:
           RELEASE_BACKUP_PATH: ${{ runner.temp }}/release-backup
@@ -114,61 +156,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release-ci-status.mjs
       - name: Download the original tested Worker build
-        if: env.RELEASE_UNVALIDATED_BUILD != 'true'
         uses: actions/download-artifact@v4
         with:
-          name: workbench-build-${{ steps.ci.outputs.source-sha }}
+          artifact-ids: ${{ steps.ci.outputs.artifact-id }}
           run-id: ${{ steps.ci.outputs.run-id }}
+          merge-multiple: true
           github-token: ${{ github.token }}
           path: 90-System/workbench/outputs/release-build
       - name: Restore build and install the locked release tools
-        if: env.RELEASE_UNVALIDATED_BUILD != 'true'
         run: |
           tar -xzf outputs/release-build/workbench-build.tar.gz
           npm ci --ignore-scripts --workspaces=false --include=dev --include=optional --no-audit --no-fund
-      - name: Prepare empty study root for the unvalidated main build
-        if: env.RELEASE_UNVALIDATED_BUILD == 'true'
-        env:
-          DRAFT409_STUDY_ROOT: ${{ runner.temp }}/draft409-empty-study
-        run: |
-          mkdir "$DRAFT409_STUDY_ROOT"
-          echo "STUDY_ROOT=$DRAFT409_STUDY_ROOT" >> "$GITHUB_ENV"
-      - name: Install locked dependencies for this unvalidated main build
-        if: env.RELEASE_UNVALIDATED_BUILD == 'true'
-        run: npm ci --workspaces=false --include=dev --include=optional --no-audit --no-fund
-      - name: Build this exact main without tests
-        if: env.RELEASE_UNVALIDATED_BUILD == 'true'
-        env:
-          CLOUDFLARE_DEPLOY: "1"
-          CLOUDFLARE_CF_FETCH_ENABLED: "false"
-          WRANGLER_SEND_METRICS: "false"
-          WRANGLER_WRITE_LOGS: "false"
-        run: npm run build
-      - name: Record this fresh build as unvalidated
-        if: env.RELEASE_UNVALIDATED_BUILD == 'true'
-        env:
-          CLOUDFLARE_DEPLOY: "1"
-          CLOUDFLARE_CF_FETCH_ENABLED: "false"
-          WRANGLER_SEND_METRICS: "false"
-          WRANGLER_WRITE_LOGS: "false"
-          RELEASE_PR_HEAD_SHA: ${{ steps.ci.outputs.pr-head-sha }}
-        run: |
-          node --input-type=module <<'NODE'
-          import fs from 'node:fs';
-          import {regressionProvenance} from './scripts/node-regression.mjs';
-          const record={...regressionProvenance(process.cwd(),process.env,true),prHeadSha:process.env.RELEASE_PR_HEAD_SHA,validationScope:'unvalidated',fullRegression:false,testsRun:false};
-          fs.mkdirSync('outputs/release-build/regression',{recursive:true});
-          fs.writeFileSync('outputs/release-build/regression/build.json',JSON.stringify(record,null,2)+'\n');
-          console.log(JSON.stringify({actualCheckout:record.actualCheckout,gitTree:record.gitTree,prHeadSha:record.prHeadSha,validationScope:record.validationScope,fullRegression:false,testsRun:false}));
-          NODE
-      - name: Save this fresh unvalidated build manifest
-        if: env.RELEASE_UNVALIDATED_BUILD == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ inputs.unvalidated_timeout_ui && 'unvalidated-timeout-ui' || 'unvalidated-draft409' }}-build-manifest-${{ github.sha }}
-          path: 90-System/workbench/outputs/release-build/regression/build.json
-          if-no-files-found: error
-          retention-days: 7
       - name: Verify source identity and every build file against its manifest
         env:
           RELEASE_SOURCE_SHA: ${{ steps.ci.outputs.source-sha }}
@@ -176,23 +174,13 @@ jobs:
         run: node scripts/release-1-1.mjs --verify-build
       - name: Acquire shared study lease
         id: lease
-        if: inputs.release_kind != 'personal'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node ../cloud-backup/lease.mjs acquire
       - name: Capture Time Travel and complete database export
-        if: inputs.release_kind != 'personal'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node scripts/release-backup.mjs
-      - name: Personal Time Travel export and local replay verification
-        id: personal_prepare
-        if: inputs.release_kind == 'personal'
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          RELEASE_SOURCE_SHA: ${{ steps.ci.outputs.source-sha }}
-          RELEASE_SOURCE_TREE: ${{ steps.ci.outputs.tree }}
-        run: node scripts/personal-release-workflow.mjs prepare
       - name: Save private recovery artifact before migration or deployment
         uses: actions/upload-artifact@v4
         with:
@@ -200,49 +188,24 @@ jobs:
           path: ${{ runner.temp }}/release-backup/
           if-no-files-found: error
           retention-days: 7
-      - name: Personal exact 0013 migration and tested artifact release
-        id: personal_release
-        if: inputs.release_kind == 'personal'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          RELEASE_SOURCE_SHA: ${{ steps.ci.outputs.source-sha }}
-          RELEASE_SOURCE_TREE: ${{ steps.ci.outputs.tree }}
-        run: node scripts/personal-release-workflow.mjs publish
       # No new DDL in the ordinary code release. Production uses workbench_migration_journal;
       # never replay the historical migration directory into the existing DB.
       - name: Apply the selected maintenance policy, retain assets and select version
         id: release
-        if: inputs.release_kind != 'personal'
         env:
           GH_TOKEN: ${{ github.token }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           RELEASE_SOURCE_SHA: ${{ steps.ci.outputs.source-sha }}
           RELEASE_SOURCE_TREE: ${{ steps.ci.outputs.tree }}
         run: node scripts/release-1-1.mjs
-      - name: Enable upload processing schedule only for the exact final release
-        id: upload_schedule
-        if: success() && steps.release.outcome == 'success' && steps.ci.outputs.upload-processing-schedule == 'true'
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: node scripts/upload-processing-schedule.mjs
-      - name: Save safe upload processing schedule readback
-        if: always() && steps.ci.outputs.upload-processing-schedule == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: upload-processing-schedule-${{ github.run_id }}
-          path: ${{ runner.temp }}/upload-processing-schedule/structure.json
-          if-no-files-found: ignore
-          retention-days: 7
       - name: Keep maintenance enabled if the release command failed or was interrupted
-        # Code-only releases preserve maintenance even on failure. A schedule
-        # failure fails this job without silently toggling the user's setting.
-        if: always() && inputs.release_kind != 'personal' && env.RELEASE_UNVALIDATED_TIMEOUT_UI != 'true' && (steps.release.outcome == 'failure' || steps.release.outcome == 'cancelled' || (steps.release.outcome == 'success' && (failure() || cancelled())))
+        # Retain the existing maintenance failure policy.
+        if: always() && (steps.release.outcome == 'failure' || steps.release.outcome == 'cancelled' || (steps.release.outcome == 'success' && (failure() || cancelled())))
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node scripts/release-maintenance-setting.mjs --close
       - name: Release own study lease
-        if: always() && (steps.lease.outcome == 'success' || (inputs.release_kind == 'personal' && (steps.personal_prepare.outcome == 'success' || steps.personal_prepare.outcome == 'failure' || steps.personal_prepare.outcome == 'cancelled')))
+        if: always() && steps.lease.outcome == 'success'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node ../cloud-backup/lease.mjs release

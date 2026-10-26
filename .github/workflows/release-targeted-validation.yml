@@ -1,29 +1,21 @@
-name: 1.1 Linux 定向验证
-
-# The user authorized affected tests instead of another full regression for this
-# launch. This run never claims that the remaining Node/browser suites passed.
+name: Linux release validation (diagnostic)
 on:
-  push:
-    branches: ["codex/1.1-integration"]
   workflow_dispatch:
     inputs:
       expected_sha:
-        description: "Exact current main SHA to validate and build"
+        description: Exact current main SHA to validate without publishing
         type: string
         required: true
-
 permissions:
   contents: read
-
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ inputs.expected_sha }}
   cancel-in-progress: true
-
 jobs:
   targeted_validation:
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/codex/1.1-integration') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 90
     defaults:
       run:
         working-directory: 90-System/workbench
@@ -37,8 +29,9 @@ jobs:
       NPM_CONFIG_FETCH_TIMEOUT: "30000"
       SHARP_IGNORE_GLOBAL_LIBVIPS: "1"
       REGRESSION_EVIDENCE_DIR: outputs/targeted
-      EXPECTED_SOURCE_SHA: ${{ inputs.expected_sha || github.sha }}
-      RELEASE_VALIDATION_SCOPE: ${{ github.event_name == 'workflow_dispatch' && 'targeted-main' || 'targeted-linux' }}
+      EXPECTED_SOURCE_SHA: ${{ inputs.expected_sha }}
+      RELEASE_VALIDATION_SCOPE: targeted-main
+      STUDY_ROOT: ${{ runner.temp }}/unnc-release-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,140 +42,32 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: 90-System/workbench/package-lock.json
-      - name: Record exact checkout and targeted validation scope
-        env:
-          TARGETED_STUDY_ROOT: ${{ runner.temp }}/unnc-targeted-study-${{ github.run_id }}-${{ github.run_attempt }}
-        run: |
-          mkdir "$TARGETED_STUDY_ROOT"
-          echo "STUDY_ROOT=$TARGETED_STUDY_ROOT" >> "$GITHUB_ENV"
-          node --input-type=module <<'NODE'
-          import fs from 'node:fs';
-          import {execFileSync} from 'node:child_process';
-          import {createHash} from 'node:crypto';
-          const head=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
-          if(head!==process.env.GITHUB_SHA) throw Error('Event SHA differs from actual checkout');
-          if(!/^[a-f0-9]{40}$/.test(process.env.EXPECTED_SOURCE_SHA||'') || head!==process.env.EXPECTED_SOURCE_SHA) throw Error('Expected source SHA differs from actual checkout');
-          const record={validationScope:process.env.RELEASE_VALIDATION_SCOPE,fullRegression:false,actualCheckout:head,eventSha:process.env.GITHUB_SHA,ref:process.env.GITHUB_REF,event:process.env.GITHUB_EVENT_NAME,node:process.version,lockSha256:createHash('sha256').update(fs.readFileSync('package-lock.json')).digest('hex')};
-          fs.mkdirSync('outputs/targeted',{recursive:true});
-          fs.mkdirSync('outputs/regression',{recursive:true});
-          fs.writeFileSync('outputs/targeted/checkout.json',JSON.stringify(record,null,2)+'\n');
-          console.log(JSON.stringify(record));
-          NODE
-      - name: Clean dependency installation
-        run: timeout --signal=TERM --kill-after=15s 8m npm ci --workspaces=false --include=dev --include=optional --no-audit --no-fund 2>&1 | tee outputs/targeted/install.log
-      - name: Record actual installed dependencies
-        run: >-
-          node --input-type=module -e 'import fs from "node:fs"; import {regressionProvenance} from "./scripts/node-regression.mjs"; fs.writeFileSync("outputs/targeted/installed.json",JSON.stringify(regressionProvenance(process.cwd(),process.env),null,2)+"\n");'
-      - name: Release documentation preflight
-        run: npm run test:release-docs 2>&1 | tee outputs/targeted/release-docs.log
-      - name: Release runtime preflight
-        run: npm run test:release-runtime 2>&1 | tee outputs/targeted/release-runtime.log
-      - name: Affected Node tests with explicit selection and actual child results
-        run: |
-          node --input-type=module <<'NODE' 2>&1 | tee outputs/targeted/node.log
-          import {spawnSync} from 'node:child_process';
-          import {childOutcome,regressionEvidence} from './scripts/node-regression.mjs';
-          const files=[
-            'tests/phase15-production-bootstrap.mjs',
-            'tests/ordinary-site-maintenance.mjs',
-            'tests/release-smoke-maintenance.mjs',
-            'tests/release-promotion.mjs',
-            'tests/release-1-1.mjs',
-            'tests/release-upload-validation.mjs',
-            'tests/release-upload-isolation.mjs',
-            'tests/release-safe-diagnostics.mjs',
-            'tests/regression-selectors.mjs',
-            'tests/stage2-intake-parsing.mjs',
-            'tests/stage2-worker-parsing.mjs',
-            'tests/stage8-production-assembly.mjs',
-            'tests/native-account-policy-1-1.mjs',
-          ];
-          const evidence=regressionEvidence('targeted-node',files,{cwd:process.cwd(),env:process.env});
-          Object.assign(evidence.report,{validationScope:process.env.RELEASE_VALIDATION_SCOPE,fullRegression:false});
-          const childEnv={...process.env};
-          delete childEnv.NODE_TEST_CONTEXT;
-          const args=['--test','--test-concurrency=1',...files];
-          const outcome=childOutcome(spawnSync(process.execPath,args,{cwd:process.cwd(),env:childEnv,stdio:'inherit',timeout:180000}));
-          evidence.report.commands.push({executable:process.execPath,args,...outcome});
-          console.log('TARGETED_NODE_RESULT '+JSON.stringify({files,...outcome}));
-          process.exitCode=evidence.finish(outcome.exitCode);
-          NODE
-      - name: TypeScript
-        run: npm exec tsc -- --noEmit 2>&1 | tee outputs/targeted/typescript.log
-      - name: Lint
-        run: npm run lint 2>&1 | tee outputs/targeted/lint.log
-      - name: Formatting
-        run: npm run format:check 2>&1 | tee outputs/targeted/format.log
-      - name: Install complete Playwright Chromium
-        run: npm exec playwright -- install --with-deps chromium 2>&1 | tee outputs/targeted/chromium-install.log
-      - name: Select complete Chromium executable for real tab activation
-        run: |
-          node --input-type=module <<'NODE'
-          import fs from 'node:fs';
-          import {chromium} from 'playwright';
-          const executable=chromium.executablePath();
-          if(!fs.statSync(executable).isFile() || /headless[_-]shell/.test(executable)) throw Error('Complete Chromium executable is required');
-          fs.appendFileSync(process.env.GITHUB_ENV,`CHROMIUM_EXECUTABLE=${executable}\n`);
-          console.log(JSON.stringify({chromiumExecutable:executable}));
-          NODE
-      - name: Build fresh Worker from this exact source
-        run: npm run build 2>&1 | tee outputs/targeted/build.log
-      - name: Record original build manifest before retained fixture preparation
-        run: >-
-          node --input-type=module -e 'import fs from "node:fs"; import {regressionProvenance} from "./scripts/node-regression.mjs"; const record={...regressionProvenance(process.cwd(),process.env,true),validationScope:process.env.RELEASE_VALIDATION_SCOPE,fullRegression:false}; fs.writeFileSync("outputs/regression/build.json",JSON.stringify(record,null,2)+"\n");'
-      - name: Preserve original source build before fixture preparation
-        run: tar -czf outputs/workbench-build.tar.gz dist
-      - name: Retained frontend fixture preparation
-        run: node scripts/prepare-retained-test-build.mjs 2>&1 | tee outputs/targeted/retained-fixture.log
-      - name: Actual built Worker PDF source and browser focus checks
-        run: |
-          node --input-type=module <<'NODE' 2>&1 | tee outputs/targeted/browser.log
-          import {spawnSync} from 'node:child_process';
-          import {childOutcome,regressionEvidence} from './scripts/node-regression.mjs';
-          const files=['tests/browser/production-smoke-pdf.mjs','tests/browser/frontend-focus-usability.mjs'];
-          const evidence=regressionEvidence('targeted-browser',files,{cwd:process.cwd(),env:process.env,includeBuild:true});
-          Object.assign(evidence.report,{validationScope:process.env.RELEASE_VALIDATION_SCOPE,fullRegression:false});
-          const childEnv={...process.env};
-          delete childEnv.NODE_TEST_CONTEXT;
-          let exitCode=0;
-          for(const file of files){
-            const args=[file];
-            const outcome=childOutcome(spawnSync(process.execPath,args,{cwd:process.cwd(),env:childEnv,stdio:'inherit',timeout:180000}));
-            evidence.report.commands.push({executable:process.execPath,args,...outcome});
-            evidence.save();
-            console.log('TARGETED_BROWSER_RESULT '+JSON.stringify({file,...outcome}));
-            if(outcome.exitCode!==0){exitCode=outcome.exitCode;break;}
-          }
-          process.exitCode=evidence.finish(exitCode);
-          NODE
-      - name: Save successful original build for manual release
+      - name: Reject wrong checkout before installation
+        run: node scripts/release-validation.mjs check-source
+      - name: Validate and seal original build
+        run: node scripts/release-validation.mjs validate
+      - name: Save successful original build for this run and attempt
         uses: actions/upload-artifact@v4
         with:
           name: workbench-build-${{ github.sha }}
-          path: |
-            90-System/workbench/outputs/workbench-build.tar.gz
+          path: "90-System/workbench/outputs/workbench-build.tar.gz
+
             90-System/workbench/outputs/regression/build.json
+
+            "
           if-no-files-found: error
           retention-days: 7
-      - name: Record the actual successful validation scope
-        run: |
-          node --input-type=module <<'NODE'
-          import fs from 'node:fs';
-          const record={validationScope:process.env.RELEASE_VALIDATION_SCOPE,fullRegression:false,sourceSha:process.env.GITHUB_SHA,status:'success',browserFiles:['tests/browser/production-smoke-pdf.mjs','tests/browser/frontend-focus-usability.mjs']};
-          fs.writeFileSync('outputs/targeted/result.json',JSON.stringify(record,null,2)+'\n');
-          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,`Linux 定向验证成功：${record.sourceSha}。仅执行受影响 Node 文件、发布 preflight、静态检查、实际构建 PDF 来源验证及真实焦点 8 项；其余完整 Node/浏览器套件本次未执行。构建与 manifest 均来自该源码。\n`);
-          console.log(JSON.stringify(record));
-          NODE
-      - name: Save actual targeted results, logs, provenance and focus reports
+      - name: Save actual selection commands results and provenance
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: targeted-validation-provenance-${{ github.sha }}-${{ github.run_attempt }}
-          path: |
-            90-System/workbench/outputs/targeted/
-            90-System/workbench/outputs/regression/build.json
+          name: release-validation-${{ github.run_id }}-${{ github.run_attempt }}
+          path: "90-System/workbench/outputs/targeted/
+
             90-System/workbench/outputs/frontend-focus/
+
             /tmp/unnc-browser-failures/*
-            /tmp/unnc-site-task-browser-failures/*
-          if-no-files-found: error
+
+            "
+          if-no-files-found: ignore
           retention-days: 7
