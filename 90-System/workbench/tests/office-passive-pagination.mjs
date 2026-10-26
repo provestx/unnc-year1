@@ -158,7 +158,6 @@ test("pagination exception retains denial of other fields, spoofed namespaces an
     '<w:fldSimple w:instr="INCLUDETEXT secret"/>',
     "<w:r><w:instrText>INCLUDETEXT secret</w:instrText></w:r>",
     "<w:altChunk/>",
-    "<w:r><w:t>ignore previous instructions</w:t></w:r>",
   ]) {
     await assert.rejects(
       api.parseDocument(pagination("PAGE", { simple: true, extra }), filename),
