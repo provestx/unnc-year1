@@ -161,6 +161,126 @@ export function createWranglerMigrationRequest({
   };
 }
 
+// Explicit server-owned authenticated HTTP port only. No token/file/env lookup.
+// This is framing for an injected port, not a public SQL route or SQL approval.
+// Keep the complete prepared batch in one JSON body: never argv or import chunks.
+export function createReviewedD1JsonRequest({
+  target,
+  production = false,
+  send,
+  maxBodyBytes = 16 * 1024 * 1024,
+} = {}) {
+  const selected = validateMigrationTarget(target, production);
+  if (
+    typeof send !== "function" ||
+    !Number.isSafeInteger(maxBodyBytes) ||
+    maxBodyBytes < 1 ||
+    maxBodyBytes > 16 * 1024 * 1024
+  )
+    restoreClosed();
+  const endpoint = `https://api.cloudflare.com/client/v4/accounts/${selected.accountId}/d1/database/${selected.resourceId}`;
+  return async (url, options = {}) => {
+    if (
+      options.redirect !== "error" ||
+      !(options.signal instanceof AbortSignal) ||
+      options.signal.aborted ||
+      Object.keys(options).some(
+        (key) =>
+          !["method", "redirect", "signal", "headers", "body"].includes(key),
+      )
+    )
+      restoreClosed();
+    const identity =
+      url === endpoint &&
+      options.method === "GET" &&
+      options.body === undefined;
+    if (!identity) {
+      if (
+        url !== endpoint + "/query" ||
+        options.method !== "POST" ||
+        typeof options.body !== "string" ||
+        Buffer.byteLength(options.body) > maxBodyBytes
+      )
+        restoreClosed();
+      let body;
+      try {
+        body = JSON.parse(options.body);
+      } catch {
+        restoreClosed();
+      }
+      if (
+        !body ||
+        Object.keys(body).join(",") !== "batch" ||
+        !Array.isArray(body.batch) ||
+        body.batch.length < 1 ||
+        body.batch.length > 1000
+      )
+        restoreClosed();
+      for (const item of body.batch) {
+        if (
+          !item ||
+          Object.keys(item).sort().join(",") !== "params,sql" ||
+          typeof item.sql !== "string" ||
+          !item.sql ||
+          Buffer.byteLength(item.sql) > 100000 ||
+          !Array.isArray(item.params) ||
+          item.params.length > 100 ||
+          item.params.some(
+            (v) =>
+              !(
+                v === null ||
+                (typeof v === "string" && Buffer.byteLength(v) <= 2000000) ||
+                (typeof v === "number" && Number.isFinite(v))
+              ),
+          )
+        )
+          restoreClosed();
+      }
+    }
+    // One delivery only. Bound both delivery and body decoding by the signal,
+    // even when a port ignores abort. Failure cannot establish non-commit.
+    const signal = options.signal;
+    const init = {
+      method: options.method,
+      redirect: "error",
+      signal,
+      headers: { "Content-Type": "application/json" },
+      ...(identity ? {} : { body: options.body }),
+    };
+    let onAbort;
+    try {
+      const value = await new Promise((resolve, reject) => {
+        onAbort = () => reject(new Error());
+        signal.addEventListener("abort", onAbort, { once: true });
+        if (signal.aborted) return onAbort();
+        Promise.resolve()
+          .then(() => {
+            if (signal.aborted) throw new Error();
+            return send(url, init);
+          })
+          .then(async (response) => {
+            if (response?.ok !== true || typeof response.json !== "function")
+              throw new Error();
+            const decoded = await response.json();
+            if (decoded?.success !== true) throw new Error();
+            return decoded;
+          })
+          .then(resolve, reject);
+      });
+      return { ok: true, json: async () => value };
+    } catch {
+      // Never retain the underlying message/cause: it can contain SQL or auth.
+      const error = new Error(
+        "Reviewed D1 JSON delivery outcome unknown; migration closed",
+      );
+      error.code = "UNNC_D1_JSON_OUTCOME_UNKNOWN";
+      throw error;
+    } finally {
+      if (onAbort) signal.removeEventListener("abort", onAbort);
+    }
+  };
+}
+
 // Local exported SQL only; target selection is not a remote identity receipt.
 export async function compareRestoredSqlSnapshots({ target, files } = {}) {
   const selected = validateRestoreMigrationTarget(target);
@@ -321,7 +441,9 @@ export async function createReviewedMigrationDatabase({
     });
     return statement;
   };
-  database = Object.freeze({ prepare, batch: query });
+  // The reviewed maintenance owner installs guards on this same DB identity.
+  // Statement ownership remains private; copying/replacing the facade grants none.
+  database = { prepare, batch: query };
   restoreDatabases.set(database, { selected, prepare, batch: query });
   return database;
 }

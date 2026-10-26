@@ -60,7 +60,11 @@ export function releaseConfig(directory) {
       workers_dev: false,
       preview_urls: false,
       d1_databases: [
-        { binding: "DB", database_name: "unncstudy", database_id: databaseId },
+        {
+          binding: "DB",
+          database_name: "unncstudy-personal",
+          database_id: databaseId,
+        },
       ],
     }),
   );

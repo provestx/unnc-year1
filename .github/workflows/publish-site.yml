@@ -3,10 +3,27 @@ name: 发布学习工作台
 on:
   workflow_dispatch:
     inputs:
+      release_kind:
+        description: "code: ordinary release; personal-preflight: metadata only; personal: Time Travel/export/local replay, exact 0013 and tested release"
+        type: choice
+        options:
+          - code
+          - personal-preflight
+          - personal
+        default: code
+        required: true
       expected_sha:
-        description: "Exact current main SHA to release"
+        description: "Exact checkout SHA (main for publish; approved audit branch for metadata preflight)"
         type: string
         required: true
+      preflight_scope:
+        description: "Read-only metadata scope; schema-diagnostic runs only the two unresolved schema SELECTs"
+        type: choice
+        options:
+          - environment-metadata
+          - schema-diagnostic
+        default: environment-metadata
+        required: false
       reopen_after_verification:
         description: "Close maintenance only after exact version and read-only smoke pass"
         type: boolean
@@ -30,8 +47,38 @@ concurrency:
   group: publish-site
   cancel-in-progress: false
 jobs:
+  personal-preflight:
+    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/audit/simplified-personal-release-20261026') && inputs.release_kind == 'personal-preflight'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: 90-System/workbench
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install locked preflight tools without lifecycle scripts
+        run: npm ci --ignore-scripts --workspaces=false --include=dev --include=optional --no-audit --no-fund
+      - name: Read fixed production metadata and recovery-target schema only
+        env:
+          EXPECTED_RELEASE_SHA: ${{ inputs.expected_sha }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          PERSONAL_PREFLIGHT_OUTPUT: ${{ runner.temp }}/personal-preflight.json
+          PERSONAL_PREFLIGHT_SCOPE: ${{ inputs.preflight_scope }}
+        run: node scripts/personal-release-workflow.mjs preflight
+      - name: Save selected non-secret observations
+        uses: actions/upload-artifact@v4
+        with:
+          name: personal-preflight-${{ github.run_id }}
+          path: ${{ runner.temp }}/personal-preflight.json
+          if-no-files-found: error
+          retention-days: 7
   publish:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.release_kind != 'personal-preflight'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -52,6 +99,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Reject unvalidated exceptions for personal schema migration
+        if: inputs.release_kind == 'personal'
+        env:
+          UNVALIDATED: ${{ inputs.unvalidated_draft409 || inputs.unvalidated_timeout_ui }}
+        run: node --input-type=module -e 'if(process.env.UNVALIDATED!=="false")throw Error("Personal schema requires the tested artifact")'
       - name: Resolve backup directory in runner step context
         env:
           RELEASE_BACKUP_PATH: ${{ runner.temp }}/release-backup
@@ -124,24 +176,44 @@ jobs:
         run: node scripts/release-1-1.mjs --verify-build
       - name: Acquire shared study lease
         id: lease
+        if: inputs.release_kind != 'personal'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node ../cloud-backup/lease.mjs acquire
       - name: Capture Time Travel and complete database export
+        if: inputs.release_kind != 'personal'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node scripts/release-backup.mjs
-      - name: Save private recovery artifact before any release mutation
+      - name: Personal Time Travel export and local replay verification
+        id: personal_prepare
+        if: inputs.release_kind == 'personal'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          RELEASE_SOURCE_SHA: ${{ steps.ci.outputs.source-sha }}
+          RELEASE_SOURCE_TREE: ${{ steps.ci.outputs.tree }}
+        run: node scripts/personal-release-workflow.mjs prepare
+      - name: Save private recovery artifact before migration or deployment
         uses: actions/upload-artifact@v4
         with:
           name: release-backup-${{ github.run_id }}
           path: ${{ runner.temp }}/release-backup/
           if-no-files-found: error
           retention-days: 7
-      # No new DDL in this release. Production uses workbench_migration_journal;
+      - name: Personal exact 0013 migration and tested artifact release
+        id: personal_release
+        if: inputs.release_kind == 'personal'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          RELEASE_SOURCE_SHA: ${{ steps.ci.outputs.source-sha }}
+          RELEASE_SOURCE_TREE: ${{ steps.ci.outputs.tree }}
+        run: node scripts/personal-release-workflow.mjs publish
+      # No new DDL in the ordinary code release. Production uses workbench_migration_journal;
       # never replay the historical migration directory into the existing DB.
       - name: Apply the selected maintenance policy, retain assets and select version
         id: release
+        if: inputs.release_kind != 'personal'
         env:
           GH_TOKEN: ${{ github.token }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -165,12 +237,12 @@ jobs:
       - name: Keep maintenance enabled if the release command failed or was interrupted
         # Code-only releases preserve maintenance even on failure. A schedule
         # failure fails this job without silently toggling the user's setting.
-        if: always() && env.RELEASE_UNVALIDATED_TIMEOUT_UI != 'true' && (steps.release.outcome == 'failure' || steps.release.outcome == 'cancelled' || (steps.release.outcome == 'success' && (failure() || cancelled())))
+        if: always() && inputs.release_kind != 'personal' && env.RELEASE_UNVALIDATED_TIMEOUT_UI != 'true' && (steps.release.outcome == 'failure' || steps.release.outcome == 'cancelled' || (steps.release.outcome == 'success' && (failure() || cancelled())))
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node scripts/release-maintenance-setting.mjs --close
       - name: Release own study lease
-        if: always() && steps.lease.outcome == 'success'
+        if: always() && (steps.lease.outcome == 'success' || (inputs.release_kind == 'personal' && (steps.personal_prepare.outcome == 'success' || steps.personal_prepare.outcome == 'failure' || steps.personal_prepare.outcome == 'cancelled')))
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node ../cloud-backup/lease.mjs release

@@ -158,15 +158,32 @@ test("PPTX/DOCX hyperlinks are opaque passive metadata: schemes, empty targets a
   assert.equal(globalThis.__officeLinkExecuted, false);
 });
 
-test("ignoring hyperlink targets retains external resource denial, duplicate IDs and required slide resolution", async () => {
-  for (const kind of ["pptx", "docx"])
+test("ignored external references never replace required internal parts; active types and duplicate IDs remain denied", async (t) => {
+  const network = t.mock.method(globalThis, "fetch", async () => {
+    throw Error("Unexpected passive-resource request");
+  });
+  for (const kind of ["pptx", "docx"]) {
+    const baseline = await parser.parseDocument(
+      officeSample(kind),
+      "base." + kind,
+    );
     for (const type of [
-      "image",
-      "slide",
-      "attachedTemplate",
-      "oleObject",
-      "activeX",
+      officeRelNs + "/image",
+      officeRelNs + "/slide",
+      "https://spoof.invalid/hyperlink",
     ])
+      assert.deepEqual(
+        (
+          await parser.parseDocument(
+            linked(kind, "https://passive.invalid/resource", { type }),
+            "passive." + kind,
+          )
+        ).pages,
+        baseline.pages,
+      );
+  }
+  for (const kind of ["pptx", "docx"])
+    for (const type of ["attachedTemplate", "oleObject", "activeX"])
       await assert.rejects(
         parser.parseDocument(
           linked(kind, "https://passive.invalid/resource", {
@@ -176,15 +193,6 @@ test("ignoring hyperlink targets retains external resource denial, duplicate IDs
         ),
         { code: "UNSAFE_OUTPUT" },
       );
-  await assert.rejects(
-    parser.parseDocument(
-      linked("docx", "https://passive.invalid/resource", {
-        type: "https://spoof.invalid/hyperlink",
-      }),
-      "spoof.docx",
-    ),
-    { code: "UNSAFE_OUTPUT" },
-  );
   for (const duplicateType of ["hyperlink", "image"])
     await assert.rejects(
       parser.parseDocument(
@@ -210,9 +218,10 @@ test("ignoring hyperlink targets retains external resource denial, duplicate IDs
     parser.parseDocument(zipSync(parts), "spoof-slide.pptx"),
     { code: "INVALID_INPUT" },
   );
+  assert.equal(network.mock.calls.length, 0);
 });
 
-test("native workerd reads passive Office links without outbound access and recovers after an external-resource refusal", async (t) => {
+test("native workerd ignores passive Office resources with no outbound access and recovers after active-resource refusal", async (t) => {
   const worker = await startParserWorker(t);
   for (const kind of ["pptx", "docx"]) {
     const baseline = await worker.parse(officeSample(kind), "base." + kind);
@@ -230,17 +239,23 @@ test("native workerd reads passive Office links without outbound access and reco
       assert.equal(result.value.outboundRequests, 0);
       assert.equal(result.value.executionMarker, false);
     }
-    assert.equal(
-      (
-        await worker.parse(
-          linked(kind, "https://passive.invalid/resource", {
-            type: officeRelNs + "/image",
-          }),
-          "resource." + kind,
-        )
-      ).status,
-      422,
+    const resource = await worker.parse(
+      linked(kind, "https://passive.invalid/resource", {
+        type: officeRelNs + "/image",
+      }),
+      "resource." + kind,
     );
+    assert.equal(resource.status, 200);
+    assert.equal(resource.value.textChars, baseline.value.textChars);
+    assert.equal(resource.value.outboundRequests, 0);
+    assert.equal(resource.value.executionMarker, false);
+    const active = await worker.parse(
+      linked(kind, "https://passive.invalid/resource", {
+        type: officeRelNs + "/attachedTemplate",
+      }),
+      "active." + kind,
+    );
+    assert.equal(active.status, 422);
     assert.equal(
       (await worker.parse(linked(kind, ""), "recovered." + kind)).status,
       200,

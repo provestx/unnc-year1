@@ -26,7 +26,14 @@ import {
   validateCleanManifest,
   cleanReferenceSha256,
 } from "../lib/materials/cleaning";
+import { materialNameReceiptSchema } from "../lib/materials/names";
 import { uuid, sha256, modelJobSchema } from "../lib/stage2-contracts";
+
+export type ApplicationSchemaProfile =
+  | "stage8-6264621"
+  | "legacy-0005-6264621"
+  | "daily-0012-v1"
+  | "personal-0013-v1";
 
 // Frozen local schema authority only. Actual resources/keys/ASSETS and closed
 // epoch authority must be supplied independently by the production integrator.
@@ -126,7 +133,7 @@ export async function legacyAssetArtifactScope(input: {
 }
 
 export type ApplicationBackupProjectionOptions = {
-  schemaProfile: "stage8-6264621" | "legacy-0005-6264621";
+  schemaProfile: ApplicationSchemaProfile;
   limits: ApplicationProjectionLimits;
   legacyAssets?: LegacyAssetCoveragePort;
   // A pending original artifact can precede its indexed OriginalRef. Hashes
@@ -139,7 +146,7 @@ export type ApplicationBackupProjectionOptions = {
 };
 export type ApplicationBackupCoverage = {
   complete: boolean;
-  schemaProfile: "stage8-6264621" | "legacy-0005-6264621";
+  schemaProfile: ApplicationSchemaProfile;
   snapshotSha256: string;
   rows: number;
   jobs: number;
@@ -392,9 +399,12 @@ export function createApplicationBackupProjection(
   options: ApplicationBackupProjectionOptions,
 ) {
   if (
-    !["stage8-6264621", "legacy-0005-6264621"].includes(
-      options?.schemaProfile,
-    ) ||
+    ![
+      "stage8-6264621",
+      "legacy-0005-6264621",
+      "daily-0012-v1",
+      "personal-0013-v1",
+    ].includes(options?.schemaProfile) ||
     !options.limits ||
     Object.values(options.limits).some(
       (v) => !Number.isSafeInteger(v) || v < 1,
@@ -426,13 +436,25 @@ export function createApplicationBackupProjection(
   const limits = { ...options.limits };
   const schemaProfile = options.schemaProfile;
   const profileColumns =
-    schemaProfile === "stage8-6264621"
-      ? frozenColumns
-      : Object.fromEntries(legacyTableNames.map((n) => [n, frozenColumns[n]]));
+    schemaProfile === "personal-0013-v1"
+      ? personalColumns
+      : schemaProfile === "daily-0012-v1"
+        ? dailyColumns
+        : schemaProfile === "stage8-6264621"
+          ? frozenColumns
+          : Object.fromEntries(
+              legacyTableNames.map((n) => [n, frozenColumns[n]]),
+            );
   const profileSchema =
-    schemaProfile === "stage8-6264621"
-      ? frozenSchema
-      : Object.fromEntries(legacySchemaNames.map((n) => [n, frozenSchema[n]]));
+    schemaProfile === "personal-0013-v1"
+      ? personalSchema
+      : schemaProfile === "daily-0012-v1"
+        ? dailySchema
+        : schemaProfile === "stage8-6264621"
+          ? frozenSchema
+          : Object.fromEntries(
+              legacySchemaNames.map((n) => [n, frozenSchema[n]]),
+            );
   const profileJobTables = jobTables.filter((n) =>
     Object.hasOwn(profileColumns, n),
   );
@@ -1510,6 +1532,7 @@ export function createApplicationBackupProjection(
   ): Promise<ApplicationBackupCoverage> {
     const snapshot = structuredClone(raw),
       rows = await checkSnapshot(snapshot);
+    if (schemaProfile === "personal-0013-v1") checkPersonalRows(snapshot);
     const refs = new Map<string, BackupObjectReference>(),
       assetKeys = new Set<string>();
     let jobs = 0;
@@ -2586,3 +2609,127 @@ const legacySchemaNames = [
   "user_workbench_snapshots",
   "workbench_snapshot",
 ];
+
+// Successor profiles extend the frozen profile; old maps remain unchanged.
+const dailyColumns: typeof frozenColumns = {
+  ...frozenColumns,
+  ai_daily_usage: [
+    "attempt_id",
+    "day",
+    "principal_key",
+    "purpose",
+    "request_hash",
+    "questions",
+    "reserved_cost_micros",
+    "charged_cost_micros",
+    "state",
+    "budget_binding",
+    "reserved_at",
+    "sent_at",
+    "settled_at",
+    "result_hash",
+  ],
+};
+const dailySchema: typeof frozenSchema = {
+  ...frozenSchema,
+  ai_daily_usage: {
+    type: "table",
+    tableName: "ai_daily_usage",
+    sha256: "20c3437d72ba818c084faf8c265dcdf76398b3ce05df3aadae634549705084c1",
+  },
+  ai_daily_usage_day_subject: {
+    type: "index",
+    tableName: "ai_daily_usage",
+    sha256: "661a0ee7b2efb345f12e19f01d50f8ee119dd9c008156ebf315accfef2c1b0f3",
+  },
+};
+const personalColumns: typeof frozenColumns = {
+  ...dailyColumns,
+  material_personal_schema: ["version"],
+  material_display_names: [
+    "owner_id",
+    "version_id",
+    "display_name",
+    "revision",
+    "updated_at",
+  ],
+  material_name_operations: [
+    "owner_id",
+    "operation_id",
+    "request_hash",
+    "receipt",
+  ],
+};
+const personalSchema: typeof frozenSchema = {
+  ...dailySchema,
+  material_versions: {
+    type: "table",
+    tableName: "material_versions",
+    sha256: "09a7f92275250d72d5b5388d2fa94a63345510446e267c8d426028f11cdc2194",
+  },
+  material_personal_schema: {
+    type: "table",
+    tableName: "material_personal_schema",
+    sha256: "154504bc00f57efbd4bef4d48b2b855c467f83ec770c05fcedeee8b1dbe8f8a5",
+  },
+  material_display_names: {
+    type: "table",
+    tableName: "material_display_names",
+    sha256: "931a8be90a9c075bb7870a357455150372280e7a7d860137f892f26c41fcb1f2",
+  },
+  material_name_operations: {
+    type: "table",
+    tableName: "material_name_operations",
+    sha256: "be50a8c99a81cf4dd3ef3c3edc754082c13d141ce26b7c1e34178c7f436a320b",
+  },
+};
+
+function checkPersonalRows(snapshot: D1ApplicationSnapshot) {
+  const rows = (name: string) =>
+    snapshot.tables.find((t) => t.name === name)!.rows;
+  const decoded = rows;
+  const marker = decoded("material_personal_schema");
+  if (marker.length !== 1 || marker[0].version !== 1) fail();
+  const owners = new Set(decoded("auth_users").map((r) => r.id));
+  const versions = new Set(
+    decoded("material_versions").map((r) => r.version_id),
+  );
+  const originals = new Set(
+    decoded("material_originals").map((r) =>
+      canonical([r.owner_id, r.original_id]),
+    ),
+  );
+  const receipts = decoded("material_upload_receipts");
+  const owns = (owner: unknown, version: unknown) =>
+    owners.has(owner as Row[string]) &&
+    versions.has(version as Row[string]) &&
+    receipts.some(
+      (r) =>
+        r.owner_id === owner &&
+        r.version_id === version &&
+        originals.has(canonical([owner, r.original_id])),
+    );
+  for (const row of decoded("material_display_names")) {
+    if (
+      !owns(row.owner_id, row.version_id) ||
+      !uuid.safeParse(row.revision).success ||
+      typeof row.display_name !== "string" ||
+      !row.display_name.trim() ||
+      row.display_name !== row.display_name.trim() ||
+      row.display_name.length > 200 ||
+      typeof row.updated_at !== "string" ||
+      !z.string().datetime({ offset: true }).safeParse(row.updated_at).success
+    )
+      fail();
+  }
+  for (const row of decoded("material_name_operations")) {
+    const receipt = materialNameReceiptSchema.safeParse(json(row.receipt));
+    if (
+      !receipt.success ||
+      receipt.data.operationId !== row.operation_id ||
+      receipt.data.requestHash !== row.request_hash ||
+      !owns(row.owner_id, receipt.data.material.materialVersionId)
+    )
+      fail();
+  }
+}

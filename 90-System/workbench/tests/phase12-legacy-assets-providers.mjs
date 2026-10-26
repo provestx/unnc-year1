@@ -75,12 +75,12 @@ const otherKey = await crypto.subtle.generateKey(
   ["encrypt", "decrypt"],
 );
 assert.equal(key.extractable, false);
-const encryption = api.createExistingKeyLegacyAssetsCrypto({
-  nonextractableKey: key,
+const encryption = api.createWebCryptoBackupSealer({
+  key: key,
   limits: cryptoLimits,
 });
-const otherEncryption = api.createExistingKeyLegacyAssetsCrypto({
-  nonextractableKey: otherKey,
+const otherEncryption = api.createWebCryptoBackupSealer({
+  key: otherKey,
   limits: cryptoLimits,
 });
 const artifactMetadata = (
@@ -1118,14 +1118,14 @@ test("existing-key crypto requires a nonextractable AES-256 key and rejects wron
     ["encrypt", "decrypt"],
   );
   invalid(() =>
-    api.createExistingKeyLegacyAssetsCrypto({
-      nonextractableKey: extractable,
+    api.createWebCryptoBackupSealer({
+      key: extractable,
       limits: cryptoLimits,
     }),
   );
   invalid(() =>
-    api.createExistingKeyLegacyAssetsCrypto({
-      nonextractableKey: { verify: true },
+    api.createWebCryptoBackupSealer({
+      key: { verify: true },
       limits: cryptoLimits,
     }),
   );

@@ -1,4 +1,5 @@
 "use client";
+import { reconcileRead } from "../../lib/read-reconciliation";
 import { useEffect, useState } from "react";
 import { useRetainedState } from "@/hooks/use-retained-state";
 import { Button } from "@/components/ui/button";
@@ -45,7 +46,6 @@ export function AccountStatusView({
   const reading = enabled && !!csrfToken && settledRead !== readKey;
   useEffect(() => {
     if (!enabled || !owner || !csrfToken) return;
-    const confirmResult = beginResultRead();
     const controller = new AbortController();
     let remaining: PracticeRemaining | null = null;
     const client = createLearningClient({
@@ -61,17 +61,17 @@ export function AccountStatusView({
       setError("状态读取超时，请重试。");
       setSettledRead(readKey);
     }, 15_000);
-    void client
-      .history()
-      .then((history) => {
-        if (!controller.signal.aborted) {
-          confirmResult({
-            history,
-            remaining,
-            readAt: new Date().toISOString(),
-          });
-          setError("");
-        }
+    void reconcileRead(
+      beginResultRead,
+      async () => {
+        remaining = null;
+        const history = await client.history();
+        return { history, remaining, readAt: new Date().toISOString() };
+      },
+      () => !controller.signal.aborted,
+    )
+      .then(() => {
+        if (!controller.signal.aborted) setError("");
       })
       .catch((failure) => {
         if (controller.signal.aborted) return;

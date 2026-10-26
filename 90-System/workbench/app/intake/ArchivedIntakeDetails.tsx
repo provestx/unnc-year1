@@ -1,4 +1,5 @@
 "use client";
+import { MaterialNameEditor } from "../materials/MaterialNameEditor";
 import { useEffect, useState } from "react";
 import { z } from "zod";
 import type { CourseIdentity, IntakeStatus } from "../../lib/stage2-contracts";
@@ -10,12 +11,14 @@ import {
 import { MaterialPreview } from "../materials/material-preview";
 export function ArchivedIntakeDetails({
   status,
+  accountId,
   courses,
   csrfToken,
   onPractice,
   onMaterial,
 }: {
   status: IntakeStatus;
+  accountId: string;
   courses: readonly CourseIdentity[];
   csrfToken: string;
   onPractice?: (materialVersionId: string) => void;
@@ -135,10 +138,14 @@ export function ArchivedIntakeDetails({
           </button>
         </div>
       )}
+      <MaterialNameEditor
+        materialVersionId={version}
+        csrfToken={csrfToken}
+        scopeKey={accountId}
+      />
       <MaterialPreview
         materialVersionId={version}
         csrfToken={csrfToken}
-        contributor={null}
         isOwned
         personalOriginal={original}
       />

@@ -152,17 +152,22 @@ test("a later invalid file and unused active part cannot reuse previous validati
         ),
     ),
   };
-  for (const value of [
-    invalid,
+  for (const { value, code } of [
+    // The external required slide is ignored, so the package lacks its required
+    // internal slide. It remains rejected without resolving that URL.
+    { value: invalid, code: "INVALID_INPUT" },
     {
-      ...valid,
-      "docProps/unused.xml": strToU8(
-        '<w:instrText xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">INCLUDETEXT</w:instrText>',
-      ),
+      value: {
+        ...valid,
+        "docProps/unused.xml": strToU8(
+          '<w:instrText xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">INCLUDETEXT</w:instrText>',
+        ),
+      },
+      code: "UNSAFE_OUTPUT",
     },
   ]) {
     await assert.rejects(parser.parseDocument(zipSync(value), "same.pptx"), {
-      code: "UNSAFE_OUTPUT",
+      code,
     });
   }
   reset();

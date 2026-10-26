@@ -104,7 +104,8 @@ await build({
             ?env.DB.prepare("UPDATE private_learning_sessions SET owner_id=?,payload=json_set(payload,'$.ownerId',?) WHERE session_id=?").bind('${actorId}','${actorId}','${resourceId}').run()
             :env.DB.prepare("UPDATE private_learning_sessions SET revision=?,payload=json_set(payload,'$.revision',?) WHERE session_id=?").bind('${changedRevision}','${changedRevision}','${resourceId}').run();
         const DB={prepare(query){
-          if(/SELECT.*(?:payload|\\*)/i.test(query)&&/account_task_content|cloud_sessions|private_learning_sessions/.test(query)) bodyQueries++;
+          // Count full payload projections; json_extract(payload, '$.erased') is metadata only.
+          if(query.includes('payload FROM private_learning_sessions') || query.includes('SELECT * FROM private_learning_sessions') || (!/private_learning_sessions/.test(query) && /SELECT.*(?:payload|\\*)/i.test(query)&&/account_task_content|cloud_sessions/.test(query))) bodyQueries++;
           let statement=env.DB.prepare(query),values=[];
           const api={bind(...input){values=input;statement=statement.bind(...input);return api;},
             async first(...input){const value=await statement.first(...input);if(mode==='revoke_after_read'&&query.includes('SELECT read_at,edited_at,payload'))await revoke();if(mode?.startsWith('native_after_read_')&&query.includes('payload FROM private_learning_sessions'))await changeNative();return value;},

@@ -13,26 +13,10 @@ import { textPdf } from "./fixtures/stage2-dataset.mjs";
 
 async function fixture(t, options = {}) {
   const api = await stage2Api(t);
-  const bytes = textPdf("SYNTHETIC_CLEAN_SELECTOR_ONLY");
-  const hash = await api.bytesHash(bytes);
   return runtimeFixture(t, {
     api,
     ownerPreview: true,
-    materialAdapters: {
-      async prepareClean(version) {
-        const cleanRef = `clean/${version.materialVersionId}/${version.revision}/1/${hash}`;
-        return {
-          manifest: {
-            materialVersionId: version.materialVersionId,
-            revision: version.revision,
-            sanitizerVersion: "synthetic-selector-test",
-            state: "ready",
-            pages: [{ page: 1, state: "verified", cleanRef, reason: null }],
-          },
-          artifacts: [{ page: 1, cleanRef, bytes, sha256: hash }],
-        };
-      },
-    },
+
     ...options,
   });
 }
@@ -115,7 +99,6 @@ for (const runtime of ["SQLite", "D1"])
     assert.equal(response.headers.get("Cache-Control"), "private, no-store");
     const { resources, nextCursor } = await response.json();
     assert.deepEqual(resources.map((r) => r.kind).sort(), [
-      "material_clean_page",
       "material_original",
     ]);
     assert.equal(nextCursor, null);
@@ -207,7 +190,7 @@ test("directory bounds pages/cursors to selected account and rejects ambiguous o
   const second = await (
     await f.call(OWNER, directory(ALICE, first.nextCursor))
   ).json();
-  assert.equal(second.resources.length, 3);
+  assert.equal(second.resources.length, 2);
   assert.equal(second.nextCursor, null);
   assert.equal(
     new Set(
@@ -215,11 +198,12 @@ test("directory bounds pages/cursors to selected account and rejects ambiguous o
         (r) => r.kind + ":" + r.resourceId + ":" + r.page,
       ),
     ).size,
-    23,
+    22,
   );
   for (const route of [
     directory(BOB, first.nextCursor),
     directory(ALICE, "bad-cursor"),
+    directory(ALICE, ALICE + "|1:" + original.original_id + ":0001"),
     directory(ALICE) + "&kind=task_body",
     directory(ALICE) + "&accountId=" + BOB,
     "/admin/body-target?username=alice_demo&username=bob_demo",

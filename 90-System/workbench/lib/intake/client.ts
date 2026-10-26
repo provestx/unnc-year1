@@ -1,11 +1,14 @@
 import { z } from "zod";
 import {
+  PERSONAL_MATERIAL_FORMAT_HEADER,
+  PERSONAL_MATERIAL_FORMAT,
+} from "../materials/wire-format";
+import {
   parseUploadResourceDiagnostic,
   type UploadResourceDiagnostic,
 } from "./upload-resource-error";
 import {
   CONTRACT_VERSION,
-  contributorSchema,
   aiDraftSchema,
   classificationSchema,
   confirmationSchema,
@@ -97,7 +100,6 @@ const confirmationReceiptSchema = z
     materialVersionId: uuid,
     uploadReceiptId: uuid,
     taskIds: z.array(taskIdSchema).max(30),
-    contributor: contributorSchema.nullable(),
     savedAt: timestamp,
   })
   .strict();
@@ -311,6 +313,8 @@ export function createIntakeClient(
     accepted = [200],
   ): Promise<unknown> => {
     const headers = new Headers({ Accept: "application/json" });
+    if (path === "confirm")
+      headers.set(PERSONAL_MATERIAL_FORMAT_HEADER, PERSONAL_MATERIAL_FORMAT);
     if (body && options.csrfToken)
       headers.set("X-Workbench-CSRF", options.csrfToken);
     if (body && !(body instanceof FormData))

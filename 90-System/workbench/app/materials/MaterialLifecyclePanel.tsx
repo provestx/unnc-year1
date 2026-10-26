@@ -1,5 +1,12 @@
 "use client";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { MaterialNameEditor } from "./MaterialNameEditor";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "../../components/ui/button";
 import { uuid, type TrustedPrincipal } from "../../lib/stage2-contracts";
 import type {
@@ -11,6 +18,7 @@ import {
   createMaterialLifecycleClient,
   MaterialLifecycleMutationQueue,
 } from "../../lib/materials/lifecycle-client";
+import { MaterialBatchList } from "./MaterialBatchList";
 import "./material-lifecycle.css";
 
 type Props = {
@@ -19,6 +27,9 @@ type Props = {
   materialVersionId?: string;
   materialName?: string;
   compact?: boolean;
+  active?: boolean;
+  externallyLocked?: boolean;
+  onBusyChange?: (busy: boolean) => void;
   getWithdrawWarning?: () => string;
   onChange: (change: {
     materialVersionId: string;
@@ -63,6 +74,9 @@ function BoundMaterialLifecyclePanel({
   materialVersionId,
   materialName,
   compact = false,
+  active = true,
+  externallyLocked = false,
+  onBusyChange,
   getWithdrawWarning,
   onChange,
   onProtectionChange,
@@ -84,8 +98,27 @@ function BoundMaterialLifecyclePanel({
   const [trashStatus, setTrashStatus] = useState<"loading" | "ready" | "error">(
     "loading",
   );
+  const nameProtections = useRef(new Set<string>());
+  const [namesLocked, setNamesLocked] = useState(false);
+  const protectName = useCallback(
+    (active: boolean, contents: Array<{ id: string; content: string }>) => {
+      for (const item of contents) {
+        if (active) nameProtections.current.add(item.id);
+        else nameProtections.current.delete(item.id);
+      }
+      setNamesLocked(nameProtections.current.size > 0);
+      onProtectionChange(active, contents);
+    },
+    [onProtectionChange],
+  );
+  const [batchLocked, setBatchLocked] = useState(false);
+  const [trashPage, setTrashPage] = useState(1);
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState(false);
+  useLayoutEffect(() => {
+    onBusyChange?.(busy || pending || batchLocked || namesLocked);
+  }, [busy, pending, batchLocked, namesLocked, onBusyChange]);
+  useLayoutEffect(() => () => onBusyChange?.(false), [onBusyChange]);
   const [rejected, setRejected] = useState<
     MaterialLifecycleMutationQueue["rejectedOperations"]
   >([]);
@@ -169,7 +202,15 @@ function BoundMaterialLifecyclePanel({
   }, [accountId, csrfToken, materialVersionId, compact]);
   const refreshTrash = async () => {
     const scope = scopeRef.current;
-    if (!scope || busy || pending) return;
+    if (
+      !scope ||
+      busy ||
+      pending ||
+      batchLocked ||
+      namesLocked ||
+      externallyLocked
+    )
+      return;
     protectionVersion.current++;
     setBusy(true);
     setError("");
@@ -195,6 +236,8 @@ function BoundMaterialLifecyclePanel({
       !scope ||
       busy ||
       pending ||
+      batchLocked ||
+      externallyLocked ||
       !materialVersionId ||
       !uuid.safeParse(materialVersionId).success
     )
@@ -229,7 +272,15 @@ function BoundMaterialLifecyclePanel({
   };
   const refreshRejected = async (versionId: string) => {
     const scope = scopeRef.current;
-    if (!scope || busy || pending) return;
+    if (
+      !scope ||
+      busy ||
+      pending ||
+      batchLocked ||
+      namesLocked ||
+      externallyLocked
+    )
+      return;
     protectionVersion.current++;
     setBusy(true);
     setError("");
@@ -246,10 +297,10 @@ function BoundMaterialLifecyclePanel({
         view.state === "active"
           ? view.receiptIds.length
             ? "已核对最新状态：此材料当前在本人资料中。如需撤回，请再次选择撤回。"
-            : "已核对最新状态：当前没有可撤回的本人上传资格。"
+            : "已核对最新状态：当前没有可撤回的本人上传记录。"
           : view.canRestore
             ? "已核对最新状态：此材料当前已撤回。如需恢复，请再次选择恢复。"
-            : "已核对最新状态：此材料当前不能恢复，请核对保留期限与上传资格。",
+            : "已核对最新状态：此材料当前不能恢复，请核对保留期限与本人上传记录。",
       );
       onReconciled(view);
     } catch {
@@ -264,7 +315,14 @@ function BoundMaterialLifecyclePanel({
     material?: MaterialLifecycleView,
   ) => {
     const scope = scopeRef.current;
-    if (!scope || busy || mutationInProgress.current || (pending && action))
+    if (
+      !scope ||
+      busy ||
+      batchLocked ||
+      externallyLocked ||
+      mutationInProgress.current ||
+      (pending && action)
+    )
       return;
     mutationInProgress.current = true;
     if (action && material) protectionVersion.current++;
@@ -281,7 +339,7 @@ function BoundMaterialLifecyclePanel({
         }
         if (
           !window.confirm(
-            `删除${materialName ? `“${materialName}”` : "此资料"}会从本人资料中移除，并隐藏 ${material.affectedQuestionCount} 道关联练习题。已保存的作答与评分历史、原件及其他上传者的有效引用仍保留，可在 30 天内从回收站恢复。${getWithdrawWarning?.() || ""}确认移入回收站？`,
+            `删除${materialName ? `“${materialName}”` : "此资料"}会从本人资料中移除，并隐藏 ${material.affectedQuestionCount} 道关联练习题。已保存的作答与评分历史、本人原件仍保留，可在 30 天内从回收站恢复。${getWithdrawWarning?.() || ""}确认移入回收站？`,
           )
         )
           return;
@@ -333,7 +391,15 @@ function BoundMaterialLifecyclePanel({
       if (!scope.controller.signal.aborted) setBusy(false);
     }
   };
-  const locked = busy || pending;
+  const locked =
+    busy || pending || batchLocked || namesLocked || externallyLocked;
+  const trashPages = Math.max(1, Math.ceil(trash.length / 10));
+  const currentTrashPage = Math.min(trashPage, trashPages);
+  if (trashPage !== currentTrashPage) setTrashPage(currentTrashPage);
+  const pagedTrash = trash.slice(
+    (currentTrashPage - 1) * 10,
+    currentTrashPage * 10,
+  );
   const needsReconciliation = (versionId: string) =>
     rejected.some((operation) => operation.materialVersionId === versionId);
   return (
@@ -347,7 +413,7 @@ function BoundMaterialLifecyclePanel({
         <>
           <h3>资料管理与回收站</h3>
           <p>
-            撤回本人的上传资格后，原件仍保留，其他上传者的有效引用不受影响。个人作答与评分始终私有。
+            删除资料会将其移入本人的回收站，原件、已保存作答与评分历史仍保留。
           </p>
           <p>撤回的材料可在 30 天保留期内恢复，永久清理尚未开放。</p>
         </>
@@ -478,37 +544,124 @@ function BoundMaterialLifecyclePanel({
             <p>以下仅显示已核对材料，完整列表请刷新本人回收站。</p>
           )}
           {trash.length > 0 && (
-            <ul>
-              {trash.map((material, index) => (
-                <li key={material.materialVersionId}>
-                  <p>
-                    已撤回材料 {index + 1} ·{" "}
-                    {new Date(material.withdrawnAt!).toLocaleString("zh-CN")}
-                  </p>
-                  <p>
-                    恢复期限：
-                    {new Date(material.retentionUntil!).toLocaleString("zh-CN")}
-                    {material.sharedMaterial === "retain"
-                      ? "。共享材料仍保留。"
-                      : "。等待本人恢复。"}
-                  </p>
-                  <button
-                    type="button"
-                    disabled={
-                      locked ||
-                      needsReconciliation(material.materialVersionId) ||
-                      !material.canRestore
-                    }
-                    onClick={() => void change("restore", material)}
-                  >
-                    恢复到本人资料
-                  </button>
-                  {!material.canRestore && (
-                    <p>当前不能恢复；原件没有被永久清理。</p>
-                  )}
-                </li>
-              ))}
-            </ul>
+            <>
+              <MaterialBatchList
+                accountId={accountId}
+                csrfToken={csrfToken}
+                action="restore"
+                active={active}
+                rows={pagedTrash.map((material, index) => ({
+                  materialVersionId: material.materialVersionId,
+                  name:
+                    material.displayName ??
+                    `已撤回材料 ${(currentTrashPage - 1) * 10 + index + 1}`,
+                }))}
+                selectionScope={`trash:${currentTrashPage}`}
+                disabled={
+                  busy ||
+                  pending ||
+                  externallyLocked ||
+                  namesLocked ||
+                  trashStatus !== "ready" ||
+                  rejected.length > 0
+                }
+                retryDisabled={
+                  busy || pending || namesLocked || externallyLocked
+                }
+                onLockChange={setBatchLocked}
+                onProtectionChange={onProtectionChange}
+                onBeforeWithdraw={onBeforeWithdraw}
+                onReconciled={(view) => {
+                  showLifecycle(view);
+                  onReconciled(view);
+                }}
+                onResult={({ receipt, lifecycle }) => {
+                  scopeRef.current!.trashRead++;
+                  scopeRef.current!.currentRead++;
+                  showLifecycle(lifecycle);
+                  onChange({
+                    materialVersionId: receipt.material.materialVersionId,
+                    action: receipt.action,
+                  });
+                  onReconciled(lifecycle);
+                }}
+              >
+                {(row, batchBusy) => {
+                  const material = pagedTrash.find(
+                    (item) => item.materialVersionId === row.materialVersionId,
+                  )!;
+                  return (
+                    <>
+                      <MaterialNameEditor
+                        materialVersionId={row.materialVersionId}
+                        csrfToken={csrfToken}
+                        scopeKey={accountId}
+                        disabled={
+                          batchLocked || busy || pending || externallyLocked
+                        }
+                        onProtectionChange={protectName}
+                        onChanged={(view) =>
+                          setTrash((items) =>
+                            items.map((item) =>
+                              item.materialVersionId === view.materialVersionId
+                                ? { ...item, displayName: view.displayName }
+                                : item,
+                            ),
+                          )
+                        }
+                      />
+                      <p>
+                        {row.name} ·{" "}
+                        {new Date(material.withdrawnAt!).toLocaleString(
+                          "zh-CN",
+                        )}
+                      </p>
+                      <p>
+                        恢复期限：
+                        {new Date(material.retentionUntil!).toLocaleString(
+                          "zh-CN",
+                        )}
+                        。保留期内可恢复到本人资料。
+                      </p>
+                      <button
+                        type="button"
+                        disabled={
+                          locked ||
+                          batchBusy ||
+                          needsReconciliation(material.materialVersionId) ||
+                          !material.canRestore
+                        }
+                        onClick={() => void change("restore", material)}
+                      >
+                        恢复到本人资料
+                      </button>
+                      {!material.canRestore && (
+                        <p>当前不能恢复；原件没有被永久清理。</p>
+                      )}
+                    </>
+                  );
+                }}
+              </MaterialBatchList>
+              <nav aria-label="回收站分页">
+                <p>
+                  共 {trash.length} 份 · 第 {currentTrashPage} / {trashPages} 页
+                </p>
+                <button
+                  type="button"
+                  disabled={locked || currentTrashPage <= 1}
+                  onClick={() => setTrashPage(currentTrashPage - 1)}
+                >
+                  上一页
+                </button>
+                <button
+                  type="button"
+                  disabled={locked || currentTrashPage >= trashPages}
+                  onClick={() => setTrashPage(currentTrashPage + 1)}
+                >
+                  下一页
+                </button>
+              </nav>
+            </>
           )}
         </div>
       )}

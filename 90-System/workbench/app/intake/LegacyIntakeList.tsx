@@ -138,60 +138,68 @@ export function LegacyIntakeList({
     const token = begin();
     if (token === null) return;
     setError("");
-    const confirmPage = beginPageRead();
     try {
-      let next = await (pending ? client.pending : client.review)(
-        more ? (page?.nextCursor ?? undefined) : undefined,
-      );
-      if (!current(token)) return;
-      const oldest = pending && !more ? page?.items.at(-1)?.intakeId : null;
-      const cursors = new Set<string>();
-      let pages = 1;
-      while (
-        oldest &&
-        next.nextCursor &&
-        !next.items.some((item) => item.intakeId === oldest)
-      ) {
-        if (
-          pages >= Math.ceil((page?.items.length ?? 0) / 20) + 4 ||
-          cursors.has(next.nextCursor)
-        )
-          throw new Error("Pending window changed during refresh");
-        cursors.add(next.nextCursor);
-        const older = await client.pending(next.nextCursor);
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const confirmPage = beginPageRead();
+        let next = await (pending ? client.pending : client.review)(
+          more ? (page?.nextCursor ?? undefined) : undefined,
+        );
         if (!current(token)) return;
-        next = {
-          ...older,
-          items: [
-            ...new Map(
-              [...next.items, ...older.items].map((item) => [
-                item.intakeId,
-                item,
-              ]),
-            ).values(),
-          ],
-        };
-        pages++;
-      }
-      confirmPage((previous) =>
-        more && previous
-          ? {
-              ...next,
-              items: [
-                ...new Map(
-                  [...previous.items, ...next.items].map((item) => [
-                    item.intakeId,
-                    item,
-                  ]),
-                ).values(),
-              ],
-            }
-          : next,
-      );
-      if (!more) {
-        setSelected(null);
-        setDetail(null);
-        setDetailError("");
+        const oldest = pending && !more ? page?.items.at(-1)?.intakeId : null;
+        const cursors = new Set<string>();
+        let pages = 1;
+        while (
+          oldest &&
+          next.nextCursor &&
+          !next.items.some((item) => item.intakeId === oldest)
+        ) {
+          if (
+            pages >= Math.ceil((page?.items.length ?? 0) / 20) + 4 ||
+            cursors.has(next.nextCursor)
+          )
+            throw new Error("Pending window changed during refresh");
+          cursors.add(next.nextCursor);
+          const older = await client.pending(next.nextCursor);
+          if (!current(token)) return;
+          next = {
+            ...older,
+            items: [
+              ...new Map(
+                [...next.items, ...older.items].map((item) => [
+                  item.intakeId,
+                  item,
+                ]),
+              ).values(),
+            ],
+          };
+          pages++;
+        }
+        const accepted = confirmPage((previous) =>
+          more && previous
+            ? {
+                ...next,
+                items: [
+                  ...new Map(
+                    [...previous.items, ...next.items].map((item) => [
+                      item.intakeId,
+                      item,
+                    ]),
+                  ).values(),
+                ],
+              }
+            : next,
+        );
+        if (!accepted) {
+          if (attempt === 2)
+            throw new Error("Read superseded; verification paused");
+          continue;
+        }
+        if (!more) {
+          setSelected(null);
+          setDetail(null);
+          setDetailError("");
+        }
+        return;
       }
     } catch {
       if (current(token))

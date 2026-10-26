@@ -1,0 +1,287 @@
+/* Compact directory presentation; all controls keep their existing ownership. */
+.paper-workbench .workspace .learning-page .course-layout {
+  display: block;
+  margin-bottom: 24px;
+}
+.paper-workbench .workspace .learning-page .course-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 24px;
+  padding: 0;
+  border-bottom: 1px solid var(--border);
+}
+.paper-workbench .workspace .learning-page .course-card {
+  flex: 0 1 auto;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0 0 -1px;
+  padding: 12px 2px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  text-align: left;
+}
+.paper-workbench .workspace .learning-page .course-card.selected {
+  border-bottom-color: var(--primary);
+  color: var(--primary);
+  background: transparent;
+}
+.paper-workbench .workspace .learning-page .course-card h2 {
+  margin: 0;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+}
+.paper-workbench
+  .workspace
+  .learning-page
+  .course-card
+  :is(.course-card-head, .course-counts, p) {
+  display: none;
+}
+.paper-workbench .workspace .learning-page .course-create-disclosure {
+  margin-bottom: 12px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+}
+.paper-workbench .workspace .learning-page .course-create-disclosure > summary {
+  padding: 8px 0;
+  font-size: 13px;
+}
+.paper-workbench .workspace .learning-page .files-panel {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.paper-workbench .files-panel > .section-heading h2 {
+  font-family: var(--font-study-serif, ui-serif, serif);
+  font-size: 27px;
+}
+.paper-workbench .course-tabs {
+  gap: 24px;
+  border-bottom: 1px solid var(--border);
+  padding: 0;
+}
+.paper-workbench .course-tabs button {
+  min-height: 44px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  padding: 8px 2px;
+  color: var(--muted-foreground);
+  background: transparent;
+  box-shadow: none;
+}
+.paper-workbench .course-tabs button[aria-current="page"] {
+  border-bottom-color: var(--primary);
+  color: var(--primary);
+}
+.material-directory-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 16px 0;
+}
+.material-directory-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 260px;
+  max-width: 440px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--muted-foreground);
+}
+.material-directory-search:focus-within {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.material-directory-search input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  border: 0;
+  padding: 8px 0;
+  color: var(--foreground);
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+}
+.material-directory-search input:focus-visible {
+  outline: none;
+}
+.material-directory-toolbar .material-library-scope {
+  margin: 0;
+  font-size: 13px;
+}
+#owned-material-library .material-batch-row {
+  align-items: center;
+}
+.workspace
+  .stage2-workspace
+  #owned-material-library
+  .material-library-list
+  button {
+  justify-content: flex-start;
+  min-height: 76px;
+  padding: 12px 8px;
+  gap: 16px;
+  border-radius: 6px;
+}
+#owned-material-library .material-library-list button:not(:disabled):hover {
+  background: var(--muted);
+}
+.material-file-symbol {
+  display: inline-flex;
+  flex: 0 0 38px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-height: 48px;
+  border-radius: 5px;
+  background: var(--accent);
+  color: var(--primary);
+  font-size: 9px;
+  font-weight: 600;
+}
+.material-file-description {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.material-file-description strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.material-file-description small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.material-library-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  white-space: nowrap;
+}
+#owned-material-library .material-selection-bar {
+  padding: 8px 0;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  font-size: 13px;
+}
+#owned-material-library .material-library-heading h3 {
+  font-size: 20px;
+}
+@media (max-width: 640px) {
+  .paper-workbench .workspace .learning-page .course-grid {
+    gap: 4px 18px;
+  }
+  .paper-workbench .course-tabs {
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+  .material-directory-search {
+    max-width: none;
+    flex-basis: 100%;
+  }
+  .material-directory-search input {
+    font-size: 16px;
+  }
+  .material-directory-toolbar .material-library-scope {
+    flex-wrap: wrap;
+  }
+  .workspace
+    .stage2-workspace
+    #owned-material-library
+    .material-library-list
+    button {
+    gap: 10px;
+    padding: 12px 0;
+  }
+  .material-library-open {
+    font-size: 0;
+    gap: 0;
+  }
+  .material-library-open svg {
+    width: 18px;
+    height: 18px;
+  }
+  .material-file-description strong {
+    font-size: 14px;
+  }
+  .material-file-symbol {
+    flex-basis: 32px;
+  }
+}
+
+/* Override the older broad learning-page rules at the directory boundary. */
+.paper-workbench .workspace .learning-page .course-library {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.paper-workbench .course-library > .section-heading h2 {
+  font-size: 16px;
+}
+.paper-workbench .course-library > .section-heading p {
+  font-size: 13px;
+}
+.workspace
+  .stage2-workspace
+  #owned-material-library
+  .material-selection-bar
+  button {
+  width: auto;
+  flex: 0 1 auto;
+  margin: 0;
+  padding: 8px 12px;
+  white-space: normal;
+}
+#owned-material-library .material-file-description strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+#owned-material-library .material-file-description small {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+@media (max-width: 640px) {
+  #owned-material-library .material-library-open {
+    font-size: 0;
+    gap: 0;
+  }
+  #owned-material-library .material-selection-bar {
+    gap: 6px 12px;
+  }
+  #owned-material-library .material-library-open svg {
+    width: 18px;
+    height: 18px;
+  }
+}
+#owned-material-library .material-directory-toolbar button {
+  width: auto;
+  flex: 0 0 auto;
+}

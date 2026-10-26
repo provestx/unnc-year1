@@ -10,9 +10,9 @@ import { AccessError, readAccountAuthority } from "./grants";
 import type { AccessIdentityPort } from "./identity";
 
 const LIMIT = 20;
-const keyPattern = /^(?:[02]:[a-f0-9-]{36}|1:[a-f0-9-]{36}:\d{4})$/i;
+const keyPattern = /^[02]:[a-f0-9-]{36}$/i;
 type Candidate = {
-  kind: "material_original" | "material_clean_page" | "practice_body";
+  kind: "material_original" | "practice_body";
   resource_id: string;
   page: number | null;
   label: string | null;
@@ -79,7 +79,7 @@ export function createAdminBodyDirectory(
           throw new AccessError("INVALID_INPUT", 422);
         if (!(await readAccountAuthority(db, accountId)))
           throw new AccessError("NOT_FOUND", 404);
-        // SQL extracts filenames/titles, verified pages and session dates only.
+        // SQL extracts filenames and session dates only.
         // Drafts, answers, grades, storage refs and credentials are absent.
         const result = await db
           .prepare(
@@ -90,15 +90,6 @@ export function createAdminBodyDirectory(
               FROM material_originals o LEFT JOIN material_intakes i
                 ON i.intake_id=o.intake_id AND i.owner_id=o.owner_id
               WHERE o.owner_id=?
-              UNION ALL
-              SELECT 'material_clean_page' kind,v.version_id resource_id,
-                CAST(p.key AS INTEGER)+1 page,json_extract(v.payload,'$.title') label,
-                '1:'||v.version_id||':'||printf('%04d',CAST(p.key AS INTEGER)+1) sort_key
-              FROM material_versions v JOIN material_contributors c ON c.version_id=v.version_id,
-                json_each(v.payload,'$.manifest.pages') p
-              WHERE c.account_id=? AND p.type='object'
-                AND CAST(p.key AS INTEGER) BETWEEN 0 AND 1999
-                AND json_extract(p.value,'$.state')='verified'
               ${
                 options.nativePractice
                   ? `UNION ALL
@@ -110,7 +101,6 @@ export function createAdminBodyDirectory(
             ) WHERE sort_key>? ORDER BY sort_key LIMIT ?`,
           )
           .bind(
-            accountId,
             accountId,
             ...(options.nativePractice ? [accountId] : []),
             after,
@@ -155,7 +145,7 @@ export function createAdminBodyDirectory(
                   ? `原件 · ${name || candidate.resource_id.slice(0, 8)}`
                   : candidate.kind === "practice_body"
                     ? `练习作答与批改 · ${name || candidate.resource_id.slice(0, 8)}`
-                    : name || "清洁资料",
+                    : name || "正文",
             }),
           );
         }

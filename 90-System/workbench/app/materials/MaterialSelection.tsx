@@ -1,0 +1,111 @@
+"use client";
+
+import { useLayoutEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import "./material-selection.css";
+
+// Selection belongs to the visible page, never to the cached library or URL.
+export function useMaterialSelection(scope: string, ids: string[]) {
+  const [selection, setSelection] = useState({ scope, ids: [] as string[] });
+  const visible = new Set(ids);
+  const selected =
+    selection.scope === scope
+      ? selection.ids.filter((id) => visible.has(id))
+      : [];
+  // Forget removed rows during render so refresh cannot silently reselect them.
+  if (selection.scope !== scope || selected.length !== selection.ids.length)
+    setSelection({ scope, ids: selected });
+  return {
+    selected,
+    toggle(id: string) {
+      setSelection((current) => ({
+        scope,
+        ids: selected.includes(id)
+          ? current.ids.filter((value) => value !== id)
+          : [...selected, id],
+      }));
+    },
+    selectAll() {
+      setSelection({ scope, ids: selected.length === ids.length ? [] : ids });
+    },
+    remove(id: string) {
+      setSelection((current) => ({
+        ...current,
+        ids: current.ids.filter((value) => value !== id),
+      }));
+    },
+    clear() {
+      setSelection({ scope, ids: [] });
+    },
+  };
+}
+
+export function MaterialSelectionBar({
+  total,
+  selected,
+  disabled,
+  onAll,
+  onClear,
+  children,
+}: {
+  total: number;
+  selected: number;
+  disabled: boolean;
+  onAll: () => void;
+  onClear: () => void;
+  children: ReactNode;
+}) {
+  const checkbox = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    if (checkbox.current)
+      checkbox.current.indeterminate = selected > 0 && selected < total;
+  }, [selected, total]);
+  return (
+    <div className="material-selection-bar" aria-label="当前页批量操作">
+      <label className="material-selection-check">
+        <input
+          ref={checkbox}
+          type="checkbox"
+          checked={total > 0 && selected === total}
+          disabled={disabled || total === 0}
+          onChange={onAll}
+        />
+        全选当前页
+      </label>
+      <span aria-live="polite">已选 {selected} 份</span>
+      <button
+        type="button"
+        disabled={disabled || selected === 0}
+        onClick={onClear}
+      >
+        取消选择
+      </button>
+      {children}
+      <small>仅操作当前页；切换课程、范围或分页会清除选择。</small>
+    </div>
+  );
+}
+
+export function MaterialSelectionCheckbox({
+  name,
+  checked,
+  disabled,
+  onChange,
+}: {
+  name: string;
+  checked: boolean;
+  disabled: boolean;
+  onChange: () => void;
+}) {
+  return (
+    <label className="material-selection-check material-row-check">
+      <input
+        type="checkbox"
+        aria-label={`选择${name}`}
+        checked={checked}
+        disabled={disabled}
+        onChange={onChange}
+      />
+    </label>
+  );
+}

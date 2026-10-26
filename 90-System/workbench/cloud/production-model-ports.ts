@@ -89,7 +89,7 @@ export type ProductionModelDomainOptions = {
   identity(): AccessIdentityPort;
   materials(): Pick<
     MaterialPort,
-    "eligibility" | "initialQuestions" | "learningSourceRevision"
+    "availability" | "initialQuestions" | "learningSourceRevision"
   >;
   readSettlement?: ProductionModelSettlementReader;
   outputTokens?: { intake: number; learning: number };

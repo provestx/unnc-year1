@@ -674,16 +674,7 @@ export function createFixedR2LegacyArtifactRepository(
   });
 }
 
-export function createExistingKeyLegacyAssetsCrypto(config: {
-  nonextractableKey: CryptoKey;
-  limits: Parameters<typeof createWebCryptoBackupSealer>[0]["limits"];
-}) {
-  if (!config) fail("INVALID_PORT");
-  return createWebCryptoBackupSealer({
-    key: config.nonextractableKey,
-    limits: config.limits,
-  });
-}
+export { createWebCryptoBackupSealer };
 
 export function createGuardedLegacyAssetsConsistencyAdapter(config: {
   service: ServerOwnedAssetsGuardService;

@@ -9,6 +9,7 @@ import { officeSample } from "../fixtures/stage2-dataset.mjs";
 import { testWorker } from "./fixture.mjs";
 import { stage2SchemaPlan } from "../../scripts/stage2-schema-plan.mjs";
 import { stage3SchemaPlan } from "../../scripts/stage3-schema-plan.mjs";
+import { personalMaterialsSchemaPlan } from "../../scripts/personal-materials-schema-plan.mjs";
 const version = "unnc-stage2-v1";
 const quote = (text) => "'" + text.replaceAll("'", "''") + "'";
 export async function startNativeFixture({
@@ -16,6 +17,8 @@ export async function startNativeFixture({
   ownerUsername,
   questionCount = 2,
   learningDelayMs = 0,
+  reviewSuggestions = false,
+  emptyAccounts = [],
 } = {}) {
   const users = Object.fromEntries(
     usernames.map((username, i) => [
@@ -40,6 +43,7 @@ export async function startNativeFixture({
     }) {
       config.vars.SYNTHETIC_QUESTION_COUNT = String(questionCount);
       config.vars.SYNTHETIC_LEARNING_DELAY_MS = String(learningDelayMs);
+      config.vars.SYNTHETIC_REVIEW_SUGGESTIONS = String(reviewSuggestions);
       const schema = [
         ...stage2SchemaPlan().map((item) => item.sql),
         ...[
@@ -50,6 +54,8 @@ export async function startNativeFixture({
         ].map((name) => stage3SchemaPlan(name).sql),
       ];
       let seed = schema.join("\n");
+      // Local disposable D1 only; production registration remains untouched.
+      seed += "\n" + personalMaterialsSchemaPlan().sql;
       for (const [username, user] of Object.entries(users)) {
         const salt = crypto.randomBytes(16),
           hash =
@@ -69,6 +75,7 @@ export async function startNativeFixture({
           ...file,
           path: username + "/" + file.path,
         }));
+        if (emptyAccounts.includes(username)) user.files = [];
         const own = {
           ...snapshot,
           fileAssets: undefined,
@@ -78,16 +85,18 @@ export async function startNativeFixture({
           tasks: [],
           feedback: [],
           cloudSync: null,
-          courses: [
-            {
-              ...snapshot.courses[0],
-              name: user.marker + " course",
-              files: user.files,
-              questions: 0,
-              due: 0,
-              mastery: {},
-            },
-          ],
+          courses: emptyAccounts.includes(username)
+            ? []
+            : [
+                {
+                  ...snapshot.courses[0],
+                  name: user.marker + " course",
+                  files: user.files,
+                  questions: 0,
+                  due: 0,
+                  mastery: {},
+                },
+              ],
         };
         seed += `\nINSERT INTO auth_users(id,username,password_hash,role,created_at,student_email) VALUES(${quote(user.id)},${quote(username)},${quote(hash)},'user',${Date.now()},${quote(username + "@nottingham.edu.cn")});`;
         seed += `\nINSERT INTO account_profiles VALUES(${quote(user.id)},${quote(username)}); INSERT INTO account_grant_state VALUES(${quote(user.id)},'native-browser-1'); INSERT INTO user_workbench_snapshots VALUES(${quote(user.id)},${quote(JSON.stringify(own))});`;
@@ -270,14 +279,19 @@ export async function startNativeFixture({
       "Real private-original fixture must have a validated source question: " +
         JSON.stringify(status),
     );
-    const confirmed = await api(context, "/api/local/v2/intake/confirm", {
+    const confirmationInput = {
       operationId: crypto.randomUUID(),
       intakeId: status.intakeId,
       expectedRevision: status.revision,
       draftRevision: status.draft.revision,
       classification: status.draft.value.classification,
       tasks: [],
-    });
+    };
+    const confirmed = await api(
+      context,
+      "/api/local/v2/intake/confirm",
+      confirmationInput,
+    );
     assert.equal(confirmed.status(), 200, await confirmed.text());
     const receipt = await confirmed.json();
     const response = await api(
@@ -293,6 +307,7 @@ export async function startNativeFixture({
       initial,
       filename,
       receipt,
+      confirmationInput,
     };
   }
   async function openLearning(page, source, { start = true } = {}) {

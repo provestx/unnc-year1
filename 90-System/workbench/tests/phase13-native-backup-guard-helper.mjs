@@ -633,8 +633,8 @@ export async function nativeFixture(t, built, overrides = {}) {
       limits: { maxArtifactBytes: 65536, maxPlaintextBytes: 32768 },
       writes: adapter.writes,
     });
-    const baseCrypto = api.createExistingKeyLegacyAssetsCrypto({
-      nonextractableKey: overrides.key,
+    const baseCrypto = api.createWebCryptoBackupSealer({
+      key: overrides.key,
       limits: {
         maxPlaintextBytes: 32768,
         maxCiphertextBytes: 65536,

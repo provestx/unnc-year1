@@ -44,7 +44,6 @@ const materials = [
 ].map((item) => ({
   ...item,
   committedAt: "2026-10-18T09:00:00Z",
-  contributor: null,
 }));
 fs.writeFileSync(
   path.join(temp, "harness.tsx"),
@@ -139,8 +138,6 @@ const lifecycle = (id, scenario = "") => ({
     ? "2026-11-18T08:30:00Z"
     : null,
   canRestore: deletedScenarios.has(scenario),
-  sharedMaterial: "retain",
-  otherActiveReferences: 0,
   permanentCleanupRequiresConfirmation: true,
   affectedQuestionCount: scenario === "/delete-unknown" ? null : 2,
 });
@@ -877,10 +874,7 @@ test("compact delete: one accurate confirmation, double clicks send one operatio
       confirmations++;
       assert.match(dialog.message(), /B-misleading-name.pdf/);
       assert.match(dialog.message(), /隐藏 2 道关联练习题/);
-      assert.match(
-        dialog.message(),
-        /已保存的作答与评分历史、原件及其他上传者的有效引用仍保留/,
-      );
+      assert.match(dialog.message(), /已保存的作答与评分历史、本人原件仍保留/);
       assert.match(dialog.message(), /30 天/);
       await (confirmations === 1 ? dialog.dismiss() : dialog.accept());
     });

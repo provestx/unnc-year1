@@ -1,6 +1,15 @@
 // Only confirmed read models belong here. Credentials, pending writes and model
 // retries stay outside this cache. Every consumer still validates its schema.
-const PREFIX = "unnc:device-result:v1:";
+const PREFIX = "unnc:device-result:v2:";
+const OLD_PREFIX = "unnc:device-result:v1:";
+const readEpochs = new Map<string, number>();
+const accountScopes = new Map<string, string>();
+export const deviceReadEpoch = (accountId: string) => {
+  if (!readEpochs.has(accountId)) readEpochs.set(accountId, 0);
+  return readEpochs.get(accountId)!;
+};
+const advanceEpoch = (accountId: string) =>
+  readEpochs.set(accountId, deviceReadEpoch(accountId) + 1);
 const TTL = 30 * 60 * 1000;
 const MAX_ENTRIES = 20;
 const MAX_ITEM = 64 * 1024;
@@ -10,6 +19,7 @@ type Entry = {
   key: string;
   savedAt: number;
   value: unknown;
+  scope?: string;
 };
 const storage = () =>
   typeof window === "undefined" ? null : window.localStorage;
@@ -21,6 +31,9 @@ function entries(): Array<{ name: string; entry: Entry; size: number }> {
   if (!target) return [];
   const result = [];
   for (const key of Object.keys(target)) {
+    // Old catalog entries have no response-identity provenance. Do not migrate
+    // their values into the new protocol, even if the account prefix matches.
+    if (key.startsWith(OLD_PREFIX)) target.removeItem(key);
     if (!key.startsWith(PREFIX)) continue;
     try {
       const raw = target.getItem(key) ?? "";
@@ -30,6 +43,8 @@ function entries(): Array<{ name: string; entry: Entry; size: number }> {
         key !== name(entry.accountId, entry.key) ||
         !Number.isFinite(entry.savedAt) ||
         entry.savedAt > Date.now() ||
+        (accountScopes.has(entry.accountId) &&
+          entry.scope !== accountScopes.get(entry.accountId)) ||
         Date.now() - entry.savedAt >= TTL ||
         new TextEncoder().encode(raw).byteLength > MAX_ITEM
       ) {
@@ -64,7 +79,13 @@ export function writeDeviceResult(
   try {
     const target = storage();
     if (!target || !valid(accountId, key)) return;
-    const raw = JSON.stringify({ accountId, key, savedAt: Date.now(), value });
+    const raw = JSON.stringify({
+      accountId,
+      key,
+      savedAt: Date.now(),
+      value,
+      scope: accountScopes.get(accountId),
+    });
     // Refuse credentials accidentally passed by a caller, including nested ones.
     if (
       new TextEncoder().encode(raw).byteLength > MAX_ITEM ||
@@ -93,11 +114,22 @@ export function removeDeviceResult(accountId: string, key: string): void {
   }
 }
 export function clearDeviceResults(accountId?: string): void {
+  if (accountId) advanceEpoch(accountId);
+  else
+    for (const account of new Set([
+      ...readEpochs.keys(),
+      ...[...queries.keys()].map((key) => key.slice(0, 36)),
+    ]))
+      advanceEpoch(account);
   try {
     const target = storage();
     if (target)
       for (const key of Object.keys(target))
-        if (key.startsWith(accountId ? PREFIX + accountId + ":" : PREFIX))
+        if (
+          [PREFIX, OLD_PREFIX].some((prefix) =>
+            key.startsWith(accountId ? prefix + accountId + ":" : prefix),
+          )
+        )
           target.removeItem(key);
   } catch {
     /* Optional cache. */
@@ -117,6 +149,26 @@ type Query = {
   value?: unknown;
 };
 const queries = new Map<string, Query>();
+export function activateDeviceReadScope(
+  accountId: string,
+  grantRevision: string,
+): void {
+  if (accountScopes.get(accountId) === grantRevision) return;
+  advanceEpoch(accountId);
+  for (const [id, query] of queries)
+    if (id.startsWith(accountId + ":")) {
+      query.version++;
+      queries.delete(id);
+    }
+  accountScopes.set(accountId, grantRevision);
+  // Keep warm data only when its persisted scope matches this verified grant.
+  // No credentials or write receipts are stored in this scope marker.
+  try {
+    entries();
+  } catch {
+    /* Optional storage cannot block identity validation. */
+  }
+}
 const queryKey = (account: string, key: string) => account + ":" + key;
 export function registerResultQuery<T>(
   accountId: string,
@@ -145,27 +197,29 @@ export async function refreshResultQuery<T>(
   const query = queries.get(queryKey(accountId, key));
   if (!query) return null;
   if (query.pending) return query.pending as Promise<T>;
-  const version = query.version;
-  const work = Promise.resolve()
-    .then(query.load)
-    .then((value) => {
-      if (
-        query.version !== version ||
-        queries.get(queryKey(accountId, key)) !== query
-      )
-        return null;
+  const work = (async () => {
+    await Promise.resolve();
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const version = query.version,
+        epoch = deviceReadEpoch(accountId);
+      const value = await query.load();
+      if (queries.get(queryKey(accountId, key)) !== query) return null;
+      if (query.version !== version || deviceReadEpoch(accountId) !== epoch)
+        continue;
       query.value = value;
       query.updatedAt = Date.now();
       writeDeviceResult(accountId, key, value);
       if (typeof window !== "undefined")
         window.dispatchEvent(
           new CustomEvent("workbench-result-updated", {
-            detail: { accountId, key, value },
+            detail: { accountId, key, value, epoch },
           }),
         );
       for (const notify of query.listeners) notify(value);
       return value as T;
-    });
+    }
+    throw new Error("Read superseded; verification paused");
+  })();
   query.pending = work;
   try {
     return await work;
@@ -188,12 +242,39 @@ export function revalidateResultQueries(
     query.version++;
     removeDeviceResult(accountId, id.slice(accountId.length + 1));
     // An older in-flight read may finish, but cannot repopulate this version.
-    const pending = query.pending;
-    void Promise.resolve(pending)
-      .catch(() => {})
-      .then(() => refreshResultQuery(accountId, id.slice(accountId.length + 1)))
-      .catch(() => {});
+    // An in-flight loader already owns a bounded serial reconciliation loop.
+    // Do not start another chain with a new retry budget after it settles.
+    if (!query.pending)
+      void refreshResultQuery(accountId, id.slice(accountId.length + 1)).catch(
+        () => {},
+      );
   }
+}
+export function invalidatePrivateReads(
+  accountId: string,
+  prefixes: readonly string[],
+): void {
+  advanceEpoch(accountId);
+  for (const [id, query] of queries)
+    if (id.startsWith(accountId + ":")) query.version++;
+  try {
+    for (const item of entries())
+      if (
+        item.entry.accountId === accountId &&
+        (prefixes.length === 0
+          ? !item.entry.key.startsWith("ui:")
+          : prefixes.some((prefix) => item.entry.key.startsWith(prefix)))
+      )
+        storage()?.removeItem(item.name);
+  } catch {
+    /* Optional device storage. Epoch fencing remains active. */
+  }
+  if (typeof window !== "undefined")
+    window.dispatchEvent(
+      new CustomEvent("workbench-private-write", {
+        detail: { accountId, epoch: deviceReadEpoch(accountId) },
+      }),
+    );
 }
 export function clearResultQueries(accountId?: string): void {
   for (const [id, query] of queries)

@@ -1982,10 +1982,23 @@ test("recovery transport uses a fixed native target and one atomic batch, reject
       (row) => row.name === "synthetic_atomic_probe",
     ),
   );
-  assert.ok(Object.isFrozen(db));
-  assert.throws(() => {
-    db.batch = f.db.batch;
-  }, TypeError);
+  // Guard installation needs this stable facade to be mutable. The restore
+  // capability still rejects replaced methods on the same branded object.
+  const observed = events.length;
+  for (const key of ["prepare", "batch"]) {
+    const original = db[key];
+    db[key] = f.db[key];
+    await assert.rejects(
+      migrateRestoredStage2Schema({
+        target: recoveryTarget,
+        db,
+        resourceId: recoveryTarget.resourceId,
+      }),
+      /recovery target/,
+    );
+    db[key] = original;
+  }
+  assert.equal(events.length, observed);
 });
 test("recovery route preserves copied lease without lease checks and resumes the approved real first-install runner after a hash-read interruption", async (t) => {
   const events = [];

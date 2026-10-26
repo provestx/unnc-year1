@@ -507,6 +507,43 @@ async function register(username = "alice_test", options = {}) {
 }
 const tokenFrom = (cookie) => cookie.replace(/^__Host-workbench=v2\./, "");
 
+test("visitor root is static, nonce-free and never exposes private deep links or APIs", async () => {
+  const before = sql.prepare("SELECT * FROM auth_form_tokens").all();
+  const page = await call("/");
+  assert.equal(page.status, 200);
+  assert.match(page.text, /静态示例 · 非真实资料或 AI 生成结果/);
+  assert.match(page.text, /内测注册密码/);
+  assert.equal(page.headers.get("Set-Cookie"), null);
+  assert.match(page.headers.get("Cache-Control"), /no-store/);
+  assert.match(page.headers.get("Vary"), /Cookie/);
+  assert.match(
+    page.headers.get("Content-Security-Policy"),
+    /default-src 'none'/,
+  );
+  assert.doesNotMatch(page.text, /<script|<form|csrfToken|SYNTHETIC_PRIVATE/);
+  const head = await call("/", { method: "HEAD" });
+  assert.equal(head.status, 200);
+  assert.equal(head.text, "");
+  assert.deepEqual(sql.prepare("SELECT * FROM auth_form_tokens").all(), before);
+  for (const target of [
+    "/courses",
+    "/practice/recall?mid=11111111-1111-4111-8111-111111111111",
+  ]) {
+    const response = await call(target);
+    assert.equal(response.status, 303);
+    assert.equal(
+      response.headers.get("Location"),
+      "/auth/login?returnTo=" + encodeURIComponent(target),
+    );
+  }
+  assert.equal((await call("/api/local/data")).status, 401);
+  assert.equal((await call("/auth/me")).status, 401);
+  const legacyQuery = await call("/?view=practice");
+  assert.equal(legacyQuery.status, 303);
+  assert.doesNotMatch(legacyQuery.text, /静态示例/);
+  assert.equal((await call("/", { method: "POST" })).status, 303);
+});
+
 const localOrigin = "http://localhost:5173";
 const localEnv = () => ({
   ...baseEnv,

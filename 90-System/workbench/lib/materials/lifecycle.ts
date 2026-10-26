@@ -14,13 +14,12 @@ export const materialLifecycleViewSchema = z
   .object({
     materialVersionId: uuid,
     revision: uuid.nullable(),
+    displayName: z.string().trim().min(1).max(200).optional(),
     state: z.enum(["active", "withdrawn"]),
     receiptIds: z.array(uuid).max(1000),
     withdrawnAt: instant.nullable(),
     retentionUntil: instant.nullable(),
     canRestore: z.boolean(),
-    sharedMaterial: z.enum(["retain", "trash_restore_only"]),
-    otherActiveReferences: z.number().int().nonnegative().nullable(),
     permanentCleanupRequiresConfirmation: z.literal(true),
     // Read-only impact preview. Historic mutation receipts omit this field.
     affectedQuestionCount: z.number().int().nonnegative().nullable().optional(),
@@ -42,14 +41,6 @@ export const materialLifecycleViewSchema = z
           value.canRestore
     )
       context.addIssue({ code: "custom", message: "Inconsistent lifecycle" });
-    if (
-      value.sharedMaterial === "trash_restore_only" &&
-      (value.state !== "withdrawn" || value.otherActiveReferences !== 0)
-    )
-      context.addIssue({
-        code: "custom",
-        message: "Unproven shared retention",
-      });
   });
 export const materialLifecycleReceiptSchema = z
   .object({

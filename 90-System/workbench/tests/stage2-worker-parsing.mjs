@@ -57,10 +57,9 @@ test("unread Office metadata can reuse a namespace prefix; extracted main-part n
       '<?xml-stylesheet href="https://synthetic.invalid/no-fetch"?><properties/>',
     ),
   };
-  assert.equal(
-    (await w.parse(zipSync(stylesheet), "stylesheet.pptx")).status,
-    422,
-  );
+  const inertStylesheet = await w.parse(zipSync(stylesheet), "stylesheet.pptx");
+  assert.equal(inertStylesheet.status, 200);
+  assert.equal(inertStylesheet.value.outboundRequests, 0);
   const wrong = unzipSync(officeSample("pptx"));
   wrong["ppt/slides/slide1.xml"] = strToU8(
     new TextDecoder()

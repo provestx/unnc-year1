@@ -229,6 +229,12 @@ test("mobile pending/review lists remove historical browsing while retaining pag
   await retained.getByRole("alert").waitFor();
   await retained.getByRole("button", { name: "刷新这条状态" }).click();
   await retained.getByRole("button", { name: "刷新这条状态" }).waitFor();
+  // Visible is not settled: the previous metadata request may still be busy.
+  // Finish it before arming the next held response, or the fixture can hold
+  // that previous request and deadlock on clicking its disabled refresh button.
+  await retained
+    .getByRole("button", { name: "刷新这条状态" })
+    .click({ trial: true });
   assert.doesNotMatch(
     await page.locator("body").textContent(),
     /PRIVATE_DRAFT_BODY_SENTINEL|serverSha256|privateStorageKey|receiptId/,

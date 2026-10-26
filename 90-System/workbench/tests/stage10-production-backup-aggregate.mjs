@@ -10,6 +10,8 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { Miniflare, NoOpLog } from "miniflare";
+import { personalReleaseFixture } from "./fixtures/personal-release.mjs";
+import { reviewedMigrationSteps } from "../scripts/production-migration-ledger.mjs";
 import { sqliteD1 } from "./stage2-intake-storage-helper.mjs";
 
 const app = path.resolve(import.meta.dirname, ".."),
@@ -25,6 +27,9 @@ await build({
       'export * from "./cloud/production-backup-aggregate.ts";',
       'export * from "./cloud/production-backup.ts";',
       'export * from "./cloud/production-backup-adapters.ts";',
+      'export * from "./cloud/production-authority.ts";',
+      'export * from "./cloud/production-admission.ts";',
+      'export * from "./cloud/access/release-maintenance.ts";',
     ].join("\n"),
     resolveDir: app,
     loader: "ts",
@@ -80,7 +85,7 @@ function d1(sql) {
     });
   return { ...base, prepare: (query) => wrap(base.prepare(query)) };
 }
-async function fixture(t) {
+async function fixture(t, { profile = "legacy-0005-6264621" } = {}) {
   const sourceSql = new DatabaseSync(":memory:"),
     targetSql = new DatabaseSync(":memory:"),
     control = new DatabaseSync(":memory:");
@@ -98,6 +103,9 @@ async function fixture(t) {
     ].map((v) => `migrations/${v}.sql`),
   ])
     sourceSql.exec(fs.readFileSync(path.join(app, "cloud", file), "utf8"));
+  if (profile === "daily-0012-v1")
+    for (const step of reviewedMigrationSteps())
+      for (const d of step.definitions) sourceSql.exec(d.sql);
   const id = crypto.randomUUID(),
     content = new TextEncoder().encode("SYNTHETIC_PRIVATE_ASSET_净副本"),
     assetKey = `__private/files/${hash(content)}.pdf`;
@@ -355,7 +363,10 @@ async function fixture(t) {
       database: {
         db: sourceDb,
         resourceId: `d1:source:${id}`,
-        limits: dbLimits,
+        limits:
+          profile === "daily-0012-v1"
+            ? { ...dbLimits, maxTables: 128, maxSchemaEntries: 256 }
+            : dbLimits,
       },
       originals: storage(sourceBucket, "source", "original/"),
       clean: storage(sourceBucket, "source", "clean/"),
@@ -365,7 +376,10 @@ async function fixture(t) {
       database: {
         db: targetDb,
         resourceId: `d1:target:${id}`,
-        limits: dbLimits,
+        limits:
+          profile === "daily-0012-v1"
+            ? { ...dbLimits, maxTables: 128, maxSchemaEntries: 256 }
+            : dbLimits,
       },
       originals: storage(targetBucket, "target", "original/"),
       clean: storage(targetBucket, "target", "clean/"),
@@ -377,7 +391,7 @@ async function fixture(t) {
       crypto: trackedCrypto,
     },
     projection: {
-      schemaProfile: "legacy-0005-6264621",
+      schemaProfile: profile,
       limits: {
         maxRows: 1000,
         maxBytes: 1024 * 1024,
@@ -472,6 +486,36 @@ test("actual D1/R2/ASSETS aggregate persists one record and cold-start recovers 
   assert.deepEqual(await cold.verify(recovered), summary);
   assert.equal(f.counts.writes, writes);
   assert.equal(f.counts.seals, 2);
+  // The original 0005 artifact remains immutable. Only its independent restored
+  // target advances through 0006–0012 and then the successor transform.
+  const restored = await personalReleaseFixture(t, {
+    database: f.options.target.database.db,
+  });
+  await restored.runner().apply();
+  assert.equal((await restored.runner().inspect()).complete, true);
+  assert.equal(
+    (
+      await restored.db
+        .prepare(
+          "SELECT count(*) n FROM material_personal_schema WHERE version=1",
+        )
+        .first()
+    ).n,
+    1,
+  );
+  for (const name of [
+    "workbench_snapshot",
+    "cloud_sessions",
+    "task_cache",
+    "task_operations",
+    "private_learning_sessions",
+  ]) {
+    if (name === "private_learning_sessions") continue; // New empty native table.
+    assert.deepEqual(
+      f.targetSql.prepare('SELECT * FROM "' + name + '"').all(),
+      f.sourceSql.prepare('SELECT * FROM "' + name + '"').all(),
+    );
+  }
 });
 
 test("CAS lost acknowledgment uses durable native receipt and exact readback without a second CAS", async (t) => {

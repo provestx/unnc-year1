@@ -10,6 +10,8 @@ import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { Miniflare, NoOpLog } from "miniflare";
 import { sqliteD1 } from "./stage2-intake-storage-helper.mjs";
+import { personalReleaseFixture } from "./fixtures/personal-release.mjs";
+import { personalMaterialsSchemaPlan } from "../scripts/personal-materials-schema-plan.mjs";
 import { reviewedMigrationSteps } from "../scripts/production-migration-ledger.mjs";
 
 const app = path.resolve(import.meta.dirname, "..");
@@ -141,6 +143,67 @@ const table = (image, name) =>
   image.tables.find((entry) => entry.name === name);
 const projectTable = (p, image, name) =>
   p.jobProjector({ table: name, ...table(image, name) });
+
+function insertRow(sql, name, row) {
+  const columns = Object.keys(row);
+  sql
+    .prepare(
+      `INSERT INTO ${quote(name)}(${columns.map(quote).join(",")}) VALUES(${columns.map(() => "?").join(",")})`,
+    )
+    .run(...columns.map((column) => row[column]));
+}
+
+function seedPersonalName(
+  f,
+  versionId = f.ids.version,
+  name = "SYNTHETIC_PERSONAL_NAME",
+) {
+  const receiptId = id(),
+    operationId = id(),
+    revision = id(),
+    requestHash = hash(bytes([operationId, name]));
+  const receipt = {
+    receiptId,
+    accountId: f.ids.owner,
+    intakeId: f.ids.intake,
+    originalId: f.ids.original,
+    materialVersionId: versionId,
+    committedAt: time,
+    revokedAt: null,
+  };
+  insertRow(f.sql, "material_upload_receipts", {
+    receipt_id: receiptId,
+    owner_id: f.ids.owner,
+    intake_id: f.ids.intake,
+    original_id: f.ids.original,
+    version_id: versionId,
+    committed_at: time,
+    revoked_at: null,
+    payload: canonical(receipt),
+  });
+  insertRow(f.sql, "material_display_names", {
+    owner_id: f.ids.owner,
+    version_id: versionId,
+    display_name: name,
+    revision,
+    updated_at: time,
+  });
+  insertRow(f.sql, "material_name_operations", {
+    owner_id: f.ids.owner,
+    operation_id: operationId,
+    request_hash: requestHash,
+    receipt: canonical({
+      operationId,
+      requestHash,
+      material: {
+        materialVersionId: versionId,
+        displayName: name,
+        revision,
+        originalFilename: "synthetic.pdf",
+      },
+    }),
+  });
+}
 
 const assetBytes = new Uint8Array([4, 8, 16]);
 const previewBytes = new Uint8Array([5, 9, 17]);
@@ -399,8 +462,26 @@ function assetCoverage({
   return { port, source, target, records, epoch, calls };
 }
 
-function fixture(t, { materials = false, work = false, assets = false } = {}) {
+function fixture(
+  t,
+  {
+    materials = false,
+    work = false,
+    assets = false,
+    profile = "stage8-6264621",
+  } = {},
+) {
   const f = database(t);
+  if (profile !== "stage8-6264621") {
+    for (const d of reviewedMigrationSteps().find((s) => s.id === "0012")
+      .definitions)
+      f.sql.exec(d.sql);
+  }
+  if (profile === "personal-0013-v1") {
+    f.sql.exec("BEGIN");
+    f.sql.exec(personalMaterialsSchemaPlan().sql);
+    f.sql.exec("COMMIT");
+  }
   const ids = Object.fromEntries(
     [
       "owner",
@@ -814,6 +895,155 @@ test("unknown application schema and changed trigger string literals are not tre
     f.sql.exec(row.sql.replace("'owner conflict'", `'${literal}'`));
     await reject(projection().inspectCoverage(f.snapshot()));
   }
+});
+
+for (const profile of ["daily-0012-v1", "personal-0013-v1"])
+  test(`${profile}: exact DDL, columns and triggers reject unknown schema prefixes and incomplete authority`, async (t) => {
+    const f = fixture(t, { profile }),
+      image = f.snapshot(),
+      p = projection({ schemaProfile: profile });
+    const coverage = await p.inspectCoverage(image);
+    assert.equal(coverage.schemaProfile, profile);
+    assert.equal(coverage.complete, false);
+    assert.equal(coverage.grantsProductionAdmission, false);
+    assert.deepEqual(coverage.legacyAssets, { state: "not-covered" });
+    await reject(p.referenceProjector(image));
+    // A new explicit profile never broadens either frozen predecessor.
+    await reject(projection().inspectCoverage(image));
+    await reject(
+      projection({ schemaProfile: "legacy-0005-6264621" }).inspectCoverage(
+        image,
+      ),
+    );
+    for (const prefix of ["material_", "ai_", "workbench_"]) {
+      const invalid = clone(image),
+        name = `${prefix}future_private_rows`;
+      invalid.schema.push({
+        type: "table",
+        name,
+        tableName: name,
+        sql: `CREATE TABLE ${name}(id TEXT PRIMARY KEY,payload TEXT)`,
+      });
+      invalid.tables.push({ name, columns: ["id", "payload"], rows: [] });
+      await reject(p.inspectCoverage(invalid));
+    }
+    const changedTable =
+      profile === "personal-0013-v1"
+        ? "material_display_names"
+        : "ai_daily_usage";
+    for (const change of [
+      (copy) => {
+        table(copy, changedTable).columns.reverse();
+      },
+      (copy) => {
+        table(copy, changedTable).columns.push("future_scope");
+      },
+      (copy) => {
+        copy.schema.find((s) => s.name === changedTable).sql +=
+          " /* future DDL */";
+      },
+      (copy) => {
+        copy.schema.find((s) => s.name === "native_owner_insert").sql =
+          copy.schema
+            .find((s) => s.name === "native_owner_insert")
+            .sql.replace("'owner conflict'", "'owner\tconflict'");
+      },
+      (copy) => {
+        copy.schema = copy.schema.filter(
+          (s) => s.name !== "native_owner_insert",
+        );
+      },
+    ]) {
+      const invalid = clone(image);
+      change(invalid);
+      await reject(p.inspectCoverage(invalid));
+    }
+    if (profile === "personal-0013-v1") {
+      const daily = fixture(t, { profile: "daily-0012-v1" }).snapshot(),
+        invalid = clone(image);
+      const oldVersions = daily.schema.find(
+        (s) => s.name === "material_versions",
+      );
+      assert.match(oldVersions.sql, /UNIQUE\(course_id,server_hash\)/);
+      invalid.schema.find((s) => s.name === "material_versions").sql =
+        oldVersions.sql;
+      await reject(p.inspectCoverage(invalid));
+      await reject(p.inspectCoverage(daily));
+      await reject(
+        projection({ schemaProfile: "daily-0012-v1" }).inspectCoverage(image),
+      );
+    }
+    assert.deepEqual(
+      f.snapshot(),
+      image,
+      "inspection never changes typed source rows",
+    );
+  });
+
+test("personal profile rejects marker, name and operation receipt contradictions without repairing source rows", async (t) => {
+  const f = fixture(t, { profile: "personal-0013-v1", materials: true });
+  seedPersonalName(f);
+  const image = f.snapshot(),
+    p = projection({ schemaProfile: "personal-0013-v1" });
+  assert.equal((await p.inspectCoverage(image)).complete, false);
+  const changeRow = (name, field, value) => (copy) => {
+    table(copy, name).rows[0][field] = value;
+  };
+  const changeReceipt = (mutate) => (copy) => {
+    const row = table(copy, "material_name_operations").rows[0],
+      receipt = JSON.parse(row.receipt);
+    mutate(receipt);
+    row.receipt = canonical(receipt);
+  };
+  for (const change of [
+    (copy) => {
+      table(copy, "material_personal_schema").rows = [];
+    },
+    (copy) => {
+      table(copy, "material_personal_schema").rows.push({ version: 1 });
+    },
+    changeRow("material_personal_schema", "version", 2),
+    changeRow("material_display_names", "owner_id", id()),
+    changeRow("material_display_names", "version_id", id()),
+    changeRow("material_display_names", "display_name", " padded "),
+    changeRow("material_display_names", "display_name", " "),
+    changeRow("material_display_names", "display_name", "x".repeat(201)),
+    changeRow("material_display_names", "revision", "invalid-revision"),
+    changeRow("material_display_names", "updated_at", "invalid-date"),
+    (copy) => {
+      table(copy, "material_upload_receipts").rows = [];
+    },
+    (copy) => {
+      table(copy, "material_originals").rows = [];
+    },
+    changeRow("material_name_operations", "owner_id", id()),
+    changeRow("material_name_operations", "operation_id", id()),
+    changeRow("material_name_operations", "request_hash", "f".repeat(64)),
+    changeRow("material_name_operations", "receipt", "{invalid"),
+    changeReceipt((r) => {
+      r.material.materialVersionId = id();
+    }),
+    changeReceipt((r) => {
+      r.material.revision = "invalid-revision";
+    }),
+    changeReceipt((r) => {
+      r.futureField = "unknown";
+    }),
+    changeRow("material_display_names", "futureField", "unknown"),
+  ]) {
+    const invalid = clone(image),
+      before = clone(invalid);
+    change(invalid);
+    const changed = clone(invalid);
+    await reject(p.inspectCoverage(invalid));
+    assert.deepEqual(
+      invalid,
+      changed,
+      "rejection never normalizes or deletes evidence",
+    );
+    assert.notDeepEqual(invalid, before);
+  }
+  assert.deepEqual(f.snapshot(), image);
 });
 
 test("operation identity includes its route while unknown states, billing and incomplete execution receipts reject", async (t) => {
@@ -1273,399 +1503,611 @@ test("explicit pre-migration legacy profile captures real old jobs and assets wh
   await reject(p.inspectCoverage(snapshot(f.sql)));
 });
 
-test("actual source R2 and a single independent target bucket restore the frozen SQLite graph through a protected artifact", async (t) => {
-  const f = fixture(t, { work: true, assets: true }),
-    target = database(t, false),
-    serial = id(),
-    counts = { outbound: 0, seals: 0, opens: 0 },
-    mf = new Miniflare({
-      modules: true,
-      script:
-        "export default {fetch(){return new Response('synthetic projection only')}}",
-      compatibilityDate: "2026-05-15",
-      host: "127.0.0.1",
-      port: 0,
-      inspectorPort: 0,
-      cf: false,
-      log: new NoOpLog(),
-      r2Buckets: {
-        ORIGINALS: `stage9-source-original-${serial}`,
-        CLEAN: `stage9-source-clean-${serial}`,
-        TARGET: `stage9-independent-target-${serial}`,
+for (const profile of ["stage8-6264621", "daily-0012-v1", "personal-0013-v1"])
+  test(`${profile}: actual R2 and independent target restore through persisted protected artifact`, async (t) => {
+    const f = fixture(t, { work: true, assets: true, profile }),
+      target = database(t, false),
+      serial = id(),
+      counts = { outbound: 0, seals: 0, opens: 0 },
+      mf = new Miniflare({
+        modules: true,
+        script:
+          "export default {fetch(){return new Response('synthetic projection only')}}",
+        compatibilityDate: "2026-05-15",
+        host: "127.0.0.1",
+        port: 0,
+        inspectorPort: 0,
+        cf: false,
+        log: new NoOpLog(),
+        r2Buckets: {
+          ORIGINALS: `stage9-source-original-${serial}`,
+          CLEAN: `stage9-source-clean-${serial}`,
+          TARGET: `stage9-independent-target-${serial}`,
+          REOPENED: `stage9-reopened-artifact-${serial}`,
+        },
+        r2Persist: false,
+        outboundService() {
+          counts.outbound++;
+          throw Error("External projection IO forbidden");
+        },
+      });
+    t.after(async () => {
+      await mf.dispose();
+      assert.equal(counts.outbound, 0);
+    });
+    let artifactAad;
+    if (profile !== "stage8-6264621") {
+      f.sql
+        .prepare(
+          "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,state) VALUES(?,?,?,'practice',?,2,123,'unknown')",
+        )
+        .run(id(), "2026-10-25", "account:" + f.ids.owner, "d".repeat(64));
+    }
+    if (profile === "personal-0013-v1") {
+      seedPersonalName(f);
+      const version = {
+          ...f.sql.prepare("SELECT * FROM material_versions").get(),
+        },
+        payload = JSON.parse(version.payload);
+      version.version_id = id();
+      version.material_id = id();
+      payload.version.materialVersionId = version.version_id;
+      payload.version.materialId = version.material_id;
+      payload.manifest.materialVersionId = version.version_id;
+      f.extraCleanKey = `clean/${version.version_id}/synthetic-v1/1/${hash(f.cleanBytes)}`;
+      payload.manifest.pages[0].cleanRef = f.extraCleanKey;
+      version.payload = canonical(payload);
+      insertRow(f.sql, "material_versions", version);
+      seedPersonalName(
+        f,
+        version.version_id,
+        "SYNTHETIC_INDEPENDENT_SAME_HASH_NAME",
+      );
+      const versions = table(f.snapshot(), "material_versions").rows;
+      assert.equal(versions.length, 2);
+      assert.equal(new Set(versions.map((v) => v.server_hash)).size, 1);
+      assert.equal(new Set(versions.map((v) => v.version_id)).size, 2);
+    }
+    const originals = await mf.getR2Bucket("ORIGINALS"),
+      clean = await mf.getR2Bucket("CLEAN"),
+      targetBucket = await mf.getR2Bucket("TARGET");
+    const privateMetadata = {
+      httpMetadata: {
+        contentType: "application/octet-stream",
+        cacheControl: "private, no-store",
       },
-      r2Persist: false,
-      outboundService() {
-        counts.outbound++;
-        throw Error("External projection IO forbidden");
+      customMetadata: { audience: "private", fixture: "synthetic-only" },
+    };
+    await originals.put(f.originalKey, f.originalBytes, privateMetadata);
+    await clean.put(f.cleanKey, f.cleanBytes, privateMetadata);
+    if (f.extraCleanKey)
+      await clean.put(f.extraCleanKey, f.cleanBytes, privateMetadata);
+    const unreferencedKey = "original/synthetic/unreferenced";
+    const unreferencedBytes = new Uint8Array([99, 0, 255]);
+    await originals.put(unreferencedKey, unreferencedBytes, privateMetadata);
+    for (const [legacyKey, content] of assetSource)
+      await targetBucket.put(`assets/${legacyKey}`, content, privateMetadata);
+    const manifestHash = hash(bytes("synthetic-closed-manifest"));
+    f.sql
+      .prepare(
+        "INSERT INTO release_maintenance VALUES(1,'closed',?,?,'synthetic_stage9','confirmed',?,?,?)",
+      )
+      .run(
+        f.ids.closedRevision,
+        manifestHash,
+        f.ids.releaseOperation,
+        hash(bytes("synthetic-release-request")),
+        canonical({ status: "synthetic-only" }),
+      );
+    const readEpoch = async () => {
+      const row = f.sql
+        .prepare("SELECT * FROM release_maintenance WHERE singleton=1")
+        .get();
+      return {
+        state: row.state,
+        revision: row.revision,
+        manifestHash: row.manifest_hash,
+        deploymentRevision: row.deployment_revision,
+      };
+    };
+    const assetsRepository = api.createR2ProtectedArtifactRepository({
+      bucket: originals,
+      resourceId: `r2:stage9:source:originals:${serial}`,
+      prefix: "backups/",
+      evidenceRef: "synthetic:existing-private-r2-backup-namespace",
+      limits: {
+        maxArtifactBytes: 2 * 1024 * 1024 + 1024,
+        maxPlaintextBytes: 2 * 1024 * 1024,
       },
     });
-  t.after(async () => {
-    await mf.dispose();
-    assert.equal(counts.outbound, 0);
-  });
-  const originals = await mf.getR2Bucket("ORIGINALS"),
-    clean = await mf.getR2Bucket("CLEAN"),
-    targetBucket = await mf.getR2Bucket("TARGET");
-  const privateMetadata = {
-    httpMetadata: {
-      contentType: "application/octet-stream",
-      cacheControl: "private, no-store",
-    },
-    customMetadata: { audience: "private", fixture: "synthetic-only" },
-  };
-  await originals.put(f.originalKey, f.originalBytes, privateMetadata);
-  await clean.put(f.cleanKey, f.cleanBytes, privateMetadata);
-  const unreferencedKey = "original/synthetic/unreferenced";
-  const unreferencedBytes = new Uint8Array([99, 0, 255]);
-  await originals.put(unreferencedKey, unreferencedBytes, privateMetadata);
-  for (const [legacyKey, content] of assetSource)
-    await targetBucket.put(`assets/${legacyKey}`, content, privateMetadata);
-  const manifestHash = hash(bytes("synthetic-closed-manifest"));
-  f.sql
-    .prepare(
-      "INSERT INTO release_maintenance VALUES(1,'closed',?,?,'synthetic_stage9','confirmed',?,?,?)",
-    )
-    .run(
-      f.ids.closedRevision,
-      manifestHash,
-      f.ids.releaseOperation,
-      hash(bytes("synthetic-release-request")),
-      canonical({ status: "synthetic-only" }),
-    );
-  const readEpoch = async () => {
-    const row = f.sql
-      .prepare("SELECT * FROM release_maintenance WHERE singleton=1")
-      .get();
-    return {
-      state: row.state,
-      revision: row.revision,
-      manifestHash: row.manifest_hash,
-      deploymentRevision: row.deployment_revision,
-    };
-  };
-  const assetsRepository = api.createR2ProtectedArtifactRepository({
-    bucket: originals,
-    resourceId: `r2:stage9:source:originals:${serial}`,
-    prefix: "backups/",
-    evidenceRef: "synthetic:existing-private-r2-backup-namespace",
-    limits: {
-      maxArtifactBytes: 2 * 1024 * 1024 + 1024,
-      maxPlaintextBytes: 2 * 1024 * 1024,
-    },
-  });
-  const assets = assetCoverage({
-      epochPort: readEpoch,
-      repositoryPort: assetsRepository,
-      artifactPrefix: "backups/assets/",
-      targetPort: {
-        identity: {
-          handle: targetBucket,
-          resourceId: `r2:stage9:target:${serial}`,
-          namespace: {
-            prefix: "assets/",
-            evidenceRef: "synthetic:scoped-inventory:assets/",
+    const assets = assetCoverage({
+        epochPort: readEpoch,
+        repositoryPort: assetsRepository,
+        artifactPrefix: "backups/assets/",
+        targetPort: {
+          identity: {
+            handle: targetBucket,
+            resourceId: `r2:stage9:target:${serial}`,
+            namespace: {
+              prefix: "assets/",
+              evidenceRef: "synthetic:scoped-inventory:assets/",
+            },
+          },
+          async version() {
+            return "synthetic-assets-target-v1";
+          },
+          async list() {
+            const listed = await targetBucket.list({
+              prefix: "assets/",
+              include: ["httpMetadata", "customMetadata"],
+            });
+            assert.equal(listed.truncated, false);
+            return Promise.all(
+              listed.objects.map(async (entry) => {
+                const actual = await targetBucket.get(entry.key);
+                assert.ok(actual);
+                assert.equal(
+                  actual.httpMetadata.cacheControl,
+                  "private, no-store",
+                );
+                assert.deepEqual(
+                  actual.customMetadata,
+                  privateMetadata.customMetadata,
+                );
+                const content = new Uint8Array(await actual.arrayBuffer());
+                return {
+                  key: entry.key,
+                  sha256: hash(content),
+                  bytes: content.byteLength,
+                };
+              }),
+            );
+          },
+          async read(physicalKey) {
+            const actual = await targetBucket.get(physicalKey);
+            return actual ? new Uint8Array(await actual.arrayBuffer()) : null;
           },
         },
-        async version() {
-          return "synthetic-assets-target-v1";
-        },
-        async list() {
-          const listed = await targetBucket.list({
-            prefix: "assets/",
-            include: ["httpMetadata", "customMetadata"],
-          });
-          assert.equal(listed.truncated, false);
-          return Promise.all(
-            listed.objects.map(async (entry) => {
-              const actual = await targetBucket.get(entry.key);
-              assert.ok(actual);
-              assert.equal(
-                actual.httpMetadata.cacheControl,
-                "private, no-store",
-              );
-              assert.deepEqual(
-                actual.customMetadata,
-                privateMetadata.customMetadata,
-              );
-              const content = new Uint8Array(await actual.arrayBuffer());
-              return {
-                key: entry.key,
-                sha256: hash(content),
-                bytes: content.byteLength,
-              };
-            }),
-          );
-        },
-        async read(physicalKey) {
-          const actual = await targetBucket.get(physicalKey);
-          return actual ? new Uint8Array(await actual.arrayBuffer()) : null;
-        },
-      },
-    }),
-    p = projection({ legacyAssets: assets.port }),
-    d1Limits = {
-      maxTables: 128,
-      maxRows: 1000,
-      maxSchemaEntries: 256,
-      maxDatabaseBytes: 1024 * 1024,
-      pageRows: 20,
-    },
-    jobsLimits = {
-      maxRows: 1000,
-      maxJobs: 100,
-      maxBytes: 1024 * 1024,
-      pageRows: 20,
-    };
-  const sourceDatabase = api.createD1BackupPort({
-    db: f.db,
-    resourceId: `d1:stage9:source:${serial}`,
-    limits: d1Limits,
-    referenceProjector: p.referenceProjector,
-  });
-  const targetDatabase = api.createD1BackupPort({
-    db: target.db,
-    resourceId: `d1:stage9:target:${serial}`,
-    limits: d1Limits,
-    referenceProjector(image) {
-      // This exception is confined to a physically empty independent target.
-      if (
-        !image.schema.length &&
-        !image.tables.length &&
-        image.foreignKeyViolations === 0
-      )
-        return { objectReferences: [], jobReferences: [] };
-      return p.referenceProjector(image);
-    },
-  });
-  const targetJobs = p.createDurableJobsPort({
-    db: target.db,
-    resourceId: `d1:stage9:target:${serial}:jobs`,
-    limits: jobsLimits,
-  });
-  const storageLimits = {
-    maxObjects: 16,
-    maxObjectBytes: 4096,
-    maxTotalBytes: 8192,
-    maxPages: 16,
-    pageSize: 1,
-  };
-  const storage = (bucket, resourceId, prefix) =>
-    api.createR2BackupStoragePort({
-      bucket,
-      resourceId,
-      prefix,
-      scope: "prefix",
-      evidenceRef: `synthetic:scoped-inventory:${prefix}`,
-      limits: storageLimits,
-    });
-  const key = await crypto.subtle.generateKey(
-    { name: "AES-GCM", length: 256 },
-    false,
-    ["encrypt", "decrypt"],
-  );
-  assert.equal(key.extractable, false);
-  const cryptoPort = api.createWebCryptoBackupSealer({
-    key,
-    limits: {
-      maxPlaintextBytes: 2 * 1024 * 1024,
-      maxCiphertextBytes: 2 * 1024 * 1024 + 1024,
-      maxAadBytes: 16384,
-    },
-  });
-  const artifactRef = "backups/synthetic/fixed.backup";
-  const repository = api.createR2ProtectedArtifactRepository({
-    bucket: originals,
-    resourceId: `r2:stage9:source:originals:${serial}`,
-    prefix: "backups/",
-    evidenceRef: "synthetic:existing-private-r2-backup-namespace",
-    limits: {
-      maxArtifactBytes: 2 * 1024 * 1024 + 1024,
-      maxPlaintextBytes: 2 * 1024 * 1024,
-    },
-  });
-  const coordinator = api.createProtectedProductionBackupCoordinator({
-    epoch: {
-      read: readEpoch,
-    },
-    source: {
-      database: sourceDatabase,
-      originals: storage(
-        originals,
-        `r2:stage9:source:originals:${serial}`,
-        "original/",
-      ),
-      clean: storage(clean, `r2:stage9:source:clean:${serial}`, "clean/"),
-      jobs: p.createDurableJobsPort({
-        db: f.db,
-        resourceId: `d1:stage9:source:${serial}:jobs`,
-        limits: jobsLimits,
       }),
-    },
-    target: {
-      database: targetDatabase,
-      originals: storage(
-        targetBucket,
-        `r2:stage9:target:${serial}`,
-        "original/",
+      p = projection({ schemaProfile: profile, legacyAssets: assets.port }),
+      d1Limits = {
+        maxTables: 128,
+        maxRows: 1000,
+        maxSchemaEntries: 256,
+        maxDatabaseBytes: 1024 * 1024,
+        pageRows: 20,
+      },
+      jobsLimits = {
+        maxRows: 1000,
+        maxJobs: 100,
+        maxBytes: 1024 * 1024,
+        pageRows: 20,
+      };
+    const sourceDatabase = api.createD1BackupPort({
+      db: f.db,
+      resourceId: `d1:stage9:source:${serial}`,
+      limits: d1Limits,
+      referenceProjector: p.referenceProjector,
+    });
+    const targetDatabase = api.createD1BackupPort({
+      db: target.db,
+      resourceId: `d1:stage9:target:${serial}`,
+      limits: d1Limits,
+      referenceProjector(image) {
+        // This exception is confined to a physically empty independent target.
+        if (
+          !image.schema.length &&
+          !image.tables.length &&
+          image.foreignKeyViolations === 0
+        )
+          return { objectReferences: [], jobReferences: [] };
+        return p.referenceProjector(image);
+      },
+    });
+    const targetJobs = p.createDurableJobsPort({
+      db: target.db,
+      resourceId: `d1:stage9:target:${serial}:jobs`,
+      limits: jobsLimits,
+    });
+    const storageLimits = {
+      maxObjects: 16,
+      maxObjectBytes: 4096,
+      maxTotalBytes: 8192,
+      maxPages: 16,
+      pageSize: 1,
+    };
+    const storage = (bucket, resourceId, prefix) =>
+      api.createR2BackupStoragePort({
+        bucket,
+        resourceId,
+        prefix,
+        scope: "prefix",
+        evidenceRef: `synthetic:scoped-inventory:${prefix}`,
+        limits: storageLimits,
+      });
+    const key = await crypto.subtle.generateKey(
+      { name: "AES-GCM", length: 256 },
+      false,
+      ["encrypt", "decrypt"],
+    );
+    assert.equal(key.extractable, false);
+    const cryptoPort = api.createWebCryptoBackupSealer({
+      key,
+      limits: {
+        maxPlaintextBytes: 2 * 1024 * 1024,
+        maxCiphertextBytes: 2 * 1024 * 1024 + 1024,
+        maxAadBytes: 16384,
+      },
+    });
+    const artifactRef = "backups/synthetic/fixed.backup";
+    const repository = api.createR2ProtectedArtifactRepository({
+      bucket: originals,
+      resourceId: `r2:stage9:source:originals:${serial}`,
+      prefix: "backups/",
+      evidenceRef: "synthetic:existing-private-r2-backup-namespace",
+      limits: {
+        maxArtifactBytes: 2 * 1024 * 1024 + 1024,
+        maxPlaintextBytes: 2 * 1024 * 1024,
+      },
+    });
+    const coordinator = api.createProtectedProductionBackupCoordinator({
+      epoch: {
+        read: readEpoch,
+      },
+      source: {
+        database: sourceDatabase,
+        originals: storage(
+          originals,
+          `r2:stage9:source:originals:${serial}`,
+          "original/",
+        ),
+        clean: storage(clean, `r2:stage9:source:clean:${serial}`, "clean/"),
+        jobs: p.createDurableJobsPort({
+          db: f.db,
+          resourceId: `d1:stage9:source:${serial}:jobs`,
+          limits: jobsLimits,
+        }),
+      },
+      target: {
+        database: targetDatabase,
+        originals: storage(
+          targetBucket,
+          `r2:stage9:target:${serial}`,
+          "original/",
+        ),
+        clean: storage(targetBucket, `r2:stage9:target:${serial}`, "clean/"),
+        jobs: {
+          ...targetJobs,
+          async capture(gate) {
+            const empty =
+              target.sql
+                .prepare(
+                  "SELECT count(*) AS n FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' AND sql IS NOT NULL",
+                )
+                .get().n === 0;
+            return empty ? [] : targetJobs.capture(gate);
+          },
+        },
+      },
+      artifact: {
+        ref: artifactRef,
+        repository,
+        crypto: {
+          ...cryptoPort,
+          async seal(plaintext, aad) {
+            counts.seals++;
+            artifactAad = Uint8Array.from(aad);
+            return cryptoPort.seal(plaintext, aad);
+          },
+          async open(ciphertext, aad) {
+            counts.opens++;
+            return cryptoPort.open(ciphertext, aad);
+          },
+        },
+      },
+    });
+    if (profile !== "stage8-6264621") {
+      for (const [bucket, objectKey, content] of [
+        [originals, f.originalKey, f.originalBytes],
+        [clean, f.cleanKey, f.cleanBytes],
+      ]) {
+        await bucket.delete(objectKey);
+        await reject(coordinator.captureAndRestore({ sourceRevision }));
+        assert.equal(snapshot(target.sql).tables.length, 0);
+        assert.equal(
+          counts.seals,
+          0,
+          "missing R2 objects never produce a protected backup",
+        );
+        await bucket.put(objectKey, content, privateMetadata);
+      }
+    }
+    const proof = await coordinator.captureAndRestore({ sourceRevision });
+    const summary = await coordinator.verify(proof, {
+      sourceRevision,
+      closedRevision: f.ids.closedRevision,
+      manifestHash,
+    });
+    assert.equal(summary.protectedArtifactPersisted, true);
+    assert.equal(summary.actualIndependentReadback, true);
+    assert.equal(summary.grantsProductionAdmission, false);
+    assert.equal(summary.objectCount, f.extraCleanKey ? 4 : 3);
+    assert.equal(summary.jobCount, 9);
+    assert.equal(counts.seals, 1);
+    assert.ok(counts.opens >= 2);
+    assert.deepEqual(snapshot(target.sql), f.snapshot());
+    if (profile === "personal-0013-v1") {
+      for (const name of [
+        "material_versions",
+        "material_display_names",
+        "material_name_operations",
+        "material_upload_receipts",
+        "material_personal_schema",
+        "ai_daily_usage",
+      ])
+        assert.deepEqual(
+          table(snapshot(target.sql), name),
+          table(f.snapshot(), name),
+        );
+      const usage = target.sql.prepare("SELECT * FROM ai_daily_usage").get();
+      assert.equal(usage.state, "unknown");
+      assert.equal(usage.charged_cost_micros, null);
+      assert.equal(usage.reserved_cost_micros, 123);
+      const materialCall = target.sql
+        .prepare("SELECT payload FROM material_model_calls")
+        .get();
+      assert.equal(JSON.parse(materialCall.payload).billing, "unknown");
+    }
+    assert.equal(
+      target.sql.prepare("PRAGMA foreign_key_check").all().length,
+      0,
+    );
+    assert.deepEqual(
+      await targetDatabase.capture(),
+      await sourceDatabase.capture(),
+    );
+    for (const [objectKey, content] of [
+      [f.originalKey, f.originalBytes],
+      [f.cleanKey, f.cleanBytes],
+      ...(f.extraCleanKey ? [[f.extraCleanKey, f.cleanBytes]] : []),
+      [unreferencedKey, unreferencedBytes],
+    ]) {
+      const object = await targetBucket.get(objectKey);
+      assert.ok(object);
+      assert.equal(
+        hash(new Uint8Array(await object.arrayBuffer())),
+        hash(content),
+      );
+      assert.equal(object.httpMetadata.cacheControl, "private, no-store");
+      assert.deepEqual(object.customMetadata, privateMetadata.customMetadata);
+    }
+    assert.equal(
+      (await originals.list({ prefix: "backups/synthetic/" })).objects.length,
+      1,
+    );
+    const assetsProof = await p.captureCoverageProof(f.snapshot());
+    const assetsSummary = await p.verifyCoverageProof(
+      assetsProof,
+      f.snapshot(),
+    );
+    assert.equal(assetsSummary.legacyAssets.entries, 3);
+    assert.equal(
+      assetsSummary.legacyAssets.evidence.targetResourceId,
+      `r2:stage9:target:${serial}`,
+    );
+    assert.equal(
+      assetsSummary.legacyAssets.evidence.targetNamespace.prefix,
+      "assets/",
+    );
+    assert.equal(
+      assetsSummary.legacyAssets.evidence.repositoryNamespace.prefix,
+      "backups/",
+    );
+    assert.equal(
+      assetsSummary.legacyAssets.evidence.closedRevision,
+      summary.closedRevision,
+    );
+    assert.equal(
+      assetsSummary.legacyAssets.evidence.manifestHash,
+      summary.manifestHash,
+    );
+    assert.equal(
+      assetsSummary.legacyAssets.evidence.artifact.repositoryResourceId,
+      summary.protectedArtifact.repositoryResourceId,
+    );
+    assert.notEqual(
+      assetsSummary.legacyAssets.evidence.artifact.ref,
+      artifactRef,
+    );
+    assert.equal(
+      (await originals.list({ prefix: "backups/assets/" })).objects.length,
+      1,
+    );
+    assert.equal(
+      (await originals.list({ prefix: "backups/" })).objects.length,
+      2,
+    );
+    assert.equal(
+      (await targetBucket.list({ prefix: "assets/" })).objects.length,
+      3,
+    );
+    for (const [legacyKey, content] of assetSource) {
+      const actual = await targetBucket.get(`assets/${legacyKey}`);
+      assert.ok(actual);
+      assert.equal(
+        hash(new Uint8Array(await actual.arrayBuffer())),
+        hash(content),
+      );
+    }
+    assert.equal(
+      (await targetBucket.list({ prefix: "backups/" })).objects.length,
+      0,
+    );
+    const persisted = await repository.read(artifactRef);
+    assert.ok(persisted);
+    assert.equal(
+      hash(persisted.ciphertext),
+      summary.protectedArtifact.ciphertextSha256,
+    );
+    assert.equal(
+      persisted.metadata.plaintextSha256,
+      summary.protectedArtifact.plaintextSha256,
+    );
+    // Independently open the bytes read from R2, without the sealer's open or
+    // coordinator's in-memory graph, and rebuild a third disposable database.
+    const header = new TextEncoder().encode("unnc-aes-256-gcm-v1\0");
+    assert.deepEqual(persisted.ciphertext.slice(0, header.length), header);
+    assert.equal(hash(artifactAad), persisted.metadata.aadSha256);
+    const independentlyDecrypt = (ciphertext, additionalData = artifactAad) =>
+      crypto.subtle.decrypt(
+        {
+          name: "AES-GCM",
+          iv: ciphertext.slice(header.length, header.length + 12),
+          additionalData,
+          tagLength: 128,
+        },
+        key,
+        ciphertext.slice(header.length + 12),
+      );
+    const plaintext = new Uint8Array(
+      await independentlyDecrypt(persisted.ciphertext),
+    );
+    assert.equal(hash(plaintext), persisted.metadata.plaintextSha256);
+    assert.equal(plaintext.byteLength, persisted.metadata.plaintextBytes);
+    const view = new DataView(
+        plaintext.buffer,
+        plaintext.byteOffset,
+        plaintext.byteLength,
       ),
-      clean: storage(targetBucket, `r2:stage9:target:${serial}`, "clean/"),
-      jobs: {
-        ...targetJobs,
-        async capture(gate) {
-          const empty =
-            target.sql
-              .prepare(
-                "SELECT count(*) AS n FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' AND sql IS NOT NULL",
-              )
-              .get().n === 0;
-          return empty ? [] : targetJobs.capture(gate);
-        },
+      headerLength = view.getUint32(0),
+      bufferCount = view.getUint32(4),
+      layout = decode(plaintext.slice(8, 8 + headerLength)),
+      buffers = [];
+    assert.equal(layout.format, "unnc-protected-graph-v1");
+    let offset = 8 + headerLength;
+    for (let n = 0; n < bufferCount; n++) {
+      const length = view.getUint32(offset);
+      offset += 4;
+      buffers.push(plaintext.slice(offset, offset + length));
+      offset += length;
+    }
+    assert.equal(offset, plaintext.byteLength);
+    const reopened = database(t, false),
+      reopenedDatabase = api.createD1BackupPort({
+        db: reopened.db,
+        resourceId: `d1:stage9:reopened:${serial}`,
+        limits: d1Limits,
+        referenceProjector: p.referenceProjector,
+      });
+    await reopenedDatabase.restore(
+      {
+        schemaBytes: buffers[layout.database.schema],
+        tables: layout.database.tables.map(({ rows, ...metadata }) => ({
+          ...metadata,
+          rowsBytes: buffers[rows],
+        })),
+        objectReferences: layout.database.objectReferences,
+        jobReferences: layout.database.jobReferences,
+        foreignKeyViolations: layout.database.foreignKeyViolations,
       },
-    },
-    artifact: {
-      ref: artifactRef,
-      repository,
-      crypto: {
-        ...cryptoPort,
-        async seal(plaintext, aad) {
-          counts.seals++;
-          return cryptoPort.seal(plaintext, aad);
-        },
-        async open(ciphertext, aad) {
-          counts.opens++;
-          return cryptoPort.open(ciphertext, aad);
-        },
-      },
-    },
-  });
-  const proof = await coordinator.captureAndRestore({ sourceRevision });
-  const summary = await coordinator.verify(proof, {
-    sourceRevision,
-    closedRevision: f.ids.closedRevision,
-    manifestHash,
-  });
-  assert.equal(summary.protectedArtifactPersisted, true);
-  assert.equal(summary.actualIndependentReadback, true);
-  assert.equal(summary.grantsProductionAdmission, false);
-  assert.equal(summary.objectCount, 3);
-  assert.equal(summary.jobCount, 9);
-  assert.equal(counts.seals, 1);
-  assert.ok(counts.opens >= 2);
-  assert.deepEqual(snapshot(target.sql), f.snapshot());
-  assert.equal(target.sql.prepare("PRAGMA foreign_key_check").all().length, 0);
-  assert.deepEqual(
-    await targetDatabase.capture(),
-    await sourceDatabase.capture(),
-  );
-  for (const [objectKey, content] of [
-    [f.originalKey, f.originalBytes],
-    [f.cleanKey, f.cleanBytes],
-    [unreferencedKey, unreferencedBytes],
-  ]) {
-    const object = await targetBucket.get(objectKey);
-    assert.ok(object);
-    assert.equal(
-      hash(new Uint8Array(await object.arrayBuffer())),
-      hash(content),
+      { run: (mutation) => mutation() },
     );
-    assert.equal(object.httpMetadata.cacheControl, "private, no-store");
-    assert.deepEqual(object.customMetadata, privateMetadata.customMetadata);
-  }
-  assert.equal(
-    (await originals.list({ prefix: "backups/synthetic/" })).objects.length,
-    1,
-  );
-  const assetsProof = await p.captureCoverageProof(f.snapshot());
-  const assetsSummary = await p.verifyCoverageProof(assetsProof, f.snapshot());
-  assert.equal(assetsSummary.legacyAssets.entries, 3);
-  assert.equal(
-    assetsSummary.legacyAssets.evidence.targetResourceId,
-    `r2:stage9:target:${serial}`,
-  );
-  assert.equal(
-    assetsSummary.legacyAssets.evidence.targetNamespace.prefix,
-    "assets/",
-  );
-  assert.equal(
-    assetsSummary.legacyAssets.evidence.repositoryNamespace.prefix,
-    "backups/",
-  );
-  assert.equal(
-    assetsSummary.legacyAssets.evidence.closedRevision,
-    summary.closedRevision,
-  );
-  assert.equal(
-    assetsSummary.legacyAssets.evidence.manifestHash,
-    summary.manifestHash,
-  );
-  assert.equal(
-    assetsSummary.legacyAssets.evidence.artifact.repositoryResourceId,
-    summary.protectedArtifact.repositoryResourceId,
-  );
-  assert.notEqual(
-    assetsSummary.legacyAssets.evidence.artifact.ref,
-    artifactRef,
-  );
-  assert.equal(
-    (await originals.list({ prefix: "backups/assets/" })).objects.length,
-    1,
-  );
-  assert.equal(
-    (await originals.list({ prefix: "backups/" })).objects.length,
-    2,
-  );
-  assert.equal(
-    (await targetBucket.list({ prefix: "assets/" })).objects.length,
-    3,
-  );
-  for (const [legacyKey, content] of assetSource) {
-    const actual = await targetBucket.get(`assets/${legacyKey}`);
-    assert.ok(actual);
+    assert.deepEqual(snapshot(reopened.sql), f.snapshot());
+    const reopenedBucket = await mf.getR2Bucket("REOPENED");
+    for (const store of [layout.originals, layout.clean]) {
+      assert.equal(store.state, "present");
+      for (const object of store.objects) {
+        const content = buffers[object.content];
+        assert.equal(hash(content), object.sha256);
+        await reopenedBucket.put(object.key, content, {
+          httpMetadata: object.metadata?.http,
+          customMetadata: object.metadata?.custom,
+        });
+        const actual = await reopenedBucket.get(object.key);
+        assert.equal(
+          hash(new Uint8Array(await actual.arrayBuffer())),
+          object.sha256,
+        );
+        assert.equal(actual.httpMetadata.cacheControl, "private, no-store");
+        assert.deepEqual(actual.customMetadata, privateMetadata.customMetadata);
+      }
+    }
+    const sourceJobs = await p
+      .createDurableJobsPort({
+        db: f.db,
+        resourceId: `d1:stage9:source:${serial}:reopen-check`,
+        limits: jobsLimits,
+      })
+      .capture();
+    const reopenedJobs = await p
+      .createDurableJobsPort({
+        db: reopened.db,
+        resourceId: `d1:stage9:reopened:${serial}:jobs`,
+        limits: jobsLimits,
+      })
+      .capture();
+    assert.deepEqual(reopenedJobs, sourceJobs);
     assert.equal(
-      hash(new Uint8Array(await actual.arrayBuffer())),
-      hash(content),
+      reopenedJobs.filter((job) => job.state === "in-flight").length,
+      8,
     );
-  }
-  assert.equal(
-    (await targetBucket.list({ prefix: "backups/" })).objects.length,
-    0,
-  );
-  const persisted = await repository.read(artifactRef);
-  assert.ok(persisted);
-  assert.equal(
-    hash(persisted.ciphertext),
-    summary.protectedArtifact.ciphertextSha256,
-  );
-  assert.equal(
-    persisted.metadata.plaintextSha256,
-    summary.protectedArtifact.plaintextSha256,
-  );
-  await reject(
-    coordinator.verify(clone(proof), {
-      sourceRevision,
-      closedRevision: f.ids.closedRevision,
-      manifestHash,
-    }),
-    "INVALID_PROOF",
-  );
-  const safeSummary = canonical(summary);
-  assert.equal(safeSummary.includes("Synthetic private answer"), false);
-  assert.equal(safeSummary.includes(f.originalKey), false);
-  assert.equal(safeSummary.includes(f.cleanKey), false);
-  const safeAssetsSummary = canonical(assetsSummary);
-  assert.equal(safeAssetsSummary.includes("Synthetic private answer"), false);
-  assert.equal(safeAssetsSummary.includes("rawResponse"), false);
-  await targetBucket.put(
-    `assets/${assetKey}`,
-    new Uint8Array([7, 7, 7]),
-    privateMetadata,
-  );
-  await reject(p.verifyCoverageProof(assetsProof, f.snapshot()));
-  await reject(
-    coordinator.verify(proof, {
-      sourceRevision,
-      closedRevision: f.ids.closedRevision,
-      manifestHash,
-    }),
-  );
-});
+    assert.deepEqual(
+      layout.jobs
+        .map(({ payload, ...metadata }) => ({
+          ...metadata,
+          payloadBytes: buffers[payload],
+        }))
+        .sort((a, b) => a.id.localeCompare(b.id)),
+      [...sourceJobs].sort((a, b) => a.id.localeCompare(b.id)),
+    );
+    const tamperedCiphertext = Uint8Array.from(persisted.ciphertext);
+    tamperedCiphertext[tamperedCiphertext.length - 1] ^= 1;
+    await assert.rejects(independentlyDecrypt(tamperedCiphertext));
+    await assert.rejects(
+      independentlyDecrypt(persisted.ciphertext, bytes("wrong-scope")),
+    );
+    await reject(
+      coordinator.verify(clone(proof), {
+        sourceRevision,
+        closedRevision: f.ids.closedRevision,
+        manifestHash,
+      }),
+      "INVALID_PROOF",
+    );
+    const safeSummary = canonical(summary);
+    assert.equal(safeSummary.includes("Synthetic private answer"), false);
+    assert.equal(safeSummary.includes(f.originalKey), false);
+    assert.equal(safeSummary.includes(f.cleanKey), false);
+    const safeAssetsSummary = canonical(assetsSummary);
+    assert.equal(safeAssetsSummary.includes("Synthetic private answer"), false);
+    assert.equal(safeAssetsSummary.includes("rawResponse"), false);
+    await targetBucket.put(
+      `assets/${assetKey}`,
+      new Uint8Array([7, 7, 7]),
+      privateMetadata,
+    );
+    await reject(p.verifyCoverageProof(assetsProof, f.snapshot()));
+    await reject(
+      coordinator.verify(proof, {
+        sourceRevision,
+        closedRevision: f.ids.closedRevision,
+        manifestHash,
+      }),
+    );
+    if (profile === "stage8-6264621") {
+      const restored = await personalReleaseFixture(t, { database: target.db });
+      await restored.runner().apply();
+      const upgraded = projection({ schemaProfile: "personal-0013-v1" });
+      const coverage = await upgraded.inspectCoverage(snapshot(target.sql));
+      assert.equal(coverage.schemaProfile, "personal-0013-v1");
+      assert.equal(
+        coverage.complete,
+        false,
+        "raw profile/restore never grants admission without current ASSETS proof",
+      );
+      assert.deepEqual(
+        table(snapshot(target.sql), "material_versions").rows,
+        table(f.snapshot(), "material_versions").rows,
+      );
+    }
+  });

@@ -75,14 +75,9 @@ export type StoredOriginal = {
 };
 export type StoredReceipt = UploadReceipt & { revokedAt: string | null };
 export interface MaterialReadRepository {
-  lifecycleRevision?(
-    ownerId: string,
-    versionId: string,
-  ): Promise<string | null>;
   originalAvailable?(ownerId: string, originalId: string): Promise<boolean>;
   courses(ownerId?: string): Promise<readonly CourseIdentity[]>;
   version(id: string): Promise<StoredVersion | null>;
   original(id: string): Promise<StoredOriginal | null>;
   receipt(ownerId: string, versionId: string): Promise<StoredReceipt | null>;
-  initialCandidates?(versionId: string): Promise<readonly unknown[]>;
 }

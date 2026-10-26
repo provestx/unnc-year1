@@ -5,7 +5,7 @@ import {
   sha256,
   uploadMediaSchema,
   sourceUnitSchema,
-  type Eligibility,
+  type MaterialAvailability,
   type InitialQuestionSet,
   type LearningSourceSnapshot,
   type TrustedPrincipal,
@@ -339,6 +339,13 @@ export async function readPrivateOriginalSnapshot(
       row,
     });
     assertLearningSourceSignal(options.signal);
+    const name = await db
+      .prepare(
+        "SELECT display_name FROM material_display_names WHERE owner_id=? AND version_id=?",
+      )
+      .bind(ownerId, versionId)
+      .first<{ display_name: string }>();
+    assertLearningSourceSignal(options.signal);
     return {
       row,
       recallQuestions,
@@ -347,7 +354,12 @@ export async function readPrivateOriginalSnapshot(
       receipt,
       version,
       pages: record.pages,
-      title: z.string().min(1).max(200).parse(stored.title),
+      title: z
+        .string()
+        .trim()
+        .min(1)
+        .max(200)
+        .parse(name?.display_name ?? record.filename),
       sourceDigest,
       lifecycleRevision: lifecycle?.revision ?? null,
     };
@@ -477,13 +489,10 @@ export function createD1PrivateLearningSource(
     const initialQuestions = await privateOriginalQuestionSet(snapshot, signal);
     assertLearningSourceSignal(signal);
     return {
-      eligibility: {
+      availability: {
         materialVersionId: snapshot.version.materialVersionId,
         receiptId: snapshot.receipt.receiptId,
-        eligible: true,
-        reason: "verified_upload",
-        cleanState: "failed",
-        availablePages: [],
+        available: true,
         initialQuestions: initialQuestions ? "ready" : "unavailable",
       },
       initialQuestions,
@@ -548,17 +557,16 @@ export function createD1PrivateLearningSource(
         json_object('ownerId',json_extract(i.payload,'$.ownerId'),'original',json_extract(i.payload,'$.original'),
           'filename',json_extract(i.payload,'$.filename'),'uploadedAt',json_extract(i.payload,'$.uploadedAt'),'byteLength',json_extract(i.payload,'$.byteLength'),
           'revision',json_extract(i.payload,'$.status.revision'),'receipt',json_extract(i.payload,'$.status.receipt')) intakeMetadata,
-        l.state lifecycleState,l.revision lifecycleRevision,
-        m.account_id contributorId,m.display_name contributorName,a.state contributorState,a.revision contributorRevision
+        n.display_name displayName,n.revision nameRevision,
+        l.state lifecycleState,l.revision lifecycleRevision
         FROM material_upload_receipts r
         JOIN material_versions v ON v.version_id=r.version_id
         JOIN course_catalog c ON c.course_id=v.course_id
         LEFT JOIN workbench_snapshot s ON s.id='private-course:'||c.course_id
         JOIN material_originals o ON o.original_id=r.original_id AND o.owner_id=r.owner_id AND o.intake_id=r.intake_id
         JOIN material_intakes i ON i.intake_id=r.intake_id AND i.owner_id=r.owner_id AND i.state='committed'
+        LEFT JOIN material_display_names n ON n.owner_id=r.owner_id AND n.version_id=r.version_id
         LEFT JOIN material_lifecycle l ON l.owner_id=r.owner_id AND l.version_id=r.version_id
-        LEFT JOIN material_contributors m ON m.version_id=r.version_id
-        LEFT JOIN account_lifecycle a ON a.user_id=m.account_id
         WHERE r.owner_id=? AND r.version_id IS NOT NULL AND r.committed_at IS NOT NULL AND r.revoked_at IS NULL
         AND NOT EXISTS(SELECT 1 FROM material_upload_receipts other WHERE other.owner_id=r.owner_id AND other.version_id=r.version_id
           AND other.committed_at IS NOT NULL AND other.revoked_at IS NULL
@@ -637,29 +645,16 @@ export function createD1PrivateLearningSource(
               throw denied();
             if (row.lifecycleState !== "active") continue;
           }
-          if (
-            row.contributorState !== null &&
-            (!uuid.safeParse(row.contributorRevision).success ||
-              !["active", "deactivated"].includes(String(row.contributorState)))
-          )
-            throw denied();
           result.push(
             ownedMaterialSchema.parse({
               materialVersionId: row.versionId,
               filename: intake.filename,
+              displayName: row.displayName ?? intake.filename,
+              nameRevision: row.nameRevision ?? null,
               courseId: version.courseId,
               committedAt: row.committedAt,
               uploadedAt: intake.uploadedAt ?? undefined,
               originalId: original.original.originalId,
-              contributor:
-                row.contributorId === null
-                  ? null
-                  : row.contributorState === "deactivated"
-                    ? { deleted: true }
-                    : {
-                        accountId: row.contributorId,
-                        displayName: row.contributorName,
-                      },
             }),
           );
         }
@@ -696,19 +691,16 @@ export function createD1PrivateLearningSource(
       if (!snapshot) return null;
       return describe(snapshot, signal);
     },
-    async eligibility(
+    async availability(
       principal: TrustedPrincipal,
       versionId: string,
-    ): Promise<Eligibility | null> {
+    ): Promise<MaterialAvailability | null> {
       const snapshot = await load(principal, versionId);
       if (!snapshot) return null;
       return {
         materialVersionId: versionId,
         receiptId: snapshot.receipt.receiptId,
-        eligible: true,
-        reason: "verified_upload",
-        cleanState: "failed",
-        availablePages: [],
+        available: true,
         initialQuestions: (await privateOriginalQuestionSet(snapshot))
           ? "ready"
           : "unavailable",

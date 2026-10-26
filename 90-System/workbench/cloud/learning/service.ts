@@ -469,7 +469,7 @@ export class PrivateLearningService {
           const material = chosen[cursor++];
           const row: CourseMonitoring["materials"][number] = {
             materialVersionId: material.materialVersionId,
-            title: material.filename,
+            title: material.displayName ?? material.filename,
             courseId: material.courseId ?? null,
             available: false,
             evidence: [],
@@ -481,7 +481,7 @@ export class PrivateLearningService {
             principal,
             material.materialVersionId,
           );
-          if (metadata?.eligibility.eligible && metadata.initialQuestions) {
+          if (metadata?.availability.available && metadata.initialQuestions) {
             const set = metadata.initialQuestions;
             const eligibleSessions: LearningSession[] = [];
             const materialSessions = sessions.filter(
@@ -648,7 +648,7 @@ export class PrivateLearningService {
         patch: {
           title: (
             "复测 · " +
-            material.filename +
+            (material.displayName ?? material.filename) +
             " · " +
             question.prompt
           ).slice(0, 200),

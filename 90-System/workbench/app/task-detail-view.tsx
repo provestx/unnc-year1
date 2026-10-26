@@ -313,7 +313,9 @@ export function TaskDetailView({
         ? "返回首页"
         : sourceView === "courses"
           ? "返回课程任务"
-          : "返回任务中心";
+          : sourceView === "report"
+            ? "返回批改报告"
+            : "返回任务中心";
   const task = detail?.task,
     coursePending = ["unresolved", "unmapped"].includes(
       task?.courseMapping || "",

@@ -128,7 +128,9 @@ export async function migrationDataSnapshot(
   );
   const quote = (name) => '"' + name.replaceAll('"', '""') + '"';
   const columns = await db.batch(
-    tables.map(({ name }) => db.prepare(`PRAGMA table_xinfo(${quote(name)})`)),
+    tables.map(({ name }) =>
+      db.prepare("SELECT * FROM pragma_table_xinfo(?)").bind(name),
+    ),
   );
   const valid = (rows, count) => {
     if (
@@ -693,4 +695,9 @@ export function createReviewedMigrationRunner({
     return Object.freeze(receipt);
   }
   return Object.freeze({ inspect, applyNext });
+}
+
+// Detached copies for the successor verifier; the v1 runner remains frozen.
+export function reviewedMigrationJournalDefinitions() {
+  return structuredClone(internalObjects);
 }

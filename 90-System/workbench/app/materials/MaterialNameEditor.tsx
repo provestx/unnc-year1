@@ -1,0 +1,304 @@
+"use client";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  materialDisplayNameSchema,
+  materialNameRequestHash,
+  materialNameRejectionSchema,
+  materialNameReceiptSchema,
+  materialNameViewSchema,
+  type MaterialNameView,
+} from "../../lib/materials/names";
+import {
+  deviceReadEpoch,
+  revalidateResultQueries,
+} from "../../lib/device-result-cache";
+import { Button } from "../../components/ui/button";
+
+type Props = {
+  materialVersionId: string;
+  csrfToken: string;
+  scopeKey: string;
+  disabled?: boolean;
+  onChanged?: (view: MaterialNameView) => void;
+  onProtectionChange?: (
+    active: boolean,
+    contents: Array<{ id: string; content: string }>,
+  ) => void;
+};
+export function MaterialNameEditor(props: Props) {
+  return (
+    <Editor
+      key={JSON.stringify([
+        props.materialVersionId,
+        props.csrfToken,
+        props.scopeKey,
+      ])}
+      {...props}
+    />
+  );
+}
+function Editor({
+  materialVersionId,
+  csrfToken,
+  scopeKey,
+  disabled,
+  onChanged,
+  onProtectionChange,
+}: Props) {
+  const [editing, setEditing] = useState(false),
+    [input, setInput] = useState(""),
+    [view, setView] = useState<MaterialNameView | null>(null),
+    [busy, setBusy] = useState(false),
+    [pending, setPending] = useState(false),
+    [error, setError] = useState("");
+  const scope = useRef(new AbortController()),
+    running = useRef(false),
+    sequence = useRef(0);
+  const receiptConfirmed = useRef(false);
+  const mutation = useRef<{
+    operationId: string;
+    materialVersionId: string;
+    expectedRevision: string | null;
+    displayName: string;
+  } | null>(null);
+  const inputElement = useRef<HTMLInputElement>(null),
+    editButton = useRef<HTMLButtonElement>(null),
+    wasEditing = useRef(false);
+  useLayoutEffect(() => {
+    if (editing) inputElement.current?.focus({ preventScroll: true });
+    else if (wasEditing.current)
+      editButton.current?.focus({ preventScroll: true });
+    wasEditing.current = editing;
+  }, [editing]);
+  const [protectionId] = useState(
+    () => "material-name:" + materialVersionId + ":" + crypto.randomUUID(),
+  );
+  const protect = useRef(onProtectionChange);
+  useLayoutEffect(() => {
+    protect.current = onProtectionChange;
+  }, [onProtectionChange]);
+  useEffect(() => {
+    const controller = new AbortController();
+    scope.current = controller;
+    return () => {
+      controller.abort();
+    };
+  }, []);
+  useEffect(() => {
+    protect.current?.(editing || pending, [
+      { id: protectionId, content: JSON.stringify([input, pending]) },
+    ]);
+  }, [editing, input, pending, protectionId]);
+  useEffect(() => {
+    const id = protectionId;
+    return () => protect.current?.(false, [{ id, content: "" }]);
+  }, [protectionId]);
+  const read = async () => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const epoch = deviceReadEpoch(scopeKey);
+      const response = await fetch(
+        "/api/local/v2/materials/name?materialVersionId=" +
+          encodeURIComponent(materialVersionId),
+        {
+          credentials: "same-origin",
+          cache: "no-store",
+          signal: AbortSignal.any([
+            scope.current.signal,
+            AbortSignal.timeout(30000),
+          ]),
+        },
+      );
+      if (!response.ok) throw Error();
+      const current = materialNameViewSchema.parse(await response.json());
+      if (current.materialVersionId !== materialVersionId) throw Error();
+      if (scope.current.signal.aborted) throw Error();
+      // A verified receipt is immutable; its follow-up descriptor is a read.
+      // Another write may supersede that GET before JSON consumption finishes.
+      if (deviceReadEpoch(scopeKey) !== epoch) continue;
+      return { current, epoch };
+    }
+    throw Error("Name verification superseded");
+  };
+  const begin = async () => {
+    if (running.current || disabled) return;
+    running.current = true;
+    setBusy(true);
+    setError("");
+    const request = ++sequence.current;
+    try {
+      const { current, epoch } = await read();
+      if (scope.current.signal.aborted || request !== sequence.current) return;
+      if (deviceReadEpoch(scopeKey) !== epoch) throw Error();
+      setView(current);
+      setInput(current.displayName);
+      setEditing(true);
+    } catch {
+      if (!scope.current.signal.aborted) setError("资料名称读取失败，请重试。");
+    } finally {
+      running.current = false;
+      if (!scope.current.signal.aborted) setBusy(false);
+    }
+  };
+  const save = async () => {
+    if (running.current || disabled || !view) return;
+    if (!mutation.current) {
+      const valid = materialDisplayNameSchema.safeParse(input);
+      if (!valid.success) {
+        setError("名称需为 1–200 个字符，不能只包含空格。");
+        return;
+      }
+      receiptConfirmed.current = false;
+      mutation.current = {
+        operationId: crypto.randomUUID(),
+        materialVersionId,
+        expectedRevision: view.revision,
+        displayName: valid.data,
+      };
+    }
+    const operation = mutation.current;
+    running.current = true;
+    setBusy(true);
+    setPending(true);
+    setError("");
+    const request = ++sequence.current;
+    try {
+      const response = await fetch("/api/local/v2/materials/name", {
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+        signal: AbortSignal.any([
+          scope.current.signal,
+          AbortSignal.timeout(30000),
+        ]),
+        headers: {
+          "Content-Type": "application/json",
+          "X-Workbench-CSRF": csrfToken,
+        },
+        body: JSON.stringify({
+          contractVersion: "unnc-stage2-v1",
+          ...operation,
+        }),
+      });
+      if (!response.ok) {
+        const rejection = materialNameRejectionSchema.safeParse(
+          await response.json().catch(() => null),
+        );
+        const definite =
+          rejection.success &&
+          !receiptConfirmed.current &&
+          ((response.status === 409 &&
+            ["REVISION_CONFLICT", "IDEMPOTENCY_CONFLICT"].includes(
+              rejection.data.error.code,
+            )) ||
+            (response.status === 422 &&
+              rejection.data.error.code === "INVALID_INPUT"));
+        if (definite) {
+          mutation.current = null;
+          setPending(false);
+          if (response.status === 409) {
+            try {
+              const { current, epoch } = await read();
+              if (
+                request === sequence.current &&
+                !scope.current.signal.aborted &&
+                deviceReadEpoch(scopeKey) === epoch
+              )
+                setView(current);
+            } catch {
+              /* Keep the user's input and the definite rejection. */
+            }
+          }
+          throw Error("rejected");
+        }
+        throw Error();
+      }
+      const receipt = materialNameReceiptSchema.parse(await response.json());
+      if (
+        receipt.operationId !== operation.operationId ||
+        receipt.requestHash !==
+          (await materialNameRequestHash(scopeKey, operation)) ||
+        receipt.material.materialVersionId !== materialVersionId ||
+        receipt.material.displayName !== operation.displayName
+      )
+        throw Error();
+      receiptConfirmed.current = true;
+      // A replay receipt can predate another rename. Only a fresh current read updates display.
+      const { current, epoch } = await read();
+      if (scope.current.signal.aborted || request !== sequence.current) return;
+      if (deviceReadEpoch(scopeKey) !== epoch) throw Error();
+      mutation.current = null;
+      setPending(false);
+      setView(current);
+      setInput(current.displayName);
+      setEditing(false);
+      onChanged?.(current);
+      revalidateResultQueries(scopeKey, [
+        "materials:",
+        "followup:",
+        "reports:",
+        "learning:reports:",
+        "learning:history",
+      ]);
+      window.dispatchEvent(
+        new CustomEvent("material-name-changed", {
+          detail: { accountId: scopeKey, material: current },
+        }),
+      );
+    } catch (e) {
+      if (!scope.current.signal.aborted && request === sequence.current)
+        setError(
+          e instanceof Error && e.message === "rejected"
+            ? "名称未保存，已保留输入；请核对后重试。"
+            : "保存结果尚未核对。输入已保留，请重试同一次保存。",
+        );
+    } finally {
+      running.current = false;
+      if (!scope.current.signal.aborted) setBusy(false);
+    }
+  };
+  return (
+    <div className="material-name-editor">
+      {!editing ? (
+        <Button
+          ref={editButton}
+          variant="outline"
+          disabled={disabled || busy}
+          onClick={() => void begin()}
+        >
+          编辑资料名称
+        </Button>
+      ) : (
+        <div>
+          <label>
+            资料显示名称
+            <input
+              ref={inputElement}
+              aria-label="资料显示名称"
+              value={input}
+              disabled={busy || pending || disabled}
+              maxLength={200}
+              onChange={(e) => setInput(e.target.value)}
+            />
+          </label>
+          <p>只修改本人资料名称，原始文件名保留为：{view?.originalFilename}</p>
+          <Button disabled={busy || disabled} onClick={() => void save()}>
+            {pending ? "核对并重试本次保存" : "保存名称"}
+          </Button>
+          <Button
+            variant="ghost"
+            disabled={busy || pending}
+            onClick={() => {
+              sequence.current++;
+              setEditing(false);
+              setInput(view?.displayName ?? "");
+              setError("");
+            }}
+          >
+            取消编辑
+          </Button>
+        </div>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}

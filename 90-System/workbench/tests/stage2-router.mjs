@@ -536,7 +536,7 @@ test("queue GET is own authenticated metadata only, bounded and never dispatches
   );
   assert.equal(f.calls.service, 1);
 });
-test("clean-page redirect fallback is refused without reading an original", async () => {
+test("retired clean-page route stays unavailable without reading an original", async () => {
   const f = fixture();
   let originalReads = 0;
   f.adapters.materials = {
@@ -558,8 +558,8 @@ test("clean-page redirect fallback is refused without reading an original", asyn
       ),
       f.adapters,
     ),
-    503,
-    "UNAVAILABLE",
+    404,
+    "NOT_FOUND",
   );
   assert.equal(originalReads, 0);
 });
@@ -649,4 +649,55 @@ test("learning readback is opt-in, binds exact answer revision or grade job, and
   assert.equal(body.error.code, "SOURCE_UNAVAILABLE");
   assert.equal(body.receipt, undefined);
   assert.equal(body.session, undefined);
+});
+
+test("opt-in private GET scope binds resolved owner/grant without changing old-client JSON", async () => {
+  const f = fixture();
+  f.principal.grantRevision = "grant:版本";
+  const old = await stage2Request(
+    f.request("/api/local/v2/courses", { method: "GET" }),
+    f.adapters,
+  );
+  assert.equal(old.status, 200);
+  assert.equal(old.headers.get("X-Workbench-Read-Owner"), null);
+  const expected = await old.json();
+  const scoped = await stage2Request(
+    f.request("/api/local/v2/courses", {
+      method: "GET",
+      headers: {
+        "X-Workbench-Read-Scope": "1",
+        "X-Workbench-Read-Owner": intakeId,
+      },
+    }),
+    f.adapters,
+  );
+  assert.equal(scoped.headers.get("X-Workbench-Read-Owner"), id);
+  assert.equal(
+    decodeURIComponent(scoped.headers.get("X-Workbench-Read-Grant")),
+    "grant:版本",
+  );
+  assert.deepEqual(await scoped.json(), expected);
+  assert.equal(scoped.headers.get("Cache-Control"), "private, no-store");
+  assert.match(scoped.headers.get("Vary"), /Cookie.*X-Workbench-Read-Scope/);
+  assert.equal(f.calls.mutation, 0);
+});
+test("a revoked opt-in read cannot release its already prepared private body", async () => {
+  const f = fixture();
+  f.adapters.courses = async () => [{ name: "SYNTHETIC_PRIVATE_BODY" }];
+  f.adapters.identity.authorize = async () => {
+    if (++f.calls.authorize === 2) throw new Stage2BoundaryError("FORBIDDEN");
+  };
+  const response = await stage2Request(
+    f.request("/api/local/v2/courses", {
+      method: "GET",
+      headers: { "X-Workbench-Read-Scope": "1" },
+    }),
+    f.adapters,
+  );
+  assert.equal(response.status, 403);
+  assert.equal(
+    (await response.text()).includes("SYNTHETIC_PRIVATE_BODY"),
+    false,
+  );
+  assert.equal(response.headers.get("X-Workbench-Read-Owner"), null);
 });

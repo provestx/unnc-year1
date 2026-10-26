@@ -1,7 +1,7 @@
 // Explicit loopback-only synthetic source/model; actual local SQLite/D1 ports.
 import { runtimeFixture, ALICE, BOB } from "./stage2-runtime-fixture.mjs";
 import { stage3SchemaPlan } from "../../scripts/stage3-schema-plan.mjs";
-import { textPdf, SOURCE } from "./stage2-dataset.mjs";
+import { syntheticProvider } from "./stage2-dataset.mjs";
 export { ALICE, BOB } from "./stage2-runtime-fixture.mjs";
 export async function stage3Fixture(
   t,
@@ -24,6 +24,21 @@ export async function stage3Fixture(
   const f = await runtimeFixture(t, {
     api,
     runtime,
+    provider: {
+      ...syntheticProvider,
+      async classify(input) {
+        const draft = await syntheticProvider.classify(input);
+        return {
+          ...draft,
+          recallQuestions: [
+            {
+              prompt: "写出来源中标为 SOURCE 的合成标记。",
+              sources: draft.classification.evidence,
+            },
+          ],
+        };
+      },
+    },
     origin,
     ownerPreview,
     runtimeOptions,
@@ -44,86 +59,6 @@ export async function stage3Fixture(
       await beforeRuntime?.(context);
     },
     extendModules(ports, options, { env, DB, api }) {
-      // Synthetic fixture evidence is constructed ONLY from this known static
-      // source; never a production sanitizer or a user's inferred clean page.
-      const cleanBytes = textPdf();
-      const syntheticEvidence = api.questionEvidenceVerifier(
-        async (versionId, revision) => {
-          const row = await DB.prepare(
-            "SELECT payload FROM material_question_proofs WHERE version_id=? AND manifest_revision=? AND state='verified'",
-          )
-            .bind(versionId, revision)
-            .first();
-          return row ? JSON.parse(row.payload) : null;
-        },
-      );
-      const materialAdapters = {
-        async prepareClean(version) {
-          if (version.serverSha256 !== (await api.bytesHash(cleanBytes)))
-            throw Error("Synthetic known source only");
-          const hash = await api.bytesHash(cleanBytes);
-          const ref = `clean/${version.materialVersionId}/${encodeURIComponent(version.revision)}/1/${hash}`;
-          return {
-            manifest: {
-              materialVersionId: version.materialVersionId,
-              revision: version.revision,
-              sanitizerVersion: "synthetic-source-only",
-              state: "ready",
-              pages: [
-                { page: 1, state: "verified", cleanRef: ref, reason: null },
-              ],
-            },
-            artifacts: [
-              { page: 1, cleanRef: ref, bytes: cleanBytes, sha256: hash },
-            ],
-          };
-        },
-        async initialCandidates(version) {
-          const hash = await api.bytesHash(new TextEncoder().encode(SOURCE));
-          const set = {
-            setId: crypto.randomUUID(),
-            materialVersionId: version.materialVersionId,
-            revision: "synthetic-initial-v1",
-            provenance: "existing_verified",
-            questions: [
-              {
-                questionId: "synthetic-marker",
-                prompt: "写出来源中标为 SOURCE 的合成标记。",
-                sources: [{ page: 1, excerptHash: hash }],
-                sourceText: [{ page: 1, excerptHash: hash, text: SOURCE }],
-              },
-            ],
-          };
-          const proof = {
-            materialVersionId: version.materialVersionId,
-            manifestRevision: version.revision,
-            questionSetSha256: await api.requestHash(set),
-            pages: [
-              {
-                materialVersionId: version.materialVersionId,
-                manifestRevision: version.revision,
-                page: 1,
-                cleanPageSha256: await api.bytesHash(cleanBytes),
-                excerptHashes: [hash],
-              },
-            ],
-          };
-          await DB.prepare(
-            "INSERT INTO material_question_proofs VALUES(?,?,?,?,?,'verified',?) ON CONFLICT(version_id,manifest_revision,set_revision) DO NOTHING",
-          )
-            .bind(
-              crypto.randomUUID(),
-              version.materialVersionId,
-              version.revision,
-              set.revision,
-              crypto.randomUUID(),
-              JSON.stringify(proof),
-            )
-            .run();
-          return [set];
-        },
-        initialEvidence: syntheticEvidence,
-      };
       bridge = api.createSyntheticLearningBudget(env, ports.identity);
       model = api.createLearningModel(
         modelMode === "disabled"
@@ -178,7 +113,6 @@ export async function stage3Fixture(
       );
       return api.createStage2Modules(DB, ports, {
         ...options,
-        materialAdapters,
         learning: { model },
         ...moduleOptions,
       });

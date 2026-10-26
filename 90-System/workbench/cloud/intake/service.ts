@@ -11,7 +11,6 @@ import {
   uuid,
   sha256,
   uploadMediaSchema,
-  sourceUnitSchema,
   intakeDocumentSchema,
   taskIdSchema,
   uploadAutoProcessSchema,
@@ -29,7 +28,6 @@ import {
   type TaskConfirmationPort,
   type TaskWritePlan,
   type TrustedPrincipal,
-  type MaterialVersion,
   type TaskGatePredicate,
   type UploadQueuePage,
 } from "../../lib/stage2-contracts";
@@ -53,14 +51,6 @@ import {
   validateRecallQuestionsDraft,
 } from "../../lib/intake/validation";
 import { validatedStatus } from "../../lib/intake/status";
-import {
-  validateCleanManifest,
-  type CleaningResult,
-} from "../../lib/materials/cleaning";
-import {
-  selectVerifiedInitialQuestions,
-  type QuestionEvidenceVerifier,
-} from "../materials/service";
 import {
   IntakeRepository,
   MAX_PENDING_INTAKES,
@@ -102,20 +92,6 @@ import {
 
 const MAX_BYTES = 20 * 1024 * 1024;
 const MAX_PAGES = 2000;
-const versionSchema = z
-  .object({
-    materialId: uuid,
-    materialVersionId: uuid,
-    courseId: uuid,
-    serverSha256: sha256,
-    canonicalSha256: sha256.nullable(),
-    byteLength: z.number().int().min(1).max(MAX_BYTES),
-    mediaType: uploadMediaSchema,
-    sourceUnit: sourceUnitSchema.optional(),
-    pageCount: z.number().int().min(1).max(MAX_PAGES),
-    revision: z.string().min(1).max(120),
-  })
-  .strict();
 const uploadSchema = z
   .object({
     operationId: z.string().uuid(),
@@ -150,7 +126,7 @@ type Options = {
         "prepareAutomatic" | "verifyAutomatic"
       >
     >;
-  // A's SQL postconditions run inside the SAME batch, before contribution is
+  // A's SQL postconditions run inside the SAME batch, before confirmation is
   // committed. verify() after the batch is an additional readback, not rollback.
   taskChecks?: (plan: TaskWritePlan) => readonly Statement[];
   confirmationIdentityChecks?: (
@@ -163,20 +139,9 @@ type Options = {
   dispatcher?: ParseDispatcher;
   autoDraft?: boolean;
   requestDrivenIntake?: boolean;
-  pauseMaterialEnrichment?: boolean;
   now?: () => Date;
   parseTimeoutMs?: number;
   maxAttempts?: number;
-  // Server-only audited/verified source adapter. Upload bytes and model output
-  // cannot supply this authority. Absent adapter means every page is blocked.
-  prepareClean?: (
-    version: MaterialVersion,
-    record: Readonly<IntakeRecord>,
-  ) => Promise<CleaningResult>;
-  // Explicit, reviewed mapping from a legacy source to this exact version.
-  // A matching filename/course alone is never sufficient evidence.
-  initialCandidates?: (version: MaterialVersion) => Promise<readonly unknown[]>;
-  initialEvidence?: QuestionEvidenceVerifier;
 };
 const clone = <T>(value: T): T => structuredClone(value);
 export class IntakeService implements IntakePort {
@@ -1772,147 +1737,37 @@ export class IntakeService implements IntakePort {
       canonical(context.courses.find((item) => item.courseId === courseId))
     )
       throw new IntakeError("REVISION_CONFLICT", 409);
-    const existing = await this.options.repository.findVersion(
-      courseId,
-      previous.original.serverSha256,
-    );
-    if (existing) {
-      if (
-        !versionSchema.safeParse(existing.version).success ||
-        existing.version.courseId !== courseId ||
-        existing.version.serverSha256 !== previous.original.serverSha256 ||
-        existing.version.mediaType !==
-          (previous.status.document?.mediaType ?? "application/pdf") ||
-        (existing.version.sourceUnit ?? "page") !==
-          (previous.status.document?.sourceUnit ?? "page") ||
-        existing.version.byteLength !== previous.byteLength ||
-        existing.version.pageCount !== previous.pages.length
-      )
-        throw new IntakeError("UNAVAILABLE", 503);
-      const manifest = validateCleanManifest(
-        existing.manifest,
-        existing.version,
-      );
-      if (
-        existing.version.canonicalSha256 !== null &&
-        manifest.state !== "ready"
-      )
-        throw new IntakeError("UNAVAILABLE", 503);
-    }
-    const versionId =
-      existing?.version.materialVersionId ||
-      (await this.versionId(courseId, previous.original.serverSha256));
-    const stored: StoredVersion = existing
-      ? {
-          ...existing,
-          // Keep the immutable persisted version key, but do not copy shared-bank
-          // questions into this upload. The private upload's own draft is separate.
-          initial: this.options.pauseMaterialEnrichment
-            ? null
-            : existing.initial,
-        }
-      : {
-          version: {
-            materialId: versionId,
-            materialVersionId: versionId,
-            courseId,
-            serverSha256: previous.original.serverSha256,
-            canonicalSha256: null,
-            byteLength: previous.byteLength,
-            mediaType: previous.status.document?.mediaType ?? "application/pdf",
-            sourceUnit: previous.status.document?.sourceUnit ?? "page",
-            pageCount: previous.pages.length,
-            revision: crypto.randomUUID(),
-          },
-          title: selection.classification.title,
-          manifest: {
-            materialVersionId: versionId,
-            revision: "",
-            sanitizerVersion: "blocked-unverified-v1",
-            state: "failed",
-            pages: previous.pages.map((p) => ({
-              page: p.page,
-              state: "blocked",
-              cleanRef: null,
-              reason: "NO_VERIFIED_CLEAN_SOURCE",
-            })),
-          },
-          initial: null,
-        };
-    if (!existing) stored.manifest.revision = stored.version.revision;
-    if (
-      !this.options.pauseMaterialEnrichment &&
-      !existing &&
-      this.options.prepareClean
-    ) {
-      const rawResult = await this.withTimeout(
-        this.options.prepareClean(clone(stored.version), clone(previous)),
-      );
-      const result = clone(rawResult);
-      if (
-        !Array.isArray(result.artifacts) ||
-        result.artifacts.some(
-          (a) =>
-            !(a.bytes instanceof Uint8Array) ||
-            !a.bytes.byteLength ||
-            a.bytes.byteLength > MAX_BYTES,
-        )
-      )
-        throw new IntakeError("UNSAFE_OUTPUT");
-      const manifest = validateCleanManifest(result.manifest, stored.version);
-      const verified = manifest.pages.filter((p) => p.state === "verified");
-      if (
-        result.artifacts.length !== verified.length ||
-        result.artifacts.reduce((sum, a) => sum + a.bytes.byteLength, 0) >
-          40 * 1024 * 1024
-      )
-        throw new IntakeError("UNSAFE_OUTPUT");
-      for (const page of verified) {
-        const artifact = result.artifacts.find((a) => a.page === page.page);
-        const cleanBytes = artifact ? Uint8Array.from(artifact.bytes) : null;
-        if (
-          !artifact ||
-          !cleanBytes ||
-          artifact.cleanRef !== page.cleanRef ||
-          (await bytesHash(cleanBytes)) !== artifact.sha256 ||
-          !page.cleanRef.endsWith("/" + artifact.sha256)
-        )
-          throw new IntakeError("UNSAFE_OUTPUT");
-        await this.options.repository.stageCleanArtifact(
-          previous,
-          page.cleanRef,
-        );
-        await this.options.storage.put(page.cleanRef, cleanBytes);
-      }
-      stored.manifest = clone(manifest);
-      if (manifest.state === "ready")
-        stored.version.canonicalSha256 = await requestHash(
-          result.artifacts
-            .slice()
-            .sort((a, b) => a.page - b.page)
-            .map((a) => ({ page: a.page, sha256: a.sha256 })),
-        );
-    }
-    // Look up exact-version, explicitly mapped candidates before considering any
-    // generation. No model or legacy-folder import is triggered for missing sets.
-    const candidates = this.options.pauseMaterialEnrichment
-      ? []
-      : this.options.initialCandidates
-        ? await this.withTimeout(
-            this.options.initialCandidates(clone(stored.version)),
-          )
-        : await this.options.repository.initialCandidates(versionId);
-    if (
-      !this.options.pauseMaterialEnrichment &&
-      !existing &&
-      this.options.initialEvidence
-    )
-      stored.initial = await selectVerifiedInitialQuestions(
-        candidates,
-        stored.version,
-        stored.manifest,
-        this.options.initialEvidence,
-      );
+    await this.options.repository.requirePersonalSchema();
+    const versionId = await this.versionId(owner, previous.status.intakeId);
+    const stored: StoredVersion = {
+      version: {
+        materialId: versionId,
+        materialVersionId: versionId,
+        courseId,
+        serverSha256: previous.original.serverSha256,
+        canonicalSha256: null,
+        byteLength: previous.byteLength,
+        mediaType: previous.status.document?.mediaType ?? "application/pdf",
+        sourceUnit: previous.status.document?.sourceUnit ?? "page",
+        pageCount: previous.pages.length,
+        revision: crypto.randomUUID(),
+      },
+      title: selection.classification.title,
+      manifest: {
+        materialVersionId: versionId,
+        revision: "",
+        sanitizerVersion: "blocked-unverified-v1",
+        state: "failed",
+        pages: previous.pages.map((p) => ({
+          page: p.page,
+          state: "blocked",
+          cleanRef: null,
+          reason: "NO_VERIFIED_CLEAN_SOURCE",
+        })),
+      },
+      initial: null,
+    };
+    stored.manifest.revision = stored.version.revision;
     let plan: TaskWritePlan;
     try {
       const args = [
@@ -2009,7 +1864,6 @@ export class IntakeService implements IntakePort {
       materialVersionId: versionId,
       uploadReceiptId: receipt.receiptId,
       taskIds: plan.taskIds,
-      contributor: null,
       savedAt: stamp,
     };
     const result = await this.options.repository.confirm({
@@ -2035,7 +1889,6 @@ export class IntakeService implements IntakePort {
         [],
       taskGate: this.options.taskGate,
       taskGateBeforeState: Boolean(automatic),
-      displayName: principal.username,
     });
     // A concurrent same-operation loser has a speculative next task revision.
     // Its batch was rolled back and the repository read the winning receipt.
@@ -2054,11 +1907,11 @@ export class IntakeService implements IntakePort {
     }
     return clone(result);
   }
-  private async versionId(course: string, hash: string): Promise<string> {
+  private async versionId(ownerId: string, intakeId: string): Promise<string> {
     const digest = await requestHash({
-      namespace: "unnc-stage2-material-version",
-      course,
-      hash,
+      namespace: "unnc-personal-material-v1",
+      ownerId,
+      intakeId,
     });
     return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-4${digest.slice(13, 16)}-8${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
   }

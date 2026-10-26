@@ -1,4 +1,5 @@
 "use client";
+import { MaterialNameEditor } from "./MaterialNameEditor";
 
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { z } from "zod";
@@ -67,6 +68,11 @@ export function MaterialActionsCard({
   const [detail, setDetail] = useState<"history" | "understanding" | null>(
     null,
   );
+  const [displayName, setDisplayName] = useState(
+    material.displayName ?? material.filename,
+  );
+  const [nameLocked, setNameLocked] = useState(false);
+  const [lifecycleBusy, setLifecycleBusy] = useState(false);
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -105,6 +111,10 @@ export function MaterialActionsCard({
     protectedSlots.current.has("material-understanding");
   const close = () => {
     if (opening) return;
+    if (nameLocked) {
+      setNotice("请先保存或取消名称编辑；保存结果待核对时请重试本次保存。");
+      return;
+    }
     if (
       protectedSlots.current.size &&
       !window.confirm("当前资料操作或练习尚未保存、核对，确认关闭？")
@@ -124,8 +134,9 @@ export function MaterialActionsCard({
     };
   }, []);
   const canLeaveDetail = () =>
-    !protectedSlots.current.size ||
-    window.confirm("当前资料操作或练习尚未保存、核对，确认切换？");
+    !nameLocked &&
+    (!protectedSlots.current.size ||
+      window.confirm("当前资料操作或练习尚未保存、核对，确认切换？"));
   const chooseDetail = (value: "history" | "understanding") => {
     if (detail !== value && canLeaveDetail()) setDetail(value);
   };
@@ -206,7 +217,7 @@ export function MaterialActionsCard({
         <div>
           <p>资料操作</p>
           <h3 id="material-actions-title" ref={heading} tabIndex={-1}>
-            {material.filename}
+            {displayName}
           </h3>
         </div>
         <Button
@@ -218,6 +229,20 @@ export function MaterialActionsCard({
           关闭
         </Button>
       </header>
+      <MaterialNameEditor
+        materialVersionId={material.materialVersionId}
+        csrfToken={csrfToken}
+        scopeKey={principal.accountId ?? ""}
+        disabled={lifecycleBusy || withdrawn}
+        onProtectionChange={(active, contents) => {
+          setNameLocked(active);
+          protect(active, contents);
+        }}
+        onChanged={(view) => {
+          setDisplayName(view.displayName);
+          onChanged();
+        }}
+      />
       <p>{courseName ?? "课程归属尚未确认"}</p>
       <p className="material-upload-time">
         上传时间：
@@ -262,7 +287,9 @@ export function MaterialActionsCard({
           {lifecycleEnabled ? (
             <MaterialLifecyclePanel
               compact
-              materialName={material.filename}
+              externallyLocked={nameLocked}
+              onBusyChange={setLifecycleBusy}
+              materialName={displayName}
               principal={principal}
               csrfToken={csrfToken}
               materialVersionId={material.materialVersionId}

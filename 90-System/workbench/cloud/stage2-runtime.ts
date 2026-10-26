@@ -1,3 +1,4 @@
+import type { MaterialNamePort } from "../lib/materials/names";
 import { projectSnapshot } from "../lib/learning/retired-projection.mjs";
 import {
   bindLegacyOwnerBridge,
@@ -63,6 +64,7 @@ import {
 export type Stage2Package = {
   intake: IntakePort;
   materialLifecycle?: MaterialLifecyclePort;
+  materialNames?: MaterialNamePort;
   projectConfirmation?: (
     receipt: import("../lib/stage2-contracts").ConfirmationReceipt,
   ) => Promise<import("../lib/stage2-contracts").ConfirmationReceipt>;

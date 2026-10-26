@@ -379,6 +379,36 @@ export function createProductionBackupAggregate(
       return await producer.withSession(
         { operationId: input.operationId, snapshotSha256: proposedSha },
         async (assets, session) => {
+          let prior = await session.run(() => readRecord(input.operationId));
+          if (recoverOnly && prior === null) fail();
+          const saved = prior === null ? null : await parseRecord(prior);
+          if (
+            saved &&
+            (saved.operationId !== input.operationId ||
+              saved.sourceRevision !== input.sourceRevision ||
+              saved.snapshotSha256 !== proposedSha ||
+              saved.scopeHash !== session.scopeHash)
+          )
+            fail();
+          if (saved === null) {
+            // Projection of the source can protect and restore ASSETS. Refuse a
+            // dirty independent target before that projection has any effects.
+            // An exact prepared/complete recovery instead verifies its existing
+            // target and must never require that target to be empty again.
+            const gate: BackupMutationGate = {
+              run: (io) => session.run(io),
+            };
+            const empty = await targetDiagnostic.capture(gate);
+            if (snapshot(empty).schema.length || empty.tables.length)
+              fail("TARGET_NOT_EMPTY");
+            for (const port of [options.target.originals, options.target.clean])
+              if (port.state === "present") {
+                const entries = await session.run(() => port.list(gate));
+                if (!Array.isArray(entries)) fail("CAPTURE_INCOMPLETE");
+                if (entries.length) fail("TARGET_NOT_EMPTY");
+              }
+            if ((await assets.target.list()).length) fail("TARGET_NOT_EMPTY");
+          }
           const projection = createApplicationBackupProjection({
             ...options.projection,
             legacyAssets: assets,
@@ -557,17 +587,6 @@ export function createProductionBackupAggregate(
               },
             },
           });
-          let prior = await session.run(() => readRecord(input.operationId));
-          if (recoverOnly && prior === null) fail();
-          const saved = prior === null ? null : await parseRecord(prior);
-          if (
-            saved &&
-            (saved.operationId !== input.operationId ||
-              saved.sourceRevision !== input.sourceRevision ||
-              saved.snapshotSha256 !== proposedSha ||
-              saved.scopeHash !== session.scopeHash)
-          )
-            fail();
           async function commitRecord(
             next: Uint8Array,
             phase: "prepared" | "complete",

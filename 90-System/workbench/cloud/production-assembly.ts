@@ -7,7 +7,6 @@ import {
   type Stage2Runtime,
 } from "./stage2-runtime";
 import { createStage2Modules } from "./stage2-modules";
-import { sharedMaterialBusinessPaused } from "../lib/materials/business-policy";
 import { R2PrivateStorage } from "./intake/adapters";
 import { createWorkerDocumentParser } from "../lib/intake/worker-parsing.mjs";
 import {
@@ -176,7 +175,6 @@ export async function ensureConfiguredProductionRuntime(
       createModules(ports) {
         const modules = createStage2Modules(env.DB, ports, {
           requestDrivenIntake: true,
-          pauseMaterialEnrichment: sharedMaterialBusinessPaused,
           storage: {
             get: (key) => select(key).get(key),
             async put(key, bytes) {
@@ -426,7 +424,6 @@ async function construct(
       createModules(ports) {
         const modules = createStage2Modules(env.DB, ports, {
           requestDrivenIntake: true,
-          pauseMaterialEnrichment: sharedMaterialBusinessPaused,
           storage: {
             async get(key) {
               productionAssemblyReview(authority, env.DB);
@@ -458,6 +455,11 @@ async function construct(
                 learning: { model: modelDomainPorts.learningModel },
               }
             : { learning: {} }),
+          privateLearningSource: createD1PrivateLearningSource(
+            env.DB,
+            originals,
+            { materialLifecycle: true },
+          ),
           materialLifecycle: true,
           // No verified sanitizer is installed. IntakeService persists every
           // page as blocked/NO_VERIFIED_CLEAN_SOURCE; private originals remain

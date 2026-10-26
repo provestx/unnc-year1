@@ -1,4 +1,5 @@
 import { projectSnapshot } from "../lib/learning/retired-projection.mjs";
+import { visitorPage } from "./visitor-page";
 import { isAppPage, STATIC_FILES } from "../lib/app-routes.mjs";
 import { hexToBytes } from "@noble/hashes/utils.js";
 import { timingSafeEqual } from "node:crypto";
@@ -1107,6 +1108,15 @@ export async function accountAuth(
       }
     }
     const identity = await identify(env, request, helpers);
+    // Only the plain public root gets an introduction. Every private deep link,
+    // query route, API and mutation keeps the existing authentication boundary.
+    if (
+      !identity &&
+      path === "/" &&
+      !url.search &&
+      ["GET", "HEAD"].includes(request.method)
+    )
+      return { response: visitorPage(request.method === "HEAD") };
     if (!identity)
       return {
         response:

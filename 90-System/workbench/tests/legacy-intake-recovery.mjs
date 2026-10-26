@@ -118,3 +118,26 @@ test("a concurrent completed draft wins against stale cancellation and remains a
   assert.deepEqual(await f.read(next.status.intakeId), before);
   assert.deepEqual(await f.fees(), fees);
 });
+
+test("unarchived review entries distinguish cancellable saved drafts from unknown recognition without another dispatch", async (t) => {
+  const f = await recoveryFixture(t);
+  const counts = { ...f.counters },
+    fees = await f.fees();
+  const drafted = await f.client.metadata(f.draftedStatus.intakeId);
+  const unknown = await f.client.metadata(f.unknownStatus.intakeId);
+  assert.equal(drafted.state, "awaiting_confirmation");
+  assert.equal(drafted.hasMaterial, false);
+  assert.equal(drafted.hasDraft, true);
+  assert.equal(f.api.canCancelLegacyIntake(drafted), true);
+  assert.equal(unknown.hasMaterial, false);
+  assert.equal(unknown.modelState, "unknown");
+  assert.equal(f.api.canCancelLegacyIntake(unknown), false);
+  // Reading a pending upload is metadata recovery, not recognition of a file
+  // to obtain another person's reading rights, and sends no new model request.
+  const original = await f.read(unknown.intakeId);
+  await f.client.metadata(unknown.intakeId);
+  assert.deepEqual(await f.read(unknown.intakeId), original);
+  assert.equal(f.counters.models, counts.models);
+  assert.equal(f.counters.parsers, counts.parsers);
+  assert.deepEqual(await f.fees(), fees);
+});

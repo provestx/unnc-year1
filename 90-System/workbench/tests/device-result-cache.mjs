@@ -149,20 +149,23 @@ test("invalidated and logged-out reads cannot repopulate device cache; deletion 
   cache.removeResourceResults(A, "removed");
   assert.equal(cache.readDeviceResult(A, "materials:one"), null);
   assert.deepEqual(cache.readDeviceResult(A, "tasks:one"), { id: "kept" });
-  cache.registerResultQuery(
-    A,
-    "reports:removed",
-    () =>
-      new Promise((done) => {
-        resolve = done;
-      }),
+  let removalReads = 0;
+  cache.registerResultQuery(A, "reports:removed", () =>
+    ++removalReads > 1
+      ? Promise.resolve({ id: "remaining" })
+      : new Promise((done) => {
+          resolve = done;
+        }),
   );
   const late = cache.refreshResultQuery(A, "reports:removed");
   await Promise.resolve();
   cache.removeResourceResults(A, "removed");
   resolve({ id: "removed" });
   await late;
-  assert.equal(cache.readDeviceResult(A, "reports:removed"), null);
+  assert.deepEqual(cache.readDeviceResult(A, "reports:removed"), {
+    id: "remaining",
+  });
+  assert.equal(removalReads, 2);
   // Keep the registered list reader available to refresh its remaining rows.
   cache.registerResultQuery(A, "reports:removed", async () => ({
     id: "remaining",
@@ -172,4 +175,119 @@ test("invalidated and logged-out reads cannot repopulate device cache; deletion 
     id: "remaining",
   });
 });
+for (const outcome of ["200", "409", "503", "lost-response"]) {
+  test(`private write ${outcome} fences old GET and reconciles only a fresh read`, async (t) => {
+    setup(t);
+    const shown = [];
+    let release,
+      reads = 0;
+    cache.registerResultQuery(
+      A,
+      "materials:library",
+      () =>
+        ++reads === 1
+          ? new Promise((resolve) => {
+              release = resolve;
+            })
+          : Promise.resolve(["fresh-server-state"]),
+      (value) => shown.push(value),
+    );
+    const pending = cache.refreshResultQuery(A, "materials:library");
+    await Promise.resolve();
+    cache.invalidatePrivateReads(A, ["materials:"]);
+    cache.invalidatePrivateReads(A, ["materials:"]);
+    cache.revalidateResultQueries(A, ["materials:"]);
+    release(["old-before-write"]);
+    assert.deepEqual(await pending, ["fresh-server-state"]);
+    assert.deepEqual(shown, [["fresh-server-state"]]);
+    assert.deepEqual(cache.readDeviceResult(A, "materials:library"), [
+      "fresh-server-state",
+    ]);
+    assert.equal(reads, 2);
+  });
+}
+test("continuous invalidation has one shared three-read budget and never publishes superseded values", async (t) => {
+  setup(t);
+  let reads = 0;
+  const shown = [];
+  cache.registerResultQuery(
+    A,
+    "courses:catalog",
+    async () => {
+      reads++;
+      cache.invalidatePrivateReads(A, ["courses:"]);
+      cache.revalidateResultQueries(A, ["courses:"]);
+      return ["superseded"];
+    },
+    (value) => shown.push(value),
+  );
+  await assert.rejects(
+    cache.refreshResultQuery(A, "courses:catalog"),
+    /superseded/,
+  );
+  assert.equal(reads, 3);
+  assert.deepEqual(shown, []);
+  assert.equal(cache.readDeviceResult(A, "courses:catalog"), null);
+});
+test("epochs survive clear-all even without registered queries; old protocol entries are not reused", (t) => {
+  const storage = setup(t);
+  const before = cache.deviceReadEpoch(B);
+  cache.clearDeviceResults();
+  assert.ok(cache.deviceReadEpoch(B) > before);
+  storage["unnc:device-result:v1:" + A + ":courses:catalog"] = JSON.stringify({
+    accountId: A,
+    key: "courses:catalog",
+    savedAt: Date.now(),
+    value: ["unbound-old-data"],
+  });
+  assert.equal(cache.readDeviceResult(A, "courses:catalog"), null);
+  assert.equal(
+    Object.keys(storage).some((key) =>
+      key.startsWith("unnc:device-result:v1:"),
+    ),
+    false,
+  );
+});
 test.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+test("grant activation rejects old device scopes and fences header-valid bodies still being parsed", async (t) => {
+  setup(t);
+  cache.activateDeviceReadScope(A, "G1");
+  cache.writeDeviceResult(A, "courses:catalog", ["confirmed-G1"]);
+  let release;
+  const shown = [];
+  cache.registerResultQuery(
+    A,
+    "courses:catalog",
+    () =>
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+    (value) => shown.push(value),
+  );
+  const pending = cache.refreshResultQuery(A, "courses:catalog");
+  await Promise.resolve();
+  cache.activateDeviceReadScope(A, "G2");
+  release(["old-body-G1"]);
+  assert.equal(await pending, null);
+  assert.deepEqual(shown, []);
+  assert.equal(cache.readDeviceResult(A, "courses:catalog"), null);
+  cache.writeDeviceResult(A, "courses:catalog", ["confirmed-G2"]);
+  cache.activateDeviceReadScope(A, "G2");
+  assert.deepEqual(cache.readDeviceResult(A, "courses:catalog"), [
+    "confirmed-G2",
+  ]);
+});
+test("disabled storage does not block scope activation or weaken its read epoch", (t) => {
+  setup(t);
+  const before = cache.deviceReadEpoch(A);
+  Object.defineProperty(window, "localStorage", {
+    get() {
+      throw Error("SecurityError");
+    },
+  });
+  assert.doesNotThrow(() =>
+    cache.activateDeviceReadScope(A, "storage-blocked-grant"),
+  );
+  assert.ok(cache.deviceReadEpoch(A) > before);
+  assert.equal(cache.readDeviceResult(A, "courses:catalog"), null);
+});

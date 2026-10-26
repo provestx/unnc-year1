@@ -131,10 +131,6 @@ async function matchingReceipt(input) {
     materialVersionId: ID.material,
     uploadReceiptId: ID.uploadReceipt,
     taskIds: input.tasks.map(() => ID.savedTask),
-    contributor: {
-      accountId: ID.firstContributor,
-      displayName: contributorName,
-    },
     savedAt: "2026-10-12T09:01:00.000Z",
   };
 }
@@ -803,7 +799,7 @@ test(
 );
 
 test(
-  "restored draft edits and zero selected tasks save with an escaped gold contributor",
+  "restored draft edits and zero selected tasks save without retired contributor UI",
   { timeout: 15000 },
   async () => {
     const { context, page, external, errors } = await open("restore");
@@ -832,19 +828,11 @@ test(
       assert.equal(body.classification.title, "Edited browser title");
       assert.deepEqual(body.tasks, []);
       assert.equal(body.intakeId, ID.intake);
-      const contributor = page.locator(".intake-contributor");
+      assert.equal(await page.locator(".intake-contributor").count(), 0);
       assert.equal(
-        await contributor.textContent(),
-        "首位贡献者 · " + contributorName,
+        await page.getByText(contributorName, { exact: false }).count(),
+        0,
       );
-      assert.deepEqual(
-        await contributor.evaluate((element) => {
-          const style = getComputedStyle(element);
-          return [style.color, style.backgroundColor, style.borderTopColor];
-        }),
-        ["rgb(128, 97, 11)", "rgb(255, 246, 214)", "rgb(195, 163, 80)"],
-      );
-      assert.equal(await contributor.locator("img").count(), 0);
       assert.equal(await page.evaluate(() => window.__injected), undefined);
       assert.equal(await page.evaluate(() => window.__receipts.length), 1);
       const get = requests.find(

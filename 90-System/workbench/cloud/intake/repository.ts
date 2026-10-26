@@ -801,7 +801,6 @@ export class IntakeRepository implements MaterialReadRepository {
       prerequisite: TaskGatePredicate,
     ) => Statement;
     taskGateBeforeState?: boolean;
-    displayName: string;
   }): Promise<ConfirmationReceipt> {
     const {
       previous,
@@ -813,6 +812,10 @@ export class IntakeRepository implements MaterialReadRepository {
       taskPlan: plan,
     } = input;
     if (
+      v.initial !== null ||
+      v.manifest.pages.some(
+        (page) => page.state !== "blocked" || page.cleanRef !== null,
+      ) ||
       plan.ownerId !== previous.ownerId ||
       plan.operationId !== op.operationId ||
       plan.requestHash !== op.requestHash ||
@@ -844,6 +847,10 @@ export class IntakeRepository implements MaterialReadRepository {
     )
       throw new IntakeError("UNAVAILABLE", 503);
     const operations = [
+      checkpoint(
+        "EXISTS(SELECT 1 FROM material_personal_schema WHERE version=1)",
+        [],
+      ),
       ...(input.identityChecks ?? []).map((check) =>
         checkpoint(`(${check.sql})=1`, check.bindings),
       ),
@@ -929,22 +936,8 @@ export class IntakeRepository implements MaterialReadRepository {
             }),
           ]
         : []),
-      ...v.manifest.pages
-        .filter((page) => page.state === "verified")
-        .map((page) =>
-          checkpoint(
-            "EXISTS(SELECT 1 FROM material_versions v,json_each(v.payload,'$.manifest.pages') p WHERE v.version_id=? AND json_extract(p.value,'$.state')='verified' AND json_extract(p.value,'$.cleanRef')=?) OR EXISTS(SELECT 1 FROM material_intake_artifacts WHERE intake_id=? AND owner_id=? AND private_ref=? AND state='temporary' AND formal_ref IS NULL)",
-            [
-              v.version.materialVersionId,
-              page.cleanRef,
-              s.intakeId,
-              next.ownerId,
-              page.cleanRef,
-            ],
-          ),
-        ),
       {
-        sql: "INSERT INTO material_versions(version_id,material_id,course_id,server_hash,revision,payload) VALUES(?,?,?,?,?,?) ON CONFLICT(course_id,server_hash) DO NOTHING",
+        sql: "INSERT INTO material_versions(version_id,material_id,course_id,server_hash,revision,payload) VALUES(?,?,?,?,?,?) ON CONFLICT(version_id) DO NOTHING",
         bindings: [
           v.version.materialVersionId,
           v.version.materialId,
@@ -962,26 +955,6 @@ export class IntakeRepository implements MaterialReadRepository {
           v.version.serverSha256,
         ],
       ),
-      ...(v.initial
-        ? [
-            {
-              sql: "INSERT INTO material_initial_questions(version_id,revision,payload) VALUES(?,?,?) ON CONFLICT(version_id,revision) DO NOTHING",
-              bindings: [
-                v.version.materialVersionId,
-                v.initial.revision,
-                json(v.initial),
-              ],
-            },
-            checkpoint(
-              "EXISTS(SELECT 1 FROM material_initial_questions WHERE version_id=? AND revision=? AND payload=?)",
-              [
-                v.version.materialVersionId,
-                v.initial.revision,
-                json(v.initial),
-              ],
-            ),
-          ]
-        : []),
       ...plan.statements,
       ...input.taskChecks,
       {
@@ -1018,25 +991,6 @@ export class IntakeRepository implements MaterialReadRepository {
         "EXISTS(SELECT 1 FROM material_intake_artifacts WHERE artifact_id=? AND intake_id=? AND owner_id=? AND formal_ref=? AND state='formal')",
         [r.originalId, s.intakeId, next.ownerId, v.version.materialVersionId],
       ),
-      {
-        sql: "UPDATE material_intake_artifacts SET formal_ref=?,state='formal' WHERE intake_id=? AND owner_id=? AND EXISTS(SELECT 1 FROM material_versions v,json_each(v.payload,'$.manifest.pages') p WHERE v.version_id=? AND json_extract(p.value,'$.state')='verified' AND json_extract(p.value,'$.cleanRef')=material_intake_artifacts.private_ref)",
-        bindings: [
-          v.version.materialVersionId,
-          s.intakeId,
-          next.ownerId,
-          v.version.materialVersionId,
-        ],
-      },
-      {
-        sql: "INSERT INTO material_contributors(version_id,account_id,receipt_id,committed_at,display_name) VALUES(?,?,?,?,?) ON CONFLICT(version_id) DO NOTHING",
-        bindings: [
-          v.version.materialVersionId,
-          next.ownerId,
-          r.receiptId,
-          r.committedAt,
-          input.displayName,
-        ],
-      },
       ...(input.taskGate
         ? []
         : plan.taskIds.map((taskId) => ({
@@ -1044,11 +998,9 @@ export class IntakeRepository implements MaterialReadRepository {
             bindings: [next.ownerId, taskId, v.version.materialVersionId],
           }))),
       {
-        sql: "UPDATE material_intake_operations SET state='complete',receipt=json_set(?,'$.contributor',json_object('accountId',(SELECT account_id FROM material_contributors WHERE version_id=?),'displayName',(SELECT display_name FROM material_contributors WHERE version_id=?))) WHERE actor_id=? AND route=? AND operation_id=? AND request_hash=? AND state='pending'",
+        sql: "UPDATE material_intake_operations SET state='complete',receipt=? WHERE actor_id=? AND route=? AND operation_id=? AND request_hash=? AND state='pending'",
         bindings: [
           json(c),
-          v.version.materialVersionId,
-          v.version.materialVersionId,
           op.actorId,
           op.route,
           op.operationId,
@@ -1169,26 +1121,15 @@ export class IntakeRepository implements MaterialReadRepository {
       .first<{ payload: string }>();
     return row ? JSON.parse(row.payload) : null;
   }
-  async findVersion(
-    courseId: string,
-    hash: string,
-  ): Promise<StoredVersion | null> {
-    const row = await this.db
-      .prepare(
-        "SELECT payload FROM material_versions WHERE course_id=? AND server_hash=?",
-      )
-      .bind(courseId, hash)
-      .first<{ payload: string }>();
-    return row ? JSON.parse(row.payload) : null;
-  }
-  async initialCandidates(versionId: string): Promise<readonly unknown[]> {
-    const result = await this.db
-      .prepare(
-        "SELECT payload FROM material_initial_questions WHERE version_id=? ORDER BY revision LIMIT 100",
-      )
-      .bind(versionId)
-      .all<{ payload: string }>();
-    return result.results.map((row) => JSON.parse(row.payload));
+  async requirePersonalSchema(): Promise<void> {
+    try {
+      const row = await this.db
+        .prepare("SELECT version FROM material_personal_schema WHERE version=1")
+        .first();
+      if (!row) throw new Error("MISSING_PERSONAL_SCHEMA");
+    } catch {
+      throw new IntakeError("UNAVAILABLE", 503);
+    }
   }
   async stageVisualUploadArtifact(
     record: IntakeRecord,
@@ -1210,44 +1151,12 @@ export class IntakeRepository implements MaterialReadRepository {
       .run();
     return artifact;
   }
-  async stageCleanArtifact(record: IntakeRecord, ref: string): Promise<string> {
-    const id = crypto.randomUUID();
-    await this.db
-      .prepare(
-        "INSERT INTO material_intake_artifacts(artifact_id,intake_id,owner_id,private_ref,retention_until,state,formal_ref) VALUES(?,?,?,?,?,'temporary',NULL)",
-      )
-      .bind(
-        id,
-        record.status.intakeId,
-        record.ownerId,
-        ref,
-        record.status.retentionUntil,
-      )
-      .run();
-    return id;
-  }
   async original(id: string): Promise<StoredOriginal | null> {
     const row = await this.db
       .prepare("SELECT payload FROM material_originals WHERE original_id=?")
       .bind(id)
       .first<{ payload: string }>();
     return row ? JSON.parse(row.payload) : null;
-  }
-  async lifecycleRevision(
-    ownerId: string,
-    versionId: string,
-  ): Promise<string | null> {
-    if (!this.options.materialLifecycle) return null;
-    const row = await this.db
-      .prepare(
-        "SELECT revision,state FROM material_lifecycle WHERE owner_id=? AND version_id=?",
-      )
-      .bind(ownerId, versionId)
-      .first<{ revision: string; state: string }>();
-    if (!row) return null;
-    if (row.state !== "active" || !uuid.safeParse(row.revision).success)
-      throw new IntakeError("UPLOAD_REQUIRED", 403);
-    return row.revision;
   }
   async originalAvailable(
     ownerId: string,
@@ -1282,19 +1191,7 @@ export class IntakeRepository implements MaterialReadRepository {
       .first<{ payload: string }>();
     return row ? JSON.parse(row.payload) : null;
   }
-  async contributor(
-    versionId: string,
-  ): Promise<{ accountId: string; displayName: string } | null> {
-    const row = await this.db
-      .prepare(
-        "SELECT account_id,display_name FROM material_contributors WHERE version_id=?",
-      )
-      .bind(versionId)
-      .first<{ account_id: string; display_name: string }>();
-    return row
-      ? { accountId: row.account_id, displayName: row.display_name }
-      : null;
-  }
+
   async due(now: string): Promise<readonly IntakeRecord[]> {
     const result = await this.db
       .prepare(

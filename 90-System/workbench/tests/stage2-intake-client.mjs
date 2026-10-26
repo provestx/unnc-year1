@@ -239,7 +239,6 @@ async function receipt(input, overrides = {}) {
       (_, index) =>
         "cccccccc-cccc-4ccc-8ccc-" + String(index + 1).padStart(12, "0"),
     ),
-    contributor: { accountId: ID.account, displayName: "Synthetic_1" },
     savedAt: "2026-10-12T09:01:00.000Z",
     ...overrides,
   };
@@ -603,6 +602,10 @@ test("matching confirmation receipt is accepted only after operation/body hashin
   let sent;
   const controller = session(async (url, init) => {
     assert.equal(url, "/api/local/v2/intake/confirm");
+    assert.equal(
+      new Headers(init.headers).get("X-Workbench-Material-Format"),
+      "personal-v1",
+    );
     sent = JSON.parse(init.body);
     return json(await receipt(sent));
   });
@@ -670,20 +673,15 @@ test("receipt mismatches are rejected, including valid JSON with a false success
   }
 });
 
-test("an existing first contributor may differ from this upload account", async () => {
+test("retired contributor metadata is rejected by the strict current confirmation client", async () => {
   const input = confirmation();
-  const existing = await receipt(input, {
-    contributor: {
-      accountId: ID.otherAccount,
-      displayName: "First_Contributor",
-    },
+  const old = await receipt(input, {
+    contributor: { accountId: ID.otherAccount, displayName: "Historical only" },
   });
-  const result = await client(async () => json(existing)).confirm(
-    input,
-    ID.uploadReceipt,
+  await assert.rejects(
+    client(async () => json(old)).confirm(input, ID.uploadReceipt),
+    rejectsCode("INVALID_RESPONSE"),
   );
-  assert.equal(result.contributor.accountId, ID.otherAccount);
-  assert.equal(result.uploadReceiptId, ID.uploadReceipt);
 });
 
 test("a queued 202 acknowledgement never counts as a saved confirmation", async () => {

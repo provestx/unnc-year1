@@ -1,3 +1,4 @@
+import type { MaterialNamePort } from "../lib/materials/names";
 import { accountLifecycleChecks } from "./access/account-lifecycle";
 import type { MaterialLifecyclePort } from "../lib/materials/lifecycle";
 import { emptyAccountData, type AccountEnv } from "./accounts";
@@ -53,6 +54,7 @@ export function createStage2AccessAssembly(
     materialBodyReader?: BodyReaderPort;
     intake?: IntakePort;
     materialLifecycle?: MaterialLifecyclePort;
+    materialNames?: MaterialNamePort;
     projectConfirmation?: (
       receipt: import("../lib/stage2-contracts").ConfirmationReceipt,
     ) => Promise<import("../lib/stage2-contracts").ConfirmationReceipt>;
@@ -78,6 +80,7 @@ export function createStage2AccessAssembly(
     }) => {
       intake?: IntakePort;
       materialLifecycle?: MaterialLifecyclePort;
+      materialNames?: MaterialNamePort;
       projectConfirmation?: (
         receipt: import("../lib/stage2-contracts").ConfirmationReceipt,
       ) => Promise<import("../lib/stage2-contracts").ConfirmationReceipt>;
@@ -151,7 +154,7 @@ export function createStage2AccessAssembly(
   const materialReader = options.materialBodyReader ?? materials?.bodyReader;
   if (materialReader)
     registrations.push({
-      kinds: ["material_original", "material_clean_page"],
+      kinds: ["material_original"],
       reader: materialReader,
     });
   const reader = createBodyReaderRegistry(registrations);
@@ -217,6 +220,7 @@ export function createStage2AccessAssembly(
       }),
     intake,
     materialLifecycle: options.materialLifecycle ?? modules?.materialLifecycle,
+    materialNames: options.materialNames ?? modules?.materialNames,
     projectConfirmation:
       options.projectConfirmation ?? modules?.projectConfirmation,
     materials,

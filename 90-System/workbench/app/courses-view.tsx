@@ -35,6 +35,7 @@ import {
 import { AccountTasksView } from "./account/tasks-view";
 import { ListPagination } from "./list-pagination";
 import { PdfReader } from "./pdf-reader";
+import "./material-directory.css";
 import { CourseCreator } from "./intake/CourseCreator";
 import { canUseIntake } from "../lib/intake/client";
 import { canUsePrivateLearning } from "../lib/learning/client";
@@ -173,6 +174,7 @@ export function CoursesView({
   const catalogOnly = (id: string) =>
     !snapshot.courses.some((course) => course.id === id);
   const courseProtection = useRef<Array<{ id: string; content: string }>>([]);
+  const [courseDraftActive, setCourseDraftActive] = useState(false);
   const [courseProtectionId] = useState(() => crypto.randomUUID());
   const taskProtection = useRef<{
       value: boolean;
@@ -191,6 +193,7 @@ export function CoursesView({
   );
   const registerCourseDraft = useCallback(
     (content: string) => {
+      setCourseDraftActive(Boolean(content));
       courseProtection.current = content
         ? [{ id: courseProtectionId, content }]
         : [];
@@ -371,7 +374,10 @@ export function CoursesView({
         </p>
       )}
       {canUseIntake(principal ?? null, "own:uploads:write") && (
-        <details className="course-create-disclosure">
+        <details
+          className="course-create-disclosure"
+          open={!data.courses.length || courseDraftActive || undefined}
+        >
           <summary>
             <Plus size={17} aria-hidden="true" />
             新建课程
@@ -380,15 +386,23 @@ export function CoursesView({
           <CourseCreator
             csrfToken={csrfToken}
             onDraftChange={registerCourseDraft}
-            onCreated={() => {
+            onCreated={(course) => {
+              registerCourseDraft("");
               onCourseCreated?.();
               onChanged?.();
+              navigate({
+                course: course.courseId,
+                ctab: "materials",
+                file: "",
+                page: 1,
+                fpage: 1,
+              });
             }}
           />
         </details>
       )}
       <div className="course-layout">
-        <div className="course-grid">
+        <div className="course-grid" role="group" aria-label="选择课程">
           {data.courses.map((c) => (
             <button
               key={c.id}
@@ -406,6 +420,7 @@ export function CoursesView({
                   tdetail: "",
                 })
               }
+              aria-pressed={selected?.id === c.id}
               className={
                 "course-card" + (selected?.id === c.id ? " selected" : "")
               }
@@ -838,7 +853,7 @@ export function CoursesView({
           </h3>
           <p>
             {accountPreview && !data.courses.length
-              ? "先在上方新建课程，再上传课件；核对保存后，就能开始自己的练习。"
+              ? "先在上方填写课程名称。创建后上传课件并归档，再从这份资料进入练习；没有题目时可按提示生成。"
               : "课件、整理笔记和原始转录均可按文件名、周次和类型查找。"}
           </p>
         </div>

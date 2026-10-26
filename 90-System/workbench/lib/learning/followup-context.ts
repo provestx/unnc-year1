@@ -25,7 +25,7 @@ export const sameFollowupBasis = (
   left.answerId === right.answerId;
 
 // Display context comes only from a validated, authenticated session read. This
-// does not grant eligibility: the existing open endpoint performs that check.
+// does not grant availability: the existing open endpoint performs that check.
 export function followupContext(
   parent: LearningSession,
   basis: FollowupBasis,

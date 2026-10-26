@@ -63,12 +63,30 @@ export const PRODUCTION_METADATA_PROPOSAL_TABLES = Object.freeze([
   "release_maintenance_operations",
   "release_backup_evidence",
 ] as const);
-export const PRODUCTION_METADATA_TABLES = Object.freeze([
+export const PRODUCTION_METADATA_EXTENSION_TABLES = Object.freeze([
+  "ai_daily_usage",
+  "material_personal_schema",
+  "material_display_names",
+  "material_name_operations",
+  "workbench_migration_journal",
+] as const);
+export const PRODUCTION_METADATA_PREPARED_TABLES = Object.freeze([
   ...PRODUCTION_METADATA_BASE_TABLES,
   ...PRODUCTION_METADATA_PROPOSAL_TABLES,
 ]);
+export const PRODUCTION_METADATA_TABLES = Object.freeze([
+  ...PRODUCTION_METADATA_PREPARED_TABLES,
+  ...PRODUCTION_METADATA_EXTENSION_TABLES,
+]);
 type TableName = (typeof PRODUCTION_METADATA_TABLES)[number];
 const tableSet = new Set<string>(PRODUCTION_METADATA_TABLES);
+const journalName = "workbench_migration_journal";
+const journalObjects = new Map([
+  [journalName, "table"],
+  [`${journalName}_insert_immutable`, "trigger"],
+  [`${journalName}_update_immutable`, "trigger"],
+  [`${journalName}_delete_immutable`, "trigger"],
+]);
 const flags = { diagnosticOnly: true, releaseReady: false } as const;
 const identifier = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/);
 const sha = z.string().regex(/^[a-f0-9]{64}$/);
@@ -81,9 +99,10 @@ const bindingSchema = z
 const schemaProfileSchema = z
   .object({
     profileId: symbol,
-    phase: z.enum(["legacy", "prepared"]),
+    phase: z.enum(["legacy", "prepared", "daily", "personal"]),
     catalogHash: sha,
     structureHash: sha,
+    journal: z.boolean().optional(),
     tables: z.array(identifier).max(PRODUCTION_METADATA_TABLES.length),
   })
   .strict();
@@ -323,12 +342,39 @@ async function collectSchema(b: Bound) {
     .sort();
   if (PRODUCTION_METADATA_BASE_TABLES.some((name) => !tables.includes(name)))
     return reject("SCHEMA_UNREVIEWED");
+  const journalCatalog = catalog.filter(
+    (row) => row.table_name === journalName || journalObjects.has(row.name),
+  );
+  // Optional journal means the complete table and three immutable triggers.
+  // Exact SQL, columns, indexes and FK shape still require both registry hashes;
+  // this name check alone never approves a journal or its stored receipts.
+  if (
+    journalCatalog.length &&
+    (journalCatalog.length !== journalObjects.size ||
+      journalCatalog.some(
+        (row) =>
+          row.table_name !== journalName ||
+          journalObjects.get(row.name) !== row.type,
+      ))
+  )
+    return reject("SCHEMA_UNREVIEWED");
   const proposalCount = PRODUCTION_METADATA_PROPOSAL_TABLES.filter((name) =>
     tables.includes(name),
   ).length;
   if (
     proposalCount !== 0 &&
     proposalCount !== PRODUCTION_METADATA_PROPOSAL_TABLES.length
+  )
+    return reject("SCHEMA_UNREVIEWED");
+  const hasDaily = tables.includes("ai_daily_usage");
+  const personalCount = [
+    "material_personal_schema",
+    "material_display_names",
+    "material_name_operations",
+  ].filter((n) => tables.includes(n as TableName)).length;
+  if (
+    (hasDaily && proposalCount === 0) ||
+    (personalCount && (!hasDaily || personalCount !== 3))
   )
     return reject("SCHEMA_UNREVIEWED");
   const structures: TableStructure[] = [];
@@ -416,7 +462,13 @@ async function collectSchema(b: Bound) {
     tables,
     catalog: publicCatalog,
     tableMetadata: publicTables,
-    phase: proposalCount === 0 ? ("legacy" as const) : ("prepared" as const),
+    phase: personalCount
+      ? ("personal" as const)
+      : hasDaily
+        ? ("daily" as const)
+        : proposalCount === 0
+          ? ("legacy" as const)
+          : ("prepared" as const),
   };
 }
 export async function readProductionSchemaMetadata(
@@ -435,7 +487,18 @@ function validateProfiles(profiles: z.infer<typeof schemaProfileSchema>[]) {
     const exact = [
       ...(profile.phase === "legacy"
         ? PRODUCTION_METADATA_BASE_TABLES
-        : PRODUCTION_METADATA_TABLES),
+        : PRODUCTION_METADATA_PREPARED_TABLES),
+      ...(profile.phase === "daily" || profile.phase === "personal"
+        ? ["ai_daily_usage"]
+        : []),
+      ...(profile.phase === "personal"
+        ? [
+            "material_personal_schema",
+            "material_display_names",
+            "material_name_operations",
+          ]
+        : []),
+      ...(profile.journal ? ["workbench_migration_journal"] : []),
     ].sort();
     if (
       productionMetadataCanonicalJson(names) !==
@@ -539,6 +602,7 @@ export async function inspectProductionMetadata(
       (name) => counts[name] === null,
     ),
     needsMigration: schema.phase === "legacy",
+    needsPersonalMigration: schema.phase !== "personal",
     candidates,
     expectedNativeIds: expectation.expectedNativeIds,
     ownerAssessment: ownerTablesAbsent

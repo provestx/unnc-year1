@@ -111,6 +111,11 @@ const runtime = new Miniflare({
                   ).sources,
                 })),
               };
+        if (
+          input.domain === "unnc-intake-model-v1" &&
+          input.generateExercises === false
+        )
+          delete output.recallQuestions;
         if (output.recallQuestions) {
           const count = Number(
             workerOptions.bindings?.SYNTHETIC_QUESTION_COUNT ?? 2,
@@ -124,6 +129,41 @@ const runtime = new Miniflare({
                 ` (synthetic item ${index + 1})`,
             }),
           );
+        }
+        if (
+          input.domain === "unnc-intake-model-v1" &&
+          input.generationIntent === "recall_questions"
+        ) {
+          delete output.classification;
+          delete output.tasks;
+          delete output.warnings;
+        }
+        if (
+          !input.understanding &&
+          workerOptions.bindings?.SYNTHETIC_REVIEW_SUGGESTIONS === "true" &&
+          output.items
+        ) {
+          for (const item of output.items)
+            item.report = {
+              missingPoints: [],
+              allPoints: ["Synthetic source concept"],
+              review: {
+                options: [
+                  {
+                    afterDays: 1,
+                    localTime: "18:00",
+                    durationMinutes: 10,
+                    reason: "Synthetic next day review",
+                  },
+                  {
+                    afterDays: 3,
+                    localTime: "18:00",
+                    durationMinutes: 10,
+                    reason: "Synthetic spaced review",
+                  },
+                ],
+              },
+            };
         }
         if (input.understanding && !input.understanding.checkPrompt) {
           output.items[0].nextPrompt = "Which condition must stay fixed?";

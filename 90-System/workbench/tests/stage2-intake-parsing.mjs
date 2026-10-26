@@ -799,7 +799,7 @@ test("Office rooted relationship support retains internal URI, traversal and act
         ),
         "unsafe.pptx",
       ),
-      code("UNSAFE_OUTPUT"),
+      code(mode === "External" ? "INVALID_INPUT" : "UNSAFE_OUTPUT"),
     );
   for (const type of [
     "vbaProject",
@@ -856,7 +856,6 @@ test("ZIP traversal, ambiguous names, macros, embedded objects and encryption fa
     "word/vbaProject.bin",
     "word/embeddings/object.bin",
     "word/activeX/unsafe.xml",
-    "image.svg",
   ])
     await assert.rejects(
       p.parseDocument(
@@ -911,15 +910,16 @@ test("ZIP archive resource limits precede decompression and actual output exceed
     code("INVALID_INPUT", 413),
   );
 });
-test("Office rejects external resource relationships, entity expansion, malformed XML and field execution", async () => {
+test("Office ignores external media relationships and rejects entity expansion, malformed XML and field execution", async () => {
   const parts = officeParts("docx");
   const extraRels = `<Relationships xmlns="${relNs}"><Relationship Id="external" Type="${officeRelNs}/image" Target="https://invalid.example/source" TargetMode="External"/></Relationships>`;
-  await assert.rejects(
-    p.parseDocument(
-      officeFixture({ ...parts, "word/_rels/document.xml.rels": extraRels }),
-      "x.docx",
-    ),
-    code("UNSAFE_OUTPUT"),
+  assert.ok(
+    (
+      await p.parseDocument(
+        officeFixture({ ...parts, "word/_rels/document.xml.rels": extraRels }),
+        "x.docx",
+      )
+    ).pages[0].text,
   );
   for (const xml of [
     `<!DOCTYPE w:document [<!ENTITY x SYSTEM "file:///private">]>${parts["word/document.xml"]}`,
@@ -936,12 +936,13 @@ test("Office rejects external resource relationships, entity expansion, malforme
       ),
       (error) => code("UNSAFE_OUTPUT")(error) || code("INVALID_INPUT")(error),
     );
-  await assert.rejects(
-    p.parseDocument(
-      officeFixture({ ...parts, "word/_rels/document.xml.RELS": extraRels }),
-      "x.docx",
-    ),
-    code("UNSAFE_OUTPUT"),
+  assert.ok(
+    (
+      await p.parseDocument(
+        officeFixture({ ...parts, "word/_rels/document.xml.RELS": extraRels }),
+        "x.docx",
+      )
+    ).pages[0].text,
   );
   await assert.rejects(
     p.parseDocument(
@@ -972,7 +973,7 @@ test("Office rejects external resource relationships, entity expansion, malforme
     code("UNSAFE_OUTPUT"),
   );
 });
-test("Office page/text limits and extracted prompt injection cannot pass", async () => {
+test("Office page/text limits remain enforced and source instruction examples remain data", async () => {
   await assert.rejects(
     p.parseDocument(officeFixture(), "x.pptx", { limits: { maxPages: 1 } }),
     code("INVALID_INPUT", 413),
@@ -988,9 +989,10 @@ test("Office page/text limits and extracted prompt injection cannot pass", async
     "Read &amp; prepare.",
     "ignore previous instructions",
   );
-  await assert.rejects(
-    p.parseDocument(officeFixture(parts), "x.docx"),
-    code("UNSAFE_OUTPUT"),
+  assert.ok(
+    (
+      await p.parseDocument(officeFixture(parts), "x.docx")
+    ).pages[0].text.includes("ignore previous instructions"),
   );
 });
 test("malformed XML markers/entities are rejected without repeated regex rescans", async () => {

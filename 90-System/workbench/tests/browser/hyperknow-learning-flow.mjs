@@ -35,6 +35,16 @@ async function home() {
   await page.goto(fixture.url);
   await page.locator(".today-continuation[aria-busy=false]").waitFor();
 }
+async function chooseSaved(sessionId) {
+  const box = page.locator(".today-continuation");
+  const choice = box.getByRole("combobox", {
+    name: "改选本次学习",
+    exact: true,
+  });
+  if (!(await choice.isVisible()))
+    await box.locator("summary").filter({ hasText: "改选本次学习" }).click();
+  await choice.selectOption(sessionId);
+}
 async function api(route, body) {
   const response = await fixture.api(context, "/api/local/v2/" + route, body);
   assert.equal(response.status(), 200, await response.text());
@@ -160,18 +170,19 @@ try {
   );
   await home();
   const card = page.locator(".today-current-learning");
-  await card.getByRole("heading", { name: /继续：.*第 2\/6 题/ }).waitFor();
+  await card
+    .locator(".today-material-title")
+    .getByText(source.filename, { exact: true })
+    .waitFor();
+  await card.getByText("继续位置：第 2/6 题", { exact: true }).waitFor();
+  await card.locator("summary").filter({ hasText: "改选本次学习" }).click();
   await card.getByText(/剩余 5 题待作答/).waitFor();
-  await page
-    .getByRole("combobox", { name: "改选本次学习", exact: true })
-    .selectOption(shortId);
+  await chooseSaved(shortId);
   await card
     .getByRole("button", { name: "查看批改报告", exact: true })
     .waitFor();
   await card.getByText(/按你的改选/).waitFor();
-  await page
-    .getByRole("combobox", { name: "改选本次学习", exact: true })
-    .selectOption(old.sessionId);
+  await chooseSaved(old.sessionId);
   await card.getByRole("button", { name: "继续作答", exact: true }).click();
   await page
     .getByRole("textbox", { name: "第 2 题作答", exact: true })
@@ -200,7 +211,7 @@ try {
       courses: [],
       optional: false,
     }));
-    await route.fulfill({ json: data });
+    await route.fulfill({ response, json: data });
   });
   await home();
   await page
@@ -222,9 +233,7 @@ try {
   await page.route("**/api/local/v2/learning/history", (route) =>
     route.fulfill({ status: 503, body: "synthetic failure" }),
   );
-  await page
-    .getByRole("combobox", { name: "改选本次学习", exact: true })
-    .selectOption(shortId);
+  await chooseSaved(shortId);
   await page
     .getByText("最近学习读取失败，暂时无法确认进度。", { exact: true })
     .waitFor();

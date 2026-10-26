@@ -1,4 +1,5 @@
 "use client";
+import { reconcileRead } from "../lib/read-reconciliation";
 import { StudyText } from "../components/StudyText";
 
 import { useRetainedState } from "../hooks/use-retained-state";
@@ -83,7 +84,7 @@ const coursePath = (course: string) =>
 const courseLabel = (course: string) =>
   course === "UNCLASSIFIED" ? "未标注" : course;
 function useResource<T>(url: string, enabled: boolean) {
-  const [value, , beginValueRead] = useRetainedState<{
+  const [value, setValue, beginValueRead] = useRetainedState<{
       url: string;
       data?: T;
       error?: string;
@@ -91,7 +92,6 @@ function useResource<T>(url: string, enabled: boolean) {
     [retry, setRetry] = useState(0);
   useEffect(() => {
     if (!enabled) return;
-    const setValue = beginValueRead();
     const controller = new AbortController();
     let current = true;
     const timeout = setTimeout(() => {
@@ -105,18 +105,24 @@ function useResource<T>(url: string, enabled: boolean) {
     }, 15000);
     void (async () => {
       try {
-        const r = await fetch(url, {
-          signal: controller.signal,
-          cache: "no-store",
-        });
-        if (r.status === 401) {
-          if (current && !controller.signal.aborted)
-            window.dispatchEvent(new Event("workbench-auth-expired"));
-          throw new Error("会话已失效，请重新登录");
-        }
-        const d = (await r.json()) as T & { error?: string };
-        if (!r.ok) throw new Error(d.error || "暂时无法读取记录");
-        if (current && !controller.signal.aborted) setValue({ url, data: d });
+        await reconcileRead(
+          beginValueRead,
+          async () => {
+            const r = await fetch(url, {
+              signal: controller.signal,
+              cache: "no-store",
+            });
+            if (r.status === 401) {
+              if (current && !controller.signal.aborted)
+                window.dispatchEvent(new Event("workbench-auth-expired"));
+              throw new Error("会话已失效，请重新登录");
+            }
+            const d = (await r.json()) as T & { error?: string };
+            if (!r.ok) throw new Error(d.error || "暂时无法读取记录");
+            return { url, data: d };
+          },
+          () => current && !controller.signal.aborted,
+        );
       } catch (e) {
         if (current && !controller.signal.aborted)
           setValue((previous) => ({
@@ -133,7 +139,7 @@ function useResource<T>(url: string, enabled: boolean) {
       clearTimeout(timeout);
       controller.abort();
     };
-  }, [url, enabled, retry, beginValueRead]);
+  }, [url, enabled, retry, beginValueRead, setValue]);
   return {
     data: enabled && value.url === url ? value.data : undefined,
     error: enabled && value.url === url ? value.error : undefined,

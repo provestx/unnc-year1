@@ -14,6 +14,7 @@ import {
 } from "./fixtures/stage2-runtime-fixture.mjs";
 import { textPdf, COURSE_ID } from "./fixtures/stage2-dataset.mjs";
 import { stage2Api } from "./fixtures/stage2-api.mjs";
+import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
 
 const app = path.resolve(import.meta.dirname, "..");
 async function fixture(
@@ -46,16 +47,16 @@ async function fixture(
     pathToFileURL(path.join(temp, "lifecycle.mjs"))
   );
   const f = await runtimeFixture(t, { api, runtime });
-  const proposal = fs.readFileSync(
-    path.join(app, "docs/stage4-material-lifecycle.md"),
-    "utf8",
+  // Test setup must use the canonical migration DDL, not prose examples.
+  const ddl = stage3SchemaPlan(
+    "0010-owner-material-lifecycle.sql",
+  ).statements.filter((sql) =>
+    /^CREATE (?:TABLE|INDEX) IF NOT EXISTS material_(?:lifecycle|receipts_version_scope)/.test(
+      sql,
+    ),
   );
-  const ddl = proposal.match(/```sql\n([\s\S]*?)\n```/)[1];
-  for (const sql of ddl
-    .split(";")
-    .map((s) => s.trim())
-    .filter(Boolean))
-    await f.run(sql);
+  assert.equal(ddl.length, 5, "both lifecycle tables and all three indexes");
+  for (const sql of ddl) await f.run(sql);
   await f.run(
     "CREATE TABLE IF NOT EXISTS account_lifecycle(user_id TEXT PRIMARY KEY REFERENCES auth_users(id),state TEXT NOT NULL CHECK(state IN ('active','deactivated')),revision TEXT NOT NULL,updated_at TEXT NOT NULL)",
   );
@@ -206,6 +207,15 @@ async function rows(f) {
   ).results;
 }
 
+async function internalLifecycle(f) {
+  const row = await f.DB.prepare(
+    "SELECT payload FROM material_lifecycle WHERE owner_id=? AND version_id=?",
+  )
+    .bind(ALICE, f.materialVersionId)
+    .first();
+  return JSON.parse(row.payload);
+}
+
 for (const runtime of ["SQLite", "D1"]) {
   test(`${runtime}: competing withdrawals from the same revision have exactly one complete winner`, async (t) => {
     const f = await fixture(t, runtime);
@@ -258,8 +268,8 @@ for (const runtime of ["SQLite", "D1"]) {
       saved.requestHash,
       await f.materialLifecycleRequestHash(ALICE, "withdraw", input),
     );
-    assert.equal(saved.material.otherActiveReferences, 1);
-    assert.equal(saved.material.sharedMaterial, "retain");
+    assert.equal((await internalLifecycle(f)).otherActiveReferences, 0);
+    assert.equal((await internalLifecycle(f)).sharedMaterial, "retain");
     assert.equal(saved.material.receiptIds.length, 2);
     assert.equal((await f.service.listTrash(f.principal)).length, 1);
     assert.deepEqual(await f.service.listTrash(f.bob), []);
@@ -303,7 +313,7 @@ for (const runtime of ["SQLite", "D1"]) {
         materialVersionId: f.materialVersionId,
       },
     });
-    assert.equal((await eligibility.json()).eligible, false);
+    assert.equal(eligibility.status, 404);
     assert.equal(
       (
         await f.call(
@@ -311,7 +321,7 @@ for (const runtime of ["SQLite", "D1"]) {
           `/materials/clean-page?materialVersionId=${f.materialVersionId}&page=1`,
         )
       ).status,
-      200,
+      404,
     );
     const restored = await f.service.restore(
       f.principal,
@@ -361,8 +371,8 @@ for (const runtime of ["SQLite", "D1"]) {
     const input = f.mutation();
     const saved = await f.service.withdraw(f.principal, input);
     assert.equal(lost, true);
-    assert.equal(saved.material.sharedMaterial, "trash_restore_only");
-    assert.equal(saved.material.otherActiveReferences, 0);
+    assert.equal((await internalLifecycle(f)).sharedMaterial, "retain");
+    assert.equal((await internalLifecycle(f)).otherActiveReferences, 0);
     assert.deepEqual(await f.service.withdraw(f.principal, input), saved);
     await expectCode(
       f.service.withdraw(f.principal, {
@@ -592,7 +602,7 @@ test("database deadline fence rejects an expired tombstone even when an injected
   );
 });
 
-test("unknown other qualification retains without claiming zero; deactivated other account is excluded from valid count", async (t) => {
+test("personal lifecycle ignores another owner's qualification and concurrent receipt changes", async (t) => {
   const f = await fixture(t);
   const other = f.receipts.find((r) => r.accountId === BOB);
   await f.run(
@@ -600,25 +610,97 @@ test("unknown other qualification retains without claiming zero; deactivated oth
     "f".repeat(64),
     other.originalId,
   );
+  const batch = f.DB.batch.bind(f.DB);
+  let changed = false;
+  f.DB.batch = async (statements) => {
+    if (!changed) {
+      changed = true;
+      await f.run(
+        "UPDATE material_upload_receipts SET payload=json_set(payload,'$.verifiedAt',?) WHERE receipt_id=?",
+        new Date().toISOString(),
+        other.receiptId,
+      );
+    }
+    return batch(statements);
+  };
   const withdrawn = await f.service.withdraw(f.principal, f.mutation());
-  assert.equal(withdrawn.material.sharedMaterial, "retain");
-  assert.equal(withdrawn.material.otherActiveReferences, null);
+  assert.equal(changed, true);
+  assert.equal((await internalLifecycle(f)).sharedMaterial, "retain");
+  assert.equal((await internalLifecycle(f)).otherActiveReferences, 0);
+  const beforeRestore = (await rows(f)).filter((row) => row.owner_id === BOB);
   const restored = await f.service.restore(
     f.principal,
     f.mutation(withdrawn.material.revision),
   );
+  assert.equal(restored.material.state, "active");
+  assert.deepEqual(
+    (await rows(f)).filter((row) => row.owner_id === BOB),
+    beforeRestore,
+  );
+});
+
+test("personal lifecycle remains available without a retired clean manifest", async (t) => {
+  const f = await fixture(t, "SQLite", { other: false });
   await f.run(
-    "INSERT INTO account_lifecycle VALUES(?,'deactivated',?,?)",
-    BOB,
-    crypto.randomUUID(),
-    new Date().toISOString(),
+    "UPDATE material_versions SET payload=json_set(payload,'$.manifest',NULL) WHERE version_id=?",
+    f.materialVersionId,
   );
-  const next = await f.service.withdraw(
+  assert.equal(
+    (await f.service.read(f.principal, f.materialVersionId)).state,
+    "active",
+  );
+  const withdrawn = await f.service.withdraw(f.principal, f.mutation());
+  const restored = await f.service.restore(
     f.principal,
-    f.mutation(restored.material.revision),
+    f.mutation(withdrawn.material.revision),
   );
-  assert.equal(next.material.otherActiveReferences, 0);
-  assert.equal(next.material.sharedMaterial, "trash_restore_only");
+  assert.equal(restored.material.state, "active");
+});
+
+test("immutable historical reference metadata still decodes and replays without rewriting evidence", async (t) => {
+  const f = await fixture(t, "SQLite", { other: false });
+  const input = f.mutation();
+  const saved = await f.service.withdraw(f.principal, input);
+  const record = await internalLifecycle(f);
+  for (const [sharedMaterial, otherActiveReferences] of [
+    ["trash_restore_only", 0],
+    ["retain", 1],
+    ["retain", null],
+  ]) {
+    const evidence = JSON.stringify({
+      ...record,
+      sharedMaterial,
+      otherActiveReferences,
+    });
+    const receipt = JSON.stringify({
+      ...saved,
+      material: { ...saved.material, sharedMaterial, otherActiveReferences },
+    });
+    await f.run(
+      "UPDATE material_lifecycle SET payload=? WHERE owner_id=? AND version_id=?",
+      evidence,
+      ALICE,
+      f.materialVersionId,
+    );
+    await f.run(
+      "UPDATE material_lifecycle_operations SET receipt=?,evidence=? WHERE owner_id=? AND operation_id=?",
+      receipt,
+      evidence,
+      ALICE,
+      input.operationId,
+    );
+    assert.deepEqual(await f.service.withdraw(f.principal, input), saved);
+    assert.deepEqual(
+      {
+        ...(await f.DB.prepare(
+          "SELECT receipt,evidence FROM material_lifecycle_operations WHERE owner_id=? AND operation_id=?",
+        )
+          .bind(ALICE, input.operationId)
+          .first()),
+      },
+      { receipt, evidence },
+    );
+  }
 });
 
 test("forged principal, foreign tombstone and unexpected client identity/time fields deny without changes", async (t) => {
