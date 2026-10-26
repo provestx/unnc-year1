@@ -1,5 +1,11 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-10-26：集成全量Node通过，账号测试等待旧今日页banner
+
+- 集成候选/实际checkout b784546的CI40356229465：安装、类型、lint、构建成功；244个Node文件3416/3416、0skip/cancel。浏览器前7文件成功，第8个multiuser-accounts等待“当前账号：”20秒超时，后39个未运行，未合并/发布。
+- 源码核对显示原079基线今日页同样不显示该banner，不归因为新增产品逻辑。只以现存.account-topbar .account-name精确alice_demo文本及title确认UI身份；原ownCourse服务端身份/owner/capabilities与全文件隔离、权限、会话撤销、注册、私密阅读断言不动。本地Chromium156完整20/20、pageErrors0。
+- B784精确源码另已新构建并跑完workbench21/21（375/1280px，pageErrors/externalRequests/syncRequests均0），证明旧PDF真实tap及原未运行尾部闭合；不把此本地构建替代main发布的同run原产物。当前兼容只改测试与本记录，产品代码不变；旧CI及后续新候选结果分开记录。
+
 ## 2026-10-26：集成精简文案后同步监控流程的现行证据合同
 
 - UI候选dc52221的本地review-monitor-flow在第261行等待退役“检测覆盖”超时；该harness还缺现行evidence/evidenceLimited/sourceExcluded字段。只同步合成DTO和用户实际可见行为：旧graded与新awaiting-grade原答并存、当前题目/记录数、准确报告answerId、资料跳转、缺漏/待确认筛选；不恢复已删除文案，不skip。
