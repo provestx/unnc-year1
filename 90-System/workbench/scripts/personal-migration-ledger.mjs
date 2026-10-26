@@ -76,7 +76,7 @@ function history(entries) {
   return migrationDigest(entries);
 }
 // Unlike the additive v1 check, this is scoped only to the exact 0013 schema pair.
-function assertPersonalDataPreserved(before, after) {
+export function assertPersonalDataPreserved(before, after) {
   if (
     before?.encoding !== "sqlite-storage-values-v1" ||
     after?.encoding !== before.encoding ||

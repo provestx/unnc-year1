@@ -25,7 +25,9 @@ import {
   readActiveVersion,
   uploadRetained,
   selectVersion,
+  readUploadedCandidate,
 } from "./release-retained-upload.mjs";
+import { candidateConfiguration } from "./release-candidate-config.mjs";
 import { setReleaseMaintenance } from "./release-maintenance-setting.mjs";
 import {
   prepareSmokeAccount,
@@ -129,6 +131,10 @@ export async function publishRelease({
   readPublic = publicVersion,
   bindOwner = bindNativeOwner,
   recordEmergency = rememberEmergencyVersion,
+  resumeCandidate,
+  previousVersionId,
+  readCandidate = readUploadedCandidate,
+  checkpoint = async () => {},
   assertMain = async () => {
     const unvalidated = Boolean(unvalidatedReleaseMode());
     const promoted = await verifiedReleaseSource({
@@ -194,6 +200,24 @@ export async function publishRelease({
   try {
     await assertLease();
     active = await readActive();
+    if (resumeCandidate) {
+      phase = "verify-saved-candidate";
+      if (
+        !previousVersionId ||
+        ![previousVersionId, resumeCandidate].includes(active.id)
+      )
+        throw new Error(
+          "Active version changed outside the saved continuation",
+        );
+      const savedCandidate = await readCandidate(resumeCandidate);
+      if (
+        savedCandidate.annotations?.["workers/message"] !==
+          `UNNC Study 1.1 ${sha}` ||
+        !candidateConfiguration(active.version, savedCandidate).valid
+      )
+        throw new Error("Saved candidate configuration or source changed");
+      candidate = resumeCandidate;
+    } else await checkpoint({ previousVersionId: active.id });
     if (preserveMaintenance) {
       phase = "confirm-maintenance";
       originalMaintenance = await readMaintenance();
@@ -211,13 +235,37 @@ export async function publishRelease({
       credentials = await prepareSmoke(guardedQuery);
     }
     phase = "upload-retained-version";
-    candidate = await upload({ active, sha });
+    if (!candidate) {
+      candidate = await upload({
+        active,
+        sha,
+        onUploadStarted: () => checkpoint({ phase: "upload-started" }),
+        onUploadRejected: () => checkpoint({ phase: "migration-confirmed" }),
+        onUploaded: async (id) => {
+          candidate = id;
+          await checkpoint({
+            phase: "candidate-uploaded",
+            candidateVersionId: id,
+          });
+        },
+      });
+      await checkpoint({
+        phase: "candidate-uploaded",
+        candidateVersionId: candidate,
+      });
+    }
     await assertLease();
     phase = "verify-promoted-main";
     promotion = await assertMain();
     phase = "select-version";
+    await checkpoint({
+      phase: "traffic-selection-started",
+      candidateVersionId: candidate,
+    });
     try {
-      await select(candidate, config);
+      // A response may have been lost in the original run. Read before sending.
+      if ((await readActive()).id !== candidate)
+        await select(candidate, config);
     } catch (cause) {
       // Cloudflare can apply traffic before the command response is lost.
       if ((await readActive()).id !== candidate) {
@@ -231,6 +279,10 @@ export async function publishRelease({
     }
     if ((await readActive()).id !== candidate)
       throw new Error("Candidate traffic did not read back");
+    await checkpoint({
+      phase: "traffic-selected",
+      candidateVersionId: candidate,
+    });
     phase = "public-version-readback";
     await readPublic({ expectedCommit: sha, attempts: 12 });
     await assertLease();
@@ -245,6 +297,10 @@ export async function publishRelease({
             ai: !revision(active) || process.env.RELEASE_AI_SMOKE === "true",
           });
     }
+    await checkpoint({
+      phase: "public-readback-verified",
+      candidateVersionId: candidate,
+    });
     // The registered ordinary account is the sole academic maintenance
     // exception. Owner acceptance and public reopening remain separate.
     phase = "confirm-maintenance";
