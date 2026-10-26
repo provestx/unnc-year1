@@ -22,9 +22,10 @@ const fileSelector = ".intake-panel input[type=file]";
 const command =
   "node --test --test-reporter=tap --test-concurrency=1 tests/browser/stage6-workspace-recovery.mjs";
 const limitations =
-  "Actual built React UI and disposable local Worker/D1. Native account auth/data/v2 responses are an explicit synthetic bridge, not public auth integration acceptance. Only dispatched blur/focus events are covered; OS switching and real tab activation are unverified.";
+  "Actual built React UI and disposable local Worker/D1. Native account auth/data/v2 responses are an explicit synthetic bridge, not public auth integration acceptance. Only dispatched blur/focus events are covered; OS switching and real tab activation are unverified. Bundled Chrome PDF-viewer resources remain blocked; original HTTP delivery is verified, not native viewer rendering.";
 const errors = [],
   external = [],
+  blockedInternal = [],
   cancellations = [],
   routeErrors = [],
   checks = [];
@@ -253,6 +254,7 @@ after(async () => {
     checks,
     errors,
     external,
+    blockedInternal,
     cancellations,
     routeErrors,
     bridgeFailures: bridge?.failures,
@@ -291,7 +293,16 @@ async function subject(
   await context.route(
     "**/*",
     trackedRoute(context, async (route) => {
-      const origin = new URL(route.request().url()).origin;
+      const url = new URL(route.request().url());
+      if (
+        (url.protocol === "chrome:" && url.hostname === "resources") ||
+        (url.protocol === "chrome-extension:" &&
+          url.hostname === "mhjfbmdgcfjbbpaeojofohoefgiehjai")
+      ) {
+        blockedInternal.push(url.href);
+        return route.abort();
+      }
+      const origin = url.origin;
       if (![worker.url, bridge.origin].includes(origin)) {
         external.push(route.request().url());
         return route.abort();
@@ -929,7 +940,10 @@ test(
     await card.getByText("正在打开原件…", { exact: true }).waitFor();
     held.release();
     const original = await opened;
-    await card.getByRole("alert").waitFor({ state: "detached" });
+    await card
+      .getByRole("alert")
+      .filter({ hasText: "原件暂时无法打开，请稍后重试。" })
+      .waitFor({ state: "detached" });
     const downloaded = await readback;
     assert.equal(original.context(), page.context());
     assert.equal(downloaded.status(), 200);
@@ -955,7 +969,9 @@ test(
       same: true,
       files: ["SYNTHETIC_PREVIEW_PENDING_UPLOAD.pdf"],
     });
-    assert.deepEqual(after.alerts, []);
+    assert.deepEqual(after.alerts, [
+      "此材料的本人上传状态尚不能确认，请刷新后重试。",
+    ]);
     assert.equal(after.width.document, 320);
   },
 );

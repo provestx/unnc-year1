@@ -615,15 +615,49 @@ async function reconcileRead(view, materialVersionId) {
     questionReads.length <= 1,
     "only one current owned question-availability GET is permitted",
   );
+  const observeQuestionReply = async (phase, action) => {
+    // Preserve the page's existing ten-second reply budget. A stalled
+    // observation remains a failure; it never certifies a missing denial.
+    console.log(
+      "STAGE6_QUESTION_REPLY_PHASE " +
+        JSON.stringify({ materialVersionId, phase, state: "begin" }),
+    );
+    let timer;
+    try {
+      const value = await Promise.race([
+        action(),
+        new Promise((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error("Question reply budget exceeded: " + phase)),
+            10000,
+          );
+        }),
+      ]);
+      console.log(
+        "STAGE6_QUESTION_REPLY_PHASE " +
+          JSON.stringify({ materialVersionId, phase, state: "complete" }),
+      );
+      return value;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
   const confirmAbortedQuestionDenied = async (observedCancellation) => {
     // Separate same-owner backend evidence after a cancelled UI read, not a
     // browser retry and not part of the original UI request counter.
-    const deniedResponse = await view.preview.fixture.call(
-      ALICE,
-      "/materials/initial-questions?materialVersionId=" + materialVersionId,
+    const deniedResponse = await observeQuestionReply(
+      "independent_backend_response",
+      () =>
+        view.preview.fixture.call(
+          ALICE,
+          "/materials/initial-questions?materialVersionId=" + materialVersionId,
+        ),
     );
     assert.equal(deniedResponse.status, 403);
-    const denied = await deniedResponse.json();
+    const denied = await observeQuestionReply(
+      "independent_backend_denial_body",
+      () => deniedResponse.json(),
+    );
     assert.equal(denied.contractVersion, "unnc-stage2-v1");
     assert.deepEqual(Object.keys(denied).sort(), ["contractVersion", "error"]);
     assert.equal(denied.error.code, "SOURCE_UNAVAILABLE");
@@ -639,10 +673,10 @@ async function reconcileRead(view, materialVersionId) {
     );
   };
   if (questionReads.length) {
-    const observation = await Promise.race([
-      questionResponseReady,
-      questionFailureReady,
-    ]);
+    const observation = await observeQuestionReply(
+      "ui_response_or_explicit_abort",
+      () => Promise.race([questionResponseReady, questionFailureReady]),
+    );
     if (observation.request) {
       assert.equal(
         observation.request.failure()?.errorText,
@@ -656,7 +690,10 @@ async function reconcileRead(view, materialVersionId) {
         403,
         "withdrawn material cannot expose its question body",
       );
-      const completion = await response.finished();
+      const completion = await observeQuestionReply(
+        "ui_response_finished",
+        () => response.finished(),
+      );
       if (completion) {
         assert.equal(
           response.request().failure()?.errorText,
@@ -664,7 +701,9 @@ async function reconcileRead(view, materialVersionId) {
         );
         await confirmAbortedQuestionDenied("403_response_with_aborted_body");
       } else {
-        const denied = await response.json();
+        const denied = await observeQuestionReply("ui_denial_body", () =>
+          response.json(),
+        );
         assert.equal(denied.contractVersion, "unnc-stage2-v1");
         assert.deepEqual(Object.keys(denied).sort(), [
           "contractVersion",
