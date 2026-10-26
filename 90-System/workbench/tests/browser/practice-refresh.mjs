@@ -1,4 +1,7 @@
-import { navigateWorkbench } from "./navigation-helpers.mjs";
+import {
+  navigateRetainedPractice as nav,
+  pausePracticeClock,
+} from "./navigation-helpers.mjs";
 // Real configured native Worker/D1/R2 plus isolated legacy-admin regression.
 // Model HTTP and legacy grading/import transitions are controlled test replies.
 import assert from "node:assert/strict";
@@ -88,28 +91,6 @@ function dialogsFor(page, accept = false) {
   });
   return { events, decide: (value) => (accept = value) };
 }
-async function nav(page, name) {
-  const sidebar = page.locator('[aria-label="主要导航"]');
-  if (name === "练习记录") {
-    const history = page
-      .locator(".page-heading")
-      .getByRole("button", { name, exact: true });
-    if (!(await history.isVisible())) await nav(page, "回忆练习");
-    return history.click();
-  }
-  if (name === "回忆练习" || name === "精细追问") {
-    const child = sidebar
-      .locator(".practice-sub-menu")
-      .getByRole("link", { name, exact: true });
-    if (!(await child.isVisible()))
-      await sidebar
-        .getByRole("link", { name: "回忆练习", exact: true })
-        .first()
-        .click();
-    return child.click();
-  }
-  return navigateWorkbench(page, name);
-}
 const documentProtected = (page) =>
   page.evaluate(() => {
     const event = new Event("beforeunload", { cancelable: true });
@@ -161,8 +142,7 @@ try {
       const { events } = dialogsFor(page);
       await page.getByLabel("我的回答").fill("Saved baseline");
       await saved(page);
-      await page.clock.install();
-      await page.clock.pauseAt(new Date());
+      await pausePracticeClock(page);
       await page.getByLabel("我的回答").fill("Typed inside debounce");
       await page.locator(".saved-session").first().click();
       assert.equal(events.length, 0);
@@ -357,8 +337,7 @@ try {
       await begin(page);
       await page.getByLabel("我的回答").fill("Local saved draft");
       await saved(page);
-      await page.clock.install();
-      await page.clock.pauseAt(new Date());
+      await pausePracticeClock(page);
       await page.getByLabel("我的回答").fill("Local unsaved draft");
       await page.route("**/api/local/data", async (route) => {
         const response = await route.fetch(),
@@ -628,8 +607,7 @@ try {
       const { events } = dialogsFor(page);
       const inputs = panel.locator("textarea");
       assert.ok((await inputs.count()) >= 2);
-      await page.clock.install();
-      await page.clock.pauseAt(new Date());
+      await pausePracticeClock(page);
       await inputs.nth(0).fill("Native first question retained draft");
       await panel
         .getByRole("button", { name: "第 2 题，未填写", exact: true })

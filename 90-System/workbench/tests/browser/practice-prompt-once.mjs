@@ -1,4 +1,7 @@
-import { navigateWorkbench } from "./navigation-helpers.mjs";
+import {
+  navigateRetainedPractice as nav,
+  pausePracticeClock,
+} from "./navigation-helpers.mjs";
 // Real configured native Worker/D1/R2 plus isolated legacy-admin regression.
 // Accounts/files are synthetic; only the external model protocol is controlled.
 import assert from "node:assert/strict";
@@ -25,28 +28,6 @@ const results = [],
   externalRequests = [],
   screenshots = [],
   cookies = new Map();
-async function nav(page, name) {
-  const sidebar = page.locator('[aria-label="主要导航"]');
-  if (name === "练习记录") {
-    const history = page
-      .locator(".page-heading")
-      .getByRole("button", { name, exact: true });
-    if (!(await history.isVisible())) await nav(page, "回忆练习");
-    return history.click();
-  }
-  if (name === "回忆练习" || name === "精细追问") {
-    const child = sidebar
-      .locator(".practice-sub-menu")
-      .getByRole("link", { name, exact: true });
-    if (!(await child.isVisible()))
-      await sidebar
-        .getByRole("link", { name: "回忆练习", exact: true })
-        .first()
-        .click();
-    return child.click();
-  }
-  return navigateWorkbench(page, name);
-}
 const answer = (page) => page.getByLabel("我的回答");
 const documentProtected = (page) =>
   page.evaluate(() => {
@@ -303,8 +284,7 @@ try {
       const { panel, sessionId } = await beginNative(page, ctx);
       const inputs = panel.locator("textarea");
       assert.ok((await inputs.count()) >= 2);
-      await page.clock.install();
-      await page.clock.pauseAt(new Date());
+      await pausePracticeClock(page);
       await inputs.nth(0).fill("Native unchanged retained draft");
       await panel
         .getByRole("button", { name: "第 2 题，未填写", exact: true })
@@ -602,8 +582,7 @@ try {
     async ({ ctx, page, dialogs }) => {
       const { panel, sessionId } = await beginNative(page, ctx);
       await saveNative(panel, "Native saved answer before archive");
-      await page.clock.install();
-      await page.clock.pauseAt(new Date());
+      await pausePracticeClock(page);
       const input = panel.getByLabel("第 1 题作答", { exact: true });
       await input.fill("Native archive retained unsaved draft");
       const back = panel.getByRole("button", {

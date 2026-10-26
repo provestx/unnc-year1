@@ -1,5 +1,12 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-10-26：正式浏览器验证在页面提交前读取旧练习槽
+
+- [40390348442](https://github.com/provestx/unnc-year1/actions/runs/40390348442)，attempt1，实际main/checkout `6fa6714bbaf5c25ec33625bd1b7c33fd0147fd0c`，validate job121809411592：安装/真实Chromium156 renderer、构建及244个Node文件3417/3417通过，Node无skip/cancel。浏览器按实际命令16文件通过，第17个practice-prompt-once为8/10，后30文件未跑；两处分别读取到旧mastery槽而非drill，以及焦点重查后回忆子链接在click期间detached。诊断artifact12686214438保留真实选择/命令/结果，Node/browser源码及受测构建前后一致；publish整体skip，无生产租约、备份、维护或部署。
+- 已核对具体时序：useWorkbenchLocation先同步更新history/current，useWorkbenchPageTransition随后通过startViewTransition回调提交React；旧测试helper在click返回后立刻读值或再次点击，未等待实际页面提交。不能将此窗口称为原答丢失或生产产品修复。最小修正仅在现有测试导航工具中等待实际history.workbenchLocation对应的workbench-page/data-page及practice当前mode的aria-current；取消导航等待旧页面且不补点子链接。四个直接复制该helper的练习文件共同复用该实现，原双槽/确认次数/原答/权限/费用断言全部保留，不改产品、动画、重试或原时间预算。
+- 单文件修正首轮完整practice-prompt-once为10/10，pageErrors/externalRequests均0；使用来源3f26e09的未变产品构建、相同锁文件和Chromium156，不能改记为本轮main完整CI成功。共享实现四个直接消费者的最终结果及后续正式main候选分别核对；本轮30个未跑尾部不计通过，失败run不盲目重试，正式发布资格仍须新候选同run成功验证与原构建产物。
+- 共享提交310cf3c四文件完整40/40；6925bee修正历史入口取消后，prompt10/10、read-timeout7/7通过，refresh10/11在作答前的clock.pauseAt报Cannot fast-forward to the past，archives因停止策略未跑。原install后使用另一进程的当前Date作为pauseAt目标，目标可能早于已走时的浏览器clock；这不是业务原答断言失败，也没有证据归因为生产回归。仅将这三个直接消费者的同类时钟初始化先固定Date、在同一时刻pause、再恢复可递进Date，保留所有原runFor/防抖期限，不加前跳余量、睡眠或重试。真实Chromium小探针要求850ms时900ms定时器仍未触发、Date精确前进850ms、补50ms后只触发一次；后续完整文件结果单独记录。
+
 
 ## 2026-10-26：正式验证在浏览器系统包下载阶段超时
 
