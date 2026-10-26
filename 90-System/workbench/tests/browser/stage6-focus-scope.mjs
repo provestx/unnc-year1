@@ -988,7 +988,7 @@ test(
       exact: true,
     });
     await review
-      .getByRole("button", { name: "查看待核对资料", exact: true })
+      .getByRole("button", { name: /^(查看|刷新)待核对资料$/ })
       .click();
     await review
       .locator("li")

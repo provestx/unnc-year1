@@ -533,7 +533,7 @@ async function editableDraft(page) {
   await page.getByText("待归档与较早上传的资料", { exact: true }).click();
   await page
     .getByRole("region", { name: "待核对资料", exact: true })
-    .getByRole("button", { name: "查看待核对资料", exact: true })
+    .getByRole("button", { name: /^(查看|刷新)待核对资料$/, exact: true })
     .click();
   await openReview(page);
   const textarea = page

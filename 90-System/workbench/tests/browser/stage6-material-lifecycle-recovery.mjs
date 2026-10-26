@@ -563,6 +563,18 @@ async function reconcileRead(view, materialVersionId) {
   const minePath = "/api/local/v2/materials/mine";
   const previewPath =
     "/api/local/v2/materials/preview?materialVersionId=" + materialVersionId;
+  const namePath =
+    "/api/local/v2/materials/name?materialVersionId=" + materialVersionId;
+  console.log(
+    "STAGE6_RECONCILE_GETS " +
+      JSON.stringify({
+        materialVersionId,
+        paths: reads.map((request) => ({
+          method: request.method,
+          path: request.path,
+        })),
+      }),
+  );
   for (const request of reads) {
     assert.equal(request.name, "primary");
     assert.equal(
@@ -572,13 +584,21 @@ async function reconcileRead(view, materialVersionId) {
     );
     assert.equal(request.body, null);
     assert.ok(
-      [lifecyclePath(materialVersionId), minePath, previewPath].includes(
+      [
+        lifecyclePath(materialVersionId),
+        minePath,
+        previewPath,
+        namePath,
+      ].includes(request.path),
+      "only exact owned lifecycle/library/preview/name GETs are permitted: " +
         request.path,
-      ),
-      "only the exact owned lifecycle and its parent library/preview reads are permitted",
     );
   }
   assert.equal(reads.filter((request) => request.path === minePath).length, 1);
+  assert.ok(
+    reads.filter((request) => request.path === namePath).length <= 1,
+    "a newly reconciled trash row reads its own display name at most once",
+  );
   assert.ok(
     reads.filter((request) => request.path === previewPath).length <= 1,
   );
@@ -772,7 +792,14 @@ test(
     assert.equal(rejected.materialVersionId, material.materialVersionId);
     assert.equal(rejected.expectedRevision, old.revision);
     assert.equal(await targetButton.isDisabled(), true);
-    assert.equal(await restore(view.page).nth(1).isEnabled(), true);
+    assert.equal(
+      await restore(view.page).nth(1).isDisabled(),
+      true,
+      "the current batch guard pauses all restores until the owned conflict is read back",
+    );
+    const unrelatedBefore = (
+      await api(second.page, lifecyclePath(unrelated.materialVersionId))
+    ).value.lifecycle;
     const beforeRows = await panel(view.page).locator("li").allTextContents();
     const latest = await reconcileRead(view, material.materialVersionId);
     assert.equal(latest.revision, epoch.material.revision);
@@ -783,6 +810,12 @@ test(
       beforeRows[1],
     );
     assert.equal(await restore(view.page).nth(1).isEnabled(), true);
+    assert.deepEqual(
+      (await api(second.page, lifecyclePath(unrelated.materialVersionId))).value
+        .lifecycle,
+      unrelatedBefore,
+      "reconciling the rejected material must not mutate the unrelated trash row",
+    );
     const fresh = await clickMutation(
       view,
       "restore",

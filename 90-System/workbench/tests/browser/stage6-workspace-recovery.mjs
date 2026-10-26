@@ -277,7 +277,12 @@ after(async () => {
   if (bridge) assert.deepEqual(bridge.failures, []);
 });
 
-async function subject(t, width = 1280, readStatus = {}) {
+async function subject(
+  t,
+  width = 1280,
+  readStatus = {},
+  olderMaterialList = false,
+) {
   const context = await browser.newContext({
     viewport: { width, height: width < 800 ? 844 : 900 },
   });
@@ -375,6 +380,30 @@ async function subject(t, width = 1280, readStatus = {}) {
           cookie: "workbench-local=" + token,
         },
       });
+      if (
+        url.pathname === "/api/local/v2/materials/mine" &&
+        olderMaterialList
+      ) {
+        assert.equal(response.status(), 200);
+        const value = await response.json();
+        // Supported older read models omit only the optional display originalId.
+        // Keep genuine owned metadata and response identity/format headers.
+        const headers = { ...response.headers() };
+        delete headers["content-length"];
+        delete headers["content-encoding"];
+        return deliver(route, {
+          status: response.status(),
+          headers,
+          json: {
+            ...value,
+            materials: value.materials.map((item) => {
+              const older = { ...item };
+              delete older.originalId;
+              return older;
+            }),
+          },
+        });
+      }
       if (url.pathname !== "/api/local/v2/me")
         return deliver(route, { response });
       control.meCount++;
@@ -567,7 +596,7 @@ async function editableDraft(page) {
   await page.getByText("待归档与较早上传的资料", { exact: true }).click();
   await page
     .getByRole("region", { name: "待核对资料", exact: true })
-    .getByRole("button", { name: "查看待核对资料", exact: true })
+    .getByRole("button", { name: /^(查看|刷新)待核对资料$/, exact: true })
     .click();
   await openReview(page);
   const textarea = page
@@ -757,7 +786,7 @@ test(
   },
 );
 test(
-  "original descriptor keyboard retry preserves selected upload and stays within mobile viewport",
+  "older read-model original fallback keyboard retry preserves selected upload and stays within mobile viewport",
   { timeout: 120000 },
   async (t) => {
     const filename = "SYNTHETIC_PREVIEW_RETRY.pdf";
@@ -773,36 +802,47 @@ test(
     assert.equal(confirmed.status, 200);
     const receipt = await confirmed.json();
     await bridge.fixture.flush();
-    const { page, control } = await subject(t, 320, { [previewPath]: 503 });
-    await page.getByRole("button", { name: filename, exact: true }).click();
-    await page
-      .getByRole("alert")
-      .filter({ hasText: "本人原件引用读取未完成" })
-      .waitFor();
+    const { page, control } = await subject(
+      t,
+      320,
+      { [previewPath]: 503 },
+      true,
+    );
     await rememberFile(page, "SYNTHETIC_PREVIEW_PENDING_UPLOAD.pdf");
+    const mutations = control.mutations.length;
+    await page.getByRole("button", { name: filename, exact: true }).click();
+    const card = page.getByRole("dialog", { name: filename, exact: true });
+    await card.getByRole("button", { name: "打开资料", exact: true }).click();
+    await card
+      .getByRole("alert")
+      .filter({ hasText: "原件暂时无法打开，请稍后重试。" })
+      .waitFor();
     const before = await readState(page, control),
       requests = count(control, previewPath);
     delete control.readStatus[previewPath];
     const held = holdRead(control, previewPath);
-    const retry = page.getByRole("button", {
-      name: "重新读取原件引用",
+    const retry = card.getByRole("button", {
+      name: "打开资料",
       exact: true,
     });
     await retry.focus();
+    const opened = page.waitForEvent("popup");
     await page.keyboard.press("Enter");
     await held.arrived;
     assert.equal(count(control, previewPath), requests + 1);
-    assert.equal(
-      await page
-        .getByRole("button", { name: "正在重新读取原件引用…", exact: true })
-        .isDisabled(),
-      true,
-    );
+    assert.equal(await retry.isDisabled(), true);
+    await card.getByText("正在打开原件…", { exact: true }).waitFor();
+    const original = await opened;
     held.release();
-    await page
-      .getByRole("alert")
-      .filter({ hasText: "本人原件引用读取未完成" })
-      .waitFor({ state: "detached" });
+    await card.getByRole("alert").waitFor({ state: "detached" });
+    await original.waitForURL(
+      (url) => url.pathname === "/api/local/v2/materials/original",
+    );
+    assert.equal(
+      new URL(original.url()).searchParams.get("originalId"),
+      uploaded.receipt.originalId,
+    );
+    assert.equal(control.mutations.length, mutations);
     const after = await readState(page, control);
     await capture(page, "original-keyboard-recovered-file");
     checks.push({
@@ -914,7 +954,7 @@ test(
     assert.equal(clear.proof.retryCount, 0);
     assert.equal(clear.proof.hidden, true);
     assert.equal(clear.proof.gated, true);
-    assert.equal(clear.proof.url, worker.url + "/courses");
+    assert.equal(clear.proof.url, worker.url + "/courses?course=" + COURSE_ID);
     held.release();
     control.loginHold.release.resolve();
     await page.waitForURL(worker.url + "/auth/login");
