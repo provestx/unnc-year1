@@ -1332,12 +1332,15 @@ function createBackupCoordinator(
           return failure("INVALID_PORT");
         busy = true;
         let revoke = () => {};
+        let diagnosticPhase = "epoch";
         try {
           const closedEpoch = await epoch();
           const guards = gates(closedEpoch);
           const { check, gate } = guards;
           revoke = guards.revoke;
+          diagnosticPhase = "source-capture";
           const graph = await capture(source, gate);
+          diagnosticPhase = "target-empty-check";
           const empty = await capture(target, gate);
           if (
             (decode(empty.database.schemaBytes) instanceof Array &&
@@ -1348,10 +1351,12 @@ function createBackupCoordinator(
             empty.clean.objects.length
           )
             return failure("TARGET_NOT_EMPTY");
+          diagnosticPhase = "graph-digest";
           const digest = await graphDigest(graph);
           let restoreGraph = graph;
           let protectedArtifact: ProductionBackupSummary["protectedArtifact"];
           if (artifact) {
+            diagnosticPhase = "artifact-persist-reopen";
             const opened = await persistAndReopen(
               graph,
               closedEpoch,
@@ -1376,6 +1381,7 @@ function createBackupCoordinator(
             );
             await gate.run(() => input.onPrepared!(structuredClone(expected)));
           }
+          diagnosticPhase = "target-database-restore";
           // Adapters receive private copies. They cannot replace captured bytes.
           await gate.run(() =>
             target.database.restore(
@@ -1383,6 +1389,7 @@ function createBackupCoordinator(
               gate,
             ),
           );
+          diagnosticPhase = "target-object-restore";
           for (const store of ["originals", "clean"] as const) {
             const port = target[store];
             if (port.state === "present")
@@ -1395,12 +1402,14 @@ function createBackupCoordinator(
                   ),
                 );
           }
+          diagnosticPhase = "target-jobs-restore";
           await gate.run(() =>
             target.jobs.restore(
               jobsImage(structuredClone(restoreGraph.jobs)),
               gate,
             ),
           );
+          diagnosticPhase = "independent-source-target-readback";
           await current(closedEpoch, digest);
           const summary = await summarize(
             graph,
@@ -1409,14 +1418,35 @@ function createBackupCoordinator(
             digest,
             protectedArtifact,
           );
+          diagnosticPhase = "protected-artifact-verification";
           if (artifact)
             await verifyPersisted({ owner, epoch: closedEpoch, summary });
+          diagnosticPhase = "final-epoch-check";
           await check();
           const proof = Object.freeze({}) as ProductionBackupProof;
           proofs.set(proof, { owner, epoch: closedEpoch, summary });
           return proof;
         } catch (error) {
           if (error instanceof ProductionBackupError) throw error;
+          // This temporary branch runs synthetic fixtures only. Keep rejection.
+          const problem = error as Error & {
+            code?: string;
+            operator?: string;
+            cause?: Error & { code?: string; cause?: { code?: string } };
+          };
+          console.error(
+            "SYNTHETIC_BACKUP_PORT_CAUSE",
+            JSON.stringify({
+              phase: diagnosticPhase,
+              name: problem?.name,
+              code: problem?.code,
+              causeCode: problem?.cause?.code,
+              nestedCauseCode: problem?.cause?.cause?.code,
+              operator: problem?.operator,
+              message: problem?.message?.split("\n")[0]?.slice(0, 240),
+              frames: problem?.stack?.split("\n").slice(1, 7),
+            }),
+          );
           return failure("PORT_FAILURE");
         } finally {
           revoke();

@@ -1,0 +1,45 @@
+name: Synthetic backup port diagnostic
+on:
+  push:
+    branches: [diagnose/backup-port-20261026]
+permissions:
+  contents: read
+concurrency:
+  group: synthetic-backup-port-diagnostic
+  cancel-in-progress: true
+jobs:
+  synthetic_backup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: 90-System/workbench
+        shell: bash
+    env:
+      CLOUDFLARE_CF_FETCH_ENABLED: "false"
+      WRANGLER_SEND_METRICS: "false"
+      WRANGLER_WRITE_LOGS: "false"
+      SHARP_IGNORE_GLOBAL_LIBVIPS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: 90-System/workbench/package-lock.json
+      - name: Install existing locked local test tools
+        run: npm ci --workspaces=false --include=dev --include=optional --no-audit --no-fund
+      - name: Test synthetic D1 R2 with unchanged assertions
+        run: |
+          mkdir -p outputs/backup-port
+          node --test --test-concurrency=2 tests/stage8-production-backup-adapters.mjs tests/stage8-production-backup.mjs 2>&1 | tee outputs/backup-port/result.log
+      - name: Save synthetic diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-backup-port-${{ github.run_id }}
+          path: 90-System/workbench/outputs/backup-port/
+          if-no-files-found: ignore
+          retention-days: 7
