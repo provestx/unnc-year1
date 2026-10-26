@@ -168,7 +168,15 @@ try {
     await page.locator(".file-row").first().waitFor();
     assert.equal(new URL(page.url()).searchParams.get("fpage"), "2");
     assert.ok(!/[?&](mode|tcourse|tpage|tshow)=/.test(page.url()));
-    await navigateWorkbench(page, "练习记录");
+    // Choose global practice history, not the current course's same-named action.
+    await page
+      .locator('[aria-label="主要导航"]')
+      .getByRole("link", { name: "回忆练习", exact: true })
+      .click();
+    await page
+      .locator(".page-heading")
+      .getByRole("button", { name: "练习记录", exact: true })
+      .click();
     await page.getByRole("button", { name: "回收站", exact: true }).click();
     await page.waitForFunction(() => location.search === "?trash=true");
     assert.equal(new URL(page.url()).pathname, "/history");

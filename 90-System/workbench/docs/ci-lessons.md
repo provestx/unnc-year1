@@ -1,5 +1,14 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+
+## 2026-10-26：集成候选浏览器尾部有界诊断与现行导航合同
+
+- 候选/实际源码 `3f26e09ca347a00f7e36185f577f6fb2b987558a`，重新构建同源码后，用锁定 Chromium156、顺序并发1和每文件180秒预算，仅诊断此前未执行的39个浏览器文件；39均执行，19通过/20失败，其中material-lifecycle达到预算。失败后继续仅为查清未跑尾部，不能记作CI通过。对应正式CI为[40364049936](https://github.com/provestx/unnc-year1/actions/runs/40364049936)，终态单独核对。
+- 本批仅修三个已核对现行行为的测试合同，产品代码不变：native-course-navigation合成带scope的GET回复补当前principal的owner/grant，删除安全metadata绑定实际materialVersionId，去掉strict个人资料DTO中旧共享字段，保持unknown impact拒绝、精确删除/恢复和原件保留；资料卡实际仅额外读取一次生命周期安全信息，精确断言不重新读取列表、原件或写入，7个现有动作逐项核对。弹窗断言移到先处理弹窗之后，防止断言抛出留下未关闭对话框并遮住原始错误。
+- navigation明确选择主要导航的全局练习历史，避免误点课程内同名动作；practice-delete同步现有返回按钮、定位明确回忆练习子链接和完整保留警告。原草稿/原答、筛选分页、Back/Forward、相同操作重试、迟到回调、撤销和恢复断言保留；不skip、不force、不改产品路由或保护逻辑。
+- 本地同3f产品构建最终完整结果：native-course-navigation 4/4（23.7秒、0skip/cancel）；navigation 12/12（pageErrors0）；practice-delete 9/9（pageErrors0/syncRequests0）。较早并行本地运行曾在关闭浏览器时失败；navigation一轮还出现background route.fetch非JSON异常遮住原异常，临时逐阶段探针与随后未带探针的实际文件均12/12，不能把一次未复现异常认定为产品、端口或资源根因。诊断副本不提交。
+- 其余17个失败文件尚未修复/通过；已看到旧手动保存面板、旧导航目标、scope/DTO与草稿编辑等待等不同合同，未逐项确定原因，不把源码未改当作已证实基线失败。保留失败与180秒终止，不扩大产品功能来迁就历史断言，合并和生产发布仍等待必要现行检查通过。
+
 ## 2026-10-26：集成全量Node通过，账号测试等待旧今日页banner
 
 - 集成候选/实际checkout b784546的CI40356229465：安装、类型、lint、构建成功；244个Node文件3416/3416、0skip/cancel。浏览器前7文件成功，第8个multiuser-accounts等待“当前账号：”20秒超时，后39个未运行，未合并/发布。
