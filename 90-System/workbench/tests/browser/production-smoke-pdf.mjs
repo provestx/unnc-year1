@@ -10,6 +10,7 @@ import { testWorker } from "./fixture.mjs";
 import { hashPassword } from "../../cloud/account-crypto.mjs";
 import { stage2SchemaPlan } from "../../scripts/stage2-schema-plan.mjs";
 import { stage3SchemaPlan } from "../../scripts/stage3-schema-plan.mjs";
+import { personalMaterialsSchemaPlan } from "../../scripts/personal-materials-schema-plan.mjs";
 import {
   prepareSmokeSource,
   smokeSourcePdf,
@@ -66,6 +67,9 @@ test(
           "0012-ai-daily-usage.sql",
         ])
           sql += "\n" + stage3SchemaPlan(name).sql;
+        // The release applies0013 before selecting this Worker. Mirror that
+        // schema only in this disposable local D1; never migrate a remote DB.
+        sql += "\n" + personalMaterialsSchemaPlan().sql;
         for (const [id, username] of [
           [smoke, "release_smoke"],
           [bob, "native_bob"],
