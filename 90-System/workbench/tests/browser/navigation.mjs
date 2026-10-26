@@ -39,7 +39,7 @@ async function login(role, width = 1280) {
     page = await ctx.newPage();
   page.on("pageerror", (e) => errors.push(e.message));
   page.setDefaultTimeout(12000);
-  await page.goto(worker.url);
+  await page.goto(worker.url + "/auth/login");
   await page.getByLabel("用户名").fill(role);
   await page.getByLabel("密码").fill("synthetic-" + role + "-only");
   await page.getByRole("button", { name: "进入工作台" }).click();

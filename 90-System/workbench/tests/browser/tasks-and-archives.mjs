@@ -28,7 +28,7 @@ async function context(role, width = 1280, target = worker) {
     page = await ctx.newPage();
   page.on("pageerror", (e) => errors.push(e.message));
   page.setDefaultTimeout(10000);
-  const login = await page.goto(target.url);
+  const login = await page.goto(target.url + "/auth/login");
   assert.equal(login.headers()["x-workbench-version"], readCurrentVersion());
   await page.getByLabel("用户名").fill(role);
   await page.getByLabel("密码").fill("synthetic-" + role + "-only");

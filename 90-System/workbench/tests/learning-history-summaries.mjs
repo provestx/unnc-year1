@@ -21,7 +21,7 @@ function withMetadata(f, resolve) {
         resolve ??
         (async (principal, versionId) => ({
           title: "Persisted lecture title",
-          eligibility: await f.dependencies.materials.eligibility(
+          availability: await f.dependencies.materials.availability(
             principal,
             versionId,
           ),
@@ -63,7 +63,7 @@ test("history summaries use one session list and one distinct-version metadata r
     assert.equal(principal.accountId, aliceId);
     return {
       title: "Persisted lecture title",
-      eligibility: await f.dependencies.materials.eligibility(
+      availability: await f.dependencies.materials.availability(
         principal,
         versionId,
       ),
@@ -119,7 +119,7 @@ test("old history callers pay no metadata cost; missing title is explicit; sourc
   const service = withMetadata(f, async (principal, versionId) => {
     reads++;
     return {
-      eligibility: await f.dependencies.materials.eligibility(
+      availability: await f.dependencies.materials.availability(
         principal,
         versionId,
       ),
@@ -174,9 +174,9 @@ test("history metadata fan-out is capped at six, deduplicated, and identity is c
   for (const id of versions) {
     const source = await code.resolveLearningSource(
       {
-        eligibility: async () => ({
+        availability: async () => ({
           materialVersionId: id,
-          eligible: true,
+          available: true,
           initialQuestions: "ready",
         }),
         initialQuestions: async () => ({
@@ -223,9 +223,9 @@ test("history metadata fan-out is capped at six, deduplicated, and identity is c
         active--;
         return {
           title: "Verified saved title",
-          eligibility: {
+          availability: {
             materialVersionId: id,
-            eligible: true,
+            available: true,
             initialQuestions: "ready",
           },
           initialQuestions: { ...initialSet, materialVersionId: id },

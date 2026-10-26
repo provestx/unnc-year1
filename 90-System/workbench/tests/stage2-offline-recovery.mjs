@@ -532,7 +532,17 @@ for (const runtime of ["SQLite", "D1"]) {
         hash;
       const repo = new IntakeRepository(f.DB);
       const record = await repo.load(status.intakeId);
-      const id = await repo.stageCleanArtifact(record, ref);
+      // Existing clean objects remain subject to cleanup fences even though
+      // personal confirmation no longer creates new clean artifacts.
+      const id = crypto.randomUUID();
+      await f.run(
+        "INSERT INTO material_intake_artifacts(artifact_id,intake_id,owner_id,private_ref,retention_until,state,formal_ref) VALUES(?,?,?,?,?,'pending',NULL)",
+        id,
+        record.status.intakeId,
+        record.ownerId,
+        ref,
+        record.status.retentionUntil,
+      );
       await f.storage.put(ref, bytes);
       await f.run(
         "UPDATE material_intake_artifacts SET retention_until='2000-01-01T00:00:00Z' WHERE artifact_id=?",

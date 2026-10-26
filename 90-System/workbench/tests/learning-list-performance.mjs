@@ -285,14 +285,19 @@ for (const runtime of ["SQLite", "D1"]) {
       for (const item of items)
         assert.deepEqual(Object.keys(item).sort(), [
           "committedAt",
-          "contributor",
           "courseId",
+          "displayName",
           "filename",
           "materialVersionId",
+          "nameRevision",
           "originalId",
           "uploadedAt",
         ]);
       assert.ok(items.every((item) => item.courseId === COURSE.courseId));
+      for (const item of items) {
+        assert.equal(item.displayName, item.filename);
+        assert.equal(item.nameRevision, null);
+      }
       const serialized = JSON.stringify(items);
       assert.ok(!serialized.includes("SYNTHETIC_SOURCE_ONLY"));
       assert.ok(!serialized.includes(questionPrompts[0]));

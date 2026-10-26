@@ -140,9 +140,23 @@ for (const runtime of ["SQLite", "D1"])
       await secondResponse.clone().text(),
     );
     const second = await secondResponse.json();
-    // This is a schema identity constraint, not reuse of another upload's bytes
-    // or generated questions. Removing it is a separate DB migration decision.
-    assert.equal(second.materialVersionId, first.materialVersionId);
+    // 0013 keeps a personal version per upload even when source bytes match.
+    // Historical metadata stays on the first version and is never inherited.
+    assert.notEqual(second.materialVersionId, first.materialVersionId);
+    const secondVersion = JSON.parse(
+      (
+        await f.DB.prepare(
+          "SELECT payload FROM material_versions WHERE version_id=?",
+        )
+          .bind(second.materialVersionId)
+          .first()
+      ).payload,
+    );
+    assert.equal(secondVersion.initial, null);
+    assert.equal(
+      secondVersion.version.serverSha256,
+      JSON.parse(priorVersion).version.serverSha256,
+    );
     assert.notEqual(second.uploadReceiptId, first.uploadReceiptId);
     assert.notEqual(
       secondReady.receipt.originalId,
@@ -151,7 +165,7 @@ for (const runtime of ["SQLite", "D1"])
     assert.equal(
       (await f.DB.prepare("SELECT COUNT(*) n FROM material_versions").first())
         .n,
-      1,
+      2,
     );
     assert.equal(
       (
