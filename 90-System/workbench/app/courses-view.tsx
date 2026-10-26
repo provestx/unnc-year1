@@ -174,6 +174,7 @@ export function CoursesView({
   const catalogOnly = (id: string) =>
     !snapshot.courses.some((course) => course.id === id);
   const courseProtection = useRef<Array<{ id: string; content: string }>>([]);
+  const [courseDraftActive, setCourseDraftActive] = useState(false);
   const [courseProtectionId] = useState(() => crypto.randomUUID());
   const taskProtection = useRef<{
       value: boolean;
@@ -192,6 +193,7 @@ export function CoursesView({
   );
   const registerCourseDraft = useCallback(
     (content: string) => {
+      setCourseDraftActive(Boolean(content));
       courseProtection.current = content
         ? [{ id: courseProtectionId, content }]
         : [];
@@ -374,7 +376,7 @@ export function CoursesView({
       {canUseIntake(principal ?? null, "own:uploads:write") && (
         <details
           className="course-create-disclosure"
-          open={!data.courses.length || undefined}
+          open={!data.courses.length || courseDraftActive || undefined}
         >
           <summary>
             <Plus size={17} aria-hidden="true" />
