@@ -1,5 +1,12 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-10-26：发布验证入口的 runner context 放在 job env 导致零 job 拒绝
+
+- 候选 `429be534db05c13f66f0d33b6c71ca45185a8793` 推送后，[publish run40308870964](https://github.com/provestx/unnc-year1/actions/runs/40308870964) 与 [diagnostic run40308869650](https://github.com/provestx/unnc-year1/actions/runs/40308869650) 均因 workflow 文件问题在 job 创建前失败；没有实际 checkout、测试通过或生产动作。普通 PR format/feature checks 是另外两个运行，不混为发布成功。
+- 已确认根因：共享验证的 `STUDY_ROOT` 在 `jobs.<id>.env` 引用 `runner.temp`，该位置不允许 runner context；本地 actionlint 及 GitHub context availability 文档均确认。将它移到执行验证的 step env，继续使用同一独立临时目录，没有改变资格、覆盖或维护策略。
+- 最小验证：完整 workflow 语法校验、共享入口 wiring 测试增加 job env 禁用 runner/step env 解析断言，错误 SHA、当前 attempt、产物与 provenance 拒绝测试维持。旧失败 run 不 rerun、不计通过，新候选 CI 单独读回。
+
+
 ## 2026-10-22：PR162 正式 main 验证的 PDF 夹具仍等待旧后台处理
 
 - Run [39732748507](https://github.com/provestx/unnc-year1/actions/runs/39732748507)，job `119671312058`；候选及实际 checkout 均为 `9f4ea97dc1b2ba0af19dde674f527d7cf255ceb6`。发布文档预检、运行时预检215/215、定向Node192/192、类型、lint、格式及构建通过。`production-smoke-pdf.mjs` 的唯一用例失败，`frontend-focus-usability.mjs` 未启动；未生成可发布产物，未触发部署，不计为验证通过。

@@ -41,6 +41,12 @@ test("both validation entries execute one implementation and publish consumes qu
     w.jobs.validate_build,
     diagnostic.jobs.targeted_validation,
   ]) {
+    assert.doesNotMatch(JSON.stringify(job.env), /runner\./);
+    assert.match(
+      job.steps.find((s) => s.name === "Validate and seal original build").env
+        .STUDY_ROOT,
+      /runner\.temp/,
+    );
     assert.ok(
       job.steps.some(
         (s) => s.run === "node scripts/release-validation.mjs check-source",

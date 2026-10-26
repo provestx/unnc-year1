@@ -31,7 +31,6 @@ jobs:
       REGRESSION_EVIDENCE_DIR: outputs/targeted
       EXPECTED_SOURCE_SHA: ${{ inputs.expected_sha }}
       RELEASE_VALIDATION_SCOPE: targeted-main
-      STUDY_ROOT: ${{ runner.temp }}/unnc-release-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -45,6 +44,8 @@ jobs:
       - name: Reject wrong checkout before installation
         run: node scripts/release-validation.mjs check-source
       - name: Validate and seal original build
+        env:
+          STUDY_ROOT: ${{ runner.temp }}/unnc-release-${{ github.run_id }}-${{ github.run_attempt }}
         run: node scripts/release-validation.mjs validate
       - name: Save successful original build for this run and attempt
         uses: actions/upload-artifact@v4
