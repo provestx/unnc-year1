@@ -1,4 +1,8 @@
 import { materialNameMutationSchema } from "../lib/materials/names";
+import {
+  PERSONAL_MATERIAL_FORMAT_HEADER,
+  PERSONAL_MATERIAL_FORMAT,
+} from "../lib/materials/wire-format";
 import type { MaterialNamePort } from "../lib/materials/names";
 import { timeLearning, withLearningTiming } from "./learning/timing";
 import {
@@ -636,10 +640,14 @@ async function dispatch(
         principal,
         parsed(confirmationSchema, await readJson(request)),
       );
+      const projected = adapters.projectConfirmation
+        ? await adapters.projectConfirmation(receipt)
+        : receipt;
       return json(
-        adapters.projectConfirmation
-          ? await adapters.projectConfirmation(receipt)
-          : receipt,
+        request.headers.get(PERSONAL_MATERIAL_FORMAT_HEADER) ===
+          PERSONAL_MATERIAL_FORMAT
+          ? projected
+          : { ...projected, contributor: null },
       );
     }
     const input = parsed(intakeOperationSchema, await readJson(request));
@@ -722,16 +730,26 @@ async function dispatch(
       const library = await requireAdapter(adapters.materialLibrary)(principal);
       const valid = ownedMaterialSchema.array().max(1000).safeParse(library);
       if (!valid.success) throw new Stage2BoundaryError("UNAVAILABLE");
-      // Older cached clients use a strict item schema. Only upgraded clients
-      // opt into the extra display metadata; identity/availability is unchanged.
+      // Cached clients already send Details/Course but require the retired
+      // nullable field and reject naming fields. Only the new header opts in.
+      const personalFormat =
+        request.headers.get(PERSONAL_MATERIAL_FORMAT_HEADER) ===
+        PERSONAL_MATERIAL_FORMAT;
+      const represented = personalFormat
+        ? valid.data
+        : valid.data.map(({ displayName, nameRevision, ...material }) => {
+            void displayName;
+            void nameRevision;
+            return { ...material, contributor: null };
+          });
       const courseMetadata =
         request.headers.get("X-Workbench-Material-Course") === "1";
       return json({
         contractVersion: CONTRACT_VERSION,
         materials:
           request.headers.get("X-Workbench-Material-Details") === "1"
-            ? valid.data
-            : valid.data
+            ? represented
+            : represented
                 .slice(0, 50)
                 .map(
                   ({

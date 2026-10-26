@@ -67,6 +67,7 @@ async function confirm(f, actor = ALICE, filename = "independent.pdf") {
   const response = await f.call(actor, "/intake/confirm", {
     method: "POST",
     input,
+    headers: { "X-Workbench-Material-Format": "personal-v1" },
   });
   assert.equal(response.status, 200, await response.clone().text());
   return { status, input, receipt: await response.json() };
@@ -111,15 +112,60 @@ for (const runtime of ["SQLite", "D1"]) {
     const replay = await f.call(ALICE, "/intake/confirm", {
       method: "POST",
       input: a.input,
+      headers: { "X-Workbench-Material-Format": "personal-v1" },
     });
     assert.deepEqual(await replay.json(), a.receipt);
+    // Existing cached clients already send both metadata headers. They must
+    // still receive the v1 strict DTO unless the new format is explicit.
+    const legacyReplay = await f.call(ALICE, "/intake/confirm", {
+      method: "POST",
+      input: a.input,
+    });
+    assert.deepEqual(await legacyReplay.json(), {
+      ...a.receipt,
+      contributor: null,
+    });
+    const renamed = await nameCall(
+      f,
+      ALICE,
+      nameInput(a.receipt.materialVersionId, "Private name"),
+    );
+    assert.equal(renamed.status, 200);
+    for (const format of [undefined, "1", "personal-v2"]) {
+      const legacyList = await (
+        await f.call(ALICE, "/materials/mine", {
+          headers: {
+            "X-Workbench-Material-Details": "1",
+            "X-Workbench-Material-Course": "1",
+            ...(format ? { "X-Workbench-Material-Format": format } : {}),
+          },
+        })
+      ).json();
+      assert.equal(legacyList.materials.length, 2);
+      for (const material of legacyList.materials) {
+        assert.equal(material.contributor, null);
+        assert.equal("displayName" in material, false);
+        assert.equal("nameRevision" in material, false);
+        assert.ok(material.courseId);
+        assert.ok(material.originalId);
+      }
+    }
     const list = await (
       await f.call(ALICE, "/materials/mine", {
-        headers: { "X-Workbench-Material-Details": "1" },
+        headers: {
+          "X-Workbench-Material-Details": "1",
+          "X-Workbench-Material-Format": "personal-v1",
+        },
       })
     ).json();
     assert.equal(list.materials.length, 2);
     assert.ok(list.materials.every((x) => !("contributor" in x)));
+    assert.equal(
+      list.materials.find(
+        (x) => x.materialVersionId === a.receipt.materialVersionId,
+      ).displayName,
+      "Private name",
+    );
     assert.equal(
       (
         await f.call(
@@ -456,6 +502,7 @@ for (const runtime of ["SQLite", "D1"]) {
     const replay = await f.call(ALICE, "/intake/confirm", {
       method: "POST",
       input: a.input,
+      headers: { "X-Workbench-Material-Format": "personal-v1" },
     });
     assert.equal(replay.status, 200);
     assert.deepEqual(await replay.json(), a.receipt);

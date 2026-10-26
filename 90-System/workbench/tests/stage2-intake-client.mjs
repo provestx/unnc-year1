@@ -602,6 +602,10 @@ test("matching confirmation receipt is accepted only after operation/body hashin
   let sent;
   const controller = session(async (url, init) => {
     assert.equal(url, "/api/local/v2/intake/confirm");
+    assert.equal(
+      new Headers(init.headers).get("X-Workbench-Material-Format"),
+      "personal-v1",
+    );
     sent = JSON.parse(init.body);
     return json(await receipt(sent));
   });

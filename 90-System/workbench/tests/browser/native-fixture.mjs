@@ -279,14 +279,19 @@ export async function startNativeFixture({
       "Real private-original fixture must have a validated source question: " +
         JSON.stringify(status),
     );
-    const confirmed = await api(context, "/api/local/v2/intake/confirm", {
+    const confirmationInput = {
       operationId: crypto.randomUUID(),
       intakeId: status.intakeId,
       expectedRevision: status.revision,
       draftRevision: status.draft.revision,
       classification: status.draft.value.classification,
       tasks: [],
-    });
+    };
+    const confirmed = await api(
+      context,
+      "/api/local/v2/intake/confirm",
+      confirmationInput,
+    );
     assert.equal(confirmed.status(), 200, await confirmed.text());
     const receipt = await confirmed.json();
     const response = await api(
@@ -302,6 +307,7 @@ export async function startNativeFixture({
       initial,
       filename,
       receipt,
+      confirmationInput,
     };
   }
   async function openLearning(page, source, { start = true } = {}) {

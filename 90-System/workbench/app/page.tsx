@@ -1,6 +1,10 @@
 "use client";
 import { CourseWorkspaceSurface } from "../components/course-workspace-surface";
 import {
+  PERSONAL_MATERIAL_FORMAT_HEADER,
+  PERSONAL_MATERIAL_FORMAT,
+} from "@/lib/materials/wire-format";
+import {
   useCallback,
   useEffect,
   useId,
@@ -346,12 +350,21 @@ export default function Workbench() {
           ? confirmedReadScope.current
           : null;
       let scopedInit = init;
-      if (readScope) {
+      const personalMaterialList =
+        method === "GET" &&
+        url.origin === window.location.origin &&
+        url.pathname === "/api/local/v2/materials/mine";
+      if (readScope || personalMaterialList) {
         const headers = new Headers(
           init?.headers ??
             (input instanceof Request ? input.headers : undefined),
         );
-        headers.set(READ_SCOPE_REQUEST, "1");
+        if (readScope) headers.set(READ_SCOPE_REQUEST, "1");
+        if (personalMaterialList)
+          headers.set(
+            PERSONAL_MATERIAL_FORMAT_HEADER,
+            PERSONAL_MATERIAL_FORMAT,
+          );
         scopedInit = { ...init, headers };
       }
       fence();

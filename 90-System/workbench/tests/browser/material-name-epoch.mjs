@@ -32,6 +32,7 @@ import {Stage2Workspace} from '${app}/app/stage2-workspace.tsx';
 import {ViewReadCacheProvider} from '${app}/hooks/use-retained-state.tsx';
 import {invalidatePrivateReads,revalidateResultQueries,activateDeviceReadScope,deviceReadEpoch} from '${app}/lib/device-result-cache.ts';
 import {READ_SCOPE_REQUEST,PrivateReadScopeError,scopedPrivateReadResponse} from '${app}/lib/private-read-scope.ts';
+import {PERSONAL_MATERIAL_FORMAT_HEADER,PERSONAL_MATERIAL_FORMAT} from '${app}/lib/materials/wire-format.ts';
 const owner='${owner}', previousFetch=window.fetch;
 const confirmedAccountSession={current:{account:{id:owner}}};
 const confirmedReadScope={current:{ownerId:owner,grantRevision:'one'}};
