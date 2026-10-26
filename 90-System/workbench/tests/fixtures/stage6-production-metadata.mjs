@@ -29,6 +29,7 @@ export async function productionMetadataFixture(
   if (profile !== undefined && (!fixedProfile || prepared))
     throw Error("Unknown or conflicting synthetic metadata profile");
   const phase = fixedProfile?.phase ?? (prepared ? "prepared" : "legacy");
+  const hasProposals = phase !== "legacy";
   const mf = new Miniflare({
     modules: true,
     script:

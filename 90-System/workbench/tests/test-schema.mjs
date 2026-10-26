@@ -98,7 +98,7 @@ test("before-0013 is frozen and upgrades to the same current catalog without los
       },
     });
     db.prepare(
-      "INSERT INTO course_catalog VALUES('synthetic-course','{}')",
+      `INSERT INTO course_catalog VALUES('synthetic-course','{"courseId":"synthetic-course","academicYear":"2026-2027"}')`,
     ).run();
     db.prepare(
       "INSERT INTO material_versions VALUES('synthetic-version','synthetic-series','synthetic-course',?,'v1',?)",
