@@ -38,10 +38,17 @@ export function ContinueLearning({
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
+    let current = true;
+    const timeout = setTimeout(() => {
+      if (!current) return;
+      controller.abort();
+      setState("failed");
+    }, 30000);
     void (async () => {
       setState("loading");
       setResult(null);
       if (!canUsePrivateLearning(principal) || principal.kind !== "account") {
+        clearTimeout(timeout);
         setState("failed");
         return;
       }
@@ -92,10 +99,16 @@ export function ContinueLearning({
         });
         setState("ready");
       } catch {
-        if (!controller.signal.aborted) setState("failed");
+        if (current && !controller.signal.aborted) setState("failed");
+      } finally {
+        clearTimeout(timeout);
       }
     })();
-    return () => controller.abort();
+    return () => {
+      current = false;
+      clearTimeout(timeout);
+      controller.abort();
+    };
   }, [principal, csrfToken, retry, chosen]);
   const continuation = result && learningContinuation(result.session);
   const effectiveChosen = choices.some((entry) => entry.sessionId === chosen)
@@ -237,9 +250,9 @@ export function ContinueLearning({
           )}
         </details>
       )}
-      {state !== "loading" && principal.kind === "account" && (
+      {principal.kind === "account" && (
         <FirstUseGuide
-          key={principal.accountId}
+          key={`${principal.accountId}:${state === "empty" ? "empty" : "available"}`}
           accountId={principal.accountId}
           autoOpen={state === "empty"}
           onCourses={onCourses}
