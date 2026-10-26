@@ -180,7 +180,21 @@ async function open(t, role, display = {}) {
       headers: request.headers(),
     });
     const json = (value, headers = {}) =>
-      route.fulfill({ json: value, headers });
+      route.fulfill({
+        json: value,
+        headers: {
+          ...(request.method() === "GET" &&
+          request.headers()["x-workbench-read-scope"] === "1"
+            ? {
+                "X-Workbench-Read-Owner": principal.accountId,
+                "X-Workbench-Read-Grant": encodeURIComponent(
+                  principal.grantRevision,
+                ),
+              }
+            : {}),
+          ...headers,
+        },
+      });
     if (url.pathname === "/auth/me")
       return json({
         account: { id: account, username: "provest", role: "user" },
@@ -521,7 +535,11 @@ for (const width of [320, 390, 1280])
       "课程资料",
       "处理队列",
     ]);
-    assert.equal(await page.locator('[aria-current="page"]').count(), 1);
+    const selectedNavigation = page.locator(
+      '[aria-label="主要导航"] [aria-current="page"]',
+    );
+    assert.equal(await selectedNavigation.count(), 1);
+    assert.equal(await selectedNavigation.innerText(), "掌握情况");
     await go("回忆练习");
     await page
       .getByRole("heading", { name: "回忆练习", exact: true })
@@ -952,12 +970,13 @@ for (const width of [320, 390, 768, 1024, 1440])
       boxes[0].y < (width >= 1024 ? 570 : 900),
       "first card in initial viewport",
     );
-    if (width === 1440) {
+    if (width >= 1024) {
       assert.ok(
         Math.abs(boxes[0].y - boxes[1].y) < 1,
-        "wide screens use two columns",
+        "sufficient content width uses two readable columns",
       );
       assert.ok(boxes[1].x > boxes[0].x);
+      assert.ok(boxes.every((box) => box.width >= 360));
     } else {
       assert.ok(
         boxes[1].y > boxes[0].y,
