@@ -126,7 +126,7 @@ async function source(f, actor, materialVersionId) {
       "/materials/initial-questions?materialVersionId=" + materialVersionId,
     ),
   );
-  assert.equal(set.provenance, "existing_verified");
+  assert.equal(set.provenance, "private_original");
   return {
     materialVersionId,
     setId: set.setId,
@@ -287,14 +287,15 @@ test("pre-runtime maintenance open permits real registration/login, personal mat
   assert.equal(auth.account.usernameDisplay, "Maint6Demo");
   const material = await prepared(f, cookie);
   const versionId = material.receipt.materialVersionId;
-  assert.equal(material.receipt.contributor.accountId, ownerId);
+  assert.equal(material.receipt.contributor, null);
+  assert.equal(material.original.accountId, ownerId);
   await replay(f, cookie, "/intake/confirm", material.input, material.receipt);
   const libraryResponse = await f.call(cookie, "/materials/mine");
   privateHeaders(libraryResponse);
   const library = await json(libraryResponse);
   assert.equal(library.materials.length, 1);
   assert.equal(library.materials[0].materialVersionId, versionId);
-  assert.equal(library.materials[0].contributor.accountId, ownerId);
+  assert.equal(library.materials[0].contributor, null);
   const preview = await json(
     await f.call(cookie, "/materials/preview?materialVersionId=" + versionId),
   );
@@ -363,20 +364,20 @@ test("pre-runtime maintenance open permits real registration/login, personal mat
   );
 });
 
-test("pre-runtime open preserves real-cookie same-version qualification, owner-scoped idempotency and private learning isolation", async (t) => {
+test("pre-runtime open preserves real-cookie private-source qualification, owner-scoped idempotency and private learning isolation", async (t) => {
   const f = await fixture(t);
   const alice = await login(f, "PROVESTX", f.passwords.alice);
   const bob = await login(f, "DESTINYRR", f.passwords.bob);
   const a = await prepared(f, alice);
   const versionId = a.receipt.materialVersionId;
   for (const route of [
-    "/materials/clean-page?materialVersionId=" + versionId + "&page=1",
     "/materials/initial-questions?materialVersionId=" + versionId,
   ])
     assert.equal((await f.call(bob, route)).status, 403);
   const b = await prepared(f, bob);
-  assert.equal(b.receipt.materialVersionId, versionId);
-  assert.equal(b.receipt.contributor.accountId, ALICE);
+  assert.notEqual(b.receipt.materialVersionId, versionId);
+  assert.equal(b.receipt.contributor, null);
+  assert.equal(b.original.accountId, BOB);
   assert.notEqual(b.original.originalId, a.original.originalId);
   assert.equal(
     (
@@ -387,20 +388,39 @@ test("pre-runtime open preserves real-cookie same-version qualification, owner-s
     ).status,
     404,
   );
+  for (const actor of [alice, bob])
+    assert.equal(
+      (
+        await f.call(
+          actor,
+          "/materials/clean-page?materialVersionId=" + versionId + "&page=1",
+        )
+      ).status,
+      404,
+    );
+  const ownOriginal = await f.call(
+    bob,
+    "/materials/original?originalId=" + b.original.originalId,
+  );
+  assert.equal(ownOriginal.status, 200);
+  privateHeaders(ownOriginal);
+  assert.ok((await ownOriginal.arrayBuffer()).byteLength > 0);
+  const selection = await source(f, alice, versionId);
+  const bobSelection = await source(f, bob, b.receipt.materialVersionId);
+  assert.notEqual(bobSelection.materialVersionId, selection.materialVersionId);
+  assert.notEqual(bobSelection.setId, selection.setId);
   assert.equal(
     (
-      await f.call(
-        bob,
-        "/materials/clean-page?materialVersionId=" + versionId + "&page=1",
-      )
+      await f.call(bob, "/learning/open", {
+        method: "POST",
+        input: mutation({ operationId: uuid(), source: selection }),
+      })
     ).status,
-    200,
+    403,
   );
-  const selection = await source(f, alice, versionId);
-  assert.deepEqual(await source(f, bob, versionId), selection);
   const operationId = uuid();
   const aliceOpened = await open(f, alice, selection, operationId);
-  const bobOpened = await open(f, bob, selection, operationId);
+  const bobOpened = await open(f, bob, bobSelection, operationId);
   assert.notEqual(aliceOpened.receipt.sessionId, bobOpened.receipt.sessionId);
   await replay(
     f,

@@ -1,5 +1,16 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-10-26：有限迁移旧测试合同并补全本地 SQL 只读适配器
+
+- PR185候选/checkout `c7f5280aaa4c47c5abd82e6c6892d18a892dad96` 的 [40314843077](https://github.com/provestx/unnc-year1/actions/runs/40314843077) 前8批通过，第9批346项344pass/2fail，阻塞在旧claimed-clean场景；PR186候选/checkout `7102c511cad2c3f57bcd8bea489d956494f52cd1` 的 [40314843406](https://github.com/provestx/unnc-year1/actions/runs/40314843406) 前9批通过，第10批380项365pass/15fail，涉及claimed-clean、旧共享来源与共享撤回场景，后续Node及浏览器未执行。格式均成功。旧5d9已复现这些合同差异，不归因为新发布身份守卫。
+- 此次只维护明确的当前合同：不再期待退役clean生成hook；验证原件不能被orphan claim抢走、真实取消竞态仍整批回滚；个人版本独立撤回/恢复、原件HTTP读权限、历史操作重放与contributor历史不披露仍覆盖。stage3用实际private pages/完成回执撤销覆盖原四种同批回滚，保留0持久化/0模型发送；stage6保留维护epoch/UNKNOWN/幂等；stage7保留45份8000字答案及丢回执重放。未改业务或权限边界。
+- strict D1零外发失败确认是Miniflare默认Request.cf元数据刷新触发TLS守卫：测试显式cf:false，严格输出拒绝/重试/缓存/加载继续执行，externalAttempts、externalCompleted和workerEgress均0。SQL comparison CLI实际错误是本地只读prepare漏bind接口（非推测环境缺依赖）；补参数绑定，固定恢复目标、私密文件、FK和全量保全校验不变，带引号表名/NULL/BLOB/重复行测试通过。
+- 本地各最终范围独立完成：材料offline/lifecycle两文件43/43，stage3 10/10、stage6维护5/5、stage7容量2/2、flow确认2/2、strict输出1/1、SQL CLI1/1。首次组合失败及修后结果分别保留，不把不同运行相加冒称全站通过。四项自身82及既有备份37有效证据不无变化重跑。
+- 对原本地单次protected PORT_FAILURE有界重现仍未复现：目标本地10次通过；仅临时诊断分支6f5b0f3的[40317710209](https://github.com/provestx/unnc-year1/actions/runs/40317710209)备份两文件37/37，artifact12646884179。诊断只观察cause/相位、仍拒绝PORT_FAILURE；不进入两PR。备份库/锁文件/目标测试对5d9相同，未发现本次可重复回归，但旧catch丢弃cause，不能据未复现认定端口资源根因。普通code实际备份走Time Travel与D1 export，不直接调用该protected coordinator；必要宽覆盖门禁仍保留。
+- workbench测试helper有限修复后真实完整运行17项通过，第18项关闭PDF真实tap失败，尾3项未运行。锁定Chrome156.0.8078.4的新375px native context、无clock且动画结束仍复现；唯一44px按钮在492px layout/偏移visualViewport下被错误命中，已排除151版本差异、未结束动画、背景重名按钮和冻结时钟。具体产品布局/坐标根因仍未定，不force、不改tap断言、不在此流程任务改产品UI。后续候选CI需如实记录此边界。
+- 新候选仍必须读取实际CI终态，验证失败使validate_build失败且publish整体skip，不取得lease、不执行生产备份/维护/部署；续接不放宽原验证与当前main资格。本轮不重放生产0013、不使用付费AI，不提前进入后续产品UI任务。
+
+
 ## 2026-10-26：发布差异宽覆盖暴露已存在的个人资料测试合同漂移
 
 - [PR185 run40309791141/job121527808123](https://github.com/provestx/unnc-year1/actions/runs/40309791141/job/121527808123)，候选与 checkout 为 `f6c03db78361a28f3befd60b3b67b2e7bcded09a`。安装、类型、lint、构建成功；首20个Node文件207项196pass/11fail，后续Node与浏览器未执行。独立格式成功，不代表产品回归通过。

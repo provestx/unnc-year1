@@ -617,57 +617,56 @@ for (const runtime of ["SQLite", "D1"]) {
   );
   test(
     runtime +
-      ": claimed clean artifact cannot be published by late confirmation; whole transaction rolls back",
+      ": retired clean adapters stay unused; cleanup cannot claim a retained original and cancellation rolls back late confirmation",
     async (t) => {
-      const bytes = textPdf();
-      let hash;
-      const adapters = {
-        async prepareClean(version) {
-          hash = hash || (await api.bytesHash(bytes));
-          const ref =
-            "clean/" +
-            version.materialVersionId +
-            "/" +
-            encodeURIComponent(version.revision) +
-            "/1/" +
-            hash;
-          return {
-            manifest: {
-              materialVersionId: version.materialVersionId,
-              revision: version.revision,
-              sanitizerVersion: "synthetic-only",
-              state: "ready",
-              pages: [
-                { page: 1, state: "verified", cleanRef: ref, reason: null },
-              ],
-            },
-            artifacts: [{ page: 1, cleanRef: ref, bytes, sha256: hash }],
-          };
-        },
-      };
-      let api;
+      let cleanCalls = 0;
       const f = await runtimeFixture(t, {
         runtime,
-        materialAdapters: adapters,
+        materialAdapters: {
+          async prepareClean() {
+            cleanCalls++;
+            throw Error("Retired clean publication must not run");
+          },
+        },
       });
-      api = f.api;
       const status = await f.upload();
+      const original = JSON.parse(
+        (
+          await f.DB.prepare(
+            "SELECT payload FROM material_originals WHERE original_id=?",
+          )
+            .bind(status.receipt.originalId)
+            .first()
+        ).payload,
+      ).original;
+      const bytes = Uint8Array.from(f.objects.get(original.privateStorageKey));
       const batch = f.DB.batch.bind(f.DB);
-      let claimed = false;
+      let intercepted = false,
+        claimed,
+        cancelled;
       f.DB.batch = async (statements) => {
-        const artifact = await f.DB.prepare(
-          "SELECT artifact_id,private_ref FROM material_intake_artifacts WHERE private_ref LIKE 'clean/%'",
-        ).first();
-        assert.ok(artifact);
+        f.DB.batch = batch;
+        intercepted = true;
         await f.run(
           "UPDATE material_intake_artifacts SET retention_until='2000-01-01T00:00:00Z' WHERE artifact_id=?",
-          artifact.artifact_id,
+          original.originalId,
         );
         claimed = await new IntakeRepository(f.DB).claimOrphanArtifact(
-          artifact.artifact_id,
-          artifact.private_ref,
+          original.originalId,
+          original.privateStorageKey,
           new Date().toISOString(),
         );
+        cancelled = await f.call(ALICE, "/intake/cancel", {
+          method: "POST",
+          input: {
+            contractVersion: "unnc-stage2-v1",
+            operationId: crypto.randomUUID(),
+            intakeId: status.intakeId,
+            expectedRevision: status.revision,
+          },
+        });
+        assert.equal(cancelled.status, 200, await cancelled.clone().text());
+        cancelled = await cancelled.json();
         return batch(statements);
       };
       const failed = await f.call(ALICE, "/intake/confirm", {
@@ -675,11 +674,29 @@ for (const runtime of ["SQLite", "D1"]) {
         input: f.confirmation(status),
       });
       assert.ok([409, 503].includes(failed.status));
-      assert.equal(claimed, true);
+      assert.equal(intercepted, true);
+      assert.equal(
+        claimed,
+        false,
+        "An expired artifact with a retained original is not an orphan",
+      );
+      assert.equal(cleanCalls, 0);
+      assert.equal(
+        (
+          await f.DB.prepare(
+            "SELECT state FROM material_intake_artifacts WHERE artifact_id=?",
+          )
+            .bind(original.originalId)
+            .first()
+        ).state,
+        "temporary",
+      );
+      assert.deepEqual(f.objects.get(original.privateStorageKey), bytes);
       for (const table of [
         "material_versions",
         "material_contributors",
         "material_task_links",
+        "account_task_content",
       ])
         assert.equal(
           (await f.DB.prepare("SELECT count(*) n FROM " + table).first()).n,
@@ -701,12 +718,55 @@ for (const runtime of ["SQLite", "D1"]) {
         ).n,
         0,
       );
-      f.DB.batch = batch;
+      assert.equal(
+        (
+          await f.DB.prepare(
+            "SELECT state FROM material_intakes WHERE intake_id=?",
+          )
+            .bind(status.intakeId)
+            .first()
+        ).state,
+        "cancelled",
+      );
+      const resume = await f.call(ALICE, "/intake/resume", {
+        method: "POST",
+        input: {
+          contractVersion: "unnc-stage2-v1",
+          operationId: crypto.randomUUID(),
+          intakeId: cancelled.intakeId,
+          expectedRevision: cancelled.revision,
+        },
+      });
+      assert.equal(resume.status, 200, await resume.clone().text());
+      await f.flush();
+      const ready = await (
+        await f.call(ALICE, "/intake/status?intakeId=" + status.intakeId)
+      ).json();
       const retry = await f.call(ALICE, "/intake/confirm", {
         method: "POST",
-        input: f.confirmation(status),
+        input: f.confirmation(ready),
       });
       assert.equal(retry.status, 200, await retry.clone().text());
+      assert.equal(cleanCalls, 0);
+      assert.deepEqual(f.objects.get(original.privateStorageKey), bytes);
+      assert.equal(
+        (
+          await f.DB.prepare(
+            "SELECT state FROM material_intake_artifacts WHERE artifact_id=?",
+          )
+            .bind(original.originalId)
+            .first()
+        ).state,
+        "formal",
+      );
+      assert.equal(
+        await new IntakeRepository(f.DB).claimOrphanArtifact(
+          original.originalId,
+          original.privateStorageKey,
+          new Date().toISOString(),
+        ),
+        false,
+      );
     },
   );
 }
