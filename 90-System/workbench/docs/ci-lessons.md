@@ -1,6 +1,12 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
 
+## 2026-10-26：正式验证在浏览器系统包下载阶段超时
+
+- [40387067501](https://github.com/provestx/unnc-year1/actions/runs/40387067501)，attempt1，实际main/checkout `019a4e51ddd63a2a02f14eb9e13edfd8dae63aae`，validate job121798052276：依赖、文档/运行时预检、TypeScript/lint/format通过；19:30至19:35的Chromium安装触及原5分钟上限，SIGTERM/ETIMEDOUT。Azure Ubuntu镜像仍在下载fonts及升级已有库，只有9个新字体/Xfont包、8个已有包升级；未进入构建或Node/browser回归，未产生合格原产物，publish整体skip、无生产租约/备份/维护/部署。诊断artifact12681317933不是可发布build。
+- 最小修正保留5分钟安装、Node30分钟、browser每文件180秒及job总预算：下载锁定完整Chromium（不下载未使用headless shell），以真实launch/newPage/renderer/close验证当前runner运行库，缺库/错误立即失败；成功后才写新Chromium记录，失败先清除旧记录。全部244Node/47browser正式检查继续执行，不用安装探针代替功能验证，也不放宽main/job/artifact资格。
+- 本地真实锁定Chromium156 renderer通过，缺失binary负例失败且无旧成功记录；相关资格/验证12项通过，包含runtime失败不能build/seal。独立复核未发现资格绕过，并修正tar作为executable的负例断言。runner字体与本地截图不视为像素等价，仍以正式完整浏览器检查验证布局。
+
 ## 2026-10-26：现行浏览器合同收尾与原验证证据复用
 
 - 原39文件尾部诊断的20个失败文件均完成现行合同修正及各自完整文件验证，无仓库skip/only/force或时间预算放宽。最后workspace候选5bbc215完整4/4（20.3秒、0skip/cancel）、lifecycle候选a49dadb完整5/5（74.2秒、0skip/cancel）；focus 23eb678完整5/5、draft 23eb678完整3/3、review d80c895完整2/2、joint 9db3c8e完整2/2。其他已记录文件按相同受测内容/锁文件/Chromium156复用命名原证据，不将跨SHA定向结果相加冒称单轮全站通过。
