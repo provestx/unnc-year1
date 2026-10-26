@@ -468,15 +468,23 @@ for (const width of [320, 390, 1280])
     await page.setViewportSize({ width, height: 900 });
     // Sidebar components use an accessible list rather than a nav element.
     async function go(label) {
-      let links = page
-        .locator('[aria-label="主要导航"]')
-        .getByRole("link", { name: label, exact: true });
-      if (!(await links.first().isVisible()))
+      const sidebar = page.locator(
+        width < 768
+          ? '[data-sidebar="sidebar"][data-mobile="true"]'
+          : '[data-slot="sidebar"][data-side="left"]',
+      );
+      // A submenu can still be mounting inside an already expanded sidebar.
+      const needsOpen =
+        width < 768
+          ? !(await sidebar.count()) ||
+            (await sidebar.getAttribute("data-state")) !== "open"
+          : (await sidebar.getAttribute("data-state")) === "collapsed";
+      if (needsOpen)
         await page.locator('[data-slot="sidebar-trigger"]').first().click();
-      links = page
+      await sidebar
         .locator('[aria-label="主要导航"]')
-        .getByRole("link", { name: label, exact: true });
-      await links.first().click();
+        .getByRole("link", { name: label, exact: true })
+        .click();
       if (width < 768)
         await page
           .locator('[data-sidebar="sidebar"][data-mobile="true"]')

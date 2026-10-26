@@ -1,5 +1,12 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-10-26：课程历史正式通过后，导航 helper 状态竞态与未复现认证 503
+
+- PR185候选/checkout `fbd72cfb340551cf3152de68208f9b2e888ddc9e` 的 [40340330785](https://github.com/provestx/unnc-year1/actions/runs/40340330785) Node3405/3405；目录10/10、管理8/8、课程历史14项PASS；监控14/15，仅1280px首页导航到“掌握情况”真实click遇outside viewport，后42浏览器未执行。产品UI/依赖未变，无force/skip。
+- 原1280有界3次均通过，没有无限加压；正常链接唯一且x53/y311。受控test-only子菜单延迟确认旧helper逻辑缺陷：submenu尚未挂载时isVisible=false，但desktop仍expanded；旧helper误点trigger将侧栏折叠，目标x=-163/offcanvas。受控演示不是原CI直接复现，原CI未记录当时sidebar state。最小同步只按侧栏实际expanded/collapsed或mobile open/closed决定展开，目标限定同sidebar，继续真实click等待挂载；产品、权限断言及超时预算不变。修后锁定Chrome156完整15/15，0skip/0cancel，53.98s，格式/lint通过。
+- PR186候选/checkout `2261ab9a333544b7486b485409b1399e486cc583` 的 [40340341071](https://github.com/provestx/unnc-year1/actions/runs/40340341071) 第8批失败：已尝试160个Node文件1918pass/1fail，余84个Node及全部46浏览器未跑。runtime-configuration-1-1内answerOne helper的/learning/open认证读取返回UNAVAILABLE503，仅auth2/failures.auth1，无source/save/model阶段。该test、fixture和cloud/lib对前一通过45a551e无差异；本地完整7/7，0skip/0cancel，51.3s，未复现。Miniflare已cf:false且拒绝外发；认证层归一化了原始cause，不能猜成cf、RPC、资源、日期、费用或本次新增回归，不据此改产品或加入盲目重试。
+- 两轮format/安装/类型/lint/实际构建成功但宽验证仍失败，不签发发布资格；原记录与后续新候选证据分开，不把旧运行改记为新SHA通过。
+
 ## 2026-10-26：目录修正验证通过后，课程历史独立元数据请求暴露等待遗漏
 
 - PR185候选/实际checkout `1401faa6753f8ccaa78f55b9ea65f3679298ebe6` 的 [40332940580](https://github.com/provestx/unnc-year1/actions/runs/40332940580) 与PR186候选/实际checkout `45a551ebb94be9990d516c57ee5409a1b289779b` 的 [40332958168](https://github.com/provestx/unnc-year1/actions/runs/40332958168) 均已失败终态。安装、TypeScript、lint、构建和独立format成功；完整Node分别3405/3405、3416/3416，0skip/0cancel。前次费用观测UNAVAILABLE503本轮未复现，原底层原因仍未定；不能称为已修复数据库问题。
