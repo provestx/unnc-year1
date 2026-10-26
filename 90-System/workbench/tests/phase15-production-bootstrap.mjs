@@ -836,17 +836,37 @@ test("isolated complete bootstrap settles response usage through the HTTP port t
     },
   ]);
   assert.equal(stored.initial, null);
-  const eligible = await (
-    await call(ALICE, "/materials/eligibility", {
-      method: "POST",
-      input: {
-        contractVersion: "unnc-stage2-v1",
-        materialVersionId: receipt.materialVersionId,
-      },
-    })
-  ).json();
-  assert.equal(eligible.eligible, true);
-  assert.deepEqual(eligible.availablePages, []);
+  assert.equal(
+    (
+      await call(ALICE, "/materials/eligibility", {
+        method: "POST",
+        input: {
+          contractVersion: "unnc-stage2-v1",
+          materialVersionId: receipt.materialVersionId,
+        },
+      })
+    ).status,
+    404,
+  );
+  const preview = await call(
+    ALICE,
+    "/materials/preview?materialVersionId=" + receipt.materialVersionId,
+  );
+  assert.equal(preview.status, 200);
+  const descriptor = (await preview.json()).personalOriginal;
+  assert.equal(descriptor.materialVersionId, receipt.materialVersionId);
+  assert.equal(descriptor.originalId, status.receipt.originalId);
+  assert.equal(
+    (
+      await (
+        await call(
+          BOB,
+          "/materials/preview?materialVersionId=" + receipt.materialVersionId,
+        )
+      ).json()
+    ).personalOriginal,
+    null,
+  );
   assert.equal(
     (
       await call(
@@ -854,7 +874,7 @@ test("isolated complete bootstrap settles response usage through the HTTP port t
         `/materials/clean-page?materialVersionId=${receipt.materialVersionId}&page=1`,
       )
     ).status,
-    503,
+    404,
   );
   assert.equal(
     (
@@ -875,7 +895,7 @@ test("isolated complete bootstrap settles response usage through the HTTP port t
   assert.equal(
     (await f.DB.prepare("SELECT count(*) n FROM material_contributors").first())
       .n,
-    1,
+    0,
   );
   assert.equal(
     (

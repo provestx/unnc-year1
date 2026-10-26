@@ -516,3 +516,10 @@
 
 - 修复后 run [40069721296](https://github.com/provestx/unnc-year1/actions/runs/40069721296)，job `120800349591`，候选／实际 checkout `c1d6cc942c2bdde5187e617eb3aaf309ae97ac9e`。格式、类型通过，构建在 `GITHUB_SHA 与实际 checkout HEAD 不一致` 停止，Node 批次未运行且 completedFiles 为空。已确认：该 PR 作业显式检出 head，Actions 的事件 SHA 则对应合并预览；构建校验正确拒绝不一致。后续将构建预期绑定选择器已验证等于实际 checkout 的 requested head，并单独保留原 event SHA；版本构建守卫和选择器 HEAD 不一致拒绝保持不变。新增用真实 Git 的 `readBuildCommit` 验证 PR 事件／head 绑定，不移除来源检查。
 - 后续本地工作树验证：模拟 PR 事件 SHA 与 head 不同，现有构建守卫通过已核实 head，构建与10文件152项均通过；另外构建／生产来源保护相关58项通过，原 HEAD 不一致负例仍通过。该次 checkout 为 `c1d6cc9` 加未提交的来源传递修复，原事件和实际预期已分别记录；新候选仍需真实 CI 确认。
+
+
+## 2026-10-26：个人资料退役后的 bootstrap 夹具仍调用旧资格接口
+
+- PR182 的相关选择 run [40291320129](https://github.com/provestx/unnc-year1/actions/runs/40291320129)，实际 checkout `c44052538b6e2a2657769d400d7f955c79cf1044`，格式/类型通过，选择器超过100文件预算而在断言前退出；保留原限制，按既有精确 main 定向验证处理。
+- main run [40291631626](https://github.com/provestx/unnc-year1/actions/runs/40291631626)，实际 checkout `0e6c2822b3485dd854973020bcb242719e66bef1`，199项中198通过、1失败。`phase15-production-bootstrap.mjs` 仍断言已退役资格/净页接口成功和新增贡献者记录；当前路由已关闭它们，个人上传只登记本人资料回执。构建尚未执行，未产生发布产物或生产写入。
+- 最小修复仅更新该集成夹具：旧接口404、本人原件描述与字节完整、他人描述不可读、贡献者零新增；保留模型结算、原件隔离、历史快照不变和幂等断言。不恢复已取消的共享功能、不修改产品权限或测试预算。新候选的受影响用例与正式构建结果分别以实际运行记录为准。
