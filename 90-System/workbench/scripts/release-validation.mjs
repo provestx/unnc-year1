@@ -79,6 +79,22 @@ export async function runReleaseValidation({
         `Release validation failed at ${phase}: ${JSON.stringify(outcome)}`,
       );
   };
+  const stableTests = (phase, run) => {
+    const before = provenance(cwd, childEnv, true);
+    try {
+      run();
+    } finally {
+      const after = provenance(cwd, childEnv, true);
+      const stable = JSON.stringify(before) === JSON.stringify(after);
+      report.provenance ??= {};
+      report.provenance[phase] = { before, after, stable };
+      save();
+      if (!stable)
+        throw Error(
+          `Source, dependencies or tested build changed during ${phase}`,
+        );
+    }
+  };
   try {
     if (!select) {
       const { resolveReleaseBaseline, selectCandidateRegression } =
@@ -148,24 +164,30 @@ export async function runReleaseValidation({
       "dist",
     ]);
     if (report.selection.nodeFiles.length)
-      command(
-        "selected-node",
-        process.execPath,
-        [
-          "--test",
-          report.selection.fullRegression
-            ? "--test-concurrency=2"
-            : "--test-concurrency=1",
-          ...report.selection.nodeFiles,
-        ],
-        1800000,
+      stableTests("selected-node", () =>
+        command(
+          "selected-node",
+          process.execPath,
+          [
+            "--test",
+            report.selection.fullRegression
+              ? "--test-concurrency=2"
+              : "--test-concurrency=1",
+            ...report.selection.nodeFiles,
+          ],
+          1800000,
+        ),
       );
     if (report.selection.browserFiles.length) {
       command("retained-fixture", process.execPath, [
         "scripts/prepare-retained-test-build.mjs",
       ]);
-      for (const file of report.selection.browserFiles)
-        command("selected-browser", process.execPath, [file]);
+      // The fixture deliberately adjusts bindings; establish its own baseline
+      // after wrapping, then retain the same before/after stability safeguard.
+      stableTests("selected-browser", () => {
+        for (const file of report.selection.browserFiles)
+          command("selected-browser", process.execPath, [file]);
+      });
     }
     report.result = "success";
     report.phase = "complete";

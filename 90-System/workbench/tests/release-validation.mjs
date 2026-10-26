@@ -130,3 +130,33 @@ test("original artifact seals once before fixtures, retains identity and actual 
     phases.indexOf("retained-fixture") < phases.indexOf("selected-browser"),
   );
 });
+
+test("a passing test that mutates tested provenance cannot qualify the sealed build", async (t) => {
+  const f = fixture(t);
+  let reads = 0;
+  await assert.rejects(
+    runReleaseValidation({
+      ...f,
+      select: async () => ({
+        nodeFiles: ["tests/synthetic.mjs"],
+        browserFiles: [],
+        fullRegression: false,
+      }),
+      spawn: () => ({ status: 0 }),
+      provenance: () => ({
+        actualCheckout: f.head,
+        sourceHashes: { source: ++reads < 3 ? "before" : "changed" },
+      }),
+    }),
+    /changed during selected-node/,
+  );
+  const result = JSON.parse(
+    fs.readFileSync(path.join(f.cwd, "outputs/targeted/result.json")),
+  );
+  assert.equal(result.result, "failure");
+  assert.equal(result.provenance["selected-node"].stable, false);
+  const manifest = JSON.parse(
+    fs.readFileSync(path.join(f.cwd, "outputs/regression/build.json")),
+  );
+  assert.equal(manifest.validation, undefined);
+});
