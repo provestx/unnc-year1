@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { z } from "zod";
-import { BookOpen, ChevronDown, FileCheck2, RefreshCw } from "lucide-react";
+import { BookOpen, FileCheck2, RefreshCw } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { StudyText } from "../../components/StudyText";
 import { uuid, type TrustedPrincipal } from "../../lib/stage2-contracts";
@@ -98,8 +98,7 @@ export function CourseMonitor({
         setCourses(parsedCourses);
       })
       .catch(() => {
-        if (!controller.signal.aborted)
-          setError("掌握情况读取失败，请重试。读取失败不代表没有记录。");
+        if (!controller.signal.aborted) setError("掌握情况读取失败，请重试。");
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -120,32 +119,12 @@ export function CourseMonitor({
       aria-label="掌握情况"
       aria-busy={loading}
     >
-      <details className="monitor-boundary" aria-label="作答证据的范围与限制">
-        <summary>
-          <strong>
-            <FileCheck2 size={18} aria-hidden="true" /> 作答条件：未知
-          </strong>
-          <span>仅作答证据</span>
-          <ChevronDown
-            className="monitor-disclosure-icon"
-            size={16}
-            aria-hidden="true"
-          />
-        </summary>
-        <div>
-          <p>仅描述已保存作答及 AI 判读，不代表长期掌握或全课程覆盖率。</p>
-          <p>
-            未保存可核验的站内提示访问记录；是否借助提示、是否站外查阅均无法确认。精细追问与引导补练不计入此处作答证据。
-          </p>
-          <p>
-            按来源版本和原题展示；暂无可靠知识点映射，不合并为知识点或课程掌握分数。
-          </p>
-          <p>
-            仅含当前资料及最近最多 100
-            轮有效回忆练习；旧版记录可从练习记录查看。
-          </p>
-        </div>
-      </details>
+      <p className="monitor-boundary">
+        <strong>
+          <FileCheck2 size={18} aria-hidden="true" /> 作答条件：未知
+        </strong>
+        <span>仅作答证据</span>
+      </p>
       <header className="monitor-toolbar">
         <div className="monitor-filters" role="group" aria-label="证据筛选">
           {[
@@ -181,14 +160,6 @@ export function CourseMonitor({
       {error && <p role="alert">{error}</p>}
       {result && (
         <>
-          <p className="monitor-note">
-            读取于
-            {new Date(result.updatedAt).toLocaleString("zh-CN", {
-              timeZone: "Asia/Shanghai",
-              hour12: false,
-            })}
-            （北京时间） · 当前资料，最近最多 100 轮有效回忆练习
-          </p>
           {(result.historyLimited || result.materialsLimited) && (
             <p className="monitor-unavailable" role="status">
               读取已达上限；未显示的记录不能视为不存在。
@@ -202,9 +173,6 @@ export function CourseMonitor({
                   ? "当前范围暂无可展示资料"
                   : "从一份课程资料开始"}
               </h2>
-              <p>
-                无记录不代表不会。可回到资料查看整理状态，或回看已有练习记录。
-              </p>
               <Button onClick={() => onMaterials(courseId)}>
                 查看课程资料
               </Button>
@@ -285,13 +253,11 @@ export function CourseMonitor({
                     <p role="status">
                       {result.historyLimited
                         ? "本次读取范围内未找到作答，完整历史情况未知。"
-                        : "暂无当前来源的作答记录。无记录不代表未掌握。"}
+                        : "暂无当前来源的作答记录。"}
                     </p>
                   )}
                   {!!material.evidence.length && !evidence.length && (
-                    <p role="status">
-                      当前筛选下没有记录，不代表其他题目没有缺漏。
-                    </p>
+                    <p role="status">当前筛选下没有记录。</p>
                   )}
                   <ol className="monitor-evidence">
                     {evidence.map((item) => {

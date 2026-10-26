@@ -588,6 +588,62 @@ for (const width of [320, 390, 1280])
       });
   });
 
+for (const width of [320, 390, 1280])
+  test(`monitor empty state keeps navigation without repeated account or scope copy at ${width}px`, async (t) => {
+    const { page, requests } = await open(t, "user", {
+      monitor: {
+        materials: [],
+        historyLimited: false,
+        materialsLimited: false,
+        updatedAt: date,
+      },
+    });
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(origin + "/courses/monitor");
+    await page
+      .getByRole("heading", { name: "从一份课程资料开始", exact: true })
+      .waitFor();
+    assert.equal(await page.locator(".account-learning-banner").count(), 0);
+    assert.equal(
+      await page.locator(".page-heading .eyebrow").isVisible(),
+      false,
+    );
+    assert.equal(await page.locator(".page-footer").isVisible(), false);
+    const panel = page.getByRole("region", { name: "掌握情况", exact: true });
+    assert.doesNotMatch(
+      await panel.innerText(),
+      /仅描述已保存|未保存可核验|暂无可靠知识点|最近最多 100|读取于|无记录不代表/,
+    );
+    assert.ok(
+      await panel
+        .getByRole("button", { name: "刷新", exact: true })
+        .isVisible(),
+    );
+    assert.ok(
+      await panel
+        .getByRole("button", { name: "查看全部练习记录与报告", exact: true })
+        .isVisible(),
+    );
+    assert.equal(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      true,
+    );
+    await page.screenshot({
+      path: `/tmp/mastery-empty-${width}.png`,
+      fullPage: true,
+    });
+    await panel
+      .getByRole("button", { name: "查看课程资料", exact: true })
+      .click();
+    await page.waitForFunction(() => location.pathname === "/courses");
+    assert.equal(
+      requests.some((request) => request.method !== "GET"),
+      false,
+    );
+  });
+
 test("home selected upload survives modal close and guards navigation to tasks", async (t) => {
   const { page } = await open(t, "user", { catalog: structuredClone(catalog) });
   await page
@@ -889,9 +945,7 @@ test("mastery separates loading, read failure, no evidence and unavailable sourc
   display.monitorFail = false;
   display.monitor.materials[0].evidence = [];
   await page.getByRole("button", { name: "刷新", exact: true }).click();
-  await page
-    .getByText("暂无当前来源的作答记录。无记录不代表未掌握。", { exact: true })
-    .waitFor();
+  await page.getByText("暂无当前来源的作答记录。", { exact: true }).waitFor();
   display.monitor.materials[0].available = false;
   display.monitor.materials[0].points = [];
   display.monitor.materials[0].sourceExcluded = true;
@@ -906,9 +960,8 @@ test("mastery separates loading, read failure, no evidence and unavailable sourc
   assert.ok(
     await page.getByText(/来源已变更，相关旧记录未继承到当前题目/).isVisible(),
   );
-  assert.equal(
-    await page.locator(".monitor-boundary").getAttribute("open"),
-    null,
+  assert.ok(
+    await page.getByText("作答条件：未知", { exact: true }).isVisible(),
   );
   assert.equal(await page.getByText(/暂无当前来源的作答记录/).count(), 0);
 });
@@ -1008,16 +1061,11 @@ for (const width of [320, 390, 768, 1024, 1440])
       true,
       "actions retain a 44px touch target",
     );
-    const boundary = panel.getByLabel("作答证据的范围与限制");
-    assert.equal(await boundary.getAttribute("open"), null);
-    assert.equal(await boundary.getByText(/不代表长期掌握/).isVisible(), false);
-    await boundary.locator("summary").focus();
-    await page.keyboard.press("Space");
-    assert.ok(await boundary.getByText(/不代表长期掌握/).isVisible());
-    assert.ok(await boundary.getByText(/精细追问与引导补练不计入/).isVisible());
-    assert.ok(await boundary.getByText(/尚无可靠|暂无可靠/).isVisible());
-    await page.keyboard.press("Space");
-    assert.equal(await boundary.getAttribute("open"), null);
+    assert.equal(await panel.locator("details.monitor-boundary").count(), 0);
+    assert.doesNotMatch(
+      await panel.innerText(),
+      /仅描述已保存|未保存可核验|暂无可靠知识点|最近最多 100|读取于/,
+    );
     assert.ok(
       await panel.getByText("作答条件：未知", { exact: true }).isVisible(),
     );
