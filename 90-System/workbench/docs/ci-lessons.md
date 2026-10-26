@@ -1,5 +1,13 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-10-26：目录修正验证通过后，课程历史独立元数据请求暴露等待遗漏
+
+- PR185候选/实际checkout `1401faa6753f8ccaa78f55b9ea65f3679298ebe6` 的 [40332940580](https://github.com/provestx/unnc-year1/actions/runs/40332940580) 与PR186候选/实际checkout `45a551ebb94be9990d516c57ee5409a1b289779b` 的 [40332958168](https://github.com/provestx/unnc-year1/actions/runs/40332958168) 均已失败终态。安装、TypeScript、lint、构建和独立format成功；完整Node分别3405/3405、3416/3416，0skip/0cancel。前次费用观测UNAVAILABLE503本轮未复现，原底层原因仍未定；不能称为已修复数据库问题。
+- 目录fixture在两轮正式浏览器CI均10/10，管理控件均8/8。PR185课程历史前5项通过，第6项断言期待“1轮练习”却读取到卡片“读取中…”；课程列表/记录与课程meta独立加载，原records等待只保证列表已完成。只在原回收站计数断言前等待同卡片实际计数出现，保留原计数、原答、owner、只读403和迟到响应断言。本地锁定Chrome156完整文件14/14，pageErrors0。
+- PR186课程历史完整14项PASS后，在course-monitor-ui出现1pass/14fail；移动抽屉detached及掌握情况内“内层导数及其乘法步骤”等可见等待超时，后42个浏览器文件未执行。该合成harness及其产品UI/依赖对5d9未改，需区分fixture合同与产品原因，不能归因为PDF。只核对此实际失败文件，不扩成全部历史UI清理。
+- course-monitor-ui临时诊断抓到精确PrivateReadScopeError：合成v2 GET回复缺X-Workbench-Read-Owner/Grant，客户端实际请求带X-Workbench-Read-Scope:1并验证读取身份；monitor payload本身通过现行strict schema。只在harness回复带scope的GET时补当前synthetic principal的owner和编码grant，不改产品身份校验。补头后11/15，剩4项是旧全页aria-current唯一性与1024强制单列断言；唯一性限定主要导航并明确掌握情况，布局按原基线已有auto-fit/min360 CSS在1024/1440断言双列及每卡至少360，320/390/768仍单列，原无溢出与证据/隔离断言保留。最终完整文件15/15，0skip/0cancel；格式/lint通过，未改产品。
+- PDF关闭缺陷已获用户明确安排与后续UI一起修，本流程PR不混入产品UI。失败验证仍不取得生产资格；无main合并、部署或0013重演。
+
 ## 2026-10-26：最终候选宽覆盖终态与目录 fixture 悬空引用
 
 - PR185候选及实际checkout `c418cd492ebacfeb33f1cd5e685d28672d01b630` 的 [40322276495](https://github.com/provestx/unnc-year1/actions/runs/40322276495) 已失败终态：安装/类型/lint/实际构建成功；242个Node文件3405/3405通过，0skip/0cancel。浏览器按文件执行，首文件admin-body-directory为0/10，余45文件未执行，不能记作PDF失败或完整浏览器已运行。独立format成功。

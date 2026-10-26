@@ -494,6 +494,11 @@ try {
     async () => {
       await historyPage(a, url + "/history?trash=true");
       await records(a, 1);
+      // The record list and per-course metadata finish independently.
+      await a
+        .getByRole("button", { name: "查看 MATH 回收站", exact: true })
+        .getByText(/1 轮练习/)
+        .waitFor();
       assert.match(
         await a
           .getByRole("button", { name: "查看 MATH 回收站", exact: true })
