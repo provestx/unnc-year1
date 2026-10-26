@@ -413,8 +413,9 @@ test("sole-owner trash retains private bytes and denies restore at the exact thi
     "withdraw",
     material.receipt.materialVersionId,
   );
-  assert.equal(receipt.material.sharedMaterial, "trash_restore_only");
-  assert.equal(receipt.material.otherActiveReferences, 0);
+  // Current private lifecycle DTOs do not disclose shared-reference metadata.
+  assert.equal("sharedMaterial" in receipt.material, false);
+  assert.equal("otherActiveReferences" in receipt.material, false);
   assert.equal(receipt.material.permanentCleanupRequiresConfirmation, true);
   f.lifecycleClock(receipt.material.retentionUntil);
   const expired = await lifecycle(f, ALICE, material.receipt.materialVersionId);

@@ -105,7 +105,7 @@ async function fixture(t, runtime, mode = "synthetic") {
 }
 
 for (const runtime of ["SQLite", "D1"]) {
-  test(`${runtime}: OFF then ON reuses the version, selects completed private questions and preserves recoverable history`, async (t) => {
+  test(`${runtime}: OFF then ON keeps personal versions separate, selects their own private questions and preserves recoverable history`, async (t) => {
     const f = await fixture(t, runtime);
     const off = await f.confirm(await f.upload(ALICE));
     const emptyBefore = await f.initial(off);
@@ -113,7 +113,13 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(await emptyBefore.json(), null);
     f.control.questions = true;
     const on = await f.confirm(await f.upload(ALICE));
-    assert.equal(on.materialVersionId, off.materialVersionId);
+    assert.notEqual(on.materialVersionId, off.materialVersionId);
+    assert.equal((await f.initial(off)).status, 200);
+    assert.equal(
+      await (await f.initial(off)).json(),
+      null,
+      "A later upload must not add questions to the earlier personal version",
+    );
     assert.notEqual(on.intakeId, off.intakeId);
     const generic = await f.api.readPrivateOriginalSnapshot(
       f.DB,
@@ -123,8 +129,8 @@ for (const runtime of ["SQLite", "D1"]) {
     );
     assert.equal(
       generic.row.intakeId,
-      off.intakeId,
-      "Generic original selection stays on its earliest receipt",
+      on.intakeId,
+      "Generic original selection stays on this personal version's receipt",
     );
     const selected = await f.api.readPrivateOriginalSnapshot(
       f.DB,
@@ -163,9 +169,31 @@ for (const runtime of ["SQLite", "D1"]) {
     )
       .bind(on.materialVersionId)
       .first();
-    assert.equal(contributor.receipt_id, off.uploadReceiptId);
+    assert.equal(
+      contributor,
+      null,
+      "Personal uploads do not create shared contributor records",
+    );
     const bob = await f.confirm(await f.upload(BOB), BOB);
-    assert.equal(bob.materialVersionId, on.materialVersionId);
+    assert.notEqual(bob.materialVersionId, on.materialVersionId);
+    assert.notEqual(bob.materialVersionId, off.materialVersionId);
+    assert.notEqual((await f.initial(on, BOB)).status, 200);
+    assert.notEqual((await f.initial(bob, ALICE)).status, 200);
+    assert.equal((await f.regenerate(on, op(), BOB)).status, 403);
+    const versions = (
+      await f.DB.prepare(
+        "SELECT version_id,server_hash FROM material_versions ORDER BY version_id",
+      ).all()
+    ).results;
+    assert.deepEqual(
+      versions.map((row) => row.version_id),
+      [
+        off.materialVersionId,
+        on.materialVersionId,
+        bob.materialVersionId,
+      ].sort(),
+    );
+    assert.equal(new Set(versions.map((row) => row.server_hash)).size, 1);
     const other = await f.confirm(
       await f.upload(
         ALICE,
@@ -244,7 +272,7 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(
       (await f.initial(bob, BOB)).status,
       200,
-      "Another owner keeps access to the same version",
+      "Another owner keeps access to their independent version",
     );
     assert.equal(
       (await f.initial(other)).status,

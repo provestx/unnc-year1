@@ -1067,7 +1067,7 @@ try {
       page.setDefaultTimeout(20000);
       page.on("pageerror", (error) => pageErrors.push(safe(error.message)));
       try {
-        await page.goto(worker.url);
+        await page.goto(worker.url + "/auth/login");
         await page.getByLabel("用户名", { exact: true }).fill("admin");
         await page
           .getByLabel("密码", { exact: true })
@@ -1366,7 +1366,7 @@ try {
           0,
           "Disposable synthetic cloud-sync seed failed: " + seeded.stderr,
         );
-        await page.goto(worker.url);
+        await page.goto(worker.url + "/auth/login");
         await page.getByLabel("用户名", { exact: true }).fill("admin");
         await page
           .getByLabel("密码", { exact: true })

@@ -112,7 +112,10 @@ function fixture(states = []) {
       context[key] = typeof value === "function" ? value(context[key]) : value;
     };
   }
-  context.beginPageRead = () => context.setPage;
+  context.beginPageRead = () => (value) => {
+    context.setPage(value);
+    return true;
+  };
   const operations = factory(context);
   return { context, operations, effects, requests, intervals, listeners };
 }

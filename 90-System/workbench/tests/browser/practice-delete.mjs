@@ -48,7 +48,7 @@ async function check(name, run) {
   }
 }
 async function login(page, role = "admin") {
-  await page.goto(worker.url);
+  await page.goto(worker.url + "/auth/login");
   await page.getByLabel("用户名").fill(role);
   await page.getByLabel("密码").fill(`synthetic-${role}-only`);
   await page.getByRole("button", { name: "进入工作台" }).click();

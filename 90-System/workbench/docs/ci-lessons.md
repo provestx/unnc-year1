@@ -1,5 +1,14 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-10-26：发布差异宽覆盖暴露已存在的个人资料测试合同漂移
+
+- [PR185 run40309791141/job121527808123](https://github.com/provestx/unnc-year1/actions/runs/40309791141/job/121527808123)，候选与 checkout 为 `f6c03db78361a28f3befd60b3b67b2e7bcded09a`。安装、类型、lint、构建成功；首20个Node文件207项196pass/11fail，后续Node与浏览器未执行。独立格式成功，不代表产品回归通过。
+- 原始 `5d9cd02` 隔离 worktree 复现同11项失败。仅维护确定的小fixture合同：0013独立精确runner清单、实际认证时钟、个人版本与格式协商、availability字段、retained读确认boolean及列表metadata形状，原权限/原子回滚/配额/UNKNOWN/原稿断言保留。修后同首20文件207/207，相关展示测试当前/旧产品各42/42，queue当前/旧产品各9/9；个人资料与joint runtime等相关文件也定向通过。没有改产品权限或按失败裁选择器。
+- 本地诊断枚举244个Node文件并分批保留实际结果；失败后继续仅用于定位尾部，不称完整回归成功。尚有28个失败记录未在本批解决：Stage2 offline/Stage4旧共享业务5项、Stage3旧共享来源10项；Stage6/7四文件11项（在旧基线复现四类代表性错误，未逐项重跑11项）；SQL comparison CLI1项在当前/旧基线同失败，具体环境根因未定；protected backup proof1项批次PORT_FAILURE，当前/旧基线单例各通过，原批次失败原因仍未知，不能抹除。需要重写历史共享业务场景的试改已撤回，未混入发布改造。
+- 浏览器原始5d9测试/fixture复用同产品源码的34e6cdb prepared build复现公开首页不含登录form；仅显式/auth/login并同步现行v2缓存键。workbench随后16项通过，第17项旧移动导航helper在drawer成功关闭后继续点已卸载链接而超时，后4项未运行。另8个同类fresh-login初始化仅静态检查，未记为浏览器全文件通过。实际PDF1/1与焦点8/8证据另列，不冒称全46浏览器覆盖。
+- 本批仅合并已确认兼容修复一次提交；上述宽覆盖残余作为draft阻塞保留，不改产品来迎合旧场景、不缩时限、不跳测试、不重跑旧候选冒充新候选证据。生产部署、0013重放和真实付费AI均未执行。
+
+
 ## 2026-10-26：PR head 构建与 GitHub 默认事件 SHA
 
 - [PR185 run40308962210/job121525025909](https://github.com/provestx/unnc-year1/actions/runs/40308962210/job/121525025909) 候选与 checkout 日志均为 `429be534db05c13f66f0d33b6c71ca45185a8793`；安装、类型、选择与 lint 已通过，构建被 `GITHUB_SHA 与实际 checkout HEAD 不一致` 守卫拒绝，Node/browser 尚未运行，不计回归通过。

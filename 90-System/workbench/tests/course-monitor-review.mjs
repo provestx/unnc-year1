@@ -102,7 +102,10 @@ async function fixture(t, review) {
     principal,
     version,
   ) => ({
-    eligibility: await f.dependencies.materials.eligibility(principal, version),
+    availability: await f.dependencies.materials.availability(
+      principal,
+      version,
+    ),
     initialQuestions: await f.dependencies.materials.initialQuestions(
       principal,
       version,

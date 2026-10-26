@@ -8,6 +8,7 @@ import {
   migrateAccountSchema,
 } from "../scripts/migrate-cloud.mjs";
 import { ORDERED_REVIEW_MIGRATIONS } from "../scripts/stage6-production-package.mjs";
+import { reviewedPersonalTransform } from "../scripts/personal-materials-transform.mjs";
 function fixture() {
   const db = new DatabaseSync(":memory:");
   db.exec(
@@ -1028,16 +1029,24 @@ test("every migration has one migrator; the read-only account preview loads only
   const reviewed = ORDERED_REVIEW_MIGRATIONS.map((m) =>
     m.path.split("/").at(-1),
   );
+  const personal = reviewedPersonalTransform();
+  const personalRunner = read("../scripts/personal-migration-ledger.mjs");
   assert.ok(migrator.includes("reviewedMigrationSteps()"));
+  assert.ok(
+    personalRunner.includes("reviewedPersonalTransform(readReviewedSql)"),
+  );
+  assert.ok(
+    !reviewed.includes(personal.path.split("/").at(-1)),
+    "The exact non-additive successor has a separate runner",
+  );
   for (const file of files) {
     if (Number(file.slice(0, 4)) >= 6) {
-      // 0006+ run only through the reviewed, hash-pinned ledger. The isolated
-      // account preview is read-only, grants no capabilities and never
-      // assembles the Stage 2 runtime, so it must not load these tables.
-      assert.ok(
-        reviewed.includes(file),
-        `${file} must be a reviewed migration`,
-      );
+      // Additive migrations use the reviewed ledger; the exact 0013 successor
+      // uses its own hash-pinned runner. Neither belongs to account preview.
+      const owners =
+        Number(reviewed.includes(file)) +
+        Number(personal.path.split("/").at(-1) === file);
+      assert.equal(owners, 1, `${file} must have exactly one reviewed runner`);
       assert.ok(
         !preview.includes(file),
         `account-preview.mjs must not load ${file}`,
