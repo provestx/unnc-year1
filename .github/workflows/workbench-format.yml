@@ -4,7 +4,9 @@ on:
   pull_request:
     paths:
       - "90-System/workbench/**"
-      - ".github/workflows/workbench-format.yml"
+      - ".github/workflows/**"
+      - "AGENTS.md"
+      - "system-guide.md"
   workflow_dispatch:
 
 permissions:
@@ -16,8 +18,7 @@ concurrency:
 
 jobs:
   format:
-    # Feature checks in workbench-regression already run formatting once.
-    if: github.event_name != 'pull_request' || !startsWith(github.head_ref, 'codex/1.1-')
+    # The single PR format job always checks the same head as feature_checks.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -26,6 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:

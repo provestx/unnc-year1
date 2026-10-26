@@ -207,341 +207,157 @@ test("both runners turn a child signal or spawn error into failure", async (t) =
     );
   }
 });
-test("1.1 CI keeps focused PR checks and complete manual integration builds without production writes", () => {
-  const workflow = readWorkflow("workbench-regression.yml");
-  assert.match(workflow, /push:\n    branches: \[main\]/);
-  assert.match(workflow, /pull_request:/);
-  assert.match(workflow, /cancel-in-progress: true/);
-  assert.match(workflow, /feature_checks:/);
-  assert.match(workflow, /node scripts\/related-regression\.mjs/);
-  assert.match(workflow, /workflow_dispatch:/);
-  assert.match(workflow, /fetch-depth: 0/);
-  assert.match(workflow, /permissions:\n  contents: read/);
-  assert.doesNotMatch(
-    workflow,
-    /secrets\.|CLOUDFLARE_API_TOKEN|publish-cloud|lease\.mjs|versions deploy/,
-  );
-  assert.match(workflow, /node scripts\/node-regression\.mjs/);
-  assert.match(workflow, /REGRESSION_EVIDENCE_DIR: outputs\/regression/);
-  assert.match(workflow, /workbench-build-\$\{\{ github\.sha \}\}/);
-  const fullBrowser = workflow
-    .split("  browser_regression:\n")[1]
-    .split("  regression:\n")[0];
-  assert.ok(
-    fullBrowser.indexOf("tar -czf outputs/workbench-build.tar.gz dist") <
-      fullBrowser.indexOf("node scripts/prepare-retained-test-build.mjs"),
-  );
-});
-test("manual full candidate regression requires both jobs, retains file budgets and separates exact-source provenance artifacts", () => {
-  const [candidate] = readWorkflow("workbench-regression.yml").split(
-    "  # A single explicitly authorized release.",
-  );
-  assert.match(candidate, /  node_regression:\n/);
-  assert.match(candidate, /  browser_regression:\n/);
-  assert.match(
-    candidate,
-    /  regression:\n    needs: \[node_regression, browser_regression\]\n    if: always\(\)/,
-  );
-  for (const name of [
-    "node_regression",
-    "browser_regression",
-    "retirement_checks",
-  ])
-    assert.match(
-      candidate.split("  " + name + ":\n")[1].split("    defaults:")[0],
-      /timeout-minutes: 30/,
+test("PR jobs use the same explicit candidate head and run formatting exactly once without branch exceptions", () => {
+  const { load } = createRequire(import.meta.url)("js-yaml");
+  const regression = load(readWorkflow("workbench-regression.yml"));
+  const formatting = load(readWorkflow("workbench-format.yml"));
+  const feature = regression.jobs.feature_checks;
+  assert.equal(feature.if, "github.event_name == 'pull_request'");
+  for (const job of [feature, formatting.jobs.format]) {
+    const checkout = job.steps.find((step) =>
+      step.uses?.startsWith("actions/checkout@"),
     );
-  assert.match(
-    candidate,
-    /NODE_RESULT: \$\{\{ needs\.node_regression\.result \}\}/,
-  );
-  assert.match(
-    candidate,
-    /BROWSER_RESULT: \$\{\{ needs\.browser_regression\.result \}\}/,
-  );
-  assert.match(candidate, /value!=='success'/);
-  assert.match(candidate, /regression-provenance-node-\$\{\{ github\.sha \}\}/);
-  assert.match(
-    candidate,
-    /regression-provenance-browser-\$\{\{ github\.sha \}\}/,
-  );
-  assert.match(candidate, /node scripts\/browser-regression\.mjs/);
-});
-
-test("main push verifies merged identity without a second product run or release qualification", () => {
-  const workflow = readWorkflow("workbench-regression.yml");
-  for (const name of ["node_regression", "browser_regression", "regression"]) {
-    const block = workflow.split(`  ${name}:\n`)[1].split("    runs-on:")[0];
-    assert.match(block, /github.event_name == 'workflow_dispatch'/);
-    assert.match(block, /github.ref == 'refs\/heads\/codex\/1\.1-integration'/);
-    assert.doesNotMatch(block, /refs\/heads\/main/);
+    assert.equal(
+      checkout.with.ref,
+      "${{ github.event.pull_request.head.sha || github.sha }}",
+    );
   }
-  const focused = workflow
-    .split("  feature_checks:\n")[1]
-    .split("    runs-on:")[0];
-  assert.match(focused, /github.head_ref != 'codex\/1\.1-integration'/);
-  const promotion = workflow.split("  promotion_provenance:\n")[1];
-  assert.match(promotion, /github.ref == 'refs\/heads\/main'/);
-  assert.match(
-    promotion,
-    /node scripts\/release-ci-status\.mjs --merged-source-provenance/,
+  assert.doesNotMatch(
+    readWorkflow("workbench-regression.yml"),
+    /head_ref|retirement_scope|--retirement-|codex\/1\.1-/,
   );
   assert.doesNotMatch(
-    promotion,
-    /--promotion-provenance|secrets\.|publish-cloud/,
+    readWorkflow("workbench-format.yml"),
+    /head_ref|startsWith/,
   );
-  const publishing = readWorkflow("publish-site.yml");
-  assert.match(publishing, /run: node scripts\/release-ci-status\.mjs\n/);
-  assert.doesNotMatch(publishing, /--merged-source-provenance/);
-  assert.match(
-    publishing,
-    /name: workbench-build-\$\{\{ steps\.ci\.outputs\.source-sha \}\}/,
-  );
-  assert.doesNotMatch(promotion, /npm ci|node-regression|browser-regression/);
-});
-
-test("targeted validation supports exact-main manual builds, keeps its coverage and never runs production operations", () => {
-  const workflow = readWorkflow("release-targeted-validation.yml");
-  assert.match(workflow, /push:\n    branches: \["codex\/1\.1-integration"\]/);
-  assert.match(
-    workflow,
-    /workflow_dispatch:\n    inputs:\n      expected_sha:/,
-  );
-  assert.doesNotMatch(workflow, /pull_request:/);
+  const prSteps = [...feature.steps, ...formatting.jobs.format.steps];
   assert.equal(
-    [...workflow.split("jobs:\n")[1].matchAll(/^  [a-z_]+:\n/gm)].length,
+    prSteps.filter((step) => step.run?.includes("npm run format:check")).length,
     1,
   );
-  assert.match(workflow, /jobs:\n  targeted_validation:\n/);
-  assert.match(
-    workflow,
-    /if: \(github.event_name == 'push' && github.ref == 'refs\/heads\/codex\/1\.1-integration'\)/,
-  );
-  assert.match(workflow, /runs-on: ubuntu-24\.04/);
-  assert.match(workflow, /permissions:\n  contents: read\n/);
-  assert.doesNotMatch(
-    workflow,
-    /secrets\.|CLOUDFLARE_API_TOKEN|publish-cloud|lease\.mjs|versions deploy|continue-on-error|node scripts\/(?:node|browser)-regression\.mjs/,
-  );
-  assert.match(
-    workflow,
-    /RELEASE_VALIDATION_SCOPE:.*'targeted-main'.*'targeted-linux'/,
-  );
-  assert.match(workflow, /head!==process\.env\.EXPECTED_SOURCE_SHA/);
-  assert.match(
-    workflow,
-    /github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/main'/,
-  );
-  assert.match(workflow, /npm ci --workspaces=false/);
-  for (const command of [
-    "npm run test:release-docs",
-    "npm run test:release-runtime",
-    "npm exec tsc -- --noEmit",
-    "npm run lint",
-    "npm run format:check",
-    "npm run build",
-  ])
-    assert.ok(workflow.includes(command), command);
-  const selected = workflow
-    .split("const files=[\n")[1]
-    .split("          ];")[0]
-    .match(/tests\/[^']+\.mjs/g);
-  assert.deepEqual(selected, [
-    "tests/phase15-production-bootstrap.mjs",
-    "tests/ordinary-site-maintenance.mjs",
-    "tests/release-smoke-maintenance.mjs",
-    "tests/release-promotion.mjs",
-    "tests/release-1-1.mjs",
-    "tests/release-upload-validation.mjs",
-    "tests/release-upload-isolation.mjs",
-    "tests/release-safe-diagnostics.mjs",
-    "tests/regression-selectors.mjs",
-    "tests/stage2-intake-parsing.mjs",
-    "tests/stage2-worker-parsing.mjs",
-    "tests/stage8-production-assembly.mjs",
-    "tests/native-account-policy-1-1.mjs",
-  ]);
-  for (const file of selected)
-    assert.ok(fs.statSync(path.join(app, file)).isFile());
-  assert.match(
-    workflow,
-    /const files=\['tests\/browser\/production-smoke-pdf\.mjs','tests\/browser\/frontend-focus-usability\.mjs'\];/,
-  );
-  assert.match(workflow, /const executable=chromium\.executablePath\(\);/);
-  assert.match(workflow, /Complete Chromium executable is required/);
-  assert.match(
-    workflow,
-    /process\.exitCode=evidence\.finish\(outcome\.exitCode\)/,
-  );
-  assert.match(workflow, /for\(const file of files\)/);
-  assert.match(
-    workflow,
-    /if\(outcome\.exitCode!==0\)\{exitCode=outcome\.exitCode;break;\}/,
-  );
-  assert.match(workflow, /process\.exitCode=evidence\.finish\(exitCode\)/);
-  assert.equal([...workflow.matchAll(/timeout:180000/g)].length, 2);
-  assert.match(workflow, /TARGETED_NODE_RESULT/);
-  assert.match(workflow, /TARGETED_BROWSER_RESULT/);
-  const prepare = workflow.indexOf(
-    "node scripts/prepare-retained-test-build.mjs",
-  );
-  assert.ok(workflow.indexOf("outputs/regression/build.json") < prepare);
-  assert.ok(
-    workflow.indexOf("tar -czf outputs/workbench-build.tar.gz dist") < prepare,
-  );
-  assert.ok(
-    workflow.indexOf(
-      "name: Save successful original build for manual release",
-    ) >
-      workflow.indexOf(
-        "name: Actual built Worker PDF source and browser focus checks",
-      ),
-  );
-  assert.match(workflow, /name: workbench-build-\$\{\{ github.sha \}\}/);
-  assert.match(
-    workflow,
-    /name: Save actual targeted results, logs, provenance and focus reports\n        if: always\(\)/,
-  );
-  assert.match(workflow, /90-System\/workbench\/outputs\/frontend-focus\//);
-});
-
-test("retirement CI routes only a proven test delta to one build and preserves full fallback and promotion guards", () => {
-  const workflow = readWorkflow("workbench-regression.yml");
-  const section = workflow
-    .split("  retirement_checks:\n")[1]
-    .split("  node_regression:\n")[0];
-  assert.match(section, /needs: retirement_scope/);
-  assert.match(section, /outputs.mode == 'targeted'/);
-  assert.equal([...section.matchAll(/run: npm run build/g)].length, 1);
-  assert.equal([...section.matchAll(/npm ci --workspaces=false/g)].length, 1);
-  for (const phase of ["scope", "node", "browser"])
-    assert.ok(
-      workflow.includes(
-        "node scripts/related-regression.mjs --retirement-" + phase,
-      ),
-    );
-  assert.doesNotMatch(
-    section,
-    /secrets\.|GH_TOKEN|workbench-build-\$|continue-on-error|pull_request_target|publish-cloud|versions deploy/,
-  );
-  for (const job of ["node_regression", "browser_regression"]) {
-    const header = workflow
-      .split("  " + job + ":\n")[1]
-      .split("    runs-on:")[0];
-    assert.match(header, /needs: retirement_scope/);
-    assert.match(header, /if: always\(\)/);
-    assert.match(header, /outputs.mode == 'full'/);
-    assert.match(header, /github.event_name == 'workflow_dispatch'/);
-  }
-  const before = execFileSync(
-    "git",
-    [
-      "show",
-      "eca81746276d856421c4053fc51d08f0301f2326:.github/workflows/workbench-regression.yml",
-    ],
-    { cwd: repo, encoding: "utf8" },
+  assert.equal(
+    feature.env.RELATED_BASE_SHA,
+    "${{ github.event.pull_request.base.sha }}",
   );
   assert.equal(
-    workflow.split("  promotion_provenance:\n")[1],
-    before
-      .split("  promotion_provenance:\n")[1]
-      .replace(
-        "Verify merged main source and report its actual validation scope",
-        "Verify merged main identity only; release qualification is separate",
-      )
-      .replace("--promotion-provenance", "--merged-source-provenance"),
+    feature.env.RELATED_HEAD_SHA,
+    "${{ github.event.pull_request.head.sha }}",
+  );
+  assert.ok(
+    feature.steps.some(
+      (step) =>
+        step.run === "node scripts/related-regression.mjs --candidate-plan",
+    ),
+  );
+  const build = feature.steps.findIndex((step) => step.run === "npm run build");
+  const node = feature.steps.findIndex((step) =>
+    step.run?.includes("--candidate-node"),
+  );
+  const browser = feature.steps.findIndex((step) =>
+    step.run?.includes("--candidate-browser"),
+  );
+  assert.ok(build < node && node < browser);
+  assert.equal(
+    feature.steps[build].if,
+    "steps.selection.outputs.requires-build == 'true'",
   );
   assert.equal(
-    workflow.split("permissions:\n")[1].split("\nconcurrency:")[0],
-    before.split("permissions:\n")[1].split("\nconcurrency:")[0],
-  );
-  assert.match(
-    section,
-    /name: Save limited scope results and actual provenance\n        if: always\(\)/,
+    feature.steps[browser].if,
+    "steps.selection.outputs.browser-required == 'true'",
   );
 });
 
-test("actual workflow conditions route focused, unknown, manual, main and ordinary PR events separately", () => {
+test("manual full regression remains branch independent with original build sealed before browser fixture", () => {
   const { load } = createRequire(import.meta.url)("js-yaml");
   const workflow = load(readWorkflow("workbench-regression.yml"));
-  const evaluate = (job, github, mode) =>
-    new Function(
-      "github",
-      "needs",
-      "always",
-      "return (" + workflow.jobs[job].if + ");",
-    )(github, { retirement_scope: { outputs: { mode } } }, () => true);
-  for (const [event_name, ref, head_ref, mode, expected] of [
-    [
-      "pull_request",
-      "refs/pull/160/merge",
-      "codex/retirement-history-integration-20261021",
-      "targeted",
-      [true, true, false, false, false],
-    ],
-    [
-      "pull_request",
-      "refs/pull/160/merge",
-      "codex/retirement-history-integration-20261021",
-      "full",
-      [true, false, true, true, false],
-    ],
-    [
-      "workflow_dispatch",
-      "refs/heads/codex/1.1-integration",
-      "",
-      undefined,
-      [false, false, true, true, false],
-    ],
-    [
-      "push",
-      "refs/heads/main",
-      "",
-      undefined,
-      [false, false, false, false, true],
-    ],
-    [
-      "pull_request",
-      "refs/pull/161/merge",
-      "codex/unrelated",
-      undefined,
-      [false, false, false, false, false],
-    ],
-  ]) {
-    const github = { event_name, ref, head_ref };
-    assert.deepEqual(
-      [
-        "retirement_scope",
-        "retirement_checks",
-        "node_regression",
-        "browser_regression",
-        "promotion_provenance",
-      ].map((job) => evaluate(job, github, mode)),
-      expected,
+  for (const name of ["node_regression", "browser_regression"]) {
+    assert.equal(
+      workflow.jobs[name].if,
+      "github.event_name == 'workflow_dispatch'",
     );
-    if (head_ref === "codex/unrelated")
-      assert.equal(evaluate("feature_checks", github, mode), true);
+    assert.equal(workflow.jobs[name]["timeout-minutes"], 30);
   }
+  assert.deepEqual(workflow.jobs.regression.needs, [
+    "node_regression",
+    "browser_regression",
+  ]);
+  assert.equal(
+    workflow.jobs.regression.if,
+    "always() && github.event_name == 'workflow_dispatch'",
+  );
+  const browser = workflow.jobs.browser_regression.steps;
+  const seal = browser.findIndex(
+    (step) => step.run === "tar -czf outputs/workbench-build.tar.gz dist",
+  );
+  const fixture = browser.findIndex((step) =>
+    step.run?.includes("prepare-retained-test-build"),
+  );
+  assert.ok(seal >= 0 && seal < fixture);
+  assert.doesNotMatch(
+    readWorkflow("workbench-regression.yml"),
+    /secrets\.|CLOUDFLARE_API_TOKEN|publish-cloud|lease\.mjs|versions deploy/,
+  );
+  assert.equal(
+    workflow.jobs.promotion_provenance.if,
+    "github.event_name == 'push' && github.ref == 'refs/heads/main'",
+  );
+  const promotion = workflow.jobs.promotion_provenance.steps;
+  assert.ok(
+    promotion.some(
+      (step) =>
+        step.run ===
+        "node scripts/release-ci-status.mjs --merged-source-provenance",
+    ),
+  );
+  assert.ok(
+    promotion.every(
+      (step) =>
+        !/npm ci|node-regression|browser-regression/.test(step.run || ""),
+    ),
+  );
 });
-test("manual release validation accepts only main dispatch and rejects a stale expected SHA before installation", (t) => {
+
+test("diagnostic and ordinary release jobs execute one common source validation implementation", () => {
   const { load } = createRequire(import.meta.url)("js-yaml");
-  const workflow = load(readWorkflow("release-targeted-validation.yml"));
-  const condition = new Function(
-    "github",
-    "return (" + workflow.jobs.targeted_validation.if + ");",
+  const diagnostic = load(readWorkflow("release-targeted-validation.yml"));
+  const publishing = load(readWorkflow("publish-site.yml"));
+  assert.equal(diagnostic.on.push, undefined);
+  assert.equal(
+    diagnostic.jobs.targeted_validation.if,
+    "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'",
   );
-  for (const [event_name, ref, expected] of [
-    ["workflow_dispatch", "refs/heads/main", true],
-    ["workflow_dispatch", "refs/heads/other", false],
-    ["push", "refs/heads/main", false],
-    ["pull_request", "refs/heads/main", false],
-    ["push", "refs/heads/codex/1.1-integration", true],
-  ])
-    assert.equal(condition({ event_name, ref }), expected);
-  const step = workflow.jobs.targeted_validation.steps.find(
-    (s) => s.name === "Record exact checkout and targeted validation scope",
+  for (const job of [
+    diagnostic.jobs.targeted_validation,
+    publishing.jobs.validate_build,
+  ]) {
+    assert.ok(
+      job.steps.some(
+        (step) =>
+          step.run === "node scripts/release-validation.mjs check-source",
+      ),
+    );
+    assert.ok(
+      job.steps.some(
+        (step) => step.run === "node scripts/release-validation.mjs validate",
+      ),
+    );
+    const before = job.steps.findIndex((step) =>
+      step.run?.endsWith(" check-source"),
+    );
+    const validate = job.steps.findIndex((step) =>
+      step.run?.endsWith(" validate"),
+    );
+    assert.ok(before < validate);
+  }
+  assert.doesNotMatch(
+    readWorkflow("release-targeted-validation.yml"),
+    /secrets\.|CLOUDFLARE_API_TOKEN|publish-cloud|lease\.mjs|versions deploy|continue-on-error/,
   );
-  const script = step.run.split("<<'NODE'\n")[1].split("\nNODE")[0];
+});
+
+test("source validation rejects stale SHA and non-main event before any output or installation", async (t) => {
+  const { checkReleaseSource } =
+    await import("../scripts/release-validation.mjs");
   const f = fixture(t);
   execFileSync("git", ["init", "-q"], { cwd: f.directory });
   f.write("package-lock.json", "{}\n");
@@ -563,31 +379,24 @@ test("manual release validation accepts only main dispatch and rejects a stale e
     cwd: f.directory,
     encoding: "utf8",
   }).trim();
-  for (const expected of ["bad", "0".repeat(40), head]) {
-    const result = spawnSync(process.execPath, ["--input-type=module"], {
-      input: script,
-      cwd: f.directory,
-      env: {
-        ...process.env,
-        GITHUB_SHA: head,
-        EXPECTED_SOURCE_SHA: expected,
-        RELEASE_VALIDATION_SCOPE: "targeted-main",
-      },
-      encoding: "utf8",
-    });
-    assert.equal(result.status, expected === head ? 0 : 1, result.stderr);
-    if (expected !== head) {
-      assert.match(result.stderr, /Expected source SHA differs/);
-      assert.equal(fs.existsSync(path.join(f.directory, "outputs")), false);
-    }
-  }
-  const record = JSON.parse(
-    fs.readFileSync(
-      path.join(f.directory, "outputs/targeted/checkout.json"),
-      "utf8",
-    ),
-  );
-  assert.equal(record.actualCheckout, head);
-  assert.equal(record.validationScope, "targeted-main");
-  assert.equal(record.fullRegression, false);
+  const env = {
+    EXPECTED_SOURCE_SHA: head,
+    GITHUB_SHA: head,
+    GITHUB_ACTIONS: "true",
+    GITHUB_REF: "refs/heads/main",
+    GITHUB_EVENT_NAME: "workflow_dispatch",
+  };
+  assert.equal(checkReleaseSource({ cwd: f.directory, env }), head);
+  for (const override of [
+    { EXPECTED_SOURCE_SHA: "0".repeat(40) },
+    { GITHUB_SHA: "0".repeat(40) },
+    { GITHUB_REF: "refs/heads/ordinary-feature" },
+    { GITHUB_EVENT_NAME: "push" },
+  ])
+    assert.throws(
+      () =>
+        checkReleaseSource({ cwd: f.directory, env: { ...env, ...override } }),
+      /differs|exact main dispatch/,
+    );
+  assert.equal(fs.existsSync(path.join(f.directory, "outputs")), false);
 });
