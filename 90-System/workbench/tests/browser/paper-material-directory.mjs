@@ -194,6 +194,13 @@ materials.push({
   uploadedAt: date,
   originalId: original,
 });
+materials.push({
+  materialVersionId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+  filename: "Unassigned-private.pdf",
+  committedAt: date,
+  uploadedAt: date,
+  originalId: original,
+});
 
 async function open(t, scenario = "normal", width = 1440) {
   const context = await browser.newContext({
@@ -339,13 +346,19 @@ async function open(t, scenario = "normal", width = 1440) {
           affectedQuestionCount: 0,
         },
       });
-    if (url.pathname === "/api/local/v2/materials/name")
+    if (url.pathname === "/api/local/v2/materials/name") {
+      const item = materials.find(
+        (row) =>
+          row.materialVersionId === url.searchParams.get("materialVersionId"),
+      );
+      assert.ok(item, "name read must target a fixture material");
       return json({
-        materialVersionId: url.searchParams.get("materialVersionId"),
-        displayName: "Market Equilibrium Study Notes",
-        originalFilename: "Original-Econ-Key.pdf",
+        materialVersionId: item.materialVersionId,
+        displayName: item.displayName ?? item.filename,
+        originalFilename: item.filename,
         revision: null,
       });
+    }
     if (url.pathname === "/api/local/v2/learning/monitor")
       return json({
         contractVersion: version,
@@ -716,4 +729,50 @@ test("paper directory: account-change notification hides synthetic private mater
       .catch(() => false),
     false,
   );
+});
+
+test("paper directory: all-course cross-course and unassigned row dialogs preserve originating context", async (t) => {
+  const { page, library } = await open(t);
+  await firstRow(page).waitFor();
+  const token = await page.evaluate(() => window.__paperLoadToken);
+  const scope = library.getByRole("combobox", {
+    name: "资料课程范围",
+    exact: true,
+  });
+  const find = search(library);
+  await scope.selectOption("all");
+  for (const filename of [
+    "Other-course-private.pdf",
+    "Unassigned-private.pdf",
+  ]) {
+    await find.fill(filename);
+    const row = page.getByRole("button", { name: filename, exact: true });
+    await row.waitFor();
+    assert.equal(
+      await library.locator(".material-library-list > li").count(),
+      1,
+    );
+    await row.click();
+    const dialog = page.getByRole("dialog", { name: filename, exact: true });
+    await dialog.waitFor();
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    assert.equal(
+      new URL(page.url()).searchParams.get("course"),
+      A,
+      `${filename}: opening a visible all-course result must retain the originating course`,
+    );
+    assert.equal(await scope.inputValue(), "all");
+    assert.equal(await find.inputValue(), filename);
+    await row.waitFor();
+    assert.equal(
+      await library.locator(".material-library-list > li").count(),
+      1,
+    );
+    assert.equal(await page.evaluate(() => window.__paperLoadToken), token);
+    assert.equal(
+      await row.evaluate((node) => node === document.activeElement),
+      true,
+    );
+  }
 });

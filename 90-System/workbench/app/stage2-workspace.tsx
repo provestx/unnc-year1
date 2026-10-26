@@ -1209,10 +1209,7 @@ function WorkspaceSession({
                       aria-haspopup="dialog"
                       onClick={() =>
                         onMaterial
-                          ? onMaterial(
-                              item.materialVersionId,
-                              item.courseId ?? undefined,
-                            )
+                          ? onMaterial(item.materialVersionId, currentCourseId)
                           : setActionMaterial(item)
                       }
                     >
@@ -1234,7 +1231,7 @@ function WorkspaceSession({
                           ? onMaterial
                             ? onMaterial(
                                 item.materialVersionId,
-                                item.courseId ?? undefined,
+                                currentCourseId,
                               )
                             : setActionMaterial(item)
                           : selectMaterial(item)
