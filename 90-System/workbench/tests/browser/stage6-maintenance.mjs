@@ -341,7 +341,30 @@ test(
       .getByRole("button", { name: "模拟批改已保存作答", exact: true })
       .click();
     await panel.getByText(/评分：正确/).waitFor();
-    await panel.getByText(/掌握情况：掌握/).waitFor();
+    await panel
+      .getByText("模拟评分：与合成标记一致。", { exact: false })
+      .waitFor();
+    assert.equal(await panel.getByText(/掌握情况：/).count(), 0);
+    const graded = await browserApi(
+      page,
+      "/api/local/v2/learning/session?sessionId=" + sessionId,
+    );
+    assert.equal(graded.status, 200);
+    assert.equal(graded.value.session.answers.length, 1);
+    assert.equal(
+      graded.value.session.answers[0].answerId,
+      persisted.value.session.answers[0].answerId,
+    );
+    assert.equal(
+      graded.value.session.answers[0].questionId,
+      persisted.value.session.answers[0].questionId,
+    );
+    assert.equal(graded.value.session.answers[0].text, answer);
+    assert.equal(graded.value.session.answers[0].grade.verdict, "correct");
+    assert.equal(
+      graded.value.session.answers[0].grade.feedback,
+      "模拟评分：与合成标记一致。",
+    );
     assert.equal(preview.fixture.sendCount, 1);
     const calls = await preview.fixture.DB.prepare(
       "SELECT state FROM private_learning_model_calls WHERE owner_id=? AND session_id=?",

@@ -946,7 +946,7 @@ test(
     );
     assert.equal(staged.status, 200);
     await bridge.fixture.flush();
-    const draftState = await page.evaluate(async (intakeId) => {
+    let draftState = await page.evaluate(async (intakeId) => {
       const response = await fetch(
         "/api/local/v2/intake/status?intakeId=" + intakeId,
       );
@@ -954,6 +954,33 @@ test(
     }, staged.value.intakeId);
     assert.equal(draftState.status, 200);
     assert.equal(draftState.value.state, "awaiting_confirmation");
+    assert.equal(draftState.value.modelJob.state, "queued");
+    const modelOperationId = draftState.value.modelJob.operationId;
+    draftState = await page.evaluate(
+      async ({ input, csrfToken }) => {
+        const response = await fetch("/api/local/v2/intake/draft", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Workbench-CSRF": csrfToken,
+          },
+          body: JSON.stringify(input),
+        });
+        return { status: response.status, value: await response.json() };
+      },
+      {
+        input: {
+          contractVersion: draftState.value.contractVersion,
+          operationId: modelOperationId,
+          intakeId: draftState.value.intakeId,
+          expectedRevision: draftState.value.revision,
+        },
+        csrfToken,
+      },
+    );
+    assert.equal(draftState.status, 200);
+    assert.equal(draftState.value.state, "awaiting_confirmation");
+    assert.equal(draftState.value.modelJob.operationId, modelOperationId);
     assert.equal(draftState.value.modelJob.state, "complete");
     await page.getByText("待归档与较早上传的资料", { exact: true }).click();
     await page

@@ -543,11 +543,25 @@ async function closeReview(page) {
 async function editableDraft(page) {
   page.reviewFilename =
     "SYNTHETIC_LIBRARY_DRAFT_" + crypto.randomUUID() + ".pdf";
-  const draft = await bridge.fixture.upload(
+  let draft = await bridge.fixture.upload(
     ALICE,
     textPdf(),
     page.reviewFilename,
   );
+  assert.equal(draft.state, "awaiting_confirmation");
+  if (draft.modelJob.state === "queued") {
+    const generated = await bridge.fixture.call(ALICE, "/intake/draft", {
+      method: "POST",
+      input: {
+        contractVersion: draft.contractVersion,
+        operationId: draft.modelJob.operationId,
+        intakeId: draft.intakeId,
+        expectedRevision: draft.revision,
+      },
+    });
+    assert.equal(generated.status, 200);
+    draft = await generated.json();
+  }
   assert.equal(draft.state, "awaiting_confirmation");
   assert.equal(draft.modelJob.state, "complete");
   await page.getByText("待归档与较早上传的资料", { exact: true }).click();

@@ -312,7 +312,12 @@ export async function startNativeFixture({
       await panel
         .getByRole("button", { name: "开始个人练习", exact: true })
         .click();
-      await panel.locator("textarea").waitFor();
+      const focused = page.getByRole("region", {
+        name: "回忆练习作答页",
+        exact: true,
+      });
+      await focused.getByLabel("第 1 题作答", { exact: true }).waitFor();
+      return focused;
     }
     return panel;
   }
