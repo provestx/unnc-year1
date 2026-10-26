@@ -51,13 +51,11 @@ type Body =
   { kind: "text"; value: string } | { kind: "pdf" | "image"; url: string };
 
 function selectedInput(selection: Selection): AdminBodyInput | null {
-  const cleanPage = selection.kind === "material_clean_page";
-  if (cleanPage && !/^\d+$/.test(selection.page)) return null;
   const parsed = adminBodySchema.safeParse({
     contractVersion: CONTRACT_VERSION,
     kind: selection.kind,
     resourceId: selection.resourceId.trim(),
-    page: cleanPage ? Number(selection.page) : null,
+    page: null,
     purpose: selection.purpose,
   });
   return parsed.success ? parsed.data : null;
@@ -508,21 +506,6 @@ function AdminBodyPanel({
                 spellCheck={false}
                 placeholder="输入具体资源的 UUID"
                 maxLength={36}
-                required
-              />
-            </div>
-          )}
-          {!directory && selection.kind === "material_clean_page" && (
-            <div className="admin-body-field">
-              <label htmlFor={id + "-page"}>页码（1–2000）</label>
-              <input
-                id={id + "-page"}
-                type="number"
-                min={1}
-                max={2000}
-                step={1}
-                value={selection.page}
-                onChange={(event) => change("page", event.target.value)}
                 required
               />
             </div>

@@ -902,8 +902,8 @@ export async function jointFixture(t, api, config = {}) {
       },
       writes: adapter.writes,
     });
-    const encryption = api.createExistingKeyLegacyAssetsCrypto({
-      nonextractableKey: key,
+    const encryption = api.createWebCryptoBackupSealer({
+      key: key,
       limits: {
         maxPlaintextBytes: limits.maxPlaintextBytes,
         maxCiphertextBytes: limits.maxArtifactBytes,

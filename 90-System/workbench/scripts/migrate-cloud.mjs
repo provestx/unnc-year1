@@ -268,7 +268,11 @@ export function createReviewedD1JsonRequest({
           .then(resolve, reject);
       });
       return { ok: true, json: async () => value };
-    } catch {
+    } catch (cause) {
+      if (cause?.expectedAtomicTail === true)
+        throw Object.assign(new Error("Restore-only SQL tail rejected"), {
+          code: "UNNC_D1_EXPECTED_ATOMIC_TAIL",
+        });
       // Never retain the underlying message/cause: it can contain SQL or auth.
       const error = new Error(
         "Reviewed D1 JSON delivery outcome unknown; migration closed",
@@ -565,14 +569,6 @@ export async function migrateStage2Schema({
   verifyPreservation,
   ...reviewed
 } = {}) {
-  if (reviewed.kind === "personal-materials-rebuild-v1") {
-    const { createReviewedPersonalMigrationRunner } =
-      await import("./personal-migration-ledger.mjs");
-    const runner = createReviewedPersonalMigrationRunner(reviewed);
-    await runner.inspect();
-    const receipt = await runner.apply();
-    return { receipts: [receipt], schema: await runner.inspect() };
-  }
   const runner = createReviewedMigrationRunner(reviewed);
   await runner.inspect();
   const receipts = [];

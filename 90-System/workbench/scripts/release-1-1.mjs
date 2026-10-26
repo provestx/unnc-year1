@@ -454,27 +454,3 @@ if (
     process.exitCode = 1;
   }
 }
-
-// Explicit reviewed personal-schema entry. The ordinary no-DDL CLI remains
-// unchanged. A server-owned runtime must already bind verified resources,
-// recoverable key, guard, source inventory and independent restore target.
-export async function publishPersonalMaterialsRelease({
-  runtime,
-  root = process.cwd(),
-  evidence,
-  artifact,
-  ...binding
-} = {}) {
-  requireDispatch();
-  const { createReviewedPersonalReleaseProvider } =
-    await import("./personal-release-provider.mjs");
-  const { runReviewedPersonalRelease } =
-    await import("./personal-release-orchestration.mjs");
-  const provider = createReviewedPersonalReleaseProvider({
-    runtime,
-    root,
-    evidence,
-    artifact,
-  });
-  return runReviewedPersonalRelease({ ...binding, provider });
-}

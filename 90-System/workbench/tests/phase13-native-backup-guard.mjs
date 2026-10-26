@@ -71,8 +71,8 @@ async function assertArchive(f, instance, result) {
     targetNamespace: f.namespaces.target,
     repositoryNamespace: f.namespaces.repository,
   });
-  const encryption = built.api.createExistingKeyLegacyAssetsCrypto({
-    nonextractableKey: key,
+  const encryption = built.api.createWebCryptoBackupSealer({
+    key: key,
     limits: {
       maxPlaintextBytes: 32768,
       maxCiphertextBytes: 65536,

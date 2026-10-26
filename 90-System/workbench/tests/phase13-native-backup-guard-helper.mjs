@@ -182,7 +182,6 @@ export async function buildPhase13(t) {
         'export * from "./cloud/production-backup-projection.ts";',
         'export * from "./cloud/production-legacy-assets-producer.ts";',
         'export * from "./cloud/production-legacy-assets-providers.ts";',
-        'export * from "./cloud/production-aggregate-providers.ts";',
       ].join("\n"),
       resolveDir: app,
       loader: "ts",
@@ -195,7 +194,6 @@ export async function buildPhase13(t) {
   const api = await import(pathToFileURL(path.join(temp, "api.mjs")));
   const worker = `
     import {createProductionBackupGuardClass,createProductionBackupGuardRpcClient,withProductionBackupGuardWriter} from "./cloud/production-backup-guard.ts";
-    import {createR2BackupStoragePort} from "./cloud/production-backup-adapters.ts";
     import {createProductionBackupD1Verifier} from "./cloud/production-backup-d1-verifier.ts";
     import {productionBackupCanonicalJson as canonical,productionBackupDigest as digest,ProductionBackupError} from "./cloud/production-backup.ts";
     const boundedR2Reader=${boundedR2Reader.toString()};
@@ -205,7 +203,7 @@ export async function buildPhase13(t) {
       const c=JSON.parse(env.SERVER_CONFIG);
       const sourceAssets=boundedR2Reader(env.SOURCE,{resourceId:c.source.resourceId,handle:env.SOURCE,namespace:c.source.namespace},c.source.version,canonical,digest,ProductionBackupError);
       const epoch=async()=>{const o=await env.SOURCE.get("control/epoch.json");if(!o)throw new ProductionBackupError("OPEN_OR_CHANGED_EPOCH");return JSON.parse(await o.text());};
-      return {...c,...(c.aggregate?{aggregate:{...c.aggregate,sourceStorage:c.aggregate.sourceStorage.map(v=>({role:v.role,port:createR2BackupStoragePort({...v.port,bucket:env[v.port.bucket]})}))}}:{}),sourceAssets,r2:c.r2.map(b=>({...b,bucket:env[b.bucket]})),epoch,...(c.enableD1?{createD1Verifier:gate=>createProductionBackupD1Verifier({
+      return {...c,sourceAssets,r2:c.r2.map(b=>({...b,bucket:env[b.bucket]})),epoch,...(c.enableD1?{createD1Verifier:gate=>createProductionBackupD1Verifier({
         source:{db:env.SOURCE_DB,resourceId:c.sourceDatabaseId,limits:c.d1Limits},target:{db:env.TARGET_DB,resourceId:c.targetDatabaseId,limits:c.d1Limits},
         referenceProjector:d1Projector,epoch,gate})}:{})};
     });
@@ -635,8 +633,8 @@ export async function nativeFixture(t, built, overrides = {}) {
       limits: { maxArtifactBytes: 65536, maxPlaintextBytes: 32768 },
       writes: adapter.writes,
     });
-    const baseCrypto = api.createExistingKeyLegacyAssetsCrypto({
-      nonextractableKey: overrides.key,
+    const baseCrypto = api.createWebCryptoBackupSealer({
+      key: overrides.key,
       limits: {
         maxPlaintextBytes: 32768,
         maxCiphertextBytes: 65536,

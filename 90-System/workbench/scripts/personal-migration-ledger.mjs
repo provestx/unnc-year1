@@ -1,11 +1,12 @@
-// Reviewed successor epoch, injected DB/root ports only; importing performs no IO.
-// No reverse transform or automatic maintenance opening exists.
-import { personalMigrationRootSchema as rootSchema } from "../lib/release/personal-migration-contract.mjs";
+// One exact 0013 transform. Importing performs no IO; no maintenance opening or restore.
+import {
+  personalMigrationDatabaseId,
+  personalMigrationRecoverySchema,
+} from "../lib/release/personal-migration-contract.mjs";
 import {
   migrationCatalog,
   migrationDataSnapshot,
   migrationDigest,
-  migrationSchemaHash,
   reviewedMigrationSteps,
   reviewedMigrationJournalDefinitions,
 } from "./production-migration-ledger.mjs";
@@ -19,9 +20,6 @@ const fail = (reason) => {
 };
 const equal = (a, b) => migrationDigest(a) === migrationDigest(b);
 const sha = (v) => typeof v === "string" && /^[a-f0-9]{64}$/.test(v);
-const commit = (v) => typeof v === "string" && /^[a-f0-9]{40}$/.test(v);
-const locator = (v) =>
-  typeof v === "string" && /^[A-Za-z0-9:._-]{1,200}$/.test(v);
 const journal = "workbench_migration_journal";
 const columns = [
   "migration_id",
@@ -39,86 +37,43 @@ const normalize = (s) =>
     .replace(/\s+/g, " ")
     .replace(/;\s*$/, "")
     .trim();
-const shape = (rows) =>
-  rows
-    .filter(
-      (r) =>
-        !r.name.startsWith("sqlite_") &&
-        !["_cf_KV", "_cf_METADATA"].includes(r.name) &&
-        !reviewedMigrationJournalDefinitions().some((d) => d.name === r.name),
-    )
-    .map(({ name, type, sql }) => ({ name, type, sql: normalize(sql) }))
-    .sort((a, b) => a.name.localeCompare(b.name));
-function history(anchor, entries) {
+// Preserve the old seven records as historical evidence, without reinterpreting approvals.
+function history(entries) {
   const steps = reviewedMigrationSteps();
-  if (
-    anchor?.schemaVersion !== "unnc-reviewed-migrations-v1" ||
-    !commit(anchor.sourceRevision) ||
-    anchor.baselineMigration !== "0005" ||
-    !Array.isArray(anchor.initialCatalog) ||
-    !sha(anchor.initialSchemaHash) ||
-    migrationSchemaHash(anchor.initialCatalog) !== anchor.initialSchemaHash ||
-    !equal(
-      anchor.migrations,
-      steps.map(({ id, sha256 }) => ({ id, sha256 })),
-    ) ||
-    entries.length !== steps.length
-  )
-    fail("incomplete predecessor");
-  const hash = migrationDigest(anchor);
-  let profile = shape(anchor.initialCatalog);
+  if (entries.length !== steps.length) fail("incomplete predecessor");
   for (const [i, step] of steps.entries()) {
-    const before = migrationDigest(profile);
-    for (const d of step.definitions) {
-      const old = profile.find((r) => r.name === d.name);
-      if (old && !equal(old, { ...d, sql: normalize(d.sql) }))
-        fail("predecessor definition drift");
-      if (!old) profile.push({ ...d, sql: normalize(d.sql) });
-    }
-    profile.sort((a, b) => a.name.localeCompare(b.name));
-    const operationHash = migrationDigest({
-      approvalHash: hash,
-      migration: step.id,
-    });
-    const receipt = {
-      migrationId: step.id,
-      sqlHash: step.sha256,
-      approvalHash: hash,
-      operationHash,
-      beforeSchemaHash: before,
-      afterSchemaHash: migrationDigest(profile),
-      closedRevision: anchor.closedEpoch?.revision,
-      ...(anchor.firstInstall
-        ? { fenceState: step.id >= "0011" ? "closed" : "first-install" }
-        : {}),
-    };
     const row = entries[i];
-    let saved;
+    let receipt;
     try {
-      saved = JSON.parse(row.receipt);
+      receipt = JSON.parse(row.receipt);
     } catch {
       fail("predecessor receipt");
     }
     if (
-      !equal(saved, receipt) ||
+      row.migration_id !== step.id ||
+      row.sql_hash !== step.sha256 ||
+      !sha(row.approval_hash) ||
+      !sha(row.operation_hash) ||
+      !sha(row.before_schema_hash) ||
+      !sha(row.after_schema_hash) ||
+      typeof row.closed_revision !== "string" ||
+      !row.closed_revision ||
       !equal(
-        Object.fromEntries(
-          columns.filter((c) => c !== "receipt").map((c) => [c, row[c]]),
-        ),
-        {
-          migration_id: step.id,
-          sql_hash: step.sha256,
-          approval_hash: hash,
-          operation_hash: operationHash,
-          before_schema_hash: before,
-          after_schema_hash: migrationDigest(profile),
-          closed_revision: anchor.closedEpoch.revision,
-        },
+        [
+          receipt.migrationId,
+          receipt.sqlHash,
+          receipt.approvalHash,
+          receipt.operationHash,
+          receipt.beforeSchemaHash,
+          receipt.afterSchemaHash,
+          receipt.closedRevision,
+        ],
+        columns.slice(0, -1).map((key) => row[key]),
       )
     )
       fail("predecessor journal drift");
   }
-  return { anchorHash: hash, terminalDigest: migrationDigest(entries) };
+  return migrationDigest(entries);
 }
 // Unlike the additive v1 check, this is scoped only to the exact 0013 schema pair.
 function assertPersonalDataPreserved(before, after) {
@@ -155,130 +110,58 @@ function assertPersonalDataPreserved(before, after) {
     } else if (!equal(row, actual)) fail("old rows changed");
   }
 }
-export function createReviewedPersonalMigrationRunner({
+export function createPersonalMigrationRunner({
   db,
   resourceId,
   sourceRevision,
-  assemblyApprovalId,
-  approvalId,
-  approvalRoot,
-  closedFence,
   lease,
+  recovery,
   readReviewedSql,
-  verification,
-  migrationPort,
   now = Date.now,
 } = {}) {
-  // Validate immutable SQL and fixed profiles BEFORE invoking even prepare.
+  // The SQL/profile check happens before any database preparation.
   const step = reviewedPersonalTransform(readReviewedSql),
     profiles = personalSchemaProfiles();
+  const parsed = personalMigrationRecoverySchema.safeParse(recovery);
   if (
     typeof db?.prepare !== "function" ||
     typeof db.batch !== "function" ||
-    !locator(resourceId) ||
-    !commit(sourceRevision) ||
-    !locator(assemblyApprovalId) ||
-    !locator(approvalId) ||
-    typeof approvalRoot?.read !== "function" ||
-    closedFence?.database !== db ||
-    typeof closedFence.read !== "function" ||
-    typeof closedFence.check !== "function" ||
-    !/^[0-9]+-[0-9]+$/.test(lease?.runId ?? "") ||
-    lease.owner !== "publish-" + lease.runId ||
-    verification?.database !== db ||
-    typeof verification.assembly !== "function" ||
-    typeof verification.protection !== "function" ||
+    resourceId !== personalMigrationDatabaseId ||
+    !/^[a-f0-9]{40}$/.test(sourceRevision ?? "") ||
+    !parsed.success ||
+    parsed.data.snapshotHash !== parsed.data.restoredSnapshotHash ||
+    typeof lease?.owner !== "string" ||
+    !lease.owner ||
+    typeof lease?.runId !== "string" ||
+    !lease.runId ||
     !Number.isSafeInteger(lease.expiresAt) ||
     typeof now !== "function"
   )
-    fail("independent root, assembly, DB fence and exact lease required");
-  if (
-    migrationPort &&
-    (migrationPort.database !== db || typeof migrationPort.batch !== "function")
-  )
-    fail("same-database personal migration port required");
+    fail("fixed target, source, lease and matching restored snapshot required");
+  recovery = structuredClone(parsed.data);
   const capturedLease = structuredClone(lease);
-  let pinned;
+  const contractHash = migrationDigest({
+    resourceId,
+    sourceRevision,
+    lease: capturedLease,
+    recovery,
+  });
   const force = (sql, values = []) =>
     db
       .prepare(
         `SELECT CASE WHEN (${sql})=1 THEN 1 ELSE json('personal-migration-fence-failed') END`,
       )
       .bind(...values);
-  async function gate(complete = false) {
-    const parsed = rootSchema.safeParse(await approvalRoot.read(approvalId));
-    if (!parsed.success) fail("strict successor approval required");
-    const anchor = parsed.data;
-    if (
-      anchor?.schemaVersion !== "unnc-reviewed-personal-migration-v1" ||
-      anchor.approvalId !== approvalId ||
-      anchor.resourceId !== resourceId ||
-      anchor.sourceRevision !== sourceRevision ||
-      anchor.assemblyApprovalId !== assemblyApprovalId ||
-      !Number.isSafeInteger(anchor.expiresAt) ||
-      anchor.expiresAt <= now() ||
-      anchor.approvedAt > now() ||
-      anchor.approvedAt >= anchor.expiresAt ||
-      !equal(anchor.migration, {
-        id: step.id,
-        sha256: step.sha256,
-        statementHashes: step.statementHashes,
-      }) ||
-      anchor.beforeCatalogHash !== profiles.beforeCatalogHash ||
-      anchor.afterCatalogHash !== profiles.afterCatalogHash ||
-      !sha(anchor.beforeDataHash) ||
-      !locator(anchor.predecessor?.approvalId) ||
-      !sha(anchor.predecessor?.approvalHash) ||
-      !sha(anchor.predecessor?.terminalDigest) ||
-      !equal(anchor.lease, capturedLease) ||
-      capturedLease.expiresAt <= now() ||
-      capturedLease.expiresAt > now() + 45 * 60 * 1000 + 1000
-    )
-      fail("missing, expired or mismatched successor approval");
-    if (
-      anchor.protection.sourceResourceId !== resourceId ||
-      anchor.protection.targetResourceId === resourceId ||
-      !locator(anchor.protection.targetResourceId) ||
-      (await verification.assembly(structuredClone(anchor))) !== true ||
-      (await verification.protection(structuredClone(anchor), { complete })) !==
-        true
-    )
-      fail("independent assembly or protected restore proof required");
-    const epoch = anchor.closedEpoch;
-    if (
-      epoch?.state !== "closed" ||
-      epoch.resourceId !== resourceId ||
-      !/^([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/.test(
-        epoch.revision ?? "",
-      ) ||
-      !sha(epoch.manifestHash) ||
-      !locator(epoch.deploymentRevision) ||
-      !equal(await closedFence.read(), epoch)
-    )
-      fail("closed epoch mismatch");
-    if (pinned && !equal(pinned, anchor)) fail("successor root changed");
-    pinned ??= structuredClone(anchor);
-    const check = closedFence.check(epoch);
-    if (
-      !check ||
-      !/^\s*SELECT\b/i.test(check.sql) ||
-      !Array.isArray(check.bindings)
-    )
-      fail("atomic closed fence required");
-    const leaseSql =
-      "SELECT (SELECT count(*) FROM study_writer_lease)=1 AND EXISTS(SELECT 1 FROM study_writer_lease WHERE id='study' AND owner=? AND expires_at=? AND expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER))";
-    return {
-      anchor,
-      check: force(
-        `SELECT (${check.sql})=1 AND (${leaseSql})=1 AND EXISTS(SELECT 1 FROM release_maintenance WHERE singleton=1 AND operation_id=?)`,
-        [
-          ...check.bindings,
-          capturedLease.owner,
-          capturedLease.expiresAt,
-          anchor.closeOperationId,
-        ],
-      ),
-    };
+  function gate() {
+    if (capturedLease.expiresAt <= now()) fail("lease expired");
+    return force(
+      `SELECT EXISTS(SELECT 1 FROM task_sync_state WHERE id='site:maintenance'
+      AND CASE WHEN json_valid(payload) THEN json_type(payload,'$.enabled')='true' ELSE 0 END)
+      AND (SELECT count(*) FROM study_writer_lease)=1
+      AND EXISTS(SELECT 1 FROM study_writer_lease WHERE id='study' AND owner=?
+        AND expires_at=? AND expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER))`,
+      [capturedLease.owner, capturedLease.expiresAt],
+    );
   }
   async function state() {
     const catalog = await migrationCatalog(db);
@@ -298,45 +181,31 @@ export function createReviewedPersonalMigrationRunner({
       fail("journal read");
     const entries = read.results;
     if (entries.length < 7 || entries.length > 8) fail("journal prefix");
-    const { anchor } = await gate(entries.length === 8),
-      previous = await approvalRoot.read(anchor.predecessor.approvalId);
-    if (
-      previous?.resourceId !== resourceId ||
-      previous.approvalId !== anchor.predecessor.approvalId
-    )
-      fail("predecessor target");
-    const checked = history(previous, entries.slice(0, 7));
-    if (
-      checked.anchorHash !== anchor.predecessor.approvalHash ||
-      checked.terminalDigest !== anchor.predecessor.terminalDigest
-    )
-      fail("predecessor binding");
-    const hash = personalCatalogHash(catalog),
+    const predecessorDigest = history(entries.slice(0, 7)),
       complete = entries.length === 8;
     if (
-      hash !==
+      personalCatalogHash(catalog) !==
       (complete ? profiles.afterCatalogHash : profiles.beforeCatalogHash)
     )
       fail("unreviewed terminal catalog");
-    const approvalHash = migrationDigest(anchor),
-      operationHash = migrationDigest({
-        approvalHash,
-        migration: step.id,
-        predecessor: checked.terminalDigest,
-      });
     const receipt = {
       migrationId: step.id,
       sqlHash: step.sha256,
-      approvalHash,
-      operationHash,
+      contractHash,
+      operationHash: migrationDigest({
+        contractHash,
+        migration: step.id,
+        predecessorDigest,
+      }),
       beforeSchemaHash: profiles.beforeCatalogHash,
       afterSchemaHash: profiles.afterCatalogHash,
-      closedRevision: anchor.closedEpoch.revision,
-      predecessorDigest: checked.terminalDigest,
-      beforeDataHash: anchor.beforeDataHash,
-      protectionHash: migrationDigest(anchor.protection),
+      predecessorDigest,
+      beforeDataHash: recovery.snapshotHash,
+      resourceId,
+      sourceRevision,
+      recovery,
+      lease: capturedLease,
       runId: capturedLease.runId,
-      closeOperationId: anchor.closeOperationId,
     };
     if (complete) {
       const marker = await db
@@ -355,23 +224,21 @@ export function createReviewedPersonalMigrationRunner({
       if (
         !equal(parsed, receipt) ||
         !equal(
-          Object.fromEntries(
-            columns.filter((c) => c !== "receipt").map((c) => [c, row[c]]),
-          ),
-          {
-            migration_id: step.id,
-            sql_hash: step.sha256,
-            approval_hash: approvalHash,
-            operation_hash: operationHash,
-            before_schema_hash: profiles.beforeCatalogHash,
-            after_schema_hash: profiles.afterCatalogHash,
-            closed_revision: anchor.closedEpoch.revision,
-          },
+          columns.slice(0, -1).map((key) => row[key]),
+          [
+            step.id,
+            step.sha256,
+            contractHash,
+            receipt.operationHash,
+            profiles.beforeCatalogHash,
+            profiles.afterCatalogHash,
+            capturedLease.runId,
+          ],
         )
       )
-        fail("successor receipt drift");
+        fail("conflicting successor receipt");
     }
-    return { catalog, entries, complete, receipt, anchor };
+    return { catalog, entries, complete, receipt };
   }
   function catalogFence(catalog, entries) {
     const list = catalog
@@ -392,21 +259,20 @@ export function createReviewedPersonalMigrationRunner({
   }
   async function inspect() {
     const s = await state();
-    await gate(s.complete);
     return Object.freeze({
       sourceRevision,
       resourceId,
       complete: s.complete,
       next: s.complete ? null : step.id,
-      approvalHash: migrationDigest(s.anchor),
-      predecessorDigest: s.anchor.predecessor.terminalDigest,
+      contractHash,
+      receipt: s.complete ? s.receipt : null,
     });
   }
   async function apply() {
     const initial = await state();
     if (initial.complete) return Object.freeze(initial.receipt);
     const before = await migrationDataSnapshot(db);
-    if (migrationDigest(before) !== initial.anchor.beforeDataHash)
+    if (migrationDigest(before) !== recovery.snapshotHash)
       fail("prestate data changed");
     const captured = [];
     for (const table of before.tables) {
@@ -436,8 +302,7 @@ export function createReviewedPersonalMigrationRunner({
       });
     }
     if (
-      migrationDigest(await migrationDataSnapshot(db)) !==
-      initial.anchor.beforeDataHash
+      migrationDigest(await migrationDataSnapshot(db)) !== recovery.snapshotHash
     )
       fail("prestate changed during capture");
     const rowFences = (tail) =>
@@ -485,11 +350,11 @@ export function createReviewedPersonalMigrationRunner({
       .bind(
         step.id,
         step.sha256,
-        r.approvalHash,
+        r.contractHash,
         r.operationHash,
         r.beforeSchemaHash,
         r.afterSchemaHash,
-        r.closedRevision,
+        r.runId,
         JSON.stringify(r),
       );
     const expectedEntries = [
@@ -497,20 +362,18 @@ export function createReviewedPersonalMigrationRunner({
       {
         migration_id: step.id,
         sql_hash: step.sha256,
-        approval_hash: r.approvalHash,
+        approval_hash: r.contractHash,
         operation_hash: r.operationHash,
         before_schema_hash: r.beforeSchemaHash,
         after_schema_hash: r.afterSchemaHash,
-        closed_revision: r.closedRevision,
+        closed_revision: r.runId,
         receipt: JSON.stringify(r),
       },
     ];
     let error;
     try {
-      const results = await (
-        migrationPort ? migrationPort.batch : db.batch.bind(db)
-      )([
-        (await gate()).check,
+      const results = await db.batch([
+        gate(),
         catalogFence(initial.catalog, initial.entries),
         ...rowFences(false),
         ...statements,
@@ -523,7 +386,7 @@ export function createReviewedPersonalMigrationRunner({
           "SELECT (SELECT count(*) FROM material_personal_schema)=1 AND EXISTS(SELECT 1 FROM material_personal_schema WHERE version=1) AND NOT EXISTS(SELECT 1 FROM material_display_names) AND NOT EXISTS(SELECT 1 FROM material_name_operations)",
         ),
         force("SELECT NOT EXISTS(SELECT 1 FROM pragma_foreign_key_check)"),
-        (await gate()).check,
+        gate(),
       ]);
       if (!Array.isArray(results) || results.some((x) => x.success !== true))
         fail("batch rejected");
@@ -538,7 +401,7 @@ export function createReviewedPersonalMigrationRunner({
     }
     const after = await migrationDataSnapshot(db);
     assertPersonalDataPreserved(before, after);
-    await gate(true);
+
     return Object.freeze(saved.receipt);
   }
   return Object.freeze({ inspect, apply });

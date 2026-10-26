@@ -1,5 +1,14 @@
-// Fixed metadata and one recovery-target SELECT only. This never grants admission.
+// Fixed schema/journal metadata only; no user content or secret values.
 import { personalReleaseTargets as target } from "./personal-release-targets.mjs";
+import {
+  personalCatalogHash,
+  personalSchemaProfiles,
+} from "./personal-materials-transform.mjs";
+import { reviewedMigrationSteps } from "./production-migration-ledger.mjs";
+export const sourceSchemaQuery =
+  "SELECT name,type,sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY name";
+export const sourceJournalQuery =
+  "SELECT migration_id,sql_hash FROM workbench_migration_journal ORDER BY migration_id";
 export const restoreSchemaQuery =
   "SELECT type,name FROM sqlite_schema WHERE lower(name) NOT GLOB 'sqlite_*' AND name NOT IN ('_cf_METADATA','_cf_KV') AND sql IS NOT NULL ORDER BY type,name";
 export async function inspectPersonalReleasePrerequisites({ read } = {}) {
@@ -48,24 +57,49 @@ export async function inspectPersonalReleasePrerequisites({ read } = {}) {
     checks.restoreTargetEmpty = false;
     blockers.push("restoreTargetEmpty");
   }
-  for (const [label, bucket] of [
-    ["originals", target.originals],
-    ["clean", target.clean],
-  ])
-    await check(label + "PrivateBucket", async () => {
-      const [metadata, managed, custom] = await Promise.all([
-        read(`/r2/buckets/${bucket}`, { method: "GET" }),
-        read(`/r2/buckets/${bucket}/domains/managed`, { method: "GET" }),
-        read(`/r2/buckets/${bucket}/domains/custom`, { method: "GET" }),
-      ]);
+  const sourceRows = async (sql) => {
+    const result = await read(`/d1/database/${target.databaseId}/query`, {
+      method: "POST",
+      body: JSON.stringify({ sql, params: [] }),
+      headers: { "Content-Type": "application/json" },
+    });
+    if (
+      !Array.isArray(result) ||
+      result.length !== 1 ||
+      result[0].success !== true ||
+      !Array.isArray(result[0].results)
+    )
+      throw Error("PERSONAL_SOURCE_METADATA_INVALID");
+    return result[0].results;
+  };
+  if (checks.productionDatabaseIdentity) {
+    await check(
+      "production0012Catalog",
+      async () =>
+        personalCatalogHash(await sourceRows(sourceSchemaQuery)) ===
+        personalSchemaProfiles().beforeCatalogHash,
+    );
+    await check("production0012Journal", async () => {
+      const actual = await sourceRows(sourceJournalQuery);
+      const expected = reviewedMigrationSteps().map(({ id, sha256 }) => ({
+        migration_id: id,
+        sql_hash: sha256,
+      }));
       return (
-        metadata?.name === bucket &&
-        metadata.storage_class === "Standard" &&
-        managed?.enabled === false &&
-        Array.isArray(custom?.domains) &&
-        custom.domains.length === 0
+        JSON.stringify(
+          actual.map(({ migration_id, sql_hash }) => ({
+            migration_id,
+            sql_hash,
+          })),
+        ) === JSON.stringify(expected)
       );
     });
+  } else {
+    for (const name of ["production0012Catalog", "production0012Journal"]) {
+      checks[name] = false;
+      blockers.push(name);
+    }
+  }
   await check("activeResourceBindings", async () => {
     const settings = await read(
       `/workers/scripts/${target.workerName}/settings`,
@@ -98,14 +132,12 @@ export async function inspectPersonalReleasePrerequisites({ read } = {}) {
     checks: Object.freeze(checks),
     blockers: Object.freeze(blockers),
     observationsComplete: blockers.length === 0,
-    // These metadata reads do not exercise token edits, capacity, restoration,
-    // writer freezing, recoverable keys or any opaque native proof.
+    // Metadata alone does not establish a working backup, migration or deployment.
     unverified: [
       "tokenWriteCapabilities",
       "restoreCapacity",
-      "nativeGuardAndWriterHooks",
-      "recoverableProtectionKey",
-      "completeRestoreProof",
+      "sourceExportRestoreComparison",
+      "migrationAndTestedArtifactRelease",
       "productionD1AtomicRollback",
     ],
     releaseAuthorized: false,

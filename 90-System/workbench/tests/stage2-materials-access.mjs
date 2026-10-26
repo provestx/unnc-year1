@@ -121,7 +121,7 @@ test("receipts cannot reference another owner's private original or a mismatched
   }
 });
 
-test("cross-version, private-key and tampered clean references are rejected", async () => {
+test("historical clean references still validate independently of personal descriptors", async () => {
   for (const change of [
     (f) => {
       f.manifest.pages[0].cleanRef = f.cleanRef.replace(
@@ -135,9 +135,12 @@ test("cross-version, private-key and tampered clean references are rejected", as
   ]) {
     const f = await setup();
     change(f);
-    await assert.rejects(
-      f.service.personalOriginal(principal(), ids.version),
-      code("UNAVAILABLE"),
+    assert.throws(() =>
+      m.cleaning.validateCleanManifest(f.manifest, f.version),
+    );
+    assert.equal(
+      (await f.service.personalOriginal(principal(), ids.version)).originalId,
+      ids.original,
     );
     assert.equal(
       f.calls.storageReads.includes(f.original.original.privateStorageKey),
@@ -146,7 +149,7 @@ test("cross-version, private-key and tampered clean references are rejected", as
   }
 });
 
-test("stale/mismatched manifest and malformed page state fail before body read", async () => {
+test("historical manifest validation remains separate from personal original access", async () => {
   for (const change of [
     { revision: "stale-revision" },
     { materialVersionId: ids.otherVersion },
@@ -173,9 +176,12 @@ test("stale/mismatched manifest and malformed page state fail before body read",
   ]) {
     const f = await setup();
     Object.assign(f.manifest, change);
-    await assert.rejects(
-      f.service.personalOriginal(principal(), ids.version),
-      code("UNAVAILABLE"),
+    assert.throws(() =>
+      m.cleaning.validateCleanManifest(f.manifest, f.version),
+    );
+    assert.equal(
+      (await f.service.personalOriginal(principal(), ids.version)).originalId,
+      ids.original,
     );
     assert.deepEqual(f.calls.storageReads, []);
   }
@@ -272,14 +278,37 @@ test("response uses the exact checked byte snapshot despite mutation during dige
   }
 });
 
-test("canonical hash is unavailable until every cleaned page is verified", async () => {
+test("personal originals remain available without retired clean-page eligibility", async () => {
   const f = await setup();
   f.version.canonicalSha256 = f.cleanHash;
-  await assert.rejects(
-    f.service.personalOriginal(principal(), ids.version),
-    code("UNAVAILABLE"),
+  f.repository.version = async () => ({
+    version: f.version,
+    manifest: null,
+    initial: null,
+  });
+  assert.equal(
+    (await f.service.personalOriginal(principal(), ids.version)).originalId,
+    ids.original,
   );
   assert.deepEqual(f.calls.storageReads, []);
+});
+
+test("personal descriptor still requires valid original version identity and resource bounds", async () => {
+  for (const change of [
+    { materialVersionId: ids.otherVersion },
+    { serverSha256: "invalid" },
+    { byteLength: 0 },
+    { byteLength: 20 * 1024 * 1024 + 1 },
+    { pageCount: 2001 },
+  ]) {
+    const f = await setup();
+    Object.assign(f.version, change);
+    await assert.rejects(
+      f.service.personalOriginal(principal(), ids.version),
+      code("UNAVAILABLE"),
+    );
+    assert.deepEqual(f.calls.storageReads, []);
+  }
 });
 
 test("course list contains only unique strict metadata", async () => {

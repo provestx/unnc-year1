@@ -203,6 +203,7 @@ test("directory bounds pages/cursors to selected account and rejects ambiguous o
   for (const route of [
     directory(BOB, first.nextCursor),
     directory(ALICE, "bad-cursor"),
+    directory(ALICE, ALICE + "|1:" + original.original_id + ":0001"),
     directory(ALICE) + "&kind=task_body",
     directory(ALICE) + "&accountId=" + BOB,
     "/admin/body-target?username=alice_demo&username=bob_demo",

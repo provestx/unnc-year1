@@ -1158,22 +1158,6 @@ export class IntakeRepository implements MaterialReadRepository {
       .first<{ payload: string }>();
     return row ? JSON.parse(row.payload) : null;
   }
-  async lifecycleRevision(
-    ownerId: string,
-    versionId: string,
-  ): Promise<string | null> {
-    if (!this.options.materialLifecycle) return null;
-    const row = await this.db
-      .prepare(
-        "SELECT revision,state FROM material_lifecycle WHERE owner_id=? AND version_id=?",
-      )
-      .bind(ownerId, versionId)
-      .first<{ revision: string; state: string }>();
-    if (!row) return null;
-    if (row.state !== "active" || !uuid.safeParse(row.revision).success)
-      throw new IntakeError("UPLOAD_REQUIRED", 403);
-    return row.revision;
-  }
   async originalAvailable(
     ownerId: string,
     originalId: string,

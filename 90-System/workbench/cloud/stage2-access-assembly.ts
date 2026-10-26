@@ -154,7 +154,7 @@ export function createStage2AccessAssembly(
   const materialReader = options.materialBodyReader ?? materials?.bodyReader;
   if (materialReader)
     registrations.push({
-      kinds: ["material_original", "material_clean_page"],
+      kinds: ["material_original"],
       reader: materialReader,
     });
   const reader = createBodyReaderRegistry(registrations);

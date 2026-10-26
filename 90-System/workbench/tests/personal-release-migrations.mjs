@@ -5,7 +5,7 @@ import {
   migrationDataSnapshot,
   migrationCatalog,
 } from "../scripts/production-migration-ledger.mjs";
-import { createReviewedPersonalMigrationRunner } from "../scripts/personal-migration-ledger.mjs";
+import { createPersonalMigrationRunner } from "../scripts/personal-migration-ledger.mjs";
 import {
   reviewedPersonalTransform,
   personalCatalogHash,
@@ -26,7 +26,7 @@ test("0013 is exact hash only and never widens CREATE-only or prepares drifted S
   let prepared = 0;
   assert.throws(
     () =>
-      createReviewedPersonalMigrationRunner({
+      createPersonalMigrationRunner({
         db: {
           prepare() {
             prepared++;
@@ -102,42 +102,79 @@ test("each exact transform statement failure rolls back complete prestate and or
   await f.runner().apply();
 });
 
-test("unknown same-prefix schema, wrong root/source/SQL/history and missing/replaced/expired lease reject", async (t) => {
-  const f = await personalReleaseFixture(t),
-    saved = structuredClone(f.roots.get("synthetic:personal"));
-  for (const mutate of [
-    (a) => (a.sourceRevision = "c".repeat(40)),
-    (a) => (a.assemblyApprovalId = "wrong"),
-    (a) => (a.predecessor.terminalDigest = "f".repeat(64)),
-    (a) => (a.predecessor.approvalHash = "f".repeat(64)),
-    (a) => (a.migration.statementHashes = ["f".repeat(64)]),
-    (a) => (a.expiresAt = 0),
-    (a) => (a.closedEpoch.revision = crypto.randomUUID()),
-  ]) {
-    const bad = structuredClone(saved);
-    mutate(bad);
-    f.roots.set(bad.approvalId, bad);
-    await rejected(f.runner().inspect());
-  }
-  f.roots.set(saved.approvalId, saved);
+test("wrong target, missing restore and mismatched recovery reject before DB preparation", async (t) => {
+  const f = await personalReleaseFixture(t);
+  for (const change of [
+    { resourceId: "wrong" },
+    { sourceRevision: "wrong" },
+    { recovery: undefined },
+    ...[
+      (r) => (r.restoreDatabaseId = r.databaseId),
+      (r) => (r.databaseId = "wrong"),
+      (r) => (r.bookmark = " "),
+      (r) => (r.artifactSha256 = "bad"),
+      (r) => (r.restoredSnapshotHash = "f".repeat(64)),
+    ].map((mutate) => {
+      const recovery = structuredClone(f.options.recovery);
+      mutate(recovery);
+      return { recovery };
+    }),
+  ])
+    assert.throws(() => f.runner(change), /closed/);
+});
+
+test("unknown schema and altered legacy SQL history reject without reinterpretation", async (t) => {
+  const f = await personalReleaseFixture(t);
   await f.db
     .prepare("CREATE TABLE workbench_migration_journal_attack(secret TEXT)")
     .run();
   await rejected(f.runner().inspect());
   await f.db.prepare("DROP TABLE workbench_migration_journal_attack").run();
+  await assert.rejects(
+    f.db.prepare("UPDATE workbench_migration_journal SET sql_hash='bad'").run(),
+    /immutable/,
+  );
+  await f.runner().apply();
+});
+
+test("open or missing maintenance and absent, replaced or expired lease reject atomically", async (t) => {
+  const f = await personalReleaseFixture(t);
   for (const sql of [
+    "DELETE FROM task_sync_state WHERE id='site:maintenance'",
+    "UPDATE task_sync_state SET payload='{\"enabled\":false}' WHERE id='site:maintenance'",
+    "UPDATE task_sync_state SET payload='{}' WHERE id='site:maintenance'",
     "DELETE FROM study_writer_lease",
     "UPDATE study_writer_lease SET owner='wrong'",
     "UPDATE study_writer_lease SET expires_at=1",
   ]) {
     await f.db.prepare(sql).run();
+    await f.recover();
+    const before = await migrationDataSnapshot(f.db);
     await rejected(f.runner().apply());
+    assert.deepEqual(await migrationDataSnapshot(f.db), before);
+    await f.db
+      .prepare(
+        "INSERT OR REPLACE INTO task_sync_state VALUES('site:maintenance','{\"enabled\":true}')",
+      )
+      .run();
     await f.db.prepare("DELETE FROM study_writer_lease").run();
     await f.db
       .prepare("INSERT INTO study_writer_lease VALUES('study',?,?)")
       .bind(f.lease.owner, f.lease.expiresAt)
       .run();
   }
+  await f.recover();
+  await rejected(f.runner({ now: () => f.lease.expiresAt + 1 }).apply());
+});
+
+test("data changed after recovery snapshot rejects before transform", async (t) => {
+  const f = await personalReleaseFixture(t);
+  await f.db
+    .prepare("INSERT INTO workbench_snapshot VALUES('late','{}')")
+    .run();
+  const before = await migrationDataSnapshot(f.db);
+  await rejected(f.runner().apply());
+  assert.deepEqual(await migrationDataSnapshot(f.db), before);
 });
 
 test("last-moment typed-row drift or tail constraint failure cannot commit transform or receipt", async (t) => {
@@ -187,42 +224,21 @@ test("concurrent same-epoch execution has one immutable receipt and no partial s
   assert.equal((await f.runner().inspect()).complete, true);
 });
 
-test("strict root, independent proof refusal and swapped run close receipt stay closed", async (t) => {
-  const f = await personalReleaseFixture(t),
-    saved = structuredClone(f.roots.get("synthetic:personal"));
-  for (const mutate of [
-    (a) => (a.extra = true),
-    (a) => (a.protection.targetResourceId = a.resourceId),
-    (a) => (a.approvedAt = Date.now() + 100000),
-    (a) => (a.closeOperationId = crypto.randomUUID()),
-    (a) => (a.lease.runId = "different"),
-  ]) {
-    const bad = structuredClone(saved);
-    mutate(bad);
-    f.roots.set(saved.approvalId, bad);
-    await rejected(f.runner().apply());
-  }
-  f.roots.set(saved.approvalId, saved);
-  for (const port of ["assembly", "protection"]) {
-    const options = {
-      ...f.options,
-      verification: { ...f.options.verification, [port]: async () => false },
-    };
-    await rejected(createReviewedPersonalMigrationRunner(options).apply());
-  }
-  await f.db.prepare("CREATE TABLE _cf_application_evil(x TEXT)").run();
-  await rejected(f.runner().inspect());
-  await f.db.prepare("DROP TABLE _cf_application_evil").run();
-  assert.equal(
-    (
-      await f.db
-        .prepare(
-          "SELECT count(*) n FROM workbench_migration_journal WHERE migration_id='0013'",
-        )
-        .first()
-    ).n,
-    0,
+test("recorded retry requires exact current run/source/recovery receipt", async (t) => {
+  const f = await personalReleaseFixture(t);
+  const receipt = await f.runner().apply();
+  assert.deepEqual(
+    (await f.runner({ now: () => f.lease.expiresAt + 1 }).inspect()).receipt,
+    receipt,
   );
+  for (const override of [
+    { sourceRevision: "f".repeat(40) },
+    { lease: { ...f.lease, runId: "different" } },
+    { recovery: { ...f.options.recovery, bookmark: "different" } },
+  ]) {
+    await rejected(f.runner(override).inspect());
+    await rejected(f.runner(override).apply());
+  }
 });
 
 for (const runtime of ["SQLite", "D1"])
@@ -290,7 +306,7 @@ test("nonempty versions preserve exact JSON bytes and child references; new same
     )
     .run();
   await assert.rejects(insert(crypto.randomUUID()).run(), /UNIQUE/);
-  await f.approve();
+  await f.recover();
   const before = await migrationDataSnapshot(f.db);
   await f.runner().apply();
   const after = await migrationDataSnapshot(f.db);
@@ -311,55 +327,86 @@ test("nonempty versions preserve exact JSON bytes and child references; new same
   );
 });
 
-test("existing migration dispatch uses explicit personal kind without first-install or legacy assertion fallback", async (t) => {
-  const f = await personalReleaseFixture(t);
-  const { migrateStage2Schema } = await import("../scripts/migrate-cloud.mjs");
-  const { prepareReviewedPersonalMigrationExecution } =
-    await import("../scripts/reviewed-migration-execution.mjs");
-  const prepared = await prepareReviewedPersonalMigrationExecution(f.options);
-  assert.equal((await prepared.inspect()).complete, false);
-  const result = await migrateStage2Schema({
-    ...f.options,
-    kind: "personal-materials-rebuild-v1",
-    assertLease: () => {
-      throw Error("legacy lease fallback must not run");
-    },
-    verifyPreservation: () => {
-      throw Error("legacy preservation must not reinterpret 0013");
-    },
-  });
-  assert.equal(result.receipts.length, 1);
-  assert.equal(result.schema.complete, true);
-});
-
-test("successor registry is separate and covers immutable transform and proof implementations", async () => {
-  const {
-    ORDERED_REVIEW_MIGRATIONS,
-    PERSONAL_REVIEW_MIGRATION,
-    PERSONAL_REVIEW_INPUT_PATHS,
-  } = await import("../scripts/stage6-production-package.mjs");
-  assert.deepEqual(
-    ORDERED_REVIEW_MIGRATIONS.map((s) => s.id),
-    ["0006", "0007", "0008", "0009", "0010", "0011", "0012"],
-  );
-  assert.equal(
-    PERSONAL_REVIEW_MIGRATION.sha256,
-    reviewedPersonalTransform().sha256,
-  );
-  assert.equal(PERSONAL_REVIEW_MIGRATION.dependsOn, "0012");
-  for (const path of [
-    "scripts/personal-migration-ledger.mjs",
-    "scripts/personal-schema-profiles.json",
-    "cloud/release/personal-release-verification.ts",
-    "cloud/production-backup-projection.ts",
-  ])
-    assert.ok(PERSONAL_REVIEW_INPUT_PATHS.includes(path));
-});
-
 test("completed journal with missing personal marker is never accepted", async (t) => {
   const f = await personalReleaseFixture(t);
   await f.runner().apply();
   await f.db.prepare("DELETE FROM material_personal_schema").run();
   await rejected(f.runner().inspect());
   await rejected(f.runner().apply());
+});
+
+test("a committed late admin write aborts the full snapshot fence before DDL", async (t) => {
+  const f = await personalReleaseFixture(t);
+  const catalog = await migrationCatalog(f.db);
+  let delivered = 0;
+  f.hooks.batch = async (stmts, db) => {
+    if (stmts.some((s) => s.query === "PRAGMA defer_foreign_keys=ON")) {
+      delivered++;
+      await db
+        .prepare("INSERT INTO workbench_snapshot VALUES('late-admin','{}')")
+        .run();
+    }
+    return db.batch(stmts);
+  };
+  await rejected(f.runner().apply());
+  assert.equal(delivered, 1);
+  assert.deepEqual(await migrationCatalog(f.db), catalog);
+  assert.equal(
+    (
+      await f.db
+        .prepare(
+          "SELECT count(*) n FROM workbench_snapshot WHERE id='late-admin'",
+        )
+        .first()
+    ).n,
+    1,
+  );
+  assert.deepEqual(
+    (
+      await f.db
+        .prepare(
+          "SELECT * FROM workbench_migration_journal ORDER BY migration_id",
+        )
+        .all()
+    ).results,
+    f.oldJournal,
+  );
+});
+
+test("fake completion and unknown receipt readback never cause a second mutation delivery", async (t) => {
+  const f = await personalReleaseFixture(t);
+  let delivered = 0;
+  const mutation = (stmts) =>
+    stmts.some((s) => s.query === "PRAGMA defer_foreign_keys=ON");
+  f.hooks.batch = async (stmts, db) => {
+    if (mutation(stmts)) {
+      delivered++;
+      return stmts.map(() => ({ success: true, results: [] }));
+    }
+    return db.batch(stmts);
+  };
+  await rejected(f.runner().apply());
+  assert.equal(delivered, 1);
+  assert.equal((await f.runner().inspect()).complete, false);
+  f.hooks.batch = async (stmts, db) => {
+    const results = await db.batch(stmts);
+    if (mutation(stmts)) {
+      delivered++;
+      f.hooks.read = (query) => {
+        if (query.startsWith("SELECT * FROM workbench_migration_journal")) {
+          f.hooks.read = null;
+          throw Error("injected receipt readback unavailable");
+        }
+      };
+      throw Error("injected lost committed response");
+    }
+    return results;
+  };
+  const runner = f.runner();
+  await rejected(runner.apply());
+  assert.equal(delivered, 2);
+  const saved = await runner.inspect();
+  assert.equal(saved.complete, true);
+  assert.deepEqual(await runner.apply(), saved.receipt);
+  assert.equal(delivered, 2);
 });

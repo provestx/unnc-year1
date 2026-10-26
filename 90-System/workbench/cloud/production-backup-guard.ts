@@ -6,7 +6,6 @@ import {
   productionBackupCanonicalJson as canonical,
   productionBackupDigest as digest,
   type BackupMutationGate,
-  type BackupStoragePort,
 } from "./production-backup";
 import type { LegacyAssetBytesPort } from "./production-backup-projection";
 import type {
@@ -30,10 +29,6 @@ import {
   type ReleaseMaintenanceSnapshot,
 } from "../lib/access/release-maintenance";
 import { sha256, uuid } from "../lib/stage2-contracts";
-import {
-  productionBackupAggregateGuardProtocol,
-  verifyProductionBackupAggregateProgression,
-} from "./production-aggregate-providers";
 
 export type ProductionBackupGuardResource =
   LegacyAssetsProducerScope["resources"][number];
@@ -42,10 +37,7 @@ export type ProductionBackupGuardR2Binding = {
     | "operation-store"
     | "protected-repository"
     | "main-protected-repository"
-    | "target-assets"
-    | "aggregate-store"
-    | "target-originals"
-    | "target-clean";
+    | "target-assets";
   bucket: R2Bucket;
   resourceId: string;
   namespace: { prefix: string; evidenceRef: string };
@@ -68,13 +60,6 @@ export type ProductionBackupGuardResources = {
   sourceAssets: LegacyAssetBytesPort;
   r2: readonly ProductionBackupGuardR2Binding[];
   createD1Verifier?: (gate: BackupMutationGate) => ProductionBackupD1Verifier;
-  aggregate?: {
-    protocol: typeof productionBackupAggregateGuardProtocol;
-    sourceStorage: readonly {
-      role: "source-originals" | "source-clean";
-      port: Extract<BackupStoragePort, { state: "present" }>;
-    }[];
-  };
   // Installed trusted runtime actors only; this is not a user authorization API.
   writerIds: readonly string[];
   limits: {
@@ -476,74 +461,6 @@ export function createProductionBackupGuardClass<Env>(
       for (const r of resources)
         if (r.namespace && !validPrefix(r.namespace.prefix))
           fail("INVALID_PORT");
-      const aggregate = c.aggregate;
-      const aggregateRoles = [
-        "aggregate-store",
-        "target-originals",
-        "target-clean",
-      ];
-      if (
-        aggregate &&
-        (aggregate.protocol !== productionBackupAggregateGuardProtocol ||
-          !Array.isArray(aggregate.sourceStorage))
-      )
-        fail("INVALID_PORT");
-      if (!aggregate && c.r2.some((b) => aggregateRoles.includes(b.role)))
-        fail("INVALID_PORT");
-      if (aggregate) {
-        if (
-          !c.r2.some((b) => b.role === "aggregate-store") ||
-          !c.r2.some((b) => b.role === "main-protected-repository") ||
-          new Set(aggregate.sourceStorage.map((v) => v.role)).size !==
-            aggregate.sourceStorage.length
-        )
-          fail("INVALID_PORT");
-        for (const source of aggregate.sourceStorage) {
-          if (
-            !["source-originals", "source-clean"].includes(source.role) ||
-            source.port?.state !== "present" ||
-            typeof source.port.read !== "function" ||
-            typeof source.port.list !== "function" ||
-            !resources.some(
-              (r) =>
-                r.role === source.role &&
-                r.resourceId === source.port.identity.resourceId &&
-                canonical(r.namespace) ===
-                  canonical(source.port.identity.namespace ?? null),
-            )
-          )
-            fail("INVALID_PORT");
-          const targetRole =
-            source.role === "source-originals"
-              ? "target-originals"
-              : "target-clean";
-          const target = c.r2.find((b) => b.role === targetRole);
-          if (
-            !target ||
-            source.port.identity.handle === target.bucket ||
-            source.port.identity.resourceId === target.resourceId
-          )
-            fail("RESOURCE_ALIAS");
-        }
-        for (const role of ["target-originals", "target-clean"] as const) {
-          if (
-            resources.some((r) => r.role === role) !==
-            c.r2.some((b) => b.role === role)
-          )
-            fail("INVALID_PORT");
-          if (
-            c.r2.some((b) => b.role === role) &&
-            !aggregate.sourceStorage.some(
-              (v) =>
-                v.role ===
-                (role === "target-originals"
-                  ? "source-originals"
-                  : "source-clean"),
-            )
-          )
-            fail("INVALID_PORT");
-        }
-      }
       for (const binding of c.r2) {
         if (
           !binding.bucket ||
@@ -571,8 +488,7 @@ export function createProductionBackupGuardClass<Env>(
           if (
             a !== b &&
             a.bucket === b.bucket &&
-            ((!aggregate &&
-              (a.role === "target-assets") !== (b.role === "target-assets")) ||
+            ((a.role === "target-assets") !== (b.role === "target-assets") ||
               a.namespace.prefix.startsWith(b.namespace.prefix) ||
               b.namespace.prefix.startsWith(a.namespace.prefix))
           )
@@ -586,14 +502,6 @@ export function createProductionBackupGuardClass<Env>(
           overlaps(binding.namespace.prefix, c.source.namespace.prefix)
         )
           fail("RESOURCE_ALIAS");
-        for (const source of aggregate?.sourceStorage ?? []) {
-          const ns = source.port.identity.namespace;
-          if (
-            binding.bucket === source.port.identity.handle &&
-            (!ns || overlaps(binding.namespace.prefix, ns.prefix))
-          )
-            fail("RESOURCE_ALIAS");
-        }
         // Control/ASSETS prefixes may share an actual bucket only with disjoint
         // captured namespaces. Fixed registry roles cannot be silently omitted.
         for (const captured of resources.filter((r) =>
@@ -606,7 +514,6 @@ export function createProductionBackupGuardClass<Env>(
           ].includes(r.role),
         )) {
           if (
-            captured.role !== binding.role &&
             captured.resourceId === binding.resourceId &&
             captured.namespace &&
             overlaps(captured.namespace.prefix, binding.namespace.prefix)
@@ -657,28 +564,6 @@ export function createProductionBackupGuardClass<Env>(
         repository: structuredClone(c.repository),
         sourceAnchor: structuredClone(c.sourceAnchor),
         r2: c.r2.map((x) => ({ ...x, namespace: { ...x.namespace } })),
-        ...(aggregate
-          ? {
-              aggregate: {
-                protocol: aggregate.protocol,
-                sourceStorage: aggregate.sourceStorage.map((v) => ({
-                  role: v.role,
-                  port: Object.freeze({
-                    state: "present" as const,
-                    identity: {
-                      ...v.port.identity,
-                      ...(v.port.identity.namespace
-                        ? { namespace: { ...v.port.identity.namespace } }
-                        : {}),
-                    },
-                    read: v.port.read.bind(v.port),
-                    list: v.port.list.bind(v.port),
-                    put: v.port.put.bind(v.port),
-                  }),
-                })),
-              },
-            }
-          : {}),
         writerIds: [...c.writerIds],
         limits: { ...c.limits },
       };
@@ -893,11 +778,7 @@ export function createProductionBackupGuardClass<Env>(
       )
         fail("CAPTURE_INCOMPLETE");
       const custom = { ...(object.customMetadata ?? {}) };
-      const http = Object.fromEntries(
-        Object.entries(object.httpMetadata ?? {})
-          .filter(([, v]) => v !== undefined)
-          .map(([k, v]) => [k, v instanceof Date ? v.toISOString() : v]),
-      ) as Record<string, string>;
+      const http = { ...(object.httpMetadata ?? {}) } as Record<string, string>;
       return {
         bytes,
         custom,
@@ -1151,44 +1032,18 @@ export function createProductionBackupGuardClass<Env>(
       b: ProductionBackupGuardR2Binding,
       w: LegacyAssetsNativeWrite,
     ) {
-      if (b.role === "operation-store")
-        return (
-          w.condition === "cas" &&
-          /^(journal:(reserved|artifact_persisted|complete)|owner:(create|complete))$/.test(
-            w.writeId,
-          )
-        );
-      if (b.role === "target-assets")
-        return (
-          w.condition === "create-only" &&
-          /^target:[a-f0-9]{64}$/.test(w.writeId)
-        );
-      if (b.role === "protected-repository")
-        return w.condition === "create-only" && w.writeId === "artifact:create";
-      if (b.role === "main-protected-repository")
-        return (
-          w.condition === "create-only" &&
-          w.writeId === `main-artifact:${w.requestHash}`
-        );
-      if (
-        this.#config.aggregate?.protocol !==
-        productionBackupAggregateGuardProtocol
-      )
-        return false;
-      if (b.role === "aggregate-store")
-        return (
-          w.condition === "cas" &&
-          /^aggregate:(prepared|complete):[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(
-            w.writeId,
-          )
-        );
-      return (
-        (b.role === "target-originals" || b.role === "target-clean") &&
-        w.condition === "create-only" &&
-        w.writeId === `restore-object:${w.requestHash}`
-      );
+      return b.role === "operation-store"
+        ? w.condition === "cas" &&
+            /^(journal:(reserved|artifact_persisted|complete)|owner:(create|complete))$/.test(
+              w.writeId,
+            )
+        : b.role === "target-assets"
+          ? w.condition === "create-only" &&
+            /^target:[a-f0-9]{64}$/.test(w.writeId)
+          : w.condition === "create-only" &&
+            (w.writeId === "artifact:create" ||
+              w.writeId === `main-artifact:${w.requestHash}`);
     }
-
     #binding(e: NativeR2Effect) {
       const b = this.#config.r2.find(
         (b) =>
@@ -1275,97 +1130,6 @@ export function createProductionBackupGuardClass<Env>(
           contentType: "application/json",
           cacheControl: "private, no-store",
         };
-      } else if (b.role === "aggregate-store") {
-        if (!this.#config.aggregate) fail("INVALID_PORT");
-        const r = parse(
-          z
-            .object({ previousSha: sha256.nullable(), nextSha: sha256 })
-            .strict(),
-          request,
-        );
-        same(
-          e.key,
-          b.namespace.prefix + `aggregates/${l.scope.operationId}.json`,
-        );
-        if (
-          ![
-            `aggregate:prepared:${l.scope.operationId}`,
-            `aggregate:complete:${l.scope.operationId}`,
-          ].includes(w.writeId)
-        )
-          fail("INVALID_PORT");
-        same(e.condition, "cas");
-        same(e.previousSha256, r.previousSha);
-        same(e.after.sha256, r.nextSha);
-        if (w.writeId.startsWith("aggregate:prepared:"))
-          same(r.previousSha, null);
-        else if (r.previousSha === null) fail();
-        metadata = {
-          format: "unnc-production-backup-aggregate-cas-v1",
-          payloadSha256: r.nextSha,
-          payloadBytes: String(e.after.bytes),
-        };
-        http = {
-          contentType: "application/json",
-          cacheControl: "private, no-store",
-        };
-      } else if (b.role === "target-originals" || b.role === "target-clean") {
-        if (!this.#config.aggregate) fail("INVALID_PORT");
-        const r = parse(
-          z
-            .object({
-              key: z.string(),
-              sha256,
-              metadata: z
-                .object({
-                  http: z.record(z.string()),
-                  custom: z.record(z.string()),
-                })
-                .strict(),
-            })
-            .strict(),
-          request,
-        );
-        same(e.key, r.key);
-        same(e.condition, "create-only");
-        same(e.previousSha256, null);
-        same(e.before, null);
-        same(w.writeId, `restore-object:${w.requestHash}`);
-        const source = this.#config.aggregate.sourceStorage.find(
-          (v) =>
-            v.role ===
-            (b.role === "target-originals"
-              ? "source-originals"
-              : "source-clean"),
-        );
-        if (!source) fail("INVALID_PORT");
-        const entries = await source.port.list(this.#gate(l.leaseId)),
-          matches = entries.filter((v) => v.key === r.key);
-        if (matches.length !== 1) fail("CAPTURE_INCOMPLETE");
-        const original = await source.port.read(r.key, this.#gate(l.leaseId));
-        if (
-          !(original instanceof Uint8Array) ||
-          original.byteLength > this.#config.limits.maxObjectBytes
-        )
-          fail("CAPTURE_INCOMPLETE");
-        same(await digest(original), r.sha256);
-        same(matches[0].sha256, r.sha256);
-        same(matches[0].bytes, original.byteLength);
-        same(matches[0].metadata, r.metadata);
-        same(e.after.sha256, r.sha256);
-        same(e.after.bytes, original.byteLength);
-        const directives = (r.metadata.http.cacheControl ?? "")
-          .toLowerCase()
-          .split(",")
-          .map((v) => v.trim());
-        if (
-          !directives.includes("private") ||
-          !directives.includes("no-store") ||
-          directives.includes("public")
-        )
-          fail("INVALID_PORT");
-        metadata = r.metadata.custom;
-        http = r.metadata.http;
       } else if (b.role === "target-assets") {
         const r = parse(
           z.object({ key: z.string(), sha256, bytes: count }).strict(),
@@ -1513,97 +1277,6 @@ export function createProductionBackupGuardClass<Env>(
       if (m.effect?.kind !== "r2") fail();
       const e = m.effect.value,
         b = this.#binding(e);
-      if (b.role === "aggregate-store") {
-        const previous =
-          m.effect.beforeBytes === null
-            ? null
-            : Uint8Array.from(m.effect.beforeBytes);
-        const value = await verifyProductionBackupAggregateProgression(
-          previous,
-          actual.bytes,
-          this.#config.limits.maxRecordBytes,
-        );
-        same(value.operationId, l.scope.operationId);
-        same(value.scopeHash, l.scopeHash);
-        same(value.snapshotSha256, l.scope.snapshotSha256);
-        same(
-          m.write.writeId,
-          `aggregate:${value.format === "unnc-production-backup-prepared-v1" ? "prepared" : "complete"}:${l.scope.operationId}`,
-        );
-        same(value.core.closedRevision, l.scope.epoch.revision);
-        same(value.core.manifestHash, l.scope.epoch.manifestHash);
-        same(value.core.deploymentRevision, l.scope.epoch.deploymentRevision);
-        for (const side of ["source", "target"] as const) {
-          const expectedIds = [
-            ...new Set(
-              l.scope.resources
-                .filter((r) =>
-                  [
-                    `${side}-database`,
-                    `${side}-originals`,
-                    `${side}-clean`,
-                  ].includes(r.role),
-                )
-                .map((r) => r.resourceId),
-            ),
-          ].sort();
-          same(
-            value.core[
-              side === "source" ? "sourceResourceIds" : "targetResourceIds"
-            ],
-            expectedIds,
-          );
-        }
-        same(
-          value.core.absentStores,
-          (["originals", "clean"] as const).filter(
-            (kind) =>
-              !l.scope.resources.some((r) => r.role === `source-${kind}`),
-          ),
-        );
-        const repository = this.#config.r2.find(
-          (v) => v.role === "main-protected-repository",
-        );
-        if (!repository) fail("INVALID_PORT");
-        same(
-          value.core.protectedArtifact.repositoryResourceId,
-          repository.resourceId,
-        );
-        same(value.core.protectedArtifact.ref, repository.artifactRef);
-        const persisted = await this.#actual(
-          repository,
-          value.core.protectedArtifact.ref,
-        );
-        if (!persisted) fail("CAPTURE_INCOMPLETE");
-        const artifactMetadata = protectedMetadata.parse(
-          Object.fromEntries(
-            Object.entries(value.core.protectedArtifact).filter(
-              ([k]) => k !== "ref" && k !== "repositoryResourceId",
-            ),
-          ),
-        );
-        same(persisted.observation.sha256, artifactMetadata.ciphertextSha256);
-        same(persisted.observation.bytes, artifactMetadata.ciphertextBytes);
-        same(
-          persisted.custom,
-          Object.fromEntries(
-            Object.entries(artifactMetadata).map(([k, v]) => [k, String(v)]),
-          ),
-        );
-        if (value.format === "unnc-production-backup-aggregate-v1") {
-          const e = value.application.legacyAssets.evidence;
-          same(e.sourceResourceId, l.scope.source.resourceId);
-          same(e.targetResourceId, l.scope.target.resourceId);
-          same(e.sourceVersion, l.scope.source.version);
-          same(e.targetVersion, l.scope.target.version);
-          same(e.sourceNamespace, l.scope.source.namespace);
-          same(e.targetNamespace, l.scope.target.namespace);
-          same(e.repositoryNamespace, l.scope.repository.namespace);
-          same(e.artifact.ref, l.scope.artifactRef);
-          same(e.artifact.repositoryResourceId, l.scope.repository.resourceId);
-        }
-        return;
-      }
       if (b.role !== "operation-store") return;
       let raw: unknown;
       try {

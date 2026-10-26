@@ -34,8 +34,6 @@ export async function loadReviewedMigrationExecution({
   production = false,
   execute = promisify(execFile),
   now = Date.now,
-  preparePersonalProtection,
-  migrationRequest,
 } = {}) {
   if (
     !/^[a-f0-9]{40}$/.test(review?.sourceRevision ?? "") ||
@@ -73,7 +71,7 @@ export async function loadReviewedMigrationExecution({
   const { outputFiles } = await build({
     stdin: {
       contents:
-        'export * from "./cloud/production-authority.ts";export * from "./cloud/production-admission.ts";export {bindProductionReleaseMaintenance,createProductionPersonalMigrationPort} from "./cloud/access/release-maintenance.ts";export {createProductionReviewReaders} from "./cloud/production-bootstrap.ts";export {productionResourceIds} from "./cloud/production-resource-bindings.ts";export {createPersonalReleaseVerification} from "./cloud/release/personal-release-verification.ts";export * from "./cloud/production-backup-aggregate.ts";',
+        'export * from "./cloud/production-authority.ts";export * from "./cloud/production-admission.ts";export {createProductionReviewReaders} from "./cloud/production-bootstrap.ts";export {productionResourceIds} from "./cloud/production-resource-bindings.ts";',
       resolveDir: fileURLToPath(new URL("..", import.meta.url)),
       loader: "ts",
     },
@@ -149,21 +147,13 @@ export async function loadReviewedMigrationExecution({
     anchor.resourceId !== selected.resourceId ||
     (production &&
       anchor.assemblyApprovalId !== deployment.assemblyApprovalId) ||
-    (!anchor.firstInstall &&
-      anchor.schemaVersion !== "unnc-reviewed-personal-migration-v1")
-  )
-    closed();
-  if (
-    anchor.schemaVersion === "unnc-reviewed-personal-migration-v1" &&
-    typeof migrationRequest !== "function"
+    !anchor.firstInstall
   )
     closed();
   const db = await createReviewedMigrationDatabase({
     target,
     production,
-    request:
-      migrationRequest ??
-      createWranglerMigrationRequest({ target, production, execute }),
+    request: createWranglerMigrationRequest({ target, production, execute }),
   });
   const authority = await api.loadProductionAssemblyAuthority({
     database: db,
@@ -177,91 +167,6 @@ export async function loadReviewedMigrationExecution({
     root: readers.assembly,
     now,
   });
-  if (anchor.schemaVersion === "unnc-reviewed-personal-migration-v1") {
-    // Explicit trusted composition only. A review JSON/env flag cannot supply
-    // an opaque proof, authority verifier or the artifact key.
-    if (typeof preparePersonalProtection !== "function" || anchor.firstInstall)
-      closed();
-    api.bindProductionReleaseMaintenance(db, authority);
-    const admissionState = await api.verifyReviewedProductionAdmissionState(
-      db,
-      authority,
-      readers.admission,
-    );
-    const verification = await preparePersonalProtection({
-      api,
-      database: db,
-      authority,
-      admissionState,
-      anchor: structuredClone(anchor),
-    });
-    const read = async () => {
-      const row = await db
-        .prepare("SELECT * FROM release_maintenance WHERE singleton=1")
-        .first();
-      if (!row || row.receipt_state !== "confirmed") closed();
-      return {
-        state: row.state,
-        revision: row.revision,
-        manifestHash: row.manifest_hash,
-        deploymentRevision: row.deployment_revision,
-        resourceId: selected.resourceId,
-      };
-    };
-    const closedFence = {
-      database: db,
-      read,
-      check(epoch) {
-        if (migrationDigest(epoch) !== migrationDigest(anchor.closedEpoch))
-          closed();
-        return {
-          sql: "SELECT EXISTS(SELECT 1 FROM release_maintenance WHERE singleton=1 AND state='closed' AND revision=? AND manifest_hash=? AND deployment_revision=? AND receipt_state='confirmed')",
-          bindings: [
-            epoch.revision,
-            epoch.manifestHash,
-            epoch.deploymentRevision,
-          ],
-        };
-      },
-    };
-    const held = await db
-      .prepare(
-        "SELECT owner,expires_at FROM study_writer_lease WHERE id='study'",
-      )
-      .first();
-    if (
-      !held ||
-      held.owner !== anchor.lease?.owner ||
-      held.expires_at !== anchor.lease.expiresAt ||
-      (production && process.env.UNNC_LEASE_OWNER !== held.owner)
-    )
-      closed();
-    const migrationPort = api.createProductionPersonalMigrationPort({
-      database: db,
-      authority,
-      admissionState,
-      approvalRoot,
-      approvalId: review.approvalId,
-      now,
-    });
-    const ports = {
-      kind: "personal-materials-rebuild-v1",
-      migrationPort,
-      target,
-      db,
-      ...review,
-      resourceId: selected.resourceId,
-      assemblyApprovalId: anchor.assemblyApprovalId,
-      approvalRoot,
-      closedFence,
-      lease: anchor.lease,
-      verification,
-      now,
-    };
-    // Grant only the fixed reviewed runner. Do not hand an operator the raw
-    // closed-state batch primitive, DB, root or mutable preparation ports.
-    return prepareReviewedPersonalMigrationExecution(ports);
-  }
   const admission = api.createReviewedProductionAdmissionController({
     database: db,
     authority,
@@ -439,14 +344,4 @@ if (
     console.error("Reviewed migration execution unavailable; migration closed");
     process.exitCode = 1;
   }
-}
-
-// Successor operator composition is explicitly injected. It neither discovers
-// production resources nor initializes maintenance, renews leases or opens writes.
-export async function prepareReviewedPersonalMigrationExecution(ports) {
-  const { createReviewedPersonalMigrationRunner } =
-    await import("./personal-migration-ledger.mjs");
-  const runner = createReviewedPersonalMigrationRunner(ports);
-  await runner.inspect();
-  return Object.freeze({ inspect: runner.inspect, apply: runner.apply });
 }

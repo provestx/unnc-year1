@@ -15,7 +15,6 @@ import {
   privateResponse,
   validId,
 } from "../../lib/intake/primitives";
-import { validateCleanManifest } from "../../lib/materials/cleaning";
 import { validateCourseIdentity } from "../../lib/materials/courses";
 import type { PersonalOriginal } from "../../lib/materials/display";
 import type {
@@ -117,14 +116,10 @@ export class MaterialService {
       stored.version.materialVersionId !== id
     )
       throw new IntakeError("UNAVAILABLE", 503);
-    const manifest = validateCleanManifest(stored.manifest, stored.version);
-    if (stored.version.canonicalSha256 !== null && manifest.state !== "ready")
-      throw new IntakeError("UNAVAILABLE", 503);
     return {
       ...stored,
       version: { ...stored.version },
       initial: stored.initial ? structuredClone(stored.initial) : null,
-      manifest,
     };
   }
 
@@ -199,15 +194,6 @@ export class MaterialService {
         };
   }
 
-  async learningSourceRevision(
-    principal: TrustedPrincipal,
-    versionId: string,
-  ): Promise<string | null> {
-    const owner = account(principal);
-    return this.repository.lifecycleRevision
-      ? this.repository.lifecycleRevision(owner, versionId)
-      : null;
-  }
   async original(
     principal: TrustedPrincipal,
     originalId: string,

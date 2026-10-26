@@ -614,13 +614,10 @@ export function createFixedR2LegacyArtifactRepository(
   config: Parameters<typeof createR2ProtectedArtifactRepository>[0] & {
     artifactRef: string;
     writes?: GuardedR2Writes;
-    requestField?: "artifactRef" | "ref";
   },
 ): ProtectedArtifactRepository {
   if (
     !config ||
-    (config.requestField !== undefined &&
-      !["artifactRef", "ref"].includes(config.requestField)) ||
     !validKey(config.artifactRef) ||
     !config.artifactRef.startsWith(prefix(config.prefix))
   )
@@ -659,7 +656,7 @@ export function createFixedR2LegacyArtifactRepository(
         condition: "create-only",
         previousSha256: null,
         request: {
-          [config.requestField ?? "artifactRef"]: ref,
+          artifactRef: ref,
           metadata: structuredClone(record.metadata),
         },
         before: before?.observation ?? null,
@@ -677,28 +674,16 @@ export function createFixedR2LegacyArtifactRepository(
   });
 }
 
-export function createExistingKeyLegacyAssetsCrypto(config: {
-  nonextractableKey: CryptoKey;
-  limits: Parameters<typeof createWebCryptoBackupSealer>[0]["limits"];
-}) {
-  if (!config) fail("INVALID_PORT");
-  return createWebCryptoBackupSealer({
-    key: config.nonextractableKey,
-    limits: config.limits,
-  });
-}
+export { createWebCryptoBackupSealer };
 
 export function createGuardedLegacyAssetsConsistencyAdapter(config: {
   service: ServerOwnedAssetsGuardService;
   resourceId: string;
   maxEvidenceBytes: number;
   maxEffectBytes: number;
-  protocol?: "unnc-production-backup-aggregate-guard-v1";
 }): { consistency: NativeAssetsConsistencyPort; writes: GuardedR2Writes } {
   if (
     !config ||
-    (config.protocol !== undefined &&
-      config.protocol !== "unnc-production-backup-aggregate-guard-v1") ||
     !config.service ||
     ![
       config.service.acquire,
@@ -714,7 +699,6 @@ export function createGuardedLegacyAssetsConsistencyAdapter(config: {
   )
     fail("INVALID_PORT");
   const service = config.service,
-    protocol = config.protocol,
     bound = identity(service, config.resourceId),
     maxEvidence = parse(positive, config.maxEvidenceBytes, "INVALID_PORT"),
     maxEffect = parse(positive, config.maxEffectBytes, "INVALID_PORT");
@@ -1020,9 +1004,6 @@ export function createGuardedLegacyAssetsConsistencyAdapter(config: {
               "protected-repository",
               "main-protected-repository",
               "target-assets",
-              ...(protocol === "unnc-production-backup-aggregate-guard-v1"
-                ? ["aggregate-store", "target-originals", "target-clean"]
-                : []),
             ];
             if (
               !matchingResources.length ||

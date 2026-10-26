@@ -12,7 +12,8 @@ import {
   migrationDataSnapshot,
 } from "../scripts/production-migration-ledger.mjs";
 import { personalReleaseFixture } from "./fixtures/personal-release.mjs";
-const resourceId = "c8f74c6b-2225-4904-bb61-95cefe8f5e21";
+import { cloudflare } from "../scripts/release-backup.mjs";
+const resourceId = "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6";
 const target = {
   resourceId,
   configuration: {
@@ -20,7 +21,7 @@ const target = {
     d1_databases: [
       {
         binding: "DB",
-        database_name: "unncstudy-restore-verification-20261013",
+        database_name: "unncstudy-personal",
         database_id: resourceId,
       },
     ],
@@ -51,8 +52,60 @@ const unknown = (error) => {
   return true;
 };
 
+test("restore probe accepts only a positively identified provider SQL rejection", async () => {
+  const sql = "SELECT json('personal-release-atomic-probe-reject')";
+  const body = JSON.stringify({
+    batch: [
+      {
+        sql: "INSERT INTO task_sync_state VALUES(?,?)",
+        params: ["release:0013-atomic-probe:1-1", "{}"],
+      },
+      { sql, params: [] },
+    ],
+  });
+  const targetRoute = "/d1/database/c8f74c6b-2225-4904-bb61-95cefe8f5e21/query";
+  for (const [route, message, expected] of [
+    [targetRoute, "D1_ERROR: malformed JSON: SQLITE_ERROR", true],
+    [targetRoute, "Authentication error", false],
+    [
+      "/d1/database/9ff1205b-a4b4-4462-8b10-1c04bdb70fe6/query",
+      "malformed JSON",
+      false,
+    ],
+  ]) {
+    await assert.rejects(
+      cloudflare(route, { method: "POST", body }, async () => ({
+        ok: false,
+        status: 400,
+        json: async () => ({
+          success: false,
+          errors: [{ code: 7500, message }],
+        }),
+      })),
+      (error) =>
+        error.expectedAtomicTail === expected &&
+        !error.message.includes("malformed JSON"),
+    );
+  }
+  const request = createReviewedD1JsonRequest({
+    target,
+    production: true,
+    send: async () => {
+      throw Object.assign(Error("provider details must stay private"), {
+        expectedAtomicTail: true,
+      });
+    },
+  });
+  await assert.rejects(
+    request(endpoint + "/query", { ...options(), body }),
+    (error) =>
+      error.code === "UNNC_D1_EXPECTED_ATOMIC_TAIL" &&
+      error.cause === undefined,
+  );
+});
+
 for (const mode of ["success", "tail-failure", "lost-response"])
-  test(`real local D1: complete 195 statement JSON batch ${mode}`, async (t) => {
+  test(`real local D1: complete bounded JSON batch ${mode}`, async (t) => {
     let mutationDeliveries = 0,
       statements,
       jsonBytes,
@@ -63,6 +116,7 @@ for (const mode of ["success", "tail-failure", "lost-response"])
       databaseWrapper: async (native) => {
         const request = createReviewedD1JsonRequest({
           target,
+          production: true,
           send: async (url, init) => {
             assert.equal(init.redirect, "error");
             assert.deepEqual(init.headers, {
@@ -96,7 +150,11 @@ for (const mode of ["success", "tail-failure", "lost-response"])
             return reply(results);
           },
         });
-        return createReviewedMigrationDatabase({ target, request });
+        return createReviewedMigrationDatabase({
+          target,
+          request,
+          production: true,
+        });
       },
     });
     const beforeCatalog = migrationDigest(await migrationCatalog(f.db));
@@ -136,12 +194,16 @@ for (const mode of ["success", "tail-failure", "lost-response"])
         1,
       );
       assert.equal(
-        (
-          await f.db
-            .prepare("SELECT state FROM release_maintenance WHERE singleton=1")
-            .first()
-        ).state,
-        "closed",
+        JSON.parse(
+          (
+            await f.db
+              .prepare(
+                "SELECT payload FROM task_sync_state WHERE id='site:maintenance'",
+              )
+              .first()
+          ).payload,
+        ).enabled,
+        true,
       );
     }
     assert.equal(mutationDeliveries, 1);
@@ -161,12 +223,17 @@ test("exact target, framing and size rejection happens before delivery", async (
   let sends = 0;
   const request = createReviewedD1JsonRequest({
     target,
+    production: true,
     send: async () => {
       sends++;
       return reply(identity);
     },
   });
-  const db = await createReviewedMigrationDatabase({ target, request });
+  const db = await createReviewedMigrationDatabase({
+    target,
+    request,
+    production: true,
+  });
   assert.ok(db);
   assert.equal(sends, 1);
   for (const body of [
@@ -212,6 +279,7 @@ test("exact target, framing and size rejection happens before delivery", async (
   );
   const small = createReviewedD1JsonRequest({
     target,
+    production: true,
     maxBodyBytes: 16,
     send: async () => {
       sends++;
@@ -241,6 +309,7 @@ test("delivery, decoding and abort errors are redacted and never retried", async
     const controller = new AbortController();
     const request = createReviewedD1JsonRequest({
       target,
+      production: true,
       send: async () => {
         sends++;
         if (mode === "throw") throw Error("private-sentinel-auth-and-SQL");
@@ -283,6 +352,7 @@ test("timeout bounds an ignoring port and validated request options are captured
   let sends = 0;
   const timeout = createReviewedD1JsonRequest({
     target,
+    production: true,
     send: async () => {
       sends++;
       return new Promise((resolve) => setTimeout(() => resolve(reply([])), 25));
@@ -299,6 +369,7 @@ test("timeout bounds an ignoring port and validated request options are captured
   assert.equal(sends, 1);
   const request = createReviewedD1JsonRequest({
     target,
+    production: true,
     send: async (_url, init) => {
       assert.equal(init.body, body);
       assert.deepEqual(init.headers, { "Content-Type": "application/json" });
@@ -323,9 +394,12 @@ test("database retains native identity and exact ordered result count validation
   ]) {
     const request = createReviewedD1JsonRequest({
       target,
+      production: true,
       send: async () => reply(native),
     });
-    await assert.rejects(createReviewedMigrationDatabase({ target, request }));
+    await assert.rejects(
+      createReviewedMigrationDatabase({ target, request, production: true }),
+    );
   }
   for (const result of [
     [],
@@ -338,13 +412,19 @@ test("database retains native identity and exact ordered result count validation
   ]) {
     const request = createReviewedD1JsonRequest({
       target,
+      production: true,
       send: async (url) => reply(url === endpoint ? identity : result),
     });
-    const db = await createReviewedMigrationDatabase({ target, request });
+    const db = await createReviewedMigrationDatabase({
+      target,
+      request,
+      production: true,
+    });
     await assert.rejects(db.prepare("SELECT 1").all());
   }
   const request = createReviewedD1JsonRequest({
     target,
+    production: true,
     send: async (url) =>
       reply(
         url === endpoint
@@ -355,7 +435,11 @@ test("database retains native identity and exact ordered result count validation
             ],
       ),
   });
-  const db = await createReviewedMigrationDatabase({ target, request });
+  const db = await createReviewedMigrationDatabase({
+    target,
+    request,
+    production: true,
+  });
   assert.deepEqual(
     (await db.batch([db.prepare("SELECT 1"), db.prepare("SELECT 2")])).map(
       (r) => r.results[0].position,
@@ -368,14 +452,23 @@ test("stable DB facade permits in-place guards while retaining statement ownersh
   let deliveries = 0;
   const request = createReviewedD1JsonRequest({
     target,
+    production: true,
     send: async (url) => {
       if (url === endpoint) return reply(identity);
       deliveries++;
       return reply([{ success: true, results: [{ n: 1 }] }]);
     },
   });
-  const db = await createReviewedMigrationDatabase({ target, request });
-  const foreign = await createReviewedMigrationDatabase({ target, request });
+  const db = await createReviewedMigrationDatabase({
+    target,
+    request,
+    production: true,
+  });
+  const foreign = await createReviewedMigrationDatabase({
+    target,
+    request,
+    production: true,
+  });
   const originalPrepare = db.prepare;
   const originalBatch = db.batch;
   let guarded = 0;

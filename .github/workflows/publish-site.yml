@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_kind:
-        description: "code: ordinary release; personal-preflight: metadata only; personal: 0013 requires verified native handles"
+        description: "code: ordinary release; personal-preflight: metadata only; personal: export/restore, exact 0013 and tested release"
         type: choice
         options:
           - code
@@ -13,7 +13,7 @@ on:
         default: code
         required: true
       expected_sha:
-        description: "Exact current main SHA to release"
+        description: "Exact checkout SHA (main for publish; approved audit branch for metadata preflight)"
         type: string
         required: true
       reopen_after_verification:
@@ -40,7 +40,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   personal-preflight:
-    if: github.ref == 'refs/heads/main' && inputs.release_kind == 'personal-preflight'
+    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/audit/simplified-personal-release-20261026') && inputs.release_kind == 'personal-preflight'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     defaults:
@@ -176,15 +176,22 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node scripts/release-backup.mjs
-      - name: Save private recovery artifact before any release mutation
-        if: inputs.release_kind != 'personal'
+      - name: Personal export and empty-target restore verification
+        id: personal_prepare
+        if: inputs.release_kind == 'personal'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          RELEASE_SOURCE_SHA: ${{ steps.ci.outputs.source-sha }}
+          RELEASE_SOURCE_TREE: ${{ steps.ci.outputs.tree }}
+        run: node scripts/personal-release-workflow.mjs prepare
+      - name: Save private recovery artifact before migration or deployment
         uses: actions/upload-artifact@v4
         with:
           name: release-backup-${{ github.run_id }}
           path: ${{ runner.temp }}/release-backup/
           if-no-files-found: error
           retention-days: 7
-      - name: Personal 0013 protected migration and retained artifact release
+      - name: Personal exact 0013 migration and tested artifact release
         id: personal_release
         if: inputs.release_kind == 'personal'
         env:
@@ -226,7 +233,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node scripts/release-maintenance-setting.mjs --close
       - name: Release own study lease
-        if: always() && steps.lease.outcome == 'success'
+        if: always() && (steps.lease.outcome == 'success' || (inputs.release_kind == 'personal' && (steps.personal_prepare.outcome == 'success' || steps.personal_prepare.outcome == 'failure' || steps.personal_prepare.outcome == 'cancelled')))
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node ../cloud-backup/lease.mjs release

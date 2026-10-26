@@ -41,10 +41,10 @@ const original = {
   page: null,
   label: "Lecture 1.pdf",
 };
-const clean = {
-  kind: "material_clean_page",
+const nextOriginal = {
+  kind: "material_original",
   resourceId: "44444444-4444-4444-8444-444444444444",
-  page: 2,
+  page: null,
   label: "Lecture 2.pdf",
 };
 
@@ -348,22 +348,17 @@ test("grant removal rejects delayed metadata and restored scope starts empty", a
   assert.equal(await username(page).inputValue(), "");
 });
 
-test("clean page is selected by label and resource pagination remains bound to user", async (t) => {
+test("original is selected by label and resource pagination remains bound to user", async (t) => {
   const { page, calls, state } = await open(t);
   state.resources = [original];
   state.nextCursor = "synthetic-cursor";
   await lookup(page);
-  state.resources = [clean];
+  state.resources = [nextOriginal];
   state.nextCursor = null;
   await page.getByRole("button", { name: "加载更多资源" }).click();
   await kind(page).waitFor({ state: "visible" });
-  await page.waitForFunction(() =>
-    [...document.querySelectorAll("select option")].some(
-      (option) => option.value === "material_clean_page",
-    ),
-  );
-  await select(page, clean);
-  assert.match(await resource(page).textContent(), /Lecture 2.pdf · 第 2 页/);
+  await select(page, nextOriginal);
+  assert.match(await resource(page).textContent(), /Lecture 2.pdf/);
   assert.equal(await page.getByLabel("页码（1–2000）").count(), 0);
   await checkbox(page).check();
   await submit(page).click();
@@ -372,7 +367,7 @@ test("clean page is selected by label and resource pagination remains bound to u
     calls.filter((call) => call.path.endsWith("body-resources"))[1].query,
     { accountId, cursor: "synthetic-cursor" },
   );
-  assert.equal(bodyCalls(calls)[0].body.page, 2);
+  assert.equal(bodyCalls(calls)[0].body.page, null);
 });
 
 test("empty and failed directory queries explain disabled confirmation and allow retry", async (t) => {

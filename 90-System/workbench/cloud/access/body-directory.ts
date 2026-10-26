@@ -10,9 +10,9 @@ import { AccessError, readAccountAuthority } from "./grants";
 import type { AccessIdentityPort } from "./identity";
 
 const LIMIT = 20;
-const keyPattern = /^(?:[02]:[a-f0-9-]{36}|1:[a-f0-9-]{36}:\d{4})$/i;
+const keyPattern = /^[02]:[a-f0-9-]{36}$/i;
 type Candidate = {
-  kind: "material_original" | "material_clean_page" | "practice_body";
+  kind: "material_original" | "practice_body";
   resource_id: string;
   page: number | null;
   label: string | null;
@@ -79,7 +79,7 @@ export function createAdminBodyDirectory(
           throw new AccessError("INVALID_INPUT", 422);
         if (!(await readAccountAuthority(db, accountId)))
           throw new AccessError("NOT_FOUND", 404);
-        // SQL extracts filenames/titles, verified pages and session dates only.
+        // SQL extracts filenames and session dates only.
         // Drafts, answers, grades, storage refs and credentials are absent.
         const result = await db
           .prepare(

@@ -14,58 +14,19 @@ export const personalMigrationStatementHashes = Object.freeze([
   "2872e39cac0873fa4663f8ef6b92e048449ad0eee51ff14289154fd4c4272734",
   "cca33a6522d5e3cb109482772e9cd38786224bd90f243397754d78c772ccf1ee",
 ]);
-export const personalMigrationRootSchema = z
+// Plain artifacts from the existing export/restore run; no approval root or keys.
+export const personalMigrationDatabaseId =
+  "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6";
+export const personalMigrationRestoreDatabaseId =
+  "c8f74c6b-2225-4904-bb61-95cefe8f5e21";
+const hash = z.string().regex(/^[a-f0-9]{64}$/);
+export const personalMigrationRecoverySchema = z
   .object({
-    schemaVersion: z.literal("unnc-reviewed-personal-migration-v1"),
-    approvalId: z.string(),
-    resourceId: z.string(),
-    sourceRevision: z.string().regex(/^[a-f0-9]{40}$/),
-    assemblyApprovalId: z.string(),
-    approvedAt: z.number().int().nonnegative(),
-    expiresAt: z.number().int().positive(),
-    migration: z
-      .object({
-        id: z.literal("0013"),
-        sha256: z.string(),
-        statementHashes: z.array(z.string()).length(11),
-      })
-      .strict(),
-    beforeCatalogHash: z.string(),
-    afterCatalogHash: z.string(),
-    beforeDataHash: z.string(),
-    predecessor: z
-      .object({
-        approvalId: z.string(),
-        approvalHash: z.string(),
-        terminalDigest: z.string(),
-      })
-      .strict(),
-    closedEpoch: z
-      .object({
-        state: z.literal("closed"),
-        revision: z.string().uuid(),
-        manifestHash: z.string(),
-        deploymentRevision: z.string(),
-        resourceId: z.string(),
-      })
-      .strict(),
-    closeOperationId: z.string().uuid(),
-    lease: z
-      .object({
-        owner: z.string(),
-        expiresAt: z.number().int(),
-        runId: z.string().regex(/^[0-9]+-[0-9]+$/),
-      })
-      .strict(),
-    protection: z
-      .object({
-        artifactRef: z.string().min(1).max(1024),
-        artifactSha256: z.string().regex(/^[a-f0-9]{64}$/),
-        restoreEvidenceSha256: z.string().regex(/^[a-f0-9]{64}$/),
-        sourceResourceId: z.string(),
-        targetResourceId: z.string(),
-        sourceSnapshotSha256: z.string().regex(/^[a-f0-9]{64}$/),
-      })
-      .strict(),
+    databaseId: z.literal(personalMigrationDatabaseId),
+    restoreDatabaseId: z.literal(personalMigrationRestoreDatabaseId),
+    bookmark: z.string().trim().min(1),
+    artifactSha256: hash,
+    snapshotHash: hash,
+    restoredSnapshotHash: hash,
   })
   .strict();

@@ -26,7 +26,6 @@ import {
   canonical,
   validId,
 } from "../../lib/intake/primitives";
-import { validateCleanManifest } from "../../lib/materials/cleaning";
 import { initialSetSchema } from "../../lib/learning/domain";
 import type { AccessIdentityPort } from "../access/identity";
 import type { PrivateStorage } from "../intake/ports";
@@ -101,12 +100,6 @@ const rawReceiptSchema = z.object({
   originalOwnerId: z.string().nullable(),
   originalIntakeId: z.string().nullable(),
   originalRevision: z.string().nullable(),
-  accountRole: z.string().nullable(),
-  accountState: z.string().nullable(),
-  accountRevision: z.string().nullable(),
-  scopeState: z.string().nullable(),
-  scopeRevision: z.string().nullable(),
-  scopePayload: z.string().nullable(),
 });
 type RawReceipt = z.infer<typeof rawReceiptSchema>;
 const capturedReceiptSchema = z
@@ -157,27 +150,19 @@ type StoredOperation = {
   evidence: string;
 };
 
-// One statement observes all committed receipts, including withdrawn ones,
-// and their current originals/accounts/scopes. Exact JSON is frozen in batch.
+// Freeze only the acting owner's committed receipts and originals in batch.
 const receiptSnapshot = `(SELECT json_group_array(json_object(
   'receiptId',receipt_id,'ownerId',owner_id,'intakeId',intake_id,
   'originalId',original_id,'committedAt',committed_at,'revokedAt',revoked_at,
   'payload',payload,'originalPayload',original_payload,
   'originalOwnerId',original_owner_id,'originalIntakeId',original_intake_id,
-  'originalRevision',original_revision,'accountRole',account_role,
-  'accountState',account_state,'accountRevision',account_revision,
-  'scopeState',scope_state,'scopeRevision',scope_revision,'scopePayload',scope_payload
+  'originalRevision',original_revision
 )) FROM (
   SELECT r.*,o.payload original_payload,o.owner_id original_owner_id,
-    o.intake_id original_intake_id,o.revision original_revision,u.role account_role,
-    a.state account_state,a.revision account_revision,l.state scope_state,
-    l.revision scope_revision,l.payload scope_payload
+    o.intake_id original_intake_id,o.revision original_revision
   FROM material_upload_receipts r
   LEFT JOIN material_originals o ON o.original_id=r.original_id
-  LEFT JOIN auth_users u ON u.id=r.owner_id
-  LEFT JOIN account_lifecycle a ON a.user_id=r.owner_id
-  LEFT JOIN material_lifecycle l ON l.owner_id=r.owner_id AND l.version_id=r.version_id
-  WHERE r.version_id=v.version_id AND r.committed_at IS NOT NULL
+  WHERE r.owner_id=? AND r.version_id=v.version_id AND r.committed_at IS NOT NULL
   ORDER BY r.receipt_id LIMIT 1001
 ))`;
 const checkpoint = (
@@ -327,12 +312,15 @@ export class MaterialLifecycleService implements MaterialLifecyclePort {
       .first<LifecycleRow>();
     return row ? { row, record: this.decodeRow(row) } : null;
   }
-  private async snapshot(versionId: string): Promise<Snapshot> {
+  private async snapshot(
+    ownerId: string,
+    versionId: string,
+  ): Promise<Snapshot> {
     const raw = await this.options.db
       .prepare(
         `SELECT v.version_id versionId,v.revision versionRevision,v.payload versionPayload,${receiptSnapshot} receiptsJson FROM material_versions v WHERE v.version_id=?`,
       )
-      .bind(versionId)
+      .bind(ownerId, versionId)
       .first<{
         versionId: string;
         versionRevision: string;
@@ -356,7 +344,6 @@ export class MaterialLifecycleService implements MaterialLifecyclePort {
       stored.version.revision !== raw.versionRevision
     )
       throw unavailable();
-    validateCleanManifest(stored.manifest, stored.version);
     const rows = decode(z.array(rawReceiptSchema).max(1000), raw.receiptsJson);
     return { ...raw, version: stored.version, rows };
   }
@@ -372,10 +359,6 @@ export class MaterialLifecycleService implements MaterialLifecyclePort {
       );
       if (
         !uuid.safeParse(row.ownerId).success ||
-        row.accountRole !== "user" ||
-        (row.accountState !== null && row.accountState !== "active") ||
-        (row.accountState !== null &&
-          !uuid.safeParse(row.accountRevision).success) ||
         receipt.receiptId !== row.receiptId ||
         receipt.accountId !== row.ownerId ||
         receipt.intakeId !== row.intakeId ||
@@ -402,42 +385,6 @@ export class MaterialLifecycleService implements MaterialLifecyclePort {
       return null;
     }
   }
-  private others(ownerId: string, snapshot: Snapshot) {
-    let count = 0;
-    let unknown = false;
-    for (const row of snapshot.rows) {
-      if (row.ownerId === ownerId || row.revokedAt !== null) continue;
-      if (row.accountState === "deactivated") {
-        if (
-          row.accountRole === "user" &&
-          uuid.safeParse(row.accountRevision).success
-        )
-          continue;
-        unknown = true;
-        continue;
-      }
-      if (row.scopeState !== null) {
-        try {
-          const scope = decode(storedSchema, row.scopePayload ?? "null");
-          if (
-            scope.state !== row.scopeState ||
-            scope.ownerId !== row.ownerId ||
-            scope.materialVersionId !== snapshot.versionId ||
-            scope.revision !== row.scopeRevision
-          )
-            throw unavailable();
-          this.view(scope);
-          if (scope.state === "withdrawn") continue;
-        } catch {
-          unknown = true;
-          continue;
-        }
-      }
-      if (this.validated(row, snapshot, null)) count++;
-      else unknown = true;
-    }
-    return unknown ? null : count;
-  }
   async read(principal: TrustedPrincipal, materialVersionId: string) {
     const actor = await this.actor(principal);
     validId(materialVersionId);
@@ -445,7 +392,7 @@ export class MaterialLifecycleService implements MaterialLifecyclePort {
     let view: MaterialLifecycleView;
     if (stored) view = this.view(stored.record);
     else {
-      const snapshot = await this.snapshot(materialVersionId);
+      const snapshot = await this.snapshot(actor.accountId, materialVersionId);
       view = materialLifecycleViewSchema.parse({
         materialVersionId,
         revision: null,
@@ -611,7 +558,10 @@ export class MaterialLifecycleService implements MaterialLifecyclePort {
       throw new IntakeError("REVISION_CONFLICT", 409);
     if (action === "restore" && current?.record.state !== "withdrawn")
       throw new IntakeError("NOT_FOUND", 404);
-    const snapshot = await this.snapshot(input.materialVersionId);
+    const snapshot = await this.snapshot(
+      actor.accountId,
+      input.materialVersionId,
+    );
     const now =
       action === "withdraw"
         ? await this.withdrawalTime()
@@ -666,7 +616,6 @@ export class MaterialLifecycleService implements MaterialLifecyclePort {
         captured.push(saved);
       }
     }
-    const references = this.others(actor.accountId, snapshot);
     const record: StoredLifecycle = {
       ownerId: actor.accountId,
       materialVersionId: input.materialVersionId,
@@ -677,11 +626,10 @@ export class MaterialLifecycleService implements MaterialLifecyclePort {
         action === "withdraw"
           ? new Date(Date.parse(now) + MATERIAL_RETENTION_MS).toISOString()
           : null,
-      sharedMaterial:
-        action === "withdraw" && references === 0
-          ? "trash_restore_only"
-          : "retain",
-      otherActiveReferences: references,
+      // Historical evidence keeps these fields; personal lifecycle changes
+      // neither count other accounts nor authorize permanent cleanup.
+      sharedMaterial: "retain",
+      otherActiveReferences: 0,
       receipts: captured,
       serverSha256: snapshot.version.serverSha256,
       byteLength: snapshot.version.byteLength,
@@ -705,6 +653,7 @@ export class MaterialLifecycleService implements MaterialLifecyclePort {
           snapshot.versionId,
           snapshot.versionRevision,
           snapshot.versionPayload,
+          actor.accountId,
           snapshot.receiptsJson,
         ],
       ),
@@ -859,8 +808,8 @@ export class MaterialLifecycleService implements MaterialLifecyclePort {
         if (deadline?.expired === 1) throw new IntakeError("RECLAIMED", 410);
       }
       if (
-        (await this.snapshot(input.materialVersionId)).receiptsJson !==
-        snapshot.receiptsJson
+        (await this.snapshot(actor.accountId, input.materialVersionId))
+          .receiptsJson !== snapshot.receiptsJson
       )
         throw new IntakeError("REVISION_CONFLICT", 409);
       throw unavailable();
