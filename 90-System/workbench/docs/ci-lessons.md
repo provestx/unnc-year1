@@ -523,3 +523,5 @@
 - PR182 的相关选择 run [40291320129](https://github.com/provestx/unnc-year1/actions/runs/40291320129)，实际 checkout `c44052538b6e2a2657769d400d7f955c79cf1044`，格式/类型通过，选择器超过100文件预算而在断言前退出；保留原限制，按既有精确 main 定向验证处理。
 - main run [40291631626](https://github.com/provestx/unnc-year1/actions/runs/40291631626)，实际 checkout `0e6c2822b3485dd854973020bcb242719e66bef1`，199项中198通过、1失败。`phase15-production-bootstrap.mjs` 仍断言已退役资格/净页接口成功和新增贡献者记录；当前路由已关闭它们，个人上传只登记本人资料回执。构建尚未执行，未产生发布产物或生产写入。
 - 最小修复仅更新该集成夹具：旧接口404、本人原件描述与字节完整、他人描述不可读、贡献者零新增；保留模型结算、原件隔离、历史快照不变和幂等断言。不恢复已取消的共享功能、不修改产品权限或测试预算。新候选的受影响用例与正式构建结果分别以实际运行记录为准。
+
+- 后续最终 main run [40292437993](https://github.com/provestx/unnc-year1/actions/runs/40292437993)，实际 checkout `04718280fb0a464800e63bb3763f652a08d85173`：199项 Node、类型、lint、格式及 Worker 构建通过，但真实本地 PDF 冒烟在 confirm 返回503。已确认其自建一次性数据库仅初始化到0012，遗漏新版资料确认依赖的0013个人资料表；共用 native fixture 已正确追加0013，这个独立 smoke fixture 未同步。最小修复仅为本地 smoke schema 追加既有 personalMaterialsSchemaPlan，保留实际上传、隔离、维护和幂等原断言，绝不在该测试远程迁移。原失败 run 不记成功；后续焦点检查尚未运行，发布构建产物尚未上传，生产尚未备份/迁移/部署。
