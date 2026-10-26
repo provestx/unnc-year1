@@ -252,7 +252,7 @@ export function ContinueLearning({
       )}
       {principal.kind === "account" && (
         <FirstUseGuide
-          key={`${principal.accountId}:${state === "empty" ? "empty" : "available"}`}
+          key={principal.accountId}
           accountId={principal.accountId}
           autoOpen={state === "empty"}
           onCourses={onCourses}

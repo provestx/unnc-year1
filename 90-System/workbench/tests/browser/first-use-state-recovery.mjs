@@ -277,12 +277,19 @@ test("home: bounded history read, retry ignores late response, guide stays avail
     await page.getByText("从一份课程资料开始", { exact: true }).count(),
     0,
   );
+  await page.locator(".first-use-guide summary").focus();
   await resolve(page, "history", 1, []);
   await page
     .getByRole("button", { name: "选择课程资料", exact: true })
     .waitFor();
   assert.equal(
     await page.locator(".first-use-guide").evaluate((el) => el.open),
+    true,
+  );
+  assert.equal(
+    await page
+      .locator(".first-use-guide summary")
+      .evaluate((el) => document.activeElement === el),
     true,
   );
   await page.getByRole("button", { name: "选择课程资料", exact: true }).click();

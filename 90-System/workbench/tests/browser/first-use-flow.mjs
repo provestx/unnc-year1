@@ -122,6 +122,9 @@ test(
     await page.goto(f.url + "/today");
     const guide = page.locator(".first-use-guide");
     await guide.waitFor();
+    await page
+      .getByRole("button", { name: "选择课程资料", exact: true })
+      .waitFor();
     assert.equal(await guide.evaluate((el) => el.open), true);
     await responsive("empty-home-guide");
     await guide.locator("summary").click();
