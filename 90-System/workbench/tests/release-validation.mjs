@@ -97,6 +97,55 @@ test("validation failure records the actual child outcome and cannot build or se
     false,
   );
 });
+test("a failed Chromium runtime cannot build or seal an artifact", async (t) => {
+  const f = fixture(t);
+  const commands = [];
+  await assert.rejects(
+    runReleaseValidation({
+      ...f,
+      select: async () => ({
+        nodeFiles: [],
+        browserFiles: [],
+        fullRegression: false,
+      }),
+      spawn: (executable, args, options) => {
+        commands.push({ executable, args, timeout: options.timeout });
+        return args.includes("scripts/verify-chromium-runtime.mjs")
+          ? { status: 1 }
+          : { status: 0 };
+      },
+    }),
+    /chromium-executable/,
+  );
+  const installer = commands.find((command) =>
+    command.args.includes("chromium"),
+  );
+  assert.deepEqual(installer.args, [
+    "exec",
+    "playwright",
+    "--",
+    "install",
+    "--no-shell",
+    "chromium",
+  ]);
+  assert.equal(installer.timeout, 300000);
+  assert.equal(
+    commands.some(
+      ({ executable, args }) => executable === "tar" || args.includes("build"),
+    ),
+    false,
+  );
+  const result = JSON.parse(
+    fs.readFileSync(path.join(f.cwd, "outputs/targeted/result.json")),
+  );
+  assert.equal(result.result, "failure");
+  assert.equal(result.phase, "chromium-executable");
+  assert.equal(
+    fs.existsSync(path.join(f.cwd, "outputs/regression/build.json")),
+    false,
+  );
+});
+
 test("original artifact seals once before fixtures, retains identity and actual wider scope", async (t) => {
   const f = fixture(t);
   const result = await runReleaseValidation({

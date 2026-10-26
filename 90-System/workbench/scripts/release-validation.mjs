@@ -133,13 +133,13 @@ export async function runReleaseValidation({
     command(
       "chromium-install",
       "npm",
-      ["exec", "playwright", "--", "install", "--with-deps", "chromium"],
+      ["exec", "playwright", "--", "install", "--no-shell", "chromium"],
       300000,
     );
+    // Verify the real browser and renderer without forcing unrelated hosted
+    // runner system package/font upgrades. Missing runtime libraries fail closed.
     command("chromium-executable", process.execPath, [
-      "--input-type=module",
-      "-e",
-      "import fs from 'node:fs';import {chromium} from 'playwright';const p=chromium.executablePath();if(!fs.statSync(p).isFile()||/headless[_-]shell/.test(p))throw Error('Complete Chromium required');fs.writeFileSync('outputs/targeted/chromium.json',JSON.stringify({executable:p}));",
+      "scripts/verify-chromium-runtime.mjs",
     ]);
     const chromiumPath = path.join(cwd, "outputs/targeted/chromium.json");
     if (fs.existsSync(chromiumPath))
