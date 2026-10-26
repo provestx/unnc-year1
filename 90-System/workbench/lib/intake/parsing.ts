@@ -1046,6 +1046,32 @@ function officeContext(
 }
 type OfficeContext = ReturnType<typeof officeContext>;
 
+function passivePaginationField(node: XmlNode, part: string): boolean {
+  // Only admit the closed pagination vocabulary used by Word, including in
+  // headers/footers. Read cached w:t results only; never update/evaluate a field
+  // or resolve a target. Other fields and non-Word metadata remain rejected.
+  if (!part.startsWith("word/")) return false;
+  const name = expandedXmlName(node.name, node.namespaces);
+  let instruction: string | undefined;
+  if (name === wordNs + "\0instrText") {
+    if (node.children.some((child) => typeof child !== "string")) return false;
+    instruction = node.children.join("");
+  } else if (name === wordNs + "\0fldSimple") {
+    instruction = Object.entries(node.attributes).find(
+      ([key]) =>
+        key.endsWith(":instr") &&
+        expandedXmlName(key, node.namespaces, true) === wordNs + "\0instr",
+    )?.[1];
+  }
+  return (
+    typeof instruction === "string" &&
+    instruction.length <= 256 &&
+    /^[ \t\r\n]*(?:PAGE|NUMPAGES|SECTION|SECTIONPAGES)(?:[ \t\r\n]+\\\*[ \t\r\n]+(?:MERGEFORMAT|Arabic|ROMAN|ALPHABETIC))?[ \t\r\n]*$/i.test(
+      instruction,
+    )
+  );
+}
+
 function validateOffice(
   context: OfficeContext,
   extension: "pptx" | "docx",
@@ -1085,14 +1111,11 @@ function validateOffice(
         throw unsafe();
     if (/\.rels$/i.test(name)) context.relationships(name, xml);
     for (const node of nodes(xml, "*")) {
+      const localName = node.name.split(":").at(-1)!;
       if (
-        [
-          "instrText",
-          "fldSimple",
-          "altChunk",
-          "OLEObject",
-          "embeddedObject",
-        ].includes(node.name.split(":").at(-1)!)
+        (["instrText", "fldSimple"].includes(localName) &&
+          !(extension === "docx" && passivePaginationField(node, name))) ||
+        ["altChunk", "OLEObject", "embeddedObject"].includes(localName)
       )
         throw unsafe();
       for (const [prefix, namespace] of [
