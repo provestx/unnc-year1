@@ -1,6 +1,14 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
 
+## 2026-10-26：现行浏览器合同收尾与原验证证据复用
+
+- 原39文件尾部诊断的20个失败文件均完成现行合同修正及各自完整文件验证，无仓库skip/only/force或时间预算放宽。最后workspace候选5bbc215完整4/4（20.3秒、0skip/cancel）、lifecycle候选a49dadb完整5/5（74.2秒、0skip/cancel）；focus 23eb678完整5/5、draft 23eb678完整3/3、review d80c895完整2/2、joint 9db3c8e完整2/2。其他已记录文件按相同受测内容/锁文件/Chromium156复用命名原证据，不将跨SHA定向结果相加冒称单轮全站通过。
+- 共享根因是合成host缺个人表示协商/一致scope，runtime与module前台处理选项不一致，以及旧内联保存/队列/资料卡/缓存合同。两直接受影响Node文件actual concurrency2为31/31；产品app/cloud/lib、正式发布workflow、package与锁文件相对原3f26e09未改，生产路径原3416/3416及既有定向审查证据保留。当前静态检查的完整format/TypeScript成功，修改JS另行no-undef检查成功。
+- 当前生命周期可用性实际403码为SOURCE_UNAVAILABLE（private-source先拒绝），不是后置null fallback的UPLOAD_REQUIRED；严格error envelope且无题目正文。客户端取消不当作403证明，必要时通过同owner/同material的独立只读GET证明拒绝。原一次120秒观察挂起在单项诊断未复现，原因仍未知，不称已定位资源或race根因；未加重试。
+- 恢复期间未知/未完整核对回收站会安全禁用整批恢复，测试保留拒绝和knownrow，再撤销该测试故障注入并要求真实完整200读回才启用。缓存只允许精确本人grant的已知元数据/分页偏好，可选任务shell出现时与实际同账号服务器响应剔除敏感字段后的内容严格匹配；不强制最佳努力缓存存在。原件回退须真实200/private-no-store/精确PDF字节，原UNKNOWN删除保护仍保留。浏览器内置PDF资源继续阻断，未把原件HTTP传输称为内置viewer渲染验收。
+- 最终发布资格仍仅由精确当前main的publish-site同run当前attempt成功validate_build、唯一artifact和manifest签发。PR诊断/合并tree相等/本地定向均不替代该资格；复用相同源码有效证据收口PR时，取消的重复诊断明确记cancelled而非success，正式244 Node/47 browser选择和发布前全部门槛保留。不使用退役unvalidated入口、不重跑生产0013。
+
 ## 2026-10-26：第二轮集成的真实终态与共享浏览器夹具根因
 
 - [40364049936](https://github.com/provestx/unnc-year1/actions/runs/40364049936)，实际checkout `3f26e09ca347a00f7e36185f577f6fb2b987558a`，feature job121716814135：244个Node文件、13批3416/3416，0skip/cancel；浏览器前8文件成功，第9个native-course-navigation四项失败，后38文件未执行。Chromium安装17:28:37至17:39:18成功，浏览器17:39:18至17:44:12失败；不归因为容量或安装失败。
