@@ -12,6 +12,47 @@ import {
   personalSchemaProfiles,
 } from "../scripts/personal-materials-transform.mjs";
 import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
+import {
+  inspectPersonalReleasePrerequisites,
+  sourceSchemaQuery,
+  restoreSchemaQuery,
+} from "../scripts/personal-release-preflight.mjs";
+import { createRequire } from "node:module";
+const require = createRequire(import.meta.url);
+const { build } = createRequire(require.resolve("wrangler/package.json"))(
+  "esbuild",
+);
+const { outputFiles } = await build({
+  stdin: {
+    contents:
+      'export {fixedErasure,fixedErasureSetup,fixedErasureTombstoneGuards} from "./cloud/learning/fixed-erasure.ts";',
+    resolveDir: new URL("..", import.meta.url).pathname,
+  },
+  bundle: true,
+  platform: "node",
+  format: "esm",
+  write: false,
+});
+const erasure = await import(
+  "data:text/javascript;base64," +
+    Buffer.from(outputFiles[0].contents).toString("base64")
+);
+async function installExistingErasureSchema(f) {
+  for (const sql of [
+    ...erasure.fixedErasureSetup,
+    ...erasure.fixedErasureTombstoneGuards,
+  ])
+    await f.db.prepare(sql).run();
+  await f.db
+    .prepare("DROP TRIGGER private_learning_operations_immutable_update")
+    .run();
+  await f.db
+    .prepare(
+      "CREATE TRIGGER private_learning_operations_immutable_update\nBEFORE UPDATE ON private_learning_operations\nBEGIN SELECT RAISE(ABORT, 'private-learning-operation-evidence-is-immutable'); END",
+    )
+    .run();
+  await f.recover();
+}
 const rejected = (p) =>
   assert.rejects(
     p,
@@ -38,6 +79,101 @@ test("0013 is exact hash only and never widens CREATE-only or prepares drifted S
   );
   assert.equal(prepared, 0);
   assert.equal(reviewedPersonalTransform().statements.length, 11);
+});
+for (const runtime of ["SQLite", "D1"])
+  test(`${runtime}: fixed-erasure catalog retains its table, guards and receipt data through0013`, async (t) => {
+    const f = await personalReleaseFixture(t, { runtime });
+    await installExistingErasureSchema(f);
+    const profile = personalSchemaProfiles().compatibleCatalogs[0];
+    assert.equal(
+      personalCatalogHash(await migrationCatalog(f.db)),
+      profile.beforeCatalogHash,
+    );
+    const sourceCatalog = await migrationCatalog(f.db);
+    const preflight = await inspectPersonalReleasePrerequisites({
+      diagnosticOnly: true,
+      read: async (_route, init) => {
+        const { sql } = JSON.parse(init.body);
+        assert.ok([sourceSchemaQuery, restoreSchemaQuery].includes(sql));
+        return [
+          {
+            success: true,
+            results: sql === sourceSchemaQuery ? sourceCatalog : [],
+          },
+        ];
+      },
+    });
+    assert.equal(preflight.checks.production0012Catalog, true);
+    assert.equal(
+      preflight.metadata.productionCatalog.matchedProfile,
+      profile.id,
+    );
+    await f.db
+      .prepare(
+        "INSERT INTO private_learning_fixed_erasure(manifest_sha,owner_id,source_sha,state,created_at,deadline_ms) VALUES(?,?,?,'approved',?,?)",
+      )
+      .bind(
+        erasure.fixedErasure.manifestSha256,
+        erasure.fixedErasure.ownerId,
+        "a".repeat(40),
+        "2026-10-26T00:00:00Z",
+        1,
+      )
+      .run();
+    await f.recover();
+    const before = await migrationDataSnapshot(f.db);
+    const receipt = await f.runner().apply();
+    assert.equal(receipt.beforeSchemaHash, profile.beforeCatalogHash);
+    assert.equal(receipt.afterSchemaHash, profile.afterCatalogHash);
+    assert.equal(
+      personalCatalogHash(await migrationCatalog(f.db)),
+      profile.afterCatalogHash,
+    );
+    const after = await migrationDataSnapshot(f.db);
+    for (const obj of before.objects.filter(
+      (o) =>
+        o.name.includes("erasure") ||
+        o.name.startsWith("private_learning_erased_"),
+    ))
+      assert.deepEqual(
+        after.objects.find((o) => o.name === obj.name),
+        obj,
+      );
+    assert.deepEqual(
+      after.tables.find((o) => o.name === "private_learning_fixed_erasure"),
+      before.tables.find((o) => o.name === "private_learning_fixed_erasure"),
+    );
+    await assert.rejects(
+      f.db.prepare("DELETE FROM private_learning_fixed_erasure").run(),
+      /immutable/,
+    );
+    assert.deepEqual(await f.runner().apply(), receipt);
+  });
+test("fixed-erasure compatibility rejects missing or altered guards and unrelated catalog additions", async (t) => {
+  for (const change of [
+    ["DROP TRIGGER private_learning_erased_no_delete"],
+    [
+      "DROP TRIGGER private_learning_erased_no_delete",
+      "CREATE TRIGGER private_learning_erased_no_delete BEFORE DELETE ON private_learning_sessions BEGIN SELECT 1; END",
+    ],
+    ["CREATE TABLE unexpected_extra(value TEXT)"],
+  ]) {
+    const f = await personalReleaseFixture(t);
+    await installExistingErasureSchema(f);
+    for (const sql of change) await f.db.prepare(sql).run();
+    await f.recover();
+    await assert.rejects(f.runner().apply(), /unreviewed terminal catalog/);
+    assert.equal(
+      (
+        await f.db
+          .prepare(
+            "SELECT count(*) n FROM sqlite_schema WHERE name='material_personal_schema'",
+          )
+          .first()
+      ).n,
+      0,
+    );
+  }
 });
 for (const runtime of ["SQLite", "D1"])
   test(`${runtime}: successor keeps expired predecessor bytes and replays exact receipt after lost commit response`, async (t) => {

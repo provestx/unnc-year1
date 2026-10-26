@@ -183,11 +183,13 @@ export function createPersonalMigrationRunner({
     if (entries.length < 7 || entries.length > 8) fail("journal prefix");
     const predecessorDigest = history(entries.slice(0, 7)),
       complete = entries.length === 8;
-    if (
-      personalCatalogHash(catalog) !==
-      (complete ? profiles.afterCatalogHash : profiles.beforeCatalogHash)
-    )
-      fail("unreviewed terminal catalog");
+    const catalogHash = personalCatalogHash(catalog);
+    const profile = [profiles, ...(profiles.compatibleCatalogs ?? [])].find(
+      (pair) =>
+        catalogHash ===
+        (complete ? pair.afterCatalogHash : pair.beforeCatalogHash),
+    );
+    if (!profile) fail("unreviewed terminal catalog");
     const receipt = {
       migrationId: step.id,
       sqlHash: step.sha256,
@@ -197,8 +199,8 @@ export function createPersonalMigrationRunner({
         migration: step.id,
         predecessorDigest,
       }),
-      beforeSchemaHash: profiles.beforeCatalogHash,
-      afterSchemaHash: profiles.afterCatalogHash,
+      beforeSchemaHash: profile.beforeCatalogHash,
+      afterSchemaHash: profile.afterCatalogHash,
       predecessorDigest,
       beforeDataHash: recovery.snapshotHash,
       resourceId,
@@ -230,15 +232,15 @@ export function createPersonalMigrationRunner({
             step.sha256,
             contractHash,
             receipt.operationHash,
-            profiles.beforeCatalogHash,
-            profiles.afterCatalogHash,
+            profile.beforeCatalogHash,
+            profile.afterCatalogHash,
             capturedLease.runId,
           ],
         )
       )
         fail("conflicting successor receipt");
     }
-    return { catalog, entries, complete, receipt };
+    return { catalog, entries, complete, receipt, profile };
   }
   function catalogFence(catalog, entries) {
     const list = catalog
@@ -330,7 +332,9 @@ export function createPersonalMigrationRunner({
         type: "table",
         sql: step.statements[index],
       });
-    if (personalCatalogHash(expectedCatalog) !== profiles.afterCatalogHash)
+    if (
+      personalCatalogHash(expectedCatalog) !== initial.profile.afterCatalogHash
+    )
       fail("compiled post catalog drift");
     const r = initial.receipt;
     // Correlate rows with the in-transaction copy rather than trusting counts only.

@@ -11,7 +11,7 @@ export const PERSONAL_MIGRATION = Object.freeze({
 });
 import { personalMigrationStatementHashes as statementHashes } from "../lib/release/personal-migration-contract.mjs";
 const profileHash =
-  "ccf13b0452e8f4e278594cffeef31a062ca4b8ff1f1d110e3929b060c0e07357";
+  "905d8fb7bb7f2df0347e60d561f137cc58c7bce25f4e288b706369cffbdd5420";
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 export function personalSchemaProfiles() {
   const bytes = fs.readFileSync(

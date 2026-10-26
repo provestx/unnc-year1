@@ -111,12 +111,17 @@ export async function inspectPersonalReleasePrerequisites({
         true,
       );
       const actualHash = personalCatalogHash(objects),
-        expectedHash = personalSchemaProfiles().beforeCatalogHash;
-      const matched = actualHash === expectedHash;
+        profiles = personalSchemaProfiles(),
+        expectedHash = profiles.beforeCatalogHash;
+      const profile = [profiles, ...(profiles.compatibleCatalogs ?? [])].find(
+        (pair) => pair.beforeCatalogHash === actualHash,
+      );
+      const matched = profile !== undefined;
       Object.assign(observed, {
         state: matched ? "matched" : "mismatch",
         expectedHash,
         actualHash,
+        ...(profile?.id ? { matchedProfile: profile.id } : {}),
         ...(matched ? {} : { objects }),
       });
       return matched;

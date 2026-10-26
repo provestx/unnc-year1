@@ -474,5 +474,12 @@
     }
   ],
   "beforeCatalogHash": "9be825404f0aa237604b0b088dbab25ca61935b8e7ca8aa06751b9f89ffd1c4c",
-  "afterCatalogHash": "59110e20730b563faae1d0b326b21bffea01c80214f0c0c4b3471059bd97afe2"
+  "afterCatalogHash": "59110e20730b563faae1d0b326b21bffea01c80214f0c0c4b3471059bd97afe2",
+  "compatibleCatalogs": [
+    {
+      "id": "daily-0012-fixed-erasure-v1",
+      "beforeCatalogHash": "9de79427268c8517f8b9c89a182a1cd7f76b63a1928bded6526ec90e53d7fb30",
+      "afterCatalogHash": "ad5de924440145322f3ab614d8cbe945da4948daabcc9126973924463cd72d9a"
+    }
+  ]
 }
