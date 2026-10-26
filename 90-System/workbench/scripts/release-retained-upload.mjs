@@ -192,15 +192,31 @@ export async function uploadRetained({
   read = cloudflare,
   wait = pause,
   log = (record) => console.log(JSON.stringify(record)),
+  onUploaded = async () => {},
+  onUploadStarted = async () => {},
+  onUploadRejected = async () => {},
 }) {
   const multipart = await serializeRetained({ active, sha, configPath, run });
-  const result = await read(`${workerRoute}/versions?bindings_inherit=strict`, {
-    method: "POST",
-    body: multipart.bytes,
-    headers: { "Content-Type": multipart.contentType },
-  });
+  await onUploadStarted();
+  let result;
+  try {
+    result = await read(`${workerRoute}/versions?bindings_inherit=strict`, {
+      method: "POST",
+      body: multipart.bytes,
+      headers: { "Content-Type": multipart.contentType },
+    });
+  } catch (error) {
+    if (
+      error instanceof ReleaseOperationError &&
+      [400, 401, 403, 404, 422].includes(error.httpStatus)
+    )
+      await onUploadRejected();
+    throw error;
+  }
   if (typeof result?.id !== "string" || !candidateIdPattern.test(result.id))
     throw new Error("Version upload returned no candidate ID");
+  // Persist the exact ID before a potentially lost candidate GET response.
+  await onUploaded(result.id);
   log({
     event: "retained-version-uploaded",
     candidateVersionId: result.id,

@@ -60,7 +60,7 @@ export async function personalDatabase(read = cloudflare) {
     request,
   });
 }
-async function exportedSnapshot(file) {
+export async function exportedSnapshot(file) {
   const sql = new DatabaseSync(":memory:");
   try {
     sql.exec(fs.readFileSync(file, "utf8"));
@@ -99,7 +99,7 @@ function verifySource({ mode, expectedSha, env, checkout }) {
     !/^[a-f0-9]{40}$/.test(expectedSha ?? "") ||
     expectedSha !== env.GITHUB_SHA ||
     checkout() !== expectedSha ||
-    !["preflight", "prepare", "publish"].includes(mode)
+    !["preflight", "prepare", "publish", "resume"].includes(mode)
   )
     throw Error("PERSONAL_WORKFLOW_SOURCE_MISMATCH");
 }
@@ -126,6 +126,7 @@ export async function runPersonalReleaseWorkflow({
   publish = publishRelease,
   verifyBuild = verifyTestedBuild,
   verifyMain = verifiedReleaseSource,
+  verifyOriginalRun,
   checkout = () =>
     execFileSync("git", ["rev-parse", "HEAD"], {
       cwd: root,
@@ -173,6 +174,30 @@ export async function runPersonalReleaseWorkflow({
     runId = `${env.GITHUB_RUN_ID}-${env.GITHUB_RUN_ATTEMPT}`;
   if (!/^publish-\d+-\d+$/.test(owner ?? "") || owner !== `publish-${runId}`)
     throw Error("PERSONAL_LEASE_OWNER_MISMATCH");
+  if (mode === "resume") {
+    const { resumePersonalDeployment } =
+      await import("./personal-release-resume.mjs");
+    return resumePersonalDeployment({
+      source,
+      buildHash,
+      directory,
+      owner,
+      runId,
+      env,
+      root,
+      read,
+      database,
+      snapshot,
+      exportSnapshot,
+      studyLease,
+      maintenance,
+      runner,
+      publish,
+      verifyMain: verifyMain === verifiedReleaseSource ? undefined : verifyMain,
+      verifyArtifact: verifyBuild,
+      verifyOriginalRun,
+    });
+  }
   if (mode === "prepare") {
     if (fs.existsSync(contextFile) || fs.existsSync(file))
       throw Error("PERSONAL_PREPARATION_ALREADY_EXISTS");
@@ -220,6 +245,8 @@ export async function runPersonalReleaseWorkflow({
       throw Error("PERSONAL_BACKUP_SOURCE_CHANGED");
     const context = {
       ...source,
+      contextVersion: 2,
+      phase: "prepared",
       buildHash,
       runId,
       originalPayload,
@@ -293,10 +320,19 @@ export async function runPersonalReleaseWorkflow({
     promoted.tree !== source.tree
   )
     throw Error("PERSONAL_REMOTE_SOURCE_CHANGED");
-  await migration.apply();
+  const checkpoint = async (update) => {
+    Object.assign(saved, update);
+    const temporary = contextFile + ".next";
+    fs.writeFileSync(temporary, JSON.stringify(saved) + "\n", { mode: 0o600 });
+    fs.renameSync(temporary, contextFile);
+  };
+  await checkpoint({ phase: "migration-started", validation: promoted });
+  const receipt = await migration.apply();
+  await checkpoint({ phase: "migration-confirmed", migrationReceipt: receipt });
   const result = await publish({
     ...source,
     backupDirectory: directory,
+    checkpoint,
     query,
     readOnly: true,
     reopen: false,
@@ -304,6 +340,7 @@ export async function runPersonalReleaseWorkflow({
       await studyLease("renew", owner, { query });
     },
   });
+  await checkpoint({ phase: "publication-verified", publication: result });
   if (
     result.status !== "published-read-only-verified" ||
     result.commit !== source.sha ||
@@ -369,11 +406,30 @@ if (
         JSON.stringify(result, null, 2) + "\n",
         { mode: 0o600 },
       );
+    if (mode === "resume" && process.env.GITHUB_STEP_SUMMARY)
+      fs.appendFileSync(
+        process.env.GITHUB_STEP_SUMMARY,
+        `部署续接完成：source ${result.commit}，main ${result.promotedMainSha}，原运行 ${result.originalRunId}，续接运行 ${result.continuationRunId}；迁移未重放，原备份关联保留；维护 ${result.maintenance}，新租约已释放。\n`,
+      );
     console.log(
       JSON.stringify(result, null, mode === "preflight" ? 2 : undefined),
     );
-  } catch {
-    console.error(JSON.stringify(personalWorkflowFailure()));
+  } catch (error) {
+    const failure =
+      process.argv[2] === "resume"
+        ? {
+            ...personalWorkflowFailure(),
+            reason: /^PERSONAL_RESUME_[A-Z_]+$/.test(error?.message ?? "")
+              ? error.message
+              : "PERSONAL_RESUME_NOT_CONFIRMED",
+          }
+        : personalWorkflowFailure();
+    console.error(JSON.stringify(failure));
+    if (process.argv[2] === "resume" && process.env.GITHUB_STEP_SUMMARY)
+      fs.appendFileSync(
+        process.env.GITHUB_STEP_SUMMARY,
+        `部署续接未确认：${failure.reason}；不重放迁移，不自动重复投递，核对本次私有 checkpoint 与活动版本。\n`,
+      );
     process.exitCode = 1;
   }
 }

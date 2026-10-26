@@ -1,0 +1,169 @@
+# Second batch: merge/enable only after the ordinary release path is stable.
+# No migration command exists here. Historical incomplete contexts are rejected.
+name: 迁移完成后的精确部署续接
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Exact current main SHA and original release target
+        type: string
+        required: true
+      original_run_id:
+        description: Failed original Actions run with complete versioned context
+        type: string
+        required: true
+      original_attempt:
+        description: Exact original attempt (never implicitly latest)
+        type: string
+        required: true
+      reopen_after_verification:
+        description: Restore the exact original maintenance payload after readback
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+jobs:
+  inspect:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: 90-System/workbench
+    outputs:
+      backup: ${{ steps.origin.outputs.backupArtifactId }}
+      checkpoint: ${{ steps.origin.outputs.checkpointArtifactId }}
+      build: ${{ steps.context.outputs.buildArtifactId }}
+      build_run: ${{ steps.context.outputs.buildRunId }}
+      source: ${{ steps.context.outputs.sourceSha }}
+      tree: ${{ steps.context.outputs.sourceTree }}
+      context: ${{ steps.context.outputs.contextFile }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      EXPECTED_RELEASE_SHA: ${{ inputs.expected_sha }}
+      PERSONAL_ORIGINAL_RUN_ID: ${{ inputs.original_run_id }}
+      PERSONAL_ORIGINAL_ATTEMPT: ${{ inputs.original_attempt }}
+      PERSONAL_RESUME_RUN_ID: ${{ inputs.original_run_id }}-${{ inputs.original_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts --workspaces=false --include=dev --include=optional --no-audit --no-fund
+      - name: Resolve private local artifact directories in step context
+        env:
+          RESUME_BACKUP_PATH: ${{ runner.temp }}/personal-resume
+          RESUME_CHECKPOINT_PATH: ${{ runner.temp }}/personal-checkpoint
+        run: |
+          echo "RELEASE_BACKUP_DIR=$RESUME_BACKUP_PATH" >> "$GITHUB_ENV"
+          echo "PERSONAL_CHECKPOINT_DIR=$RESUME_CHECKPOINT_PATH" >> "$GITHUB_ENV"
+      - name: Resolve exact original run and immutable backup/checkpoint IDs (read only)
+        id: origin
+        run: node scripts/personal-resume-artifacts.mjs resolve
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ steps.origin.outputs.backupArtifactId }}
+          run-id: ${{ inputs.original_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/personal-resume
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ steps.origin.outputs.checkpointArtifactId }}
+          run-id: ${{ inputs.original_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/personal-checkpoint
+          merge-multiple: true
+      - name: Verify current main and original tested build qualification (read only)
+        id: context
+        run: node scripts/personal-resume-artifacts.mjs qualify
+  resume:
+    needs: inspect
+    if: github.ref == 'refs/heads/main'
+    concurrency:
+      group: publish-site
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: 90-System/workbench
+    env:
+      GH_TOKEN: ${{ github.token }}
+      EXPECTED_RELEASE_SHA: ${{ inputs.expected_sha }}
+      RELEASE_SOURCE_SHA: ${{ needs.inspect.outputs.source }}
+      RELEASE_SOURCE_TREE: ${{ needs.inspect.outputs.tree }}
+      PERSONAL_RESUME_CONTEXT_FILE: ${{ needs.inspect.outputs.context }}
+      PERSONAL_RESUME_RUN_ID: ${{ inputs.original_run_id }}-${{ inputs.original_attempt }}
+      RELEASE_REOPEN_AFTER_VERIFICATION: ${{ inputs.reopen_after_verification && 'true' || 'false' }}
+      UNNC_LEASE_OWNER: publish-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts --workspaces=false --include=dev --include=optional --no-audit --no-fund
+      - name: Resolve private local artifact directories in step context
+        env:
+          RESUME_BACKUP_PATH: ${{ runner.temp }}/personal-resume
+          RESUME_CHECKPOINT_PATH: ${{ runner.temp }}/personal-checkpoint
+        run: |
+          echo "RELEASE_BACKUP_DIR=$RESUME_BACKUP_PATH" >> "$GITHUB_ENV"
+          echo "PERSONAL_CHECKPOINT_DIR=$RESUME_CHECKPOINT_PATH" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.inspect.outputs.backup }}
+          run-id: ${{ inputs.original_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/personal-resume
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.inspect.outputs.checkpoint }}
+          run-id: ${{ inputs.original_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/personal-checkpoint
+          merge-multiple: true
+      - name: Recheck original qualification after waiting for production concurrency
+        run: node scripts/personal-resume-artifacts.mjs qualify
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.inspect.outputs.build }}
+          run-id: ${{ needs.inspect.outputs.build_run }}
+          github-token: ${{ github.token }}
+          path: 90-System/workbench/outputs/release-build
+          merge-multiple: true
+      - name: Restore original tested build without rebuilding
+        run: tar -xzf outputs/release-build/workbench-build.tar.gz
+      - name: Verify exact receipt, schema, preserved data and artifact; acquire a new lease and continue deployment only
+        id: continuation
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/personal-release-workflow.mjs resume
+      - name: Preserve the original migration backup association
+        if: always() && steps.continuation.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-backup-${{ github.run_id }}
+          path: ${{ runner.temp }}/personal-resume/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Persist this attempt's exact continuation checkpoint even on failure
+        if: always() && steps.continuation.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: personal-release-checkpoint-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/personal-resume/personal-continuation-${{ github.run_id }}-${{ github.run_attempt }}.json
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Release this run's lease after an interrupted continuation
+        if: always() && steps.continuation.outputs.lease_acquired == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node ../cloud-backup/lease.mjs release
