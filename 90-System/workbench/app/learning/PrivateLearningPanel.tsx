@@ -1034,7 +1034,9 @@ function BoundPrivateLearningPanel({
             </button>
           </div>
         ) : (
-          <p>此课件还没有可用的回忆题，可在资料详情中点击“重新生成回忆题”。</p>
+          <p>
+            此课件还没有可用的回忆题，可在本页的“回忆题”区域点击“重新生成回忆题”，无需重新上传。
+          </p>
         ))}
       {historyCard && (
         <SavedPracticeDialog

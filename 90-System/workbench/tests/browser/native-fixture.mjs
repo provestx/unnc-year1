@@ -18,6 +18,7 @@ export async function startNativeFixture({
   questionCount = 2,
   learningDelayMs = 0,
   reviewSuggestions = false,
+  emptyAccounts = [],
 } = {}) {
   const users = Object.fromEntries(
     usernames.map((username, i) => [
@@ -74,6 +75,7 @@ export async function startNativeFixture({
           ...file,
           path: username + "/" + file.path,
         }));
+        if (emptyAccounts.includes(username)) user.files = [];
         const own = {
           ...snapshot,
           fileAssets: undefined,
@@ -83,16 +85,18 @@ export async function startNativeFixture({
           tasks: [],
           feedback: [],
           cloudSync: null,
-          courses: [
-            {
-              ...snapshot.courses[0],
-              name: user.marker + " course",
-              files: user.files,
-              questions: 0,
-              due: 0,
-              mastery: {},
-            },
-          ],
+          courses: emptyAccounts.includes(username)
+            ? []
+            : [
+                {
+                  ...snapshot.courses[0],
+                  name: user.marker + " course",
+                  files: user.files,
+                  questions: 0,
+                  due: 0,
+                  mastery: {},
+                },
+              ],
         };
         seed += `\nINSERT INTO auth_users(id,username,password_hash,role,created_at,student_email) VALUES(${quote(user.id)},${quote(username)},${quote(hash)},'user',${Date.now()},${quote(username + "@nottingham.edu.cn")});`;
         seed += `\nINSERT INTO account_profiles VALUES(${quote(user.id)},${quote(username)}); INSERT INTO account_grant_state VALUES(${quote(user.id)},'native-browser-1'); INSERT INTO user_workbench_snapshots VALUES(${quote(user.id)},${quote(JSON.stringify(own))});`;

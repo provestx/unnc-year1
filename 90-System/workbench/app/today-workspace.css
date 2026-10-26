@@ -467,8 +467,10 @@
   }
 }
 
-/* Once a confirmed continuation exists, let it be the primary home action. */
-.paper-workbench .workspace:has(.today-resume-action) .home-upload-button {
+/* Give the confirmed continuation or first learning entry one primary action. */
+.paper-workbench
+  .workspace:has(.today-resume-action, .today-start-action)
+  .home-upload-button {
   background: transparent;
   color: var(--primary);
   border: 1px solid var(--border);

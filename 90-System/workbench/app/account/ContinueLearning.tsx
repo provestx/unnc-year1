@@ -11,6 +11,7 @@ import { learningContinuation } from "@/lib/learning/continuation";
 import type { LearningSession } from "@/lib/learning/domain";
 import type { TrustedPrincipal } from "@/lib/stage2-contracts";
 import type { RecallMode } from "@/lib/workbench-types";
+import { FirstUseGuide } from "./FirstUseGuide";
 
 export function ContinueLearning({
   principal,
@@ -164,6 +165,9 @@ export function ContinueLearning({
         </>
       ) : (
         <>
+          {state === "empty" && (
+            <h3 className="today-material-title">从一份课程资料开始</h3>
+          )}
           <p role="status">
             {state === "loading"
               ? "正在读取最近保存的练习…"
@@ -175,7 +179,7 @@ export function ContinueLearning({
           </p>
           <div className="today-continuation-actions">
             {state === "empty" ? (
-              <Button variant="outline" onClick={onCourses}>
+              <Button className="today-start-action" onClick={onCourses}>
                 选择课程资料
               </Button>
             ) : state !== "loading" ? (
@@ -232,6 +236,15 @@ export function ContinueLearning({
             </p>
           )}
         </details>
+      )}
+      {state !== "loading" && principal.kind === "account" && (
+        <FirstUseGuide
+          key={principal.accountId}
+          accountId={principal.accountId}
+          autoOpen={state === "empty"}
+          onCourses={onCourses}
+          onHistory={onHistory}
+        />
       )}
     </div>
   );

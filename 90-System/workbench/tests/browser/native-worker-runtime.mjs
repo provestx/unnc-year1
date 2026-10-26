@@ -111,6 +111,11 @@ const runtime = new Miniflare({
                   ).sources,
                 })),
               };
+        if (
+          input.domain === "unnc-intake-model-v1" &&
+          input.generateExercises === false
+        )
+          delete output.recallQuestions;
         if (output.recallQuestions) {
           const count = Number(
             workerOptions.bindings?.SYNTHETIC_QUESTION_COUNT ?? 2,
@@ -124,6 +129,14 @@ const runtime = new Miniflare({
                 ` (synthetic item ${index + 1})`,
             }),
           );
+        }
+        if (
+          input.domain === "unnc-intake-model-v1" &&
+          input.generationIntent === "recall_questions"
+        ) {
+          delete output.classification;
+          delete output.tasks;
+          delete output.warnings;
         }
         if (
           !input.understanding &&

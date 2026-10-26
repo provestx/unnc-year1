@@ -1145,6 +1145,17 @@ function WorkspaceSession({
               </p>
             )}
             {presentation === "courses" &&
+              libraryLoaded &&
+              !libraryError &&
+              !materialQuery &&
+              !showAllCourses &&
+              selectedCourseId &&
+              scopedLibrary.length === 0 && (
+                <p className="intake-help">
+                  用上方“上传资料”添加第一份课件。归档后可找回原件；想练习时再进入这份资料，按需要生成题目。
+                </p>
+              )}
+            {presentation === "courses" &&
               !showAllCourses &&
               libraryLoaded &&
               library.some((item) => !item.courseId) && (
