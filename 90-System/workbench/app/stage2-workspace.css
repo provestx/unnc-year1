@@ -269,7 +269,7 @@
   inset: 0;
   margin: auto;
   width: min(640px, calc(100vw - 24px));
-  max-height: calc(100dvh - 32px);
+  max-height: calc(100% - 32px);
   overflow: auto;
   border: 1px solid var(--border, #d5dbe2);
   border-radius: 18px;

@@ -15,7 +15,7 @@
   --secondary: #ecebe4;
   --secondary-foreground: #364752;
   --muted: #efeee8;
-  --muted-foreground: #61707c;
+  --muted-foreground: #5b6975;
   --accent: #e7edf8;
   --accent-foreground: #2e519d;
   --border: #e3e1d9;
@@ -400,4 +400,8 @@
   .paper-workbench .workspace {
     padding-inline: 16px;
   }
+}
+
+.paper-workbench .page-footer {
+  color: var(--muted-foreground);
 }

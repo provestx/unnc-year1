@@ -1087,7 +1087,7 @@ function WorkspaceSession({
             <div className="material-library-heading">
               <div>
                 <h3>资料目录</h3>
-                <p>
+                <p role="status" aria-live="polite" aria-atomic="true">
                   {libraryLoaded
                     ? materialQuery
                       ? `找到 ${visibleLibrary.length} / ${scopedLibrary.length} 份资料`
@@ -1095,6 +1095,12 @@ function WorkspaceSession({
                     : libraryError
                       ? "资料数量尚未确认"
                       : "正在读取课程资料…"}
+                  {libraryLoaded &&
+                    !libraryError &&
+                    materialQuery &&
+                    visibleLibrary.length === 0 && (
+                      <span>。没有匹配的资料，请更换关键词或清除搜索。</span>
+                    )}
                 </p>
               </div>
               {directoryPresentation &&
@@ -1153,17 +1159,18 @@ function WorkspaceSession({
             {!libraryLoaded && !libraryError && (
               <p role="status">正在读取本人课件…</p>
             )}
-            {libraryLoaded && !libraryError && visibleLibrary.length === 0 && (
-              <p>
-                {materialQuery
-                  ? "没有匹配的资料，请更换关键词或清除搜索。"
-                  : directoryPresentation && !showAllCourses
+            {libraryLoaded &&
+              !libraryError &&
+              !materialQuery &&
+              visibleLibrary.length === 0 && (
+                <p>
+                  {directoryPresentation && !showAllCourses
                     ? selectedCourseId
                       ? "当前课程暂无已上传课件。"
                       : "请选择课程以查看对应资料，或切换至全部课程。"
                     : "暂无已上传课件。"}
-              </p>
-            )}
+                </p>
+              )}
             {directoryPresentation &&
               libraryLoaded &&
               !libraryError &&
@@ -1429,7 +1436,7 @@ function WorkspaceSession({
         )}
       {presentation === "courses" &&
         actionMaterial &&
-        (!practiceMaterialVersionId ||
+        ((!onMaterial && !practiceMaterialVersionId) ||
           actionMaterial.materialVersionId === practiceMaterialVersionId) &&
         (showAllCourses || actionMaterial.courseId === selectedCourseId) && (
           <MaterialActionsCard
