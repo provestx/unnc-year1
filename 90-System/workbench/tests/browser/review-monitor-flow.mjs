@@ -101,6 +101,32 @@ const monitor = {
       title: "Lecture 3.pdf",
       courseId: course,
       available: true,
+      sourceExcluded: false,
+      evidenceLimited: false,
+      evidence: [
+        {
+          sessionId: session,
+          answerId: oldAnswer,
+          questionId: "Q1",
+          savedAt: now,
+          state: "graded",
+          verdict: "partial",
+          feedback: "遗漏内层导数。",
+          missingPoints: ["内层导数"],
+          omissionsLimited: false,
+        },
+        {
+          sessionId: session,
+          answerId,
+          questionId: "Q1",
+          savedAt: now,
+          state: "awaiting_grade",
+          verdict: null,
+          feedback: null,
+          missingPoints: null,
+          omissionsLimited: false,
+        },
+      ],
       points: [
         point,
         {
@@ -124,7 +150,7 @@ const monitor = {
 };
 fs.writeFileSync(
   path.join(temp, "entry.tsx"),
-  `import {createRoot} from 'react-dom/client';import {ReviewSchedule} from ${JSON.stringify(path.join(app, "app/learning/ReviewSchedule.tsx"))};import {CourseMonitor} from ${JSON.stringify(path.join(app, "app/learning/CourseMonitor.tsx"))};import {ReviewTaskStart} from ${JSON.stringify(path.join(app, "app/learning/ReviewTaskStart.tsx"))};import ${JSON.stringify(path.join(app, "app/learning/grading-report.css"))};const p=${JSON.stringify(principal)};const path=location.pathname;createRoot(document.getElementById('root')).render(path==='/monitor'?<CourseMonitor principal={p} csrfToken='synthetic' tasks={[${JSON.stringify(task)}]} onMaterials={()=>{}} onPractice={()=>{}} onReport={id=>window.__report=id} onHistory={()=>{}} onTasks={()=>window.__tasks=true}/>:path==='/task'?<ReviewTaskStart answerId=${JSON.stringify(answerId)} accountId=${JSON.stringify(owner)} csrfToken='synthetic' onOpen={id=>window.__opened=id}/>:<ReviewSchedule sessionId=${JSON.stringify(session)} answer={${JSON.stringify(answer)}} csrfToken='synthetic' onScheduled={()=>window.__scheduled=true}/>);`,
+  `import {createRoot} from 'react-dom/client';import {ReviewSchedule} from ${JSON.stringify(path.join(app, "app/learning/ReviewSchedule.tsx"))};import {CourseMonitor} from ${JSON.stringify(path.join(app, "app/learning/CourseMonitor.tsx"))};import {ReviewTaskStart} from ${JSON.stringify(path.join(app, "app/learning/ReviewTaskStart.tsx"))};import ${JSON.stringify(path.join(app, "app/learning/grading-report.css"))};const p=${JSON.stringify(principal)};const path=location.pathname;createRoot(document.getElementById('root')).render(path==='/monitor'?<CourseMonitor principal={p} csrfToken='synthetic' onMaterials={()=>{}} onMaterial={(id,course)=>window.__material={id,course}} onPractice={()=>{}} onReport={(sessionId,answerId)=>window.__report={sessionId,answerId}} onHistory={()=>{}}/>:path==='/task'?<ReviewTaskStart answerId=${JSON.stringify(answerId)} accountId=${JSON.stringify(owner)} csrfToken='synthetic' onOpen={id=>window.__opened=id}/>:<ReviewSchedule sessionId=${JSON.stringify(session)} answer={${JSON.stringify(answer)}} csrfToken='synthetic' onScheduled={()=>window.__scheduled=true}/>);`,
 );
 await build({
   entryPoints: [path.join(temp, "entry.tsx")],
@@ -250,6 +276,9 @@ try {
       path: `/tmp/review-choices-${width}.png`,
       fullPage: true,
     });
+    const scheduleBefore = calls.filter((call) =>
+      call.path.endsWith("/schedule-review"),
+    ).length;
     loseFirst = true;
     await page.locator(".review-options button").first().click();
     await page.getByRole("alert").waitFor();
@@ -257,12 +286,35 @@ try {
     await page.getByRole("heading", { name: "复测已安排" }).waitFor();
     assert.equal(saves.size, 1);
     assert.equal(await page.evaluate(() => window.__scheduled), true);
+    const scheduled = calls
+      .filter((call) => call.path.endsWith("/schedule-review"))
+      .slice(scheduleBefore);
+    assert.equal(scheduled.length, 2);
+    assert.deepEqual(scheduled[0].body, scheduled[1].body);
+    assert.equal(scheduled[0].body.answerId, answerId);
+    assert.notEqual(scheduled[0].body.answerId, oldAnswer);
+    const monitorBefore = calls.length;
     await page.goto(origin + "/monitor");
-    await page.getByText("检测覆盖：1 / 2 个检测点", { exact: true }).waitFor();
-    await page.getByText(/待复测 1 项/).waitFor();
-    await page.getByRole("button", { name: "查看课程详情" }).click();
-    await page.getByText("需要复习 · 新作答待批改", { exact: true }).waitFor();
-    await page.getByText("未检测", { exact: true }).waitFor();
+    const panel = page.getByRole("region", { name: "掌握情况", exact: true });
+    await panel.getByText("当前资料题目 2 道", { exact: true }).waitFor();
+    await panel
+      .getByText("本页作答记录 2 条（1 道原题）", { exact: true })
+      .waitFor();
+    await panel.getByText("本次有缺漏", { exact: true }).waitFor();
+    await panel.getByText("待提交批改", { exact: true }).waitFor();
+    assert.equal(await panel.locator(".monitor-evidence > li").count(), 2);
+    await panel.getByText("查看此资料的全部题目（2）", { exact: true }).click();
+    await panel.getByText("解释导数的定义。", { exact: true }).waitFor();
+    await panel
+      .getByText("本页未展示作答，请核对完整记录", { exact: true })
+      .waitFor();
+    await panel
+      .getByRole("button", { name: "查看此资料", exact: true })
+      .click();
+    assert.deepEqual(await page.evaluate(() => window.__material), {
+      id: material,
+      course,
+    });
     await page.screenshot({
       path: `/tmp/course-monitor-${width}.png`,
       fullPage: true,
@@ -273,14 +325,42 @@ try {
       ),
       false,
     );
-    await page.getByRole("button", { name: "查看报告与补强" }).click();
-    assert.equal(await page.evaluate(() => window.__report), session);
-    await page.getByRole("button", { name: "待复测", exact: true }).click();
-    assert.equal(await page.locator(".monitor-course").count(), 1);
+    await panel
+      .getByRole("button", { name: "回看原题、原答与报告", exact: true })
+      .first()
+      .click();
+    assert.deepEqual(await page.evaluate(() => window.__report), {
+      sessionId: session,
+      answerId: oldAnswer,
+    });
+    await panel.getByRole("button", { name: "查看缺漏", exact: true }).click();
+    assert.equal(await panel.locator(".monitor-evidence > li").count(), 1);
+    assert.equal(
+      await panel.getByText("待提交批改", { exact: true }).count(),
+      0,
+    );
+    await panel
+      .getByRole("button", { name: "待确认结果", exact: true })
+      .click();
+    assert.equal(await panel.locator(".monitor-evidence > li").count(), 1);
+    await panel.getByText("待提交批改", { exact: true }).waitFor();
+    await panel
+      .getByRole("button", { name: "回看原题、原答与报告", exact: true })
+      .click();
+    assert.deepEqual(await page.evaluate(() => window.__report), {
+      sessionId: session,
+      answerId,
+    });
+    assert.ok(
+      calls.slice(monitorBefore).every((call) => call.method === "GET"),
+    );
     await page.goto(origin + "/task");
     await page.getByRole("button", { name: "开始复测", exact: true }).click();
     await page.waitForFunction(() => window.__opened);
     assert.equal(await page.evaluate(() => window.__opened), session);
+    const opened = calls.filter((call) => call.path.endsWith("/open")).at(-1);
+    assert.deepEqual(opened.body.source, source);
+    assert.equal(opened.body.mode, "recall");
     await page.close();
   }
   assert.deepEqual(errors, []);
@@ -293,7 +373,7 @@ try {
       status: "PASS",
       widths: [320, 390, 1280],
       checks:
-        "personalized options render without fetch; lost response retry one task; old scheduled answer retained with pending new draft; coverage/filters/report links; independent retest starts; no overflow; no model dispatch",
+        "personalized options render without fetch; lost response retry one task; old graded evidence retained with pending new draft; current evidence/filters/exact original-answer report links; independent retest starts; no overflow; no model dispatch",
       screenshots: "/tmp/course-monitor-*.png and /tmp/review-choices-*.png",
     }),
   );

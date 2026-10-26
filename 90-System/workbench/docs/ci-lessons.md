@@ -1,5 +1,12 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-10-26：集成精简文案后同步监控流程的现行证据合同
+
+- UI候选dc52221的本地review-monitor-flow在第261行等待退役“检测覆盖”超时；该harness还缺现行evidence/evidenceLimited/sourceExcluded字段。只同步合成DTO和用户实际可见行为：旧graded与新awaiting-grade原答并存、当前题目/记录数、准确报告answerId、资料跳转、缺漏/待确认筛选；不恢复已删除文案，不skip。
+- 保留320/390/1280无横向溢出、个性化复测选项展示零请求、丢响应后相同payload重试且只安排新answerId、独立复测精确source/mode、零grade/model调用。修后完整三宽度通过，未改产品数据或权限。
+- 为后续必要集成验证保留原偶发D1证据，复用独立诊断7f055c6的两测试观察器（原5d9/候选079定向CI40350478012各40/40、catalog/锁文件/patch摘要一致）。仅显式TEST_D1_DIAGNOSTICS=1或GitHub Actions的Node test child启用；记录安全原始错误/拒绝/阶段后原样throw，不记录SQL值/令牌、不重试、不降低原exact20与并发。临时诊断workflow不带入本PR。
+- 旧全套红灯及未运行尾部不改记通过；最终整合候选与后续main发布仍需实际门槛结果，不以定向证据绕过发布资格或重放0013。
+
 ## 2026-10-26：课程历史正式通过后，导航 helper 状态竞态与未复现认证 503
 
 - PR185候选/checkout `fbd72cfb340551cf3152de68208f9b2e888ddc9e` 的 [40340330785](https://github.com/provestx/unnc-year1/actions/runs/40340330785) Node3405/3405；目录10/10、管理8/8、课程历史14项PASS；监控14/15，仅1280px首页导航到“掌握情况”真实click遇outside viewport，后42浏览器未执行。产品UI/依赖未变，无force/skip。

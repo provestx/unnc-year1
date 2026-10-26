@@ -7,6 +7,11 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import {
+  observeD1Failures,
+  recordD1Catalog,
+  settledUploadDiagnostic,
+} from "./fixtures/d1-failure-diagnostics.mjs";
+import {
   fixtureSchema,
   principal,
   draft,
@@ -103,7 +108,7 @@ async function fixture(t) {
     assert.equal(modelCalls, 0);
     assert.equal(parserCalls, 0);
   });
-  const db = await mf.getD1Database("DB");
+  const db = observeD1Failures(await mf.getD1Database("DB"));
   await db.batch(
     (
       fixtureSchema +
@@ -118,6 +123,7 @@ async function fixture(t) {
       .filter(Boolean)
       .map((sql) => db.prepare(sql)),
   );
+  await recordD1Catalog(db, "capacity_fixture_catalog");
   const repo = new IntakeRepository(db);
   const storage = new R2PrivateStorage(await mf.getR2Bucket("BUCKET"));
   const service = new IntakeService({
@@ -492,9 +498,13 @@ test("native D1 concurrent uploads admit exactly twenty pending rows beside expi
   assert.equal(
     results.filter((result) => result.status === "fulfilled").length,
     20,
+    settledUploadDiagnostic(results),
   );
   for (const result of results.filter((result) => result.status === "rejected"))
-    assert.ok(uploadCapacityError(result.reason));
+    assert.ok(
+      uploadCapacityError(result.reason),
+      settledUploadDiagnostic(results),
+    );
   assert.equal((await f.usage()).active, 20);
   assert.equal(
     (await f.db.prepare("SELECT count(*) AS n FROM material_intakes").first())
@@ -807,9 +817,13 @@ test("concurrent uploads beside expired staged records still admit exactly twent
   assert.equal(
     results.filter((result) => result.status === "fulfilled").length,
     20,
+    settledUploadDiagnostic(results),
   );
   for (const result of results.filter((result) => result.status === "rejected"))
-    assert.ok(uploadCapacityError(result.reason));
+    assert.ok(
+      uploadCapacityError(result.reason),
+      settledUploadDiagnostic(results),
+    );
   assert.equal((await f.usage()).active, 20);
   assert.deepEqual(await oldEvidence(f, old), before);
 });
