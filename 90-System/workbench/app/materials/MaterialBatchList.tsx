@@ -29,6 +29,7 @@ type Props = {
   action: MaterialLifecycleAction;
   rows: Row[];
   selectionScope: string;
+  active?: boolean;
   disabled?: boolean;
   retryDisabled?: boolean;
   className?: string;
@@ -67,7 +68,9 @@ function BoundMaterialBatchList(props: Props) {
     queue: MaterialLifecycleMutationQueue;
   } | null>(null);
   const latest = useRef(props);
+  const activityEpoch = useRef(0);
   useLayoutEffect(() => {
+    if (latest.current.active !== props.active) activityEpoch.current++;
     latest.current = props;
   });
   const running = useRef(false);
@@ -162,6 +165,7 @@ function BoundMaterialBatchList(props: Props) {
     const current = scope.current;
     if (
       !current ||
+      props.active === false ||
       running.current ||
       (retry ? props.retryDisabled : props.disabled || pending)
     )
@@ -175,7 +179,12 @@ function BoundMaterialBatchList(props: Props) {
     setNotice("");
     if (!retry) setResults({});
     const stillHere = () => !current.controller.signal.aborted;
+    // Hiding retains dispatched operations, but cancels admission of new ones.
+    // A quick return cannot revive preflight work from before the navigation.
+    const admittedAt = activityEpoch.current;
     const samePage = () =>
+      latest.current.active !== false &&
+      activityEpoch.current === admittedAt &&
       latest.current.selectionScope === selectionScope &&
       latest.current.action === action;
     try {

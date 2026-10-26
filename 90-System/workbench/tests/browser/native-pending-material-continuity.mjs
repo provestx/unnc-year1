@@ -316,3 +316,132 @@ test(
     );
   },
 );
+
+test(
+  "hidden or returned batch preflight cannot ask for consent or admit a write",
+  { timeout: 120000 },
+  async (t) => {
+    const f = await startNativeFixture({
+      usernames: ["provest"],
+      ownerUsername: "provest",
+    });
+    t.after(() => f.close());
+    const browser = await chromium.launch({
+      executablePath,
+      args: ["--no-sandbox"],
+    });
+    t.after(() => browser.close());
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 1000 },
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(10000);
+    const dialogs = [],
+      posts = [];
+    page.on("dialog", async (dialog) => {
+      dialogs.push(dialog.message());
+      await dialog.dismiss();
+    });
+    page.on("request", (request) => {
+      if (
+        request.method() === "POST" &&
+        /\/materials\/(withdraw|restore)$/.test(new URL(request.url()).pathname)
+      )
+        posts.push(request.url());
+    });
+    await f.login(page, "provest");
+    for (const action of ["withdraw", "restore"]) {
+      const source = await f.seedLearning(context);
+      if (action === "restore") {
+        const response = await f.api(
+          context,
+          "/api/local/v2/materials/lifecycle?materialVersionId=" +
+            source.materialVersionId,
+        );
+        assert.equal(response.status(), 200);
+        const { lifecycle: view } = await response.json();
+        const withdrawn = await f.api(
+          context,
+          "/api/local/v2/materials/withdraw",
+          {
+            operationId: crypto.randomUUID(),
+            materialVersionId: source.materialVersionId,
+            expectedRevision: view.revision,
+          },
+        );
+        assert.equal(withdrawn.status(), 200, await withdrawn.text());
+      }
+      for (const quickReturn of [false, true]) {
+        await page.goto(f.url + "/courses");
+        await page
+          .locator(".material-library-scope select")
+          .selectOption("all");
+        if (action === "restore")
+          await page.getByText("资料回收站", { exact: true }).click();
+        const owner =
+          action === "restore"
+            ? page.getByRole("region", {
+                name: "本人材料撤回与回收站",
+                exact: true,
+              })
+            : page.locator("#owned-material-library");
+        await owner
+          .getByLabel("选择" + source.filename, { exact: true })
+          .check();
+        let release, observed;
+        const held = new Promise((resolve) => {
+          release = resolve;
+        });
+        const reached = new Promise((resolve) => {
+          observed = resolve;
+        });
+        let heldOnce = false;
+        const pattern =
+          "**/api/local/v2/materials/lifecycle?materialVersionId=" +
+          source.materialVersionId;
+        await page.route(pattern, async (route) => {
+          if (heldOnce) return route.continue();
+          heldOnce = true;
+          const response = await route.fetch();
+          assert.equal(response.status(), 200);
+          observed();
+          await held;
+          await route.fulfill({ response });
+        });
+        await owner
+          .getByRole("button", {
+            name: action === "withdraw" ? "批量删除（移入回收站）" : "批量恢复",
+            exact: true,
+          })
+          .click();
+        await reached;
+        await navigate(page, "今天", "home");
+        if (quickReturn) await navigate(page, "课程与资料", "courses");
+        release();
+        await page.waitForFunction(() =>
+          [...document.querySelectorAll(".material-batch-results")].every(
+            (element) => element.getAttribute("aria-busy") === "false",
+          ),
+        );
+        assert.deepEqual(
+          dialogs,
+          [],
+          `${action}: stale preflight never opens a hidden or delayed confirmation`,
+        );
+        assert.deepEqual(
+          posts,
+          [],
+          `${action}: navigation cancels admission without a POST`,
+        );
+        if (!quickReturn) await navigate(page, "课程与资料", "courses");
+        assert.equal(
+          await owner
+            .getByRole("button", { name: "继续核对原批量操作", exact: true })
+            .count(),
+          0,
+        );
+        await page.unroute(pattern);
+      }
+    }
+  },
+);

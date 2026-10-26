@@ -1192,6 +1192,7 @@ function WorkspaceSession({
                 accountId={principal.accountId}
                 csrfToken={csrfToken}
                 action="withdraw"
+                active={presentation === "courses"}
                 rows={pagedLibrary.map((item) => ({
                   materialVersionId: item.materialVersionId,
                   name: item.displayName ?? item.filename,
@@ -1410,6 +1411,7 @@ function WorkspaceSession({
                     principal={principal}
                     csrfToken={csrfToken}
                     externallyLocked={batchLocked}
+                    active={presentation === "courses"}
                     onBusyChange={setTrashLocked}
                     onProtectionChange={protectMaterials}
                     onReconciled={reconcileLifecycle}

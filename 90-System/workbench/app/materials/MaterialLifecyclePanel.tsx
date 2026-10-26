@@ -27,6 +27,7 @@ type Props = {
   materialVersionId?: string;
   materialName?: string;
   compact?: boolean;
+  active?: boolean;
   externallyLocked?: boolean;
   onBusyChange?: (busy: boolean) => void;
   getWithdrawWarning?: () => string;
@@ -73,6 +74,7 @@ function BoundMaterialLifecyclePanel({
   materialVersionId,
   materialName,
   compact = false,
+  active = true,
   externallyLocked = false,
   onBusyChange,
   getWithdrawWarning,
@@ -547,6 +549,7 @@ function BoundMaterialLifecyclePanel({
                 accountId={accountId}
                 csrfToken={csrfToken}
                 action="restore"
+                active={active}
                 rows={pagedTrash.map((material, index) => ({
                   materialVersionId: material.materialVersionId,
                   name:
