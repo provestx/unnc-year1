@@ -268,11 +268,7 @@ export function createReviewedD1JsonRequest({
           .then(resolve, reject);
       });
       return { ok: true, json: async () => value };
-    } catch (cause) {
-      if (cause?.expectedAtomicTail === true)
-        throw Object.assign(new Error("Restore-only SQL tail rejected"), {
-          code: "UNNC_D1_EXPECTED_ATOMIC_TAIL",
-        });
+    } catch {
       // Never retain the underlying message/cause: it can contain SQL or auth.
       const error = new Error(
         "Reviewed D1 JSON delivery outcome unknown; migration closed",

@@ -129,7 +129,7 @@ export function createPersonalMigrationRunner({
     resourceId !== personalMigrationDatabaseId ||
     !/^[a-f0-9]{40}$/.test(sourceRevision ?? "") ||
     !parsed.success ||
-    parsed.data.snapshotHash !== parsed.data.restoredSnapshotHash ||
+    parsed.data.snapshotHash !== parsed.data.replayedSnapshotHash ||
     typeof lease?.owner !== "string" ||
     !lease.owner ||
     typeof lease?.runId !== "string" ||
@@ -137,7 +137,9 @@ export function createPersonalMigrationRunner({
     !Number.isSafeInteger(lease.expiresAt) ||
     typeof now !== "function"
   )
-    fail("fixed target, source, lease and matching restored snapshot required");
+    fail(
+      "fixed target, source, lease and matching locally replayed snapshot required",
+    );
   recovery = structuredClone(parsed.data);
   const capturedLease = structuredClone(lease);
   const contractHash = migrationDigest({

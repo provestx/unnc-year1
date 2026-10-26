@@ -1,4 +1,4 @@
-// Fixed production workflow: one export/restore, exact 0013, existing tested publish.
+// Fixed release: existing Time Travel + one export/local replay, exact0013 and tested publish.
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -9,7 +9,6 @@ import {
   cloudflare,
   requireDispatch,
   backupDatabase,
-  wrangler,
 } from "./release-backup.mjs";
 import { lease } from "../../cloud-backup/lease.mjs";
 import { setReleaseMaintenance } from "./release-maintenance-setting.mjs";
@@ -24,37 +23,30 @@ import {
   migrationDigest,
 } from "./production-migration-ledger.mjs";
 import { createPersonalMigrationRunner } from "./personal-migration-ledger.mjs";
-import {
-  inspectPersonalReleasePrerequisites,
-  restoreSchemaQuery,
-} from "./personal-release-preflight.mjs";
+import { inspectPersonalReleasePrerequisites } from "./personal-release-preflight.mjs";
 import { personalReleaseTargets as target } from "./personal-release-targets.mjs";
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 const contextName = "personal-context.json";
-const selected = (restore) => ({
-  resourceId: restore ? target.restoreDatabaseId : target.databaseId,
+const selection = {
+  resourceId: target.databaseId,
   configuration: {
     account_id: target.accountId,
     d1_databases: [
       {
         binding: "DB",
-        database_id: restore ? target.restoreDatabaseId : target.databaseId,
-        database_name: restore
-          ? target.restoreDatabaseName
-          : target.databaseName,
+        database_id: target.databaseId,
+        database_name: target.databaseName,
       },
     ],
   },
-});
-// Authentication stays in the existing account-bound helper; this adapter accepts
-// only the two fixed D1 endpoints. It never discovers credentials or resources.
-export async function personalDatabase(restore, read = cloudflare) {
-  const selection = selected(restore);
+};
+// Existing credential helper and the original production DB only. No restore writes.
+export async function personalDatabase(read = cloudflare) {
   const base = `https://api.cloudflare.com/client/v4/accounts/${target.accountId}`;
-  const endpoint = `${base}/d1/database/${selection.resourceId}`;
+  const endpoint = `${base}/d1/database/${target.databaseId}`;
   const request = createReviewedD1JsonRequest({
     target: selection,
-    production: !restore,
+    production: true,
     send: async (url, init) => {
       if (![endpoint, endpoint + "/query"].includes(url))
         throw Error("PERSONAL_TARGET_MISMATCH");
@@ -64,7 +56,7 @@ export async function personalDatabase(restore, read = cloudflare) {
   });
   return createReviewedMigrationDatabase({
     target: selection,
-    production: !restore,
+    production: true,
     request,
   });
 }
@@ -89,32 +81,6 @@ async function exportedSnapshot(file) {
   } finally {
     sql.close();
   }
-}
-async function restoreExport({ directory, file }) {
-  const config = path.join(directory, "restore-wrangler.json");
-  fs.writeFileSync(
-    config,
-    JSON.stringify({
-      ...selected(true).configuration,
-      name: target.workerName,
-      compatibility_date: "2026-05-15",
-      workers_dev: false,
-      preview_urls: false,
-    }),
-    { mode: 0o600 },
-  );
-  await wrangler([
-    "d1",
-    "execute",
-    "DB",
-    "--remote",
-    "--config",
-    config,
-    "--file",
-    file,
-    "--env-file",
-    "/dev/null",
-  ]);
 }
 function verifySource({ mode, expectedSha, env, checkout }) {
   if (mode === "preflight") {
@@ -152,7 +118,6 @@ export async function runPersonalReleaseWorkflow({
   read = cloudflare,
   database = personalDatabase,
   backup = backupDatabase,
-  restore = restoreExport,
   snapshot = migrationDataSnapshot,
   exportSnapshot = exportedSnapshot,
   studyLease = lease,
@@ -213,7 +178,7 @@ export async function runPersonalReleaseWorkflow({
       throw Error("PERSONAL_PREPARATION_ALREADY_EXISTS");
     const checks = await inspectPersonalReleasePrerequisites({ read });
     if (!checks.observationsComplete) throw Error("PERSONAL_RESOURCE_MISMATCH");
-    const db = await database(false, read),
+    const db = await database(read),
       query = (sql, params = []) =>
         db
           .prepare(sql)
@@ -247,44 +212,12 @@ export async function runPersonalReleaseWorkflow({
       !recovery.recovery.bookmark
     )
       throw Error("PERSONAL_BACKUP_IDENTITY_MISMATCH");
+    const replayedSnapshotHash = migrationDigest(await exportSnapshot(file));
     if (
       migrationDigest(await snapshot(db)) !== snapshotHash ||
-      migrationDigest(await exportSnapshot(file)) !== snapshotHash
+      replayedSnapshotHash !== snapshotHash
     )
       throw Error("PERSONAL_BACKUP_SOURCE_CHANGED");
-    const restoreDb = await database(true, read);
-    const schema = await restoreDb.prepare(restoreSchemaQuery).all();
-    if (
-      schema.success !== true ||
-      !Array.isArray(schema.results) ||
-      schema.results.length
-    )
-      throw Error("PERSONAL_RESTORE_TARGET_NOT_EMPTY");
-    await restore({ directory, file }); // Never clear or recreate the existing restore DB.
-    // Exercise this same REST batch path on the restore target only. A rejected
-    // tail must leave the inserted probe row absent; never clean up a partial commit.
-    let rejected = false;
-    try {
-      await restoreDb.batch([
-        restoreDb
-          .prepare("INSERT INTO task_sync_state(id,payload) VALUES(?,?)")
-          .bind(`release:0013-atomic-probe:${runId}`, "{}"),
-        restoreDb.prepare(
-          "SELECT json('personal-release-atomic-probe-reject')",
-        ),
-      ]);
-    } catch (error) {
-      if (error?.code !== "UNNC_D1_EXPECTED_ATOMIC_TAIL")
-        throw Error("PERSONAL_RESTORE_ATOMIC_PROBE_UNCONFIRMED");
-      rejected = true;
-    }
-    const restoredSnapshotHash = migrationDigest(await snapshot(restoreDb));
-    if (!rejected) throw Error("PERSONAL_RESTORE_ATOMIC_PROBE_NOT_REJECTED");
-    if (
-      restoredSnapshotHash !== snapshotHash ||
-      migrationDigest(await snapshot(db)) !== snapshotHash
-    )
-      throw Error("PERSONAL_RESTORE_MISMATCH");
     const context = {
       ...source,
       buildHash,
@@ -293,11 +226,13 @@ export async function runPersonalReleaseWorkflow({
       lease: { owner, expiresAt: held.expiresAt, runId },
       recovery: {
         databaseId: target.databaseId,
-        restoreDatabaseId: target.restoreDatabaseId,
+        method: "time-travel-export-local-replay-v1",
         bookmark: recovery.recovery.bookmark,
         artifactSha256: digest(fs.readFileSync(file)),
         snapshotHash,
-        restoredSnapshotHash,
+        replayedSnapshotHash,
+        cloudImportRehearsed: false,
+        restBatchRollbackProven: false,
       },
     };
     fs.writeFileSync(contextFile, JSON.stringify(context) + "\n", {
@@ -308,6 +243,8 @@ export async function runPersonalReleaseWorkflow({
       status: "prepared",
       sourceRevision: source.sha,
       productionRpoZeroEstablished: false,
+      cloudImportRehearsed: false,
+      restBatchRollbackProven: false,
     };
   }
   // The workflow persists the private backup artifact between prepare and publish.
@@ -323,7 +260,7 @@ export async function runPersonalReleaseWorkflow({
     saved.recovery?.artifactSha256 !== digest(fs.readFileSync(file))
   )
     throw Error("PERSONAL_CONTEXT_MISMATCH");
-  const db = await database(false, read),
+  const db = await database(read),
     query = (sql, params = []) =>
       db
         .prepare(sql)
@@ -400,9 +337,21 @@ export async function runPersonalReleaseWorkflow({
       await maintenance(query, true);
       throw error;
     }
-    return { ...result, maintenance: "disabled", maintenancePreserved: true };
+    return {
+      ...result,
+      maintenance: "disabled",
+      maintenancePreserved: true,
+      cloudImportRehearsed: false,
+      restBatchRollbackProven: false,
+      productionRpoZeroEstablished: false,
+    };
   }
-  return result;
+  return {
+    ...result,
+    cloudImportRehearsed: false,
+    restBatchRollbackProven: false,
+    productionRpoZeroEstablished: false,
+  };
 }
 if (
   process.argv[1] &&

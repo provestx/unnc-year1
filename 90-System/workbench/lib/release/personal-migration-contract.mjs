@@ -14,19 +14,19 @@ export const personalMigrationStatementHashes = Object.freeze([
   "2872e39cac0873fa4663f8ef6b92e048449ad0eee51ff14289154fd4c4272734",
   "cca33a6522d5e3cb109482772e9cd38786224bd90f243397754d78c772ccf1ee",
 ]);
-// Plain artifacts from the existing export/restore run; no approval root or keys.
+// Time Travel bookmark, full export and local replay; no cloud restore proof.
 export const personalMigrationDatabaseId =
   "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6";
-export const personalMigrationRestoreDatabaseId =
-  "c8f74c6b-2225-4904-bb61-95cefe8f5e21";
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 export const personalMigrationRecoverySchema = z
   .object({
+    method: z.literal("time-travel-export-local-replay-v1"),
     databaseId: z.literal(personalMigrationDatabaseId),
-    restoreDatabaseId: z.literal(personalMigrationRestoreDatabaseId),
     bookmark: z.string().trim().min(1),
     artifactSha256: hash,
     snapshotHash: hash,
-    restoredSnapshotHash: hash,
+    replayedSnapshotHash: hash,
+    cloudImportRehearsed: z.literal(false),
+    restBatchRollbackProven: z.literal(false),
   })
   .strict();

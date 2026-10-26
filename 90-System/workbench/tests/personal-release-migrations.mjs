@@ -193,6 +193,14 @@ for (const runtime of ["SQLite", "D1"])
     const result = await f.runner().apply();
     f.hooks.batch = null;
     assert.equal(result.migrationId, "0013");
+    assert.deepEqual(result.recovery, f.options.recovery);
+    assert.equal(result.recovery.method, "time-travel-export-local-replay-v1");
+    assert.equal(result.recovery.cloudImportRehearsed, false);
+    assert.equal(result.recovery.restBatchRollbackProven, false);
+    assert.equal(
+      result.recovery.snapshotHash,
+      result.recovery.replayedSnapshotHash,
+    );
     assert.equal((await f.runner().inspect()).complete, true);
     assert.deepEqual(await f.runner().apply(), result);
     const journal = (
@@ -238,33 +246,62 @@ test("each exact transform statement failure rolls back complete prestate and or
   await f.runner().apply();
 });
 
-test("wrong target, missing restore and mismatched recovery reject before DB preparation", async (t) => {
+test("wrong target, missing local replay, fake cloud proof and corrupt recovery reject before DB preparation", async (t) => {
   const f = await personalReleaseFixture(t);
+  let prepared = 0;
+  const db = {
+    prepare() {
+      prepared++;
+      throw Error("database must not be prepared");
+    },
+    batch() {
+      throw Error("database must not receive a batch");
+    },
+  };
   for (const change of [
     { resourceId: "wrong" },
     { sourceRevision: "wrong" },
     { recovery: undefined },
     ...[
-      (r) => (r.restoreDatabaseId = r.databaseId),
+      (r) => (r.method = "cloud-restore-v1"),
+      (r) => delete r.method,
       (r) => (r.databaseId = "wrong"),
       (r) => (r.bookmark = " "),
       (r) => (r.artifactSha256 = "bad"),
-      (r) => (r.restoredSnapshotHash = "f".repeat(64)),
+      (r) => (r.snapshotHash = "bad"),
+      (r) => (r.replayedSnapshotHash = "bad"),
+      (r) => (r.replayedSnapshotHash = "f".repeat(64)),
+      (r) => delete r.replayedSnapshotHash,
+      (r) => (r.cloudImportRehearsed = true),
+      (r) => (r.restBatchRollbackProven = true),
+      (r) => delete r.cloudImportRehearsed,
+      (r) => delete r.restBatchRollbackProven,
+      (r) => (r.restoreDatabaseId = r.databaseId),
+      (r) => (r.restoredSnapshotHash = r.snapshotHash),
     ].map((mutate) => {
       const recovery = structuredClone(f.options.recovery);
       mutate(recovery);
       return { recovery };
     }),
   ])
-    assert.throws(() => f.runner(change), /closed/);
+    assert.throws(() => f.runner({ ...change, db }), /closed/);
+  assert.equal(prepared, 0);
 });
 
 test("unknown schema and altered legacy SQL history reject without reinterpretation", async (t) => {
   const f = await personalReleaseFixture(t);
+  let delivered = 0;
+  f.hooks.batch = (stmts, db) => {
+    if (stmts.some((s) => s.query === "PRAGMA defer_foreign_keys=ON"))
+      delivered++;
+    return db.batch(stmts);
+  };
   await f.db
     .prepare("CREATE TABLE workbench_migration_journal_attack(secret TEXT)")
     .run();
   await rejected(f.runner().inspect());
+  await rejected(f.runner().apply());
+  assert.equal(delivered, 0);
   await f.db.prepare("DROP TABLE workbench_migration_journal_attack").run();
   await assert.rejects(
     f.db.prepare("UPDATE workbench_migration_journal SET sql_hash='bad'").run(),
@@ -310,6 +347,30 @@ test("data changed after recovery snapshot rejects before transform", async (t) 
     .run();
   const before = await migrationDataSnapshot(f.db);
   await rejected(f.runner().apply());
+  assert.deepEqual(await migrationDataSnapshot(f.db), before);
+});
+
+test("matching local replay hashes must bind the actual captured source data", async (t) => {
+  const f = await personalReleaseFixture(t);
+  const before = await migrationDataSnapshot(f.db);
+  let delivered = 0;
+  f.hooks.batch = (stmts, db) => {
+    if (stmts.some((s) => s.query === "PRAGMA defer_foreign_keys=ON"))
+      delivered++;
+    return db.batch(stmts);
+  };
+  await rejected(
+    f
+      .runner({
+        recovery: {
+          ...f.options.recovery,
+          snapshotHash: "f".repeat(64),
+          replayedSnapshotHash: "f".repeat(64),
+        },
+      })
+      .apply(),
+  );
+  assert.equal(delivered, 0);
   assert.deepEqual(await migrationDataSnapshot(f.db), before);
 });
 
@@ -371,6 +432,14 @@ test("recorded retry requires exact current run/source/recovery receipt", async 
     { sourceRevision: "f".repeat(40) },
     { lease: { ...f.lease, runId: "different" } },
     { recovery: { ...f.options.recovery, bookmark: "different" } },
+    { recovery: { ...f.options.recovery, artifactSha256: "f".repeat(64) } },
+    {
+      recovery: {
+        ...f.options.recovery,
+        snapshotHash: "f".repeat(64),
+        replayedSnapshotHash: "f".repeat(64),
+      },
+    },
   ]) {
     await rejected(f.runner(override).inspect());
     await rejected(f.runner(override).apply());

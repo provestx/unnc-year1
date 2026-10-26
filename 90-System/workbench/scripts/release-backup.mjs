@@ -26,21 +26,6 @@ export async function cloudflare(route, init = {}, request = fetch) {
   );
   const body = await response.json();
   if (!response.ok || body.success !== true) {
-    // A transport failure is never evidence that a rollback probe ran. Project
-    // only this fixed restore-target runtime error, never provider messages.
-    let expectedAtomicTail = false;
-    try {
-      const probe = JSON.parse(init.body);
-      expectedAtomicTail =
-        route === "/d1/database/c8f74c6b-2225-4904-bb61-95cefe8f5e21/query" &&
-        probe.batch?.length === 2 &&
-        probe.batch[1].sql ===
-          "SELECT json('personal-release-atomic-probe-reject')" &&
-        body.errors?.some((error) => /malformed JSON/i.test(error.message)) ===
-          true;
-    } catch {
-      /* Ordinary provider failures retain their existing safe projection. */
-    }
     const serviceCodes = (body.errors ?? []).map(
       (error) => Number(error.code) || "unknown",
     );
@@ -48,7 +33,7 @@ export async function cloudflare(route, init = {}, request = fetch) {
       new ReleaseOperationError(
         `Cloudflare ${init.method ?? "GET"} failed: HTTP ${response.status}; codes ${serviceCodes.join(",")}`,
       ),
-      { httpStatus: response.status, serviceCodes, expectedAtomicTail },
+      { httpStatus: response.status, serviceCodes },
     );
   }
   return body.result;

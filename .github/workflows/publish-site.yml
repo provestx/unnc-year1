@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_kind:
-        description: "code: ordinary release; personal-preflight: metadata only; personal: export/restore, exact 0013 and tested release"
+        description: "code: ordinary release; personal-preflight: metadata only; personal: Time Travel/export/local replay, exact 0013 and tested release"
         type: choice
         options:
           - code
@@ -185,7 +185,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node scripts/release-backup.mjs
-      - name: Personal export and empty-target restore verification
+      - name: Personal Time Travel export and local replay verification
         id: personal_prepare
         if: inputs.release_kind == 'personal'
         env:

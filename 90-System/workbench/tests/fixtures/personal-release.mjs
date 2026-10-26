@@ -11,10 +11,7 @@ import {
   reviewedMigrationJournalDefinitions,
 } from "../../scripts/production-migration-ledger.mjs";
 import { createPersonalMigrationRunner } from "../../scripts/personal-migration-ledger.mjs";
-import {
-  personalMigrationDatabaseId,
-  personalMigrationRestoreDatabaseId,
-} from "../../lib/release/personal-migration-contract.mjs";
+import { personalMigrationDatabaseId } from "../../lib/release/personal-migration-contract.mjs";
 export async function personalReleaseFixture(
   t,
   { runtime = "SQLite", database, databaseWrapper } = {},
@@ -167,12 +164,14 @@ export async function personalReleaseFixture(
   async function recover() {
     const snapshotHash = migrationDigest(await migrationDataSnapshot(db));
     options.recovery = {
+      method: "time-travel-export-local-replay-v1",
       databaseId: personalMigrationDatabaseId,
-      restoreDatabaseId: personalMigrationRestoreDatabaseId,
       bookmark: "local-frozen-bookmark",
       artifactSha256: "e".repeat(64),
       snapshotHash,
-      restoredSnapshotHash: snapshotHash,
+      replayedSnapshotHash: snapshotHash,
+      cloudImportRehearsed: false,
+      restBatchRollbackProven: false,
     };
   }
   await recover();

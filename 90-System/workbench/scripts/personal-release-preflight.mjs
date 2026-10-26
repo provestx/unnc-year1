@@ -83,12 +83,9 @@ export async function inspectPersonalReleasePrerequisites({
     await check("productionDatabaseIdentity", () =>
       database(target.databaseId, target.databaseName),
     );
-    await check("restoreDatabaseIdentity", () =>
-      database(target.restoreDatabaseId, target.restoreDatabaseName),
-    );
   }
-  if (diagnosticOnly || checks.restoreDatabaseIdentity)
-    await check("restoreTargetEmpty", async () => {
+  if (diagnosticOnly)
+    await check("restoreCatalogRead", async () => {
       const observed = metadata.restoreCatalog;
       const objects = catalog(
         await rows(target.restoreDatabaseId, restoreSchemaQuery, observed),
@@ -97,12 +94,8 @@ export async function inspectPersonalReleasePrerequisites({
         state: objects.length ? "nonempty" : "empty",
         objects,
       });
-      return objects.length === 0;
+      return true;
     });
-  else {
-    checks.restoreTargetEmpty = false;
-    blockers.push("restoreTargetEmpty");
-  }
   if (diagnosticOnly || checks.productionDatabaseIdentity) {
     await check("production0012Catalog", async () => {
       const observed = metadata.productionCatalog;
@@ -186,7 +179,16 @@ export async function inspectPersonalReleasePrerequisites({
   return Object.freeze({
     schemaVersion: "unnc-personal-release-preflight-v1",
     scope: diagnosticOnly ? "schema-diagnostic" : "environment-metadata",
-    targets: target,
+    targets: diagnosticOnly
+      ? target
+      : {
+          accountId: target.accountId,
+          workerName: target.workerName,
+          databaseId: target.databaseId,
+          databaseName: target.databaseName,
+          originals: target.originals,
+          clean: target.clean,
+        },
     checks: Object.freeze(checks),
     // Only the three existing fixed SELECTs. Never settings values or row bodies.
     metadata: Object.freeze(metadata),
@@ -195,12 +197,15 @@ export async function inspectPersonalReleasePrerequisites({
     // Metadata alone does not establish a working backup, migration or deployment.
     unverified: [
       "tokenWriteCapabilities",
-      "restoreCapacity",
-      "sourceExportRestoreComparison",
+      "timeTravelBookmarkAndExport",
+      "localReplay",
+      "cloudImportRehearsal",
       "migrationAndTestedArtifactRelease",
       "productionD1AtomicRollback",
     ],
     releaseAuthorized: false,
     productionRpoZeroEstablished: false,
+    cloudImportRehearsed: false,
+    restBatchRollbackProven: false,
   });
 }

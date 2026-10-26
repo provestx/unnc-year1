@@ -117,8 +117,7 @@ function fixture(t, overrides = {}) {
   const calls = [],
     original = '{ "enabled": false, "message": "original", "extra": 17 }';
   let payload = original,
-    changed = false,
-    restoreDirty = false;
+    changed = false;
   const snapshot = {
     encoding: "synthetic",
     tables: [{ contentHash: "original" }],
@@ -151,39 +150,6 @@ function fixture(t, overrides = {}) {
       return statement;
     },
   };
-  const restored = {
-    prepare(sql) {
-      const statement = {
-        sql,
-        params: [],
-        bind(...params) {
-          statement.params = params;
-          return statement;
-        },
-        all: async () => {
-          assert.equal(sql, restoreSchemaQuery);
-          return { success: true, results: restoreDirty ? [{}] : [] };
-        },
-      };
-      return statement;
-    },
-    async batch(statements) {
-      assert.deepEqual(
-        statements.map((s) => s.sql),
-        [
-          "INSERT INTO task_sync_state(id,payload) VALUES(?,?)",
-          "SELECT json('personal-release-atomic-probe-reject')",
-        ],
-      );
-      assert.deepEqual(statements[0].params, [
-        "release:0013-atomic-probe:123-1",
-        "{}",
-      ]);
-      throw Object.assign(Error("synthetic tail rejection"), {
-        code: "UNNC_D1_EXPECTED_ATOMIC_TAIL",
-      });
-    },
-  };
   const options = {
     root,
     env: { ...env, RELEASE_BACKUP_DIR: directory },
@@ -191,7 +157,10 @@ function fixture(t, overrides = {}) {
     checkout: () => sha,
     read: observation().read,
     verifyBuild: () => calls.push("verify-build"),
-    database: async (restore) => (restore ? restored : db),
+    database: async (read) => {
+      assert.equal(typeof read, "function");
+      return db;
+    },
     snapshot: async (database) =>
       database === db && changed ? { changed: true } : snapshot,
     exportSnapshot: async () => snapshot,
@@ -220,13 +189,12 @@ function fixture(t, overrides = {}) {
         }),
       );
     },
-    restore: async () => calls.push("restore"),
     runner: (binding) => {
       assert.equal(binding.db, db);
       assert.equal(binding.resourceId, target.databaseId);
       assert.equal(
         binding.recovery.snapshotHash,
-        binding.recovery.restoredSnapshotHash,
+        binding.recovery.replayedSnapshotHash,
       );
       assert.equal(binding.lease.runId, "123-1");
       return {
@@ -262,16 +230,12 @@ function fixture(t, overrides = {}) {
     root,
     directory,
     original,
-    restored,
     payload: () => payload,
     setPayload: (value) => {
       payload = value;
     },
     changeSource: () => {
       changed = true;
-    },
-    dirtyRestore: () => {
-      restoreDirty = true;
     },
   };
 }
@@ -291,8 +255,8 @@ test("read-only preflight permits only main or the approved audit ref, exact dis
     assert.equal(result.observationsComplete, true);
     assert.equal(result.readyToPublish, false);
     assert.equal(result.productionRpoZeroEstablished, false);
-    assert.equal(f.calls.length, 6);
-    assert.equal(f.calls.filter((c) => c.init.method === "POST").length, 3);
+    assert.equal(f.calls.length, 4);
+    assert.equal(f.calls.filter((c) => c.init.method === "POST").length, 2);
     assert.doesNotMatch(
       JSON.stringify(result),
       /SECRET_NAME|SECRET_VALUE|native|recoverableProtectionKey/,
@@ -305,11 +269,13 @@ test("read-only preflight permits only main or the approved audit ref, exact dis
     );
   }
 });
-test("dirty or unreachable restore target reports selected blockers without cleanup", async () => {
-  const dirty = await inspectPersonalReleasePrerequisites(
-    observation({ dirty: true }),
-  );
-  assert.deepEqual(dirty.blockers, ["restoreTargetEmpty"]);
+test("optional restore metadata is informational and never a shipping prerequisite", async () => {
+  const dirty = await inspectPersonalReleasePrerequisites({
+    ...observation({ dirty: true }),
+    diagnosticOnly: true,
+  });
+  assert.deepEqual(dirty.blockers, []);
+  assert.equal(dirty.checks.restoreCatalogRead, true);
   assert.deepEqual(dirty.metadata.restoreCatalog, {
     state: "nonempty",
     objects: [{ name: "restore_fixture", type: "table" }],
@@ -356,6 +322,7 @@ test("diagnostic metadata distinguishes textual catalog mismatch from failed rea
     /DO_NOT_EXPORT|SECRET_NAME|SECRET_VALUE/,
   );
   const unavailable = await inspectPersonalReleasePrerequisites({
+    diagnosticOnly: true,
     read: async (route, init) => {
       if (route === `/d1/database/${target.restoreDatabaseId}/query`)
         throw Object.assign(Error("PRIVATE_BODY"), { httpStatus: 403 });
@@ -389,7 +356,7 @@ test("targeted schema diagnostic runs only the two unresolved SELECTs and never 
   );
   assert.deepEqual(Object.keys(result.checks).sort(), [
     "production0012Catalog",
-    "restoreTargetEmpty",
+    "restoreCatalogRead",
   ]);
   assert.equal(result.metadata.productionJournal.state, "not-read");
   assert.equal(result.readyToPublish, false);
@@ -440,7 +407,7 @@ test("source and event mismatches stop before resource reads; production writes 
     await assert.rejects(runPersonalReleaseWorkflow({ ...opts, ...patch }));
   assert.equal(calls, 0);
 });
-test("prepare closes maintenance, acquires once, exports once, verifies existing empty restore, and saves private bound context", async (t) => {
+test("prepare closes maintenance, acquires once, exports once, replays locally and saves honest recovery context", async (t) => {
   const f = fixture(t);
   const result = await runPersonalReleaseWorkflow({
     ...f.options,
@@ -448,13 +415,7 @@ test("prepare closes maintenance, acquires once, exports once, verifies existing
   });
   assert.equal(result.status, "prepared");
   assert.equal(result.productionRpoZeroEstablished, false);
-  assert.deepEqual(f.calls, [
-    "verify-build",
-    "close",
-    "acquire",
-    "backup",
-    "restore",
-  ]);
+  assert.deepEqual(f.calls, ["verify-build", "close", "acquire", "backup"]);
   const context = JSON.parse(
     fs.readFileSync(path.join(f.directory, "personal-context.json")),
   );
@@ -494,92 +455,31 @@ test("prepare compares an actual SQL export through the default local snapshot r
     "prepared",
   );
 });
-test("restore batch must reject its fixed tail and retain the source snapshot; resolved or partially committed batches stop", async (t) => {
-  for (const variant of [
-    "no-error",
-    "fake-success",
-    "partial-commit",
-    "undelivered",
-    "auth",
-  ]) {
-    const f = fixture(t);
-    if (variant === "no-error") f.restored.batch = async () => undefined;
-    if (variant === "fake-success")
-      f.restored.batch = async () => [{ success: true }, { success: false }];
-    if (variant === "undelivered")
-      f.restored.batch = async () => {
-        throw Object.assign(Error("not delivered"), {
-          code: "UNNC_D1_JSON_OUTCOME_UNKNOWN",
-        });
-      };
-    if (variant === "auth")
-      f.restored.batch = async () => {
-        throw Error("authentication failed");
-      };
-    if (variant === "partial-commit") {
-      let partial = false;
-      f.restored.batch = async () => {
-        partial = true;
-        throw Object.assign(Error("partial commit"), {
-          code: "UNNC_D1_EXPECTED_ATOMIC_TAIL",
-        });
-      };
-      const snapshot = f.options.snapshot;
-      f.options.snapshot = (db) =>
-        db === f.restored && partial ? { partial: true } : snapshot(db);
-    }
-    await assert.rejects(
-      runPersonalReleaseWorkflow({ ...f.options, mode: "prepare" }),
-    );
-    assert.equal(
-      fs.existsSync(path.join(f.directory, "personal-context.json")),
-      false,
-    );
-    assert.equal(f.calls.includes("migrate"), false);
-  }
-});
-test("actual local D1 batch rejects the probe tail and preserves the complete restored snapshot", async (t) => {
-  const local = await personalReleaseFixture(t, { runtime: "D1" });
-  const expected = await migrationDataSnapshot(local.db),
-    f = fixture(t);
-  const recovered = {
-    prepare: (sql) =>
-      sql === restoreSchemaQuery
-        ? { all: async () => ({ success: true, results: [] }) }
-        : local.db.prepare(sql),
-    async batch(statements) {
-      try {
-        return await local.db.batch(statements);
-      } catch (error) {
-        if (!/malformed JSON/i.test(error.message)) throw error;
-        // Project the positive local SQL runtime error into the same safe tag
-        // supplied by the production transport, without treating delivery errors as proof.
-        throw Object.assign(Error("expected local probe tail"), {
-          code: "UNNC_D1_EXPECTED_ATOMIC_TAIL",
-        });
-      }
-    },
+test("prepare never accesses the nonempty named cloud restore DB and never claims cloud/REST proof", async (t) => {
+  const f = fixture(t),
+    observed = observation({ dirty: true });
+  f.options.read = async (route, init) => {
+    assert.ok(!route.includes(target.restoreDatabaseId));
+    return observed.read(route, init);
   };
-  const database = f.options.database;
-  f.options.database = (restore) => (restore ? recovered : database(false));
-  f.options.snapshot = (db) =>
-    db === recovered ? migrationDataSnapshot(local.db) : expected;
-  f.options.exportSnapshot = async () => expected;
-  assert.equal(
-    (await runPersonalReleaseWorkflow({ ...f.options, mode: "prepare" }))
-      .status,
-    "prepared",
+  const result = await runPersonalReleaseWorkflow({
+    ...f.options,
+    mode: "prepare",
+  });
+  assert.equal(result.status, "prepared");
+  assert.equal(result.cloudImportRehearsed, false);
+  assert.equal(result.restBatchRollbackProven, false);
+  const saved = JSON.parse(
+    fs.readFileSync(path.join(f.directory, "personal-context.json")),
   );
-  assert.equal(
-    await local.db
-      .prepare("SELECT count(*) n FROM task_sync_state WHERE id=?")
-      .bind("release:0013-atomic-probe:123-1")
-      .first("n"),
-    0,
-  );
+  assert.equal(saved.recovery.method, "time-travel-export-local-replay-v1");
+  assert.equal(saved.recovery.cloudImportRehearsed, false);
+  assert.equal(saved.recovery.restBatchRollbackProven, false);
+  assert.equal(Object.hasOwn(saved.recovery, "restoreDatabaseId"), false);
+  assert.equal(observed.calls.length, 4);
 });
-test("late source writes, mismatching exported/restored data, and a populated restore target abort before migration", async (t) => {
-  for (const variant of ["late-write", "export", "restore", "dirty"]) {
+test("late source writes or mismatching local replay abort before migration", async (t) => {
+  for (const variant of ["late-write", "export"]) {
     const f = fixture(t);
     if (variant === "late-write") {
       const backup = f.options.backup;
@@ -587,23 +487,13 @@ test("late source writes, mismatching exported/restored data, and a populated re
         await backup(args);
         f.changeSource();
       };
-    }
-    if (variant === "export")
-      f.options.exportSnapshot = async () => ({ different: true });
-    if (variant === "restore") {
-      const snapshot = f.options.snapshot;
-      let reads = 0;
-      f.options.snapshot = async (db) =>
-        ++reads === 3 ? { restored: "different" } : snapshot(db);
-    }
-    if (variant === "dirty") f.dirtyRestore();
+    } else f.options.exportSnapshot = async () => ({ different: true });
     await assert.rejects(
       runPersonalReleaseWorkflow({ ...f.options, mode: "prepare" }),
     );
     assert.equal(f.calls.includes("migrate"), false);
     assert.equal(f.calls.includes("publish"), false);
     assert.equal(JSON.parse(f.payload()).enabled, true);
-    if (variant === "dirty") assert.equal(f.calls.includes("restore"), false);
   }
 });
 test("publish reuses the one saved backup, applies once, publishes read-only, and restores the exact original payload only on explicit reopen", async (t) => {
@@ -716,32 +606,28 @@ test("tampered source/context/archive, missing prepare, completed migration, and
     automaticRetry: false,
   });
 });
-test("default D1 adapter uses the authenticated existing helper only for fixed targets and preserves complete JSON batch", async () => {
-  for (const restore of [false, true]) {
-    const id = restore ? target.restoreDatabaseId : target.databaseId;
-    const calls = [];
-    const db = await personalDatabase(restore, async (route, init) => {
-      calls.push({ route, init });
-      if (init.method === "GET")
-        return {
-          uuid: id,
-          name: restore ? target.restoreDatabaseName : target.databaseName,
-        };
-      const body = JSON.parse(init.body);
-      assert.deepEqual(body.batch, [
-        { sql: "SELECT ? value", params: ["synthetic"] },
-      ]);
-      return [{ success: true, results: [{ value: "synthetic" }] }];
-    });
-    assert.equal(
-      (await db.prepare("SELECT ? value").bind("synthetic").first()).value,
-      "synthetic",
-    );
-    assert.deepEqual(
-      calls.map((x) => x.route),
-      [`/d1/database/${id}`, `/d1/database/${id}/query`],
-    );
-  }
+test("default D1 adapter uses only the original fixed production DB and one complete JSON batch", async () => {
+  const calls = [];
+  const db = await personalDatabase(async (route, init) => {
+    calls.push({ route, init });
+    if (init.method === "GET")
+      return { uuid: target.databaseId, name: target.databaseName };
+    assert.deepEqual(JSON.parse(init.body).batch, [
+      { sql: "SELECT ? value", params: ["synthetic"] },
+    ]);
+    return [{ success: true, results: [{ value: "synthetic" }] }];
+  });
+  assert.equal(
+    (await db.prepare("SELECT ? value").bind("synthetic").first()).value,
+    "synthetic",
+  );
+  assert.deepEqual(
+    calls.map((c) => c.route),
+    [
+      `/d1/database/${target.databaseId}`,
+      `/d1/database/${target.databaseId}/query`,
+    ],
+  );
 });
 test("formal workflow persists the single export before migration and cleans personal leases on failure; branch preflight has no write steps", () => {
   const workflow = fs.readFileSync(

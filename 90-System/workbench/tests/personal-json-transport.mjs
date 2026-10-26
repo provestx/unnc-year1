@@ -12,7 +12,6 @@ import {
   migrationDataSnapshot,
 } from "../scripts/production-migration-ledger.mjs";
 import { personalReleaseFixture } from "./fixtures/personal-release.mjs";
-import { cloudflare } from "../scripts/release-backup.mjs";
 const resourceId = "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6";
 const target = {
   resourceId,
@@ -51,58 +50,6 @@ const unknown = (error) => {
   assert.doesNotMatch(error.stack, /private-sentinel/);
   return true;
 };
-
-test("restore probe accepts only a positively identified provider SQL rejection", async () => {
-  const sql = "SELECT json('personal-release-atomic-probe-reject')";
-  const body = JSON.stringify({
-    batch: [
-      {
-        sql: "INSERT INTO task_sync_state VALUES(?,?)",
-        params: ["release:0013-atomic-probe:1-1", "{}"],
-      },
-      { sql, params: [] },
-    ],
-  });
-  const targetRoute = "/d1/database/c8f74c6b-2225-4904-bb61-95cefe8f5e21/query";
-  for (const [route, message, expected] of [
-    [targetRoute, "D1_ERROR: malformed JSON: SQLITE_ERROR", true],
-    [targetRoute, "Authentication error", false],
-    [
-      "/d1/database/9ff1205b-a4b4-4462-8b10-1c04bdb70fe6/query",
-      "malformed JSON",
-      false,
-    ],
-  ]) {
-    await assert.rejects(
-      cloudflare(route, { method: "POST", body }, async () => ({
-        ok: false,
-        status: 400,
-        json: async () => ({
-          success: false,
-          errors: [{ code: 7500, message }],
-        }),
-      })),
-      (error) =>
-        error.expectedAtomicTail === expected &&
-        !error.message.includes("malformed JSON"),
-    );
-  }
-  const request = createReviewedD1JsonRequest({
-    target,
-    production: true,
-    send: async () => {
-      throw Object.assign(Error("provider details must stay private"), {
-        expectedAtomicTail: true,
-      });
-    },
-  });
-  await assert.rejects(
-    request(endpoint + "/query", { ...options(), body }),
-    (error) =>
-      error.code === "UNNC_D1_EXPECTED_ATOMIC_TAIL" &&
-      error.cause === undefined,
-  );
-});
 
 for (const mode of ["success", "tail-failure", "lost-response"])
   test(`real local D1: complete bounded JSON batch ${mode}`, async (t) => {
