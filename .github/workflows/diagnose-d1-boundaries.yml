@@ -1,0 +1,92 @@
+name: Synthetic D1 boundary diagnosis
+
+on:
+  push:
+    branches: [diagnose/d1-boundaries-20261026]
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: baseline
+            source: 5d9cd02a8a8d977928fef2d03b443146c0ef7d85
+          - label: candidate
+            source: 07955efe8f84f79ff139bf89dbdd28e32725c2ab
+    defaults:
+      run:
+        working-directory: 90-System/workbench
+    env:
+      DIAGNOSTIC_PARENT_SHA: 07955efe8f84f79ff139bf89dbdd28e32725c2ab
+      DIAGNOSTIC_SOURCE_SHA: ${{ matrix.source }}
+      TEST_D1_DIAGNOSTICS: "1"
+      CLOUDFLARE_DEPLOY: "1"
+      CLOUDFLARE_CF_FETCH_ENABLED: "false"
+      WRANGLER_SEND_METRICS: "false"
+      WRANGLER_WRITE_LOGS: "false"
+      NPM_CONFIG_FETCH_RETRIES: "0"
+      NPM_CONFIG_FETCH_TIMEOUT: "30000"
+      SHARP_IGNORE_GLOBAL_LIBVIPS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Apply only identical test diagnostics to the exact source
+        working-directory: .
+        shell: bash
+        env:
+          DIAGNOSTIC_PATCH: ${{ runner.temp }}/d1-diagnostic.patch
+          DIAGNOSTIC_STUDY_ROOT: ${{ runner.temp }}/d1-boundaries-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.label }}
+        run: |
+          git diff --binary "$DIAGNOSTIC_PARENT_SHA" "$GITHUB_SHA" --             90-System/workbench/tests/intake-expired-capacity.mjs             90-System/workbench/tests/personal-materials.mjs             90-System/workbench/tests/fixtures/d1-failure-diagnostics.mjs > "$DIAGNOSTIC_PATCH"
+          test -s "$DIAGNOSTIC_PATCH"
+          git checkout --detach "$DIAGNOSTIC_SOURCE_SHA"
+          test "$(git rev-parse HEAD)" = "$DIAGNOSTIC_SOURCE_SHA"
+          git apply --check "$DIAGNOSTIC_PATCH"
+          git apply "$DIAGNOSTIC_PATCH"
+          mkdir "$DIAGNOSTIC_STUDY_ROOT"
+          echo "STUDY_ROOT=$DIAGNOSTIC_STUDY_ROOT" >> "$GITHUB_ENV"
+          echo "DIAGNOSTIC_PATCH=$DIAGNOSTIC_PATCH" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: 90-System/workbench/package-lock.json
+      - name: Record source, dependency and observation patch provenance
+        shell: bash
+        run: |
+          mkdir -p outputs/d1-diagnostic
+          node --input-type=module <<'NODE' | tee outputs/d1-diagnostic/provenance.json
+          import fs from 'node:fs';
+          import {createHash} from 'node:crypto';
+          import {execFileSync} from 'node:child_process';
+          const git=(...args)=>execFileSync('git',args,{encoding:'utf8'}).trim();
+          const allowed=new Set(['tests/intake-expired-capacity.mjs','tests/personal-materials.mjs','tests/fixtures/d1-failure-diagnostics.mjs']);
+          const changed=git('diff','--name-only','--relative').split('\n').filter(Boolean);
+          const untracked=git('ls-files','--others','--exclude-standard','--full-name').split('\n').filter(Boolean).map(p=>p.replace(/^90-System\/workbench\//,''));
+          if([...changed,...untracked].some(p=>!allowed.has(p)&&!p.startsWith('outputs/'))) throw Error('Unexpected source mutation in synthetic diagnosis');
+          const hash=p=>createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+          console.log(JSON.stringify({source:git('rev-parse','HEAD'),sourceTree:git('rev-parse','HEAD^{tree}'),observationCommit:process.env.GITHUB_SHA,lockSha256:hash('package-lock.json'),patchSha256:hash(process.env.DIAGNOSTIC_PATCH),node:process.version,command:'node --test --test-concurrency=2 tests/intake-expired-capacity.mjs tests/personal-materials.mjs',changed,untracked},null,2));
+          NODE
+      - name: Install locked synthetic test dependencies
+        run: timeout --signal=TERM --kill-after=15s 5m npm ci --workspaces=false --include=dev --include=optional --no-audit --no-fund
+      - name: Run the two complete files with unchanged concurrent admission
+        shell: bash
+        run: |
+          timeout --signal=TERM --kill-after=15s 5m node --test --test-concurrency=2             tests/intake-expired-capacity.mjs tests/personal-materials.mjs             2>&1 | tee outputs/d1-diagnostic/test.log
+      - name: Preserve synthetic failure evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: d1-boundaries-${{ matrix.label }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: 90-System/workbench/outputs/d1-diagnostic/
+          if-no-files-found: ignore
+          retention-days: 7
