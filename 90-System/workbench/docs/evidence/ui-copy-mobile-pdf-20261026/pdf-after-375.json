@@ -1,0 +1,23 @@
+{
+  "innerWidth": 375,
+  "scrollWidth": 375,
+  "viewportWidth": 375,
+  "viewportScale": 1,
+  "close": {
+    "x": 312,
+    "y": 145.1796875,
+    "width": 44,
+    "height": 44
+  },
+  "hit": "<button type=\"button\" data-slot=\"dialog-close\" class=\"absolute top-2 right-2 flex size-11 items-center justify-center rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 [&amp;_svg:not([class*='size-'])]:size-4\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-x\" aria-hidden=\"true\"><path d=\"M18 6 6 18\"></path><path d=\"m6 6 12 12\"></path></svg><span class=\"sr-only\">关闭资料</span></button>",
+  "dialog": {
+    "x": 10,
+    "y": 136.1796875,
+    "width": 355,
+    "height": 627.640625,
+    "top": 136.1796875,
+    "right": 365,
+    "bottom": 763.8203125,
+    "left": 10
+  }
+}

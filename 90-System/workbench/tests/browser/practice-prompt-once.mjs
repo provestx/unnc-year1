@@ -1,3 +1,4 @@
+import { navigateWorkbench } from "./navigation-helpers.mjs";
 // Real configured native Worker/D1/R2 plus isolated legacy-admin regression.
 // Accounts/files are synthetic; only the external model protocol is controlled.
 import assert from "node:assert/strict";
@@ -24,8 +25,28 @@ const results = [],
   externalRequests = [],
   screenshots = [],
   cookies = new Map();
-const nav = (page, name) =>
-  page.getByRole("link", { name, exact: true }).first().click();
+async function nav(page, name) {
+  const sidebar = page.locator('[aria-label="主要导航"]');
+  if (name === "练习记录") {
+    const history = page
+      .locator(".page-heading")
+      .getByRole("button", { name, exact: true });
+    if (!(await history.isVisible())) await nav(page, "回忆练习");
+    return history.click();
+  }
+  if (name === "回忆练习" || name === "精细追问") {
+    const child = sidebar
+      .locator(".practice-sub-menu")
+      .getByRole("link", { name, exact: true });
+    if (!(await child.isVisible()))
+      await sidebar
+        .getByRole("link", { name: "回忆练习", exact: true })
+        .first()
+        .click();
+    return child.click();
+  }
+  return navigateWorkbench(page, name);
+}
 const answer = (page) => page.getByLabel("我的回答");
 const documentProtected = (page) =>
   page.evaluate(() => {
@@ -181,31 +202,17 @@ async function nativeSession(ctx, sessionId) {
   return (await response.json()).session;
 }
 async function saveNative(panel, value) {
-  await panel.getByLabel("我的新作答").fill(value);
-  const persisted = panel
-    .page()
-    .waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === "/api/local/v2/learning/answer" &&
-        response.request().method() === "POST",
-    );
-  await panel
-    .getByRole("button", { name: "保存本题作答", exact: true })
-    .click();
-  assert.equal((await persisted).status(), 200);
-  await panel
-    .page()
-    .waitForFunction(
-      () =>
-        document.querySelector(".private-learning-panel textarea")?.value ===
-        "",
-    );
-  await panel.getByText(value, { exact: true }).waitFor();
-  await panel.page().waitForFunction(() => {
-    const event = new Event("beforeunload", { cancelable: true });
-    window.dispatchEvent(event);
-    return !event.defaultPrevented;
-  });
+  const inputs = panel.locator("textarea");
+  const count = await inputs.count();
+  assert.ok(count >= 2);
+  for (let index = 0; index < count; index++)
+    await inputs.nth(index).fill(value);
+  for (let index = 0; index < count; index++)
+    await panel
+      .locator('.recall-question-save-state[data-confirmed="true"]')
+      .nth(index)
+      .waitFor();
+  assert.equal(await documentProtected(panel.page()), false);
 }
 
 try {
@@ -254,84 +261,110 @@ try {
     },
   );
   await check(
-    "普通账号已保存作答和AI评分刷新可读回，已保存内容不触发离开确认",
+    "普通账号逐题自动保存和AI评分刷新可读回，已保存内容不触发离开确认",
     async ({ ctx, page, dialogs }) => {
       const { panel, source, sessionId } = await beginNative(page, ctx);
       await saveNative(panel, "Native saved and graded answer");
       await panel
-        .getByRole("button", { name: "AI 批改已保存作答", exact: true })
+        .getByRole("button", { name: "开始 AI 批改", exact: true })
         .click();
-      await panel
-        .getByText("本人的练习记录已保存并核对。", { exact: true })
+      await page
+        .getByText("Synthetic fixture feedback", { exact: true })
+        .first()
         .waitFor();
-      await panel
-        .getByLabel("本人练习历史")
-        .getByRole("button", {
-          name: /^(?:继续作答|查看反馈|查看记录) · 练习 1 ·/,
-        })
-        .click();
-      await panel
-        .getByText("评分：正确。Synthetic fixture feedback", { exact: true })
-        .waitFor();
+      const stored = await nativeSession(ctx, sessionId);
+      assert.equal(stored.answers.length, stored.source.questions.length);
+      for (const answer of stored.answers) {
+        assert.equal(answer.text, "Native saved and graded answer");
+        assert.equal(answer.grade.verdict, "correct");
+      }
       assert.equal(dialogs.length, 0);
       assert.equal(await documentProtected(page), false);
-      const stored = await nativeSession(ctx, sessionId);
-      assert.equal(stored.answers[0].text, "Native saved and graded answer");
-      assert.equal(stored.answers[0].grade.verdict, "correct");
       await page.reload();
       const restored = await native.openLearning(page, source, {
         start: false,
       });
       await restored
-        .getByLabel("本人练习历史")
-        .getByRole("button", {
-          name: /^(?:继续作答|查看反馈|查看记录) · 练习 1 ·/,
-        })
+        .getByRole("button", { name: "查看批改报告", exact: true })
+        .first()
         .click();
-      await restored
-        .getByText("Native saved and graded answer", { exact: true })
+      await page
+        .getByText("Synthetic fixture feedback", { exact: true })
+        .first()
         .waitFor();
-      await restored
-        .getByText("评分：正确。Synthetic fixture feedback", { exact: true })
-        .waitFor();
+      const reread = await nativeSession(ctx, sessionId);
+      assert.deepEqual(reread.answers, stored.answers);
       assert.equal(dialogs.length, 0);
     },
   );
   await check(
-    "普通账号同脏作答换题只提示一次，修改内容才可重新明确接受替换",
-    async ({ ctx, page, dialogs, decide }) => {
-      const { panel } = await beginNative(page, ctx);
-      const input = panel.getByLabel("我的新作答"),
-        selector = panel.getByLabel("选择题目");
-      const ids = await selector
-        .locator("option")
-        .evaluateAll((xs) => xs.map((x) => x.value));
-      assert.ok(ids.length >= 2);
-      await input.fill("Native unchanged cancelled draft");
-      await selector.selectOption(ids[1]);
-      assert.equal(dialogs.length, 1);
+    "普通账号逐题导航保留两份脏作答，自动保存按题隔离且不丢稿",
+    async ({ ctx, page, dialogs }) => {
+      const { panel, sessionId } = await beginNative(page, ctx);
+      const inputs = panel.locator("textarea");
+      assert.ok((await inputs.count()) >= 2);
+      await page.clock.install();
+      await page.clock.pauseAt(new Date());
+      await inputs.nth(0).fill("Native unchanged retained draft");
+      await panel
+        .getByRole("button", { name: "第 2 题，未填写", exact: true })
+        .click();
       assert.equal(
-        await input.inputValue(),
-        "Native unchanged cancelled draft",
+        await inputs.nth(0).inputValue(),
+        "Native unchanged retained draft",
       );
-      decide(true);
-      await selector.selectOption(ids[1]);
-      assert.equal(dialogs.length, 1);
-      assert.equal(await selector.inputValue(), ids[0]);
+      assert.equal(await documentProtected(page), true);
+      await inputs.nth(1).fill("Native independently retained second draft");
+      await panel
+        .getByRole("button", { name: "第 1 题，已填写", exact: true })
+        .click();
+      await panel
+        .getByRole("button", { name: "第 2 题，已填写", exact: true })
+        .click();
       assert.equal(
-        await input.inputValue(),
-        "Native unchanged cancelled draft",
+        await inputs.nth(0).inputValue(),
+        "Native unchanged retained draft",
       );
-      await input.fill("Native newly confirmed replacement");
-      await selector.selectOption(ids[1]);
-      assert.equal(dialogs.length, 2);
-      assert.equal(await selector.inputValue(), ids[1]);
-      assert.equal(await input.inputValue(), "");
+      assert.equal(
+        await inputs.nth(1).inputValue(),
+        "Native independently retained second draft",
+      );
+      assert.equal(
+        dialogs.length,
+        0,
+        "Question navigation preserves both editors instead of discarding an answer",
+      );
+      await page.clock.runFor(850);
+      await panel
+        .locator('.recall-question-save-state[data-confirmed="true"]')
+        .nth(0)
+        .waitFor();
+      await page.clock.runFor(850);
+      await panel
+        .locator('.recall-question-save-state[data-confirmed="true"]')
+        .nth(1)
+        .waitFor();
+      const stored = await nativeSession(ctx, sessionId);
+      assert.equal(stored.answers.length, 2);
+      assert.equal(
+        stored.answers.find(
+          (answer) =>
+            answer.questionId === stored.source.questions[0].questionId,
+        ).text,
+        "Native unchanged retained draft",
+      );
+      assert.equal(
+        stored.answers.find(
+          (answer) =>
+            answer.questionId === stored.source.questions[1].questionId,
+        ).text,
+        "Native independently retained second draft",
+      );
       assert.equal(await documentProtected(page), false);
     },
   );
   await check(
-    "掌握和追问双槽一次提示同时确认，改一个槽只新增一次且另一答案保留",
+    "掌握和追问双槽按内容版本提示一次，改一个槽才再提示且另一答案保留",
     async ({ page, dialogs, writes }) => {
       await page.route("**/api/local/data", async (route) => {
         const response = await route.fetch(),
@@ -349,13 +382,24 @@ try {
       writes.length = 0;
       await adminDirty(page, "Synthetic retained mastery slot");
       await nav(page, "精细追问");
+      assert.equal(dialogs.length, 1);
+      assert.equal(
+        await answer(page).inputValue(),
+        "Synthetic retained mastery slot",
+      );
+      await nav(page, "精细追问");
+      assert.equal(dialogs.length, 1, "Same mounted draft is warned only once");
       await page
         .getByRole("button", { name: "开始精细追问", exact: true })
         .click();
       await adminDirty(page, "Synthetic retained drill slot");
-      await nav(page, "课程与资料");
-      assert.equal(dialogs.length, 1);
-      await nav(page, "课程与资料");
+      await nav(page, "任务中心");
+      assert.equal(
+        dialogs.length,
+        2,
+        "A newly dirty second slot gets one warning for both implicated slots",
+      );
+      await nav(page, "任务中心");
       await nav(page, "回忆练习");
       assert.equal(
         await answer(page).inputValue(),
@@ -368,7 +412,7 @@ try {
       );
       await adminDirty(page, "Synthetic revised drill slot");
       await nav(page, "任务中心");
-      assert.equal(dialogs.length, 2);
+      assert.equal(dialogs.length, 3);
       await nav(page, "任务中心");
       await nav(page, "回忆练习");
       assert.equal(
@@ -376,7 +420,7 @@ try {
         "Synthetic retained mastery slot",
       );
       await nav(page, "课程与资料");
-      assert.equal(dialogs.length, 2);
+      assert.equal(dialogs.length, 3);
       assert.ok(writes.length >= 2);
       assert.ok(writes.every((route) => route === "/api/local/sessions"));
       assert.deepEqual(
@@ -392,9 +436,9 @@ try {
       await begin(page);
       await failWrites(page);
       await adminDirty(page, "Synthetic admin unchanged draft");
-      await nav(page, "课程与资料");
+      await nav(page, "任务中心");
       assert.equal(dialogs.length, 1);
-      await nav(page, "课程与资料");
+      await nav(page, "任务中心");
       await nav(page, "回忆练习");
       await page.getByRole("button", { name: "重试保存", exact: true }).click();
       await page
@@ -419,7 +463,7 @@ try {
         "Synthetic admin unchanged draft",
       );
       await adminDirty(page, "Synthetic admin changed draft");
-      await nav(page, "课程与资料");
+      await nav(page, "任务中心");
       assert.equal(dialogs.length, 2);
       assert.equal(
         await answer(page).inputValue(),
@@ -464,7 +508,7 @@ try {
     },
   );
   await check(
-    "安全导航的一次提示不能授权换轮丢弃，取消后新内容才重新确认替换",
+    "安全导航不授权换轮丢弃，取消后新内容才重新确认替换",
     async ({ page, dialogs, decide }) => {
       await login(page, "admin");
       await seeded(
@@ -486,7 +530,8 @@ try {
       await failWrites(page);
       await adminDirty(page, "Synthetic A must survive navigation warning");
       await nav(page, "课程与资料");
-      assert.equal(dialogs.length, 1);
+      assert.equal(dialogs.length, 0);
+      await nav(page, "回忆练习");
       await record(page, "Synthetic prompt replacement B").click();
       assert.equal(dialogs.length, 1);
       assert.equal(
@@ -501,13 +546,11 @@ try {
     },
   );
   await check(
-    "普通账号批改响应丢失核对同一操作，失败重试不清除新输入或重复批改",
+    "普通账号批改响应丢失核对同一操作，保留所有已保存作答且不重复批改",
     async ({ ctx, page, dialogs }) => {
       const { panel, sessionId } = await beginNative(page, ctx);
       await saveNative(panel, "Native saved answer before retry");
-      await panel
-        .getByLabel("我的新作答")
-        .fill("Native unsaved draft beside grading");
+      const before = await nativeSession(ctx, sessionId);
       const attempts = [];
       await page.route("**/api/local/v2/learning/grade", async (route) => {
         attempts.push(route.request().postDataJSON());
@@ -520,67 +563,105 @@ try {
         else await route.fulfill({ response });
       });
       await panel
-        .getByRole("button", { name: "AI 批改已保存作答", exact: true })
+        .getByRole("button", { name: "开始 AI 批改", exact: true })
         .click();
       const retry = panel.getByRole("button", {
         name: "查看上次批改状态",
         exact: true,
       });
       await retry.waitFor();
-      assert.equal(
-        await panel.getByLabel("我的新作答").inputValue(),
-        "Native unsaved draft beside grading",
-      );
+      const inputs = panel.locator("textarea");
+      for (let index = 0; index < (await inputs.count()); index++) {
+        assert.equal(
+          await inputs.nth(index).inputValue(),
+          "Native saved answer before retry",
+        );
+        assert.equal(await inputs.nth(index).isDisabled(), true);
+      }
       await retry.click();
       await retry.waitFor({ state: "hidden" });
+      await page
+        .getByText("Synthetic fixture feedback", { exact: true })
+        .first()
+        .waitFor();
       assert.equal(attempts.length, 2);
       assert.deepEqual(attempts[0], attempts[1]);
-      assert.equal(
-        await panel.getByLabel("我的新作答").inputValue(),
-        "Native unsaved draft beside grading",
-      );
       assert.equal(dialogs.length, 0);
-      assert.equal(await documentProtected(page), true);
+      assert.equal(await documentProtected(page), false);
       const stored = await nativeSession(ctx, sessionId);
-      assert.equal(stored.answers.length, 1);
-      assert.equal(stored.answers[0].grade.verdict, "correct");
+      assert.equal(stored.answers.length, before.answers.length);
+      for (const answer of stored.answers) {
+        assert.equal(answer.text, "Native saved answer before retry");
+        assert.equal(answer.grade.verdict, "correct");
+      }
       assert.equal(stored.job.state, "complete");
     },
   );
   await check(
-    "普通账号归档取消和重复点击不丢稿，改内容明确接受后归档且保存答案保留",
-    async ({ ctx, page, dialogs, decide }) => {
+    "普通账号脏稿不能离开作答页，删除已保存练习须明确确认且保留原答",
+    async ({ ctx, page, dialogs }) => {
       const { panel, sessionId } = await beginNative(page, ctx);
       await saveNative(panel, "Native saved answer before archive");
-      await panel
-        .getByLabel("我的新作答")
-        .fill("Native archive cancelled draft");
-      const archive = panel.getByRole("button", {
-        name: "归档练习",
+      await page.clock.install();
+      await page.clock.pauseAt(new Date());
+      const input = panel.getByLabel("第 1 题作答", { exact: true });
+      await input.fill("Native archive retained unsaved draft");
+      const back = panel.getByRole("button", {
+        name: "返回回忆练习",
         exact: true,
       });
-      await archive.click();
-      assert.equal(dialogs.length, 1);
-      decide(true);
-      await archive.click();
-      assert.equal(dialogs.length, 1);
+      assert.equal(await back.isDisabled(), true);
+      assert.equal(await documentProtected(page), true);
       assert.equal(
-        await panel.getByLabel("我的新作答").inputValue(),
-        "Native archive cancelled draft",
+        await input.inputValue(),
+        "Native archive retained unsaved draft",
       );
       assert.equal((await nativeSession(ctx, sessionId)).state, "active");
-      await panel
-        .getByLabel("我的新作答")
-        .fill("Native archive newly accepted draft");
-      await archive.click();
-      await panel
-        .getByRole("button", { name: "恢复练习", exact: true })
-        .waitFor();
-      assert.equal(dialogs.length, 2);
-      assert.equal((await nativeSession(ctx, sessionId)).state, "archived");
-      await panel
-        .getByText("Native saved answer before archive", { exact: true })
-        .waitFor();
+      // The current page blocks leaving a dirty editor. Revert deliberately to
+      // the confirmed value before using the actual history deletion action.
+      await input.fill("Native saved answer before archive");
+      assert.equal(await documentProtected(page), false);
+      await page.clock.resume();
+      await back.click();
+      const list = page.getByRole("region", {
+        name: "我的私人练习",
+        exact: true,
+      });
+      await list
+        .getByRole("button", { name: /^(继续作答|查看作答记录)$/, exact: true })
+        .first()
+        .click();
+      const dialog = page.getByRole("dialog");
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await dialog
+          .getByRole("button", { name: "删除该练习", exact: true })
+          .click();
+        const confirm = page.getByRole("alertdialog");
+        await confirm
+          .getByRole("button", { name: "保留练习", exact: true })
+          .click();
+        assert.equal((await nativeSession(ctx, sessionId)).state, "active");
+        await dialog
+          .getByText("Native saved answer before archive", { exact: true })
+          .first()
+          .waitFor();
+      }
+      await dialog
+        .getByRole("button", { name: "删除该练习", exact: true })
+        .click();
+      await page
+        .getByRole("alertdialog")
+        .getByRole("button", { name: "确认删除练习", exact: true })
+        .click();
+      await dialog.waitFor({ state: "hidden" });
+      const archived = await nativeSession(ctx, sessionId);
+      assert.equal(archived.state, "archived");
+      assert.ok(
+        archived.answers.every(
+          (answer) => answer.text === "Native saved answer before archive",
+        ),
+      );
+      assert.equal(dialogs.length, 0);
     },
   );
   await check(
@@ -613,9 +694,16 @@ try {
           ].includes(route),
         ),
       );
-      assert.deepEqual(
-        await page.evaluate(() => Object.keys(localStorage)),
-        [],
+      const cache = await page.evaluate(() => Object.entries(localStorage));
+      assert.ok(
+        cache.every(([key]) =>
+          key.startsWith(
+            `unnc:device-result:v2:${native.users.native_bob.id}:`,
+          ),
+        ),
+      );
+      assert.ok(
+        !JSON.stringify(cache).includes("Native Bob private persisted answer"),
       );
     },
   );

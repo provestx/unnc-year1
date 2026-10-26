@@ -40,6 +40,7 @@ export const browserRegressionNames = Object.freeze([
   "native-course-navigation-ui",
   "frontend-focus-usability",
   "production-smoke-pdf",
+  "pdf-reader-touch",
   "pdf-passive-upload",
   "saved-practice-dialog-layout",
   "learning-history-summary",

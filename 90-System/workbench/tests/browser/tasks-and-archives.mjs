@@ -1,3 +1,4 @@
+import { navigateWorkbench } from "./navigation-helpers.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -37,7 +38,26 @@ async function context(role, width = 1280, target = worker) {
   return { ctx, page };
 }
 async function nav(page, name) {
-  await page.getByRole("link", { name, exact: true }).first().click();
+  const sidebar = page.locator('[aria-label="主要导航"]');
+  if (name === "练习记录") {
+    const history = page
+      .locator(".page-heading")
+      .getByRole("button", { name, exact: true });
+    if (!(await history.isVisible())) await nav(page, "回忆练习");
+    return history.click();
+  }
+  if (name === "回忆练习" || name === "精细追问") {
+    const child = sidebar
+      .locator(".practice-sub-menu")
+      .getByRole("link", { name, exact: true });
+    if (!(await child.isVisible()))
+      await sidebar
+        .getByRole("link", { name: "回忆练习", exact: true })
+        .first()
+        .click();
+    return child.click();
+  }
+  return navigateWorkbench(page, name);
 }
 async function check(name, fn) {
   await fn();

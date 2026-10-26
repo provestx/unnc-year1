@@ -479,7 +479,10 @@ try {
     async () => {
       await login(page, "alice_demo");
       await ownCourse(ctx, "MATH", "alice_demo");
-      await page.getByText("当前账号：", { exact: false }).waitFor();
+      const accountName = page.locator(".account-topbar .account-name");
+      await accountName.filter({ hasText: /^alice_demo$/ }).waitFor();
+      assert.equal(await accountName.innerText(), "alice_demo");
+      assert.equal(await accountName.getAttribute("title"), "alice_demo");
       assert.equal(
         await page.getByRole("link", { name: "密码重置", exact: true }).count(),
         0,

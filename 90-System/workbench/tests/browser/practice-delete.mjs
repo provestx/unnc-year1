@@ -185,7 +185,7 @@ try {
           .click();
         await page.getByRole("heading", { name: title, exact: true }).waitFor();
         await page
-          .getByRole("button", { name: "返回回忆练习", exact: true })
+          .getByRole("button", { name: "返回练习列表", exact: true })
           .click();
         await page.waitForURL(/\/history(?:\?|$)/);
         await page.locator(".history-record").first().waitFor();
@@ -201,7 +201,10 @@ try {
         await page.reload();
         await page.locator(".history-record").first().waitFor();
         assert.equal(await page.locator(".history-dialog").count(), 0);
-        await page.getByRole("link", { name: "回忆练习", exact: true }).click();
+        await page
+          .locator('[aria-label="主要导航"] .practice-sub-menu')
+          .getByRole("link", { name: "回忆练习", exact: true })
+          .click();
         await page
           .getByRole("button", { name: "开始回忆练习", exact: true })
           .waitFor();
@@ -229,7 +232,7 @@ try {
         await page
           .locator(".practice-main .session-actions button")
           .allTextContents(),
-        ["导出原始回答", "返回回忆练习", "删除本轮记录"],
+        ["导出原始回答", "返回练习列表", "删除本轮记录"],
       );
       for (const name of ["云端同步", "重试云端同步", "立即入账"])
         assert.equal(
@@ -250,11 +253,13 @@ try {
         .getByRole("button", { name: "删除本轮记录", exact: true })
         .click();
       await page.getByRole("dialog").waitFor();
-      assert.ok(
-        (await page.getByRole("dialog").innerText()).includes(
-          "正式成绩、错题次数、掌握度",
-        ),
-      );
+      const warning = await page.getByRole("dialog").innerText();
+      for (const text of [
+        "原始回答与批改证据保留",
+        "正式成绩、错题次数、复习日期、学习资料与",
+        "Notion 均不回滚",
+      ])
+        assert.ok(warning.includes(text), text);
       await page.getByRole("button", { name: "取消", exact: true }).click();
       await page
         .getByRole("heading", { name: "回忆练习批改结果", exact: true })

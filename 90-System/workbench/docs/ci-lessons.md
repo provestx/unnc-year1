@@ -1,5 +1,43 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+
+## 2026-10-26：现行浏览器合同收尾与原验证证据复用
+
+- 原39文件尾部诊断的20个失败文件均完成现行合同修正及各自完整文件验证，无仓库skip/only/force或时间预算放宽。最后workspace候选5bbc215完整4/4（20.3秒、0skip/cancel）、lifecycle候选a49dadb完整5/5（74.2秒、0skip/cancel）；focus 23eb678完整5/5、draft 23eb678完整3/3、review d80c895完整2/2、joint 9db3c8e完整2/2。其他已记录文件按相同受测内容/锁文件/Chromium156复用命名原证据，不将跨SHA定向结果相加冒称单轮全站通过。
+- 共享根因是合成host缺个人表示协商/一致scope，runtime与module前台处理选项不一致，以及旧内联保存/队列/资料卡/缓存合同。两直接受影响Node文件actual concurrency2为31/31；产品app/cloud/lib、正式发布workflow、package与锁文件相对原3f26e09未改，生产路径原3416/3416及既有定向审查证据保留。当前静态检查的完整format/TypeScript成功，修改JS另行no-undef检查成功。
+- 当前生命周期可用性实际403码为SOURCE_UNAVAILABLE（private-source先拒绝），不是后置null fallback的UPLOAD_REQUIRED；严格error envelope且无题目正文。客户端取消不当作403证明，必要时通过同owner/同material的独立只读GET证明拒绝。原一次120秒观察挂起在单项诊断未复现，原因仍未知，不称已定位资源或race根因；未加重试。
+- 恢复期间未知/未完整核对回收站会安全禁用整批恢复，测试保留拒绝和knownrow，再撤销该测试故障注入并要求真实完整200读回才启用。缓存只允许精确本人grant的已知元数据/分页偏好，可选任务shell出现时与实际同账号服务器响应剔除敏感字段后的内容严格匹配；不强制最佳努力缓存存在。原件回退须真实200/private-no-store/精确PDF字节，原UNKNOWN删除保护仍保留。浏览器内置PDF资源继续阻断，未把原件HTTP传输称为内置viewer渲染验收。
+- 最终发布资格仍仅由精确当前main的publish-site同run当前attempt成功validate_build、唯一artifact和manifest签发。PR诊断/合并tree相等/本地定向均不替代该资格；复用相同源码有效证据收口PR时，取消的重复诊断明确记cancelled而非success，正式244 Node/47 browser选择和发布前全部门槛保留。不使用退役unvalidated入口、不重跑生产0013。
+
+## 2026-10-26：第二轮集成的真实终态与共享浏览器夹具根因
+
+- [40364049936](https://github.com/provestx/unnc-year1/actions/runs/40364049936)，实际checkout `3f26e09ca347a00f7e36185f577f6fb2b987558a`，feature job121716814135：244个Node文件、13批3416/3416，0skip/cancel；浏览器前8文件成功，第9个native-course-navigation四项失败，后38文件未执行。Chromium安装17:28:37至17:39:18成功，浏览器17:39:18至17:44:12失败；不归因为容量或安装失败。
+- 原39文件有界尾部诊断按根因收敛，不按失败删选择。独立preview缺主app既有`personal-v1`协商，API200返回旧兼容字段后被当前strict DTO拒绝；仅在测试host镜像同一路径的表示协商，响应、身份scope和产品不变。question-regeneration同步现行history card/继续答题与个人descriptor GET，保留UNKNOWN只读、同操作重试、错owner/material/intent拒绝和旧原件撤销边界。
+- 当前页面定位/合同同步：task-details读取现有today任务button和课程名称，同时API断言原MATH标识、权限/来源/原正文、401清空、Bob隔离；recall-completion依现行静态状态marker验证无动画及aria-live/atomic，保留整套自动保存/报告/重放/迟到读取/只读轮询。practice-read-timeout在真实不同轮替换上核对再次确认，保留safe mounted navigation草稿和相同内容提示抑制；归档仍保留原件、隔离、费用及UNKNOWN边界。
+- 已完成兼容修正保存于4a825bf和b6acbeb；本地完整结果分别native4/4、navigation12/12、practice-delete9/9、question-regeneration13/13、intake16/16、task-details15/15、read-timeout7/7、tasks-and-archives12/12，以及recall-completion整文件通过。每项原日志与后续组合CI分开，不把多轮定向相加称为全套通过。需洁净源码的用例在b6acbeb独立干净worktree执行，不删除clean-source门禁；产品build按来源3f明示复用，动态harness按冻结源码构建，不冒称b6重新打包。
+- b6现行选择器以PR186为目标基线仍选244Node/47browser，reason=`shared-or-critical-infrastructure:90-System/workbench/scripts/browser-regression.mjs`。保留其宽覆盖，不为旧失败自创豁免；必要现行文件收尾后再执行最终候选完整检查。期间选定执行环境短暂不可用，一次只读Git返回No usable execution environment，恢复后已实际读取b6 HEAD及clean status，不把不可用尝试记作测试结果。
+
+## 2026-10-26：集成候选浏览器尾部有界诊断与现行导航合同
+
+- 候选/实际源码 `3f26e09ca347a00f7e36185f577f6fb2b987558a`，重新构建同源码后，用锁定 Chromium156、顺序并发1和每文件180秒预算，仅诊断此前未执行的39个浏览器文件；39均执行，19通过/20失败，其中material-lifecycle达到预算。失败后继续仅为查清未跑尾部，不能记作CI通过。对应正式CI为[40364049936](https://github.com/provestx/unnc-year1/actions/runs/40364049936)，终态单独核对。
+- 本批仅修三个已核对现行行为的测试合同，产品代码不变：native-course-navigation合成带scope的GET回复补当前principal的owner/grant，删除安全metadata绑定实际materialVersionId，去掉strict个人资料DTO中旧共享字段，保持unknown impact拒绝、精确删除/恢复和原件保留；资料卡实际仅额外读取一次生命周期安全信息，精确断言不重新读取列表、原件或写入，7个现有动作逐项核对。弹窗断言移到先处理弹窗之后，防止断言抛出留下未关闭对话框并遮住原始错误。
+- navigation明确选择主要导航的全局练习历史，避免误点课程内同名动作；practice-delete同步现有返回按钮、定位明确回忆练习子链接和完整保留警告。原草稿/原答、筛选分页、Back/Forward、相同操作重试、迟到回调、撤销和恢复断言保留；不skip、不force、不改产品路由或保护逻辑。
+- 本地同3f产品构建最终完整结果：native-course-navigation 4/4（23.7秒、0skip/cancel）；navigation 12/12（pageErrors0）；practice-delete 9/9（pageErrors0/syncRequests0）。较早并行本地运行曾在关闭浏览器时失败；navigation一轮还出现background route.fetch非JSON异常遮住原异常，临时逐阶段探针与随后未带探针的实际文件均12/12，不能把一次未复现异常认定为产品、端口或资源根因。诊断副本不提交。
+- 其余17个失败文件尚未修复/通过；已看到旧手动保存面板、旧导航目标、scope/DTO与草稿编辑等待等不同合同，未逐项确定原因，不把源码未改当作已证实基线失败。保留失败与180秒终止，不扩大产品功能来迁就历史断言，合并和生产发布仍等待必要现行检查通过。
+
+## 2026-10-26：集成全量Node通过，账号测试等待旧今日页banner
+
+- 集成候选/实际checkout b784546的CI40356229465：安装、类型、lint、构建成功；244个Node文件3416/3416、0skip/cancel。浏览器前7文件成功，第8个multiuser-accounts等待“当前账号：”20秒超时，后39个未运行，未合并/发布。
+- 源码核对显示原079基线今日页同样不显示该banner，不归因为新增产品逻辑。只以现存.account-topbar .account-name精确alice_demo文本及title确认UI身份；原ownCourse服务端身份/owner/capabilities与全文件隔离、权限、会话撤销、注册、私密阅读断言不动。本地Chromium156完整20/20、pageErrors0。
+- B784精确源码另已新构建并跑完workbench21/21（375/1280px，pageErrors/externalRequests/syncRequests均0），证明旧PDF真实tap及原未运行尾部闭合；不把此本地构建替代main发布的同run原产物。当前兼容只改测试与本记录，产品代码不变；旧CI及后续新候选结果分开记录。
+
+## 2026-10-26：集成精简文案后同步监控流程的现行证据合同
+
+- UI候选dc52221的本地review-monitor-flow在第261行等待退役“检测覆盖”超时；该harness还缺现行evidence/evidenceLimited/sourceExcluded字段。只同步合成DTO和用户实际可见行为：旧graded与新awaiting-grade原答并存、当前题目/记录数、准确报告answerId、资料跳转、缺漏/待确认筛选；不恢复已删除文案，不skip。
+- 保留320/390/1280无横向溢出、个性化复测选项展示零请求、丢响应后相同payload重试且只安排新answerId、独立复测精确source/mode、零grade/model调用。修后完整三宽度通过，未改产品数据或权限。
+- 为后续必要集成验证保留原偶发D1证据，复用独立诊断7f055c6的两测试观察器（原5d9/候选079定向CI40350478012各40/40、catalog/锁文件/patch摘要一致）。仅显式TEST_D1_DIAGNOSTICS=1或GitHub Actions的Node test child启用；记录安全原始错误/拒绝/阶段后原样throw，不记录SQL值/令牌、不重试、不降低原exact20与并发。临时诊断workflow不带入本PR。
+- 旧全套红灯及未运行尾部不改记通过；最终整合候选与后续main发布仍需实际门槛结果，不以定向证据绕过发布资格或重放0013。
+
 ## 2026-10-26：课程历史正式通过后，导航 helper 状态竞态与未复现认证 503
 
 - PR185候选/checkout `fbd72cfb340551cf3152de68208f9b2e888ddc9e` 的 [40340330785](https://github.com/provestx/unnc-year1/actions/runs/40340330785) Node3405/3405；目录10/10、管理8/8、课程历史14项PASS；监控14/15，仅1280px首页导航到“掌握情况”真实click遇outside viewport，后42浏览器未执行。产品UI/依赖未变，无force/skip。

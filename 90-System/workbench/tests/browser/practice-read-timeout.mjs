@@ -1,3 +1,4 @@
+import { navigateWorkbench } from "./navigation-helpers.mjs";
 // Built local Worker/D1 and synthetic accounts only. No real account or service.
 import assert from "node:assert/strict";
 import { testWorker } from "./fixture.mjs";
@@ -19,8 +20,28 @@ const results = [],
   externalRequests = [];
 let authenticatedCookies;
 const timeoutText = "完整练习读取超时，已保留当前回答。请重新读取练习。";
-const nav = (page, name) =>
-  page.getByRole("link", { name, exact: true }).first().click();
+async function nav(page, name) {
+  const sidebar = page.locator('[aria-label="主要导航"]');
+  if (name === "练习记录") {
+    const history = page
+      .locator(".page-heading")
+      .getByRole("button", { name, exact: true });
+    if (!(await history.isVisible())) await nav(page, "回忆练习");
+    return history.click();
+  }
+  if (name === "回忆练习" || name === "精细追问") {
+    const child = sidebar
+      .locator(".practice-sub-menu")
+      .getByRole("link", { name, exact: true });
+    if (!(await child.isVisible()))
+      await sidebar
+        .getByRole("link", { name: "回忆练习", exact: true })
+        .first()
+        .click();
+    return child.click();
+  }
+  return navigateWorkbench(page, name);
+}
 const answer = (page) => page.getByLabel("我的回答");
 const loading = (page) => page.getByText("正在读取完整练习…", { exact: false });
 const retry = (page) =>
@@ -496,7 +517,7 @@ try {
     },
   );
   await check(
-    "读取期间已提示的脏答案导航不重复确认，超时保留回答，实际修改后再次保护",
+    "读取期间保留编辑器的导航不重复确认，修改后替换练习仍再次保护",
     async ({ ctx, page }) => {
       const rounds = await seed({ ctx, page }, "cancel");
       const value = "Synthetic dirty navigation must retain this answer";
@@ -526,11 +547,21 @@ try {
         await nav(page, "回忆练习");
         const changed = "Synthetic genuinely changed dirty navigation answer";
         await answer(page).fill(changed);
+        // Internal module navigation preserves the mounted editor. Exercise the
+        // destructive boundary with a different round, which would replace it.
         await nav(page, "课程与资料");
+        assert.equal(dialogs.events.length, 1);
+        assert.equal(await answer(page).inputValue(), changed);
+        assert.equal(await protectedDocument(page), true);
+        await nav(page, "回忆练习");
+        await (await card(page, ctx, rounds.old.id)).click();
         assert.equal(dialogs.events.length, 2);
         assert.ok(new URL(page.url()).pathname.startsWith("/practice/"));
         assert.equal(await answer(page).inputValue(), changed);
         assert.equal(await protectedDocument(page), true);
+        await (await card(page, ctx, rounds.old.id)).click();
+        assert.equal(dialogs.events.length, 2);
+        assert.equal(await answer(page).inputValue(), changed);
         await nav(page, "课程与资料");
         assert.equal(dialogs.events.length, 2);
         assert.equal(new URL(page.url()).pathname, "/courses");

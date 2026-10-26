@@ -61,6 +61,7 @@
 .paper-workbench .files-panel > .section-heading h2 {
   font-family: var(--font-study-serif, ui-serif, serif);
   font-size: 27px;
+  overflow-wrap: anywhere;
 }
 .paper-workbench .course-tabs {
   gap: 24px;

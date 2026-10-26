@@ -120,8 +120,6 @@ async function open(t, role, display = {}) {
       ? new Date(Date.parse(date) + 30 * 86400000).toISOString()
       : null,
     canRestore: withdrawn,
-    sharedMaterial: "retain",
-    otherActiveReferences: 0,
     permanentCleanupRequiresConfirmation: true,
     ...(count ? { affectedQuestionCount: impactCount } : {}),
   });
@@ -183,7 +181,21 @@ async function open(t, role, display = {}) {
       headers: request.headers(),
     });
     const json = (value, headers = {}) =>
-      route.fulfill({ json: value, headers });
+      route.fulfill({
+        json: value,
+        headers: {
+          ...(request.method() === "GET" &&
+          request.headers()["x-workbench-read-scope"] === "1"
+            ? {
+                "X-Workbench-Read-Owner": principal.accountId,
+                "X-Workbench-Read-Grant": encodeURIComponent(
+                  principal.grantRevision,
+                ),
+              }
+            : {}),
+          ...headers,
+        },
+      });
     if (url.pathname === "/auth/me")
       return json({
         account: { id: account, username: "Synthetic", role: "user" },
@@ -229,8 +241,19 @@ async function open(t, role, display = {}) {
         contractVersion: version,
         materials: withdrawn ? [lifecycleView(false)] : [],
       });
-    if (url.pathname === "/api/local/v2/materials/lifecycle")
-      return json({ contractVersion: version, lifecycle: lifecycleView() });
+    if (url.pathname === "/api/local/v2/materials/lifecycle") {
+      const materialVersionId = url.searchParams.get("materialVersionId");
+      assert.ok(
+        materialVersionId === intake ||
+          display.materials?.some(
+            (material) => material.materialVersionId === materialVersionId,
+          ),
+      );
+      return json({
+        contractVersion: version,
+        lifecycle: { ...lifecycleView(), materialVersionId },
+      });
+    }
     if (
       [
         "/api/local/v2/materials/withdraw",
@@ -647,14 +670,19 @@ for (const role of ["user", "platform_owner"]) {
           .getByRole("button", { name: "刷新本人材料状态", exact: true })
           .click();
         await manage.getByText(/此资料关联 2 道练习题/).waitFor();
+        let withdrawalConfirmation = "";
         page.once("dialog", async (dialog) => {
-          assert.match(dialog.message(), /2 道关联练习题/);
-          assert.match(dialog.message(), /作答与评分历史仍保留/);
+          withdrawalConfirmation = dialog.message();
           await dialog.accept();
         });
         await manage
           .getByRole("button", { name: "删除此资料", exact: true })
           .click();
+        assert.match(withdrawalConfirmation, /2 道关联练习题/);
+        assert.match(
+          withdrawalConfirmation,
+          /已保存的作答与评分历史、本人原件仍保留/,
+        );
         await page
           .locator(".processing-state")
           .filter({ hasText: /^已移入回收站$/ })
@@ -778,7 +806,6 @@ test("course materials live in the tab and moving tabs preserves the mounted wor
     committedAt: date,
     uploadedAt: date,
     originalId: intake,
-    contributor: null,
   };
   const f = await open(t, "user", {
     delay: 1200,
@@ -927,16 +954,38 @@ test("course materials live in the tab and moving tabs preserves the mounted wor
       exact: true,
     });
     await card.waitFor();
-    assert.equal(
-      requests.length,
-      beforeCard,
-      "card opens directly from the loaded list",
+    await card
+      .getByText("确认后移入回收站，30 天内可恢复", { exact: true })
+      .waitFor();
+    const cardReads = requests.slice(beforeCard);
+    assert.ok(cardReads.every((request) => request.method === "GET"));
+    assert.deepEqual(
+      cardReads
+        .filter(
+          (request) =>
+            ![
+              "/auth/me",
+              "/api/local/v2/me",
+              "/api/public/maintenance",
+            ].includes(request.path),
+        )
+        .map((request) => request.path),
+      ["/api/local/v2/materials/lifecycle"],
+      "loaded card only reads deletion safety metadata, not the list or original",
     );
-    assert.equal(
+    assert.deepEqual(
       await card
         .locator(".material-fixed-actions button,.material-fixed-actions a")
-        .count(),
-      5,
+        .allTextContents(),
+      [
+        "打开资料",
+        "删除资料",
+        "去练习",
+        "去精细追问",
+        "查看相关练习记录",
+        "帮我理解",
+        "查看掌握情况",
+      ],
     );
     assert.ok(
       (
@@ -982,7 +1031,6 @@ test("course materials numeric pagination shows search-style pages without mobil
       committedAt: date,
       uploadedAt: date,
       originalId: intake,
-      contributor: null,
     })),
   });
   const { page } = f;

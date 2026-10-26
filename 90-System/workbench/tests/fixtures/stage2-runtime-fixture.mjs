@@ -232,6 +232,7 @@ export async function runtimeFixture(
             }
           : ports;
         const moduleOptions = {
+          requestDrivenIntake: runtimeOptions?.requestDrivenIntake,
           storage,
           parser: parser ?? api.createIntakeDocumentParser(),
           provider,

@@ -405,7 +405,7 @@ test(
       const entry = JSON.parse(raw);
       assert.equal(entry.accountId, ALICE);
       assert.ok(["materials:library", "courses:catalog"].includes(entry.key));
-      assert.equal(key, `unnc:device-result:v1:${ALICE}:${entry.key}`);
+      assert.equal(key, `unnc:device-result:v2:${ALICE}:${entry.key}`);
       assert.equal(typeof entry.savedAt, "number");
       assert.doesNotMatch(
         raw,

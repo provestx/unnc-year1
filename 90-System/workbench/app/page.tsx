@@ -1929,23 +1929,15 @@ export default function Workbench() {
                 {leaveNotice}
               </p>
             )}
-            {isAccountPreview && view !== "today" && (
+            {isAccountPreview && view !== "today" && view !== "monitor" && (
               <div
                 className="account-preview-banner account-learning-banner"
                 role="status"
               >
-                <strong>
-                  {view === "monitor" ? account?.username : "我的学习空间"}
-                </strong>
+                <strong>我的学习空间</strong>
                 <p>
-                  {view === "monitor" ? (
-                    "资料与作答仅保存到本人账号。"
-                  ) : (
-                    <>
-                      当前账号：<b>{account?.username}</b>
-                      。课程资料、作答和学习记录保存到本人账号。
-                    </>
-                  )}
+                  当前账号：<b>{account?.username}</b>
+                  。课程资料、作答和学习记录保存到本人账号。
                 </p>
               </div>
             )}
@@ -1962,7 +1954,7 @@ export default function Workbench() {
                   }
                 >
                   <div>
-                    <div className="eyebrow">
+                    <div className="eyebrow" hidden={view === "monitor"}>
                       {isLearningView || isAccountPreview
                         ? [
                             data.week && data.week !== "未登记"
@@ -2877,7 +2869,7 @@ export default function Workbench() {
                     csrfToken={accountSession.csrfToken}
                   />
                 )}
-                <footer className="page-footer">
+                <footer className="page-footer" hidden={view === "monitor"}>
                   <CircleCheck size={15} />
                   {isAccountPreview
                     ? "我的资料读取于"

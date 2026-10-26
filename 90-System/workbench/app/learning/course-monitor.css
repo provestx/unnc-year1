@@ -121,52 +121,27 @@
   background: #f0f5ef;
   border-radius: 12px;
   color: #315a45;
-}
-.monitor-boundary summary {
   display: flex;
   align-items: center;
   gap: 12px;
   min-height: 44px;
   padding: 10px 14px;
-  cursor: pointer;
-  list-style: none;
+  margin: 0;
 }
-.monitor-boundary summary::-webkit-details-marker {
-  display: none;
-}
-.monitor-boundary summary:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 3px;
-  border-radius: 10px;
-}
-.monitor-boundary summary > strong {
+.monitor-boundary > strong {
   display: flex;
   align-items: center;
   gap: 6px;
   font-size: 14px;
   line-height: 1.7;
 }
-.monitor-boundary summary > span {
+.monitor-boundary > span {
   flex: 1;
   font-size: 13px;
   color: #52665b;
 }
-.monitor-boundary[open] .monitor-disclosure-icon {
-  transform: rotate(180deg);
-}
-.monitor-boundary > div {
-  padding: 0 14px 14px;
-}
 .monitor-boundary svg {
   flex-shrink: 0;
-}
-.monitor-boundary p {
-  font-size: 13px;
-  line-height: 1.65;
-  overflow-wrap: anywhere;
-}
-.monitor-boundary p + p {
-  margin-top: 5px;
 }
 .monitor-note {
   font-size: 12px;

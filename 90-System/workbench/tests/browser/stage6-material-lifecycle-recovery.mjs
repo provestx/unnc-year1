@@ -85,6 +85,7 @@ async function open(t, { failTrash = false } = {}) {
     lifecycle: true,
     runtime: "D1",
     mode: "synthetic",
+    requestDrivenIntake: true,
   });
   const contexts = [];
   const external = [];
@@ -149,6 +150,7 @@ async function open(t, { failTrash = false } = {}) {
     errors,
     requests,
     responses,
+    expectedCourses: [COURSE],
     sameAccount,
     ...(await sameAccount("primary")),
   };
@@ -180,6 +182,39 @@ async function api(page, pathname, body) {
   );
 }
 
+async function completeSyntheticDraft(fixture, actor, status) {
+  if (status.state === "staged") {
+    const parsed = await fixture.call(actor, "/intake/draft", {
+      method: "POST",
+      input: {
+        contractVersion: status.contractVersion,
+        intakeId: status.intakeId,
+        operationId: randomUUID(),
+        expectedRevision: status.revision,
+      },
+    });
+    assert.equal(parsed.status, 200);
+    status = await parsed.json();
+  }
+  assert.equal(status.state, "awaiting_confirmation");
+  assert.equal(status.modelJob.state, "queued");
+  const operationId = status.modelJob.operationId;
+  const generated = await fixture.call(actor, "/intake/draft", {
+    method: "POST",
+    input: {
+      contractVersion: status.contractVersion,
+      intakeId: status.intakeId,
+      operationId,
+      expectedRevision: status.revision,
+    },
+  });
+  assert.equal(generated.status, 200);
+  status = await generated.json();
+  assert.equal(status.modelJob.operationId, operationId);
+  assert.equal(status.modelJob.state, "complete");
+  return status;
+}
+
 async function upload(page) {
   await page.locator("input[type=file]").setInputFiles({
     name: "synthetic.pdf",
@@ -188,7 +223,7 @@ async function upload(page) {
   });
   await page.getByRole("button", { name: "上传并读取", exact: true }).click();
   await page
-    .getByRole("heading", { name: "核对整理草稿", exact: true })
+    .getByRole("heading", { name: "3 · 核对整理草稿", exact: true })
     .waitFor({ timeout: 40000 });
   await page
     .getByLabel("待办标题", { exact: true })
@@ -485,6 +520,20 @@ async function reconcileRead(view, materialVersionId) {
   // streaming reader consumes it; no replacement response data is fabricated.
   await view.context.route(pattern, capture);
   const before = view.requests.length;
+  const questionPath =
+    "/api/local/v2/materials/initial-questions?materialVersionId=" +
+    materialVersionId;
+  const isQuestions = (request) =>
+    new URL(request.url()).pathname + new URL(request.url()).search ===
+      questionPath && request.method() === "GET";
+  const questionResponseReady = view.page
+    .waitForResponse((response) => isQuestions(response.request()))
+    .then((response) => ({ response }));
+  const questionFailureReady = view.page
+    .waitForEvent("requestfailed", { predicate: isQuestions })
+    .then((request) => ({ request }));
+  void questionResponseReady.catch(() => {});
+  void questionFailureReady.catch(() => {});
   const mineResponseReady = view.page.waitForResponse(
     (response) =>
       new URL(response.url()).pathname === "/api/local/v2/materials/mine" &&
@@ -529,6 +578,16 @@ async function reconcileRead(view, materialVersionId) {
   const minePath = "/api/local/v2/materials/mine";
   const previewPath =
     "/api/local/v2/materials/preview?materialVersionId=" + materialVersionId;
+  console.log(
+    "STAGE6_RECONCILE_GETS " +
+      JSON.stringify({
+        materialVersionId,
+        paths: reads.map((request) => ({
+          method: request.method,
+          path: request.path,
+        })),
+      }),
+  );
   for (const request of reads) {
     assert.equal(request.name, "primary");
     assert.equal(
@@ -538,13 +597,130 @@ async function reconcileRead(view, materialVersionId) {
     );
     assert.equal(request.body, null);
     assert.ok(
-      [lifecyclePath(materialVersionId), minePath, previewPath].includes(
+      [
+        lifecyclePath(materialVersionId),
+        minePath,
+        previewPath,
+        questionPath,
+      ].includes(request.path),
+      "only exact owned lifecycle/library/preview/question-availability GETs are permitted: " +
         request.path,
-      ),
-      "only the exact owned lifecycle and its parent library/preview reads are permitted",
     );
   }
   assert.equal(reads.filter((request) => request.path === minePath).length, 1);
+  const questionReads = reads.filter(
+    (request) => request.path === questionPath,
+  );
+  assert.ok(
+    questionReads.length <= 1,
+    "only one current owned question-availability GET is permitted",
+  );
+  const observeQuestionReply = async (phase, action) => {
+    // Preserve the page's existing ten-second reply budget. A stalled
+    // observation remains a failure; it never certifies a missing denial.
+    console.log(
+      "STAGE6_QUESTION_REPLY_PHASE " +
+        JSON.stringify({ materialVersionId, phase, state: "begin" }),
+    );
+    let timer;
+    try {
+      const value = await Promise.race([
+        action(),
+        new Promise((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error("Question reply budget exceeded: " + phase)),
+            10000,
+          );
+        }),
+      ]);
+      console.log(
+        "STAGE6_QUESTION_REPLY_PHASE " +
+          JSON.stringify({ materialVersionId, phase, state: "complete" }),
+      );
+      return value;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  const confirmAbortedQuestionDenied = async (observedCancellation) => {
+    // Separate same-owner backend evidence after a cancelled UI read, not a
+    // browser retry and not part of the original UI request counter.
+    const deniedResponse = await observeQuestionReply(
+      "independent_backend_response",
+      () =>
+        view.preview.fixture.call(
+          ALICE,
+          "/materials/initial-questions?materialVersionId=" + materialVersionId,
+        ),
+    );
+    assert.equal(deniedResponse.status, 403);
+    const denied = await observeQuestionReply(
+      "independent_backend_denial_body",
+      () => deniedResponse.json(),
+    );
+    assert.equal(denied.contractVersion, "unnc-stage2-v1");
+    assert.deepEqual(Object.keys(denied).sort(), ["contractVersion", "error"]);
+    assert.equal(denied.error.code, "SOURCE_UNAVAILABLE");
+    console.log(
+      "STAGE6_QUESTION_AVAILABILITY " +
+        JSON.stringify({
+          materialVersionId,
+          observedCancellation,
+          independentBackendStatus: 403,
+          independentBackendCode: denied.error.code,
+          browserRetry: false,
+        }),
+    );
+  };
+  if (questionReads.length) {
+    const observation = await observeQuestionReply(
+      "ui_response_or_explicit_abort",
+      () => Promise.race([questionResponseReady, questionFailureReady]),
+    );
+    if (observation.request) {
+      assert.equal(
+        observation.request.failure()?.errorText,
+        "net::ERR_ABORTED",
+      );
+      await confirmAbortedQuestionDenied("aborted_without_response_or_body");
+    } else {
+      const response = observation.response;
+      assert.equal(
+        response.status(),
+        403,
+        "withdrawn material cannot expose its question body",
+      );
+      const completion = await observeQuestionReply(
+        "ui_response_finished",
+        () => response.finished(),
+      );
+      if (completion) {
+        assert.equal(
+          response.request().failure()?.errorText,
+          "net::ERR_ABORTED",
+        );
+        await confirmAbortedQuestionDenied("403_response_with_aborted_body");
+      } else {
+        const denied = await observeQuestionReply("ui_denial_body", () =>
+          response.json(),
+        );
+        assert.equal(denied.contractVersion, "unnc-stage2-v1");
+        assert.deepEqual(Object.keys(denied).sort(), [
+          "contractVersion",
+          "error",
+        ]);
+        assert.equal(denied.error.code, "SOURCE_UNAVAILABLE");
+        console.log(
+          "STAGE6_QUESTION_AVAILABILITY " +
+            JSON.stringify({
+              materialVersionId,
+              status: 403,
+              code: denied.error.code,
+            }),
+        );
+      }
+    }
+  }
   assert.ok(
     reads.filter((request) => request.path === previewPath).length <= 1,
   );
@@ -578,14 +754,51 @@ async function invariant(view) {
     assert.match(headers["cache-control"], /private.*no-store/);
     assert.match(headers.vary, /Cookie/i);
   }
-  assert.deepEqual(
-    await view.page.evaluate(async () => ({
-      local: Object.entries(localStorage),
-      session: Object.entries(sessionStorage),
-      databases: (await indexedDB.databases()).map((database) => database.name),
-    })),
-    { local: [], session: [], databases: [] },
-  );
+  const storage = await view.page.evaluate(async () => ({
+    local: Object.entries(localStorage),
+    session: Object.entries(sessionStorage),
+    databases: (await indexedDB.databases()).map((database) => database.name),
+  }));
+  assert.deepEqual(storage.session, []);
+  assert.deepEqual(storage.databases, []);
+  assert.deepEqual(storage.local.map(([, raw]) => JSON.parse(raw).key).sort(), [
+    "courses:catalog",
+    "materials:library",
+  ]);
+  for (const [key, raw] of storage.local) {
+    const entry = JSON.parse(raw);
+    assert.equal(entry.accountId, ALICE);
+    assert.equal(key, `unnc:device-result:v2:${ALICE}:${entry.key}`);
+    assert.equal(typeof entry.savedAt, "number");
+    assert.doesNotMatch(
+      raw,
+      /"(?:answer|operationId|csrfToken|password|accessToken|refreshToken|authorization|cookie)"\s*:/i,
+    );
+    if (entry.key === "courses:catalog")
+      assert.deepEqual(
+        [...entry.value].sort((a, b) => a.courseId.localeCompare(b.courseId)),
+        [...view.expectedCourses].sort((a, b) =>
+          a.courseId.localeCompare(b.courseId),
+        ),
+      );
+    else
+      for (const item of entry.value) {
+        assert.deepEqual(Object.keys(item).sort(), [
+          "committedAt",
+          "courseId",
+          "displayName",
+          "filename",
+          "materialVersionId",
+          "nameRevision",
+          "originalId",
+          "uploadedAt",
+        ]);
+        assert.equal(item.filename, "synthetic.pdf");
+        assert.equal(item.displayName, "synthetic.pdf");
+        assert.equal(item.courseId, COURSE.courseId);
+        assert.equal(item.nameRevision, null);
+      }
+  }
 }
 
 test(
@@ -656,17 +869,23 @@ test(
     const f = view.preview.fixture;
     // A second synthetic course keeps the exact fixture PDF and clean proof valid.
     const otherCourseId = crypto.randomUUID();
+    const otherCourse = {
+      ...COURSE,
+      courseId: otherCourseId,
+      name: "Synthetic other course",
+      code: "SYN2",
+    };
     await f.run(
       "INSERT INTO course_catalog VALUES(?,?)",
       otherCourseId,
-      JSON.stringify({
-        ...COURSE,
-        courseId: otherCourseId,
-        name: "Synthetic other course",
-        code: "SYN2",
-      }),
+      JSON.stringify(otherCourse),
     );
-    const staged = await f.upload(ALICE, textPdf(), "unrelated-synthetic.pdf");
+    view.expectedCourses.push(otherCourse);
+    const staged = await completeSyntheticDraft(
+      f,
+      ALICE,
+      await f.upload(ALICE, textPdf(), "unrelated-synthetic.pdf"),
+    );
     const selection = f.confirmation(staged);
     selection.classification.courseId = otherCourseId;
     const confirmed = await f.call(ALICE, "/intake/confirm", {
@@ -702,7 +921,22 @@ test(
     assert.equal(rejected.materialVersionId, material.materialVersionId);
     assert.equal(rejected.expectedRevision, old.revision);
     assert.equal(await targetButton.isDisabled(), true);
-    assert.equal(await restore(view.page).nth(1).isEnabled(), true);
+    assert.equal(
+      await restore(view.page).nth(1).isDisabled(),
+      true,
+      "the current batch guard pauses all restores until the owned conflict is read back",
+    );
+    const unrelatedBeforeResponse = await api(
+      second.page,
+      lifecyclePath(unrelated.materialVersionId),
+    );
+    assert.equal(unrelatedBeforeResponse.status, 200);
+    const unrelatedBefore = unrelatedBeforeResponse.value.lifecycle;
+    assert.equal(
+      unrelatedBefore.materialVersionId,
+      unrelated.materialVersionId,
+    );
+    assert.equal(unrelatedBefore.state, "withdrawn");
     const beforeRows = await panel(view.page).locator("li").allTextContents();
     const latest = await reconcileRead(view, material.materialVersionId);
     assert.equal(latest.revision, epoch.material.revision);
@@ -713,6 +947,16 @@ test(
       beforeRows[1],
     );
     assert.equal(await restore(view.page).nth(1).isEnabled(), true);
+    const unrelatedAfterResponse = await api(
+      second.page,
+      lifecyclePath(unrelated.materialVersionId),
+    );
+    assert.equal(unrelatedAfterResponse.status, 200);
+    assert.deepEqual(
+      unrelatedAfterResponse.value.lifecycle,
+      unrelatedBefore,
+      "reconciling the rejected material must not mutate the unrelated trash row",
+    );
     const fresh = await clickMutation(
       view,
       "restore",
@@ -863,7 +1107,11 @@ test(
     const latest = await reconcileRead(view, material.materialVersionId);
     assert.equal(latest.revision, winner.material.revision);
     await restore(view.page).waitFor();
-    assert.equal(await restore(view.page).isEnabled(), true);
+    assert.equal(
+      await restore(view.page).isDisabled(),
+      true,
+      "known row stays visible while the current batch guard waits for the full trash list",
+    );
     await panel(view.page)
       .getByText("回收站完整列表尚未核对，请刷新重试。", { exact: true })
       .waitFor();
@@ -873,6 +1121,38 @@ test(
       })
       .waitFor();
     assert.equal(writes(view).length, 1);
+    await noRejectedCommit(view, rejected);
+    // Remove only this test's deliberate transport failure. The existing user
+    // refresh must read the real owned list before another restore is allowed.
+    await view.context.unroute("**/api/local/v2/materials/trash");
+    const refreshedTrash = view.page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === "/api/local/v2/materials/trash" &&
+        response.request().method() === "GET",
+    );
+    await panel(view.page)
+      .getByRole("button", { name: "刷新本人回收站", exact: true })
+      .click();
+    const fullTrash = await refreshedTrash;
+    assert.equal(fullTrash.status(), 200);
+    assert.equal(await fullTrash.finished(), null);
+    const realTrash = await fullTrash.json();
+    assert.equal(realTrash.contractVersion, "unnc-stage2-v1");
+    assert.equal(realTrash.materials.length, 1);
+    assert.equal(
+      realTrash.materials[0].materialVersionId,
+      material.materialVersionId,
+    );
+    assert.equal(realTrash.materials[0].revision, winner.material.revision);
+    await panel(view.page)
+      .getByText("回收站完整列表尚未核对，请刷新重试。", { exact: true })
+      .waitFor({ state: "hidden" });
+    assert.equal(await restore(view.page).isEnabled(), true);
+    assert.equal(
+      writes(view).length,
+      1,
+      "a read-only refresh never retries the rejected mutation",
+    );
     await noRejectedCommit(view, rejected);
     await invariant(view);
   },

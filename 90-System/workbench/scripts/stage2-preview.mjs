@@ -27,6 +27,7 @@ export async function startStage2Preview({
   learning = false,
   lifecycle = false,
   maintenance = false,
+  requestDrivenIntake = false,
   expectedSourceRevision,
 } = {}) {
   if (maintenance) lifecycle = true;
@@ -216,20 +217,32 @@ export async function startStage2Preview({
     cleanup.push(() => new Promise((resolve) => server.close(resolve)));
     origin = `http://127.0.0.1:${server.address().port}`;
     fixture = maintenance
-      ? await stage6Fixture(t, { runtime, origin, modelMode: mode })
+      ? await stage6Fixture(t, {
+          runtime,
+          origin,
+          modelMode: mode,
+          runtimeOptions: { requestDrivenIntake },
+        })
       : lifecycle
-        ? await stage4Fixture(t, { runtime, origin, modelMode: mode })
+        ? await stage4Fixture(t, {
+            runtime,
+            origin,
+            modelMode: mode,
+            runtimeOptions: { requestDrivenIntake },
+          })
         : learning
           ? await stage3Fixture(t, {
               runtime,
               ownerPreview,
               origin,
               modelMode: mode,
+              runtimeOptions: { requestDrivenIntake },
             })
           : await runtimeFixture(t, {
               runtime,
               ownerPreview,
               origin,
+              runtimeOptions: { requestDrivenIntake },
               ...(mode === "disabled" ? { provider: disabled } : {}),
             });
     fs.writeFileSync(
@@ -238,6 +251,10 @@ export async function startStage2Preview({
 import {createRoot} from "react-dom/client";
 import {useEffect,useState} from "react";
 import {Stage2Workspace} from ${JSON.stringify(path.join(app, "app/stage2-workspace.tsx"))};
+import {PERSONAL_MATERIAL_FORMAT_HEADER,PERSONAL_MATERIAL_FORMAT} from ${JSON.stringify(path.join(app, "lib/materials/wire-format.ts"))};
+// Match the real host's response-format negotiation for the same private list.
+const previousFetch=window.fetch;
+window.fetch=function(input,init){const url=new URL(input instanceof Request?input.url:String(input),window.location.href);const method=(init?.method??(input instanceof Request?input.method:"GET")).toUpperCase();if(method==="GET"&&url.origin===window.location.origin&&url.pathname==="/api/local/v2/materials/mine"){const headers=new Headers(init?.headers??(input instanceof Request?input.headers:undefined));headers.set(PERSONAL_MATERIAL_FORMAT_HEADER,PERSONAL_MATERIAL_FORMAT);init={...init,headers};}return previousFetch.call(window,input,init);};
 function App(){const [principal,setPrincipal]=useState(null);const [error,setError]=useState("");useEffect(()=>{fetch("/api/local/v2/me").then(async r=>{if(!r.ok)throw Error();const {contractVersion,...p}=await r.json();setPrincipal(p);}).catch(()=>setError("身份读取未完成"));},[]);return principal?<><h1>隔离预览 · {principal.username}</h1><Stage2Workspace principal={principal} csrfToken={window.__csrf} mode=${JSON.stringify(learning ? "synthetic" : mode)} learningEnabled={${JSON.stringify(learning)}} materialLifecycleEnabled={${JSON.stringify(lifecycle)}} learningMode={${JSON.stringify(mode)}} onChanged={()=>{}} onProtectionChange={()=>{}}/></>:<p>{error||"读取本人身份…"}</p>;}
 createRoot(document.getElementById("root")).render(<App/>);`,
     );

@@ -6,11 +6,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
+import { isDeepStrictEqual } from "node:util";
 import { chromium } from "playwright";
 import { testWorker } from "./fixture.mjs";
 import { startStage2Preview } from "../../scripts/stage2-preview.mjs";
 import { ALICE } from "../fixtures/stage2-runtime-fixture.mjs";
-import { textPdf } from "../fixtures/stage2-dataset.mjs";
+import { COURSE, COURSE_ID, textPdf } from "../fixtures/stage2-dataset.mjs";
 
 const app = path.resolve(import.meta.dirname, "../..");
 const evidence = path.resolve(
@@ -22,9 +23,10 @@ const fileSelector = ".intake-panel input[type=file]";
 const command =
   "node --test --test-reporter=tap --test-concurrency=1 tests/browser/stage6-workspace-recovery.mjs";
 const limitations =
-  "Actual built React UI and disposable local Worker/D1. Native account auth/data/v2 responses are an explicit synthetic bridge, not public auth integration acceptance. Only dispatched blur/focus events are covered; OS switching and real tab activation are unverified.";
+  "Actual built React UI and disposable local Worker/D1. Native account auth/data/v2 responses are an explicit synthetic bridge, not public auth integration acceptance. Only dispatched blur/focus events are covered; OS switching and real tab activation are unverified. Bundled Chrome PDF-viewer resources remain blocked; original HTTP delivery is verified, not native viewer rendering.";
 const errors = [],
   external = [],
+  blockedInternal = [],
   cancellations = [],
   routeErrors = [],
   checks = [];
@@ -253,6 +255,7 @@ after(async () => {
     checks,
     errors,
     external,
+    blockedInternal,
     cancellations,
     routeErrors,
     bridgeFailures: bridge?.failures,
@@ -277,7 +280,12 @@ after(async () => {
   if (bridge) assert.deepEqual(bridge.failures, []);
 });
 
-async function subject(t, width = 1280, readStatus = {}) {
+async function subject(
+  t,
+  width = 1280,
+  readStatus = {},
+  olderMaterialList = false,
+) {
   const context = await browser.newContext({
     viewport: { width, height: width < 800 ? 844 : 900 },
   });
@@ -286,7 +294,16 @@ async function subject(t, width = 1280, readStatus = {}) {
   await context.route(
     "**/*",
     trackedRoute(context, async (route) => {
-      const origin = new URL(route.request().url()).origin;
+      const url = new URL(route.request().url());
+      if (
+        (url.protocol === "chrome:" && url.hostname === "resources") ||
+        (url.protocol === "chrome-extension:" &&
+          url.hostname === "mhjfbmdgcfjbbpaeojofohoefgiehjai")
+      ) {
+        blockedInternal.push(url.href);
+        return route.abort();
+      }
+      const origin = url.origin;
       if (![worker.url, bridge.origin].includes(origin)) {
         external.push(route.request().url());
         return route.abort();
@@ -323,6 +340,8 @@ async function subject(t, width = 1280, readStatus = {}) {
     principal: null,
     readStatus,
     reads: [],
+    originals: [],
+    taskWorkspaces: [],
     readHold: null,
   };
   await page.route(
@@ -337,21 +356,38 @@ async function subject(t, width = 1280, readStatus = {}) {
     trackedRoute(context, async (route) => {
       const response = await route.fetch();
       const data = await response.json();
+      const own = {
+        ...data,
+        account: session.account,
+        userRole: "user",
+        accountPreview: true,
+      };
+      // Match cacheTaskWorkspace's server-read shell; local editor contents
+      // and these private learning collections must never enter this cache.
+      const snapshot = { ...own };
+      for (const key of [
+        "questions",
+        "sessions",
+        "feedback",
+        "recordings",
+        "cloudSync",
+      ])
+        delete snapshot[key];
+      control.taskWorkspaces.push(snapshot);
       await deliver(route, {
-        json: {
-          ...data,
-          account: session.account,
-          userRole: "user",
-          accountPreview: true,
-        },
+        json: own,
       });
     }),
   );
-  await page.route(
+  await context.route(
     "**/api/local/v2/**",
     trackedRoute(context, async (route) => {
       const request = route.request(),
         url = new URL(request.url());
+      if (![worker.url, bridge.origin].includes(url.origin)) {
+        external.push(request.url());
+        return route.abort();
+      }
       if (!["GET", "HEAD", "OPTIONS"].includes(request.method()))
         control.mutations.push({
           path: url.pathname,
@@ -375,6 +411,40 @@ async function subject(t, width = 1280, readStatus = {}) {
           cookie: "workbench-local=" + token,
         },
       });
+      if (url.pathname === "/api/local/v2/materials/original") {
+        const bytes = await response.body();
+        control.originals.push({
+          originalId: url.searchParams.get("originalId"),
+          status: response.status(),
+          cacheControl: response.headers()["cache-control"],
+          sha256: hash(bytes),
+        });
+        return deliver(route, { response, body: bytes });
+      }
+      if (
+        url.pathname === "/api/local/v2/materials/mine" &&
+        olderMaterialList
+      ) {
+        assert.equal(response.status(), 200);
+        const value = await response.json();
+        // Supported older read models omit only the optional display originalId.
+        // Keep genuine owned metadata and response identity/format headers.
+        const headers = { ...response.headers() };
+        delete headers["content-length"];
+        delete headers["content-encoding"];
+        return deliver(route, {
+          status: response.status(),
+          headers,
+          json: {
+            ...value,
+            materials: value.materials.map((item) => {
+              const older = { ...item };
+              delete older.originalId;
+              return older;
+            }),
+          },
+        });
+      }
       if (url.pathname !== "/api/local/v2/me")
         return deliver(route, { response });
       control.meCount++;
@@ -425,13 +495,180 @@ async function subject(t, width = 1280, readStatus = {}) {
         session: Object.entries(sessionStorage),
         databases: (await indexedDB.databases()).map((db) => db.name),
       }));
-      assert.deepEqual(storage, { local: [], session: [], databases: [] });
+      assert.deepEqual(storage.session, []);
+      assert.deepEqual(storage.databases, []);
+      const readModelKeys = storage.local
+        .map(([, raw]) => JSON.parse(raw).key)
+        .sort();
+      if (olderMaterialList) {
+        // The task shell is an optional cache of a successful identity-bound read.
+        assert.ok(
+          readModelKeys.filter((key) => key === "tasks:workspace").length <= 1,
+        );
+        assert.deepEqual(
+          readModelKeys.filter((key) => key !== "tasks:workspace"),
+          [
+            "courses:catalog",
+            "materials:library",
+            "materials:loaded",
+            "ui:materials:page",
+          ],
+          "actual device read-model inventory: " +
+            JSON.stringify(readModelKeys),
+        );
+      }
+      assert.ok(
+        storage.local.length <= 5,
+        JSON.stringify(storage.local.map(([key]) => key)),
+      );
+      for (const [key, raw] of storage.local) {
+        const entry = JSON.parse(raw);
+        assert.deepEqual(Object.keys(entry).sort(), [
+          "accountId",
+          "key",
+          "savedAt",
+          "scope",
+          "value",
+        ]);
+        assert.equal(entry.accountId, ALICE);
+        assert.equal(key, `unnc:device-result:v2:${ALICE}:${entry.key}`);
+        assert.equal(entry.scope, control.principal.grantRevision);
+        assert.equal(typeof entry.savedAt, "number");
+        assert.ok(
+          [
+            "courses:catalog",
+            "materials:library",
+            "materials:loaded",
+            "queue:pending",
+            "queue:review",
+          ].includes(entry.key) ||
+            (olderMaterialList &&
+              ["ui:materials:page", "tasks:workspace"].includes(entry.key)),
+          "Unexpected device read model: " +
+            JSON.stringify({
+              key: entry.key,
+              valueType: Array.isArray(entry.value)
+                ? "array"
+                : typeof entry.value,
+              fields:
+                entry.value && typeof entry.value === "object"
+                  ? Object.entries(entry.value).map(([field, value]) => ({
+                      field,
+                      type: Array.isArray(value) ? "array" : typeof value,
+                    }))
+                  : [],
+            }),
+        );
+        assert.doesNotMatch(
+          raw,
+          /"(?:answer|operationId|csrfToken|password|token|accessToken|refreshToken|authorization|cookie)"\s*:/i,
+        );
+        assert.doesNotMatch(
+          raw,
+          /SYNTHETIC_(?:UNSAVED_LIBRARY_RECOVERY|DRAFT_A|DRAFT_B_CHANGED|TASK_SELECTION_RETAINED)/,
+        );
+        if (entry.key === "courses:catalog")
+          assert.deepEqual(entry.value, [COURSE]);
+        else if (entry.key === "materials:loaded")
+          assert.equal(typeof entry.value, "boolean");
+        else if (entry.key === "ui:materials:page") {
+          assert.equal(olderMaterialList, true);
+          assert.deepEqual(Object.keys(entry.value).sort(), [
+            "all",
+            "page",
+            "scope",
+          ]);
+          assert.equal(entry.value.scope, JSON.stringify([COURSE_ID, ""]));
+          assert.equal(entry.value.all, false);
+          assert.equal(entry.value.page, 1);
+        } else if (entry.key === "tasks:workspace") {
+          assert.equal(olderMaterialList, true);
+          assert.equal(entry.value.account?.id, ALICE);
+          assert.equal(entry.value.userRole, "user");
+          assert.equal(entry.value.accountPreview, true);
+          for (const key of [
+            "questions",
+            "sessions",
+            "feedback",
+            "recordings",
+            "cloudSync",
+          ])
+            assert.equal(Object.hasOwn(entry.value, key), false);
+          assert.ok(
+            control.taskWorkspaces.some((value) =>
+              isDeepStrictEqual(value, entry.value),
+            ),
+            "task cache must equal a genuine delivered server-read shell",
+          );
+        } else if (["queue:pending", "queue:review"].includes(entry.key)) {
+          assert.deepEqual(Object.keys(entry.value).sort(), [
+            "contractVersion",
+            "items",
+            "nextCursor",
+          ]);
+          assert.equal(entry.value.contractVersion, "unnc-stage2-v1");
+          assert.ok(
+            Array.isArray(entry.value.items) && entry.value.items.length <= 50,
+          );
+          assert.ok(
+            entry.value.nextCursor === null ||
+              typeof entry.value.nextCursor === "string",
+          );
+          for (const item of entry.value.items) {
+            assert.deepEqual(Object.keys(item).sort(), [
+              "attempt",
+              "capacity",
+              "course",
+              "failureCode",
+              "filename",
+              "hasDraft",
+              "hasMaterial",
+              "intakeId",
+              "modelState",
+              "retentionUntil",
+              "revision",
+              "state",
+              "updatedAt",
+              "uploadedAt",
+            ]);
+            assert.deepEqual(Object.keys(item.capacity).sort(), [
+              "executing",
+              "pending",
+            ]);
+            if (item.course !== null)
+              assert.deepEqual(Object.keys(item.course).sort(), [
+                "courseId",
+                "name",
+              ]);
+          }
+        } else {
+          assert.ok(Array.isArray(entry.value));
+          for (const item of entry.value) {
+            assert.ok(
+              Object.keys(item).every((field) =>
+                [
+                  "materialVersionId",
+                  "filename",
+                  "displayName",
+                  "nameRevision",
+                  "courseId",
+                  "committedAt",
+                  "uploadedAt",
+                  "originalId",
+                ].includes(field),
+              ),
+            );
+            assert.equal(typeof item.materialVersionId, "string");
+            assert.equal(typeof item.filename, "string");
+          }
+        }
+      }
     }
     await drainRoutes(context);
     await context.close();
     contexts.delete(context);
   });
-  await page.goto(worker.url + "/courses");
+  await page.goto(worker.url + "/courses?course=" + COURSE_ID);
   await page.locator(fileSelector).waitFor({ state: "attached" });
   await ready(page);
   return { page, control };
@@ -467,6 +704,71 @@ async function selected(page, name) {
     mimeType: "application/pdf",
     buffer: Buffer.from(textPdf()),
   });
+}
+
+async function openReview(page) {
+  const dialog = page.getByRole("dialog", {
+    name: "核对待归档资料",
+    exact: true,
+  });
+  if (!(await dialog.isVisible())) {
+    await page
+      .getByRole("region", { name: "待核对资料", exact: true })
+      .locator("li")
+      .filter({
+        has: page.getByRole("heading", {
+          name: page.reviewFilename,
+          exact: true,
+        }),
+      })
+      .getByRole("button", { name: "继续核对并归档", exact: true })
+      .click();
+    await dialog.waitFor();
+  }
+}
+async function closeReview(page) {
+  const dialog = page.getByRole("dialog", {
+    name: "核对待归档资料",
+    exact: true,
+  });
+  await dialog.getByRole("button", { name: "关闭核对", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+}
+async function editableDraft(page) {
+  page.reviewFilename =
+    "SYNTHETIC_LIBRARY_DRAFT_" + crypto.randomUUID() + ".pdf";
+  let draft = await bridge.fixture.upload(
+    ALICE,
+    textPdf(),
+    page.reviewFilename,
+  );
+  assert.equal(draft.state, "awaiting_confirmation");
+  if (draft.modelJob.state === "queued") {
+    const generated = await bridge.fixture.call(ALICE, "/intake/draft", {
+      method: "POST",
+      input: {
+        contractVersion: draft.contractVersion,
+        operationId: draft.modelJob.operationId,
+        intakeId: draft.intakeId,
+        expectedRevision: draft.revision,
+      },
+    });
+    assert.equal(generated.status, 200);
+    draft = await generated.json();
+  }
+  assert.equal(draft.state, "awaiting_confirmation");
+  assert.equal(draft.modelJob.state, "complete");
+  await page.getByText("待归档与较早上传的资料", { exact: true }).click();
+  await page
+    .getByRole("region", { name: "待核对资料", exact: true })
+    .getByRole("button", { name: /^(查看|刷新)待核对资料$/, exact: true })
+    .click();
+  await openReview(page);
+  const textarea = page.locator(
+    ".processing-review-dialog .intake-panel .intake-task textarea",
+  );
+  await textarea.waitFor({ timeout: 40000 });
+  return textarea;
 }
 
 const coursePath = "/api/local/v2/courses";
@@ -526,6 +828,7 @@ test(
       [coursePath]: 503,
       [libraryPath]: 503,
     });
+    await openUpload(page);
     await page
       .getByRole("alert")
       .filter({ hasText: "课程目录读取未完成" })
@@ -539,6 +842,7 @@ test(
       requests = count(control, coursePath);
     delete control.readStatus[coursePath];
     const held = holdRead(control, coursePath);
+    await openUpload(page);
     const retry = page.getByRole("button", {
       name: "重新读取课程目录",
       exact: true,
@@ -578,7 +882,7 @@ test(
   },
 );
 test(
-  "library keyboard retry preserves actual HTTP-created draft and clears its error",
+  "library keyboard retry preserves an actual owned public-handler draft and clears its error",
   { timeout: 120000 },
   async (t) => {
     const { page, control } = await subject(t, 390, { [libraryPath]: 503 });
@@ -586,18 +890,13 @@ test(
       .getByRole("alert")
       .filter({ hasText: "本人课件列表读取未完成" })
       .waitFor();
-    await selected(page, "SYNTHETIC_LIBRARY_DRAFT.pdf");
-    await page.getByRole("button", { name: "上传并读取", exact: true }).click();
-    await page
-      .getByRole("heading", { name: "核对整理草稿", exact: true })
-      .waitFor({ timeout: 40000 });
-    const textarea = page.locator(".intake-task textarea");
+    const textarea = await editableDraft(page);
     await textarea.fill("SYNTHETIC_UNSAVED_LIBRARY_RECOVERY");
     await textarea.evaluate((element) => {
       window.__readDraft = element;
       element.setSelectionRange(4, 17, "backward");
     });
-    await closeUpload(page);
+    await closeReview(page);
     const requests = count(control, libraryPath);
     delete control.readStatus[libraryPath];
     const held = holdRead(control, libraryPath);
@@ -652,7 +951,7 @@ test(
   },
 );
 test(
-  "original descriptor keyboard retry preserves selected upload and stays within mobile viewport",
+  "older read-model original fallback keyboard retry preserves selected upload and stays within mobile viewport",
   { timeout: 120000 },
   async (t) => {
     const filename = "SYNTHETIC_PREVIEW_RETRY.pdf";
@@ -668,36 +967,75 @@ test(
     assert.equal(confirmed.status, 200);
     const receipt = await confirmed.json();
     await bridge.fixture.flush();
-    const { page, control } = await subject(t, 320, { [previewPath]: 503 });
-    await page.getByRole("button", { name: filename, exact: true }).click();
-    await page
-      .getByRole("alert")
-      .filter({ hasText: "本人原件引用读取未完成" })
-      .waitFor();
+    const { page, control } = await subject(
+      t,
+      320,
+      { [previewPath]: 503 },
+      true,
+    );
     await rememberFile(page, "SYNTHETIC_PREVIEW_PENDING_UPLOAD.pdf");
+    const mutations = control.mutations.length;
+    const decisionErrors = [];
+    const decision = page.waitForEvent("dialog");
+    page.once("dialog", (dialog) => {
+      void dialog.accept().catch((error) => decisionErrors.push(error.message));
+    });
+    await page.getByRole("button", { name: filename, exact: true }).click();
+    assert.equal(
+      (await decision).message(),
+      "当前有未保存的内容或正在处理的操作。继续离开吗？",
+    );
+    assert.deepEqual(decisionErrors, []);
+    const card = page.getByRole("dialog", { name: filename, exact: true });
+    await card.getByRole("button", { name: "打开资料", exact: true }).click();
+    await card
+      .getByRole("alert")
+      .filter({ hasText: "原件暂时无法打开，请稍后重试。" })
+      .waitFor();
     const before = await readState(page, control),
       requests = count(control, previewPath);
     delete control.readStatus[previewPath];
     const held = holdRead(control, previewPath);
-    const retry = page.getByRole("button", {
-      name: "重新读取原件引用",
+    const retry = card.getByRole("button", {
+      name: "打开资料",
       exact: true,
     });
     await retry.focus();
+    const opened = page.waitForEvent("popup");
+    const readback = page.context().waitForEvent("response", {
+      predicate: (response) => {
+        const url = new URL(response.url());
+        return (
+          url.origin === worker.url &&
+          url.pathname === "/api/local/v2/materials/original" &&
+          url.searchParams.get("originalId") === uploaded.receipt.originalId
+        );
+      },
+    });
+    void readback.catch(() => {});
     await page.keyboard.press("Enter");
     await held.arrived;
     assert.equal(count(control, previewPath), requests + 1);
-    assert.equal(
-      await page
-        .getByRole("button", { name: "正在重新读取原件引用…", exact: true })
-        .isDisabled(),
-      true,
-    );
+    assert.equal(await retry.isDisabled(), true);
+    await card.getByText("正在打开原件…", { exact: true }).waitFor();
     held.release();
-    await page
+    const original = await opened;
+    await card
       .getByRole("alert")
-      .filter({ hasText: "本人原件引用读取未完成" })
+      .filter({ hasText: "原件暂时无法打开，请稍后重试。" })
       .waitFor({ state: "detached" });
+    const downloaded = await readback;
+    assert.equal(original.context(), page.context());
+    assert.equal(downloaded.status(), 200);
+    assert.equal(downloaded.headers()["cache-control"], "private, no-store");
+    assert.ok(control.originals.length >= 1);
+    for (const value of control.originals) {
+      assert.equal(value.originalId, uploaded.receipt.originalId);
+      assert.equal(value.status, 200);
+      assert.equal(value.cacheControl, "private, no-store");
+      assert.equal(value.sha256, hash(Buffer.from(textPdf())));
+    }
+    assert.equal(control.mutations.length, mutations);
     const after = await readState(page, control);
     await capture(page, "original-keyboard-recovered-file");
     checks.push({
@@ -711,7 +1049,9 @@ test(
       same: true,
       files: ["SYNTHETIC_PREVIEW_PENDING_UPLOAD.pdf"],
     });
-    assert.deepEqual(after.alerts, []);
+    assert.deepEqual(after.alerts, [
+      "此材料的本人上传状态尚不能确认，请刷新后重试。",
+    ]);
     assert.equal(after.width.document, 320);
   },
 );
@@ -721,6 +1061,7 @@ test(
   { timeout: 90000 },
   async (t) => {
     const { page, control } = await subject(t, 390, { [coursePath]: 503 });
+    await openUpload(page);
     await page
       .getByRole("alert")
       .filter({ hasText: "课程目录读取未完成" })
@@ -728,6 +1069,7 @@ test(
     await rememberFile(page, "SYNTHETIC_RETRY_REVOKED_FILE.pdf");
     delete control.readStatus[coursePath];
     const held = holdRead(control, coursePath);
+    await openUpload(page);
     await page
       .getByRole("button", { name: "重新读取课程目录", exact: true })
       .click();
@@ -807,7 +1149,7 @@ test(
     assert.equal(clear.proof.retryCount, 0);
     assert.equal(clear.proof.hidden, true);
     assert.equal(clear.proof.gated, true);
-    assert.equal(clear.proof.url, worker.url + "/courses");
+    assert.equal(clear.proof.url, worker.url + "/courses?course=" + COURSE_ID);
     held.release();
     control.loginHold.release.resolve();
     await page.waitForURL(worker.url + "/auth/login");

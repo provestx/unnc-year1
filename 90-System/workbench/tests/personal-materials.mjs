@@ -14,6 +14,11 @@ import {
 } from "./fixtures/stage2-dataset.mjs";
 import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
 import { personalMaterialsSchemaPlan } from "../scripts/personal-materials-schema-plan.mjs";
+import {
+  observeD1Failures,
+  recordD1Catalog,
+  recordUnexpectedNameResponse,
+} from "./fixtures/d1-failure-diagnostics.mjs";
 const id = () => crypto.randomUUID();
 const digest = (value) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -59,6 +64,13 @@ async function setup(t, runtime = "SQLite", personalSchema = true) {
       return modules;
     },
   });
+  if (runtime === "D1") {
+    observeD1Failures(f.DB, { inPlace: true });
+    await recordD1Catalog(
+      f.DB,
+      personalSchema ? "personal_fixture_catalog" : "legacy_fixture_catalog",
+    );
+  }
   return { ...f, modules, identity };
 }
 async function confirm(f, actor = ALICE, filename = "independent.pdf") {
@@ -79,8 +91,14 @@ const nameInput = (version, displayName, expectedRevision = null) => ({
   expectedRevision,
   displayName,
 });
-const nameCall = (f, actor, input) =>
-  f.call(actor, "/materials/name", { method: "POST", input });
+const nameCall = async (f, actor, input) => {
+  const response = await f.call(actor, "/materials/name", {
+    method: "POST",
+    input,
+  });
+  await recordUnexpectedNameResponse(response);
+  return response;
+};
 async function nameRead(f, actor, version) {
   const response = await f.call(
     actor,
