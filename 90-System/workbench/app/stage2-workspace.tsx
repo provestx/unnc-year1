@@ -207,6 +207,25 @@ function WorkspaceSession({
   onCoursesChanged,
   onCourseCreated,
 }: WorkspaceProps) {
+  // Native routes share this identity-bound workspace. Keep material write
+  // owners mounted after first use: presentation changes must not destroy an
+  // uncertain operation (or its exact retry body) or a name draft.
+  const [directoryMounted, setDirectoryMounted] = useState(
+    presentation === "courses",
+  );
+  const [directoryLifecycleMounted, setDirectoryLifecycleMounted] = useState(
+    presentation === "courses" && materialLifecycleEnabled,
+  );
+  if (presentation === "courses" && !directoryMounted)
+    setDirectoryMounted(true);
+  if (
+    presentation === "courses" &&
+    materialLifecycleEnabled &&
+    !directoryLifecycleMounted
+  )
+    setDirectoryLifecycleMounted(true);
+  // Explicit standalone inline mode keeps its original selectors and actions.
+  const directoryPresentation = directoryMounted && presentation !== "inline";
   const courseScope = JSON.stringify(principal);
   const queryAccountId =
     principal.kind === "account" ? principal.accountId : "";
@@ -244,11 +263,12 @@ function WorkspaceSession({
     `ui:materials:search:${libraryCourseScope}`,
     "",
   );
-  const materialQuery =
-    presentation === "courses" ? materialSearch.trim().toLocaleLowerCase() : "";
+  const materialQuery = directoryPresentation
+    ? materialSearch.trim().toLocaleLowerCase()
+    : "";
   const libraryPageScope = JSON.stringify([libraryCourseScope, materialQuery]);
   const scopedLibrary =
-    presentation === "courses" && !showAllCourses
+    directoryPresentation && !showAllCourses
       ? materialsForCourse(library, selectedCourseId)
       : library;
   const visibleLibrary = materialQuery
@@ -1056,13 +1076,13 @@ function WorkspaceSession({
             <p>选择课件开始新练习，或在下方继续已保存的练习。</p>
           </section>
         )}
-      {presentation !== "home" &&
-        (presentation === "courses" || library.length > 0) && (
+      {(directoryPresentation || presentation !== "home") &&
+        (directoryPresentation || library.length > 0) && (
           <section
             id="owned-material-library"
             aria-label="本人已上传课件"
             aria-busy={libraryBusy}
-            hidden={presentation === "practice"}
+            hidden={!["courses", "inline"].includes(presentation)}
           >
             <div className="material-library-heading">
               <div>
@@ -1077,7 +1097,7 @@ function WorkspaceSession({
                       : "正在读取课程资料…"}
                 </p>
               </div>
-              {presentation === "courses" &&
+              {directoryPresentation &&
                 onUploadOpenChange &&
                 canUseIntake(principal, "own:uploads:write") && (
                   <Button
@@ -1088,7 +1108,7 @@ function WorkspaceSession({
                   </Button>
                 )}
             </div>
-            {presentation === "courses" && (
+            {directoryPresentation && (
               <div className="material-directory-toolbar">
                 <label className="material-directory-search">
                   <Search size={17} aria-hidden="true" />
@@ -1137,14 +1157,14 @@ function WorkspaceSession({
               <p>
                 {materialQuery
                   ? "没有匹配的资料，请更换关键词或清除搜索。"
-                  : presentation === "courses" && !showAllCourses
+                  : directoryPresentation && !showAllCourses
                     ? selectedCourseId
                       ? "当前课程暂无已上传课件。"
                       : "请选择课程以查看对应资料，或切换至全部课程。"
                     : "暂无已上传课件。"}
               </p>
             )}
-            {presentation === "courses" &&
+            {directoryPresentation &&
               libraryLoaded &&
               !libraryError &&
               !materialQuery &&
@@ -1155,7 +1175,7 @@ function WorkspaceSession({
                   用上方“上传资料”添加第一份课件。归档后可找回原件；想练习时再进入这份资料，按需要生成题目。
                 </p>
               )}
-            {presentation === "courses" &&
+            {directoryPresentation &&
               !showAllCourses &&
               libraryLoaded &&
               library.some((item) => !item.courseId) && (
@@ -1164,8 +1184,8 @@ function WorkspaceSession({
             {libraryError && libraryLoaded && (
               <p>以下是上次成功读取的资料；最新列表尚未确认。</p>
             )}
-            {presentation === "courses" &&
-            materialLifecycleEnabled &&
+            {directoryPresentation &&
+            directoryLifecycleMounted &&
             canUseMaterialLifecycle(principal) &&
             principal.kind === "account" ? (
               <MaterialBatchList
@@ -1177,7 +1197,7 @@ function WorkspaceSession({
                   name: item.displayName ?? item.filename,
                 }))}
                 selectionScope={JSON.stringify([
-                  presentation,
+                  "courses",
                   libraryCourseScope,
                   showAllCourses,
                   materialPage,
@@ -1238,7 +1258,7 @@ function WorkspaceSession({
                       aria-label={item.displayName ?? item.filename}
                       aria-haspopup="dialog"
                       onClick={() =>
-                        presentation === "courses"
+                        directoryPresentation
                           ? onMaterial
                             ? onMaterial(
                                 item.materialVersionId,
@@ -1339,7 +1359,7 @@ function WorkspaceSession({
                 </Button>
               </div>
             </nav>
-            {presentation === "courses" && (
+            {directoryPresentation && (
               <details
                 className="material-legacy-entry"
                 onToggle={(event) => {
@@ -1377,7 +1397,7 @@ function WorkspaceSession({
                 )}
               </details>
             )}
-            {presentation === "courses" && materialLifecycleEnabled && (
+            {directoryPresentation && directoryLifecycleMounted && (
               <details
                 className="material-legacy-entry"
                 onToggle={(event) => {
@@ -1453,8 +1473,8 @@ function WorkspaceSession({
         )}
       {/* Preserve pending work in memory while hiding another course's details. */}
       <div hidden={!previewInCourse}>
-        {selectedMaterial && presentation === "inline" && (
-          <section aria-label="当前本人课件">
+        {selectedMaterial && (presentation === "inline" || nameEditing) && (
+          <section aria-label="当前本人课件" hidden={presentation !== "inline"}>
             <h3>{selectedMaterial.displayName ?? selectedMaterial.filename}</h3>
             <MaterialNameEditor
               materialVersionId={selectedMaterial.materialVersionId}
