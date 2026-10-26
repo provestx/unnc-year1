@@ -69,9 +69,9 @@ jobs:
         run: npm run lint
       - name: Build exact candidate once when selected tests require it
         if: steps.selection.outputs.requires-build == 'true'
-        env:
-          GITHUB_SHA: ${{ github.event.pull_request.head.sha }}
-        run: npm run build
+        # GitHub default variables cannot be replaced by a step env mapping.
+        # Set the build child environment after checkout/selection proved head.
+        run: GITHUB_SHA="$RELATED_HEAD_SHA" npm run build
       - name: Related Node tests only; preserve actual command results
         shell: bash
         run: node scripts/related-regression.mjs --candidate-node | tee outputs/related/selection.log

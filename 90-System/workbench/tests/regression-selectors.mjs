@@ -249,7 +249,11 @@ test("PR jobs use the same explicit candidate head and run formatting exactly on
         step.run === "node scripts/related-regression.mjs --candidate-plan",
     ),
   );
-  const build = feature.steps.findIndex((step) => step.run === "npm run build");
+  const build = feature.steps.findIndex(
+    (step) =>
+      step.name === "Build exact candidate once when selected tests require it",
+  );
+  assert.ok(build >= 0);
   const node = feature.steps.findIndex((step) =>
     step.run?.includes("--candidate-node"),
   );

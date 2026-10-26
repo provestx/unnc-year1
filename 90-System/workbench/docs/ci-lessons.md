@@ -1,5 +1,12 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-10-26：PR head 构建与 GitHub 默认事件 SHA
+
+- [PR185 run40308962210/job121525025909](https://github.com/provestx/unnc-year1/actions/runs/40308962210/job/121525025909) 候选与 checkout 日志均为 `429be534db05c13f66f0d33b6c71ca45185a8793`；安装、类型、选择与 lint 已通过，构建被 `GITHUB_SHA 与实际 checkout HEAD 不一致` 守卫拒绝，Node/browser 尚未运行，不计回归通过。
+- 原实现只在 step env 映射 `GITHUB_SHA=head`；GitHub 的默认 GITHUB_* 事件变量不能依靠该映射替换。PR event SHA 是 merge，当前 workflow 明确 checkout head。修复在 shell 启动构建子进程时传入已由 selection 核验的 `RELATED_HEAD_SHA`，保留 builder 对真实 checkout 的一致性检查，不修改发布准入或原事件记录。
+- 最小检查：两个 PR workflow 保持统一 head，构建子进程显式收到同一 head，selection 仍记录 base/head。旧失败不 rerun，新候选单独验证；本地精确候选 worktree 构建与对应测试作为补充证据。
+
+
 ## 2026-10-26：发布验证入口的 runner context 放在 job env 导致零 job 拒绝
 
 - 候选 `429be534db05c13f66f0d33b6c71ca45185a8793` 推送后，[publish run40308870964](https://github.com/provestx/unnc-year1/actions/runs/40308870964) 与 [diagnostic run40308869650](https://github.com/provestx/unnc-year1/actions/runs/40308869650) 均因 workflow 文件问题在 job 创建前失败；没有实际 checkout、测试通过或生产动作。普通 PR format/feature checks 是另外两个运行，不混为发布成功。
