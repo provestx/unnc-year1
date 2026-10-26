@@ -10,7 +10,7 @@ import { chromium } from "playwright";
 import { testWorker } from "./fixture.mjs";
 import { startStage2Preview } from "../../scripts/stage2-preview.mjs";
 import { ALICE } from "../fixtures/stage2-runtime-fixture.mjs";
-import { textPdf } from "../fixtures/stage2-dataset.mjs";
+import { COURSE, textPdf } from "../fixtures/stage2-dataset.mjs";
 
 const app = path.resolve(import.meta.dirname, "../..");
 const evidence = path.resolve(
@@ -425,7 +425,50 @@ async function subject(t, width = 1280, readStatus = {}) {
         session: Object.entries(sessionStorage),
         databases: (await indexedDB.databases()).map((db) => db.name),
       }));
-      assert.deepEqual(storage, { local: [], session: [], databases: [] });
+      assert.deepEqual(storage.session, []);
+      assert.deepEqual(storage.databases, []);
+      assert.ok(storage.local.length <= 3);
+      for (const [key, raw] of storage.local) {
+        const entry = JSON.parse(raw);
+        assert.equal(entry.accountId, ALICE);
+        assert.equal(key, `unnc:device-result:v2:${ALICE}:${entry.key}`);
+        assert.equal(entry.scope, control.principal.grantRevision);
+        assert.equal(typeof entry.savedAt, "number");
+        assert.ok(
+          ["courses:catalog", "materials:library", "materials:loaded"].includes(
+            entry.key,
+          ),
+        );
+        assert.doesNotMatch(
+          raw,
+          /"(?:answer|operationId|csrfToken|password|token|accessToken|refreshToken|authorization|cookie)"\s*:/i,
+        );
+        if (entry.key === "courses:catalog")
+          assert.deepEqual(entry.value, [COURSE]);
+        else if (entry.key === "materials:loaded")
+          assert.equal(typeof entry.value, "boolean");
+        else {
+          assert.ok(Array.isArray(entry.value));
+          for (const item of entry.value) {
+            assert.ok(
+              Object.keys(item).every((field) =>
+                [
+                  "materialVersionId",
+                  "filename",
+                  "displayName",
+                  "nameRevision",
+                  "courseId",
+                  "committedAt",
+                  "uploadedAt",
+                  "originalId",
+                ].includes(field),
+              ),
+            );
+            assert.equal(typeof item.materialVersionId, "string");
+            assert.equal(typeof item.filename, "string");
+          }
+        }
+      }
     }
     await drainRoutes(context);
     await context.close();
@@ -467,6 +510,53 @@ async function selected(page, name) {
     mimeType: "application/pdf",
     buffer: Buffer.from(textPdf()),
   });
+}
+
+async function openReview(page) {
+  const dialog = page.getByRole("dialog", {
+    name: "核对待归档资料",
+    exact: true,
+  });
+  if (!(await dialog.isVisible())) {
+    await page
+      .getByRole("region", { name: "占用上传名额的资料", exact: true })
+      .locator("li")
+      .filter({
+        has: page.getByRole("heading", {
+          name: page.reviewFilename,
+          exact: true,
+        }),
+      })
+      .getByRole("button", { name: "继续核对并归档", exact: true })
+      .click();
+    await dialog.waitFor();
+  }
+}
+async function closeReview(page) {
+  const dialog = page.getByRole("dialog", {
+    name: "核对待归档资料",
+    exact: true,
+  });
+  await dialog.getByRole("button", { name: "关闭核对", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+}
+async function editableDraft(page) {
+  page.reviewFilename =
+    "SYNTHETIC_LIBRARY_DRAFT_" + crypto.randomUUID() + ".pdf";
+  const draft = await bridge.fixture.upload(
+    ALICE,
+    textPdf(),
+    page.reviewFilename,
+  );
+  assert.equal(draft.state, "awaiting_confirmation");
+  assert.equal(draft.modelJob.state, "complete");
+  await page.getByText("待归档与较早上传的资料", { exact: true }).click();
+  await openReview(page);
+  const textarea = page
+    .getByRole("dialog", { name: "核对待归档资料", exact: true })
+    .locator(".intake-task textarea");
+  await textarea.waitFor({ timeout: 40000 });
+  return textarea;
 }
 
 const coursePath = "/api/local/v2/courses";
@@ -526,6 +616,7 @@ test(
       [coursePath]: 503,
       [libraryPath]: 503,
     });
+    await openUpload(page);
     await page
       .getByRole("alert")
       .filter({ hasText: "课程目录读取未完成" })
@@ -539,6 +630,7 @@ test(
       requests = count(control, coursePath);
     delete control.readStatus[coursePath];
     const held = holdRead(control, coursePath);
+    await openUpload(page);
     const retry = page.getByRole("button", {
       name: "重新读取课程目录",
       exact: true,
@@ -578,7 +670,7 @@ test(
   },
 );
 test(
-  "library keyboard retry preserves actual HTTP-created draft and clears its error",
+  "library keyboard retry preserves an actual owned public-handler draft and clears its error",
   { timeout: 120000 },
   async (t) => {
     const { page, control } = await subject(t, 390, { [libraryPath]: 503 });
@@ -586,18 +678,13 @@ test(
       .getByRole("alert")
       .filter({ hasText: "本人课件列表读取未完成" })
       .waitFor();
-    await selected(page, "SYNTHETIC_LIBRARY_DRAFT.pdf");
-    await page.getByRole("button", { name: "上传并读取", exact: true }).click();
-    await page
-      .getByRole("heading", { name: "核对整理草稿", exact: true })
-      .waitFor({ timeout: 40000 });
-    const textarea = page.locator(".intake-task textarea");
+    const textarea = await editableDraft(page);
     await textarea.fill("SYNTHETIC_UNSAVED_LIBRARY_RECOVERY");
     await textarea.evaluate((element) => {
       window.__readDraft = element;
       element.setSelectionRange(4, 17, "backward");
     });
-    await closeUpload(page);
+    await closeReview(page);
     const requests = count(control, libraryPath);
     delete control.readStatus[libraryPath];
     const held = holdRead(control, libraryPath);
@@ -721,6 +808,7 @@ test(
   { timeout: 90000 },
   async (t) => {
     const { page, control } = await subject(t, 390, { [coursePath]: 503 });
+    await openUpload(page);
     await page
       .getByRole("alert")
       .filter({ hasText: "课程目录读取未完成" })
@@ -728,6 +816,7 @@ test(
     await rememberFile(page, "SYNTHETIC_RETRY_REVOKED_FILE.pdf");
     delete control.readStatus[coursePath];
     const held = holdRead(control, coursePath);
+    await openUpload(page);
     await page
       .getByRole("button", { name: "重新读取课程目录", exact: true })
       .click();

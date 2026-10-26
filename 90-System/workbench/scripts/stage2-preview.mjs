@@ -27,6 +27,7 @@ export async function startStage2Preview({
   learning = false,
   lifecycle = false,
   maintenance = false,
+  requestDrivenIntake = false,
   expectedSourceRevision,
 } = {}) {
   if (maintenance) lifecycle = true;
@@ -216,20 +217,32 @@ export async function startStage2Preview({
     cleanup.push(() => new Promise((resolve) => server.close(resolve)));
     origin = `http://127.0.0.1:${server.address().port}`;
     fixture = maintenance
-      ? await stage6Fixture(t, { runtime, origin, modelMode: mode })
+      ? await stage6Fixture(t, {
+          runtime,
+          origin,
+          modelMode: mode,
+          runtimeOptions: { requestDrivenIntake },
+        })
       : lifecycle
-        ? await stage4Fixture(t, { runtime, origin, modelMode: mode })
+        ? await stage4Fixture(t, {
+            runtime,
+            origin,
+            modelMode: mode,
+            runtimeOptions: { requestDrivenIntake },
+          })
         : learning
           ? await stage3Fixture(t, {
               runtime,
               ownerPreview,
               origin,
               modelMode: mode,
+              runtimeOptions: { requestDrivenIntake },
             })
           : await runtimeFixture(t, {
               runtime,
               ownerPreview,
               origin,
+              runtimeOptions: { requestDrivenIntake },
               ...(mode === "disabled" ? { provider: disabled } : {}),
             });
     fs.writeFileSync(

@@ -8,6 +8,7 @@ import { execFileSync } from "node:child_process";
 import { chromium } from "playwright";
 import { startStage2Preview } from "../../scripts/stage2-preview.mjs";
 import { ALICE } from "../fixtures/stage3-runtime-fixture.mjs";
+import { COURSE } from "../fixtures/stage2-dataset.mjs";
 
 const app = path.resolve(import.meta.dirname, "../..");
 const executablePath = process.env.CHROMIUM_EXECUTABLE || "/usr/bin/chromium";
@@ -214,14 +215,47 @@ async function invariant(view) {
     "learning model must remain disabled",
   );
   assert.equal(view.preview.metadata.mode, "disabled");
-  assert.deepEqual(
-    await view.page.evaluate(async () => ({
-      local: Object.entries(localStorage),
-      session: Object.entries(sessionStorage),
-      databases: (await indexedDB.databases()).map((database) => database.name),
-    })),
-    { local: [], session: [], databases: [] },
-  );
+  const storage = await view.page.evaluate(async () => ({
+    local: Object.entries(localStorage),
+    session: Object.entries(sessionStorage),
+    databases: (await indexedDB.databases()).map((database) => database.name),
+  }));
+  assert.deepEqual(storage.session, []);
+  assert.deepEqual(storage.databases, []);
+  assert.deepEqual(storage.local.map(([, raw]) => JSON.parse(raw).key).sort(), [
+    "courses:catalog",
+    "materials:library",
+  ]);
+  for (const [key, raw] of storage.local) {
+    const entry = JSON.parse(raw);
+    assert.equal(entry.accountId, ALICE);
+    assert.equal(key, `unnc:device-result:v2:${ALICE}:${entry.key}`);
+    assert.equal(typeof entry.savedAt, "number");
+    assert.doesNotMatch(
+      raw,
+      /"(?:answer|operationId|csrfToken|password|accessToken|refreshToken|authorization|cookie)"\s*:/i,
+    );
+    if (entry.key === "courses:catalog")
+      assert.deepEqual(entry.value, [COURSE]);
+    else {
+      assert.equal(entry.value.length, 1);
+      const item = entry.value[0];
+      assert.deepEqual(Object.keys(item).sort(), [
+        "committedAt",
+        "courseId",
+        "displayName",
+        "filename",
+        "materialVersionId",
+        "nameRevision",
+        "originalId",
+        "uploadedAt",
+      ]);
+      assert.equal(item.filename, "synthetic.pdf");
+      assert.equal(item.displayName, "synthetic.pdf");
+      assert.equal(item.courseId, COURSE.courseId);
+      assert.equal(item.nameRevision, null);
+    }
+  }
 }
 
 test(
@@ -511,9 +545,9 @@ test(
       .getByRole("status")
       .getByText("本人的练习记录已保存并核对。")
       .waitFor();
-    const historyButton = view.panel.getByRole("button", {
-      name: /^(?:继续作答|查看反馈|查看记录) · 练习 1 ·/,
-    });
+    const historyButton = view.panel.locator(
+      ".learning-history-card .learning-history-open",
+    );
     await historyButton.waitFor();
     // All newer component reads must settle before releasing the old snapshot.
     await view.page.waitForFunction(

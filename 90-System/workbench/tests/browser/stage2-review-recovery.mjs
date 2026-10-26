@@ -14,6 +14,7 @@ const launch = () =>
   });
 test("P1/P2 browser: lost committed upload response preserves source, cancel/resume replaces UUIDs, first reviewed confirmation succeeds", async (t) => {
   const preview = await startStage2Preview({
+    requestDrivenIntake: true,
     expectedSourceRevision:
       process.env.STAGE7_EXPECTED_SOURCE_SHA ?? process.env.GITHUB_SHA,
   });

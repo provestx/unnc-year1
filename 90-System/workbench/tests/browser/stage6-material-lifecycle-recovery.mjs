@@ -188,7 +188,7 @@ async function upload(page) {
   });
   await page.getByRole("button", { name: "上传并读取", exact: true }).click();
   await page
-    .getByRole("heading", { name: "核对整理草稿", exact: true })
+    .getByRole("heading", { name: "3 · 核对整理草稿", exact: true })
     .waitFor({ timeout: 40000 });
   await page
     .getByLabel("待办标题", { exact: true })
@@ -578,14 +578,46 @@ async function invariant(view) {
     assert.match(headers["cache-control"], /private.*no-store/);
     assert.match(headers.vary, /Cookie/i);
   }
-  assert.deepEqual(
-    await view.page.evaluate(async () => ({
-      local: Object.entries(localStorage),
-      session: Object.entries(sessionStorage),
-      databases: (await indexedDB.databases()).map((database) => database.name),
-    })),
-    { local: [], session: [], databases: [] },
-  );
+  const storage = await view.page.evaluate(async () => ({
+    local: Object.entries(localStorage),
+    session: Object.entries(sessionStorage),
+    databases: (await indexedDB.databases()).map((database) => database.name),
+  }));
+  assert.deepEqual(storage.session, []);
+  assert.deepEqual(storage.databases, []);
+  assert.deepEqual(storage.local.map(([, raw]) => JSON.parse(raw).key).sort(), [
+    "courses:catalog",
+    "materials:library",
+  ]);
+  for (const [key, raw] of storage.local) {
+    const entry = JSON.parse(raw);
+    assert.equal(entry.accountId, ALICE);
+    assert.equal(key, `unnc:device-result:v2:${ALICE}:${entry.key}`);
+    assert.equal(typeof entry.savedAt, "number");
+    assert.doesNotMatch(
+      raw,
+      /"(?:answer|operationId|csrfToken|password|accessToken|refreshToken|authorization|cookie)"\s*:/i,
+    );
+    if (entry.key === "courses:catalog")
+      assert.deepEqual(entry.value, [COURSE]);
+    else
+      for (const item of entry.value) {
+        assert.deepEqual(Object.keys(item).sort(), [
+          "committedAt",
+          "courseId",
+          "displayName",
+          "filename",
+          "materialVersionId",
+          "nameRevision",
+          "originalId",
+          "uploadedAt",
+        ]);
+        assert.equal(item.filename, "synthetic.pdf");
+        assert.equal(item.displayName, "synthetic.pdf");
+        assert.equal(item.courseId, COURSE.courseId);
+        assert.equal(item.nameRevision, null);
+      }
+  }
 }
 
 test(

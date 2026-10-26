@@ -10,7 +10,7 @@ import { chromium } from "playwright";
 import { testWorker } from "./fixture.mjs";
 import { startStage2Preview } from "../../scripts/stage2-preview.mjs";
 import { ALICE } from "../fixtures/stage2-runtime-fixture.mjs";
-import { textPdf } from "../fixtures/stage2-dataset.mjs";
+import { COURSE, textPdf } from "../fixtures/stage2-dataset.mjs";
 
 const app = path.resolve(import.meta.dirname, "../..");
 const fileSelector = ".intake-panel input[type=file]";
@@ -399,7 +399,50 @@ async function subject(t) {
         session: Object.entries(sessionStorage),
         databases: (await indexedDB.databases()).map((db) => db.name),
       }));
-      assert.deepEqual(storage, { local: [], session: [], databases: [] });
+      assert.deepEqual(storage.session, []);
+      assert.deepEqual(storage.databases, []);
+      assert.ok(storage.local.length <= 3);
+      for (const [key, raw] of storage.local) {
+        const entry = JSON.parse(raw);
+        assert.equal(entry.accountId, ALICE);
+        assert.equal(key, `unnc:device-result:v2:${ALICE}:${entry.key}`);
+        assert.equal(entry.scope, control.principal.grantRevision);
+        assert.equal(typeof entry.savedAt, "number");
+        assert.ok(
+          ["courses:catalog", "materials:library", "materials:loaded"].includes(
+            entry.key,
+          ),
+        );
+        assert.doesNotMatch(
+          raw,
+          /"(?:answer|operationId|csrfToken|password|token|accessToken|refreshToken|authorization|cookie)"\s*:/i,
+        );
+        if (entry.key === "courses:catalog")
+          assert.deepEqual(entry.value, [COURSE]);
+        else if (entry.key === "materials:loaded")
+          assert.equal(typeof entry.value, "boolean");
+        else {
+          assert.ok(Array.isArray(entry.value));
+          for (const item of entry.value) {
+            assert.ok(
+              Object.keys(item).every((field) =>
+                [
+                  "materialVersionId",
+                  "filename",
+                  "displayName",
+                  "nameRevision",
+                  "courseId",
+                  "committedAt",
+                  "uploadedAt",
+                  "originalId",
+                ].includes(field),
+              ),
+            );
+            assert.equal(typeof item.materialVersionId, "string");
+            assert.equal(typeof item.filename, "string");
+          }
+        }
+      }
     }
     await drainRoutes(context);
     await context.close();
@@ -434,22 +477,50 @@ async function closeUpload(page) {
     .click();
   await dialog.waitFor({ state: "hidden" });
 }
-async function selected(page, name) {
-  await openUpload(page);
-  await page.locator(fileSelector).setInputFiles({
-    name,
-    mimeType: "application/pdf",
-    buffer: Buffer.from(textPdf()),
+async function openReview(page) {
+  const dialog = page.getByRole("dialog", {
+    name: "核对待归档资料",
+    exact: true,
   });
+  if (!(await dialog.isVisible())) {
+    await page
+      .getByRole("region", { name: "占用上传名额的资料", exact: true })
+      .locator("li")
+      .filter({
+        has: page.getByRole("heading", {
+          name: page.reviewFilename,
+          exact: true,
+        }),
+      })
+      .getByRole("button", { name: "继续核对并归档", exact: true })
+      .click();
+    await dialog.waitFor();
+  }
 }
-
+async function closeReview(page) {
+  const dialog = page.getByRole("dialog", {
+    name: "核对待归档资料",
+    exact: true,
+  });
+  await dialog.getByRole("button", { name: "关闭核对", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+}
 async function editableDraft(page) {
-  await selected(page, "SYNTHETIC_LEAVE.pdf");
-  await page.getByRole("button", { name: "上传并读取", exact: true }).click();
-  await page
-    .getByRole("heading", { name: "核对整理草稿", exact: true })
-    .waitFor();
-  const textarea = page.locator(".intake-panel .intake-task textarea");
+  // The native upload now queues automatic processing. Exercise the existing
+  // manual-review path with an actual owned awaiting-confirmation draft.
+  page.reviewFilename = "SYNTHETIC_LEAVE_" + crypto.randomUUID() + ".pdf";
+  const draft = await bridge.fixture.upload(
+    ALICE,
+    textPdf(),
+    page.reviewFilename,
+  );
+  assert.equal(draft.state, "awaiting_confirmation");
+  assert.equal(draft.modelJob.state, "complete");
+  await page.getByText("待归档与较早上传的资料", { exact: true }).click();
+  await openReview(page);
+  const textarea = page
+    .getByRole("dialog", { name: "核对待归档资料", exact: true })
+    .locator(".intake-panel .intake-task textarea");
   await textarea.waitFor({ timeout: 40000 });
   return textarea;
 }
@@ -469,7 +540,7 @@ test(
       void dialog.dismiss().catch((error) => dialogErrors.push(error.message));
     });
     const nav = page.getByRole("link", { name: "任务中心", exact: true });
-    await closeUpload(page);
+    await closeReview(page);
     await nav.click();
     assert.equal(dialogs.length, 1);
     assert.equal(page.url(), originalUrl);
@@ -478,9 +549,9 @@ test(
     await nav.click();
     assert.equal(dialogs.length, 1);
     assert.equal(page.url(), originalUrl);
-    await openUpload(page);
+    await openReview(page);
     await textarea.fill("SYNTHETIC_DRAFT_B_CHANGED");
-    await closeUpload(page);
+    await closeReview(page);
     await nav.click();
     assert.equal(dialogs.length, 2, "Changed draft needs a new leave decision");
     assert.equal(page.url(), originalUrl);
@@ -514,13 +585,13 @@ test(
       void dialog.dismiss().catch((error) => failures.push(error.message));
     });
     const nav = page.getByRole("link", { name: "任务中心", exact: true });
-    await closeUpload(page);
+    await closeReview(page);
     await nav.click();
     assert.equal(dialogs.length, 1);
     const mutations = control.mutations.length;
-    await openUpload(page);
+    await openReview(page);
     await page.locator(".intake-task input[type=checkbox]").first().uncheck();
-    await closeUpload(page);
+    await closeReview(page);
     await nav.click();
     assert.equal(dialogs.length, 2, "Task selection needs a new decision");
     assert.equal(page.url(), originalUrl);

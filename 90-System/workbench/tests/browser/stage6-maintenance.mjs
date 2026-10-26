@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { chromium } from "playwright";
 import { startStage2Preview } from "../../scripts/stage2-preview.mjs";
+import { COURSE } from "../fixtures/stage2-dataset.mjs";
 import { ALICE } from "../fixtures/stage6-runtime-fixture.mjs";
 
 const app = path.resolve(import.meta.dirname, "../..");
@@ -371,15 +372,45 @@ test(
       assert.match(headers["cache-control"], /private.*no-store/);
       assert.match(headers.vary, /Cookie/i);
     }
+    const storage = await page.evaluate(async () => ({
+      local: Object.entries(localStorage),
+      session: Object.entries(sessionStorage),
+      databases: (await indexedDB.databases()).map((database) => database.name),
+    }));
+    assert.deepEqual(storage.session, []);
+    assert.deepEqual(storage.databases, []);
     assert.deepEqual(
-      await page.evaluate(async () => ({
-        local: Object.entries(localStorage),
-        session: Object.entries(sessionStorage),
-        databases: (await indexedDB.databases()).map(
-          (database) => database.name,
-        ),
-      })),
-      { local: [], session: [], databases: [] },
+      storage.local.map(([, raw]) => JSON.parse(raw).key).sort(),
+      ["courses:catalog", "materials:library"],
     );
+    for (const [key, raw] of storage.local) {
+      const entry = JSON.parse(raw);
+      assert.equal(entry.accountId, ALICE);
+      assert.equal(key, `unnc:device-result:v2:${ALICE}:${entry.key}`);
+      assert.equal(typeof entry.savedAt, "number");
+      assert.doesNotMatch(
+        raw,
+        /"(?:answer|operationId|csrfToken|password|accessToken|refreshToken|authorization|cookie)"\s*:/i,
+      );
+      if (entry.key === "courses:catalog")
+        assert.deepEqual(entry.value, [COURSE]);
+      else
+        for (const item of entry.value) {
+          assert.deepEqual(Object.keys(item).sort(), [
+            "committedAt",
+            "courseId",
+            "displayName",
+            "filename",
+            "materialVersionId",
+            "nameRevision",
+            "originalId",
+            "uploadedAt",
+          ]);
+          assert.equal(item.filename, "synthetic.pdf");
+          assert.equal(item.displayName, "synthetic.pdf");
+          assert.equal(item.courseId, COURSE.courseId);
+          assert.equal(item.nameRevision, null);
+        }
+    }
   },
 );

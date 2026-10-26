@@ -11,7 +11,7 @@ const executablePath =
   (fs.existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined);
 
 test("browser uploads a real PDF, receives queued draft, edits and confirms exactly once, shows only personal material actions, then switches isolated owner", async (t) => {
-  const preview = await startStage2Preview();
+  const preview = await startStage2Preview({ requestDrivenIntake: true });
   t.after(() => preview.close());
   const browser = await chromium.launch({
     headless: true,

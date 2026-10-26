@@ -1,6 +1,14 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
 
+## 2026-10-26：第二轮集成的真实终态与共享浏览器夹具根因
+
+- [40364049936](https://github.com/provestx/unnc-year1/actions/runs/40364049936)，实际checkout `3f26e09ca347a00f7e36185f577f6fb2b987558a`，feature job121716814135：244个Node文件、13批3416/3416，0skip/cancel；浏览器前8文件成功，第9个native-course-navigation四项失败，后38文件未执行。Chromium安装17:28:37至17:39:18成功，浏览器17:39:18至17:44:12失败；不归因为容量或安装失败。
+- 原39文件有界尾部诊断按根因收敛，不按失败删选择。独立preview缺主app既有`personal-v1`协商，API200返回旧兼容字段后被当前strict DTO拒绝；仅在测试host镜像同一路径的表示协商，响应、身份scope和产品不变。question-regeneration同步现行history card/继续答题与个人descriptor GET，保留UNKNOWN只读、同操作重试、错owner/material/intent拒绝和旧原件撤销边界。
+- 当前页面定位/合同同步：task-details读取现有today任务button和课程名称，同时API断言原MATH标识、权限/来源/原正文、401清空、Bob隔离；recall-completion依现行静态状态marker验证无动画及aria-live/atomic，保留整套自动保存/报告/重放/迟到读取/只读轮询。practice-read-timeout在真实不同轮替换上核对再次确认，保留safe mounted navigation草稿和相同内容提示抑制；归档仍保留原件、隔离、费用及UNKNOWN边界。
+- 已完成兼容修正保存于4a825bf和b6acbeb；本地完整结果分别native4/4、navigation12/12、practice-delete9/9、question-regeneration13/13、intake16/16、task-details15/15、read-timeout7/7、tasks-and-archives12/12，以及recall-completion整文件通过。每项原日志与后续组合CI分开，不把多轮定向相加称为全套通过。需洁净源码的用例在b6acbeb独立干净worktree执行，不删除clean-source门禁；产品build按来源3f明示复用，动态harness按冻结源码构建，不冒称b6重新打包。
+- b6现行选择器以PR186为目标基线仍选244Node/47browser，reason=`shared-or-critical-infrastructure:90-System/workbench/scripts/browser-regression.mjs`。保留其宽覆盖，不为旧失败自创豁免；必要现行文件收尾后再执行最终候选完整检查。期间选定执行环境短暂不可用，一次只读Git返回No usable execution environment，恢复后已实际读取b6 HEAD及clean status，不把不可用尝试记作测试结果。
+
 ## 2026-10-26：集成候选浏览器尾部有界诊断与现行导航合同
 
 - 候选/实际源码 `3f26e09ca347a00f7e36185f577f6fb2b987558a`，重新构建同源码后，用锁定 Chromium156、顺序并发1和每文件180秒预算，仅诊断此前未执行的39个浏览器文件；39均执行，19通过/20失败，其中material-lifecycle达到预算。失败后继续仅为查清未跑尾部，不能记作CI通过。对应正式CI为[40364049936](https://github.com/provestx/unnc-year1/actions/runs/40364049936)，终态单独核对。

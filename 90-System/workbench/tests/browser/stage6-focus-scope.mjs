@@ -364,8 +364,29 @@ async function subject(t, actor = ALICE) {
           cookie: "workbench-local=" + token,
         },
       });
-      if (url.pathname !== "/api/local/v2/me")
-        return deliver(route, { response });
+      if (url.pathname !== "/api/local/v2/me") {
+        const headers = { ...response.headers() };
+        if (
+          response.ok() &&
+          request.method() === "GET" &&
+          request.headers()["x-workbench-read-scope"] === "1"
+        ) {
+          assert.equal(headers["x-workbench-read-owner"], actor);
+          assert.equal(
+            decodeURIComponent(headers["x-workbench-read-grant"]),
+            control.principal.grantRevision,
+          );
+          const effectivePrincipal = control.patch
+            ? control.patch(control.principal)
+            : control.principal;
+          assert.equal(effectivePrincipal.accountId, actor);
+          headers["x-workbench-read-owner"] = effectivePrincipal.accountId;
+          headers["x-workbench-read-grant"] = encodeURIComponent(
+            effectivePrincipal.grantRevision,
+          );
+        }
+        return deliver(route, { response, headers });
+      }
       control.meCount++;
       assert.equal(
         response.status(),
@@ -421,6 +442,11 @@ async function subject(t, actor = ALICE) {
       }));
       assert.deepEqual(storage.session, []);
       assert.deepEqual(storage.databases, []);
+      if ([401, 403].includes(control.status))
+        assert.deepEqual(storage.local, []);
+      const effectivePrincipal = control.patch
+        ? control.patch(control.principal)
+        : control.principal;
       for (const [key, raw] of storage.local) {
         const entry = JSON.parse(raw);
         assert.equal(entry.accountId, actor);
@@ -431,7 +457,7 @@ async function subject(t, actor = ALICE) {
         );
         assert.equal(key, `unnc:device-result:v2:${actor}:${entry.key}`);
         assert.equal(typeof entry.savedAt, "number");
-        assert.match(entry.scope, /^g:[^.]+\.o:/);
+        assert.equal(entry.scope, effectivePrincipal.grantRevision);
         assert.doesNotMatch(
           raw,
           /"(?:answer|operationId|csrfToken|password|token)"\s*:/,
@@ -584,7 +610,40 @@ async function openUpload(page) {
   const dialog = page.getByRole("dialog", { name: "上传资料", exact: true });
   if (!(await dialog.isVisible())) {
     await page.getByRole("button", { name: "上传资料", exact: true }).click();
-    await dialog.waitFor();
+    try {
+      await dialog.waitFor();
+    } catch (error) {
+      console.log(
+        "SYNTHETIC_UPLOAD_DIALOG_STATE " +
+          JSON.stringify(
+            await page
+              .evaluate(() => ({
+                pathname: location.pathname,
+                gates: [...document.documentElement.attributes]
+                  .filter((attribute) =>
+                    attribute.name.startsWith("data-workbench-"),
+                  )
+                  .map((attribute) => [attribute.name, attribute.value]),
+                dialogs: [...document.querySelectorAll("dialog")].map(
+                  (element) => ({
+                    open: element.open,
+                    modal: element.matches(":modal"),
+                    hidden: element.hidden,
+                  }),
+                ),
+                uploadButtons: [...document.querySelectorAll("button")]
+                  .filter((button) => button.textContent?.trim() === "上传资料")
+                  .map((button) => ({
+                    disabled: button.disabled,
+                    expanded: button.getAttribute("aria-expanded"),
+                    controls: button.getAttribute("aria-controls"),
+                  })),
+              }))
+              .catch(() => ({ unavailable: true })),
+          ),
+      );
+      throw error;
+    }
   }
 }
 async function selected(page, name) {
@@ -778,6 +837,10 @@ test(
     await page.waitForURL(worker.url + "/auth/login");
     await page.getByLabel("用户名", { exact: true }).waitFor();
     assert.equal(await page.locator(fileSelector).count(), 0);
+    assert.deepEqual(
+      await page.evaluate(() => Object.entries(localStorage)),
+      [],
+    );
     assert.equal(control.mutations.length, writesBefore);
     checks.push({
       case: "file-scope",
@@ -857,13 +920,53 @@ test(
   { timeout: 120000 },
   async (t) => {
     const { page, control } = await subject(t);
-    await selected(page, "SYNTHETIC_SCOPE_DRAFT.pdf");
+    const filename = "SYNTHETIC_SCOPE_DRAFT.pdf";
+    const csrfToken = await bridge.fixture.api.tokenHash(
+      "csrf:" + bridge.fixture.tokens.get(ALICE),
+    );
+    const staged = await page.evaluate(
+      async ({ bytes, filename, csrfToken }) => {
+        const form = new FormData();
+        form.set("contractVersion", "unnc-stage2-v1");
+        form.set("operationId", crypto.randomUUID());
+        form.set("filename", filename);
+        form.set(
+          "file",
+          new Blob([new Uint8Array(bytes)], { type: "application/pdf" }),
+          filename,
+        );
+        const response = await fetch("/api/local/v2/intake/upload", {
+          method: "POST",
+          headers: { "X-Workbench-CSRF": csrfToken },
+          body: form,
+        });
+        return { status: response.status, value: await response.json() };
+      },
+      { bytes: [...textPdf()], filename, csrfToken },
+    );
+    assert.equal(staged.status, 200);
+    await bridge.fixture.flush();
+    const draftState = await page.evaluate(async (intakeId) => {
+      const response = await fetch(
+        "/api/local/v2/intake/status?intakeId=" + intakeId,
+      );
+      return { status: response.status, value: await response.json() };
+    }, staged.value.intakeId);
+    assert.equal(draftState.status, 200);
+    assert.equal(draftState.value.state, "awaiting_confirmation");
+    assert.equal(draftState.value.modelJob.state, "complete");
+    await page.getByText("待归档与较早上传的资料", { exact: true }).click();
     await page
-      .getByRole("button", { name: "上传并加入队列", exact: true })
+      .getByRole("region", { name: "占用上传名额的资料", exact: true })
+      .locator("li")
+      .filter({
+        has: page.getByRole("heading", { name: filename, exact: true }),
+      })
+      .getByRole("button", { name: "继续核对并归档", exact: true })
       .click();
     await page
-      .getByRole("heading", { name: "3 · 核对整理草稿", exact: true })
-      .waitFor({ timeout: 40000 });
+      .getByRole("dialog", { name: "核对待归档资料", exact: true })
+      .waitFor();
     // Native textarea children can contribute its initial value to the wrapping
     // label's accessible name. Keep the real task/label scope without requiring
     // an exact name that incorrectly excludes that initial synthetic body.
