@@ -419,7 +419,24 @@ async function subject(t, actor = ALICE) {
         session: Object.entries(sessionStorage),
         databases: (await indexedDB.databases()).map((db) => db.name),
       }));
-      assert.deepEqual(storage, { local: [], session: [], databases: [] });
+      assert.deepEqual(storage.session, []);
+      assert.deepEqual(storage.databases, []);
+      for (const [key, raw] of storage.local) {
+        const entry = JSON.parse(raw);
+        assert.equal(entry.accountId, actor);
+        assert.ok(
+          ["materials:loaded", "materials:library", "courses:catalog"].includes(
+            entry.key,
+          ),
+        );
+        assert.equal(key, `unnc:device-result:v2:${actor}:${entry.key}`);
+        assert.equal(typeof entry.savedAt, "number");
+        assert.match(entry.scope, /^g:[^.]+\.o:/);
+        assert.doesNotMatch(
+          raw,
+          /"(?:answer|operationId|csrfToken|password|token)"\s*:/,
+        );
+      }
     }
     await drainRoutes(context);
     await context.close();
@@ -586,7 +603,7 @@ test(
     const { page, control } = await subject(t);
     await selected(page, "SYNTHETIC_SCOPE_SELECTED.pdf");
     const upload = page.getByRole("button", {
-      name: "上传并读取",
+      name: "上传并加入队列",
       exact: true,
     });
     await upload.scrollIntoViewIfNeeded();
@@ -841,9 +858,11 @@ test(
   async (t) => {
     const { page, control } = await subject(t);
     await selected(page, "SYNTHETIC_SCOPE_DRAFT.pdf");
-    await page.getByRole("button", { name: "上传并读取", exact: true }).click();
     await page
-      .getByRole("heading", { name: "核对整理草稿", exact: true })
+      .getByRole("button", { name: "上传并加入队列", exact: true })
+      .click();
+    await page
+      .getByRole("heading", { name: "3 · 核对整理草稿", exact: true })
       .waitFor({ timeout: 40000 });
     // Native textarea children can contribute its initial value to the wrapping
     // label's accessible name. Keep the real task/label scope without requiring

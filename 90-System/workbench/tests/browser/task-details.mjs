@@ -226,15 +226,18 @@ try {
     "首页任务卡与标题独立详情入口，正文读取只属于当前账号，owner 参数无法越权",
     async () => {
       await login(a, "alice_demo");
-      await a.locator(".account-today .task-row").first().waitFor();
-      assert.equal(await a.locator(".account-today .task-row").count(), 3);
+      await a.locator(".today-workspace .today-task-open").first().waitFor();
       assert.equal(
-        await a.locator(".account-today [role=checkbox]").count(),
+        await a.locator(".today-workspace .today-task-open").count(),
+        3,
+      );
+      assert.equal(
+        await a.locator(".today-workspace [role=checkbox]").count(),
         0,
       );
       await shot(a, "tasks-home-desktop.png");
       await a
-        .locator('.account-today [data-task-open="' + ids[0] + '"]')
+        .locator('.today-workspace [data-task-open="' + ids[0] + '"]')
         .click();
       await detail(a, "ALICE_ONLY_SYNTHETIC");
       assert.equal(new URL(a.url()).pathname, "/tasks/" + ids[0]);
@@ -243,6 +246,7 @@ try {
         "/api/local/tasks/detail?id=" + ids[0] + "&owner=" + bobOwner,
       );
       assert.match(own.task.title, /ALICE_ONLY_SYNTHETIC/);
+      assert.deepEqual(own.task.courses, ["MATH"]);
       assert.match(JSON.stringify(own.body), /ALICE_ONLY_SYNTHETIC/);
       assert.equal(JSON.stringify(own).includes("BOB_ONLY_SYNTHETIC"), false);
       assert.equal(own.readOnly, true);
@@ -359,7 +363,7 @@ try {
         await detail(a);
         assert.match(
           await a.locator(".task-detail-properties").innerText(),
-          /MATH[\s\S]*部分课程名称尚未导入/,
+          /演示数学[\s\S]*部分课程名称尚未导入/,
         );
         assert.equal(
           (await a.locator(".task-detail-properties").innerText()).includes(
@@ -389,7 +393,7 @@ try {
         ids[0],
       );
       const anchor = a.locator(
-        '.account-today [data-task-open="' + ids[0] + '"]',
+        '.today-workspace [data-task-open="' + ids[0] + '"]',
       );
       const scroll = await a.evaluate(() => {
         scrollTo(
@@ -529,11 +533,11 @@ try {
       });
       await a.goto(url + "/");
       await a
-        .locator('.account-today [data-task-open="' + ids[0] + '"]')
+        .locator('.today-workspace [data-task-open="' + ids[0] + '"]')
         .waitFor();
       const initial = await a.evaluate(() => history.length);
       await a
-        .locator('.account-today [data-task-open="' + ids[0] + '"]')
+        .locator('.today-workspace [data-task-open="' + ids[0] + '"]')
         .evaluate((element) => {
           element.click();
           element.click();
@@ -549,7 +553,7 @@ try {
       canceled = true;
       release();
       await a.unrouteAll({ behavior: "ignoreErrors" });
-      await a.locator(".account-today").waitFor();
+      await a.locator(".today-workspace").waitFor();
       assert.equal(await a.locator(".task-detail-view").count(), 0);
       assert.ok(calls <= 1);
     },
@@ -605,16 +609,16 @@ try {
     "375px Bob 同 ID 读取自己的不同正文；键盘打开/返回和长代码无横向溢出",
     async () => {
       await login(b, "bob_demo");
-      await b.locator(".account-today").waitFor();
+      await b.locator(".today-workspace").waitFor();
       assert.equal(
-        (await b.locator(".account-today").innerText()).includes(
+        (await b.locator(".today-workspace").innerText()).includes(
           "ALICE_ONLY_SYNTHETIC",
         ),
         false,
       );
       await shot(b, "tasks-home-mobile.png");
       await b
-        .locator('.account-today [data-task-open="' + ids[0] + '"]')
+        .locator('.today-workspace [data-task-open="' + ids[0] + '"]')
         .focus();
       await b.keyboard.press("Enter");
       await detail(b, "BOB_ONLY_SYNTHETIC");

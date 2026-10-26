@@ -563,7 +563,20 @@ try {
     await page
       .locator(".report-status-motion")
       .evaluate((el) => getComputedStyle(el).animationName),
-    "report-status-spin",
+    "none",
+    "queued progress uses the current static status marker",
+  );
+  assert.equal(
+    await page.locator(".report-status-motion").getAttribute("aria-hidden"),
+    "true",
+  );
+  assert.equal(
+    await page.locator(".report-status").getAttribute("aria-live"),
+    "polite",
+  );
+  assert.equal(
+    await page.locator(".report-status").getAttribute("aria-atomic"),
+    "true",
   );
   await page.emulateMedia({ reducedMotion: "reduce" });
   assert.equal(

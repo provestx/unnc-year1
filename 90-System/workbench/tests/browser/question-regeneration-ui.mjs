@@ -152,7 +152,7 @@ function Harness() {
  const initialRead=useMemo(()=>({revision,read:createInitialQuestionReader({accountId:${JSON.stringify(account)},csrfToken:"synthetic-csrf",materialVersionId:${JSON.stringify(material)}})}),[revision]);
  return <><QuestionRegeneration accountId=${JSON.stringify(account)} csrfToken="synthetic-csrf" materialVersionId=${JSON.stringify(material)} initialRevision={revision} initialQuestionReader={initialRead.read} onReady={()=>{window.__ready=(window.__ready||0)+1;setRevision(v=>v+1)}}/>
  <PrivateLearningPanel principal={${JSON.stringify(principal)}} csrfToken="synthetic-csrf" materialVersionId=${JSON.stringify(material)} mode="synthetic" initialRevision={revision} initialQuestionReader={initialRead.read}/>
- <MaterialPreview materialVersionId=${JSON.stringify(material)} csrfToken="synthetic-csrf" contributor={null} personalOriginal={original} scopeKey={"synthetic-identity:"+previewScope}/></>;
+ <MaterialPreview materialVersionId=${JSON.stringify(material)} csrfToken="synthetic-csrf" personalOriginal={original} scopeKey={"synthetic-identity:"+previewScope}/></>;
 }
 createRoot(document.getElementById("root")).render(<Harness/>);
 `,
@@ -198,7 +198,14 @@ async function open(t, respond, options = {}) {
   page.setDefaultTimeout(8000);
   let ready = options.initialReady ?? false,
     initialReads = 0,
-    eligibilityReads = 0;
+    previewReads = 0,
+    previewOriginal = null;
+  let releasePreview;
+  const previewGate = options.holdPreview
+    ? new Promise((resolve) => {
+        releasePreview = resolve;
+      })
+    : Promise.resolve();
   page.on("pageerror", (error) => errors.push(error.message));
   await page.route("**/*", async (route) => {
     const request = route.request(),
@@ -234,16 +241,13 @@ async function open(t, respond, options = {}) {
       initialReads++;
       return json(ready ? initial : null);
     }
-    if (url.pathname.endsWith("eligibility")) {
-      eligibilityReads++;
+    if (url.pathname.endsWith("preview")) {
+      previewReads++;
+      await previewGate;
       return json({
+        contractVersion: version,
         materialVersionId: material,
-        receiptId,
-        eligible: true,
-        reason: "verified_upload",
-        cleanState: "pending",
-        availablePages: [],
-        initialQuestions: "pending",
+        personalOriginal: previewOriginal,
       });
     }
     if (url.pathname.endsWith("history"))
@@ -256,6 +260,17 @@ async function open(t, respond, options = {}) {
             state: "active",
             createdAt: date,
             updatedAt: date,
+            mode: "recall",
+            summary: {
+              materialVersionId: material,
+              materialTitle: "Synthetic upload",
+              answeredQuestions: 0,
+              totalQuestions: 1,
+              hasFeedback: false,
+              status: "awaiting_answers",
+              sourceAvailable: true,
+              readOnly: false,
+            },
           },
         ],
       });
@@ -273,6 +288,7 @@ async function open(t, respond, options = {}) {
     })
     .waitFor();
   t.after(async () => {
+    releasePreview?.();
     assert.deepEqual(errors, []);
     await context.close();
   });
@@ -280,7 +296,11 @@ async function open(t, respond, options = {}) {
     page,
     requests,
     reads: () => initialReads,
-    eligibilityReads: () => eligibilityReads,
+    previewReads: () => previewReads,
+    releasePreview: (value) => {
+      previewOriginal = value;
+      releasePreview?.();
+    },
   };
 }
 const start = (page) =>
@@ -294,7 +314,15 @@ test("lost response reuses the exact operation and refreshes questions without l
   );
   const { page, requests } = view;
   await page
-    .getByRole("button", { name: /^(?:继续作答|查看反馈|查看记录) · 练习 1 ·/ })
+    .locator(".learning-history-card")
+    .filter({
+      has: page.getByRole("heading", { name: "Synthetic upload", exact: true }),
+    })
+    .getByRole("button", { name: "继续作答", exact: true })
+    .click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "继续答题", exact: true })
     .click();
   const answer = page.locator("textarea");
   await answer.fill("Keep this unsaved synthetic answer");
@@ -381,20 +409,18 @@ test("failed without a not-sent proof preserves the operation and only permits a
   assert.equal(requests[0].body.operationId, requests[1].body.operationId);
 });
 
-test("private original metadata updates the stable preview without another eligibility request", async (t) => {
-  const view = await open(t, (body) => status(body.operationId));
+test("private original descriptor updates the stable preview without another access request", async (t) => {
+  const view = await open(t, (body) => status(body.operationId), {
+    holdPreview: true,
+  });
   const preview = view.page.getByRole("region", {
     name: "此版本课件预览",
     exact: true,
   });
-  await preview.getByText("正在读取课件资格。").waitFor({ state: "hidden" });
+  await preview.getByText("正在读取本人资料状态。", { exact: true }).waitFor();
   const node = await preview.elementHandle();
-  assert.equal(view.eligibilityReads(), 1);
-  await view.page.evaluate((value) => window.__setOriginal(value), {
-    materialVersionId: material,
-    receiptId,
-    originalId,
-  });
+  assert.equal(view.previewReads(), 1);
+  view.releasePreview({ materialVersionId: material, receiptId, originalId });
   await preview
     .getByRole("link", { name: "我的私人原件", exact: true })
     .waitFor();
@@ -404,31 +430,38 @@ test("private original metadata updates the stable preview without another eligi
     ),
     true,
   );
-  assert.equal(view.eligibilityReads(), 1);
-  await view.page.evaluate(() => window.__setOriginal(null));
+  assert.equal(view.previewReads(), 1);
+  assert.equal(view.requests.length, 0);
+  // The existing scope reset is the current revocation boundary. A fresh null
+  // descriptor must remove the old owner's link without a mutation or reupload.
+  view.releasePreview(null);
+  await view.page.evaluate(() => window.__setPreviewScope(1));
+  await view.page.waitForFunction(
+    () =>
+      !document
+        .querySelector(".material-preview")
+        ?.textContent.includes("正在读取本人资料状态。"),
+  );
+  assert.equal(view.previewReads(), 2);
   await preview
     .getByRole("link", { name: "我的私人原件", exact: true })
     .waitFor({ state: "hidden" });
-  assert.equal(
-    await node.evaluate(
-      (element) => element === document.querySelector(".material-preview"),
-    ),
-    true,
-  );
-  assert.equal(view.eligibilityReads(), 1);
+  assert.equal(view.requests.length, 0);
 });
 
-test("an identity or lifecycle scope change replaces preview state and reads fresh eligibility", async (t) => {
+test("an identity or lifecycle scope change replaces preview state and reads a fresh personal descriptor", async (t) => {
   const view = await open(t, (body) => status(body.operationId));
   const preview = view.page.locator(".material-preview");
-  await preview.getByText("正在读取课件资格。").waitFor({ state: "hidden" });
+  await preview
+    .getByText("正在读取本人资料状态。")
+    .waitFor({ state: "hidden" });
   const node = await preview.elementHandle();
   await view.page.evaluate(() => window.__setPreviewScope(1));
   await view.page.waitForFunction(
     () =>
       !document
         .querySelector(".material-preview")
-        ?.textContent.includes("正在读取课件资格。"),
+        ?.textContent.includes("正在读取本人资料状态。"),
   );
   assert.equal(
     await node.evaluate(
@@ -436,7 +469,7 @@ test("an identity or lifecycle scope change replaces preview state and reads fre
     ),
     false,
   );
-  assert.equal(view.eligibilityReads(), 2);
+  assert.equal(view.previewReads(), 2);
   assert.equal(view.requests.length, 0);
 });
 for (const mismatch of ["account", "material", "intent"]) {

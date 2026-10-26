@@ -137,7 +137,7 @@ async function matchingReceipt(input) {
 
 function uploadPdf(count = 9, text = "", unsafe = false) {
   const objects = [
-    `<< /Type /Catalog /Pages 2 0 R ${unsafe ? "/OpenAction 999 0 R" : ""} >>`,
+    `<< /Type /Catalog /Pages 2 0 R ${unsafe ? "/OpenAction << /S /JavaScript /JS (globalThis.__pdfExecuted = true;) >>" : ""} >>`,
     `<< /Type /Pages /Kids [${Array.from({ length: count }, (_, i) => `${4 + i * 2} 0 R`).join(" ")}] /Count ${count} >>`,
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
   ];
@@ -487,7 +487,11 @@ const server = http.createServer(async (request, response) => {
     ].includes(url.pathname)
       ? []
       : exactCourses,
-    intakeId: url.pathname.startsWith("/upload-") ? null : ID.intake,
+    intakeId:
+      url.pathname.startsWith("/upload-") ||
+      ["/preview", "/legacy"].includes(url.pathname)
+        ? null
+        : ID.intake,
     csrfToken: "synthetic-csrf",
   }).replaceAll("<", "\\u003c");
   response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
@@ -499,7 +503,9 @@ await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const origin = `http://127.0.0.1:${server.address().port}`;
 const browser = await chromium.launch({
   executablePath:
-    process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ?? "/usr/bin/chromium",
+    process.env.CHROMIUM_EXECUTABLE ??
+    process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ??
+    "/usr/bin/chromium",
   headless: true,
   args: ["--no-sandbox", "--disable-dev-shm-usage"],
 });
@@ -524,7 +530,12 @@ async function open(scenario) {
   page.on("pageerror", (error) => errors.push(error.message));
   if (scenario.startsWith("poll-")) await page.clock.install();
   await page.goto(origin + "/" + scenario);
-  await page.getByRole("heading", { name: "上传资料", exact: true }).waitFor();
+  if (scenario === "invalid")
+    await page.locator(".intake-stored-loading").getByRole("alert").waitFor();
+  else
+    await page
+      .getByRole("heading", { name: "上传资料", exact: true })
+      .waitFor();
   return { context, page, external, errors };
 }
 
@@ -770,11 +781,14 @@ test("an intake status revision cannot reset a pending course-creation operation
   }
 });
 test(
-  "active scanned PDF is rejected before rendering can send private page images",
+  "active scanned PDF is passively rendered without execution and uploads only the original and bounded ordered page images",
   { timeout: 15000 },
   async () => {
     const { context, page, external, errors } = await open("upload-unsafe");
     try {
+      await page.evaluate(() => {
+        window.__pdfExecuted = false;
+      });
       await page.locator("input[type=file]").setInputFiles({
         name: "unsafe.pdf",
         mimeType: "application/pdf",
@@ -783,12 +797,34 @@ test(
       await page
         .getByRole("button", { name: "上传并读取", exact: true })
         .click();
-      await page.getByRole("alert").waitFor();
-      assert.equal(
-        requests.filter((request) => request.scenario === "upload-unsafe")
-          .length,
-        0,
+      await page.getByLabel("资料标题", { exact: true }).waitFor();
+      const uploads = requests.filter(
+        (request) => request.scenario === "upload-unsafe",
       );
+      assert.equal(uploads.length, 1);
+      assert.equal(uploads[0].method, "POST");
+      assert.equal(uploads[0].path, "/api/local/v2/intake/upload");
+      const form = Object.fromEntries(uploads[0].upload);
+      assert.deepEqual(form.file.bytes, uploadPdf(9, "", true));
+      assert.deepEqual(
+        Object.keys(form).filter((key) => key.startsWith("image")),
+        Array.from({ length: 8 }, (_, index) => `image${index + 1}`),
+      );
+      for (let index = 1; index <= 8; index++) {
+        assert.equal(form[`image${index}`].type, "image/png");
+        assert.deepEqual(
+          form[`image${index}`].bytes.subarray(0, 8),
+          Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+        );
+      }
+      assert.ok(
+        Array.from(
+          { length: 8 },
+          (_, index) => form[`image${index + 1}`].bytes.length,
+        ).reduce((total, size) => total + size, 0) <=
+          8 * 1024 * 1024,
+      );
+      assert.equal(await page.evaluate(() => window.__pdfExecuted), false);
       await assertPrivateStorage(page);
       assert.deepEqual(external, []);
       assert.deepEqual(errors, []);
@@ -953,7 +989,9 @@ test(
       await page
         .getByRole("button", { name: "确认上次保存结果", exact: true })
         .click();
-      await page.getByText("已确认保存到网站", { exact: true }).waitFor();
+      await page
+        .getByText("资料已归档，当前为只读详情。", { exact: true })
+        .waitFor();
       const posted = requests.filter(
         (request) => request.scenario === "lost" && request.method === "POST",
       );
