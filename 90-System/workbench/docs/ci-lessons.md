@@ -1,5 +1,12 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-10-26：最终候选宽覆盖终态与目录 fixture 悬空引用
+
+- PR185候选及实际checkout `c418cd492ebacfeb33f1cd5e685d28672d01b630` 的 [40322276495](https://github.com/provestx/unnc-year1/actions/runs/40322276495) 已失败终态：安装/类型/lint/实际构建成功；242个Node文件3405/3405通过，0skip/0cancel。浏览器按文件执行，首文件admin-body-directory为0/10，余45文件未执行，不能记作PDF失败或完整浏览器已运行。独立format成功。
+- 精确原因是目录fixture已定义nextOriginal，初始化resources却仍引用不存在的clean。原始5d9文件存在同样悬空引用，非本次产品回归；只同步为nextOriginal，保留所有用户/权限变化、迟到响应拒绝、正文0读取、分页绑定、CSRF及审计断言。锁定Chrome156配原34构建CSS完整该文件10/10，未改产品CSS或跳过测试。
+- PR186候选及实际checkout `7bc6ce0356458374bfa873acaf0468246510234f` 的 [40322273088](https://github.com/provestx/unnc-year1/actions/runs/40322273088) 也已失败终态：安装/类型/lint/构建成功；已尝试前220个Node文件3058pass/1fail，0skip/0cancel，余24个Node文件及全部46浏览器未执行。唯一失败为stage7-learning-usage-observation第二项grade收到UNAVAILABLE503；日志在最初DB读写/保存阶段失败，尚未进入source/model，同文件在PR185通过，本地整文件2/2及额外3次独立单项均通过；185与186的该测试、stage2/3 fixture及learning/access实现相同，失败时间不在午夜。不能据此认定费用结算或资源根因，费用/UNKNOWN/单次发送/重放断言不放宽。
+- 两个失败候选均不具备发布资格，未合并或部署；375px PDF真实tap边界保持原失败记录，产品修复授权尚待确认。
+
 ## 2026-10-26：有限迁移旧测试合同并补全本地 SQL 只读适配器
 
 - PR185候选/checkout `c7f5280aaa4c47c5abd82e6c6892d18a892dad96` 的 [40314843077](https://github.com/provestx/unnc-year1/actions/runs/40314843077) 前8批通过，第9批346项344pass/2fail，阻塞在旧claimed-clean场景；PR186候选/checkout `7102c511cad2c3f57bcd8bea489d956494f52cd1` 的 [40314843406](https://github.com/provestx/unnc-year1/actions/runs/40314843406) 前9批通过，第10批380项365pass/15fail，涉及claimed-clean、旧共享来源与共享撤回场景，后续Node及浏览器未执行。格式均成功。旧5d9已复现这些合同差异，不归因为新发布身份守卫。
