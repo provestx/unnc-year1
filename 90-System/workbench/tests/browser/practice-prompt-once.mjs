@@ -1,4 +1,7 @@
-import { navigateRetainedPractice as nav } from "./navigation-helpers.mjs";
+import {
+  navigateRetainedPractice as nav,
+  pausePracticeClock,
+} from "./navigation-helpers.mjs";
 // Real configured native Worker/D1/R2 plus isolated legacy-admin regression.
 // Accounts/files are synthetic; only the external model protocol is controlled.
 import assert from "node:assert/strict";
@@ -281,8 +284,7 @@ try {
       const { panel, sessionId } = await beginNative(page, ctx);
       const inputs = panel.locator("textarea");
       assert.ok((await inputs.count()) >= 2);
-      await page.clock.install();
-      await page.clock.pauseAt(new Date());
+      await pausePracticeClock(page);
       await inputs.nth(0).fill("Native unchanged retained draft");
       await panel
         .getByRole("button", { name: "第 2 题，未填写", exact: true })
@@ -580,8 +582,7 @@ try {
     async ({ ctx, page, dialogs }) => {
       const { panel, sessionId } = await beginNative(page, ctx);
       await saveNative(panel, "Native saved answer before archive");
-      await page.clock.install();
-      await page.clock.pauseAt(new Date());
+      await pausePracticeClock(page);
       const input = panel.getByLabel("第 1 题作答", { exact: true });
       await input.fill("Native archive retained unsaved draft");
       const back = panel.getByRole("button", {

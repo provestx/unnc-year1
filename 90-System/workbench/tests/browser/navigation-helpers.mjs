@@ -1,4 +1,14 @@
 // Follow the public module hierarchy; preserve drafts and browser history.
+export async function pausePracticeClock(page) {
+  const time = new Date();
+  await page.clock.install();
+  // Pin Date while pauseAt crosses the protocol boundary, then restore a
+  // progressing Date for runFor. No timer deadline or draft advances here.
+  await page.clock.setFixedTime(time);
+  await page.clock.pauseAt(time);
+  await page.clock.setSystemTime(time);
+}
+
 export async function navigateWorkbench(page, name) {
   const links = (label) =>
     page.getByRole("link", { name: label, exact: true }).first();

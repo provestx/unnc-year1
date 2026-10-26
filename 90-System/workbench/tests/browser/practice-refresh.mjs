@@ -1,4 +1,7 @@
-import { navigateRetainedPractice as nav } from "./navigation-helpers.mjs";
+import {
+  navigateRetainedPractice as nav,
+  pausePracticeClock,
+} from "./navigation-helpers.mjs";
 // Real configured native Worker/D1/R2 plus isolated legacy-admin regression.
 // Model HTTP and legacy grading/import transitions are controlled test replies.
 import assert from "node:assert/strict";
@@ -139,8 +142,7 @@ try {
       const { events } = dialogsFor(page);
       await page.getByLabel("我的回答").fill("Saved baseline");
       await saved(page);
-      await page.clock.install();
-      await page.clock.pauseAt(new Date());
+      await pausePracticeClock(page);
       await page.getByLabel("我的回答").fill("Typed inside debounce");
       await page.locator(".saved-session").first().click();
       assert.equal(events.length, 0);
@@ -335,8 +337,7 @@ try {
       await begin(page);
       await page.getByLabel("我的回答").fill("Local saved draft");
       await saved(page);
-      await page.clock.install();
-      await page.clock.pauseAt(new Date());
+      await pausePracticeClock(page);
       await page.getByLabel("我的回答").fill("Local unsaved draft");
       await page.route("**/api/local/data", async (route) => {
         const response = await route.fetch(),
@@ -606,8 +607,7 @@ try {
       const { events } = dialogsFor(page);
       const inputs = panel.locator("textarea");
       assert.ok((await inputs.count()) >= 2);
-      await page.clock.install();
-      await page.clock.pauseAt(new Date());
+      await pausePracticeClock(page);
       await inputs.nth(0).fill("Native first question retained draft");
       await panel
         .getByRole("button", { name: "第 2 题，未填写", exact: true })

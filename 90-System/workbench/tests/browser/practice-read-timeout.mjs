@@ -1,4 +1,7 @@
-import { navigateRetainedPractice as nav } from "./navigation-helpers.mjs";
+import {
+  navigateRetainedPractice as nav,
+  pausePracticeClock,
+} from "./navigation-helpers.mjs";
 // Built local Worker/D1 and synthetic accounts only. No real account or service.
 import assert from "node:assert/strict";
 import { testWorker } from "./fixture.mjs";
@@ -138,8 +141,7 @@ async function card(page, ctx, id) {
   return page.locator(".practice-aside .saved-session").nth(index);
 }
 async function pause(page) {
-  await page.clock.install();
-  await page.clock.pauseAt(new Date());
+  await pausePracticeClock(page);
 }
 async function hangHeaders(page, id) {
   let release, notify;
