@@ -1,4 +1,4 @@
-import { navigateWorkbench } from "./navigation-helpers.mjs";
+import { navigateRetainedPractice as nav } from "./navigation-helpers.mjs";
 // Built local Worker/D1 and synthetic accounts only. No real account or service.
 import assert from "node:assert/strict";
 import { testWorker } from "./fixture.mjs";
@@ -20,28 +20,6 @@ const results = [],
   externalRequests = [];
 let authenticatedCookies;
 const timeoutText = "完整练习读取超时，已保留当前回答。请重新读取练习。";
-async function nav(page, name) {
-  const sidebar = page.locator('[aria-label="主要导航"]');
-  if (name === "练习记录") {
-    const history = page
-      .locator(".page-heading")
-      .getByRole("button", { name, exact: true });
-    if (!(await history.isVisible())) await nav(page, "回忆练习");
-    return history.click();
-  }
-  if (name === "回忆练习" || name === "精细追问") {
-    const child = sidebar
-      .locator(".practice-sub-menu")
-      .getByRole("link", { name, exact: true });
-    if (!(await child.isVisible()))
-      await sidebar
-        .getByRole("link", { name: "回忆练习", exact: true })
-        .first()
-        .click();
-    return child.click();
-  }
-  return navigateWorkbench(page, name);
-}
 const answer = (page) => page.getByLabel("我的回答");
 const loading = (page) => page.getByText("正在读取完整练习…", { exact: false });
 const retry = (page) =>

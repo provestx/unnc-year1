@@ -1,4 +1,4 @@
-import { navigateWorkbench } from "./navigation-helpers.mjs";
+import { navigateRetainedPractice as nav } from "./navigation-helpers.mjs";
 // Real configured native Worker/D1/R2 plus isolated legacy-admin regression.
 // Accounts/files are synthetic; only the external model protocol is controlled.
 import assert from "node:assert/strict";
@@ -25,28 +25,6 @@ const results = [],
   externalRequests = [],
   screenshots = [],
   cookies = new Map();
-async function nav(page, name) {
-  const sidebar = page.locator('[aria-label="主要导航"]');
-  if (name === "练习记录") {
-    const history = page
-      .locator(".page-heading")
-      .getByRole("button", { name, exact: true });
-    if (!(await history.isVisible())) await nav(page, "回忆练习");
-    return history.click();
-  }
-  if (name === "回忆练习" || name === "精细追问") {
-    const child = sidebar
-      .locator(".practice-sub-menu")
-      .getByRole("link", { name, exact: true });
-    if (!(await child.isVisible()))
-      await sidebar
-        .getByRole("link", { name: "回忆练习", exact: true })
-        .first()
-        .click();
-    return child.click();
-  }
-  return navigateWorkbench(page, name);
-}
 const answer = (page) => page.getByLabel("我的回答");
 const documentProtected = (page) =>
   page.evaluate(() => {

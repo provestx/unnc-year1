@@ -1,4 +1,4 @@
-import { navigateWorkbench } from "./navigation-helpers.mjs";
+import { navigateRetainedPractice as nav } from "./navigation-helpers.mjs";
 // Real configured native Worker/D1/R2 plus isolated legacy-admin regression.
 // Model HTTP and legacy grading/import transitions are controlled test replies.
 import assert from "node:assert/strict";
@@ -87,28 +87,6 @@ function dialogsFor(page, accept = false) {
     await (accept ? dialog.accept() : dialog.dismiss());
   });
   return { events, decide: (value) => (accept = value) };
-}
-async function nav(page, name) {
-  const sidebar = page.locator('[aria-label="主要导航"]');
-  if (name === "练习记录") {
-    const history = page
-      .locator(".page-heading")
-      .getByRole("button", { name, exact: true });
-    if (!(await history.isVisible())) await nav(page, "回忆练习");
-    return history.click();
-  }
-  if (name === "回忆练习" || name === "精细追问") {
-    const child = sidebar
-      .locator(".practice-sub-menu")
-      .getByRole("link", { name, exact: true });
-    if (!(await child.isVisible()))
-      await sidebar
-        .getByRole("link", { name: "回忆练习", exact: true })
-        .first()
-        .click();
-    return child.click();
-  }
-  return navigateWorkbench(page, name);
 }
 const documentProtected = (page) =>
   page.evaluate(() => {
