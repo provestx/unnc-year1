@@ -1,5 +1,12 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-10-26：正式验证执行器中断，后续调度被财务限制拒绝
+
+- [40399040381](https://github.com/provestx/unnc-year1/actions/runs/40399040381)，实际main/checkout `85f20e21e4165352f5094aa8299ee31757776890`，attempt1 validate job121839671526：完整244个Node文件3417/3417、前41个浏览器文件通过，包含prompt双槽/焦点重查、read-timeout与refresh修正；第42个workspace前两项通过，21:29:12日志记录runner收到shutdown signal，步骤结论cancelled、整run failure，末5文件未执行。实际约40分钟，未触及90分钟job上限；没有同候选重复run，注释只有operation was canceled，具体停机原因仍未知，不能把同时出现的费用事件当已证实因果或把末尾取消记为业务断言失败。
+- 在已确认终态、无生产动作后，沿原gh认证通道仅请求一次rerun-failed-jobs，不新增dispatch。attempt2 job121860962214于21:32:12至21:32:15零步骤失败、runner为空；GitHub注释明确“recent account payments have failed or your spending limit needs to be increased”。这证明后续必要调度被财务限制拒绝，不证明第一attempt停机的具体原因。账单只读API原403不重复、不绕过，不修改预算/付款/凭据/权限，不再触发CI等待账户调度能力恢复。
+- 两attempt均未保存合格原构建或provenance artifact，publish分别121859521357/121860986843均skip，无生产租约、备份、维护或部署。最低剩余执行是同候选完整validate_build及其依赖publish，不能复用未封存残留直接发布或手填成功标记；准确费用/停止设置未通过可用权限核实，不杜撰最低金额。最后公共版本回读仍5d9cd02、维护关闭；当前main已包含PR185–189，但不称已上线或完整CI通过。
+- 独立本地最终0f43063四直接消费者40/40、严格850/900ms真实Chromium时钟探针、完整format/改动JS lint及独立复核均通过；旧具名证据继续保留，不冒称GitHub未跑尾部或新attempt通过。本记录单独保存在文档分支，不创建额外CI或改变待发布候选；恢复调度后仍沿现有同run当前attempt成功job、唯一artifact及源码/tree/lock/build摘要资格发布，不重跑生产0013。
+
 ## 2026-10-26：正式浏览器验证在页面提交前读取旧练习槽
 
 - [40390348442](https://github.com/provestx/unnc-year1/actions/runs/40390348442)，attempt1，实际main/checkout `6fa6714bbaf5c25ec33625bd1b7c33fd0147fd0c`，validate job121809411592：安装/真实Chromium156 renderer、构建及244个Node文件3417/3417通过，Node无skip/cancel。浏览器按实际命令16文件通过，第17个practice-prompt-once为8/10，后30文件未跑；两处分别读取到旧mastery槽而非drill，以及焦点重查后回忆子链接在click期间detached。诊断artifact12686214438保留真实选择/命令/结果，Node/browser源码及受测构建前后一致；publish整体skip，无生产租约、备份、维护或部署。
