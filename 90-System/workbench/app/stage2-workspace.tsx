@@ -16,6 +16,7 @@ import {
 import { LeavePromptCoordinator } from "../lib/leave-prompt.mjs";
 import { z } from "zod";
 import { Button } from "../components/ui/button";
+import { FileText, ChevronRight, Search } from "lucide-react";
 import { PracticeUploadCard } from "../components/practice-upload-card";
 import { canUseIntake } from "../lib/intake/client";
 import { IntakePanel } from "./intake/IntakePanel";
@@ -51,6 +52,40 @@ import {
 } from "../lib/stage2-contracts";
 import type { Data, RecallMode } from "../lib/workbench-types";
 import "./stage2-workspace.css";
+import "./material-directory.css";
+
+function MaterialDirectoryLabel({ item }: { item: OwnedMaterial }) {
+  const extension = item.filename.includes(".")
+    ? item.filename.split(".").pop()!.toUpperCase().slice(0, 5)
+    : "文件";
+  return (
+    <>
+      <span className="material-file-symbol" aria-hidden="true">
+        <FileText size={18} />
+        <span>{extension}</span>
+      </span>
+      <span className="material-file-description">
+        <strong>{item.displayName ?? item.filename}</strong>
+        <small>
+          {item.displayName && item.displayName !== item.filename && (
+            <span>{item.filename} · </span>
+          )}
+          已归档{" "}
+          <time dateTime={item.committedAt}>
+            {new Date(item.committedAt).toLocaleDateString("zh-CN", {
+              timeZone: "Asia/Shanghai",
+              month: "numeric",
+              day: "numeric",
+            })}
+          </time>
+        </small>
+      </span>
+      <span className="material-library-open">
+        查看资料 <ChevronRight size={16} aria-hidden="true" />
+      </span>
+    </>
+  );
+}
 
 const course = z
   .object({
@@ -205,23 +240,37 @@ function WorkspaceSession({
   // Switching courses always starts with that course, even after viewing all.
   const showAllCourses =
     libraryFilter.course === libraryCourseScope && libraryFilter.all;
-  const visibleLibrary =
+  const [materialSearch, setMaterialSearch] = useRetainedState(
+    `ui:materials:search:${libraryCourseScope}`,
+    "",
+  );
+  const materialQuery =
+    presentation === "courses" ? materialSearch.trim().toLocaleLowerCase() : "";
+  const libraryPageScope = JSON.stringify([libraryCourseScope, materialQuery]);
+  const scopedLibrary =
     presentation === "courses" && !showAllCourses
       ? materialsForCourse(library, selectedCourseId)
       : library;
+  const visibleLibrary = materialQuery
+    ? scopedLibrary.filter((item) =>
+        [item.displayName ?? "", item.filename].some((value) =>
+          value.toLocaleLowerCase().includes(materialQuery),
+        ),
+      )
+    : scopedLibrary;
   const [pagination, setPagination] = useRetainedState("ui:materials:page", {
-    scope: libraryCourseScope,
+    scope: libraryPageScope,
     all: showAllCourses,
     page: 1,
   });
   const pageCount = Math.max(1, Math.ceil(visibleLibrary.length / 10));
   const materialPage =
-    pagination.scope === libraryCourseScope && pagination.all === showAllCourses
+    pagination.scope === libraryPageScope && pagination.all === showAllCourses
       ? Math.min(pagination.page, pageCount)
       : 1;
   if (libraryLoaded && pagination.page > pageCount)
     setPagination({
-      scope: libraryCourseScope,
+      scope: libraryPageScope,
       all: showAllCourses,
       page: pageCount,
     });
@@ -235,10 +284,10 @@ function WorkspaceSession({
     null,
   );
   if (
-    pagination.scope !== libraryCourseScope ||
+    pagination.scope !== libraryPageScope ||
     pagination.all !== showAllCourses
   ) {
-    setPagination({ scope: libraryCourseScope, all: showAllCourses, page: 1 });
+    setPagination({ scope: libraryPageScope, all: showAllCourses, page: 1 });
     if (actionMaterial) setActionMaterial(null);
   }
   const [legacyOpen, setLegacyOpen] = useState(false);
@@ -812,12 +861,26 @@ function WorkspaceSession({
     requestedMaterial.current = request;
     void Promise.resolve().then(() => {
       if (presentation === "courses") {
-        setLibraryFilter({ course: libraryCourseScope, all: true });
-        setPagination({
-          scope: libraryCourseScope,
-          all: true,
-          page: Math.floor(library.indexOf(item) / 10) + 1,
-        });
+        const visibleIndex = visibleLibrary.findIndex(
+          (visible) => visible.materialVersionId === item.materialVersionId,
+        );
+        // A row already in this directory keeps its source filters and page.
+        // Only an external target hidden by those filters needs a broader scope.
+        if (visibleIndex >= 0) {
+          setPagination({
+            scope: libraryPageScope,
+            all: showAllCourses,
+            page: Math.floor(visibleIndex / 10) + 1,
+          });
+        } else {
+          setLibraryFilter({ course: libraryCourseScope, all: true });
+          setMaterialSearch("");
+          setPagination({
+            scope: JSON.stringify([libraryCourseScope, ""]),
+            all: true,
+            page: Math.floor(library.indexOf(item) / 10) + 1,
+          });
+        }
         setActionMaterial(item);
       } else selectMaterial(item);
     });
@@ -998,14 +1061,17 @@ function WorkspaceSession({
           <section
             id="owned-material-library"
             aria-label="本人已上传课件"
+            aria-busy={libraryBusy}
             hidden={presentation === "practice"}
           >
             <div className="material-library-heading">
               <div>
-                <h3>课程资料</h3>
+                <h3>资料目录</h3>
                 <p>
                   {libraryLoaded
-                    ? `${visibleLibrary.length} 份已归档资料`
+                    ? materialQuery
+                      ? `找到 ${visibleLibrary.length} / ${scopedLibrary.length} 份资料`
+                      : `${visibleLibrary.length} 份已归档资料`
                     : libraryError
                       ? "资料数量尚未确认"
                       : "正在读取课程资料…"}
@@ -1023,33 +1089,59 @@ function WorkspaceSession({
                 )}
             </div>
             {presentation === "courses" && (
-              <label className="material-library-scope">
-                资料课程范围
-                <select
-                  disabled={batchLocked || trashLocked}
-                  value={showAllCourses ? "all" : "current"}
-                  onChange={(event) =>
-                    setLibraryFilter({
-                      course: libraryCourseScope,
-                      all: event.target.value === "all",
-                    })
-                  }
-                >
-                  <option value="current">当前课程</option>
-                  <option value="all">全部课程</option>
-                </select>
-              </label>
+              <div className="material-directory-toolbar">
+                <label className="material-directory-search">
+                  <Search size={17} aria-hidden="true" />
+                  <input
+                    type="search"
+                    aria-label="搜索本人资料"
+                    placeholder="查找文件名或资料名称"
+                    maxLength={100}
+                    value={materialSearch}
+                    disabled={!libraryLoaded || batchLocked || trashLocked}
+                    onChange={(event) => setMaterialSearch(event.target.value)}
+                  />
+                </label>
+                {materialSearch && (
+                  <Button
+                    variant="ghost"
+                    type="button"
+                    disabled={batchLocked || trashLocked}
+                    onClick={() => setMaterialSearch("")}
+                  >
+                    清除搜索
+                  </Button>
+                )}
+                <label className="material-library-scope">
+                  资料课程范围
+                  <select
+                    disabled={batchLocked || trashLocked}
+                    value={showAllCourses ? "all" : "current"}
+                    onChange={(event) =>
+                      setLibraryFilter({
+                        course: libraryCourseScope,
+                        all: event.target.value === "all",
+                      })
+                    }
+                  >
+                    <option value="current">当前课程</option>
+                    <option value="all">全部课程</option>
+                  </select>
+                </label>
+              </div>
             )}
             {!libraryLoaded && !libraryError && (
               <p role="status">正在读取本人课件…</p>
             )}
             {libraryLoaded && !libraryError && visibleLibrary.length === 0 && (
               <p>
-                {presentation === "courses" && !showAllCourses
-                  ? selectedCourseId
-                    ? "当前课程暂无已上传课件。"
-                    : "请选择课程以查看对应资料，或切换至全部课程。"
-                  : "暂无已上传课件。"}
+                {materialQuery
+                  ? "没有匹配的资料，请更换关键词或清除搜索。"
+                  : presentation === "courses" && !showAllCourses
+                    ? selectedCourseId
+                      ? "当前课程暂无已上传课件。"
+                      : "请选择课程以查看对应资料，或切换至全部课程。"
+                    : "暂无已上传课件。"}
               </p>
             )}
             {presentation === "courses" &&
@@ -1078,6 +1170,7 @@ function WorkspaceSession({
                   libraryCourseScope,
                   showAllCourses,
                   materialPage,
+                  materialQuery,
                 ])}
                 disabled={!libraryLoaded || !!libraryError || trashLocked}
                 retryDisabled={trashLocked}
@@ -1123,8 +1216,7 @@ function WorkspaceSession({
                           : setActionMaterial(item)
                       }
                     >
-                      <span>{item.displayName ?? item.filename}</span>
-                      <span className="material-library-open">资料操作 →</span>
+                      <MaterialDirectoryLabel item={item} />
                     </button>
                   );
                 }}
@@ -1148,8 +1240,7 @@ function WorkspaceSession({
                           : selectMaterial(item)
                       }
                     >
-                      <span>{item.displayName ?? item.filename}</span>
-                      <span className="material-library-open">资料操作 →</span>
+                      <MaterialDirectoryLabel item={item} />
                     </button>
                   </li>
                 ))}
@@ -1166,7 +1257,7 @@ function WorkspaceSession({
                   disabled={batchLocked || trashLocked || materialPage <= 1}
                   onClick={() =>
                     setPagination({
-                      scope: libraryCourseScope,
+                      scope: libraryPageScope,
                       all: showAllCourses,
                       page: materialPage - 1,
                     })
@@ -1211,7 +1302,7 @@ function WorkspaceSession({
                             }
                             onClick={() =>
                               setPagination({
-                                scope: libraryCourseScope,
+                                scope: libraryPageScope,
                                 all: showAllCourses,
                                 page,
                               })
@@ -1230,7 +1321,7 @@ function WorkspaceSession({
                   }
                   onClick={() =>
                     setPagination({
-                      scope: libraryCourseScope,
+                      scope: libraryPageScope,
                       all: showAllCourses,
                       page: materialPage + 1,
                     })

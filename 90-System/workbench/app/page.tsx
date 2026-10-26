@@ -7,6 +7,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type CSSProperties,
 } from "react";
 import { flushSync } from "react-dom";
 import {
@@ -28,7 +29,6 @@ import {
   RefreshCw,
   Link2,
   ExternalLink,
-  GraduationCap,
   CircleCheck,
   Layers,
   Target,
@@ -101,6 +101,7 @@ import type { CourseIdentity } from "@/lib/stage2-contracts";
 import "./course-workspace.css";
 import "./practice-workspace.css";
 import "./today-workspace.css";
+import "./paper-workbench.css";
 const nav = [
   { id: "today", label: "今天", icon: CalendarDays },
   { id: "tasks", label: "任务中心", icon: CalendarDays },
@@ -1622,6 +1623,7 @@ export default function Workbench() {
         </WorkbenchLoadingScreen>
       )}
       <SidebarProvider
+        className="paper-workbench"
         data-session-owner={account?.id}
         aria-hidden={initialLoading || undefined}
         inert={
@@ -1631,13 +1633,18 @@ export default function Workbench() {
           sessionUnconfirmed ||
           undefined
         }
-        style={{ visibility: initialLoading ? "hidden" : undefined }}
+        style={
+          {
+            "--sidebar-width": "216px",
+            visibility: initialLoading ? "hidden" : undefined,
+          } as CSSProperties
+        }
       >
         <Sidebar className="study-sidebar">
-          <SidebarHeader>
+          <SidebarHeader className="paper-sidebar-header">
             <div className="brand">
               <div className="brand-mark">
-                <GraduationCap size={23} />
+                <BookOpen size={21} aria-hidden="true" />
               </div>
               <div>
                 <strong>学习工作台</strong>

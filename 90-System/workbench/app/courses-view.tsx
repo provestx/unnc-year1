@@ -35,6 +35,7 @@ import {
 import { AccountTasksView } from "./account/tasks-view";
 import { ListPagination } from "./list-pagination";
 import { PdfReader } from "./pdf-reader";
+import "./material-directory.css";
 import { CourseCreator } from "./intake/CourseCreator";
 import { canUseIntake } from "../lib/intake/client";
 import { canUsePrivateLearning } from "../lib/learning/client";
@@ -388,7 +389,7 @@ export function CoursesView({
         </details>
       )}
       <div className="course-layout">
-        <div className="course-grid">
+        <div className="course-grid" role="group" aria-label="选择课程">
           {data.courses.map((c) => (
             <button
               key={c.id}
@@ -406,6 +407,7 @@ export function CoursesView({
                   tdetail: "",
                 })
               }
+              aria-pressed={selected?.id === c.id}
               className={
                 "course-card" + (selected?.id === c.id ? " selected" : "")
               }

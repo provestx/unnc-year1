@@ -1,5 +1,5 @@
 "use client";
-import { CalendarDays, BookOpen, Brain } from "lucide-react";
+import { CalendarDays, BookOpen, CircleCheck, ListTodo } from "lucide-react";
 import {
   SidebarMenuItem,
   SidebarMenuButton,
@@ -12,9 +12,9 @@ import { locationHref, locationDefaults } from "../lib/workbench-state.mjs";
 import type { RecallMode } from "../lib/workbench-types";
 const nav = [
   { id: "today", label: "今天", icon: CalendarDays },
-  { id: "tasks", label: "任务中心", icon: CalendarDays },
+  { id: "tasks", label: "任务中心", icon: ListTodo },
   { id: "courses", label: "课程与资料", icon: BookOpen },
-  { id: "practice", label: "回忆练习", icon: Brain },
+  { id: "practice", label: "回忆练习", icon: CircleCheck },
 ];
 export function WorkbenchNavigation({
   view,
@@ -39,9 +39,6 @@ export function WorkbenchNavigation({
         .filter((n) => !["history", "sync"].includes(n.id))
         .map((n) => (
           <SidebarMenuItem key={n.id}>
-            {n.id === "today" && (
-              <span className="nav-section-label">日常学习</span>
-            )}
             {accountPreview && n.id === "practice" && !learningOpen ? (
               <SidebarMenuButton
                 disabled
@@ -49,7 +46,7 @@ export function WorkbenchNavigation({
                 className="nav-item account-nav-disabled"
                 title="正在确认练习权限"
               >
-                <n.icon />
+                <n.icon aria-hidden="true" />
                 <span>{n.label}</span>
                 <small>权限待确认</small>
               </SidebarMenuButton>
@@ -88,7 +85,7 @@ export function WorkbenchNavigation({
                       : undefined
                   }
                 >
-                  <n.icon />
+                  <n.icon aria-hidden="true" />
                   <span>
                     {accountPreview && n.id === "sync" ? "我的状态" : n.label}
                   </span>
