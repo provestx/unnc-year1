@@ -506,7 +506,8 @@ async function subject(
             "materials:loaded",
             "queue:pending",
             "queue:review",
-          ].includes(entry.key),
+          ].includes(entry.key) ||
+            (olderMaterialList && entry.key === "ui:materials:page"),
           "Unexpected device read model: " +
             JSON.stringify({
               key: entry.key,
@@ -534,7 +535,17 @@ async function subject(
           assert.deepEqual(entry.value, [COURSE]);
         else if (entry.key === "materials:loaded")
           assert.equal(typeof entry.value, "boolean");
-        else if (["queue:pending", "queue:review"].includes(entry.key)) {
+        else if (entry.key === "ui:materials:page") {
+          assert.equal(olderMaterialList, true);
+          assert.deepEqual(Object.keys(entry.value).sort(), [
+            "all",
+            "page",
+            "scope",
+          ]);
+          assert.equal(entry.value.scope, JSON.stringify([COURSE_ID, ""]));
+          assert.equal(entry.value.all, false);
+          assert.equal(entry.value.page, 1);
+        } else if (["queue:pending", "queue:review"].includes(entry.key)) {
           assert.deepEqual(Object.keys(entry.value).sort(), [
             "contractVersion",
             "items",
