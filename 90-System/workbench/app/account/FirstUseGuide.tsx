@@ -1,5 +1,5 @@
 "use client";
-import { useId, useState, type MouseEvent } from "react";
+import { useId, useRef, useState, type MouseEvent } from "react";
 import "./first-use-guide.css";
 
 export function FirstUseGuide({
@@ -16,13 +16,18 @@ export function FirstUseGuide({
   const id = useId();
   // Only a display preference is stored; never answers, credentials or progress.
   const preference = `unnc:first-use-guide:v1:${accountId}`;
-  const [open, setOpen] = useState(() => {
+  const [dismissed] = useState(() => {
     try {
-      return autoOpen && localStorage.getItem(preference) !== "dismissed";
+      return localStorage.getItem(preference) === "dismissed";
     } catch {
-      return autoOpen;
+      return false;
     }
   });
+  // The guide can mount during a read. Follow the eventual empty state until
+  // its first toggle, then retain its UI state without remounting focused links.
+  const [opened, setOpened] = useState<boolean | null>(null);
+  const open = opened ?? (autoOpen && !dismissed);
+  const manualToggle = useRef(false);
   const follow = (event: MouseEvent<HTMLAnchorElement>, action: () => void) => {
     if (
       event.button ||
@@ -41,17 +46,23 @@ export function FirstUseGuide({
       open={open}
       onToggle={(event) => {
         const expanded = event.currentTarget.open;
-        setOpen(expanded);
-        if (!expanded) {
+        setOpened(expanded);
+        if (!expanded && manualToggle.current) {
           try {
             localStorage.setItem(preference, "dismissed");
           } catch {
             /* The guide remains usable without device storage. */
           }
         }
+        manualToggle.current = false;
       }}
     >
-      <summary id={`${id}-title`}>
+      <summary
+        id={`${id}-title`}
+        onClick={() => {
+          manualToggle.current = true;
+        }}
+      >
         首次使用指南<span>{open ? "收起" : "随时查看"}</span>
       </summary>
       <div aria-labelledby={`${id}-title`}>
