@@ -328,6 +328,7 @@ async function subject(
     principal: null,
     readStatus,
     reads: [],
+    originals: [],
     readHold: null,
   };
   await page.route(
@@ -352,11 +353,15 @@ async function subject(
       });
     }),
   );
-  await page.route(
+  await context.route(
     "**/api/local/v2/**",
     trackedRoute(context, async (route) => {
       const request = route.request(),
         url = new URL(request.url());
+      if (![worker.url, bridge.origin].includes(url.origin)) {
+        external.push(request.url());
+        return route.abort();
+      }
       if (!["GET", "HEAD", "OPTIONS"].includes(request.method()))
         control.mutations.push({
           path: url.pathname,
@@ -380,6 +385,16 @@ async function subject(
           cookie: "workbench-local=" + token,
         },
       });
+      if (url.pathname === "/api/local/v2/materials/original") {
+        const bytes = await response.body();
+        control.originals.push({
+          originalId: url.searchParams.get("originalId"),
+          status: response.status(),
+          cacheControl: response.headers()["cache-control"],
+          sha256: hash(bytes),
+        });
+        return deliver(route, { response, body: bytes });
+      }
       if (
         url.pathname === "/api/local/v2/materials/mine" &&
         olderMaterialList
@@ -599,9 +614,9 @@ async function editableDraft(page) {
     .getByRole("button", { name: /^(查看|刷新)待核对资料$/, exact: true })
     .click();
   await openReview(page);
-  const textarea = page
-    .getByRole("dialog", { name: "核对待归档资料", exact: true })
-    .locator(".intake-task textarea");
+  const textarea = page.locator(
+    ".processing-review-dialog .intake-panel .intake-task textarea",
+  );
   await textarea.waitFor({ timeout: 40000 });
   return textarea;
 }
@@ -827,6 +842,17 @@ test(
     });
     await retry.focus();
     const opened = page.waitForEvent("popup");
+    const readback = page.context().waitForEvent("response", {
+      predicate: (response) => {
+        const url = new URL(response.url());
+        return (
+          url.origin === worker.url &&
+          url.pathname === "/api/local/v2/materials/original" &&
+          url.searchParams.get("originalId") === uploaded.receipt.originalId
+        );
+      },
+    });
+    void readback.catch(() => {});
     await page.keyboard.press("Enter");
     await held.arrived;
     assert.equal(count(control, previewPath), requests + 1);
@@ -835,13 +861,17 @@ test(
     const original = await opened;
     held.release();
     await card.getByRole("alert").waitFor({ state: "detached" });
-    await original.waitForURL(
-      (url) => url.pathname === "/api/local/v2/materials/original",
-    );
-    assert.equal(
-      new URL(original.url()).searchParams.get("originalId"),
-      uploaded.receipt.originalId,
-    );
+    const downloaded = await readback;
+    assert.equal(original.context(), page.context());
+    assert.equal(downloaded.status(), 200);
+    assert.equal(downloaded.headers()["cache-control"], "private, no-store");
+    assert.ok(control.originals.length >= 1);
+    for (const value of control.originals) {
+      assert.equal(value.originalId, uploaded.receipt.originalId);
+      assert.equal(value.status, 200);
+      assert.equal(value.cacheControl, "private, no-store");
+      assert.equal(value.sha256, hash(Buffer.from(textPdf())));
+    }
     assert.equal(control.mutations.length, mutations);
     const after = await readState(page, control);
     await capture(page, "original-keyboard-recovered-file");

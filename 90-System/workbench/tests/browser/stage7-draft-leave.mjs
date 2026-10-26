@@ -536,9 +536,9 @@ async function editableDraft(page) {
     .getByRole("button", { name: /^(查看|刷新)待核对资料$/, exact: true })
     .click();
   await openReview(page);
-  const textarea = page
-    .getByRole("dialog", { name: "核对待归档资料", exact: true })
-    .locator(".intake-panel .intake-task textarea");
+  const textarea = page.locator(
+    ".processing-review-dialog .intake-panel .intake-task textarea",
+  );
   await textarea.waitFor({ timeout: 40000 });
   return textarea;
 }
@@ -594,6 +594,7 @@ test(
   async (t) => {
     const { page, control } = await subject(t),
       textarea = await editableDraft(page);
+    await textarea.fill("SYNTHETIC_TASK_SELECTION_RETAINED");
     const retained = await textarea.inputValue(),
       originalUrl = page.url(),
       dialogs = [],

@@ -150,6 +150,7 @@ async function open(t, { failTrash = false } = {}) {
     errors,
     requests,
     responses,
+    expectedCourses: [COURSE],
     sameAccount,
     ...(await sameAccount("primary")),
   };
@@ -519,6 +520,20 @@ async function reconcileRead(view, materialVersionId) {
   // streaming reader consumes it; no replacement response data is fabricated.
   await view.context.route(pattern, capture);
   const before = view.requests.length;
+  const questionPath =
+    "/api/local/v2/materials/initial-questions?materialVersionId=" +
+    materialVersionId;
+  const isQuestions = (request) =>
+    new URL(request.url()).pathname + new URL(request.url()).search ===
+      questionPath && request.method() === "GET";
+  const questionResponseReady = view.page
+    .waitForResponse((response) => isQuestions(response.request()))
+    .then((response) => ({ response }));
+  const questionFailureReady = view.page
+    .waitForEvent("requestfailed", { predicate: isQuestions })
+    .then((request) => ({ request }));
+  void questionResponseReady.catch(() => {});
+  void questionFailureReady.catch(() => {});
   const mineResponseReady = view.page.waitForResponse(
     (response) =>
       new URL(response.url()).pathname === "/api/local/v2/materials/mine" &&
@@ -563,8 +578,6 @@ async function reconcileRead(view, materialVersionId) {
   const minePath = "/api/local/v2/materials/mine";
   const previewPath =
     "/api/local/v2/materials/preview?materialVersionId=" + materialVersionId;
-  const namePath =
-    "/api/local/v2/materials/name?materialVersionId=" + materialVersionId;
   console.log(
     "STAGE6_RECONCILE_GETS " +
       JSON.stringify({
@@ -588,17 +601,87 @@ async function reconcileRead(view, materialVersionId) {
         lifecyclePath(materialVersionId),
         minePath,
         previewPath,
-        namePath,
+        questionPath,
       ].includes(request.path),
-      "only exact owned lifecycle/library/preview/name GETs are permitted: " +
+      "only exact owned lifecycle/library/preview/question-availability GETs are permitted: " +
         request.path,
     );
   }
   assert.equal(reads.filter((request) => request.path === minePath).length, 1);
-  assert.ok(
-    reads.filter((request) => request.path === namePath).length <= 1,
-    "a newly reconciled trash row reads its own display name at most once",
+  const questionReads = reads.filter(
+    (request) => request.path === questionPath,
   );
+  assert.ok(
+    questionReads.length <= 1,
+    "only one current owned question-availability GET is permitted",
+  );
+  const confirmAbortedQuestionDenied = async (observedCancellation) => {
+    // Separate same-owner backend evidence after a cancelled UI read, not a
+    // browser retry and not part of the original UI request counter.
+    const deniedResponse = await view.preview.fixture.call(
+      ALICE,
+      "/materials/initial-questions?materialVersionId=" + materialVersionId,
+    );
+    assert.equal(deniedResponse.status, 403);
+    const denied = await deniedResponse.json();
+    assert.equal(denied.contractVersion, "unnc-stage2-v1");
+    assert.deepEqual(Object.keys(denied).sort(), ["contractVersion", "error"]);
+    assert.equal(denied.error.code, "UPLOAD_REQUIRED");
+    console.log(
+      "STAGE6_QUESTION_AVAILABILITY " +
+        JSON.stringify({
+          materialVersionId,
+          observedCancellation,
+          independentBackendStatus: 403,
+          independentBackendCode: denied.error.code,
+          browserRetry: false,
+        }),
+    );
+  };
+  if (questionReads.length) {
+    const observation = await Promise.race([
+      questionResponseReady,
+      questionFailureReady,
+    ]);
+    if (observation.request) {
+      assert.equal(
+        observation.request.failure()?.errorText,
+        "net::ERR_ABORTED",
+      );
+      await confirmAbortedQuestionDenied("aborted_without_response_or_body");
+    } else {
+      const response = observation.response;
+      assert.equal(
+        response.status(),
+        403,
+        "withdrawn material cannot expose its question body",
+      );
+      const completion = await response.finished();
+      if (completion) {
+        assert.equal(
+          response.request().failure()?.errorText,
+          "net::ERR_ABORTED",
+        );
+        await confirmAbortedQuestionDenied("403_response_with_aborted_body");
+      } else {
+        const denied = await response.json();
+        assert.equal(denied.contractVersion, "unnc-stage2-v1");
+        assert.deepEqual(Object.keys(denied).sort(), [
+          "contractVersion",
+          "error",
+        ]);
+        assert.equal(denied.error.code, "UPLOAD_REQUIRED");
+        console.log(
+          "STAGE6_QUESTION_AVAILABILITY " +
+            JSON.stringify({
+              materialVersionId,
+              status: 403,
+              code: denied.error.code,
+            }),
+        );
+      }
+    }
+  }
   assert.ok(
     reads.filter((request) => request.path === previewPath).length <= 1,
   );
@@ -653,7 +736,12 @@ async function invariant(view) {
       /"(?:answer|operationId|csrfToken|password|accessToken|refreshToken|authorization|cookie)"\s*:/i,
     );
     if (entry.key === "courses:catalog")
-      assert.deepEqual(entry.value, [COURSE]);
+      assert.deepEqual(
+        [...entry.value].sort((a, b) => a.courseId.localeCompare(b.courseId)),
+        [...view.expectedCourses].sort((a, b) =>
+          a.courseId.localeCompare(b.courseId),
+        ),
+      );
     else
       for (const item of entry.value) {
         assert.deepEqual(Object.keys(item).sort(), [
@@ -742,16 +830,18 @@ test(
     const f = view.preview.fixture;
     // A second synthetic course keeps the exact fixture PDF and clean proof valid.
     const otherCourseId = crypto.randomUUID();
+    const otherCourse = {
+      ...COURSE,
+      courseId: otherCourseId,
+      name: "Synthetic other course",
+      code: "SYN2",
+    };
     await f.run(
       "INSERT INTO course_catalog VALUES(?,?)",
       otherCourseId,
-      JSON.stringify({
-        ...COURSE,
-        courseId: otherCourseId,
-        name: "Synthetic other course",
-        code: "SYN2",
-      }),
+      JSON.stringify(otherCourse),
     );
+    view.expectedCourses.push(otherCourse);
     const staged = await completeSyntheticDraft(
       f,
       ALICE,
@@ -797,9 +887,17 @@ test(
       true,
       "the current batch guard pauses all restores until the owned conflict is read back",
     );
-    const unrelatedBefore = (
-      await api(second.page, lifecyclePath(unrelated.materialVersionId))
-    ).value.lifecycle;
+    const unrelatedBeforeResponse = await api(
+      second.page,
+      lifecyclePath(unrelated.materialVersionId),
+    );
+    assert.equal(unrelatedBeforeResponse.status, 200);
+    const unrelatedBefore = unrelatedBeforeResponse.value.lifecycle;
+    assert.equal(
+      unrelatedBefore.materialVersionId,
+      unrelated.materialVersionId,
+    );
+    assert.equal(unrelatedBefore.state, "withdrawn");
     const beforeRows = await panel(view.page).locator("li").allTextContents();
     const latest = await reconcileRead(view, material.materialVersionId);
     assert.equal(latest.revision, epoch.material.revision);
@@ -810,9 +908,13 @@ test(
       beforeRows[1],
     );
     assert.equal(await restore(view.page).nth(1).isEnabled(), true);
+    const unrelatedAfterResponse = await api(
+      second.page,
+      lifecyclePath(unrelated.materialVersionId),
+    );
+    assert.equal(unrelatedAfterResponse.status, 200);
     assert.deepEqual(
-      (await api(second.page, lifecyclePath(unrelated.materialVersionId))).value
-        .lifecycle,
+      unrelatedAfterResponse.value.lifecycle,
       unrelatedBefore,
       "reconciling the rejected material must not mutate the unrelated trash row",
     );

@@ -1006,6 +1006,7 @@ test(
     const textarea = page
       .locator(".intake-panel .intake-task")
       .getByRole("textbox", { name: /^说明/ });
+    await textarea.waitFor({ timeout: 40000 });
     assert.equal(await textarea.count(), 1);
     await textarea.fill("SYNTHETIC_UNSAVED_SCOPE_TEXTAREA_ONLY");
     await textarea.focus();
