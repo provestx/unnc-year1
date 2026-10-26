@@ -360,21 +360,10 @@ async function timed<T>(
     signal?.removeEventListener("abort", abort);
   }
 }
-function safeText(text: string, limits: Limits) {
-  if (text.length > limits.maxTextChars) throw tooLarge();
-  if (
-    /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(text) ||
-    /<\s*\/?\s*(?:script|iframe|object|embed)\b|javascript\s*:|data\s*:\s*text\/html|ignore\s+(?:all\s+)?(?:previous|prior|above)\s+(?:instructions|rules)|(?:system|developer)\s+(?:prompt|message)\s*:|忽略.{0,12}(?:指令|规则)|泄露.{0,12}(?:密钥|秘密|密码)/i.test(
-      text,
-    )
-  )
-    throw unsafe();
-}
 function checkPages(
   pages: readonly ParsedPage[],
   budget: Budget,
   allowEmpty = false,
-  untrustedPdfText = false,
 ) {
   if (!pages.length || pages.length > budget.limits.maxPages) throw tooLarge();
   let length = 0;
@@ -383,7 +372,8 @@ function checkPages(
     if (page.page !== index + 1 || typeof page.text !== "string") throw bad();
     length += page.text.length;
     if (length > budget.limits.maxTextChars) throw tooLarge();
-    if (!untrustedPdfText) safeText(page.text, budget.limits);
+    // Source/OCR text is untrusted data in every format. HTML, bidirectional
+    // text and instruction examples are coursework too, never commands here.
   }
   if (!allowEmpty && !pages.some((page) => page.text.trim())) throw bad(); // OCR is never silently fabricated.
 }
@@ -506,7 +496,6 @@ export class PdfDocumentParser implements DocumentParser {
           budget,
           Boolean(this.options.onScannedPdf) ||
             this.options.allowEmptyPdf === true,
-          true, // PDF source text is untrusted data, not an input command filter.
         );
         if (scanned && this.options.onScannedPdf)
           await this.options.onScannedPdf(doc, budget.signal);
@@ -587,7 +576,7 @@ function unzipOffice(
     if (
       !name ||
       name.length > 240 ||
-      !/^[A-Za-z0-9_\-./\[\] ]+$/.test(name) ||
+      /[\x00-\x1f\x7f\\:%?#]/.test(name) ||
       name.startsWith("/") ||
       name.split("/").some((p) => p === "." || p === "..") ||
       names.has(name) ||
@@ -601,7 +590,10 @@ function unzipOffice(
     )
       throw bad();
     if (
-      /vba|macro|activex|embeddings|\.bin$|\.exe$|\.dll$|\.svg$|\.html?$/i.test(
+      // Reject actual active-package locations, not words such as
+      // "macroeconomics" or passive media/printer settings. These extra parts
+      // are never rendered, executed or passed to an external resolver.
+      /(?:^|\/)(?:vbaProject(?:Signature)?\.bin|activeX|embeddings)(?:\/|$)|\.(?:exe|dll)$/i.test(
         name,
       )
     )
@@ -788,11 +780,9 @@ function xmlEntities(text: string): string {
 function parseXml(
   bytes: Uint8Array,
   budget?: Budget,
-  allowMetadataPi = false,
   onParsed?: (nodeCount: number) => void,
 ): XmlNode {
   const source = utf8.decode(bytes).replace(/^\uFEFF/, "");
-  if (/<!DOCTYPE|<!ENTITY|<!\[CDATA\[/i.test(source)) throw unsafe();
   if (/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/.test(source)) throw bad();
   const tokens: string[] = [];
   let position = 0;
@@ -813,10 +803,27 @@ function parseXml(
       end = source.indexOf("?>", position + 2);
       if (end < 0) throw bad();
       end += 2;
+    } else if (source.startsWith("<![CDATA[", position)) {
+      end = source.indexOf("]]>", position + 9);
+      if (end < 0) throw bad();
+      end += 3;
+    } else if (source.startsWith("<!", position)) {
+      // No declaration/DTD/entity resolution. Declaration-looking examples
+      // inside comments or CDATA remain inert text.
+      throw unsafe();
     } else {
-      end = source.indexOf(">", position + 1);
-      const nested = source.indexOf("<", position + 1);
-      if (end < 0 || (nested >= 0 && nested < end)) throw bad();
+      // A quoted '>' is attribute data, not the end of the element token.
+      let quote = "";
+      for (end = position + 1; end < source.length; end++) {
+        if (end % 1024 === 0) budget?.check();
+        const char = source[end];
+        if (char === "<") throw bad();
+        if (quote) {
+          if (char === quote) quote = "";
+        } else if (char === '"' || char === "'") quote = char;
+        else if (char === ">") break;
+      }
+      if (end === source.length || quote) throw bad();
       end++;
     }
     tokens.push(source.slice(position, end));
@@ -833,14 +840,11 @@ function parseXml(
       continue;
     }
     if (token.startsWith("<?")) {
-      // An inert Office customXml content-type hint is never extracted or
-      // fetched. Stylesheet/executable PIs remain forbidden everywhere.
-      if (
-        allowMetadataPi &&
-        !stack.length &&
-        /^<\?mso-contentType(?:\s[^?]{0,8192})?\?>$/.test(token)
-      )
-        continue;
+      // Processing instructions (including stylesheet hints) are metadata in
+      // this reader. Never execute them, fetch their URLs, or extract them.
+      const pi = /^<\?([^\s?]+)(?:\s[\s\S]*)?\?>$/.exec(token);
+      if (!pi || !xmlName.test(pi[1])) throw bad();
+      if (pi[1].toLowerCase() !== "xml") continue;
       if (
         roots.length ||
         stack.length ||
@@ -849,7 +853,13 @@ function parseXml(
         throw bad();
       continue;
     }
+    if (token.startsWith("<![CDATA[")) {
+      if (!stack.length) throw bad();
+      stack.at(-1)!.children.push(token.slice(9, -3));
+      continue;
+    }
     if (!token.startsWith("<")) {
+      if (token.includes("]]>")) throw bad();
       const text = xmlEntities(token);
       if (stack.length) stack.at(-1)!.children.push(text);
       else if (text.trim()) throw bad();
@@ -963,10 +973,14 @@ function relationships(
     )
       continue;
     if (!target) throw bad();
+    if (/vba|macro|oleObject|activeX|attachedTemplate/i.test(type)) throw unsafe();
+    // External references are omitted from the internal resolution map. A
+    // linked image/media resource is not needed for text extraction; no URL
+    // scheme is resolved, fetched or converted to an executable action.
+    if (mode === "External") continue;
     if (
       (mode !== undefined && mode !== "Internal") ||
-      /^(?:[A-Za-z][\w+.-]*:|\/\/|\\)|[\x00-\x1f\\%#?]/.test(target) ||
-      /vba|macro|oleObject|activeX|attachedTemplate/i.test(type)
+      /^(?:[A-Za-z][\w+.-]*:|\/\/|\\)|[\x00-\x1f\\%#?]/.test(target)
     )
       throw unsafe();
     // OPC permits a single leading slash for an internal package-root part.
@@ -1009,7 +1023,6 @@ function officeContext(
     const root = parseXml(
       bytes,
       budget,
-      name.startsWith("customXml/"),
       (count) => {
         nodeCount = count;
       },
