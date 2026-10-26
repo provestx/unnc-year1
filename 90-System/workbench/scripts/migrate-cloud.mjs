@@ -312,8 +312,12 @@ export async function compareRestoredSqlSnapshots({ target, files } = {}) {
       sql.exec(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
       if (sql.prepare("PRAGMA foreign_key_check").all().length)
         throw new Error("Restored SQL foreign keys differ");
-      const prepare = (query) => ({
-        all: async () => ({ success: true, results: sql.prepare(query).all() }),
+      const prepare = (query, params = []) => ({
+        bind: (...values) => prepare(query, values),
+        all: async () => ({
+          success: true,
+          results: sql.prepare(query).all(...params),
+        }),
       });
       const db = {
         prepare,

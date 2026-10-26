@@ -52,7 +52,7 @@ async function setup(t, runtime) {
         confirmed.materialVersionId,
     ),
   );
-  assert.equal(set.provenance, "existing_verified");
+  assert.equal(set.provenance, "private_original");
   const source = {
     materialVersionId: confirmed.materialVersionId,
     setId: set.setId,

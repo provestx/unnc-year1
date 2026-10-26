@@ -82,6 +82,12 @@ async function settle(page) {
   await page.waitForTimeout(100);
 }
 async function nav(page, name) {
+  if (name === "课程与资料") {
+    // The parent link itself selects courses. Its child can disappear during
+    // a retained-view transition, and mobile navigation closes the drawer.
+    await page.getByRole("link", { name, exact: true }).first().click();
+    return;
+  }
   await navigateWorkbench(page, name);
 }
 async function noOverflow(page) {
@@ -1059,11 +1065,25 @@ try {
       });
       // Hold the existing autosave debounce with the browser clock; do not
       // replace the authenticated Worker response or shorten a product timer.
-      await p.clock.install();
-      await p.clock.pauseAt(new Date());
+      const clockStart = new Date();
+      await p.clock.install({ time: clockStart });
+      await p.clock.pauseAt(new Date(clockStart.getTime() + 1000));
       const draft =
         "Native mobile draft: choosing one use forgoes the next best alternative.";
       await answer.fill(draft);
+      // Advance rendering within the existing 800ms autosave debounce, then
+      // confirm the passive draft effect reached the parent leave guard.
+      // The real reload below must still produce its own trusted dialog.
+      await p.clock.runFor(100);
+      assert.equal(
+        await p.evaluate(() => {
+          const event = new Event("beforeunload", { cancelable: true });
+          window.dispatchEvent(event);
+          return event.defaultPrevented;
+        }),
+        true,
+        "The unsaved draft must register refresh protection before reload",
+      );
       let cancelled = false;
       p.once("dialog", (dialog) => {
         cancelled = true;
@@ -1156,6 +1176,9 @@ try {
   await check("375px本人课程搜索/阅读与URL可恢复，页面无横向溢出", async () => {
     await p.getByRole("button", { name: "切换导航" }).click();
     await nav(p, "课程与资料");
+    // Returning with a retained practice material opens its actions card.
+    // Close that real modal before choosing a different course/legacy file.
+    await p.getByRole("button", { name: "关闭资料操作", exact: true }).click();
     await p
       .locator(".course-card")
       .filter({ hasText: nativeWorker.users.native_alice.marker })
