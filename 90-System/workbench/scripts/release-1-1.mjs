@@ -200,8 +200,8 @@ export async function publishRelease({
   try {
     await assertLease();
     active = await readActive();
-    if (resumeCandidate) {
-      phase = "verify-saved-candidate";
+    if (previousVersionId || resumeCandidate) {
+      phase = "verify-saved-traffic";
       if (
         !previousVersionId ||
         ![previousVersionId, resumeCandidate].includes(active.id)
@@ -209,6 +209,9 @@ export async function publishRelease({
         throw new Error(
           "Active version changed outside the saved continuation",
         );
+    }
+    if (resumeCandidate) {
+      phase = "verify-saved-candidate";
       const savedCandidate = await readCandidate(resumeCandidate);
       if (
         savedCandidate.annotations?.["workers/message"] !==
@@ -217,7 +220,8 @@ export async function publishRelease({
       )
         throw new Error("Saved candidate configuration or source changed");
       candidate = resumeCandidate;
-    } else await checkpoint({ previousVersionId: active.id });
+    } else if (!previousVersionId)
+      await checkpoint({ previousVersionId: active.id });
     if (preserveMaintenance) {
       phase = "confirm-maintenance";
       originalMaintenance = await readMaintenance();

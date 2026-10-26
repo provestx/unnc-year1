@@ -362,31 +362,35 @@ test("the exact uploaded ID is checkpointed before a failed candidate read, with
   });
 });
 test("an unexpected active version is never overwritten by a saved continuation", async (t) => {
-  const directory = fs.mkdtempSync(
-    path.join(os.tmpdir(), "candidate-conflict-"),
-  );
-  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
-  await assert.rejects(
-    publishRelease({
-      sha,
-      mainSha,
-      tree,
-      backupDirectory: directory,
-      readOnly: true,
-      resumeCandidate: candidate,
-      previousVersionId: "previous",
-      assertLease: async () => {},
-      maintenance: async () => {},
-      readActive: async () => ({
-        id: "unexpected-operator-version",
-        version: version(),
+  for (const resumeCandidate of [undefined, candidate]) {
+    const directory = fs.mkdtempSync(
+      path.join(os.tmpdir(), "candidate-conflict-"),
+    );
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    await assert.rejects(
+      publishRelease({
+        sha,
+        mainSha,
+        tree,
+        backupDirectory: directory,
+        readOnly: true,
+        resumeCandidate,
+        previousVersionId: "previous",
+        assertLease: async () => {},
+        maintenance: async () => {},
+        readActive: async () => ({
+          id: "unexpected-operator-version",
+          version: version(),
+        }),
+        readCandidate: async () =>
+          assert.fail("unexpected active version must stop first"),
+        upload: async () => assert.fail("must not upload"),
+        select: async () => assert.fail("must not override traffic"),
+        readPublic: async () => ({ commit: sha }),
+        checkpoint: async () =>
+          assert.fail("must not replace the saved previous version"),
       }),
-      readCandidate: async () =>
-        assert.fail("unexpected active version must stop first"),
-      upload: async () => assert.fail("must not upload"),
-      select: async () => assert.fail("must not override traffic"),
-      readPublic: async () => ({ commit: sha }),
-    }),
-    (error) => error.release.phase === "verify-saved-candidate",
-  );
+      (error) => error.release.phase === "verify-saved-traffic",
+    );
+  }
 });
