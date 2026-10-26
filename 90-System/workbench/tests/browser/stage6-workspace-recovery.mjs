@@ -10,7 +10,7 @@ import { chromium } from "playwright";
 import { testWorker } from "./fixture.mjs";
 import { startStage2Preview } from "../../scripts/stage2-preview.mjs";
 import { ALICE } from "../fixtures/stage2-runtime-fixture.mjs";
-import { COURSE, textPdf } from "../fixtures/stage2-dataset.mjs";
+import { COURSE, COURSE_ID, textPdf } from "../fixtures/stage2-dataset.mjs";
 
 const app = path.resolve(import.meta.dirname, "../..");
 const evidence = path.resolve(
@@ -474,7 +474,7 @@ async function subject(t, width = 1280, readStatus = {}) {
     await context.close();
     contexts.delete(context);
   });
-  await page.goto(worker.url + "/courses");
+  await page.goto(worker.url + "/courses?course=" + COURSE_ID);
   await page.locator(fileSelector).waitFor({ state: "attached" });
   await ready(page);
   return { page, control };
@@ -519,7 +519,7 @@ async function openReview(page) {
   });
   if (!(await dialog.isVisible())) {
     await page
-      .getByRole("region", { name: "占用上传名额的资料", exact: true })
+      .getByRole("region", { name: "待核对资料", exact: true })
       .locator("li")
       .filter({
         has: page.getByRole("heading", {
@@ -565,6 +565,10 @@ async function editableDraft(page) {
   assert.equal(draft.state, "awaiting_confirmation");
   assert.equal(draft.modelJob.state, "complete");
   await page.getByText("待归档与较早上传的资料", { exact: true }).click();
+  await page
+    .getByRole("region", { name: "待核对资料", exact: true })
+    .getByRole("button", { name: "查看待核对资料", exact: true })
+    .click();
   await openReview(page);
   const textarea = page
     .getByRole("dialog", { name: "核对待归档资料", exact: true })

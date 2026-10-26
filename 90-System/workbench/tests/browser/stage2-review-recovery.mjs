@@ -12,7 +12,7 @@ const launch = () =>
     headless: true,
     args: ["--no-sandbox"],
   });
-test("P1/P2 browser: lost committed upload response preserves source, cancel/resume replaces UUIDs, first reviewed confirmation succeeds", async (t) => {
+test("P1/P2 browser: lost upload response retains source; authenticated API resume and mounted UI readback preserve edits, replace UUIDs and confirm once", async (t) => {
   const preview = await startStage2Preview({
     requestDrivenIntake: true,
     expectedSourceRevision:
@@ -62,11 +62,51 @@ test("P1/P2 browser: lost committed upload response preserves source, cancel/res
     .fill("Old user edit retained separately");
   await page.getByRole("button", { name: "取消处理", exact: true }).click();
   await page
-    .getByRole("button", { name: "重新验证并恢复", exact: true })
+    .getByRole("button", { name: "交给云端继续处理", exact: true })
     .waitFor();
-  await page
-    .getByRole("button", { name: "重新验证并恢复", exact: true })
-    .click();
+  const cancelled = JSON.parse(
+    (
+      await preview.fixture.DB.prepare(
+        "SELECT payload FROM material_intakes",
+      ).first()
+    ).payload,
+  ).status;
+  assert.equal(cancelled.state, "cancelled");
+  // The current UI offers queued processing after cancellation. Exercise the
+  // retained own-account resume API, then read its result into the same editor.
+  await page.evaluate(async (current) => {
+    const send = async (route, operationId) => {
+      const response = await fetch("/api/local/v2/intake/" + route, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Workbench-CSRF": window.__csrf,
+        },
+        body: JSON.stringify({
+          contractVersion: current.contractVersion,
+          operationId,
+          intakeId: current.intakeId,
+          expectedRevision: current.revision,
+        }),
+      });
+      if (response.status !== 200)
+        throw new Error(
+          "Synthetic resume phase " + route + " rejected: " + response.status,
+        );
+      current = await response.json();
+    };
+    await send("resume", crypto.randomUUID());
+    await send("draft", crypto.randomUUID());
+    if (current.modelJob?.state !== "queued")
+      throw new Error("Synthetic resume model was not queued");
+    await send("draft", current.modelJob.operationId);
+    if (
+      current.state !== "awaiting_confirmation" ||
+      current.modelJob?.state !== "complete"
+    )
+      throw new Error("Synthetic resume did not complete");
+  }, cancelled);
+  await page.getByRole("button", { name: "读取最新状态", exact: true }).click();
   await page
     .getByRole("heading", { name: "核对整理草稿" })
     .waitFor({ timeout: 20000 });

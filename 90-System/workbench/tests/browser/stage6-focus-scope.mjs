@@ -983,8 +983,14 @@ test(
     assert.equal(draftState.value.modelJob.operationId, modelOperationId);
     assert.equal(draftState.value.modelJob.state, "complete");
     await page.getByText("待归档与较早上传的资料", { exact: true }).click();
-    await page
-      .getByRole("region", { name: "占用上传名额的资料", exact: true })
+    const review = page.getByRole("region", {
+      name: "待核对资料",
+      exact: true,
+    });
+    await review
+      .getByRole("button", { name: "查看待核对资料", exact: true })
+      .click();
+    await review
       .locator("li")
       .filter({
         has: page.getByRole("heading", { name: filename, exact: true }),

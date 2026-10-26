@@ -85,6 +85,7 @@ async function open(t, { failTrash = false } = {}) {
     lifecycle: true,
     runtime: "D1",
     mode: "synthetic",
+    requestDrivenIntake: true,
   });
   const contexts = [];
   const external = [];
@@ -178,6 +179,39 @@ async function api(page, pathname, body) {
     },
     { pathname, body },
   );
+}
+
+async function completeSyntheticDraft(fixture, actor, status) {
+  if (status.state === "staged") {
+    const parsed = await fixture.call(actor, "/intake/draft", {
+      method: "POST",
+      input: {
+        contractVersion: status.contractVersion,
+        intakeId: status.intakeId,
+        operationId: randomUUID(),
+        expectedRevision: status.revision,
+      },
+    });
+    assert.equal(parsed.status, 200);
+    status = await parsed.json();
+  }
+  assert.equal(status.state, "awaiting_confirmation");
+  assert.equal(status.modelJob.state, "queued");
+  const operationId = status.modelJob.operationId;
+  const generated = await fixture.call(actor, "/intake/draft", {
+    method: "POST",
+    input: {
+      contractVersion: status.contractVersion,
+      intakeId: status.intakeId,
+      operationId,
+      expectedRevision: status.revision,
+    },
+  });
+  assert.equal(generated.status, 200);
+  status = await generated.json();
+  assert.equal(status.modelJob.operationId, operationId);
+  assert.equal(status.modelJob.state, "complete");
+  return status;
 }
 
 async function upload(page) {
@@ -698,7 +732,11 @@ test(
         code: "SYN2",
       }),
     );
-    const staged = await f.upload(ALICE, textPdf(), "unrelated-synthetic.pdf");
+    const staged = await completeSyntheticDraft(
+      f,
+      ALICE,
+      await f.upload(ALICE, textPdf(), "unrelated-synthetic.pdf"),
+    );
     const selection = f.confirmation(staged);
     selection.classification.courseId = otherCourseId;
     const confirmed = await f.call(ALICE, "/intake/confirm", {
