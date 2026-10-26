@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
+import { isDeepStrictEqual } from "node:util";
 import { chromium } from "playwright";
 import { testWorker } from "./fixture.mjs";
 import { startStage2Preview } from "../../scripts/stage2-preview.mjs";
@@ -340,6 +341,7 @@ async function subject(
     readStatus,
     reads: [],
     originals: [],
+    taskWorkspaces: [],
     readHold: null,
   };
   await page.route(
@@ -354,13 +356,26 @@ async function subject(
     trackedRoute(context, async (route) => {
       const response = await route.fetch();
       const data = await response.json();
+      const own = {
+        ...data,
+        account: session.account,
+        userRole: "user",
+        accountPreview: true,
+      };
+      // Match cacheTaskWorkspace's server-read shell; local editor contents
+      // and these private learning collections must never enter this cache.
+      const snapshot = { ...own };
+      for (const key of [
+        "questions",
+        "sessions",
+        "feedback",
+        "recordings",
+        "cloudSync",
+      ])
+        delete snapshot[key];
+      control.taskWorkspaces.push(snapshot);
       await deliver(route, {
-        json: {
-          ...data,
-          account: session.account,
-          userRole: "user",
-          accountPreview: true,
-        },
+        json: own,
       });
     }),
   );
@@ -482,6 +497,22 @@ async function subject(
       }));
       assert.deepEqual(storage.session, []);
       assert.deepEqual(storage.databases, []);
+      const readModelKeys = storage.local
+        .map(([, raw]) => JSON.parse(raw).key)
+        .sort();
+      if (olderMaterialList)
+        assert.deepEqual(
+          readModelKeys,
+          [
+            "courses:catalog",
+            "materials:library",
+            "materials:loaded",
+            "tasks:workspace",
+            "ui:materials:page",
+          ],
+          "actual device read-model inventory: " +
+            JSON.stringify(readModelKeys),
+        );
       assert.ok(
         storage.local.length <= 5,
         JSON.stringify(storage.local.map(([key]) => key)),
@@ -507,7 +538,8 @@ async function subject(
             "queue:pending",
             "queue:review",
           ].includes(entry.key) ||
-            (olderMaterialList && entry.key === "ui:materials:page"),
+            (olderMaterialList &&
+              ["ui:materials:page", "tasks:workspace"].includes(entry.key)),
           "Unexpected device read model: " +
             JSON.stringify({
               key: entry.key,
@@ -545,6 +577,25 @@ async function subject(
           assert.equal(entry.value.scope, JSON.stringify([COURSE_ID, ""]));
           assert.equal(entry.value.all, false);
           assert.equal(entry.value.page, 1);
+        } else if (entry.key === "tasks:workspace") {
+          assert.equal(olderMaterialList, true);
+          assert.equal(entry.value.account?.id, ALICE);
+          assert.equal(entry.value.userRole, "user");
+          assert.equal(entry.value.accountPreview, true);
+          for (const key of [
+            "questions",
+            "sessions",
+            "feedback",
+            "recordings",
+            "cloudSync",
+          ])
+            assert.equal(Object.hasOwn(entry.value, key), false);
+          assert.ok(
+            control.taskWorkspaces.some((value) =>
+              isDeepStrictEqual(value, entry.value),
+            ),
+            "task cache must equal a genuine delivered server-read shell",
+          );
         } else if (["queue:pending", "queue:review"].includes(entry.key)) {
           assert.deepEqual(Object.keys(entry.value).sort(), [
             "contractVersion",
