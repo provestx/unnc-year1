@@ -1,60 +1,189 @@
 .today-workspace {
   display: grid;
-  gap: 22px;
+  grid-template-columns: minmax(0, 1.65fr) minmax(260px, 0.85fr);
+  align-items: start;
+  gap: 30px 40px;
   min-width: 0;
-}
-.today-workspace .today-quote {
-  margin: 0;
-  padding: 8px 4px 8px 16px;
-  border-left: 3px solid #93ad9c;
-  color: #527467;
-  font-size: clamp(14px, 1.4vw, 17px);
-  line-height: 1.8;
-  overflow-wrap: anywhere;
+  color: var(--foreground);
 }
 .today-workspace .today-surface {
   min-width: 0;
   padding: 24px;
-  border: 1px solid #dce5dd;
-  border-radius: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
   background: var(--card);
-  box-shadow: 0 3px 16px #183c3004;
+}
+.today-workspace .today-current-learning,
+.today-workspace .today-tasks {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.today-workspace .today-current-learning > h2 {
+  margin: 0 0 18px 2px;
+  font-size: 14px;
 }
 .today-workspace .today-section-heading {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 18px;
+  gap: 12px;
+  margin-bottom: 14px;
 }
 .today-workspace .today-eyebrow {
   display: flex;
   align-items: center;
   gap: 7px;
-  color: #527467;
+  color: var(--muted-foreground);
   font-size: 12px;
   font-weight: 500;
 }
 .today-workspace h2 {
-  margin: 5px 0 0;
-  color: var(--primary);
-  font-size: 21px;
+  margin: 0;
+  color: var(--foreground);
+  font-size: 18px;
   font-weight: 600;
   line-height: 1.5;
 }
+.today-workspace h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
 .today-workspace p {
-  margin-top: 5px;
-  color: #62736b;
+  margin: 6px 0 0;
+  color: var(--muted-foreground);
   font-size: 13px;
   line-height: 1.75;
+  overflow-wrap: anywhere;
 }
 .today-workspace button {
   min-height: 44px;
   height: auto;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
-.today-workspace button:focus-visible {
-  outline: 3px solid #49766e;
+.today-workspace :is(button, summary, select):focus-visible {
+  outline: 2px solid var(--ring);
   outline-offset: 3px;
+}
+.today-workspace button[data-variant="ghost"] {
+  color: var(--primary-blue, var(--primary));
+}
+.today-continuation {
+  min-width: 0;
+  padding: clamp(22px, 2.5vw, 34px);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  overflow-wrap: anywhere;
+}
+.today-continuation-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+}
+.today-learning-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border-radius: 5px;
+  background: var(--accent);
+  color: var(--primary-blue, var(--primary));
+  font-size: 12px;
+  font-weight: 600;
+}
+.today-learning-status {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.today-workspace .today-material-title {
+  margin: 22px 0 18px;
+  color: var(--foreground);
+  font-family: var(--font-study-serif);
+  font-size: clamp(26px, 2.5vw, 34px);
+  font-weight: 600;
+  line-height: 1.55;
+}
+.today-workspace .today-saved-progress {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 0;
+  color: var(--foreground);
+  font-size: 14px;
+}
+.today-saved-progress strong {
+  font-weight: 600;
+}
+.today-workspace .today-saved-date {
+  margin-top: 10px;
+  font-size: 12px;
+}
+.today-continuation-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 24px;
+}
+.today-continuation-actions:empty {
+  display: none;
+}
+.today-workspace .today-resume-action {
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 48px;
+  padding: 12px 18px;
+  border-radius: 8px;
+  background: var(--primary-blue, var(--primary));
+  color: var(--primary-foreground);
+  font-weight: 600;
+}
+.today-workspace .today-resume-action:hover {
+  background: color-mix(in srgb, var(--primary) 90%, black);
+}
+.today-learning-alternatives {
+  margin-top: 22px;
+  border-top: 1px solid var(--border);
+}
+.today-learning-alternatives > summary {
+  width: fit-content;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 14px 0 8px;
+  color: var(--primary-blue, var(--primary));
+  cursor: pointer;
+  font-size: 13px;
+}
+.today-learning-choice {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 13px;
+}
+.today-learning-choice select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  border: 1px solid var(--input);
+  border-radius: 6px;
+  padding: 8px;
+  background: var(--background-warm, var(--background));
+  color: var(--foreground);
+  font: inherit;
+}
+.today-workspace .today-learning-alternatives p {
+  margin-top: 12px;
+  font-size: 12px;
+}
+.today-workspace .today-all-tasks {
+  flex-shrink: 0;
+  padding: 0 4px;
+  font-size: 12px;
 }
 .today-workspace .today-task-list {
   margin: 0;
@@ -62,26 +191,28 @@
   list-style: none;
 }
 .today-workspace .today-task-list li + li {
-  border-top: 1px solid #e8ede8;
+  border-top: 1px solid var(--border);
 }
 .today-workspace .today-task-open {
   display: flex;
-  align-items: center;
-  gap: 14px;
+  align-items: flex-start;
+  gap: 12px;
   width: 100%;
-  padding: 17px 10px;
-  border-radius: 8px;
+  padding: 16px 2px;
+  border-radius: 4px;
   text-align: left;
-  transition: background-color 140ms ease;
 }
 .today-workspace .today-task-open:hover {
-  background: #f3f7f2;
+  background: var(--muted);
 }
 .today-workspace .today-task-number {
-  flex: 0 0 30px;
-  color: #719080;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  margin-top: 4px;
+  border: 1px solid #aeb9be;
+  border-radius: 50%;
+  font-size: 0;
 }
 .today-workspace .today-task-copy {
   flex: 1;
@@ -89,29 +220,50 @@
 }
 .today-workspace .today-task-copy strong {
   display: block;
-  font-size: 15px;
-  font-weight: 500;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.6;
   overflow-wrap: anywhere;
 }
 .today-workspace .today-task-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 3px 12px;
-  margin-top: 5px;
-  color: #62736b;
+  gap: 4px 10px;
+  margin-top: 7px;
+  color: var(--muted-foreground);
   font-size: 12px;
+  line-height: 1.6;
   overflow-wrap: anywhere;
 }
 .today-workspace .today-overdue {
-  color: #ab3f35;
+  color: #a04436;
 }
 .today-workspace .today-due {
-  color: #386850;
+  color: #86582c;
   font-weight: 600;
 }
 .today-workspace .today-row-arrow {
   flex-shrink: 0;
-  color: #658273;
+  margin-top: 4px;
+  color: var(--primary-blue, var(--primary));
+}
+.today-task-group + .today-task-group {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.today-workspace .today-task-group > h3 {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 500;
+}
+.today-task-group summary {
+  min-height: 44px;
+  padding: 12px 0;
+  color: var(--primary-blue, var(--primary));
+  cursor: pointer;
+  font-size: 12px;
 }
 .today-workspace .today-task-note {
   margin-top: 14px;
@@ -119,47 +271,47 @@
 }
 .today-workspace .today-empty {
   display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 24px 16px;
-  border-radius: 12px;
-  background: #f5f7f2;
-}
-.today-workspace h3 {
-  font-size: 15px;
-  font-weight: 600;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 20px 0;
 }
 .today-workspace :is(.today-empty-icon, .today-library-icon) {
   display: grid;
   flex-shrink: 0;
   place-items: center;
-  width: 46px;
-  height: 46px;
-  border-radius: 12px;
-  background: #e7eee2;
-  color: #426851;
+  width: 42px;
+  height: 42px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--primary-blue, var(--primary));
 }
 .today-workspace .today-learning-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
-  gap: 22px;
+  display: contents;
 }
 .today-workspace .today-practice {
-  background: #f8faf5;
+  background: var(--accent);
+  border-color: transparent;
 }
 .today-workspace .today-practice-options {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
+  gap: 22px;
 }
 .today-workspace .today-practice-options h3 {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: #315a45;
+  color: var(--foreground);
 }
 .today-workspace .today-practice-options button {
   margin-top: 16px;
+}
+.today-workspace .today-library {
+  padding: 24px 0 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
 }
 .today-workspace .today-library h2 {
   margin-top: 12px;
@@ -171,61 +323,24 @@
   display: flex;
   justify-content: flex-start;
   width: 100%;
-  border-top: 1px solid #e3e9df;
-  border-radius: 0;
   padding: 12px 0 0;
-  color: #426851;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
 }
 .today-workspace .today-history > svg:last-child {
   margin-left: auto;
 }
-@media (max-width: 900px) {
-  .today-workspace .today-learning-grid {
-    grid-template-columns: 1fr;
-  }
+.today-workspace .today-quote {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 8px 4px 8px 16px;
+  border-left: 2px solid var(--border);
+  color: var(--muted-foreground);
+  font-family: var(--font-study-serif);
+  font-size: 15px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
 }
-@media (max-width: 480px) {
-  .today-workspace {
-    gap: 16px;
-  }
-  .today-workspace .today-surface {
-    padding: 18px 16px;
-  }
-  .today-workspace .today-section-heading {
-    align-items: flex-start;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-  .today-workspace .today-all-tasks {
-    margin-left: -10px;
-  }
-  .today-workspace .today-task-open {
-    gap: 8px;
-    padding: 15px 2px;
-  }
-  .today-workspace .today-task-number {
-    flex-basis: 22px;
-  }
-  .today-workspace .today-practice-options {
-    grid-template-columns: 1fr;
-    gap: 22px;
-  }
-  .today-workspace .today-practice-options button {
-    width: 100%;
-    margin-top: 10px;
-  }
-  .today-workspace .today-empty {
-    align-items: flex-start;
-    padding: 18px 12px;
-    gap: 12px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .today-workspace button {
-    transition: none;
-  }
-}
-
 .today-heading {
   display: flex;
   align-items: center;
@@ -233,35 +348,17 @@
   gap: 16px;
   margin-bottom: 20px;
 }
-.today-continuation {
-  padding: 18px 0;
-  margin-bottom: 18px;
-  border-bottom: 1px solid #dce5dd;
-  overflow-wrap: anywhere;
-}
-.today-continuation p {
-  color: #62736b;
-  line-height: 1.7;
-  margin: 10px 0;
-}
-.today-continuation button {
-  max-width: 100%;
-  white-space: normal;
-  height: auto;
-  min-height: 40px;
-}
 .home-upload-button {
-  background: #d5ee89;
-  color: #153e35;
   min-height: 48px;
   min-width: 120px;
-  font-size: 17px;
-  font-weight: 650;
-  border: 1px solid #9abb59;
-  box-shadow: 0 3px 12px #153e3514;
+  border: 1px solid var(--primary);
+  background: var(--primary-blue, var(--primary));
+  color: var(--primary-foreground);
+  font-size: 16px;
+  font-weight: 600;
 }
 .home-upload-button:hover {
-  background: #c5e66c;
+  background: color-mix(in srgb, var(--primary) 90%, black);
 }
 .home-upload-options {
   display: grid;
@@ -272,15 +369,15 @@
   display: flex;
   align-items: center;
   gap: 16px;
-  text-align: left;
-  padding: 20px;
-  border: 1px solid #dce5dd;
-  border-radius: 12px;
-  background: #f8faf5;
   min-height: 90px;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--background-warm, var(--background));
+  text-align: left;
 }
 .home-upload-options button:hover {
-  border-color: #527467;
+  border-color: var(--primary);
 }
 .home-upload-options strong,
 .home-upload-options small {
@@ -288,10 +385,74 @@
 }
 .home-upload-options small {
   margin-top: 6px;
-  color: #62736b;
+  color: var(--muted-foreground);
   line-height: 1.6;
 }
+.learning-round-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+@media (max-width: 1100px) {
+  .today-workspace {
+    gap: 26px;
+    grid-template-columns: minmax(0, 1.4fr) minmax(250px, 1fr);
+  }
+  .today-workspace .today-practice-options {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 900px) {
+  .today-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .today-workspace .today-practice-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 @media (max-width: 480px) {
+  .today-workspace {
+    gap: 26px;
+  }
+  .today-workspace .today-surface {
+    padding: 20px 16px;
+  }
+  .today-workspace .today-current-learning,
+  .today-workspace .today-tasks {
+    padding: 0;
+  }
+  .today-continuation {
+    padding: 22px 18px 12px;
+  }
+  .today-workspace .today-material-title {
+    margin: 18px 0 14px;
+    font-size: 27px;
+  }
+  .today-workspace .today-saved-progress {
+    display: grid;
+    gap: 4px;
+    font-size: 13px;
+  }
+  .today-continuation-actions {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 20px;
+  }
+  .today-workspace .today-section-heading {
+    gap: 8px;
+  }
+  .today-workspace .today-task-open {
+    gap: 10px;
+  }
+  .today-workspace .today-practice-options {
+    grid-template-columns: 1fr;
+    gap: 22px;
+  }
+  .today-workspace .today-practice-options button {
+    width: 100%;
+    margin-top: 10px;
+  }
   .today-heading {
     align-items: flex-start;
     flex-wrap: wrap;
@@ -300,36 +461,16 @@
     width: 100%;
   }
 }
+@media (prefers-reduced-motion: reduce) {
+  .today-workspace button {
+    transition: none;
+  }
+}
 
-.today-current-learning {
-  border-left: 4px solid #527467 !important;
-}
-.today-learning-choice {
-  display: grid;
-  gap: 8px;
-  font-size: 13px;
-}
-.today-learning-choice select {
-  width: 100%;
-  min-width: 0;
-  min-height: 44px;
-  border: 1px solid #93ad9c;
-  border-radius: 8px;
-  padding: 8px;
-  background: var(--card);
-}
-.today-task-group + .today-task-group {
-  border-top: 1px solid #dce5dd;
-  margin-top: 14px;
-  padding-top: 14px;
-}
-.today-task-group summary {
-  cursor: pointer;
-  padding: 12px 0;
-  color: #426851;
-}
-.learning-round-options {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+/* Once a confirmed continuation exists, let it be the primary home action. */
+.paper-workbench .workspace:has(.today-resume-action) .home-upload-button {
+  background: transparent;
+  color: var(--primary);
+  border: 1px solid var(--border);
+  box-shadow: none;
 }

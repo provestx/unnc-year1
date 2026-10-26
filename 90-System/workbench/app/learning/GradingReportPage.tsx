@@ -39,7 +39,7 @@ export function GradingAnswerFeedback({ answer }: { answer?: Answer }) {
   const grade = answer?.grade;
   return (
     <>
-      <section>
+      <section className="report-section report-answer">
         <h4>本人的回答</h4>
         <p>
           <StudyText>
@@ -47,7 +47,7 @@ export function GradingAnswerFeedback({ answer }: { answer?: Answer }) {
           </StudyText>
         </p>
       </section>
-      <section>
+      <section className="report-section report-feedback">
         <h4>针对回答的点评</h4>
         {grade ? (
           <>
@@ -66,7 +66,7 @@ export function GradingAnswerFeedback({ answer }: { answer?: Answer }) {
           </p>
         )}
       </section>
-      <section>
+      <section className="report-section report-missing">
         <h4>遗漏要点</h4>
         {grade?.report?.missingPoints ? (
           grade.report.missingPoints.length ? (
@@ -88,7 +88,7 @@ export function GradingAnswerFeedback({ answer }: { answer?: Answer }) {
           </p>
         )}
       </section>
-      <section>
+      <section className="report-section report-points">
         <h4>这道题的完整要点</h4>
         {grade?.report?.allPoints?.length ? (
           <ul>
@@ -363,8 +363,8 @@ export function GradingReportPage({
       aria-label="批改报告"
       aria-busy={state === "loading"}
     >
-      <header>
-        <button type="button" onClick={onBack}>
+      <header className="report-header">
+        <button className="report-back" type="button" onClick={onBack}>
           返回
         </button>
         <h2 ref={heading} tabIndex={-1}>
@@ -425,7 +425,7 @@ export function GradingReportPage({
             </p>
           )}
           {state === "failed" && (
-            <div role="alert">
+            <div className="report-read-error" role="alert">
               <p>{error}</p>
               <button
                 type="button"
@@ -497,6 +497,7 @@ export function GradingReportPage({
                         题开始补练。这是首道已有可用追问且需要修正的题。
                       </p>
                       <button
+                        className="report-action-primary"
                         type="button"
                         onClick={() =>
                           onFollowup({
@@ -533,7 +534,7 @@ export function GradingReportPage({
                 </section>
               )}
               {state === "ready" && report.materialVersionId && onMaterial && (
-                <nav aria-label="报告后的下一步">
+                <nav className="report-next" aria-label="报告后的下一步">
                   <p>
                     {progress.phase === "complete"
                       ? "批改已完成。可回看本轮资料，或针对下方需要修正的回答继续追问、安排复习。"
@@ -598,11 +599,11 @@ export function GradingReportPage({
                     }}
                     data-selected-answer={selectedAnswer?.answerId}
                   >
-                    <h3>
+                    <h3 className="report-question-heading">
                       第 {index + 1} 题{selectedAnswer ? " · 所选作答" : ""}
                     </h3>
                     {answer && (
-                      <p>
+                      <p className="report-meta report-answer-time">
                         作答时间：
                         {new Date(answer.savedAt).toLocaleString("zh-CN", {
                           timeZone: "Asia/Shanghai",
@@ -611,7 +612,7 @@ export function GradingReportPage({
                         （北京时间）
                       </p>
                     )}
-                    <section>
+                    <section className="report-section report-prompt">
                       <h4>原题</h4>
                       <p>
                         <StudyText>{question.prompt}</StudyText>
@@ -636,6 +637,7 @@ export function GradingReportPage({
                         question.prompt,
                       ) && (
                         <button
+                          className="report-action-primary report-question-followup"
                           type="button"
                           onClick={() =>
                             onFollowup({
@@ -666,7 +668,7 @@ export function GradingReportPage({
                         />
                       )}
                     {earlier.length > 0 && (
-                      <details>
+                      <details className="report-history" open>
                         <summary>
                           查看本题更早的批改记录（{earlier.length}）
                         </summary>

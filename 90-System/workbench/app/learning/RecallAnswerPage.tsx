@@ -173,19 +173,32 @@ export function RecallAnswerPage(props: Props) {
                 ? "尚未作答"
                 : "作答已自动保存并确认";
   return (
-    <section className="recall-answer-page" aria-label="回忆练习作答页">
-      <header>
+    <section
+      className="recall-answer-page"
+      aria-label="回忆练习作答页"
+      data-read-only={session.readOnly || undefined}
+      data-unconfirmed={
+        props.pending ||
+        session.job?.state === "unknown" ||
+        session.job?.delivery === "possibly_sent" ||
+        undefined
+      }
+    >
+      <header className="recall-answer-header">
         <button
           type="button"
+          className="recall-back-button"
           disabled={locked || Boolean(draftContent)}
           onClick={props.onBack}
         >
           返回回忆练习
         </button>
         <h2 tabIndex={-1}>回忆练习</h2>
-        <p role="status">
-          已完成 {completed} / {session.source.questions.length} 题 ·{" "}
-          {saveStatus}
+        <p className="recall-answer-status" role="status">
+          <span className="recall-answer-count">
+            已完成 {completed} / {session.source.questions.length} 题
+          </span>{" "}
+          · <span>{saveStatus}</span>
         </p>
         <p>
           可以分批完成，稍后从练习列表继续。全部答完并保存后即可开始 AI 批改。
@@ -202,6 +215,7 @@ export function RecallAnswerPage(props: Props) {
                 <button
                   type="button"
                   key={question.questionId}
+                  data-filled={filled || undefined}
                   aria-label={`第 ${index + 1} 题，${filled ? "已填写" : "未填写"}`}
                   onClick={() => jumpToQuestion(question.questionId)}
                 >
@@ -240,7 +254,11 @@ export function RecallAnswerPage(props: Props) {
         </button>
       )}
       {session.source.questions.map((question, index) => (
-        <article key={question.questionId} hidden={props.withdrawn}>
+        <article
+          className="recall-question"
+          key={question.questionId}
+          hidden={props.withdrawn}
+        >
           <h3
             className="recall-question-number"
             id={questionHeadingId(question.questionId)}
@@ -248,27 +266,34 @@ export function RecallAnswerPage(props: Props) {
           >
             第 {index + 1} 题
           </h3>
-          <label htmlFor={`recall-${question.questionId}`}>
+          <label
+            className="recall-question-prompt"
+            htmlFor={`recall-${question.questionId}`}
+          >
             <span className="recall-question-text">
               <StudyText>{question.prompt}</StudyText>
             </span>
-            <span className="recall-question-save-state">
-              {editorText(drafts[question.questionId]) !==
-              editorText(saved.get(question.questionId)?.text)
-                ? props.conflict && lastSaveQuestion === question.questionId
-                  ? "保存失败，输入已保留"
-                  : props.pending && lastSaveQuestion === question.questionId
-                    ? "保存结果待确认"
-                    : savingQuestion === question.questionId
-                      ? "保存中"
-                      : saveFailed && lastSaveQuestion === question.questionId
-                        ? "保存失败，输入已保留"
-                        : "待保存"
-                : saved.has(question.questionId)
-                  ? "已确认保存"
-                  : "尚未作答"}
-            </span>
           </label>
+          <p className="recall-question-source">
+            来源：
+            {question.sources
+              .map((source) =>
+                source.unit === "slide"
+                  ? `第 ${source.page} 张幻灯片`
+                  : source.unit === "document"
+                    ? `文档单位 ${source.page}（非页码）`
+                    : source.unit === "image"
+                      ? `第 ${source.page} 张图片`
+                      : source.unit === "page"
+                        ? `第 ${source.page} 页`
+                        : `来源位置 ${source.page}`,
+              )
+              .join("、")}
+          </p>
+          <div className="recall-answer-field-heading" aria-hidden="true">
+            <span>你的回答</span>
+            <small>先用自己的话回答</small>
+          </div>
           <textarea
             id={`recall-${question.questionId}`}
             aria-label={`第 ${index + 1} 题作答`}
@@ -294,9 +319,38 @@ export function RecallAnswerPage(props: Props) {
               }));
             }}
           />
+          <span
+            className="recall-question-save-state"
+            data-confirmed={
+              (saved.has(question.questionId) &&
+                editorText(drafts[question.questionId]) ===
+                  editorText(saved.get(question.questionId)?.text)) ||
+              undefined
+            }
+          >
+            {editorText(drafts[question.questionId]) !==
+            editorText(saved.get(question.questionId)?.text)
+              ? props.conflict && lastSaveQuestion === question.questionId
+                ? "保存失败，输入已保留"
+                : props.pending && lastSaveQuestion === question.questionId
+                  ? "保存结果待确认"
+                  : savingQuestion === question.questionId
+                    ? "保存中"
+                    : saveFailed && lastSaveQuestion === question.questionId
+                      ? "保存失败，输入已保留"
+                      : "待保存"
+              : saved.has(question.questionId)
+                ? "已确认保存"
+                : "尚未作答"}
+          </span>
         </article>
       ))}
-      <footer id={`recall-next-${session.sessionId}`} tabIndex={-1}>
+      <footer
+        className="recall-answer-next"
+        id={`recall-next-${session.sessionId}`}
+        tabIndex={-1}
+      >
+        <h3>本轮下一步</h3>
         <p>
           {completed < session.source.questions.length
             ? `还剩 ${session.source.questions.length - completed} 题，全部答完后可批改。`
@@ -326,6 +380,7 @@ export function RecallAnswerPage(props: Props) {
         />
         <button
           type="button"
+          className="recall-grade-button"
           disabled={Boolean(
             blocked || dirty.length || !props.gradeable || !props.aiEnabled,
           )}

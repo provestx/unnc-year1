@@ -89,7 +89,11 @@ try {
     answer: "Synthetic saved answer for question one.",
   });
   await home();
-  await page.getByRole("heading", { name: /继续：.*第 2\/2 题/ }).waitFor();
+  await page
+    .locator(".today-material-title")
+    .getByText(source.filename, { exact: true })
+    .waitFor();
+  await page.getByText("继续位置：第 2/2 题", { exact: true }).waitFor();
   await shot("home-desktop");
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(
@@ -141,9 +145,13 @@ try {
       answerIds: snapshot.session.answers.map((answer) => answer.answerId),
       delivery: state === "queued" ? "not_sent" : "possibly_sent",
     };
-    await page.route("**/api/local/v2/learning/session?*", (route) =>
-      route.fulfill({ json: snapshot }),
-    );
+    await page.route("**/api/local/v2/learning/session?*", async (route) => {
+      // Preserve the real authenticated response's owner/grant binding. Only
+      // the declared transient job state is synthetic; no job is submitted.
+      const response = await route.fetch();
+      assert.equal(response.status(), 200);
+      await route.fulfill({ response, json: snapshot });
+    });
     await home();
     assert.equal(
       await page

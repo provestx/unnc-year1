@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { ArrowRight, BookOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   canUsePrivateLearning,
@@ -105,78 +106,61 @@ export function ContinueLearning({
       aria-label="最近保存的学习"
       aria-busy={state === "loading"}
     >
-      {choices.length > 0 && (
-        <label className="today-learning-choice">
-          改选本次学习
-          <select
-            aria-label="改选本次学习"
-            value={effectiveChosen || choices[0]?.sessionId || ""}
-            onChange={(event) => setChosen(event.target.value)}
-          >
-            {choices.map((entry) => (
-              <option key={entry.sessionId} value={entry.sessionId}>
-                {entry.summary?.materialTitle || "资料暂不可用"} ·{" "}
-                {entry.updatedAt.slice(0, 10)} ·{" "}
-                {state === "ready" && entry.summary
-                  ? `上次保存剩余 ${entry.summary.totalQuestions - entry.summary.answeredQuestions} 题`
-                  : "进度待核对"}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
       {state === "ready" && result && continuation ? (
         <>
-          <h3>
-            {continuation.action === "resume" ? "继续" : "最近学习"}：
-            {result.title}
-            {continuation.position ? ` · ${continuation.position}` : ""}
-          </h3>
-          <p>
-            {result.session.mode === "drill" ? "精细追问" : "回忆练习"} ·{" "}
-            {continuation.label} · {continuation.detail}
+          <div className="today-continuation-meta">
+            <span className="today-learning-mode">
+              <BookOpen size={16} aria-hidden="true" />
+              {result.session.mode === "drill" ? "精细追问" : "回忆练习"}
+            </span>
+            <span className="today-learning-status">{continuation.label}</span>
+          </div>
+          <h3 className="today-material-title">{result.title}</h3>
+          <p className="today-saved-progress">
+            <strong>{continuation.detail}</strong>
+            {continuation.position && (
+              <span>
+                {continuation.action === "resume"
+                  ? "继续位置："
+                  : "首个未作答："}
+                {continuation.position}
+              </span>
+            )}
           </p>
-          <p>
-            剩余{" "}
-            {result.session.source.questions.length -
-              result.session.source.questions.filter((q) =>
-                result.session.answers
-                  .findLast((a) => a.questionId === q.questionId)
-                  ?.text.trim(),
-              ).length}{" "}
-            题待作答。
-            {effectiveChosen
-              ? "按你的改选显示本次学习。"
-              : "优先继续未完成且资料可用的练习，同类按最近保存日期排序。"}
-            最近保存：
+          <p className="today-saved-date">
+            最近保存 ·{" "}
             {new Date(result.session.updatedAt).toLocaleString("zh-CN", {
               timeZone: "Asia/Shanghai",
               hour12: false,
             })}
-            （北京时间）。改选只切换练习，不修改复习期限。
+            （北京时间）
           </p>
-          <Button
-            onClick={() =>
-              continuation.action === "history"
-                ? onHistory()
-                : continuation.action === "report"
-                  ? onReport(
-                      result.session.sessionId,
-                      result.session.job?.operationId,
-                    )
-                  : onResume(
-                      result.session.sessionId,
-                      result.session.mode === "drill" ? "drill" : "recall",
-                    )
-            }
-          >
-            {continuation.action === "history"
-              ? "查看只读练习记录"
-              : continuation.actionLabel}
-          </Button>
-          <Button variant="ghost" onClick={onCourses}>
-            改选课程资料
-          </Button>
+          <div className="today-continuation-actions">
+            <Button
+              className="today-resume-action"
+              onClick={() =>
+                continuation.action === "history"
+                  ? onHistory()
+                  : continuation.action === "report"
+                    ? onReport(
+                        result.session.sessionId,
+                        result.session.job?.operationId,
+                      )
+                    : onResume(
+                        result.session.sessionId,
+                        result.session.mode === "drill" ? "drill" : "recall",
+                      )
+              }
+            >
+              {continuation.action === "history"
+                ? "查看只读练习记录"
+                : continuation.actionLabel}
+              <ArrowRight size={18} aria-hidden="true" />
+            </Button>
+            <Button variant="ghost" onClick={onCourses}>
+              改选课程资料
+            </Button>
+          </div>
         </>
       ) : (
         <>
@@ -189,24 +173,65 @@ export function ContinueLearning({
                   ? "最近练习的资料或定位信息暂不可用，请从练习记录核对。"
                   : "最近学习读取失败，暂时无法确认进度。"}
           </p>
-          {state === "empty" ? (
-            <Button variant="outline" onClick={onCourses}>
-              选择课程资料
-            </Button>
-          ) : state !== "loading" ? (
-            <>
-              <Button
-                variant="outline"
-                onClick={() => setRetry((value) => value + 1)}
-              >
-                重新读取最近学习
+          <div className="today-continuation-actions">
+            {state === "empty" ? (
+              <Button variant="outline" onClick={onCourses}>
+                选择课程资料
               </Button>
-              <Button variant="ghost" onClick={onHistory}>
-                查看练习记录
-              </Button>
-            </>
-          ) : null}
+            ) : state !== "loading" ? (
+              <>
+                <Button
+                  variant="outline"
+                  onClick={() => setRetry((value) => value + 1)}
+                >
+                  重新读取最近学习
+                </Button>
+                <Button variant="ghost" onClick={onHistory}>
+                  查看练习记录
+                </Button>
+              </>
+            ) : null}
+          </div>
         </>
+      )}
+      {choices.length > 0 && (
+        <details className="today-learning-alternatives">
+          <summary>改选本次学习</summary>
+          <label className="today-learning-choice">
+            <span className="sr-only">改选本次学习</span>
+            <select
+              aria-label="改选本次学习"
+              value={effectiveChosen || choices[0]?.sessionId || ""}
+              onChange={(event) => setChosen(event.target.value)}
+            >
+              {choices.map((entry) => (
+                <option key={entry.sessionId} value={entry.sessionId}>
+                  {entry.summary?.materialTitle || "资料暂不可用"} ·{" "}
+                  {entry.updatedAt.slice(0, 10)} ·{" "}
+                  {state === "ready" && entry.summary
+                    ? `上次保存剩余 ${entry.summary.totalQuestions - entry.summary.answeredQuestions} 题`
+                    : "进度待核对"}
+                </option>
+              ))}
+            </select>
+          </label>
+          {state === "ready" && result && (
+            <p>
+              剩余{" "}
+              {result.session.source.questions.length -
+                result.session.source.questions.filter((q) =>
+                  result.session.answers
+                    .findLast((a) => a.questionId === q.questionId)
+                    ?.text.trim(),
+                ).length}{" "}
+              题待作答。
+              {effectiveChosen
+                ? "按你的改选显示本次学习。"
+                : "优先继续未完成且资料可用的练习，同类按最近保存日期排序。"}
+              改选只切换练习，不修改复习期限。
+            </p>
+          )}
+        </details>
       )}
     </div>
   );

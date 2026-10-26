@@ -93,7 +93,9 @@ export function AccountToday({
       >
         <h2>本次学习</h2>
         {continuation || (
-          <p role="status">正在确认练习权限，暂时无法读取进度。</p>
+          <div className="today-continuation">
+            <p role="status">正在确认练习权限，暂时无法读取进度。</p>
+          </div>
         )}
       </section>
       <section
@@ -102,13 +104,10 @@ export function AccountToday({
       >
         <header className="today-section-heading">
           <div>
-            <span className="today-eyebrow">
-              <CalendarDays size={15} aria-hidden="true" /> 下一步
-            </span>
             <h2 id={`${id}-tasks`}>接下来要做</h2>
             <p>
               {pending.length
-                ? "按逾期、今日、之后分组，各组按截止时间排序；展开可查看其余任务。"
+                ? "按截止时间排列，展开可查看其余任务。"
                 : "留一点时间，安排下一步。"}
             </p>
           </div>
