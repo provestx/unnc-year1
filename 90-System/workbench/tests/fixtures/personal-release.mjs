@@ -1,5 +1,5 @@
 // Disposable local databases only, including when using the fixed production IDs.
-import fs from "node:fs";
+import { createTestSchema } from "./test-schema.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { Miniflare, NoOpLog } from "miniflare";
 import { sqliteDriver } from "./stage2-runtime-fixture.mjs";
@@ -68,27 +68,9 @@ export async function personalReleaseFixture(
   };
   let db = localDb;
   if (!database)
-    for (const name of [
-      "schema.sql",
-      ...[
-        "0001-task-sync-and-practice-archives",
-        "0002-isolated-account-preview",
-        "0003-owner-task-content",
-        "0004-student-email",
-        "0005-password-reset",
-      ].map((n) => "migrations/" + n + ".sql"),
-    ]) {
-      const sql = fs.readFileSync(
-        new URL("../../cloud/" + name, import.meta.url),
-        "utf8",
-      );
-      for (const statement of sql
-        .replace(/--[^\n]*/g, "")
-        .split(";")
-        .map((s) => s.trim())
-        .filter(Boolean))
-        await db.prepare(statement).run();
-    }
+    for (const statement of createTestSchema({ profile: "before-0013" })
+      .statements)
+      await db.prepare(statement).run();
   const installed = new Set((await migrationCatalog(db)).map((d) => d.name));
   for (const d of [
     ...reviewedMigrationSteps().flatMap((step) => step.definitions),

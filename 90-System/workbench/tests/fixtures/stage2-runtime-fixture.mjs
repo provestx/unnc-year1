@@ -1,13 +1,7 @@
-import { stage3SchemaPlan } from "../../scripts/stage3-schema-plan.mjs";
-import { personalMaterialsSchemaPlan } from "../../scripts/personal-materials-schema-plan.mjs";
-import fs from "node:fs";
-import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { createTestSchema } from "./test-schema.mjs";
 import { Miniflare, NoOpLog } from "miniflare";
-import {
-  stage2SchemaPlan,
-  inspectStage2DraftCatalog,
-} from "../../scripts/stage2-schema-plan.mjs";
+import { inspectStage2DraftCatalog } from "../../scripts/stage2-schema-plan.mjs";
 import {
   COURSE,
   COURSE_ID,
@@ -100,7 +94,6 @@ export async function runtimeFixture(
   } = {},
 ) {
   api ??= await stage2Api(t);
-  const app = path.resolve(import.meta.dirname, "../..");
   let DB;
   const r2 = {};
   if (runtime === "SQLite") {
@@ -141,42 +134,20 @@ export async function runtimeFixture(
     DB.prepare(sql)
       .bind(...values)
       .run();
-  const files = [
-    "schema.sql",
-    "migrations/0002-isolated-account-preview.sql",
-    "migrations/0003-owner-task-content.sql",
-    "migrations/0004-student-email.sql",
-    "migrations/0005-password-reset.sql",
-  ];
-  const sources = [
-    ...files.map((name) =>
-      fs.readFileSync(path.join(app, "cloud", name), "utf8"),
-    ),
-    ...stage2SchemaPlan().map((step) => step.sql),
-  ];
-  for (const source of sources)
-    for (const statement of source
-      .replace(/--[^\n]*/g, "")
-      .split(";")
-      .map((s) => s.trim())
-      .filter(Boolean))
-      await run(statement);
-  inspectStage2DraftCatalog(
-    (await DB.prepare("SELECT name,type,sql FROM sqlite_master").all()).results,
-    { requireAll: true },
-  );
-  if (personalSchema)
-    await DB.batch(
-      personalMaterialsSchemaPlan().statements.map((sql) => DB.prepare(sql)),
-    );
-  for (const sql of stage3SchemaPlan(
-    "0010-owner-material-lifecycle.sql",
-  ).statements.filter((sql) =>
-    /^CREATE (?:TABLE|INDEX) IF NOT EXISTS material_(?:lifecycle|receipts_version_scope)/.test(
-      sql,
-    ),
-  ))
-    await run(sql);
+  const schema = createTestSchema({
+    profile: personalSchema ? "stage2-runtime-personal" : "stage2-runtime",
+  });
+  for (const step of schema.steps) {
+    for (const statement of step.statements) await run(statement);
+    // Check the original stage 2 contract before the explicit personal schema
+    // compatibility profile replaces material_versions with its successor.
+    if (step.name === "0008-stage2-intake-sharing.sql")
+      inspectStage2DraftCatalog(
+        (await DB.prepare("SELECT name,type,sql FROM sqlite_master").all())
+          .results,
+        { requireAll: true },
+      );
+  }
   const tokens = new Map();
   for (const [id, username, display, digit] of [
     [ALICE, "alice_demo", "Alice_Demo", "1"],

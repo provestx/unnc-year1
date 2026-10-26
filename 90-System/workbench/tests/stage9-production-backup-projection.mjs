@@ -1,3 +1,4 @@
+import { createTestSchema } from "./fixtures/test-schema.mjs";
 // Real frozen application SQL, disposable SQLite/R2, synthetic rows and an ephemeral key.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -89,25 +90,12 @@ function database(t, complete = true) {
   const sql = new DatabaseSync(":memory:");
   sql.exec("PRAGMA foreign_keys=ON");
   t.after(() => sql.close());
-  if (complete) {
-    for (const name of [
-      "schema.sql",
-      "migrations/0001-task-sync-and-practice-archives.sql",
-      "migrations/0002-isolated-account-preview.sql",
-      "migrations/0003-owner-task-content.sql",
-      "migrations/0004-student-email.sql",
-      "migrations/0005-password-reset.sql",
-    ])
-      sql.exec(fs.readFileSync(path.join(app, "cloud", name), "utf8"));
-    // Includes real trigger bodies and the reviewed stage 3 statement plan.
-    if (complete !== "legacy")
-      // Frozen C-class stage8-6264621 profile covers 0006–0011 only; the 1.0
-      // launch backs up D1 by export instead, so 0012 stays outside it.
-      for (const step of reviewedMigrationSteps().filter(
-        (item) => item.id <= "0011",
-      ))
-        for (const definition of step.definitions) sql.exec(definition.sql);
-  }
+  if (complete)
+    sql.exec(
+      createTestSchema({
+        profile: complete === "legacy" ? "before-0006" : "before-0012",
+      }).sql,
+    );
   return { sql, db: d1(sql) };
 }
 

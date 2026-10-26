@@ -1,10 +1,9 @@
+import { createTestSchema } from "./fixtures/test-schema.mjs";
 // Real local D1/FK/immutable-trigger checks; synthetic accounts only.
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import { randomUUID } from "node:crypto";
 import { Miniflare, NoOpLog } from "miniflare";
-import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
 import {
   cleanupSmokeAccount,
   prepareSmokeAccount,
@@ -49,33 +48,7 @@ test("temporary smoke account retires safely in actual D1, including lost write 
       .prepare(sql)
       .bind(...values)
       .all();
-  for (const file of [
-    "schema.sql",
-    ...[
-      "0002-isolated-account-preview",
-      "0004-student-email",
-      "0005-password-reset",
-      "0006-stage2-identity-audit",
-      "0007-stage2-materials",
-      "0008-stage2-intake-sharing",
-    ].map((name) => `migrations/${name}.sql`),
-  ]) {
-    const sql = fs
-      .readFileSync(new URL("../cloud/" + file, import.meta.url), "utf8")
-      .replace(/--[^\n]*/g, "");
-    for (const statement of sql
-      .split(";")
-      .map((item) => item.trim())
-      .filter(Boolean))
-      await query(statement);
-  }
-  for (const file of [
-    "0009-private-learning.sql",
-    "0010-owner-material-lifecycle.sql",
-    "0012-ai-daily-usage.sql",
-  ])
-    for (const statement of stage3SchemaPlan(file).statements)
-      await query(statement);
+  for (const statement of createTestSchema().statements) await query(statement);
   const count = async (table) =>
     (await query(`SELECT COUNT(*) AS count FROM ${table}`)).results[0].count;
   const absent = async () =>

@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
+import { createTestSchema } from "../fixtures/test-schema.mjs";
 export async function testWorker(options = {}) {
   const app = path.resolve(import.meta.dirname, "../.."),
     temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-browser-"));
@@ -188,19 +189,7 @@ export async function testWorker(options = {}) {
   const quote = (s) => "'" + s.replaceAll("'", "''") + "'";
   fs.writeFileSync(
     path.join(temp, "seed.sql"),
-    fs.readFileSync(path.join(app, "cloud/schema.sql"), "utf8") +
-      [
-        "0002-isolated-account-preview.sql",
-        "0003-owner-task-content.sql",
-        "0004-student-email.sql",
-        "0005-password-reset.sql",
-      ]
-        .map(
-          (name) =>
-            "\n" +
-            fs.readFileSync(path.join(app, "cloud/migrations", name), "utf8"),
-        )
-        .join("") +
+    createTestSchema({ profile: options.schemaProfile ?? "current" }).sql +
       `\nINSERT INTO workbench_snapshot(id,payload) VALUES('personal',${quote(JSON.stringify(snapshot))});`,
   );
   const config = JSON.parse(

@@ -1,3 +1,4 @@
+import { createTestSchema } from "./fixtures/test-schema.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -295,24 +296,9 @@ async function fixture(
     },
   };
   if (options.wrap) db = await options.wrap(db);
-  for (const name of [
-    "schema.sql",
-    "migrations/0002-isolated-account-preview.sql",
-    "migrations/0003-owner-task-content.sql",
-    "migrations/0004-student-email.sql",
-    "migrations/0005-password-reset.sql",
-  ]) {
-    const source = fs.readFileSync(
-      new URL("../cloud/" + name, import.meta.url),
-      "utf8",
-    );
-    for (const statement of source
-      .replace(/--[^\n]*/g, "")
-      .split(";")
-      .map((s) => s.trim())
-      .filter(Boolean))
-      await db.prepare(statement).run();
-  }
+  for (const statement of createTestSchema({ profile: "before-0006" })
+    .statements)
+    await db.prepare(statement).run();
   await db
     .prepare(
       "CREATE TABLE synthetic_admission(singleton INTEGER PRIMARY KEY, state TEXT, revision TEXT, manifest_hash TEXT)",

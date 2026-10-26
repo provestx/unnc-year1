@@ -1,3 +1,4 @@
+import { createTestSchema } from "./fixtures/test-schema.mjs";
 // Entirely synthetic SQLite, R2 records and deployment responses. No network,
 // credentials, production database or real model is used by these tests.
 import test from "node:test";
@@ -8,8 +9,6 @@ import os from "node:os";
 import path from "node:path";
 import { stage2Api } from "./fixtures/stage2-api.mjs";
 import { sqliteDriver } from "./fixtures/stage2-runtime-fixture.mjs";
-import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
-import { stage2SchemaPlan } from "../scripts/stage2-schema-plan.mjs";
 import {
   runReviewedProductionOpen,
   verifyDeployedProductionForOpen,
@@ -36,24 +35,7 @@ async function setup(t, { model = false, productionResources = false } = {}) {
   });
   const sql = new DatabaseSync(":memory:");
   t.after(() => sql.close());
-  for (const name of [
-    "schema.sql",
-    "migrations/0002-isolated-account-preview.sql",
-    "migrations/0003-owner-task-content.sql",
-    "migrations/0004-student-email.sql",
-    "migrations/0005-password-reset.sql",
-  ])
-    sql.exec(
-      fs.readFileSync(new URL("../cloud/" + name, import.meta.url), "utf8"),
-    );
-  for (const step of stage2SchemaPlan()) sql.exec(step.sql);
-  for (const name of [
-    "0009-private-learning.sql",
-    "0010-owner-material-lifecycle.sql",
-    "0011-release-maintenance.sql",
-  ])
-    for (const statement of stage3SchemaPlan(name).statements)
-      sql.exec(statement);
+  sql.exec(createTestSchema({ profile: "before-0012" }).sql);
   sql.exec(
     "CREATE TABLE synthetic_personal_answers(owner_id TEXT NOT NULL,answer TEXT NOT NULL)",
   );
