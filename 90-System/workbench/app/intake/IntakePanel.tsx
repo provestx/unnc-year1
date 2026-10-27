@@ -1191,10 +1191,10 @@ function OwnedIntakePanel({
             className="intake-primary"
             disabled={busy || !file || !selectedCourse || newCourse}
           >
-            {pendingUpload
-              ? "重试同一次上传"
-              : busy
-                ? "正在上传…"
+            {busy
+              ? "正在上传…"
+              : pendingUpload
+                ? "重试同一次上传"
                 : queueUploads
                   ? "上传并加入队列"
                   : "上传并读取"}

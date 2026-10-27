@@ -158,6 +158,13 @@ export function RecallAnswerPage(props: Props) {
     session.job?.state === "unknown" ||
     session.job?.delivery === "possibly_sent";
   const hasGrades = session.answers.some((answer) => answer.grade);
+  const allGraded = session.source.questions.every(
+    (question) => saved.get(question.questionId)?.grade,
+  );
+  const retryAutoSave = () => {
+    setSaveFailed(false);
+    setRetry((value) => value + 1);
+  };
   const saveStatus =
     props.conflict && dirty.length
       ? "保存失败，练习状态已变化，当前输入仍保留"
@@ -196,7 +203,7 @@ export function RecallAnswerPage(props: Props) {
         <h2 tabIndex={-1}>回忆练习</h2>
         <p className="recall-answer-status" role="status">
           <span className="recall-answer-count">
-            已完成 {completed} / {session.source.questions.length} 题
+            已填写 {completed} / {session.source.questions.length} 题
           </span>{" "}
           · <span>{saveStatus}</span>
         </p>
@@ -243,13 +250,7 @@ export function RecallAnswerPage(props: Props) {
         </p>
       )}
       {saveFailed && dirty.length > 0 && !locked && !props.pending && (
-        <button
-          type="button"
-          onClick={() => {
-            setSaveFailed(false);
-            setRetry((value) => value + 1);
-          }}
-        >
+        <button type="button" onClick={retryAutoSave}>
           重试自动保存
         </button>
       )}
@@ -352,21 +353,21 @@ export function RecallAnswerPage(props: Props) {
       >
         <h3>本轮下一步</h3>
         <p>
-          {completed < session.source.questions.length
-            ? `还剩 ${session.source.questions.length - completed} 题，全部答完后可批改。`
-            : dirty.length
-              ? props.conflict
-                ? "作答保存失败，请先核对最新练习记录。"
-                : props.pending
-                  ? "保存结果尚未确认，确认后才可批改。"
-                  : saveFailed
-                    ? "作答保存失败，请先恢复保存。"
-                    : "正在保存作答，保存确认后可批改。"
-              : grading
-                ? "当前批改尚未完成，请查看下方进度。"
-                : hasGrades && !props.gradeable
-                  ? "本轮批改已完成，可以查看批改报告。"
-                  : "全部题目已完成。"}
+          {props.conflict && dirty.length
+            ? "作答保存失败，请先核对最新练习记录。"
+            : props.pending && dirty.length
+              ? "保存结果尚未确认，确认后才可批改。"
+              : saveFailed && dirty.length
+                ? "自动保存失败，输入仍保留在本页。请重试保存，确认后再离开。"
+                : completed < session.source.questions.length
+                  ? `还剩 ${session.source.questions.length - completed} 题，全部答完后可批改。`
+                  : dirty.length
+                    ? "正在保存作答，保存确认后可批改。"
+                    : grading
+                      ? "当前批改尚未完成，请查看下方进度。"
+                      : hasGrades && !props.gradeable
+                        ? "本轮批改已完成，可以查看批改报告。"
+                        : "全部题目已完成。"}
         </p>
         <LearningProgressStatus
           session={session}
@@ -378,18 +379,25 @@ export function RecallAnswerPage(props: Props) {
             (props.pending && !props.gradeOperationId),
           )}
         />
-        <button
-          type="button"
-          className="recall-grade-button"
-          disabled={Boolean(
-            blocked || dirty.length || !props.gradeable || !props.aiEnabled,
-          )}
-          onClick={props.onGrade}
-        >
-          {grading ? "AI 批改中…" : "开始 AI 批改"}
-        </button>
+        {saveFailed && dirty.length > 0 && !locked && !props.pending && (
+          <button type="button" onClick={retryAutoSave}>
+            重试保存本轮作答
+          </button>
+        )}
+        {(!allGraded || dirty.length > 0 || grading) && (
+          <button
+            type="button"
+            className="recall-grade-button"
+            disabled={Boolean(
+              blocked || dirty.length || !props.gradeable || !props.aiEnabled,
+            )}
+            onClick={props.onGrade}
+          >
+            {grading ? "AI 批改中…" : "开始 AI 批改"}
+          </button>
+        )}
         {(grading ||
-          hasGrades ||
+          (hasGrades && !allGraded) ||
           session.job?.state === "unknown" ||
           session.job?.delivery === "possibly_sent") && (
           <button type="button" disabled={locked} onClick={props.onRefresh}>
@@ -398,6 +406,9 @@ export function RecallAnswerPage(props: Props) {
         )}
         {hasGrades && (
           <a
+            className={
+              allGraded && !dirty.length ? "recall-report-primary" : undefined
+            }
             href={`/practice/reports/${session.sessionId}`}
             onClick={(event) => {
               if (
@@ -416,7 +427,7 @@ export function RecallAnswerPage(props: Props) {
             查看批改报告
           </a>
         )}
-        {!props.withdrawn && (
+        {!props.withdrawn && firstIncomplete && (
           <button
             type="button"
             disabled={!firstIncomplete}

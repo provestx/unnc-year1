@@ -1282,7 +1282,11 @@ function WorkspaceSession({
                 ))}
               </ul>
             )}
-            <nav className="material-pagination" aria-label="资料分页">
+            <nav
+              className="material-pagination"
+              aria-label="资料分页"
+              hidden={visibleLibrary.length === 0}
+            >
               <span>
                 每页 10 份 · 共 {visibleLibrary.length} 份 · 第 {materialPage} /{" "}
                 {pageCount} 页

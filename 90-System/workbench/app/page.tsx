@@ -1653,6 +1653,9 @@ export default function Workbench() {
           } as CSSProperties
         }
       >
+        <a className="workbench-skip-link" href="#workbench-main">
+          跳到主要内容
+        </a>
         <Sidebar className="study-sidebar">
           <SidebarHeader className="paper-sidebar-header">
             <div className="brand">
@@ -1854,6 +1857,8 @@ export default function Workbench() {
             )}
           </header>
           <main
+            id="workbench-main"
+            tabIndex={-1}
             className={
               "workspace" +
               (view === "courses"

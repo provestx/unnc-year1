@@ -312,6 +312,12 @@
   text-decoration: none;
 }
 
+.recall-answer-page footer a.recall-report-primary {
+  background: var(--primary, #30529c);
+  color: var(--primary-foreground, #fff);
+  font-weight: 600;
+}
+
 .recall-answer-page > :is([role="alert"], [role="status"]) {
   margin-block: 16px;
   padding: 14px 16px;

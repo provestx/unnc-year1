@@ -405,3 +405,31 @@
 .paper-workbench .page-footer {
   color: var(--muted-foreground);
 }
+
+.paper-workbench .workbench-skip-link {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 100;
+  transform: translateY(calc(-100% - 20px));
+  padding: 12px 18px;
+  border-radius: 6px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.paper-workbench .workbench-skip-link:focus {
+  transform: translateY(0);
+}
+
+[data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
+  > [data-slot="sheet-close"] {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+}
+
+[data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header) .brand {
+  padding-right: 48px;
+}
