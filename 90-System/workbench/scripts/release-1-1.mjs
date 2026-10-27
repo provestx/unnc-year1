@@ -126,6 +126,7 @@ export async function publishRelease({
   cleanupSmoke = cleanupSmokeAccount,
   smoke = smokeRelease,
   readOnly = false,
+  regressionWaived = false,
   readOnlySmoke = readOnlyReleaseSmoke,
   reopen = false,
   readPublic = publicVersion,
@@ -156,6 +157,10 @@ export async function publishRelease({
   const mode = unvalidatedReleaseMode();
   const unvalidated = Boolean(mode);
   const preserveMaintenance = mode === "timeout-ui";
+  if (regressionWaived && (!readOnly || unvalidated))
+    throw new Error(
+      "Regression waiver requires an explicit read-only operator release",
+    );
   if (reopen && (!readOnly || unvalidated))
     throw new Error("Reopening requires a qualified read-only release");
   const validation = unvalidated
@@ -325,19 +330,29 @@ export async function publishRelease({
         throw new Error("Candidate traffic did not read back");
     }
     result = {
-      status: unvalidated
-        ? "published-unverified-awaiting-owner-acceptance"
-        : readOnly
-          ? "published-read-only-verified"
-          : "published-awaiting-owner-acceptance",
+      status: regressionWaived
+        ? "published-without-regression-awaiting-owner-acceptance"
+        : unvalidated
+          ? "published-unverified-awaiting-owner-acceptance"
+          : readOnly
+            ? "published-read-only-verified"
+            : "published-awaiting-owner-acceptance",
       commit: sha,
-      ...(unvalidated
+      ...(regressionWaived
         ? {
             buildSourceSha: sha,
-            prHeadSha: promotion?.prHeadSha,
-            ...validation,
+            validationScope: "user-authorized-no-regression",
+            testsRun: false,
+            fullRegression: false,
+            ciQualification: "not-claimed",
           }
-        : { testedSourceSha: sha }),
+        : unvalidated
+          ? {
+              buildSourceSha: sha,
+              prHeadSha: promotion?.prHeadSha,
+              ...validation,
+            }
+          : { testedSourceSha: sha }),
       promotedMainSha: mainSha,
       sourceTree: tree,
       maintenance:
@@ -415,6 +430,15 @@ export async function publishRelease({
       failure.message += "; cleanup=unconfirmed";
     }
   if (failure) {
+    if (regressionWaived)
+      failure.release = {
+        ...failure.release,
+        buildSourceSha: sha,
+        validationScope: "user-authorized-no-regression",
+        testsRun: false,
+        fullRegression: false,
+        ciQualification: "not-claimed",
+      };
     if (unvalidated)
       failure.release = {
         ...failure.release,
@@ -427,7 +451,7 @@ export async function publishRelease({
   return result;
 }
 
-function assertBackup(directory, sha) {
+export function assertBackup(directory, sha) {
   const record = JSON.parse(
     fs.readFileSync(path.join(directory, "recovery.json"), "utf8"),
   );

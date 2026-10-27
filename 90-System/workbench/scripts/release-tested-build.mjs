@@ -51,6 +51,11 @@ export function verifyTestedBuild({
         "Qualified build validation evidence or aggregate digest is incomplete",
       );
   }
+  const files = verifyBuildFiles({ root, buildHashes: record.buildHashes });
+  return { commit: sha, files };
+}
+
+export function verifyBuildFiles({ root = process.cwd(), buildHashes }) {
   const actual = {};
   const walk = (directory) => {
     for (const entry of fs.readdirSync(path.join(root, directory), {
@@ -69,7 +74,7 @@ export function verifyTestedBuild({
     JSON.stringify(
       Object.entries(value).sort(([a], [b]) => a.localeCompare(b)),
     );
-  if (entries(actual) !== entries(record.buildHashes))
+  if (entries(actual) !== entries(buildHashes))
     throw new Error("Downloaded build differs from the CI manifest");
-  return { commit: sha, files: Object.keys(actual).length };
+  return Object.keys(actual).length;
 }

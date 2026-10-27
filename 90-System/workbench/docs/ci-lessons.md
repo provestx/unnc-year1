@@ -1,5 +1,13 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-10-27：明确省略回归的操作者代码发布入口
+
+- 用户在Actions额度阻断后明确要求不跑回归直接上线。本次新增operator-code-release.mjs的prepare/verify/publish入口，不伪装Actions，也不复活旧固定PR/unvalidated例外；原Actions资格路径和默认保护保留。必须显式传--waive-regression、精确--sha、干净候选--source及仓库外私密--output；GitHub读取仍用已有gh通道，开始和切流/重新开放前核对当前main、唯一merged PR及相同tree。
+- prepare只安装锁定依赖、构建并封存原包，构建进程使用隔离HOME及环境白名单，拒绝dotenv/认证npm配置；不会运行任何测试、迁移或生产命令。实际候选85f20e21e4165352f5094aa8299ee31757776890/tree39c85378337f722724f0ae4aacf8f3338fa47ccc已完成install/build/seal三命令exit0，verify核对189文件和封包摘要通过；archive SHA256为90ba957c0a171915a02c3b7bbd2eb63fa71862b49356a731bf532e4ebcb01397。记录githubSha/githubEvent为null、testsRun/fullRegression为false、regression=not-run-user-requested、ciQualification=not-claimed，不能把原3417/41文件证据记作此构建全套通过。
+- publish只恢复该原包，不重构建。先验证已有目标Cloudflare身份，再使用每次全新owner的同一D1租约，held必须true；私密备份沿用既有Time Travel与完整SQL导出，不新增备份平台或0013迁移。三个mode共享source工作目录的原子独占锁，publication.json以wx首次创建，已有发布尝试不自动重试；候选ID和切流阶段继续由原发布函数记录，响应未知先读活动版本。只读版本/维护/匿名访问读回成功后，--reopen-after-verification才按既有策略关闭维护，结果标为published-without-regression-awaiting-owner-acceptance。
+- 运行方式：在操作者分支的90-System/workbench执行`node scripts/operator-code-release.mjs prepare --sha <精确main SHA> --source <干净候选的90-System/workbench绝对路径> --output <持久私密目录> --waive-regression`；使用相同参数将prepare替换为verify或publish，publish可加--reopen-after-verification。source可通过git worktree add --detach单独准备，不能指向修改中的操作者代码目录。已有CLOUDFLARE_API_TOKEN是publish的前提；入口不会创建或读取新凭据，不复制Actions secret。实际publish输出目录须持久保留，完整数据库备份不进Git、日志或公开附件。
+- 本次仅做四修改JS的语法/格式/lint、实际构建和原包摘要核验，未执行任何回归或生产操作；独立静态审查已收口租约held检查、新owner、source独占及构建凭据隔离。当前云端无Cloudflare部署身份、Mac未连接，所以发布仍未执行。代码只保存普通分支、不创建PR，避免触发受账单限制的自动CI；不得将准备完成称为已上线。
+
 ## 2026-10-26：正式浏览器验证在页面提交前读取旧练习槽
 
 - [40390348442](https://github.com/provestx/unnc-year1/actions/runs/40390348442)，attempt1，实际main/checkout `6fa6714bbaf5c25ec33625bd1b7c33fd0147fd0c`，validate job121809411592：安装/真实Chromium156 renderer、构建及244个Node文件3417/3417通过，Node无skip/cancel。浏览器按实际命令16文件通过，第17个practice-prompt-once为8/10，后30文件未跑；两处分别读取到旧mastery槽而非drill，以及焦点重查后回忆子链接在click期间detached。诊断artifact12686214438保留真实选择/命令/结果，Node/browser源码及受测构建前后一致；publish整体skip，无生产租约、备份、维护或部署。

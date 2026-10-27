@@ -1,5 +1,5 @@
-// Run only inside a user-dispatched production workflow. Export contents stay
-// in a private seven-day Actions artifact, never in logs or the repository.
+// The CLI defaults to a dispatched production workflow; the explicit operator
+// entry supplies its exact-main authorization. Exports stay private, outside Git.
 import fs from "node:fs";
 import path from "node:path";
 import { execFile } from "node:child_process";
@@ -98,8 +98,13 @@ export async function wrangler(
     );
   }
 }
-export async function backupDatabase({ directory, execute } = {}) {
-  requireDispatch();
+export async function backupDatabase({
+  directory,
+  execute,
+  authorize = requireDispatch,
+  sourceSha = process.env.GITHUB_SHA,
+} = {}) {
+  await authorize();
   const config = releaseConfig(directory);
   // GET shape verified in real read-only diagnostic run 38894367042.
   const recovery = await cloudflare(
@@ -113,7 +118,7 @@ export async function backupDatabase({ directory, execute } = {}) {
       capturedAt: new Date().toISOString(),
       databaseId,
       recovery,
-      sha: process.env.GITHUB_SHA,
+      sha: sourceSha,
     }),
   );
   const output = path.join(directory, "database.sql");
@@ -123,7 +128,7 @@ export async function backupDatabase({ directory, execute } = {}) {
   );
   if (!fs.statSync(output).size) throw new Error("Database export is empty");
   console.log(
-    "Time Travel bookmark and complete D1 export saved for the private backup artifact",
+    "Time Travel bookmark and complete D1 export saved in the private recovery directory",
   );
 }
 if (
