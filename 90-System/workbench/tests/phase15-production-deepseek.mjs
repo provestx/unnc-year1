@@ -271,6 +271,65 @@ async function fixture(t, kind = "intake") {
   };
 }
 
+for (const lost of ["execution", "ledger"]) {
+  test(`reported intake rejection stays uncertain after lost ${lost} acknowledgment, then reconciles without resend or refund`, async (t) => {
+    const f = await fixture(t);
+    let sends = 0,
+      faulted = false;
+    if (lost === "execution") {
+      const cas = f.store.compareAndSwap.bind(f.store);
+      f.store.compareAndSwap = async (key, previous, next) => {
+        const result = await cas(key, previous, next);
+        const value = JSON.parse(next);
+        if (
+          !faulted &&
+          key.startsWith("execution.") &&
+          value.result?.code === "UNSAFE_OUTPUT"
+        ) {
+          faulted = true;
+          throw Error("SYNTHETIC_EXECUTION_ACK_LOST");
+        }
+        return result;
+      };
+    } else {
+      const finish = f.intakeLedger.finish.bind(f.intakeLedger);
+      f.intakeLedger.finish = async (result) => {
+        await finish(result);
+        if (!faulted) {
+          faulted = true;
+          throw Error("SYNTHETIC_LEDGER_ACK_LOST");
+        }
+      };
+    }
+    const transport = api.createProductionDeepSeekTransport(
+      { GRADER_API_KEY: "synthetic-secret-only" },
+      {
+        fetch: async () => {
+          sends++;
+          return response({
+            choices: [
+              {
+                finish_reason: "length",
+                message: { content: "PRIVATE_PARTIAL" },
+              },
+            ],
+          });
+        },
+      },
+    );
+    await assert.rejects(f.execute(transport), rejected("UNAVAILABLE"));
+    assert.equal(faulted, true);
+    assert.equal(sends, 1);
+    assert.notEqual((await f.pool()).reservations[0].state, "not_sent");
+    await assert.rejects(f.execute(transport), rejected("UNSAFE_OUTPUT"));
+    assert.equal(sends, 1);
+    assert.equal(f.call().state, "complete");
+    const held = (await f.pool()).reservations[0];
+    assert.equal(held.state, "consumed");
+    assert.equal(held.chargedCostMicros, 2016);
+  });
+}
+
 for (const phase of ["send authorization", "final identity check"]) {
   test(`executor deadline bounds stalled ${phase} and never dispatches after late completion`, async (t) => {
     const f = await fixture(t);
@@ -688,17 +747,22 @@ for (const kind of ["intake", "learning_session"]) {
           },
         },
       );
-      // Learning reports the immediate unsafe output explicitly; replay still
-      // reports the retained unknown result and must never send again.
+      // Typed, settled intake validation failures remain definite on replay.
+      // Generic validator exceptions and uncertain acknowledgments stay unknown.
       await assert.rejects(
         f.execute(transport),
         rejected(
-          kind === "learning_session" && validationStage !== "business"
+          validationStage !== "business" ? "UNSAFE_OUTPUT" : "UNAVAILABLE",
+        ),
+      );
+      await assert.rejects(
+        f.execute(transport),
+        rejected(
+          kind === "intake" && validationStage !== "business"
             ? "UNSAFE_OUTPUT"
             : "UNAVAILABLE",
         ),
       );
-      await assert.rejects(f.execute(transport), rejected("UNAVAILABLE"));
       assert.equal(sends, 1);
       const pool = await f.pool();
       assert.equal(pool.reservations[0].state, "consumed");
@@ -708,7 +772,12 @@ for (const kind of ["intake", "learning_session"]) {
       assert.equal(result.billing, "reported");
       assert.equal(result.usage.totalTokens, 1002);
       assert.equal(result.outcome, "failed");
-      assert.equal(result.code, "UNAVAILABLE");
+      assert.equal(
+        result.code,
+        kind === "intake" && validationStage !== "business"
+          ? "UNSAFE_OUTPUT"
+          : "UNAVAILABLE",
+      );
       assert.ok(!JSON.stringify(result).includes("PRIVATE"));
       const validation = logs.filter(
         (entry) => entry.phase === "response_validation",

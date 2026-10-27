@@ -83,6 +83,86 @@ const codeIs = (code) => (error) => {
   assert.equal(error.message, code);
   return true;
 };
+test("optional exercise excerpt bounds preserve valid material with an explicit review warning", async () => {
+  for (const excerpt of ["", "x".repeat(501)]) {
+    const raw = clone();
+    raw.warnings = ["Synthetic existing note."];
+    raw.recallQuestions = [
+      { prompt: "Synthetic question?", sources: [{ page: 1, excerpt }] },
+    ];
+    const before = structuredClone(raw);
+    const result = await validation.draftValidator.validate(raw, input);
+    assert.deepEqual(result.classification, raw.classification);
+    assert.deepEqual(result.tasks, raw.tasks);
+    assert.equal(result.recallQuestions, undefined);
+    assert.equal(result.warnings[0], raw.warnings[0]);
+    assert.match(result.warnings[1], /练习引用长度/);
+    assert.deepEqual(raw, before, "never edit the model response in place");
+    await assert.rejects(
+      validation.validateRecallQuestionsDraft(
+        {
+          schemaVersion: raw.schemaVersion,
+          recallQuestions: raw.recallQuestions,
+        },
+        { ...input, generationIntent: "recall_questions" },
+      ),
+      codeIs("UNSAFE_OUTPUT"),
+    );
+    await assert.rejects(
+      validation.draftValidator.validate(raw, {
+        ...input,
+        generateExercises: false,
+      }),
+      codeIs("UNSAFE_OUTPUT"),
+    );
+  }
+});
+test("optional exercise recovery never bypasses required fields, source checks or text guards", async () => {
+  for (const change of [
+    (raw) => {
+      raw.classification.title = "";
+    },
+    (raw) => {
+      raw.classification.evidence[0].excerpt = "Invented source";
+    },
+    (raw) => {
+      raw.recallQuestions[0].sources[0].page = 0;
+    },
+    (raw) => {
+      raw.recallQuestions[0].extra = true;
+    },
+    (raw) => {
+      raw.recallQuestions[0].prompt = "<script>synthetic</script>";
+    },
+    (raw) => {
+      raw.warnings = Array(20).fill("Preserved note");
+    },
+  ]) {
+    const raw = clone();
+    raw.recallQuestions = [
+      {
+        prompt: "Synthetic question?",
+        sources: [{ page: 1, excerpt: "x".repeat(501) }],
+      },
+    ];
+    change(raw);
+    await assert.rejects(
+      validation.draftValidator.validate(raw, input),
+      codeIs("UNSAFE_OUTPUT"),
+    );
+  }
+  const invented = clone();
+  invented.recallQuestions = [
+    {
+      prompt: "Synthetic question?",
+      sources: [{ page: 1, excerpt: "Invented quotation" }],
+    },
+  ];
+  await assert.rejects(
+    validation.draftValidator.validate(invented, input),
+    codeIs("UNSAFE_OUTPUT"),
+  );
+});
 test("plain course names with academic punctuation cannot poison the selected or another course's intake", async () => {
   for (const name of ["Data: An Introduction", "Introduction to <Python>"]) {
     for (const selected of [true, false]) {

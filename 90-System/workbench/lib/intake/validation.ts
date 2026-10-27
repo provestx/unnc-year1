@@ -12,6 +12,7 @@ import {
   type ErrorCode,
 } from "../stage2-contracts";
 import { IntakeError } from "./errors";
+import { withoutOutOfBoundsRecall } from "./optional-recall";
 import {
   unsafeModelOutput,
   unsafeModelSchema,
@@ -264,7 +265,15 @@ export class StrictDraftValidator implements DraftValidationPort {
   async validate(raw: unknown, input: DraftInput): Promise<AiDraft> {
     validateDraftInput(input, INTAKE_AI_LIMITS.parsedCharacters);
     boundedOutput(raw, "UNSAFE_OUTPUT");
-    const parsed = aiDraftSchema.safeParse(raw);
+    let parsed = aiDraftSchema.safeParse(raw);
+    if (
+      !parsed.success &&
+      input.generateExercises !== false &&
+      input.generationIntent !== "recall_questions"
+    ) {
+      const material = withoutOutOfBoundsRecall(raw, parsed.error.issues);
+      if (material) parsed = aiDraftSchema.safeParse(material);
+    }
     if (!parsed.success)
       unsafeModelSchema("business_schema", parsed.error.issues);
     if (
