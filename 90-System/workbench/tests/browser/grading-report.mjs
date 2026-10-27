@@ -105,17 +105,19 @@ fs.writeFileSync(
   path.join(temp, "harness.tsx"),
   `
 import {createRoot} from 'react-dom/client';
+import {useState} from 'react';
 import {GradingReportPage} from ${JSON.stringify(path.join(app, "app/learning/GradingReportPage.tsx"))};
 import {RecallAnswerPage} from ${JSON.stringify(path.join(app, "app/learning/RecallAnswerPage.tsx"))};
 import {PrivateLearningPanel} from ${JSON.stringify(path.join(app, "app/learning/PrivateLearningPanel.tsx"))};
 import {ViewReadCacheProvider} from ${JSON.stringify(path.join(app, "hooks/use-retained-state.tsx"))};
 import {useWorkbenchLocation} from ${JSON.stringify(path.join(app, "hooks/use-workbench-location.ts"))};
 const principal=${JSON.stringify(principal)}, session=${JSON.stringify(session)};
-function App(){const {location:route,navigate,backFromReport}=useWorkbenchLocation(()=>false);const open=id=>navigate({view:'report',rroute:id});return <ViewReadCacheProvider scope='synthetic'>
+if(new URLSearchParams(location.search).has('pending')){session.answers.forEach(answer=>{answer.grade=null});session.job={operationId:crypto.randomUUID(),attemptId:crypto.randomUUID(),requestHash:'c'.repeat(64),state:'unknown',delivery:'possibly_sent',failureCode:'UNAVAILABLE',answerIds:session.answers.map(answer=>answer.answerId)}};
+function App(){const [resumeEnabled,setResumeEnabled]=useState(false);window.enableReportResume=()=>setResumeEnabled(true);const {location:route,navigate,backFromReport}=useWorkbenchLocation(()=>false);const open=id=>navigate({view:'report',rroute:id});return <ViewReadCacheProvider scope='synthetic'>
 <div hidden={route.view==='report'}><button onClick={()=>navigate({view:'history'})}>显示历史</button><RecallAnswerPage session={session} locked={false} pending={false} conflict={false} grading={false} gradeable={false} aiEnabled={false} messages={null} onSave={async()=>undefined} onGrade={()=>{}} onRefresh={()=>{}} onBack={()=>{}} onDraftChange={()=>{}} onViewReport={()=>open(session.sessionId)}/></div>
 {route.view==='history'&&<PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='disabled' presentation='history' onViewReport={open}/>}
 {route.view==='report'&&<div hidden><PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='disabled' presentation='practice' practiceSessionId={session.sessionId} suspended/></div>}
-{route.view==='report'&&<GradingReportPage key={route.rroute} principal={principal} csrfToken='synthetic' sessionId={route.rroute} onBack={backFromReport} onFollowup={basis=>window.selectedFollowup=basis} onMaterial={id=>window.selectedMaterial=id}/>}</ViewReadCacheProvider>}
+{route.view==='report'&&<GradingReportPage key={route.rroute} principal={principal} csrfToken='synthetic' sessionId={route.rroute} onBack={backFromReport} onResume={resumeEnabled?()=>window.resumedSession=route.rroute:undefined} onFollowup={basis=>window.selectedFollowup=basis} onMaterial={id=>window.selectedMaterial=id}/>}</ViewReadCacheProvider>}
 createRoot(document.getElementById('root')).render(<App/>);
 `,
 );
@@ -215,7 +217,8 @@ const server = http.createServer(async (request, response) => {
             materialTitle: "Synthetic report source",
             answeredQuestions: 4,
             totalQuestions: 4,
-            hasFeedback: true,
+            hasFeedback: behavior !== "transport-failed",
+            ...(behavior === "transport-failed" ? { status: "unknown" } : {}),
             sourceAvailable: true,
             readOnly: false,
           },
@@ -258,6 +261,20 @@ const server = http.createServer(async (request, response) => {
         state: current === "job-failed" ? "failed" : current,
         answerIds: [answers[0].answerId],
       };
+    if (current === "transport-failed") {
+      value.answers.forEach((answer) => {
+        answer.grade = null;
+      });
+      value.job = {
+        operationId: randomUUID(),
+        attemptId: randomUUID(),
+        requestHash: "c".repeat(64),
+        state: "unknown",
+        answerIds: value.answers.map((answer) => answer.answerId),
+        delivery: "possibly_sent",
+        failureCode: "UNAVAILABLE",
+      };
+    }
     if (current === "explicit-empty")
       value.answers[1].grade.report = {
         missingPoints: [],
@@ -554,6 +571,113 @@ try {
   await page
     .getByRole("button", { name: "从第 1 题开始补练", exact: true })
     .waitFor();
+  behavior = "transport-failed";
+  await page.goto(origin + "/history");
+  const statusEntry = page.getByRole("button", {
+    name: "查看批改状态",
+    exact: true,
+  });
+  await statusEntry.waitFor();
+  const before = reads(),
+    start = performance.now();
+  gate = new Promise((resolve) => {
+    setTimeout(resolve, 600);
+  });
+  await statusEntry.click();
+  await page.waitForURL(origin + reportPath);
+  const navigationMs = Math.round(performance.now() - start);
+  await page.getByText("本次批改未获得结果", { exact: true }).waitFor();
+  gate = null;
+  assert.equal(
+    reads(),
+    before + 1,
+    "failed record opens the same report with one read and no intermediate dialog",
+  );
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  assert.match(
+    await page.locator(".report-status").innerText(),
+    new RegExp(sessionId),
+  );
+  for (const width of [375, 390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    assert.equal(
+      await page
+        .locator(".report-summary-actions .report-action-primary")
+        .count(),
+      1,
+    );
+    assert.equal(
+      (
+        await page
+          .locator(".report-summary-actions .report-action-primary")
+          .innerText()
+      ).trim(),
+      "返回原资料",
+    );
+    assert.equal(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth > innerWidth,
+      ),
+      false,
+    );
+    await page.screenshot({
+      path: path.join(temp, `report-failed-source-${width}.png`),
+      fullPage: true,
+    });
+  }
+  await page.evaluate(() => window.enableReportResume());
+  for (const width of [375, 390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    assert.equal(
+      await page
+        .locator(".report-summary-actions .report-action-primary")
+        .count(),
+      1,
+    );
+    assert.equal(
+      (
+        await page
+          .locator(".report-summary-actions .report-action-primary")
+          .innerText()
+      ).trim(),
+      "返回本轮作答",
+    );
+    await page.screenshot({
+      path: path.join(temp, `report-failed-resume-${width}.png`),
+      fullPage: true,
+    });
+  }
+  await page.getByRole("button", { name: "返回本轮作答", exact: true }).click();
+  assert.equal(await page.evaluate(() => window.resumedSession), sessionId);
+  await page.getByRole("button", { name: "返回原资料", exact: true }).click();
+  assert.equal(await page.evaluate(() => window.selectedMaterial), material);
+  await page.reload();
+  await page.getByText("本次批改未获得结果", { exact: true }).waitFor();
+  assert.equal(new URL(page.url()).pathname, reportPath);
+  assert.equal(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+    true,
+  );
+  console.log(
+    "GRADING_NAVIGATION " +
+      JSON.stringify({
+        clicks: 1,
+        navigationSessionReads: 1,
+        reloadSessionReads: reads() - before - 1,
+        navigationBeforeDelayedReadMs: navigationMs,
+        injectedReadDelayMs: 600,
+        failedReportPermalink: true,
+        mutations: 0,
+      }),
+  );
+  await page.goto(origin + "/practice/recall?pending=1");
+  await page.getByRole("link", { name: "查看批改进度", exact: true }).click();
+  await page.waitForURL(origin + reportPath);
+  await page
+    .getByRole("heading", { name: "本次批改未获得结果", exact: true })
+    .waitFor();
   assert.equal(
     calls.some((c) => c.method !== "GET"),
     false,
@@ -562,7 +686,7 @@ try {
   console.log(
     JSON.stringify({
       status: "PASS",
-      widths: [320, 390, 1280],
+      widths: [320, 375, 390, 1280],
       reportReads: reads(),
       mutations: 0,
       screenshots: temp,

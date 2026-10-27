@@ -262,3 +262,45 @@
   width: 100%;
   min-height: 44px;
 }
+
+.tasks-view > .section-heading {
+  margin-bottom: 16px;
+}
+.tasks-view > .section-heading h2 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.5;
+}
+.task-view-switch {
+  display: flex;
+  gap: 2px;
+  flex-wrap: wrap;
+  margin-left: auto;
+  border-bottom: 1px solid var(--border);
+}
+.task-view-switch [data-active="true"] {
+  color: var(--primary);
+  box-shadow: inset 0 -2px var(--primary);
+  border-radius: 4px 4px 0 0;
+  font-weight: 600;
+}
+.task-view-details {
+  margin-top: 24px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.task-view-details > summary {
+  width: fit-content;
+  min-height: 44px;
+  padding: 10px 0;
+  cursor: pointer;
+}
+.task-view-details p {
+  margin: 6px 0;
+  line-height: 1.7;
+}
+@media (max-width: 600px) {
+  .task-view-switch {
+    margin-left: 0;
+  }
+}

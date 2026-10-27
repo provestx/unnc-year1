@@ -250,7 +250,7 @@ test("deadline configuration validates both values and reports effective per-pur
     },
   );
   const deployed = api.modelExecutorBinding(production.executor);
-  assert.equal(deployed.timeoutMs, 15000);
+  assert.equal(deployed.timeoutMs, 90000);
   assert.equal(deployed.intakeTimeoutMs, 90000);
   assert.equal(deployed.learningPreflightTimeoutMs, 75000);
 });
@@ -282,6 +282,84 @@ test("intake override changes only intake dispatch and legacy timeout remains co
     assert.equal(f.refunds(), 0);
   }
 });
+
+test(
+  "same 16-second grading response exceeds legacy 15 seconds but completes within configured background window",
+  { timeout: 45000 },
+  async (t) => {
+    const setup = await fixture(t, "learning_session");
+    const production = await api.createConfiguredProductionModelDomainPorts(
+      { DB: setup.db },
+      {
+        identity: () => {
+          throw Error("CONSTRUCTION_ONLY");
+        },
+        materials: () => {
+          throw Error("CONSTRUCTION_ONLY");
+        },
+      },
+    );
+    const configured = api.modelExecutorBinding(production.executor);
+    const observations = [];
+    for (const [label, timeoutMs] of [
+      ["baseline", 15000],
+      ["candidate", configured.timeoutMs],
+    ]) {
+      const f = await fixture(t, "learning_session");
+      let sends = 0;
+      const executor = f.runner({
+        timeoutMs,
+        learningPreflightTimeoutMs: configured.learningPreflightTimeoutMs,
+        transport: async (_body, signal, beforeSend) => {
+          beforeSend();
+          sends++;
+          await new Promise((resolve, reject) => {
+            const timer = setTimeout(resolve, 16000);
+            signal.addEventListener(
+              "abort",
+              () => {
+                clearTimeout(timer);
+                reject(Error("SYNTHETIC_DEADLINE"));
+              },
+              { once: true },
+            );
+          });
+          return response();
+        },
+      });
+      const start = performance.now();
+      if (label === "baseline") {
+        await assert.rejects(f.execute(executor), rejected("UNAVAILABLE"));
+        assert.equal((await f.saved()).failurePhase, "transport");
+        assert.equal((await f.held()).state, "unknown");
+      } else {
+        assert.equal(
+          (await f.execute(executor)).output.text,
+          "Synthetic output.",
+        );
+        assert.equal((await f.saved()).state, "complete");
+      }
+      observations.push({
+        label,
+        providerDelayMs: 16000,
+        timeoutMs,
+        elapsedMs: Math.round(performance.now() - start),
+        state: (await f.saved()).state,
+        sends,
+      });
+      await (label === "baseline"
+        ? assert.rejects(f.execute(executor), rejected("UNAVAILABLE"))
+        : f.execute(executor));
+      assert.equal(
+        sends,
+        1,
+        "replay never repeats either failed or completed model request",
+      );
+      assert.equal(f.refunds(), 0);
+    }
+    console.log("GRADING_DEADLINE_COMPARISON " + JSON.stringify(observations));
+  },
+);
 
 test("one intake deadline includes beforeSend and transport; timeout holds money and replay never resends", async (t) => {
   const f = await fixture(t);

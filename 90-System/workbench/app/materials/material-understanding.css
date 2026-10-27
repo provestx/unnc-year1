@@ -73,3 +73,35 @@
   outline-offset: 3px;
   border-radius: 4px;
 }
+
+.understanding-read-state {
+  margin-block: 8px 16px;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--primary);
+  border-radius: 10px;
+  background: var(--card);
+}
+.understanding-read-state h3 {
+  margin: 0 0 8px;
+  font-size: 18px;
+  font-weight: 600;
+}
+.understanding-read-state p {
+  color: var(--muted-foreground);
+  font-size: 14px;
+}
+.understanding-retained {
+  margin-top: 16px;
+}
+.understanding-retained summary {
+  min-height: 44px;
+  padding-block: 10px;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.material-understanding > .understanding-record-link {
+  margin-inline-start: 0;
+  color: var(--muted-foreground);
+  font-size: 14px;
+}

@@ -1,0 +1,395 @@
+// Targeted frontend-owner contract tests. Upload HTTP replies are synthetic;
+// no browser credentials, remote endpoint, or model request is used.
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+const app = path.resolve(import.meta.dirname, "..");
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-background-upload-"));
+after(() => fs.rmSync(temp, { recursive: true, force: true }));
+const require = createRequire(path.join(app, "package.json"));
+const { build } = createRequire(require.resolve("wrangler/package.json"))(
+  "esbuild",
+);
+const source = path.join(app, "hooks/use-background-intake-uploads.tsx");
+await build({
+  stdin: {
+    contents:
+      fs.readFileSync(source, "utf8") +
+      "\nexport { BackgroundIntakeStore, IntakeClientError };",
+    resolveDir: path.dirname(source),
+    sourcefile: source,
+    loader: "tsx",
+  },
+  outfile: path.join(temp, "owner.mjs"),
+  bundle: true,
+  platform: "node",
+  format: "esm",
+  plugins: [
+    {
+      name: "no-pdf-rendering-in-docx-owner-tests",
+      setup(builder) {
+        builder.onResolve({ filter: /pdf-upload$/ }, () => ({
+          path: "pdf-upload",
+          namespace: "synthetic-docx",
+        }));
+        builder.onLoad({ filter: /.*/, namespace: "synthetic-docx" }, () => ({
+          contents: "export async function preparePdfUpload(){return []}",
+          loader: "js",
+        }));
+      },
+    },
+  ],
+});
+const { BackgroundIntakeStore, IntakeClientError } = await import(
+  pathToFileURL(path.join(temp, "owner.mjs"))
+);
+const owner = "11111111-1111-4111-8111-111111111111",
+  course = "22222222-2222-4222-8222-222222222222";
+const intakeA = "33333333-3333-4333-8333-333333333333",
+  intakeB = "44444444-4444-4444-8444-444444444444";
+const status = (intakeId) => ({
+  contractVersion: "unnc-stage2-v1",
+  intakeId,
+  revision: "revision-1",
+  state: "staged",
+  attempt: 0,
+  receipt: null,
+  draft: null,
+  failure: null,
+  retentionUntil: "2099-01-01T00:00:00Z",
+});
+const response = (id) => Response.json(status(id), { status: 202 });
+const file = (name) =>
+  new File(["SYNTHETIC_PRIVATE_BYTES_NOT_PERSISTED"], name, {
+    lastModified: 7,
+  });
+const until = async (condition) => {
+  const end = Date.now() + 3000;
+  while (Date.now() < end) {
+    if (condition()) return;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  throw Error("Synthetic owner state did not settle");
+};
+function environment(t) {
+  const original = {
+    window: globalThis.window,
+    sessionStorage: globalThis.sessionStorage,
+    fetch: globalThis.fetch,
+  };
+  const storage = new Map();
+  globalThis.window = new EventTarget();
+  globalThis.sessionStorage = {
+    getItem: (key) => storage.get(key) ?? null,
+    setItem: (key, value) => storage.set(key, value),
+  };
+  t.after(() => {
+    for (const [key, value] of Object.entries(original)) {
+      if (value === undefined) delete globalThis[key];
+      else globalThis[key] = value;
+    }
+  });
+  return storage;
+}
+test("uploads outlive the form, dedupe double click, and old A settlement cannot replace latest B guide", async (t) => {
+  const storage = environment(t),
+    sends = [],
+    held = new Map(),
+    publications = [];
+  globalThis.fetch = async (_url, init) => {
+    const name = init.body.get("filename");
+    sends.push({ name, operationId: init.body.get("operationId") });
+    return new Promise((resolve) => held.set(name, resolve));
+  };
+  const store = new BackgroundIntakeStore(owner, "synthetic-csrf", (...args) =>
+    publications.push(args),
+  );
+  store.activate();
+  const a = file("a.docx"),
+    b = file("b.docx");
+  const idA = store.start({
+    file: a,
+    courseId: course,
+    generateExercises: false,
+  });
+  assert.equal(
+    store.start({ file: a, courseId: course, generateExercises: false }),
+    idA,
+  );
+  const idB = store.start({
+    file: b,
+    courseId: course,
+    generateExercises: true,
+  });
+  assert.equal(store.getSnapshot().entries.length, 2);
+  await until(() => sends.length === 2);
+  held.get("b.docx")(response(intakeB));
+  await until(() => store.get(idB).phase === "accepted");
+  held.get("a.docx")(response(intakeA));
+  await until(() => store.get(idA).phase === "accepted");
+  assert.equal(
+    publications.filter(([, kind]) => kind === "uploadTransfer").at(-1)[2]
+      .localId,
+    idB,
+  );
+  assert.equal(
+    publications.filter(([, kind]) => kind === "upload").at(-1)[2].intakeId,
+    intakeB,
+  );
+  assert.equal(sends.length, 2);
+  assert.ok(
+    ![...storage.values()].join("").includes("SYNTHETIC_PRIVATE_BYTES"),
+  );
+  store.deactivate();
+});
+test("unknown explicit retry reuses its operation; reload is interrupted and never automatically posts", async (t) => {
+  environment(t);
+  const operations = [];
+  let fail = true;
+  globalThis.fetch = async (_url, init) => {
+    operations.push(init.body.get("operationId"));
+    if (fail) throw Error("synthetic lost response");
+    return response(intakeA);
+  };
+  const store = new BackgroundIntakeStore(owner, "csrf", () => {});
+  store.activate();
+  const original = file("retry.docx"),
+    id = store.start({
+      file: original,
+      courseId: course,
+      generateExercises: false,
+    });
+  await until(() => store.get(id).phase === "unknown");
+  const restored = new BackgroundIntakeStore(owner, "csrf", () => {});
+  restored.activate();
+  assert.equal(restored.get(id).phase, "interrupted");
+  assert.equal(restored.get(id).hasFile, false);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(operations.length, 1);
+  fail = false;
+  store.retry(id);
+  await until(() => store.get(id).phase === "accepted");
+  assert.equal(operations.length, 2);
+  assert.equal(operations[0], operations[1]);
+  store.deactivate();
+  restored.deactivate();
+});
+test("scope cleanup/re-setup accepts new uploads and ignores the old scope's late reply", async (t) => {
+  environment(t);
+  let release;
+  globalThis.fetch = () =>
+    new Promise((resolve) => {
+      release = resolve;
+    });
+  const publications = [],
+    store = new BackgroundIntakeStore(owner, "csrf", (...args) =>
+      publications.push(args),
+    );
+  store.activate();
+  const id = store.start({
+    file: file("old.docx"),
+    courseId: course,
+    generateExercises: true,
+  });
+  await until(() => release);
+  store.deactivate();
+  store.activate();
+  release(response(intakeA));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(store.get(id).phase, "interrupted");
+  assert.equal(publications.filter(([, kind]) => kind === "upload").length, 0);
+  globalThis.fetch = async () => response(intakeB);
+  const next = store.start({
+    file: file("new.docx"),
+    courseId: course,
+    generateExercises: false,
+  });
+  await until(() => store.get(next).phase === "accepted");
+  store.deactivate();
+});
+test("confirmation runs once, preserves unknown session, and read checks never repeat the write", async (t) => {
+  environment(t);
+  const store = new BackgroundIntakeStore(owner, "csrf", () => {});
+  store.activate();
+  let writes = 0,
+    reads = 0;
+  const session = { pendingConfirmation: { operationId: intakeB } };
+  const input = {
+    intakeId: intakeA,
+    session,
+    run: async () => {
+      writes++;
+      throw Error("synthetic lost response");
+    },
+    read: async () => {
+      reads++;
+      return status(intakeA);
+    },
+  };
+  store.startConfirmation(input);
+  store.startConfirmation(input);
+  await until(
+    () => store.getConfirmation(intakeA).phase === "unknown" && reads === 1,
+  );
+  assert.equal(writes, 1);
+  assert.equal(store.getConfirmation(intakeA).session, session);
+  store.checkConfirmation(intakeA);
+  await until(() => reads === 2);
+  assert.equal(writes, 1);
+  store.deactivate();
+});
+
+test("reloaded unknown confirmation can read its state without a retained closure or another POST", async (t) => {
+  environment(t);
+  let writes = 0,
+    initialReads = 0,
+    networkReads = 0,
+    boundReads = 0;
+  const first = new BackgroundIntakeStore(owner, "csrf", () => {});
+  first.activate();
+  first.startConfirmation({
+    intakeId: intakeA,
+    session: { pendingConfirmation: { operationId: intakeB } },
+    run: async () => {
+      writes++;
+      throw Error("lost receipt");
+    },
+    read: async () => {
+      initialReads++;
+      return status(intakeA);
+    },
+  });
+  await until(() => initialReads === 1);
+  first.deactivate();
+  globalThis.fetch = async (_url, init) => {
+    assert.equal(init.method, "GET");
+    networkReads++;
+    return Response.json(status(intakeA));
+  };
+  const restored = new BackgroundIntakeStore(owner, "new-csrf", () => {});
+  restored.activate();
+  assert.equal(restored.getConfirmation(intakeA).session, undefined);
+  assert.equal(restored.getConfirmation(intakeA).phase, "unknown");
+  restored.checkConfirmation(intakeA);
+  await until(
+    () => networkReads === 1 && restored.getConfirmation(intakeA).status,
+  );
+  assert.equal(restored.getConfirmation(intakeA).phase, "unknown");
+  restored.bindConfirmationRead(intakeA, async () => {
+    boundReads++;
+    return status(intakeA);
+  });
+  restored.checkConfirmation(intakeA);
+  await until(() => boundReads === 1);
+  assert.equal(writes, 1);
+  assert.equal(networkReads, 1);
+  restored.deactivate();
+});
+
+test("local confirmation validation does not become an unknown write or lock corrected input", async (t) => {
+  environment(t);
+  const store = new BackgroundIntakeStore(owner, "csrf", () => {});
+  store.activate();
+  let attempts = 0;
+  const session = { pendingConfirmation: null };
+  store.startConfirmation({
+    intakeId: intakeA,
+    session,
+    run: async () => {
+      attempts++;
+      throw new IntakeClientError("INVALID_INPUT");
+    },
+    read: async () => status(intakeA),
+  });
+  await until(() => store.getConfirmation(intakeA).phase === "failed");
+  assert.equal(store.getConfirmation(intakeA).canRetry, true);
+  assert.equal(store.getConfirmation(intakeA).session, session);
+  const receipt = {
+    contractVersion: "unnc-stage2-v1",
+    saved: true,
+    intakeId: intakeA,
+    operationId: intakeB,
+    requestHash: "a".repeat(64),
+    intakeRevision: "revision-2",
+    materialVersionId: intakeB,
+    uploadReceiptId: intakeB,
+    taskIds: [],
+    savedAt: "2026-10-27T00:00:00Z",
+  };
+  store.startConfirmation({
+    intakeId: intakeA,
+    session,
+    run: async () => {
+      attempts++;
+      return receipt;
+    },
+    read: async () => status(intakeA),
+  });
+  await until(() => store.getConfirmation(intakeA).phase === "confirmed");
+  assert.equal(attempts, 2);
+  assert.equal(store.getConfirmation(intakeA).receipt, receipt);
+  store.deactivate();
+});
+
+test("a validated conflict unlocks only after the same retained session discards pending; known failure survives reload", async (t) => {
+  environment(t);
+  const store = new BackgroundIntakeStore(owner, "csrf", () => {});
+  store.activate();
+  let attempts = 0,
+    reads = 0;
+  const session = {
+    pendingConfirmation: { operationId: intakeB },
+    hasConflict: true,
+  };
+  store.startConfirmation({
+    intakeId: intakeA,
+    session,
+    run: async () => {
+      attempts++;
+      throw new IntakeClientError("REVISION_CONFLICT", false, 409);
+    },
+    read: async () => {
+      reads++;
+      return status(intakeA);
+    },
+  });
+  await until(
+    () => store.getConfirmation(intakeA).phase === "unknown" && reads === 1,
+  );
+  assert.equal(store.releaseRejectedConfirmation(intakeA, session), false);
+  assert.equal(
+    store.releaseRejectedConfirmation(intakeA, {
+      pendingConfirmation: null,
+      hasConflict: false,
+    }),
+    false,
+  );
+  // The caller's existing explicit conflict action has completed. The registry
+  // receives the same retained session, never a fresh post-reload replacement.
+  session.pendingConfirmation = null;
+  session.hasConflict = false;
+  assert.equal(store.releaseRejectedConfirmation(intakeA, session), true);
+  assert.equal(store.getConfirmation(intakeA).phase, "failed");
+  const restored = new BackgroundIntakeStore(owner, "csrf", () => {});
+  restored.activate();
+  assert.equal(restored.getConfirmation(intakeA).phase, "failed");
+  assert.equal(restored.getConfirmation(intakeA).canRetry, true);
+  assert.equal(restored.getConfirmation(intakeA).session, undefined);
+  assert.equal(attempts, 1);
+  store.startConfirmation({
+    intakeId: intakeB,
+    session,
+    run: async () => {
+      throw Error("unknown transport outcome");
+    },
+    read: async () => status(intakeB),
+  });
+  await until(() => store.getConfirmation(intakeB).phase === "unknown");
+  assert.equal(store.releaseRejectedConfirmation(intakeB, session), false);
+  store.deactivate();
+  restored.deactivate();
+});

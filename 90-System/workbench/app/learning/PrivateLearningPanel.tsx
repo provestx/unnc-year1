@@ -55,6 +55,7 @@ type Props = {
   historyMaterialVersionId?: string;
   initialRevision?: number;
   initialQuestionReader?: InitialQuestionReader;
+  preparationManaged?: boolean;
   withdrawnMaterialVersionId?: string;
   mode: "disabled" | "synthetic" | "approved_live";
   presentation?: "inline" | "practice" | "history";
@@ -104,6 +105,7 @@ function BoundPrivateLearningPanel({
   historyMaterialVersionId,
   initialRevision = 0,
   initialQuestionReader,
+  preparationManaged = false,
   withdrawnMaterialVersionId,
   mode,
   presentation = "inline",
@@ -137,9 +139,9 @@ function BoundPrivateLearningPanel({
       );
     onViewReport?.(sessionId, operationId);
   };
-  const visiblePractice = useRef(presentation === "practice" && !suspended);
+  const visiblePractice = useRef(presentation !== "history" && !suspended);
   useEffect(() => {
-    visiblePractice.current = presentation === "practice" && !suspended;
+    visiblePractice.current = presentation !== "history" && !suspended;
   }, [presentation, suspended]);
   const scopeRef = useRef<LearningScope | null>(null);
   const inProgress = useRef(false);
@@ -399,7 +401,7 @@ function BoundPrivateLearningPanel({
     let active = true,
       failures = 0;
     let timer: ReturnType<typeof setTimeout>;
-    const deadline = Date.now() + 120000;
+    const deadline = Date.now() + 180000;
     const schedule = () => {
       if (active) timer = setTimeout(read, 3000);
     };
@@ -490,10 +492,7 @@ function BoundPrivateLearningPanel({
           ? scope.queue.perform(
               route,
               input,
-              route === "grade" &&
-                presentation === "practice" &&
-                session?.mode !== "drill" &&
-                onViewReport
+              route === "grade" && session?.mode !== "drill"
                 ? {
                     backgroundGrade: true,
                     onAccepted: (receipt) => {
@@ -871,6 +870,19 @@ function BoundPrivateLearningPanel({
       />
     );
   }
+  // The parent preparation card owns source loading/empty/failure states.
+  // Keep this component mounted so pending work and remembered answers survive.
+  if (
+    preparationManaged &&
+    !historyOnly &&
+    !practiceSessionId &&
+    !error &&
+    !initial?.questions.length &&
+    !session &&
+    !pending &&
+    !writing
+  )
+    return null;
   return (
     <section
       id="personal-practice"
@@ -882,35 +894,43 @@ function BoundPrivateLearningPanel({
           ? historyMaterialVersionId
             ? "相关练习记录"
             : "全部练习记录"
-          : "我的练习"}
+          : preparationManaged
+            ? "选择本轮题目"
+            : "我的练习"}
       </h3>
-      <p>
-        {historyOnly
-          ? "回看已保存的原答、补答和反馈；继续作答请前往练习页。"
-          : "作答和批改结果保存到本人网站账号。"}
-      </p>
-      <p>
-        上传内容会交给 DeepSeek 识别；内测期间管理员可以查看你的作答，用于改进
-      </p>
-      {!historyOnly && (
-        <>
-          <p role="status" className="learning-quota">
-            {temporaryQuota ||
-              (remaining
-                ? `北京时间 ${remaining.day} 剩余 ${remaining.questions}/100 题。`
-                : "每日最多批改 100 题，剩余额度在读取练习或批改后更新。")}
-          </p>
-          {mode === "synthetic" ? (
-            <p role="note">
-              模拟评分预览：结果仅用于开发验证，没有调用真实 AI。
+      <details className="learning-secondary-details">
+        <summary>{historyOnly ? "记录说明" : "保存、批改与额度"}</summary>
+        <p>
+          {historyOnly
+            ? "回看已保存的原答、补答和反馈；继续作答请前往练习页。"
+            : "作答和批改结果保存到本人网站账号。"}
+        </p>
+        <p>
+          上传内容会交给 DeepSeek 识别；内测期间管理员可以查看你的作答，用于改进
+        </p>
+        {!historyOnly && (
+          <>
+            <p>
+              开始会建立新练习；原有练习可从记录续答。全部题目保存后才能批改。
             </p>
-          ) : mode === "approved_live" ? (
-            <p>AI 批改已启用，点击批改会将已保存的作答发送给模型。</p>
-          ) : (
-            <p>AI 评分尚未启用，可以保存并恢复本人的作答。</p>
-          )}
-        </>
-      )}
+            <p role="status" className="learning-quota">
+              {temporaryQuota ||
+                (remaining
+                  ? `北京时间 ${remaining.day} 剩余 ${remaining.questions}/100 题。`
+                  : "每日最多批改 100 题，剩余额度在读取练习或批改后更新。")}
+            </p>
+            {mode === "synthetic" ? (
+              <p role="note">
+                模拟评分预览：结果仅用于开发验证，没有调用真实 AI。
+              </p>
+            ) : mode === "approved_live" ? (
+              <p>AI 批改已启用，点击批改会将已保存的作答发送给模型。</p>
+            ) : (
+              <p>AI 评分尚未启用，可以保存并恢复本人的作答。</p>
+            )}
+          </>
+        )}
+      </details>
       {error && <p role="alert">{error}</p>}
       {historyError && <p role="alert">{historyError}</p>}
       {notice && <p role="status">{notice}</p>}
@@ -992,13 +1012,8 @@ function BoundPrivateLearningPanel({
               自选题目
             </button>
           </div>
-          <p role="status">
-            本轮实际 {selected.length} 题 · 此资料可用{" "}
-            {initial.questions.length}{" "}
-            题。按现有题目顺序选取，可在开始前勾选调整；题数不足时只使用可用题目。
-          </p>
-          <p>
-            开始会建立新练习；原有长练习和已保存进度仍可从练习记录续答。所有题目保存完成后才能批改。
+          <p role="status" className="learning-picker-status">
+            本轮 {selected.length} 题 · 可用 {initial.questions.length} 题
           </p>
           <div ref={customQuestions} tabIndex={-1}>
             {initial.questions.map((q, index) => (
@@ -1044,6 +1059,7 @@ function BoundPrivateLearningPanel({
         </fieldset>
       )}
       {!historyOnly &&
+        !preparationManaged &&
         !initial &&
         materialVersionId &&
         materialVersionId !== withdrawnMaterialVersionId &&
@@ -1171,7 +1187,12 @@ function BoundPrivateLearningPanel({
           }}
         />
       )}
-      <div aria-label="本人练习历史" className="learning-history">
+      <details
+        aria-label="本人练习历史"
+        className="learning-history"
+        open={historyOnly || undefined}
+      >
+        <summary>{historyOnly ? "已保存的作答" : "最近保存的作答"}</summary>
         <div className="learning-history-toolbar">
           <div>
             <h4>
@@ -1257,7 +1278,17 @@ function BoundPrivateLearningPanel({
                   type="button"
                   disabled={locked || entry.summary?.sourceAvailable === false}
                   onClick={(event) => {
-                    if (entry.summary?.hasFeedback && onViewReport) {
+                    if (
+                      onViewReport &&
+                      (entry.summary?.hasFeedback ||
+                        [
+                          "queued",
+                          "grading",
+                          "failed",
+                          "unknown",
+                          "cancelled",
+                        ].includes(entry.summary?.status ?? ""))
+                    ) {
                       viewReport(entry.sessionId, session ?? undefined);
                       return;
                     }
@@ -1287,7 +1318,7 @@ function BoundPrivateLearningPanel({
             ))}
           </ul>
         )}
-      </div>
+      </details>
       {session && !historyCard && presentation === "inline" && (
         <div
           hidden={Boolean(

@@ -613,6 +613,13 @@ function executor(
       ) {
         await observed("ledger_finish", () => ledger.finish(record!.result!));
         if (record.state === "not_sent") throw new ModelNotSentError();
+        if (
+          state.purpose === "intake_draft" &&
+          record.failurePhase === "response_validation" &&
+          record.result.billing === "reported" &&
+          record.result.code === "UNSAFE_OUTPUT"
+        )
+          throw new IntakeError("UNSAFE_OUTPUT", 422);
         return uncertain();
       }
       if (record) return uncertain();
@@ -963,7 +970,14 @@ function executor(
             Date.parse(finishedAt) - Date.parse(start.startedAt),
           ),
           outcome: "failed",
-          code: blocked?.code ?? "UNAVAILABLE",
+          code:
+            blocked?.code ??
+            (state.purpose === "intake_draft" &&
+            usageSettled &&
+            preflightPhase === "response_validation" &&
+            reportedFailure.code === "UNSAFE_OUTPUT"
+              ? "UNSAFE_OUTPUT"
+              : "UNAVAILABLE"),
           billing: usageSettled ? "reported" : notSent ? "not_sent" : "unknown",
           usage: usageSettled ? usage : null,
           providerRequestId: null,
@@ -1000,6 +1014,14 @@ function executor(
       if (!receipt) {
         if (result.billing === "not_sent") throw new ModelNotSentError();
         if (blocked) throw blocked;
+        // Execution and billing/native ledger acknowledgments both completed.
+        // This returned validation failure grants no refund or another send.
+        if (
+          state.purpose === "intake_draft" &&
+          result.billing === "reported" &&
+          result.code === "UNSAFE_OUTPUT"
+        )
+          throw new IntakeError("UNSAFE_OUTPUT", 422);
         if (
           state.purpose === "private_learning_grade" &&
           result.billing === "reported"

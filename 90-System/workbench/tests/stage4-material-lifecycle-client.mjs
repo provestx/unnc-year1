@@ -339,3 +339,25 @@ test("malformed content type and oversize streamed responses never expose a tras
     client(async () => json({ padding: "x".repeat(1024 * 1024 + 1) })).trash(),
   );
 });
+
+test("a retained withdrawal keeps its exact operation without sending a write during read recovery", async () => {
+  const calls = [];
+  const api = client(async (url, options) => {
+    calls.push({ url, method: options.method || "GET" });
+    return json(envelope(active({ affectedQuestionCount: 2 })));
+  });
+  const input = payload();
+  const queue = new MaterialLifecycleMutationQueue(api, {
+    action: "withdraw",
+    input,
+  });
+  assert.deepEqual(queue.pendingOperation, { action: "withdraw", input });
+  assert.equal(calls.length, 0);
+  await api.lifecycle(ids.material);
+  assert.deepEqual(
+    calls.map((call) => call.method),
+    ["GET"],
+  );
+  assert.equal(queue.hasPending, true);
+  assert.deepEqual(queue.pendingOperation, { action: "withdraw", input });
+});

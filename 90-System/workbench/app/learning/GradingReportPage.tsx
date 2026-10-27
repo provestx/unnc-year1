@@ -175,7 +175,8 @@ export function GradingReportPage({
     if (!eligible) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const deadline = Date.now() + 120000;
+    // Cover the bounded 75s authorization + 90s provider windows and readback.
+    const deadline = Date.now() + 180000;
     const key = `learning:reports:session:${sessionId}`;
     const unsubscribe = registerResultQuery(
       accountId,
@@ -449,6 +450,44 @@ export function GradingReportPage({
                 </button>
               </div>
             )}
+            {report &&
+              ["uncertain", "failed", "cancelled"].includes(progress.phase) && (
+                <div>
+                  <p className="report-session-reference">
+                    练习编号：<code>{sessionId}</code>
+                  </p>
+                  <div className="report-summary-actions">
+                    {onResume &&
+                      report.mode === "recall" &&
+                      report.state === "active" &&
+                      !report.readOnly && (
+                        <button
+                          type="button"
+                          className="report-action-primary"
+                          onClick={onResume}
+                        >
+                          返回本轮作答
+                        </button>
+                      )}
+                    {report.materialVersionId && onMaterial && (
+                      <button
+                        type="button"
+                        className={
+                          !onResume ||
+                          report.mode !== "recall" ||
+                          report.state !== "active" ||
+                          report.readOnly
+                            ? "report-action-primary"
+                            : undefined
+                        }
+                        onClick={() => onMaterial(report.materialVersionId!)}
+                      >
+                        返回原资料
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
             {state === "ready" &&
               report &&
               ["complete", "incomplete"].includes(progress.phase) && (

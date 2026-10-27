@@ -185,18 +185,59 @@ test(
           "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         buffer,
       });
-      await dialog
-        .getByRole("combobox", { name: "课程", exact: true })
-        .selectOption(targetCourse);
+      const courseSelect = dialog.getByRole("combobox", {
+        name: "课程",
+        exact: true,
+      });
+      if (await courseSelect.isVisible())
+        await courseSelect.selectOption(targetCourse);
+      else await dialog.locator(".intake-course-current").waitFor();
+      const request = page.waitForRequest(
+        (r) =>
+          r.method() === "POST" &&
+          new URL(r.url()).pathname === "/api/local/v2/intake/upload",
+      );
       await dialog
         .getByRole("button", { name: "上传并加入队列", exact: true })
         .click();
+      const sent = await request;
+      assert.ok(
+        sent
+          .postData()
+          .includes('name="courseId"\r\n\r\n' + targetCourse + "\r\n"),
+        "upload inherits the actual current course",
+      );
+      const queueChoice = dialog.getByRole("button", {
+        name: "进入处理队列页面",
+        exact: true,
+      });
+      assert.equal(await queueChoice.isEnabled(), true);
+      assert.equal(
+        await dialog
+          .getByRole("button", { name: "继续上传资料", exact: true })
+          .isEnabled(),
+        true,
+      );
       if (!expectQueue) {
-        await dialog.getByRole("alert").waitFor();
+        await dialog
+          .getByRole("heading", { name: "上传需要处理", exact: true })
+          .waitFor();
         return null;
       }
+      await queueChoice.click();
       await page.locator(".processing-queue").waitFor();
-      return new URL(page.url()).searchParams.get("intake");
+      const reference = new URL(page.url()).searchParams.get("intake");
+      return reference?.startsWith("local:")
+        ? until(() =>
+            page.evaluate(
+              (id) =>
+                JSON.parse(
+                  localStorage.getItem(`unnc:first-practice-guide:v2:${id}`),
+                )?.intakeId,
+              f.users.provest.id,
+            ),
+          )
+        : reference;
     };
     await upload(
       "guide-invalid.docx",

@@ -255,6 +255,15 @@ export class IntakeService implements IntakePort {
     if (op.intakeId !== input.intakeId)
       throw new IntakeError("UNAVAILABLE", 503, true);
     const current = await this.own(principal, input.intakeId);
+    if (
+      allowPending &&
+      ["cancelled", "reclaim_pending", "reclaimed"].includes(
+        current.status.state,
+      )
+    )
+      // An old parse/model receipt cannot revive an explicitly removed intake.
+      // Keep the operation/hash check above; this never sends or refunds work.
+      return clone(current.status);
     if (allowPending && op.state === "pending") {
       if (
         this.options.requestDrivenIntake &&

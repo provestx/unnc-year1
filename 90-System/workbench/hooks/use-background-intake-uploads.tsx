@@ -1,0 +1,747 @@
+"use client";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
+import {
+  createIntakeClient,
+  IntakeClientError,
+  type IntakeSession,
+} from "../lib/intake/client";
+import { preparePdfUpload } from "../lib/intake/pdf-upload";
+import { uploadErrorMessage } from "../lib/intake/upload-error";
+import {
+  uuid,
+  type ConfirmationReceipt,
+  type IntakeStatus,
+} from "../lib/stage2-contracts";
+import { useFirstPracticePublisher } from "../app/account/first-practice-state";
+
+type UploadPhase =
+  "preparing" | "uploading" | "accepted" | "failed" | "unknown" | "interrupted";
+export type BackgroundUploadEntry = {
+  localId: string;
+  operationId: string;
+  filename: string;
+  size: number;
+  lastModified: number;
+  courseId: string;
+  generateExercises: boolean;
+  phase: UploadPhase;
+  message: string;
+  requestId?: string;
+  intakeId?: string;
+  hasFile: boolean;
+};
+type UploadInput = { file: File; courseId: string; generateExercises: boolean };
+type ConfirmationInput = {
+  intakeId: string;
+  filename?: string;
+  run: () => Promise<ConfirmationReceipt>;
+  read: () => Promise<IntakeStatus>;
+  session?: IntakeSession;
+  onConfirmed?: (receipt: ConfirmationReceipt) => void;
+};
+export type BackgroundConfirmationEntry = {
+  intakeId: string;
+  filename: string;
+  phase: "saving" | "confirmed" | "unknown" | "failed";
+  canRetry?: boolean;
+  failureStatus?: number | null;
+  failureCode?: string;
+  message: string;
+  session?: IntakeSession;
+  receipt?: ConfirmationReceipt;
+  status?: IntakeStatus;
+};
+type Snapshot = {
+  trackedLocalId?: string | null;
+  entries: BackgroundUploadEntry[];
+  confirmations: BackgroundConfirmationEntry[];
+};
+type Publish = ReturnType<typeof useFirstPracticePublisher>;
+const empty: Snapshot = { entries: [], confirmations: [] };
+
+function selectedFile(input: UploadInput) {
+  const { file, courseId, generateExercises } = input;
+  if (
+    !file.name ||
+    file.name.length > 200 ||
+    /[\x00-\x1f\x7f/\\]/.test(file.name) ||
+    !/\.(pdf|pptx|docx|png|jpe?g)$/i.test(file.name)
+  )
+    throw new IntakeClientError("INVALID_INPUT", false, null, "filename");
+  if (!file.size)
+    throw new IntakeClientError("INVALID_INPUT", false, null, "empty");
+  if (file.size > 20 * 1024 * 1024)
+    throw new IntakeClientError("INVALID_INPUT", false, null, "file_size");
+  if (/\.(png|jpe?g)$/i.test(file.name) && file.size > 8 * 1024 * 1024)
+    throw new IntakeClientError("INVALID_INPUT", false, null, "image_size");
+  if (
+    !uuid.safeParse(courseId).success ||
+    typeof generateExercises !== "boolean"
+  )
+    throw new IntakeClientError("INVALID_INPUT", false, null, "course");
+}
+function errorMessage(failure: unknown, resultUnconfirmed: boolean) {
+  if (failure instanceof IntakeClientError) {
+    if (failure.uploadIssue)
+      return (
+        uploadErrorMessage(failure, resultUnconfirmed) ??
+        "文件准备未完成，请重新选择文件。"
+      );
+    if (failure.code === "PDF_PASSWORD_REQUIRED")
+      return "PDF 需要密码，请解锁文件后重新选择。";
+    if (resultUnconfirmed) return "上传结果未确认，可重试本次上传。";
+    if (failure.code === "FORBIDDEN" || failure.code === "AUTH_REQUIRED")
+      return "当前账号暂不能上传，请重新登录后重试。";
+    if (failure.uploadResource?.reason === "ACTIVE_INTAKES")
+      return "待处理资料较多，请先完成或移除队列中的资料。";
+    if (failure.uploadResource?.reason === "DAILY_UPLOAD_BYTES")
+      return "今日上传暂受限制，请稍后重试。";
+    if (failure.status === 415)
+      return "文件格式未被接收，请重新选择支持的文件。";
+    if (failure.status === 413)
+      return "文件未被接收，请检查文件大小与图片像素。";
+    return "文件未被接收，可以重试或重新选择文件。";
+  }
+  return resultUnconfirmed
+    ? "连接中断，上传结果尚未确认。"
+    : "文件准备未完成，可以重试。";
+}
+
+function stored(accountId: string): Snapshot {
+  if (typeof window === "undefined") return empty;
+  try {
+    const value = JSON.parse(
+      sessionStorage.getItem(`background-intake:${accountId}`) ?? "{}",
+    );
+    const entries: BackgroundUploadEntry[] = Array.isArray(value.entries)
+      ? value.entries
+          .slice(0, 100)
+          .filter(
+            (e: BackgroundUploadEntry) =>
+              /^local:[0-9a-f-]{36}$/.test(e.localId) &&
+              uuid.safeParse(e.operationId).success &&
+              uuid.safeParse(e.courseId).success &&
+              typeof e.filename === "string" &&
+              e.filename.length <= 200 &&
+              Number.isSafeInteger(e.size) &&
+              e.size > 0 &&
+              typeof e.generateExercises === "boolean" &&
+              (!e.intakeId || uuid.safeParse(e.intakeId).success),
+          )
+          .map((e: BackgroundUploadEntry) => ({
+            ...e,
+            hasFile: false,
+            phase: e.intakeId ? "accepted" : "interrupted",
+            message: e.intakeId
+              ? "上传已接收，等待处理。"
+              : "页面已刷新，本次上传未确认。请选择原文件重试，或移除这条本地记录。",
+          }))
+      : [];
+    const confirmations: BackgroundConfirmationEntry[] = Array.isArray(
+      value.confirmations,
+    )
+      ? value.confirmations
+          .slice(0, 100)
+          .filter(
+            (e: BackgroundConfirmationEntry) =>
+              uuid.safeParse(e.intakeId).success &&
+              typeof e.filename === "string",
+          )
+          .map((e: BackgroundConfirmationEntry) => ({
+            intakeId: e.intakeId,
+            filename: e.filename,
+            phase:
+              e.phase === "confirmed"
+                ? "confirmed"
+                : e.phase === "failed"
+                  ? "failed"
+                  : "unknown",
+            canRetry: e.phase === "failed",
+            message:
+              e.phase === "confirmed"
+                ? "本次保存已确认。"
+                : e.phase === "failed"
+                  ? "上次保存未完成，可以打开资料修改后再保存。"
+                  : "页面已刷新，保存结果尚未确认。请打开这份资料查看。",
+          }))
+      : [];
+    return {
+      entries,
+      confirmations,
+      trackedLocalId:
+        value.trackedLocalId === null
+          ? null
+          : entries.some((e) => e.localId === value.trackedLocalId)
+            ? value.trackedLocalId
+            : (entries.at(-1)?.localId ?? null),
+    };
+  } catch {
+    return empty;
+  }
+}
+
+// One owner above routed forms. File bytes and draft/session objects stay only
+// in this tab's memory; persisted metadata never claims a request survived reload.
+class BackgroundIntakeStore {
+  private snapshot: Snapshot;
+  private listeners = new Set<() => void>();
+  private files = new Map<string, File>();
+  private running = new Set<string>();
+  private confirmationReads = new Map<string, () => Promise<IntakeStatus>>();
+  private checkingConfirmations = new Set<string>();
+  private generation = 0;
+  private trackedLocalId: string | null = null;
+  private scope: AbortController | null = null;
+  constructor(
+    private accountId: string,
+    private csrfToken: string,
+    private publish: Publish,
+  ) {
+    this.snapshot = stored(accountId);
+    this.trackedLocalId =
+      this.snapshot.trackedLocalId !== undefined
+        ? this.snapshot.trackedLocalId
+        : (this.snapshot.entries.at(-1)?.localId ?? null);
+  }
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+  getSnapshot = () => this.snapshot;
+  getServerSnapshot = () => empty;
+  private put(snapshot: Snapshot) {
+    this.snapshot = snapshot;
+    try {
+      sessionStorage.setItem(
+        `background-intake:${this.accountId}`,
+        JSON.stringify({
+          trackedLocalId: this.trackedLocalId,
+          entries: snapshot.entries.map((entry) => ({
+            ...entry,
+            hasFile: false,
+          })),
+          confirmations: snapshot.confirmations.map(
+            ({ intakeId, filename, phase }) => ({ intakeId, filename, phase }),
+          ),
+        }),
+      );
+    } catch {
+      /* In-memory operation continues when storage is unavailable. */
+    }
+    for (const listener of this.listeners) listener();
+  }
+  activate() {
+    this.scope = new AbortController();
+    ++this.generation;
+    const latest = this.trackedLocalId
+      ? this.get(this.trackedLocalId)
+      : undefined;
+    if (latest)
+      this.publish(this.accountId, "uploadTransfer", {
+        localId: latest.localId,
+        courseId: latest.courseId,
+        state: latest.intakeId ? "accepted" : "failed",
+        ...(latest.intakeId ? { intakeId: latest.intakeId } : {}),
+      });
+  }
+  deactivate() {
+    this.scope?.abort();
+    this.scope = null;
+    ++this.generation;
+    this.running.clear();
+    this.checkingConfirmations.clear();
+    this.confirmationReads.clear();
+    this.files.clear();
+    const latest = this.trackedLocalId
+      ? this.get(this.trackedLocalId)
+      : undefined;
+    if (latest && ["preparing", "uploading"].includes(latest.phase))
+      this.publish(this.accountId, "uploadTransfer", {
+        localId: latest.localId,
+        courseId: latest.courseId,
+        state: "failed",
+      });
+    this.put({
+      entries: this.snapshot.entries.map((e) =>
+        ["preparing", "uploading"].includes(e.phase)
+          ? {
+              ...e,
+              phase: "interrupted",
+              hasFile: false,
+              message: "上传已中断，结果尚未确认。",
+            }
+          : { ...e, hasFile: false },
+      ),
+      confirmations: this.snapshot.confirmations.map((e) =>
+        e.phase === "saving"
+          ? {
+              ...e,
+              phase: "unknown",
+              session: undefined,
+              message: "保存结果尚未确认。",
+            }
+          : e,
+      ),
+    });
+  }
+  private current(epoch: number) {
+    return (
+      this.generation === epoch &&
+      this.scope !== null &&
+      !this.scope.signal.aborted
+    );
+  }
+  private update(localId: string, patch: Partial<BackgroundUploadEntry>) {
+    this.put({
+      ...this.snapshot,
+      entries: this.snapshot.entries.map((e) =>
+        e.localId === localId ? { ...e, ...patch } : e,
+      ),
+    });
+  }
+  get = (id: string) => this.snapshot.entries.find((e) => e.localId === id);
+  start = (input: UploadInput) => {
+    selectedFile(input);
+    if (!this.scope) throw new IntakeClientError("AUTH_REQUIRED");
+    const existing = this.snapshot.entries.find(
+      (e) =>
+        this.files.get(e.localId) === input.file &&
+        e.courseId === input.courseId &&
+        e.generateExercises === input.generateExercises,
+    );
+    if (existing) return existing.localId;
+    const localId = `local:${crypto.randomUUID()}`;
+    const entry: BackgroundUploadEntry = {
+      localId,
+      operationId: crypto.randomUUID(),
+      filename: input.file.name,
+      size: input.file.size,
+      lastModified: input.file.lastModified,
+      courseId: input.courseId,
+      generateExercises: input.generateExercises,
+      phase: "preparing",
+      message: "正在准备文件…",
+      hasFile: true,
+    };
+    this.files.set(localId, input.file);
+    this.trackedLocalId = localId;
+    this.put({ ...this.snapshot, entries: [...this.snapshot.entries, entry] });
+    this.publish(this.accountId, "uploadTransfer", {
+      localId,
+      courseId: entry.courseId,
+      state: "uploading",
+    });
+    void this.send(localId);
+    return localId;
+  };
+  private async send(localId: string) {
+    if (this.running.has(localId) || !this.scope) return;
+    const file = this.files.get(localId),
+      entry = this.get(localId);
+    if (!file || !entry || entry.intakeId) return;
+    this.running.add(localId);
+    const epoch = this.generation,
+      signal = this.scope.signal;
+    let sent = false;
+    this.update(localId, {
+      phase: "preparing",
+      message: "正在准备文件…",
+      hasFile: true,
+    });
+    if (this.trackedLocalId === localId)
+      this.publish(this.accountId, "uploadTransfer", {
+        localId,
+        courseId: entry.courseId,
+        state: "uploading",
+      });
+    try {
+      const images = await preparePdfUpload(file);
+      if (!this.current(epoch)) return;
+      this.update(localId, { phase: "uploading", message: "正在上传…" });
+      const client = createIntakeClient({
+        accountId: this.accountId,
+        csrfToken: this.csrfToken,
+        fetch: (url, init) => {
+          sent = true;
+          return fetch(url, {
+            ...init,
+            signal: AbortSignal.any([
+              signal,
+              ...(init?.signal ? [init.signal] : []),
+            ]),
+          });
+        },
+      });
+      const status = await client.upload({
+        operationId: entry.operationId,
+        file,
+        images,
+        autoProcess: {
+          courseId: entry.courseId,
+          generateExercises: entry.generateExercises,
+        },
+      });
+      if (!this.current(epoch)) return;
+      this.update(localId, {
+        phase: "accepted",
+        intakeId: status.intakeId,
+        message: "上传已接收，等待处理。",
+      });
+      if (this.trackedLocalId === localId) {
+        this.publish(this.accountId, "upload", {
+          intakeId: status.intakeId,
+          courseId: entry.courseId,
+        });
+        this.publish(this.accountId, "uploadTransfer", {
+          localId,
+          courseId: entry.courseId,
+          state: "accepted",
+          intakeId: status.intakeId,
+        });
+      }
+      window.dispatchEvent(
+        new CustomEvent("workbench-background-upload-received", {
+          detail: {
+            accountId: this.accountId,
+            intakeId: status.intakeId,
+            courseId: entry.courseId,
+            localId,
+          },
+        }),
+      );
+    } catch (failure) {
+      if (!this.current(epoch)) return;
+      const uncertain =
+        sent &&
+        (!(failure instanceof IntakeClientError) ||
+          failure.status === null ||
+          failure.status >= 500);
+      this.update(localId, {
+        phase: uncertain ? "unknown" : "failed",
+        message: errorMessage(failure, uncertain),
+        requestId:
+          failure instanceof IntakeClientError ? failure.requestId : undefined,
+      });
+      if (this.trackedLocalId === localId)
+        this.publish(this.accountId, "uploadTransfer", {
+          localId,
+          courseId: entry.courseId,
+          state: "failed",
+        });
+    } finally {
+      if (this.current(epoch)) this.running.delete(localId);
+    }
+  }
+  retry = (localId: string, file?: File) => {
+    const entry = this.get(localId);
+    if (!entry || entry.intakeId || this.running.has(localId)) return;
+    if (file) {
+      if (
+        file.name !== entry.filename ||
+        file.size !== entry.size ||
+        file.lastModified !== entry.lastModified
+      )
+        throw new IntakeClientError("INVALID_INPUT");
+      selectedFile({
+        file,
+        courseId: entry.courseId,
+        generateExercises: entry.generateExercises,
+      });
+      this.files.set(localId, file);
+      this.update(localId, { hasFile: true });
+    }
+    if (!this.files.has(localId)) return;
+    this.trackedLocalId = localId;
+    void this.send(localId);
+  };
+  remove = (localId: string) => {
+    if (this.running.has(localId)) return;
+    this.files.delete(localId);
+    if (this.trackedLocalId === localId) this.trackedLocalId = null;
+    this.put({
+      ...this.snapshot,
+      entries: this.snapshot.entries.filter((e) => e.localId !== localId),
+    });
+    window.dispatchEvent(
+      new CustomEvent("workbench-background-upload-removed", {
+        detail: { accountId: this.accountId, localId },
+      }),
+    );
+  };
+  getConfirmation = (intakeId: string) =>
+    this.snapshot.confirmations.find((e) => e.intakeId === intakeId);
+  startConfirmation = (input: ConfirmationInput) => {
+    const existing = this.getConfirmation(input.intakeId);
+    if (existing && existing.phase !== "failed") return input.intakeId;
+    if (!this.scope || !uuid.safeParse(input.intakeId).success)
+      throw new IntakeClientError("AUTH_REQUIRED");
+    const epoch = this.generation;
+    this.confirmationReads.set(input.intakeId, input.read);
+    const entry: BackgroundConfirmationEntry = {
+      intakeId: input.intakeId,
+      filename: input.filename ?? "已上传资料",
+      phase: "saving",
+      message: "正在保存…",
+      session: input.session,
+    };
+    const update = (patch: Partial<BackgroundConfirmationEntry>) => {
+      if (!this.current(epoch)) return;
+      const next = { ...this.getConfirmation(input.intakeId)!, ...patch };
+      this.put({
+        ...this.snapshot,
+        confirmations: [
+          ...this.snapshot.confirmations.filter(
+            (e) => e.intakeId !== input.intakeId,
+          ),
+          next,
+        ],
+      });
+    };
+    this.put({
+      ...this.snapshot,
+      confirmations: [
+        ...this.snapshot.confirmations.filter(
+          (e) => e.intakeId !== input.intakeId,
+        ),
+        entry,
+      ],
+    });
+    void (async () => {
+      try {
+        const receipt = await input.run();
+        if (!this.current(epoch)) return;
+        if (receipt.intakeId !== input.intakeId || !receipt.saved)
+          throw new IntakeClientError("INVALID_RESPONSE");
+        update({ phase: "confirmed", message: "资料已归档。", receipt });
+        input.onConfirmed?.(receipt);
+        window.dispatchEvent(
+          new CustomEvent("workbench-background-confirmation-settled", {
+            detail: {
+              accountId: this.accountId,
+              intakeId: input.intakeId,
+              confirmed: true,
+            },
+          }),
+        );
+      } catch (failure) {
+        if (!this.current(epoch)) return;
+        const rejected =
+          failure instanceof IntakeClientError &&
+          Boolean(input.session) &&
+          !input.session?.pendingConfirmation &&
+          ((failure.status !== null && failure.status < 500) ||
+            (failure.code === "INVALID_INPUT" && failure.status === null));
+        update({
+          phase: rejected ? "failed" : "unknown",
+          canRetry: rejected,
+          failureStatus:
+            failure instanceof IntakeClientError ? failure.status : null,
+          failureCode:
+            failure instanceof IntakeClientError ? failure.code : undefined,
+          message: rejected
+            ? "保存未完成，请打开资料修改后再保存。"
+            : "保存结果未确认，可以继续其他操作。",
+        });
+        try {
+          const status = await input.read();
+          if (!this.current(epoch)) return;
+          update({
+            status,
+            message:
+              status.state === "committed"
+                ? "资料已入库，本次保存结果仍待确认。"
+                : "保存未完成，编辑仍保留，请打开资料继续。",
+          });
+        } catch {
+          /* Leave the original session pending; never resend here. */
+        }
+        if (this.current(epoch))
+          window.dispatchEvent(
+            new CustomEvent("workbench-background-confirmation-settled", {
+              detail: {
+                accountId: this.accountId,
+                intakeId: input.intakeId,
+                confirmed: false,
+              },
+            }),
+          );
+      }
+    })();
+    return input.intakeId;
+  };
+
+  releaseRejectedConfirmation = (intakeId: string, session: IntakeSession) => {
+    const entry = this.getConfirmation(intakeId);
+    if (
+      !entry ||
+      entry.phase !== "unknown" ||
+      entry.session !== session ||
+      entry.failureStatus !== 409 ||
+      !["REVISION_CONFLICT", "IDEMPOTENCY_CONFLICT"].includes(
+        entry.failureCode ?? "",
+      ) ||
+      session.pendingConfirmation ||
+      session.hasConflict
+    )
+      return false;
+    this.put({
+      ...this.snapshot,
+      confirmations: this.snapshot.confirmations.map((item) =>
+        item.intakeId === intakeId
+          ? {
+              ...item,
+              phase: "failed",
+              canRetry: true,
+              message: "编辑已保留，可以重新保存。",
+            }
+          : item,
+      ),
+    });
+    return true;
+  };
+  bindConfirmationRead = (
+    intakeId: string,
+    read: () => Promise<IntakeStatus>,
+  ) => {
+    if (uuid.safeParse(intakeId).success)
+      this.confirmationReads.set(intakeId, read);
+  };
+  checkConfirmation = (intakeId: string) => {
+    const entry = this.getConfirmation(intakeId);
+    if (!entry || this.checkingConfirmations.has(intakeId) || !this.scope)
+      return;
+    const signal = this.scope.signal;
+    const read =
+      this.confirmationReads.get(intakeId) ??
+      (() =>
+        createIntakeClient({
+          accountId: this.accountId,
+          csrfToken: this.csrfToken,
+          fetch: (url, init) =>
+            fetch(url, {
+              ...init,
+              signal: AbortSignal.any([
+                signal,
+                ...(init?.signal ? [init.signal] : []),
+              ]),
+            }),
+        }).status(intakeId));
+    const epoch = this.generation;
+    this.checkingConfirmations.add(intakeId);
+    void read()
+      .then((status) => {
+        if (!this.current(epoch)) return;
+        this.put({
+          ...this.snapshot,
+          confirmations: this.snapshot.confirmations.map((item) =>
+            item.intakeId === intakeId
+              ? {
+                  ...item,
+                  status,
+                  message:
+                    status.state === "committed"
+                      ? "资料已入库，本次保存结果仍待确认。"
+                      : "保存尚未完成，编辑仍保留。",
+                }
+              : item,
+          ),
+        });
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (this.current(epoch)) this.checkingConfirmations.delete(intakeId);
+      });
+  };
+}
+
+type BackgroundContext = Snapshot & {
+  available: boolean;
+  start: (input: UploadInput) => string;
+  retry: (localId: string, file?: File) => void;
+  remove: (localId: string) => void;
+  get: (id: string) => BackgroundUploadEntry | undefined;
+  startConfirmation: (input: ConfirmationInput) => string;
+  getConfirmation: (id: string) => BackgroundConfirmationEntry | undefined;
+  checkConfirmation: (id: string) => void;
+  bindConfirmationRead: (id: string, read: () => Promise<IntakeStatus>) => void;
+  releaseRejectedConfirmation: (id: string, session: IntakeSession) => boolean;
+};
+const Context = createContext<BackgroundContext>({
+  ...empty,
+  available: false,
+  start: () => "",
+  retry: () => {},
+  remove: () => {},
+  get: () => undefined,
+  startConfirmation: () => "",
+  getConfirmation: () => undefined,
+  checkConfirmation: () => {},
+  bindConfirmationRead: () => {},
+  releaseRejectedConfirmation: () => false,
+});
+export function BackgroundIntakeUploadProvider(props: {
+  accountId: string;
+  csrfToken: string;
+  children: ReactNode;
+}) {
+  return (
+    <BoundBackgroundProvider
+      key={JSON.stringify([props.accountId, props.csrfToken])}
+      {...props}
+    />
+  );
+}
+function BoundBackgroundProvider({
+  accountId,
+  csrfToken,
+  children,
+}: {
+  accountId: string;
+  csrfToken: string;
+  children: ReactNode;
+}) {
+  const publish = useFirstPracticePublisher();
+  const [store] = useState(
+    () => new BackgroundIntakeStore(accountId, csrfToken, publish),
+  );
+  const snapshot = useSyncExternalStore(
+    store.subscribe,
+    store.getSnapshot,
+    store.getServerSnapshot,
+  );
+  useEffect(() => {
+    store.activate();
+    return () => store.deactivate();
+  }, [store]);
+  return (
+    <Context.Provider
+      value={{
+        ...snapshot,
+        available: Boolean(accountId && csrfToken),
+        start: store.start,
+        retry: store.retry,
+        remove: store.remove,
+        get: store.get,
+        startConfirmation: store.startConfirmation,
+        getConfirmation: store.getConfirmation,
+        checkConfirmation: store.checkConfirmation,
+        bindConfirmationRead: store.bindConfirmationRead,
+        releaseRejectedConfirmation: store.releaseRejectedConfirmation,
+      }}
+    >
+      {children}
+    </Context.Provider>
+  );
+}
+export function useBackgroundIntakeUploads() {
+  return useContext(Context);
+}

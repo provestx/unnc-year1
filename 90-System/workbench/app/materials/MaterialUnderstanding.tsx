@@ -26,6 +26,7 @@ type Props = {
   materialVersionId: string;
   originalId?: string;
   initialOpen?: boolean;
+  embedded?: boolean;
   initialSessionId?: string;
   onViewRecord?: (sessionId?: string) => void;
   onPrepareQuestions?: () => void;
@@ -111,6 +112,7 @@ function BoundUnderstanding({
   materialVersionId,
   originalId,
   initialOpen = false,
+  embedded = false,
   initialSessionId,
   onViewRecord,
   onPrepareQuestions,
@@ -178,17 +180,30 @@ function BoundUnderstanding({
     const current = scope;
     if (!current) return;
     let active = true;
+    const readController = new AbortController();
+    const readClient = createLearningClient({
+      accountId,
+      csrfToken,
+      signal: AbortSignal.any([
+        current.controller.signal,
+        readController.signal,
+      ]),
+    });
+    const timeout = window.setTimeout(() => readController.abort(), 15000);
     void (async () => {
       setBusy(true);
       setError("");
       setInitialReadState("loading");
       try {
         if (initialSessionId) {
-          const saved = await current.client.session(initialSessionId);
-          if (active) accept(saved);
+          const saved = await readClient.session(initialSessionId);
+          if (active) {
+            accept(saved);
+            setInitialReadState("ready");
+          }
           return;
         }
-        const value = await current.client.initial(materialVersionId);
+        const value = await readClient.initial(materialVersionId);
         if (!active) return;
         setInitial(value);
         setInitialReadState("ready");
@@ -198,7 +213,7 @@ function BoundUnderstanding({
         const history =
           pointer || draft.newQuestion || draft.question.trim() || draft.excerpt
             ? null
-            : await current.client.history(true);
+            : await readClient.history(true);
         const id =
           pointer ??
           history?.find(
@@ -207,8 +222,11 @@ function BoundUnderstanding({
               e.summary?.materialVersionId === materialVersionId,
           )?.sessionId;
         if (id) {
-          const saved = await current.client.session(id);
-          if (active) accept(saved);
+          const saved = await readClient.session(id);
+          if (active) {
+            accept(saved);
+            setInitialReadState("ready");
+          }
         }
       } catch {
         if (active) {
@@ -216,11 +234,14 @@ function BoundUnderstanding({
           setError("资料或讲解记录读取未完成。输入仍保留，请重新读取。");
         }
       } finally {
+        window.clearTimeout(timeout);
         if (active) setBusy(false);
       }
     })();
     return () => {
       active = false;
+      window.clearTimeout(timeout);
+      readController.abort();
     };
     // Opening or changing material creates a fresh authenticated read.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -267,9 +288,12 @@ function BoundUnderstanding({
     !busy &&
     !error &&
     !sourceQuestion?.sourceText?.length;
-  const showQuestionControls = Boolean(
-    session || !sourceMissingConfirmed || draft.question || draft.excerpt,
-  );
+  const readBlocked = !session && initialReadState !== "ready";
+  const showQuestionControls =
+    !readBlocked &&
+    Boolean(
+      session || !sourceMissingConfirmed || draft.question || draft.excerpt,
+    );
   const explanationAnswer = session?.answers.find(
     (a) => a.grade?.understanding,
   );
@@ -408,27 +432,48 @@ function BoundUnderstanding({
           ),
         );
       else {
-        setInitial(await current.client.initial(materialVersionId));
-        setInitialReadState("ready");
-        if (draft.newQuestion || draft.question.trim() || draft.excerpt) return;
-        const history = await current.client.history(true);
-        const found = history.find(
-          (e) =>
-            e.state === "active" &&
-            e.summary?.materialVersionId === materialVersionId,
-        );
-        if (found) accept(await current.client.session(found.sessionId));
+        setInitialReadState("loading");
+        const readController = new AbortController();
+        const timeout = window.setTimeout(() => readController.abort(), 15000);
+        const readClient = createLearningClient({
+          accountId,
+          csrfToken,
+          signal: AbortSignal.any([
+            current.controller.signal,
+            readController.signal,
+          ]),
+        });
+        try {
+          setInitial(await readClient.initial(materialVersionId));
+          setInitialReadState("ready");
+          if (draft.newQuestion || draft.question.trim() || draft.excerpt)
+            return;
+          const history = await readClient.history(true);
+          const found = history.find(
+            (e) =>
+              e.state === "active" &&
+              e.summary?.materialVersionId === materialVersionId,
+          );
+          if (found) accept(await readClient.session(found.sessionId));
+        } catch (failure) {
+          setInitialReadState("failed");
+          throw failure;
+        } finally {
+          window.clearTimeout(timeout);
+        }
       }
     });
   return (
     <section className="material-understanding" aria-label="帮我理解当前资料">
-      <Button
-        variant="outline"
-        onClick={() => setField({ open: !draft.open })}
-        aria-expanded={draft.open}
-      >
-        帮我理解
-      </Button>
+      {!embedded && (
+        <Button
+          variant="outline"
+          onClick={() => setField({ open: !draft.open })}
+          aria-expanded={draft.open}
+        >
+          帮我理解
+        </Button>
+      )}
       <a
         className="understanding-record-link"
         href="/history?hmode=understanding"
@@ -450,17 +495,57 @@ function BoundUnderstanding({
       </a>
       {draft.open && (
         <div className="understanding-content">
-          <h3>理解当前资料</h3>
-          <details className="understanding-help">
-            <summary>讲解、保存与额度说明</summary>
-            <p>
-              围绕这份资料的可核对片段提问。讲解后回答一道小问；结果单独保存为有讲解辅助的学习记录，不计入独立检测通过。
-            </p>
-            <p className="understanding-muted">
-              内容会交给
-              DeepSeek；管理员可按审计规则查看。讲解和答案检查各占用一次现有练习额度。
-            </p>
-          </details>
+          {!embedded && <h3>理解当前资料</h3>}
+          {readBlocked && (
+            <div
+              className="understanding-read-state"
+              role={initialReadState === "failed" ? "alert" : "status"}
+            >
+              <h3>
+                {initialReadState === "failed"
+                  ? "资料尚未就绪"
+                  : "正在读取资料"}
+              </h3>
+              <p>
+                {initialReadState === "failed"
+                  ? "读取未完成，当前不能开始讲解。"
+                  : "正在核对可用资料片段。"}
+              </p>
+              {initialReadState === "failed" && (
+                <Button disabled={busy} onClick={() => void refresh()}>
+                  重新读取资料
+                </Button>
+              )}
+              {(draft.question || draft.excerpt) && (
+                <details className="understanding-retained">
+                  <summary>保留的输入</summary>
+                  {draft.excerpt && <p>已选片段：{draft.excerpt}</p>}
+                  <label>
+                    你的问题
+                    <textarea
+                      aria-label="保留的资料问题"
+                      value={draft.question}
+                      onChange={(event) =>
+                        setField({ question: event.target.value })
+                      }
+                    />
+                  </label>
+                </details>
+              )}
+            </div>
+          )}
+          {!readBlocked && (
+            <details className="understanding-help">
+              <summary>讲解、保存与额度说明</summary>
+              <p>
+                围绕这份资料的可核对片段提问。讲解后回答一道小问；结果单独保存为有讲解辅助的学习记录，不计入独立检测通过。
+              </p>
+              <p className="understanding-muted">
+                内容会交给
+                DeepSeek；管理员可按审计规则查看。讲解和答案检查各占用一次现有练习额度。
+              </p>
+            </details>
+          )}
           {originalId && (
             <a
               href={
@@ -473,28 +558,30 @@ function BoundUnderstanding({
               返回原资料
             </a>
           )}
-          {!session && initial && (
-            <label>
-              当前资料片段
-              <select
-                aria-label="当前资料片段"
-                value={sourceQuestion?.questionId ?? ""}
-                disabled={locked}
-                onChange={(event) =>
-                  setField({ questionId: event.target.value, excerpt: "" })
-                }
-              >
-                {initial.questions
-                  .filter((q) => q.sourceText?.length)
-                  .map((q) => (
-                    <option key={q.questionId} value={q.questionId}>
-                      {q.prompt.slice(0, 100)}
-                    </option>
-                  ))}
-              </select>
-            </label>
-          )}
-          {sourceQuestion?.sourceText?.length ? (
+          {!readBlocked &&
+            !session &&
+            initial?.questions.some((q) => q.sourceText?.length) && (
+              <label>
+                当前资料片段
+                <select
+                  aria-label="当前资料片段"
+                  value={sourceQuestion?.questionId ?? ""}
+                  disabled={locked}
+                  onChange={(event) =>
+                    setField({ questionId: event.target.value, excerpt: "" })
+                  }
+                >
+                  {initial.questions
+                    .filter((q) => q.sourceText?.length)
+                    .map((q) => (
+                      <option key={q.questionId} value={q.questionId}>
+                        {q.prompt.slice(0, 100)}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            )}
+          {!readBlocked && sourceQuestion?.sourceText?.length ? (
             <div aria-label="资料原文">
               <h4>资料原文 · 可核对来源</h4>
               <p className="understanding-muted">
@@ -692,7 +779,7 @@ function BoundUnderstanding({
                     : "本次请求已保存，正在自动核对结果。可从理解记录回到这次任务。"}
               </p>
             </div>
-          ) : busy ? (
+          ) : busy && !readBlocked ? (
             <p role="status">
               正在核对并保存本次操作，请保留本页；确认前不要重复提交。
             </p>
@@ -702,7 +789,7 @@ function BoundUnderstanding({
               模型投递或结果仍待确认，已保留原任务与输入，不会自动重发。
             </p>
           )}
-          {error && <p role="alert">{error}</p>}
+          {error && !readBlocked && <p role="alert">{error}</p>}
           {session && (
             <a
               href={
@@ -726,36 +813,38 @@ function BoundUnderstanding({
               查看这次理解记录
             </a>
           )}
-          <div className="understanding-actions">
-            <Button
-              variant="outline"
-              disabled={busy}
-              onClick={() => void refresh()}
-            >
-              {scope.queue.hasPending
-                ? "核对／重试同一操作"
-                : "重新读取当前状态"}
-            </Button>
-            {session &&
-              !initialSessionId &&
-              !locked &&
-              !scope.queue.hasPending && (
-                <Button
-                  variant="ghost"
-                  onClick={() => {
-                    scope.remember(null);
-                    setSession(null);
-                    setDraft({
-                      ...freshDraft(),
-                      open: true,
-                      newQuestion: true,
-                    });
-                  }}
-                >
-                  提出新的资料问题
-                </Button>
-              )}
-          </div>
+          {!readBlocked && (
+            <div className="understanding-actions">
+              <Button
+                variant="outline"
+                disabled={busy}
+                onClick={() => void refresh()}
+              >
+                {scope.queue.hasPending
+                  ? "核对／重试同一操作"
+                  : "重新读取当前状态"}
+              </Button>
+              {session &&
+                !initialSessionId &&
+                !locked &&
+                !scope.queue.hasPending && (
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      scope.remember(null);
+                      setSession(null);
+                      setDraft({
+                        ...freshDraft(),
+                        open: true,
+                        newQuestion: true,
+                      });
+                    }}
+                  >
+                    提出新的资料问题
+                  </Button>
+                )}
+            </div>
+          )}
         </div>
       )}
     </section>

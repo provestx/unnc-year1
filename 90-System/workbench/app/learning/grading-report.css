@@ -7,6 +7,9 @@
   color: var(--foreground, #273138);
   overflow-wrap: anywhere;
 }
+.grading-report-page .report-status code {
+  overflow-wrap: anywhere;
+}
 .grading-report-page .report-header {
   margin-bottom: 18px;
 }
@@ -360,4 +363,11 @@
   .grading-report-page .report-question-followup {
     width: 100%;
   }
+}
+
+.grading-report-page .report-session-reference {
+  margin: 12px 0;
+  font-size: 13px;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
 }

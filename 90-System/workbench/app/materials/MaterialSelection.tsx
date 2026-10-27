@@ -5,16 +5,26 @@ import type { ReactNode } from "react";
 import "./material-selection.css";
 
 // Selection belongs to the visible page, never to the cached library or URL.
-export function useMaterialSelection(scope: string, ids: string[]) {
+export function useMaterialSelection(
+  scope: string,
+  ids: string[],
+  temporaryHidden: ReadonlySet<string> = new Set(),
+) {
   const [selection, setSelection] = useState({ scope, ids: [] as string[] });
   const visible = new Set(ids);
   const selected =
     selection.scope === scope
       ? selection.ids.filter((id) => visible.has(id))
       : [];
-  // Forget removed rows during render so refresh cannot silently reselect them.
-  if (selection.scope !== scope || selected.length !== selection.ids.length)
-    setSelection({ scope, ids: selected });
+  // An optimistic row is absent only visually. Preserve its selection until
+  // its result is known; actual removals and a new explicit selection still clear it.
+  const retained = selection.ids.filter(
+    (id) => visible.has(id) || temporaryHidden.has(id),
+  );
+  if (selection.scope !== scope) {
+    setSelection({ scope, ids: [] });
+  } else if (retained.length !== selection.ids.length)
+    setSelection({ scope, ids: retained });
   return {
     selected,
     toggle(id: string) {

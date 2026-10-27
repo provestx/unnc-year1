@@ -139,9 +139,13 @@ export function SavedPracticeDialog({
             )}
             <div className="saved-practice-actions">
               {onViewReport &&
-                session.answers.some((answer) => answer.grade) && (
+                (session.job ||
+                  session.answers.some((answer) => answer.grade)) && (
                   <button type="button" onClick={onViewReport}>
-                    查看批改报告
+                    {session.job?.state === "complete" ||
+                    session.answers.some((answer) => answer.grade)
+                      ? "查看批改报告"
+                      : "查看批改状态"}
                   </button>
                 )}
               {!archived && (

@@ -29,6 +29,7 @@ type Props = {
   action: MaterialLifecycleAction;
   rows: Row[];
   selectionScope: string;
+  temporaryHiddenIds?: ReadonlySet<string>;
   active?: boolean;
   disabled?: boolean;
   retryDisabled?: boolean;
@@ -61,6 +62,7 @@ function BoundMaterialBatchList(props: Props) {
   const selection = useMaterialSelection(
     selectionScope,
     rows.map((row) => row.materialVersionId),
+    props.temporaryHiddenIds,
   );
   const scope = useRef<{
     controller: AbortController;

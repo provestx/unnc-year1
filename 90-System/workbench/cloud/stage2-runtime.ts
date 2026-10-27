@@ -330,13 +330,25 @@ export function createStage2Runtime(
         access.request(request),
       );
       if (!response) return null;
-      if (modules.learningBackground)
-        await notifyLearningGradeWakeup(
+      if (modules.learningBackground) {
+        const wakeup = notifyLearningGradeWakeup(
           request,
           response,
           (env as AccountEnv & { ROUTINE_FIRE?: RoutineFireNamespace })
             .ROUTINE_FIRE,
         );
+        // The D1 grade receipt is already durable. Alarm notification must not
+        // hold the accepted response; Cron can recover a lost notification.
+        if (waitUntil) {
+          try {
+            waitUntil(wakeup);
+          } catch {
+            console.warn(
+              JSON.stringify({ step: "learning_wakeup", code: "UNAVAILABLE" }),
+            );
+          }
+        } else await wakeup;
+      }
       if (options.requestDrivenIntake)
         await notifyAutomaticUploadWakeup(
           request,

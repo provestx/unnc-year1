@@ -22,9 +22,11 @@ export function TaskDeadlineEditor({
   deadline,
   original,
   onChange,
+  compact = false,
 }: {
   deadline: Deadline;
   original?: Deadline;
+  compact?: boolean;
   onChange: (deadline: Deadline) => void;
 }) {
   const [fields, setFields] = useState(() => deadlineFields(deadline.value));
@@ -85,35 +87,70 @@ export function TaskDeadlineEditor({
           onChange={(event) => update({ time: event.target.value })}
         />
       </label>
-      <label>
-        截止时区（UTC 偏移）
-        <select
-          aria-label="截止时区（UTC 偏移）"
-          value={fields.offset}
-          disabled={disabled}
-          onChange={(event) => update({ offset: event.target.value })}
-        >
-          {!deadlineOffsets.includes(fields.offset) && (
-            <option value={fields.offset}>UTC{fields.offset}</option>
-          )}
-          {deadlineOffsets.map((offset) => (
-            <option key={offset} value={offset}>
-              UTC{offset}
-              {offset === "+08:00" ? "（北京时间）" : ""}
-            </option>
-          ))}
-        </select>
-      </label>
+      {compact ? (
+        <details className="intake-review-info intake-wide intake-deadline-zone">
+          <summary>
+            时区：UTC{fields.offset}
+            {fields.offset === "+08:00" ? "（北京时间）" : ""}
+          </summary>
+          <label>
+            截止时区（UTC 偏移）
+            <select
+              aria-label="截止时区（UTC 偏移）"
+              value={fields.offset}
+              disabled={disabled}
+              onChange={(event) => update({ offset: event.target.value })}
+            >
+              {!deadlineOffsets.includes(fields.offset) && (
+                <option value={fields.offset}>UTC{fields.offset}</option>
+              )}
+              {deadlineOffsets.map((offset) => (
+                <option key={offset} value={offset}>
+                  UTC{offset}
+                  {offset === "+08:00" ? "（北京时间）" : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <p className="intake-help">
+            固定 UTC 偏移；有夏令时的地区请选择截止当天适用的偏移。
+          </p>
+        </details>
+      ) : (
+        <label>
+          截止时区（UTC 偏移）
+          <select
+            aria-label="截止时区（UTC 偏移）"
+            value={fields.offset}
+            disabled={disabled}
+            onChange={(event) => update({ offset: event.target.value })}
+          >
+            {!deadlineOffsets.includes(fields.offset) && (
+              <option value={fields.offset}>UTC{fields.offset}</option>
+            )}
+            {deadlineOffsets.map((offset) => (
+              <option key={offset} value={offset}>
+                UTC{offset}
+                {offset === "+08:00" ? "（北京时间）" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <p className="intake-help intake-wide" role="status">
         {changed
           ? `依据已变更：${basisLabels[original.basis]} → ${basisLabels[deadline.basis]}。`
           : `当前依据：${basisLabels[deadline.basis]}。`}
         {deadline.basis === "proposed" &&
-          "日期、时间或时区经你修改，按个人计划保存；原材料引用保留。"}
+          (compact
+            ? "按个人计划保存，原材料引用保留。"
+            : "日期、时间或时区经你修改，按个人计划保存；原材料引用保留。")}
         {deadline.basis === "proposed" &&
           !deadlineValue(fields) &&
           "请补全有效的日期与时间后保存。"}
         {!disabled &&
+          !compact &&
           "时区使用固定 UTC 偏移；有夏令时的地区请选择截止当天适用的偏移。"}
       </p>
     </>

@@ -107,7 +107,7 @@ export function AccountStatusView({
             remaining.dailyCostMicros <= 0 ||
             (remaining.monthlyCostMicros ?? remaining.totalCostMicros) <= 0
           ? "练习额度已用尽，已保存的作答保留，请次日或下月再试"
-          : "练习额度可用，实际批改按本轮题数和费用核验";
+          : "练习额度可用";
   return (
     <section
       className="account-status-view"
@@ -116,18 +116,22 @@ export function AccountStatusView({
     >
       <header className="account-status-heading">
         <div>
-          <h2>额度与 AI</h2>
-          <p>作答始终保留；批改前还会核对本轮题数和费用。</p>
+          <h2>今日练习额度</h2>
         </div>
         <Button
-          variant="outline"
+          variant="ghost"
           disabled={reading}
           onClick={() => setRetry((n) => n + 1)}
         >
           {reading ? "正在读取…" : "刷新我的状态"}
         </Button>
       </header>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p role="alert">
+          {error}
+          {result ? " 当前显示上次成功读取的结果。" : ""}
+        </p>
+      )}
       {!enabled || !csrfToken ? (
         <p role="status">正在确认当前账号的学习权限。</p>
       ) : (
@@ -139,40 +143,45 @@ export function AccountStatusView({
               <strong>
                 {remaining ? `${remaining.questions} / 100` : "待确认"}
               </strong>
-              <p>按北京时间自然日重置</p>
             </div>
             <div>
-              <span>平台 AI 额度</span>
+              <span>批改状态</span>
               <p role="status">{platform}</p>
-              {remaining && (
-                <p>
-                  今日剩余 ¥{(remaining.dailyCostMicros / 1_000_000).toFixed(2)}{" "}
-                  · 本月剩余 ¥
-                  {(
-                    (remaining.monthlyCostMicros ?? remaining.totalCostMicros) /
-                    1_000_000
-                  ).toFixed(2)}
-                </p>
-              )}
               {access?.mode === "synthetic" && <p>当前为模拟评分环境。</p>}
             </div>
           </div>
-          {result && (
-            <p className="account-status-read-time">
-              额度读取于{" "}
-              {new Date(result.readAt).toLocaleString("zh-CN", {
-                timeZone: "Asia/Shanghai",
-                hour12: false,
-              })}
-              {error ? " · 当前显示上次成功读取的结果" : ""}
-            </p>
-          )}
           <div className="flex flex-wrap gap-2">
             <Button onClick={onPractice}>进入回忆练习</Button>
             <Button variant="outline" onClick={onHistory}>
               查看我的练习记录
             </Button>
           </div>
+          <details className="account-status-details">
+            <summary>额度与更新详情</summary>
+            <p>
+              批改前会核对本轮题数和费用，已保存的作答保留。题额按北京时间自然日重置。
+            </p>
+            {remaining && (
+              <p>
+                今日剩余 ¥{(remaining.dailyCostMicros / 1_000_000).toFixed(2)} ·
+                本月剩余 ¥
+                {(
+                  (remaining.monthlyCostMicros ?? remaining.totalCostMicros) /
+                  1_000_000
+                ).toFixed(2)}
+              </p>
+            )}
+            {result && (
+              <p className="account-status-read-time">
+                额度读取于{" "}
+                {new Date(result.readAt).toLocaleString("zh-CN", {
+                  timeZone: "Asia/Shanghai",
+                  hour12: false,
+                })}
+                {error ? " · 当前显示上次成功读取的结果" : ""}
+              </p>
+            )}
+          </details>
         </>
       )}
     </section>

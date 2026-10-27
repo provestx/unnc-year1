@@ -499,3 +499,35 @@
     font-size: 12px;
   }
 }
+
+/* The active guide owns the next action; an empty history is supporting context. */
+.paper-workbench
+  .workspace:has(.first-practice-guide[data-guide-step])
+  .today-continuation[data-learning-state="empty"] {
+  padding: 4px 2px 16px;
+  border: 0;
+  background: transparent;
+}
+.paper-workbench
+  .workspace:has(.first-practice-guide[data-guide-step])
+  .today-continuation[data-learning-state="empty"]
+  .today-material-title {
+  margin: 0 0 8px;
+  font-family: var(--font-study-sans);
+  font-size: 20px;
+  font-weight: 600;
+}
+.paper-workbench
+  .workspace:has(.first-practice-guide[data-guide-step])
+  .today-continuation[data-learning-state="empty"]
+  .today-start-action {
+  background: transparent;
+  color: var(--primary);
+  border: 1px solid var(--border);
+  box-shadow: none;
+}
+.today-workspace
+  .today-continuation[data-learning-state="empty"]
+  .today-material-title {
+  font-size: clamp(22px, 2.1vw, 28px);
+}

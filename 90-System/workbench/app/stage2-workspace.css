@@ -388,3 +388,106 @@
 .learning-progress-details p {
   margin: 6px 0 0;
 }
+
+.material-learning-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 24px 0 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.material-learning-heading h2 {
+  margin: 0;
+  color: var(--foreground);
+  font-size: clamp(22px, 3vw, 26px);
+  font-weight: 650;
+  line-height: 1.4;
+}
+.material-learning-heading button {
+  color: var(--primary);
+}
+.learning-preparation-state {
+  max-width: 760px;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--primary);
+  border-radius: 10px;
+  background: var(--card);
+}
+.learning-preparation-state h3 {
+  margin: 0 0 8px;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.learning-preparation-state p {
+  margin: 0 0 16px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.learning-preparation-state .learning-preparation-detail {
+  margin: 12px 0 0;
+}
+.learning-preparation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.private-learning-panel > h3 {
+  margin: 16px 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+.private-learning-panel > .learning-secondary-details {
+  margin: 8px 0 16px;
+}
+.learning-secondary-details > summary,
+.learning-history > summary {
+  min-height: 44px;
+  padding-block: 10px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+  cursor: pointer;
+}
+.learning-secondary-details p {
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+.learning-secondary-details > summary:focus-visible,
+.learning-history > summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.learning-picker-status {
+  margin-block: 10px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.material-withdrawal-status {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0;
+}
+.material-withdrawal-status > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+
+/* The active guide already owns this source's loading/error state and action. */
+.workspace:has(.first-practice-guide[data-guide-step="4"]) .stage2-preparing,
+.workspace:has(.first-practice-guide[data-guide-step="4"])
+  .stage2-workspace
+  > [data-material-unavailable] {
+  display: none;
+}

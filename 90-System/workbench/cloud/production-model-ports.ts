@@ -112,6 +112,10 @@ export function createConfiguredProductionModelDomainPorts(
     configured: true,
     policy: RUNTIME_PLATFORM_BUDGET_POLICY,
     budgetStage: "standard",
+    // Multi-answer grading includes reasoning and per-question reports. Run it
+    // in the durable background job with the same bounded provider window as
+    // intake, rather than inheriting the executor's 15-second legacy default.
+    timeoutMs: 90000,
     intakeTimeoutMs: 90000,
     learningPreflightTimeoutMs: 75000,
     outputTokens: { intake: 8192, learning: 8192 },

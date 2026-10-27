@@ -5,6 +5,10 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { LearningSession } from "../../lib/learning/domain";
 import type { FollowupBasis } from "../../lib/learning/followup-context";
 import { latestAnswers } from "../../lib/learning/completion";
+import {
+  answerEditorText as editorText,
+  nextAnswerSave,
+} from "../../lib/learning/autosave";
 import { nextSavedQuestion } from "../../lib/learning/continuation";
 import { LearningProgressStatus } from "./LearningProgressStatus";
 import "./recall-answer-page.css";
@@ -34,8 +38,6 @@ type Props = {
   onFollowup?: (basis: FollowupBasis) => void;
 };
 
-const editorText = (text?: string) => (text?.trim() ? text : "");
-
 export function RecallAnswerPage(props: Props) {
   const { session, locked, grading, onDraftChange } = props;
   const saved = latestAnswers(session);
@@ -48,6 +50,7 @@ export function RecallAnswerPage(props: Props) {
     ),
   );
   const editedQuestions = useRef(new Set<string>());
+  const editedAt = useRef(new Map<string, number>());
   useEffect(() => {
     const confirmedAnswers = latestAnswers(session);
     setDrafts((current) => {
@@ -115,26 +118,31 @@ export function RecallAnswerPage(props: Props) {
       session.job?.delivery === "possibly_sent"
     )
       return;
-    const answers = latestAnswers(session);
-    const question = session.source.questions.find(
-      (item) =>
-        editorText(drafts[item.questionId]) !==
-        editorText(answers.get(item.questionId)?.text),
+    const question = nextAnswerSave(
+      session,
+      drafts,
+      editedAt.current,
+      performance.now(),
     );
     if (!question || sending.current || saveFailed) return;
     const timer = window.setTimeout(async () => {
       sending.current = true;
       setSavingQuestion(question.questionId);
       setLastSaveQuestion(question.questionId);
-      const result = await propsRef.current.onSave(
-        question.questionId,
-        drafts[question.questionId] || " ",
-      );
-      sending.current = false;
-      setSavingQuestion("");
-      if (!result) setSaveFailed(true);
-      else setRetry((value) => value + 1);
-    }, 800);
+      try {
+        const result = await propsRef.current.onSave(
+          question.questionId,
+          drafts[question.questionId] || " ",
+        );
+        if (!result) setSaveFailed(true);
+        else setRetry((value) => value + 1);
+      } catch {
+        setSaveFailed(true);
+      } finally {
+        sending.current = false;
+        setSavingQuestion("");
+      }
+    }, question.delay);
     return () => window.clearTimeout(timer);
   }, [drafts, session, locked, grading, saveFailed, retry, props.withdrawn]);
   const firstIncomplete = session.source.questions.find(
@@ -340,11 +348,18 @@ export function RecallAnswerPage(props: Props) {
             onChange={(event) => {
               const text = event.target.value;
               editedQuestions.current.add(question.questionId);
+              editedAt.current.set(question.questionId, performance.now());
               setSaveFailed(false);
               setDrafts((previous) => ({
                 ...previous,
                 [question.questionId]: text,
               }));
+            }}
+            onBlur={() => {
+              // Leaving a field flushes its debounce. Navigation and grading
+              // remain blocked until the existing server confirmation arrives.
+              editedAt.current.set(question.questionId, -Infinity);
+              setRetry((value) => value + 1);
             }}
           />
           <span
@@ -438,7 +453,7 @@ export function RecallAnswerPage(props: Props) {
             查看上次批改状态
           </button>
         )}
-        {hasGrades && (
+        {(hasGrades || session.job) && (
           <a
             className={
               allGraded && !dirty.length ? "recall-report-primary" : undefined
@@ -458,7 +473,7 @@ export function RecallAnswerPage(props: Props) {
               }
             }}
           >
-            查看批改报告
+            {hasGrades ? "查看批改报告" : "查看批改进度"}
           </a>
         )}
         {!props.withdrawn && firstIncomplete && (

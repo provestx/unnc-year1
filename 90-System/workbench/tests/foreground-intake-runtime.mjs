@@ -78,7 +78,7 @@ async function snapshot(f) {
 async function fixture(t, runtime, { parse, classify } = {}) {
   const api = await stage2Api(t, {
     additionalExports:
-      'export {bindSiteMaintenance,withSiteMaintenanceRequest} from "./cloud/access/site-maintenance.ts";export {sessionRole} from "./cloud/handler.ts";',
+      'export {bindSiteMaintenance,withSiteMaintenanceRequest} from "./cloud/access/site-maintenance.ts";export {sessionRole} from "./cloud/handler.ts";export {IntakeError} from "./lib/intake/errors.ts";export {draftValidator} from "./lib/intake/validation.ts";',
   });
   const parser = api.createIntakeDocumentParser();
   const counts = { parse: 0, model: 0 };
@@ -134,6 +134,191 @@ async function fixture(t, runtime, { parse, classify } = {}) {
 }
 
 for (const runtime of ["SQLite", "D1"]) {
+  test(`${runtime}: cancelling an already unknown result overrides its old completed recognition receipt`, async (t) => {
+    const f = await fixture(t, runtime, {
+      async classify() {
+        throw new f.api.IntakeError("UNAVAILABLE", 503, true);
+      },
+    });
+    const ready = await f.advance(ALICE, operation(await f.stage()));
+    const input = operation(ready, ready.modelJob.operationId);
+    await f.advance(ALICE, input);
+    const unknown = await record(f, ready.intakeId);
+    unknown.status.modelJob.state = "unknown";
+    await saveRecord(f, unknown);
+    await f.run(
+      "UPDATE material_intake_operations SET receipt=? WHERE actor_id=? AND route='/intake/draft' AND operation_id=?",
+      JSON.stringify(unknown.status),
+      ALICE,
+      input.operationId,
+    );
+    const cancel = operation(unknown.status);
+    const cancelled = await successful(
+      await f.send(ALICE, "/intake/cancel", { method: "POST", input: cancel }),
+    );
+    assert.equal(cancelled.state, "cancelled");
+    assert.equal(cancelled.modelJob.state, "unknown");
+    assert.deepEqual(
+      await f.advance(ALICE, input),
+      cancelled,
+      "old completed receipt cannot resurrect the removed record",
+    );
+    assert.deepEqual(await f.status(ALICE, ready.intakeId), cancelled);
+    assert.equal(f.counts.model, 1);
+  });
+  test(`${runtime}: settled unsafe response is failed rather than unknown, with one model attempt`, async (t) => {
+    const f = await fixture(t, runtime, {
+      async classify() {
+        throw new f.api.IntakeError("UNSAFE_OUTPUT", 422);
+      },
+    });
+    const ready = await f.advance(ALICE, operation(await f.stage()));
+    const input = operation(ready, ready.modelJob.operationId);
+    const failed = await f.advance(ALICE, input);
+    assert.equal(failed.state, "awaiting_confirmation");
+    assert.equal(failed.modelJob.state, "failed");
+    assert.deepEqual(failed.failure, {
+      code: "UNSAFE_OUTPUT",
+      retryable: false,
+    });
+    assert.equal(failed.draft, null);
+    assert.deepEqual(await f.advance(ALICE, input), failed);
+    assert.equal(f.counts.model, 1);
+  });
+  test(`${runtime}: optional exercise bounds keep a reviewable material draft without resending`, async (t) => {
+    const f = await fixture(t, runtime, {
+      async classify(input) {
+        const draft = await syntheticProvider.classify(input);
+        draft.recallQuestions = [
+          {
+            prompt: "Synthetic question?",
+            sources: [{ page: 1, excerpt: "x".repeat(501) }],
+          },
+        ];
+        return f.api.draftValidator.validate(draft, input);
+      },
+    });
+    const ready = await f.advance(ALICE, operation(await f.stage()));
+    const input = operation(ready, ready.modelJob.operationId);
+    const completed = await f.advance(ALICE, input);
+    assert.equal(completed.modelJob.state, "complete");
+    assert.equal(completed.failure, null);
+    assert.equal(completed.draft.value.recallQuestions, undefined);
+    assert.ok(completed.draft.value.classification);
+    assert.match(completed.draft.value.warnings.at(-1), /练习引用长度/);
+    assert.deepEqual(await f.advance(ALICE, input), completed);
+    assert.equal(f.counts.model, 1);
+  });
+  test(`${runtime}: unknown cancellation fences late model success and preserves held usage and originals`, async (t) => {
+    let enter, release;
+    const entered = new Promise((resolve) => {
+      enter = resolve;
+    });
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    t.after(() => release());
+    const f = await fixture(t, runtime, {
+      async classify(input) {
+        enter();
+        await gate;
+        return syntheticProvider.classify(input);
+      },
+    });
+    for (const sql of stage3SchemaPlan("0012-ai-daily-usage.sql").statements)
+      await f.run(sql);
+    const ready = await f.advance(ALICE, operation(await f.stage()));
+    const request = operation(ready, ready.modelJob.operationId);
+    const work = f.send(ALICE, "/intake/draft", {
+      method: "POST",
+      input: request,
+    });
+    await entered;
+    const running = await f.status(ALICE, ready.intakeId);
+    // A disconnected worker may already have been classified as uncertain.
+    // Preserve that delivery/fee fence even when its local work returns late.
+    const uncertain = await record(f, ready.intakeId);
+    uncertain.status.modelJob.state = "unknown";
+    await saveRecord(f, uncertain);
+    const heldId = crypto.randomUUID();
+    await f.run(
+      "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state) VALUES(?,'2026-10-27',?,'upload',?,0,1000000,NULL,'unknown')",
+      heldId,
+      "native:" + ALICE,
+      "a".repeat(64),
+    );
+    const held = await f.DB.prepare(
+      "SELECT * FROM ai_daily_usage WHERE attempt_id=?",
+    )
+      .bind(heldId)
+      .first();
+    const originals = [...f.objects.entries()].map(([key, value]) => [
+      key,
+      Array.from(value),
+    ]);
+    const cancel = operation(running);
+    assert.equal(
+      (await f.send(BOB, "/intake/cancel", { method: "POST", input: cancel }))
+        .status,
+      404,
+    );
+    const cancelled = await successful(
+      await f.send(ALICE, "/intake/cancel", { method: "POST", input: cancel }),
+    );
+    assert.equal(cancelled.state, "cancelled");
+    assert.equal(cancelled.modelJob.state, "unknown");
+    assert.deepEqual(
+      await successful(
+        await f.send(ALICE, "/intake/cancel", {
+          method: "POST",
+          input: cancel,
+        }),
+      ),
+      cancelled,
+    );
+    assert.equal(
+      (
+        await f.send(ALICE, "/intake/cancel", {
+          method: "POST",
+          input: operation(running),
+        })
+      ).status,
+      409,
+    );
+    release();
+    assert.equal(
+      (await work).status,
+      409,
+      "late success cannot replace cancellation",
+    );
+    assert.deepEqual(await f.status(ALICE, ready.intakeId), cancelled);
+    assert.equal(
+      (
+        await f.send(ALICE, "/intake/resume", {
+          method: "POST",
+          input: operation(cancelled),
+        })
+      ).status,
+      409,
+      "possibly billed attempt cannot be retried by resume",
+    );
+    assert.deepEqual(
+      await f.DB.prepare("SELECT * FROM ai_daily_usage WHERE attempt_id=?")
+        .bind(heldId)
+        .first(),
+      held,
+    );
+    assert.deepEqual(
+      [...f.objects.entries()].map(([key, value]) => [key, Array.from(value)]),
+      originals,
+    );
+    assert.equal(f.counts.model, 1);
+    assert.equal(
+      (await f.DB.prepare("SELECT count(*) n FROM material_versions").first())
+        .n,
+      0,
+    );
+  });
   test(`${runtime}: ordinary and owner use separate foreground parse and exact queued draft requests`, async (t) => {
     let barrier;
     const f = await fixture(t, runtime, {

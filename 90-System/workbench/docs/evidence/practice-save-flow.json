@@ -1,0 +1,143 @@
+{
+  "baselineSha": "3ec089029fbc7e1ab17cf088c99058236a87f3a3",
+  "scenario": "Rapid two-question input; first field blur flush; second field remains focused. Both must commit and confirm.",
+  "limitations": "Isolated component/client/queue plus real local service/SQLite with synthetic identity and source. Fixed transport delay; no production account, production network, full Workbench navigation or model-call acceptance is claimed.",
+  "transportDelayEachWayMs": 60,
+  "node": "v24.19.0",
+  "browser": "156.0.8078.48",
+  "beforeComponentSha256": "7a384e74c20e69f80f0145eb5263645b1cb5f2ca3d7fa6aec155f882f2838d7d",
+  "afterComponentSha256": "26c6ea86a8929929db9d7437ebd281abebc71e08905a6aed9aefa0b6ac042fc6",
+  "helperSha256": "ab7f3112aa14e82b4fd42c5a721d787a1ba8ac658a954b8b5abda07346c4342c",
+  "before": [
+    {
+      "width": 375,
+      "mode": "recall",
+      "inputToFirstRequestMs": 814.5,
+      "queueGapMs": 803.5,
+      "requestMs": [
+        131.40000000037253,
+        130
+      ],
+      "serverTiming": [
+        "save;dur=5.356, readback;dur=0.994, total;dur=6.350",
+        "save;dur=4.089, readback;dur=1.037, total;dur=5.126"
+      ],
+      "responseToConfirmedUiMs": 6.099999999627471,
+      "inputToConfirmedMs": 1885.5
+    },
+    {
+      "width": 390,
+      "mode": "recall",
+      "inputToFirstRequestMs": 813.3999999994412,
+      "queueGapMs": 804,
+      "requestMs": [
+        129.40000000037253,
+        129.20000000018626
+      ],
+      "serverTiming": [
+        "save;dur=4.136, readback;dur=0.802, total;dur=4.939",
+        "save;dur=3.613, readback;dur=0.881, total;dur=4.494"
+      ],
+      "responseToConfirmedUiMs": 15.699999999254942,
+      "inputToConfirmedMs": 1891.699999999255
+    },
+    {
+      "width": 1280,
+      "mode": "recall",
+      "inputToFirstRequestMs": 813.9000000003725,
+      "queueGapMs": 803.5999999996275,
+      "requestMs": [
+        130.59999999962747,
+        129.90000000037253
+      ],
+      "serverTiming": [
+        "save;dur=4.198, readback;dur=1.234, total;dur=5.432",
+        "save;dur=4.312, readback;dur=1.225, total;dur=5.537"
+      ],
+      "responseToConfirmedUiMs": 4.099999999627471,
+      "inputToConfirmedMs": 1882.0999999996275
+    }
+  ],
+  "after": [
+    {
+      "width": 375,
+      "mode": "recall",
+      "inputToFirstRequestMs": 11.799999999813735,
+      "queueGapMs": 122.40000000037253,
+      "requestMs": [
+        129.09999999962747,
+        130.90000000037253
+      ],
+      "serverTiming": [
+        "save;dur=4.241, readback;dur=0.843, total;dur=5.083",
+        "save;dur=4.932, readback;dur=1.013, total;dur=5.945"
+      ],
+      "responseToConfirmedUiMs": 12.299999999813735,
+      "inputToConfirmedMs": 406.5
+    },
+    {
+      "width": 390,
+      "mode": "recall",
+      "inputToFirstRequestMs": 12.5,
+      "queueGapMs": 124.79999999981374,
+      "requestMs": [
+        127,
+        126.3999999994412
+      ],
+      "serverTiming": [
+        "save;dur=3.091, readback;dur=0.670, total;dur=3.761",
+        "save;dur=2.920, readback;dur=0.645, total;dur=3.565"
+      ],
+      "responseToConfirmedUiMs": 9.900000000372529,
+      "inputToConfirmedMs": 400.59999999962747
+    },
+    {
+      "width": 1280,
+      "mode": "recall",
+      "inputToFirstRequestMs": 15,
+      "queueGapMs": 124.19999999925494,
+      "requestMs": [
+        128,
+        130.6000000005588
+      ],
+      "serverTiming": [
+        "save;dur=3.224, readback;dur=0.903, total;dur=4.127",
+        "save;dur=4.249, readback;dur=0.957, total;dur=5.207"
+      ],
+      "responseToConfirmedUiMs": 11.399999999441206,
+      "inputToConfirmedMs": 409.19999999925494
+    }
+  ],
+  "regressions": {
+    "node": {
+      "passed": 67,
+      "failed": 0,
+      "files": [
+        "tests/learning-background-refresh.mjs",
+        "tests/stage3-learning-service.mjs",
+        "tests/mastery-retirement.mjs"
+      ]
+    },
+    "browser": [
+      "375/390/1280 widths",
+      "coalesced superseded draft",
+      "clear during in-flight save retains latest empty value",
+      "server persisted clearing",
+      "grading disabled until all questions confirmed and nonblank",
+      "unconfirmed save retains text and blocks back/grade",
+      "same operationId recovery after commit with unavailable confirmation"
+    ],
+    "typecheck": "tsc --noEmit passed",
+    "lint": "three affected TS/TSX/MJS files passed",
+    "format": "three affected TS/TSX/MJS files passed"
+  },
+  "commands": {
+    "baseline": "SAVE_FLOW_BASELINE=3ec089029fbc7e1ab17cf088c99058236a87f3a3 node --test tests/browser/practice-save-latency.mjs",
+    "after": "node --test tests/browser/practice-save-latency.mjs"
+  },
+  "unverified": [
+    "Production latency and data",
+    "Full Workbench navigation/reload integration",
+    "Independent review and final integrated candidate"
+  ]
+}

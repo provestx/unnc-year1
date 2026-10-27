@@ -84,6 +84,14 @@ export function readLocation(search, pathname = "") {
     )
       state[key] = value;
   }
+  // Local upload ids only locate a transient row; they never reach intake APIs.
+  const localUpload = p.get("intake") || "";
+  if (
+    /^local:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      localUpload,
+    )
+  )
+    state.intake = localUpload;
   const path = pathname.replace(/\/$/, "") || "/";
   const mapped = Object.entries(paths).find(
     ([key, value]) => key !== "today" && value === path,

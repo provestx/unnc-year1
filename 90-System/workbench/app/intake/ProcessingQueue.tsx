@@ -1,4 +1,6 @@
 "use client";
+import { BackgroundUploadList } from "./BackgroundUploadList";
+import { useBackgroundIntakeUploads } from "../../hooks/use-background-intake-uploads";
 import { createLearningClient } from "../../lib/learning/client";
 import { useFirstPracticeEvidence } from "../account/first-practice-state";
 
@@ -29,6 +31,7 @@ import {
 } from "../../lib/intake/client";
 import type {
   CourseIdentity,
+  IntakeStatus,
   TrustedPrincipal,
   UploadQueueItem,
   UploadQueuePage,
@@ -134,6 +137,21 @@ export function ProcessingQueue({
       }),
     [csrfToken, principal],
   );
+  const background = useBackgroundIntakeUploads();
+  const localTarget = targetIntakeId?.startsWith("local:")
+    ? background.get(targetIntakeId)
+    : undefined;
+  const currentIntakeId = targetIntakeId?.startsWith("local:")
+    ? localTarget?.intakeId
+    : targetIntakeId;
+  const reviewCacheScope =
+    principal.kind === "account"
+      ? principal.accountId + ":" + principal.grantRevision
+      : "none";
+  const reviewSnapshots = useRef({
+    scope: reviewCacheScope,
+    values: new Map<string, IntakeStatus>(),
+  });
   const [page, , beginPageRead] = useRetainedState<UploadQueuePage | null>(
     "queue:page",
     null,
@@ -163,6 +181,7 @@ export function ProcessingQueue({
   const [cancelAttempt, setCancelAttempt] = useState<{
     intakeId: string;
     input?: Parameters<IntakeClient["cancel"]>[0];
+    remove?: boolean;
   } | null>(null);
   const [cancelling, setCancelling] = useState(false),
     [notice, setNotice] = useState(""),
@@ -296,6 +315,33 @@ export function ProcessingQueue({
       onProtectionChange(false, []);
     };
   }, [refresh, onProtectionChange, invalidateReads]);
+  useEffect(() => {
+    const changed = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      if (
+        principal.kind !== "account" ||
+        detail?.accountId !== principal.accountId
+      )
+        return;
+      if (detail.confirmed) onArchived();
+      void refresh();
+    };
+    window.addEventListener("workbench-background-upload-received", changed);
+    window.addEventListener(
+      "workbench-background-confirmation-settled",
+      changed,
+    );
+    return () => {
+      window.removeEventListener(
+        "workbench-background-upload-received",
+        changed,
+      );
+      window.removeEventListener(
+        "workbench-background-confirmation-settled",
+        changed,
+      );
+    };
+  }, [principal, refresh, onArchived]);
   const hasRunningItems =
     page?.items.some((item) => ["queued", "processing"].includes(item.state)) ??
     false;
@@ -375,7 +421,7 @@ export function ProcessingQueue({
     [reportProtection],
   );
   const canCancel = canUseIntake(principal, "own:uploads:write");
-  const cancel = async (intakeId: string) => {
+  const cancel = async (intakeId: string, remove = false) => {
     if (
       !canCancel ||
       cancelLock.current ||
@@ -388,6 +434,7 @@ export function ProcessingQueue({
     setNotice("");
     let attempt: NonNullable<typeof cancelAttempt> = cancelAttempt ?? {
       intakeId,
+      remove,
     };
     setCancelAttempt(attempt);
     protectedSlots.current.set("queue-cancel", {
@@ -400,19 +447,27 @@ export function ProcessingQueue({
       if (!mounted.current) return;
       if (current.state === "committed" || current.receipt?.materialVersionId) {
         setNotice("此资料已归档。请从资料管理中删除，取消不会移除已归档资料。");
+      } else if (attempt.input && current.state !== "cancelled") {
+        setNotice("移除结果尚未确认。可稍后更新状态，当前记录仍保留。");
+        return;
       } else if (
+        !attempt.remove &&
         current.state !== "cancelled" &&
         (["validating", "parsing"].includes(current.state) ||
           ["running", "unknown"].includes(current.modelJob?.state ?? ""))
       ) {
-        setNotice(
-          "识别结果尚未确认，已保留等待结果的机会。请核对上次识别结果；运行中或结果未明时不会取消、重发或退额。",
-        );
+        setNotice("本次仍在处理。可以稍后更新状态，或主动移除此条待处理记录。");
         void refresh();
         return;
       } else if (current.state !== "cancelled") {
         if (
-          !["staged", "awaiting_confirmation", "failed"].includes(current.state)
+          ![
+            "staged",
+            "validating",
+            "parsing",
+            "awaiting_confirmation",
+            "failed",
+          ].includes(current.state)
         ) {
           setNotice("当前记录不支持取消。历史记录仍保留，请刷新核对状态。");
           return;
@@ -420,12 +475,15 @@ export function ProcessingQueue({
         if (
           !attempt.input &&
           !window.confirm(
-            `取消将清除这份资料的识别草稿及其中 ${current.draft?.value.recallQuestions?.length ?? 0} 道未归档题目，无法保证恢复。历史记录保留，原件仅保留至原暂存期限；这不是移入回收站。不会重新识别或自动退额。确认取消并清除？`,
+            attempt.remove
+              ? "移除将停止这条待处理记录，并清除未归档的草稿和题目。原件按原暂存期限保留，已发生的用量不变。确认移除？"
+              : "取消将清除这份资料未归档的草稿和题目。原件按原暂存期限保留。确认取消处理？",
           )
         )
           return;
         attempt = {
           intakeId,
+          remove: attempt.remove,
           input: attempt.input ?? {
             contractVersion: current.contractVersion,
             intakeId,
@@ -447,16 +505,14 @@ export function ProcessingQueue({
           setReviewOpen(false);
           setReview(null);
         }
-        setNotice(
-          "已核对：处理已取消，草稿和未归档题目已清除。历史记录保留，原件仅保留至原暂存期限；已发生的识别费用不会自动退还。",
-        );
+        setNotice("已移出待处理列表。原件按原暂存期限保留。");
       } else {
         if (review === intakeId) {
           protectReview(false);
           setReviewOpen(false);
           setReview(null);
         }
-        setNotice("已核对：处理已取消，历史记录仍保留，不会继续自动归档。");
+        setNotice("此条待处理记录已移除，原件按原暂存期限保留。");
       }
       setCancelAttempt(null);
       protectedSlots.current.delete("queue-cancel");
@@ -476,9 +532,8 @@ export function ProcessingQueue({
         protectedSlots.current.delete("queue-cancel");
         reportProtection();
       }
-      setCancelError(
-        "取消结果尚未确认。请核对本次取消操作；不会重新识别，也不会新建其他取消请求。",
-      );
+      setCancelError("本次移除尚未确认，请更新处理状态后查看。");
+      void refresh();
     } finally {
       cancelLock.current = false;
       if (mounted.current) {
@@ -521,7 +576,7 @@ export function ProcessingQueue({
   const items = page?.items ?? [];
   const visible = items.filter(
     (item) =>
-      item.intakeId === targetIntakeId ||
+      item.intakeId === currentIntakeId ||
       Boolean(archivedVersion && item.materialVersionId === archivedVersion) ||
       filter === "all" ||
       (filter === "active"
@@ -531,7 +586,7 @@ export function ProcessingQueue({
           : item.state === filter),
   );
   const isCurrent = (item: UploadQueueItem) =>
-    item.intakeId === targetIntakeId ||
+    item.intakeId === currentIntakeId ||
     Boolean(archivedVersion && item.materialVersionId === archivedVersion);
   const remaining = visible.filter((item) => !isCurrent(item));
   const groups = [
@@ -570,19 +625,18 @@ export function ProcessingQueue({
       ),
     },
   ];
+  const LegacySection = legacyOnly ? "div" : "details";
   const legacyLists = (
     <>
-      <LegacyIntakeList
-        pending
-        client={client}
-        isBlocked={privacyBlocked}
-        privacyAttributes={privacyAttributes}
-      />
-      <LegacyIntakeList
-        client={client}
-        isBlocked={privacyBlocked}
-        privacyAttributes={privacyAttributes}
-      />
+      <LegacySection className="processing-records-details">
+        {!legacyOnly && <summary>上传名额占用情况</summary>}
+        <LegacyIntakeList
+          pending
+          client={client}
+          isBlocked={privacyBlocked}
+          privacyAttributes={privacyAttributes}
+        />
+      </LegacySection>
     </>
   );
   return (
@@ -604,6 +658,27 @@ export function ProcessingQueue({
           </Button>
         </div>
       )}
+      {!legacyOnly && (
+        <BackgroundUploadList
+          serverIntakeIds={page?.items.map((item) => item.intakeId) ?? []}
+          onOpen={(id, clickedEntry) => {
+            const item = page?.items.find((value) => value.intakeId === id);
+            const entry =
+              clickedEntry ??
+              (document.activeElement instanceof HTMLButtonElement
+                ? document.activeElement
+                : reviewEntry.current);
+            if (!entry) return;
+            openReview(
+              id,
+              entry,
+              item?.state !== "needs_review",
+              item?.state === "archived",
+              item?.state === "archived" ? "committed" : null,
+            );
+          }}
+        />
+      )}
       {cancelError && <p role="alert">{cancelError}</p>}
       {legacyOnly && notice && <p role="status">{notice}</p>}
       {legacyOnly && cancelAttempt && (
@@ -612,7 +687,7 @@ export function ProcessingQueue({
           disabled={cancelling}
           onClick={() => void cancel(cancelAttempt.intakeId)}
         >
-          核对本次取消操作
+          更新移除结果
         </Button>
       )}
       {!legacyOnly && (
@@ -643,8 +718,8 @@ export function ProcessingQueue({
                 </Button>
               </section>
             )}
-          {targetIntakeId &&
-            !items.some((item) => item.intakeId === targetIntakeId) && (
+          {currentIntakeId &&
+            !items.some((item) => item.intakeId === currentIntakeId) && (
               <div className="processing-help">
                 <p role="status">当前队列尚未找到本次上传。</p>
                 <Button
@@ -727,7 +802,7 @@ export function ProcessingQueue({
               disabled={cancelling}
               onClick={() => void cancel(cancelAttempt.intakeId)}
             >
-              核对本次取消操作
+              更新移除结果
             </Button>
           )}
           {!page ? (
@@ -742,7 +817,11 @@ export function ProcessingQueue({
             <div className="processing-empty">
               <Clock3 size={24} aria-hidden="true" />
               <h3>
-                {items.length ? "这个状态下暂时没有资料" : "队列里还没有资料"}
+                {items.length
+                  ? "这个状态下暂时没有资料"
+                  : background.entries.length
+                    ? "上传完成后会在这里继续整理"
+                    : "队列里还没有资料"}
               </h3>
               <p>
                 {items.length
@@ -781,7 +860,7 @@ export function ProcessingQueue({
                           <div className="processing-item-body">
                             <div className="processing-item-heading">
                               <h3>{item.filename}</h3>
-                              {item.intakeId === targetIntakeId && (
+                              {item.intakeId === currentIntakeId && (
                                 <strong>当前上传</strong>
                               )}
                               <span className="processing-state">
@@ -809,7 +888,7 @@ export function ProcessingQueue({
                                       : item.state === "queued"
                                         ? "等待服务器处理，无需保持页面打开。"
                                         : item.state === "unknown"
-                                          ? "处理结果尚未确认。原件保留，不会自动重发识别或退额。"
+                                          ? "处理结果尚未确认。可以更新状态，或移除此条待处理记录。"
                                           : item.state === "paused"
                                             ? "处理暂时暂停，资料仍保留。请稍后读取最新进度。"
                                             : item.state === "failed"
@@ -818,7 +897,7 @@ export function ProcessingQueue({
                                                 : item.errorCode ===
                                                     "PDF_PASSWORD_REQUIRED"
                                                   ? "PDF 需要密码才能读取。请先在本机解锁，再选择解锁后的文件上传。"
-                                                  : "本次处理未完成，资料仍保留。不会自动重试识别。"
+                                                  : "处理未完成。可以更新状态，或移除此条待处理记录。"
                                               : item.reviewReasons?.length
                                                 ? "识别完成，请核对后归档。草稿和已生成题目已保留；确认使用已有结果，无需重新识别。"
                                                 : "资料需要核对，请打开面板查看已保存的处理状态。不会自动重试识别。"}
@@ -840,6 +919,11 @@ export function ProcessingQueue({
                                     type="button"
                                     variant="outline"
                                     aria-haspopup="dialog"
+                                    data-guide-review-open={
+                                      item.state === "needs_review"
+                                        ? item.intakeId
+                                        : undefined
+                                    }
                                     aria-expanded={
                                       reviewOpen && review === item.intakeId
                                     }
@@ -858,7 +942,7 @@ export function ProcessingQueue({
                                   >
                                     {item.state === "needs_review"
                                       ? "核对资料与待办"
-                                      : "查看并核对结果"}
+                                      : "查看处理状态"}
                                   </Button>
                                 )}
                               {item.state === "archived" && (
@@ -872,7 +956,7 @@ export function ProcessingQueue({
                                     csrfToken={csrfToken}
                                     materialId={item.materialVersionId}
                                     inspect={
-                                      item.intakeId === targetIntakeId ||
+                                      item.intakeId === currentIntakeId ||
                                       item.materialVersionId === archivedVersion
                                     }
                                     revision={item.updatedAt}
@@ -892,6 +976,21 @@ export function ProcessingQueue({
                                   </Button>
                                 </>
                               )}
+                              {!item.materialVersionId &&
+                                canCancel &&
+                                ["failed", "unknown", "paused"].includes(
+                                  item.state,
+                                ) && (
+                                  <Button
+                                    variant="outline"
+                                    disabled={cancelling}
+                                    onClick={() =>
+                                      void cancel(item.intakeId, true)
+                                    }
+                                  >
+                                    移除上传记录
+                                  </Button>
+                                )}
                               {!item.materialVersionId &&
                                 ([
                                   "queued",
@@ -914,7 +1013,7 @@ export function ProcessingQueue({
                                     onClick={() => void cancel(item.intakeId)}
                                   >
                                     {cancelAttempt?.intakeId === item.intakeId
-                                      ? "核对取消操作"
+                                      ? "更新移除结果"
                                       : "取消处理"}
                                   </Button>
                                 )}
@@ -1022,8 +1121,8 @@ export function ProcessingQueue({
       {legacyOnly ? (
         legacyLists
       ) : (
-        <section className="processing-legacy" aria-label="较早上传与名额状态">
-          <h2>较早上传的只读记录与名额状态</h2>
+        <section className="processing-legacy" aria-label="上传名额状态">
+          <h2>上传名额</h2>
           {legacyLists}
         </section>
       )}
@@ -1032,6 +1131,7 @@ export function ProcessingQueue({
           id={reviewRegionId}
           ref={reviewDialog}
           className="practice-upload-card processing-review-dialog"
+          data-guide-review-intake={review}
           aria-labelledby={reviewTitleId}
           aria-describedby={reviewDescriptionId}
           onCancel={(event) => {
@@ -1046,14 +1146,18 @@ export function ProcessingQueue({
           <header className="practice-upload-card-heading processing-review-dialog-heading">
             <div>
               <h2 id={reviewTitleId} ref={reviewHeading} tabIndex={-1}>
-                {reviewState === "committed" ? "已归档资料" : "核对待归档资料"}
+                {background.getConfirmation(review)?.phase === "unknown"
+                  ? "保存结果待确认"
+                  : reviewState === "committed"
+                    ? "已归档资料"
+                    : "核对待归档资料"}
               </h2>
               <p id={reviewDescriptionId}>
-                {reviewState === "committed"
-                  ? "查看已保存资料及原件；不会重新上传、识别或修改归档。"
-                  : reviewRecovery.only
-                    ? "核对已保存的草稿或上次识别状态。关闭窗口后，未确认的编辑仍会保留；资料与待办仅在你确认后保存。"
-                    : "关闭窗口后，未确认的编辑仍会保留。资料与待办仅在你确认后保存。"}
+                {items.find((item) => item.intakeId === review)?.filename ??
+                  background.getConfirmation(review)?.filename ??
+                  background.entries.find((entry) => entry.intakeId === review)
+                    ?.filename ??
+                  "已上传资料"}
               </p>
             </div>
             <Button
@@ -1068,12 +1172,68 @@ export function ProcessingQueue({
           <div className="processing-review-body">
             <IntakePanel
               key={review}
+              compactReview
               onRecordState={setReviewState}
               actionsContainer={reviewActions}
               principal={principal}
               csrfToken={csrfToken}
               exactCourses={courses}
               intakeId={review}
+              storedSummary={
+                items.find((item) => item.intakeId === review)
+                  ? {
+                      accountId:
+                        principal.kind === "account" ? principal.accountId : "",
+                      ...items.find((item) => item.intakeId === review)!,
+                    }
+                  : undefined
+              }
+              readStoredStatus={() => {
+                const cached = reviewSnapshots.current;
+                const value =
+                  cached.scope === reviewCacheScope
+                    ? cached.values.get(review)
+                    : undefined;
+                return value
+                  ? {
+                      accountId:
+                        principal.kind === "account" ? principal.accountId : "",
+                      value,
+                    }
+                  : undefined;
+              }}
+              retainedSession={
+                background.getConfirmation(review)?.session
+                  ? {
+                      accountId:
+                        principal.kind === "account" ? principal.accountId : "",
+                      value: background.getConfirmation(review)!.session!,
+                    }
+                  : undefined
+              }
+              onStoredStatus={(value) => {
+                if (value.intakeId !== review) return;
+                if (reviewSnapshots.current.scope !== reviewCacheScope)
+                  reviewSnapshots.current = {
+                    scope: reviewCacheScope,
+                    values: new Map(),
+                  };
+                const values = reviewSnapshots.current.values;
+                values.set(review, value);
+                if (values.size > 20)
+                  values.delete(values.keys().next().value!);
+              }}
+              onRemove={
+                canCancel &&
+                items.some(
+                  (item) =>
+                    item.intakeId === review &&
+                    !item.materialVersionId &&
+                    ["failed", "unknown", "paused"].includes(item.state),
+                )
+                  ? () => void cancel(review, true)
+                  : undefined
+              }
               client={client}
               recoveryOnly={reviewRecovery.only}
               preserveExistingDraft={reviewRecovery.preserveDraft}
@@ -1105,9 +1265,6 @@ export function ProcessingQueue({
           </div>
           <footer className="processing-review-footer">
             <div ref={setReviewActions} />
-            <Button variant="outline" onClick={closeReview}>
-              {reviewState === "committed" ? "关闭详情" : "关闭窗口"}
-            </Button>
           </footer>
         </dialog>
       )}

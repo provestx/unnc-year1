@@ -129,38 +129,49 @@ export function createMaterialLifecycleClient(options: {
   ): Promise<unknown> => {
     if (options.signal.aborted)
       throw new MaterialLifecycleClientError("ABORTED");
-    const response = await send("/api/local/v2/materials/" + path, {
-      credentials: "same-origin",
-      cache: "no-store",
-      signal: options.signal,
-      ...(body === undefined
-        ? {}
-        : {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "X-Workbench-CSRF": options.csrfToken,
-            },
-            body: JSON.stringify({
-              contractVersion: CONTRACT_VERSION,
-              ...body,
+    const readController = body === undefined ? new AbortController() : null;
+    const cancelRead = () => readController?.abort();
+    options.signal.addEventListener("abort", cancelRead, { once: true });
+    const timeout = readController
+      ? setTimeout(() => readController.abort(), 15000)
+      : undefined;
+    try {
+      const response = await send("/api/local/v2/materials/" + path, {
+        credentials: "same-origin",
+        cache: "no-store",
+        signal: readController?.signal ?? options.signal,
+        ...(body === undefined
+          ? {}
+          : {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "X-Workbench-CSRF": options.csrfToken,
+              },
+              body: JSON.stringify({
+                contractVersion: CONTRACT_VERSION,
+                ...body,
+              }),
             }),
-          }),
-    });
-    const value = await boundedJson(response);
-    if (options.signal.aborted)
-      throw new MaterialLifecycleClientError("ABORTED");
-    if (!response.ok) {
-      const parsed = errorEnvelope.safeParse(value);
-      throw parsed.success
-        ? new MaterialLifecycleClientError(
-            parsed.data.error.code,
-            response.status,
-            parsed.data.error.retryable,
-          )
-        : invalid();
+      });
+      const value = await boundedJson(response);
+      if (options.signal.aborted)
+        throw new MaterialLifecycleClientError("ABORTED");
+      if (!response.ok) {
+        const parsed = errorEnvelope.safeParse(value);
+        throw parsed.success
+          ? new MaterialLifecycleClientError(
+              parsed.data.error.code,
+              response.status,
+              parsed.data.error.retryable,
+            )
+          : invalid();
+      }
+      return value;
+    } finally {
+      clearTimeout(timeout);
+      options.signal.removeEventListener("abort", cancelRead);
     }
-    return value;
   };
   return {
     async lifecycle(materialVersionId: string): Promise<MaterialLifecycleView> {
@@ -252,7 +263,28 @@ export class MaterialLifecycleMutationQueue {
   } | null = null;
   private rejected = new Map<string, RejectedOperation>();
   private inFlight = false;
-  constructor(private readonly client: Client) {}
+  constructor(
+    private readonly client: Client,
+    restored?: {
+      action: MaterialLifecycleAction;
+      input: MaterialLifecycleMutation;
+    },
+  ) {
+    if (restored)
+      this.pending = {
+        action: z.enum(["withdraw", "restore"]).parse(restored.action),
+        input: materialLifecycleMutationSchema.parse(restored.input),
+        receiptConfirmed: false,
+      };
+  }
+  get pendingOperation() {
+    return this.pending
+      ? {
+          action: this.pending.action,
+          input: structuredClone(this.pending.input),
+        }
+      : null;
+  }
   get hasPending() {
     return this.pending !== null;
   }
