@@ -32,9 +32,11 @@ before(async () => {
   const { build } = createRequire(require.resolve("wrangler/package.json"))(
     "esbuild",
   );
+  // Separate the two fixture launchers so a floating card does not cover the
+  // other launcher; this case verifies independent pending protections.
   fs.writeFileSync(
     path.join(temp, "entry.tsx"),
-    `import React,{useState} from 'react';import{createRoot}from'react-dom/client';import{MaterialNameEditor}from ${JSON.stringify(path.join(app, "app/materials/MaterialNameEditor.tsx"))};const data=await(await fetch('/fixture')).json();window.activeProtections={};window.protectionEvents=[];const protect=(active,contents)=>{for(const item of contents){window.protectionEvents.push({active,id:item.id});if(active)window.activeProtections[item.id]=true;else delete window.activeProtections[item.id];}window.protected=Object.keys(window.activeProtections).length>0;};function App(){const[id,setId]=useState(data.id),[name,setName]=useState('Original.pdf'),[second,setSecond]=useState(true);window.hideSecond=()=>setSecond(false);window.switchMaterial=()=>{setId(data.other);setName('Other.pdf')};return <main><h1>{name}</h1><section id="first"><MaterialNameEditor materialVersionId={id} csrfToken="synthetic" scopeKey=${JSON.stringify(owner)} onChanged={v=>{window.changed=v;setName(v.displayName)}} onProtectionChange={protect}/></section>{data.multiple&&second&&<section id="second"><MaterialNameEditor materialVersionId={id} csrfToken="synthetic" scopeKey=${JSON.stringify(owner)} onProtectionChange={protect}/></section>}</main>};createRoot(document.getElementById('root')).render(<App/>);`,
+    `import React,{useState} from 'react';import{createRoot}from'react-dom/client';import{MaterialNameEditor}from ${JSON.stringify(path.join(app, "app/materials/MaterialNameEditor.tsx"))};const data=await(await fetch('/fixture')).json();window.activeProtections={};window.protectionEvents=[];const protect=(active,contents)=>{for(const item of contents){window.protectionEvents.push({active,id:item.id});if(active)window.activeProtections[item.id]=true;else delete window.activeProtections[item.id];}window.protected=Object.keys(window.activeProtections).length>0;};function App(){const[id,setId]=useState(data.id),[name,setName]=useState('Original.pdf'),[second,setSecond]=useState(true);window.hideSecond=()=>setSecond(false);window.switchMaterial=()=>{setId(data.other);setName('Other.pdf')};return <main><h1>{name}</h1><section id="first"><MaterialNameEditor materialVersionId={id} csrfToken="synthetic" scopeKey=${JSON.stringify(owner)} onChanged={v=>{window.changed=v;setName(v.displayName)}} onProtectionChange={protect}/></section>{data.multiple&&second&&<section id="second" style={{marginTop:400}}><MaterialNameEditor materialVersionId={id} csrfToken="synthetic" scopeKey=${JSON.stringify(owner)} onProtectionChange={protect}/></section>}</main>};createRoot(document.getElementById('root')).render(<App/>);`,
   );
   await build({
     entryPoints: [path.join(temp, "entry.tsx")],
@@ -230,6 +232,7 @@ test("name edit cancels, rejects whitespace, trims success and keeps original fi
   const { page, s } = await open(t);
   await edit(page);
   await page.getByLabel("资料显示名称").fill("cancelled");
+  page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "取消编辑" }).click();
   assert.equal(s.calls.length, 0);
   assert.equal(
@@ -252,9 +255,11 @@ test("name edit cancels, rejects whitespace, trims success and keeps original fi
   await page.getByRole("heading", { name: "Renamed", exact: true }).waitFor();
   assert.equal(s.calls[0].displayName, "Renamed");
   await edit(page);
-  assert.match(
-    await page.locator("#root").innerText(),
-    /原始文件名保留为：Original.pdf/,
+  const nameCard = page.locator(".material-name-popover");
+  await nameCard.getByText("查看原始文件名", { exact: true }).click();
+  assert.equal(
+    await nameCard.getByText("Original.pdf", { exact: true }).textContent(),
+    "Original.pdf",
   );
 });
 test("known save failure preserves input and permits a new CAS save", async (t) => {
@@ -331,22 +336,32 @@ test("unmounting a second editor cannot clear the first editor's pending protect
   const { page } = await open(t, { multiple: true, lose: true });
   const first = page.locator("#first"),
     second = page.locator("#second");
-  await first.getByRole("button", { name: "编辑资料名称" }).click();
-  await first.getByLabel("资料显示名称").fill("Pending first editor");
-  await first.getByRole("button", { name: "保存名称", exact: true }).click();
-  await first.getByRole("alert").waitFor();
-  await second.getByRole("button", { name: "编辑资料名称" }).click();
-  await second.getByRole("button", { name: "取消编辑" }).click();
+  const firstTrigger = first.getByRole("button", { name: "编辑资料名称" });
+  await firstTrigger.click();
+  const firstCard = page.locator(
+    `[id="${await firstTrigger.getAttribute("aria-controls")}"]`,
+  );
+  await firstCard.getByLabel("资料显示名称").fill("Pending first editor");
+  await firstCard
+    .getByRole("button", { name: "保存名称", exact: true })
+    .click();
+  await firstCard.getByRole("alert").waitFor();
+  const secondTrigger = second.getByRole("button", { name: "编辑资料名称" });
+  await secondTrigger.click();
+  const secondCard = page.locator(
+    `[id="${await secondTrigger.getAttribute("aria-controls")}"]`,
+  );
+  await secondCard.getByRole("button", { name: "取消编辑" }).click();
   await page.evaluate(() => window.hideSecond());
   assert.equal(
     await page.evaluate(() => Object.keys(window.activeProtections).length),
     1,
   );
   assert.equal(
-    await first.getByRole("button", { name: "核对并重试本次保存" }).count(),
+    await firstCard.getByRole("button", { name: "核对并重试本次保存" }).count(),
     1,
   );
-  await first.getByRole("button", { name: "核对并重试本次保存" }).click();
+  await firstCard.getByRole("button", { name: "核对并重试本次保存" }).click();
   await page.getByRole("heading", { name: "Pending first editor" }).waitFor();
   assert.equal(
     await page.evaluate(() => Object.keys(window.activeProtections).length),

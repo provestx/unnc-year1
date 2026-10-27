@@ -17,6 +17,7 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
 const { chromium } = require("playwright");
 const owner = randomUUID(),
   material = randomUUID(),
+  originalId = randomUUID(),
   setId = randomUUID(),
   parentId = randomUUID(),
   drillId = randomUUID(),
@@ -122,7 +123,7 @@ import {DrillFeedback,DrillAttempts} from ${JSON.stringify(path.join(app, "app/d
 import {StudyMarkdown} from ${JSON.stringify(path.join(app, "components/StudyMarkdown.tsx"))};
 const principal=${JSON.stringify(principal)},session=${JSON.stringify(parent)};
 const route=location.pathname;
-createRoot(document.getElementById('root')).render(route==='/mastery'?<RecallAnswerPage session={session} locked={false} pending={false} conflict={false} grading={false} gradeable={false} aiEnabled={false} messages={null} onSave={async()=>session} onGrade={()=>{}} onRefresh={()=>{}} onBack={()=>{}} onDraftChange={()=>{}}/>:route==='/report'?<GradingReportPage principal={principal} csrfToken='synthetic' sessionId={session.sessionId} onBack={()=>{}}/>:route==='/followup'?<NativeFollowupPanel principal={principal} csrfToken='synthetic' mode='disabled' active practiceSessionId='${drillId}'/>:route==='/preview'?<MaterialPreview materialVersionId='${material}' csrfToken='synthetic' contributor={null} isOwned/>:route==='/legacy'?<><DrillFeedback attempt={${JSON.stringify(legacyAttempt)}}/><DrillAttempts attempts={[${JSON.stringify(legacyAttempt)}]}/></>:<div className='markdown-reader'><StudyMarkdown>{${JSON.stringify(markdown)}}</StudyMarkdown></div>);`;
+createRoot(document.getElementById('root')).render(route==='/recall'?<RecallAnswerPage session={session} locked={false} pending={false} conflict={false} grading={false} gradeable={false} aiEnabled={false} messages={null} onSave={async()=>session} onGrade={()=>{}} onRefresh={()=>{}} onBack={()=>{}} onDraftChange={()=>{}}/>:route==='/report'?<GradingReportPage principal={principal} csrfToken='synthetic' sessionId={session.sessionId} onBack={()=>{}}/>:route==='/followup'?<NativeFollowupPanel principal={principal} csrfToken='synthetic' mode='disabled' active practiceSessionId='${drillId}'/>:route==='/preview'?<MaterialPreview materialVersionId='${material}' csrfToken='synthetic' isOwned/>:route==='/legacy'?<><DrillFeedback attempt={${JSON.stringify(legacyAttempt)}}/><DrillAttempts attempts={[${JSON.stringify(legacyAttempt)}]}/></>:<div className='markdown-reader'><StudyMarkdown>{${JSON.stringify(markdown)}}</StudyMarkdown></div>);`;
 await build({
   stdin: { contents: entry, resolveDir: app, loader: "tsx" },
   outfile: path.join(temp, "harness.js"),
@@ -196,15 +197,16 @@ const server = http.createServer((req, res) => {
     return json({ contractVersion: "unnc-stage2-v1", history: [] });
   if (url.pathname.endsWith("/followups"))
     return json({ contractVersion: "unnc-stage2-v1", candidates: [] });
-  if (url.pathname.endsWith("/eligibility"))
+  if (url.pathname.endsWith("/preview"))
     return json({
+      contractVersion: "unnc-stage2-v1",
       materialVersionId: material,
-      receiptId: parentId,
-      eligible: true,
-      reason: "verified_upload",
-      cleanState: "ready",
-      availablePages: [1],
-      initialQuestions: "ready",
+      personalOriginal: {
+        materialVersionId: material,
+        receiptId: parentId,
+        originalId,
+        initialQuestions: "ready",
+      },
     });
   if (url.pathname.endsWith("/initial-questions"))
     return json({
@@ -237,7 +239,7 @@ for (const route of [
   "markdown",
   "legacy",
 ])
-  test(`${route}: real math, source fallback and local fonts fit 320/390/1280px`, async () => {
+  test(`${route}: real math, source fallback and local fonts fit 320/375/390/1280px`, async () => {
     const context = await browser.newContext();
     const page = await context.newPage();
     const failedFonts = [];
@@ -255,12 +257,26 @@ for (const route of [
     });
     try {
       await page.goto(origin + "/" + route);
-      if (route === "preview")
+      if (route === "recall")
+        await page
+          .getByRole("region", { name: "回忆练习作答页", exact: true })
+          .waitFor();
+      if (route === "preview") {
+        const original = page.getByRole("link", {
+          name: "我的私人原件",
+          exact: true,
+        });
+        await original.waitFor();
+        assert.equal(
+          await original.getAttribute("href"),
+          "/api/local/v2/materials/original?originalId=" + originalId,
+        );
         await page
           .getByRole("button", { name: "查看回忆题", exact: true })
           .click();
+      }
       await page.locator(".katex").first().waitFor();
-      for (const width of [320, 390, 1280]) {
+      for (const width of [320, 375, 390, 1280]) {
         await page.setViewportSize({ width, height: 900 });
         await page.evaluate(() => document.fonts.ready);
         assert.ok(
@@ -361,9 +377,7 @@ for (const route of [
   });
 after(() =>
   assert.deepEqual(
-    requests.filter(
-      (req) => req.method !== "GET" && !req.path.endsWith("/eligibility"),
-    ),
+    requests.filter((req) => req.method !== "GET"),
     [],
   ),
 );

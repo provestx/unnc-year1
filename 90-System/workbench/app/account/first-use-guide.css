@@ -76,3 +76,14 @@
   background: var(--muted);
   border-radius: 5px;
 }
+
+.paper-workbench .first-practice-guide-idle > span {
+  font-size: 13px;
+  line-height: 1.65;
+}
+.paper-workbench .first-practice-actions > .first-practice-primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 600;
+}

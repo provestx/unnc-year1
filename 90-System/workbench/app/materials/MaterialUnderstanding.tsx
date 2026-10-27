@@ -28,6 +28,7 @@ type Props = {
   initialOpen?: boolean;
   initialSessionId?: string;
   onViewRecord?: (sessionId?: string) => void;
+  onPrepareQuestions?: () => void;
   mode: "disabled" | "synthetic" | "approved_live";
   onProtectionChange?: (value: boolean, content?: string) => void;
 };
@@ -112,6 +113,7 @@ function BoundUnderstanding({
   initialOpen = false,
   initialSessionId,
   onViewRecord,
+  onPrepareQuestions,
   mode,
   onProtectionChange,
 }: Props & { accountId: string }) {
@@ -127,6 +129,9 @@ function BoundUnderstanding({
     if (initialOpen) setDraft((value) => ({ ...value, open: true }));
   }, [initialOpen, setDraft]);
   const [initial, setInitial] = useState<InitialQuestionSet | null>(null);
+  const [initialReadState, setInitialReadState] = useState<
+    "idle" | "loading" | "ready" | "failed"
+  >("idle");
   const [session, setSession] = useState<LearningSession | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -176,6 +181,7 @@ function BoundUnderstanding({
     void (async () => {
       setBusy(true);
       setError("");
+      setInitialReadState("loading");
       try {
         if (initialSessionId) {
           const saved = await current.client.session(initialSessionId);
@@ -185,6 +191,7 @@ function BoundUnderstanding({
         const value = await current.client.initial(materialVersionId);
         if (!active) return;
         setInitial(value);
+        setInitialReadState("ready");
         // Recover only a confirmed server session. Navigation never replays a
         // paid request; queued/running/unknown jobs are read-only until settled.
         const pointer = draft.sessionId ?? scope.session?.sessionId;
@@ -204,8 +211,10 @@ function BoundUnderstanding({
           if (active) accept(saved);
         }
       } catch {
-        if (active)
+        if (active) {
+          setInitialReadState("failed");
           setError("资料或讲解记录读取未完成。输入仍保留，请重新读取。");
+        }
       } finally {
         if (active) setBusy(false);
       }
@@ -253,6 +262,14 @@ function BoundUnderstanding({
     session?.source.questions[0] ??
     initial?.questions.find((q) => q.questionId === draft.questionId) ??
     initial?.questions.find((q) => q.sourceText?.length);
+  const sourceMissingConfirmed =
+    initialReadState === "ready" &&
+    !busy &&
+    !error &&
+    !sourceQuestion?.sourceText?.length;
+  const showQuestionControls = Boolean(
+    session || !sourceMissingConfirmed || draft.question || draft.excerpt,
+  );
   const explanationAnswer = session?.answers.find(
     (a) => a.grade?.understanding,
   );
@@ -392,6 +409,7 @@ function BoundUnderstanding({
         );
       else {
         setInitial(await current.client.initial(materialVersionId));
+        setInitialReadState("ready");
         if (draft.newQuestion || draft.question.trim() || draft.excerpt) return;
         const history = await current.client.history(true);
         const found = history.find(
@@ -433,13 +451,16 @@ function BoundUnderstanding({
       {draft.open && (
         <div className="understanding-content">
           <h3>理解当前资料</h3>
-          <p>
-            围绕这份资料的可核对片段提问。讲解后回答一道小问；结果单独保存为有讲解辅助的学习记录，不计入独立检测通过。
-          </p>
-          <p className="understanding-muted">
-            内容会交给
-            DeepSeek；管理员可按审计规则查看。讲解和答案检查各占用一次现有练习额度。
-          </p>
+          <details className="understanding-help">
+            <summary>讲解、保存与额度说明</summary>
+            <p>
+              围绕这份资料的可核对片段提问。讲解后回答一道小问；结果单独保存为有讲解辅助的学习记录，不计入独立检测通过。
+            </p>
+            <p className="understanding-muted">
+              内容会交给
+              DeepSeek；管理员可按审计规则查看。讲解和答案检查各占用一次现有练习额度。
+            </p>
+          </details>
           {originalId && (
             <a
               href={
@@ -523,13 +544,19 @@ function BoundUnderstanding({
               ))}
             </div>
           ) : (
-            initial && (
-              <p role="status">
-                此资料暂无可核对的文字片段，暂不能生成讲解。请返回原资料，或先补全资料识别与回忆题。
-              </p>
+            !session &&
+            sourceMissingConfirmed && (
+              <div className="understanding-empty-next" role="status">
+                <p>暂无可核对的文字片段，暂不能生成讲解。</p>
+                {onPrepareQuestions ? (
+                  <Button onClick={onPrepareQuestions}>前往准备资料片段</Button>
+                ) : (
+                  <p>当前没有可用的片段准备入口。</p>
+                )}
+              </div>
             )
           )}
-          {!session && (
+          {!session && showQuestionControls && (
             <>
               {draft.excerpt && (
                 <div>
@@ -559,7 +586,7 @@ function BoundUnderstanding({
             </>
           )}
           {session && <p>你的问题：{session.understanding?.question}</p>}
-          {!explanation && (
+          {!explanation && showQuestionControls && (
             <Button
               disabled={
                 locked ||
@@ -577,7 +604,9 @@ function BoundUnderstanding({
                   : "解释这段资料"}
             </Button>
           )}
-          {mode === "disabled" && <p>当前模型未启用，输入仍保留。</p>}
+          {mode === "disabled" && showQuestionControls && (
+            <p>当前模型未启用，输入仍保留。</p>
+          )}
           {explanation && (
             <>
               <div aria-label="AI解释">

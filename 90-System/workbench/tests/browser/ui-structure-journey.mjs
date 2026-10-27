@@ -67,7 +67,7 @@ try {
     await page
       .getByRole("button", { name: "选择课程资料", exact: true })
       .click();
-    await page.getByRole("region", { name: "新建课程", exact: true }).waitFor();
+    await page.locator('[data-first-practice="open-course"]').waitFor();
     const empty = await capture("empty-courses");
     if (phase === "after") {
       assert.equal(

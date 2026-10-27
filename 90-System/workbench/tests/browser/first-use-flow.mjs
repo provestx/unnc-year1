@@ -109,12 +109,8 @@ test(
       .getByLabel("密码", { exact: true })
       .fill(f.users.provest.password);
     await page.getByRole("button", { name: "进入工作台", exact: true }).click();
-    await page.locator(".course-create-disclosure .course-creator").waitFor();
+    await page.locator('[data-first-practice="open-course"]').waitFor();
     assert.equal(new URL(page.url()).pathname, "/courses");
-    assert.equal(
-      await page.locator(".course-create-disclosure").evaluate((el) => el.open),
-      true,
-    );
     checks.push(
       "visitor has only labelled static content and real auth links; interrupted deep-link login returns to courses without granting data access",
     );
@@ -139,14 +135,16 @@ test(
     await resumeGuide.focus();
     await page.keyboard.press("Enter");
     await guide.getByRole("button", { name: "前往课程", exact: true }).click();
-    await page.locator(".course-create-disclosure .course-creator").waitFor();
+    await page.locator('[data-first-practice="open-course"]').waitFor();
     await page.goBack();
     await guide.waitFor();
     await page.goForward();
-    await page.locator(".course-create-disclosure .course-creator").waitFor();
+    await page.locator('[data-first-practice="open-course"]').waitFor();
+    await page.locator('[data-first-practice="open-course"]').click();
+    await page.locator(".course-create-dialog .course-creator").waitFor();
     assert.equal(
       await page
-        .locator(".course-create-disclosure")
+        .locator(".course-create-dialog")
         .getByLabel("课程名称", { exact: true })
         .inputValue(),
       "",
@@ -157,7 +155,7 @@ test(
     );
 
     await page
-      .locator(".course-create-disclosure")
+      .locator(".course-create-dialog")
       .getByLabel("课程名称", { exact: true })
       .fill("FIRST_USE_COURSE");
     const beforeCreate = posts.filter(
@@ -189,7 +187,9 @@ test(
       new URL(page.url()).searchParams.get("course"),
       course.courseId,
     );
-    await page.getByText(/用上方“上传资料”添加第一份课件/).waitFor();
+    await page
+      .getByText("上传一份资料，归档后开始练习。", { exact: true })
+      .waitFor();
     await shot("confirmed-course-next-step");
     await page.getByRole("button", { name: "上传资料", exact: true }).click();
     const upload = page.getByRole("dialog");
@@ -246,7 +246,9 @@ test(
       .getByRole("heading", { name: "first-use-source.docx", exact: true })
       .waitFor();
     await material.getByRole("button", { name: "去练习", exact: true }).click();
-    await page.getByText(/本页的“回忆题”区域点击“重新生成回忆题”/).waitFor();
+    await page
+      .getByRole("button", { name: "前往准备回忆题", exact: true })
+      .waitFor();
     await shot("default-upload-no-questions");
     checks.push(
       "confirmed course opens its exact URL; repeat clicks create once; refresh retains course; default upload archives into same course without question generation and exposes real next step",

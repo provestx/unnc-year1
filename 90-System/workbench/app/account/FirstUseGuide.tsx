@@ -31,7 +31,9 @@ function load(key: string): Choice | null {
   }
 }
 const visible = (element: HTMLElement) => {
-  const modal = document.querySelector("dialog[open]");
+  const modal = document.querySelector(
+    'dialog[open], [role="dialog"][data-state="open"]',
+  );
   return (
     (!modal || modal.contains(element)) &&
     Boolean(element.getClientRects().length) &&
@@ -203,21 +205,21 @@ export function FirstUseGuide({
   const selectorId = (value: string | undefined) => CSS.escape(value ?? "");
   let step = 1,
     heading = "建一门课程",
-    detail = "填写课程名称，再按“创建课程”。等创建成功后才会进入下一步。",
-    selector = '[data-first-practice="create-course"] input',
+    detail = "打开“新建课程”，填写名称后创建。",
+    selector =
+      '[data-first-practice="create-course"] input, [data-first-practice="open-course"]',
     destination = () => onCourses();
   let action = "前往课程";
   if ((!library?.ready || library.error) && !queueItem) {
     heading = library?.error ? "课程资料暂未读到" : "正在核对课程与资料";
     detail = library?.error
-      ? "进度没有被标记完成。请用页面上的重新读取重试，也可以暂停引导。"
-      : "引导只依据已确认的账号数据推进；如果等待较久，可暂停引导后在当前页面重新读取。";
+      ? "尚未确认进度，请重新读取课程资料。"
+      : "正在读取账号数据，稍后可暂停或重试。";
     selector = ".stage2-workspace button";
   } else if (library?.courses.length || queueItem) {
     step = 2;
     heading = "上传一份课程资料";
-    detail =
-      "在当前课程上传自己的资料。上传完成后还要等待归档；无需勾选同时生成题目。";
+    detail = "选择资料并核对课程，归档确认后继续。";
     selector = 'dialog[open] input[type=file], [data-first-practice="upload"]';
     destination = () => onCourses(courseId);
     action = "打开这门课程";
@@ -227,16 +229,15 @@ export function FirstUseGuide({
         ? "等待资料处理与归档"
         : "这份资料还需要处理";
       detail = ["queued", "processing"].includes(queueItem.state)
-        ? "当前仍在处理中，还没有完成上传这一步。可以暂停，稍后恢复；请勿重复上传。"
-        : "请按这份资料的状态提示核对、重试或取消；失败、暂停和结果待确认都不会算完成。";
+        ? "处理中，尚未归档。稍后可恢复引导。"
+        : "尚未归档，请核对本次处理状态。";
       selector = `[data-guide-intake="${selectorId(queueItem.intakeId)}"]`;
       destination = () => onProcessing(queueItem.intakeId);
       action = "查看这份处理状态";
     } else if (materialId) {
       step = 4;
       heading = "从这份资料进入练习";
-      detail =
-        "资料已归档。按突出显示的“去练习”，有题目即可选题；没有题目时由你决定是否生成。";
+      detail = "已归档，接着用这份资料练习。";
       selector = `[data-guide-material="${selectorId(materialId)}"]`;
       if (location.view === "processing")
         selector = `[data-guide-intake="${selectorId(queueItem?.intakeId)}"] .processing-item-actions button`;
@@ -249,8 +250,8 @@ export function FirstUseGuide({
             ? "题目读取未完成"
             : "准备本轮题目";
         detail = preparation?.ready
-          ? "可选少量题目完成第一轮。由你按“开始个人练习”，才会创建练习。"
-          : "等待题目读取；若这份资料还没有题目，可按“重新生成回忆题”。这会由你触发 AI 请求，请先核对页面提示与额度。";
+          ? "选好本轮题目，再开始个人练习。"
+          : "先核对题目；没有回忆题时，由你选择是否生成。";
         selector = preparation?.ready
           ? '[data-first-practice="start-practice"]'
           : '[data-first-practice="generate-questions"]';
@@ -263,25 +264,24 @@ export function FirstUseGuide({
     step = 5;
     heading = "完成作答并确认保存";
     detail = answer
-      ? `服务器已确认保存 ${answer.saved}/${answer.total} 题。请用自己的话作答，全部保存后才进入批改。`
-      : "返回本轮练习核对已保存的答案；引导不会代写或代交。";
+      ? `已确认保存 ${answer.saved}/${answer.total} 题。`
+      : "返回本轮，核对已保存的答案。";
     selector = `.recall-answer-page textarea:nth-of-type(1)`;
     if (answer) selector = `[data-guide-question="${answer.next}"]`;
     destination = () => onPractice(materialId || undefined, sessionId);
     action = "继续本轮作答";
     if (answer?.failed || answer?.blocked || answer?.saving || answer?.dirty) {
       detail = answer.blocked
-        ? "操作结果尚待核对或本轮暂不可写。请按本轮提示检查，不会自动重发。"
+        ? "结果待确认或暂不可写，请核对原操作。"
         : answer.failed
-          ? "保存未成功，输入仍在本页。请使用本轮的重试或核对操作，确认结果后才能推进。"
-          : "作答正在保存或仍有未确认输入。先等待保存确认，不能把已填写当作已保存。";
+          ? "保存未成功，输入仍保留。请重试或核对。"
+          : "作答正在保存，确认后再继续。";
       if (answer.failed || answer.blocked)
         selector = '[data-first-practice="save-recovery"], .recall-answer-next';
     } else if (answer && answer.saved === answer.total && answer.gradeable) {
       step = 6;
       heading = "由你开始 AI 批改";
-      detail =
-        "本轮所有题目已确认保存。核对 AI 与额度提示，再按“开始 AI 批改”；引导不会替你点击或重发。";
+      detail = "本轮已确认保存。核对额度后，由你开始 AI 批改。";
       selector = '[data-first-practice="grade"]';
     }
     if (
@@ -299,8 +299,7 @@ export function FirstUseGuide({
     ) {
       step = 7;
       heading = "查看本轮批改报告";
-      detail =
-        "批改接受不等于完成。请查看这次报告的真实状态；失败或结果待确认时，按页面提示核对原操作。";
+      detail = "批改已提交，请查看本次报告状态。";
       selector = '.recall-answer-next a[href*="/practice/reports/"]';
       destination = () => onReport(sessionId);
       action = "打开本轮报告";
@@ -312,15 +311,14 @@ export function FirstUseGuide({
             : "本轮报告仍待完成";
         detail =
           report.ready && report.phase === "complete" && report.latestGraded
-            ? "你已完成建课、资料、作答保存和批改这一轮。现在可以逐题对照原答与反馈；AI 分数不代表掌握程度。"
-            : "报告尚没有确认完整的批改结果。请使用报告中的查看状态或重试读取；引导会保留这一轮，不会自动重新批改。";
+            ? "本轮已完成，可逐题对照原答与反馈。"
+            : "本轮报告尚未完成，请核对状态或重新读取。";
         if (
           report.ready &&
           report.phase === "complete" &&
           !report.latestGraded
         ) {
-          detail =
-            "这份报告保留了此前的批改；最新保存的作答还没有全部批改。请返回本轮，由你重新核对并开始批改，才能完成本轮引导。";
+          detail = "这是此前的批改。最新作答尚未全部批改，请返回本轮。";
           selector = ".first-practice-no-target";
           destination = () => onPractice(materialId || undefined, sessionId);
           action = "返回本轮作答";
@@ -440,7 +438,7 @@ export function FirstUseGuide({
           {choice?.status === "done"
             ? "已完成一轮练习引导"
             : choice?.status === "paused"
-              ? "练习引导已暂停，业务进度仍按实际保存"
+              ? "练习引导已暂停"
               : "新手练习引导"}
         </span>
         <button
@@ -483,11 +481,23 @@ export function FirstUseGuide({
         {detail}
       </p>
       <div className="first-practice-actions">
-        <button ref={currentAction} type="button" onClick={locate}>
-          {inPlace ? "定位当前操作" : action}
-        </button>
+        {!complete && (
+          <button
+            ref={currentAction}
+            className="first-practice-primary"
+            type="button"
+            onClick={locate}
+          >
+            {inPlace ? "定位当前操作" : action}
+          </button>
+        )}
         {complete && (
-          <button type="button" onClick={() => pause("done")}>
+          <button
+            ref={currentAction}
+            className="first-practice-primary"
+            type="button"
+            onClick={() => pause("done")}
+          >
             结束引导
           </button>
         )}

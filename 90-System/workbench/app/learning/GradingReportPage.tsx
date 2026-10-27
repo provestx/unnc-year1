@@ -123,6 +123,7 @@ export function GradingReportPage({
   onTasks,
   onTask,
   onMaterial,
+  onPractice,
 }: {
   principal: TrustedPrincipal;
   csrfToken: string;
@@ -138,6 +139,7 @@ export function GradingReportPage({
   onResume?: () => void;
   onFollowup?: (basis: FollowupBasis) => void;
   onMaterial?: (materialVersionId: string) => void;
+  onPractice?: (materialVersionId: string) => void;
 }) {
   const [reports, setReports] = useRetainedState<GradingReportCache>(
     GRADING_REPORT_CACHE_KEY,
@@ -358,6 +360,28 @@ export function GradingReportPage({
   const followup = overview?.rows.find(({ question, answer }) =>
     canStartFollowup(question, answer),
   );
+  const currentAnswersGraded = Boolean(
+    report?.questions.length &&
+    report.questions.every((q) => q.answers.at(-1)?.grade),
+  );
+  const canContinueCurrent = Boolean(
+    onResume &&
+    report?.mode === "recall" &&
+    report.state === "active" &&
+    !report.readOnly &&
+    !processing &&
+    !currentAnswersGraded,
+  );
+  const canStartNextRound = Boolean(
+    onPractice &&
+    report?.materialVersionId &&
+    report.state === "active" &&
+    !report.readOnly &&
+    !processing &&
+    progress.phase === "complete" &&
+    currentAnswersGraded,
+  );
+
   return (
     <section
       className="grading-report-page"
@@ -429,7 +453,15 @@ export function GradingReportPage({
               report &&
               ["complete", "incomplete"].includes(progress.phase) && (
                 <div className="report-summary-actions">
-                  {followup && onFollowup ? (
+                  {canContinueCurrent ? (
+                    <button
+                      className="report-action-primary"
+                      type="button"
+                      onClick={onResume}
+                    >
+                      继续本轮作答
+                    </button>
+                  ) : followup && onFollowup ? (
                     <button
                       className="report-action-primary"
                       type="button"
@@ -442,6 +474,14 @@ export function GradingReportPage({
                     >
                       从第 {followup.index + 1} 题开始补练
                     </button>
+                  ) : canStartNextRound ? (
+                    <button
+                      className="report-action-primary"
+                      type="button"
+                      onClick={() => onPractice!(report.materialVersionId!)}
+                    >
+                      开始新一轮练习
+                    </button>
                   ) : report.materialVersionId && onMaterial ? (
                     <button
                       className="report-action-primary"
@@ -451,6 +491,16 @@ export function GradingReportPage({
                       回看本轮资料
                     </button>
                   ) : null}
+                  {(canContinueCurrent || followup || canStartNextRound) &&
+                    report.materialVersionId &&
+                    onMaterial && (
+                      <button
+                        type="button"
+                        onClick={() => onMaterial(report.materialVersionId!)}
+                      >
+                        回看本轮资料
+                      </button>
+                    )}
                   {followupAvailable &&
                     followupRead?.revision === report.revision &&
                     followupRead.state === "failed" && (
@@ -495,7 +545,9 @@ export function GradingReportPage({
                 !report.questions.some((q) =>
                   q.answers.some((a) => a.answerId === answerId),
                 ) && (
-                  <p role="alert">指定作答未在此报告中找到，请核对原记录。</p>
+                  <p role="alert">
+                    指定作答未在此报告中找到，以下保留本轮可读内容。
+                  </p>
                 )}
               {!report.questions.length && (
                 <p role="status">这份记录中没有可展示的题目。</p>
@@ -658,14 +710,6 @@ export function GradingReportPage({
                     className="report-reference-actions"
                     aria-label="报告后的下一步"
                   >
-                    {followup && onMaterial && (
-                      <button
-                        type="button"
-                        onClick={() => onMaterial(report.materialVersionId!)}
-                      >
-                        回看本轮资料
-                      </button>
-                    )}
                     {onMastery && (
                       <button
                         type="button"

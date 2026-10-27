@@ -176,8 +176,8 @@
   display: block;
   min-width: 0;
   white-space: pre-wrap;
-  font-size: 19px;
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 500;
   line-height: 1.8;
 }
 
@@ -363,7 +363,7 @@
   }
 
   .recall-question-text {
-    font-size: 18px;
+    font-size: 17px;
   }
 
   .recall-answer-page textarea {

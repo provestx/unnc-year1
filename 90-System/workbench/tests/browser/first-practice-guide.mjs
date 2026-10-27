@@ -135,31 +135,30 @@ test(
     await page.keyboard.press("Enter");
     await step(1);
     await guide.getByRole("button", { name: "前往课程", exact: true }).click();
-    await page
-      .locator(
-        '.course-create-disclosure [data-first-practice="create-course"]',
-      )
-      .waitFor();
+    await page.locator('[data-first-practice="open-course"]').waitFor();
     await guide
       .getByRole("button", { name: "定位当前操作", exact: true })
       .click();
     assert.ok(
       await page
-        .locator('[data-first-practice="create-course"] input')
-        .first()
+        .locator('[data-first-practice="open-course"]')
         .evaluate((el) => el === document.activeElement),
     );
+    await page.locator('[data-first-practice="open-course"]').click();
+    await page
+      .locator('.course-create-dialog [data-first-practice="create-course"]')
+      .waitFor();
     assert.equal(
       posts.length,
       before,
       "tutorial navigation never performs business writes",
     );
     await page
-      .locator(".course-create-disclosure")
+      .locator(".course-create-dialog")
       .getByLabel("课程名称", { exact: true })
       .fill("GUIDE_FIRST_COURSE");
     await page
-      .locator(".course-create-disclosure")
+      .locator(".course-create-dialog")
       .getByRole("button", { name: "创建课程", exact: true })
       .click();
     const course = await until(async () =>
@@ -241,7 +240,7 @@ test(
     );
     await page
       .locator(`[data-guide-intake="${intakeId}"]`)
-      .getByRole("button", { name: "前往生成练习题", exact: true })
+      .getByRole("button", { name: "去生成回忆题", exact: true })
       .click();
     await step(4);
     await guide
@@ -301,7 +300,7 @@ test(
       .getByRole("button", { name: "确认上次保存结果", exact: true })
       .waitFor();
     await step(5);
-    await guide.getByText(/保存未成功|操作结果尚待核对/).waitFor();
+    await guide.getByText(/保存未成功|结果待确认/).waitFor();
     await shots("05-save-failed");
     await page
       .getByRole("button", { name: "确认上次保存结果", exact: true })
@@ -326,8 +325,8 @@ test(
     await step(5);
     // Switching courses must drop the previous course's remembered session.
     await page.goto(f.url + "/courses");
-    const create = page.locator(".course-create-disclosure");
-    await create.locator(":scope > summary").click();
+    await page.locator('[data-first-practice="open-course"]').click();
+    const create = page.locator(".course-create-dialog");
     await create
       .getByLabel("课程名称", { exact: true })
       .fill("GUIDE_SECOND_COURSE");
@@ -435,7 +434,7 @@ test(
     );
     await step(6);
     await page.goto(f.url + "/practice/reports/" + sid);
-    await guide.getByText(/这份报告保留了此前的批改/).waitFor();
+    await guide.getByText(/这是此前的批改/).waitFor();
     assert.equal(
       await guide
         .getByRole("button", { name: "结束引导", exact: true })

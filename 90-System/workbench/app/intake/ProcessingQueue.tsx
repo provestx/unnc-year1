@@ -1,4 +1,5 @@
 "use client";
+import { createLearningClient } from "../../lib/learning/client";
 import { useFirstPracticeEvidence } from "../account/first-practice-state";
 
 import {
@@ -624,12 +625,16 @@ export function ProcessingQueue({
                 className="processing-help"
                 aria-label="本次归档的下一步"
               >
-                <p role="status">
-                  本次资料已确认归档。进入练习页可检查题目，并按需生成。
-                </p>
-                <Button onClick={() => onPractice(archivedVersion)}>
-                  查看练习与生成选项
-                </Button>
+                <p role="status">资料已归档。</p>
+                <ArchivedPracticeButton
+                  accountId={
+                    principal.kind === "account" ? principal.accountId : ""
+                  }
+                  csrfToken={csrfToken}
+                  materialId={archivedVersion}
+                  inspect
+                  onPractice={onPractice}
+                />
                 <Button
                   variant="outline"
                   onClick={() => onCourses(undefined, archivedVersion)}
@@ -640,9 +645,16 @@ export function ProcessingQueue({
             )}
           {targetIntakeId &&
             !items.some((item) => item.intakeId === targetIntakeId) && (
-              <p role="status" className="processing-help">
-                正在已读取的队列中查找本次上传；若未显示，请刷新进度或加载更早资料。
-              </p>
+              <div className="processing-help">
+                <p role="status">当前队列尚未找到本次上传。</p>
+                <Button
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void refresh()}
+                >
+                  刷新本次处理状态
+                </Button>
+              </div>
             )}
           <div className="processing-summary" aria-label="已读取的资料状态">
             {[
@@ -787,9 +799,7 @@ export function ProcessingQueue({
                             </p>
                             <p className="processing-item-note">
                               {item.state === "archived"
-                                ? item.generateExercises
-                                  ? "资料已归档。进入练习页查看实际题目；若暂无题目，可在那里生成。"
-                                  : "资料已归档，本次未生成练习题。可先阅读资料，或前往练习页生成。"
+                                ? "资料已归档。"
                                 : item.state === "deleted"
                                   ? "此资料已移入回收站，关联练习题已隐藏，作答历史保留。可在 30 天内恢复。"
                                   : item.state === "cancelled"
@@ -853,18 +863,21 @@ export function ProcessingQueue({
                                 )}
                               {item.state === "archived" && (
                                 <>
-                                  <Button
-                                    disabled={!item.materialVersionId}
-                                    onClick={() =>
-                                      onPractice(
-                                        item.materialVersionId ?? undefined,
-                                      )
+                                  <ArchivedPracticeButton
+                                    accountId={
+                                      principal.kind === "account"
+                                        ? principal.accountId
+                                        : ""
                                     }
-                                  >
-                                    {item.generateExercises
-                                      ? "前往练习"
-                                      : "前往生成练习题"}
-                                  </Button>
+                                    csrfToken={csrfToken}
+                                    materialId={item.materialVersionId}
+                                    inspect={
+                                      item.intakeId === targetIntakeId ||
+                                      item.materialVersionId === archivedVersion
+                                    }
+                                    revision={item.updatedAt}
+                                    onPractice={onPractice}
+                                  />
                                   <Button
                                     variant="outline"
                                     disabled={!item.materialVersionId}
@@ -1133,5 +1146,69 @@ export function ProcessingQueue({
         </section>
       )}
     </section>
+  );
+}
+
+// Read only the current result's actual questions. Upload intent alone is not
+// proof that a question set exists; this navigation never generates or opens a session.
+function ArchivedPracticeButton({
+  accountId,
+  csrfToken,
+  materialId,
+  inspect,
+  revision,
+  onPractice,
+}: {
+  accountId: string;
+  csrfToken: string;
+  materialId: string | null;
+  inspect: boolean;
+  revision?: string;
+  onPractice: (materialId?: string) => void;
+}) {
+  const [read, setRead] = useState<{
+    materialId: string;
+    state: "ready" | "empty" | "unknown";
+  } | null>(null);
+  useEffect(() => {
+    if (!inspect || !materialId || !accountId) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    void createLearningClient({
+      accountId,
+      csrfToken,
+      signal: controller.signal,
+    })
+      .initial(materialId)
+      .then((value) => {
+        if (!controller.signal.aborted)
+          setRead({
+            materialId,
+            state: value?.questions.length ? "ready" : "empty",
+          });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted)
+          setRead({ materialId, state: "unknown" });
+      })
+      .finally(() => clearTimeout(timer));
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [accountId, csrfToken, materialId, inspect, revision]);
+  const state = read?.materialId === materialId ? read.state : "unknown";
+  return (
+    <Button
+      data-question-readiness={state}
+      disabled={!materialId}
+      onClick={() => materialId && onPractice(materialId)}
+    >
+      {state === "ready"
+        ? "选择题目开始练习"
+        : state === "empty"
+          ? "去生成回忆题"
+          : "查看练习准备"}
+    </Button>
   );
 }

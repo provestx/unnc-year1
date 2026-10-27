@@ -203,7 +203,8 @@
   background: var(--background, #f7f5ef);
 }
 .report-prompt > p {
-  font-weight: 600;
+  font-size: 16px;
+  font-weight: 500;
 }
 .report-question p,
 .report-question li {
