@@ -24,6 +24,7 @@ type Props = {
   csrfToken: string;
   materialVersionId: string;
   onReady: () => void;
+  onControl?: (button: HTMLButtonElement | null) => void;
   initialRevision?: number;
   initialQuestionReader?: InitialQuestionReader;
 };
@@ -46,6 +47,8 @@ function BoundQuestionRegeneration(props: Props) {
     materialVersionId,
     initialRevision,
     initialQuestionReader,
+    onControl,
+    onReady,
   } = props;
   const operation = useRef<string | null>(null);
   const running = useRef(false);
@@ -93,7 +96,7 @@ function BoundQuestionRegeneration(props: Props) {
     const controller = scope.current;
     if (!controller || running.current) return;
     if (complete) {
-      props.onReady();
+      onReady();
       return;
     }
     running.current = true;
@@ -103,7 +106,9 @@ function BoundQuestionRegeneration(props: Props) {
     operation.current ??= crypto.randomUUID();
     try {
       const input = {
-        ...props,
+        accountId,
+        csrfToken,
+        materialVersionId,
         operationId: operation.current,
         signal: controller.signal,
       };
@@ -133,7 +138,7 @@ function BoundQuestionRegeneration(props: Props) {
         setMessage(
           "生成结果已保存，正在读取回忆题。已保存资料和待办保持不变。",
         );
-        props.onReady();
+        onReady();
       } else if (status.modelJob?.state === "failed") {
         // Failure alone does not prove that sending never happened.
         setPending(true);
@@ -166,9 +171,13 @@ function BoundQuestionRegeneration(props: Props) {
   if (questions === "loading" || questions === "present") return null;
   if (questions === "unavailable")
     return (
-      <section aria-label="补充回忆题">
+      <section
+        aria-label="补充回忆题"
+        data-question-preparation={materialVersionId}
+      >
         <p role="status">暂时无法核对已有回忆题，请先重新读取。</p>
         <button
+          ref={onControl}
           type="button"
           onClick={() => {
             setQuestions("loading");
@@ -180,12 +189,15 @@ function BoundQuestionRegeneration(props: Props) {
       </section>
     );
   return (
-    <section className="stage2-card" aria-label="补充回忆题">
+    <section
+      className="stage2-card"
+      aria-label="补充回忆题"
+      data-question-preparation={materialVersionId}
+    >
       <h3>回忆题</h3>
-      <p>
-        此资料没有回忆题时，可重新生成。已有题目会保留，无需删除或重新上传资料。
-      </p>
+      <p>尚无回忆题，可用这份资料生成。</p>
       <button
+        ref={onControl}
         data-first-practice="generate-questions"
         type="button"
         disabled={busy}

@@ -365,3 +365,26 @@
 .stage2-workspace[data-presentation="home"] > :not(dialog) {
   display: none;
 }
+
+.stage2-empty-action {
+  margin: 16px 0;
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+.stage2-empty-action p {
+  margin: 0;
+}
+.learning-progress-details {
+  margin-top: 4px;
+  font-size: 13px;
+}
+.learning-progress-details > summary {
+  min-height: 44px;
+  padding-block: 10px;
+  color: var(--primary);
+  cursor: pointer;
+}
+.learning-progress-details p {
+  margin: 6px 0 0;
+}

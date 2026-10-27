@@ -15,7 +15,7 @@ export function ListPagination({
 }) {
   const pages = Math.max(1, Math.ceil(total / pageSize));
   return (
-    <nav className="list-pagination" aria-label={label}>
+    <nav className="list-pagination" aria-label={label} hidden={pages <= 1}>
       <span>
         {total
           ? `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, total)} / ${total}`

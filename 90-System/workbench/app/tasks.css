@@ -244,3 +244,21 @@
 .task-agenda-day .task-center-card + .task-center-card {
   margin-top: 10px;
 }
+
+/* Native selects size themselves from their longest option unless the flex
+   track can shrink; a long course name must stay inside the filter row. */
+.task-toolbar > label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  min-width: 0;
+  max-width: 100%;
+}
+.task-toolbar > label:has([aria-label="任务课程筛选"]) {
+  flex: 1 1 280px;
+  max-width: min(100%, 380px);
+}
+.task-toolbar :is(select, input) {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+}

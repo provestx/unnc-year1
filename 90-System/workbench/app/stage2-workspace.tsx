@@ -117,6 +117,7 @@ type WorkspaceProps = {
   uploadDialogId?: string;
   onQueued?: (intakeId: string) => void;
   onMaterial?: (materialVersionId: string, courseId?: string) => void;
+  onCourseMaterials?: (courseId?: string) => void;
   onMastery?: (materialVersionId: string, courseId?: string) => void;
   onUnderstandingRecord?: (sessionId?: string) => void;
   materialChange?: MaterialChange;
@@ -181,6 +182,7 @@ function WorkspaceSession({
   uploadDialogId,
   onQueued,
   onMaterial,
+  onCourseMaterials,
   onMastery,
   onUnderstandingRecord,
   materialChange,
@@ -318,6 +320,8 @@ function WorkspaceSession({
     useState<OwnedMaterial | null>(null);
   const [withdrawnPreview, setWithdrawnPreview] = useState<string | null>(null);
   const [nameEditing, setNameEditing] = useState(false);
+  const [questionPreparationControl, setQuestionPreparationControl] =
+    useState<HTMLButtonElement | null>(null);
   const [nameLifecycleBusy, setNameLifecycleBusy] = useState(false);
   const [libraryRevision, setLibraryRevision] = useState(0);
   const [questionRevision, setQuestionRevision] = useState(0);
@@ -715,6 +719,16 @@ function WorkspaceSession({
       setWithdrawnPreview(null);
     }
   };
+  const prepareQuestions =
+    questionPreparationControl?.isConnected &&
+    questionPreparationControl
+      .closest("[data-question-preparation]")
+      ?.getAttribute("data-question-preparation") === previewVersion
+      ? () => {
+          questionPreparationControl.scrollIntoView({ block: "center" });
+          questionPreparationControl.focus({ preventScroll: true });
+        }
+      : undefined;
   const currentOriginal =
     personalOriginal?.materialVersionId === previewVersion
       ? personalOriginal
@@ -880,6 +894,8 @@ function WorkspaceSession({
   useEffect(() => {
     const request = `${presentation}:${practiceRequestId}:${practiceMaterialVersionId}`;
     if (!practiceMaterialVersionId) {
+      if (presentation === "courses" && requestedMaterial.current)
+        setActionMaterial(null);
       requestedMaterial.current = null;
       return;
     }
@@ -927,9 +943,17 @@ function WorkspaceSession({
         !library.some(
           (item) => item.materialVersionId === practiceMaterialVersionId,
         ) && (
-          <p role="alert">
-            这份资料暂不可用或已移入回收站。请核对课程资料后重新选择；尚未切换到其他资料。
-          </p>
+          <div className="stage2-empty-action">
+            <p role="alert">这份资料暂不可用或已移入回收站。</p>
+            {onCourseMaterials && (
+              <Button
+                variant="outline"
+                onClick={() => onCourseMaterials(currentCourseId)}
+              >
+                查看课程资料
+              </Button>
+            )}
+          </div>
         )}
       {libraryError && (
         <div>
@@ -1109,7 +1133,7 @@ function WorkspaceSession({
                     !libraryError &&
                     materialQuery &&
                     visibleLibrary.length === 0 && (
-                      <span>。没有匹配的资料，请更换关键词或清除搜索。</span>
+                      <span>。没有匹配的资料。</span>
                     )}
                 </p>
               </div>
@@ -1118,6 +1142,14 @@ function WorkspaceSession({
                 canUseIntake(principal, "own:uploads:write") && (
                   <Button
                     type="button"
+                    hidden={
+                      libraryLoaded &&
+                      !libraryError &&
+                      !materialQuery &&
+                      !showAllCourses &&
+                      Boolean(selectedCourseId) &&
+                      scopedLibrary.length === 0
+                    }
                     data-first-practice="upload"
                     onClick={() => onUploadOpenChange(true)}
                   >
@@ -1172,6 +1204,20 @@ function WorkspaceSession({
             )}
             {libraryLoaded &&
               !libraryError &&
+              materialQuery &&
+              visibleLibrary.length === 0 && (
+                <div className="stage2-empty-action">
+                  <Button
+                    variant="outline"
+                    disabled={batchLocked || trashLocked}
+                    onClick={() => setMaterialSearch("")}
+                  >
+                    清除搜索
+                  </Button>
+                </div>
+              )}
+            {libraryLoaded &&
+              !libraryError &&
               !materialQuery &&
               visibleLibrary.length === 0 && (
                 <p>
@@ -1189,9 +1235,18 @@ function WorkspaceSession({
               !showAllCourses &&
               selectedCourseId &&
               scopedLibrary.length === 0 && (
-                <p className="intake-help">
-                  用上方“上传资料”添加第一份课件。归档后可找回原件；想练习时再进入这份资料，按需要生成题目。
-                </p>
+                <div className="stage2-empty-action">
+                  <p className="intake-help">上传一份资料，归档后开始练习。</p>
+                  {onUploadOpenChange &&
+                    canUseIntake(principal, "own:uploads:write") && (
+                      <Button
+                        data-first-practice="upload"
+                        onClick={() => onUploadOpenChange(true)}
+                      >
+                        上传资料
+                      </Button>
+                    )}
+                </div>
               )}
             {directoryPresentation &&
               !showAllCourses &&
@@ -1590,6 +1645,7 @@ function WorkspaceSession({
               originalId={currentOriginal?.originalId}
               mode={learningMode}
               onViewRecord={onUnderstandingRecord}
+              onPrepareQuestions={prepareQuestions}
               onProtectionChange={protectUnderstanding}
             />
           </div>
@@ -1608,6 +1664,7 @@ function WorkspaceSession({
               materialVersionId={previewVersion}
               initialRevision={questionRevision}
               initialQuestionReader={initialQuestionReader}
+              onControl={setQuestionPreparationControl}
               onReady={() => setQuestionRevision((value) => value + 1)}
             />
           )}
@@ -1629,6 +1686,12 @@ function WorkspaceSession({
                   practiceMode === "recall" ? practiceSessionId : undefined
                 }
                 practiceRequestId={practiceRequestId}
+                onPrepareQuestions={prepareQuestions}
+                onMaterial={
+                  onMaterial
+                    ? (mid) => onMaterial(mid, currentCourseId)
+                    : undefined
+                }
                 onSessionOpen={onPracticeSessionOpen}
                 onFollowup={onFollowup}
                 onSessionClose={onPracticeSessionClose}

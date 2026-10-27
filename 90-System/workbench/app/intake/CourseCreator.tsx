@@ -1,4 +1,5 @@
 "use client";
+import { useShortFormPending } from "../../hooks/use-short-form-navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import {
   CONTRACT_VERSION,
@@ -28,6 +29,7 @@ export function CourseCreator({
   onDraftChange?: (content: string) => void;
 }) {
   const id = useId();
+  const markPending = useShortFormPending("course-create:" + id);
   const [name, setName] = useState(suggestion?.name ?? "");
   const [code, setCode] = useState(suggestion?.code ?? "");
   const year = new Date().getFullYear();
@@ -70,10 +72,12 @@ export function CourseCreator({
       term,
     };
     setPending(input);
+    markPending(true);
     try {
       const course = await createCourse(input, csrfToken);
       if (!alive.current) return;
       setPending(null);
+      markPending(false);
       setName("");
       setCode("");
       setMessage(`已创建课程：${course.name}`);
@@ -84,7 +88,10 @@ export function CourseCreator({
         failure instanceof IntakeClientError &&
         (failure.retryable ||
           ["NETWORK_ERROR", "INVALID_RESPONSE"].includes(failure.code));
-      if (!retry) setPending(null);
+      if (!retry) {
+        setPending(null);
+        markPending(false);
+      }
       setMessage(
         retry
           ? "暂未确认是否创建成功。输入已保留，请重试同一次创建。"

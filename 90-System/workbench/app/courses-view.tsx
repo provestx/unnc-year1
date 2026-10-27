@@ -17,6 +17,8 @@ import {
   DialogTitle,
   DialogDescription,
   DialogHeader,
+  DialogTrigger,
+  DialogFooter,
 } from "@/components/ui/dialog";
 import {
   Select,
@@ -36,6 +38,7 @@ import { AccountTasksView } from "./account/tasks-view";
 import { ListPagination } from "./list-pagination";
 import { PdfReader } from "./pdf-reader";
 import "./material-directory.css";
+import "./short-form-cards.css";
 import { CourseCreator } from "./intake/CourseCreator";
 import { canUseIntake } from "../lib/intake/client";
 import { canUsePrivateLearning } from "../lib/learning/client";
@@ -154,7 +157,9 @@ export function CoursesView({
   const catalogOnly = (id: string) =>
     !snapshot.courses.some((course) => course.id === id);
   const courseProtection = useRef<Array<{ id: string; content: string }>>([]);
-  const [courseDraftActive, setCourseDraftActive] = useState(false);
+  const [courseCreateOpen, setCourseCreateOpen] = useState(false);
+  const [courseCloseNotice, setCourseCloseNotice] = useState("");
+  const courseDraftContent = useRef("");
   const [courseProtectionId] = useState(() => crypto.randomUUID());
   const taskProtection = useRef<{
       value: boolean;
@@ -173,7 +178,7 @@ export function CoursesView({
   );
   const registerCourseDraft = useCallback(
     (content: string) => {
-      setCourseDraftActive(Boolean(content));
+      courseDraftContent.current = content;
       courseProtection.current = content
         ? [{ id: courseProtectionId, content }]
         : [];
@@ -217,6 +222,30 @@ export function CoursesView({
     },
     [data.courses, location, selected?.id, navigateLocation, onConfirmLeave],
   );
+  const closeCourseCreator = () => {
+    let pending = false;
+    try {
+      pending = Boolean(
+        JSON.parse(courseDraftContent.current || "null")?.pending,
+      );
+    } catch {}
+    if (pending) {
+      setCourseCloseNotice(
+        "创建结果尚未确认，请等待结果或重试同一次创建；输入和原操作仍保留。",
+      );
+      return;
+    }
+    if (courseProtection.current.length) {
+      const message = "新建课程的输入尚未保存。关闭会丢弃本次输入，是否关闭？";
+      const allowed = onConfirmLeave
+        ? onConfirmLeave(message, true, [courseProtectionId])
+        : window.confirm(message);
+      if (!allowed) return;
+    }
+    registerCourseDraft("");
+    setCourseCloseNotice("");
+    setCourseCreateOpen(false);
+  };
   const preview = selected?.files.find((f) => f.path === location.file);
   const readerTrigger = useRef<HTMLElement | null>(null),
     readerPath = useRef("");
@@ -336,32 +365,69 @@ export function CoursesView({
         </p>
       )}
       {canUseIntake(principal ?? null, "own:uploads:write") && (
-        <details
-          className="course-create-disclosure"
-          open={!data.courses.length || courseDraftActive || undefined}
-        >
-          <summary>
-            <Plus size={17} aria-hidden="true" />
-            新建课程
-            <span>填写课程名称即可开始</span>
-          </summary>
-          <CourseCreator
-            csrfToken={csrfToken}
-            onDraftChange={registerCourseDraft}
-            onCreated={(course) => {
-              registerCourseDraft("");
-              onCourseCreated?.();
-              onChanged?.();
-              navigate({
-                course: course.courseId,
-                ctab: "materials",
-                file: "",
-                page: 1,
-                fpage: 1,
-              });
+        <div className="course-create-disclosure">
+          <Dialog
+            open={courseCreateOpen}
+            onOpenChange={(open) => {
+              if (open) {
+                setCourseCloseNotice("");
+                setCourseCreateOpen(true);
+              } else closeCourseCreator();
             }}
-          />
-        </details>
+          >
+            <DialogTrigger asChild>
+              <Button
+                type="button"
+                variant={data.courses.length ? "outline" : "default"}
+                data-first-practice="open-course"
+              >
+                <Plus size={17} aria-hidden="true" />
+                新建课程
+              </Button>
+            </DialogTrigger>
+            <DialogContent
+              className="paper-workbench short-form-card course-create-dialog"
+              closeButtonLabel="关闭新建课程"
+              aria-describedby={undefined}
+            >
+              <DialogHeader>
+                <DialogTitle>新建课程</DialogTitle>
+              </DialogHeader>
+              <CourseCreator
+                csrfToken={csrfToken}
+                onDraftChange={registerCourseDraft}
+                onCreated={(course) => {
+                  registerCourseDraft("");
+                  setCourseCloseNotice("");
+                  setCourseCreateOpen(false);
+                  onCourseCreated?.();
+                  onChanged?.();
+                  navigate({
+                    course: course.courseId,
+                    ctab: "materials",
+                    file: "",
+                    page: 1,
+                    fpage: 1,
+                  });
+                }}
+              />
+              {courseCloseNotice && (
+                <p className="short-form-notice" role="status">
+                  {courseCloseNotice}
+                </p>
+              )}
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={closeCourseCreator}
+                >
+                  取消新建
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        </div>
       )}
       <div className="course-layout" hidden={Boolean(selected)}>
         <div className="course-grid" role="group" aria-label="选择课程">
@@ -680,7 +746,7 @@ export function CoursesView({
           </h3>
           <p>
             {accountPreview && !data.courses.length
-              ? "先在上方填写课程名称。创建后上传课件并归档，再从这份资料进入练习；没有题目时可按提示生成。"
+              ? "点击“新建课程”填写课程名称。创建后上传课件并归档，再从这份资料进入练习；没有题目时可按提示生成。"
               : "课件、整理笔记和原始转录均可按文件名、周次和类型查找。"}
           </p>
         </div>

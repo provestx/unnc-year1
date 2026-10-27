@@ -2,6 +2,7 @@
 import { useFirstPracticeEvidence } from "../account/first-practice-state";
 import { reconcileRead } from "../../lib/read-reconciliation";
 import { StudyText } from "../../components/StudyText";
+import { Button } from "../../components/ui/button";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   uuid,
@@ -66,6 +67,8 @@ type Props = {
   onSessionOpen?: (sessionId: string) => void;
   onSessionClose?: () => void;
   onProtectionChange?: (value: boolean, content?: string) => void;
+  onPrepareQuestions?: () => void;
+  onMaterial?: (materialVersionId: string) => void;
 };
 type LearningScope = {
   controller: AbortController;
@@ -113,6 +116,8 @@ function BoundPrivateLearningPanel({
   onSessionOpen,
   onSessionClose,
   onProtectionChange,
+  onPrepareQuestions,
+  onMaterial,
 }: Props & { accountId: string }) {
   const [, setReportCache] = useRetainedState<GradingReportCache>(
     GRADING_REPORT_CACHE_KEY,
@@ -940,9 +945,17 @@ function BoundPrivateLearningPanel({
       )}
       {withdrawnMaterialVersionId &&
         withdrawnMaterialVersionId === materialVersionId && (
-          <p role="status">
-            资料当前不可用，关联题目暂时隐藏。作答草稿仍留在本页，请核对资料状态，恢复可用后可继续。
-          </p>
+          <div role="status">
+            <p>资料当前不可用，关联题目暂时隐藏。作答草稿仍留在本页。</p>
+            {onMaterial && (
+              <button
+                type="button"
+                onClick={() => onMaterial(materialVersionId!)}
+              >
+                核对这份资料状态
+              </button>
+            )}
+          </div>
         )}
       {!historyOnly && initial && (
         <fieldset
@@ -1033,6 +1046,7 @@ function BoundPrivateLearningPanel({
       {!historyOnly &&
         !initial &&
         materialVersionId &&
+        materialVersionId !== withdrawnMaterialVersionId &&
         (initialState === "loading" ? (
           <p role="status">正在读取此课件的回忆题…</p>
         ) : initialState === "failed" ? (
@@ -1047,9 +1061,26 @@ function BoundPrivateLearningPanel({
             </button>
           </div>
         ) : (
-          <p>
-            此课件还没有可用的回忆题，可在本页的“回忆题”区域点击“重新生成回忆题”，无需重新上传。
-          </p>
+          <div className="learning-empty-next" role="status">
+            <p>这份资料还没有可用的回忆题，无需重新上传。</p>
+            {onPrepareQuestions ? (
+              <Button type="button" onClick={onPrepareQuestions}>
+                前往准备回忆题
+              </Button>
+            ) : (
+              <>
+                <p>题目准备入口暂不可用。</p>
+                {onMaterial && (
+                  <button
+                    type="button"
+                    onClick={() => onMaterial(materialVersionId)}
+                  >
+                    返回这份资料
+                  </button>
+                )}
+              </>
+            )}
+          </div>
         ))}
       {historyCard && (
         <SavedPracticeDialog

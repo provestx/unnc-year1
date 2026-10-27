@@ -392,9 +392,11 @@ export function RecallAnswerPage(props: Props) {
                     ? "正在保存作答，保存确认后可批改。"
                     : grading
                       ? "当前批改尚未完成，请查看下方进度。"
-                      : hasGrades && !props.gradeable
-                        ? "本轮批改已完成，可以查看批改报告。"
-                        : "全部题目已完成。"}
+                      : allGraded && !props.gradeable
+                        ? "本轮批改已完成。"
+                        : props.gradeable && props.aiEnabled
+                          ? "本轮已保存，可以批改。"
+                          : "本轮已保存，暂不能批改。"}
         </p>
         <LearningProgressStatus
           session={session}

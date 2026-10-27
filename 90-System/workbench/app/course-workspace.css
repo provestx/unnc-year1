@@ -261,7 +261,9 @@
   .learning-page
   .stage2-workspace
   > section[aria-label="本人已上传课件"]
-  button {
+  > .material-library-list
+  > li
+  > button {
   width: 100%;
   background: #f7faf8;
 }
@@ -494,4 +496,10 @@
   align-items: center;
   min-height: 44px;
   margin-right: 12px;
+}
+
+.paper-workbench .selected-course-title {
+  font-size: clamp(22px, 2.4vw, 30px);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }

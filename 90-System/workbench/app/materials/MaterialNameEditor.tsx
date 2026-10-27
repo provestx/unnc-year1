@@ -1,4 +1,5 @@
 "use client";
+import { useShortFormPending } from "../../hooks/use-short-form-navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   materialDisplayNameSchema,
@@ -13,6 +14,9 @@ import {
   revalidateResultQueries,
 } from "../../lib/device-result-cache";
 import { Button } from "../../components/ui/button";
+import { Popover, PopoverTrigger } from "../../components/ui/popover";
+import { Popover as PopoverPrimitive } from "radix-ui";
+import "../short-form-cards.css";
 
 type Props = {
   materialVersionId: string;
@@ -45,6 +49,9 @@ function Editor({
   onChanged,
   onProtectionChange,
 }: Props) {
+  const [portalContainer, setPortalContainer] = useState<
+    HTMLElement | undefined
+  >(undefined);
   const [editing, setEditing] = useState(false),
     [input, setInput] = useState(""),
     [view, setView] = useState<MaterialNameView | null>(null),
@@ -73,6 +80,7 @@ function Editor({
   const [protectionId] = useState(
     () => "material-name:" + materialVersionId + ":" + crypto.randomUUID(),
   );
+  const markPending = useShortFormPending(protectionId);
   const protect = useRef(onProtectionChange);
   useLayoutEffect(() => {
     protect.current = onProtectionChange;
@@ -121,6 +129,10 @@ function Editor({
   };
   const begin = async () => {
     if (running.current || disabled) return;
+    setPortalContainer(
+      editButton.current?.closest<HTMLDialogElement>("dialog[open]") ??
+        undefined,
+    );
     running.current = true;
     setBusy(true);
     setError("");
@@ -159,6 +171,7 @@ function Editor({
     running.current = true;
     setBusy(true);
     setPending(true);
+    markPending(true);
     setError("");
     const request = ++sequence.current;
     try {
@@ -195,6 +208,7 @@ function Editor({
         if (definite) {
           mutation.current = null;
           setPending(false);
+          markPending(false);
           if (response.status === 409) {
             try {
               const { current, epoch } = await read();
@@ -228,6 +242,7 @@ function Editor({
       if (deviceReadEpoch(scopeKey) !== epoch) throw Error();
       mutation.current = null;
       setPending(false);
+      markPending(false);
       setView(current);
       setInput(current.displayName);
       setEditing(false);
@@ -256,49 +271,110 @@ function Editor({
       if (!scope.current.signal.aborted) setBusy(false);
     }
   };
+  const close = () => {
+    if (busy || pending) {
+      setError(
+        "保存结果尚未核对，请先核对并重试本次保存；输入和原操作仍保留。",
+      );
+      return;
+    }
+    if (
+      input !== (view?.displayName ?? "") &&
+      !window.confirm("资料名称尚未保存。关闭会丢弃本次修改，是否关闭？")
+    )
+      return;
+    sequence.current++;
+    setEditing(false);
+    setInput(view?.displayName ?? "");
+    setError("");
+  };
   return (
     <div className="material-name-editor">
-      {!editing ? (
-        <Button
-          ref={editButton}
-          variant="outline"
-          disabled={disabled || busy}
-          onClick={() => void begin()}
-        >
-          编辑资料名称
-        </Button>
-      ) : (
-        <div>
-          <label>
-            资料显示名称
-            <input
-              ref={inputElement}
-              aria-label="资料显示名称"
-              value={input}
-              disabled={busy || pending || disabled}
-              maxLength={200}
-              onChange={(e) => setInput(e.target.value)}
-            />
-          </label>
-          <p>只修改本人资料名称，原始文件名保留为：{view?.originalFilename}</p>
-          <Button disabled={busy || disabled} onClick={() => void save()}>
-            {pending ? "核对并重试本次保存" : "保存名称"}
-          </Button>
+      <Popover
+        open={editing}
+        onOpenChange={(open) => {
+          if (open) void begin();
+          else close();
+        }}
+      >
+        <PopoverTrigger asChild>
           <Button
-            variant="ghost"
-            disabled={busy || pending}
-            onClick={() => {
-              sequence.current++;
-              setEditing(false);
-              setInput(view?.displayName ?? "");
-              setError("");
+            ref={editButton}
+            type="button"
+            variant="outline"
+            disabled={disabled || busy}
+            aria-busy={busy || undefined}
+          >
+            {busy && !editing ? "正在读取名称…" : "编辑资料名称"}
+          </Button>
+        </PopoverTrigger>
+        <PopoverPrimitive.Portal container={portalContainer}>
+          <PopoverPrimitive.Content
+            className="paper-workbench short-form-card material-name-popover"
+            align="start"
+            sideOffset={8}
+            collisionPadding={16}
+            aria-label="编辑资料名称"
+            onOpenAutoFocus={(event) => {
+              event.preventDefault();
+              inputElement.current?.focus({ preventScroll: true });
+            }}
+            onInteractOutside={(event) => {
+              event.preventDefault();
+              close();
+            }}
+            onEscapeKeyDown={(event) => {
+              event.preventDefault();
+              close();
             }}
           >
-            取消编辑
-          </Button>
-        </div>
-      )}
-      {error && <p role="alert">{error}</p>}
+            <h3>编辑资料名称</h3>
+            <label>
+              资料显示名称
+              <input
+                ref={inputElement}
+                aria-label="资料显示名称"
+                value={input}
+                disabled={busy || pending || disabled}
+                maxLength={200}
+                onChange={(e) => setInput(e.target.value)}
+              />
+            </label>
+            <details>
+              <summary>查看原始文件名</summary>
+              <p>{view?.originalFilename}</p>
+            </details>
+            {error && (
+              <p className="short-form-notice" role="alert">
+                {error}
+              </p>
+            )}
+            <div className="short-form-actions">
+              <Button
+                type="button"
+                disabled={busy || disabled}
+                aria-busy={busy || undefined}
+                onClick={() => void save()}
+              >
+                {busy
+                  ? "正在核对保存…"
+                  : pending
+                    ? "核对并重试本次保存"
+                    : "保存名称"}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={busy || pending}
+                onClick={close}
+              >
+                取消编辑
+              </Button>
+            </div>
+          </PopoverPrimitive.Content>
+        </PopoverPrimitive.Portal>
+      </Popover>
+      {!editing && error && <p role="alert">{error}</p>}
     </div>
   );
 }

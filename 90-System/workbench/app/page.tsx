@@ -51,6 +51,10 @@ import { HomeUploadChooser } from "./home-upload-chooser";
 import { ReviewTaskStart } from "./learning/ReviewTaskStart";
 import { CourseMonitor } from "./learning/CourseMonitor";
 import { AccountToday } from "./account/AccountToday";
+import {
+  ShortFormNavigationProvider,
+  useShortFormNavigation,
+} from "../hooks/use-short-form-navigation";
 import { FirstPracticeProvider } from "./account/first-practice-state";
 import { FirstUseGuide } from "./account/FirstUseGuide";
 import { ContinueLearning } from "./account/ContinueLearning";
@@ -157,12 +161,15 @@ function time(s: string | null | undefined) {
 }
 export default function Workbench() {
   return (
-    <FirstPracticeProvider>
-      <WorkbenchContent />
-    </FirstPracticeProvider>
+    <ShortFormNavigationProvider>
+      <FirstPracticeProvider>
+        <WorkbenchContent />
+      </FirstPracticeProvider>
+    </ShortFormNavigationProvider>
   );
 }
 function WorkbenchContent() {
+  const shortFormNavigation = useShortFormNavigation();
   // Capture the retired entry before navigation normalizes its query string.
   const [retiredPracticeEntry] = useState(() => {
     if (typeof window === "undefined") return false;
@@ -456,44 +463,48 @@ function WorkbenchContent() {
     !!stage2 &&
     !!accountSession?.csrfToken &&
     canUsePrivateLearning(stage2.principal);
-  const protectedInput = useCallback((transition?: NavigationTransition) => {
-    if (!transition) return protection.current;
-    // Practice remains mounted across internal pages. Its hidden drafts still
-    // protect document exits, but cannot block another page's navigation.
-    const { from, to } = transition;
-    if (
-      from.view !== to.view &&
-      [from.view, to.view].every((view) =>
-        [
-          "today",
-          "monitor",
-          "courses",
-          "practice",
-          "processing",
-          "report",
-        ].includes(view),
-      ) &&
-      !protections.current.course &&
-      !protections.current.processing
-    )
+  const protectedInput = useCallback(
+    (transition?: NavigationTransition) => {
+      if (shortFormNavigation.blocked()) return true;
+      if (!transition) return protection.current;
+      // Practice remains mounted across internal pages. Its hidden drafts still
+      // protect document exits, but cannot block another page's navigation.
+      const { from, to } = transition;
+      if (
+        from.view !== to.view &&
+        [from.view, to.view].every((view) =>
+          [
+            "today",
+            "monitor",
+            "courses",
+            "practice",
+            "processing",
+            "report",
+          ].includes(view),
+        ) &&
+        !protections.current.course &&
+        !protections.current.processing
+      )
+        return false;
+      if (from.view === "practice")
+        return (
+          (to.view !== "practice" ||
+            from.mode !== to.mode ||
+            from.psid !== to.psid) &&
+          (!!protections.current.practice || !!protections.current.intake)
+        );
+      if (["today", "monitor", "report"].includes(from.view))
+        return !!protections.current.intake;
+      if (from.view === "history") return !!protections.current.history;
+      if (from.view === "tasks") return !!protections.current.tasks;
+      if (from.view === "processing")
+        return !!protections.current.processing || !!protections.current.intake;
+      if (from.view === "courses")
+        return !!protections.current.course || !!protections.current.intake;
       return false;
-    if (from.view === "practice")
-      return (
-        (to.view !== "practice" ||
-          from.mode !== to.mode ||
-          from.psid !== to.psid) &&
-        (!!protections.current.practice || !!protections.current.intake)
-      );
-    if (["today", "monitor", "report"].includes(from.view))
-      return !!protections.current.intake;
-    if (from.view === "history") return !!protections.current.history;
-    if (from.view === "tasks") return !!protections.current.tasks;
-    if (from.view === "processing")
-      return !!protections.current.processing || !!protections.current.intake;
-    if (from.view === "courses")
-      return !!protections.current.course || !!protections.current.intake;
-    return false;
-  }, []);
+    },
+    [shortFormNavigation],
+  );
   const onTaskProtection = useCallback(
     (value: boolean, contents?: Array<{ id: string; content: string }>) =>
       registerProtection("tasks", value, contents),
@@ -521,6 +532,10 @@ function WorkbenchContent() {
   );
   const confirmLeave = useCallback(
     (source: string, message: string, destructive: boolean, ids?: string[]) => {
+      if (destructive && shortFormNavigation.blocked()) {
+        setLeaveNotice("操作结果尚未确认，请先核对原操作再离开。");
+        return false;
+      }
       const allowed = leavePrompts.current.request({
         sources: ["today", "monitor", "report"].includes(source)
           ? ["intake"]
@@ -545,7 +560,7 @@ function WorkbenchContent() {
       );
       return allowed;
     },
-    [],
+    [shortFormNavigation],
   );
   const confirmTaskLeave = useCallback(
     (message: string, destructive: boolean, ids?: string[]) =>
@@ -559,6 +574,10 @@ function WorkbenchContent() {
   );
   const confirmNavigation = useCallback(
     ({ from, to }: NavigationTransition) => {
+      if (shortFormNavigation.blocked()) {
+        setLeaveNotice("操作结果尚未确认，请先核对原操作再离开。");
+        return false;
+      }
       // These two pages retain the same identity-bound Stage2 editor. The
       // course creator has a separate lifetime and keeps its discard guard.
       const sharesStage2Editor =
@@ -597,7 +616,7 @@ function WorkbenchContent() {
         !retainsEditor,
       );
     },
-    [confirmLeave, isAccountPreview, learningOpen],
+    [confirmLeave, isAccountPreview, learningOpen, shortFormNavigation],
   );
   const presentLocation = useWorkbenchPageTransition();
   const {
@@ -951,6 +970,10 @@ function WorkbenchContent() {
 
   async function logout() {
     if (loggingOut) return;
+    if (shortFormNavigation.blocked()) {
+      setLeaveNotice("操作结果尚未确认，请先核对原操作再退出。");
+      return;
+    }
     if (
       protection.current &&
       !leavePrompts.current.request({
@@ -2130,6 +2153,14 @@ function WorkbenchContent() {
                         practiceMaterialVersionId={location.mid || undefined}
                         onPractice={openNativePractice}
                         onMaterial={openNativeMaterial}
+                        onCourseMaterials={(course) =>
+                          navigate({
+                            view: "courses",
+                            course: course ?? "",
+                            ctab: "materials",
+                            mid: "",
+                          })
+                        }
                         onUnderstandingRecord={openUnderstandingRecord}
                         onMastery={(mid, course) =>
                           navigate({
@@ -2170,6 +2201,9 @@ function WorkbenchContent() {
                     onBack={backFromReport}
                     onResume={() =>
                       openNativePractice(location.rroute, "recall")
+                    }
+                    onPractice={(mid) =>
+                      openNativePractice(undefined, "recall", mid)
                     }
                     onFollowup={openNativeFollowup}
                     onMaterial={openNativeMaterial}
