@@ -394,10 +394,29 @@ async function publishBuild(options) {
     return currentMain(options.sha, verified.sourceTree);
   };
   const backup = path.join(output, "backup");
-  if (
-    fs.existsSync(backup) ||
-    fs.existsSync(path.join(output, "publication.json"))
-  )
+  const publicationFile = path.join(output, "publication.json");
+  const saved = options.resumePublicReadback ? json(publicationFile) : null;
+  if (saved) {
+    const id = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+    if (
+      !options.wranglerOAuth ||
+      !options.reopen ||
+      saved.sourceSha !== options.sha ||
+      saved.scope !== scope ||
+      saved.authentication !== "existing-wrangler-oauth" ||
+      saved.status !== "failed" ||
+      saved.lease !== "released" ||
+      saved.phase !== "traffic-selected" ||
+      saved.release?.phase !== "public-version-readback" ||
+      !id.test(saved.candidateVersionId) ||
+      !id.test(saved.previousVersionId)
+    )
+      throw Error(
+        "Only a saved, released-lease public readback failure may resume",
+      );
+    assertBackup(backup, options.sha);
+  }
+  if (!saved && (fs.existsSync(backup) || fs.existsSync(publicationFile)))
     throw Error(
       "Publication already attempted here; inspect saved live/candidate state before any retry",
     );
@@ -420,6 +439,14 @@ async function publishBuild(options) {
     lease(action, owner, transport ? { query: transport.query } : {});
   let acquired = false;
   const state = {
+    ...(saved
+      ? {
+          previousVersionId: saved.previousVersionId,
+          candidateVersionId: saved.candidateVersionId,
+          continuation: "same-uploaded-candidate-public-readback",
+          status: "resuming",
+        }
+      : {}),
     sourceSha: options.sha,
     scope,
     authentication: transport
@@ -430,10 +457,16 @@ async function publishBuild(options) {
     lease: "not-acquired",
     leaseOwner: owner,
   };
+  if (saved)
+    fs.writeFileSync(
+      path.join(output, `publication-before-resume-${randomUUID()}.json`),
+      JSON.stringify(saved, null, 2) + "\n",
+      { flag: "wx", mode: 0o600 },
+    );
   fs.writeFileSync(
     path.join(output, "publication.json"),
     JSON.stringify(state, null, 2) + "\n",
-    { flag: "wx", mode: 0o600 },
+    { flag: saved ? "w" : "wx", mode: 0o600 },
   );
   const checkpoint = async (value) => {
     Object.assign(state, value);
@@ -442,8 +475,17 @@ async function publishBuild(options) {
   const previousCwd = process.cwd();
   process.chdir(options.source);
   try {
-    if (transport) await transport.preflight();
-    else await readActiveVersion();
+    if (transport) {
+      const live = await transport.preflight();
+      if (
+        saved &&
+        (live.versionId !== saved.candidateVersionId ||
+          live.sourceMessage !== `UNNC Study 1.1 ${options.sha}`)
+      )
+        throw Error(
+          "Saved candidate is no longer live; no upload or selection is retried",
+        );
+    } else await readActiveVersion();
     await checkpoint({ phase: "acquire-lease", lease: "acquisition-started" });
     const acquiredLease = await ownLease("acquire");
     if (acquiredLease.held !== true) {
@@ -457,15 +499,16 @@ async function publishBuild(options) {
     }
     acquired = true;
     await checkpoint({ lease: "acquired", phase: "backup" });
-    await backupDatabase({
-      directory: backup,
-      sourceSha: options.sha,
-      ...(transport ? { read: transport.read, run: transport.run } : {}),
-      authorize: async () => {
-        await ownLease("renew");
-        await assertMain();
-      },
-    });
+    if (!saved)
+      await backupDatabase({
+        directory: backup,
+        sourceSha: options.sha,
+        ...(transport ? { read: transport.read, run: transport.run } : {}),
+        authorize: async () => {
+          await ownLease("renew");
+          await assertMain();
+        },
+      });
     assertBackup(backup, options.sha);
     const result = await publishRelease({
       sha: options.sha,
@@ -477,10 +520,16 @@ async function publishBuild(options) {
       reopen: options.reopen,
       assertMain,
       checkpoint,
+      ...(saved
+        ? {
+            resumeCandidate: saved.candidateVersionId,
+            previousVersionId: saved.previousVersionId,
+          }
+        : {}),
       ...(transport ? transport.publication : {}),
       assertLease: async () => ownLease("renew"),
     });
-    await checkpoint({ phase: "complete", result });
+    await checkpoint({ phase: "complete", status: "complete", result });
     return result;
   } catch (error) {
     await checkpoint({
@@ -521,6 +570,7 @@ function argumentsFor(argv) {
         "--waive-regression",
         "--reopen-after-verification",
         "--wrangler-oauth",
+        "--resume-public-readback",
       ].includes(key)
     )
       values[key] = true;
@@ -543,6 +593,8 @@ function argumentsFor(argv) {
     );
   if (operation !== "publish" && values["--reopen-after-verification"])
     throw Error("Reopening is only a publish option");
+  if (operation !== "publish" && values["--resume-public-readback"])
+    throw Error("Public readback continuation is only a publish option");
   return {
     operation,
     sha: values["--sha"],
@@ -550,6 +602,7 @@ function argumentsFor(argv) {
     output: path.resolve(values["--output"]),
     reopen: Boolean(values["--reopen-after-verification"]),
     wranglerOAuth: Boolean(values["--wrangler-oauth"]),
+    resumePublicReadback: Boolean(values["--resume-public-readback"]),
   };
 }
 
