@@ -271,6 +271,20 @@ test("report progress binds the submitted operation, distinguishes failures from
     reportProgress({ ...base, jobState: "cancelled" }, operationId, true).phase,
     "cancelled",
   );
+  const interrupted = reportProgress(
+    {
+      ...base,
+      jobState: "unknown",
+      jobDelivery: "possibly_sent",
+      failureCode: "UNAVAILABLE",
+    },
+    operationId,
+    true,
+  );
+  assert.equal(interrupted.active, false);
+  assert.equal(interrupted.canRetry, false);
+  assert.equal(interrupted.title, "本次批改未获得结果");
+  assert.match(interrupted.detail, /暂无可用报告/);
   assert.equal(
     reportProgress({ ...base, jobState: "complete" }, op(), true).phase,
     "unconfirmed",

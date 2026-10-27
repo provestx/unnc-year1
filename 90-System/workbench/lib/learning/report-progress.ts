@@ -61,8 +61,11 @@ export function reportProgress(
   if (state === "unknown" || report.jobDelivery === "possibly_sent")
     return status(
       "uncertain",
-      "批改结果待确认",
-      "本次调用是否完成尚未确认；刷新只核对原结果，不会重新启动 AI 或重复提交。",
+      report.failureCode ? "本次批改未获得结果" : "批改结果待确认",
+      report.failureCode
+        ? (failures[report.failureCode] ?? "本次处理已中断。") +
+            " 暂无可用报告，作答已保留。发送及费用待核对，请凭下方练习编号联系管理员；可先练习其他资料，勿重复提交。"
+        : "本次调用是否完成尚未确认；刷新只核对原结果，不会重新启动 AI 或重复提交。",
     );
   if (state === "failed")
     return status(

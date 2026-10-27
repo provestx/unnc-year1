@@ -139,9 +139,9 @@ function BoundPrivateLearningPanel({
       );
     onViewReport?.(sessionId, operationId);
   };
-  const visiblePractice = useRef(presentation === "practice" && !suspended);
+  const visiblePractice = useRef(presentation !== "history" && !suspended);
   useEffect(() => {
-    visiblePractice.current = presentation === "practice" && !suspended;
+    visiblePractice.current = presentation !== "history" && !suspended;
   }, [presentation, suspended]);
   const scopeRef = useRef<LearningScope | null>(null);
   const inProgress = useRef(false);
@@ -401,7 +401,7 @@ function BoundPrivateLearningPanel({
     let active = true,
       failures = 0;
     let timer: ReturnType<typeof setTimeout>;
-    const deadline = Date.now() + 120000;
+    const deadline = Date.now() + 180000;
     const schedule = () => {
       if (active) timer = setTimeout(read, 3000);
     };
@@ -492,10 +492,7 @@ function BoundPrivateLearningPanel({
           ? scope.queue.perform(
               route,
               input,
-              route === "grade" &&
-                presentation === "practice" &&
-                session?.mode !== "drill" &&
-                onViewReport
+              route === "grade" && session?.mode !== "drill"
                 ? {
                     backgroundGrade: true,
                     onAccepted: (receipt) => {
@@ -1281,7 +1278,17 @@ function BoundPrivateLearningPanel({
                   type="button"
                   disabled={locked || entry.summary?.sourceAvailable === false}
                   onClick={(event) => {
-                    if (entry.summary?.hasFeedback && onViewReport) {
+                    if (
+                      onViewReport &&
+                      (entry.summary?.hasFeedback ||
+                        [
+                          "queued",
+                          "grading",
+                          "failed",
+                          "unknown",
+                          "cancelled",
+                        ].includes(entry.summary?.status ?? ""))
+                    ) {
                       viewReport(entry.sessionId, session ?? undefined);
                       return;
                     }
