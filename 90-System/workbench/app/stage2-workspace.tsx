@@ -1,4 +1,5 @@
 "use client";
+import { useFirstPracticeEvidence } from "./account/first-practice-state";
 import { MaterialNameEditor } from "./materials/MaterialNameEditor";
 import {
   useCallback,
@@ -356,6 +357,7 @@ function WorkspaceSession({
   const [coursesRetry, setCoursesRetry] = useState(0);
   const [originalRetry, setOriginalRetry] = useState(0);
   const [libraryBusy, setLibraryBusy] = useState(false);
+  const [coursesReady, setCoursesReady] = useState(false);
   const [coursesBusy, setCoursesBusy] = useState(false);
   const [originalBusy, setOriginalBusy] = useState(false);
   const [libraryError, setLibraryError] = useState("");
@@ -364,6 +366,12 @@ function WorkspaceSession({
     materialVersionId: string;
     message: string;
   } | null>(null);
+  useFirstPracticeEvidence(queryAccountId, "library", {
+    ready: libraryLoaded && coursesReady,
+    error: Boolean(libraryError || coursesError),
+    courses,
+    materials: library,
+  });
   const readLocks = useRef({ library: false, courses: false, original: false });
   const [error, setError] = useState("");
   const requestedMaterial = useRef<string | null>(null);
@@ -788,6 +796,7 @@ function WorkspaceSession({
       load,
       (items) => {
         setCourses(items);
+        setCoursesReady(true);
         onCoursesChanged?.(items);
       },
     );
@@ -1109,6 +1118,7 @@ function WorkspaceSession({
                 canUseIntake(principal, "own:uploads:write") && (
                   <Button
                     type="button"
+                    data-first-practice="upload"
                     onClick={() => onUploadOpenChange(true)}
                   >
                     上传资料
@@ -1263,6 +1273,7 @@ function WorkspaceSession({
                         onPractice &&
                         canUsePrivateLearning(principal) && (
                           <Button
+                            data-guide-material={item.materialVersionId}
                             className="material-direct-practice"
                             disabled={locked}
                             onClick={() =>

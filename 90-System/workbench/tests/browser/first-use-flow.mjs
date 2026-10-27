@@ -125,24 +125,23 @@ test(
     await page
       .getByRole("button", { name: "选择课程资料", exact: true })
       .waitFor();
-    assert.equal(await guide.evaluate((el) => el.open), false);
-    await responsive("empty-home-guide");
-    await guide.locator("summary").click();
-    await until(() => guide.evaluate((el) => el.open));
-    await guide.locator("summary").click();
-    await until(() => guide.evaluate((el) => !el.open));
-    await page.reload();
-    await guide.waitFor();
-    assert.equal(await guide.evaluate((el) => el.open), false);
-    await guide.locator("summary").focus();
-    await page.keyboard.press("Enter");
     await guide
-      .getByRole("link", { name: "打开课程与资料", exact: true })
-      .click();
+      .getByRole("heading", { name: "建一门课程", exact: true })
+      .waitFor();
+    await responsive("empty-home-guide");
+    await guide.getByRole("button", { name: "暂停引导", exact: true }).click();
+    await page.reload();
+    const resumeGuide = page.getByRole("button", {
+      name: "恢复本轮引导",
+      exact: true,
+    });
+    await resumeGuide.waitFor();
+    await resumeGuide.focus();
+    await page.keyboard.press("Enter");
+    await guide.getByRole("button", { name: "前往课程", exact: true }).click();
     await page.locator(".course-create-disclosure .course-creator").waitFor();
     await page.goBack();
     await guide.waitFor();
-    assert.equal(await guide.evaluate((el) => el.open), false);
     await page.goForward();
     await page.locator(".course-create-disclosure .course-creator").waitFor();
     assert.equal(
@@ -154,7 +153,7 @@ test(
     );
     await responsive("empty-courses");
     checks.push(
-      "guide can be dismissed, reloaded, reopened by keyboard and revisited with Back/Forward; guide reads do not create course/learning operations",
+      "guide can be paused, reloaded, resumed by keyboard and revisited with Back/Forward; guide reads do not create course/learning operations",
     );
 
     await page
@@ -318,7 +317,7 @@ test(
     await page
       .getByRole("button", { name: "查看批改报告", exact: true })
       .waitFor();
-    assert.equal(await guide.evaluate((el) => el.open), false);
+    assert.equal(await guide.getAttribute("data-guide-step"), "7");
     await page
       .getByRole("button", { name: "查看批改报告", exact: true })
       .click();
@@ -354,20 +353,20 @@ test(
       "report returns to the same source material and starts another practice while the previous answers remain saved",
     );
 
-    // Preference stores no private content, and does not suppress another account's guide.
+    // Only scoped references and display preferences are stored, never answer content.
     const preference = await page.evaluate(() =>
       Object.fromEntries(
         Object.entries(localStorage).filter(([key]) =>
-          key.startsWith("unnc:first-use-guide:"),
+          key.startsWith("unnc:first-practice-guide:"),
         ),
       ),
     );
-    assert.deepEqual(preference, {
-      ["unnc:first-use-guide:v1:" + f.users.provest.id]: "dismissed",
-    });
+    assert.ok(!JSON.stringify(preference).includes("FIRST_USE_SAVED_ANSWER"));
     await f.login(page, "first_peer");
     await guide.waitFor();
-    assert.equal(await guide.evaluate((el) => el.open), false);
+    await guide
+      .getByRole("heading", { name: "建一门课程", exact: true })
+      .waitFor();
     assert.equal(
       await page
         .getByText("FIRST_USE_SAVED_ANSWER_ONE", { exact: true })

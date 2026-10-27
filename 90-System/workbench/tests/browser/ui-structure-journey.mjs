@@ -60,10 +60,7 @@ try {
       .waitFor();
     const home = await capture("home");
     if (phase === "after") {
-      assert.equal(
-        await page.locator(".first-use-guide").evaluate((e) => e.open),
-        false,
-      );
+      await page.locator(".first-use-guide").waitFor();
       assert.equal(await page.locator(".today-practice").count(), 0);
       assert.ok(home.height < 1050);
     }

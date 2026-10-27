@@ -1189,6 +1189,7 @@ function OwnedIntakePanel({
             type="submit"
             form={uploadFormId}
             className="intake-primary"
+            data-guide-upload-submit="true"
             disabled={busy || !file || !selectedCourse || newCourse}
           >
             {busy

@@ -99,7 +99,11 @@ export function CourseCreator({
     }
   };
   return (
-    <section className="course-creator intake-panel" aria-label="新建课程">
+    <section
+      className="course-creator intake-panel"
+      data-first-practice="create-course"
+      aria-label="新建课程"
+    >
       <form
         aria-label="创建课程表单"
         aria-busy={busy}

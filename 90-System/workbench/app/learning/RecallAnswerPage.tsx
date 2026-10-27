@@ -1,4 +1,5 @@
 "use client";
+import { useFirstPracticeEvidence } from "../account/first-practice-state";
 import { StudyText } from "../../components/StudyText";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { LearningSession } from "../../lib/learning/domain";
@@ -161,6 +162,27 @@ export function RecallAnswerPage(props: Props) {
   const allGraded = session.source.questions.every(
     (question) => saved.get(question.questionId)?.grade,
   );
+  useFirstPracticeEvidence(session.ownerId, "answer", {
+    sessionId: session.sessionId,
+    latestGraded: allGraded,
+    materialId: session.source.selection.materialVersionId,
+    total: session.source.questions.length,
+    saved: session.source.questions.filter((q) =>
+      saved.get(q.questionId)?.text.trim(),
+    ).length,
+    next: Math.max(0, nextSavedQuestion(session)),
+    dirty: Boolean(dirty.length),
+    saving,
+    failed: saveFailed || props.conflict,
+    blocked: Boolean(blocked || props.pending),
+    job: session.job?.state ?? null,
+    gradeable:
+      props.gradeable &&
+      !dirty.length &&
+      !saving &&
+      !blocked &&
+      props.aiEnabled,
+  });
   const retryAutoSave = () => {
     setSaveFailed(false);
     setRetry((value) => value + 1);
@@ -250,7 +272,11 @@ export function RecallAnswerPage(props: Props) {
         </p>
       )}
       {saveFailed && dirty.length > 0 && !locked && !props.pending && (
-        <button type="button" onClick={retryAutoSave}>
+        <button
+          data-first-practice="save-recovery"
+          type="button"
+          onClick={retryAutoSave}
+        >
           重试自动保存
         </button>
       )}
@@ -296,6 +322,7 @@ export function RecallAnswerPage(props: Props) {
             <small>先用自己的话回答</small>
           </div>
           <textarea
+            data-guide-question={index}
             id={`recall-${question.questionId}`}
             aria-label={`第 ${index + 1} 题作答`}
             value={drafts[question.questionId] ?? ""}
@@ -380,13 +407,18 @@ export function RecallAnswerPage(props: Props) {
           )}
         />
         {saveFailed && dirty.length > 0 && !locked && !props.pending && (
-          <button type="button" onClick={retryAutoSave}>
+          <button
+            data-first-practice="save-recovery"
+            type="button"
+            onClick={retryAutoSave}
+          >
             重试保存本轮作答
           </button>
         )}
         {(!allGraded || dirty.length > 0 || grading) && (
           <button
             type="button"
+            data-first-practice="grade"
             className="recall-grade-button"
             disabled={Boolean(
               blocked || dirty.length || !props.gradeable || !props.aiEnabled,
