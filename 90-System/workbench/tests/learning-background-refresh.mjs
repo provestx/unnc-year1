@@ -253,6 +253,32 @@ function fixture(factory = privateFactory, drill = false) {
   const draftStorage = new Map();
   const context = {
     accountId: ids.owner,
+    csrfToken: "synthetic-refresh-token",
+    refreshRequest: { current: null },
+    createLearningClient: ({ accountId, csrfToken, signal }) => {
+      assert.equal(accountId, ids.owner);
+      assert.equal(csrfToken, "synthetic-refresh-token");
+      const read = (load) => {
+        if (signal.aborted)
+          return Promise.reject(
+            new DOMException("Read cancelled", "AbortError"),
+          );
+        return new Promise((resolve, reject) => {
+          const cancel = () =>
+            reject(new DOMException("Read cancelled", "AbortError"));
+          signal.addEventListener("abort", cancel, { once: true });
+          load()
+            .then(resolve, reject)
+            .finally(() => {
+              signal.removeEventListener("abort", cancel);
+            });
+        });
+      };
+      return {
+        history: () => read(client.history),
+        followups: () => read(client.followups),
+      };
+    },
     mutationVersion: { current: 0 },
     cachedReadRef: { current: false },
     sessionRef: { current },
@@ -265,7 +291,7 @@ function fixture(factory = privateFactory, drill = false) {
       setItem: (key, value) => draftStorage.set(key, value),
       removeItem: (key) => draftStorage.delete(key),
     },
-    window: { scrollY: 0 },
+    window: { scrollY: 0, setTimeout, clearTimeout },
     scopeRef: { current: scope },
     inProgress: { current: false },
     working: { current: false },
