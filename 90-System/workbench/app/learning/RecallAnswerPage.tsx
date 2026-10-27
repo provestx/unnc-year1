@@ -438,7 +438,7 @@ export function RecallAnswerPage(props: Props) {
             查看上次批改状态
           </button>
         )}
-        {hasGrades && (
+        {(hasGrades || session.job) && (
           <a
             className={
               allGraded && !dirty.length ? "recall-report-primary" : undefined
@@ -458,7 +458,7 @@ export function RecallAnswerPage(props: Props) {
               }
             }}
           >
-            查看批改报告
+            {hasGrades ? "查看批改报告" : "查看批改进度"}
           </a>
         )}
         {!props.withdrawn && firstIncomplete && (

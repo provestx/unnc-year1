@@ -106,6 +106,15 @@ test("not-sent, returned rejection and cancellation have separate retry semantic
   );
 });
 
+test("a recorded unknown failure stops waiting without authorizing a resend", () => {
+  const progress = learningProgress(
+    session("unknown", "possibly_sent", { failureCode: "UNAVAILABLE" }),
+  );
+  assert.equal(progress.phase, "uncertain");
+  assert.equal(progress.title, "本次批改未获得结果");
+  assert.match(progress.detail, /已中断/);
+});
+
 test("a saved new answer does not inherit a previous job's completion label", () => {
   const value = {
     ...session("complete", "returned"),
