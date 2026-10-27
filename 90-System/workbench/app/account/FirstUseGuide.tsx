@@ -1,10 +1,12 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
 import type { WorkbenchLocation } from "../../hooks/use-workbench-location";
+import { useGuideAttention } from "../../hooks/use-guide-attention";
 import { createLearningClient } from "../../lib/learning/client";
 import { uuid } from "../../lib/stage2-contracts";
 import { useFirstPracticeState } from "./first-practice-state";
 import "./first-use-guide.css";
+import "./guide-attention.css";
 
 type Choice = {
   status: "active" | "paused" | "done";
@@ -329,6 +331,21 @@ export function FirstUseGuide({
   const complete = Boolean(
     report?.ready && report.phase === "complete" && report.latestGraded,
   );
+  const { regionRef, headingRef } = useGuideAttention({
+    scopeKey: key,
+    step: complete ? 8 : step,
+    active,
+    ready: Boolean(library?.ready && !library.error),
+    deferred: Boolean(
+      (queueItem && queueItem.state !== "archived") ||
+      answer?.dirty ||
+      answer?.saving ||
+      answer?.failed ||
+      answer?.blocked ||
+      (step === 7 && !complete) ||
+      preparation?.state === "failed",
+    ),
+  });
   const inPlace = targetFound;
   // Outline a real control without a modal, overlay, auto-click or focus theft.
   useEffect(() => {
@@ -466,6 +483,7 @@ export function FirstUseGuide({
     );
   return (
     <section
+      ref={regionRef}
       className="first-use-guide first-practice-guide"
       aria-labelledby={title}
       data-guide-step={step}
@@ -476,7 +494,9 @@ export function FirstUseGuide({
           暂停引导
         </button>
       </div>
-      <h2 id={title}>{heading}</h2>
+      <h2 id={title} ref={headingRef} tabIndex={-1}>
+        {heading}
+      </h2>
       <p id={hint} role="status">
         {detail}
       </p>
