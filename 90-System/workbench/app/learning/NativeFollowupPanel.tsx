@@ -241,6 +241,11 @@ function BoundFollowupPanel({
     [pending, setPending] = useState(false),
     [conflict, setConflict] = useState(false);
   const [refreshLoading, setRefreshLoading] = useState(false);
+  const refreshRequest = useRef<{
+    scope: Scope;
+    read: number;
+    promise: Promise<void>;
+  } | null>(null);
   const [loaded, setLoaded] = useState(false),
     [error, setError] = useState(""),
     [refreshError, setRefreshError] = useState(""),
@@ -259,30 +264,55 @@ function BoundFollowupPanel({
   useEffect(() => () => onProtectionChange?.(false), [onProtectionChange]);
   const refresh = useCallback(
     async (scope: Scope) => {
+      const existing = refreshRequest.current;
+      if (existing?.scope === scope && existing.read === scope.read)
+        return existing.promise;
       const read = ++scope.read;
       const current = () => live(scope) && read === scope.read;
       if (!current()) return;
       setRefreshError("");
       setRefreshLoading(true);
+      // Only these reads are bounded; save/check operations keep their own queue.
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 15000);
+      const reader = createLearningClient({
+        accountId,
+        csrfToken,
+        signal: AbortSignal.any([scope.controller.signal, controller.signal]),
+        onRemaining: (value) => {
+          if (current()) setRemaining(value);
+        },
+      });
       const failed = () => {
         if (current())
-          setRefreshError("追问或最近记录尚未读取完整，请刷新重试。");
+          setRefreshError(
+            "追问或最近记录尚未读取完整。已有内容保留，可重试读取。",
+          );
       };
-      await Promise.all([
-        scope.client.followups().then((value) => {
+      const promise = Promise.all([
+        reader.followups().then((value) => {
           if (!current()) return;
           setCandidates(value);
           setLoaded(true);
         }, failed),
-        reconcileRead(
-          beginHistoryRead,
-          () => scope.client.history(),
-          current,
-        ).catch(failed),
-      ]);
-      if (current()) setRefreshLoading(false);
+        reconcileRead(beginHistoryRead, () => reader.history(), current).catch(
+          failed,
+        ),
+      ])
+        .then(() => {})
+        .finally(() => {
+          window.clearTimeout(timeout);
+          if (current()) setRefreshLoading(false);
+          if (
+            refreshRequest.current?.read === read &&
+            refreshRequest.current.scope === scope
+          )
+            refreshRequest.current = null;
+        });
+      refreshRequest.current = { scope, read, promise };
+      return promise;
     },
-    [live, beginHistoryRead],
+    [live, beginHistoryRead, accountId, csrfToken],
   );
   useEffect(() => {
     const controller = new AbortController();
@@ -890,13 +920,13 @@ function BoundFollowupPanel({
                 ? "AI 检查尚未启用；可以保存草稿，启用后继续。"
                 : "AI 检查已启用，仅在你点击检查后发送。"}
         </p>
+        {remaining && (
+          <p className="learning-quota">
+            {temporaryQuota ||
+              `北京时间 ${remaining.day} 剩余 ${remaining.questions}/100 题。`}
+          </p>
+        )}
       </details>
-      {remaining && (
-        <p className="learning-quota">
-          {temporaryQuota ||
-            `北京时间 ${remaining.day} 剩余 ${remaining.questions}/100 题。`}
-        </p>
-      )}
     </div>
   );
   const source = contextKey && !invalidFollowupTarget && (
@@ -1058,7 +1088,9 @@ function BoundFollowupPanel({
           </p>
         )}
         {error && <p role="alert">{error}</p>}
-        {refreshError && <p role="alert">{refreshError}</p>}
+        {refreshError && (session || followupBasis) && (
+          <p role="alert">{refreshError}</p>
+        )}
         {notice && !session?.guided && <p role="status">{notice}</p>}
         {pending && (
           <button type="button" disabled={busy} onClick={reconcile}>
@@ -1071,7 +1103,6 @@ function BoundFollowupPanel({
                   : "确认上次操作结果"}
           </button>
         )}
-        {refreshLoading && <p role="status">正在读取追问与最近记录…</p>}
       </div>
       {invalidFollowupTarget && (
         <p role="alert">
@@ -1080,26 +1111,61 @@ function BoundFollowupPanel({
       )}
       {!immersive && source}
       {!session && !followupBasis && !invalidFollowupTarget && (
-        <div>
-          <h4>可继续的追问</h4>
-          <p>
+        <section className="followup-preparation" aria-label="追问准备">
+          <h4>
             {!loaded
-              ? refreshError
-                ? "可用追问读取失败，暂时无法判断是否有可用追问。请重试读取。"
-                : "正在读取可用追问…"
+              ? "可继续的追问"
               : next
-                ? `有 ${materialCandidates.length} 项来自本人已检查作答的追问。`
-                : "暂时没有可用追问。先完成一次回忆练习并检查作答；只有可靠的小问题才会出现在这里。"}
-          </p>
-          {next && (
-            <button
-              type="button"
-              className="followup-primary"
-              disabled={locked}
-              onClick={openNext}
+                ? "开始下一问"
+                : "暂时没有可用追问"}
+          </h4>
+          {!loaded ? (
+            <p
+              role={refreshError ? "alert" : "status"}
+              className="followup-caption"
             >
-              开始一个小问题
-            </button>
+              {refreshError
+                ? "追问尚未读取完整，请重试。"
+                : "正在读取可用追问…"}
+            </p>
+          ) : next ? (
+            <>
+              <p className="followup-caption">
+                还有 {materialCandidates.length} 个小问题可练习。
+              </p>
+              <button
+                type="button"
+                className="followup-primary"
+                disabled={locked}
+                onClick={openNext}
+              >
+                开始一个小问题
+              </button>
+            </>
+          ) : (
+            <>
+              <p className="followup-caption">
+                完成回忆练习并查看批改反馈后，可从对应小问题继续。
+              </p>
+              {!practiceSessionId && (
+                <a
+                  className="followup-primary followup-next-link"
+                  href={
+                    "/practice/recall" +
+                    (materialVersionId
+                      ? "?mid=" + encodeURIComponent(materialVersionId)
+                      : "")
+                  }
+                >
+                  前往回忆练习
+                </a>
+              )}
+            </>
+          )}
+          {loaded && refreshError && (
+            <p role="alert" className="followup-caption">
+              {refreshError}
+            </p>
           )}
           {practiceSessionId && (
             <button
@@ -1110,7 +1176,7 @@ function BoundFollowupPanel({
               继续选中的追问
             </button>
           )}
-        </div>
+        </section>
       )}
       {!immersive && canChoose && saved.length > 0 && (
         <details aria-label="最近保存的追问" className="followup-secondary">
@@ -1128,17 +1194,31 @@ function BoundFollowupPanel({
               </li>
             ))}
           </ul>
-          <p>完整记录可在侧栏“练习记录”查看。</p>
+          <p>
+            <a href="/history?hmode=drill">全部追问记录</a>
+          </p>
         </details>
       )}
-      {(!session || refreshError) && (
-        <button
-          type="button"
-          disabled={locked}
-          onClick={() => void run(refresh)}
-        >
-          刷新追问与最近记录
-        </button>
+      {(!session || refreshError) && (loaded || refreshError) && (
+        <div className="followup-refresh-row">
+          <button
+            type="button"
+            className="followup-refresh"
+            disabled={locked || refreshLoading}
+            onClick={() => {
+              const scope = scopeRef.current;
+              if (scope) void refresh(scope);
+            }}
+          >
+            {refreshLoading
+              ? loaded
+                ? "正在更新…"
+                : "正在读取…"
+              : refreshError
+                ? "重试读取"
+                : "刷新追问与最近记录"}
+          </button>
+        </div>
       )}
       {session?.guided && (
         <div aria-label="当前追问" className="followup-current">

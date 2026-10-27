@@ -1,10 +1,22 @@
 .native-followup {
+  /* The immersive portal uses the same paper tokens as the workbench. */
+  --background: #f7f5ef;
+  --foreground: #273138;
+  --card: #fff;
+  --primary: #30529c;
+  --secondary: #ecebe4;
+  --accent: #e7edf8;
+  --muted-foreground: #5b6975;
+  --border: #e3e1d9;
+  --input: #d8d8d2;
+  --ring: #4166b0;
+  --destructive: #bd343f;
   min-width: 0;
   padding: clamp(14px, 3vw, 24px);
-  border: 1px solid #d9e3da;
-  border-radius: 16px;
-  background: #faf9f3;
-  color: #203d31;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--foreground);
   line-height: 1.75;
   overflow-wrap: anywhere;
 }
@@ -15,11 +27,13 @@
   min-height: 44px;
   max-width: 100%;
   padding: 9px 14px;
-  border: 1px solid #527661;
+  border: 1px solid var(--input);
   border-radius: 8px;
-  background: #eaf0e9;
-  color: #203d31;
+  background: var(--secondary);
+  color: var(--foreground);
   font: inherit;
+  font-size: 14px;
+  line-height: 1.5;
   white-space: normal;
   text-align: left;
 }
@@ -28,7 +42,7 @@
   cursor: default;
 }
 .native-followup :is(button, textarea):focus-visible {
-  outline: 3px solid #3b7457;
+  outline: 2px solid var(--ring);
   outline-offset: 3px;
 }
 .native-followup textarea {
@@ -37,9 +51,9 @@
   width: 100%;
   min-width: 0;
   padding: 12px;
-  border: 1px solid #8b9f90;
+  border: 1px solid var(--input);
   border-radius: 8px;
-  background: #fffef9;
+  background: var(--background);
   color: inherit;
   font: inherit;
   resize: vertical;
@@ -52,13 +66,13 @@
 }
 .native-followup :is(.followup-prompt, .followup-answer) {
   padding: 14px;
-  border: 1px solid #d9e3da;
+  border: 1px solid var(--border);
   border-radius: 10px;
-  background: #fffef9;
+  background: var(--background);
   white-space: pre-wrap;
 }
 .native-followup [role="alert"] {
-  color: #8a3028;
+  color: var(--destructive, #bd343f);
 }
 
 .native-followup .followup-feedback-link {
@@ -76,9 +90,9 @@
 .followup-context {
   margin-block: 16px;
   padding: 14px;
-  border: 1px solid #d9e3da;
+  border: 1px solid var(--border);
   border-radius: 10px;
-  background: #fffef9;
+  background: var(--background);
   min-width: 0;
 }
 .native-followup .followup-context h4 {
@@ -88,21 +102,21 @@
   line-height: 1.5;
 }
 .native-followup .followup-context > details > summary {
-  color: #52685a;
+  color: var(--muted-foreground);
   font-size: 0.875rem;
   font-weight: 500;
   line-height: 1.6;
 }
 .native-followup .followup-context h5 {
   margin-block: 20px 6px;
-  color: #52685a;
+  color: var(--muted-foreground);
   font-size: 0.8125rem;
   font-weight: 600;
   line-height: 1.5;
 }
 .native-followup .followup-context h5 + p {
   margin-block: 0;
-  color: #203d31;
+  color: var(--foreground);
   font-size: 1rem;
   font-weight: 400;
   line-height: 1.8;
@@ -114,7 +128,7 @@
   margin-block: 8px 16px;
   padding: 0 0 8px;
   border: 0;
-  border-bottom: 1px solid #d9e3da;
+  border-bottom: 1px solid var(--border);
   border-radius: 0;
   background: transparent;
 }
@@ -124,12 +138,12 @@
   font-size: clamp(1.2rem, 4vw, 1.5rem);
 }
 .native-followup .followup-header p {
-  color: #52685a;
+  color: var(--muted-foreground);
   margin-bottom: 16px;
   font-size: 0.875rem;
 }
 .native-followup .followup-meta {
-  color: #52685a;
+  color: var(--muted-foreground);
   font-size: 0.8125rem;
 }
 .native-followup .followup-meta .followup-help {
@@ -154,8 +168,8 @@
   align-items: center;
   gap: 6px;
   padding: 10px 4px;
-  border-bottom: 3px solid #d9e3da;
-  color: #52685a;
+  border-bottom: 3px solid var(--border);
+  color: var(--muted-foreground);
   font-size: 0.85rem;
   text-align: center;
 }
@@ -165,17 +179,17 @@
   width: 26px;
   height: 26px;
   border-radius: 50%;
-  background: #eaf0e9;
+  background: var(--secondary);
 }
 .native-followup .followup-steps [aria-current="step"] {
-  color: #203d31;
+  color: var(--foreground);
   font-weight: 700;
-  border-color: #366747;
-  background: #eef3ec;
+  border-color: var(--primary);
+  background: var(--accent);
   border-radius: 8px 8px 0 0;
 }
 .native-followup .followup-steps [aria-current="step"] span {
-  background: #366747;
+  background: var(--primary);
   color: white;
 }
 .native-followup summary {
@@ -186,14 +200,14 @@
   font-weight: 600;
 }
 .native-followup summary:focus-visible {
-  outline: 3px solid #3b7457;
+  outline: 2px solid var(--ring);
   outline-offset: 3px;
 }
 .native-followup .followup-help,
 .native-followup .followup-secondary {
   margin-block: 12px;
-  border-top: 1px solid #d9e3da;
-  color: #52685a;
+  border-top: 1px solid var(--border);
+  color: var(--muted-foreground);
 }
 .native-followup .followup-status-area {
   font-size: 0.875rem;
@@ -202,22 +216,22 @@
   margin-block: 8px;
 }
 .native-followup button.followup-primary {
-  border-color: #366747;
-  background: #366747;
+  border-color: var(--primary);
+  background: var(--primary);
   color: #fff;
   font-weight: 650;
   text-align: center;
 }
 .native-followup .followup-prompt {
   font-size: 1.1rem;
-  border-left: 4px solid #527661;
+  border-left: 3px solid var(--primary);
 }
 .native-followup .followup-round {
   margin-block: 16px;
-  border-top: 1px solid #d9e3da;
+  border-top: 1px solid var(--border);
 }
 .native-followup .followup-round > summary {
-  color: #3e634b;
+  color: var(--primary);
   font-size: 0.875rem;
   font-weight: 500;
 }
@@ -231,7 +245,7 @@
 .native-followup .followup-round :is(h4, h5),
 .native-followup .followup-input-label {
   display: block;
-  color: #52685a;
+  color: var(--muted-foreground);
   font-size: 0.8125rem;
   font-weight: 600;
   line-height: 1.5;
@@ -251,7 +265,7 @@
 .native-followup .followup-save-status,
 .native-followup .followup-round .followup-caption {
   margin-block: 8px;
-  color: #52685a;
+  color: var(--muted-foreground);
   font-size: 0.8125rem;
   font-weight: 400;
   line-height: 1.6;
@@ -262,7 +276,7 @@
 .native-followup .followup-complete {
   padding: 16px;
   border-radius: 10px;
-  background: #eaf0e9;
+  background: var(--secondary);
 }
 /* A resumed session is its own page surface; the mounted workspace keeps its
    navigation and editor state, but cannot be reached behind the practice. */
@@ -290,7 +304,7 @@ body:has(> [data-followup-focus="true"])
   align-items: center;
   gap: 16px;
   margin-bottom: clamp(24px, 5vh, 48px);
-  color: #52685a;
+  color: var(--muted-foreground);
   font-size: 0.8125rem;
 }
 .native-followup .followup-focus-header button {
@@ -304,7 +318,7 @@ body:has(> [data-followup-focus="true"])
 }
 .native-followup .followup-current > h2 {
   margin: 0 0 12px;
-  color: #52685a;
+  color: var(--muted-foreground);
   font-size: 0.8125rem;
   font-weight: 600;
 }
@@ -342,4 +356,109 @@ body:has(> [data-followup-focus="true"])
   .native-followup .followup-actions > .followup-primary {
     flex-basis: 100%;
   }
+}
+
+/* Preparation has one task, one read state, and a quieter management row. */
+.native-followup .followup-header h3 {
+  font-weight: 650;
+  line-height: 1.4;
+}
+.native-followup .followup-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-block: 12px 20px;
+}
+.native-followup .followup-steps li {
+  flex-direction: row;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  font-size: 12px;
+}
+.native-followup .followup-steps span {
+  width: 20px;
+  height: 20px;
+}
+.native-followup .followup-steps [aria-current="step"] {
+  background: transparent;
+}
+.native-followup .followup-preparation {
+  margin-block: 20px 8px;
+}
+.native-followup .followup-preparation h4 {
+  margin: 0 0 8px;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.native-followup .followup-caption {
+  margin: 6px 0 16px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.6;
+}
+.native-followup .followup-meta summary {
+  font-weight: 500;
+  font-size: 13px;
+}
+.native-followup .followup-refresh-row {
+  margin-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.native-followup button.followup-refresh {
+  border-color: transparent;
+  padding-inline: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+.native-followup .followup-secondary > summary {
+  font-size: 14px;
+  font-weight: 500;
+}
+.native-followup .followup-secondary ul {
+  padding: 0;
+  list-style: none;
+}
+.native-followup .followup-secondary li + li {
+  border-top: 1px solid var(--border);
+}
+.native-followup .followup-secondary li button {
+  width: 100%;
+  border: 0;
+  padding-inline: 0;
+  background: transparent;
+  color: var(--primary);
+  font-size: 14px;
+  font-weight: 400;
+}
+.native-followup .followup-secondary > p {
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+.native-followup .followup-next-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--primary);
+  color: #fff;
+  font-size: 14px;
+  text-decoration: none;
+}
+.native-followup .followup-next-link:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+
+.native-followup .followup-secondary > p > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--primary);
+  text-underline-offset: 3px;
 }

@@ -483,3 +483,11 @@
   font-size: 13px;
   color: var(--muted-foreground);
 }
+
+/* The active guide already owns this source's loading/error state and action. */
+.workspace:has(.first-practice-guide[data-guide-step="4"]) .stage2-preparing,
+.workspace:has(.first-practice-guide[data-guide-step="4"])
+  .stage2-workspace
+  > [data-material-unavailable] {
+  display: none;
+}

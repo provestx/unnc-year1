@@ -463,7 +463,7 @@ export function FirstUseGuide({
             ? "核对这次题目生成"
             : "题目状态需要重新核对";
     detail = loading
-      ? "正在读取这份资料和题目状态，请稍候。读取完成前无需返回或重新进入。"
+      ? "正在读取资料与题目。"
       : questionsReady
         ? "题目已确认可用。选好本轮题目，再开始个人练习。"
         : generation?.state === "empty"
@@ -486,8 +486,7 @@ export function FirstUseGuide({
       selector = '[data-first-practice="prepare-retry"]';
     } else if (materialRead?.state === "unavailable") {
       heading = "这份资料当前不可用于练习";
-      detail =
-        "本次已核对资料状态。请到课程资料中查看是否已移入回收站，再决定下一步。";
+      detail = "资料暂不可用，请从课程资料选择其他课件。";
       selector = ".first-practice-no-target";
       action = "查看课程资料";
       destination = () => onCourses(courseId);

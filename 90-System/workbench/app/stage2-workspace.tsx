@@ -1048,7 +1048,7 @@ function WorkspaceSession({
         !library.some(
           (item) => item.materialVersionId === practiceMaterialVersionId,
         ) && (
-          <div className="stage2-empty-action">
+          <div className="stage2-empty-action" data-material-unavailable>
             <p role="alert">这份资料暂不可用或已移入回收站。</p>
             {onCourseMaterials && (
               <Button
@@ -1909,7 +1909,11 @@ function WorkspaceSession({
                 onFollowup={onFollowup}
                 onSessionClose={onPracticeSessionClose}
                 onViewReport={onViewReport}
-                suspended={reportOpen}
+                suspended={
+                  reportOpen ||
+                  learningPurpose !== "practice" ||
+                  (presentation === "practice" && practiceMode !== "recall")
+                }
                 initialRevision={questionRevision}
                 initialQuestionReader={initialQuestionReader}
                 withdrawnMaterialVersionId={unavailablePreview ?? undefined}

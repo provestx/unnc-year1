@@ -208,7 +208,7 @@ test(
     assert.equal(saved.intakeId, undefined);
     assert.equal(saved.sessionId, undefined);
     await page.getByRole("link", { name: "今天", exact: true }).click();
-    assert.equal(new URL(page.url()).pathname, "/today");
+    assert.equal(new URL(page.url()).pathname, "/");
     await guide
       .getByRole("heading", { name: "正在上传这份资料", exact: true })
       .waitFor();
@@ -217,7 +217,7 @@ test(
     await guide.getByText(/上传已接收/).waitFor({ timeout: 30000 });
     assert.equal(
       new URL(page.url()).pathname,
-      "/today",
+      "/",
       "server acceptance does not navigate",
     );
     const received = await page.evaluate(
