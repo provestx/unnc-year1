@@ -38,6 +38,7 @@
 }
 .intake-panel button,
 .intake-actions button {
+  min-height: 44px;
   border: 1px solid var(--border, #cad2dc);
   border-radius: 8px;
   background: var(--background, #f8fafc);
@@ -266,6 +267,23 @@
 .intake-panel textarea:focus-visible {
   outline: 2px solid #27776c;
   outline-offset: 3px;
+}
+.intake-panel summary:focus-visible {
+  outline: 2px solid #27776c;
+  outline-offset: 3px;
+}
+@media (max-width: 600px) {
+  .intake-panel input:not([type="checkbox"]),
+  .intake-panel select,
+  .intake-panel textarea {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .intake-panel summary {
+    min-height: 44px;
+    display: list-item;
+    align-content: center;
+  }
 }
 .intake-error-request {
   display: block;

@@ -60,6 +60,7 @@ export function MaterialSelectionBar({
     if (checkbox.current)
       checkbox.current.indeterminate = selected > 0 && selected < total;
   }, [selected, total]);
+  if (total === 0) return null;
   return (
     <div className="material-selection-bar" aria-label="当前页批量操作">
       <label className="material-selection-check">
