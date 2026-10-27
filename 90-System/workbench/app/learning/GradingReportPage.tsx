@@ -452,26 +452,40 @@ export function GradingReportPage({
             )}
             {report &&
               ["uncertain", "failed", "cancelled"].includes(progress.phase) && (
-                <div className="report-summary-actions">
-                  <p>
+                <div>
+                  <p className="report-session-reference">
                     练习编号：<code>{sessionId}</code>
                   </p>
-                  {onResume &&
-                    report.mode === "recall" &&
-                    report.state === "active" &&
-                    !report.readOnly && (
-                      <button type="button" onClick={onResume}>
-                        返回本轮作答
+                  <div className="report-summary-actions">
+                    {onResume &&
+                      report.mode === "recall" &&
+                      report.state === "active" &&
+                      !report.readOnly && (
+                        <button
+                          type="button"
+                          className="report-action-primary"
+                          onClick={onResume}
+                        >
+                          返回本轮作答
+                        </button>
+                      )}
+                    {report.materialVersionId && onMaterial && (
+                      <button
+                        type="button"
+                        className={
+                          !onResume ||
+                          report.mode !== "recall" ||
+                          report.state !== "active" ||
+                          report.readOnly
+                            ? "report-action-primary"
+                            : undefined
+                        }
+                        onClick={() => onMaterial(report.materialVersionId!)}
+                      >
+                        返回原资料
                       </button>
                     )}
-                  {report.materialVersionId && onMaterial && (
-                    <button
-                      type="button"
-                      onClick={() => onMaterial(report.materialVersionId!)}
-                    >
-                      返回原资料
-                    </button>
-                  )}
+                  </div>
                 </div>
               )}
             {state === "ready" &&

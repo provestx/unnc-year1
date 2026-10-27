@@ -105,6 +105,7 @@ fs.writeFileSync(
   path.join(temp, "harness.tsx"),
   `
 import {createRoot} from 'react-dom/client';
+import {useState} from 'react';
 import {GradingReportPage} from ${JSON.stringify(path.join(app, "app/learning/GradingReportPage.tsx"))};
 import {RecallAnswerPage} from ${JSON.stringify(path.join(app, "app/learning/RecallAnswerPage.tsx"))};
 import {PrivateLearningPanel} from ${JSON.stringify(path.join(app, "app/learning/PrivateLearningPanel.tsx"))};
@@ -112,11 +113,11 @@ import {ViewReadCacheProvider} from ${JSON.stringify(path.join(app, "hooks/use-r
 import {useWorkbenchLocation} from ${JSON.stringify(path.join(app, "hooks/use-workbench-location.ts"))};
 const principal=${JSON.stringify(principal)}, session=${JSON.stringify(session)};
 if(new URLSearchParams(location.search).has('pending')){session.answers.forEach(answer=>{answer.grade=null});session.job={operationId:crypto.randomUUID(),attemptId:crypto.randomUUID(),requestHash:'c'.repeat(64),state:'unknown',delivery:'possibly_sent',failureCode:'UNAVAILABLE',answerIds:session.answers.map(answer=>answer.answerId)}};
-function App(){const {location:route,navigate,backFromReport}=useWorkbenchLocation(()=>false);const open=id=>navigate({view:'report',rroute:id});return <ViewReadCacheProvider scope='synthetic'>
+function App(){const [resumeEnabled,setResumeEnabled]=useState(false);window.enableReportResume=()=>setResumeEnabled(true);const {location:route,navigate,backFromReport}=useWorkbenchLocation(()=>false);const open=id=>navigate({view:'report',rroute:id});return <ViewReadCacheProvider scope='synthetic'>
 <div hidden={route.view==='report'}><button onClick={()=>navigate({view:'history'})}>显示历史</button><RecallAnswerPage session={session} locked={false} pending={false} conflict={false} grading={false} gradeable={false} aiEnabled={false} messages={null} onSave={async()=>undefined} onGrade={()=>{}} onRefresh={()=>{}} onBack={()=>{}} onDraftChange={()=>{}} onViewReport={()=>open(session.sessionId)}/></div>
 {route.view==='history'&&<PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='disabled' presentation='history' onViewReport={open}/>}
 {route.view==='report'&&<div hidden><PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='disabled' presentation='practice' practiceSessionId={session.sessionId} suspended/></div>}
-{route.view==='report'&&<GradingReportPage key={route.rroute} principal={principal} csrfToken='synthetic' sessionId={route.rroute} onBack={backFromReport} onFollowup={basis=>window.selectedFollowup=basis} onMaterial={id=>window.selectedMaterial=id}/>}</ViewReadCacheProvider>}
+{route.view==='report'&&<GradingReportPage key={route.rroute} principal={principal} csrfToken='synthetic' sessionId={route.rroute} onBack={backFromReport} onResume={resumeEnabled?()=>window.resumedSession=route.rroute:undefined} onFollowup={basis=>window.selectedFollowup=basis} onMaterial={id=>window.selectedMaterial=id}/>}</ViewReadCacheProvider>}
 createRoot(document.getElementById('root')).render(<App/>);
 `,
 );
@@ -597,6 +598,57 @@ try {
     await page.locator(".report-status").innerText(),
     new RegExp(sessionId),
   );
+  for (const width of [375, 390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    assert.equal(
+      await page
+        .locator(".report-summary-actions .report-action-primary")
+        .count(),
+      1,
+    );
+    assert.equal(
+      (
+        await page
+          .locator(".report-summary-actions .report-action-primary")
+          .innerText()
+      ).trim(),
+      "返回原资料",
+    );
+    assert.equal(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth > innerWidth,
+      ),
+      false,
+    );
+    await page.screenshot({
+      path: path.join(temp, `report-failed-source-${width}.png`),
+      fullPage: true,
+    });
+  }
+  await page.evaluate(() => window.enableReportResume());
+  for (const width of [375, 390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    assert.equal(
+      await page
+        .locator(".report-summary-actions .report-action-primary")
+        .count(),
+      1,
+    );
+    assert.equal(
+      (
+        await page
+          .locator(".report-summary-actions .report-action-primary")
+          .innerText()
+      ).trim(),
+      "返回本轮作答",
+    );
+    await page.screenshot({
+      path: path.join(temp, `report-failed-resume-${width}.png`),
+      fullPage: true,
+    });
+  }
+  await page.getByRole("button", { name: "返回本轮作答", exact: true }).click();
+  assert.equal(await page.evaluate(() => window.resumedSession), sessionId);
   await page.getByRole("button", { name: "返回原资料", exact: true }).click();
   assert.equal(await page.evaluate(() => window.selectedMaterial), material);
   await page.reload();
@@ -634,7 +686,7 @@ try {
   console.log(
     JSON.stringify({
       status: "PASS",
-      widths: [320, 390, 1280],
+      widths: [320, 375, 390, 1280],
       reportReads: reads(),
       mutations: 0,
       screenshots: temp,

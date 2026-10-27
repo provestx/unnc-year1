@@ -364,3 +364,10 @@
     width: 100%;
   }
 }
+
+.grading-report-page .report-session-reference {
+  margin: 12px 0;
+  font-size: 13px;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
