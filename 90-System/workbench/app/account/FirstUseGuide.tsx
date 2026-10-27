@@ -537,7 +537,7 @@ export function FirstUseGuide({
       destination = () => onReport(sessionId);
       action = "打开本轮报告";
       if (report) {
-        selector = ".grading-report-page";
+        selector = ".grading-report-page .report-header h2";
         heading =
           report.ready && report.phase === "complete" && report.latestGraded
             ? "本轮报告已显示"
@@ -546,6 +546,10 @@ export function FirstUseGuide({
           report.ready && report.phase === "complete" && report.latestGraded
             ? "本轮已完成，可逐题对照原答与反馈。"
             : "本轮报告尚未完成，请核对状态或重新读取。";
+        if (!report.ready && report.phase === "complete") {
+          heading = "正在更新本轮报告";
+          detail = "已保存的报告可查看，正在读取最新状态。";
+        }
         if (
           report.ready &&
           report.phase === "complete" &&
