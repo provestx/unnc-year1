@@ -644,7 +644,11 @@ export function HistoryView({
           >
             已归档记录
           </Button>
-          <span>这里只读查看已归档的历史；原答、反馈与学习证据保留。</span>
+          <span>
+            {trash
+              ? "这里只读查看已归档记录；原答、反馈与学习证据保留。"
+              : "这里只读查看较早保存的作答；归档状态与原答、反馈均按原记录保留。"}
+          </span>
         </div>
       )}
       {data.storageMode === "cloud" && (
