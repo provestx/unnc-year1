@@ -14,6 +14,21 @@ import {
   convergeSessionReview,
 } from "../lib/workbench-state.mjs";
 
+test("pending upload links retain local ids only as queue display context", () => {
+  const id = "local:44444444-4444-4444-8444-444444444444";
+  const state = readLocation(
+    `?intake=${encodeURIComponent(id)}`,
+    "/processing",
+  );
+  assert.equal(state.intake, id);
+  assert.equal(readLocation(locationSearch(state), "/processing").intake, id);
+  assert.equal(
+    readLocation(`?mid=${encodeURIComponent(id)}`, "/courses").mid,
+    "",
+  );
+  assert.equal(readLocation("?intake=local:invalid", "/processing").intake, "");
+});
+
 test("mastery resume links retain only a valid session ID, never answer text", () => {
   const id = "44444444-4444-4444-8444-444444444444";
   const state = readLocation(`?psid=${id}&answer=private`, "/practice/recall");

@@ -564,9 +564,17 @@ export function TasksView({
   return (
     <section className="tasks-view">
       <div className="section-heading">
-        <h2>{compact ? "课程任务" : "任务中心"}</h2>
+        <h2>
+          {compact
+            ? "课程任务"
+            : location.tshow === "done"
+              ? "已完成任务"
+              : location.tshow === "all"
+                ? "全部任务"
+                : "未完成任务"}
+        </h2>
         <div className="task-card-actions">
-          <Button variant="outline" disabled={busy} onClick={onChanged}>
+          <Button variant="ghost" disabled={busy} onClick={onChanged}>
             刷新任务
           </Button>
           <Button disabled={!canWrite || busy} onClick={() => open(null)}>
@@ -574,9 +582,6 @@ export function TasksView({
           </Button>
         </div>
       </div>
-      {!compact && !accountPreview && (
-        <p>新增、编辑、完成和重新打开均保存在网站；保存成功后才确认。</p>
-      )}
       {!preview && !ready && (
         <p className="sync-warning">
           网站任务存储暂不可用，当前只读展示已有任务。请稍后刷新重试。
@@ -592,16 +597,6 @@ export function TasksView({
       {data.taskSync?.authority === "website" && data.taskSync.lastError && (
         <p className="sync-warning" role="status">
           网站任务读取失败：{data.taskSync.lastError}
-        </p>
-      )}
-      {!preview && data.taskSync && (
-        <p className="muted" role="status">
-          {data.taskSync.readAt
-            ? "任务已读取：" +
-              new Date(data.taskSync.readAt).toLocaleString("zh-CN", {
-                timeZone: "Asia/Shanghai",
-              })
-            : "当前显示已有任务"}
         </p>
       )}
       {error && (
@@ -650,11 +645,17 @@ export function TasksView({
             maxLength={100}
           />
         </label>
-        <div className="task-card-actions">
+        <div
+          className="task-view-switch"
+          role="group"
+          aria-label="任务显示方式"
+        >
           {(["list", "board", "calendar"] as const).map((m) => (
             <Button
               key={m}
-              variant={mode === m ? "default" : "outline"}
+              variant="ghost"
+              aria-pressed={mode === m}
+              data-active={mode === m}
               onClick={() => change({ tview: m })}
             >
               {m === "list" ? "列表" : m === "board" ? "看板" : "日历"}
@@ -777,6 +778,24 @@ export function TasksView({
               ? "此账号还没有任务。任务新增与修改暂未开放。"
               : "没有匹配任务。可调整课程、完成状态或搜索条件。"}
         </p>
+      )}
+      {!compact && (
+        <details className="task-view-details">
+          <summary>保存与读取状态</summary>
+          {!accountPreview && (
+            <p>任务修改保存成功后才会确认；未确认的编辑会保留。</p>
+          )}
+          {!preview && data.taskSync && (
+            <p className="muted" role="status">
+              {data.taskSync.readAt
+                ? "任务已读取：" +
+                  new Date(data.taskSync.readAt).toLocaleString("zh-CN", {
+                    timeZone: "Asia/Shanghai",
+                  })
+                : "当前显示已有任务"}
+            </p>
+          )}
+        </details>
       )}
       {location.tdetail && (
         <p role="status">

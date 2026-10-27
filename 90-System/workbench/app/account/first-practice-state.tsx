@@ -4,6 +4,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
   type ReactNode,
@@ -15,6 +16,17 @@ import type {
 import type { OwnedMaterial } from "../../lib/materials/display";
 
 export type FirstPracticeEvidence = {
+  materialRead: {
+    materialId: string | null;
+    state: "loading" | "ready" | "failed" | "unavailable";
+  };
+  uploadTransfer: {
+    localId: string;
+    courseId: string;
+    state: "uploading" | "failed" | "accepted";
+    intakeId?: string;
+  };
+  upload: { intakeId: string; courseId: string };
   library: {
     ready: boolean;
     error: boolean;
@@ -23,6 +35,10 @@ export type FirstPracticeEvidence = {
   };
   queue: { ready: boolean; error: boolean; items: UploadQueueItem[] };
   preparation: { materialId: string | null; state: string; ready: boolean };
+  generation: {
+    materialId: string;
+    state: "loading" | "failed" | "empty" | "generating" | "pending" | "ready";
+  };
   answer: {
     sessionId: string;
     materialId: string;
@@ -82,10 +98,18 @@ export function useFirstPracticeEvidence<K extends keyof FirstPracticeEvidence>(
 ) {
   const { publish } = useContext(GuideContext);
   const encoded = JSON.stringify(value);
+  useLayoutEffect(() => {
+    if (kind === "materialRead") publish(account, kind, JSON.parse(encoded));
+  }, [account, kind, encoded, publish]);
   useEffect(() => {
-    publish(account, kind, JSON.parse(encoded));
+    if (kind !== "materialRead") publish(account, kind, JSON.parse(encoded));
   }, [account, kind, encoded, publish]);
 }
 export function useFirstPracticeState(account: string) {
   return useContext(GuideContext).store[account] ?? {};
+}
+
+// Called only after a validated upload response; receiving is not archiving.
+export function useFirstPracticePublisher() {
+  return useContext(GuideContext).publish;
 }

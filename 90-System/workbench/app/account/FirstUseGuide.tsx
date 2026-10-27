@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
+import { useGuideAttention } from "../../hooks/use-guide-attention";
+import "./guide-attention.css";
 import type { WorkbenchLocation } from "../../hooks/use-workbench-location";
 import { createLearningClient } from "../../lib/learning/client";
 import { uuid } from "../../lib/stage2-contracts";
@@ -12,7 +14,15 @@ type Choice = {
   materialId?: string;
   sessionId?: string;
   intakeId?: string;
+  uploadLocalId?: string;
+  handledUploadLocalId?: string;
+  uploadOriginMaterialId?: string;
+  uploadOriginSessionId?: string;
 };
+const isLocalUploadId = (value: unknown): value is string =>
+  typeof value === "string" &&
+  value.startsWith("local:") &&
+  uuid.safeParse(value.slice(6)).success;
 function load(key: string): Choice | null {
   try {
     const value = JSON.parse(localStorage.getItem(key) ?? "null");
@@ -21,8 +31,20 @@ function load(key: string): Choice | null {
     return {
       status: value.status,
       ...Object.fromEntries(
-        ["courseId", "materialId", "sessionId", "intakeId"]
+        [
+          "courseId",
+          "materialId",
+          "sessionId",
+          "intakeId",
+          "uploadOriginMaterialId",
+          "uploadOriginSessionId",
+        ]
           .filter((k) => uuid.safeParse(value[k]).success)
+          .map((k) => [k, value[k]]),
+      ),
+      ...Object.fromEntries(
+        ["uploadLocalId", "handledUploadLocalId"]
+          .filter((k) => isLocalUploadId(value[k]))
           .map((k) => [k, value[k]]),
       ),
     };
@@ -81,13 +103,15 @@ export function FirstUseGuide({
   useEffect(() => {
     if (active && beginFocus.current) {
       beginFocus.current = false;
-      currentAction.current?.focus({ preventScroll: true });
+      if (currentAction.current && !currentAction.current.disabled)
+        currentAction.current.focus({ preventScroll: true });
+      else document.getElementById(title)?.focus({ preventScroll: true });
     }
     if (!active && restoreFocus.current) {
       restoreFocus.current = false;
       resumeButton.current?.focus({ preventScroll: true });
     }
-  }, [active]);
+  }, [active, title]);
   useEffect(() => {
     const controller = new AbortController();
     const timeout = setTimeout(() => {
@@ -126,10 +150,54 @@ export function FirstUseGuide({
     }
   }, [choice, key]);
 
+  useEffect(() => {
+    const removed = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{ accountId?: string; localId?: string }>
+      ).detail;
+      if (detail?.accountId !== accountId || !isLocalUploadId(detail.localId))
+        return;
+      setChoice((previous) => {
+        if (!previous || previous.uploadLocalId !== detail.localId)
+          return previous;
+        const next = { ...previous };
+        delete next.uploadLocalId;
+        delete next.intakeId;
+        delete next.uploadOriginMaterialId;
+        delete next.uploadOriginSessionId;
+        return next;
+      });
+    };
+    window.addEventListener("workbench-background-upload-removed", removed);
+    return () =>
+      window.removeEventListener(
+        "workbench-background-upload-removed",
+        removed,
+      );
+  }, [accountId]);
+  const transfer = evidence.uploadTransfer;
+  const newTransfer = Boolean(
+    transfer && choice && transfer.localId !== choice.handledUploadLocalId,
+  );
+  const followedLocalId = newTransfer
+    ? transfer?.localId
+    : choice?.uploadLocalId;
+  const followedTransfer =
+    transfer?.localId === followedLocalId ? transfer : undefined;
+  const followedReference = followedLocalId
+    ? followedTransfer?.intakeId ||
+      (choice?.uploadLocalId === followedLocalId
+        ? choice.intakeId
+        : undefined) ||
+      followedLocalId
+    : undefined;
+  const uploadReference =
+    followedReference ||
+    (location.view === "processing" ? location.intake : choice?.intakeId);
+  const acceptedUpload =
+    evidence.upload?.intakeId === uploadReference ? evidence.upload : null;
   const routeQueue = evidence.queue?.items.find(
-    (item) =>
-      item.intakeId ===
-      (location.view === "processing" ? location.intake : choice?.intakeId),
+    (item) => item.intakeId === uploadReference,
   );
   const routeAnswer =
     location.view === "practice" && location.psid === evidence.answer?.sessionId
@@ -143,32 +211,109 @@ export function FirstUseGuide({
     routeAnswer?.materialId ||
     routeReport?.materialId ||
     (location.view === "practice" ? location.mid : "");
+  const followedMaterial =
+    (routeQueue?.state === "archived" && routeQueue.materialVersionId) ||
+    (choice?.uploadLocalId === followedLocalId
+      ? choice?.materialId
+      : undefined);
+  const originMaterial = newTransfer
+    ? location.view === "practice"
+      ? routeMaterial
+      : undefined
+    : choice?.uploadOriginMaterialId;
+  const originSession = newTransfer
+    ? location.view === "practice"
+      ? location.psid
+      : undefined
+    : choice?.uploadOriginSessionId;
+  const sameOriginPractice = Boolean(
+    location.psid
+      ? location.psid === originSession
+      : !originSession && routeMaterial && routeMaterial === originMaterial,
+  );
+  const explicitOtherPractice = Boolean(
+    location.view === "practice" && routeMaterial && !sameOriginPractice,
+  );
+  const consumeTransfer = Boolean(
+    followedLocalId &&
+    (explicitOtherPractice ||
+      (followedMaterial &&
+        followedMaterial === routeMaterial &&
+        ["practice", "report"].includes(location.view))),
+  );
+  const followingTransfer = Boolean(followedLocalId && !consumeTransfer);
   const routeCourse =
+    (followingTransfer &&
+      (followedTransfer?.courseId ||
+        routeQueue?.courseId ||
+        choice?.courseId)) ||
     (location.view === "courses" &&
       library?.courses.find((c) => c.courseId === location.course)?.courseId) ||
-    (location.view === "processing" && routeQueue?.courseId) ||
+    (location.view === "processing" &&
+      (routeQueue?.courseId || acceptedUpload?.courseId)) ||
     library?.materials.find((m) => m.materialVersionId === routeMaterial)
       ?.courseId;
-  // Remember references only. An explicit new practice clears the old session;
-  // a course switch clears all references before deriving this course's step.
-  if (active && choice) {
-    const next: Choice =
-      routeCourse && routeCourse !== choice.courseId
-        ? { status: "active", courseId: routeCourse }
-        : { ...choice };
-    if (location.view === "processing" && location.intake)
-      next.intakeId = location.intake;
-    if (location.view === "practice") {
-      if (routeMaterial) {
-        next.materialId = routeMaterial;
-        delete next.intakeId;
-      }
-      if (location.psid) next.sessionId = location.psid;
-      else delete next.sessionId;
+  // A local transfer is a display reference, not a receipt. It follows the
+  // latest explicit upload across browsing without navigating or creating work.
+  if (choice) {
+    let next: Choice = { ...choice };
+    if (newTransfer && transfer) {
+      next = {
+        status: choice.status,
+        courseId: transfer.courseId,
+        uploadLocalId: transfer.localId,
+        handledUploadLocalId: transfer.localId,
+        ...(originMaterial ? { uploadOriginMaterialId: originMaterial } : {}),
+        ...(originSession ? { uploadOriginSessionId: originSession } : {}),
+      };
     }
-    if (location.view === "report" && location.rroute) {
-      next.sessionId = location.rroute;
-      if (routeReport?.materialId) next.materialId = routeReport.materialId;
+    if (
+      followingTransfer &&
+      followedTransfer?.state === "accepted" &&
+      followedTransfer.intakeId
+    )
+      next.intakeId = followedTransfer.intakeId;
+    if (
+      followingTransfer &&
+      routeQueue?.state === "archived" &&
+      routeQueue.materialVersionId
+    )
+      next.materialId = routeQueue.materialVersionId;
+    if (consumeTransfer) {
+      delete next.uploadOriginMaterialId;
+      delete next.uploadOriginSessionId;
+      delete next.uploadLocalId;
+      delete next.intakeId;
+    }
+    if (active && !followingTransfer) {
+      if (routeCourse && routeCourse !== next.courseId)
+        next = {
+          status: "active",
+          courseId: routeCourse,
+          handledUploadLocalId: next.handledUploadLocalId,
+        };
+      if (
+        location.view === "processing" &&
+        location.intake &&
+        !isLocalUploadId(location.intake)
+      ) {
+        next.intakeId = location.intake;
+        delete next.sessionId;
+        delete next.materialId;
+      }
+      if (location.view === "practice") {
+        if (routeMaterial) {
+          next.materialId = routeMaterial;
+          delete next.intakeId;
+          delete next.uploadLocalId;
+        }
+        if (location.psid) next.sessionId = location.psid;
+        else delete next.sessionId;
+      }
+      if (location.view === "report" && location.rroute) {
+        next.sessionId = location.rroute;
+        if (routeReport?.materialId) next.materialId = routeReport.materialId;
+      }
     }
     if (JSON.stringify(choice) !== JSON.stringify(next)) setChoice(next);
   }
@@ -177,30 +322,40 @@ export function FirstUseGuide({
   const scopeChanged = Boolean(
     choice?.courseId && courseId !== choice.courseId,
   );
-  const queueItem = routeQueue?.courseId === courseId ? routeQueue : undefined;
+  const queueItem = routeQueue;
   const wantedMaterial = routeMaterial || (!scopeChanged && choice?.materialId);
-  const materialId =
-    routeMaterial ||
-    (queueItem?.state === "archived" && queueItem.materialVersionId) ||
-    library?.materials.find(
-      (m) => m.materialVersionId === wantedMaterial && m.courseId === courseId,
-    )?.materialVersionId ||
-    library?.materials.find((m) => m.courseId === courseId)?.materialVersionId;
-  const sessionId =
-    location.view === "practice"
+  const materialId = followingTransfer
+    ? followedMaterial || undefined
+    : routeMaterial ||
+      (queueItem?.state === "archived" && queueItem.materialVersionId) ||
+      library?.materials.find(
+        (m) =>
+          m.materialVersionId === wantedMaterial && m.courseId === courseId,
+      )?.materialVersionId ||
+      library?.materials.find((m) => m.courseId === courseId)
+        ?.materialVersionId;
+  const sessionId = followingTransfer
+    ? ""
+    : location.view === "practice"
       ? location.psid
       : location.view === "report"
         ? location.rroute
-        : !scopeChanged && choice?.sessionId;
+        : location.view !== "processing" && !scopeChanged && choice?.sessionId;
   const answer =
     evidence.answer?.sessionId === sessionId &&
     evidence.answer?.materialId === materialId
       ? evidence.answer
       : null;
-  const report = routeReport;
+  const report = followingTransfer ? null : routeReport;
   const preparation =
     evidence.preparation?.materialId === materialId
       ? evidence.preparation
+      : null;
+  const generation =
+    evidence.generation?.materialId === materialId ? evidence.generation : null;
+  const materialRead =
+    evidence.materialRead?.materialId === routeMaterial
+      ? evidence.materialRead
       : null;
   const selectorId = (value: string | undefined) => CSS.escape(value ?? "");
   let step = 1,
@@ -210,7 +365,30 @@ export function FirstUseGuide({
       '[data-first-practice="create-course"] input, [data-first-practice="open-course"]',
     destination = () => onCourses();
   let action = "前往课程";
-  if ((!library?.ready || library.error) && !queueItem) {
+  let waitingForCurrentPage = false;
+  if (followingTransfer && isLocalUploadId(uploadReference) && !queueItem) {
+    step = 2;
+    heading =
+      followedTransfer?.state === "uploading"
+        ? "正在上传这份资料"
+        : "本次上传尚未确认接收";
+    detail =
+      followedTransfer?.state === "uploading"
+        ? "文件正在准备或传送中，服务器尚未确认接收。可继续浏览，进度会保留在本次上传中，请勿重复选择上传。"
+        : "本次上传没有确认的服务器回执。请查看这次上传的错误或中断状态，再决定是否重试原操作。";
+    selector = `[data-guide-local-upload="${selectorId(followedLocalId)}"]`;
+    destination = () => onProcessing(followedLocalId);
+    action = "查看本次上传";
+  } else if (uploadReference && !queueItem) {
+    step = 3;
+    heading = evidence.queue?.error ? "处理状态暂未确认" : "正在核对本次上传";
+    detail = acceptedUpload
+      ? "上传已接收，归档结果仍待确认。请查看本次处理状态，无需重复上传。"
+      : "正在核对这次上传的实际状态，尚不能确认已归档。可重新读取或暂停引导。";
+    selector = ".processing-queue .processing-help button, .processing-queue";
+    destination = () => onProcessing(uploadReference);
+    action = "查看本次处理状态";
+  } else if ((!library?.ready || library.error) && !queueItem) {
     heading = library?.error ? "课程资料暂未读到" : "正在核对课程与资料";
     detail = library?.error
       ? "尚未确认进度，请重新读取课程资料。"
@@ -225,13 +403,23 @@ export function FirstUseGuide({
     action = "打开这门课程";
     if (queueItem && queueItem.state !== "archived") {
       step = 3;
-      heading = ["queued", "processing"].includes(queueItem.state)
-        ? "等待资料处理与归档"
-        : "这份资料还需要处理";
-      detail = ["queued", "processing"].includes(queueItem.state)
-        ? "处理中，尚未归档。稍后可恢复引导。"
-        : "尚未归档，请核对本次处理状态。";
-      selector = `[data-guide-intake="${selectorId(queueItem.intakeId)}"]`;
+      heading = evidence.queue?.error
+        ? "处理状态暂未确认"
+        : queueItem.state === "needs_review"
+          ? "核对这次上传，再确认归档"
+          : ["queued", "processing"].includes(queueItem.state)
+            ? "等待资料处理与归档"
+            : "这份资料还需要处理";
+      detail = evidence.queue?.error
+        ? "暂时无法更新状态，以下是上次读取的结果。请重新核对，无需再次上传。"
+        : queueItem.state === "needs_review"
+          ? "资料已接收，还没有归档。打开本次核对，检查课程与资料，再由你确认归档。"
+          : ["queued", "processing"].includes(queueItem.state)
+            ? "处理中，尚未归档。稍后可恢复引导，无需重复上传。"
+            : "尚未归档，请核对本次处理状态。";
+      const reviewScope = `dialog[open][data-guide-review-intake="${selectorId(queueItem.intakeId)}"]`;
+      selector = `${reviewScope} [data-first-practice="intake-review-action"]:not(:disabled), ${reviewScope} select:enabled, ${reviewScope} .processing-review-body, [data-guide-review-open="${selectorId(queueItem.intakeId)}"], [data-guide-intake="${selectorId(queueItem.intakeId)}"]`;
+
       destination = () => onProcessing(queueItem.intakeId);
       action = "查看这份处理状态";
     } else if (materialId) {
@@ -243,23 +431,69 @@ export function FirstUseGuide({
         selector = `[data-guide-intake="${selectorId(queueItem?.intakeId)}"] .processing-item-actions button`;
       destination = () => onCourses(courseId);
       action = "返回这份课程资料";
-      if (location.view === "practice") {
-        heading = preparation?.ready
-          ? "开始本轮练习"
-          : preparation?.state === "failed"
-            ? "题目读取未完成"
-            : "准备本轮题目";
-        detail = preparation?.ready
-          ? "选好本轮题目，再开始个人练习。"
-          : "先核对题目；没有回忆题时，由你选择是否生成。";
-        selector = preparation?.ready
-          ? '[data-first-practice="start-practice"]'
-          : '[data-first-practice="generate-questions"]';
-        destination = () => onPractice(materialId);
-        action = "返回本轮练习";
-      }
     }
   }
+  if (
+    location.view === "practice" &&
+    routeMaterial &&
+    materialId === routeMaterial &&
+    !sessionId &&
+    !followingTransfer
+  ) {
+    step = 4;
+    const questionsReady = Boolean(
+      preparation?.ready && (!generation || generation.state === "ready"),
+    );
+    const metadataBlocked =
+      materialRead?.state === "failed" || materialRead?.state === "unavailable";
+    const loading =
+      materialRead?.state === "loading" ||
+      (!metadataBlocked &&
+        ((!preparation && !generation) ||
+          preparation?.state === "loading" ||
+          generation?.state === "loading"));
+    heading = loading
+      ? "正在准备这份资料的练习"
+      : questionsReady
+        ? "开始本轮练习"
+        : generation?.state === "empty"
+          ? "生成这份资料的练习题"
+          : generation?.state === "generating" ||
+              generation?.state === "pending"
+            ? "核对这次题目生成"
+            : "题目状态需要重新核对";
+    detail = loading
+      ? "正在读取这份资料和题目状态，请稍候。读取完成前无需返回或重新进入。"
+      : questionsReady
+        ? "题目已确认可用。选好本轮题目，再开始个人练习。"
+        : generation?.state === "empty"
+          ? "资料已归档，但还没有练习题。由你按“生成练习题”，无需重新上传；也可以暂停，资料仍保留。"
+          : generation?.state === "generating" ||
+              generation?.state === "pending"
+            ? "本次生成还没有确认可用题目。只核对原操作，不会自动重新生成；未完成前不能作答。"
+            : "请使用当前页面的重新读取或核对操作。已有资料保留，不需要重复返回本页。";
+    selector = loading
+      ? ".first-practice-no-target"
+      : questionsReady
+        ? '[data-first-practice="start-practice"]'
+        : `[data-question-preparation="${selectorId(materialId)}"] [data-first-practice="generate-questions"], [data-question-preparation="${selectorId(materialId)}"] button, [data-first-practice="prepare-retry"]`;
+    waitingForCurrentPage = loading;
+    action = loading ? "正在准备…" : "定位当前操作";
+    destination = () => {};
+    if (materialRead?.state === "failed") {
+      heading = "这份资料读取未完成";
+      detail = "暂时没有确认当前资料状态。请用本页重新读取核对，已有内容保留。";
+      selector = '[data-first-practice="prepare-retry"]';
+    } else if (materialRead?.state === "unavailable") {
+      heading = "这份资料当前不可用于练习";
+      detail =
+        "本次已核对资料状态。请到课程资料中查看是否已移入回收站，再决定下一步。";
+      selector = ".first-practice-no-target";
+      action = "查看课程资料";
+      destination = () => onCourses(courseId);
+    }
+  }
+
   if (sessionId) {
     step = 5;
     heading = "完成作答并确认保存";
@@ -329,6 +563,129 @@ export function FirstUseGuide({
   const complete = Boolean(
     report?.ready && report.phase === "complete" && report.latestGraded,
   );
+  // Keep one presentation scope while prerequisites first become known. A
+  // deliberate change of an established source starts a separate journey.
+  const attentionMaterial =
+    (!followingTransfer && routeMaterial) ||
+    (queueItem?.state === "archived"
+      ? queueItem.materialVersionId
+      : undefined) ||
+    (!uploadReference ? choice?.materialId : undefined);
+  const attentionIntake = followedLocalId || uploadReference;
+  const [attentionScope, setAttentionScope] = useState({
+    accountId,
+    courseId,
+    materialId: attentionMaterial,
+    intakeId: attentionIntake,
+    sessionId,
+    epoch: 0,
+  });
+  const previousScope = attentionScope;
+  const changedScope =
+    previousScope.accountId !== accountId ||
+    Boolean(
+      newTransfer &&
+      (previousScope.materialId ||
+        previousScope.sessionId ||
+        previousScope.intakeId),
+    ) ||
+    Boolean(
+      previousScope.courseId && courseId && previousScope.courseId !== courseId,
+    ) ||
+    Boolean(
+      previousScope.materialId &&
+      attentionMaterial &&
+      previousScope.materialId !== attentionMaterial,
+    ) ||
+    Boolean(
+      previousScope.intakeId &&
+      attentionIntake &&
+      previousScope.intakeId !== attentionIntake,
+    ) ||
+    Boolean(
+      previousScope.sessionId &&
+      sessionId &&
+      previousScope.sessionId !== sessionId,
+    ) ||
+    Boolean(
+      previousScope.sessionId &&
+      !sessionId &&
+      ["processing", "practice"].includes(location.view),
+    );
+  const nextAttentionScope = {
+    accountId,
+    courseId,
+    materialId: attentionMaterial,
+    intakeId: attentionIntake,
+    sessionId,
+    epoch: previousScope.epoch + (changedScope ? 1 : 0),
+  };
+  if (JSON.stringify(previousScope) !== JSON.stringify(nextAttentionScope))
+    setAttentionScope(nextAttentionScope);
+  const questionReady = Boolean(
+    (!materialRead || materialRead.state === "ready") &&
+    preparation?.ready &&
+    (!generation || generation.state === "ready"),
+  );
+  const attentionKey = complete
+    ? "report-complete"
+    : step === 4 && location.view === "practice"
+      ? questionReady
+        ? "practice-ready"
+        : generation?.state === "empty"
+          ? "generate-empty"
+          : "questions-unconfirmed"
+      : step === 3 && queueItem?.state === "needs_review"
+        ? "upload-review"
+        : `step-${step}`;
+  const attentionReady =
+    complete ||
+    (step === 1 || step === 2
+      ? Boolean(library?.ready && !library.error && !followingTransfer)
+      : step === 3
+        ? Boolean(
+            acceptedUpload ||
+            (queueItem &&
+              !evidence.queue?.error &&
+              ["queued", "processing", "needs_review"].includes(
+                queueItem.state,
+              )),
+          )
+        : step === 4
+          ? location.view === "practice"
+            ? Boolean(
+                (!materialRead || materialRead.state === "ready") &&
+                (questionReady || generation?.state === "empty"),
+              )
+            : Boolean(
+                (queueItem?.state === "archived" && !evidence.queue?.error) ||
+                (library?.ready &&
+                  !library.error &&
+                  library.materials.some(
+                    (item) => item.materialVersionId === materialId,
+                  )),
+              )
+          : step === 5 || step === 6
+            ? Boolean(
+                answer &&
+                !answer.failed &&
+                !answer.blocked &&
+                !answer.dirty &&
+                !answer.saving,
+              )
+            : Boolean(
+                (report?.ready &&
+                  ["queued", "running", "saving"].includes(report.phase)) ||
+                (answer?.job &&
+                  ["queued", "running", "validated"].includes(answer.job)),
+              ));
+  const { regionRef, headingRef } = useGuideAttention({
+    scopeKey: `${accountId}:${attentionScope.epoch}`,
+    step: complete ? 8 : step,
+    stepKey: attentionKey,
+    active,
+    ready: attentionReady,
+  });
   const inPlace = targetFound;
   // Outline a real control without a modal, overlay, auto-click or focus theft.
   useEffect(() => {
@@ -350,9 +707,12 @@ export function FirstUseGuide({
     };
     const locate = () => {
       let next =
-        Array.from(document.querySelectorAll<HTMLElement>(selector)).find(
-          visible,
-        ) ?? null;
+        selector
+          .split(",")
+          .flatMap((part) =>
+            Array.from(document.querySelectorAll<HTMLElement>(part.trim())),
+          )
+          .find(visible) ?? null;
       const uploadDialog = selector.includes('first-practice="upload"')
         ? document.querySelector<HTMLDialogElement>("dialog[open]")
         : null;
@@ -369,11 +729,16 @@ export function FirstUseGuide({
           uploadDialog.querySelector<HTMLElement>(
             "[data-guide-upload-submit]",
           ) ?? next;
-      const modalText = uploadFailed
-        ? "上传还未成功：请按页面错误提示核对文件或重试原操作。引导仍停留在上传这一步。"
-        : next?.matches("[data-guide-upload-submit]")
-          ? "文件已选择。核对课程和选项，再由你按上传按钮；等待结果时请勿重复提交。"
-          : "引导当前一步：选择课程资料并核对课程，再由你上传。上传失败会保留在本步。";
+      const reviewDialog = next?.closest<HTMLDialogElement>(
+        "dialog[data-guide-review-intake]",
+      );
+      const modalText = reviewDialog
+        ? "本次上传尚未归档。请核对课程、资料和待办；仅在你确认归档成功后，引导才会进入练习。"
+        : uploadFailed
+          ? "上传还未成功：请按页面错误提示核对文件或重试原操作。引导仍停留在上传这一步。"
+          : next?.matches("[data-guide-upload-submit]")
+            ? "文件已选择。核对课程和选项，再由你按上传按钮；等待结果时请勿重复提交。"
+            : "引导当前一步：选择课程资料并核对课程，再由你上传。上传失败会保留在本步。";
       target.current = next;
       setTargetFound(Boolean(next));
       if (next === marked) {
@@ -415,6 +780,7 @@ export function FirstUseGuide({
     };
   }, [active, selector, hint, locateTick, location.view]);
   const locate = () => {
+    if (waitingForCurrentPage) return;
     const element = target.current;
     if (!element || !visible(element)) {
       destination();
@@ -466,6 +832,7 @@ export function FirstUseGuide({
     );
   return (
     <section
+      ref={regionRef}
       className="first-use-guide first-practice-guide"
       aria-labelledby={title}
       data-guide-step={step}
@@ -476,7 +843,9 @@ export function FirstUseGuide({
           暂停引导
         </button>
       </div>
-      <h2 id={title}>{heading}</h2>
+      <h2 id={title} ref={headingRef} tabIndex={-1}>
+        {heading}
+      </h2>
       <p id={hint} role="status">
         {detail}
       </p>
@@ -486,9 +855,22 @@ export function FirstUseGuide({
             ref={currentAction}
             className="first-practice-primary"
             type="button"
+            disabled={
+              waitingForCurrentPage ||
+              (location.view === "practice" &&
+                !sessionId &&
+                !followingTransfer &&
+                Boolean(routeMaterial) &&
+                materialRead?.state !== "unavailable" &&
+                !targetFound)
+            }
             onClick={locate}
           >
-            {inPlace ? "定位当前操作" : action}
+            {waitingForCurrentPage
+              ? "正在准备…"
+              : inPlace
+                ? "定位当前操作"
+                : action}
           </button>
         )}
         {complete && (

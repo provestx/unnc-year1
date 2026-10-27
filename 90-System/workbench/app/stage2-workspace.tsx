@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { useRetainedState } from "../hooks/use-retained-state";
+import { useMaterialWithdrawals } from "../hooks/use-material-withdrawals";
 import {
   registerResultQuery,
   refreshResultQuery,
@@ -249,6 +250,44 @@ function WorkspaceSession({
     "materials:loaded",
     false,
   );
+  const withdrawalPages = useRef(
+    new Map<
+      string,
+      { scope: string; all: boolean; page: number; afterPage: number }
+    >(),
+  );
+  const withdrawals = useMaterialWithdrawals({
+    accountId: queryAccountId,
+    csrfToken,
+    onRestored: (id) => {
+      const before = withdrawalPages.current.get(id);
+      if (
+        before &&
+        before.scope === libraryPageScope &&
+        before.all === showAllCourses &&
+        pagination.page === before.afterPage
+      )
+        setPagination({
+          scope: before.scope,
+          all: before.all,
+          page: before.page,
+        });
+      withdrawalPages.current.delete(id);
+    },
+    onConfirmed: (view) => {
+      if (view.state === "withdrawn") {
+        setLibrary((items) =>
+          items.filter(
+            (item) => item.materialVersionId !== view.materialVersionId,
+          ),
+        );
+      }
+      onChanged();
+    },
+  });
+  const presentLibrary = library.filter(
+    (item) => !withdrawals.hiddenIds.has(item.materialVersionId),
+  );
   const libraryCourseScope = currentCourseId ?? "";
   const [libraryFilter, setLibraryFilter] = useRetainedState(
     `ui:materials:filter:${libraryCourseScope}`,
@@ -273,8 +312,8 @@ function WorkspaceSession({
   const libraryPageScope = JSON.stringify([libraryCourseScope, materialQuery]);
   const scopedLibrary =
     directoryPresentation && !showAllCourses
-      ? materialsForCourse(library, selectedCourseId)
-      : library;
+      ? materialsForCourse(presentLibrary, selectedCourseId)
+      : presentLibrary;
   const visibleLibrary = materialQuery
     ? scopedLibrary.filter((item) =>
         [item.displayName ?? "", item.filename].some((value) =>
@@ -322,6 +361,11 @@ function WorkspaceSession({
   const [nameEditing, setNameEditing] = useState(false);
   const [questionPreparationControl, setQuestionPreparationControl] =
     useState<HTMLButtonElement | null>(null);
+  const [learningPurposeChoice, setLearningPurposeChoice] = useState({
+    materialId: "",
+    requestId: practiceRequestId,
+    purpose: "practice" as "practice" | "understanding",
+  });
   const [nameLifecycleBusy, setNameLifecycleBusy] = useState(false);
   const [libraryRevision, setLibraryRevision] = useState(0);
   const [questionRevision, setQuestionRevision] = useState(0);
@@ -364,7 +408,18 @@ function WorkspaceSession({
   const [coursesReady, setCoursesReady] = useState(false);
   const [coursesBusy, setCoursesBusy] = useState(false);
   const [originalBusy, setOriginalBusy] = useState(false);
-  const [libraryError, setLibraryError] = useState("");
+  const [libraryErrorMessage, setLibraryError] = useState("");
+  const [libraryFailureKey, setLibraryFailureKey] = useState("");
+  const libraryReadKey = JSON.stringify([
+    queryAccountId,
+    presentation,
+    libraryRevision,
+    libraryRetry,
+  ]);
+  const [confirmedLibraryRead, setConfirmedLibraryRead] = useState("");
+  const libraryReadConfirmed = confirmedLibraryRead === libraryReadKey;
+  const libraryError =
+    libraryFailureKey === libraryReadKey ? libraryErrorMessage : "";
   const [coursesError, setCoursesError] = useState("");
   const [originalError, setOriginalError] = useState<{
     materialVersionId: string;
@@ -540,6 +595,7 @@ function WorkspaceSession({
       (materials) => {
         setLibrary(materials);
         setLibraryLoaded(true);
+        setConfirmedLibraryRead(libraryReadKey);
         setSelectedMaterial((current) =>
           current
             ? (materials.find(
@@ -570,7 +626,10 @@ function WorkspaceSession({
         }
       })
       .catch(() => {
-        if (alive) setLibraryError("本人课件列表读取未完成，请稍后重试。");
+        if (alive) {
+          setLibraryFailureKey(libraryReadKey);
+          setLibraryError("本人课件列表读取未完成，请稍后重试。");
+        }
       })
       .finally(() => {
         if (alive) {
@@ -586,6 +645,7 @@ function WorkspaceSession({
   }, [
     libraryRevision,
     libraryRetry,
+    libraryReadKey,
     presentation,
     queryAccountId,
     setLibrary,
@@ -597,12 +657,31 @@ function WorkspaceSession({
   // retaining its identity for drafts and pending operations until readback.
   const unavailablePreview =
     selectedMaterial &&
-    libraryLoaded &&
+    libraryReadConfirmed &&
+    !libraryError &&
     !library.some(
       (item) => item.materialVersionId === selectedMaterial.materialVersionId,
     )
       ? selectedMaterial.materialVersionId
       : withdrawnPreview;
+  const requestedReadMaterial =
+    practiceMaterialVersionId ?? previewVersion ?? null;
+  useFirstPracticeEvidence(queryAccountId, "materialRead", {
+    materialId: requestedReadMaterial,
+    state: !requestedReadMaterial
+      ? "ready"
+      : unavailablePreview === requestedReadMaterial
+        ? "unavailable"
+        : library.some(
+              (item) => item.materialVersionId === requestedReadMaterial,
+            )
+          ? "ready"
+          : libraryError
+            ? "failed"
+            : libraryReadConfirmed
+              ? "unavailable"
+              : "loading",
+  });
   const previewCourseId =
     selectedMaterial?.courseId ??
     library.find(
@@ -640,6 +719,18 @@ function WorkspaceSession({
     ],
   );
   const initialQuestionReader = initialQuestionRead.reader;
+  const learningPurpose =
+    !practiceSessionId &&
+    learningPurposeChoice.materialId === previewVersion &&
+    learningPurposeChoice.requestId === practiceRequestId
+      ? learningPurposeChoice.purpose
+      : "practice";
+  const chooseLearningPurpose = (purpose: "practice" | "understanding") =>
+    setLearningPurposeChoice({
+      materialId: previewVersion ?? "",
+      requestId: practiceRequestId,
+      purpose,
+    });
   const observedMaterialChange = useRef(0);
   useEffect(() => {
     if (
@@ -703,6 +794,7 @@ function WorkspaceSession({
   };
   const observedLifecycle = useRef(new Map<string, string>());
   const reconcileLifecycle = (view: MaterialLifecycleView) => {
+    withdrawals.reconcile(view);
     const signature = `${view.state}:${view.revision}`;
     const previous = observedLifecycle.current.get(view.materialVersionId);
     observedLifecycle.current.set(view.materialVersionId, signature);
@@ -725,8 +817,11 @@ function WorkspaceSession({
       .closest("[data-question-preparation]")
       ?.getAttribute("data-question-preparation") === previewVersion
       ? () => {
-          questionPreparationControl.scrollIntoView({ block: "center" });
-          questionPreparationControl.focus({ preventScroll: true });
+          chooseLearningPurpose("practice");
+          window.requestAnimationFrame(() => {
+            questionPreparationControl.scrollIntoView({ block: "center" });
+            questionPreparationControl.focus({ preventScroll: true });
+          });
         }
       : undefined;
   const currentOriginal =
@@ -938,7 +1033,17 @@ function WorkspaceSession({
       )}
       {error && <p role="alert">{error}</p>}
       {practiceMaterialVersionId &&
-        libraryLoaded &&
+        !libraryReadConfirmed &&
+        !libraryError &&
+        !library.some(
+          (item) => item.materialVersionId === practiceMaterialVersionId,
+        ) && (
+          <p className="stage2-preparing" role="status">
+            正在准备这份资料…
+          </p>
+        )}
+      {practiceMaterialVersionId &&
+        libraryReadConfirmed &&
         !libraryError &&
         !library.some(
           (item) => item.materialVersionId === practiceMaterialVersionId,
@@ -963,6 +1068,7 @@ function WorkspaceSession({
             variant="outline"
             disabled={libraryBusy}
             aria-busy={libraryBusy}
+            data-first-practice="prepare-retry"
             onClick={() => {
               if (readLocks.current.library) return;
               readLocks.current.library = true;
@@ -1049,6 +1155,11 @@ function WorkspaceSession({
           principal={principal}
           csrfToken={csrfToken}
           exactCourses={courses}
+          initialCourseId={
+            courses.some((course) => course.courseId === currentCourseId)
+              ? currentCourseId
+              : undefined
+          }
           queueUploads={presentation !== "inline"}
           onQueued={onQueued}
           onPractice={(id) => onPractice?.(undefined, "recall", id)}
@@ -1157,6 +1268,60 @@ function WorkspaceSession({
                   </Button>
                 )}
             </div>
+            {withdrawals.entries.some(
+              (entry) => entry.phase !== "confirmed",
+            ) && (
+              <div
+                className="material-withdrawal-status"
+                aria-label="资料删除进度"
+              >
+                {withdrawals.entries
+                  .filter(
+                    (entry) =>
+                      entry.phase !== "confirmed" &&
+                      (!selectedCourseId ||
+                        !library.find(
+                          (item) => item.materialVersionId === entry.id,
+                        )?.courseId ||
+                        library.find(
+                          (item) => item.materialVersionId === entry.id,
+                        )?.courseId === selectedCourseId),
+                  )
+                  .map((entry) => (
+                    <div key={entry.id} role="status">
+                      <span>{entry.message}</span>
+                      {entry.phase === "unknown" && (
+                        <Button
+                          variant="ghost"
+                          onClick={() => void withdrawals.retry(entry.id)}
+                        >
+                          重试读取
+                        </Button>
+                      )}
+                      {entry.phase === "failed" && (
+                        <Button
+                          variant="ghost"
+                          onClick={() => {
+                            const item = library.find(
+                              (material) =>
+                                material.materialVersionId === entry.id,
+                            );
+                            if (item) {
+                              setActionMaterial(item);
+                              onMaterial?.(
+                                item.materialVersionId,
+                                item.courseId ?? undefined,
+                              );
+                            }
+                          }}
+                        >
+                          重新操作
+                        </Button>
+                      )}
+                    </div>
+                  ))}
+              </div>
+            )}
             {directoryPresentation && (
               <div className="material-directory-toolbar">
                 <label className="material-directory-search">
@@ -1265,6 +1430,17 @@ function WorkspaceSession({
                 accountId={principal.accountId}
                 csrfToken={csrfToken}
                 action="withdraw"
+                temporaryHiddenIds={
+                  new Set(
+                    withdrawals.entries
+                      .filter(
+                        (entry) =>
+                          entry.phase === "sending" ||
+                          entry.phase === "unknown",
+                      )
+                      .map((entry) => entry.id),
+                  )
+                }
                 active={presentation === "courses"}
                 rows={pagedLibrary.map((item) => ({
                   materialVersionId: item.materialVersionId,
@@ -1468,10 +1644,8 @@ function WorkspaceSession({
                   if (event.currentTarget.open) setLegacyOpen(true);
                 }}
               >
-                <summary>较早上传的只读记录</summary>
-                <p>
-                  较早上传仅保留只读记录、原件和回执，不再从这里继续识别或归档。仍占用的名额按服务端状态与原暂存期限显示。
-                </p>
+                <summary>待处理的上传名额</summary>
+                <p>查看仍占用名额的上传。</p>
                 {legacyOpen && (
                   <ProcessingQueue
                     legacyOnly
@@ -1561,6 +1735,20 @@ function WorkspaceSession({
             onChanged={onChanged}
             getWithdrawWarning={getWithdrawWarning}
             onBeforeWithdraw={async () => true}
+            onWithdraw={(view) => {
+              withdrawalPages.current.set(view.materialVersionId, {
+                scope: libraryPageScope,
+                all: showAllCourses,
+                page: materialPage,
+                afterPage: Math.min(
+                  materialPage,
+                  Math.max(1, Math.ceil((visibleLibrary.length - 1) / 10)),
+                ),
+              });
+              const request = withdrawals.withdraw(view);
+              setActionMaterial(null);
+              return request;
+            }}
             onProtectionChange={protectMaterials}
             onMaterialChange={({ materialVersionId, action }) => {
               if (action === "withdraw") {
@@ -1636,20 +1824,29 @@ function WorkspaceSession({
             </ul>
           </section>
         )}
-        {learningEnabled && presentation !== "courses" && previewVersion && (
-          <div hidden={unavailablePreview === previewVersion}>
-            <MaterialUnderstanding
-              principal={principal}
-              csrfToken={csrfToken}
-              materialVersionId={previewVersion}
-              originalId={currentOriginal?.originalId}
-              mode={learningMode}
-              onViewRecord={onUnderstandingRecord}
-              onPrepareQuestions={prepareQuestions}
-              onProtectionChange={protectUnderstanding}
-            />
-          </div>
-        )}
+        {learningEnabled &&
+          previewVersion &&
+          presentation !== "courses" &&
+          !practiceSessionId &&
+          (presentation !== "practice" || practiceMode === "recall") && (
+            <header className="material-learning-heading">
+              <h2>
+                {learningPurpose === "practice" ? "练习准备" : "资料讲解"}
+              </h2>
+              <Button
+                variant="ghost"
+                onClick={() =>
+                  chooseLearningPurpose(
+                    learningPurpose === "practice"
+                      ? "understanding"
+                      : "practice",
+                  )
+                }
+              >
+                {learningPurpose === "practice" ? "需要讲解？" : "返回练习准备"}
+              </Button>
+            </header>
+          )}
         {learningEnabled &&
           presentation !== "courses" &&
           (presentation !== "practice" || practiceMode === "recall") &&
@@ -1657,26 +1854,42 @@ function WorkspaceSession({
           previewVersion !== unavailablePreview &&
           principal.kind === "account" &&
           principal.capabilities.includes("own:uploads:write") && (
-            <QuestionRegeneration
-              key={previewVersion}
-              accountId={principal.accountId}
-              csrfToken={csrfToken}
-              materialVersionId={previewVersion}
-              initialRevision={questionRevision}
-              initialQuestionReader={initialQuestionReader}
-              onControl={setQuestionPreparationControl}
-              onReady={() => setQuestionRevision((value) => value + 1)}
-            />
+            <div
+              hidden={
+                learningPurpose !== "practice" || Boolean(practiceSessionId)
+              }
+            >
+              <QuestionRegeneration
+                key={previewVersion}
+                accountId={principal.accountId}
+                csrfToken={csrfToken}
+                materialVersionId={previewVersion}
+                initialRevision={questionRevision}
+                initialQuestionReader={initialQuestionReader}
+                onControl={setQuestionPreparationControl}
+                onReady={() => setQuestionRevision((value) => value + 1)}
+                onMaterial={
+                  onMaterial
+                    ? () => onMaterial(previewVersion, currentCourseId)
+                    : undefined
+                }
+              />
+            </div>
           )}
         {learningEnabled &&
           (presentation !== "courses" || selectedMaterial !== null) && (
             <div
               hidden={
-                presentation !== "inline" &&
-                (presentation !== "practice" || practiceMode !== "recall")
+                learningPurpose !== "practice" ||
+                (presentation !== "inline" &&
+                  (presentation !== "practice" || practiceMode !== "recall"))
               }
             >
               <PrivateLearningPanel
+                preparationManaged={
+                  principal.kind === "account" &&
+                  principal.capabilities.includes("own:uploads:write")
+                }
                 principal={principal}
                 csrfToken={csrfToken}
                 materialVersionId={previewVersion}
@@ -1704,6 +1917,27 @@ function WorkspaceSession({
               />
             </div>
           )}
+        {learningEnabled && presentation !== "courses" && previewVersion && (
+          <div
+            hidden={
+              unavailablePreview === previewVersion ||
+              learningPurpose !== "understanding"
+            }
+          >
+            <MaterialUnderstanding
+              embedded
+              initialOpen={learningPurpose === "understanding"}
+              principal={principal}
+              csrfToken={csrfToken}
+              materialVersionId={previewVersion}
+              originalId={currentOriginal?.originalId}
+              mode={learningMode}
+              onViewRecord={onUnderstandingRecord}
+              onPrepareQuestions={prepareQuestions}
+              onProtectionChange={protectUnderstanding}
+            />
+          </div>
+        )}
         {learningEnabled &&
           (presentation !== "courses" || selectedMaterial !== null) && (
             <div
@@ -1747,6 +1981,7 @@ function WorkspaceSession({
             }
             externallyLocked={nameEditing}
             onBusyChange={setNameLifecycleBusy}
+            onWithdraw={(view) => withdrawals.withdraw(view)}
             onProtectionChange={protectMaterials}
             onReconciled={reconcileLifecycle}
             getWithdrawWarning={getWithdrawWarning}

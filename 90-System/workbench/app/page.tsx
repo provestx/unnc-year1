@@ -56,6 +56,7 @@ import {
   useShortFormNavigation,
 } from "../hooks/use-short-form-navigation";
 import { FirstPracticeProvider } from "./account/first-practice-state";
+import { BackgroundIntakeUploadProvider } from "../hooks/use-background-intake-uploads";
 import { FirstUseGuide } from "./account/FirstUseGuide";
 import { ContinueLearning } from "./account/ContinueLearning";
 import { AccountStatusView } from "./account/status-view";
@@ -1493,667 +1494,375 @@ function WorkbenchContent() {
           ) : undefined}
         </WorkbenchLoadingScreen>
       )}
-      <SidebarProvider
-        className="paper-workbench"
-        data-session-owner={account?.id}
-        aria-hidden={initialLoading || undefined}
-        inert={
-          initialLoading ||
-          maintenanceBlocked ||
-          sessionValidationPending ||
-          sessionUnconfirmed ||
-          undefined
-        }
-        style={
-          {
-            "--sidebar-width": "216px",
-            visibility: initialLoading ? "hidden" : undefined,
-          } as CSSProperties
-        }
+      <BackgroundIntakeUploadProvider
+        accountId={account?.id ?? ""}
+        csrfToken={accountSession?.csrfToken ?? ""}
       >
-        <a className="workbench-skip-link" href="#workbench-main">
-          跳到主要内容
-        </a>
-        <Sidebar className="study-sidebar">
-          <SidebarHeader className="paper-sidebar-header">
-            <div className="brand">
-              <div className="brand-mark">
-                <BookOpen size={21} aria-hidden="true" />
+        <SidebarProvider
+          className="paper-workbench"
+          data-session-owner={account?.id}
+          aria-hidden={initialLoading || undefined}
+          inert={
+            initialLoading ||
+            maintenanceBlocked ||
+            sessionValidationPending ||
+            sessionUnconfirmed ||
+            undefined
+          }
+          style={
+            {
+              "--sidebar-width": "216px",
+              visibility: initialLoading ? "hidden" : undefined,
+            } as CSSProperties
+          }
+        >
+          <a className="workbench-skip-link" href="#workbench-main">
+            跳到主要内容
+          </a>
+          <Sidebar className="study-sidebar">
+            <SidebarHeader className="paper-sidebar-header">
+              <div className="brand">
+                <div className="brand-mark">
+                  <BookOpen size={21} aria-hidden="true" />
+                </div>
+                <div>
+                  <strong>学习工作台</strong>
+                  <span>UNNC · YEAR 1</span>
+                </div>
               </div>
-              <div>
-                <strong>学习工作台</strong>
-                <span>UNNC · YEAR 1</span>
-              </div>
-            </div>
-          </SidebarHeader>
-          <SidebarContent>
-            <SidebarGroup>
-              <SidebarGroupContent>
-                <SidebarMenu aria-label="主要导航">
-                  <WorkbenchNavigation
-                    view={view}
-                    practiceMode={practiceMode}
-                    accountPreview={isAccountPreview}
-                    learningOpen={learningOpen}
-                    onNavigate={(view, mode) =>
-                      navigate({
-                        view,
-                        ...(view === "history"
-                          ? {
-                              hroute: "",
-                              hsid: "",
-                              hquestion: "",
-                              hfull: false,
-                            }
-                          : {}),
-                        ...(view === "tasks" ? { troute: "" } : {}),
-                        ...(view === "monitor" ? { mid: "", course: "" } : {}),
-                        ...(mode ? { mode } : {}),
-                      })
-                    }
-                  />
-                </SidebarMenu>
-              </SidebarGroupContent>
-            </SidebarGroup>
-            <div className="sidebar-note">
-              <span>PERSONAL WORKSPACE</span>
-              <p>
-                {isAccountPreview
-                  ? "整理资料，理解知识，反复练习。"
-                  : "桌面学习，手机查看。"}
-              </p>
-            </div>
-          </SidebarContent>
-          <SidebarFooter>
-            <Button
-              variant="ghost"
-              className="account-logout"
-              onClick={() => navigate({ view: "sync" })}
-            >
-              我的状态与设置
-            </Button>
-            {canManagePasswords && (
+            </SidebarHeader>
+            <SidebarContent>
+              <SidebarGroup>
+                <SidebarGroupContent>
+                  <SidebarMenu aria-label="主要导航">
+                    <WorkbenchNavigation
+                      view={view}
+                      practiceMode={practiceMode}
+                      accountPreview={isAccountPreview}
+                      learningOpen={learningOpen}
+                      onNavigate={(view, mode) =>
+                        navigate({
+                          view,
+                          ...(view === "history"
+                            ? {
+                                hroute: "",
+                                hsid: "",
+                                hquestion: "",
+                                hfull: false,
+                              }
+                            : {}),
+                          ...(view === "tasks" ? { troute: "" } : {}),
+                          ...(view === "monitor"
+                            ? { mid: "", course: "" }
+                            : {}),
+                          ...(mode ? { mode } : {}),
+                        })
+                      }
+                    />
+                  </SidebarMenu>
+                </SidebarGroupContent>
+              </SidebarGroup>
+            </SidebarContent>
+            <SidebarFooter>
               <Button
-                className="account-logout min-h-11"
                 variant="ghost"
-                asChild
-              >
-                <a href="/auth/accounts">密码重置</a>
-              </Button>
-            )}
-            {requiresLogin && (
-              <Button
                 className="account-logout"
-                variant="ghost"
-                onClick={() => void logout()}
-                disabled={loggingOut}
+                onClick={() => navigate({ view: "sync" })}
               >
-                {loggingOut ? "正在退出…" : "退出登录"}
+                我的状态与设置
               </Button>
-            )}
-            <div className="profile">
-              <div>
-                {account?.username?.slice(0, 1).toUpperCase() ||
-                  (isPreview ? "预" : "P")}
-              </div>
-              <span>
-                {account?.username || (isPreview ? "预览账号" : "我的学习空间")}
-                <small>
-                  {isAccountPreview
-                    ? "独立账号 · 内测"
-                    : isPreview
-                      ? "预览模式 · 不同步云端"
-                      : data?.storageMode === "cloud"
-                        ? "个人版 · 云端运行"
-                        : "个人版 · 本机运行"}
-                </small>
-              </span>
-            </div>
-          </SidebarFooter>
-        </Sidebar>
-        <SidebarInset>
-          <header className="topbar">
-            <div>
-              <SidebarTrigger aria-label="切换导航" />
-              <span>第一学期</span>
-              <span className="top-divider">/</span>
-              {view === "practice" ||
-              view === "history" ||
-              view === "report" ? (
-                <>
-                  <span>回忆练习</span>
-                  <span className="top-divider">/</span>
-                  <strong>
-                    {view === "report"
-                      ? "批改报告"
-                      : view === "history"
-                        ? "练习记录"
-                        : practiceMode === "drill"
-                          ? "精细追问"
-                          : "回忆练习"}
-                  </strong>
-                </>
-              ) : (
-                <strong>
-                  {view === "sync" && isAccountPreview
-                    ? "我的状态"
-                    : [...nav, ...secondaryPages].find((n) => n.id === view)
-                        ?.label}
-                </strong>
-              )}
-            </div>
-            {!data ? (
-              <div className="topbar-placeholder" aria-hidden="true" />
-            ) : isAccountPreview ? (
-              <div className="topbar-actions account-topbar">
-                <span className="account-name" title={account?.username}>
-                  {account?.username}
-                </span>
-                <span className="preview-badge">内测账号</span>
+              {canManagePasswords && (
                 <Button
+                  className="account-logout min-h-11"
                   variant="ghost"
-                  size="icon"
-                  onClick={() => {
-                    void refresh();
-                    if (view === "sync")
-                      setStatusRefreshRevision((value) => value + 1);
-                  }}
-                  disabled={busy}
-                  aria-label={
-                    view === "sync" ? "重新读取我的额度与状态" : "刷新我的资料"
-                  }
+                  asChild
                 >
-                  <RefreshCw className={busy ? "spin" : ""} size={15} />
+                  <a href="/auth/accounts">密码重置</a>
                 </Button>
+              )}
+              {requiresLogin && (
                 <Button
-                  variant="outline"
-                  size="sm"
+                  className="account-logout"
+                  variant="ghost"
                   onClick={() => void logout()}
                   disabled={loggingOut}
                 >
-                  {loggingOut ? "退出中…" : "退出"}
+                  {loggingOut ? "正在退出…" : "退出登录"}
                 </Button>
+              )}
+              <div className="profile">
+                <div>
+                  {account?.username?.slice(0, 1).toUpperCase() ||
+                    (isPreview ? "预" : "P")}
+                </div>
+                <span>
+                  {account?.username ||
+                    (isPreview ? "预览账号" : "我的学习空间")}
+                  <small>
+                    {isAccountPreview
+                      ? "独立账号 · 内测"
+                      : isPreview
+                        ? "预览模式 · 不同步云端"
+                        : data?.storageMode === "cloud"
+                          ? "个人版 · 云端运行"
+                          : "个人版 · 本机运行"}
+                  </small>
+                </span>
               </div>
-            ) : (
-              <Button
-                variant="outline"
-                disabled={busy}
-                onClick={() => void refresh()}
-              >
-                <RefreshCw className={busy ? "spin" : ""} size={15} />
-                刷新资料
-              </Button>
-            )}
-          </header>
-          <main
-            id="workbench-main"
-            tabIndex={-1}
-            className={
-              "workspace" +
-              (view === "courses"
-                ? " course-workspace"
-                : view === "practice"
-                  ? " practice-workspace"
-                  : view === "processing"
-                    ? " processing-workspace"
-                    : view === "monitor"
-                      ? " monitor-workspace"
-                      : "")
-            }
-          >
-            <SiteMaintenance
-              canManage={stage2?.principal.role === "platform_owner"}
-              canBypass={
-                stage2?.principal.role === "platform_owner" ||
-                stage2?.principal.role === "administrator"
-              }
-              csrfToken={accountSession?.csrfToken ?? ""}
-              showControls={view === "sync"}
-              onBlocked={setMaintenanceBlocked}
-            />
-            {data?.readWarnings?.map((warning, i) => (
-              <p
-                key={warning.area + ":" + i}
-                role="status"
-                className="sync-warning"
-              >
-                {warning.message}
-              </p>
-            ))}
-            {taskReadError && (
-              <div role="alert" className="error-box">
-                任务状态读取失败：{taskReadError}。上次有效任务仍保留。
-                <Button variant="outline" onClick={() => void refreshTasks()}>
-                  重试读取任务
-                </Button>
+            </SidebarFooter>
+          </Sidebar>
+          <SidebarInset>
+            <header className="topbar">
+              <div>
+                <SidebarTrigger aria-label="切换导航" />
+                <span>第一学期</span>
+                <span className="top-divider">/</span>
+                {view === "practice" ||
+                view === "history" ||
+                view === "report" ? (
+                  <>
+                    <span>回忆练习</span>
+                    <span className="top-divider">/</span>
+                    <strong>
+                      {view === "report"
+                        ? "批改报告"
+                        : view === "history"
+                          ? "练习记录"
+                          : practiceMode === "drill"
+                            ? "精细追问"
+                            : "回忆练习"}
+                    </strong>
+                  </>
+                ) : (
+                  <strong>
+                    {view === "sync" && isAccountPreview
+                      ? "我的状态"
+                      : [...nav, ...secondaryPages].find((n) => n.id === view)
+                          ?.label}
+                  </strong>
+                )}
               </div>
-            )}
-            {leaveNotice && (
-              <p className="sync-warning" role="status">
-                {leaveNotice}
-              </p>
-            )}
-            {!data ? null : (
-              <WorkbenchPageTransition
-                location={location}
-                cacheScope={uploadScopeKey}
-                cacheAccountId={accountSession?.account.id}
-              >
-                <div
-                  className={`page-heading${view === "today" ? " today-heading" : ""}`}
-                  hidden={
-                    (view === "tasks" && !!location.troute) ||
-                    view === "report" ||
-                    (view === "courses" && Boolean(location.course))
-                  }
+              {!data ? (
+                <div className="topbar-placeholder" aria-hidden="true" />
+              ) : isAccountPreview ? (
+                <div className="topbar-actions account-topbar">
+                  <span className="account-name" title={account?.username}>
+                    {account?.username}
+                  </span>
+                  <span className="preview-badge">内测账号</span>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => {
+                      void refresh();
+                      if (view === "sync")
+                        setStatusRefreshRevision((value) => value + 1);
+                    }}
+                    disabled={busy}
+                    aria-label={
+                      view === "sync"
+                        ? "重新读取我的额度与状态"
+                        : "刷新我的资料"
+                    }
+                  >
+                    <RefreshCw className={busy ? "spin" : ""} size={15} />
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void logout()}
+                    disabled={loggingOut}
+                  >
+                    {loggingOut ? "退出中…" : "退出"}
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void refresh()}
                 >
-                  <div>
-                    <div className="eyebrow" hidden={view === "monitor"}>
-                      {isLearningView || isAccountPreview
-                        ? [
-                            data.week && data.week !== "未登记"
-                              ? data.week
-                              : view === "practice"
-                                ? "回忆学习"
-                                : view === "today"
-                                  ? "今日安排"
-                                  : "我的学习空间",
-                            data.today,
-                            data.today ? "北京时间" : "",
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")
-                        : [data.week, data.today, data.today ? "北京时间" : ""]
-                            .filter(Boolean)
-                            .join(" · ")}
-                      {data.importedAt && (
-                        <>
-                          {" "}
-                          ·{" "}
-                          <span
-                            className={
-                              Date.parse(data.readAt) -
-                                Date.parse(data.importedAt) >
-                              STALE_AFTER_MS
-                                ? "stale-tag"
-                                : undefined
-                            }
-                          >
-                            资料更新于 {time(data.importedAt)}
-                          </span>
-                        </>
+                  <RefreshCw className={busy ? "spin" : ""} size={15} />
+                  刷新资料
+                </Button>
+              )}
+            </header>
+            <main
+              id="workbench-main"
+              tabIndex={-1}
+              className={
+                "workspace" +
+                (view === "courses"
+                  ? " course-workspace"
+                  : view === "practice"
+                    ? " practice-workspace"
+                    : view === "processing"
+                      ? " processing-workspace"
+                      : view === "monitor"
+                        ? " monitor-workspace"
+                        : "")
+              }
+            >
+              <SiteMaintenance
+                canManage={stage2?.principal.role === "platform_owner"}
+                canBypass={
+                  stage2?.principal.role === "platform_owner" ||
+                  stage2?.principal.role === "administrator"
+                }
+                csrfToken={accountSession?.csrfToken ?? ""}
+                showControls={view === "sync"}
+                onBlocked={setMaintenanceBlocked}
+              />
+              {data?.readWarnings?.map((warning, i) => (
+                <p
+                  key={warning.area + ":" + i}
+                  role="status"
+                  className="sync-warning"
+                >
+                  {warning.message}
+                </p>
+              ))}
+              {taskReadError && (
+                <div role="alert" className="error-box">
+                  任务状态读取失败：{taskReadError}。上次有效任务仍保留。
+                  <Button variant="outline" onClick={() => void refreshTasks()}>
+                    重试读取任务
+                  </Button>
+                </div>
+              )}
+              {leaveNotice && (
+                <p className="sync-warning" role="status">
+                  {leaveNotice}
+                </p>
+              )}
+              {!data ? null : (
+                <WorkbenchPageTransition
+                  location={location}
+                  cacheScope={uploadScopeKey}
+                  cacheAccountId={accountSession?.account.id}
+                >
+                  <div
+                    className={`page-heading${view === "today" ? " today-heading" : ""}`}
+                    hidden={
+                      (view === "tasks" && !!location.troute) ||
+                      view === "report" ||
+                      (view === "courses" && Boolean(location.course))
+                    }
+                  >
+                    <div>
+                      <div className="eyebrow" hidden={view === "monitor"}>
+                        {isLearningView || isAccountPreview
+                          ? [
+                              data.week && data.week !== "未登记"
+                                ? data.week
+                                : view === "practice"
+                                  ? "回忆学习"
+                                  : view === "today"
+                                    ? "今日安排"
+                                    : "我的学习空间",
+                              data.today,
+                              data.today ? "北京时间" : "",
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")
+                          : [
+                              data.week,
+                              data.today,
+                              data.today ? "北京时间" : "",
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                        {data.importedAt && (
+                          <>
+                            {" "}
+                            ·{" "}
+                            <span
+                              className={
+                                Date.parse(data.readAt) -
+                                  Date.parse(data.importedAt) >
+                                STALE_AFTER_MS
+                                  ? "stale-tag"
+                                  : undefined
+                              }
+                            >
+                              资料更新于 {time(data.importedAt)}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      <h1>
+                        {view === "today"
+                          ? "今天，从这里开始。"
+                          : view === "practice"
+                            ? practiceMode === "drill"
+                              ? "回忆练习 · 精细追问"
+                              : "回忆练习"
+                            : view === "sync" && isAccountPreview
+                              ? "我的状态"
+                              : [...nav, ...secondaryPages].find(
+                                  (n) => n.id === view,
+                                )?.label}
+                      </h1>
+                      {pageDescriptions[view] && (
+                        <p className="page-description">
+                          {pageDescriptions[view]}
+                        </p>
                       )}
                     </div>
-                    <h1>
-                      {view === "today"
-                        ? "今天，从这里开始。"
-                        : view === "practice"
-                          ? practiceMode === "drill"
-                            ? "回忆练习 · 精细追问"
-                            : "回忆练习"
-                          : view === "sync" && isAccountPreview
-                            ? "我的状态"
-                            : [...nav, ...secondaryPages].find(
-                                (n) => n.id === view,
-                              )?.label}
-                    </h1>
-                    {pageDescriptions[view] && (
-                      <p className="page-description">
-                        {pageDescriptions[view]}
-                      </p>
+                    {view === "practice" && (
+                      <Button variant="outline" onClick={() => openHistory()}>
+                        练习记录
+                      </Button>
+                    )}
+                    {view === "today" && (
+                      <Button
+                        className="home-upload-button"
+                        aria-haspopup="dialog"
+                        onClick={() => setUploadChooserScope(uploadScopeKey)}
+                      >
+                        <Upload aria-hidden="true" /> 上传
+                      </Button>
                     )}
                   </div>
-                  {view === "practice" && (
-                    <Button variant="outline" onClick={() => openHistory()}>
-                      练习记录
-                    </Button>
-                  )}
                   {view === "today" && (
-                    <Button
-                      className="home-upload-button"
-                      aria-haspopup="dialog"
-                      onClick={() => setUploadChooserScope(uploadScopeKey)}
-                    >
-                      <Upload aria-hidden="true" /> 上传
-                    </Button>
-                  )}
-                </div>
-                {view === "today" && (
-                  <HomeUploadChooser
-                    key={uploadScopeKey}
-                    open={uploadChooserScope === uploadScopeKey}
-                    onOpenChange={(open) =>
-                      setUploadChooserScope(open ? uploadScopeKey : null)
-                    }
-                    available={
-                      canUseIntake(
-                        stage2?.principal ?? null,
-                        "own:uploads:write",
-                      ) && Boolean(accountSession?.csrfToken)
-                    }
-                    onChoose={(kind) => {
-                      if (
-                        kind !== uploadKind &&
-                        protections.current.intake &&
-                        !confirmLeave(
-                          "intake",
-                          "当前上传还有未保存内容，切换上传类别会替换这份草稿。继续吗？",
-                          true,
-                        )
-                      )
-                        return;
-                      setUploadKind(kind);
-                      setUploadChooserScope(null);
-                      onUploadOpenChange(true);
-                    }}
-                  />
-                )}
-                {stage2?.principal.kind === "account" &&
-                  accountSession?.csrfToken &&
-                  learningOpen && (
-                    <FirstUseGuide
-                      key={"first-practice-guide:" + uploadScopeKey}
-                      accountId={stage2.principal.accountId}
-                      csrfToken={accountSession.csrfToken}
-                      location={location}
-                      onCourses={(course) =>
-                        navigate({
-                          view: "courses",
-                          course: course ?? "",
-                          ctab: "materials",
-                          mid: "",
-                        })
-                      }
-                      onProcessing={(intake) =>
-                        navigate({ view: "processing", intake: intake ?? "" })
-                      }
-                      onPractice={(mid, sid) =>
-                        openNativePractice(sid, "recall", mid)
-                      }
-                      onReport={(sid) => openGradingReport(sid)}
-                    />
-                  )}
-                {view === "practice" && retiredPracticeEntry && (
-                  <p className="retired-feature-note" role="status">
-                    这个较早的练习链接已调整到当前回忆练习。请重新选择课程资料；以前的作答可在“练习记录”中只读查看。
-                  </p>
-                )}
-                {view === "monitor" && stage2 && accountSession?.csrfToken && (
-                  <CourseMonitor
-                    key={uploadScopeKey}
-                    principal={stage2.principal}
-                    csrfToken={accountSession.csrfToken}
-                    courseId={location.course}
-                    materialVersionId={location.mid}
-                    onMaterial={openNativeMaterial}
-                    onMaterials={(course) =>
-                      navigate({ view: "courses", course, ctab: "materials" })
-                    }
-                    onPractice={(materialVersionId) =>
-                      openNativePractice(undefined, "recall", materialVersionId)
-                    }
-                    onReport={(sessionId, answerId) =>
-                      openGradingReport(sessionId, undefined, answerId)
-                    }
-                    onHistory={openHistory}
-                  />
-                )}
-                {view === "today" && isAccountPreview && (
-                  <AccountToday
-                    data={data}
-                    continuation={
-                      stage2 && accountSession?.csrfToken && learningOpen ? (
-                        <ContinueLearning
-                          key={uploadScopeKey}
-                          principal={stage2.principal}
-                          csrfToken={accountSession.csrfToken}
-                          onResume={openNativePractice}
-                          onReport={openGradingReport}
-                          onHistory={openHistory}
-                          onCourses={() => navigate({ view: "courses" })}
-                        />
-                      ) : undefined
-                    }
-                    onTask={openTask}
-                    onTasks={() => navigate({ view: "tasks" })}
-                  />
-                )}{" "}
-                {view === "today" && !isAccountPreview && (
-                  <section className="retired-feature-note" role="status">
-                    <h2>学习空间已更新</h2>
-                    <p>
-                      较早的工作台交互已停用。请登录个人账号使用课程、任务和练习；保存过的作答仍保留只读记录。
-                    </p>
-                    <a href="/auth/login?returnTo=%2F">登录当前学习空间</a>
-                    <Button
-                      variant="outline"
-                      onClick={() =>
-                        navigate({
-                          view: "history",
-                          hmode: "",
-                          hsid: "",
-                          hquestion: "",
-                          hstatus: "",
-                          hcourse: "",
-                          hq: "",
-                        })
-                      }
-                    >
-                      查看已保存的作答
-                    </Button>
-                  </section>
-                )}
-                {view === "tasks" && location.troute && (
-                  <TaskDetailView
-                    data={data}
-                    readyForFocus={
-                      !sessionValidationPending && !sessionUnconfirmed
-                    }
-                    taskId={location.troute}
-                    onBack={backToTaskSource}
-                  />
-                )}{" "}
-                {view === "tasks" &&
-                  location.troute &&
-                  stage2?.principal.kind === "account" &&
-                  accountSession?.csrfToken &&
-                  data.tasks.some(
-                    (t) =>
-                      taskRouteId(t) === location.troute &&
-                      t.title.startsWith("复测 ·"),
-                  ) && (
-                    <ReviewTaskStart
-                      key={uploadScopeKey + location.troute}
-                      answerId={location.troute.replace(/^site_/, "")}
-                      accountId={stage2.principal.accountId}
-                      csrfToken={accountSession.csrfToken}
-                      onOpen={(sessionId) =>
-                        openNativePractice(sessionId, "recall")
-                      }
-                    />
-                  )}
-                {view === "tasks" && !location.troute && (
-                  <AccountTasksView
-                    key={stage2ScopeKey}
-                    principal={stage2?.principal ?? null}
-                    csrfToken={
-                      stage2 ? (accountSession?.csrfToken ?? null) : null
-                    }
-                    data={data}
-                    location={location}
-                    navigate={navigate}
-                    onChanged={() => void refreshTasks()}
-                    onProtectionChange={onTaskProtection}
-                    onConfirmLeave={confirmTaskLeave}
-                  />
-                )}{" "}
-                {view === "courses" && (
-                  <section
-                    id="course-library"
-                    className="course-library"
-                    aria-label="课程与资料目录"
-                    tabIndex={-1}
-                  >
-                    <CoursesView
-                      onMaterialSlot={setCourseMaterialSlot}
-                      onProcessing={() => navigate({ view: "processing" })}
-                      data={data}
-                      principal={stage2?.principal ?? null}
-                      csrfToken={accountSession?.csrfToken}
-                      privateCourses={
-                        privateCourses?.scope === stage2ScopeKey
-                          ? privateCourses.courses
-                          : []
-                      }
-                      onCourseCreated={courseCreated}
-                      onChanged={() => void refreshTasks()}
-                      onHistory={openHistory}
-                      location={location}
-                      navigate={navigate}
-                      onProtectionChange={onCourseProtection}
-                      onConfirmLeave={confirmCourseLeave}
-                    />
-                  </section>
-                )}
-                {view === "processing" &&
-                  stage2?.principal.kind === "account" &&
-                  accountSession?.csrfToken && (
-                    <ProcessingQueue
+                    <HomeUploadChooser
                       key={uploadScopeKey}
-                      principal={stage2.principal}
-                      csrfToken={accountSession.csrfToken}
-                      courses={
-                        privateCourses?.scope === stage2ScopeKey
-                          ? privateCourses.courses
-                          : []
+                      open={uploadChooserScope === uploadScopeKey}
+                      onOpenChange={(open) =>
+                        setUploadChooserScope(open ? uploadScopeKey : null)
                       }
-                      targetIntakeId={location.intake}
-                      onCourses={(courseId, materialVersionId) => {
-                        if (materialVersionId)
-                          openNativeMaterial(materialVersionId, courseId);
-                        else
-                          navigate({
-                            view: "courses",
-                            course: courseId ?? "",
-                            mid: "",
-                          });
-                      }}
-                      onPractice={(materialVersionId) =>
-                        openNativePractice(
-                          undefined,
-                          "recall",
-                          materialVersionId,
+                      available={
+                        canUseIntake(
+                          stage2?.principal ?? null,
+                          "own:uploads:write",
+                        ) && Boolean(accountSession?.csrfToken)
+                      }
+                      onChoose={(kind) => {
+                        if (
+                          kind !== uploadKind &&
+                          protections.current.intake &&
+                          !confirmLeave(
+                            "intake",
+                            "当前上传还有未保存内容，切换上传类别会替换这份草稿。继续吗？",
+                            true,
+                          )
                         )
-                      }
-                      onArchived={() => void refreshTasks()}
-                      onProtectionChange={onProcessingProtection}
-                      onMaterialChange={updateMaterialChange}
-                      getWithdrawWarning={() =>
-                        protections.current.intake
-                          ? "当前另有未保存的作答或上传草稿。关联题目在恢复资料前不可继续使用；草稿仍留在本页。"
-                          : ""
-                      }
-                      onBeforeWithdraw={async () => true}
+                          return;
+                        setUploadKind(kind);
+                        setUploadChooserScope(null);
+                        onUploadOpenChange(true);
+                      }}
                     />
                   )}
-                {(view === "courses" ||
-                  view === "monitor" ||
-                  view === "today" ||
-                  view === "processing" ||
-                  ((view === "practice" || view === "report") &&
-                    isAccountPreview &&
-                    learningOpen)) &&
-                  stage2 &&
-                  accountSession?.csrfToken && (
-                    <CourseWorkspaceSurface
-                      target={view === "courses" ? courseMaterialSlot : null}
-                      hidden={
-                        view === "processing" ||
-                        view === "monitor" ||
-                        view === "report" ||
-                        (view === "courses" &&
-                          ((!location.course && !location.mid) ||
-                            location.ctab !== "materials"))
-                      }
-                    >
-                      <Stage2Workspace
-                        key={stage2ScopeKey}
-                        presentation={
-                          view === "today"
-                            ? "home"
-                            : view === "practice" || view === "report"
-                              ? "practice"
-                              : view === "processing" || view === "monitor"
-                                ? "processing"
-                                : "courses"
-                        }
-                        uploadOpen={uploadOpen}
-                        uploadKind={uploadKind}
-                        onUploadOpenChange={onUploadOpenChange}
-                        uploadDialogId={uploadDialogId}
-                        onQueued={(intakeId) => {
-                          onUploadOpenChange(false);
-                          navigate({ view: "processing", intake: intakeId });
-                        }}
-                        principal={stage2.principal}
+                  {stage2?.principal.kind === "account" &&
+                    accountSession?.csrfToken &&
+                    learningOpen && (
+                      <FirstUseGuide
+                        key={"first-practice-guide:" + uploadScopeKey}
+                        accountId={stage2.principal.accountId}
                         csrfToken={accountSession.csrfToken}
-                        mode={stage2.mode}
-                        learningEnabled={view !== "today"}
-                        materialLifecycleEnabled={view === "courses"}
-                        materialChange={
-                          materialChange?.scope === stage2ScopeKey
-                            ? materialChange
-                            : undefined
-                        }
-                        learningMode={stage2.mode}
-                        practiceMode={practiceMode}
-                        practiceRequestId={
-                          nativeLearningTarget?.scope === stage2ScopeKey
-                            ? nativeLearningTarget.sequence
-                            : undefined
-                        }
-                        practiceSessionId={location.psid || undefined}
-                        invalidFollowupTarget={location.pbinvalid}
-                        followupBasis={
-                          location.pbsid && location.pbaid
-                            ? {
-                                sessionId: location.pbsid,
-                                answerId: location.pbaid,
-                              }
-                            : undefined
-                        }
-                        onFollowup={openNativeFollowup}
-                        onViewReport={openGradingReport}
-                        reportOpen={view === "report"}
-                        onPracticeSessionOpen={(sessionId, mode = "recall") => {
-                          if (view !== "practice") return;
-                          navigate(
-                            {
-                              view: "practice",
-                              mode,
-                              psid: sessionId,
-                              pbsid: "",
-                              pbaid: "",
-                              pbinvalid: false,
-                            },
-                            true,
-                            false,
-                          );
-                        }}
-                        onPracticeSessionClose={() => {
-                          navigate({
-                            psid: "",
-                            mid: "",
-                            pbsid: "",
-                            pbaid: "",
-                            pbinvalid: false,
-                          });
-                          setNativeLearningTarget(null);
-                        }}
-                        practiceMaterialVersionId={location.mid || undefined}
-                        onPractice={openNativePractice}
-                        onMaterial={openNativeMaterial}
-                        onCourseMaterials={(course) =>
+                        location={location}
+                        onCourses={(course) =>
                           navigate({
                             view: "courses",
                             course: course ?? "",
@@ -2161,199 +1870,513 @@ function WorkbenchContent() {
                             mid: "",
                           })
                         }
-                        onUnderstandingRecord={openUnderstandingRecord}
-                        onMastery={(mid, course) =>
+                        onProcessing={(intake) =>
+                          navigate({ view: "processing", intake: intake ?? "" })
+                        }
+                        onPractice={(mid, sid) =>
+                          openNativePractice(sid, "recall", mid)
+                        }
+                        onReport={(sid) => openGradingReport(sid)}
+                      />
+                    )}
+                  {view === "practice" && retiredPracticeEntry && (
+                    <p className="retired-feature-note" role="status">
+                      这个较早的练习链接已调整到当前回忆练习。请重新选择课程资料；以前的作答可在“练习记录”中只读查看。
+                    </p>
+                  )}
+                  {view === "monitor" &&
+                    stage2 &&
+                    accountSession?.csrfToken && (
+                      <CourseMonitor
+                        key={uploadScopeKey}
+                        principal={stage2.principal}
+                        csrfToken={accountSession.csrfToken}
+                        courseId={location.course}
+                        materialVersionId={location.mid}
+                        onMaterial={openNativeMaterial}
+                        onMaterials={(course) =>
                           navigate({
-                            view: "monitor",
-                            mid,
-                            course: course ?? "",
+                            view: "courses",
+                            course,
+                            ctab: "materials",
                           })
                         }
-                        currentCourseId={location.course}
-                        courseRevision={courseCatalogRevision}
-                        onCoursesChanged={updateCourseCatalog}
-                        onCourseCreated={courseCreated}
-                        onChanged={() => void refreshTasks()}
-                        onProtectionChange={onIntakeProtection}
+                        onPractice={(materialVersionId) =>
+                          openNativePractice(
+                            undefined,
+                            "recall",
+                            materialVersionId,
+                          )
+                        }
+                        onReport={(sessionId, answerId) =>
+                          openGradingReport(sessionId, undefined, answerId)
+                        }
+                        onHistory={openHistory}
                       />
-                    </CourseWorkspaceSurface>
-                  )}
-                {view === "report" && stage2 && accountSession?.csrfToken && (
-                  <GradingReportPage
-                    tasks={data.tasks}
-                    onScheduled={() => void refreshTasks()}
-                    onTasks={() => navigate({ view: "tasks" })}
-                    onTask={openTask}
-                    key={
-                      stage2ScopeKey +
-                      location.rroute +
-                      location.rop +
-                      location.raid
-                    }
-                    principal={stage2.principal}
-                    csrfToken={accountSession.csrfToken}
-                    sessionId={location.rroute}
-                    operationId={location.rop || undefined}
-                    answerId={location.raid || undefined}
-                    onMastery={(mid) =>
-                      navigate({ view: "monitor", mid, course: "" })
-                    }
-                    onBack={backFromReport}
-                    onResume={() =>
-                      openNativePractice(location.rroute, "recall")
-                    }
-                    onPractice={(mid) =>
-                      openNativePractice(undefined, "recall", mid)
-                    }
-                    onFollowup={openNativeFollowup}
-                    onMaterial={openNativeMaterial}
-                  />
-                )}
-                {view === "history" &&
-                  isAccountPreview &&
-                  stage2 &&
-                  accountSession?.csrfToken && (
-                    <div>
-                      <div
-                        className="understanding-actions"
-                        aria-label="学习记录类型"
-                      >
-                        <Button variant="outline" onClick={() => openHistory()}>
-                          回忆与追问记录
-                        </Button>
-                        <Button
-                          variant="outline"
-                          onClick={() => openUnderstandingRecord()}
-                        >
-                          理解记录
-                        </Button>
-                      </div>
-                      {location.hmode === "understanding" ? (
-                        <UnderstandingRecords
-                          principal={stage2.principal}
-                          csrfToken={accountSession.csrfToken}
-                          mode={stage2.mode}
-                          sessionId={location.hsid}
-                          onSelect={openUnderstandingRecord}
-                          onMaterial={openNativeMaterial}
-                          onProtectionChange={onHistoryProtection}
-                        />
-                      ) : historicalReadRequested ? null : (
-                        <PrivateLearningPanel
-                          principal={stage2.principal}
-                          csrfToken={accountSession.csrfToken}
-                          mode={stage2.mode}
-                          presentation="history"
-                          onContinue={openNativePractice}
-                          onViewReport={openGradingReport}
-                          onFollowup={openNativeFollowup}
-                          onProtectionChange={onHistoryProtection}
-                        />
-                      )}
-                    </div>
-                  )}
-                {view === "history" &&
-                  isAccountPreview &&
-                  location.hmode !== "understanding" && (
-                    <details
-                      open={
-                        showLegacyHistory ||
-                        location.hmode === "legacy" ||
-                        Boolean(location.hsid || location.hquestion)
+                    )}
+                  {view === "today" && isAccountPreview && (
+                    <AccountToday
+                      data={data}
+                      continuation={
+                        stage2 && accountSession?.csrfToken && learningOpen ? (
+                          <ContinueLearning
+                            key={uploadScopeKey}
+                            principal={stage2.principal}
+                            csrfToken={accountSession.csrfToken}
+                            onResume={openNativePractice}
+                            onReport={openGradingReport}
+                            onHistory={openHistory}
+                            onCourses={() => navigate({ view: "courses" })}
+                          />
+                        ) : undefined
                       }
-                      onToggle={(event) =>
-                        setShowLegacyHistory(event.currentTarget.open)
-                      }
-                    >
-                      <summary>较早的作答记录（只读）</summary>
-                      {(showLegacyHistory ||
-                        location.hmode === "legacy" ||
-                        Boolean(location.hsid || location.hquestion)) && (
-                        <HistoryView
-                          data={data}
-                          location={location}
-                          navigate={navigate}
-                          onPractice={() => navigate({ view: "practice" })}
-                          learningOpen={learningOpen}
-                          onCourseBack={backToHistory}
-                        />
-                      )}
-                    </details>
-                  )}
-                {view === "history" && !isAccountPreview && (
-                  <HistoryView
-                    data={data}
-                    location={location}
-                    navigate={navigate}
-                    onPractice={() => navigate({ view: "practice" })}
-                    onCourseBack={backToHistory}
-                  />
-                )}
-                {view === "practice" && !isAccountPreview && (
-                  <section className="retired-feature-note" role="status">
-                    <h2>使用账号内练习</h2>
-                    <p>
-                      较早的练习编辑器已停用。请登录个人账号，从课程资料开始练习；以前保存的作答仍可在记录中只读查看。
-                    </p>
-                    <a href="/auth/login?returnTo=%2Fpractice%2Frecall">
-                      登录并进入当前练习
-                    </a>
-                    <Button
-                      variant="outline"
-                      onClick={() =>
-                        navigate({
-                          view: "history",
-                          hmode: "",
-                          hsid: "",
-                          hquestion: "",
-                          hstatus: "",
-                          hcourse: "",
-                          hq: "",
-                        })
-                      }
-                    >
-                      查看已保存的作答
-                    </Button>
-                  </section>
-                )}
-                {isAccountPreview &&
-                  accountFeatures[view] &&
-                  (view !== "practice" || !learningOpen) && (
-                    <AccountFeatureUnavailable
-                      feature={accountFeatures[view]}
-                      onCourses={() => navigate({ view: "courses" })}
+                      onTask={openTask}
+                      onTasks={() => navigate({ view: "tasks" })}
                     />
                   )}{" "}
-                {view === "sync" && (
-                  <AccountStatusView
-                    key={stage2ScopeKey}
-                    access={stage2}
-                    csrfToken={accountSession?.csrfToken ?? null}
-                    refreshRevision={statusRefreshRevision}
-                    onPractice={() => navigate({ view: "practice" })}
-                    onHistory={openHistory}
-                  />
-                )}
-                {view === "sync" && stage2 && accountSession?.csrfToken && (
-                  <AccountManagement
-                    principal={stage2.principal}
-                    csrfToken={accountSession.csrfToken}
-                  />
-                )}
-                <footer className="page-footer" hidden={view === "monitor"}>
-                  <CircleCheck size={15} />
-                  {isAccountPreview
-                    ? "我的资料读取于"
-                    : data.storageMode === "cloud"
-                      ? "云端状态读取于"
-                      : "本地资料读取于"}{" "}
-                  {time(data.readAt)}
-                </footer>
-              </WorkbenchPageTransition>
-            )}
-          </main>
-        </SidebarInset>
-      </SidebarProvider>
+                  {view === "today" && !isAccountPreview && (
+                    <section className="retired-feature-note" role="status">
+                      <h2>学习空间已更新</h2>
+                      <p>
+                        较早的工作台交互已停用。请登录个人账号使用课程、任务和练习；保存过的作答仍保留只读记录。
+                      </p>
+                      <a href="/auth/login?returnTo=%2F">登录当前学习空间</a>
+                      <Button
+                        variant="outline"
+                        onClick={() =>
+                          navigate({
+                            view: "history",
+                            hmode: "",
+                            hsid: "",
+                            hquestion: "",
+                            hstatus: "",
+                            hcourse: "",
+                            hq: "",
+                          })
+                        }
+                      >
+                        查看已保存的作答
+                      </Button>
+                    </section>
+                  )}
+                  {view === "tasks" && location.troute && (
+                    <TaskDetailView
+                      data={data}
+                      readyForFocus={
+                        !sessionValidationPending && !sessionUnconfirmed
+                      }
+                      taskId={location.troute}
+                      onBack={backToTaskSource}
+                    />
+                  )}{" "}
+                  {view === "tasks" &&
+                    location.troute &&
+                    stage2?.principal.kind === "account" &&
+                    accountSession?.csrfToken &&
+                    data.tasks.some(
+                      (t) =>
+                        taskRouteId(t) === location.troute &&
+                        t.title.startsWith("复测 ·"),
+                    ) && (
+                      <ReviewTaskStart
+                        key={uploadScopeKey + location.troute}
+                        answerId={location.troute.replace(/^site_/, "")}
+                        accountId={stage2.principal.accountId}
+                        csrfToken={accountSession.csrfToken}
+                        onOpen={(sessionId) =>
+                          openNativePractice(sessionId, "recall")
+                        }
+                      />
+                    )}
+                  {view === "tasks" && !location.troute && (
+                    <AccountTasksView
+                      key={stage2ScopeKey}
+                      principal={stage2?.principal ?? null}
+                      csrfToken={
+                        stage2 ? (accountSession?.csrfToken ?? null) : null
+                      }
+                      data={data}
+                      location={location}
+                      navigate={navigate}
+                      onChanged={() => void refreshTasks()}
+                      onProtectionChange={onTaskProtection}
+                      onConfirmLeave={confirmTaskLeave}
+                    />
+                  )}{" "}
+                  {view === "courses" && (
+                    <section
+                      id="course-library"
+                      className="course-library"
+                      aria-label="课程与资料目录"
+                      tabIndex={-1}
+                    >
+                      <CoursesView
+                        onMaterialSlot={setCourseMaterialSlot}
+                        onProcessing={() => navigate({ view: "processing" })}
+                        data={data}
+                        principal={stage2?.principal ?? null}
+                        csrfToken={accountSession?.csrfToken}
+                        privateCourses={
+                          privateCourses?.scope === stage2ScopeKey
+                            ? privateCourses.courses
+                            : []
+                        }
+                        onCourseCreated={courseCreated}
+                        onChanged={() => void refreshTasks()}
+                        onHistory={openHistory}
+                        location={location}
+                        navigate={navigate}
+                        onProtectionChange={onCourseProtection}
+                        onConfirmLeave={confirmCourseLeave}
+                      />
+                    </section>
+                  )}
+                  {view === "processing" &&
+                    stage2?.principal.kind === "account" &&
+                    accountSession?.csrfToken && (
+                      <ProcessingQueue
+                        key={uploadScopeKey}
+                        principal={stage2.principal}
+                        csrfToken={accountSession.csrfToken}
+                        courses={
+                          privateCourses?.scope === stage2ScopeKey
+                            ? privateCourses.courses
+                            : []
+                        }
+                        targetIntakeId={location.intake}
+                        onCourses={(courseId, materialVersionId) => {
+                          if (materialVersionId)
+                            openNativeMaterial(materialVersionId, courseId);
+                          else
+                            navigate({
+                              view: "courses",
+                              course: courseId ?? "",
+                              mid: "",
+                            });
+                        }}
+                        onPractice={(materialVersionId) =>
+                          openNativePractice(
+                            undefined,
+                            "recall",
+                            materialVersionId,
+                          )
+                        }
+                        onArchived={() => void refreshTasks()}
+                        onProtectionChange={onProcessingProtection}
+                        onMaterialChange={updateMaterialChange}
+                        getWithdrawWarning={() =>
+                          protections.current.intake
+                            ? "当前另有未保存的作答或上传草稿。关联题目在恢复资料前不可继续使用；草稿仍留在本页。"
+                            : ""
+                        }
+                        onBeforeWithdraw={async () => true}
+                      />
+                    )}
+                  {(view === "courses" ||
+                    view === "monitor" ||
+                    view === "today" ||
+                    view === "processing" ||
+                    ((view === "practice" || view === "report") &&
+                      isAccountPreview &&
+                      learningOpen)) &&
+                    stage2 &&
+                    accountSession?.csrfToken && (
+                      <CourseWorkspaceSurface
+                        target={view === "courses" ? courseMaterialSlot : null}
+                        hidden={
+                          view === "processing" ||
+                          view === "monitor" ||
+                          view === "report" ||
+                          (view === "courses" &&
+                            ((!location.course && !location.mid) ||
+                              location.ctab !== "materials"))
+                        }
+                      >
+                        <Stage2Workspace
+                          key={stage2ScopeKey}
+                          presentation={
+                            view === "today"
+                              ? "home"
+                              : view === "practice" || view === "report"
+                                ? "practice"
+                                : view === "processing" || view === "monitor"
+                                  ? "processing"
+                                  : "courses"
+                          }
+                          uploadOpen={uploadOpen}
+                          uploadKind={uploadKind}
+                          onUploadOpenChange={onUploadOpenChange}
+                          uploadDialogId={uploadDialogId}
+                          onQueued={(intakeId) => {
+                            onUploadOpenChange(false);
+                            navigate({ view: "processing", intake: intakeId });
+                          }}
+                          principal={stage2.principal}
+                          csrfToken={accountSession.csrfToken}
+                          mode={stage2.mode}
+                          learningEnabled={view !== "today"}
+                          materialLifecycleEnabled={view === "courses"}
+                          materialChange={
+                            materialChange?.scope === stage2ScopeKey
+                              ? materialChange
+                              : undefined
+                          }
+                          learningMode={stage2.mode}
+                          practiceMode={practiceMode}
+                          practiceRequestId={
+                            nativeLearningTarget?.scope === stage2ScopeKey
+                              ? nativeLearningTarget.sequence
+                              : undefined
+                          }
+                          practiceSessionId={location.psid || undefined}
+                          invalidFollowupTarget={location.pbinvalid}
+                          followupBasis={
+                            location.pbsid && location.pbaid
+                              ? {
+                                  sessionId: location.pbsid,
+                                  answerId: location.pbaid,
+                                }
+                              : undefined
+                          }
+                          onFollowup={openNativeFollowup}
+                          onViewReport={openGradingReport}
+                          reportOpen={view === "report"}
+                          onPracticeSessionOpen={(
+                            sessionId,
+                            mode = "recall",
+                          ) => {
+                            if (view !== "practice") return;
+                            navigate(
+                              {
+                                view: "practice",
+                                mode,
+                                psid: sessionId,
+                                pbsid: "",
+                                pbaid: "",
+                                pbinvalid: false,
+                              },
+                              true,
+                              false,
+                            );
+                          }}
+                          onPracticeSessionClose={() => {
+                            navigate({
+                              psid: "",
+                              mid: "",
+                              pbsid: "",
+                              pbaid: "",
+                              pbinvalid: false,
+                            });
+                            setNativeLearningTarget(null);
+                          }}
+                          practiceMaterialVersionId={location.mid || undefined}
+                          onPractice={openNativePractice}
+                          onMaterial={openNativeMaterial}
+                          onCourseMaterials={(course) =>
+                            navigate({
+                              view: "courses",
+                              course: course ?? "",
+                              ctab: "materials",
+                              mid: "",
+                            })
+                          }
+                          onUnderstandingRecord={openUnderstandingRecord}
+                          onMastery={(mid, course) =>
+                            navigate({
+                              view: "monitor",
+                              mid,
+                              course: course ?? "",
+                            })
+                          }
+                          currentCourseId={location.course}
+                          courseRevision={courseCatalogRevision}
+                          onCoursesChanged={updateCourseCatalog}
+                          onCourseCreated={courseCreated}
+                          onChanged={() => void refreshTasks()}
+                          onProtectionChange={onIntakeProtection}
+                        />
+                      </CourseWorkspaceSurface>
+                    )}
+                  {view === "report" && stage2 && accountSession?.csrfToken && (
+                    <GradingReportPage
+                      tasks={data.tasks}
+                      onScheduled={() => void refreshTasks()}
+                      onTasks={() => navigate({ view: "tasks" })}
+                      onTask={openTask}
+                      key={
+                        stage2ScopeKey +
+                        location.rroute +
+                        location.rop +
+                        location.raid
+                      }
+                      principal={stage2.principal}
+                      csrfToken={accountSession.csrfToken}
+                      sessionId={location.rroute}
+                      operationId={location.rop || undefined}
+                      answerId={location.raid || undefined}
+                      onMastery={(mid) =>
+                        navigate({ view: "monitor", mid, course: "" })
+                      }
+                      onBack={backFromReport}
+                      onResume={() =>
+                        openNativePractice(location.rroute, "recall")
+                      }
+                      onPractice={(mid) =>
+                        openNativePractice(undefined, "recall", mid)
+                      }
+                      onFollowup={openNativeFollowup}
+                      onMaterial={openNativeMaterial}
+                    />
+                  )}
+                  {view === "history" &&
+                    isAccountPreview &&
+                    stage2 &&
+                    accountSession?.csrfToken && (
+                      <div>
+                        <div
+                          className="understanding-actions"
+                          aria-label="学习记录类型"
+                        >
+                          <Button
+                            variant="outline"
+                            onClick={() => openHistory()}
+                          >
+                            回忆与追问记录
+                          </Button>
+                          <Button
+                            variant="outline"
+                            onClick={() => openUnderstandingRecord()}
+                          >
+                            理解记录
+                          </Button>
+                        </div>
+                        {location.hmode === "understanding" ? (
+                          <UnderstandingRecords
+                            principal={stage2.principal}
+                            csrfToken={accountSession.csrfToken}
+                            mode={stage2.mode}
+                            sessionId={location.hsid}
+                            onSelect={openUnderstandingRecord}
+                            onMaterial={openNativeMaterial}
+                            onProtectionChange={onHistoryProtection}
+                          />
+                        ) : historicalReadRequested ? null : (
+                          <PrivateLearningPanel
+                            principal={stage2.principal}
+                            csrfToken={accountSession.csrfToken}
+                            mode={stage2.mode}
+                            presentation="history"
+                            onContinue={openNativePractice}
+                            onViewReport={openGradingReport}
+                            onFollowup={openNativeFollowup}
+                            onProtectionChange={onHistoryProtection}
+                          />
+                        )}
+                      </div>
+                    )}
+                  {view === "history" &&
+                    isAccountPreview &&
+                    location.hmode !== "understanding" && (
+                      <details
+                        open={
+                          showLegacyHistory ||
+                          location.hmode === "legacy" ||
+                          Boolean(location.hsid || location.hquestion)
+                        }
+                        onToggle={(event) =>
+                          setShowLegacyHistory(event.currentTarget.open)
+                        }
+                      >
+                        <summary>较早的作答记录（只读）</summary>
+                        {(showLegacyHistory ||
+                          location.hmode === "legacy" ||
+                          Boolean(location.hsid || location.hquestion)) && (
+                          <HistoryView
+                            data={data}
+                            location={location}
+                            navigate={navigate}
+                            onPractice={() => navigate({ view: "practice" })}
+                            learningOpen={learningOpen}
+                            onCourseBack={backToHistory}
+                          />
+                        )}
+                      </details>
+                    )}
+                  {view === "history" && !isAccountPreview && (
+                    <HistoryView
+                      data={data}
+                      location={location}
+                      navigate={navigate}
+                      onPractice={() => navigate({ view: "practice" })}
+                      onCourseBack={backToHistory}
+                    />
+                  )}
+                  {view === "practice" && !isAccountPreview && (
+                    <section className="retired-feature-note" role="status">
+                      <h2>使用账号内练习</h2>
+                      <p>
+                        较早的练习编辑器已停用。请登录个人账号，从课程资料开始练习；以前保存的作答仍可在记录中只读查看。
+                      </p>
+                      <a href="/auth/login?returnTo=%2Fpractice%2Frecall">
+                        登录并进入当前练习
+                      </a>
+                      <Button
+                        variant="outline"
+                        onClick={() =>
+                          navigate({
+                            view: "history",
+                            hmode: "",
+                            hsid: "",
+                            hquestion: "",
+                            hstatus: "",
+                            hcourse: "",
+                            hq: "",
+                          })
+                        }
+                      >
+                        查看已保存的作答
+                      </Button>
+                    </section>
+                  )}
+                  {isAccountPreview &&
+                    accountFeatures[view] &&
+                    (view !== "practice" || !learningOpen) && (
+                      <AccountFeatureUnavailable
+                        feature={accountFeatures[view]}
+                        onCourses={() => navigate({ view: "courses" })}
+                      />
+                    )}{" "}
+                  {view === "sync" && (
+                    <AccountStatusView
+                      key={stage2ScopeKey}
+                      access={stage2}
+                      csrfToken={accountSession?.csrfToken ?? null}
+                      refreshRevision={statusRefreshRevision}
+                      onPractice={() => navigate({ view: "practice" })}
+                      onHistory={openHistory}
+                    />
+                  )}
+                  {view === "sync" && stage2 && accountSession?.csrfToken && (
+                    <AccountManagement
+                      principal={stage2.principal}
+                      csrfToken={accountSession.csrfToken}
+                    />
+                  )}
+                  <footer className="page-footer" hidden={view === "monitor"}>
+                    <CircleCheck size={15} />
+                    {isAccountPreview
+                      ? "我的资料读取于"
+                      : data.storageMode === "cloud"
+                        ? "云端状态读取于"
+                        : "本地资料读取于"}{" "}
+                    {time(data.readAt)}
+                  </footer>
+                </WorkbenchPageTransition>
+              )}
+            </main>
+          </SidebarInset>
+        </SidebarProvider>
+      </BackgroundIntakeUploadProvider>
     </>
   );
 }

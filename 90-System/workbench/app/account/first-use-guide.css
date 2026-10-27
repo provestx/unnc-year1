@@ -87,3 +87,8 @@
   color: var(--primary-foreground);
   font-weight: 600;
 }
+
+.paper-workbench .first-practice-actions > .first-practice-primary:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

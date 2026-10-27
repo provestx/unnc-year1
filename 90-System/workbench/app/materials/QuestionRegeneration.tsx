@@ -1,5 +1,8 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Button } from "../../components/ui/button";
+import { useFirstPracticeEvidence } from "../account/first-practice-state";
+import { uuid } from "../../lib/stage2-contracts";
 import {
   regenerateQuestions,
   reconcileQuestionGeneration,
@@ -25,6 +28,7 @@ type Props = {
   materialVersionId: string;
   onReady: () => void;
   onControl?: (button: HTMLButtonElement | null) => void;
+  onMaterial?: () => void;
   initialRevision?: number;
   initialQuestionReader?: InitialQuestionReader;
 };
@@ -49,11 +53,18 @@ function BoundQuestionRegeneration(props: Props) {
     initialQuestionReader,
     onControl,
     onReady,
+    onMaterial,
   } = props;
   const operation = useRef<string | null>(null);
+  const readyCallback = useRef(onReady);
+  useEffect(() => {
+    readyCallback.current = onReady;
+  }, [onReady]);
   const running = useRef(false);
   const scope = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
+  const [checkingResult, setCheckingResult] = useState(false);
+  const notifiedRead = useRef(0);
   const [pending, setPending] = useState(false);
   const [complete, setComplete] = useState(false);
   const [message, setMessage] = useState("");
@@ -61,6 +72,51 @@ function BoundQuestionRegeneration(props: Props) {
     "loading" | "empty" | "present" | "unavailable"
   >("loading");
   const [readRetry, setReadRetry] = useState(0);
+  const operationKey = `question-generation:${accountId}:${materialVersionId}`;
+  const rememberOperation = useCallback(
+    (id: string | null) => {
+      operation.current = id;
+      try {
+        if (id) sessionStorage.setItem(operationKey, id);
+        else sessionStorage.removeItem(operationKey);
+      } catch {}
+    },
+    [operationKey],
+  );
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active) return;
+      try {
+        const id = sessionStorage.getItem(operationKey);
+        if (uuid.safeParse(id).success) {
+          operation.current = id;
+          setPending(true);
+          setMessage("上次生成结果待确认，请核对同一次生成。");
+        }
+      } catch {}
+    });
+    return () => {
+      active = false;
+    };
+  }, [operationKey]);
+  useFirstPracticeEvidence(accountId, "generation", {
+    materialId: materialVersionId,
+    state:
+      questions === "present"
+        ? "ready"
+        : busy
+          ? checkingResult
+            ? "pending"
+            : "generating"
+          : pending
+            ? "pending"
+            : questions === "unavailable"
+              ? "failed"
+              : questions === "loading"
+                ? "loading"
+                : "empty",
+  });
   useEffect(() => {
     const controller = new AbortController();
     scope.current = controller;
@@ -68,6 +124,14 @@ function BoundQuestionRegeneration(props: Props) {
   }, []);
   useEffect(() => {
     const controller = new AbortController();
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) setQuestions("loading");
+    });
+    const timeout = window.setTimeout(() => {
+      if (active) setQuestions("unavailable");
+      controller.abort();
+    }, 15000);
     const request = initialQuestionReader
       ? initialQuestionReader(materialVersionId, controller.signal)
       : createLearningClient({
@@ -77,13 +141,29 @@ function BoundQuestionRegeneration(props: Props) {
         }).initial(materialVersionId);
     void request
       .then((initial) => {
-        if (!controller.signal.aborted)
-          setQuestions(initial?.questions.length ? "present" : "empty");
+        if (active && !controller.signal.aborted) {
+          const present = Boolean(initial?.questions.length);
+          if (readRetry > notifiedRead.current) {
+            notifiedRead.current = readRetry;
+            readyCallback.current();
+          }
+          setQuestions(present ? "present" : "empty");
+          if (present) {
+            setPending(false);
+            setComplete(false);
+            rememberOperation(null);
+          }
+        }
       })
       .catch(() => {
-        if (!controller.signal.aborted) setQuestions("unavailable");
-      });
-    return () => controller.abort();
+        if (active) setQuestions("unavailable");
+      })
+      .finally(() => window.clearTimeout(timeout));
+    return () => {
+      active = false;
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
   }, [
     accountId,
     csrfToken,
@@ -91,6 +171,7 @@ function BoundQuestionRegeneration(props: Props) {
     initialRevision,
     initialQuestionReader,
     readRetry,
+    rememberOperation,
   ]);
   const generate = async () => {
     const controller = scope.current;
@@ -103,13 +184,14 @@ function BoundQuestionRegeneration(props: Props) {
     setBusy(true);
     setMessage("");
     const checking = operation.current !== null;
-    operation.current ??= crypto.randomUUID();
+    setCheckingResult(checking);
+    if (!operation.current) rememberOperation(crypto.randomUUID());
     try {
       const input = {
         accountId,
         csrfToken,
         materialVersionId,
-        operationId: operation.current,
+        operationId: operation.current!,
         signal: controller.signal,
       };
       const status = checking
@@ -128,7 +210,7 @@ function BoundQuestionRegeneration(props: Props) {
           });
       if (controller.signal.aborted) return;
       if (status.modelJob?.intent === "recall_questions")
-        operation.current = status.modelJob.operationId;
+        rememberOperation(status.modelJob.operationId);
       if (
         status.draft?.value.recallQuestions?.length &&
         (!status.modelJob || status.modelJob.state === "complete")
@@ -168,35 +250,63 @@ function BoundQuestionRegeneration(props: Props) {
       if (!controller.signal.aborted) setBusy(false);
     }
   };
-  if (questions === "loading" || questions === "present") return null;
+  if (questions === "present") return null;
+  if (questions === "loading")
+    return (
+      <section
+        className="learning-preparation-state"
+        aria-label="练习准备状态"
+        role="status"
+      >
+        <h3>正在读取资料</h3>
+        <p>正在核对可用题目。</p>
+      </section>
+    );
   if (questions === "unavailable")
     return (
       <section
-        aria-label="补充回忆题"
+        className="learning-preparation-state"
+        aria-label="练习准备状态"
         data-question-preparation={materialVersionId}
       >
-        <p role="status">暂时无法核对已有回忆题，请先重新读取。</p>
-        <button
-          ref={onControl}
-          type="button"
-          onClick={() => {
-            setQuestions("loading");
-            setReadRetry((value) => value + 1);
-          }}
-        >
-          核对已有回忆题
-        </button>
+        <h3>资料尚未就绪</h3>
+        <p role="alert">题目读取未完成，暂不能判断是否有题。</p>
+        <div className="learning-preparation-actions">
+          <Button
+            ref={onControl}
+            type="button"
+            data-first-practice="prepare-retry"
+            onClick={() => setReadRetry((value) => value + 1)}
+          >
+            重新读取资料
+          </Button>
+          {onMaterial && (
+            <Button variant="ghost" onClick={onMaterial}>
+              返回这份资料
+            </Button>
+          )}
+        </div>
       </section>
     );
   return (
     <section
-      className="stage2-card"
-      aria-label="补充回忆题"
+      className="learning-preparation-state"
+      aria-label="练习准备状态"
       data-question-preparation={materialVersionId}
     >
-      <h3>回忆题</h3>
-      <p>尚无回忆题，可用这份资料生成。</p>
-      <button
+      <h3>
+        {busy
+          ? checkingResult
+            ? "正在核对这次生成"
+            : "正在生成练习题"
+          : pending
+            ? "生成结果待确认"
+            : complete
+              ? "正在读取生成的题目"
+              : "资料已就绪，先生成练习题"}
+      </h3>
+      {!busy && !pending && !complete && <p>资料已归档，无需重新上传。</p>}
+      <Button
         ref={onControl}
         data-first-practice="generate-questions"
         type="button"
@@ -204,14 +314,18 @@ function BoundQuestionRegeneration(props: Props) {
         onClick={() => void generate()}
       >
         {busy
-          ? "正在核对…"
+          ? "正在处理…"
           : pending
             ? "核对这次生成"
             : complete
-              ? "重新读取回忆题"
-              : "重新生成回忆题"}
-      </button>
-      {message && <p role="status">{message}</p>}
+              ? "重新读取练习题"
+              : "生成练习题"}
+      </Button>
+      {message && (
+        <p className="learning-preparation-detail" role="status">
+          {message}
+        </p>
+      )}
     </section>
   );
 }

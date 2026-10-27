@@ -11,7 +11,11 @@ import {
 import type { TrustedPrincipal } from "../../lib/stage2-contracts";
 import type { FollowupBasis } from "../../lib/learning/followup-context";
 import type { RecallMode } from "../../lib/workbench-types";
-import { MaterialLifecyclePanel } from "./MaterialLifecyclePanel";
+import {
+  MaterialLifecyclePanel,
+  type MaterialWithdrawResult,
+} from "./MaterialLifecyclePanel";
+import type { MaterialLifecycleView } from "../../lib/materials/lifecycle";
 import { MaterialUnderstanding } from "./MaterialUnderstanding";
 import { PrivateLearningPanel } from "../learning/PrivateLearningPanel";
 
@@ -33,6 +37,7 @@ export function MaterialActionsCard({
   onProtectionChange,
   onBeforeWithdraw,
   getWithdrawWarning,
+  onWithdraw,
 }: {
   material: OwnedMaterial;
   courseName?: string;
@@ -57,6 +62,9 @@ export function MaterialActionsCard({
   }) => void;
   onBeforeWithdraw: (id: string) => Promise<boolean>;
   getWithdrawWarning?: () => string;
+  onWithdraw?: (
+    material: MaterialLifecycleView,
+  ) => Promise<MaterialWithdrawResult>;
   onProtectionChange: (
     active: boolean,
     contents: Array<{ id: string; content: string }>,
@@ -287,6 +295,7 @@ export function MaterialActionsCard({
           {lifecycleEnabled ? (
             <MaterialLifecyclePanel
               compact
+              onWithdraw={onWithdraw}
               externallyLocked={nameLocked}
               onBusyChange={setLifecycleBusy}
               materialName={displayName}

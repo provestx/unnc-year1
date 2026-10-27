@@ -116,6 +116,7 @@ export function ContinueLearning({
   return (
     <div
       className="today-continuation"
+      data-learning-state={state}
       aria-label="最近保存的学习"
       aria-busy={state === "loading"}
     >
@@ -181,13 +182,13 @@ export function ContinueLearning({
       ) : (
         <>
           {state === "empty" && (
-            <h3 className="today-material-title">从一份课程资料开始</h3>
+            <h3 className="today-material-title">从课程资料开始</h3>
           )}
           <p role="status">
             {state === "loading"
               ? "正在读取最近保存的练习…"
               : state === "empty"
-                ? "上传或选择一份课程资料开始。保存过的练习会显示在这里，方便下次接着学。"
+                ? "选择课程资料开始练习，进度会保存在这里。"
                 : state === "unavailable"
                   ? "最近练习的资料或定位信息暂不可用，请从练习记录核对。"
                   : "最近学习读取失败，暂时无法确认进度。"}

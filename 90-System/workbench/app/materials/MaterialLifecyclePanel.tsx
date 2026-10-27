@@ -21,6 +21,9 @@ import {
 import { MaterialBatchList } from "./MaterialBatchList";
 import "./material-lifecycle.css";
 
+export type MaterialWithdrawResult = Awaited<
+  ReturnType<MaterialLifecycleMutationQueue["retry"]>
+>;
 type Props = {
   principal: TrustedPrincipal;
   csrfToken: string;
@@ -41,6 +44,9 @@ type Props = {
   ) => void;
   onReconciled: (view: MaterialLifecycleView) => void;
   onBeforeWithdraw: (materialVersionId: string) => Promise<boolean>;
+  onWithdraw?: (
+    material: MaterialLifecycleView,
+  ) => Promise<MaterialWithdrawResult>;
 };
 type Scope = {
   controller: AbortController;
@@ -82,6 +88,7 @@ function BoundMaterialLifecyclePanel({
   onProtectionChange,
   onReconciled,
   onBeforeWithdraw,
+  onWithdraw,
 }: Props & { accountId: string }) {
   const scopeRef = useRef<Scope | null>(null);
   const reconciled = useRef(onReconciled);
@@ -93,6 +100,10 @@ function BoundMaterialLifecyclePanel({
   const [protectionId] = useState(
     () => "material-lifecycle:" + crypto.randomUUID(),
   );
+  const [currentStatus, setCurrentStatus] = useState<
+    "loading" | "ready" | "error"
+  >("loading");
+  const [backgroundWithdraw, setBackgroundWithdraw] = useState(false);
   const [current, setCurrent] = useState<MaterialLifecycleView | null>(null);
   const [trash, setTrash] = useState<MaterialLifecycleView[]>([]);
   const [trashStatus, setTrashStatus] = useState<"loading" | "ready" | "error">(
@@ -188,12 +199,15 @@ function BoundMaterialLifecyclePanel({
         .then((view) => {
           if (!signal.aborted && scope.currentRead === 0) {
             setCurrent(view);
+            setCurrentStatus("ready");
             reconciled.current(view);
           }
         })
         .catch(() => {
-          if (!signal.aborted && scope.currentRead === 0)
-            setError("此材料的本人上传状态尚不能确认，请刷新后重试。");
+          if (!signal.aborted && scope.currentRead === 0) {
+            setCurrentStatus("error");
+            setError("资料状态读取失败，请重试。");
+          }
         });
     return () => {
       controller.abort();
@@ -246,23 +260,29 @@ function BoundMaterialLifecyclePanel({
     setBusy(true);
     setError("");
     const read = ++scope.currentRead;
+    setCurrentStatus("loading");
     try {
       const view = await scope.client.lifecycle(materialVersionId);
       if (!scope.controller.signal.aborted && scope.currentRead === read) {
         setCurrent(view);
+        setCurrentStatus("ready");
         onReconciled(view);
       }
     } catch {
       if (!scope.controller.signal.aborted && scope.currentRead === read) {
         setCurrent(null);
-        setError("此材料的本人上传状态尚不能确认，请重试。");
+        setCurrentStatus("error");
+        setError("资料状态读取失败，请重试。");
       }
     } finally {
       if (!scope.controller.signal.aborted) setBusy(false);
     }
   };
   const showLifecycle = (view: MaterialLifecycleView) => {
-    if (view.materialVersionId === materialVersionId) setCurrent(view);
+    if (view.materialVersionId === materialVersionId) {
+      setCurrent(view);
+      setCurrentStatus("ready");
+    }
     setTrash((materials) => {
       const remaining = materials.filter(
         (m) => m.materialVersionId !== view.materialVersionId,
@@ -326,7 +346,8 @@ function BoundMaterialLifecyclePanel({
       return;
     mutationInProgress.current = true;
     if (action && material) protectionVersion.current++;
-    setBusy(true);
+    const delegated = action === "withdraw" && Boolean(onWithdraw);
+    setBusy(!delegated);
     setError("");
     setNotice("");
     try {
@@ -354,13 +375,16 @@ function BoundMaterialLifecyclePanel({
       scope.currentRead++;
       scope.trashRead++;
       setTrashStatus((status) => (status === "loading" ? "error" : status));
+      if (delegated) setBackgroundWithdraw(true);
       const result =
-        action && material
-          ? await scope.queue.perform(action, {
-              materialVersionId: material.materialVersionId,
-              expectedRevision: material.revision,
-            })
-          : await scope.queue.retry();
+        delegated && material
+          ? await onWithdraw!(material)
+          : action && material
+            ? await scope.queue.perform(action, {
+                materialVersionId: material.materialVersionId,
+                expectedRevision: material.revision,
+              })
+            : await scope.queue.retry();
       if (scope.controller.signal.aborted) return;
       setPending(false);
       setRejected(scope.queue.rejectedOperations);
@@ -370,10 +394,13 @@ function BoundMaterialLifecyclePanel({
           ? "资料已移入回收站，关联练习题已隐藏，作答与评分历史保留。可在 30 天内恢复。"
           : "恢复已确认，已刷新本人的材料状态。",
       );
-      onChange({
-        materialVersionId: result.receipt.material.materialVersionId,
-        action: result.receipt.action,
-      });
+      if (!delegated) {
+        onReconciled(result.lifecycle);
+        onChange({
+          materialVersionId: result.receipt.material.materialVersionId,
+          action: result.receipt.action,
+        });
+      }
     } catch {
       if (!scope.controller.signal.aborted) {
         setPending(scope.queue.hasPending);
@@ -388,11 +415,19 @@ function BoundMaterialLifecyclePanel({
       }
     } finally {
       mutationInProgress.current = false;
-      if (!scope.controller.signal.aborted) setBusy(false);
+      if (!scope.controller.signal.aborted) {
+        setBusy(false);
+        setBackgroundWithdraw(false);
+      }
     }
   };
   const locked =
-    busy || pending || batchLocked || namesLocked || externallyLocked;
+    busy ||
+    backgroundWithdraw ||
+    pending ||
+    batchLocked ||
+    namesLocked ||
+    externallyLocked;
   const trashPages = Math.max(1, Math.ceil(trash.length / 10));
   const currentTrashPage = Math.min(trashPage, trashPages);
   if (trashPage !== currentTrashPage) setTrashPage(currentTrashPage);
@@ -495,6 +530,7 @@ function BoundMaterialLifecyclePanel({
             <p>当前材料的本人上传状态尚未确认。</p>
           )}
           {(!compact ||
+            currentStatus === "error" ||
             error ||
             (current?.state === "active" &&
               current.affectedQuestionCount == null)) && (
@@ -503,21 +539,23 @@ function BoundMaterialLifecyclePanel({
               disabled={locked}
               onClick={() => void refreshCurrent()}
             >
-              刷新本人材料状态
+              重试
             </button>
           )}
           {compact && (
             <small>
               {busy
-                ? "正在核对资料状态…"
+                ? "正在读取…"
                 : current?.state === "active"
                   ? current.affectedQuestionCount == null
-                    ? "关联题数尚未核对，请刷新状态后再删除"
+                    ? "关联题目暂未读到，请重试"
                     : "确认后移入回收站，30 天内可恢复"
                   : !current
                     ? error
                       ? "资料状态尚未确认"
-                      : "正在核对资料状态…"
+                      : currentStatus === "loading"
+                        ? "正在读取…"
+                        : "资料状态未读到"
                     : ""}
             </small>
           )}

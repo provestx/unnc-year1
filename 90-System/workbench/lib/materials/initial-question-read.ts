@@ -33,6 +33,8 @@ export function createInitialQuestionReader(input: {
         settled: false,
         promise: Promise.resolve(null),
       };
+      // A stalled GET must settle so consumers can show a real retry state.
+      const timeout = setTimeout(() => controller.abort(), 15000);
       next.promise = Promise.resolve()
         .then(() => {
           if (controller.signal.aborted) throw aborted();
@@ -51,7 +53,8 @@ export function createInitialQuestionReader(input: {
             if (read === next) read = null;
             throw failure;
           },
-        );
+        )
+        .finally(() => clearTimeout(timeout));
       read = next;
     }
     const current = read;

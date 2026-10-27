@@ -1,0 +1,112 @@
+"use client";
+import { useState } from "react";
+import { Button } from "../../components/ui/button";
+import { useBackgroundIntakeUploads } from "../../hooks/use-background-intake-uploads";
+import "./background-upload-list.css";
+
+export function BackgroundUploadList({
+  serverIntakeIds = [],
+  onOpen,
+}: {
+  serverIntakeIds?: readonly string[];
+  onOpen?: (intakeId: string, trigger?: HTMLButtonElement) => void;
+}) {
+  const background = useBackgroundIntakeUploads();
+  const [fileError, setFileError] = useState("");
+  const entries = background.entries.filter(
+    (entry) => !entry.intakeId || !serverIntakeIds.includes(entry.intakeId),
+  );
+  const confirmations = background.confirmations.filter(
+    (entry) => entry.phase !== "confirmed",
+  );
+  if (!entries.length && !confirmations.length) return null;
+  return (
+    <section className="background-upload-list" aria-label="本页上传与保存">
+      <h3>正在交接的资料</h3>
+      {entries.map((entry) => (
+        <article
+          key={entry.localId}
+          data-background-upload={entry.localId}
+          data-guide-local-upload={entry.localId}
+          data-upload-phase={entry.phase}
+        >
+          <div>
+            <strong>{entry.filename}</strong>
+            <p role="status">{entry.message}</p>
+          </div>
+          <div className="background-upload-actions">
+            {entry.intakeId && onOpen && (
+              <Button
+                variant="outline"
+                onClick={(event) =>
+                  onOpen(entry.intakeId!, event.currentTarget)
+                }
+              >
+                查看处理进度
+              </Button>
+            )}
+            {["failed", "unknown", "interrupted"].includes(entry.phase) && (
+              <>
+                {entry.hasFile ? (
+                  <Button
+                    variant="outline"
+                    onClick={() => background.retry(entry.localId)}
+                  >
+                    重试本次上传
+                  </Button>
+                ) : (
+                  <label className="background-upload-reselect">
+                    重新选择原文件
+                    <input
+                      type="file"
+                      accept=".pdf,.pptx,.docx,.png,.jpg,.jpeg"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        if (!file) return;
+                        try {
+                          background.retry(entry.localId, file);
+                          setFileError("");
+                        } catch {
+                          setFileError(
+                            "请选择此前同一份原文件，文件名、大小和修改时间须一致。",
+                          );
+                        }
+                        event.target.value = "";
+                      }}
+                    />
+                  </label>
+                )}
+                <Button
+                  variant="ghost"
+                  onClick={() => background.remove(entry.localId)}
+                >
+                  移除本地记录
+                </Button>
+              </>
+            )}
+          </div>
+        </article>
+      ))}
+      {confirmations.map((entry) => (
+        <article
+          key={entry.intakeId}
+          data-background-confirmation={entry.intakeId}
+        >
+          <div>
+            <strong>{entry.filename}</strong>
+            <p role="status">{entry.message}</p>
+          </div>
+          {onOpen && (
+            <Button
+              variant="outline"
+              onClick={(event) => onOpen(entry.intakeId, event.currentTarget)}
+            >
+              查看这份资料
+            </Button>
+          )}
+        </article>
+      ))}
+      {fileError && <p role="alert">{fileError}</p>}
+    </section>
+  );
+}
