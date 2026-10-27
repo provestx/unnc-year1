@@ -1,4 +1,5 @@
 "use client";
+import { useFirstPracticeEvidence } from "../account/first-practice-state";
 
 import {
   useCallback,
@@ -511,6 +512,11 @@ export function ProcessingQueue({
     setReviewOpen(true);
     setReviewEntryRequest((value) => value + 1);
   };
+  useFirstPracticeEvidence(principal.accountId ?? "", "queue", {
+    ready: Boolean(page),
+    error: Boolean(error),
+    items: page?.items ?? [],
+  });
   const items = page?.items ?? [];
   const visible = items.filter(
     (item) =>
@@ -754,6 +760,7 @@ export function ProcessingQueue({
                         <li
                           key={item.intakeId}
                           className="processing-item"
+                          data-guide-intake={item.intakeId}
                           data-state={item.state}
                         >
                           <div className="processing-file-icon">

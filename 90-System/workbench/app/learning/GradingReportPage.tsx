@@ -1,4 +1,5 @@
 "use client";
+import { useFirstPracticeEvidence } from "../account/first-practice-state";
 import { ReviewSchedule } from "./ReviewSchedule";
 import type { Task } from "../../lib/workbench-types";
 import { StudyText } from "../../components/StudyText";
@@ -315,6 +316,16 @@ export function GradingReportPage({
     followupRetry,
   ]);
   const progress = reportProgress(report, operationId, state === "ready");
+  useFirstPracticeEvidence(accountId, "report", {
+    sessionId,
+    materialId: report?.materialVersionId ?? "",
+    ready: state === "ready",
+    phase: progress.phase,
+    latestGraded: Boolean(
+      report?.questions.length &&
+      report.questions.every((q) => q.answers.at(-1)?.grade),
+    ),
+  });
   const processing =
     report?.jobState &&
     ["queued", "running", "validated"].includes(report.jobState);

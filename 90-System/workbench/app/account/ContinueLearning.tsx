@@ -11,7 +11,6 @@ import { learningContinuation } from "@/lib/learning/continuation";
 import type { LearningSession } from "@/lib/learning/domain";
 import type { TrustedPrincipal } from "@/lib/stage2-contracts";
 import type { RecallMode } from "@/lib/workbench-types";
-import { FirstUseGuide } from "./FirstUseGuide";
 
 export function ContinueLearning({
   principal,
@@ -252,15 +251,6 @@ export function ContinueLearning({
             </p>
           )}
         </details>
-      )}
-      {principal.kind === "account" && (
-        <FirstUseGuide
-          key={principal.accountId}
-          accountId={principal.accountId}
-          autoOpen={false}
-          onCourses={onCourses}
-          onHistory={onHistory}
-        />
       )}
     </div>
   );

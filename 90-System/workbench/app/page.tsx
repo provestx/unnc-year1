@@ -51,6 +51,8 @@ import { HomeUploadChooser } from "./home-upload-chooser";
 import { ReviewTaskStart } from "./learning/ReviewTaskStart";
 import { CourseMonitor } from "./learning/CourseMonitor";
 import { AccountToday } from "./account/AccountToday";
+import { FirstPracticeProvider } from "./account/first-practice-state";
+import { FirstUseGuide } from "./account/FirstUseGuide";
 import { ContinueLearning } from "./account/ContinueLearning";
 import { AccountStatusView } from "./account/status-view";
 import { AccountManagement } from "./account/management-view";
@@ -154,6 +156,13 @@ function time(s: string | null | undefined) {
     : "尚未读取";
 }
 export default function Workbench() {
+  return (
+    <FirstPracticeProvider>
+      <WorkbenchContent />
+    </FirstPracticeProvider>
+  );
+}
+function WorkbenchContent() {
   // Capture the retired entry before navigation normalizes its query string.
   const [retiredPracticeEntry] = useState(() => {
     if (typeof window === "undefined") return false;
@@ -1816,6 +1825,31 @@ export default function Workbench() {
                     }}
                   />
                 )}
+                {stage2?.principal.kind === "account" &&
+                  accountSession?.csrfToken &&
+                  learningOpen && (
+                    <FirstUseGuide
+                      key={"first-practice-guide:" + uploadScopeKey}
+                      accountId={stage2.principal.accountId}
+                      csrfToken={accountSession.csrfToken}
+                      location={location}
+                      onCourses={(course) =>
+                        navigate({
+                          view: "courses",
+                          course: course ?? "",
+                          ctab: "materials",
+                          mid: "",
+                        })
+                      }
+                      onProcessing={(intake) =>
+                        navigate({ view: "processing", intake: intake ?? "" })
+                      }
+                      onPractice={(mid, sid) =>
+                        openNativePractice(sid, "recall", mid)
+                      }
+                      onReport={(sid) => openGradingReport(sid)}
+                    />
+                  )}
                 {view === "practice" && retiredPracticeEntry && (
                   <p className="retired-feature-note" role="status">
                     这个较早的练习链接已调整到当前回忆练习。请重新选择课程资料；以前的作答可在“练习记录”中只读查看。

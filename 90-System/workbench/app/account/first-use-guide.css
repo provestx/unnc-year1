@@ -1,69 +1,78 @@
 .paper-workbench .first-use-guide {
-  margin-top: 24px;
-  border-top: 1px solid var(--border);
-  padding-top: 18px;
+  margin: 0 0 24px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--primary);
+  padding: 16px 20px;
+  border-radius: 8px;
   min-width: 0;
-}
-.paper-workbench .first-use-guide summary {
-  cursor: pointer;
-  color: var(--primary);
-  font-weight: 600;
-  min-height: 44px;
-  padding: 10px 0;
-}
-.paper-workbench .first-use-guide summary span {
-  font-size: 12px;
-  font-weight: 400;
-  margin-left: 16px;
-  color: var(--muted-foreground);
-}
-.paper-workbench .first-use-guide ol {
-  list-style: decimal;
-  padding-left: 22px;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px 32px;
-  margin: 20px 0;
-}
-.paper-workbench .first-use-guide li {
-  padding-left: 4px;
-  font-size: 14px;
+  background: var(--background);
   overflow-wrap: anywhere;
 }
-.paper-workbench .first-use-guide li::marker {
-  color: var(--primary);
+.paper-workbench .first-practice-heading,
+.paper-workbench .first-practice-actions,
+.paper-workbench .first-practice-guide-idle {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.paper-workbench .first-practice-heading {
+  justify-content: space-between;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.paper-workbench .first-use-guide h2 {
+  font-size: 18px;
+  margin: 4px 0 8px;
 }
 .paper-workbench .first-use-guide p {
+  margin: 0 0 12px;
   font-size: 13px;
-  line-height: 1.7;
-  margin: 6px 0;
+  line-height: 1.65;
   color: var(--muted-foreground);
 }
-.paper-workbench .first-use-guide nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 24px;
-}
-.paper-workbench .first-use-guide a {
+.paper-workbench .first-use-guide button {
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 13px;
+  cursor: pointer;
   color: var(--primary);
-  text-decoration: underline;
-  text-underline-offset: 4px;
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-  font-size: 14px;
+  background: var(--background);
 }
-.paper-workbench .first-use-guide :is(a, summary):focus-visible {
+.paper-workbench .first-practice-heading button,
+.paper-workbench button.first-practice-skip {
+  border-color: transparent;
+  color: var(--muted-foreground);
+}
+.paper-workbench .first-use-guide button:focus-visible {
   outline: 2px solid var(--ring);
-  outline-offset: 4px;
-  border-radius: 3px;
+  outline-offset: 3px;
 }
-.paper-workbench .first-use-guide .first-use-save-note {
-  margin-top: 12px;
+[data-first-practice-target] {
+  outline: 3px solid var(--primary, #5f7259) !important;
+  outline-offset: 4px !important;
+  scroll-margin-block: 100px;
 }
 @media (max-width: 600px) {
-  .paper-workbench .first-use-guide ol {
-    grid-template-columns: 1fr;
-    gap: 16px;
+  .paper-workbench .first-use-guide {
+    padding: 12px;
+    margin-bottom: 18px;
   }
+  .paper-workbench .first-use-guide button {
+    min-height: 44px;
+  }
+  .paper-workbench .first-use-guide h2 {
+    font-size: 16px;
+  }
+}
+
+.first-practice-dialog-hint {
+  font-size: 13px;
+  line-height: 1.6;
+  padding: 10px 12px;
+  border-left: 3px solid var(--primary);
+  background: var(--muted);
+  border-radius: 5px;
 }

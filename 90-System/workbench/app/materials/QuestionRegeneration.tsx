@@ -185,7 +185,12 @@ function BoundQuestionRegeneration(props: Props) {
       <p>
         此资料没有回忆题时，可重新生成。已有题目会保留，无需删除或重新上传资料。
       </p>
-      <button type="button" disabled={busy} onClick={() => void generate()}>
+      <button
+        data-first-practice="generate-questions"
+        type="button"
+        disabled={busy}
+        onClick={() => void generate()}
+      >
         {busy
           ? "正在核对…"
           : pending

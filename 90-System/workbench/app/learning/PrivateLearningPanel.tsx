@@ -1,4 +1,5 @@
 "use client";
+import { useFirstPracticeEvidence } from "../account/first-practice-state";
 import { reconcileRead } from "../../lib/read-reconciliation";
 import { StudyText } from "../../components/StudyText";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -754,6 +755,15 @@ function BoundPrivateLearningPanel({
     !grading &&
     session.job?.state !== "unknown" &&
     session.job?.delivery !== "possibly_sent";
+  useFirstPracticeEvidence(
+    principal.kind === "account" ? principal.accountId : "",
+    "preparation",
+    {
+      materialId: materialVersionId ?? null,
+      state: initialState,
+      ready: Boolean(initial?.questions.length),
+    },
+  );
   const historyOnly = presentation === "history";
   const scopedHistory = historyMaterialVersionId
     ? history.filter(
@@ -829,6 +839,7 @@ function BoundPrivateLearningPanel({
             )}
             {pending && !conflict && (
               <button
+                data-first-practice="save-recovery"
                 type="button"
                 disabled={busy}
                 onClick={() => void mutate()}
@@ -838,6 +849,7 @@ function BoundPrivateLearningPanel({
             )}
             {conflict && (
               <button
+                data-first-practice="save-recovery"
                 type="button"
                 disabled={busy}
                 onClick={() => void recoverConflict()}
@@ -999,6 +1011,7 @@ function BoundPrivateLearningPanel({
           </div>
           <button
             type="button"
+            data-first-practice="start-practice"
             disabled={locked || selected.length === 0}
             onClick={() =>
               void mutate("open", {
