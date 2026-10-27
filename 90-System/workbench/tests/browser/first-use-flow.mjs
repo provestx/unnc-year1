@@ -331,6 +331,27 @@ test(
       "explicit later question generation, answer reload, all-confirmed grading gate, exact report reload and home report revisit complete through native UI",
     );
 
+    await page
+      .getByRole("button", { name: "回看本轮资料", exact: true })
+      .click();
+    await material
+      .getByRole("heading", { name: "first-use-source.docx", exact: true })
+      .waitFor();
+    await material.getByRole("button", { name: "去练习", exact: true }).click();
+    await page
+      .getByRole("button", { name: "开始个人练习", exact: true })
+      .click();
+    await first.waitFor();
+    const original = (await api("learning/session?sessionId=" + sessionId))
+      .session;
+    assert.ok(
+      original.answers.some((a) => a.text === "FIRST_USE_SAVED_ANSWER_ONE"),
+    );
+    await shot("continue-after-report-390");
+    checks.push(
+      "report returns to the same source material and starts another practice while the previous answers remain saved",
+    );
+
     // Preference stores no private content, and does not suppress another account's guide.
     const preference = await page.evaluate(() =>
       Object.fromEntries(

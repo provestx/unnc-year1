@@ -99,7 +99,7 @@ try {
         "guest",
         "empty-home",
         "keyboard-skip",
-        "navigation-close-focus",
+        ...(width < 768 ? ["mobile-navigation-close-focus"] : []),
         "empty-materials",
         "no-overflow",
         "no-pageerror",
