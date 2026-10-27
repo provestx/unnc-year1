@@ -1,0 +1,29 @@
+.paper-workbench .first-practice-guide {
+  scroll-margin-block: 100px 24px;
+}
+
+.paper-workbench .first-practice-guide[data-guide-attention="true"] {
+  outline: 2px solid var(--primary, #5f7259);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 6px
+    color-mix(in srgb, var(--primary, #5f7259) 18%, transparent);
+  animation: guide-attention-in 180ms ease-out;
+}
+
+.paper-workbench .first-practice-guide h2:focus {
+  outline: 2px solid var(--ring, #5f7259);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+@keyframes guide-attention-in {
+  from {
+    box-shadow: 0 0 0 2px transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .paper-workbench .first-practice-guide[data-guide-attention="true"] {
+    animation: none;
+  }
+}
