@@ -322,6 +322,92 @@ test("lost alarm notification retains durable acceptance and minute-style recove
   assert.equal((await json(await f.read())).session.job.state, "complete");
   assert.equal(f.sendCount, 1);
 });
+
+test("acceptance does not await a stalled alarm RPC; leaving and renewing the browser session cannot cancel durable grading", async (t) => {
+  const alarm = deferred(),
+    entered = deferred(),
+    release = deferred();
+  const f = await ready(t, {
+    transport: async (request) => {
+      entered.resolve();
+      await release.promise;
+      return {
+        output: grade(request),
+        usage: { inputTokens: 10, outputTokens: 20 },
+      };
+    },
+  });
+  f.env.ROUTINE_FIRE = {
+    idFromName: (name) => name,
+    get: () => ({ scheduleLearningGrades: () => alarm.promise }),
+  };
+  const work = [];
+  const controller = new AbortController();
+  const submitted = new Request(
+    await f.request(ALICE, "/learning/grade", {
+      method: "POST",
+      headers: {
+        "X-Learning-Readback": "session",
+        "X-Learning-Execution": "background",
+      },
+      input: f.input,
+    }),
+    { signal: controller.signal },
+  );
+  let response;
+  try {
+    response = await Promise.race([
+      f.instance.request(submitted, (promise) => work.push(promise)),
+      new Promise((_, reject) => {
+        const timer = setTimeout(
+          () => reject(Error("ACCEPTANCE_WAITED_FOR_ALARM")),
+          1000,
+        );
+        timer.unref();
+      }),
+    ]);
+  } finally {
+    alarm.resolve();
+  }
+  const accepted = await json(response);
+  assert.equal(accepted.session.job.state, "queued");
+  assert.equal(work.length, 1);
+  controller.abort(); // Browser has left; the durable outbox does not hold its signal.
+  await Promise.all(work);
+  const expiredToken = await f.api.tokenHash(f.tokens.get(ALICE));
+  await f.run(
+    "UPDATE auth_sessions SET expires_at=0 WHERE token_hash=?",
+    expiredToken,
+  );
+  const grading = f.instance.reconcileLearning(false);
+  await entered.promise;
+  assert.equal(f.sendCount, 1);
+  assert.equal(
+    (await f.read()).status,
+    401,
+    "old browser session really expired",
+  );
+  release.resolve();
+  await grading;
+  const token = "v2." + "9".repeat(64);
+  await f.run(
+    "INSERT INTO auth_sessions VALUES(?,?,'user',?,?,?)",
+    await f.api.tokenHash(token),
+    ALICE,
+    Date.now(),
+    Date.now(),
+    Date.now() + 3600000,
+  );
+  f.tokens.set(ALICE, token);
+  for (let reload = 0; reload < 3; reload++) {
+    const session = (await json(await f.read())).session;
+    assert.equal(session.sessionId, accepted.receipt.sessionId);
+    assert.equal(session.job.state, "complete");
+    assert.equal(session.answers[0].grade.feedback, "SYNTHETIC_SAVED_FEEDBACK");
+  }
+  await f.instance.reconcileLearning(false);
+  assert.equal(f.sendCount, 1);
+});
 test("background execution fails closed on revoked grants, foreign submission and forged request fields", async (t) => {
   const f = await ready(t);
   assert.equal((await f.submit(BOB)).status, 404);
