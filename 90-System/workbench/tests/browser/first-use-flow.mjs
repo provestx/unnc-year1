@@ -125,8 +125,10 @@ test(
     await page
       .getByRole("button", { name: "选择课程资料", exact: true })
       .waitFor();
-    assert.equal(await guide.evaluate((el) => el.open), true);
+    assert.equal(await guide.evaluate((el) => el.open), false);
     await responsive("empty-home-guide");
+    await guide.locator("summary").click();
+    await until(() => guide.evaluate((el) => el.open));
     await guide.locator("summary").click();
     await until(() => guide.evaluate((el) => !el.open));
     await page.reload();
@@ -365,7 +367,7 @@ test(
     });
     await f.login(page, "first_peer");
     await guide.waitFor();
-    assert.equal(await guide.evaluate((el) => el.open), true);
+    assert.equal(await guide.evaluate((el) => el.open), false);
     assert.equal(
       await page
         .getByText("FIRST_USE_SAVED_ANSWER_ONE", { exact: true })

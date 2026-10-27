@@ -18,24 +18,16 @@ import {
   useWorkbenchLocation,
   type NavigationTransition,
 } from "@/hooks/use-workbench-location";
-import { useCloudSync } from "@/hooks/use-cloud-sync";
 import { LeavePromptCoordinator } from "@/lib/leave-prompt.mjs";
-import {
-  deadlineFocus,
-  locationHref,
-  locationDefaults,
-  taskRouteId,
-} from "@/lib/workbench-state.mjs";
+import { taskRouteId } from "@/lib/workbench-state.mjs";
 import {
   BookOpen,
   CalendarDays,
   Brain,
   RefreshCw,
   Link2,
-  ExternalLink,
   CircleCheck,
   Layers,
-  Target,
   History,
   Upload,
 } from "lucide-react";
@@ -52,8 +44,7 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { CoursesView, PracticeView, SyncView } from "./workbench-views";
+import { CoursesView } from "./courses-view";
 import { AccountTasksView } from "./account/tasks-view";
 import { WorkbenchNavigation } from "../components/workbench-navigation";
 import { HomeUploadChooser } from "./home-upload-chooser";
@@ -61,7 +52,6 @@ import { ReviewTaskStart } from "./learning/ReviewTaskStart";
 import { CourseMonitor } from "./learning/CourseMonitor";
 import { AccountToday } from "./account/AccountToday";
 import { ContinueLearning } from "./account/ContinueLearning";
-import { taskCourseLabel, taskPublicId } from "@/lib/task-course-label";
 import { AccountStatusView } from "./account/status-view";
 import { AccountManagement } from "./account/management-view";
 import { GradingReportPage } from "./learning/GradingReportPage";
@@ -83,8 +73,7 @@ import {
   WorkbenchPageTransition,
   useWorkbenchPageTransition,
 } from "@/components/workbench-page-transition";
-import type { Data, Task, RecallMode, Session } from "@/lib/workbench-types";
-import { confirmedSiteTask } from "@/lib/site-task-save";
+import type { Data, Task, RecallMode } from "@/lib/workbench-types";
 import { cacheTaskWorkspace, readTaskWorkspace } from "@/lib/task-result-cache";
 import {
   clearResultQueries,
@@ -112,7 +101,7 @@ const nav = [
   { id: "courses", label: "课程与资料", icon: BookOpen },
   { id: "practice", label: "回忆练习", icon: Brain },
   { id: "history", label: "练习记录", icon: History },
-  { id: "sync", label: "同步与状态", icon: Link2 },
+  { id: "sync", label: "我的状态", icon: Link2 },
 ];
 const secondaryPages = [
   { id: "monitor", label: "掌握情况" },
@@ -165,10 +154,19 @@ function time(s: string | null | undefined) {
     : "尚未读取";
 }
 export default function Workbench() {
+  // Capture the retired entry before navigation normalizes its query string.
+  const [retiredPracticeEntry] = useState(() => {
+    if (typeof window === "undefined") return false;
+    const query = new URLSearchParams(window.location.search);
+    return (
+      window.location.pathname === "/practice/mastery" ||
+      query.has("pcourse") ||
+      query.get("previous") === "practice"
+    );
+  });
   const [data, setData] = useState<Data | null>(null),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
-    [checkingTask, setCheckingTask] = useState<string | null>(null),
     [taskReadError, setTaskReadError] = useState("");
   const [maintenanceBlocked, setMaintenanceBlocked] = useState(false);
   const [courseCatalogRevision, setCourseCatalogRevision] = useState(0);
@@ -209,8 +207,6 @@ export default function Workbench() {
     [stage2Confirmation, setStage2Confirmation] = useState<Stage2Access | null>(
       null,
     );
-  const taskWriteBusy = useRef(false),
-    taskAttempts = useRef(new Map<string, string>());
   const protection = useRef(false),
     leavePrompts = useRef(new LeavePromptCoordinator()),
     protections = useRef<Record<string, boolean>>({}),
@@ -489,11 +485,6 @@ export default function Workbench() {
       return !!protections.current.course || !!protections.current.intake;
     return false;
   }, []);
-  const onPracticeProtection = useCallback(
-    (value: boolean, contents?: Array<{ id: string; content: string }>) =>
-      registerProtection("practice", value, contents),
-    [registerProtection],
-  );
   const onTaskProtection = useCallback(
     (value: boolean, contents?: Array<{ id: string; content: string }>) =>
       registerProtection("tasks", value, contents),
@@ -546,11 +537,6 @@ export default function Workbench() {
       return allowed;
     },
     [],
-  );
-  const confirmPracticeLeave = useCallback(
-    (message: string, destructive: boolean, ids?: string[]) =>
-      confirmLeave("practice", message, destructive, ids),
-    [confirmLeave],
   );
   const confirmTaskLeave = useCallback(
     (message: string, destructive: boolean, ids?: string[]) =>
@@ -629,6 +615,10 @@ export default function Workbench() {
     );
   const view = location.view,
     practiceMode = location.mode as RecallMode;
+  const historicalReadRequested =
+    location.hmode === "legacy" ||
+    (location.hmode !== "understanding" &&
+      Boolean(location.hsid || location.hquestion));
   const isLearningView = [
     "monitor",
     "courses",
@@ -636,7 +626,6 @@ export default function Workbench() {
     "processing",
     "report",
   ].includes(view);
-  const setView = (view: string) => navigate({ view });
   const stage2ScopeKey = stage2
     ? JSON.stringify([
         stage2.owner,
@@ -691,18 +680,12 @@ export default function Workbench() {
     () => setCourseCatalogRevision((value) => value + 1),
     [],
   );
-  const canWriteStage2Tasks =
-    stage2?.principal.kind === "account" &&
-    stage2.principal.capabilities.includes("own:tasks:write") &&
-    Boolean(accountSession?.csrfToken);
   const requiresLogin = data?.storageMode === "cloud" || !!account;
   const canManagePasswords =
     accountSession?.account.canResetPasswords === true &&
     !sessionValidationPending &&
     !sessionUnconfirmed &&
     !loggingOut;
-  const [openedSession, setOpenedSession] = useState<Session | null>(null),
-    [archivedSessionIds, setArchivedSessionIds] = useState<string[]>([]);
   const login = useCallback(() => {
     clearResultQueries();
     cancelFocusRestore.current?.();
@@ -727,7 +710,6 @@ export default function Workbench() {
       setStage2Confirmation(null);
       setPrivateCourses(null);
       setShowLegacyHistory(false);
-      setOpenedSession(null);
       setSessionUnconfirmed(false);
       setSessionValidationPending(true);
     });
@@ -767,14 +749,6 @@ export default function Workbench() {
     setSessionUnconfirmed(true);
     setSessionValidationPending(false);
   }, [concealSession]);
-  const onArchived = useCallback((id: string, archived: boolean) => {
-    setArchivedSessionIds((ids) =>
-      archived
-        ? [...new Set([...ids, id])]
-        : ids.filter((value) => value !== id),
-    );
-    if (archived) setOpenedSession((s) => (s?.id === id ? null : s));
-  }, []);
   function openTask(task: Task) {
     if (isPreview) return;
     const id = taskRouteId(task);
@@ -875,31 +849,6 @@ export default function Workbench() {
       hpage: 1,
     });
   }
-  function returnToHistoryList() {
-    if (
-      !navigate({
-        view: "history",
-        trash: false,
-        hsid: "",
-        hquestion: "",
-        hfull: false,
-        htpage: 1,
-      })
-    )
-      return false;
-    setOpenedSession(null);
-    return true;
-  }
-  function openPractice(session?: Session) {
-    if (
-      navigate({
-        view: "practice",
-        ...(session?.mode ? { mode: session.mode } : {}),
-      })
-    ) {
-      if (session) setOpenedSession({ ...session });
-    }
-  }
   const refresh = useCallback(
     async (showBusy = true) => {
       const sequence = ++readSequence.current;
@@ -990,106 +939,6 @@ export default function Workbench() {
       clearTimeout(timeout);
     }
   }, [isAccountPreview, login, refresh]);
-  const pollRefresh = useCallback(() => refresh(false), [refresh]);
-  const syncStatus = useCloudSync(
-    data?.cloudSync,
-    null,
-    pollRefresh,
-    data?.storageMode === "cloud" && !isPreview && !isAccountPreview,
-  );
-  async function checkTask(t: Task, nextChecked: boolean) {
-    if (
-      sessionEnded.current ||
-      (isAccountPreview && !canWriteStage2Tasks) ||
-      taskWriteBusy.current
-    )
-      return;
-    const identity = sessionIdentity.current,
-      id = t.pageId || taskRouteId(t),
-      current = () =>
-        !sessionEnded.current && sessionIdentity.current === identity;
-    if (isPreview) {
-      setData((previous) =>
-        previous
-          ? {
-              ...previous,
-              tasks: previous.tasks.map((task) =>
-                (task.pageId || taskRouteId(task)) === id
-                  ? { ...task, webChecked: nextChecked, previewLocal: true }
-                  : task,
-              ),
-            }
-          : previous,
-      );
-      return;
-    }
-    const attemptKey = JSON.stringify([identity, id, t.version, nextChecked]),
-      opId = taskAttempts.current.get(attemptKey) || crypto.randomUUID();
-    taskAttempts.current.set(attemptKey, opId);
-    taskWriteBusy.current = true;
-    setCheckingTask(id);
-    setError("");
-    const controller = new AbortController(),
-      timeout = setTimeout(() => controller.abort(), 25000);
-    try {
-      const input = {
-        opId,
-        kind: "update" as const,
-        pageId: taskRouteId(t),
-        baseVersion: t.version,
-        patch: { completed: nextChecked },
-      };
-      const response = await fetch(
-        canWriteStage2Tasks
-          ? "/api/local/v2/tasks/save"
-          : "/api/local/tasks/save",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...(canWriteStage2Tasks
-              ? { "X-Workbench-CSRF": accountSession!.csrfToken }
-              : {}),
-          },
-          body: JSON.stringify(input),
-          signal: controller.signal,
-        },
-      );
-      const result = (await response.json()) as { error?: string } | null;
-      if (!current()) return;
-      const saved = confirmedSiteTask(response.status, result, input);
-      if (!response.ok || !saved)
-        throw new Error(
-          result?.error || "尚未确认任务保存，请重试或刷新查看。",
-        );
-      taskAttempts.current.delete(attemptKey);
-      setData((previous) =>
-        previous
-          ? {
-              ...previous,
-              tasks: previous.tasks.map((task) =>
-                (task.pageId || taskRouteId(task)) === id ? saved : task,
-              ),
-            }
-          : previous,
-      );
-      void refreshTasks();
-    } catch (e) {
-      if (current()) {
-        setError(
-          e instanceof Error && e.name === "AbortError"
-            ? "保存响应超时，尚未确认结果；可再次点击重试或刷新查看。"
-            : e instanceof Error
-              ? e.message
-              : "任务保存失败，请重试。",
-        );
-      }
-    } finally {
-      clearTimeout(timeout);
-      taskWriteBusy.current = false;
-      if (current()) setCheckingTask(null);
-    }
-  }
 
   async function logout() {
     if (loggingOut) return;
@@ -1578,29 +1427,6 @@ export default function Workbench() {
     restore();
     return stop;
   }, [data, location, sessionValidationPending, sessionUnconfirmed]);
-  const open = data?.tasks.filter((t) => !t.completed) || [],
-    week = open.filter((t) => t.withinWeek),
-    due = data?.questions.filter((q) => q.due) || [];
-  const drillEligible =
-    data?.questions.filter(
-      (q) => q.active && q.drillQuestions && q.drillQuestions.length > 0,
-    ) || [];
-  const pendingWeek = week.filter((t) => !t.webChecked);
-  const focus = deadlineFocus(
-    open,
-    data?.end || "",
-    data ? Date.parse(data.readAt) : syncStatus.now,
-  );
-  const earliestOverdue = focus.overdue,
-    nearestMandatory = focus.nearest,
-    isWithin48h = focus.within48h;
-  const checkedTasks = open.filter((t) => t.webChecked && !t.webSyncedAt);
-  const isCloud = data?.storageMode === "cloud";
-  const s = syncStatus.sync,
-    running = syncStatus.running,
-    done = s?.finishedAt
-      ? "上次云端同步 " + time(s.finishedAt)
-      : "尚未云端同步";
   const initialLoading = !data && !error;
   return (
     <>
@@ -1816,43 +1642,14 @@ export default function Workbench() {
                   {loggingOut ? "退出中…" : "退出"}
                 </Button>
               </div>
-            ) : data.storageMode === "cloud" ? (
-              <div className="topbar-actions">
-                {isPreview && <span className="preview-badge">预览模式</span>}
-                <span className="sync-time">
-                  {syncStatus.readFailures >= 3
-                    ? "同步状态读取失败"
-                    : running
-                      ? "学习助手同步中"
-                      : syncStatus.state === "timeout"
-                        ? "同步等待超时，可刷新状态"
-                        : done}
-                </span>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => {
-                    syncStatus.retry();
-                    void refresh();
-                  }}
-                  disabled={busy}
-                  aria-label="重新读取网站资料"
-                  title={"重新读取网站资料（" + done + "）"}
-                >
-                  <RefreshCw size={15} />
-                </Button>
-              </div>
             ) : (
               <Button
                 variant="outline"
-                onClick={() => {
-                  syncStatus.retry();
-                  void refresh();
-                }}
                 disabled={busy}
+                onClick={() => void refresh()}
               >
                 <RefreshCw className={busy ? "spin" : ""} size={15} />
-                刷新本地资料
+                刷新资料
               </Button>
             )}
           </header>
@@ -1899,52 +1696,10 @@ export default function Workbench() {
                 </Button>
               </div>
             )}
-            {syncStatus.state === "timeout" && (
-              <p role="status" className="sync-warning">
-                云端同步超过 20 分钟仍未确认完成。可以刷新读取最新状态。
-              </p>
-            )}
-            {syncStatus.readFailures >= 3 && (
-              <p role="status" className="sync-warning">
-                连续三次读取失败，已暂停自动查询；点顶部刷新可重试。
-              </p>
-            )}
-            {error && (
-              <div role="alert" className="error-box">
-                {error}
-                <Button
-                  onClick={() => {
-                    syncStatus.retry();
-                    void refresh();
-                  }}
-                  variant="outline"
-                >
-                  重试
-                </Button>
-              </div>
-            )}
-            {isPreview && (
-              <div className="preview-banner" role="status">
-                预览模式：回答仅在当前页面保留，不会保存或同步；请求模型批改时回答只发给模型，结果也只显示在本页。勾选、作答、批改等操作刷新或重新打开后恢复为
-                admin 当前状态。
-              </div>
-            )}
             {leaveNotice && (
-              <p role="status" className="preview-banner">
+              <p className="sync-warning" role="status">
                 {leaveNotice}
               </p>
-            )}
-            {isAccountPreview && view !== "today" && view !== "monitor" && (
-              <div
-                className="account-preview-banner account-learning-banner"
-                role="status"
-              >
-                <strong>我的学习空间</strong>
-                <p>
-                  当前账号：<b>{account?.username}</b>
-                  。课程资料、作答和学习记录保存到本人账号。
-                </p>
-              </div>
             )}
             {!data ? null : (
               <WorkbenchPageTransition
@@ -1955,7 +1710,9 @@ export default function Workbench() {
                 <div
                   className={`page-heading${view === "today" ? " today-heading" : ""}`}
                   hidden={
-                    (view === "tasks" && !!location.troute) || view === "report"
+                    (view === "tasks" && !!location.troute) ||
+                    view === "report" ||
+                    (view === "courses" && Boolean(location.course))
                   }
                 >
                   <div>
@@ -2059,6 +1816,11 @@ export default function Workbench() {
                     }}
                   />
                 )}
+                {view === "practice" && retiredPracticeEntry && (
+                  <p className="retired-feature-note" role="status">
+                    这个较早的练习链接已调整到当前回忆练习。请重新选择课程资料；以前的作答可在“练习记录”中只读查看。
+                  </p>
+                )}
                 {view === "monitor" && stage2 && accountSession?.csrfToken && (
                   <CourseMonitor
                     key={uploadScopeKey}
@@ -2095,357 +1857,34 @@ export default function Workbench() {
                         />
                       ) : undefined
                     }
-                    onCourses={() => navigate({ view: "courses" })}
                     onTask={openTask}
                     onTasks={() => navigate({ view: "tasks" })}
-                    onPractice={(mode = "recall") =>
-                      navigate({ view: "practice", mode })
-                    }
-                    onHistory={openHistory}
-                    practiceAvailable={learningOpen}
-                    drillAvailable={learningOpen}
                   />
                 )}{" "}
                 {view === "today" && !isAccountPreview && (
-                  <>
-                    <div className="metrics">
-                      <div>
-                        <span>未来七天的事项</span>
-                        <strong>
-                          {pendingWeek.length}
-                          <small>项</small>
-                        </strong>
-                        <p>
-                          {pendingWeek.filter((t) => !t.optional).length} 项必须
-                          · {pendingWeek.filter((t) => t.optional).length}{" "}
-                          项按需
-                        </p>
-                      </div>
-                      <div>
-                        <span>到期回忆题</span>
-                        <strong>
-                          {due.length}
-                          <small>题</small>
-                        </strong>
-                        <p>
-                          回忆练习 {due.length} 题 · 精细追问{" "}
-                          {drillEligible.length} 题待补
-                        </p>
-                      </div>
-                      <div>
-                        <span>正在学习的课程</span>
-                        <strong>
-                          {data.courses.length}
-                          <small>门</small>
-                        </strong>
-                        <p>
-                          {data.storageMode === "cloud"
-                            ? "资料与进度来自云端资料库"
-                            : "资料与进度来自你的学习目录"}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="today-grid">
-                      <section className="task-section">
-                        <div className="section-heading">
-                          <h2>接下来七天</h2>
-                          <span>
-                            {data.today.slice(5)} — {data.end.slice(5)}
-                          </span>
-                        </div>
-                        {checkedTasks.length > 0 && (
-                          <p className="task-checked-hint">
-                            {isPreview
-                              ? `已勾选 ${checkedTasks.length} 项，仅本页预览，刷新后恢复。`
-                              : `已有 ${checkedTasks.length} 项历史勾选尚未确认，请在任务中心核对。`}
-                          </p>
-                        )}
-                        {earliestOverdue ? (
-                          <div className="today-focus overdue-focus">
-                            <div className="focus-header">
-                              <span className="focus-badge danger">逾期</span>
-                              <span className="focus-sub">建议优先处理</span>
-                            </div>
-                            <TaskRow
-                              courses={data.courses}
-                              task={earliestOverdue}
-                              cloud={isCloud}
-                              disabled={busy || !!checkingTask}
-                              onCheck={checkTask}
-                              onOpen={isPreview ? undefined : openTask}
-                            />
-                          </div>
-                        ) : isWithin48h ? (
-                          <div className="today-focus">
-                            <div className="focus-header">
-                              <span className="focus-badge">今日首要事项</span>
-                              <span className="focus-sub">48 小时内截止</span>
-                            </div>
-                            <TaskRow
-                              courses={data.courses}
-                              task={nearestMandatory}
-                              cloud={isCloud}
-                              disabled={busy || !!checkingTask}
-                              onCheck={checkTask}
-                              onOpen={isPreview ? undefined : openTask}
-                            />
-                          </div>
-                        ) : due.length > 0 ? (
-                          <div className="today-focus">
-                            <div className="focus-header">
-                              <span className="focus-badge">今日首要事项</span>
-                              <span className="focus-sub">
-                                近期无 48 小时内截止的必须事项
-                              </span>
-                            </div>
-                            <div className="focus-recall-main">
-                              <div className="focus-recall-copy">
-                                <div className="focus-recall-title">
-                                  今天 {due.length} 道回忆题到期
-                                </div>
-                                <p className="focus-recall-tip">
-                                  保持一题一答，每轮 6 题约 15
-                                  分钟，结束后统一批改。
-                                </p>
-                              </div>
-                              <Button
-                                size="sm"
-                                onClick={() =>
-                                  navigate({
-                                    view: "practice",
-                                    mode: "recall",
-                                  })
-                                }
-                                className="focus-recall-btn"
-                              >
-                                <Brain size={15} />
-                                进入回忆练习
-                              </Button>
-                            </div>
-                            {nearestMandatory && (
-                              <div className="focus-secondary-row">
-                                <span className="focus-secondary-tag">
-                                  最近截止任务
-                                </span>
-                                {!isPreview && taskRouteId(nearestMandatory) ? (
-                                  <a
-                                    className="focus-secondary-title"
-                                    data-task-open={taskRouteId(
-                                      nearestMandatory,
-                                    )}
-                                    href={locationHref({
-                                      ...locationDefaults,
-                                      view: "tasks",
-                                      troute: taskRouteId(nearestMandatory),
-                                    })}
-                                    onClick={(event) => {
-                                      if (
-                                        event.button === 0 &&
-                                        !event.metaKey &&
-                                        !event.ctrlKey &&
-                                        !event.shiftKey &&
-                                        !event.altKey
-                                      ) {
-                                        event.preventDefault();
-                                        openTask(nearestMandatory);
-                                      }
-                                    }}
-                                  >
-                                    {nearestMandatory.title.replace(
-                                      /【(?:可选|按需)】/g,
-                                      "",
-                                    )}
-                                  </a>
-                                ) : (
-                                  <span className="focus-secondary-title">
-                                    {nearestMandatory.title.replace(
-                                      /【(?:可选|按需)】/g,
-                                      "",
-                                    )}
-                                  </span>
-                                )}
-                                <span className="focus-secondary-due">
-                                  {nearestMandatory.due?.slice(5, 10)}{" "}
-                                  {nearestMandatory.due?.slice(11)}
-                                </span>
-                                {/推断/.test(nearestMandatory.next) && (
-                                  <span className="task-type">推测截止</span>
-                                )}
-                                {/^https:\/\//i.test(
-                                  nearestMandatory.notion || "",
-                                ) && (
-                                  <a
-                                    href={nearestMandatory.notion}
-                                    target="_blank"
-                                    rel="noreferrer noopener"
-                                    aria-label={
-                                      "查看来源：" + nearestMandatory.title
-                                    }
-                                  >
-                                    <ExternalLink size={14} />
-                                  </a>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        ) : (
-                          <div className="today-focus">
-                            <div className="focus-header">
-                              <span className="focus-badge">今日状态</span>
-                            </div>
-                            {focus.week.length > 0 ? (
-                              <>
-                                <p
-                                  className="empty-line"
-                                  style={{ padding: "6px 0", margin: 0 }}
-                                >
-                                  48 小时内没有必须截止的事项；七天内还有{" "}
-                                  {focus.week.length} 项。
-                                </p>
-                                <TaskRow
-                                  courses={data.courses}
-                                  task={nearestMandatory}
-                                  cloud={isCloud}
-                                  disabled={busy || !!checkingTask}
-                                  onCheck={checkTask}
-                                  onOpen={isPreview ? undefined : openTask}
-                                />
-                              </>
-                            ) : (
-                              <>
-                                <p
-                                  className="empty-line"
-                                  style={{ padding: "6px 0", margin: 0 }}
-                                >
-                                  七天内没有尚未勾选的必须事项。
-                                </p>
-                                {nearestMandatory && (
-                                  <>
-                                    <p className="muted">最近截止</p>
-                                    <TaskRow
-                                      courses={data.courses}
-                                      task={nearestMandatory}
-                                      cloud={isCloud}
-                                      disabled={busy || !!checkingTask}
-                                      onCheck={checkTask}
-                                      onOpen={isPreview ? undefined : openTask}
-                                    />
-                                  </>
-                                )}
-                              </>
-                            )}
-                          </div>
-                        )}
-                        {open.some((t) => t.overdue) && (
-                          <>
-                            <h3 className="danger">逾期未完成</h3>
-                            {open
-                              .filter((t) => t.overdue)
-                              .map((t) => (
-                                <TaskRow
-                                  courses={data.courses}
-                                  key={taskRouteId(t)}
-                                  task={t}
-                                  cloud={isCloud}
-                                  disabled={busy || !!checkingTask}
-                                  onCheck={checkTask}
-                                  onOpen={isPreview ? undefined : openTask}
-                                />
-                              ))}
-                          </>
-                        )}
-                        <h3>必须完成</h3>
-                        {week
-                          .filter((t) => !t.optional)
-                          .map((t) => (
-                            <TaskRow
-                              courses={data.courses}
-                              key={taskRouteId(t)}
-                              task={t}
-                              cloud={isCloud}
-                              disabled={busy || !!checkingTask}
-                              onCheck={checkTask}
-                              onOpen={isPreview ? undefined : openTask}
-                            />
-                          ))}
-                        {!week.some((t) => !t.optional) && (
-                          <p className="empty-line">
-                            这七天没有必须完成的事项。
-                          </p>
-                        )}
-                        <h3 className="optional-heading">按需参加</h3>
-                        {week
-                          .filter((t) => t.optional)
-                          .map((t) => (
-                            <TaskRow
-                              courses={data.courses}
-                              key={taskRouteId(t)}
-                              task={t}
-                              cloud={isCloud}
-                              disabled={busy || !!checkingTask}
-                              onCheck={checkTask}
-                              onOpen={isPreview ? undefined : openTask}
-                            />
-                          ))}
-                      </section>
-                      <aside>
-                        <section className="recall-panel">
-                          <div className="section-heading">
-                            <h2>复习安排</h2>
-                            <Brain size={19} />
-                          </div>
-                          {data.courses
-                            .filter((c) => c.questions)
-                            .map((c) => (
-                              <div className="recall-course" key={c.id}>
-                                <strong>{c.id}</strong>
-                                <div className="mini-track">
-                                  <span
-                                    style={{
-                                      width: `${(c.due / c.questions) * 100}%`,
-                                    }}
-                                  />
-                                </div>
-                                <span>{c.due} 题到期</span>
-                              </div>
-                            ))}
-                          <p className="muted">一轮 6 题，约 15 分钟。</p>
-                          <Button
-                            className="start-button"
-                            onClick={() =>
-                              navigate({ view: "practice", mode: "recall" })
-                            }
-                          >
-                            开始回忆练习
-                          </Button>
-                          <Button
-                            variant="outline"
-                            className="drill-start-button"
-                            onClick={() =>
-                              navigate({ view: "practice", mode: "drill" })
-                            }
-                          >
-                            <Target size={15} />
-                            精细追问
-                            {drillEligible.length > 0
-                              ? `（${drillEligible.length} 题待补）`
-                              : ""}
-                          </Button>
-                        </section>
-                        <section className="connection-note">
-                          <Layers size={20} />
-                          <h3>任务保存在网站</h3>
-                          <p>
-                            新增、编辑、完成和重新打开在网站保存成功后生效。
-                          </p>
-                          <span>任务读取：{time(data.readAt)}</span>
-                          <button onClick={() => setView("sync")}>
-                            查看同步状态
-                          </button>
-                        </section>
-                      </aside>
-                    </div>
-                  </>
+                  <section className="retired-feature-note" role="status">
+                    <h2>学习空间已更新</h2>
+                    <p>
+                      较早的工作台交互已停用。请登录个人账号使用课程、任务和练习；保存过的作答仍保留只读记录。
+                    </p>
+                    <a href="/auth/login?returnTo=%2F">登录当前学习空间</a>
+                    <Button
+                      variant="outline"
+                      onClick={() =>
+                        navigate({
+                          view: "history",
+                          hmode: "",
+                          hsid: "",
+                          hquestion: "",
+                          hstatus: "",
+                          hcourse: "",
+                          hq: "",
+                        })
+                      }
+                    >
+                      查看已保存的作答
+                    </Button>
+                  </section>
                 )}
                 {view === "tasks" && location.troute && (
                   <TaskDetailView
@@ -2498,59 +1937,9 @@ export default function Workbench() {
                     aria-label="课程与资料目录"
                     tabIndex={-1}
                   >
-                    <ol
-                      hidden={Boolean(location.course)}
-                      className="course-workflow"
-                      aria-label="资料学习流程"
-                    >
-                      <li>
-                        <span>01</span>
-                        <div>
-                          <strong>选择课程</strong>
-                          <p>选择课程，再上传资料</p>
-                        </div>
-                        <BookOpen size={20} aria-hidden="true" />
-                      </li>
-                      <li>
-                        <span>02</span>
-                        <div>
-                          <strong>处理队列</strong>
-                          <p>识别整理后自动归档</p>
-                        </div>
-                        <CircleCheck size={20} aria-hidden="true" />
-                      </li>
-                      <li>
-                        <span>03</span>
-                        <div>
-                          <strong>开始练习</strong>
-                          <p>从归档资料进入练习</p>
-                        </div>
-                        <Brain size={20} aria-hidden="true" />
-                      </li>
-                    </ol>
-                    <div className="course-section-heading">
-                      <div>
-                        <h2>我的课程</h2>
-                        <p>
-                          {canUseIntake(
-                            stage2?.principal ?? null,
-                            "own:uploads:write",
-                          )
-                            ? "打开课程查看资料，或在这里新建课程。"
-                            : "打开课程查看资料、任务与练习记录。"}
-                        </p>
-                      </div>
-                      <div className="course-upload-actions">
-                        <Button
-                          variant="outline"
-                          onClick={() => navigate({ view: "processing" })}
-                        >
-                          查看处理队列
-                        </Button>
-                      </div>
-                    </div>
                     <CoursesView
                       onMaterialSlot={setCourseMaterialSlot}
+                      onProcessing={() => navigate({ view: "processing" })}
                       data={data}
                       principal={stage2?.principal ?? null}
                       csrfToken={accountSession?.csrfToken}
@@ -2625,7 +2014,9 @@ export default function Workbench() {
                         view === "processing" ||
                         view === "monitor" ||
                         view === "report" ||
-                        (view === "courses" && location.ctab !== "materials")
+                        (view === "courses" &&
+                          ((!location.course && !location.mid) ||
+                            location.ctab !== "materials"))
                       }
                     >
                       <Stage2Workspace
@@ -2779,7 +2170,7 @@ export default function Workbench() {
                           onMaterial={openNativeMaterial}
                           onProtectionChange={onHistoryProtection}
                         />
-                      ) : (
+                      ) : historicalReadRequested ? null : (
                         <PrivateLearningPanel
                           principal={stage2.principal}
                           csrfToken={accountSession.csrfToken}
@@ -2797,13 +2188,19 @@ export default function Workbench() {
                   isAccountPreview &&
                   location.hmode !== "understanding" && (
                     <details
-                      open={showLegacyHistory}
+                      open={
+                        showLegacyHistory ||
+                        location.hmode === "legacy" ||
+                        Boolean(location.hsid || location.hquestion)
+                      }
                       onToggle={(event) =>
                         setShowLegacyHistory(event.currentTarget.open)
                       }
                     >
-                      <summary>旧版练习记录（只读）</summary>
-                      {showLegacyHistory && (
+                      <summary>较早的作答记录（只读）</summary>
+                      {(showLegacyHistory ||
+                        location.hmode === "legacy" ||
+                        Boolean(location.hsid || location.hquestion)) && (
                         <HistoryView
                           data={data}
                           location={location}
@@ -2820,32 +2217,36 @@ export default function Workbench() {
                     data={data}
                     location={location}
                     navigate={navigate}
-                    onChanged={() => void refresh()}
-                    onArchived={onArchived}
-                    onPractice={openPractice}
+                    onPractice={() => navigate({ view: "practice" })}
                     onCourseBack={backToHistory}
                   />
                 )}
-                {!isAccountPreview && (
-                  <div hidden={view !== "practice"}>
-                    <PracticeView
-                      data={data}
-                      mode={practiceMode}
-                      initialCourse={location.pcourse}
-                      onCourseChange={(pcourse) => navigate({ pcourse })}
-                      onModeChange={(mode) => navigate({ mode }, false, false)}
-                      onProtectionChange={onPracticeProtection}
-                      onConfirmLeave={confirmPracticeLeave}
-                      cloudSync={syncStatus.sync}
-                      syncNow={new Date(syncStatus.now).toISOString()}
-                      onChanged={() => void refresh()}
-                      onHistory={openHistory}
-                      onBackToList={returnToHistoryList}
-                      initialSession={openedSession}
-                      archivedSessionIds={archivedSessionIds}
-                      onArchived={onArchived}
-                    />
-                  </div>
+                {view === "practice" && !isAccountPreview && (
+                  <section className="retired-feature-note" role="status">
+                    <h2>使用账号内练习</h2>
+                    <p>
+                      较早的练习编辑器已停用。请登录个人账号，从课程资料开始练习；以前保存的作答仍可在记录中只读查看。
+                    </p>
+                    <a href="/auth/login?returnTo=%2Fpractice%2Frecall">
+                      登录并进入当前练习
+                    </a>
+                    <Button
+                      variant="outline"
+                      onClick={() =>
+                        navigate({
+                          view: "history",
+                          hmode: "",
+                          hsid: "",
+                          hquestion: "",
+                          hstatus: "",
+                          hcourse: "",
+                          hq: "",
+                        })
+                      }
+                    >
+                      查看已保存的作答
+                    </Button>
+                  </section>
                 )}
                 {isAccountPreview &&
                   accountFeatures[view] &&
@@ -2855,7 +2256,7 @@ export default function Workbench() {
                       onCourses={() => navigate({ view: "courses" })}
                     />
                   )}{" "}
-                {view === "sync" && isAccountPreview && (
+                {view === "sync" && (
                   <AccountStatusView
                     key={stage2ScopeKey}
                     access={stage2}
@@ -2864,9 +2265,6 @@ export default function Workbench() {
                     onPractice={() => navigate({ view: "practice" })}
                     onHistory={openHistory}
                   />
-                )}
-                {view === "sync" && !isAccountPreview && (
-                  <SyncView data={data} onChanged={() => void refresh()} />
                 )}
                 {view === "sync" && stage2 && accountSession?.csrfToken && (
                   <AccountManagement
@@ -2891,103 +2289,6 @@ export default function Workbench() {
     </>
   );
 }
-function TaskRow({
-  task: t,
-  courses = [],
-  cloud,
-  disabled,
-  onCheck,
-  onOpen,
-}: {
-  task: Task;
-  courses?: Data["courses"];
-  cloud?: boolean;
-  disabled?: boolean;
-  onCheck?: (task: Task, checked: boolean) => void;
-  onOpen?: (task: Task) => void;
-}) {
-  const id = taskRouteId(t);
-  const content = (
-    <>
-      <div className={"task-date" + (t.overdue ? " danger" : "")}>
-        <strong>{t.due?.slice(5, 10) || "按需"}</strong>
-        <span>{t.due?.slice(11) || "当天"}</span>
-      </div>
-      <div className="task-copy">
-        <div>
-          <span className="task-id">{taskCourseLabel(t, courses)}</span>
-          {taskPublicId(t) && (
-            <span className="task-id">{taskPublicId(t)}</span>
-          )}
-          <span className="task-type">{t.type}</span>
-          {t.webChecked && (
-            <span className="task-type task-checked-tag">
-              {t.previewLocal ? "已勾选 · 仅本页预览" : "已完成 · 网站已保存"}
-            </span>
-          )}
-          {/推断/.test(t.next) && <span className="task-type">推测截止</span>}
-        </div>
-        <h4>{t.title.replace(/【(?:可选|按需)】/g, "")}</h4>
-        <p>{t.next}</p>
-      </div>
-    </>
-  );
-  return (
-    <div className={"task-row" + (t.webChecked ? " task-checked" : "")}>
-      {cloud && (
-        <label className={"task-check-target" + (disabled ? " disabled" : "")}>
-          <Checkbox
-            className="task-checkbox rounded-full"
-            checked={t.previewLocal ? !!t.webChecked : t.completed}
-            disabled={disabled}
-            onCheckedChange={(c) => onCheck?.(t, !!c)}
-            aria-label={"标记完成：" + t.title}
-          />
-        </label>
-      )}
-      {id && onOpen ? (
-        <a
-          className="task-open-main"
-          data-task-open={id}
-          href={locationHref({
-            ...locationDefaults,
-            view: "tasks",
-            troute: id,
-          })}
-          aria-label={"查看任务：" + t.title}
-          onClick={(event) => {
-            if (
-              event.button === 0 &&
-              !event.metaKey &&
-              !event.ctrlKey &&
-              !event.shiftKey &&
-              !event.altKey
-            ) {
-              event.preventDefault();
-              onOpen(t);
-            }
-          }}
-        >
-          {content}
-        </a>
-      ) : (
-        <div className="task-open-main">{content}</div>
-      )}
-      {/^https:\/\//i.test(t.notion || "") && (
-        <a
-          className="task-source-link"
-          href={t.notion}
-          target="_blank"
-          rel="noreferrer noopener"
-          aria-label={"查看来源：" + t.title}
-        >
-          <ExternalLink size={17} />
-        </a>
-      )}
-    </div>
-  );
-}
-
 function AccountFeatureUnavailable({
   feature,
   onCourses,

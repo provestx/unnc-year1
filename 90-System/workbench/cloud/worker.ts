@@ -76,6 +76,7 @@ export default {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/practice/mastery") {
       url.pathname = "/practice/recall";
+      url.searchParams.set("previous", "practice");
       return versioned(Response.redirect(url.toString(), 308));
     }
     if (

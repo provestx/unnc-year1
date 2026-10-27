@@ -25,7 +25,7 @@ import {
   SelectContent,
   SelectItem,
 } from "@/components/ui/select";
-import type { Data, StudyFile, Session } from "@/lib/workbench-types";
+import type { Data, StudyFile } from "@/lib/workbench-types";
 import type { WorkbenchLocation } from "@/hooks/use-workbench-location";
 import {
   filterStudyFiles,
@@ -60,28 +60,6 @@ const typeNames: Record<string, string> = {
   "formula-sheet": "公式表",
   other: "其他",
 };
-const sessionStatus = (s: Session) =>
-  s.historyStatus ||
-  (s.status === "draft"
-    ? "draft"
-    : s.review?.status === "graded"
-      ? s.review.importedAt
-        ? "imported"
-        : "unimported"
-      : s.review?.status === "grading"
-        ? "grading"
-        : s.review?.status === "failed"
-          ? "failed"
-          : "pending");
-const statusNames: Record<string, string> = {
-  draft: "草稿 · 未完成",
-  pending: "待批改",
-  grading: "批改中",
-  failed: "批改失败",
-  unimported: "已批改 · 待入账",
-  imported: "已批改 · 已入账",
-  "no-answer": "无有效作答 · 保持学习状态",
-};
 const fileUrl = (path: string) =>
   "/api/local/file?path=" + encodeURIComponent(path);
 export function CoursesView({
@@ -97,9 +75,11 @@ export function CoursesView({
   onProtectionChange,
   onConfirmLeave,
   onMaterialSlot,
+  onProcessing,
 }: {
   data: Data;
   onMaterialSlot?: (element: HTMLDivElement | null) => void;
+  onProcessing?: () => void;
   privateCourses?: readonly CourseIdentity[];
   onCourseCreated?: () => void;
   principal?: TrustedPrincipal | null;
@@ -259,70 +239,6 @@ export function CoursesView({
   useEffect(() => {
     if (location.fpage !== filePage) navigate({ fpage: filePage }, true, false);
   }, [filePage, location.fpage, navigate]);
-  const [recent, setRecent] = useState<{
-      course: string;
-      sessions?: Session[];
-      error?: string;
-    }>({ course: "" }),
-    [recentRetry, setRecentRetry] = useState(0);
-  useEffect(() => {
-    if (
-      !selected ||
-      location.ctab !== "practice" ||
-      data.userRole === "preview" ||
-      accountPreview ||
-      historyDisabled
-    )
-      return;
-    const c = new AbortController(),
-      course = selected.id;
-    let current = true;
-    // A new read must replace the previous course summary or retry error.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setRecent({ course: "" });
-    const timeout = setTimeout(() => {
-      c.abort();
-      if (current) setRecent({ course, error: "最近练习读取超时，请重试。" });
-    }, 15000);
-    void fetch(
-      "/api/local/history/recent?course=" +
-        encodeURIComponent(course) +
-        "&readAt=" +
-        encodeURIComponent(data.readAt),
-      { signal: c.signal },
-    )
-      .then(async (r) => {
-        const value = (await r.json()) as {
-          sessions?: Session[];
-          error?: string;
-        };
-        if (!r.ok) throw new Error(value.error || "练习摘要读取失败");
-        if (current && !c.signal.aborted)
-          setRecent({ course, sessions: value.sessions || [] });
-      })
-      .catch((e) => {
-        if (current && !c.signal.aborted)
-          setRecent({ course, error: e.message });
-      })
-      .finally(() => clearTimeout(timeout));
-    return () => {
-      current = false;
-      clearTimeout(timeout);
-      c.abort();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    selected?.id,
-    location.ctab,
-    data.readAt,
-    data.userRole,
-    accountPreview,
-    historyDisabled,
-    recentRetry,
-  ]);
-  const [feedbackDetail, setFeedbackDetail] = useState<
-    Data["feedback"][number] | null
-  >(null);
   const [content, setContent] = useState<{
       path: string;
       text?: string;
@@ -367,7 +283,53 @@ export function CoursesView({
   }, [preview, retry]);
   const markdown = !!preview?.name.toLowerCase().endsWith(".md");
   return (
-    <>
+    <div className={`course-browser${selected ? " has-selection" : ""}`}>
+      <div className="course-browser-toolbar">
+        {selected ? (
+          <>
+            <Button
+              variant="ghost"
+              onClick={() =>
+                navigate({ course: "", file: "", ctab: "materials", mid: "" })
+              }
+            >
+              ← 所有课程
+            </Button>
+            <label className="course-switcher">
+              切换课程
+              <select
+                aria-label="切换课程"
+                value={selected.id}
+                onChange={(event) =>
+                  navigate({
+                    course: event.target.value,
+                    file: "",
+                    mid: "",
+                    ctab: "materials",
+                    week: "all",
+                    q: "",
+                    page: 1,
+                    fpage: 1,
+                  })
+                }
+              >
+                {data.courses.map((course) => (
+                  <option key={course.id} value={course.id}>
+                    {course.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </>
+        ) : (
+          <h2>{data.courses.length ? "选择课程" : "建一门课，开始整理资料"}</h2>
+        )}
+        {onProcessing && (
+          <Button variant="ghost" onClick={onProcessing}>
+            查看处理队列
+          </Button>
+        )}
+      </div>
       {leaveError && (
         <p className="error-box" role="alert">
           {leaveError}
@@ -401,7 +363,7 @@ export function CoursesView({
           />
         </details>
       )}
-      <div className="course-layout">
+      <div className="course-layout" hidden={Boolean(selected)}>
         <div className="course-grid" role="group" aria-label="选择课程">
           {data.courses.map((c) => (
             <button
@@ -476,7 +438,7 @@ export function CoursesView({
                   {accountPreview ? selected.code || "我的课程" : selected.id}
                 </div>
               )}
-              <h2>{selected.name}</h2>
+              <h1 className="selected-course-title">{selected.name}</h1>
             </div>
             <div className="course-history-actions">
               {learningOpen &&
@@ -530,9 +492,6 @@ export function CoursesView({
             {[
               ["materials", "资料"],
               ["tasks", "任务"],
-              ["feedback", "反馈"],
-              ["weakness", "弱项"],
-              ["practice", "练习"],
             ].map(([ctab, label]) => (
               <Button
                 key={ctab}
@@ -546,153 +505,21 @@ export function CoursesView({
               </Button>
             ))}
           </nav>
-          <div
-            className="course-overview"
-            hidden={
-              !["feedback", "weakness", "practice"].includes(location.ctab)
-            }
-          >
-            <div hidden={location.ctab !== "feedback"}>
-              <h3>课后反馈</h3>
-              {data.feedback
-                .filter((f) => f.course === selected.id)
-                .map((f) => (
-                  <div key={f.path}>
-                    <p>
-                      {f.path.split("/").pop()} ·{" "}
-                      {f.status === "synced" ? "已同步" : "待同步"} ·{" "}
-                      {f.updatedAt || "时间未登记"}
-                    </p>
-                    {f.summary && (
-                      <button onClick={() => setFeedbackDetail(f)}>
-                        阅读课后反馈摘要 →
-                      </button>
-                    )}
-                  </div>
-                ))}
-              {!data.feedback.some((f) => f.course === selected.id) && (
-                <p>尚无反馈摘要</p>
+          {!["materials", "tasks"].includes(location.ctab) && (
+            <div className="retired-feature-note" role="status">
+              <p>
+                这个课程分区已调整。课程资料与任务保留在本页，已保存的练习与反馈请到练习记录查看。
+              </p>
+              <Button onClick={() => navigate({ ctab: "materials" })}>
+                查看课程资料
+              </Button>
+              {onHistory && (
+                <Button variant="outline" onClick={() => onHistory("")}>
+                  查看练习记录
+                </Button>
               )}
             </div>
-            <div hidden={location.ctab !== "weakness"}>
-              <h3>弱项与复习</h3>
-              {nativeAccount ? (
-                <>
-                  <p>
-                    本页尚未汇总课程弱项数量。请到本人的练习中查看批改与补练。
-                  </p>
-                  <Button
-                    variant="outline"
-                    disabled={!learningOpen}
-                    onClick={() =>
-                      navigate({ view: "practice", mode: "recall" })
-                    }
-                  >
-                    去回忆练习
-                  </Button>{" "}
-                  <Button
-                    variant="outline"
-                    disabled={!learningOpen}
-                    onClick={() =>
-                      navigate({ view: "practice", mode: "drill" })
-                    }
-                  >
-                    去精细追问
-                  </Button>
-                </>
-              ) : (
-                <p>
-                  {
-                    data.questions.filter(
-                      (q) =>
-                        q.course === selected.id &&
-                        q.active &&
-                        ["部分正确", "错误"].includes(
-                          q.drillEvidence?.verdict || "",
-                        ),
-                    ).length
-                  }{" "}
-                  道题需要巩固 · {selected.due} 道到期
-                </p>
-              )}
-              {selected.files
-                .filter(
-                  (f) =>
-                    f.name === "mistakes.md" || f.name === "recall-tracker.md",
-                )
-                .map((f) => (
-                  <button
-                    key={f.path}
-                    data-reader-file={f.path}
-                    onClick={(event) => {
-                      if (!navigate({ file: f.path, page: 1 })) return;
-                      readerTrigger.current = event.currentTarget;
-                      if (f.path !== location.file) setContent({ path: "" });
-                    }}
-                  >
-                    {f.name === "mistakes.md"
-                      ? "查看正式错题与弱项"
-                      : "查看题目状态"}
-                  </button>
-                ))}
-            </div>
-            <div hidden={location.ctab !== "practice"}>
-              <h3>最近练习</h3>
-              {learningOpen && (
-                <p>
-                  <button onClick={() => navigate({ view: "practice" })}>
-                    打开本人的回忆练习 →
-                  </button>
-                </p>
-              )}
-              {data.userRole !== "preview" &&
-                !accountPreview &&
-                !historyDisabled &&
-                (recent.course !== selected.id ? (
-                  <p>正在读取最近练习…</p>
-                ) : recent.error ? (
-                  <div role="alert">
-                    {recent.error}
-                    <Button
-                      variant="outline"
-                      onClick={() => setRecentRetry((n) => n + 1)}
-                    >
-                      重试
-                    </Button>
-                  </div>
-                ) : recent.sessions?.length ? (
-                  recent.sessions.map((s) => (
-                    <p key={s.id}>
-                      {s.updatedAt
-                        ? new Date(s.updatedAt).toLocaleString("zh-CN", {
-                            timeZone: "Asia/Shanghai",
-                          })
-                        : ""}{" "}
-                      · {s.mode === "drill" ? "精细追问" : "回忆练习"} ·{" "}
-                      {statusNames[sessionStatus(s)] || "未标注状态"}
-                    </p>
-                  ))
-                ) : (
-                  <p>本课程尚无练习记录。</p>
-                ))}
-              {practiceDisabled && (
-                <p>
-                  {accountPreview
-                    ? "尚未确认本人的私人练习权限，可以只读查看旧版练习记录。"
-                    : "个人练习详情仅向 admin 开放"}
-                </p>
-              )}
-              {!historyDisabled && onHistory && (
-                <button
-                  onClick={() => onHistory(learningOpen ? "" : selected.id)}
-                >
-                  {accountPreview
-                    ? "查看本人的全部练习记录 →"
-                    : "查看全部课程练习 →"}
-                </button>
-              )}
-            </div>
-          </div>
+          )}
           {location.ctab === "tasks" && (
             <div>
               <p className="muted">
@@ -843,7 +670,7 @@ export function CoursesView({
             </>
           )}
         </section>
-      ) : (
+      ) : !nativeAccount ? (
         <div className="empty-state">
           <BookOpen />
           <h3>
@@ -857,29 +684,7 @@ export function CoursesView({
               : "课件、整理笔记和原始转录均可按文件名、周次和类型查找。"}
           </p>
         </div>
-      )}
-      <Dialog
-        open={!!feedbackDetail}
-        onOpenChange={(v) => {
-          if (!v) setFeedbackDetail(null);
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{feedbackDetail?.course} · 课后反馈</DialogTitle>
-            <DialogDescription>
-              来自 Git 同步摘要，最近记录：
-              {feedbackDetail?.updatedAt || "未登记"}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="markdown-reader">
-            <StudyMarkdown>{feedbackDetail?.summary || ""}</StudyMarkdown>
-            {feedbackDetail?.summaryTruncated && (
-              <p>摘要较长，更多内容请查看课程原始记录。</p>
-            )}
-          </div>
-        </DialogContent>
-      </Dialog>
+      ) : null}
       <Dialog
         open={!!preview}
         onOpenChange={(open) => {
@@ -1013,6 +818,6 @@ export function CoursesView({
           )}
         </DialogContent>
       </Dialog>
-    </>
+    </div>
   );
 }

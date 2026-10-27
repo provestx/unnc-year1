@@ -75,6 +75,7 @@ function BoundMaterialBatchList(props: Props) {
   });
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
+  const [managing, setManaging] = useState(false);
   const [pending, setPending] = useState<Row | null>(null);
   const [results, setResults] = useState<
     Record<string, { name: string; message: string }>
@@ -293,26 +294,43 @@ function BoundMaterialBatchList(props: Props) {
   };
   return (
     <>
-      <MaterialSelectionBar
-        total={rows.length}
-        selected={selection.selected.length}
-        disabled={locked || !!props.disabled}
-        onAll={selection.selectAll}
-        onClear={selection.clear}
+      <details
+        className="material-batch-management"
+        hidden={rows.length === 0 && !locked}
+        open={managing || locked}
+        onToggle={(event) => setManaging(event.currentTarget.open)}
       >
-        <button
-          type="button"
-          disabled={locked || props.disabled || !selection.selected.length}
-          onClick={() => void run()}
+        <summary
+          onClick={(event) => {
+            if (locked) event.preventDefault();
+          }}
         >
-          {action === "withdraw" ? "批量删除（移入回收站）" : "批量恢复"}
-        </button>
-        {action === "restore" && (
-          <button type="button" disabled title="尚无安全的永久删除接口">
-            永久删除（尚未开放）
+          批量管理资料
+          {selection.selected.length > 0
+            ? ` · 已选 ${selection.selected.length} 份`
+            : ""}
+        </summary>
+        <MaterialSelectionBar
+          total={rows.length}
+          selected={selection.selected.length}
+          disabled={locked || !!props.disabled}
+          onAll={selection.selectAll}
+          onClear={selection.clear}
+        >
+          <button
+            type="button"
+            disabled={locked || props.disabled || !selection.selected.length}
+            onClick={() => void run()}
+          >
+            {action === "withdraw" ? "批量删除（移入回收站）" : "批量恢复"}
           </button>
-        )}
-      </MaterialSelectionBar>
+          {action === "restore" && (
+            <button type="button" disabled title="尚无安全的永久删除接口">
+              永久删除（尚未开放）
+            </button>
+          )}
+        </MaterialSelectionBar>
+      </details>
       <div
         ref={resultElement}
         tabIndex={-1}
@@ -347,12 +365,14 @@ function BoundMaterialBatchList(props: Props) {
       <ul className={props.className}>
         {rows.map((row) => (
           <li key={row.materialVersionId} className="material-batch-row">
-            <MaterialSelectionCheckbox
-              name={row.name}
-              checked={selection.selected.includes(row.materialVersionId)}
-              disabled={locked || !!props.disabled}
-              onChange={() => selection.toggle(row.materialVersionId)}
-            />
+            {(managing || locked) && (
+              <MaterialSelectionCheckbox
+                name={row.name}
+                checked={selection.selected.includes(row.materialVersionId)}
+                disabled={locked || !!props.disabled}
+                onChange={() => selection.toggle(row.materialVersionId)}
+              />
+            )}
             <div className="material-batch-content">
               {props.children(row, locked || !!props.disabled)}
             </div>

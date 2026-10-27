@@ -283,7 +283,6 @@ export type IntakeClient = {
   }): Promise<IntakeStatus>;
   queue(cursor?: string): Promise<UploadQueuePage>;
   legacy(cursor?: string): Promise<LegacyIntakePage>;
-  review(cursor?: string): Promise<LegacyIntakePage>;
   enqueue(input: z.infer<typeof enqueueIntakeSchema>): Promise<IntakeStatus>;
   pending(cursor?: string): Promise<LegacyIntakePage>;
   metadata(intakeId: string): Promise<IntakeMetadata>;
@@ -482,25 +481,6 @@ export function createIntakeClient(
       const value = legacyIntakePageSchema.safeParse(
         await request(
           "legacy?limit=20" +
-            (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""),
-        ),
-      );
-      if (
-        !value.success ||
-        new Set(value.data.items.map((item) => item.intakeId)).size !==
-          value.data.items.length ||
-        (value.data.nextCursor !== null &&
-          (!value.data.items.length || value.data.nextCursor === cursor))
-      )
-        throw invalid();
-      return value.data;
-    },
-    async review(cursor) {
-      if (cursor !== undefined && (!cursor || cursor.length > 240))
-        throw invalidInput();
-      const value = legacyIntakePageSchema.safeParse(
-        await request(
-          "review?limit=20" +
             (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""),
         ),
       );

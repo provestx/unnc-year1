@@ -19,6 +19,7 @@ import { Button } from "../components/ui/button";
 import { FileText, ChevronRight, Search } from "lucide-react";
 import { PracticeUploadCard } from "../components/practice-upload-card";
 import { canUseIntake } from "../lib/intake/client";
+import { canUsePrivateLearning } from "../lib/learning/client";
 import { IntakePanel } from "./intake/IntakePanel";
 import { MaterialBatchList } from "./materials/MaterialBatchList";
 import { canUseMaterialLifecycle } from "../lib/materials/lifecycle-client";
@@ -1241,19 +1242,42 @@ function WorkspaceSession({
                     (item) => item.materialVersionId === row.materialVersionId,
                   )!;
                   return (
-                    <button
-                      type="button"
-                      disabled={locked}
-                      aria-label={item.displayName ?? item.filename}
-                      aria-haspopup="dialog"
-                      onClick={() =>
-                        onMaterial
-                          ? onMaterial(item.materialVersionId, currentCourseId)
-                          : setActionMaterial(item)
-                      }
-                    >
-                      <MaterialDirectoryLabel item={item} />
-                    </button>
+                    <div className="material-directory-row-actions">
+                      <button
+                        type="button"
+                        disabled={locked}
+                        aria-label={item.displayName ?? item.filename}
+                        aria-haspopup="dialog"
+                        onClick={() =>
+                          onMaterial
+                            ? onMaterial(
+                                item.materialVersionId,
+                                currentCourseId,
+                              )
+                            : setActionMaterial(item)
+                        }
+                      >
+                        <MaterialDirectoryLabel item={item} />
+                      </button>
+                      {learningEnabled &&
+                        onPractice &&
+                        canUsePrivateLearning(principal) && (
+                          <Button
+                            className="material-direct-practice"
+                            disabled={locked}
+                            onClick={() =>
+                              onPractice(
+                                undefined,
+                                "recall",
+                                item.materialVersionId,
+                              )
+                            }
+                            aria-label={`从${item.displayName ?? item.filename}进入练习`}
+                          >
+                            去练习
+                          </Button>
+                        )}
+                    </div>
                   );
                 }}
               </MaterialBatchList>
@@ -1285,7 +1309,7 @@ function WorkspaceSession({
             <nav
               className="material-pagination"
               aria-label="资料分页"
-              hidden={visibleLibrary.length === 0}
+              hidden={pageCount <= 1}
             >
               <span>
                 每页 10 份 · 共 {visibleLibrary.length} 份 · 第 {materialPage} /{" "}
@@ -1378,8 +1402,10 @@ function WorkspaceSession({
                   if (event.currentTarget.open) setLegacyOpen(true);
                 }}
               >
-                <summary>待归档与较早上传的资料</summary>
-                <p>继续处理、核对已有草稿，或查看占用上传名额的资料。</p>
+                <summary>较早上传的只读记录</summary>
+                <p>
+                  较早上传仅保留只读记录、原件和回执，不再从这里继续识别或归档。仍占用的名额按服务端状态与原暂存期限显示。
+                </p>
                 {legacyOpen && (
                   <ProcessingQueue
                     legacyOnly

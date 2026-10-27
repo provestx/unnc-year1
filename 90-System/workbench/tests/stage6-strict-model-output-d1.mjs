@@ -1,4 +1,4 @@
-// Local Miniflare D1 and synthetic model responses only; no production resources.
+// Read-only historical followup compatibility on local Miniflare D1 only.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -10,6 +10,8 @@ import net from "node:net";
 import tls from "node:tls";
 import dns from "node:dns";
 import dgram from "node:dgram";
+import { createHash } from "node:crypto";
+import { followupKey } from "../lib/recall.mjs";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 
@@ -21,13 +23,12 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
 );
 const { Miniflare } = require("miniflare");
 const bundle = path.join(temp, "followups.mjs");
-// The adapter and its synthetic WeakMap binding share this single module graph.
+// Retired generation has no test export; only the retained historical reader remains.
 await build({
   stdin: {
-    contents: [
-      'export {generateFollowups,loadFollowups} from "./cloud/followups.ts";',
-      'export {bindSyntheticModelCompletion} from "./cloud/model-egress.ts";',
-    ].join("\n"),
+    contents: ['export {loadFollowups} from "./cloud/followups.ts";'].join(
+      "\n",
+    ),
     resolveDir: app,
     sourcefile: "synthetic-strict-d1-entry.ts",
     loader: "ts",
@@ -193,7 +194,6 @@ after(async () => {
   }
 });
 
-const model = "deepseek-flash";
 const expected = ["Explain B?", "Explain C?"];
 const questionFixture = () => ({
   id: "SYNTH-W03-RQ01",
@@ -216,18 +216,7 @@ const questionFixture = () => ({
   active: true,
   due: false,
 });
-function response(value) {
-  return Response.json({
-    model,
-    choices: [
-      {
-        finish_reason: "stop",
-        message: { role: "assistant", content: JSON.stringify(value) },
-      },
-    ],
-  });
-}
-test("followups: local Miniflare D1 failure, retry, cache reuse and load with external egress disabled", async (t) => {
+test("followups: local Miniflare D1 loads historical cache without generating or writing", async (t) => {
   mf = new Miniflare({
     modules: true,
     compatibilityDate: "2026-05-15",
@@ -244,49 +233,37 @@ test("followups: local Miniflare D1 failure, retry, cache reuse and load with ex
     },
   });
   const db = await mf.getD1Database("DB");
-  const env = { DB: db };
-  let sends = 0;
-  let revisions = 0;
-  adapters.bindSyntheticModelCompletion(env, async (body) => {
-    assert.equal(body.model, model);
-    assert.equal(body.stream, false);
-    assert.deepEqual(body.thinking, { type: "enabled" });
-    assert.equal(body.reasoning_effort, "low");
-    sends++;
-    return response(
-      sends === 1
-        ? { questions: expected, answer: "Unexpected business field" }
-        : { questions: expected },
-    );
-  });
-  const run = () =>
-    adapters.generateFollowups(env, questionFixture(), async () => {
-      revisions++;
-      return "SYNTHETIC_SOURCE_ONLY. Explain B and C.";
-    });
-  await assert.rejects(run());
-  const failed = await db
-    .prepare("SELECT status,questions FROM recall_followups")
-    .first();
-  assert.equal(failed.status, "failed");
-  assert.equal(failed.questions, null);
-  assert.deepEqual(await run(), { nextQuestions: expected });
-  assert.deepEqual(await run(), { nextQuestions: expected });
-  const ready = await db
-    .prepare("SELECT status,questions FROM recall_followups")
-    .first();
-  assert.equal(ready.status, "ready");
-  assert.deepEqual(JSON.parse(ready.questions), expected);
+  await db.exec(
+    "CREATE TABLE recall_followups(basis_key TEXT PRIMARY KEY,question_id TEXT,status TEXT,started_at TEXT,questions TEXT)",
+  );
   const question = questionFixture();
+  const basis = createHash("sha256")
+    .update(followupKey(question))
+    .digest("hex");
+  await db
+    .prepare("INSERT INTO recall_followups VALUES(?,?,'ready',?,?)")
+    .bind(basis, question.id, "2026-10-13T00:00:00Z", JSON.stringify(expected))
+    .run();
+  const env = {
+    DB: {
+      prepare(query) {
+        assert.match(query, /^\s*SELECT\b/i);
+        return db.prepare(query);
+      },
+    },
+  };
   await adapters.loadFollowups(env, [question]);
   assert.deepEqual(question.drillQuestions, expected);
   assert.equal(question.drillReason, "");
-  assert.equal(sends, 2);
-  assert.equal(revisions, 2);
+  const stored = await db
+    .prepare("SELECT questions FROM recall_followups WHERE basis_key=?")
+    .bind(basis)
+    .first();
+  assert.deepEqual(JSON.parse(stored.questions), expected);
   assert.equal(network.externalAttempts, 0);
   assert.equal(network.externalCompleted, 0);
   assert.equal(workerEgress, 0);
   t.diagnostic(
-    JSON.stringify({ network, workerEgress, syntheticModelSends: sends }),
+    JSON.stringify({ network, workerEgress, historicalReadOnly: true }),
   );
 });

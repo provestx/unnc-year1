@@ -476,3 +476,26 @@
   border: 1px solid var(--border);
   box-shadow: none;
 }
+
+/* One continuation card and a task list; generic practice options live in navigation. */
+.today-workspace .today-tasks .today-empty-line {
+  padding: 18px 0;
+  border-top: 1px solid var(--border);
+}
+.today-workspace .today-section-heading p:empty {
+  display: none;
+}
+.today-workspace .first-use-guide {
+  margin-top: 18px;
+  padding-top: 8px;
+}
+@media (max-width: 767px) {
+  .paper-workbench .account-topbar .account-name {
+    display: inline-block;
+    max-width: 84px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+  }
+}

@@ -363,3 +363,135 @@
     padding: 14px 12px;
   }
 }
+
+/* Course selection precedes the workspace instead of repeating above it. */
+.course-browser {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.course-browser-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.course-browser-toolbar > h2 {
+  margin-right: auto;
+  font-size: 20px;
+}
+.course-browser-toolbar > button:last-child {
+  margin-left: auto;
+}
+.course-switcher {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+.course-switcher select {
+  min-width: 0;
+  max-width: 320px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--foreground);
+  background: var(--card);
+  font-size: 16px;
+}
+.course-browser > .course-layout {
+  order: 1;
+}
+.course-browser > .course-create-disclosure {
+  order: 2;
+}
+.course-browser.has-selection > .files-panel {
+  order: 1;
+}
+.course-browser.has-selection > .course-create-disclosure {
+  order: 3;
+  margin-top: 24px;
+}
+.course-create-disclosure .course-creator > h3 {
+  display: none;
+}
+.selected-course-title {
+  font-family: var(--font-study-serif);
+  font-size: 30px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.course-browser.has-selection .course-history-actions {
+  gap: 12px;
+}
+.course-browser.has-selection .course-history-actions button {
+  border: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  padding-inline: 0;
+  font-size: 12px;
+}
+@media (max-width: 600px) {
+  .course-browser-toolbar {
+    gap: 6px 12px;
+    margin-bottom: 16px;
+  }
+  .course-switcher {
+    flex: 1;
+  }
+  .course-switcher select {
+    width: 100%;
+    max-width: 100%;
+  }
+  .course-browser.has-selection .course-browser-toolbar > button:last-child {
+    margin-left: 0;
+  }
+  .selected-course-title {
+    font-size: 27px;
+  }
+}
+.course-create-disclosure .course-creator h3 {
+  display: none;
+}
+@media (max-width: 600px) {
+  .course-browser.has-selection .course-browser-toolbar {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-areas: "back processing" "switch switch";
+  }
+  .course-browser.has-selection .course-browser-toolbar > button:first-child {
+    grid-area: back;
+    justify-self: start;
+  }
+  .course-browser.has-selection .course-browser-toolbar > button:last-child {
+    grid-area: processing;
+    justify-self: end;
+  }
+  .course-browser.has-selection .course-switcher {
+    grid-area: switch;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    width: 100%;
+  }
+}
+.retired-feature-note {
+  margin: 16px 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.retired-feature-note p {
+  margin-bottom: 12px;
+}
+.retired-feature-note :is(button, a) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-right: 12px;
+}

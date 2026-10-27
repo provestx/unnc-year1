@@ -35,7 +35,13 @@ import type { WorkbenchLocation } from "@/hooks/use-workbench-location";
 import { DrillAttempts } from "./drill-feedback";
 
 const modeName = (mode: string | undefined) =>
-  mode === "drill" ? "精细追问" : mode === "recall" ? "回忆练习" : "旧版练习";
+  mode === "drill"
+    ? "精细追问"
+    : mode === "recall"
+      ? "回忆练习"
+      : mode === "legacy"
+        ? "早期练习"
+        : "模式未标注";
 const statuses: Record<string, string> = {
   "no-answer": "无有效作答 · 保持学习状态",
   draft: "草稿 · 未完成",
@@ -287,34 +293,24 @@ export function HistoryView({
   location,
   navigate,
   onPractice,
-  onChanged,
-  onArchived,
   onCourseBack,
 }: {
   data: Data;
   learningOpen?: boolean;
-  onChanged?: () => void;
   location: WorkbenchLocation;
   navigate: (
     patch: Partial<WorkbenchLocation>,
     replace?: boolean,
     check?: boolean,
   ) => boolean;
-  onArchived?: (id: string, archived: boolean) => void;
   onPractice: (session?: Session) => void;
   onCourseBack?: () => boolean;
 }) {
   const preview = data.userRole === "preview",
     accountUser = data.userRole === "user" || data.accountPreview === true,
-    canArchive = data.userRole === "admin" && !accountUser,
-    canPractice = learningOpen || !accountUser,
-    canResume = !accountUser;
-  const [archiveBusy, setArchiveBusy] = useState(false),
-    [archiveError, setArchiveError] = useState(""),
-    [archiveConfirm, setArchiveConfirm] = useState(false),
-    [expanded, setExpanded] = useState(false);
-  const archiveOp = useRef(""),
-    historyTabs = useRef<HTMLDivElement>(null);
+    canPractice = learningOpen;
+  const [expanded, setExpanded] = useState(false);
+  const historyTabs = useRef<HTMLDivElement>(null);
   const courseRoute = location.hroute;
   const sourceTrash =
     typeof window !== "undefined" &&
@@ -381,17 +377,17 @@ export function HistoryView({
     archiveReadable = data.storageMode === "cloud" && archiveReady;
   const archiveUnavailable = accountUser
     ? archiveSupport.loading
-      ? "正在检查此账号历史与回收站可用状态…"
+      ? "正在读取历史记录可用状态…"
       : archiveSupport.data?.version === 1 &&
           archiveSupport.data.state === "migration-required"
-        ? "此账号历史与回收站暂时不可用，请稍后重试。原记录仍保留。"
-        : "暂时无法确认此账号历史与回收站是否可用，请重新检查状态。"
+        ? "此账号历史与已归档记录暂时不可用，请稍后重试。原记录仍保留。"
+        : "暂时无法确认此账号历史与已归档记录是否可用，请重新检查状态。"
     : archiveSupport.loading
-      ? "正在检查回收站可用状态…"
+      ? "正在检查已归档记录可用状态…"
       : archiveSupport.data?.version === 1 &&
           archiveSupport.data.state === "migration-required"
-        ? "回收站尚未完成升级，暂不能归档或恢复。历史记录与学习证据仍保留。"
-        : "暂时无法确认回收站是否可用，请重试读取状态。历史记录仍可阅读。";
+        ? "已归档记录尚未完成升级，暂时无法读取已归档记录。历史记录与学习证据仍保留。"
+        : "暂时无法确认已归档记录是否可用，请重试读取状态。历史记录仍可阅读。";
   const activeTrash = trash,
     readable = !preview && ((!accountUser && !trash) || archiveReadable);
   const meta = useResource<HistoryMeta>(
@@ -452,16 +448,12 @@ export function HistoryView({
     navigate({ ...patch, hpage: 1 }, "q" in next, false);
   }
   function openQuestion(id: string) {
-    setArchiveConfirm(false);
     navigate({ hsid: "", hquestion: id, htpage: 1 });
   }
   function openSession(id: string, complete = false) {
-    setArchiveConfirm(false);
-    setArchiveError("");
     navigate({ hsid: id, hfull: complete });
   }
   function close() {
-    setArchiveConfirm(false);
     navigate({ hquestion: "", hsid: "", hfull: false, htpage: 1 });
   }
   function openCourse(id: string) {
@@ -538,46 +530,6 @@ export function HistoryView({
       : [];
   const records = list.data?.records || [],
     questions = list.data?.questions || [];
-  async function archiveCurrent() {
-    if (!currentSession || !canArchive) return;
-    if (!archiveReady) {
-      setArchiveError(archiveUnavailable);
-      return;
-    }
-    setArchiveBusy(true);
-    setArchiveError("");
-    try {
-      const r = await fetch("/api/local/history/archive", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: currentSession.id,
-          updatedAt: currentSession.updatedAt,
-          archiveVersion: currentSession.archiveVersion || "",
-          opId: archiveOp.current,
-          archived: !currentSession.archivedAt,
-        }),
-      });
-      const d = (await r.json()) as { error?: string };
-      if (!r.ok) throw new Error(d.error);
-      setArchiveConfirm(false);
-      onArchived?.(currentSession.id!, !currentSession.archivedAt);
-      navigate(
-        { hquestion: "", hsid: "", hfull: false, htpage: 1 },
-        true,
-        false,
-      );
-      list.retry();
-      meta.retry();
-      onChanged?.();
-    } catch (e) {
-      setArchiveError(
-        e instanceof Error ? e.message : "操作失败，使用同一操作 ID 重试",
-      );
-    } finally {
-      setArchiveBusy(false);
-    }
-  }
   function nextPage() {
     if (list.data?.nextCursor) navigate({ hpage: page + 2 });
   }
@@ -621,11 +573,13 @@ export function HistoryView({
         <div className="empty-state">
           <History />
           <h3>预览模式不保存历史练习</h3>
-          <p>
-            你可以在回忆练习中体验本页答题和批改；历史记录只对个人账号开放。
-          </p>
-          <Button variant="outline" onClick={() => onPractice()}>
-            去体验练习
+          <p>历史记录需要登录本人账号查看；当前预览不会保存或恢复作答。</p>
+          <Button
+            variant="outline"
+            disabled={!canPractice}
+            onClick={() => onPractice()}
+          >
+            前往当前练习
           </Button>
         </div>
       </section>
@@ -638,7 +592,7 @@ export function HistoryView({
         <div className="history-course-back">
           <Button variant="outline" onClick={courseBack}>
             <ArrowLeft size={15} />
-            返回{sourceTrash ? "回收站" : "练习历史"}
+            返回{sourceTrash ? "已归档记录" : "练习历史"}
           </Button>
           <span>
             {filters.course} ·{" "}
@@ -652,7 +606,7 @@ export function HistoryView({
           {courseRoute
             ? `回看 ${filters.course} 的${trash ? "归档记录" : "练习记录"}，或追踪同一道题的历次作答。`
             : "按课程回看记录，或追踪同一道题的历次作答。"}
-          {accountUser && " 此账号可只读查看自己的历史与回收站。"}
+          {" 历史记录仅供阅读；这里不再续写、批改或变更归档状态。"}
         </p>
         <Button
           variant="outline"
@@ -660,7 +614,8 @@ export function HistoryView({
           title={!canPractice ? "此账号暂未开放练习提交" : undefined}
           onClick={() => onPractice()}
         >
-          {canPractice ? "去练习" : "练习暂未开放"} <ArrowRight size={15} />
+          {canPractice ? "前往当前练习" : "登录后进入当前练习"}{" "}
+          <ArrowRight size={15} />
         </Button>
       </div>
       {data.storageMode === "cloud" && (
@@ -687,9 +642,9 @@ export function HistoryView({
               });
             }}
           >
-            回收站
+            已归档记录
           </Button>
-          <span>归档只隐藏历史，可恢复；正式统计与学习证据保留。</span>
+          <span>这里只读查看已归档的历史；原答、反馈与学习证据保留。</span>
         </div>
       )}
       {data.storageMode === "cloud" && (
@@ -707,7 +662,7 @@ export function HistoryView({
                   size="sm"
                   onClick={archiveSupport.retry}
                 >
-                  重新检查回收站
+                  重新检查已归档记录
                 </Button>
               )}
             </>
@@ -722,7 +677,7 @@ export function HistoryView({
                 "history-course" + (filters.course === id ? " selected" : "")
               }
               key={id}
-              aria-label={`查看 ${id} ${trash ? "回收站" : "练习记录"}`}
+              aria-label={`查看 ${id} ${trash ? "已归档记录" : "练习记录"}`}
               onClick={() => openCourse(id)}
               disabled={!readable || !coursePath(id)}
               title={
@@ -767,7 +722,7 @@ export function HistoryView({
           <div>
             <h2>
               {filters.course
-                ? filters.course + (trash ? " · 回收站" : " · 练习记录")
+                ? filters.course + (trash ? " · 已归档记录" : " · 练习记录")
                 : trash
                   ? "全部归档记录"
                   : "全部练习记录"}
@@ -934,7 +889,7 @@ export function HistoryView({
             <p className="history-loading" role="status">
               {archiveUnavailable}
               {trash
-                ? "当前回收站页面未读取普通历史。"
+                ? "当前已归档记录页面未读取普通历史。"
                 : "当前页未读取练习内容，请先重新检查状态。"}
             </p>
           ) : list.loading ? (
@@ -994,10 +949,12 @@ export function HistoryView({
               {!(records.length || questions.length) && (
                 <div className="empty-state">
                   <History />
-                  <h3>{activeTrash ? "回收站为空" : "没有匹配的练习记录"}</h3>
+                  <h3>
+                    {activeTrash ? "已归档记录为空" : "没有匹配的练习记录"}
+                  </h3>
                   <p>
                     {activeTrash
-                      ? "归档后的记录会显示在这里，并可恢复。若已设置筛选，也可清除筛选重查。"
+                      ? "已归档的记录会显示在这里。若已设置筛选，也可清除筛选重查。"
                       : "试试其他课程、周次，或清除筛选。"}
                   </p>
                 </div>
@@ -1090,85 +1047,10 @@ export function HistoryView({
                           ? ` / ${currentSession.items.length} 小问`
                           : ""}
                       </span>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={!canResume || !!currentSession.archivedAt}
-                        onClick={() => onPractice(currentSession)}
-                      >
-                        {canResume
-                          ? currentSession.status === "draft"
-                            ? "继续这份草稿"
-                            : "打开本轮操作"
-                          : "本轮只读"}
-                      </Button>
                     </div>
-                    {data.storageMode === "cloud" && (
-                      <>
-                        <p className="history-archive-warning">
-                          {!canArchive
-                            ? "此账号可只读回看记录，暂不能归档或恢复。"
-                            : currentSession.archivedAt
-                              ? "本轮已归档，可恢复。"
-                              : currentSession.review?.importedAt
-                                ? "本轮已入账。归档只从练习历史隐藏，正式原答、错题次数、成绩、资料与 Notion 保留，不回滚学习统计。"
-                                : "归档只隐藏练习历史；原答和批改保留，既有统计与待入账流程继续，不回滚成绩。"}
-                        </p>
-                        <Button
-                          variant="outline"
-                          disabled={
-                            !canArchive ||
-                            !archiveReady ||
-                            archiveBusy ||
-                            currentSession.review?.status === "grading"
-                          }
-                          aria-describedby="history-archive-availability"
-                          onClick={() => {
-                            archiveOp.current = crypto.randomUUID();
-                            setArchiveError("");
-                            setArchiveConfirm(true);
-                          }}
-                        >
-                          {currentSession.archivedAt
-                            ? "恢复记录"
-                            : "移入回收站"}
-                        </Button>
-                        {!archiveReady && (
-                          <p className="history-archive-warning" role="status">
-                            {archiveUnavailable}
-                          </p>
-                        )}
-                        {archiveConfirm && (
-                          <div role="alert">
-                            <p>
-                              确认
-                              {currentSession.archivedAt
-                                ? "恢复此记录？"
-                                : "将此记录移入可恢复回收站？正式学习统计与证据保持原记录。"}
-                            </p>
-                            <Button
-                              disabled={
-                                !canArchive || !archiveReady || archiveBusy
-                              }
-                              onClick={archiveCurrent}
-                            >
-                              {archiveBusy
-                                ? "处理中…"
-                                : "确认" +
-                                  (currentSession.archivedAt ? "恢复" : "归档")}
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              disabled={archiveBusy}
-                              onClick={() => setArchiveConfirm(false)}
-                            >
-                              取消
-                            </Button>
-                            {archiveError && <p>{archiveError}</p>}
-                          </div>
-                        )}
-                      </>
-                    )}
+                    <p className="history-readonly-note">
+                      这份早期记录仅供查看，原答和已保存的反馈保留。继续学习请从当前课程资料开始。
+                    </p>
                     {visibleItems.length < currentSession.items.length && (
                       <div className="history-scope">
                         当前显示匹配的{" "}

@@ -625,3 +625,10 @@
   white-space: nowrap;
   flex-shrink: 0;
 }
+
+.history-readonly-note {
+  margin: 10px 0 18px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.7;
+}

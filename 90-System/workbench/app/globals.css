@@ -1921,46 +1921,6 @@ html[data-workbench-session-hidden]
   border-color: #376858;
 }
 
-.session-title-line {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.session-mode-tag {
-  font-size: 11px;
-  padding: 2px 7px;
-  border-radius: 4px;
-  font-weight: 600;
-  line-height: 1.2;
-}
-.session-mode-recall {
-  background: #e3ede9;
-  color: #183f38;
-}
-.session-mode-drill {
-  background: #fdf3e7;
-  color: #875217;
-}
-.session-mode-legacy {
-  background: #eff2f4;
-  color: #62747a;
-}
-
-.legacy-session-banner {
-  background: #eff3f5;
-  border: 1px solid #dbe2e6;
-  border-radius: 10px;
-  padding: 12px 18px;
-  margin-bottom: 24px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: 13.5px;
-  color: #435b62;
-}
-
 .drill-review-card {
   padding: 22px 0;
   border-top: 1px solid var(--border);
