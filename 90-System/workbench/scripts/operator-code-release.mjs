@@ -9,9 +9,9 @@ import { regressionProvenance, childOutcome } from "./node-regression.mjs";
 import { verifiedMergedMainSource } from "./release-ci-status.mjs";
 import { verifyBuildFiles } from "./release-tested-build.mjs";
 import { backupDatabase, accountId, databaseId } from "./release-backup.mjs";
-import { assertBackup, publishRelease } from "./release-1-1.mjs";
 import { readActiveVersion } from "./release-retained-upload.mjs";
 import { lease } from "../../cloud-backup/lease.mjs";
+import { createWranglerOAuthTransport } from "./release-wrangler-oauth.mjs";
 
 const repository = "provestx/unnc-year1";
 const scope = "user-authorized-no-regression";
@@ -367,7 +367,8 @@ export async function publishOperatorBuild(options) {
 }
 
 async function publishBuild(options) {
-  if (!process.env.CLOUDFLARE_API_TOKEN)
+  const { assertBackup, publishRelease } = await import("./release-1-1.mjs");
+  if (!options.wranglerOAuth && !process.env.CLOUDFLARE_API_TOKEN)
     throw Error(
       "Existing CLOUDFLARE_API_TOKEN is required; no credential or login is created",
     );
@@ -409,10 +410,21 @@ async function publishBuild(options) {
       "Install the locked release tools in the source checkout first",
     );
   const owner = `operator-${randomUUID()}`;
+  const transport = options.wranglerOAuth
+    ? createWranglerOAuthTransport({
+        source: options.source,
+        directory: path.join(output, "wrangler"),
+      })
+    : null;
+  const ownLease = (action) =>
+    lease(action, owner, transport ? { query: transport.query } : {});
   let acquired = false;
   const state = {
     sourceSha: options.sha,
     scope,
+    authentication: transport
+      ? "existing-wrangler-oauth"
+      : "existing-api-token",
     regression: record.regression,
     phase: "read-current-release",
     lease: "not-acquired",
@@ -430,9 +442,10 @@ async function publishBuild(options) {
   const previousCwd = process.cwd();
   process.chdir(options.source);
   try {
-    await readActiveVersion(); // Existing token must read the actual target before writes.
+    if (transport) await transport.preflight();
+    else await readActiveVersion();
     await checkpoint({ phase: "acquire-lease", lease: "acquisition-started" });
-    const acquiredLease = await lease("acquire", owner);
+    const acquiredLease = await ownLease("acquire");
     if (acquiredLease.held !== true) {
       await checkpoint({
         lease: "not-acquired",
@@ -447,8 +460,9 @@ async function publishBuild(options) {
     await backupDatabase({
       directory: backup,
       sourceSha: options.sha,
+      ...(transport ? { read: transport.read, run: transport.run } : {}),
       authorize: async () => {
-        await lease("renew", owner);
+        await ownLease("renew");
         await assertMain();
       },
     });
@@ -463,7 +477,8 @@ async function publishBuild(options) {
       reopen: options.reopen,
       assertMain,
       checkpoint,
-      assertLease: async () => lease("renew", owner),
+      ...(transport ? transport.publication : {}),
+      assertLease: async () => ownLease("renew"),
     });
     await checkpoint({ phase: "complete", result });
     return result;
@@ -478,7 +493,7 @@ async function publishBuild(options) {
     try {
       if (acquired) {
         try {
-          await lease("release", owner);
+          await ownLease("release");
           await checkpoint({ lease: "released" });
         } catch {
           await checkpoint({ lease: "release-unconfirmed" });
@@ -501,7 +516,13 @@ function argumentsFor(argv) {
   for (let i = 0; i < args.length; i++) {
     const key = args[i];
     if (Object.hasOwn(values, key)) throw Error("Duplicate operator argument");
-    if (["--waive-regression", "--reopen-after-verification"].includes(key))
+    if (
+      [
+        "--waive-regression",
+        "--reopen-after-verification",
+        "--wrangler-oauth",
+      ].includes(key)
+    )
       values[key] = true;
     else if (
       ["--sha", "--source", "--output"].includes(key) &&
@@ -528,6 +549,7 @@ function argumentsFor(argv) {
     source: path.resolve(values["--source"]),
     output: path.resolve(values["--output"]),
     reopen: Boolean(values["--reopen-after-verification"]),
+    wranglerOAuth: Boolean(values["--wrangler-oauth"]),
   };
 }
 

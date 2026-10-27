@@ -101,13 +101,15 @@ export async function wrangler(
 export async function backupDatabase({
   directory,
   execute,
+  read = cloudflare,
+  run = wrangler,
   authorize = requireDispatch,
   sourceSha = process.env.GITHUB_SHA,
 } = {}) {
   await authorize();
   const config = releaseConfig(directory);
   // GET shape verified in real read-only diagnostic run 38894367042.
-  const recovery = await cloudflare(
+  const recovery = await read(
     `/d1/database/${databaseId}/time_travel/bookmark`,
   );
   if (typeof recovery.bookmark !== "string" || !recovery.bookmark)
@@ -122,7 +124,7 @@ export async function backupDatabase({
     }),
   );
   const output = path.join(directory, "database.sql");
-  await wrangler(
+  await run(
     ["d1", "export", "DB", "--remote", "--config", config, "--output", output],
     execute,
   );
