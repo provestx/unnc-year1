@@ -474,12 +474,37 @@ try {
   behavior = "success";
   await page.reload();
   await page
-    .getByRole("heading", {
-      name: "本轮已批改 2 题 · 待确认 2 题",
-      exact: true,
-    })
+    .locator(".report-summary-count")
+    .filter({ hasText: "已批改 2 / 4 题 · 待确认 2 题" })
     .waitFor();
-  await page.getByRole("link", { name: /第 1 题：MISSING_CONDITION/ }).click();
+  await page
+    .getByText(
+      "部分反馈未提供独立的遗漏或完整要点；这里只展示已保存内容，缺失不代表没有遗漏。",
+      { exact: true },
+    )
+    .waitFor();
+  assert.equal(await page.locator(".report-status").count(), 1);
+  assert.equal(
+    await page
+      .locator(".report-question")
+      .nth(1)
+      .locator(".report-missing")
+      .count(),
+    0,
+  );
+  assert.equal(
+    await page
+      .locator(".report-question")
+      .nth(2)
+      .locator(".report-missing, .report-points")
+      .count(),
+    0,
+  );
+  const gapIndex = page.locator(".report-gaps");
+  await gapIndex.locator("summary").click();
+  await gapIndex
+    .getByRole("link", { name: /第 1 题：MISSING_CONDITION/ })
+    .click();
   await page
     .getByRole("button", { name: "从第 1 题开始补练", exact: true })
     .click();
@@ -498,11 +523,10 @@ try {
   );
   behavior = "followup-empty";
   await page.reload();
+  await page.waitForLoadState("networkidle");
   await page
-    .getByText(
-      "当前没有已确认可进入的追问，可先回看本轮资料，再核对原答和反馈。",
-      { exact: true },
-    )
+    .locator(".report-summary-actions .report-action-primary")
+    .filter({ hasText: "回看本轮资料" })
     .waitFor();
   assert.equal(
     await page.getByRole("button", { name: /从第 .* 题开始补练/ }).count(),
@@ -513,9 +537,11 @@ try {
   behavior = "followup-failed";
   await page.reload();
   await page
-    .getByText("补练资格尚未确认，可先回看资料，或重新读取报告核对。", {
-      exact: true,
-    })
+    .getByRole("button", { name: "重新核对补练资格", exact: true })
+    .waitFor();
+  await page
+    .locator(".report-summary-actions .report-action-primary")
+    .filter({ hasText: "回看本轮资料" })
     .waitFor();
   assert.equal(
     await page.getByRole("button", { name: /从第 .* 题开始补练/ }).count(),
@@ -541,7 +567,7 @@ try {
       mutations: 0,
       screenshots: temp,
       checks:
-        "five sections; snapshot binding; legacy/missing/empty; loading/failure; refresh/back; one read per navigation; cached reopen without skeleton; revoked/foreign isolation; escaped HTML; overview counts/gap links; eligible followup order; completed/stale candidates excluded; failed qualification and material fallback",
+        "available structured sections; compact summary and conditional unknown fields; snapshot binding; legacy/missing/empty; loading/failure; refresh/back; one read per navigation; cached reopen without skeleton; revoked/foreign isolation; escaped HTML; overview counts/gap links; eligible followup order; completed/stale candidates excluded; failed qualification and material fallback",
     }),
   );
 } finally {

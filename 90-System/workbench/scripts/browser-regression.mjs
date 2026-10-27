@@ -8,8 +8,6 @@ import { childOutcome, regressionEvidence } from "./node-regression.mjs";
 export const browserRegressionNames = Object.freeze([
   "workbench",
   "practice-refresh",
-  "practice-read-timeout",
-  "practice-close-confirmation",
   "practice-prompt-once",
   "tasks-and-archives",
   "site-tasks",

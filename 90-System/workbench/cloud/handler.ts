@@ -3,29 +3,10 @@ import {
   projectReview,
 } from "../lib/learning/retired-projection.mjs";
 import { taskTiming, weekWindow } from "../lib/beijing-time.mjs";
-import type {
-  Data,
-  Review,
-  ReviewItem,
-  Session,
-  Item,
-  DrillAttempt,
-} from "../lib/workbench-types";
-import {
-  chinaDate,
-  gradeItem,
-  isDontKnowAnswer,
-  graderModel,
-  unchanged,
-  type GraderEnv,
-} from "./grader";
-import {
-  canonicalSession,
-  effectiveSubquestions,
-  validateDrillProgress,
-} from "../lib/recall.mjs";
-import { guidedReviewItems } from "../lib/drill.mjs";
-import { loadFollowups, generateFollowups } from "./followups";
+import type { Data, Review, ReviewItem, Session } from "../lib/workbench-types";
+import type { GraderEnv } from "./grader";
+import { effectiveSubquestions } from "../lib/recall.mjs";
+import { loadFollowups } from "./followups";
 import type { RoutineFireNamespace } from "./routine-fire";
 import {
   overlaySiteTasks,
@@ -34,12 +15,7 @@ import {
   SiteTaskUnavailable,
   type SiteTaskScope,
 } from "./site-tasks";
-import {
-  archivePractice,
-  isArchived,
-  archiveGuard,
-  archiveCapability,
-} from "./archives";
+import { archiveCapability } from "./archives";
 import { historyApi } from "../lib/history.mjs";
 import { readLocation, locationHref } from "../lib/workbench-state.mjs";
 import { archiveReadWarning } from "../lib/archive-schema.mjs";
@@ -53,7 +29,6 @@ import {
   csrfToken,
   emptyAccountData,
   hasNativeAccountPolicy,
-  resolveAccountIdentity,
   type Identity,
 } from "./accounts";
 import {
@@ -64,11 +39,7 @@ import {
 import { stage2PublicRequest, stage2Runtime } from "./stage2-runtime";
 import { accessErrorResponse } from "./access/identity";
 import { AccessError } from "./access/grants";
-import { IntakeError } from "../lib/intake/errors";
-import { bytesHash, requestHash } from "../lib/intake/primitives";
-import { legacyModelRound } from "./model-egress";
-import { DailyUsageError } from "./intake/daily-usage";
-import { runSiteWrite } from "./access/site-writes";
+import { bytesHash } from "../lib/intake/primitives";
 import {
   hasSiteMaintenance,
   readSiteMaintenance,
@@ -95,7 +66,8 @@ export type CloudEnv = GraderEnv & {
   STAGE2_ACCESS_ENABLED?: string;
   STAGE2_MAINTENANCE_ENABLED?: string;
 };
-// 账号身份只来自服务端签名会话：admin 可上云保存、批改、入账；preview 只读 admin 当前状态，所有操作留在浏览器内存（AGENTS.md 工具与资料分工第 10 条）。
+// Legacy signatures remain accepted only by their existing recovery/read scopes.
+// Academic writes use native account v2 services.
 export type SessionRole = "admin" | "preview";
 // Current admin/preview access retains its historical workspace. The storage
 // service receives an explicit server scope rather than a client identity.
@@ -120,112 +92,6 @@ type Snapshot = Data & {
 };
 class ReadUnavailable extends Error {}
 const encoder = new TextEncoder();
-const gradingMessages: Partial<Record<DailyUsageError["code"], string>> = {
-  ATTEMPT_REPLAY:
-    "该请求已处理或发送状态待确认，未重复调用模型。请等待或查看已有结果。",
-  DAY_CHANGED:
-    "请求跨越北京时间日期，本轮已停止。作答仍保留，请查看状态后再试。",
-};
-const gradingError = (error: unknown, status = 502) => {
-  if (error instanceof ReleaseMaintenanceError) throw error;
-  return json(
-    error instanceof DailyUsageError
-      ? {
-          error: gradingMessages[error.code] ?? error.message,
-          code: error.code,
-          remaining: error.remaining,
-        }
-      : { error: error instanceof Error ? error.message : "批改失败" },
-    error instanceof DailyUsageError ? error.status : status,
-  );
-};
-async function legacyRound<T>(
-  request: Request,
-  env: CloudEnv,
-  role: SessionRole,
-  operationId: unknown,
-  context: unknown,
-  calls: number,
-  run: (scoped: CloudEnv) => Promise<T>,
-  questions = calls,
-) {
-  const sourceHash = await requestHash(await snapshot(env));
-  return legacyModelRound(
-    env,
-    `legacy:${role}`,
-    operationId,
-    context,
-    calls,
-    async () => {
-      const currentRole = accountMode(env)
-        ? (
-            await resolveAccountIdentity(env, request, sessionRole, {
-              touchSession: false,
-            })
-          )?.role
-        : await sessionRole(request, env.SESSION_SECRET!);
-      if (
-        currentRole !== role ||
-        (await requestHash(await snapshot(env))) !== sourceHash
-      )
-        throw new IntakeError("FORBIDDEN", 403);
-    },
-    (scoped) => run(scoped as CloudEnv),
-    questions,
-  );
-}
-const gradeQuestions = (sess: Session) =>
-  sess.drillFlow === "guided-v1"
-    ? 0
-    : sess.mode === "drill"
-      ? new Set(
-          sess.items.filter((i) => i.state === "answered").map((i) => i.id),
-        ).size
-      : sess.items.filter((i) => i.state === "answered").length;
-const gradeCalls = (sess: Session) => {
-  if (sess.drillFlow === "guided-v1") return 0;
-  if (sess.mode !== "drill")
-    return sess.items.filter(
-      (item) => item.state === "answered" && !isDontKnowAnswer(item.answer),
-    ).length;
-  return [
-    ...new Set(
-      sess.items
-        .filter((item) => item.state === "answered")
-        .map((item) => item.id),
-    ),
-  ].filter(
-    (id) =>
-      !sess.items
-        .filter((item) => item.id === id)
-        .every(
-          (item) => item.state === "answered" && item.answer.trim() === "不会",
-        ),
-  ).length;
-};
-const gradingSetupError = (env: CloudEnv, sess: Session) =>
-  gradeCalls(sess) > 0 && !env.GRADER_API_KEY
-    ? json(
-        { error: "云端批改尚未配置：请在 Cloudflare 添加 GRADER_API_KEY" },
-        503,
-      )
-    : null;
-const gradedResponse = (
-  env: CloudEnv,
-  items: ReviewItem[],
-  startedAt: string,
-  gradedAt = new Date().toISOString(),
-) =>
-  json({
-    status: "graded",
-    startedAt,
-    gradedAt,
-    importedAt: null,
-    model: graderModel(env),
-    error: null,
-    items: projectReview({ items }).items,
-    effectiveAnswers: items.filter((i) => !!i.verdict).length,
-  } satisfies Review);
 const json = (data: unknown, status = 200) =>
   Response.json(data, {
     status,
@@ -624,569 +490,6 @@ async function requestBody(request: Request) {
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 
-async function saveSession(request: Request, env: CloudEnv) {
-  const input = await requestBody(request),
-    snap = await snapshot(env);
-  applyReviews(snap, await reviewRows(env, snap));
-  await loadFollowups(env, snap.questions);
-  const id = input.id || crypto.randomUUID();
-  if (!/^[a-f0-9-]{36}$/.test(id)) throw new Error("练习 ID 无效");
-  if (await isArchived(env.DB, id)) throw new Error("本轮已在回收站，请先恢复");
-  const old = await env.DB.prepare(
-    "SELECT * FROM cloud_sessions WHERE id=? AND owner IN ('admin','personal')",
-  )
-    .bind(id)
-    .first<{
-      owner: string;
-      created_at: string;
-      updated_at: string;
-      status: string;
-      payload: string;
-    }>();
-  // A network retry may arrive after the original write succeeded. Only a UUID
-  // request token already stored in this admin session can replay that response.
-  if (input.requestId && !/^[a-f0-9-]{36}$/.test(input.requestId))
-    throw new Error("保存请求无效");
-  if (
-    old &&
-    input.requestId &&
-    JSON.parse(old.payload).requestId === input.requestId
-  )
-    return json({
-      ...JSON.parse(old.payload),
-      id,
-      status: old.status,
-      createdAt: old.created_at,
-      updatedAt: old.updated_at,
-    });
-  if (old?.status === "awaiting-review")
-    throw new Error("已结束的练习保留原文，请开始新一轮");
-  if (old && input.updatedAt !== old.updated_at)
-    throw new Error("草稿已在其他页面更新，请重新打开");
-  const payload = {
-    ...canonicalSession(
-      input,
-      snap.questions,
-      old ? JSON.parse(old.payload) : null,
-    ),
-    ...(input.requestId ? { requestId: input.requestId } : {}),
-  };
-  validateDrillProgress(input, payload, old ? JSON.parse(old.payload) : null);
-  const time = new Date(
-      Math.max(Date.now(), (Date.parse(old?.updated_at || "") || 0) + 1),
-    ).toISOString(),
-    status = input.finish ? "awaiting-review" : "draft";
-  const archiveCondition = await archiveGuard(env.DB, "cloud_sessions.id");
-  const result = await runSiteWrite(
-    env.DB,
-    env.DB.prepare(
-      "INSERT INTO cloud_sessions(id,owner,created_at,updated_at,status,payload) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET updated_at=excluded.updated_at,status=excluded.status,payload=excluded.payload WHERE cloud_sessions.owner=excluded.owner AND cloud_sessions.status='draft' AND cloud_sessions.updated_at=?" +
-        archiveCondition,
-    ).bind(
-      id,
-      old?.owner || "admin",
-      old?.created_at || time,
-      time,
-      status,
-      JSON.stringify(payload),
-      old?.updated_at || "",
-    ),
-  );
-  if (!result.meta.changes) throw new Error("练习已结束或无法保存，请刷新");
-  return json({
-    ...payload,
-    id,
-    status,
-    createdAt: old?.created_at || time,
-    updatedAt: time,
-  });
-}
-
-async function revisionFor(
-  env: CloudEnv,
-  data: Snapshot,
-  item: Item,
-  origin: string,
-  role: SessionRole = "admin",
-) {
-  const dir = data.courses.find((c) => c.id === item.course)?.dir,
-    asset = dir
-      ? (role === "admin" ? data.fileAssets : data.previewAssets)?.[
-          `${dir}/${item.week}/revision.md`
-        ]
-      : undefined;
-  if (!asset)
-    throw new Error(
-      `缺少 ${item.course} ${item.week} 的 revision.md，无法批改`,
-    );
-  const r = await env.ASSETS.fetch(new Request(new URL(asset.url, origin)));
-  if (!r.ok) throw new Error("revision.md 读取失败");
-  return r.text();
-}
-async function checkDrill(
-  env: CloudEnv,
-  sess: Session,
-  answer: unknown,
-  origin: string,
-  role: SessionRole = "admin",
-): Promise<DrillAttempt> {
-  if (
-    sess.mode !== "drill" ||
-    !Number.isInteger(sess.index) ||
-    !sess.items[sess.index]
-  )
-    throw new Error("当前追问小问无效");
-  if (typeof answer !== "string" || !answer.trim() || answer.length > 10000)
-    throw new Error("请填写回答或选择不会");
-  if (!env.GRADER_API_KEY)
-    throw new Error("云端批改尚未配置：请在 Cloudflare 添加 GRADER_API_KEY");
-  const data = await snapshot(env),
-    item = { ...sess.items[sess.index], answer, state: "answered" as const };
-  const result = await gradeItem(
-    env,
-    item,
-    data.questions.find((q) => q.id === item.id),
-    data.courses.find((c) => c.id === item.course)?.name || "",
-    await revisionFor(env, data, item, origin, role),
-    chinaDate(new Date()),
-    true,
-    true,
-  );
-  if (!result.keyPoints.length) throw new Error("批改未返回对应要点，请重试");
-  return {
-    answer,
-    checkedAt: new Date().toISOString(),
-    verdict: result.verdict!,
-    gaps: result.gaps,
-    misconceptions: result.misconceptions,
-    keyPoints: result.keyPoints,
-    uncertain: result.uncertain,
-    usage: result.usage,
-  };
-}
-// Admin checks are stored in the draft, never in the prior learning records.
-async function drillAnswer(request: Request, env: CloudEnv) {
-  const input = await requestBody(request);
-  if (typeof input.id !== "string" || !/^[a-f0-9-]{36}$/.test(input.id))
-    throw new Error("练习 ID 无效");
-  if (await isArchived(env.DB, input.id))
-    throw new Error("本轮已在回收站，请先恢复");
-  const row = await env.DB.prepare(
-    "SELECT * FROM cloud_sessions WHERE id=? AND owner IN ('admin','personal')",
-  )
-    .bind(input.id)
-    .first<{
-      owner: string;
-      created_at: string;
-      updated_at: string;
-      status: string;
-      payload: string;
-    }>();
-  if (!row) return json({ error: "练习不存在" }, 404);
-  if (row.status !== "draft")
-    throw new Error("已结束的练习保留原文，请开始新一轮");
-  if (input.updatedAt !== row.updated_at)
-    throw new Error("草稿已在其他页面更新，请重新打开");
-  const sess = JSON.parse(row.payload) as Session,
-    current = sess.items[sess.index];
-  if (sess.mode !== "drill" || !current) throw new Error("当前追问小问无效");
-  if (
-    current.drillAttempts?.at(-1)?.answer === input.answer &&
-    current.answer === input.answer
-  )
-    return json({
-      ...sess,
-      id: input.id,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-      status: row.status,
-    });
-  let attempt: DrillAttempt;
-  try {
-    attempt = await legacyRound(
-      request,
-      env,
-      "admin",
-      input.operationId,
-      { route: "drill", id: input.id, index: sess.index, answer: input.answer },
-      1,
-      (scoped) =>
-        checkDrill(scoped, sess, input.answer, new URL(request.url).origin),
-    );
-  } catch (e) {
-    return gradingError(e);
-  }
-  current.answer = attempt.answer;
-  current.state = "answered";
-  current.drillAttempts = [...(current.drillAttempts || []), attempt];
-  sess.drillFlow = "guided-v1";
-  const time = new Date(
-    Math.max(Date.now(), Date.parse(row.updated_at) + 1),
-  ).toISOString();
-  const archiveCondition = await archiveGuard(env.DB, "cloud_sessions.id");
-  const saved = await runSiteWrite(
-    env.DB,
-    env.DB.prepare(
-      "UPDATE cloud_sessions SET payload=?,updated_at=? WHERE id=? AND owner=? AND status='draft' AND updated_at=?" +
-        archiveCondition,
-    ).bind(JSON.stringify(sess), time, input.id, row.owner, row.updated_at),
-  );
-  if (!saved.meta.changes) throw new Error("草稿已在其他页面更新，请重新打开");
-  return json({
-    ...sess,
-    id: input.id,
-    createdAt: row.created_at,
-    updatedAt: time,
-    status: "draft",
-  });
-}
-// Preview answers and checks are returned only to this page; zero database writes.
-async function previewDrillAnswer(request: Request, env: CloudEnv) {
-  const input = await requestBody(request),
-    snap = await snapshot(env);
-  applyReviews(snap, await reviewRows(env, snap));
-  await loadFollowups(env, snap.questions);
-  const sess = canonicalSession(input, snap.questions, null) as Session;
-  return json(
-    await legacyRound(
-      request,
-      env,
-      "preview",
-      input.operationId,
-      { route: "preview-drill", session: sess },
-      1,
-      (scoped) =>
-        checkDrill(
-          scoped,
-          sess,
-          sess.items[sess.index]?.answer,
-          new URL(request.url).origin,
-          "preview",
-        ),
-    ),
-  );
-}
-
-// 逐题批改的共用核心：admin 正式批改（存 cloud_reviews）与 preview 本页批改（不存储）都用它。
-async function gradeItems(
-  env: CloudEnv,
-  sess: Session,
-  origin: string,
-  role: SessionRole = "admin",
-): Promise<ReviewItem[]> {
-  const data = await snapshot(env);
-  applyReviews(data, await reviewRows(env, data));
-  const today = chinaDate(new Date()),
-    questions = new Map(data.questions.map((q) => [q.id, q])),
-    revisions = new Map<string, Promise<string>>();
-  if (sess.drillFlow === "guided-v1")
-    return guidedReviewItems(sess, data.questions) as ReviewItem[];
-  const revision = (course: string, week: string) => {
-    const cacheKey = course + "/" + week;
-    if (!revisions.has(cacheKey))
-      revisions.set(
-        cacheKey,
-        revisionFor(env, data, { course, week } as Item, origin, role),
-      );
-    return revisions.get(cacheKey)!;
-  };
-
-  let items: ReviewItem[] = [];
-
-  if (sess.mode === "drill") {
-    // 精细追问：同一原题的多个小问归并为一条正式题级结果
-    const uniqueIds = [...new Set(sess.items.map((i) => i.id))];
-    items = await Promise.all(
-      uniqueIds.map(async (qid) => {
-        const subItems = sess.items.filter((i) => i.id === qid);
-        const first = subItems[0];
-        const prev = questions.get(qid);
-        const allSkipped = subItems.every((s) => s.state !== "answered");
-        const hasSkippedOrPending = subItems.some(
-          (s) => s.state !== "answered",
-        );
-
-        if (allSkipped) {
-          const un = unchanged(first, prev);
-          un.question = subItems
-            .map((s) => `小问 ${s.subIndex || 1}：${s.question}`)
-            .join("\n");
-          un.answer = subItems
-            .map(
-              (s) =>
-                `小问 ${s.subIndex}（${s.question}）[${s.state}]：\n${s.answer}`,
-            )
-            .join("\n\n");
-          un.drillCompleted = false;
-          un.originalQuestion = first.originalQuestion;
-          un.subItems = subItems.map((s) => ({
-            subIndex: s.subIndex || 1,
-            subTotal: s.subTotal || subItems.length,
-            question: s.question,
-            answer: s.answer,
-            state: s.state,
-          }));
-          return un;
-        }
-
-        const consolidatedStem = subItems
-          .map((s) => `小问 ${s.subIndex || 1}：${s.question}`)
-          .join("\n");
-        const consolidatedAns = subItems
-          .map(
-            (s) =>
-              `小问 ${s.subIndex || 1}（${s.question}）[${s.state === "answered" ? "已回答" : "跳过/未答"}]：\n${s.answer || "（未作答/跳过）"}`,
-          )
-          .join("\n\n");
-        const consolidatedItem: Item = {
-          id: qid,
-          question: consolidatedStem,
-          course: first.course,
-          week: first.week,
-          answer: consolidatedAns,
-          state: "answered",
-        };
-
-        if (
-          subItems.every(
-            (s) => s.state === "answered" && s.answer.trim() === "不会",
-          )
-        ) {
-          const nextStem = subItems
-            .map((s, i) => `${i + 1}. ${s.question}`)
-            .join(" ");
-          return {
-            id: qid,
-            question: consolidatedStem,
-            answer: consolidatedAns,
-            state: "answered",
-            verdict: "错误",
-            coreError: true,
-            substantive: true,
-            gaps: "学生选择“不会”或未作答",
-            misconceptions: "",
-            keyPoints: [],
-            knowledgePoint: "",
-            basis: "自主选择“不会”，按当次错误作答处理",
-            uncertain: "",
-            nextStem,
-            nextQuestions: subItems.map((s) => s.question),
-            nextQuestionsSource: nextStem,
-            subItems: subItems.map((s) => ({
-              subIndex: s.subIndex || 1,
-              subTotal: s.subTotal || subItems.length,
-              question: s.question,
-              answer: s.answer,
-              state: s.state,
-            })),
-            originalQuestion: first.originalQuestion,
-            drillCompleted: true,
-          };
-        }
-
-        const graded = await gradeItem(
-          env,
-          consolidatedItem,
-          prev,
-          data.courses.find((c) => c.id === first.course)?.name || "",
-          await revision(first.course, first.week),
-          today,
-          true,
-        );
-        // 有子问被跳过或未作答时，不能仅凭已答子问全部正确就认定全部小问答对
-        if (hasSkippedOrPending) {
-          if (graded.verdict === "正确") {
-            graded.verdict = "部分正确";
-            graded.coreError = false;
-            graded.coreError = false;
-            graded.substantive = false;
-            graded.nextQuestions = [];
-            graded.nextQuestionsSource = undefined;
-            graded.nextStem = subItems
-              .filter((s) => s.state !== "answered")
-              .map((s, i) => `${i + 1}. ${s.question}`)
-              .join(" ");
-          }
-          const skippedItems = subItems.filter((s) => s.state !== "answered");
-          const note = `未完成小问：${skippedItems.map((s) => `小问 ${s.subIndex}（${s.question}）${s.state === "skipped" ? "跳过" : "未作答"}`).join("、")}`;
-          graded.gaps = graded.gaps ? `${note}；${graded.gaps}` : note;
-          graded.uncertain = graded.uncertain
-            ? `${graded.uncertain}；未完成全部小问`
-            : "未完成全部小问，保留待补状态";
-        }
-
-        if (hasSkippedOrPending) {
-          const pending = subItems
-            .filter((s) => s.state !== "answered")
-            .map((s) => s.question);
-          const merged = [
-            ...new Set([...effectiveSubquestions(graded), ...pending]),
-          ].slice(0, 10);
-          graded.nextQuestions = merged;
-          graded.nextStem = merged.map((q, i) => `${i + 1}. ${q}`).join(" ");
-          graded.nextQuestionsSource = graded.nextStem;
-        }
-        graded.subItems = subItems.map((s) => ({
-          subIndex: s.subIndex || 1,
-          subTotal: s.subTotal || subItems.length,
-          question: s.question,
-          answer: s.answer,
-          state: s.state,
-        }));
-        graded.originalQuestion = first.originalQuestion;
-        graded.drillCompleted = !hasSkippedOrPending;
-        return graded;
-      }),
-    );
-  } else {
-    items = await Promise.all(
-      sess.items.map(async (item) => {
-        const prev = questions.get(item.id);
-        if (item.state !== "answered") return unchanged(item, prev);
-        return gradeItem(
-          env,
-          item,
-          prev,
-          data.courses.find((c) => c.id === item.course)?.name || "",
-          await revision(item.course, item.week),
-          today,
-        );
-      }),
-    );
-  }
-
-  return items;
-}
-// preview 本页批改（2026-10-10 用户开放）：题目与题干按服务端快照校验，回答只发给模型做这一次批改；不写 D1、不入账、不改变任何记录，结果只返回给当前页面。
-async function previewGrade(request: Request, env: CloudEnv) {
-  const input = await requestBody(request),
-    snap = await snapshot(env);
-  applyReviews(snap, await reviewRows(env, snap));
-  await loadFollowups(env, snap.questions);
-  const sess = canonicalSession(input, snap.questions, null) as Session;
-  const setupError = gradingSetupError(env, sess);
-  if (setupError) return setupError;
-  const startedAt = new Date().toISOString();
-  try {
-    const items = await legacyRound(
-      request,
-      env,
-      "preview",
-      input.operationId,
-      { route: "preview-grade", session: sess },
-      gradeCalls(sess),
-      (scoped) =>
-        gradeItems(scoped, sess, new URL(request.url).origin, "preview"),
-      gradeQuestions(sess),
-    );
-    return gradedResponse(env, items, startedAt);
-  } catch (e) {
-    return gradingError(e);
-  }
-}
-async function gradeSession(request: Request, env: CloudEnv) {
-  const { id, operationId } = await requestBody(request);
-  if (typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id))
-    throw new Error("练习 ID 无效");
-  if (await isArchived(env.DB, id)) throw new Error("本轮已在回收站，请先恢复");
-  const row = await env.DB.prepare(
-    "SELECT status,payload FROM cloud_sessions WHERE id=? AND owner IN ('admin','personal')",
-  )
-    .bind(id)
-    .first<{ status: string; payload: string }>();
-  if (!row) return json({ error: "练习不存在" }, 404);
-  if (row.status !== "awaiting-review")
-    return json({ error: "请先结束本轮再批改" }, 400);
-  const existing = await env.DB.prepare(
-    "SELECT * FROM cloud_reviews WHERE session_id=?",
-  )
-    .bind(id)
-    .first<ReviewRow>();
-  if (existing?.status === "graded") return json(reviewFromRow(existing));
-  const currentReview = async () => {
-    try {
-      const latest = await env.DB.prepare(
-        "SELECT * FROM cloud_reviews WHERE session_id=?",
-      )
-        .bind(id)
-        .first<ReviewRow>();
-      if (!latest) return json({ error: "批改状态已变化，请重新读取" }, 409);
-      return json(
-        reviewFromRow(latest),
-        latest.status === "grading" ? 202 : 200,
-      );
-    } catch {
-      throw new ReadUnavailable("批改状态暂时无法读取，请稍后重试");
-    }
-  };
-  const sess = JSON.parse(row.payload) as Session;
-  const setupError = gradingSetupError(env, sess);
-  if (setupError) return setupError;
-  // 同一轮只允许一个批改进行；超过 5 分钟未完成视为中断，可重新开始。
-  const insertGuard = await archiveGuard(env.DB, "s.id"),
-    updateGuard = await archiveGuard(env.DB, "cloud_reviews.session_id"),
-    now = Date.now(),
-    previousStartedAt = existing?.started_at ?? null,
-    previousTime = Date.parse(previousStartedAt || ""),
-    // 每次 claim 的时间必须唯一；同毫秒重试或时钟回退也不能复用旧值。
-    startedAt = new Date(
-      Math.max(now, Number.isFinite(previousTime) ? previousTime + 1 : now),
-    ).toISOString(),
-    claim = await runSiteWrite(
-      env.DB,
-      env.DB.prepare(
-        "INSERT INTO cloud_reviews(session_id,status,started_at) SELECT s.id,'grading',? FROM cloud_sessions s WHERE s.id=? AND s.owner IN ('admin','personal') AND s.status='awaiting-review'" +
-          insertGuard +
-          " ON CONFLICT(session_id) DO UPDATE SET status='grading',started_at=excluded.started_at,error=NULL WHERE (cloud_reviews.status='failed' OR (cloud_reviews.status='grading' AND cloud_reviews.started_at<?)) AND cloud_reviews.started_at IS ?" +
-          updateGuard,
-      ).bind(
-        startedAt,
-        id,
-        new Date(now - 300000).toISOString(),
-        previousStartedAt,
-      ),
-    );
-  if (!claim.meta.changes) return currentReview();
-  let items: ReviewItem[];
-  try {
-    items = await legacyRound(
-      request,
-      env,
-      "admin",
-      operationId,
-      { route: "grade", id },
-      gradeCalls(sess),
-      (scoped) => gradeItems(scoped, sess, new URL(request.url).origin),
-      gradeQuestions(sess),
-    );
-  } catch (e) {
-    if (e instanceof ReleaseMaintenanceError) throw e;
-    const message = e instanceof Error ? e.message : "批改失败";
-    const failed = await runSiteWrite(
-      env.DB,
-      env.DB.prepare(
-        "UPDATE cloud_reviews SET status='failed',error=? WHERE session_id=? AND status='grading' AND started_at=?",
-      ).bind(message.slice(0, 500), id, startedAt),
-    );
-    if (!failed.meta.changes) return currentReview();
-    return gradingError(e);
-  }
-  const gradedAt = new Date().toISOString(),
-    completed = await runSiteWrite(
-      env.DB,
-      env.DB.prepare(
-        "UPDATE cloud_reviews SET status='graded',graded_at=?,model=?,result=?,error=NULL WHERE session_id=? AND status='grading' AND started_at=?",
-      ).bind(
-        gradedAt,
-        graderModel(env),
-        JSON.stringify({ items }),
-        id,
-        startedAt,
-      ),
-    );
-  if (!completed.meta.changes) return currentReview();
-  return gradedResponse(env, items, startedAt, gradedAt);
-}
 // finished_at 由云端同步结束时写入（npm run pull-reviews -- --sync-done），22:30 定时运行也会写。
 async function cloudSync(env: CloudEnv) {
   try {
@@ -1206,40 +509,32 @@ async function cloudSync(env: CloudEnv) {
     throw new ReadUnavailable("同步状态暂时无法读取，请稍后重试");
   }
 }
-async function splitQuestion(request: Request, env: CloudEnv) {
-  const { id, operationId } = (await requestBody(request)) || {};
-  if (typeof id !== "string" || !/^[A-Z0-9]+-W\d+-RQ\d+$/.test(id))
-    return json({ error: "题目 ID 格式无效" }, 400);
-  const snap = await snapshot(env);
-  applyReviews(snap, await reviewRows(env, snap));
-  await loadFollowups(env, snap.questions);
-  const q = snap.questions.find((x) => x.id === id && x.active);
-  if (!q) return json({ error: "题目不存在或已停用" }, 404);
-  if (!["部分正确", "错误"].includes(q.drillEvidence?.verdict || ""))
-    return json({ error: "题目当前无需精细追问" }, 400);
-  const result = await legacyRound(
-    request,
-    env,
-    "admin",
-    operationId,
-    { route: "split", id, source: q },
-    1,
-    (scoped) =>
-      generateFollowups(scoped, q, async () => {
-        const dir = snap.courses.find((c) => c.id === q.course)?.dir;
-        const asset = dir
-          ? snap.fileAssets[`${dir}/${q.week}/revision.md`]
-          : undefined;
-        if (!asset) throw new Error("缺少来源周 revision.md，无法拆题");
-        const r = await env.ASSETS.fetch(
-          new Request(new URL(asset.url, request.url)),
-        );
-        if (!r.ok) throw new Error("来源资料读取失败");
-        return r.text();
-      }),
-    0,
+const retiredPreviewWrites = new Set([
+  "/api/local/preview/grade",
+  "/api/local/preview/drill-answer",
+]);
+const retiredLegacyWrites = new Set([
+  "/api/local/sessions",
+  "/api/local/sessions/grade",
+  "/api/local/sessions/drill-answer",
+  "/api/local/sessions/import",
+  "/api/local/questions/split",
+  "/api/local/history/archive",
+  "/api/local/sync",
+  ...retiredPreviewWrites,
+]);
+function retiredLegacyWrite(path: string) {
+  return json(
+    {
+      error:
+        "这项旧版交互已退役。已有作答和反馈仍可只读查看，请从当前学习页面继续。",
+      code: "LEGACY_FEATURE_RETIRED",
+      destination: path.startsWith("/api/local/history/")
+        ? "/history"
+        : "/practice/recall",
+    },
+    410,
   );
-  return json({ id: q.id, ...result }, "pending" in result ? 202 : 200);
 }
 
 export async function cloudRequest(
@@ -1538,35 +833,10 @@ async function cloudRequestInMaintenanceEpoch(
     );
   if (
     role === "preview" &&
-    url.pathname === "/api/local/preview/grade" &&
-    request.method === "POST"
-  ) {
-    try {
-      return await previewGrade(request, env);
-    } catch (e) {
-      if (e instanceof ReleaseMaintenanceError) throw e;
-      return json(
-        { error: e instanceof Error ? e.message : "请求失败，请重试" },
-        e instanceof ReadUnavailable ? 503 : 400,
-      );
-    }
-  }
-  if (
-    role === "preview" &&
-    url.pathname === "/api/local/preview/drill-answer" &&
-    request.method === "POST"
-  ) {
-    try {
-      return await previewDrillAnswer(request, env);
-    } catch (e) {
-      if (e instanceof ReleaseMaintenanceError) throw e;
-      if (e instanceof DailyUsageError) return gradingError(e);
-      return json(
-        { error: e instanceof Error ? e.message : "批改失败，可以重试" },
-        400,
-      );
-    }
-  }
+    request.method === "POST" &&
+    retiredPreviewWrites.has(url.pathname)
+  )
+    return retiredLegacyWrite(url.pathname);
   // 共同权限守卫：非 admin 的任何写入、批改、入账、拆题、同步请求在读取请求体之前拒绝；以后新增的写接口同样经过这里（退出登录已在上方处理）。
   if (role !== "admin" && request.method !== "GET" && request.method !== "HEAD")
     return json(
@@ -1582,6 +852,10 @@ async function cloudRequestInMaintenanceEpoch(
     return json({ error: "预览账号不能读取私人任务详情" }, 403);
   if (url.pathname.startsWith("/api/local/history") && role !== "admin")
     return json({ error: "预览模式不读取个人练习记录" }, 403);
+  // Retired writes are recognized only after the existing session and role
+  // boundaries. Historical answers and reports remain available through GET.
+  if (request.method === "POST" && retiredLegacyWrites.has(url.pathname))
+    return retiredLegacyWrite(url.pathname);
   try {
     if (
       url.pathname === "/api/local/tasks/detail" &&
@@ -1655,24 +929,6 @@ async function cloudRequestInMaintenanceEpoch(
       request.method === "GET"
     )
       return json(await archiveCapability(env.DB));
-    if (
-      url.pathname === "/api/local/history/archive" &&
-      request.method === "POST"
-    ) {
-      const capability = await archiveCapability(env.DB);
-      if (capability.state !== "ready")
-        return json(
-          {
-            error:
-              capability.state === "migration-required"
-                ? "回收站尚未完成升级，暂不能归档或恢复"
-                : "暂时无法确认回收站可用状态，请重试",
-            capability,
-          },
-          capability.state === "migration-required" ? 409 : 503,
-        );
-      return json(await archivePractice(env.DB, await requestBody(request)));
-    }
     if (url.pathname === "/api/local/tasks/data" && request.method === "GET")
       return json(await taskData(env, role));
     if (url.pathname === "/api/local/tasks/status" && request.method === "GET")
@@ -1699,30 +955,6 @@ async function cloudRequestInMaintenanceEpoch(
       return json({ error: "任务保存方式已更新，请刷新页面后重试" }, 410);
     if (url.pathname === "/api/local/data" && request.method === "GET")
       return json(await cloudData(env, role, identity));
-    if (url.pathname === "/api/local/sessions" && request.method === "POST")
-      return await saveSession(request, env);
-    if (
-      url.pathname === "/api/local/sessions/drill-answer" &&
-      request.method === "POST"
-    )
-      return await drillAnswer(request, env);
-    if (
-      url.pathname === "/api/local/sessions/grade" &&
-      request.method === "POST"
-    )
-      return await gradeSession(request, env);
-    if (
-      url.pathname === "/api/local/sessions/import" &&
-      request.method === "POST"
-    )
-      return json({ error: "网页主动入账入口已退役，请刷新页面" }, 410);
-    if (
-      url.pathname === "/api/local/questions/split" &&
-      request.method === "POST"
-    )
-      return await splitQuestion(request, env);
-    if (url.pathname === "/api/local/sync" && request.method === "POST")
-      return json({ error: "网页主动同步入口已退役，请刷新页面" }, 410);
     if (url.pathname === "/api/local/file" && request.method === "GET") {
       const filePath = url.searchParams.get("path") || "";
       const data = await snapshot(env),
@@ -1751,7 +983,6 @@ async function cloudRequestInMaintenanceEpoch(
       return json({ error: "未找到此功能" }, 404);
   } catch (e) {
     if (e instanceof ReleaseMaintenanceError) throw e;
-    if (e instanceof DailyUsageError) return gradingError(e);
     return json(
       { error: e instanceof Error ? e.message : "请求失败，请重试" },
       e instanceof SiteTaskConflict

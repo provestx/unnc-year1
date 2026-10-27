@@ -5,6 +5,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { createHash } from "node:crypto";
+import { followupKey } from "../lib/recall.mjs";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { denyNetwork } from "../harness/ai-acceptance/deny-network.mjs";
@@ -16,14 +18,12 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
   "esbuild",
 );
 const bundle = path.join(temp, "adapters.mjs");
-// One entry preserves the exact WeakMap used by grader and followups bindings.
+// The remaining adapters share one module graph; historical followups are read-only.
 await build({
   stdin: {
     contents: [
       'export {createDeepSeekDraftProvider} from "./cloud/intake/deepseek.ts";',
-      'export {gradeItem} from "./cloud/grader.ts";',
-      'export {generateFollowups,loadFollowups} from "./cloud/followups.ts";',
-      'export {bindSyntheticModelCompletion} from "./cloud/model-egress.ts";',
+      'export {loadFollowups} from "./cloud/followups.ts";',
       'export {validateVisualDraft} from "./lib/intake/validation.ts";',
     ].join("\n"),
     resolveDir: app,
@@ -47,7 +47,6 @@ after(() => {
 const clone = (value) => structuredClone(value);
 const id = (n) => `${String(n).padStart(8, "0")}-1111-4111-8111-111111111111`;
 const model = "deepseek-flash";
-const today = "2026-10-13";
 const source =
   "SYNTHETIC_SOURCE_ONLY. Review the source. Deadline 2026-10-20T12:00:00Z.";
 const course = {
@@ -86,28 +85,6 @@ const draftFixture = () => ({
     },
   ],
   warnings: [],
-});
-const gradeFixture = () => ({
-  verdict: "部分正确",
-  core_error: false,
-  substantive: false,
-  gaps: "缺少 B 和 C 的解释。",
-  misconceptions: "",
-  key_points: ["解释 B。", "解释 C。"],
-  knowledge_point: "Synthetic concepts",
-  basis: "SYNTHETIC BASIS",
-  uncertain: "",
-  next_stem: "1. Explain B? 2. Explain C?",
-  next_questions: ["Explain B?", "Explain C?"],
-});
-const followupFixture = () => ({ questions: ["Explain B?", "Explain C?"] });
-const itemFixture = (answer = "Synthetic answer.") => ({
-  id: "SYNTH-W03-RQ01",
-  course: "SYNTH",
-  week: "Week03",
-  question: "Explain A, B and C.",
-  answer,
-  state: "answered",
 });
 const questionFixture = () => ({
   id: "SYNTH-W03-RQ01",
@@ -292,47 +269,11 @@ test("intake: recognition-only visual validation preserves OCR and rejects gener
     (error) => error.code === "UNSAFE_OUTPUT",
   );
 });
-function graderHarness(raw) {
-  const env = {};
-  const calls = { sends: 0 };
-  adapters.bindSyntheticModelCompletion(env, async (body) => {
-    assertRequest(body);
-    calls.sends++;
-    return syntheticResponse(raw);
-  });
-  return {
-    calls,
-    run: (item = itemFixture(), prev = undefined) =>
-      adapters.gradeItem(env, item, prev, course.name, source, today),
-  };
-}
-function followupHarness(raw, db) {
-  const env = { DB: db };
-  const calls = { sends: 0, revisions: 0 };
-  adapters.bindSyntheticModelCompletion(env, async (body) => {
-    assertRequest(body);
-    calls.sends++;
-    return syntheticResponse(
-      typeof raw === "function" ? raw(calls.sends) : raw,
-    );
-  });
-  return {
-    env,
-    calls,
-    run: (question = questionFixture()) =>
-      adapters.generateFollowups(env, question, async () => {
-        calls.revisions++;
-        return source;
-      }),
-  };
-}
 const fixtureFactories = {
   intake: draftFixture,
-  grader: gradeFixture,
-  followups: followupFixture,
 };
 function rejectsOutput(adapter, name, raw) {
-  test(`${adapter}: rejects ${name}`, async (t) => {
+  test(`${adapter}: rejects ${name}`, async () => {
     if (adapter === "intake") {
       const h = intakeHarness(raw);
       await assert.rejects(h.run(), (error) => error.code === "UNSAFE_OUTPUT");
@@ -341,22 +282,6 @@ function rejectsOutput(adapter, name, raw) {
       assert.equal(h.calls.finish.length, 1);
       assert.equal(h.calls.finish[0].outcome, "invalid_response");
       assert.equal(h.calls.finish[0].code, "UNSAFE_OUTPUT");
-    } else if (adapter === "grader") {
-      const h = graderHarness(raw);
-      await assert.rejects(h.run());
-      assert.equal(h.calls.sends, 1);
-    } else {
-      const local = sqliteD1();
-      t.after(() => local.sql.close());
-      const h = followupHarness(raw, local.db);
-      await assert.rejects(h.run());
-      assert.equal(h.calls.sends, 1);
-      const rows = local.sql
-        .prepare("SELECT status,questions FROM recall_followups")
-        .all();
-      assert.equal(rows.length, 1);
-      assert.equal(rows[0].status, "failed");
-      assert.equal(rows[0].questions, null);
     }
   });
 }
@@ -463,8 +388,6 @@ for (const [adapter, factory] of Object.entries(fixtureFactories)) {
   );
   const marker = {
     intake: "Synthetic lecture",
-    grader: "SYNTHETIC BASIS",
-    followups: "Explain B?",
   }[adapter];
   const invalidUtf8 = Buffer.from(raw);
   const markerOffset = invalidUtf8.indexOf(marker);
@@ -580,173 +503,6 @@ for (const [name, change] of [
   rejectsOutput("intake", name, mutate(draftFixture, change));
 }
 
-const gradeContent = JSON.stringify(gradeFixture());
-for (const [name, key, value, escapedKey] of [
-  ["duplicate verdict", "verdict", "部分正确"],
-  ["escaped duplicate verdict", "verdict", "部分正确", "ver\\u0064ict"],
-  ["duplicate core_error", "core_error", false],
-  ["duplicate next_questions", "next_questions", gradeFixture().next_questions],
-]) {
-  rejectsOutput(
-    "grader",
-    name,
-    envelope(duplicate(gradeContent, key, value, escapedKey)),
-  );
-}
-rejectsOutput(
-  "grader",
-  "extra business field",
-  mutate(gradeFixture, (grade) => (grade.mastery = "掌握")),
-);
-for (const field of Object.keys(gradeFixture())) {
-  rejectsOutput(
-    "grader",
-    `missing ${field}`,
-    mutate(gradeFixture, (grade) => delete grade[field]),
-  );
-}
-for (const field of ["core_error", "substantive"]) {
-  for (const value of ["false", 0, 1, null]) {
-    rejectsOutput(
-      "grader",
-      `${field} has ${JSON.stringify(value)} instead of boolean`,
-      mutate(gradeFixture, (grade) => (grade[field] = value)),
-    );
-  }
-}
-for (const [field, max] of [
-  ["gaps", 1200],
-  ["misconceptions", 1200],
-  ["knowledge_point", 80],
-  ["basis", 300],
-  ["uncertain", 500],
-  ["next_stem", 600],
-]) {
-  for (const value of [true, 1, null]) {
-    rejectsOutput(
-      "grader",
-      `${field} has ${JSON.stringify(value)} instead of string`,
-      mutate(gradeFixture, (grade) => (grade[field] = value)),
-    );
-  }
-  rejectsOutput(
-    "grader",
-    `${field} over ${max} characters`,
-    mutate(gradeFixture, (grade) => (grade[field] = "x".repeat(max + 1))),
-  );
-}
-for (const [name, change] of [
-  ["invalid verdict enum", (grade) => (grade.verdict = "基本正确")],
-  ["null verdict", (grade) => (grade.verdict = null)],
-  ["object key_points", (grade) => (grade.key_points = {})],
-  ["null key_points", (grade) => (grade.key_points = null)],
-  ["nonstring key_points item", (grade) => (grade.key_points = [true])],
-  ["empty key_points item", (grade) => (grade.key_points = [" "])],
-  [
-    "key_points item over 300 characters",
-    (grade) => (grade.key_points = ["x".repeat(301)]),
-  ],
-  [
-    "more than eight key_points",
-    (grade) =>
-      (grade.key_points = Array.from(
-        { length: 9 },
-        (_, n) => `Synthetic point ${n}`,
-      )),
-  ],
-  ["object next_questions", (grade) => (grade.next_questions = {})],
-  ["null next_questions", (grade) => (grade.next_questions = null)],
-  ["boolean next_questions item", (grade) => (grade.next_questions = [false])],
-  ["number next_questions item", (grade) => (grade.next_questions = [1])],
-  ["null next_questions item", (grade) => (grade.next_questions = [null])],
-  ["empty next_questions item", (grade) => (grade.next_questions = [" "])],
-  [
-    "one character next_questions item",
-    (grade) => (grade.next_questions = ["?"]),
-  ],
-  [
-    "next_questions item over 600 characters",
-    (grade) => (grade.next_questions = ["x".repeat(601)]),
-  ],
-  [
-    "more than ten next_questions",
-    (grade) =>
-      (grade.next_questions = Array.from(
-        { length: 11 },
-        (_, n) => `Explain synthetic part ${n}?`,
-      )),
-  ],
-  [
-    "duplicate trimmed next_questions",
-    (grade) => (grade.next_questions = ["Explain B?", " Explain B? "]),
-  ],
-]) {
-  rejectsOutput("grader", name, mutate(gradeFixture, change));
-}
-
-const followupContent = JSON.stringify(followupFixture());
-for (const [name, escapedKey] of [
-  ["duplicate questions", "questions"],
-  ["escaped duplicate questions", "que\\u0073tions"],
-]) {
-  rejectsOutput(
-    "followups",
-    name,
-    envelope(
-      duplicate(
-        followupContent,
-        "questions",
-        followupFixture().questions,
-        escapedKey,
-      ),
-    ),
-  );
-}
-for (const [name, value] of [
-  [
-    "extra business field",
-    { ...followupFixture(), answer: "Synthetic answer" },
-  ],
-  [
-    "mixed nonempty questions and reason shape",
-    { ...followupFixture(), reason: "Synthetic reason" },
-  ],
-  ["missing questions", {}],
-  ["object questions", { questions: {} }],
-  ["null questions", { questions: null }],
-  ["boolean question item", { questions: [false] }],
-  ["number question item", { questions: [1] }],
-  ["null question item", { questions: [null] }],
-  ["empty question item", { questions: [" "] }],
-  ["one character question item", { questions: ["?"] }],
-  ["question item over 600 characters", { questions: ["x".repeat(601)] }],
-  [
-    "more than ten questions",
-    {
-      questions: Array.from(
-        { length: 11 },
-        (_, n) => `Explain synthetic part ${n}?`,
-      ),
-    },
-  ],
-  [
-    "duplicate trimmed questions",
-    { questions: ["Explain B?", " Explain B? "] },
-  ],
-  ["empty questions without reason", { questions: [] }],
-  ["empty reason", { questions: [], reason: "" }],
-  ["whitespace reason", { questions: [], reason: "  " }],
-  ["boolean reason", { questions: [], reason: true }],
-  ["number reason", { questions: [], reason: 1 }],
-  ["null reason", { questions: [], reason: null }],
-  [
-    "specific inability reason without ready cache",
-    { questions: [], reason: "现有笔记没有足够依据生成可靠小问。" },
-  ],
-]) {
-  rejectsOutput("followups", name, output(value));
-}
-
 test("intake: valid schema stays valid without usage and ledger remains unknown", async () => {
   const expected = draftFixture();
   const h = intakeHarness(output(expected, (body) => delete body.usage));
@@ -772,152 +528,35 @@ test("intake: nullable classification, empty tasks and warnings remain valid", a
   assert.equal(h.calls.finish[0].billing, "reported");
   assert.equal(h.calls.finish[0].usage.totalTokens, 15);
 });
-test("grader: valid empty key_points and next_questions keep numbered stem fallback", async () => {
-  const value = gradeFixture();
-  value.key_points = [];
-  value.next_questions = [];
-  const result = await graderHarness(output(value)).run();
-  assert.deepEqual(result.keyPoints, []);
-  assert.deepEqual(result.nextQuestions, ["Explain B?", "Explain C?"]);
-  assert.equal(result.nextQuestionsSource, value.next_stem);
-  assert.equal(result.verdict, "部分正确");
-  assert.equal(result.coreError, false);
-  assert.equal(result.substantive, false);
-  assert.equal(Object.hasOwn(result, "next"), false);
-});
-test("grader: empty questions with unnumbered stem remain valid", async () => {
-  const value = gradeFixture();
-  value.next_questions = [];
-  value.next_stem = "Explain the remaining concept.";
-  const result = await graderHarness(output(value)).run();
-  assert.deepEqual(result.nextQuestions, []);
-});
-for (const answer of ["不会", "   "]) {
-  test(`grader: ${JSON.stringify(answer)} answer overrides valid correct model verdict`, async () => {
-    const value = gradeFixture();
-    value.verdict = "正确";
-    value.next_questions = [];
-    const result = await graderHarness(output(value)).run(itemFixture(answer));
-    assert.equal(result.verdict, "错误");
-    assert.equal(result.coreError, true);
-    assert.equal(result.substantive, true);
-    assert.equal(Object.hasOwn(result, "next"), false);
-  });
-}
-for (const [name, verdict, coreError, substantive, expectedSubstantive] of [
-  ["correct", "正确", false, false, false],
-  ["ordinary partial", "部分正确", false, false, false],
-  ["core partial", "部分正确", true, false, true],
-  ["substantive partial", "部分正确", false, true, true],
-  ["wrong", "错误", false, false, true],
-]) {
-  test(`grader: ${name} retains the substantive rule without derived metrics`, async () => {
-    const value = gradeFixture();
-    Object.assign(value, { verdict, core_error: coreError, substantive });
-    const result = await graderHarness(output(value)).run(
-      itemFixture(),
-      questionFixture(),
-    );
-    assert.equal(result.substantive, expectedSubstantive);
-    for (const field of ["mastery", "streak", "last", "next"])
-      assert.equal(Object.hasOwn(result, field), false);
-    if (verdict === "正确") assert.deepEqual(result.nextQuestions, []);
-  });
-}
-test("grader: missing usage allows valid result without inferred tokens", async () => {
-  const result = await graderHarness(
-    output(gradeFixture(), (body) => delete body.usage),
-  ).run();
-  assert.equal(result.verdict, "部分正确");
-  assert.equal(result.usage.totalTokens, null);
-  assert.equal(result.usage.promptTokens, null);
-  assert.equal(result.usage.completionTokens, null);
-});
-test("grader: accepts documented envelope metadata and exact text/array limits", async () => {
-  const value = gradeFixture();
-  Object.assign(value, {
-    gaps: "g".repeat(1200),
-    misconceptions: "m".repeat(1200),
-    key_points: Array.from({ length: 8 }, (_, n) => `${n}${"k".repeat(299)}`),
-    knowledge_point: "k".repeat(80),
-    basis: "b".repeat(300),
-    uncertain: "u".repeat(500),
-    next_stem: "s".repeat(600),
-    next_questions: Array.from(
-      { length: 10 },
-      (_, n) => `${n}${"q".repeat(599)}`,
-    ),
-  });
-  const raw = output(value, (body) => {
-    Object.assign(body, {
-      id: "synthetic-only",
-      object: "chat.completion",
-      created: 1,
-      system_fingerprint: "synthetic-only",
-    });
-    Object.assign(body.choices[0], { index: 0, logprobs: null });
-    Object.assign(body.choices[0].message, {
-      reasoning_content: null,
-      tool_calls: [],
-    });
-  });
-  const result = await graderHarness(raw).run();
-  assert.equal(result.gaps.length, 1200);
-  assert.equal(result.misconceptions.length, 1200);
-  assert.deepEqual(result.keyPoints, value.key_points);
-  assert.equal(result.knowledgePoint.length, 80);
-  assert.equal(result.basis.length, 300);
-  assert.equal(result.uncertain.length, 500);
-  assert.equal(result.nextStem.length, 600);
-  assert.deepEqual(result.nextQuestions, value.next_questions);
-});
-test("followups: accepts ten unique questions at 600 characters without usage", async (t) => {
+test("followups: loads historical ready cache without generation or writes", async (t) => {
   const local = sqliteD1();
   t.after(() => local.sql.close());
-  const expected = Array.from(
-    { length: 10 },
-    (_, n) => `${n}${"q".repeat(599)}`,
+  local.sql.exec(
+    "CREATE TABLE recall_followups(basis_key TEXT PRIMARY KEY,question_id TEXT,status TEXT,started_at TEXT,questions TEXT)",
   );
-  const h = followupHarness(
-    output({ questions: expected }, (body) => delete body.usage),
-    local.db,
-  );
-  assert.deepEqual(await h.run(), { nextQuestions: expected });
-  assert.equal(
-    local.sql.prepare("SELECT status FROM recall_followups").get().status,
-    "ready",
-  );
-});
-test("followups: SQLite failure is retried, valid cache is reused and loaded", async (t) => {
-  const local = sqliteD1();
-  t.after(() => local.sql.close());
-  const expected = followupFixture().questions;
-  const h = followupHarness(
-    (attempt) =>
-      attempt === 1
-        ? envelope(duplicate(followupContent, "questions", expected))
-        : output(followupFixture()),
-    local.db,
-  );
-  await assert.rejects(h.run());
-  assert.equal(
-    local.sql.prepare("SELECT status FROM recall_followups").get().status,
-    "failed",
-  );
-  assert.deepEqual(await h.run(), { nextQuestions: expected });
-  const row = local.sql
-    .prepare("SELECT status,questions FROM recall_followups")
-    .get();
-  assert.equal(row.status, "ready");
-  assert.deepEqual(JSON.parse(row.questions), expected);
-  assert.deepEqual(await h.run(), { nextQuestions: expected });
-  assert.equal(h.calls.sends, 2);
-  assert.equal(h.calls.revisions, 2);
   const question = questionFixture();
-  await adapters.loadFollowups(h.env, [question]);
+  const expected = ["Explain B?", "Explain C?"];
+  const basis = createHash("sha256")
+    .update(followupKey(question))
+    .digest("hex");
+  local.sql
+    .prepare("INSERT INTO recall_followups VALUES(?,?, 'ready',?,?)")
+    .run(basis, question.id, "2026-10-13T00:00:00Z", JSON.stringify(expected));
+  const changes = local.sql.prepare("SELECT total_changes() n").get().n;
+  await adapters.loadFollowups(
+    {
+      DB: {
+        prepare(query) {
+          assert.match(query, /^\s*SELECT\b/i);
+          return local.db.prepare(query);
+        },
+      },
+    },
+    [question],
+  );
   assert.deepEqual(question.drillQuestions, expected);
   assert.equal(question.drillReason, "");
-  assert.equal(h.calls.sends, 2);
+  assert.equal(local.sql.prepare("SELECT total_changes() n").get().n, changes);
 });
 async function settlesWithin(promise, milliseconds) {
   let timer;

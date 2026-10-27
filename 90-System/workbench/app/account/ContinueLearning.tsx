@@ -172,7 +172,10 @@ export function ContinueLearning({
               <ArrowRight size={18} aria-hidden="true" />
             </Button>
             <Button variant="ghost" onClick={onCourses}>
-              改选课程资料
+              课程与资料
+            </Button>
+            <Button variant="ghost" onClick={onHistory}>
+              练习记录
             </Button>
           </div>
         </>
@@ -185,7 +188,7 @@ export function ContinueLearning({
             {state === "loading"
               ? "正在读取最近保存的练习…"
               : state === "empty"
-                ? "还没有可继续的已保存练习。从课程资料开始，练习保存后会显示在这里。"
+                ? "上传或选择一份课程资料开始。保存过的练习会显示在这里，方便下次接着学。"
                 : state === "unavailable"
                   ? "最近练习的资料或定位信息暂不可用，请从练习记录核对。"
                   : "最近学习读取失败，暂时无法确认进度。"}
@@ -254,7 +257,7 @@ export function ContinueLearning({
         <FirstUseGuide
           key={principal.accountId}
           accountId={principal.accountId}
-          autoOpen={state === "empty"}
+          autoOpen={false}
           onCourses={onCourses}
           onHistory={onHistory}
         />

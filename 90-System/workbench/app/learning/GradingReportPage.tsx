@@ -66,10 +66,10 @@ export function GradingAnswerFeedback({ answer }: { answer?: Answer }) {
           </p>
         )}
       </section>
-      <section className="report-section report-missing">
-        <h4>遗漏要点</h4>
-        {grade?.report?.missingPoints ? (
-          grade.report.missingPoints.length ? (
+      {grade?.report?.missingPoints && (
+        <section className="report-section report-missing">
+          <h4>遗漏要点</h4>
+          {grade.report.missingPoints.length ? (
             <ul>
               {grade.report.missingPoints.map((point, i) => (
                 <li key={i}>
@@ -79,45 +79,31 @@ export function GradingAnswerFeedback({ answer }: { answer?: Answer }) {
             </ul>
           ) : (
             <p>本次批改明确记录：未发现遗漏要点。</p>
-          )
-        ) : (
-          <p className="report-unavailable">
-            {grade
-              ? "这份反馈未提供独立的遗漏要点，请结合上方点评查看；不能据此认定没有遗漏。"
-              : "尚无批改反馈，无法确认遗漏要点。"}
-          </p>
-        )}
-      </section>
-      <section className="report-section report-points">
-        <h4>这道题的完整要点</h4>
-        {grade?.report?.allPoints?.length ? (
+          )}
+        </section>
+      )}
+      {Boolean(
+        grade?.report?.allPoints?.length || grade?.keyPoints?.length,
+      ) && (
+        <section className="report-section report-points">
+          <h4>
+            {grade?.report?.allPoints?.length ? "这道题的完整要点" : "补充要点"}
+          </h4>
+          {!grade?.report?.allPoints?.length && (
+            <p>以下为旧反馈保存的部分要点，完整性未确认：</p>
+          )}
           <ul>
-            {grade.report.allPoints.map((point, i) => (
+            {(grade?.report?.allPoints?.length
+              ? grade.report.allPoints
+              : grade?.keyPoints
+            )?.map((point, i) => (
               <li key={i}>
                 <StudyText>{point}</StudyText>
               </li>
             ))}
           </ul>
-        ) : (
-          <>
-            <p className="report-unavailable">
-              这份报告未保存完整要点，暂无法展示。
-            </p>
-            {grade?.keyPoints?.length ? (
-              <>
-                <p>以下为旧反馈保存的部分要点，完整性未确认：</p>
-                <ul>
-                  {grade.keyPoints.map((point, i) => (
-                    <li key={i}>
-                      <StudyText>{point}</StudyText>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            ) : null}
-          </>
-        )}
-      </section>
+        </section>
+      )}
     </>
   );
 }
@@ -393,11 +379,82 @@ export function GradingReportPage({
             {progress.active && state !== "failed" && (
               <span className="report-status-motion" aria-hidden="true" />
             )}
-            <p>
-              {state === "failed"
-                ? "当前无法确认最新进度，已保存的回答和反馈仍保留。"
-                : progress.detail}
-            </p>
+            {overview && (
+              <p className="report-summary-count">
+                已批改 {overview.graded} / {report!.questions.length} 题
+                {overview.pending > 0 ? ` · 待确认 ${overview.pending} 题` : ""}
+                {report!.state === "archived" ? " · 已归档" : ""}
+              </p>
+            )}
+            {(state === "failed" || progress.phase !== "complete") && (
+              <p>
+                {state === "failed"
+                  ? "当前无法确认最新进度，已保存的回答和反馈仍保留。"
+                  : progress.detail}
+              </p>
+            )}
+            {state === "loading" && (
+              <p>
+                {report
+                  ? "已显示缓存报告，正在核对最新版本…"
+                  : "正在读取已保存的报告…"}
+              </p>
+            )}
+            {state === "failed" && (
+              <div className="report-read-error" role="alert">
+                <p>{error}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setState("loading");
+                    setRetry((n) => n + 1);
+                  }}
+                >
+                  重试读取报告
+                </button>
+              </div>
+            )}
+            {state === "ready" &&
+              report &&
+              ["complete", "incomplete"].includes(progress.phase) && (
+                <div className="report-summary-actions">
+                  {followup && onFollowup ? (
+                    <button
+                      className="report-action-primary"
+                      type="button"
+                      onClick={() =>
+                        onFollowup({
+                          sessionId: report.sessionId,
+                          answerId: followup.answer!.answerId,
+                        })
+                      }
+                    >
+                      从第 {followup.index + 1} 题开始补练
+                    </button>
+                  ) : report.materialVersionId && onMaterial ? (
+                    <button
+                      className="report-action-primary"
+                      type="button"
+                      onClick={() => onMaterial(report.materialVersionId!)}
+                    >
+                      回看本轮资料
+                    </button>
+                  ) : null}
+                  {followupAvailable &&
+                    followupRead?.revision === report.revision &&
+                    followupRead.state === "failed" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFollowupRead(null);
+                          setFollowupRetry((value) => value + 1);
+                        }}
+                      >
+                        重新核对补练资格
+                      </button>
+                    )}
+                </div>
+              )}
             {!progress.active &&
               state !== "failed" &&
               progress.phase !== "complete" && (
@@ -421,145 +478,8 @@ export function GradingReportPage({
                 </button>
               )}
           </section>
-          {state === "loading" && (
-            <p role="status">
-              {report
-                ? "已显示缓存报告，正在核对最新版本…"
-                : "正在读取已保存的报告…"}
-            </p>
-          )}
-          {state === "failed" && (
-            <div className="report-read-error" role="alert">
-              <p>{error}</p>
-              <button
-                type="button"
-                onClick={() => {
-                  setState("loading");
-                  setRetry((n) => n + 1);
-                }}
-              >
-                重试读取报告
-              </button>
-            </div>
-          )}
           {report ? (
             <>
-              <p className="report-meta">
-                共 {report.questions.length} 题 ·{" "}
-                {report.mode === "understanding"
-                  ? "帮我理解（有讲解辅助）"
-                  : report.mode === "drill"
-                    ? "精细追问"
-                    : "回忆练习"}{" "}
-                ·{" "}
-                {new Date(report.updatedAt).toLocaleString("zh-CN", {
-                  timeZone: "Asia/Shanghai",
-                  hour12: false,
-                })}{" "}
-                北京时间{report.state === "archived" ? " · 已归档" : ""}
-              </p>
-              {overview && (
-                <section className="report-overview" aria-label="本轮反馈概览">
-                  <h3>
-                    本轮已批改 {overview.graded} 题 · 待确认 {overview.pending}{" "}
-                    题
-                  </h3>
-                  <p>
-                    以下是当前已返回并保存的结果
-                    {state !== "ready" ? "，最新状态尚未核对" : ""}
-                    {overview.pending > 0
-                      ? "；待确认题目的反馈尚不完整。"
-                      : "。"}
-                  </p>
-                  {overview.gaps.length ? (
-                    <ul>
-                      {overview.gaps.map((gap, i) => (
-                        <li key={i}>
-                          <a
-                            href={`#report-question-${gap.index}`}
-                            onClick={() => setOverviewQuestion(gap.questionId)}
-                          >
-                            第 {gap.index + 1} 题：
-                            <StudyText>{gap.point}</StudyText> · 查看原答和反馈
-                          </a>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p>当前已保存的结构化反馈中没有可列出的缺漏。</p>
-                  )}
-                  {overview.missingUnknown > 0 && (
-                    <p>
-                      {overview.missingUnknown}{" "}
-                      题尚无独立的缺漏字段或反馈；缺失不代表没有缺漏。
-                    </p>
-                  )}
-                  {followup && onFollowup ? (
-                    <>
-                      <p>
-                        下一步：按报告顺序，从第 {followup.index + 1}{" "}
-                        题开始补练。这是首道已有可用追问且需要修正的题。
-                      </p>
-                      <button
-                        className="report-action-primary"
-                        type="button"
-                        onClick={() =>
-                          onFollowup({
-                            sessionId: report.sessionId,
-                            answerId: followup.answer!.answerId,
-                          })
-                        }
-                      >
-                        从第 {followup.index + 1} 题开始补练
-                      </button>
-                    </>
-                  ) : (
-                    <p>
-                      {followupAvailable &&
-                      (followupRead?.revision !== report.revision ||
-                        followupRead.state !== "ready")
-                        ? "补练资格尚未确认，可先回看资料，或重新读取报告核对。"
-                        : "当前没有已确认可进入的追问，可先回看本轮资料，再核对原答和反馈。"}
-                    </p>
-                  )}
-                  {followupAvailable &&
-                    followupRead?.revision === report.revision &&
-                    followupRead.state === "failed" && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setFollowupRead(null);
-                          setFollowupRetry((value) => value + 1);
-                        }}
-                      >
-                        重新核对补练资格
-                      </button>
-                    )}
-                </section>
-              )}
-              {state === "ready" && report.materialVersionId && onMaterial && (
-                <nav className="report-next" aria-label="报告后的下一步">
-                  <p>
-                    {progress.phase === "complete"
-                      ? "批改已完成。可回看本轮资料，或针对下方需要修正的回答继续追问、安排复习。"
-                      : "可先回看本轮资料，再回来核对本轮批改状态。"}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => onMaterial(report.materialVersionId!)}
-                  >
-                    回看本轮资料
-                  </button>
-                </nav>
-              )}
-              {state === "ready" && report.materialVersionId && onMastery && (
-                <button
-                  type="button"
-                  onClick={() => onMastery(report.materialVersionId!)}
-                >
-                  查看此资料的掌握情况
-                </button>
-              )}
               {answerId &&
                 !report.questions.some((q) =>
                   q.answers.some((a) => a.answerId === answerId),
@@ -663,7 +583,7 @@ export function GradingReportPage({
                         />
                       )}
                     {earlier.length > 0 && (
-                      <details className="report-history" open>
+                      <details className="report-history">
                         <summary>
                           查看本题更早的批改记录（{earlier.length}）
                         </summary>
@@ -678,6 +598,74 @@ export function GradingReportPage({
                   </article>
                 );
               })}
+              <footer className="report-reference">
+                {overview &&
+                  (overview.missingUnknown > 0 ||
+                    overview.rows.some(
+                      ({ answer }) =>
+                        answer?.grade &&
+                        !answer.grade.report?.allPoints?.length,
+                    )) && (
+                    <p className="report-unavailable">
+                      部分反馈未提供独立的遗漏或完整要点；这里只展示已保存内容，缺失不代表没有遗漏。
+                    </p>
+                  )}
+                {overview && overview.gaps.length > 0 && (
+                  <details className="report-gaps">
+                    <summary>查看本轮已记录的遗漏</summary>
+                    <ul>
+                      {overview.gaps.map((gap, i) => (
+                        <li key={i}>
+                          <a
+                            href={`#report-question-${gap.index}`}
+                            onClick={() => setOverviewQuestion(gap.questionId)}
+                          >
+                            第 {gap.index + 1} 题：
+                            <StudyText>{gap.point}</StudyText> · 查看原答和反馈
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+                <p className="report-meta">
+                  共 {report.questions.length} 题 ·{" "}
+                  {report.mode === "understanding"
+                    ? "帮我理解（有讲解辅助）"
+                    : report.mode === "drill"
+                      ? "精细追问"
+                      : "回忆练习"}{" "}
+                  ·{" "}
+                  {new Date(report.updatedAt).toLocaleString("zh-CN", {
+                    timeZone: "Asia/Shanghai",
+                    hour12: false,
+                  })}{" "}
+                  北京时间
+                </p>
+                {state === "ready" && report.materialVersionId && (
+                  <nav
+                    className="report-reference-actions"
+                    aria-label="报告后的下一步"
+                  >
+                    {followup && onMaterial && (
+                      <button
+                        type="button"
+                        onClick={() => onMaterial(report.materialVersionId!)}
+                      >
+                        回看本轮资料
+                      </button>
+                    )}
+                    {onMastery && (
+                      <button
+                        type="button"
+                        onClick={() => onMastery(report.materialVersionId!)}
+                      >
+                        查看此资料的掌握情况
+                      </button>
+                    )}
+                  </nav>
+                )}
+              </footer>
             </>
           ) : state === "loading" ? (
             <div className="report-skeleton" aria-hidden="true">

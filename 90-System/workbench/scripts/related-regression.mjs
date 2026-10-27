@@ -427,8 +427,6 @@ const browserDomains = [
     [
       "workbench",
       "practice-refresh",
-      "practice-read-timeout",
-      "practice-close-confirmation",
       "practice-prompt-once",
       "practice-delete",
       "question-regeneration-ui",

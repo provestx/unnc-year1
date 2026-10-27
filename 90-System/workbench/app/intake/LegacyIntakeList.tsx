@@ -3,14 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { useRetainedState } from "../../hooks/use-retained-state";
-import {
-  canContinueLegacyIntake,
-  canCancelLegacyIntake,
-  legacyCapacityReason,
-} from "../../lib/intake/legacy-actions";
 import type { IntakeClient } from "../../lib/intake/client";
 import type {
   IntakeMetadata,
+  IntakeStatus,
   LegacyIntakePage,
 } from "../../lib/stage2-contracts";
 
@@ -44,32 +40,30 @@ const date = (value: string) =>
     hour12: false,
   });
 
+function capacityReason(item: IntakeMetadata): string {
+  if (item.capacity.executing)
+    return "本次执行仍有占位，可能正在处理或等待结果确认。只读刷新不会重新发送。";
+  if (item.modelState === "unknown")
+    return "上次识别结果尚未确认。原件引用和已发送记录仍保留，不会自动重发或退额。";
+  if (item.capacity.pending)
+    return "此记录仍占用上传名额。原件和已有结果按原暂存期限保留；查看记录不会取消处理或清空草稿。";
+  return "当前不占上传或执行名额。原件仍按原暂存期限和服务端实际状态提供。";
+}
+
 export function LegacyIntakeList({
   client,
   isBlocked,
   privacyAttributes,
-  onReview,
   pending = false,
-  onCancel,
-  cancelling = false,
-  pendingCancelId,
 }: {
-  client: IntakeClient;
+  client: Pick<IntakeClient, "pending" | "legacy" | "metadata" | "status">;
   isBlocked: () => boolean;
   privacyAttributes: readonly string[];
   pending?: boolean;
-  onCancel?: (id: string, onChanged: () => void) => void;
-  cancelling?: boolean;
-  pendingCancelId?: string;
-  onReview?: (
-    item: IntakeMetadata,
-    entry: HTMLButtonElement,
-    reconcile: () => void,
-  ) => void;
 }) {
   const [page, setPage, beginPageRead] =
     useRetainedState<LegacyIntakePage | null>(
-      pending ? "queue:pending" : "queue:review",
+      pending ? "queue:pending" : "queue:legacy-readonly",
       null,
     );
   const [busy, setBusy] = useState(false),
@@ -77,6 +71,7 @@ export function LegacyIntakeList({
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<IntakeMetadata | null>(null);
   const [detailError, setDetailError] = useState("");
+  const [record, setRecord] = useState<IntakeStatus | null>(null);
   const generation = useRef(0),
     reading = useRef(false);
   const loadLatestRef = useRef<((more?: boolean) => Promise<void>) | null>(
@@ -141,7 +136,7 @@ export function LegacyIntakeList({
     try {
       for (let attempt = 0; attempt < 3; attempt++) {
         const confirmPage = beginPageRead();
-        let next = await (pending ? client.pending : client.review)(
+        let next = await (pending ? client.pending : client.legacy)(
           more ? (page?.nextCursor ?? undefined) : undefined,
         );
         if (!current(token)) return;
@@ -197,6 +192,7 @@ export function LegacyIntakeList({
         if (!more) {
           setSelected(null);
           setDetail(null);
+          setRecord(null);
           setDetailError("");
         }
         return;
@@ -206,7 +202,7 @@ export function LegacyIntakeList({
         setError(
           pending
             ? "占用上传名额的资料读取失败，已读取的记录仍保留。请重试。"
-            : "待核对资料读取失败，已读取的记录仍保留。请重试。",
+            : "较早上传记录读取失败，已读取的记录仍保留。请重试。",
         );
     } finally {
       finish(token);
@@ -238,24 +234,28 @@ export function LegacyIntakeList({
     setSelected(id);
     setDetail((previous) => (previous?.intakeId === id ? previous : null));
     setDetailError("");
+    setRecord((previous) => (previous?.intakeId === id ? previous : null));
     try {
       const item = await client.metadata(id);
-      if (current(token)) {
-        setDetail(item);
-        setPage((previous) =>
-          previous
-            ? {
-                ...previous,
-                items: previous.items.map((value) =>
-                  value.intakeId === id ? item : value,
-                ),
-              }
-            : previous,
-        );
-      }
+      if (!current(token)) return;
+      setDetail(item);
+      setPage((previous) =>
+        previous
+          ? {
+              ...previous,
+              items: previous.items.map((value) =>
+                value.intakeId === id ? item : value,
+              ),
+            }
+          : previous,
+      );
+      const result = await client.status(id);
+      if (current(token)) setRecord(result);
     } catch {
       if (current(token))
-        setDetailError("这条记录的状态读取失败。请重试；已读取的状态仍保留。");
+        setDetailError(
+          "这条记录的详情未完整读取。请重试；已读取的状态和内容仍保留。",
+        );
     } finally {
       finish(token);
     }
@@ -263,27 +263,27 @@ export function LegacyIntakeList({
   return (
     <section
       className="legacy-intake-history"
-      aria-label={pending ? "占用上传名额的资料" : "待核对资料"}
+      aria-label={pending ? "占用上传名额的资料" : "较早上传记录（只读）"}
     >
       <div className="legacy-intake-heading">
-        <h3>{pending ? "占用上传名额的资料" : "待核对资料"}</h3>
+        <h3>{pending ? "占用上传名额的资料" : "较早上传记录（只读）"}</h3>
         <Button variant="outline" disabled={busy} onClick={() => void load()}>
           {busy
             ? "正在读取…"
             : pending
               ? "刷新占用名额资料"
               : page
-                ? "刷新待核对资料"
-                : "查看待核对资料"}
+                ? "刷新上传记录"
+                : "读取上传记录"}
         </Button>
       </div>
       <p className="processing-help">
         {pending
-          ? "这里列出实际占用上传名额的资料，包括较早的手动上传，不受课程和下方队列筛选影响。"
-          : "只列出仍需核对的资料，已有草稿与识别结果保留。"}
+          ? "这里保留服务端读取的实际占用情况，包括较早上传和当前自动处理，不受队列筛选影响。"
+          : "查看较早上传的原件引用、回执和已有识别结果。旧的分阶段识别与归档入口已停用，记录仍保留。"}
       </p>
       <p className="processing-help">
-        上传名额与执行名额分别计算，以下标识来自服务器本次读取；归档、处理结束或暂存到期后，可刷新核对。
+        上传与执行名额以服务端本次读取为准；只读查看不会释放占位、重发识别或重新归档。暂存记录仍遵循原保留期限。
       </p>
       {pending && !page && busy && (
         <p role="status">正在读取占用上传名额的资料…</p>
@@ -301,7 +301,9 @@ export function LegacyIntakeList({
       )}
       {page && page.items.length === 0 && (
         <p role="status">
-          {pending ? "当前没有占用上传名额的资料。" : "没有待核对资料。"}
+          {pending
+            ? "当前没有占用上传名额的资料。"
+            : "当前未返回较早上传记录。"}
         </p>
       )}
       {page && page.items.length > 0 && (
@@ -327,38 +329,15 @@ export function LegacyIntakeList({
                   执行名额：{item.capacity.executing ? "占用" : "不占用"}
                 </span>
               </div>
-              <p className="processing-help">{legacyCapacityReason(item)}</p>
+              <p className="processing-help">{capacityReason(item)}</p>
               <Button
                 variant="outline"
                 disabled={busy}
                 aria-expanded={selected === item.intakeId}
                 onClick={() => void inspect(item.intakeId)}
               >
-                {selected === item.intakeId ? "刷新这条状态" : "查看状态"}
+                {selected === item.intakeId ? "刷新这条状态" : "查看保留记录"}
               </Button>
-              {onReview &&
-                (canContinueLegacyIntake(item) ||
-                  (item.hasDraft &&
-                    !item.hasMaterial &&
-                    item.state === "awaiting_confirmation") ||
-                  ["unknown", "running"].includes(item.modelState ?? "")) && (
-                  <Button
-                    variant="outline"
-                    disabled={busy}
-                    aria-haspopup="dialog"
-                    onClick={(event) =>
-                      onReview(item, event.currentTarget, () => void load())
-                    }
-                  >
-                    {canContinueLegacyIntake(item)
-                      ? "继续处理已有资料"
-                      : ["unknown", "running", "queued"].includes(
-                            item.modelState ?? "",
-                          )
-                        ? "核对上次识别结果"
-                        : "继续核对并归档"}
-                  </Button>
-                )}
               {selected === item.intakeId && (
                 <section
                   className="legacy-intake-detail"
@@ -366,57 +345,44 @@ export function LegacyIntakeList({
                 >
                   {busy && <p role="status">正在读取这条记录的状态…</p>}
                   {detailError && <p role="alert">{detailError}</p>}
+                  {record?.intakeId === item.intakeId && (
+                    <RetainedIntakeRecord status={record} />
+                  )}
                   {detail?.intakeId === item.intakeId && (
-                    <dl>
-                      <dt>当前状态</dt>
-                      <dd>{states[detail.state]}</dd>
-                      <dt>课程</dt>
-                      <dd>{detail.course?.name ?? "课程待核对"}</dd>
-                      <dt>已保存草稿</dt>
-                      <dd>{detail.hasDraft ? "有，仍保留" : "无"}</dd>
-                      <dt>归档成果</dt>
-                      <dd>{detail.hasMaterial ? "有，仍保留" : "暂无"}</dd>
-                      {detail.modelState && (
-                        <>
-                          <dt>识别状态</dt>
-                          <dd>{modelStates[detail.modelState]}</dd>
-                        </>
-                      )}
-                      {detail.failureCode && (
-                        <>
-                          <dt>状态编号</dt>
-                          <dd>{detail.failureCode}</dd>
-                        </>
-                      )}
-                      <dt>最近更新</dt>
-                      <dd>{date(detail.updatedAt)}（北京时间）</dd>
-                      <dt>暂存保留至</dt>
-                      <dd>{date(detail.retentionUntil)}（北京时间）</dd>
-                      <dt>记录编号</dt>
-                      <dd className="legacy-intake-id">{detail.intakeId}</dd>
-                    </dl>
+                    <details className="legacy-intake-metadata">
+                      <summary>状态、记录编号与保留期限</summary>
+                      <dl>
+                        <dt>当前状态</dt>
+                        <dd>{states[detail.state]}</dd>
+                        <dt>课程</dt>
+                        <dd>{detail.course?.name ?? "课程待核对"}</dd>
+                        <dt>已保存草稿</dt>
+                        <dd>{detail.hasDraft ? "有，仍保留" : "无"}</dd>
+                        <dt>归档成果</dt>
+                        <dd>{detail.hasMaterial ? "有，仍保留" : "暂无"}</dd>
+                        {detail.modelState && (
+                          <>
+                            <dt>识别状态</dt>
+                            <dd>{modelStates[detail.modelState]}</dd>
+                          </>
+                        )}
+                        {detail.failureCode && (
+                          <>
+                            <dt>状态编号</dt>
+                            <dd>{detail.failureCode}</dd>
+                          </>
+                        )}
+                        <dt>最近更新</dt>
+                        <dd>{date(detail.updatedAt)}（北京时间）</dd>
+                        <dt>暂存保留至</dt>
+                        <dd>{date(detail.retentionUntil)}（北京时间）</dd>
+                        <dt>记录编号</dt>
+                        <dd className="legacy-intake-id">{detail.intakeId}</dd>
+                      </dl>
+                    </details>
                   )}
                 </section>
               )}
-              {onCancel &&
-                (canCancelLegacyIntake(item) ||
-                  pendingCancelId === item.intakeId) && (
-                  <Button
-                    variant="outline"
-                    disabled={
-                      busy ||
-                      cancelling ||
-                      Boolean(
-                        pendingCancelId && pendingCancelId !== item.intakeId,
-                      )
-                    }
-                    onClick={() => onCancel(item.intakeId, () => void load())}
-                  >
-                    {pendingCancelId === item.intakeId
-                      ? "核对取消操作"
-                      : "取消并清除草稿和未归档题"}
-                  </Button>
-                )}
             </li>
           ))}
         </ul>
@@ -427,8 +393,129 @@ export function LegacyIntakeList({
           disabled={busy}
           onClick={() => void load(true)}
         >
-          读取更多待处理资料
+          读取更多上传记录
         </Button>
+      )}
+    </section>
+  );
+}
+
+function RetainedIntakeRecord({ status }: { status: IntakeStatus }) {
+  const receipt = status.receipt;
+  const draft = status.draft?.value;
+  return (
+    <section
+      className="legacy-intake-result"
+      aria-label="保留的上传内容（只读）"
+    >
+      <p>以下为已有记录，只读查看不会提交待办、生成题目或继续归档。</p>
+      {receipt ? (
+        <>
+          <p>
+            {receipt.committedAt
+              ? "回执已确认归档。"
+              : "上传已验证，尚未确认归档。"}
+          </p>
+          {status.state !== "reclaimed" && (
+            <a
+              href={
+                "/api/local/v2/materials/original?originalId=" +
+                encodeURIComponent(receipt.originalId)
+              }
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              读取保留原件（新窗口）
+            </a>
+          )}
+          <p className="processing-help">
+            原件是否仍可读取由服务器核对，回执不代表原件永久保留。
+          </p>
+          <details className="legacy-intake-receipt">
+            <summary>上传回执（只读）</summary>
+            <dl>
+              <dt>回执编号</dt>
+              <dd>{receipt.receiptId}</dd>
+              <dt>原件编号</dt>
+              <dd>{receipt.originalId}</dd>
+              <dt>接收字节数</dt>
+              <dd>{receipt.byteLength}</dd>
+              <dt>原件校验值（SHA-256）</dt>
+              <dd>{receipt.serverSha256}</dd>
+              <dt>接收验证时间</dt>
+              <dd>{date(receipt.verifiedAt)}（北京时间）</dd>
+              <dt>归档时间</dt>
+              <dd>
+                {receipt.committedAt
+                  ? date(receipt.committedAt) + "（北京时间）"
+                  : "尚未确认归档"}
+              </dd>
+              {receipt.materialVersionId && (
+                <>
+                  <dt>归档资料编号</dt>
+                  <dd>{receipt.materialVersionId}</dd>
+                </>
+              )}
+            </dl>
+          </details>
+        </>
+      ) : (
+        <p>当前没有返回已验证的上传回执，不代表此前没有发送文件。</p>
+      )}
+      {status.modelJob && <p>上次识别：{modelStates[status.modelJob.state]}</p>}
+      {status.failure && <p>本次记录的状态编号：{status.failure.code}</p>}
+      {draft ? (
+        <>
+          <h5>保留的识别结果</h5>
+          <p>{draft.classification.title || "未提供资料标题"}</p>
+          <p>
+            这是当时的识别建议；未确认内容不会在这里变成已归档资料或已提交待办。
+          </p>
+          {draft.warnings.length > 0 && (
+            <ul>
+              {draft.warnings.map((warning, index) => (
+                <li key={index}>{warning}</li>
+              ))}
+            </ul>
+          )}
+          <h5>识别到的待办建议 · {draft.tasks.length} 项</h5>
+          {draft.tasks.length ? (
+            <ol>
+              {draft.tasks.map((task) => (
+                <li key={task.draftTaskId}>
+                  <strong>{task.title}</strong>
+                  <p>{task.body}</p>
+                  <p>
+                    建议截止时间：
+                    {task.deadline.value
+                      ? date(task.deadline.value) + "（北京时间）"
+                      : "未提供"}
+                  </p>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p>没有保留的待办建议。</p>
+          )}
+          <h5>保留的练习题 · {draft.recallQuestions?.length ?? 0} 道</h5>
+          {draft.recallQuestions?.length ? (
+            <ol>
+              {draft.recallQuestions.map((question, index) => (
+                <li key={index}>{question.prompt}</li>
+              ))}
+            </ol>
+          ) : (
+            <p>此结果未返回练习题。</p>
+          )}
+          <details>
+            <summary>完整识别结果与来源（只读）</summary>
+            <pre>{JSON.stringify(draft, null, 2)}</pre>
+          </details>
+        </>
+      ) : (
+        <p>
+          本次读取没有返回已保存的识别草稿；已发送但结果待确认的记录不会自动重发。
+        </p>
       )}
     </section>
   );

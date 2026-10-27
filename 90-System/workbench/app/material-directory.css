@@ -286,3 +286,77 @@
   width: auto;
   flex: 0 0 auto;
 }
+
+.material-directory-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#owned-material-library .material-directory-row-actions > button:first-child {
+  flex: 1;
+  min-width: 0;
+}
+#owned-material-library
+  .material-directory-row-actions
+  > .material-direct-practice {
+  flex: 0 0 auto;
+  width: auto;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 6px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+@media (max-width: 600px) {
+  .material-directory-row-actions {
+    flex-wrap: wrap;
+    gap: 0;
+  }
+  #owned-material-library .material-directory-row-actions > button:first-child {
+    flex-basis: 100%;
+  }
+  #owned-material-library
+    .material-directory-row-actions
+    > .material-direct-practice {
+    margin: 0 0 12px 54px;
+  }
+}
+.material-directory-row-actions {
+  min-width: 0;
+  max-width: 100%;
+}
+.workspace
+  .stage2-workspace
+  #owned-material-library
+  .material-library-list
+  .material-directory-row-actions
+  > button:first-child {
+  max-width: 100%;
+  white-space: normal;
+}
+.workspace
+  .stage2-workspace
+  #owned-material-library
+  .material-library-list
+  .material-directory-row-actions
+  > .material-direct-practice {
+  flex: 0 0 auto;
+  width: auto;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 6px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  white-space: normal;
+}
+.material-batch-management {
+  margin: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+.material-batch-management > summary {
+  min-height: 44px;
+  padding: 10px 0;
+  cursor: pointer;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}

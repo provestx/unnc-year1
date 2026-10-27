@@ -35,7 +35,6 @@ import { useRetainedState } from "../../hooks/use-retained-state";
 import { ReviewReasons } from "./ReviewReasons";
 import { IntakePanel } from "./IntakePanel";
 import { LegacyIntakeList } from "./LegacyIntakeList";
-import { canContinueLegacyIntake } from "../../lib/intake/legacy-actions";
 import { MaterialLifecyclePanel } from "../materials/MaterialLifecyclePanel";
 import "../../components/practice-upload-card.css";
 import "./processing-queue.css";
@@ -57,9 +56,9 @@ const stages = {
   archive: "归档资料",
 };
 const active = (item: UploadQueueItem) =>
-  ["queued", "processing", "paused"].includes(item.state);
+  ["queued", "processing"].includes(item.state);
 const attention = (item: UploadQueueItem) =>
-  ["needs_review", "failed", "unknown"].includes(item.state);
+  ["needs_review", "failed", "unknown", "paused"].includes(item.state);
 const date = (value: string) =>
   new Date(value).toLocaleString("zh-CN", {
     timeZone: "Asia/Shanghai",
@@ -151,7 +150,6 @@ export function ProcessingQueue({
     only: false,
     preserveDraft: false,
   });
-  const reconcileReview = useRef<(() => void) | null>(null);
   const [reviewEntryRequest, setReviewEntryRequest] = useState(0);
   const reviewRegionId = useId();
   const reviewTitleId = useId();
@@ -375,7 +373,7 @@ export function ProcessingQueue({
     [reportProtection],
   );
   const canCancel = canUseIntake(principal, "own:uploads:write");
-  const cancel = async (intakeId: string, onChanged?: () => void) => {
+  const cancel = async (intakeId: string) => {
     if (
       !canCancel ||
       cancelLock.current ||
@@ -408,7 +406,6 @@ export function ProcessingQueue({
         setNotice(
           "识别结果尚未确认，已保留等待结果的机会。请核对上次识别结果；运行中或结果未明时不会取消、重发或退额。",
         );
-        onChanged?.();
         void refresh();
         return;
       } else if (current.state !== "cancelled") {
@@ -462,7 +459,6 @@ export function ProcessingQueue({
       setCancelAttempt(null);
       protectedSlots.current.delete("queue-cancel");
       reportProtection();
-      onChanged?.();
       void refresh();
     } catch (failure) {
       if (!mounted.current) return;
@@ -499,7 +495,6 @@ export function ProcessingQueue({
     entry: HTMLButtonElement,
     recovery = false,
     preserveDraft = false,
-    reconcile: (() => void) | null = null,
     expectedState: string | null = null,
   ) => {
     if (
@@ -511,7 +506,6 @@ export function ProcessingQueue({
       return;
     setReviewState(expectedState);
     reviewEntry.current = entry;
-    reconcileReview.current = reconcile;
     setReviewRecovery({ only: recovery, preserveDraft });
     setReview(id);
     setReviewOpen(true);
@@ -521,12 +515,68 @@ export function ProcessingQueue({
   const visible = items.filter(
     (item) =>
       item.intakeId === targetIntakeId ||
+      Boolean(archivedVersion && item.materialVersionId === archivedVersion) ||
       filter === "all" ||
       (filter === "active"
         ? active(item)
         : filter === "attention"
           ? attention(item)
           : item.state === filter),
+  );
+  const isCurrent = (item: UploadQueueItem) =>
+    item.intakeId === targetIntakeId ||
+    Boolean(archivedVersion && item.materialVersionId === archivedVersion);
+  const remaining = visible.filter((item) => !isCurrent(item));
+  const groups = [
+    {
+      id: "current",
+      title: "本次上传",
+      description: "先看这份资料的处理结果和下一步。",
+      items: visible.filter(isCurrent),
+    },
+    {
+      id: "attention",
+      title: "需要你处理",
+      description: "核对已有结果或了解暂停原因；不会自动重新识别。",
+      items: remaining.filter((item) => attention(item)),
+    },
+    {
+      id: "active",
+      title: "正在后台整理",
+      description: "可以离开本页，整理完成后再回来查看。",
+      items: remaining.filter((item) =>
+        ["queued", "processing"].includes(item.state),
+      ),
+    },
+    {
+      id: "ready",
+      title: "已归档，可以继续学习",
+      description: "查看课程资料，或进入练习页检查题目与生成选项。",
+      items: remaining.filter((item) => item.state === "archived"),
+    },
+    {
+      id: "history",
+      title: "已结束的处理记录",
+      description: "取消与回收站记录仍保留，可查看恢复选项。",
+      items: remaining.filter((item) =>
+        ["deleted", "cancelled"].includes(item.state),
+      ),
+    },
+  ];
+  const legacyLists = (
+    <>
+      <LegacyIntakeList
+        pending
+        client={client}
+        isBlocked={privacyBlocked}
+        privacyAttributes={privacyAttributes}
+      />
+      <LegacyIntakeList
+        client={client}
+        isBlocked={privacyBlocked}
+        privacyAttributes={privacyAttributes}
+      />
+    </>
   );
   return (
     <section className="processing-queue" aria-label="资料处理队列">
@@ -536,9 +586,9 @@ export function ProcessingQueue({
             <Archive size={25} aria-hidden="true" />
           </div>
           <div>
-            <h2>资料在这里继续整理</h2>
+            <h2>处理结果与进度</h2>
             <p>
-              上传成功后由服务器排队处理，离开页面也会继续。完成后归档到你选择的课程；需要核对的内容会留在这里。
+              查看本次上传的结果，再继续看资料或练习。后台整理无需保持页面打开。
             </p>
           </div>
           <Button variant="outline" onClick={() => onCourses()}>
@@ -547,45 +597,6 @@ export function ProcessingQueue({
           </Button>
         </div>
       )}
-      <LegacyIntakeList
-        pending
-        client={client}
-        isBlocked={privacyBlocked}
-        privacyAttributes={privacyAttributes}
-        onReview={(item, entry, reconcile) =>
-          openReview(
-            item.intakeId,
-            entry,
-            !canContinueLegacyIntake(item),
-            item.hasDraft,
-            reconcile,
-          )
-        }
-        onCancel={
-          canCancel ? (id, onChanged) => void cancel(id, onChanged) : undefined
-        }
-        cancelling={cancelling}
-        pendingCancelId={cancelAttempt?.intakeId}
-      />
-      <LegacyIntakeList
-        client={client}
-        isBlocked={privacyBlocked}
-        privacyAttributes={privacyAttributes}
-        onReview={(item, entry, reconcile) =>
-          openReview(
-            item.intakeId,
-            entry,
-            !canContinueLegacyIntake(item),
-            item.hasDraft,
-            reconcile,
-          )
-        }
-        onCancel={
-          canCancel ? (id, onChanged) => void cancel(id, onChanged) : undefined
-        }
-        cancelling={cancelling}
-        pendingCancelId={cancelAttempt?.intakeId}
-      />
       {cancelError && <p role="alert">{cancelError}</p>}
       {legacyOnly && notice && <p role="status">{notice}</p>}
       {legacyOnly && cancelAttempt && (
@@ -599,33 +610,43 @@ export function ProcessingQueue({
       )}
       {!legacyOnly && (
         <>
-          {archivedVersion && (
-            <section className="processing-help" aria-label="本次归档的下一步">
-              <p role="status">
-                本次资料已确认归档，可直接查看资料或选择对应练习题。
-              </p>
-              <Button onClick={() => onPractice(archivedVersion)}>
-                开始这份资料的练习
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() => onCourses(undefined, archivedVersion)}
+          {archivedVersion &&
+            !items.some(
+              (item) => item.materialVersionId === archivedVersion,
+            ) && (
+              <section
+                className="processing-help"
+                aria-label="本次归档的下一步"
               >
-                查看这份课程资料
-              </Button>
-            </section>
-          )}
-          {targetIntakeId && (
-            <p role="status" className="processing-help">
-              {items.some((item) => item.intakeId === targetIntakeId)
-                ? "已定位本次上传，标记为“当前上传”。处理完成后可直接核对或开始这份资料的练习。"
-                : "正在已读取的队列中查找本次上传；若未显示，请刷新进度或加载更早资料。"}
-            </p>
-          )}
+                <p role="status">
+                  本次资料已确认归档。进入练习页可检查题目，并按需生成。
+                </p>
+                <Button onClick={() => onPractice(archivedVersion)}>
+                  查看练习与生成选项
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => onCourses(undefined, archivedVersion)}
+                >
+                  查看这份课程资料
+                </Button>
+              </section>
+            )}
+          {targetIntakeId &&
+            !items.some((item) => item.intakeId === targetIntakeId) && (
+              <p role="status" className="processing-help">
+                正在已读取的队列中查找本次上传；若未显示，请刷新进度或加载更早资料。
+              </p>
+            )}
           <div className="processing-summary" aria-label="已读取的资料状态">
             {[
-              ["自动整理待处理", items.filter(active).length],
-              ["需关注", items.filter(attention).length],
+              [
+                "后台整理",
+                items.filter((item) =>
+                  ["queued", "processing"].includes(item.state),
+                ).length,
+              ],
+              ["需处理", items.filter((item) => attention(item)).length],
               [
                 "已归档",
                 items.filter((item) => item.state === "archived").length,
@@ -712,203 +733,258 @@ export function ProcessingQueue({
               </p>
             </div>
           ) : (
-            <ul className="processing-list">
-              {visible.map((item) => (
-                <li
-                  key={item.intakeId}
-                  className="processing-item"
-                  data-state={item.state}
-                >
-                  <div className="processing-file-icon">
-                    <FileText size={22} aria-hidden="true" />
-                  </div>
-                  <div className="processing-item-body">
-                    <div className="processing-item-heading">
-                      <h3>{item.filename}</h3>
-                      {item.intakeId === targetIntakeId && (
-                        <strong>当前上传</strong>
-                      )}
-                      <span className="processing-state">
-                        {item.state === "failed" &&
-                        item.errorCode === "RECLAIMED"
-                          ? "暂存已结束"
-                          : item.state === "needs_review" &&
-                              item.reviewReasons?.length
-                            ? "识别成功，需核对"
-                            : labels[item.state]}
-                      </span>
-                    </div>
-                    <p className="processing-course">{item.courseName}</p>
-                    <div className="processing-meta">
-                      <span>
-                        {item.generateExercises ? (
-                          <>
-                            <Sparkles size={14} aria-hidden="true" />
-                            整理并生成练习题
-                          </>
-                        ) : (
-                          "仅整理归档"
-                        )}
-                      </span>
-                      <time dateTime={item.uploadedAt}>
-                        {date(item.uploadedAt)} 上传
-                      </time>
-                    </div>
-                    <p className="processing-item-note">
-                      {item.state === "archived"
-                        ? item.reviewRequired
-                          ? "已归档到课程。AI 整理内容尚待人工核对。"
-                          : "资料已归档到所选课程。"
-                        : item.state === "deleted"
-                          ? "此资料已移入回收站，关联练习题已隐藏，作答历史保留。可在 30 天内恢复。"
-                          : item.state === "cancelled"
-                            ? "已取消处理，不会自动整理或归档。"
-                            : item.state === "processing"
-                              ? `正在${item.stage ? stages[item.stage] : "处理资料"}，可以离开本页。`
-                              : item.state === "queued"
-                                ? "等待服务器处理，无需保持页面打开。"
-                                : item.state === "unknown"
-                                  ? "处理结果尚未确认。原件保留，不会自动重发识别或退额。"
-                                  : item.state === "paused"
-                                    ? "处理暂时暂停，资料仍保留。请稍后读取最新进度。"
-                                    : item.state === "failed"
-                                      ? item.errorCode === "RECLAIMED"
-                                        ? "暂存期已结束，处理已停止，文件可能已回收。不会重新识别或扣额；再次上传需要你主动选择文件。"
-                                        : item.errorCode ===
-                                            "PDF_PASSWORD_REQUIRED"
-                                          ? "PDF 需要密码才能读取。请先在本机解锁，再选择解锁后的文件上传。"
-                                          : "本次处理未完成，资料仍保留。不会自动重试识别。"
-                                      : item.reviewReasons?.length
-                                        ? "识别完成，请核对后归档。草稿和已生成题目已保留；确认使用已有结果，无需重新识别。"
-                                        : "资料需要核对，请打开面板查看已保存的处理状态。不会自动重试识别。"}
-                    </p>
-                    {item.state === "needs_review" && (
-                      <ReviewReasons reasons={item.reviewReasons ?? []} />
-                    )}
-                    {item.errorCode && (
-                      <small className="processing-code">
-                        状态代码：{item.errorCode}
-                      </small>
-                    )}
-                    <div className="processing-item-actions">
-                      {["needs_review", "failed", "unknown", "paused"].includes(
-                        item.state,
-                      ) &&
-                        item.errorCode !== "RECLAIMED" && (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            aria-haspopup="dialog"
-                            aria-expanded={
-                              reviewOpen && review === item.intakeId
-                            }
-                            aria-controls={
-                              review === item.intakeId
-                                ? reviewRegionId
-                                : undefined
-                            }
-                            onClick={(event) =>
-                              openReview(
-                                item.intakeId,
-                                event.currentTarget,
-                                item.state !== "needs_review",
-                              )
-                            }
-                          >
-                            {item.state === "needs_review"
-                              ? "核对资料与待办"
-                              : "查看并核对结果"}
-                          </Button>
-                        )}
-                      {item.state === "archived" && (
-                        <>
-                          <Button
-                            variant="outline"
-                            disabled={!item.materialVersionId}
-                            onClick={() =>
-                              onCourses(
-                                item.courseId ?? undefined,
-                                item.materialVersionId ?? undefined,
-                              )
-                            }
-                          >
-                            查看这份课程资料
-                          </Button>
-                          <Button
-                            onClick={(event) =>
-                              openReview(
-                                item.intakeId,
-                                event.currentTarget,
-                                true,
-                                true,
-                                null,
-                                "committed",
-                              )
-                            }
-                          >
-                            查看归档资料
-                          </Button>
-                          {item.generateExercises && item.materialVersionId && (
-                            <Button
-                              variant="outline"
-                              onClick={() =>
-                                onPractice(item.materialVersionId ?? undefined)
-                              }
+            <div className="processing-groups">
+              {groups
+                .filter((group) => group.items.length > 0)
+                .map((group) => (
+                  <section
+                    key={group.id}
+                    className="processing-group"
+                    data-group={group.id}
+                    aria-label={group.title}
+                  >
+                    <header className="processing-group-heading">
+                      <h2>
+                        {group.title} <span>{group.items.length}</span>
+                      </h2>
+                      <p>{group.description}</p>
+                    </header>
+                    <ul className="processing-list">
+                      {group.items.map((item) => (
+                        <li
+                          key={item.intakeId}
+                          className="processing-item"
+                          data-state={item.state}
+                        >
+                          <div className="processing-file-icon">
+                            <FileText size={22} aria-hidden="true" />
+                          </div>
+                          <div className="processing-item-body">
+                            <div className="processing-item-heading">
+                              <h3>{item.filename}</h3>
+                              {item.intakeId === targetIntakeId && (
+                                <strong>当前上传</strong>
+                              )}
+                              <span className="processing-state">
+                                {item.state === "failed" &&
+                                item.errorCode === "RECLAIMED"
+                                  ? "暂存已结束"
+                                  : item.state === "needs_review" &&
+                                      item.reviewReasons?.length
+                                    ? "识别成功，需核对"
+                                    : labels[item.state]}
+                              </span>
+                            </div>
+                            <p className="processing-course">
+                              {item.courseName}
+                            </p>
+                            <p className="processing-item-note">
+                              {item.state === "archived"
+                                ? item.generateExercises
+                                  ? "资料已归档。进入练习页查看实际题目；若暂无题目，可在那里生成。"
+                                  : "资料已归档，本次未生成练习题。可先阅读资料，或前往练习页生成。"
+                                : item.state === "deleted"
+                                  ? "此资料已移入回收站，关联练习题已隐藏，作答历史保留。可在 30 天内恢复。"
+                                  : item.state === "cancelled"
+                                    ? "已取消处理，不会自动整理或归档。"
+                                    : item.state === "processing"
+                                      ? `正在${item.stage ? stages[item.stage] : "处理资料"}，可以离开本页。`
+                                      : item.state === "queued"
+                                        ? "等待服务器处理，无需保持页面打开。"
+                                        : item.state === "unknown"
+                                          ? "处理结果尚未确认。原件保留，不会自动重发识别或退额。"
+                                          : item.state === "paused"
+                                            ? "处理暂时暂停，资料仍保留。请稍后读取最新进度。"
+                                            : item.state === "failed"
+                                              ? item.errorCode === "RECLAIMED"
+                                                ? "暂存期已结束，处理已停止，文件可能已回收。不会重新识别或扣额；再次上传需要你主动选择文件。"
+                                                : item.errorCode ===
+                                                    "PDF_PASSWORD_REQUIRED"
+                                                  ? "PDF 需要密码才能读取。请先在本机解锁，再选择解锁后的文件上传。"
+                                                  : "本次处理未完成，资料仍保留。不会自动重试识别。"
+                                              : item.reviewReasons?.length
+                                                ? "识别完成，请核对后归档。草稿和已生成题目已保留；确认使用已有结果，无需重新识别。"
+                                                : "资料需要核对，请打开面板查看已保存的处理状态。不会自动重试识别。"}
+                            </p>
+                            {item.state === "needs_review" && (
+                              <ReviewReasons
+                                reasons={item.reviewReasons ?? []}
+                              />
+                            )}
+                            <div className="processing-item-actions">
+                              {[
+                                "needs_review",
+                                "failed",
+                                "unknown",
+                                "paused",
+                              ].includes(item.state) &&
+                                item.errorCode !== "RECLAIMED" && (
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    aria-haspopup="dialog"
+                                    aria-expanded={
+                                      reviewOpen && review === item.intakeId
+                                    }
+                                    aria-controls={
+                                      review === item.intakeId
+                                        ? reviewRegionId
+                                        : undefined
+                                    }
+                                    onClick={(event) =>
+                                      openReview(
+                                        item.intakeId,
+                                        event.currentTarget,
+                                        item.state !== "needs_review",
+                                      )
+                                    }
+                                  >
+                                    {item.state === "needs_review"
+                                      ? "核对资料与待办"
+                                      : "查看并核对结果"}
+                                  </Button>
+                                )}
+                              {item.state === "archived" && (
+                                <>
+                                  <Button
+                                    disabled={!item.materialVersionId}
+                                    onClick={() =>
+                                      onPractice(
+                                        item.materialVersionId ?? undefined,
+                                      )
+                                    }
+                                  >
+                                    {item.generateExercises
+                                      ? "前往练习"
+                                      : "前往生成练习题"}
+                                  </Button>
+                                  <Button
+                                    variant="outline"
+                                    disabled={!item.materialVersionId}
+                                    onClick={() =>
+                                      onCourses(
+                                        item.courseId ?? undefined,
+                                        item.materialVersionId ?? undefined,
+                                      )
+                                    }
+                                  >
+                                    查看这份课程资料
+                                  </Button>
+                                </>
+                              )}
+                              {!item.materialVersionId &&
+                                ([
+                                  "queued",
+                                  "processing",
+                                  "paused",
+                                  "needs_review",
+                                ].includes(item.state) ||
+                                  cancelAttempt?.intakeId ===
+                                    item.intakeId) && (
+                                  <Button
+                                    variant="outline"
+                                    disabled={
+                                      cancelling ||
+                                      Boolean(
+                                        cancelAttempt &&
+                                        cancelAttempt.intakeId !==
+                                          item.intakeId,
+                                      )
+                                    }
+                                    onClick={() => void cancel(item.intakeId)}
+                                  >
+                                    {cancelAttempt?.intakeId === item.intakeId
+                                      ? "核对取消操作"
+                                      : "取消处理"}
+                                  </Button>
+                                )}
+                            </div>
+                            {item.state === "archived" &&
+                              item.reviewRequired && (
+                                <p className="processing-review-reminder">
+                                  AI
+                                  整理内容尚待人工核对，可查看归档详情与原件。
+                                </p>
+                              )}
+                            <details
+                              className="processing-item-details"
+                              open={item.state === "deleted"}
                             >
-                              开始这份资料的练习
-                            </Button>
-                          )}
-                        </>
-                      )}
-                      {item.materialVersionId &&
-                        ["archived", "deleted"].includes(item.state) && (
-                          <Button
-                            variant="ghost"
-                            onClick={() => {
-                              if (
-                                !lifecycleIds.current.size ||
-                                managed?.intakeId === item.intakeId ||
-                                window.confirm(
-                                  "资料操作尚未核对。切换会离开本次操作，是否继续？",
-                                )
-                              )
-                                setManaged(item);
-                            }}
-                          >
-                            {item.state === "deleted"
-                              ? "查看恢复选项"
-                              : "管理与删除资料"}
-                          </Button>
-                        )}
-                      {!item.materialVersionId &&
-                        ([
-                          "queued",
-                          "processing",
-                          "paused",
-                          "needs_review",
-                        ].includes(item.state) ||
-                          cancelAttempt?.intakeId === item.intakeId) && (
-                          <Button
-                            variant="outline"
-                            disabled={
-                              cancelling ||
-                              Boolean(
-                                cancelAttempt &&
-                                cancelAttempt.intakeId !== item.intakeId,
-                              )
-                            }
-                            onClick={() => void cancel(item.intakeId)}
-                          >
-                            {cancelAttempt?.intakeId === item.intakeId
-                              ? "核对取消操作"
-                              : "取消处理"}
-                          </Button>
-                        )}
-                    </div>
-                  </div>
-                </li>
-              ))}
-            </ul>
+                              <summary>
+                                {item.state === "archived"
+                                  ? "归档详情与管理"
+                                  : item.state === "deleted"
+                                    ? "资料详情与恢复"
+                                    : "处理详情"}
+                              </summary>
+                              <div className="processing-meta">
+                                <span>
+                                  {item.generateExercises ? (
+                                    <>
+                                      <Sparkles size={14} aria-hidden="true" />
+                                      上传时选择生成练习题
+                                    </>
+                                  ) : (
+                                    "上传时选择仅整理归档"
+                                  )}
+                                </span>
+                                <time dateTime={item.uploadedAt}>
+                                  {date(item.uploadedAt)} 上传
+                                </time>
+                              </div>
+                              {item.errorCode && (
+                                <small className="processing-code">
+                                  状态代码：{item.errorCode}
+                                </small>
+                              )}
+                              <div className="processing-item-actions">
+                                {item.state === "archived" && (
+                                  <Button
+                                    variant="outline"
+                                    onClick={(event) =>
+                                      openReview(
+                                        item.intakeId,
+                                        event.currentTarget,
+                                        true,
+                                        true,
+                                        "committed",
+                                      )
+                                    }
+                                  >
+                                    查看归档资料
+                                  </Button>
+                                )}
+                                {item.materialVersionId &&
+                                  ["archived", "deleted"].includes(
+                                    item.state,
+                                  ) && (
+                                    <Button
+                                      variant="ghost"
+                                      onClick={() => {
+                                        if (
+                                          !lifecycleIds.current.size ||
+                                          managed?.intakeId === item.intakeId ||
+                                          window.confirm(
+                                            "资料操作尚未核对。切换会离开本次操作，是否继续？",
+                                          )
+                                        )
+                                          setManaged(item);
+                                      }}
+                                    >
+                                      {item.state === "deleted"
+                                        ? "查看恢复选项"
+                                        : "管理与删除资料"}
+                                    </Button>
+                                  )}
+                              </div>
+                            </details>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ))}
+            </div>
           )}
           {page?.nextCursor && (
             <div className="processing-more">
@@ -922,6 +998,14 @@ export function ProcessingQueue({
             </div>
           )}
         </>
+      )}
+      {legacyOnly ? (
+        legacyLists
+      ) : (
+        <section className="processing-legacy" aria-label="较早上传与名额状态">
+          <h2>较早上传的只读记录与名额状态</h2>
+          {legacyLists}
+        </section>
       )}
       {review && (
         <dialog
@@ -986,7 +1070,6 @@ export function ProcessingQueue({
                 onCourses(undefined, id);
               }}
               onStatusChanged={() => {
-                reconcileReview.current?.();
                 void refresh();
               }}
               onProtectionChange={protectReview}
@@ -995,7 +1078,6 @@ export function ProcessingQueue({
                 protectReview(false);
                 setReviewOpen(false);
                 setReview(null);
-                reconcileReview.current?.();
                 onArchived();
                 void refresh();
               }}
