@@ -10,26 +10,11 @@ export async function pausePracticeClock(page) {
 }
 
 export async function navigateWorkbench(page, name) {
-  const links = (label) =>
-    page.getByRole("link", { name: label, exact: true }).first();
-  if (name === "课程与资料") {
-    if (await links("课程资料").isVisible()) return links("课程资料").click();
-    const before = page.url();
-    await links("课程与资料").click();
-    // A rejected leave prompt must not be followed by a second navigation.
-    if (page.url() === before) return;
-    return links("课程资料").click();
-  }
-  if (name === "处理队列") {
-    if (!(await links(name).isVisible())) await links("课程与资料").click();
-    return links(name).click();
-  }
-  if (name === "练习记录") {
-    const button = page.getByRole("button", { name, exact: true }).first();
-    if (!(await button.isVisible())) await links("回忆练习").click();
-    return button.click();
-  }
-  return links(name).click();
+  return page
+    .locator('[aria-label="主要导航"]')
+    .getByRole("link", { name, exact: true })
+    .first()
+    .click();
 }
 
 async function waitCommittedView(page) {
@@ -45,7 +30,7 @@ async function waitCommittedView(page) {
     return (
       document
         .querySelector(
-          `.practice-sub-menu a[href="/practice/${location.mode}"]`,
+          `[aria-label="主要导航"] a[href="/practice/${location.mode}"][aria-current="page"]`,
         )
         ?.getAttribute("aria-current") === "page"
     );
@@ -59,23 +44,10 @@ export async function navigateRetainedPractice(page, name) {
   };
   const sidebar = page.locator('[aria-label="主要导航"]');
   if (name === "练习记录") {
-    const history = page
-      .locator(".page-heading")
-      .getByRole("button", { name, exact: true });
-    if (!(await history.isVisible())) {
-      await navigateRetainedPractice(page, "回忆练习");
-      if (
-        (await page.evaluate(() => history.state?.workbenchLocation?.view)) !==
-        "practice"
-      )
-        return;
-    }
-    return click(history);
+    return click(sidebar.getByRole("link", { name, exact: true }));
   }
   if (name === "回忆练习" || name === "精细追问") {
-    const child = sidebar
-      .locator(".practice-sub-menu")
-      .getByRole("link", { name, exact: true });
+    const child = sidebar.getByRole("link", { name, exact: true });
     if (!(await child.isVisible())) {
       await click(
         sidebar.getByRole("link", { name: "回忆练习", exact: true }).first(),

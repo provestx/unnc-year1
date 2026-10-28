@@ -79,6 +79,7 @@ test("progress uses confirmed phases, preserves unknown and draft warnings, and 
     { operationId: "new", requestPending: true },
   );
   await status.getByText("正在确认批改请求", { exact: true }).waitFor();
+  await status.getByText("状态详情", { exact: true }).click();
   assert.equal(
     await status.getByText("本轮反馈已保存", { exact: true }).count(),
     0,
@@ -93,13 +94,11 @@ test("progress uses confirmed phases, preserves unknown and draft warnings, and 
   await status.getByText("批改结果待确认", { exact: true }).waitFor();
   assert.equal(await status.getByText(/已保存的作答可以稍后回看/).count(), 0);
   await show("complete", "returned", {}, { unconfirmedInput: true });
-  await status
-    .getByText("当前还有未确认保存的输入，请先完成保存。", { exact: true })
-    .waitFor();
+  await status.getByText("还有作答待确认保存。", { exact: true }).waitFor();
   assert.equal(await status.getByText(/作答与反馈已确认保存/).count(), 0);
   await show("complete", "returned");
   await status
-    .getByText("作答与反馈已确认保存，可以稍后从练习记录回看。", {
+    .getByText("作答与反馈已确认保存，可从练习记录回看。", {
       exact: true,
     })
     .waitFor();

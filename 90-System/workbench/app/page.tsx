@@ -46,7 +46,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { CoursesView } from "./courses-view";
 import { AccountTasksView } from "./account/tasks-view";
-import { WorkbenchNavigation } from "../components/workbench-navigation";
+import {
+  WorkbenchNavigation,
+  WorkbenchSettingsLink,
+} from "../components/workbench-navigation";
 import { HomeUploadChooser } from "./home-upload-chooser";
 import { ReviewTaskStart } from "./learning/ReviewTaskStart";
 import { CourseMonitor } from "./learning/CourseMonitor";
@@ -473,16 +476,14 @@ function WorkbenchContent() {
       const { from, to } = transition;
       if (
         from.view !== to.view &&
-        [from.view, to.view].every((view) =>
-          [
-            "today",
-            "monitor",
-            "courses",
-            "practice",
-            "processing",
-            "report",
-          ].includes(view),
-        ) &&
+        [
+          "today",
+          "monitor",
+          "courses",
+          "practice",
+          "processing",
+          "report",
+        ].includes(from.view) &&
         !protections.current.course &&
         !protections.current.processing
       )
@@ -587,16 +588,14 @@ function WorkbenchContent() {
         !protections.current.course &&
         !protections.current.processing &&
         from.view !== to.view &&
-        [from.view, to.view].every((view) =>
-          [
-            "today",
-            "monitor",
-            "courses",
-            "practice",
-            "processing",
-            "report",
-          ].includes(view),
-        );
+        [
+          "today",
+          "monitor",
+          "courses",
+          "practice",
+          "processing",
+          "report",
+        ].includes(from.view);
       const retainsEditor =
         sharesStage2Editor ||
         (isAccountPreview &&
@@ -644,6 +643,10 @@ function WorkbenchContent() {
     );
   const view = location.view,
     practiceMode = location.mode as RecallMode;
+  const visibleLocation = useRef(location);
+  useLayoutEffect(() => {
+    visibleLocation.current = location;
+  }, [location]);
   const historicalReadRequested =
     location.hmode === "legacy" ||
     (location.hmode !== "understanding" &&
@@ -669,6 +672,19 @@ function WorkbenchContent() {
     accountSession?.csrfToken,
     stage2?.mode,
   ]);
+  // Retain the same authenticated editor and exact operation queue across
+  // internal pages; hidden pages suspend its readers and report navigation.
+  const [learningWorkspaceScope, setLearningWorkspaceScope] = useState<
+    string | null
+  >(null);
+  const needsLearningWorkspace =
+    learningOpen &&
+    ["courses", "practice", "report", "processing", "monitor"].includes(view);
+  const retainLearningWorkspace =
+    learningOpen &&
+    (needsLearningWorkspace || learningWorkspaceScope === uploadScopeKey);
+  if (needsLearningWorkspace && learningWorkspaceScope !== uploadScopeKey)
+    setLearningWorkspaceScope(uploadScopeKey);
   const [courseMaterialSlot, setCourseMaterialSlot] =
     useState<HTMLDivElement | null>(null);
   const updateMaterialChange = useCallback(
@@ -1564,13 +1580,10 @@ function WorkbenchContent() {
               </SidebarGroup>
             </SidebarContent>
             <SidebarFooter>
-              <Button
-                variant="ghost"
-                className="account-logout"
-                onClick={() => navigate({ view: "sync" })}
-              >
-                我的状态与设置
-              </Button>
+              <WorkbenchSettingsLink
+                active={view === "sync"}
+                onNavigate={() => navigate({ view: "sync" })}
+              />
               {canManagePasswords && (
                 <Button
                   className="account-logout min-h-11"
@@ -2072,131 +2085,125 @@ function WorkbenchContent() {
                         onBeforeWithdraw={async () => true}
                       />
                     )}
-                  {(view === "courses" ||
-                    view === "monitor" ||
-                    view === "today" ||
-                    view === "processing" ||
-                    ((view === "practice" || view === "report") &&
-                      isAccountPreview &&
-                      learningOpen)) &&
-                    stage2 &&
-                    accountSession?.csrfToken && (
-                      <CourseWorkspaceSurface
-                        target={view === "courses" ? courseMaterialSlot : null}
-                        hidden={
-                          view === "processing" ||
-                          view === "monitor" ||
-                          view === "report" ||
-                          (view === "courses" &&
-                            ((!location.course && !location.mid) ||
-                              location.ctab !== "materials"))
+                  {stage2 && accountSession?.csrfToken && (
+                    <CourseWorkspaceSurface
+                      target={view === "courses" ? courseMaterialSlot : null}
+                      hidden={
+                        !["today", "courses", "practice"].includes(view) ||
+                        (view === "courses" &&
+                          ((!location.course && !location.mid) ||
+                            location.ctab !== "materials"))
+                      }
+                    >
+                      <Stage2Workspace
+                        key={stage2ScopeKey}
+                        presentation={
+                          view === "today"
+                            ? "home"
+                            : view === "practice" || view === "report"
+                              ? "practice"
+                              : view === "courses"
+                                ? "courses"
+                                : "processing"
                         }
-                      >
-                        <Stage2Workspace
-                          key={stage2ScopeKey}
-                          presentation={
-                            view === "today"
-                              ? "home"
-                              : view === "practice" || view === "report"
-                                ? "practice"
-                                : view === "processing" || view === "monitor"
-                                  ? "processing"
-                                  : "courses"
-                          }
-                          uploadOpen={uploadOpen}
-                          uploadKind={uploadKind}
-                          onUploadOpenChange={onUploadOpenChange}
-                          uploadDialogId={uploadDialogId}
-                          onQueued={(intakeId) => {
-                            onUploadOpenChange(false);
-                            navigate({ view: "processing", intake: intakeId });
-                          }}
-                          principal={stage2.principal}
-                          csrfToken={accountSession.csrfToken}
-                          mode={stage2.mode}
-                          learningEnabled={view !== "today"}
-                          materialLifecycleEnabled={view === "courses"}
-                          materialChange={
-                            materialChange?.scope === stage2ScopeKey
-                              ? materialChange
-                              : undefined
-                          }
-                          learningMode={stage2.mode}
-                          practiceMode={practiceMode}
-                          practiceRequestId={
-                            nativeLearningTarget?.scope === stage2ScopeKey
-                              ? nativeLearningTarget.sequence
-                              : undefined
-                          }
-                          practiceSessionId={location.psid || undefined}
-                          invalidFollowupTarget={location.pbinvalid}
-                          followupBasis={
-                            location.pbsid && location.pbaid
-                              ? {
-                                  sessionId: location.pbsid,
-                                  answerId: location.pbaid,
-                                }
-                              : undefined
-                          }
-                          onFollowup={openNativeFollowup}
-                          onViewReport={openGradingReport}
-                          reportOpen={view === "report"}
-                          onPracticeSessionOpen={(
-                            sessionId,
-                            mode = "recall",
-                          ) => {
-                            if (view !== "practice") return;
-                            navigate(
-                              {
-                                view: "practice",
-                                mode,
-                                psid: sessionId,
-                                pbsid: "",
-                                pbaid: "",
-                                pbinvalid: false,
-                              },
-                              true,
-                              false,
-                            );
-                          }}
-                          onPracticeSessionClose={() => {
-                            navigate({
-                              psid: "",
-                              mid: "",
+                        uploadOpen={uploadOpen}
+                        uploadKind={uploadKind}
+                        onUploadOpenChange={onUploadOpenChange}
+                        uploadDialogId={uploadDialogId}
+                        onQueued={(intakeId) => {
+                          onUploadOpenChange(false);
+                          navigate({ view: "processing", intake: intakeId });
+                        }}
+                        principal={stage2.principal}
+                        csrfToken={accountSession.csrfToken}
+                        mode={stage2.mode}
+                        learningEnabled={retainLearningWorkspace}
+                        materialLifecycleEnabled={view === "courses"}
+                        materialChange={
+                          materialChange?.scope === stage2ScopeKey
+                            ? materialChange
+                            : undefined
+                        }
+                        learningMode={stage2.mode}
+                        practiceMode={practiceMode}
+                        practiceRequestId={
+                          nativeLearningTarget?.scope === stage2ScopeKey
+                            ? nativeLearningTarget.sequence
+                            : undefined
+                        }
+                        practiceSessionId={location.psid || undefined}
+                        invalidFollowupTarget={location.pbinvalid}
+                        followupBasis={
+                          location.pbsid && location.pbaid
+                            ? {
+                                sessionId: location.pbsid,
+                                answerId: location.pbaid,
+                              }
+                            : undefined
+                        }
+                        onFollowup={openNativeFollowup}
+                        onViewReport={openGradingReport}
+                        reportOpen={view === "report"}
+                        active={view === "practice" || view === "courses"}
+                        onPracticeSessionOpen={(sessionId, mode = "recall") => {
+                          if (
+                            visibleLocation.current.view !== "practice" ||
+                            visibleLocation.current.mode !== mode ||
+                            visibleLocation.current.mid !== location.mid ||
+                            visibleLocation.current.psid !== location.psid
+                          )
+                            return;
+                          navigate(
+                            {
+                              view: "practice",
+                              mode,
+                              psid: sessionId,
                               pbsid: "",
                               pbaid: "",
                               pbinvalid: false,
-                            });
-                            setNativeLearningTarget(null);
-                          }}
-                          practiceMaterialVersionId={location.mid || undefined}
-                          onPractice={openNativePractice}
-                          onMaterial={openNativeMaterial}
-                          onCourseMaterials={(course) =>
-                            navigate({
-                              view: "courses",
-                              course: course ?? "",
-                              ctab: "materials",
-                              mid: "",
-                            })
-                          }
-                          onUnderstandingRecord={openUnderstandingRecord}
-                          onMastery={(mid, course) =>
-                            navigate({
-                              view: "monitor",
-                              mid,
-                              course: course ?? "",
-                            })
-                          }
-                          currentCourseId={location.course}
-                          courseRevision={courseCatalogRevision}
-                          onCoursesChanged={updateCourseCatalog}
-                          onCourseCreated={courseCreated}
-                          onChanged={() => void refreshTasks()}
-                          onProtectionChange={onIntakeProtection}
-                        />
-                      </CourseWorkspaceSurface>
-                    )}
+                            },
+                            true,
+                            false,
+                          );
+                        }}
+                        onPracticeSessionClose={() => {
+                          navigate({
+                            psid: "",
+                            mid: "",
+                            pbsid: "",
+                            pbaid: "",
+                            pbinvalid: false,
+                          });
+                          setNativeLearningTarget(null);
+                        }}
+                        practiceMaterialVersionId={location.mid || undefined}
+                        onPractice={openNativePractice}
+                        onMaterial={openNativeMaterial}
+                        onCourseMaterials={(course) =>
+                          navigate({
+                            view: "courses",
+                            course: course ?? "",
+                            ctab: "materials",
+                            mid: "",
+                          })
+                        }
+                        onUnderstandingRecord={openUnderstandingRecord}
+                        onMastery={(mid, course) =>
+                          navigate({
+                            view: "monitor",
+                            mid,
+                            course: course ?? "",
+                          })
+                        }
+                        currentCourseId={location.course}
+                        courseRevision={courseCatalogRevision}
+                        onCoursesChanged={updateCourseCatalog}
+                        onCourseCreated={courseCreated}
+                        onChanged={() => void refreshTasks()}
+                        onProtectionChange={onIntakeProtection}
+                      />
+                    </CourseWorkspaceSurface>
+                  )}
                   {view === "report" && stage2 && accountSession?.csrfToken && (
                     <GradingReportPage
                       tasks={data.tasks}
@@ -2234,17 +2241,28 @@ function WorkbenchContent() {
                     accountSession?.csrfToken && (
                       <div>
                         <div
-                          className="understanding-actions"
+                          className="understanding-actions workbench-record-modes"
+                          role="group"
                           aria-label="学习记录类型"
                         >
                           <Button
-                            variant="outline"
+                            variant={
+                              location.hmode !== "understanding"
+                                ? "secondary"
+                                : "ghost"
+                            }
+                            aria-pressed={location.hmode !== "understanding"}
                             onClick={() => openHistory()}
                           >
                             回忆与追问记录
                           </Button>
                           <Button
-                            variant="outline"
+                            variant={
+                              location.hmode === "understanding"
+                                ? "secondary"
+                                : "ghost"
+                            }
+                            aria-pressed={location.hmode === "understanding"}
                             onClick={() => openUnderstandingRecord()}
                           >
                             理解记录

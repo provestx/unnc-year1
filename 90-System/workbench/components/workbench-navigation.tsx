@@ -1,5 +1,11 @@
 "use client";
-import { CalendarDays, BookOpen, CircleCheck, ListTodo } from "lucide-react";
+import {
+  CalendarDays,
+  BookOpen,
+  CircleCheck,
+  ListTodo,
+  History,
+} from "lucide-react";
 import {
   SidebarMenuItem,
   SidebarMenuButton,
@@ -15,6 +21,7 @@ const nav = [
   { id: "tasks", label: "任务中心", icon: ListTodo },
   { id: "courses", label: "课程与资料", icon: BookOpen },
   { id: "practice", label: "回忆练习", icon: CircleCheck },
+  { id: "history", label: "练习记录", icon: History },
 ];
 export function WorkbenchNavigation({
   view,
@@ -36,7 +43,7 @@ export function WorkbenchNavigation({
   return (
     <>
       {nav
-        .filter((n) => !["history", "sync"].includes(n.id))
+        .filter((n) => n.id !== "sync")
         .map((n) => (
           <SidebarMenuItem key={n.id}>
             {accountPreview && n.id === "practice" && !learningOpen ? (
@@ -57,7 +64,7 @@ export function WorkbenchNavigation({
                   n.id === "courses"
                     ? ["courses", "monitor", "processing"].includes(view)
                     : n.id === "practice"
-                      ? ["practice", "report", "history"].includes(view)
+                      ? ["practice", "report"].includes(view)
                       : view === n.id
                 }
                 className="nav-item"
@@ -76,11 +83,12 @@ export function WorkbenchNavigation({
                       !e.altKey
                     ) {
                       e.preventDefault();
-                      go(n.id);
+                      go(n.id, n.id === "practice" ? "recall" : undefined);
                     }
                   }}
                   aria-current={
-                    view === n.id && !["courses", "practice"].includes(n.id)
+                    view === n.id &&
+                    (n.id !== "practice" || practiceMode === "recall")
                       ? "page"
                       : undefined
                   }
@@ -92,88 +100,113 @@ export function WorkbenchNavigation({
                 </a>
               </SidebarMenuButton>
             )}
-            {n.id === "courses" &&
-              ["monitor", "courses", "processing"].includes(view) && (
-                <SidebarMenuSub className="practice-sub-menu">
-                  {[
-                    { id: "monitor", label: "掌握情况" },
-                    { id: "courses", label: "课程资料" },
-                    { id: "processing", label: "处理队列" },
-                  ].map((item) => (
-                    <SidebarMenuSubItem key={item.id}>
-                      <SidebarMenuSubButton
-                        asChild
-                        isActive={view === item.id}
-                        className="practice-sub-item"
-                      >
-                        <a
-                          href={locationHref({
-                            ...locationDefaults,
-                            view: item.id,
-                          })}
-                          aria-current={view === item.id ? "page" : undefined}
-                          onClick={(e) => {
-                            if (
-                              e.button === 0 &&
-                              !e.metaKey &&
-                              !e.ctrlKey &&
-                              !e.shiftKey &&
-                              !e.altKey
-                            ) {
-                              e.preventDefault();
-                              go(item.id);
-                            }
-                          }}
-                        >
-                          {item.label}
-                        </a>
-                      </SidebarMenuSubButton>
-                    </SidebarMenuSubItem>
-                  ))}
-                </SidebarMenuSub>
-              )}
-            {n.id === "practice" &&
-              ["practice", "report", "history"].includes(view) &&
-              (!accountPreview || learningOpen) && (
-                <SidebarMenuSub className="practice-sub-menu">
-                  {(["recall", "drill"] as const).map((m) => (
-                    <SidebarMenuSubItem key={m}>
-                      <SidebarMenuSubButton
-                        asChild
-                        isActive={view === "practice" && practiceMode === m}
-                        className="practice-sub-item"
-                      >
-                        <a
-                          href={"/practice/" + m}
-                          onClick={(e) => {
-                            if (
-                              e.button === 0 &&
-                              !e.metaKey &&
-                              !e.ctrlKey &&
-                              !e.shiftKey &&
-                              !e.altKey
-                            ) {
-                              e.preventDefault();
-                              go("practice", m);
-                            }
-                          }}
-                          aria-current={
-                            view === "practice" && practiceMode === m
-                              ? "page"
-                              : undefined
+            {n.id === "courses" && (
+              <SidebarMenuSub className="practice-sub-menu">
+                {[
+                  { id: "processing", label: "处理队列" },
+                  { id: "monitor", label: "掌握情况" },
+                ].map((item) => (
+                  <SidebarMenuSubItem key={item.id}>
+                    <SidebarMenuSubButton
+                      asChild
+                      isActive={view === item.id}
+                      className="practice-sub-item"
+                    >
+                      <a
+                        href={locationHref({
+                          ...locationDefaults,
+                          view: item.id,
+                        })}
+                        aria-current={view === item.id ? "page" : undefined}
+                        onClick={(e) => {
+                          if (
+                            e.button === 0 &&
+                            !e.metaKey &&
+                            !e.ctrlKey &&
+                            !e.shiftKey &&
+                            !e.altKey
+                          ) {
+                            e.preventDefault();
+                            go(item.id);
                           }
-                        >
-                          <span>
-                            {m === "recall" ? "回忆练习" : "精细追问"}
-                          </span>
-                        </a>
-                      </SidebarMenuSubButton>
-                    </SidebarMenuSubItem>
-                  ))}
-                </SidebarMenuSub>
-              )}
+                        }}
+                      >
+                        {item.label}
+                      </a>
+                    </SidebarMenuSubButton>
+                  </SidebarMenuSubItem>
+                ))}
+              </SidebarMenuSub>
+            )}
+            {n.id === "practice" && (!accountPreview || learningOpen) && (
+              <SidebarMenuSub className="practice-sub-menu">
+                {(["drill"] as const).map((m) => (
+                  <SidebarMenuSubItem key={m}>
+                    <SidebarMenuSubButton
+                      asChild
+                      isActive={view === "practice" && practiceMode === m}
+                      className="practice-sub-item"
+                    >
+                      <a
+                        href={"/practice/" + m}
+                        onClick={(e) => {
+                          if (
+                            e.button === 0 &&
+                            !e.metaKey &&
+                            !e.ctrlKey &&
+                            !e.shiftKey &&
+                            !e.altKey
+                          ) {
+                            e.preventDefault();
+                            go("practice", m);
+                          }
+                        }}
+                        aria-current={
+                          view === "practice" && practiceMode === m
+                            ? "page"
+                            : undefined
+                        }
+                      >
+                        <span>精细追问</span>
+                      </a>
+                    </SidebarMenuSubButton>
+                  </SidebarMenuSubItem>
+                ))}
+              </SidebarMenuSub>
+            )}
           </SidebarMenuItem>
         ))}
     </>
+  );
+}
+
+export function WorkbenchSettingsLink({
+  active,
+  onNavigate,
+}: {
+  active: boolean;
+  onNavigate: () => boolean;
+}) {
+  const { setOpenMobile } = useSidebar();
+  return (
+    <a
+      href="/sync"
+      className="account-logout workbench-settings-link"
+      aria-current={active ? "page" : undefined}
+      onClick={(event) => {
+        if (
+          event.button !== 0 ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.altKey
+        )
+          return;
+        event.preventDefault();
+        if (onNavigate()) setOpenMobile(false);
+      }}
+    >
+      我的状态与设置
+    </a>
   );
 }
