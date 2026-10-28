@@ -261,6 +261,20 @@ test("report progress binds the submitted operation, distinguishes failures from
     ).canRetry,
     false,
   );
+  const modelFailure = reportProgress(
+    {
+      ...base,
+      jobState: "failed",
+      jobDelivery: "returned",
+      failureCode: "UNSAFE_OUTPUT",
+    },
+    operationId,
+    true,
+  );
+  assert.match(modelFailure.detail, /模型返回的反馈格式无法读取或未通过校验/);
+  assert.match(modelFailure.detail, /你的答案已保存/);
+  assert.match(modelFailure.detail, /不会自动重新批改/);
+  assert.equal(modelFailure.canRetry, false);
   assert.equal(
     reportProgress(
       { ...base, jobState: "unknown", jobDelivery: "possibly_sent" },

@@ -24,6 +24,7 @@ await build({
     contents: `export * from "./cloud/model-request-proof.ts";
       export {createSyntheticModelExecutor} from "./cloud/model-execution.ts";
       export {FiniteBudgetGuard,APPROVED_PLATFORM_AI_LIMITS} from "./cloud/intake/budget.ts";
+      export {strictGradeValidator} from "./lib/learning/validation.ts";
       export * from "./cloud/learning/timing.ts";`,
   },
   outfile,
@@ -55,6 +56,8 @@ async function fixture(
     read,
     reserve,
     transport,
+    validateOutput,
+    purpose = "private_learning_grade",
     settlement,
     finish,
     timeoutMs = 150,
@@ -86,13 +89,18 @@ async function fixture(
       dataOwner: accountId,
       username: "SyntheticUser",
       role: "user",
-      capabilities: ["own:learning:grade"],
+      capabilities: [
+        purpose === "intake_draft" ? "own:uploads:write" : "own:learning:grade",
+      ],
       grantRevision: "synthetic-1",
     },
-    purpose: "private_learning_grade",
+    purpose,
     operationId: crypto.randomUUID(),
     attemptId: crypto.randomUUID(),
-    resource: { kind: "learning_session", id: crypto.randomUUID() },
+    resource: {
+      kind: purpose === "intake_draft" ? "intake" : "learning_session",
+      id: crypto.randomUUID(),
+    },
     templateId: "learning",
     maxOutputTokens: 64,
     source: {
@@ -146,8 +154,8 @@ async function fixture(
     policy: {
       ...limits,
       model: "deepseek-flash",
-      intakeIds: [],
-      resourceScopes: [raw.resource],
+      intakeIds: purpose === "intake_draft" ? [raw.resource.id] : [],
+      ...(purpose === "intake_draft" ? {} : { resourceScopes: [raw.resource] }),
       expiresAt,
       maxCalls: 10,
       perCallCostMicros: 1000000,
@@ -171,23 +179,28 @@ async function fixture(
     now,
     timeoutMs,
     learningPreflightTimeoutMs: preflightMs,
-    learningLedger: {
-      async begin() {
-        begins++;
-        await begin?.();
-      },
-      async beforeSend(_start, signal) {
-        await beforeSend?.(signal);
-      },
-      async finish(result) {
-        finished = result;
-        await finish?.();
-      },
-    },
+    ...Object.fromEntries(
+      ["learningLedger", "intakeLedger"].map((name) => [
+        name,
+        {
+          async begin() {
+            begins++;
+            await begin?.();
+          },
+          async beforeSend(_start, signal) {
+            await beforeSend?.(signal);
+          },
+          async finish(result) {
+            finished = result;
+            await finish?.();
+          },
+        },
+      ]),
+    ),
     async revalidate(_request, _actor, signal) {
       await revalidate?.(++identities, signal);
     },
-    validateOutput: async (value) => value,
+    validateOutput: validateOutput ?? (async (value) => value),
     verifySettlement: settlement ?? (async () => null),
     async transport(...args) {
       sends++;
@@ -221,6 +234,162 @@ async function fixture(
     logs,
   };
 }
+
+const gradingContext = {
+  answers: [
+    {
+      answerId: "11111111-1111-4111-8111-111111111111",
+      questionId: "Q1",
+      text: "no",
+    },
+  ],
+  source: {
+    questions: [
+      {
+        questionId: "Q1",
+        prompt: "Explain the synthetic concept.",
+        sources: [{ page: 1, excerptHash: "a".repeat(64) }],
+      },
+    ],
+  },
+};
+const gradingOutput = () => ({
+  schemaVersion: "unnc-private-grade-v1",
+  items: [
+    {
+      answerId: gradingContext.answers[0].answerId,
+      questionId: "Q1",
+      verdict: "incorrect",
+      errorKind: "core",
+      feedback:
+        "The answer does not explain the concept; give its defining condition.",
+      nextPrompt: "What is the defining condition?",
+      sources: gradingContext.source.questions[0].sources,
+    },
+  ],
+});
+const jsonResponse = (content) =>
+  Response.json({
+    model: "deepseek-flash",
+    choices: [
+      { finish_reason: "stop", message: { role: "assistant", content } },
+    ],
+    usage: { prompt_tokens: 1000, completion_tokens: 2, total_tokens: 1002 },
+  });
+const syntheticSettlement = async () => ({
+  currency: "CNY",
+  chargedCostMicros: 2016,
+  settlementRef: "synthetic-settlement",
+});
+
+for (const [name, wrap] of [
+  ["plain", (raw) => raw],
+  ["fenced", (raw) => "```json\n" + raw + "\n```"],
+  ["BOM and fenced", (raw) => "\uFEFF \n```JSON\r\n" + raw + "\r\n```\n"],
+])
+  test(`executor validates and replays ${name} grading content without a second send or charge`, async (t) => {
+    let settlements = 0;
+    const expected = gradingOutput(),
+      content = wrap(JSON.stringify(expected));
+    const f = await fixture(t, {
+      timeoutMs: 5000,
+      settlement: async () => {
+        settlements++;
+        return syntheticSettlement();
+      },
+      validateOutput: (output) =>
+        api.strictGradeValidator.validate(output, gradingContext),
+      transport: async (_body, _signal, beforeSend) => {
+        beforeSend();
+        return jsonResponse(content);
+      },
+    });
+    const first = await f.execute();
+    assert.deepEqual(first.output, expected);
+    assert.equal(
+      JSON.parse(first.capture.rawResponse).choices[0].message.content,
+      content,
+    );
+    assert.equal(f.finished.billing, "reported");
+    assert.equal(f.reservation.state, "consumed");
+    assert.deepEqual((await f.execute()).output, expected);
+    assert.equal(f.sends, 1);
+    assert.equal(settlements, 1);
+  });
+
+for (const content of [
+  '```json\n{"items":',
+  '```json\n{"items":[],"items":[1]}\n```',
+])
+  test("malformed grading content stays settled without a verdict or automatic retry", async (t) => {
+    const f = await fixture(t, {
+      timeoutMs: 5000,
+      settlement: syntheticSettlement,
+      transport: async (_body, _signal, beforeSend) => {
+        beforeSend();
+        return jsonResponse(content);
+      },
+    });
+    await assert.rejects(f.execute(), { code: "UNSAFE_OUTPUT" });
+    assert.equal(f.record.failureDiagnostic.validationStage, "inner_json");
+    assert.equal(f.record.failurePhase, "response_validation");
+    assert.equal(f.record.receipt, undefined);
+    assert.equal(f.finished.billing, "reported");
+    assert.equal(f.reservation.state, "consumed");
+    await assert.rejects(f.execute(), { code: "UNAVAILABLE" });
+    assert.equal(f.sends, 1);
+  });
+
+test("intake inner JSON retains strict parsing and never unwraps grading fences", async (t) => {
+  let checked = 0;
+  const f = await fixture(t, {
+    purpose: "intake_draft",
+    timeoutMs: 5000,
+    settlement: syntheticSettlement,
+    validateOutput: async (value) => {
+      checked++;
+      return value;
+    },
+    transport: async (_body, _signal, beforeSend) => {
+      beforeSend();
+      return jsonResponse('```json\n{"synthetic":true}\n```');
+    },
+  });
+  await assert.rejects(f.execute(), { code: "UNSAFE_OUTPUT" });
+  assert.equal(checked, 0);
+  assert.equal(f.record.failureDiagnostic.validationStage, "inner_json");
+  assert.equal(f.record.failureDiagnostic.reason, "json_structure");
+  assert.equal(f.finished.billing, "reported");
+  await assert.rejects(f.execute(), { code: "UNSAFE_OUTPUT" });
+  assert.equal(f.sends, 1);
+});
+
+test("JSON wrapper tolerance cannot rebind another answer or turn malformed feedback into a grade", async (t) => {
+  const output = gradingOutput();
+  output.items[0].answerId = "22222222-2222-4222-8222-222222222222";
+  const f = await fixture(t, {
+    timeoutMs: 5000,
+    settlement: syntheticSettlement,
+    validateOutput: (value) =>
+      api.strictGradeValidator.validate(value, gradingContext),
+    transport: async (_body, _signal, beforeSend) => {
+      beforeSend();
+      return jsonResponse("```json\n" + JSON.stringify(output) + "\n```");
+    },
+  });
+  const result = await f.execute();
+  assert.equal(result.output.items.length, 0);
+  assert.deepEqual(result.output.failures, [
+    {
+      answerId: gradingContext.answers[0].answerId,
+      questionId: "Q1",
+      reason: "mismatch",
+    },
+  ]);
+  assert.equal(gradingContext.answers[0].text, "no");
+  await f.execute();
+  assert.equal(f.sends, 1);
+});
 
 for (const identity of [1, 2, 3])
   test(`learning deadline stops later I/O at identity check ${identity}`, async (t) => {

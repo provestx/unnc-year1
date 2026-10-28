@@ -4,7 +4,8 @@ const failures: Record<string, string> = {
   DAY_CHANGED: "批改日期已变化，本次未发送。",
   ATTEMPT_REPLAY: "此前调用状态待核对，不能自动重发。",
   SOURCE_UNAVAILABLE: "原资料或题目资格已变化，无法继续本次批改。",
-  UNSAFE_OUTPUT: "模型返回未通过反馈校验，未保存为有效批改结果。",
+  UNSAFE_OUTPUT:
+    "模型返回的反馈格式无法读取或未通过校验，你的答案已保存；本次没有有效批改结果。",
   MODEL_DISABLED: "AI 批改暂未启用。",
   INVALID_INPUT: "保存的回答未通过批改检查，请返回核对。",
   FORBIDDEN: "本次批改的账号权限已变化。",
