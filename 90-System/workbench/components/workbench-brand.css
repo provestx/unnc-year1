@@ -1,0 +1,41 @@
+.paper-sidebar-header .workbench-brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 16px 12px 14px;
+}
+
+.paper-sidebar-header .workbench-brand-mark {
+  display: grid;
+  place-items: center;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  border: 1px solid color-mix(in srgb, var(--primary) 15%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--primary) 9%, var(--sidebar));
+  color: var(--primary);
+}
+
+.paper-sidebar-header .workbench-brand-copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.paper-sidebar-header .workbench-brand-copy strong {
+  color: var(--sidebar-foreground);
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.4;
+  letter-spacing: 0.025em;
+  white-space: nowrap;
+}
+
+.paper-sidebar-header .workbench-brand-copy span {
+  color: var(--muted-foreground);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: 0.16em;
+}

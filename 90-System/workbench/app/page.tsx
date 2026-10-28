@@ -1,5 +1,6 @@
 "use client";
 import { CourseWorkspaceSurface } from "../components/course-workspace-surface";
+import { WorkbenchBrand } from "../components/workbench-brand";
 import {
   PERSONAL_MATERIAL_FORMAT_HEADER,
   PERSONAL_MATERIAL_FORMAT,
@@ -1537,15 +1538,7 @@ function WorkbenchContent() {
           </a>
           <Sidebar className="study-sidebar">
             <SidebarHeader className="paper-sidebar-header">
-              <div className="brand">
-                <div className="brand-mark">
-                  <BookOpen size={21} aria-hidden="true" />
-                </div>
-                <div>
-                  <strong>学习工作台</strong>
-                  <span>UNNC · YEAR 1</span>
-                </div>
-              </div>
+              <WorkbenchBrand />
             </SidebarHeader>
             <SidebarContent>
               <SidebarGroup>
