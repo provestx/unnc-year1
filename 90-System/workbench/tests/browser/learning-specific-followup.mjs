@@ -116,6 +116,7 @@ import { RecallAnswerPage } from ${JSON.stringify(path.join(app, "app/learning/R
 import { PrivateLearningPanel } from ${JSON.stringify(path.join(app, "app/learning/PrivateLearningPanel.tsx"))};
 import { NativeFollowupPanel } from ${JSON.stringify(path.join(app, "app/learning/NativeFollowupPanel.tsx"))};
 import { RecallPreparationState } from ${JSON.stringify(path.join(app, "app/learning/RecallPreparationState.tsx"))};
+import { ContinueLearning } from ${JSON.stringify(path.join(app, "app/account/ContinueLearning.tsx"))};
 import { readLocation, locationHref } from ${JSON.stringify(path.join(app, "lib/workbench-state.mjs"))};
 import { readDeviceResult, writeDeviceResult, clearResultQueries, revalidateResultQueries } from ${JSON.stringify(path.join(app, "lib/device-result-cache.ts"))};
 window.__readCache=(id=${JSON.stringify(owner)})=>readDeviceResult(id, ${JSON.stringify("followup:")}+${JSON.stringify(drillId)});
@@ -124,7 +125,19 @@ window.__clearCache=()=>clearResultQueries();
 window.__revalidateCache=()=>revalidateResultQueries(${JSON.stringify(owner)}, ["followup:"]);
 window.__refreshReport=()=>revalidateResultQueries(${JSON.stringify(owner)}, ["learning:reports:session:"]);
 const principal=${JSON.stringify(principal)}, parent=${JSON.stringify(parent)};
+function CrossPageState(){
+  const [view,setView]=useState('editor');
+  const [target,setTarget]=useState(parent.sessionId);window.__selectCrossSession=setTarget;
+  return <>
+    <nav aria-label='合成跨页导航'>{['editor','report','home','records'].map(value=><button key={value} onClick={()=>setView(value)}>{value}</button>)}</nav>
+    <div hidden={view!=='editor'}><PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='synthetic' presentation='practice' practiceSessionId={target} suspended={view!=='editor'} onViewReport={()=>setView('report')}/></div>
+    {view==='report'&&<GradingReportPage principal={principal} csrfToken='synthetic' sessionId={parent.sessionId} onBack={()=>setView('editor')}/>}
+    {view==='home'&&<ContinueLearning principal={principal} csrfToken='synthetic' onResume={()=>setView('editor')} onReport={()=>setView('report')} onHistory={()=>{}} onCourses={()=>{}}/>}
+    {view==='records'&&<PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='synthetic' presentation='history' onViewReport={()=>setView('report')}/>}
+  </>;
+}
 function App(){
+  if(location.pathname==='/cross-state')return <CrossPageState/>;
   const [preparation,setPreparation]=useState({state:'loading',materialCount:0});
   window.__setPreparation=setPreparation;
   const [route,setRoute]=useState(()=>{const next=readLocation(location.search, location.pathname);if(next.view==='practice')history.replaceState(null,'',locationHref(next));return next;});
@@ -229,7 +242,12 @@ const server = http.createServer(async (request, response) => {
             materialTitle: "Synthetic source",
             answeredQuestions: 2,
             totalQuestions: 2,
-            hasFeedback: true,
+            hasFeedback: scenario.startsWith("cross-state")
+              ? state.phase === "complete"
+              : true,
+            ...(scenario.startsWith("cross-state")
+              ? { status: state.phase === "complete" ? "graded" : "unknown" }
+              : {}),
             sourceAvailable: true,
             readOnly: false,
           },
@@ -259,7 +277,38 @@ const server = http.createServer(async (request, response) => {
   }
   if (url.pathname.endsWith("/session")) {
     const id = url.searchParams.get("sessionId");
-    if (id === parentId) {
+    if (
+      id === parentId ||
+      (scenario.startsWith("cross-state") && id === drillId)
+    ) {
+      if (scenario.startsWith("cross-state")) {
+        state.parentReads = (state.parentReads ?? 0) + 1;
+        if (state.failRead) return failure();
+        const sample = structuredClone(state.snapshot ?? parent);
+        const phase =
+          state.phase ?? (scenario.endsWith("save") ? "answering" : "unknown");
+        sample.revision = phase === "complete" ? drillId : sample.revision;
+        sample.job = {
+          operationId: setId,
+          attemptId: material,
+          requestHash: "d".repeat(64),
+          answerIds: answers,
+          state: phase,
+          delivery: phase === "complete" ? "returned" : "possibly_sent",
+        };
+        if (phase === "answering") sample.job = null;
+        if (phase !== "complete")
+          sample.answers.forEach((answer) => (answer.grade = null));
+        if (id === drillId) {
+          sample.sessionId = drillId;
+          sample.answers.forEach(
+            (answer) => (answer.text = "OTHER_ROUND_CONFIRMED_ANSWER"),
+          );
+        }
+        if (state.holdRead && id === parentId)
+          await new Promise((resolve) => (state.releaseRead = resolve));
+        return json({ session: sample });
+      }
       if (scenario === "report-scroll") {
         state.parentReads = (state.parentReads ?? 0) + 1;
         const sample = structuredClone(parent);
@@ -333,6 +382,30 @@ const server = http.createServer(async (request, response) => {
   delete body.contractVersion;
   const route = url.pathname.split("/").at(-1);
   state.posts.push({ route, body });
+  if (scenario.startsWith("cross-state") && route === "answer") {
+    const sample = structuredClone(state.snapshot ?? parent);
+    sample.answers.forEach((answer) => (answer.grade = null));
+    sample.answers.push({
+      answerId: randomUUID(),
+      questionId: body.questionId,
+      text: body.answer,
+      savedAt: date,
+      grade: null,
+    });
+    sample.job = null;
+    sample.revision = randomUUID();
+    state.snapshot = sample;
+    return json({
+      session: sample,
+      receipt: {
+        status: "saved",
+        operationId: body.operationId,
+        requestHash: createHash("sha256").update(canonical(body)).digest("hex"),
+        sessionId: parentId,
+        revision: sample.revision,
+      },
+    });
+  }
   if (route === "open") {
     if (scenario === "stale") return failure("SOURCE_UNAVAILABLE", 403);
     // The intentional list candidate is a different question. Direct selection
@@ -441,6 +514,193 @@ async function open(scenario, pathname = direct()) {
 }
 const start = (page) =>
   page.getByRole("button", { name: "开始这题追问", exact: true });
+for (const width of [375, 390, 1280])
+  test(`cross-page state ${width}: a completed report and home agree with the retained editor without another submission`, async () => {
+    const scenario = `cross-state-${width}`;
+    const f = await open(scenario, "/cross-state");
+    const { page } = f;
+    try {
+      await page.setViewportSize({ width, height: 844 });
+      const editor = page.getByRole("region", { name: "回忆练习作答页" });
+      await editor.locator('[data-learning-phase="uncertain"]').waitFor();
+      await deepShot(page, `cross-state-before-${width}`);
+      states.get(scenario).phase = "complete";
+      const nav = page.getByRole("navigation", { name: "合成跨页导航" });
+      await nav.getByRole("button", { name: "report", exact: true }).click();
+      await page.locator('[data-report-phase="complete"]').waitFor();
+      await nav.getByRole("button", { name: "records", exact: true }).click();
+      await page
+        .locator('.learning-history-status[data-status="graded"]')
+        .waitFor();
+      await nav.getByRole("button", { name: "home", exact: true }).click();
+      await page.getByText("已批改完成", { exact: true }).waitFor();
+      await nav.getByRole("button", { name: "editor", exact: true }).click();
+      await editor.locator('[data-learning-phase="complete"]').waitFor();
+      assert.equal(
+        await editor.getByRole("textbox").first().inputValue(),
+        parent.answers[0].text,
+      );
+      assert.equal(
+        await editor
+          .getByRole("link", { name: "查看批改报告", exact: true })
+          .count(),
+        1,
+      );
+      assert.equal(posts(scenario).length, 0);
+      assert.deepEqual(f.errors, []);
+      assert.deepEqual(f.external, []);
+      await deepShot(page, `cross-state-after-${width}`);
+      await page.reload();
+      await editor.locator('[data-learning-phase="complete"]').waitFor();
+      assert.equal(posts(scenario).length, 0);
+    } finally {
+      await f.context.close();
+    }
+  });
+test("cross-page state: a late read of the previous round cannot replace an explicitly selected round", async () => {
+  const scenario = "cross-state-switch",
+    f = await open(scenario, "/cross-state"),
+    { page } = f;
+  try {
+    const editor = page.getByRole("region", { name: "回忆练习作答页" }),
+      nav = page.getByRole("navigation", { name: "合成跨页导航" });
+    await editor.waitFor();
+    await nav.getByRole("button", { name: "home", exact: true }).click();
+    await page.locator('[data-learning-state="ready"]').waitFor();
+    states.get(scenario).holdRead = true;
+    await nav.getByRole("button", { name: "editor", exact: true }).click();
+    await editor.getByText("正在更新本轮状态…", { exact: true }).waitFor();
+    await page.evaluate((id) => window.__selectCrossSession(id), drillId);
+    const input = editor.getByRole("textbox").first();
+    await page.waitForFunction(
+      () =>
+        document.querySelector(".recall-answer-page textarea")?.value ===
+        "OTHER_ROUND_CONFIRMED_ANSWER",
+    );
+    states.get(scenario).releaseRead();
+    await page.waitForTimeout(100);
+    assert.equal(await input.inputValue(), "OTHER_ROUND_CONFIRMED_ANSWER");
+    assert.equal(
+      await editor.getByText("正在更新本轮状态…", { exact: true }).count(),
+      0,
+    );
+    assert.equal(posts(scenario).length, 0);
+    assert.deepEqual(f.errors, []);
+  } finally {
+    states.get(scenario)?.releaseRead?.();
+    await f.context.close();
+  }
+});
+test("cross-page state: a failed return read preserves the original state and retries only GET", async () => {
+  const scenario = "cross-state-retry",
+    f = await open(scenario, "/cross-state"),
+    { page } = f;
+  try {
+    const editor = page.getByRole("region", { name: "回忆练习作答页" }),
+      nav = page.getByRole("navigation", { name: "合成跨页导航" });
+    await editor.locator('[data-learning-phase="uncertain"]').waitFor();
+    await nav.getByRole("button", { name: "home", exact: true }).click();
+    await page
+      .locator(".today-learning-status")
+      .getByText("批改结果待确认", { exact: true })
+      .waitFor();
+    states.get(scenario).failRead = true;
+    await nav.getByRole("button", { name: "editor", exact: true }).click();
+    const retry = page.getByRole("button", {
+      name: "重新读取本轮状态",
+      exact: true,
+    });
+    await retry.waitFor();
+    assert.equal(
+      await editor.locator('[data-learning-phase="uncertain"]').count(),
+      1,
+    );
+    assert.equal(
+      await editor.getByText("正在更新本轮状态…", { exact: true }).count(),
+      0,
+    );
+    states.get(scenario).phase = "complete";
+    states.get(scenario).failRead = false;
+    await retry.click();
+    await editor.locator('[data-learning-phase="complete"]').waitFor();
+    assert.equal(posts(scenario).length, 0);
+    assert.deepEqual(f.errors, []);
+  } finally {
+    await f.context.close();
+  }
+});
+test("cross-page state: a late return read cannot replace a newer autosave or leave a pending indicator", async () => {
+  const scenario = "cross-state-save",
+    f = await open(scenario, "/cross-state"),
+    { page } = f;
+  try {
+    const editor = page.getByRole("region", { name: "回忆练习作答页" }),
+      nav = page.getByRole("navigation", { name: "合成跨页导航" });
+    await editor.waitFor();
+    await nav.getByRole("button", { name: "home", exact: true }).click();
+    await page.locator('[data-learning-state="ready"]').waitFor();
+    states.get(scenario).holdRead = true;
+    await nav.getByRole("button", { name: "editor", exact: true }).click();
+    await editor.getByText("正在更新本轮状态…", { exact: true }).waitFor();
+    const input = editor.getByRole("textbox").first();
+    await input.fill("NEWER_SYNTHETIC_SAVED_ANSWER");
+    await input.blur();
+    await editor.getByText("作答已自动保存并确认", { exact: true }).waitFor();
+    assert.equal(
+      await editor.getByText("正在更新本轮状态…", { exact: true }).count(),
+      0,
+    );
+    states.get(scenario).releaseRead();
+    await page.waitForTimeout(100);
+    assert.equal(await input.inputValue(), "NEWER_SYNTHETIC_SAVED_ANSWER");
+    assert.equal(posts(scenario, "answer").length, 1);
+    assert.equal(posts(scenario, "grade").length, 0);
+    assert.deepEqual(f.errors, []);
+  } finally {
+    states.get(scenario)?.releaseRead?.();
+    await f.context.close();
+  }
+});
+test("cross-page state: a stalled return read releases its waiting state after 15 seconds and allows a read-only retry", async () => {
+  const scenario = "cross-state-timeout",
+    f = await open(scenario, "/cross-state"),
+    { page } = f;
+  try {
+    const editor = page.getByRole("region", { name: "回忆练习作答页" }),
+      nav = page.getByRole("navigation", { name: "合成跨页导航" });
+    await editor.locator('[data-learning-phase="uncertain"]').waitFor();
+    await nav.getByRole("button", { name: "home", exact: true }).click();
+    await page.locator('[data-learning-state="ready"]').waitFor();
+    await page.clock.install();
+    states.get(scenario).holdRead = true;
+    await nav.getByRole("button", { name: "editor", exact: true }).click();
+    await editor.getByText("正在更新本轮状态…", { exact: true }).waitFor();
+    await page.clock.fastForward(15001);
+    const retry = editor.getByRole("button", {
+      name: "重新读取本轮状态",
+      exact: true,
+    });
+    await retry.waitFor();
+    assert.equal(
+      await editor.getByText("正在更新本轮状态…", { exact: true }).count(),
+      0,
+    );
+    assert.equal(
+      await editor.locator('[data-learning-phase="uncertain"]').count(),
+      1,
+    );
+    states.get(scenario).holdRead = false;
+    states.get(scenario).phase = "complete";
+    states.get(scenario).releaseRead();
+    await retry.click();
+    await editor.locator('[data-learning-phase="complete"]').waitFor();
+    assert.equal(posts(scenario).length, 0);
+    assert.deepEqual(f.errors, []);
+  } finally {
+    states.get(scenario)?.releaseRead?.();
+    await f.context.close();
+  }
+});
 const posts = (scenario, route) =>
   states
     .get(scenario)

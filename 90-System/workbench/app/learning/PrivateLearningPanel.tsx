@@ -2,6 +2,7 @@
 import { useFirstPracticeEvidence } from "../account/first-practice-state";
 import { reconcileRead } from "../../lib/read-reconciliation";
 import { StudyText } from "../../components/StudyText";
+import { InlinePending } from "../../components/inline-pending";
 import { Button } from "../../components/ui/button";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -218,6 +219,10 @@ function BoundPrivateLearningPanel({
   const [error, setError] = useState("");
   const [historyError, setHistoryError] = useState("");
   const [notice, setNotice] = useState("");
+  const resumeReadNeeded = useRef(false);
+  const [resumeReading, setResumeReading] = useState(false);
+  const [resumeReadFailed, setResumeReadFailed] = useState("");
+  const [resumeRetry, setResumeRetry] = useState(0);
   const [remaining, setRemaining] = useState<PracticeRemaining | null>(null);
   const temporaryQuota = useTemporaryLearningQuota(
     remaining?.temporaryUnlimitedUntil,
@@ -390,6 +395,86 @@ function BoundPrivateLearningPanel({
     );
     if (!preserveDraft) setAnswer("");
   };
+  // A report can settle an unknown job while this editor is retained offscreen.
+  // Re-entering reads the same session once; it never repeats its mutation.
+  useEffect(() => {
+    if (suspended) {
+      resumeReadNeeded.current = true;
+      return;
+    }
+    const scope = scopeRef.current;
+    if (
+      !resumeReadNeeded.current ||
+      !scope ||
+      !session ||
+      busy ||
+      pending ||
+      inProgress.current ||
+      (practiceSessionId && practiceSessionId !== session.sessionId)
+    )
+      return;
+    resumeReadNeeded.current = false;
+    const controller = new AbortController();
+    let current = true;
+    const timeout = setTimeout(() => {
+      if (!current) return;
+      controller.abort();
+      setResumeReading(false);
+      setResumeReadFailed(session.sessionId);
+    }, 15000);
+    setResumeReading(true);
+    setResumeReadFailed("");
+    const client = createLearningClient({
+      accountId,
+      csrfToken,
+      signal: AbortSignal.any([controller.signal, scope.controller.signal]),
+    });
+    void client
+      .session(session.sessionId)
+      .then((value) => {
+        if (!current || controller.signal.aborted || scopeRef.current !== scope)
+          return;
+        setResumeReading(false);
+        if (
+          value.source.fingerprint !== session.source.fingerprint ||
+          value.answers.length !== session.answers.length ||
+          value.answers.some((answer, i) => {
+            const previous = session.answers[i];
+            return (
+              answer.answerId !== previous.answerId ||
+              answer.text !== previous.text ||
+              answer.questionId !== previous.questionId
+            );
+          })
+        ) {
+          setResumeReadFailed(session.sessionId);
+          return;
+        }
+        if (value.revision !== session.revision) setSession(value);
+      })
+      .catch(() => {
+        if (current && !controller.signal.aborted) {
+          setResumeReading(false);
+          setResumeReadFailed(session.sessionId);
+        }
+      })
+      .finally(() => clearTimeout(timeout));
+    return () => {
+      current = false;
+      clearTimeout(timeout);
+      controller.abort();
+      setResumeReading(false);
+    };
+  }, [
+    suspended,
+    busy,
+    pending,
+    session,
+    accountId,
+    csrfToken,
+    practiceSessionId,
+    resumeRetry,
+  ]);
   // Completion makes the report entry visible without replacing the editor or
   // submitting another grade. Reads are serialized, bounded and paused offscreen.
   useEffect(() => {
@@ -398,6 +483,7 @@ function BoundPrivateLearningPanel({
       !scope ||
       !session?.job ||
       suspended ||
+      resumeReading ||
       busy ||
       pending ||
       !["queued", "running", "validated"].includes(session.job.state)
@@ -472,7 +558,7 @@ function BoundPrivateLearningPanel({
       active = false;
       clearTimeout(timer);
     };
-  }, [session, suspended, busy, pending]);
+  }, [session, suspended, resumeReading, busy, pending]);
   const mutate = async (
     route?: LearningRoute,
     input?: LearningMutationInput,
@@ -877,6 +963,27 @@ function BoundPrivateLearningPanel({
         }}
         messages={
           <>
+            {resumeReading && (
+              <p role="status">
+                <InlinePending>正在更新本轮状态…</InlinePending>
+              </p>
+            )}
+            {resumeReadFailed === session.sessionId && (
+              <p role="status">
+                本轮状态暂未更新，作答仍保留。{" "}
+                <button
+                  type="button"
+                  disabled={locked}
+                  onClick={() => {
+                    setResumeReadFailed("");
+                    resumeReadNeeded.current = true;
+                    setResumeRetry((value) => value + 1);
+                  }}
+                >
+                  重新读取本轮状态
+                </button>
+              </p>
+            )}
             {error && <p role="alert">{error}</p>}
             {notice && <p role="status">{notice}</p>}
             {session.readOnly && (
