@@ -560,3 +560,6 @@
     transform: rotate(360deg);
   }
 }
+.paper-workbench .learning-records .learning-history-toolbar {
+  margin-top: 16px;
+}

@@ -870,6 +870,7 @@ function BoundPrivateLearningPanel({
       />
     );
   }
+  const HistoryContainer = historyOnly ? "section" : "details";
   // The parent preparation card owns source loading/empty/failure states.
   // Keep this component mounted so pending work and remembered answers survive.
   if (
@@ -1187,17 +1188,17 @@ function BoundPrivateLearningPanel({
           }}
         />
       )}
-      <details
-        aria-label="本人练习历史"
-        className="learning-history"
-        open={historyOnly || undefined}
-      >
-        <summary>{historyOnly ? "已保存的作答" : "最近保存的作答"}</summary>
+      <HistoryContainer aria-label="本人练习历史" className="learning-history">
+        {!historyOnly && <summary>最近保存的作答</summary>}
         <div className="learning-history-toolbar">
           <div>
-            <h4>
-              {presentation === "practice" ? "最近保存的作答" : "已保存的作答"}
-            </h4>
+            {!historyOnly && (
+              <h4>
+                {presentation === "practice"
+                  ? "最近保存的作答"
+                  : "已保存的作答"}
+              </h4>
+            )}
             <p className="learning-history-note">
               按最近更新排序 · 时间均为北京时间
             </p>
@@ -1318,7 +1319,7 @@ function BoundPrivateLearningPanel({
             ))}
           </ul>
         )}
-      </details>
+      </HistoryContainer>
       {session && !historyCard && presentation === "inline" && (
         <div
           hidden={Boolean(
