@@ -1,0 +1,19 @@
+.recall-preparation-state .recall-preparation-waiting {
+  display: inline-block;
+  width: 0.55em;
+  height: 0.55em;
+  margin-inline-end: 0.55em;
+  border-radius: 50%;
+  background: currentColor;
+  animation: recall-preparation-pulse 1.1s ease-in-out infinite alternate;
+}
+@keyframes recall-preparation-pulse {
+  to {
+    opacity: 0.3;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .recall-preparation-state .recall-preparation-waiting {
+    animation: none;
+  }
+}
