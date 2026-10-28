@@ -137,6 +137,11 @@ const origin = "http://127.0.0.1:" + server.address().port,
   });
 
 async function scenario(name, run) {
+  if (
+    process.env.NAVIGATION_SCENARIO_FILTER &&
+    !name.includes(process.env.NAVIGATION_SCENARIO_FILTER)
+  )
+    return;
   const context = await browser.newContext(),
     page = await context.newPage(),
     dialogs = [];
@@ -206,6 +211,82 @@ async function scenario(name, run) {
 }
 
 try {
+  await scenario(
+    "资源切换从当前任务顶部开始，筛选保留位置",
+    async ({ page, settle }) => {
+      await page.evaluate(() =>
+        window.nav.navigate({ view: "courses", course: "CALC" }),
+      );
+      await settle();
+      await page.evaluate(() => {
+        scrollTo(0, 700);
+        window.nav.navigate({ course: "ECON" });
+      });
+      await settle();
+      assert.equal(await page.evaluate(() => scrollY), 0);
+      await page.evaluate(() => {
+        scrollTo(0, 450);
+        window.nav.navigate({ q: "synthetic filter" });
+      });
+      await settle();
+      assert.equal(await page.evaluate(() => scrollY), 450);
+      await page.evaluate(() =>
+        window.nav.navigate({
+          view: "practice",
+          mode: "recall",
+          mid: "11111111-1111-4111-8111-111111111111",
+        }),
+      );
+      await settle();
+      await page.evaluate(() => {
+        scrollTo(0, 800);
+        window.nav.navigate({ mid: "22222222-2222-4222-8222-222222222222" });
+      });
+      await settle();
+      assert.equal(await page.evaluate(() => scrollY), 0);
+      await page.evaluate(() => {
+        scrollTo(0, 600);
+        window.nav.navigate({ mode: "drill" });
+      });
+      await settle();
+      assert.equal(await page.evaluate(() => scrollY), 0);
+    },
+  );
+  await scenario(
+    "前进恢复最后离开位置，重复URL各自保留滚动",
+    async ({ page, settle }) => {
+      await page.evaluate(() =>
+        window.nav.navigate({ view: "courses", course: "CALC" }),
+      );
+      await settle();
+      await page.evaluate(() => {
+        scrollTo(0, 350);
+        window.nav.navigate({ view: "processing" });
+      });
+      await settle();
+      await page.evaluate(() => scrollTo(0, 800));
+      await page.goBack();
+      await settle();
+      assert.equal(await page.evaluate(() => scrollY), 350);
+      await page.goForward();
+      await settle();
+      assert.equal(await page.evaluate(() => scrollY), 800);
+      await page.evaluate(() => window.nav.navigate({ view: "courses" }));
+      await settle();
+      await page.evaluate(() => scrollTo(0, 550));
+      await page.goBack();
+      await settle();
+      assert.equal(await page.evaluate(() => scrollY), 800);
+      await page.goBack();
+      await settle();
+      assert.equal(await page.evaluate(() => scrollY), 350);
+      await page.goForward();
+      await settle();
+      await page.goForward();
+      await settle();
+      assert.equal(await page.evaluate(() => scrollY), 550);
+    },
+  );
   await scenario(
     "相同页面点击和相同状态 popstate 不确认、不增加历史",
     async ({ page, click, snapshot, settle, dialogs }) => {

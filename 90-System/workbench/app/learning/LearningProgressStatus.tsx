@@ -27,7 +27,7 @@ export function LearningProgressStatus({
       <details className="learning-progress-details">
         <summary>状态详情</summary>
         <p>{progress.detail}</p>
-        {progress.phase === "complete" ? (
+        {progress.phase === "complete" && !unconfirmedInput ? (
           <p>作答与反馈已确认保存，可从练习记录回看。</p>
         ) : ["queued", "running"].includes(progress.phase) ? (
           <p>可以稍后返回核对；系统不会自动重发批改。</p>

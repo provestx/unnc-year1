@@ -250,10 +250,32 @@ function BoundFollowupPanel({
     [error, setError] = useState(""),
     [refreshError, setRefreshError] = useState(""),
     [notice, setNotice] = useState("");
+  const [statusReadError, setStatusReadError] = useState("");
+  const [statusReadRetry, setStatusReadRetry] = useState(0);
   const live = useCallback(
     (scope: Scope) =>
       !scope.controller.signal.aborted && scopeRef.current === scope,
     [],
+  );
+  const readSession = useCallback(
+    (scope: Scope, id: string) => {
+      // Bound only GETs. A slow read must release navigation without aborting
+      // or changing the delivery semantics of a queued save/check operation.
+      const version = mutationVersion.current;
+      return createLearningClient({
+        accountId,
+        csrfToken,
+        signal: AbortSignal.any([
+          scope.controller.signal,
+          AbortSignal.timeout(15000),
+        ]),
+        onRemaining: (value) => {
+          if (live(scope) && version === mutationVersion.current)
+            setRemaining(value);
+        },
+      }).session(id);
+    },
+    [accountId, csrfToken, live],
   );
   useEffect(() => {
     onProtectionChange?.(
@@ -380,7 +402,7 @@ function BoundFollowupPanel({
       if (!visible || !live(scope)) return;
       setParentContext({ key, state: "loading" });
       try {
-        const parent = await scope.client.session(contextSessionId);
+        const parent = await readSession(scope, contextSessionId);
         if (!visible || !live(scope)) return;
         const value = followupContext(parent, {
           sessionId: contextSessionId,
@@ -398,7 +420,14 @@ function BoundFollowupPanel({
     return () => {
       visible = false;
     };
-  }, [active, contextSessionId, contextAnswerId, contextRetry, live]);
+  }, [
+    active,
+    contextSessionId,
+    contextAnswerId,
+    contextRetry,
+    live,
+    readSession,
+  ]);
   useEffect(() => {
     if (
       !active ||
@@ -438,6 +467,7 @@ function BoundFollowupPanel({
     const changed = sessionRef.current?.sessionId !== value.sessionId;
     sessionRef.current = value;
     setSession(value);
+    if (!grading(value)) setStatusReadError("");
     if (clearDraft) {
       setDraft("");
       retainDraft(value, "");
@@ -488,7 +518,7 @@ function BoundFollowupPanel({
         const version = mutationVersion.current;
         if (working.current && foregroundRead.current !== sessionId)
           throw new LearningClientError("UNAVAILABLE");
-        const value = await scope.client.session(sessionId);
+        const value = await readSession(scope, sessionId);
         if (!live(scope) || version !== mutationVersion.current)
           throw new LearningClientError("UNAVAILABLE");
         return value;
@@ -502,7 +532,91 @@ function BoundFollowupPanel({
           acceptLatest.current(value, scope);
       },
     );
-  }, [accountId, sessionId, live]);
+  }, [accountId, sessionId, live, readSession]);
+  const jobState = session?.job?.state;
+  const jobOperationId = session?.job?.operationId;
+  useEffect(() => {
+    const scope = scopeRef.current;
+    if (
+      !active ||
+      !scope ||
+      !sessionId ||
+      !jobState ||
+      !["queued", "running", "validated"].includes(jobState) ||
+      cachedRead
+    )
+      return;
+    let watching = true;
+    let failures = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const deadline = Date.now() + 180000;
+    const current = () => watching && live(scope);
+    const schedule = () => {
+      if (current()) timer = setTimeout(read, 3000);
+    };
+    const read = async () => {
+      if (!current()) return;
+      if (Date.now() >= deadline) {
+        setStatusReadError(
+          "批改仍未确认完成，请点击“读取已有批改结果”继续核对。",
+        );
+        return;
+      }
+      if (
+        document.visibilityState !== "visible" ||
+        working.current ||
+        scope.queue.hasPending
+      ) {
+        schedule();
+        return;
+      }
+      try {
+        // The existing query shares one GET and rejects replies from before a
+        // mutation. Its listener retains local input while accepting feedback.
+        const version = mutationVersion.current;
+        const value = await refreshResultQuery<LearningSession>(
+          accountId,
+          `followup:${sessionId}`,
+        );
+        if (!current()) return;
+        if (!value) throw new LearningClientError("UNAVAILABLE");
+        if (
+          !working.current &&
+          version === mutationVersion.current &&
+          sessionRef.current?.sessionId === sessionId &&
+          sessionRef.current !== value
+        )
+          // Clearing queries also removes their listeners. A manual recovery
+          // can register a fresh loader for this same session, so accept its
+          // subsequent confirmed GETs even without the original listener.
+          acceptLatest.current(value, scope);
+        setStatusReadError("");
+        failures = 0;
+        schedule();
+      } catch {
+        if (!current()) return;
+        if (++failures < 3) schedule();
+        else
+          setStatusReadError(
+            "批改状态读取中断，作答仍保留。请点击“读取已有批改结果”重试。",
+          );
+      }
+    };
+    timer = setTimeout(read, 1500);
+    return () => {
+      watching = false;
+      clearTimeout(timer);
+    };
+  }, [
+    active,
+    accountId,
+    sessionId,
+    jobOperationId,
+    jobState,
+    cachedRead,
+    statusReadRetry,
+    live,
+  ]);
   const run = async (action: (scope: Scope) => Promise<void>) => {
     const scope = scopeRef.current;
     if (!scope || working.current) return;
@@ -511,6 +625,7 @@ function BoundFollowupPanel({
     setRefreshLoading(false);
     setBusy(true);
     setError("");
+    setStatusReadError("");
     setRefreshError("");
     setNotice("");
     try {
@@ -638,7 +753,7 @@ function BoundFollowupPanel({
             const version = mutationVersion.current;
             if (working.current && foregroundRead.current !== id)
               throw new LearningClientError("UNAVAILABLE");
-            const value = await scope.client.session(id);
+            const value = await readSession(scope, id);
             if (!live(scope) || version !== mutationVersion.current)
               throw new LearningClientError("UNAVAILABLE");
             return value;
@@ -653,6 +768,10 @@ function BoundFollowupPanel({
         });
         if (value) {
           accept(value, scope);
+          // Explicit recovery may confirm the same queued/running revision.
+          // Resume bounded watching even when the persisted phase is unchanged.
+          if (live(scope) && grading(value))
+            setStatusReadRetry((previous) => previous + 1);
           if (live(scope) && id !== practiceSessionId) rememberSession(value);
         }
       } catch (failure) {
@@ -744,7 +863,7 @@ function BoundFollowupPanel({
         return;
       }
       if (pendingRoute.current === "grade" && session) {
-        const current = await scope.client.session(session.sessionId);
+        const current = await readSession(scope, session.sessionId);
         accept(current, scope);
         if (!live(scope)) return;
         const wasUncertain = gradeUncertain.current || uncertain(current);
@@ -852,6 +971,7 @@ function BoundFollowupPanel({
     sessionRef.current = null;
     setDraft("");
     setNotice("");
+    setStatusReadError("");
     onProtectionChange?.(false);
     onSessionClose?.();
     if (scopeRef.current) void refresh(scopeRef.current);
@@ -942,7 +1062,10 @@ function BoundFollowupPanel({
         </h4>
       )}
       {(!context || context.state === "loading") && (
-        <p role="status">正在只读核对原题、原答和反馈…</p>
+        <p role="status">
+          <span className="followup-waiting" aria-hidden="true" />
+          正在只读核对原题、原答和反馈…
+        </p>
       )}
       {context?.state === "failed" && (
         <p role="alert">
@@ -1080,6 +1203,7 @@ function BoundFollowupPanel({
         )}
         {busy && !(session?.guided && operationRoute === "grade") && (
           <p role="status">
+            <span className="followup-waiting" aria-hidden="true" />
             {operationRoute === "grade"
               ? "正在检查作答，请稍候…"
               : operationRoute === "answer"
@@ -1088,6 +1212,7 @@ function BoundFollowupPanel({
           </p>
         )}
         {error && <p role="alert">{error}</p>}
+        {statusReadError && <p role="alert">{statusReadError}</p>}
         {refreshError && (session || followupBasis) && (
           <p role="alert">{refreshError}</p>
         )}
@@ -1124,6 +1249,9 @@ function BoundFollowupPanel({
               role={refreshError ? "alert" : "status"}
               className="followup-caption"
             >
+              {!refreshError && (
+                <span className="followup-waiting" aria-hidden="true" />
+              )}
               {refreshError
                 ? "追问尚未读取完整，请重试。"
                 : "正在读取可用追问…"}
@@ -1210,6 +1338,9 @@ function BoundFollowupPanel({
               if (scope) void refresh(scope);
             }}
           >
+            {refreshLoading && (
+              <span className="followup-waiting" aria-hidden="true" />
+            )}
             {refreshLoading
               ? loaded
                 ? "正在更新…"
@@ -1247,7 +1378,16 @@ function BoundFollowupPanel({
                 <p>{notice || "作答与反馈已保存，可从练习记录回看。"}</p>
               ) : (
                 <>
-                  <strong>{progress.title}</strong>
+                  <strong>
+                    {!error &&
+                      !statusReadError &&
+                      ["submitting", "queued", "running", "saving"].includes(
+                        progress.phase,
+                      ) && (
+                        <span className="followup-waiting" aria-hidden="true" />
+                      )}
+                    {progress.title}
+                  </strong>
                   <p>
                     {progress.phase === "running"
                       ? "正在检查已保存的作答，可以稍后回到本轮查看结果。"

@@ -39,7 +39,11 @@ for (const node of body.statements) {
         statements.push(`const ${declaration.getText(tree)};`);
   } else if (
     ts.isExpressionStatement(node) &&
-    node.expression.expression?.getText(tree) === "useEffect"
+    node.expression.expression?.getText(tree) === "useEffect" &&
+    // Select mount/visibility and polling effects by their read responsibilities.
+    // Other queue event effects can appear between them without changing this port.
+    (node.getText(tree).includes("mounted.current = true") ||
+      node.getText(tree).includes("!hasRunningItems"))
   )
     statements.push(node.getText(tree));
   if (
@@ -215,7 +219,10 @@ test("failed queue GET retains confirmed data and never dispatches recognition",
   assert.equal(f.context.page, saved);
   assert.equal(f.context.busy, false);
   assert.match(f.context.error, /刷新只读取进度，不会重新识别或扣额/);
-  assert.match(source, /待办仅在你确认后保存/);
+  assert.match(
+    fs.readFileSync(path.join(app, "app/intake/IntakePanel.tsx"), "utf8"),
+    /所选待办仅在确认归档后保存/,
+  );
   assert.match(source, /核对资料与待办/);
 });
 

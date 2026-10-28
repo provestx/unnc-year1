@@ -35,6 +35,7 @@ export function useWorkbenchLocation(
 ) {
   const [location, setLocation] = useState<WorkbenchLocation>(locationDefaults);
   const positions = useRef(new Map<string, number>());
+  const entryPositions = useRef(new Map<number, number>());
   const current = useRef(locationDefaults),
     index = useRef(0),
     restoring = useRef<number | null>(null),
@@ -138,6 +139,14 @@ export function useWorkbenchLocation(
         return;
       }
       positions.current.set(locationHref(current.current), window.scrollY);
+      entryPositions.current.set(index.current, window.scrollY);
+      const savedScroll = entryPositions.current.get(nextIndex);
+      if (savedScroll !== undefined) {
+        window.history.replaceState(
+          { ...event.state, workbenchScrollY: savedScroll },
+          "",
+        );
+      }
       index.current = nextIndex;
       commitLocation(next);
     }
@@ -212,6 +221,7 @@ export function useWorkbenchLocation(
       const previous = current.current,
         scrollY = window.scrollY;
       positions.current.set(locationHref(previous), scrollY);
+      entryPositions.current.set(index.current, scrollY);
       if (positions.current.size > 100)
         positions.current.delete(positions.current.keys().next().value!);
       const historySource: HistorySource | undefined =
@@ -258,7 +268,29 @@ export function useWorkbenchLocation(
         next.view !== previous.view ||
         next.hroute !== previous.hroute ||
         next.rroute !== previous.rroute ||
-        next.troute !== previous.troute;
+        next.troute !== previous.troute ||
+        (next.view === "courses" &&
+          (next.course !== previous.course || next.ctab !== previous.ctab)) ||
+        (next.view === "practice" &&
+          (next.mode !== previous.mode ||
+            next.mid !== previous.mid ||
+            next.psid !== previous.psid)) ||
+        (next.view === "monitor" &&
+          (next.course !== previous.course || next.mid !== previous.mid)) ||
+        (next.view === "history" && next.hmode !== previous.hmode);
+      const nextScroll = routeChanged
+        ? (positions.current.get(locationHref(next)) ?? 0)
+        : scrollY;
+      // An accepted new branch replaces Forward entries at these indexes.
+      if (!replace) {
+        for (const key of entryPositions.current.keys())
+          if (key >= index.current) entryPositions.current.delete(key);
+      }
+      entryPositions.current.set(index.current, nextScroll);
+      if (entryPositions.current.size > 100)
+        entryPositions.current.delete(
+          entryPositions.current.keys().next().value!,
+        );
       window.history[replace ? "replaceState" : "pushState"](
         {
           ...window.history.state,
@@ -268,9 +300,7 @@ export function useWorkbenchLocation(
           workbenchTaskSource: taskSource,
           workbenchReportSource: reportSource,
           workbenchTaskFocusId: undefined,
-          workbenchScrollY: routeChanged
-            ? (positions.current.get(locationHref(next)) ?? 0)
-            : scrollY,
+          workbenchScrollY: nextScroll,
         },
         "",
         locationHref(next),

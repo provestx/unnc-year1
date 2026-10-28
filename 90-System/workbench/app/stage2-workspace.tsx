@@ -18,6 +18,7 @@ import {
 import { LeavePromptCoordinator } from "../lib/leave-prompt.mjs";
 import { z } from "zod";
 import { Button } from "../components/ui/button";
+import { InlinePending } from "../components/inline-pending";
 import { FileText, ChevronRight, Search } from "lucide-react";
 import { PracticeUploadCard } from "../components/practice-upload-card";
 import { canUseIntake } from "../lib/intake/client";
@@ -34,6 +35,7 @@ import { AdminTargetView } from "./admin/target-view";
 import { MaterialLifecyclePanel } from "./materials/MaterialLifecyclePanel";
 import type { FollowupBasis } from "../lib/learning/followup-context";
 import type { MaterialLifecycleView } from "../lib/materials/lifecycle";
+import { RecallPreparationState } from "./learning/RecallPreparationState";
 import { PrivateLearningPanel } from "./learning/PrivateLearningPanel";
 import { NativeFollowupPanel } from "./learning/NativeFollowupPanel";
 import { QuestionRegeneration } from "./materials/QuestionRegeneration";
@@ -139,6 +141,7 @@ type WorkspaceProps = {
   onPracticeSessionClose?: () => void;
   onViewReport?: (sessionId: string, operationId?: string) => void;
   reportOpen?: boolean;
+  active?: boolean;
   onPractice?: (
     sessionId?: string,
     mode?: RecallMode,
@@ -205,6 +208,7 @@ function WorkspaceSession({
   onPracticeSessionClose,
   onViewReport,
   reportOpen = false,
+  active = true,
   onPractice,
   materialLifecycleEnabled = false,
   currentCourseId,
@@ -1039,7 +1043,7 @@ function WorkspaceSession({
           (item) => item.materialVersionId === practiceMaterialVersionId,
         ) && (
           <p className="stage2-preparing" role="status">
-            正在准备这份资料…
+            <InlinePending>正在准备这份资料…</InlinePending>
           </p>
         )}
       {practiceMaterialVersionId &&
@@ -1176,6 +1180,24 @@ function WorkspaceSession({
           onProtectionChange={protectIntake}
         />
       </PracticeUploadCard>
+      {presentation === "practice" &&
+        practiceMode === "recall" &&
+        !practiceSessionId &&
+        !practiceMaterialVersionId &&
+        !previewVersion &&
+        onCourseMaterials && (
+          <RecallPreparationState
+            state={
+              libraryError
+                ? "failed"
+                : libraryReadConfirmed
+                  ? "ready"
+                  : "loading"
+            }
+            materialCount={library.length}
+            onCourses={() => onCourseMaterials(currentCourseId)}
+          />
+        )}
       {presentation === "practice" &&
         practiceMode === "recall" &&
         library.length > 0 && (
@@ -1765,7 +1787,7 @@ function WorkspaceSession({
           />
         )}
       {/* Preserve pending work in memory while hiding another course's details. */}
-      <div hidden={!previewInCourse}>
+      <div hidden={!previewInCourse || !active}>
         {selectedMaterial && (presentation === "inline" || nameEditing) && (
           <section aria-label="当前本人课件" hidden={presentation !== "inline"}>
             <h3>{selectedMaterial.displayName ?? selectedMaterial.filename}</h3>
@@ -1910,6 +1932,7 @@ function WorkspaceSession({
                 onSessionClose={onPracticeSessionClose}
                 onViewReport={onViewReport}
                 suspended={
+                  !active ||
                   reportOpen ||
                   learningPurpose !== "practice" ||
                   (presentation === "practice" && practiceMode !== "recall")
@@ -1952,6 +1975,7 @@ function WorkspaceSession({
                 csrfToken={csrfToken}
                 mode={learningMode}
                 active={
+                  active &&
                   presentation === "practice" &&
                   practiceMode === "drill" &&
                   !reportOpen
