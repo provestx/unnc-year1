@@ -1060,13 +1060,40 @@ function OwnedIntakePanel({
             type="button"
             className="intake-primary"
             data-first-practice="intake-review-action"
-            disabled={backgroundConfirmation?.phase === "saving"}
+            disabled={
+              backgroundConfirmation?.phase === "saving" ||
+              backgroundConfirmation?.checking
+            }
+            aria-busy={backgroundConfirmation?.checking}
             onClick={() => background.checkConfirmation(intakeId!)}
           >
             {backgroundConfirmation?.phase === "saving"
               ? "正在保存…"
-              : "更新保存状态"}
+              : backgroundConfirmation?.checking
+                ? "正在读取保存状态…"
+                : "更新保存状态"}
           </button>
+          {backgroundConfirmation?.phase === "unknown" &&
+            backgroundConfirmation.canRecover && (
+              <>
+                <p className="intake-confirm-help">
+                  此操作仅核对并重试本页保留的同一次保存，不会重新识别资料。
+                </p>
+                <button
+                  type="button"
+                  onClick={() => background.retryConfirmation(intakeId!)}
+                >
+                  核对并重试原保存
+                </button>
+              </>
+            )}
+          {backgroundConfirmation?.phase === "unknown" &&
+            !backgroundConfirmation.canRecover &&
+            !pending && (
+              <p className="intake-confirm-help">
+                本页没有保留原保存请求，无法重试那次保存。可更新当前状态；已有入库资料仍可查看。
+              </p>
+            )}
           {onDismiss && (
             <button type="button" onClick={onDismiss}>
               继续其他任务
@@ -1305,11 +1332,26 @@ function OwnedIntakePanel({
     status?.state === "committed" &&
     !pending &&
     !pendingOperation &&
-    backgroundConfirmation?.phase !== "unknown" &&
     backgroundConfirmation?.phase !== "saving"
   )
     return (
       <>
+        {backgroundConfirmation?.phase === "unknown" && (
+          <div className="intake-notice" role="status">
+            <p>
+              资料当前已入库，但本页无法核对上次保存的匹配回执；这不代表那次保存与所选待办已获确认。以下只读查看当前资料。
+            </p>
+            <button
+              type="button"
+              disabled={backgroundConfirmation.checking}
+              onClick={() => background.checkConfirmation(intakeId!)}
+            >
+              {backgroundConfirmation.checking
+                ? "正在读取保存状态…"
+                : "更新保存状态"}
+            </button>
+          </div>
+        )}
         <ArchivedIntakeDetails
           key={status.intakeId}
           status={status}

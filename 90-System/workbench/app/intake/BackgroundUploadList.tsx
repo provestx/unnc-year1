@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { useBackgroundIntakeUploads } from "../../hooks/use-background-intake-uploads";
 import "./background-upload-list.css";
@@ -13,8 +13,14 @@ export function BackgroundUploadList({
 }) {
   const background = useBackgroundIntakeUploads();
   const [fileError, setFileError] = useState("");
+  const acknowledge = background.acknowledge;
+  useEffect(() => {
+    acknowledge(serverIntakeIds);
+  }, [acknowledge, serverIntakeIds, background.entries]);
   const entries = background.entries.filter(
-    (entry) => !entry.intakeId || !serverIntakeIds.includes(entry.intakeId),
+    (entry) =>
+      !entry.acknowledged &&
+      (!entry.intakeId || !serverIntakeIds.includes(entry.intakeId)),
   );
   const confirmations = background.confirmations.filter(
     (entry) => entry.phase !== "confirmed",
