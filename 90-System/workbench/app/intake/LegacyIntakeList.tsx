@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { useRetainedState } from "../../hooks/use-retained-state";
 import type { IntakeClient } from "../../lib/intake/client";
@@ -55,11 +55,19 @@ export function LegacyIntakeList({
   isBlocked,
   privacyAttributes,
   pending = false,
+  onRemove,
+  onReturn,
+  removal = null,
+  refreshRevision = 0,
 }: {
   client: Pick<IntakeClient, "pending" | "legacy" | "metadata" | "status">;
   isBlocked: () => boolean;
   privacyAttributes: readonly string[];
   pending?: boolean;
+  onRemove?: (intakeId: string) => void;
+  onReturn?: () => void;
+  removal?: { intakeId: string; busy: boolean } | null;
+  refreshRevision?: number;
 }) {
   const [page, setPage, beginPageRead] =
     useRetainedState<LegacyIntakePage | null>(
@@ -74,6 +82,28 @@ export function LegacyIntakeList({
   const [record, setRecord] = useState<IntakeStatus | null>(null);
   const generation = useRef(0),
     reading = useRef(false);
+  const detailEntry = useRef<HTMLButtonElement | null>(null);
+  const pendingFocus = useRef(false);
+  const [returnFocus, setReturnFocus] = useState(0);
+  useLayoutEffect(() => {
+    if (
+      returnFocus &&
+      pendingFocus.current &&
+      !busy &&
+      selected === null &&
+      !isBlocked() &&
+      document.visibilityState === "visible"
+    ) {
+      pendingFocus.current = false;
+      const entry = detailEntry.current;
+      if (
+        entry?.isConnected &&
+        !entry.disabled &&
+        entry.getClientRects().length
+      )
+        entry.focus();
+    }
+  }, [returnFocus, busy, selected, isBlocked]);
   const loadLatestRef = useRef<((more?: boolean) => Promise<void>) | null>(
     null,
   );
@@ -84,6 +114,7 @@ export function LegacyIntakeList({
     };
     const invalidate = () => {
       stop();
+      pendingFocus.current = false;
       setPage(null);
       setSelected(null);
       setDetail(null);
@@ -213,6 +244,9 @@ export function LegacyIntakeList({
   });
   useEffect(() => {
     let mounted = true;
+    // A completed or uncertain removal supersedes any earlier list/detail GET.
+    generation.current++;
+    reading.current = false;
     const refresh = () => {
       if (mounted) void loadLatestRef.current?.();
     };
@@ -227,7 +261,18 @@ export function LegacyIntakeList({
       document.removeEventListener("visibilitychange", refresh);
       window.removeEventListener("workbench-private-write", afterWrite);
     };
-  }, [client, pending]);
+  }, [client, pending, refreshRevision]);
+  const closeDetail = () => {
+    generation.current++;
+    reading.current = false;
+    setBusy(false);
+    setSelected(null);
+    setDetail(null);
+    setRecord(null);
+    setDetailError("");
+    pendingFocus.current = true;
+    setReturnFocus((value) => value + 1);
+  };
   const inspect = async (id: string) => {
     const token = begin();
     if (token === null) return;
@@ -267,6 +312,11 @@ export function LegacyIntakeList({
     >
       <div className="legacy-intake-heading">
         <h3>{pending ? "占用上传名额的资料" : "较早上传记录（只读）"}</h3>
+        {onReturn && (
+          <Button variant="outline" onClick={onReturn}>
+            返回课程资料
+          </Button>
+        )}
         <Button variant="outline" disabled={busy} onClick={() => void load()}>
           {busy
             ? "正在读取…"
@@ -277,14 +327,11 @@ export function LegacyIntakeList({
                 : "读取上传记录"}
         </Button>
       </div>
-      <p className="processing-help">
-        {pending
-          ? "这里保留服务端读取的实际占用情况，包括较早上传和当前自动处理，不受队列筛选影响。"
-          : "查看较早上传的原件引用、回执和已有识别结果。旧的分阶段识别与归档入口已停用，记录仍保留。"}
-      </p>
-      <p className="processing-help">
-        上传与执行名额以服务端本次读取为准；只读查看不会释放占位、重发识别或重新归档。暂存记录仍遵循原保留期限。
-      </p>
+      {onRemove && (
+        <p className="processing-help">
+          移除会清除未归档草稿和题目；原件及用量记录保留。
+        </p>
+      )}
       {pending && !page && busy && (
         <p role="status">正在读取占用上传名额的资料…</p>
       )}
@@ -309,15 +356,16 @@ export function LegacyIntakeList({
       {page && page.items.length > 0 && (
         <ul className="legacy-intake-list">
           {page.items.map((item) => (
-            <li key={item.intakeId}>
+            <li
+              key={item.intakeId}
+              aria-busy={removal?.intakeId === item.intakeId && removal.busy}
+            >
               <div className="legacy-intake-heading">
                 <h4>{item.filename}</h4>
                 <span>{states[item.state]}</span>
               </div>
               <p>{item.course?.name ?? "课程待核对"}</p>
-              <p className="processing-help">
-                上传于 {date(item.uploadedAt)}（北京时间）
-              </p>
+              <p className="processing-help">上传于 {date(item.uploadedAt)}</p>
               {item.hasDraft && <p>有已保存草稿</p>}
               {item.hasMaterial && <p>有已归档成果</p>}
               {item.modelState && <p>{modelStates[item.modelState]}</p>}
@@ -334,15 +382,48 @@ export function LegacyIntakeList({
                 variant="outline"
                 disabled={busy}
                 aria-expanded={selected === item.intakeId}
-                onClick={() => void inspect(item.intakeId)}
+                onClick={(event) => {
+                  detailEntry.current = event.currentTarget;
+                  void inspect(item.intakeId);
+                }}
               >
                 {selected === item.intakeId ? "刷新这条状态" : "查看保留记录"}
               </Button>
+              {onRemove &&
+                !item.hasMaterial &&
+                [
+                  "staged",
+                  "validating",
+                  "parsing",
+                  "awaiting_confirmation",
+                  "failed",
+                ].includes(item.state) && (
+                  <Button
+                    variant="outline"
+                    disabled={
+                      busy ||
+                      Boolean(
+                        removal &&
+                        (removal.busy || removal.intakeId !== item.intakeId),
+                      )
+                    }
+                    onClick={() => onRemove(item.intakeId)}
+                  >
+                    {removal?.intakeId === item.intakeId
+                      ? removal.busy
+                        ? "正在移除…"
+                        : "核对或重试移除"
+                      : "移除上传记录"}
+                  </Button>
+                )}
               {selected === item.intakeId && (
                 <section
                   className="legacy-intake-detail"
                   aria-label={item.filename + "的状态详情"}
                 >
+                  <Button variant="outline" onClick={closeDetail}>
+                    返回记录列表
+                  </Button>
                   {busy && <p role="status">正在读取这条记录的状态…</p>}
                   {detailError && <p role="alert">{detailError}</p>}
                   {record?.intakeId === item.intakeId && (
@@ -372,10 +453,8 @@ export function LegacyIntakeList({
                             <dd>{detail.failureCode}</dd>
                           </>
                         )}
-                        <dt>最近更新</dt>
-                        <dd>{date(detail.updatedAt)}（北京时间）</dd>
                         <dt>暂存保留至</dt>
-                        <dd>{date(detail.retentionUntil)}（北京时间）</dd>
+                        <dd>{date(detail.retentionUntil)}</dd>
                         <dt>记录编号</dt>
                         <dd className="legacy-intake-id">{detail.intakeId}</dd>
                       </dl>
@@ -443,11 +522,11 @@ function RetainedIntakeRecord({ status }: { status: IntakeStatus }) {
               <dt>原件校验值（SHA-256）</dt>
               <dd>{receipt.serverSha256}</dd>
               <dt>接收验证时间</dt>
-              <dd>{date(receipt.verifiedAt)}（北京时间）</dd>
+              <dd>{date(receipt.verifiedAt)}</dd>
               <dt>归档时间</dt>
               <dd>
                 {receipt.committedAt
-                  ? date(receipt.committedAt) + "（北京时间）"
+                  ? date(receipt.committedAt)
                   : "尚未确认归档"}
               </dd>
               {receipt.materialVersionId && (
@@ -487,9 +566,7 @@ function RetainedIntakeRecord({ status }: { status: IntakeStatus }) {
                   <p>{task.body}</p>
                   <p>
                     建议截止时间：
-                    {task.deadline.value
-                      ? date(task.deadline.value) + "（北京时间）"
-                      : "未提供"}
+                    {task.deadline.value ? date(task.deadline.value) : "未提供"}
                   </p>
                 </li>
               ))}

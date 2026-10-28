@@ -285,7 +285,8 @@ function validateContents(
       (value === null)
     )
       fail(code, "business_deadline");
-    if (confirming && basis === "needs_confirmation") fail(code);
+    // A task can be saved before its deadline is known. Keep null and the
+    // unresolved basis; do not invent a date or require discarding the task.
     // A source deadline must be literally supported, not an invented timestamp.
     // Ambiguous/natural-language dates stay needs_confirmation; an edited plan
     // may explicitly use proposed instead of claiming an official source date.

@@ -223,7 +223,7 @@ test("failed queue GET retains confirmed data and never dispatches recognition",
     fs.readFileSync(path.join(app, "app/intake/IntakePanel.tsx"), "utf8"),
     /所选待办仅在确认归档后保存/,
   );
-  assert.match(source, /核对资料与待办/);
+  assert.match(source, /查看结果/);
 });
 
 test("refresh reads the loaded window and retains the older active item and polling", async () => {

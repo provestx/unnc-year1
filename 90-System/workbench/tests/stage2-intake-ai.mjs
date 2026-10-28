@@ -420,13 +420,24 @@ test("confirmation can edit titles/body/planned deadline and delete all tasks wh
     [],
   );
 });
-test("confirmation rejects unresolved course/date, added task IDs and altered even genuine evidence", async () => {
+test("confirmation preserves an unresolved deadline instead of requiring task deletion", async () => {
+  const selected = {
+    classification: structuredClone(draft.classification),
+    tasks: structuredClone(draft.tasks),
+  };
+  selected.tasks[0].deadline = { value: null, basis: "needs_confirmation" };
+  assert.deepEqual(
+    await validation.validateSelection(selected, input, draft),
+    selected,
+  );
+});
+test("confirmation rejects unresolved course, inconsistent dates, added task IDs and altered even genuine evidence", async () => {
   for (const change of [
     (s) => {
       s.classification.courseId = null;
     },
     (s) => {
-      s.tasks[0].deadline = { value: null, basis: "needs_confirmation" };
+      s.tasks[0].deadline = { value: deadline, basis: "needs_confirmation" };
     },
     (s) => {
       s.tasks[0].draftTaskId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
