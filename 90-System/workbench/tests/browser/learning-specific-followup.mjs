@@ -122,6 +122,7 @@ window.__readCache=(id=${JSON.stringify(owner)})=>readDeviceResult(id, ${JSON.st
 window.__writeCache=(value)=>writeDeviceResult(${JSON.stringify(owner)}, ${JSON.stringify("followup:")}+${JSON.stringify(drillId)}, value);
 window.__clearCache=()=>clearResultQueries();
 window.__revalidateCache=()=>revalidateResultQueries(${JSON.stringify(owner)}, ["followup:"]);
+window.__refreshReport=()=>revalidateResultQueries(${JSON.stringify(owner)}, ["learning:reports:session:"]);
 const principal=${JSON.stringify(principal)}, parent=${JSON.stringify(parent)};
 function App(){
   const [preparation,setPreparation]=useState({state:'loading',materialCount:0});
@@ -132,11 +133,14 @@ function App(){
   const target=(basis)=>{update({...route,view:'practice',mode:'drill',psid:'',pbsid:basis.sessionId,pbaid:basis.answerId,pbinvalid:false});setView('drill');};
   const report=(id)=>{update({...route,view:'report',rroute:id});setView('report');};
   window.__target=target;
+  window.__selectReportAnswer=(answerId)=>update({...route,raid:answerId});
+  window.__hideFollowup=()=>setView('other');window.__showFollowup=()=>setView('drill');
   if(location.pathname==='/preparation')return <RecallPreparationState {...preparation} onCourses={()=>{history.pushState(null,'','/courses');window.__coursesOpened=true;}}/>;
   return <>
+    <button onClick={()=>setView('other')}>查看其他学习任务</button>
     <div hidden={view!=='recall'}><RecallAnswerPage session={parent} initialShowFeedback locked={false} pending={false} conflict={false} gradeable={false} grading={false} aiEnabled messages={null} onSave={async()=>parent} onGrade={()=>{}} onRefresh={()=>{}} onBack={()=>{}} onDraftChange={()=>{}} onFollowup={target} onViewReport={()=>report(parent.sessionId)}/></div>
     {view==='history'&&<PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='synthetic' presentation='history' onFollowup={target} onViewReport={report}/>}
-    {view==='report'&&<GradingReportPage principal={principal} csrfToken='synthetic' sessionId={route.rroute} onBack={()=>setView('history')} onFollowup={target}/>}
+    {view==='report'&&<GradingReportPage principal={principal} csrfToken='synthetic' sessionId={route.rroute} answerId={route.raid||undefined} onBack={()=>setView('history')} onFollowup={target}/>}
     <NativeFollowupPanel principal={principal} csrfToken='synthetic' mode='synthetic' active={view==='drill'} practiceSessionId={route.psid||undefined}
       followupBasis={route.pbsid&&route.pbaid?{sessionId:route.pbsid,answerId:route.pbaid}:undefined} invalidFollowupTarget={route.pbinvalid}
       onSessionOpen={id=>{window.__opened=id;update({...route,view:'practice',mode:'drill',psid:id,pbsid:'',pbaid:'',pbinvalid:false});}}
@@ -232,10 +236,16 @@ const server = http.createServer(async (request, response) => {
         },
       ],
     });
-  if (url.pathname.endsWith("/followups"))
+  if (url.pathname.endsWith("/followups")) {
+    if (scenario === "report-followup-stalled" && !state.followupReleased)
+      await new Promise((resolve) => {
+        state.releaseFollowups = resolve;
+      });
     return json({
       candidates: [
-        scenario === "ordinary" || scenario.startsWith("entry-")
+        scenario === "ordinary" ||
+        scenario.startsWith("entry-") ||
+        scenario.startsWith("report-")
           ? {
               source: { ...selection, questionIds: ["Q2"] },
               basis,
@@ -246,9 +256,16 @@ const server = http.createServer(async (request, response) => {
           : candidate,
       ],
     });
+  }
   if (url.pathname.endsWith("/session")) {
     const id = url.searchParams.get("sessionId");
     if (id === parentId) {
+      if (scenario === "report-scroll") {
+        state.parentReads = (state.parentReads ?? 0) + 1;
+        const sample = structuredClone(parent);
+        sample.answers[0].grade.feedback = `REPORT_REFRESH_${state.parentReads}`;
+        return json({ session: sample });
+      }
       if (scenario === "foreign") return failure("FORBIDDEN", 403);
       if (scenario === "typography" || scenario.startsWith("presentation-")) {
         const sample = structuredClone(parent);
@@ -430,6 +447,14 @@ const posts = (scenario, route) =>
     ?.posts.filter((post) => !route || post.route === route) ?? [];
 const contextPanel = (page) =>
   page.getByRole("region", { name: "追问来源与原反馈", exact: true });
+async function deepShot(page, name) {
+  if (!process.env.DEEP_FLOW_EVIDENCE_DIR) return;
+  fs.mkdirSync(process.env.DEEP_FLOW_EVIDENCE_DIR, { recursive: true });
+  await page.screenshot({
+    path: path.join(process.env.DEEP_FLOW_EVIDENCE_DIR, name + ".png"),
+    fullPage: true,
+  });
+}
 test("empty recall entry gives a course action only after confirmed reads and stops its waiting animation", async () => {
   const f = await open("preparation", "/preparation");
   const { page } = f;
@@ -706,9 +731,21 @@ test("focused practice isolates the workspace, preserves exit/reload drafts, and
         assert.equal(
           await page
             .getByRole("button", { name: "返回追问准备", exact: true })
-            .isDisabled(),
+            .isEnabled(),
           true,
         );
+        await page
+          .getByRole("button", { name: "返回追问准备", exact: true })
+          .click();
+        assert.equal(
+          await input.inputValue(),
+          answer,
+          "pausing an uncertain save retains the pending draft",
+        );
+        await page
+          .getByRole("button", { name: "继续查看本轮追问", exact: true })
+          .click();
+        assert.equal(await input.inputValue(), answer);
         assert.equal(posts(scenario, "grade").length, 0);
         await capture("failure");
       } else {
@@ -1015,6 +1052,180 @@ test("active dirty/pending/UNKNOWN followup preserves its answer when another fe
     assert.equal(await start(page).count(), 0);
     assert.deepEqual(f.errors, []);
   } finally {
+    await f.context.close();
+  }
+});
+
+test("an uncertain followup can release full-screen navigation while retaining its pending operation and answer", async () => {
+  const scenario = "uncertain-exit";
+  const f = await open(scenario);
+  const { page } = f;
+  try {
+    await start(page).click();
+    await page
+      .getByRole("textbox", { name: "我的作答", exact: true })
+      .fill("SYNTHETIC_UNCERTAIN_SAVED_ANSWER");
+    await page.getByRole("button", { name: "提交并检查", exact: true }).click();
+    const reconcile = page.getByRole("button", {
+      name: "查看上次批改状态",
+      exact: true,
+    });
+    await reconcile.waitFor();
+    const back = page.getByRole("button", {
+      name: "返回追问准备",
+      exact: true,
+    });
+    assert.equal(
+      await back.isEnabled(),
+      true,
+      "a saved uncertain check must not trap the user in full-screen practice",
+    );
+    await back.click();
+    assert.equal(await page.locator("#root").isVisible(), true);
+    assert.equal(
+      await page.evaluate(() => window.__protected),
+      true,
+      "the pending operation still protects document exits",
+    );
+    await deepShot(page, "uncertain-followup-navigation-released");
+    await page
+      .getByRole("button", { name: "查看其他学习任务", exact: true })
+      .click();
+    await page.evaluate(() => window.__showFollowup());
+    await reconcile.waitFor();
+    await reconcile.click();
+    await page.getByText("批改结果待确认", { exact: true }).waitFor();
+    await page
+      .getByText("SYNTHETIC_UNCERTAIN_SAVED_ANSWER", { exact: true })
+      .waitFor();
+    assert.equal(posts(scenario, "open").length, 1);
+    assert.equal(posts(scenario, "answer").length, 1);
+    assert.equal(
+      posts(scenario, "grade").length,
+      1,
+      "leaving and read-only recovery cannot resubmit a paid check",
+    );
+    assert.deepEqual(f.errors, []);
+    assert.deepEqual(f.external, []);
+  } finally {
+    await f.context.close();
+  }
+});
+
+test("a report refresh does not move the reader back to the initially selected answer", async () => {
+  const f = await open(
+    "report-scroll",
+    `/practice/reports/${parentId}?raid=${answers[0]}`,
+  );
+  const { page } = f;
+  try {
+    await page.getByText("REPORT_REFRESH_1", { exact: true }).waitFor();
+    await page.waitForLoadState("networkidle");
+    await page.locator(".report-question").last().scrollIntoViewIfNeeded();
+    const position = await page.evaluate(() => scrollY);
+    assert.ok(position > 50);
+    await deepShot(page, "selected-report-reading-position");
+    await page.evaluate(() => {
+      const original = Element.prototype.scrollIntoView;
+      window.__reportScrollTargets = [];
+      Element.prototype.scrollIntoView = function (...args) {
+        if (this.classList.contains("report-question"))
+          window.__reportScrollTargets.push(this.id);
+        return original.apply(this, args);
+      };
+    });
+    await page.evaluate(() => window.__refreshReport());
+    await page.getByText("REPORT_REFRESH_2", { exact: true }).waitFor();
+    const after = await page.evaluate(() => scrollY);
+    assert.ok(
+      Math.abs(after - position) < 20,
+      "background confirmation must preserve the user's reading position",
+    );
+    console.log(
+      "REPORT_BACKGROUND_POSITION " +
+        JSON.stringify({ before: position, after }),
+    );
+    await deepShot(page, "selected-report-after-background-refresh");
+    assert.deepEqual(
+      await page.evaluate(() => window.__reportScrollTargets),
+      [],
+    );
+    await page.evaluate((id) => window.__selectReportAnswer(id), answers[1]);
+    await page
+      .locator(`.report-question[data-selected-answer="${answers[1]}"]`)
+      .waitFor();
+    assert.deepEqual(
+      await page.evaluate(() => window.__reportScrollTargets),
+      ["report-question-1"],
+      "a newly selected answer still receives its initial position",
+    );
+    await page.evaluate((id) => {
+      window.__selectReportAnswer(id);
+      history.replaceState(
+        { workbenchTaskFocusId: "synthetic" },
+        "",
+        location.href,
+      );
+    }, answers[0]);
+    await page
+      .locator(`.report-question[data-selected-answer="${answers[0]}"]`)
+      .waitFor();
+    assert.deepEqual(
+      await page.evaluate(() => window.__reportScrollTargets),
+      ["report-question-1"],
+      "task return restoration keeps its scroll ownership",
+    );
+    assert.deepEqual(f.errors, []);
+    assert.deepEqual(f.external, []);
+  } finally {
+    await f.context.close();
+  }
+});
+
+test("a stalled followup qualification read keeps the report available and exposes a retry without restarting practice", async () => {
+  const scenario = "report-followup-stalled";
+  const f = await open(scenario, `/practice/reports/${parentId}`);
+  const { page } = f;
+  try {
+    await page.getByText("ORIGINAL_FEEDBACK_2", { exact: true }).waitFor();
+    await page.getByText("正在核对可用补练…", { exact: true }).waitFor();
+    const waitingSince = performance.now();
+    const retry = page.getByRole("button", {
+      name: "重新核对补练资格",
+      exact: true,
+    });
+    await retry.waitFor({ timeout: 20000 });
+    console.log(
+      "REPORT_FOLLOWUP_TIMEOUT_MS " +
+        Math.round(performance.now() - waitingSince),
+    );
+    await deepShot(page, "report-followup-qualification-timeout");
+    assert.equal(
+      await page.getByText("正在核对可用补练…", { exact: true }).count(),
+      0,
+    );
+    await page.getByText("ORIGINAL_FEEDBACK_2", { exact: true }).waitFor();
+    const state = states.get(scenario);
+    state.followupReleased = true;
+    state.releaseFollowups?.();
+    await retry.click();
+    await page
+      .getByRole("button", { name: "从第 2 题开始补练", exact: true })
+      .click();
+    await assertContext(page);
+    assert.equal(
+      posts(scenario).length,
+      0,
+      "qualification recovery only reads saved data",
+    );
+    assert.deepEqual(f.errors, []);
+    assert.deepEqual(f.external, []);
+  } finally {
+    const state = states.get(scenario);
+    if (state) {
+      state.followupReleased = true;
+      state.releaseFollowups?.();
+    }
     await f.context.close();
   }
 });
