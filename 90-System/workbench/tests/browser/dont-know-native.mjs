@@ -254,6 +254,10 @@ try {
         const session = await read();
         return session.job?.state === "complete" && session;
       }, "partial grade persisted");
+      fs.writeFileSync(
+        path.join(dir, `session-${width}.json`),
+        JSON.stringify(graded, null, 2),
+      );
       assert.equal(graded.job.validatedGrade.items.length, 1);
       assert.equal(graded.job.validatedGrade.failures.length, 1);
       assert.equal(graded.job.answerIds.length, 2);
@@ -308,6 +312,10 @@ try {
       const history = (await api("learning/history")).history.find(
         (item) => item.sessionId === sid,
       );
+      fs.writeFileSync(
+        path.join(dir, `history-${width}.json`),
+        JSON.stringify(history, null, 2),
+      );
       assert.ok(history);
       assert.equal(history.summary.answeredQuestions, 2);
       assert.equal(history.summary.dontKnowQuestions, 1);
@@ -322,6 +330,10 @@ try {
       await card.getByText("已批改 1 题", { exact: true }).waitFor();
       await shot("04-partial-history");
       const monitorData = (await api("learning/monitor")).monitor;
+      fs.writeFileSync(
+        path.join(dir, `monitor-${width}.json`),
+        JSON.stringify(monitorData, null, 2),
+      );
       const material = monitorData.materials.find(
         (item) => item.materialVersionId === source.materialVersionId,
       );
@@ -415,6 +427,86 @@ try {
         "10-monitor-course-switch",
         monitor.locator(".monitor-toolbar"),
       );
+      await pointRow(1)
+        .getByRole("button", { name: "回看原题、原答与报告", exact: true })
+        .click();
+      await page
+        .getByRole("region", { name: "批改报告", exact: true })
+        .waitFor();
+      await page
+        .getByRole("button", { name: "继续本轮作答", exact: true })
+        .click();
+      await field(1).waitFor();
+      await choose(1).click();
+      const changedSession = await until(async () => {
+        const current = await read();
+        const latest = current.answers.findLast(
+          (answer) =>
+            answer.questionId === source.initial.questions[0].questionId,
+        );
+        return (
+          latest?.kind === "dont_know" &&
+          latest.answerId !== first.answerId &&
+          current
+        );
+      }, "latest do-not-know choice saved after a graded original");
+      const newestChoice = changedSession.answers.findLast(
+        (answer) =>
+          answer.questionId === source.initial.questions[0].questionId,
+      );
+      assert.equal(
+        changedSession.answers.find(
+          (answer) => answer.answerId === first.answerId,
+        ).grade.verdict,
+        "correct",
+        "the earlier graded original is retained",
+      );
+      const changedMonitor = (
+        await api("learning/monitor")
+      ).monitor.materials.find(
+        (item) => item.materialVersionId === source.materialVersionId,
+      );
+      assert.equal(
+        changedMonitor.points.find(
+          (item) => item.questionId === source.initial.questions[0].questionId,
+        ).answerId,
+        newestChoice.answerId,
+      );
+      assert.equal(
+        changedMonitor.evidence.find(
+          (item) => item.answerId === newestChoice.answerId,
+        ).kind,
+        "dont_know",
+      );
+      assert.ok(
+        changedMonitor.evidence.some(
+          (item) =>
+            item.answerId === first.answerId &&
+            item.state === "graded" &&
+            item.verdict === "correct",
+        ),
+      );
+      await page
+        .getByRole("link", { name: "查看批改报告", exact: true })
+        .click();
+      await page
+        .getByRole("button", { name: "查看此资料的掌握情况", exact: true })
+        .click();
+      await page.waitForURL(
+        (url) =>
+          url.pathname === "/courses/monitor" &&
+          url.searchParams.get("mid") === source.materialVersionId,
+      );
+      await pointRow(1).locator(".monitor-state").waitFor();
+      assert.match(
+        await pointRow(1).locator(".monitor-state").innerText(),
+        /不会/,
+      );
+      await viewportShot("11-monitor-new-choice-over-old-grade", pointRow(1));
+      fs.writeFileSync(
+        path.join(dir, `monitor-after-choice-${width}.json`),
+        JSON.stringify(changedMonitor, null, 2),
+      );
       const gradePosts = posts.filter((p) => p.path.endsWith("/grade"));
       assert.equal(gradePosts.length, 1);
       assert.equal(
@@ -443,7 +535,27 @@ try {
         monitorCategoriesMatchApi: true,
         monitorSharedGuideHidden: true,
         courseChangeClearsMaterialScope: true,
+        latestChoiceOverridesOlderGrade: true,
+        countsAtPartialReport: true,
+        writtenAfterLatestChoice: 1,
+        dontKnowAfterLatestChoice: 2,
       });
+    } catch (failure) {
+      await page
+        .screenshot({
+          path: path.join(dir, `failure-${width}.png`),
+          fullPage: false,
+        })
+        .catch(() => {});
+      fs.writeFileSync(
+        path.join(dir, `failure-${width}.json`),
+        JSON.stringify(
+          { message: failure.message, url: page.url(), pageErrors: errors },
+          null,
+          2,
+        ),
+      );
+      throw failure;
     } finally {
       hold = false;
       release();

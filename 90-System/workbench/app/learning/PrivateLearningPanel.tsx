@@ -53,6 +53,7 @@ type Props = {
   principal: TrustedPrincipal;
   csrfToken: string;
   materialVersionId?: string;
+  ownerIdentity?: string;
   historyMaterialVersionId?: string;
   initialRevision?: number;
   initialQuestionReader?: InitialQuestionReader;
@@ -91,7 +92,7 @@ export function PrivateLearningPanel(props: Props) {
       key={JSON.stringify([
         props.principal,
         props.csrfToken,
-        props.materialVersionId,
+        props.ownerIdentity ?? props.materialVersionId,
         props.mode,
       ])}
       {...props}
@@ -104,6 +105,7 @@ function BoundPrivateLearningPanel({
   principal,
   csrfToken,
   materialVersionId,
+  ownerIdentity,
   historyMaterialVersionId,
   initialRevision = 0,
   initialQuestionReader,
@@ -124,6 +126,7 @@ function BoundPrivateLearningPanel({
   onPrepareQuestions,
   onMaterial,
 }: Props & { accountId: string }) {
+  const operationIdentity = ownerIdentity ?? materialVersionId;
   const [, setReportCache] = useRetainedState<GradingReportCache>(
     GRADING_REPORT_CACHE_KEY,
     {},
@@ -303,7 +306,7 @@ function BoundPrivateLearningPanel({
       controller.abort();
       if (scopeRef.current === scope) scopeRef.current = null;
     };
-  }, [accountId, csrfToken, materialVersionId]);
+  }, [accountId, csrfToken, operationIdentity]);
   useEffect(() => {
     const scope = scopeRef.current;
     if (!scope || suspended) return;

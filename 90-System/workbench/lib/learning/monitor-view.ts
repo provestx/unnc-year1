@@ -22,6 +22,9 @@ export function projectMonitorMaterial(material: MonitorMaterial) {
       (point.pending &&
         (!latest || (latest.state === "graded" && latest.verdict))),
     );
+    const currentBlank = Boolean(
+      point.state === "untested" && !point.pending && point.answerId,
+    );
     let status: QuestionStatus = "unknown";
     if (material.available) {
       if (point.state === "untested" && !point.pending && point.answerId)
@@ -44,13 +47,14 @@ export function projectMonitorMaterial(material: MonitorMaterial) {
       else if (point.state === "untested") status = "unpracticed";
     }
     // The summary can refer to a graded answer older than a pending attempt.
-    const report = latestHidden
-      ? null
-      : status === "pending"
-        ? latest && (latest.state !== "graded" || !latest.verdict)
-          ? latest
-          : null
-        : (latest ?? current ?? null);
+    const report =
+      currentBlank || latestHidden
+        ? null
+        : status === "pending"
+          ? latest && (latest.state !== "graded" || !latest.verdict)
+            ? latest
+            : null
+          : (latest ?? current ?? null);
     return {
       point,
       status,
@@ -69,14 +73,15 @@ export function projectMonitorMaterial(material: MonitorMaterial) {
       missingPoints:
         status === "review" ? (report?.missingPoints ?? null) : null,
       // Only use the summary target when it describes the displayed result.
-      target:
-        report ??
-        (!latestHidden &&
-        status !== "pending" &&
-        point.sessionId &&
-        point.answerId
-          ? { sessionId: point.sessionId, answerId: point.answerId }
-          : null),
+      target: currentBlank
+        ? null
+        : (report ??
+          (!latestHidden &&
+          status !== "pending" &&
+          point.sessionId &&
+          point.answerId
+            ? { sessionId: point.sessionId, answerId: point.answerId }
+            : null)),
     };
   });
   const counts = {

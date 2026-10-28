@@ -19,7 +19,9 @@ const browser = await chromium.launch({
 });
 const results = [];
 try {
-  for (const width of [375, 390, 1280]) {
+  for (const width of process.env.SIDEBAR_ROOT_BEFORE
+    ? [390]
+    : [375, 390, 1280]) {
     const context = await browser.newContext({
         viewport: { width, height: 844 },
       }),
@@ -27,13 +29,21 @@ try {
     page.setDefaultTimeout(15000);
     const errors = [],
       posts = [],
-      dialogs = [];
+      dialogs = [],
+      answerAborts = [];
     let hold = false,
       release,
       started;
     const gate = new Promise((resolve) => (release = resolve)),
       sent = new Promise((resolve) => (started = resolve));
     page.on("pageerror", (error) => errors.push(error.message));
+    page.on("requestfailed", (request) => {
+      if (
+        request.method() === "POST" &&
+        new URL(request.url()).pathname.endsWith("/learning/answer")
+      )
+        answerAborts.push(request.failure()?.errorText);
+    });
     page.on("dialog", async (dialog) => {
       dialogs.push(dialog.message());
       await dialog.accept();
@@ -98,6 +108,18 @@ try {
       await fixture.openLearning(page, source);
       const sid = new URL(page.url()).searchParams.get("psid"),
         text = `Synthetic retained root draft ${width}`;
+      if (process.env.SIDEBAR_ROOT_SID_ONLY) {
+        await page.goto(fixture.url + "/practice/recall?psid=" + sid);
+        await page
+          .getByRole("textbox", { name: "第 1 题作答", exact: true })
+          .waitFor();
+        assert.equal(new URL(page.url()).searchParams.has("mid"), false);
+      }
+      await page.evaluate(() => {
+        window.originalRecallInput = document.querySelector(
+          ".recall-answer-page textarea",
+        );
+      });
       hold = true;
       await page
         .getByRole("textbox", { name: "第 1 题作答", exact: true })
@@ -112,6 +134,9 @@ try {
           );
         }),
       ]).finally(() => clearTimeout(sentTimeout));
+      const originalSave = posts.find((post) =>
+        post.path.endsWith("/answer"),
+      ).body;
       const startedAt = Date.now();
       await go("回忆练习");
       const root = page.getByRole("region", {
@@ -122,6 +147,11 @@ try {
       const rootBeforeReplyMs = Date.now() - startedAt;
       assert.equal(new URL(page.url()).pathname, "/practice/recall");
       assert.equal(new URL(page.url()).search, "");
+      assert.equal(
+        await page.evaluate(() => window.originalRecallInput?.isConnected),
+        true,
+        "the original editor DOM and queue owner remain mounted at the root",
+      );
       assert.equal(
         await page
           .getByRole("textbox", { name: "第 1 题作答", exact: true })
@@ -140,6 +170,39 @@ try {
         "",
       );
       await shot("pending-clean-root");
+      if (process.env.SIDEBAR_ROOT_SID_ONLY) {
+        await root
+          .getByRole("button", { name: "恢复上次作答", exact: true })
+          .click();
+        await page
+          .getByRole("textbox", { name: "第 1 题作答", exact: true })
+          .waitFor();
+        assert.equal(
+          await page.evaluate(
+            () =>
+              window.originalRecallInput ===
+              document.querySelector(".recall-answer-page textarea"),
+          ),
+          true,
+          "resuming with the actual material does not replace the editor owner",
+        );
+        assert.equal(
+          await page
+            .getByRole("textbox", { name: "第 1 题作答", exact: true })
+            .inputValue(),
+          text,
+        );
+        assert.equal(
+          posts.filter((post) => post.path.endsWith("/answer")).length,
+          1,
+        );
+        await go("回忆练习");
+        await root.waitFor();
+        assert.equal(
+          await page.evaluate(() => window.originalRecallInput?.isConnected),
+          true,
+        );
+      }
       await page.goBack();
       await page
         .getByRole("textbox", { name: "第 1 题作答", exact: true })
@@ -250,6 +313,19 @@ try {
         posts.filter((post) => post.path.endsWith("/answer")).length,
         1,
       );
+      assert.deepEqual(
+        answerAborts,
+        [],
+        "root and immediate resume never abort the original answer request",
+      );
+      assert.equal(
+        posts.find((post) => post.path.endsWith("/answer")).body.operationId,
+        originalSave.operationId,
+      );
+      assert.equal(
+        posts.find((post) => post.path.endsWith("/answer")).body.answer,
+        text,
+      );
       assert.equal(
         posts.filter((post) => post.path.endsWith("/grade")).length,
         0,
@@ -260,6 +336,10 @@ try {
         sid,
         rootBeforeReplyMs,
         rootHasNoContext: true,
+        sidOnly: Boolean(process.env.SIDEBAR_ROOT_SID_ONLY),
+        originalEditorMounted: true,
+        answerRequestAborts: 0,
+        sameOperationId: true,
         retainedPendingDraft: true,
         confirmedOnce: true,
         explicitResume: true,

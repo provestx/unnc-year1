@@ -245,10 +245,10 @@ test("monitor carries a real empty dont-know choice and does not inherit an olde
     false,
   );
 });
-test("clearing a saved response leaves a genuinely unpracticed current point rather than reusing a previous choice", async (t) => {
+test("clearing a previously graded response keeps its old feedback only in history, not as the current target", async (t) => {
   const f = await fixture(t),
-    initial = await answered(f),
-    original = await f.service.readSession(f.alice, initial.sessionId);
+    original = await graded(f);
+  const sent = f.counters.sends;
   const receipt = await f.service.saveAnswer(f.alice, {
     ...mutation(original),
     questionId: original.source.questions[0].questionId,
@@ -261,11 +261,16 @@ test("clearing a saved response leaves a genuinely unpracticed current point rat
   assert.equal(point.state, "untested");
   assert.equal(point.pending, false);
   const { projectMonitorMaterial } = await evidenceCode;
-  assert.equal(
-    projectMonitorMaterial(monitor.materials[0]).questions[0].status,
-    "unpracticed",
+  const projected = projectMonitorMaterial(monitor.materials[0]).questions[0];
+  assert.equal(projected.status, "unpracticed");
+  assert.equal(projected.report, null);
+  assert.equal(projected.target, null);
+  assert.ok(
+    projected.history.some(
+      (row) => row.answerId === original.answers[0].answerId,
+    ),
   );
-  assert.equal(f.counters.sends, 0);
+  assert.equal(f.counters.sends, sent);
   assert.equal(receipt.sessionId, original.sessionId);
 });
 test("truncated history marks absent evidence unknown, not untested; a revoked read discloses nothing", async (t) => {

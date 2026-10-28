@@ -507,11 +507,11 @@ async function register(username = "alice_test", options = {}) {
 }
 const tokenFrom = (cookie) => cookie.replace(/^__Host-workbench=v2\./, "");
 
-test("visitor root is static, nonce-free and never exposes private deep links or APIs", async () => {
+test("visitor demo never creates account state or exposes private deep links or APIs", async () => {
   const before = sql.prepare("SELECT * FROM auth_form_tokens").all();
   const page = await call("/");
   assert.equal(page.status, 200);
-  assert.match(page.text, /静态示例 · 非真实资料或 AI 生成结果/);
+  assert.match(page.text, /预设演示 · 非实时 AI/);
   assert.match(page.text, /内测注册密码/);
   assert.equal(page.headers.get("Set-Cookie"), null);
   assert.match(page.headers.get("Cache-Control"), /no-store/);
@@ -520,7 +520,14 @@ test("visitor root is static, nonce-free and never exposes private deep links or
     page.headers.get("Content-Security-Policy"),
     /default-src 'none'/,
   );
-  assert.doesNotMatch(page.text, /<script|<form|csrfToken|SYNTHETIC_PRIVATE/);
+  const demoNonce = page.text.match(/<script nonce="([a-f0-9]{32})">/)?.[1];
+  assert.ok(demoNonce);
+  assert.ok(
+    page.headers
+      .get("Content-Security-Policy")
+      .includes(`script-src 'nonce-${demoNonce}'`),
+  );
+  assert.doesNotMatch(page.text, /<form|csrfToken|SYNTHETIC_PRIVATE/);
   const head = await call("/", { method: "HEAD" });
   assert.equal(head.status, 200);
   assert.equal(head.text, "");
@@ -540,7 +547,7 @@ test("visitor root is static, nonce-free and never exposes private deep links or
   assert.equal((await call("/auth/me")).status, 401);
   const legacyQuery = await call("/?view=practice");
   assert.equal(legacyQuery.status, 303);
-  assert.doesNotMatch(legacyQuery.text, /静态示例/);
+  assert.doesNotMatch(legacyQuery.text, /预设演示/);
   assert.equal((await call("/", { method: "POST" })).status, 303);
 });
 

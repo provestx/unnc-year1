@@ -16,6 +16,7 @@ import {
   refreshResultQuery,
 } from "../lib/device-result-cache";
 import { LeavePromptCoordinator } from "../lib/leave-prompt.mjs";
+import { practiceOwnerIdentity } from "../lib/practice-owner.mjs";
 import { z } from "zod";
 import { Button } from "../components/ui/button";
 import { InlinePending } from "../components/inline-pending";
@@ -227,6 +228,8 @@ function WorkspaceSession({
   onPracticeProtectionChange,
 }: WorkspaceProps) {
   type PracticeTarget = {
+    ownerIdentity?: string;
+    sourceConfirmed?: boolean;
     sessionId?: string;
     materialId?: string;
     requestId: number;
@@ -283,6 +286,13 @@ function WorkspaceSession({
       previous.requestId === next.requestId
     )
       next.sessionId = previous.sessionId;
+    next.ownerIdentity = practiceOwnerIdentity(previous, next);
+    if (
+      previous?.sourceConfirmed &&
+      next.sessionId === previous.sessionId &&
+      next.materialId === previous.materialId
+    )
+      next.sourceConfirmed = true;
     if (JSON.stringify(previous) !== JSON.stringify(next))
       setRetainedPractice({ ...retainedPractice, [practiceMode]: next });
   }
@@ -764,9 +774,21 @@ function WorkspaceSession({
     hasPracticeTarget;
   const recallTarget = retainedPractice.recall;
   const drillTarget = retainedPractice.drill;
+  const verifiedRecallMaterial =
+    practiceSessionId &&
+    recallTarget?.sessionId === practiceSessionId &&
+    recallTarget.sourceConfirmed
+      ? recallTarget.materialId
+      : undefined;
   const recallMaterial = publicRecallTarget
-    ? (practiceMaterialVersionId ?? previewVersion)
+    ? (practiceMaterialVersionId ??
+      (practiceSessionId ? verifiedRecallMaterial : previewVersion))
     : (recallTarget?.materialId ?? previewVersion);
+  const requestedRouteMaterial =
+    practiceMaterialVersionId ??
+    (presentation === "practice" && practiceMode === "recall"
+      ? verifiedRecallMaterial
+      : undefined);
   const recallSession = publicRecallTarget
     ? practiceSessionId
     : recallTarget?.sessionId;
@@ -785,9 +807,30 @@ function WorkspaceSession({
             rootPresentation.current.practiceRoot)
         )
           return previous;
-        if (old.sessionId === sessionId && old.materialId === materialId)
+        if (
+          old.sessionId === sessionId &&
+          old.materialId === materialId &&
+          old.sourceConfirmed
+        )
           return previous;
-        return { ...previous, recall: { ...old, sessionId, materialId } };
+        const ownerIdentity =
+          old.sessionId && old.sessionId !== sessionId
+            ? practiceOwnerIdentity(undefined, {
+                sessionId,
+                materialId,
+                requestId: old.requestId,
+              })
+            : old.ownerIdentity;
+        return {
+          ...previous,
+          recall: {
+            ...old,
+            sessionId,
+            materialId,
+            ownerIdentity,
+            sourceConfirmed: true,
+          },
+        };
       });
     },
     [],
@@ -1119,7 +1162,15 @@ function WorkspaceSession({
   };
   const selectMaterial = (item: OwnedMaterial) => {
     if (item.materialVersionId === previewVersion) return;
+    const sameConfirmedSession = Boolean(
+      practiceMode === "recall" &&
+      practiceSessionId &&
+      recallTarget?.sessionId === practiceSessionId &&
+      recallTarget.sourceConfirmed &&
+      recallTarget.materialId === item.materialVersionId,
+    );
     if (
+      !sameConfirmedSession &&
       !leavePrompts.current.request({
         sources: [
           "learning",
@@ -1139,8 +1190,8 @@ function WorkspaceSession({
     setTasks([]);
   };
   useEffect(() => {
-    const request = `${presentation}:${practiceRequestId}:${practiceMaterialVersionId}`;
-    if (!practiceMaterialVersionId) {
+    const request = `${presentation}:${practiceRequestId}:${requestedRouteMaterial}`;
+    if (!requestedRouteMaterial) {
       if (presentation === "courses" && requestedMaterial.current)
         setActionMaterial(null);
       requestedMaterial.current = null;
@@ -1148,7 +1199,7 @@ function WorkspaceSession({
     }
     if (requestedMaterial.current === request) return;
     const item = library.find(
-      (material) => material.materialVersionId === practiceMaterialVersionId,
+      (material) => material.materialVersionId === requestedRouteMaterial,
     );
     if (!item) return;
     requestedMaterial.current = request;
@@ -2136,6 +2187,7 @@ function WorkspaceSession({
                 principal={principal}
                 csrfToken={csrfToken}
                 materialVersionId={recallMaterial}
+                ownerIdentity={recallTarget?.ownerIdentity}
                 mode={learningMode}
                 presentation={presentation === "inline" ? "inline" : "practice"}
                 practiceSessionId={recallSession}
