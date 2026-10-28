@@ -2033,7 +2033,6 @@ function WorkbenchContent() {
                       id="course-library"
                       className="course-library"
                       aria-label="课程与资料目录"
-                      tabIndex={-1}
                     >
                       <CoursesView
                         key={sidebarRootRevision}
