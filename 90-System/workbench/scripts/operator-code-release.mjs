@@ -415,6 +415,14 @@ async function publishBuild(options) {
       : null;
   if (saved) {
     const id = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+    const beforeFirstUpload =
+      (saved.lease === "release-unconfirmed" &&
+        saved.phase === "backup" &&
+        saved.release?.phase === "enable-maintenance") ||
+      (saved.continuation === "same-build-before-first-upload-own-lease" &&
+        saved.phase === "read-current-release" &&
+        saved.lease === "not-acquired" &&
+        saved.release === null);
     if (
       !options.wranglerOAuth ||
       !options.reopen ||
@@ -423,9 +431,7 @@ async function publishBuild(options) {
       saved.authentication !== "existing-wrangler-oauth" ||
       saved.status !== "failed" ||
       (options.resumeBeforeUpload
-        ? saved.lease !== "release-unconfirmed" ||
-          saved.phase !== "backup" ||
-          saved.release?.phase !== "enable-maintenance" ||
+        ? !beforeFirstUpload ||
           saved.candidateVersionId ||
           !/^operator-[a-f0-9-]{36}$/.test(saved.leaseOwner ?? "")
         : saved.lease !== "released" ||
