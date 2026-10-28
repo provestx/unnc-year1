@@ -117,6 +117,7 @@ type WorkspaceProps = {
   // Standalone business previews keep their existing inline presentation.
   presentation?: "courses" | "practice" | "processing" | "home" | "inline";
   uploadKind?: "schedule" | "material";
+  tutorialMode?: boolean;
   uploadOpen?: boolean;
   tutorialMode?: boolean;
   onUploadOpenChange?: (open: boolean) => void;
@@ -190,6 +191,7 @@ export function Stage2Workspace(props: WorkspaceProps) {
 function WorkspaceSession({
   presentation = "inline",
   uploadKind = "material",
+  tutorialMode = false,
   uploadOpen,
   tutorialMode = false,
   onUploadOpenChange,
@@ -1394,15 +1396,11 @@ function WorkspaceSession({
           <p className="stage2-preview-notice">
             隔离合成预览：使用测试资料和合成草稿，没有发送真实模型请求。
           </p>
-        ) : mode === "approved_live" ? (
-          <p className="stage2-preview-notice">
-            AI 识别已启用；原件保持私有，上传后进入处理队列。
-          </p>
-        ) : (
+        ) : mode !== "approved_live" ? (
           <p className="stage2-preview-notice">
             AI 草稿服务尚未启用。上传资料与原件仅供本人使用。
           </p>
-        )}
+        ) : null}
         {coursesError && (
           <div>
             <p role="alert">{coursesError}</p>
