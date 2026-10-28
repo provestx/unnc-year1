@@ -64,6 +64,24 @@ const active = (item: UploadQueueItem) =>
   ["queued", "processing"].includes(item.state);
 const attention = (item: UploadQueueItem) =>
   ["needs_review", "failed", "unknown", "paused"].includes(item.state);
+function reviewSummary(item: UploadQueueItem) {
+  const descriptions = {
+    CONFIDENCE_MEDIUM: "分类把握中等",
+    CONFIDENCE_LOW: "分类把握较低",
+    SOURCE_EVIDENCE: "分类依据不足",
+    COURSE_CONFLICT: "课程与所选课程不同",
+    YEAR_CONFLICT: "学年与所选课程不同",
+    TERM_CONFLICT: "学期与所选课程不同",
+    TASK_SELECTION: "含待办建议",
+    MODEL_NOTES:
+      item.reviewWarningCount === undefined
+        ? "附识别提示"
+        : `${item.reviewWarningCount} 条识别提示`,
+  };
+  return (item.reviewReasons ?? [])
+    .map((reason) => descriptions[reason])
+    .join("；");
+}
 const date = (value: string) =>
   new Date(value).toLocaleString("zh-CN", {
     timeZone: "Asia/Shanghai",
@@ -184,6 +202,7 @@ export function ProcessingQueue({
     remove?: boolean;
     confirmed?: boolean;
   } | null>(null);
+  const [retainedRefresh, setRetainedRefresh] = useState(0);
   const [cancelling, setCancelling] = useState(false),
     [notice, setNotice] = useState(""),
     [cancelError, setCancelError] = useState("");
@@ -521,6 +540,8 @@ export function ProcessingQueue({
       setCancelAttempt(null);
       protectedSlots.current.delete("queue-cancel");
       reportProtection();
+      setRetainedRefresh((value) => value + 1);
+      invalidateReads();
       void refresh();
     } catch (failure) {
       if (!mounted.current) return;
@@ -541,6 +562,8 @@ export function ProcessingQueue({
           ? "原移除操作已确认，记录的最新状态尚未读到。请核对最新状态，不会重发移除。"
           : "本次移除尚未确认。可核对或重试原移除操作，不会重新识别。",
       );
+      setRetainedRefresh((value) => value + 1);
+      invalidateReads();
       void refresh();
     } finally {
       cancelLock.current = false;
@@ -643,6 +666,14 @@ export function ProcessingQueue({
           client={client}
           isBlocked={privacyBlocked}
           privacyAttributes={privacyAttributes}
+          onReturn={() => onCourses()}
+          onRemove={canCancel ? (id) => void cancel(id, true) : undefined}
+          removal={
+            cancelAttempt
+              ? { intakeId: cancelAttempt.intakeId, busy: cancelling }
+              : null
+          }
+          refreshRevision={retainedRefresh}
         />
       </LegacySection>
     </>
@@ -892,44 +923,48 @@ export function ProcessingQueue({
                                   ? "暂存已结束"
                                   : item.state === "needs_review" &&
                                       item.reviewReasons?.length
-                                    ? "识别成功，需核对"
+                                    ? "识别完成"
                                     : labels[item.state]}
                               </span>
                             </div>
                             <p className="processing-course">
                               {item.courseName}
                             </p>
-                            <p className="processing-item-note">
-                              {item.state === "archived"
-                                ? "资料已归档。"
-                                : item.state === "deleted"
-                                  ? "此资料已移入回收站，关联练习题已隐藏，作答历史保留。可在 30 天内恢复。"
-                                  : item.state === "cancelled"
-                                    ? "已取消处理，不会自动整理或归档。"
-                                    : item.state === "processing"
-                                      ? `正在${item.stage ? stages[item.stage] : "处理资料"}，可以离开本页。`
-                                      : item.state === "queued"
-                                        ? "等待服务器处理，无需保持页面打开。"
-                                        : item.state === "unknown"
-                                          ? "处理结果尚未确认。可以更新状态，或移除此条待处理记录。"
-                                          : item.state === "paused"
-                                            ? "处理暂时暂停，资料仍保留。请稍后读取最新进度。"
-                                            : item.state === "failed"
-                                              ? item.errorCode === "RECLAIMED"
-                                                ? "暂存期已结束，处理已停止，文件可能已回收。不会重新识别或扣额；再次上传需要你主动选择文件。"
-                                                : item.errorCode ===
-                                                    "PDF_PASSWORD_REQUIRED"
-                                                  ? "PDF 需要密码才能读取。请先在本机解锁，再选择解锁后的文件上传。"
-                                                  : "处理未完成。可以更新状态，或移除此条待处理记录。"
-                                              : item.reviewReasons?.length
-                                                ? "识别完成，请核对后归档。草稿和已生成题目已保留；确认使用已有结果，无需重新识别。"
-                                                : "资料需要核对，请打开面板查看已保存的处理状态。不会自动重试识别。"}
-                            </p>
-                            {item.state === "needs_review" && (
-                              <ReviewReasons
-                                reasons={item.reviewReasons ?? []}
-                              />
+                            {!(
+                              item.state === "needs_review" &&
+                              item.reviewReasons?.length
+                            ) && (
+                              <p className="processing-item-note">
+                                {item.state === "archived"
+                                  ? "资料已归档。"
+                                  : item.state === "deleted"
+                                    ? "此资料已移入回收站，关联练习题已隐藏，作答历史保留。可在 30 天内恢复。"
+                                    : item.state === "cancelled"
+                                      ? "已取消处理，不会自动整理或归档。"
+                                      : item.state === "processing"
+                                        ? `正在${item.stage ? stages[item.stage] : "处理资料"}，可以离开本页。`
+                                        : item.state === "queued"
+                                          ? "等待服务器处理，无需保持页面打开。"
+                                          : item.state === "unknown"
+                                            ? "处理结果尚未确认。可以更新状态，或移除此条待处理记录。"
+                                            : item.state === "paused"
+                                              ? "处理暂时暂停，资料仍保留。请稍后读取最新进度。"
+                                              : item.state === "failed"
+                                                ? item.errorCode === "RECLAIMED"
+                                                  ? "暂存期已结束，处理已停止，文件可能已回收。不会重新识别或扣额；再次上传需要你主动选择文件。"
+                                                  : item.errorCode ===
+                                                      "PDF_PASSWORD_REQUIRED"
+                                                    ? "PDF 需要密码才能读取。请先在本机解锁，再选择解锁后的文件上传。"
+                                                    : "处理未完成。可以更新状态，或移除此条待处理记录。"
+                                                : "处理结果待查看。"}
+                              </p>
                             )}
+                            {item.state === "needs_review" &&
+                              Boolean(item.reviewReasons?.length) && (
+                                <p className="processing-item-note">
+                                  {reviewSummary(item)}。
+                                </p>
+                              )}
                             <div className="processing-item-actions">
                               {[
                                 "needs_review",
@@ -964,7 +999,7 @@ export function ProcessingQueue({
                                     }
                                   >
                                     {item.state === "needs_review"
-                                      ? "核对资料与待办"
+                                      ? "查看结果"
                                       : "查看处理状态"}
                                   </Button>
                                 )}
@@ -1084,6 +1119,16 @@ export function ProcessingQueue({
                                   {date(item.uploadedAt)} 上传
                                 </time>
                               </div>
+                              {item.state === "needs_review" && (
+                                <>
+                                  <p>
+                                    草稿和已生成题目已保留；确认归档会使用已有结果，无需重新识别。
+                                  </p>
+                                  <ReviewReasons
+                                    reasons={item.reviewReasons ?? []}
+                                  />
+                                </>
+                              )}
                               {item.errorCode && (
                                 <small className="processing-code">
                                   状态代码：{item.errorCode}

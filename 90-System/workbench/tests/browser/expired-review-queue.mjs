@@ -174,9 +174,7 @@ test("expired review keeps history and a reupload explanation without an archive
     const row = v.page.locator(`[data-guide-intake="${id.expired}"]`);
     assert.equal(await row.getAttribute("data-state"), "failed");
     assert.equal(
-      await row
-        .getByRole("button", { name: "核对资料与待办", exact: true })
-        .count(),
+      await row.getByRole("button", { name: "查看结果", exact: true }).count(),
       0,
     );
     assert.equal(
@@ -205,9 +203,7 @@ test("an unexpired review still opens its existing draft and enables explicit co
   const v = await fixture();
   try {
     const row = v.page.locator(`[data-guide-intake="${id.fresh}"]`);
-    await row
-      .getByRole("button", { name: "核对资料与待办", exact: true })
-      .click();
+    await row.getByRole("button", { name: "查看结果", exact: true }).click();
     const dialog = v.page.getByRole("dialog", {
       name: "核对待归档资料",
       exact: true,

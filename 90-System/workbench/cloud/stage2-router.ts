@@ -1,5 +1,9 @@
 import { materialNameMutationSchema } from "../lib/materials/names";
 import {
+  QUEUE_SUMMARY_HEADER,
+  QUEUE_SUMMARY_FORMAT,
+} from "../lib/intake/queue-summary";
+import {
   PERSONAL_MATERIAL_FORMAT_HEADER,
   PERSONAL_MATERIAL_FORMAT,
 } from "../lib/materials/wire-format";
@@ -625,10 +629,21 @@ async function dispatch(
           query(url, queryIntake).intakeId,
         ),
       });
-    if (path.endsWith("/queue"))
-      return json(
-        await requireAdapter(intake.queue)(principal, query(url, queryQueue)),
+    if (path.endsWith("/queue")) {
+      const page = await requireAdapter(intake.queue)(
+        principal,
+        query(url, queryQueue),
       );
+      if (request.headers.get(QUEUE_SUMMARY_HEADER) === QUEUE_SUMMARY_FORMAT)
+        return json(page);
+      return json({
+        ...page,
+        items: page.items.map(({ reviewWarningCount: _count, ...item }) => {
+          void _count;
+          return item;
+        }),
+      });
+    }
     if (path.endsWith("/status"))
       return json(
         await intake.status(principal, query(url, queryIntake).intakeId),

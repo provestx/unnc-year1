@@ -212,8 +212,9 @@ export function createTaskConfirmationPort(
           drafts.length ||
         drafts.some(
           (task) =>
-            task.deadline.basis === "needs_confirmation" ||
-            (task.deadline.basis === "none") !== (task.deadline.value === null),
+            (task.deadline.basis === "none" ||
+              task.deadline.basis === "needs_confirmation") !==
+            (task.deadline.value === null),
         )
       )
         throw new TaskConfirmationError("INVALID_INPUT");

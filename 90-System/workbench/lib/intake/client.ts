@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { QUEUE_SUMMARY_HEADER, QUEUE_SUMMARY_FORMAT } from "./queue-summary";
 import {
   PERSONAL_MATERIAL_FORMAT_HEADER,
   PERSONAL_MATERIAL_FORMAT,
@@ -312,6 +313,8 @@ export function createIntakeClient(
     accepted = [200],
   ): Promise<unknown> => {
     const headers = new Headers({ Accept: "application/json" });
+    if (path.startsWith("queue?"))
+      headers.set(QUEUE_SUMMARY_HEADER, QUEUE_SUMMARY_FORMAT);
     if (path === "confirm")
       headers.set(PERSONAL_MATERIAL_FORMAT_HEADER, PERSONAL_MATERIAL_FORMAT);
     if (body && options.csrfToken)
@@ -985,8 +988,6 @@ export class IntakeSession {
       )
         throw invalidInput();
       const tasks = draft.data.tasks;
-      if (tasks.some((task) => task.deadline.basis === "needs_confirmation"))
-        throw invalidInput();
       const input = confirmationSchema.safeParse({
         contractVersion: CONTRACT_VERSION,
         operationId: this.options.newOperationId?.() ?? crypto.randomUUID(),

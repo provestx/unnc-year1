@@ -97,6 +97,7 @@ export const uploadQueueItemSchema = z
     materialVersionId: uuid.nullable(),
     reviewRequired: z.boolean(),
     reviewReasons: z.array(intakeReviewReasonSchema).max(8).optional(),
+    reviewWarningCount: z.number().int().min(0).max(20).optional(),
   })
   .strict();
 export type UploadQueueItem = z.infer<typeof uploadQueueItemSchema>;

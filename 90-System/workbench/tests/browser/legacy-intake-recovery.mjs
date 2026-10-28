@@ -309,11 +309,9 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   const automatic = page
     .locator(".processing-item")
     .filter({ hasText: "automatic-archive-failed.pdf" });
+  await automatic.getByText("识别完成", { exact: true }).waitFor();
   await automatic
-    .getByText("识别完成，请核对后归档。", { exact: false })
-    .waitFor();
-  await automatic
-    .getByText("分类把握为中等，按当前归档规则需要你核对。", { exact: true })
+    .getByText("分类把握中等；2 条识别提示。", { exact: true })
     .waitFor();
   assert.equal(
     await automatic
@@ -321,7 +319,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
       .count(),
     0,
   );
-  await automatic.getByRole("button", { name: "核对资料与待办" }).click();
+  await automatic.getByRole("button", { name: "查看结果" }).click();
   dialog = page.getByRole("dialog");
   await dialog
     .getByRole("button", { name: "确认保存资料与所选待办" })
@@ -823,7 +821,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   const queuedReview = reopened
     .locator(".processing-item")
     .filter({ hasText: "legacy-unfinished.pdf" });
-  await queuedReview.getByRole("button", { name: "核对资料与待办" }).click();
+  await queuedReview.getByRole("button", { name: "查看结果" }).click();
   dialog = reopened.getByRole("dialog");
   await dialog
     .getByRole("combobox", { name: "课程", exact: true })

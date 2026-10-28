@@ -125,6 +125,10 @@ test("queue reads are bounded GETs and reject malformed or duplicate task states
   );
   assert.match(requests[0].url, /queue\?limit=20&cursor=safe%2Fcursor%2B1$/);
   assert.equal(requests[0].init.method, "GET");
+  assert.equal(
+    new Headers(requests[0].init.headers).get("X-Workbench-Queue-Summary"),
+    "counts-v1",
+  );
   assert.equal(requests[0].init.body, undefined);
   value = { ...value, items: [item, item] };
   await assert.rejects(client.queue(), { code: "INVALID_RESPONSE" });
@@ -914,7 +918,7 @@ test("user selection can confirm zero AI tasks without persisting deselected wor
   assert.deepEqual(controller.receipt.taskIds, []);
 });
 
-test("an unresolved selected deadline is refused without creating a pending operation", async () => {
+test("an unresolved selected deadline is preserved as null in the submitted task", async () => {
   let calls = 0;
   const value = status();
   value.draft.value.tasks[0].deadline = {
@@ -922,16 +926,22 @@ test("an unresolved selected deadline is refused without creating a pending oper
     basis: "needs_confirmation",
   };
   const controller = new IntakeSession(
-    client(async () => {
+    client(async (_url, init) => {
       calls += 1;
-      return json(status());
+      const sent = JSON.parse(init.body);
+      assert.deepEqual(sent.tasks[0].deadline, {
+        value: null,
+        basis: "needs_confirmation",
+      });
+      return json(await receipt(sent));
     }),
     { courses },
   );
   controller.applyStatus(value);
-  await assert.rejects(controller.confirm(), rejectsCode("INVALID_INPUT"));
+  const saved = await controller.confirm();
+  assert.equal(saved.taskIds.length, 1);
   assert.equal(controller.pendingConfirmation, null);
-  assert.equal(calls, 0);
+  assert.equal(calls, 1);
 });
 
 test(
