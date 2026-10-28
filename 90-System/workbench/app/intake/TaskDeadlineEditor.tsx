@@ -89,10 +89,7 @@ export function TaskDeadlineEditor({
       </label>
       {compact ? (
         <details className="intake-review-info intake-wide intake-deadline-zone">
-          <summary>
-            时区：UTC{fields.offset}
-            {fields.offset === "+08:00" ? "（北京时间）" : ""}
-          </summary>
+          <summary>时区：UTC{fields.offset}</summary>
           <label>
             截止时区（UTC 偏移）
             <select
@@ -107,7 +104,6 @@ export function TaskDeadlineEditor({
               {deadlineOffsets.map((offset) => (
                 <option key={offset} value={offset}>
                   UTC{offset}
-                  {offset === "+08:00" ? "（北京时间）" : ""}
                 </option>
               ))}
             </select>
@@ -132,7 +128,6 @@ export function TaskDeadlineEditor({
             {deadlineOffsets.map((offset) => (
               <option key={offset} value={offset}>
                 UTC{offset}
-                {offset === "+08:00" ? "（北京时间）" : ""}
               </option>
             ))}
           </select>

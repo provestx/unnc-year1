@@ -119,7 +119,6 @@ type WorkspaceProps = {
   uploadKind?: "schedule" | "material";
   tutorialMode?: boolean;
   uploadOpen?: boolean;
-  tutorialMode?: boolean;
   onUploadOpenChange?: (open: boolean) => void;
   uploadDialogId?: string;
   onQueued?: (intakeId: string) => void;
@@ -193,7 +192,6 @@ function WorkspaceSession({
   uploadKind = "material",
   tutorialMode = false,
   uploadOpen,
-  tutorialMode = false,
   onUploadOpenChange,
   uploadDialogId,
   onQueued,
