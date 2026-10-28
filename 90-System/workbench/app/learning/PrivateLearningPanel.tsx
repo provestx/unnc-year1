@@ -139,6 +139,11 @@ function BoundPrivateLearningPanel({
       );
     onViewReport?.(sessionId, operationId);
   };
+  const pendingSessionNavigation = useRef<{
+    sessionId: string;
+    requestId: number;
+    materialVersionId?: string;
+  } | null>(null);
   const visiblePractice = useRef(presentation !== "history" && !suspended);
   useEffect(() => {
     visiblePractice.current = presentation !== "history" && !suspended;
@@ -524,7 +529,13 @@ function BoundPrivateLearningPanel({
       setNotice("本人的练习记录已保存并核对。");
       if (route === "open" && presentation === "practice") {
         setFocused(true);
-        onSessionOpen?.(result.session.sessionId);
+        if (visiblePractice.current) onSessionOpen?.(result.session.sessionId);
+        else
+          pendingSessionNavigation.current = {
+            sessionId: result.session.sessionId,
+            requestId: practiceRequestId,
+            materialVersionId,
+          };
       }
       if (route === "answer" && input && "draft" in input && input.draft) {
         const {
@@ -680,7 +691,13 @@ function BoundPrivateLearningPanel({
       setHistoryFeedbackSessionId(viewFeedback ? value.sessionId : null);
       if (presentation === "practice" && !fromCard) {
         setFocused(true);
-        onSessionOpen?.(value.sessionId);
+        if (visiblePractice.current) onSessionOpen?.(value.sessionId);
+        else
+          pendingSessionNavigation.current = {
+            sessionId: value.sessionId,
+            requestId: practiceRequestId,
+            materialVersionId,
+          };
       }
     } catch {
       if (!scope.controller.signal.aborted) {
@@ -694,6 +711,33 @@ function BoundPrivateLearningPanel({
       if (!scope.controller.signal.aborted) setBusy(false);
     }
   };
+  useEffect(() => {
+    const navigation = pendingSessionNavigation.current;
+    if (!navigation) return;
+    // A later explicit source/round choice wins over an older background open.
+    if (
+      navigation.requestId !== practiceRequestId ||
+      navigation.materialVersionId !== materialVersionId ||
+      practiceSessionId
+    ) {
+      pendingSessionNavigation.current = null;
+      return;
+    }
+    if (suspended || presentation !== "practice" || !focused || !session)
+      return;
+    pendingSessionNavigation.current = null;
+    if (session.sessionId === navigation.sessionId)
+      onSessionOpen?.(navigation.sessionId);
+  }, [
+    focused,
+    materialVersionId,
+    onSessionOpen,
+    practiceRequestId,
+    practiceSessionId,
+    presentation,
+    session,
+    suspended,
+  ]);
   useEffect(() => {
     if (suspended) return;
     const previous = previousSessionTarget.current;
