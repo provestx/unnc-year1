@@ -5,6 +5,7 @@ import { IntakeError } from "../lib/intake/errors";
 import type { ModelUsage } from "../lib/workbench-types";
 import { resolveVerifiedOcrSource } from "./model-execution";
 import { validateTextModelRequest } from "./production-deepseek";
+import { deepSeekThinkingParameters } from "./model-thinking";
 import {
   DEEPSEEK_REQUEST_LIMITS,
   deepSeekImageUpperTokens,
@@ -721,8 +722,13 @@ export async function prepareModelRequest(
       { role: "system", content: template!.text },
       { role: "user", content },
     ],
-    thinking: { type: "enabled" },
-    reasoning_effort: "low",
+    ...deepSeekThinkingParameters(
+      input.purpose === "intake_draft"
+        ? template!.id === INTAKE_RECALL_ONLY_TEMPLATE_ID
+          ? "recall_questions"
+          : "intake_recognition"
+        : input.purpose,
+    ),
     response_format: { type: "json_object" },
     max_tokens: input.maxOutputTokens,
     stream: false,

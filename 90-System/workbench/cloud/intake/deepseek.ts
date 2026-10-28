@@ -8,6 +8,7 @@ import type { ModelUsage } from "../../lib/workbench-types";
 import { DEEPSEEK_CNY_CATALOGUE } from "../pricing-offline/catalogue.mjs";
 import { IntakeError, ProviderHttpError } from "../../lib/intake/errors";
 import type { ModelDomainPorts } from "../model-domain-bridges";
+import { deepSeekThinkingParameters } from "../model-thinking";
 import {
   modelResponseContent,
   parseStrictModelJson,
@@ -299,8 +300,11 @@ export function createDeepSeekDraftProvider(
       });
       const body = JSON.stringify({
         model: DEEPSEEK_MODEL,
-        thinking: { type: "enabled" },
-        reasoning_effort: "low",
+        ...deepSeekThinkingParameters(
+          input.generationIntent === "recall_questions"
+            ? "recall_questions"
+            : "intake_recognition",
+        ),
         response_format: { type: "json_object" },
         max_tokens: maxOutputTokens,
         stream: false,

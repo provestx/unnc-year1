@@ -40,13 +40,18 @@ const bodySchema = z
         })
         .strict(),
     ]),
-    thinking: z.object({ type: z.literal("enabled") }).strict(),
-    reasoning_effort: z.literal("low"),
+    thinking: z.object({ type: z.enum(["enabled", "disabled"]) }).strict(),
+    reasoning_effort: z.literal("low").optional(),
     response_format: z.object({ type: z.literal("json_object") }).strict(),
     max_tokens: z.number().int().min(1).max(8192),
     stream: z.literal(false),
   })
-  .strict();
+  .strict()
+  .refine((body) =>
+    body.thinking.type === "enabled"
+      ? body.reasoning_effort === "low"
+      : body.reasoning_effort === undefined,
+  );
 const textSourceSchema = z
   .object({
     source: z.string().min(1),

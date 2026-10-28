@@ -54,8 +54,8 @@ export type ModelCapture = {
   // omit them. They never grant execution or settlement authority.
   requestParameters?: {
     model: "deepseek-flash";
-    thinkingType: "enabled";
-    reasoningEffort: "low";
+    thinkingType: "enabled" | "disabled";
+    reasoningEffort?: "low";
   };
   sourceSha256: string;
   originalSha256: string;
@@ -896,7 +896,9 @@ function executor(
             requestParameters: {
               model: wire.model,
               thinkingType: wire.thinking.type,
-              reasoningEffort: wire.reasoning_effort,
+              ...(wire.reasoning_effort !== undefined
+                ? { reasoningEffort: wire.reasoning_effort }
+                : {}),
             },
             sourceSha256: request.sourceSha256,
             originalSha256: request.originalSha256,

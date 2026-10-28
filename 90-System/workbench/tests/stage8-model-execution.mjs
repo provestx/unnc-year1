@@ -21,7 +21,7 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
 await build({
   stdin: {
     contents:
-      'export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-execution.ts";export * from "./cloud/intake/budget.ts";export * from "./cloud/intake/ledger.ts";',
+      'export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-execution.ts";export * from "./cloud/intake/budget.ts";export * from "./cloud/intake/ledger.ts";export {INTAKE_RECALL_ONLY_TEMPLATE_ID} from "./cloud/intake/deepseek.ts";',
     resolveDir: app,
     loader: "ts",
   },
@@ -251,8 +251,7 @@ async function fixture(t, runtime = "SQLite") {
       },
       transport: async (body) => {
         const wire = JSON.parse(body);
-        assert.deepEqual(wire.thinking, { type: "enabled" });
-        assert.equal(wire.reasoning_effort, "low");
+        assert.deepEqual(wire.response_format, { type: "json_object" });
         sends++;
         return response();
       },
@@ -286,6 +285,48 @@ async function fixture(t, runtime = "SQLite") {
   };
 }
 const execute = (runner, r) => runner.execute(r.prepared, r.quote, r.permit);
+
+test("trusted operation selects thinking before hashing: only intake recognition disables it", async () => {
+  const a = api.createSyntheticModelProofAuthority(evidence(), [
+    ...templates,
+    {
+      id: api.INTAKE_RECALL_ONLY_TEMPLATE_ID,
+      purpose: "intake_draft",
+      text: "SYNTHETIC: return JSON recall questions.",
+    },
+  ]);
+  for (const [purpose, templateId, thinking] of [
+    ["intake_draft", "intake_draft", "disabled"],
+    ["intake_draft", api.INTAKE_RECALL_ONLY_TEMPLATE_ID, "enabled"],
+    ["private_learning_grade", "private_learning_grade", "enabled"],
+  ]) {
+    const prepared = await api.prepareModelRequest(
+      a,
+      input({
+        purpose,
+        templateId,
+        resource: {
+          kind:
+            purpose === "private_learning_grade"
+              ? "learning_session"
+              : "intake",
+          id: crypto.randomUUID(),
+        },
+      }),
+      epoch,
+    );
+    const wire = JSON.parse(api.requirePreparedModelRequest(prepared).body);
+    assert.deepEqual(wire.thinking, { type: thinking });
+    assert.equal(
+      Object.hasOwn(wire, "reasoning_effort"),
+      thinking === "enabled",
+    );
+    if (thinking === "enabled") assert.equal(wire.reasoning_effort, "low");
+    assert.deepEqual(wire.response_format, { type: "json_object" });
+    assert.equal(wire.max_tokens, 64);
+    assert.equal(wire.stream, false);
+  }
+});
 
 test("missing independent review root, JSON clones and synthetic facts cannot enable production", async (t) => {
   assert.throws(
@@ -409,8 +450,7 @@ for (const runtime of ["SQLite", "D1"])
     const winner = results.find((v) => v.status === "fulfilled").value;
     assert.deepEqual(winner.capture.requestParameters, {
       model: "deepseek-flash",
-      thinkingType: "enabled",
-      reasoningEffort: "low",
+      thinkingType: "disabled",
     });
     assert.deepEqual(await execute(f.executor(), r), winner);
     assert.equal(f.sends(), 1);
