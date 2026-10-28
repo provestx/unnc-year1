@@ -88,6 +88,25 @@
   text-align: left;
 }
 
+.recall-session-actions,
+.recall-overview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.recall-answer-page .recall-end-button {
+  background: transparent;
+  color: var(--muted-foreground, #61707c);
+}
+
+.recall-ended-overview .recall-overview-actions {
+  justify-content: flex-start;
+  margin-top: 24px;
+}
+
 .recall-question-nav {
   margin-bottom: 32px;
   padding: 18px 0;

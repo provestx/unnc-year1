@@ -567,6 +567,15 @@ export function FirstUseGuide({
       }
     }
   }
+  if (location.view === "practice" && answer?.ended) {
+    step = 5;
+    heading = "本次作答已结束";
+    detail = "保存状态见本轮概览，可继续作答或暂停引导。";
+    selector = '[data-first-practice="resume-practice"]';
+    destination = () =>
+      onPractice(materialId || undefined, sessionId || undefined);
+    action = "继续本轮作答";
+  }
   const waitingForSession = Boolean(
     location.view === "practice" &&
     location.mode !== "drill" &&

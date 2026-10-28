@@ -1,6 +1,7 @@
 "use client";
 import { useFirstPracticeEvidence } from "../account/first-practice-state";
 import { StudyText } from "../../components/StudyText";
+import { useRetainedState } from "../../hooks/use-retained-state";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { LearningSession } from "../../lib/learning/domain";
 import type { FollowupBasis } from "../../lib/learning/followup-context";
@@ -34,12 +35,19 @@ type Props = {
   onGrade: () => void;
   onRefresh: () => void;
   onBack: () => void;
+  onEndChange?: (ended: boolean) => void;
   onDraftChange: (content: string) => void;
   onFollowup?: (basis: FollowupBasis) => void;
 };
 
 export function RecallAnswerPage(props: Props) {
   const { session, locked, grading, onDraftChange } = props;
+  const [ended, setEnded] = useRetainedState(
+    `ui:recall-ended:${session.sessionId}`,
+    false,
+  );
+  const overviewHeading = useRef<HTMLHeadingElement>(null);
+  const previouslyEnded = useRef(false);
   const saved = latestAnswers(session);
   const [drafts, setDrafts] = useState<Record<string, string>>(() =>
     Object.fromEntries(
@@ -87,6 +95,26 @@ export function RecallAnswerPage(props: Props) {
       editorText(drafts[question.questionId]) !==
       editorText(saved.get(question.questionId)?.text),
   );
+  useEffect(() => {
+    propsRef.current.onEndChange?.(ended);
+    if (ended) {
+      overviewHeading.current?.focus({ preventScroll: true });
+      overviewHeading.current?.scrollIntoView({ block: "start" });
+    } else if (previouslyEnded.current) {
+      const next = nextSavedQuestion(session);
+      const questionId =
+        dirty[0]?.questionId ??
+        session.source.questions[Math.max(0, next)]?.questionId;
+      const heading = document.getElementById(
+        `recall-question-${session.sessionId}-${questionId}`,
+      );
+      heading?.focus({ preventScroll: true });
+      heading?.scrollIntoView({ block: "start" });
+    }
+    previouslyEnded.current = ended;
+    // Only an explicit end/resume changes presentation or moves focus.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ended]);
   const draftContent = dirty.length ? JSON.stringify(drafts) : "";
   useEffect(() => {
     onDraftChange(draftContent);
@@ -172,6 +200,7 @@ export function RecallAnswerPage(props: Props) {
   );
   useFirstPracticeEvidence(session.ownerId, "answer", {
     sessionId: session.sessionId,
+    ended,
     revision: session.revision,
     latestGraded: allGraded,
     materialId: session.source.selection.materialVersionId,
@@ -186,6 +215,7 @@ export function RecallAnswerPage(props: Props) {
     blocked: Boolean(blocked || props.pending),
     job: session.job?.state ?? null,
     gradeable:
+      !ended &&
       props.gradeable &&
       !dirty.length &&
       !saving &&
@@ -210,6 +240,82 @@ export function RecallAnswerPage(props: Props) {
               : saved.size === 0
                 ? "尚未作答"
                 : "作答已自动保存并确认";
+  const endPractice = () => {
+    // End only the visible answering period. Keep this component and its exact
+    // revision-bound save queue alive, including an already dispatched write.
+    for (const question of dirty)
+      editedAt.current.set(question.questionId, -Infinity);
+    props.onEndChange?.(true);
+    setEnded(true);
+    setRetry((value) => value + 1);
+  };
+  if (ended)
+    return (
+      <section
+        className="recall-answer-page recall-ended-overview"
+        aria-label="本轮练习概览"
+      >
+        <h2 ref={overviewHeading} tabIndex={-1}>
+          本次作答已结束
+        </h2>
+        <p>练习记录保留，之后仍可继续作答。</p>
+        <p className="recall-answer-status" role="status">
+          已确认保存{" "}
+          {
+            session.source.questions.filter((q) =>
+              saved.get(q.questionId)?.text.trim(),
+            ).length
+          }{" "}
+          / {session.source.questions.length} 题
+        </p>
+        <p role="status">{saveStatus}</p>
+        {dirty.length > 0 && (
+          <p>待保存输入仍保留在本页；关闭或刷新前请确认保存。</p>
+        )}
+        {props.messages}
+        {saveFailed && dirty.length > 0 && !locked && !props.pending && (
+          <button type="button" onClick={retryAutoSave}>
+            重试保存待存作答
+          </button>
+        )}
+        <LearningProgressStatus
+          session={session}
+          requestPending={props.gradeRequestPending}
+          operationId={props.gradeOperationId}
+          unconfirmedInput={Boolean(
+            dirty.length ||
+            saving ||
+            (props.pending && !props.gradeOperationId),
+          )}
+        />
+        <div className="recall-overview-actions">
+          <button
+            type="button"
+            data-first-practice="resume-practice"
+            onClick={() => {
+              props.onEndChange?.(false);
+              setEnded(false);
+            }}
+          >
+            继续本轮作答
+          </button>
+          {(hasGrades || session.job) && props.onViewReport && (
+            <button
+              type="button"
+              data-first-practice="ended-report"
+              onClick={props.onViewReport}
+            >
+              查看本轮批改状态
+            </button>
+          )}
+          {!dirty.length && !locked && (
+            <button type="button" onClick={props.onBack}>
+              返回回忆练习
+            </button>
+          )}
+        </div>
+      </section>
+    );
   return (
     <section
       className="recall-answer-page"
@@ -223,14 +329,23 @@ export function RecallAnswerPage(props: Props) {
       }
     >
       <header className="recall-answer-header">
-        <button
-          type="button"
-          className="recall-back-button"
-          disabled={locked || Boolean(draftContent)}
-          onClick={props.onBack}
-        >
-          返回回忆练习
-        </button>
+        <div className="recall-session-actions">
+          <button
+            type="button"
+            className="recall-back-button"
+            disabled={locked || Boolean(draftContent)}
+            onClick={props.onBack}
+          >
+            返回回忆练习
+          </button>
+          <button
+            type="button"
+            className="recall-end-button"
+            onClick={endPractice}
+          >
+            结束本次练习
+          </button>
+        </div>
         <h2 tabIndex={-1}>回忆练习</h2>
         <p className="recall-answer-status" role="status">
           <span className="recall-answer-count">
@@ -488,6 +603,13 @@ export function RecallAnswerPage(props: Props) {
             跳到首道未完成题
           </button>
         )}
+        <button
+          type="button"
+          className="recall-end-button"
+          onClick={endPractice}
+        >
+          结束本次练习
+        </button>
       </footer>
     </section>
   );

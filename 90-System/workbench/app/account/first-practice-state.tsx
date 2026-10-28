@@ -46,6 +46,7 @@ export type FirstPracticeEvidence = {
   };
   answer: {
     sessionId: string;
+    ended?: boolean;
     revision: string;
     materialId: string;
     total: number;

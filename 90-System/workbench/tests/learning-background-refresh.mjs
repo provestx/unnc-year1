@@ -76,6 +76,7 @@ const privateNames = [
   "showSession",
   "mutate",
   "restoreHistory",
+  "onPracticeEndChange",
 ];
 const privateFactory = await operationFactory(
   "app/learning/PrivateLearningPanel.tsx",
@@ -296,6 +297,9 @@ function fixture(factory = privateFactory, drill = false) {
     window: { scrollY: 0, setTimeout, clearTimeout },
     scopeRef: { current: scope },
     inProgress: { current: false },
+    practiceEnded: { current: false },
+    visiblePractice: { current: true },
+    suspended: false,
     statusRead: { current: null },
     leavePrompts: { current: { shown: new Set() } },
     working: { current: false },
@@ -488,6 +492,22 @@ test("a confirmed autosave replaces a previous read failure for the same round w
     f.calls.map((call) => call.kind),
     ["POST answer", "session"],
   );
+});
+test("ending the visible answering period suppresses late report navigation without changing session or queue", () => {
+  const f = fixture();
+  const session = f.context.session,
+    queue = f.scope.queue;
+  f.operations.onPracticeEndChange(true);
+  assert.equal(f.context.practiceEnded.current, true);
+  assert.equal(f.context.visiblePractice.current, false);
+  assert.equal(f.context.session, session);
+  assert.equal(f.scope.queue, queue);
+  assert.deepEqual(f.calls, []);
+  f.operations.onPracticeEndChange(false);
+  assert.equal(f.context.visiblePractice.current, true);
+  f.context.suspended = true;
+  f.operations.onPracticeEndChange(false);
+  assert.equal(f.context.visiblePractice.current, false);
 });
 
 test("mutation confirms readback and unlocks before background history", async () => {

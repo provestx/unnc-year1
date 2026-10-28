@@ -145,10 +145,20 @@ function BoundPrivateLearningPanel({
     requestId: number;
     materialVersionId?: string;
   } | null>(null);
+  const practiceEnded = useRef(false);
   const visiblePractice = useRef(presentation !== "history" && !suspended);
   useEffect(() => {
-    visiblePractice.current = presentation !== "history" && !suspended;
+    visiblePractice.current =
+      !practiceEnded.current && presentation !== "history" && !suspended;
   }, [presentation, suspended]);
+  const onPracticeEndChange = useCallback(
+    (ended: boolean) => {
+      practiceEnded.current = ended;
+      visiblePractice.current =
+        !ended && presentation !== "history" && !suspended;
+    },
+    [presentation, suspended],
+  );
   const scopeRef = useRef<LearningScope | null>(null);
   const inProgress = useRef(false);
   const statusRead = useRef<string | null>(null);
@@ -1003,6 +1013,7 @@ function BoundPrivateLearningPanel({
             withdrawnMaterialVersionId,
         )}
         onDraftChange={onFocusDraftChange}
+        onEndChange={onPracticeEndChange}
         onFollowup={onFollowup}
         onSave={(id, text) =>
           mutate("answer", {
