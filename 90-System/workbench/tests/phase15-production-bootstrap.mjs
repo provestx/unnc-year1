@@ -571,8 +571,8 @@ test("isolated complete bootstrap settles response usage through the HTTP port t
     assert.ok(options.signal instanceof AbortSignal);
     const body = JSON.parse(options.body);
     assert.equal(body.model, "deepseek-flash");
-    assert.deepEqual(body.thinking, { type: "enabled" });
-    assert.equal(body.reasoning_effort, "low");
+    assert.deepEqual(body.thinking, { type: "disabled" });
+    assert.equal(Object.hasOwn(body, "reasoning_effort"), false);
     const domain = JSON.parse(JSON.parse(body.messages[1].content).source);
     assert.equal(domain.extractedPages[0].text, SOURCE);
     const draft = await syntheticProvider.classify(domain);

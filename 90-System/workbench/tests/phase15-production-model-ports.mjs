@@ -153,6 +153,8 @@ async function setup(
       assert.equal(init.redirect, "manual");
       sends++;
       const wire = JSON.parse(init.body);
+      assert.deepEqual(wire.thinking, { type: "disabled" });
+      assert.equal(Object.hasOwn(wire, "reasoning_effort"), false);
       const input = JSON.parse(JSON.parse(wire.messages[1].content).source);
       await beforeResponse(input, init.signal);
       return Response.json(
@@ -436,8 +438,8 @@ test("D1: configured recognition-only choice comes from the persisted intake, us
   const oldFetch = globalThis.fetch;
   globalThis.fetch = async (url, init) => {
     const wire = JSON.parse(init.body);
-    assert.deepEqual(wire.thinking, { type: "enabled" });
-    assert.equal(wire.reasoning_effort, "low");
+    assert.deepEqual(wire.thinking, { type: "disabled" });
+    assert.equal(Object.hasOwn(wire, "reasoning_effort"), false);
     assert.equal(wire.max_tokens, 8192);
     assert.match(wire.messages[0].content, /without generating exercises/);
     assert.match(wire.messages[0].content, /Omit recallQuestions/);
@@ -733,6 +735,8 @@ for (const mode of ["manual", "automatic-off", "automatic-on"])
     const fetch = async (url, init) => {
       sends++;
       const wire = JSON.parse(init.body);
+      assert.deepEqual(wire.thinking, { type: "disabled" });
+      assert.equal(Object.hasOwn(wire, "reasoning_effort"), false);
       const actualPrompt = JSON.parse(wire.messages[1].content[0].text).source;
       if (mode === "manual")
         assert.match(actualPrompt, /Recognition requires user review\./);
@@ -936,6 +940,8 @@ async function scanFixture(t) {
         sends++;
         const wire = JSON.parse(init.body),
           content = wire.messages[1].content;
+        assert.deepEqual(wire.thinking, { type: "disabled" });
+        assert.equal(Object.hasOwn(wire, "reasoning_effort"), false);
         assert.equal(content.length, 9);
         assert.deepEqual(
           content.slice(1).map((part) => part.image_url.url),

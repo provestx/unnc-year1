@@ -689,8 +689,13 @@ for (const kind of ["intake", "learning_session"]) {
         assert.ok(init.signal instanceof AbortSignal);
         const wire = JSON.parse(init.body);
         assert.equal(wire.model, "deepseek-flash");
-        assert.deepEqual(wire.thinking, { type: "enabled" });
-        assert.equal(wire.reasoning_effort, "low");
+        assert.deepEqual(wire.thinking, {
+          type: kind === "intake" ? "disabled" : "enabled",
+        });
+        assert.equal(
+          wire.reasoning_effort,
+          kind === "intake" ? undefined : "low",
+        );
         assert.deepEqual(wire.response_format, { type: "json_object" });
         assert.equal(wire.stream, false);
         return response();
@@ -790,6 +795,51 @@ for (const kind of ["intake", "learning_session"]) {
   });
 }
 
+test("disabled-thinking recognition accepts absent, null and empty reasoning metadata without losing usage or replay protection", async (t) => {
+  for (const metadata of [
+    {},
+    { reasoning_content: null },
+    { reasoning_content: "" },
+  ]) {
+    const f = await fixture(t);
+    let sends = 0;
+    const transport = api.createProductionDeepSeekTransport(
+      { GRADER_API_KEY: "synthetic-secret-only" },
+      {
+        fetch: async (_url, init) => {
+          sends++;
+          const wire = JSON.parse(init.body);
+          assert.deepEqual(wire.thinking, { type: "disabled" });
+          assert.equal(Object.hasOwn(wire, "reasoning_effort"), false);
+          return response({
+            choices: [
+              {
+                finish_reason: "stop",
+                message: {
+                  role: "assistant",
+                  content: JSON.stringify({
+                    text: "Synthetic validated output.",
+                  }),
+                  ...metadata,
+                },
+              },
+            ],
+          });
+        },
+      },
+    );
+    const receipt = await f.execute(transport);
+    assert.deepEqual(receipt.capture.requestParameters, {
+      model: "deepseek-flash",
+      thinkingType: "disabled",
+    });
+    assert.equal(receipt.output.text, "Synthetic validated output.");
+    assert.deepEqual(await f.execute(transport), receipt);
+    assert.equal(sends, 1);
+    assert.equal((await f.pool()).reservations[0].chargedCostMicros, 2016);
+  }
+});
+
 test("strict wire rejects unsupported provider/fields/invalid image content/duplicates and text/output overflow before key or fetch", async (t) => {
   const f = await fixture(t);
   let reads = 0,
@@ -817,11 +867,12 @@ test("strict wire rejects unsupported provider/fields/invalid image content/dupl
     { ...wire, model: "other-provider" },
     { ...wire, tools: [] },
     { ...wire, stream: true },
-    withoutEffort,
+    { ...withoutEffort, thinking: { type: "enabled" } },
     withoutThinking,
     { ...wire, reasoning_effort: "high" },
     { ...wire, reasoning_effort: "max" },
-    { ...wire, thinking: { type: "disabled" } },
+    { ...wire, thinking: { type: "disabled" }, reasoning_effort: "low" },
+    { ...wire, thinking: { type: "unknown" } },
     { ...wire, thinking: { type: "enabled", extra: true } },
     { ...wire, response_format: { type: "text" } },
     { ...wire, max_tokens: 8193 },

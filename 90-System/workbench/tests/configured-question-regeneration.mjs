@@ -70,6 +70,11 @@ test("configured production regenerates missing questions from confirmed origina
     assert.equal(url, "https://api.deepseek.com/chat/completions");
     const body = JSON.parse(init.body);
     const input = JSON.parse(JSON.parse(body.messages[1].content).source);
+    const recallOnly = input.generationIntent === "recall_questions";
+    assert.deepEqual(body.thinking, {
+      type: recallOnly ? "enabled" : "disabled",
+    });
+    assert.equal(body.reasoning_effort, recallOnly ? "low" : undefined);
     sends.push(input);
     if (loseResponse) throw new Error("SYNTHETIC_RESPONSE_LOST_AFTER_FETCH");
     let output =
