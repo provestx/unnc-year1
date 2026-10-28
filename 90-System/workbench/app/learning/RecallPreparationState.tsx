@@ -1,0 +1,42 @@
+"use client";
+
+import { Button } from "../../components/ui/button";
+import "./recall-preparation.css";
+
+// The workspace keeps ownership of material reads and their retry action.
+// This fills the recall entry only while there is no material to select.
+export function RecallPreparationState({
+  state,
+  materialCount,
+  onCourses,
+}: {
+  state: "loading" | "ready" | "failed";
+  materialCount: number;
+  onCourses: () => void;
+}) {
+  if (materialCount > 0 || state === "failed") return null;
+  return (
+    <section
+      className="recall-preparation-state stage2-empty-action"
+      aria-label="回忆练习准备"
+      aria-busy={state === "loading"}
+    >
+      <h3>准备回忆练习</h3>
+      {state === "loading" ? (
+        <p role="status">
+          <span className="recall-preparation-waiting" aria-hidden="true" />
+          正在读取可练习的资料…
+        </p>
+      ) : (
+        <>
+          <p>
+            当前没有可选的练习资料。请先前往课程资料，选好资料后再开始练习。
+          </p>
+          <Button type="button" onClick={onCourses}>
+            前往课程资料
+          </Button>
+        </>
+      )}
+    </section>
+  );
+}

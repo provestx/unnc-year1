@@ -115,6 +115,7 @@ import { GradingReportPage } from ${JSON.stringify(path.join(app, "app/learning/
 import { RecallAnswerPage } from ${JSON.stringify(path.join(app, "app/learning/RecallAnswerPage.tsx"))};
 import { PrivateLearningPanel } from ${JSON.stringify(path.join(app, "app/learning/PrivateLearningPanel.tsx"))};
 import { NativeFollowupPanel } from ${JSON.stringify(path.join(app, "app/learning/NativeFollowupPanel.tsx"))};
+import { RecallPreparationState } from ${JSON.stringify(path.join(app, "app/learning/RecallPreparationState.tsx"))};
 import { readLocation, locationHref } from ${JSON.stringify(path.join(app, "lib/workbench-state.mjs"))};
 import { readDeviceResult, writeDeviceResult, clearResultQueries, revalidateResultQueries } from ${JSON.stringify(path.join(app, "lib/device-result-cache.ts"))};
 window.__readCache=(id=${JSON.stringify(owner)})=>readDeviceResult(id, ${JSON.stringify("followup:")}+${JSON.stringify(drillId)});
@@ -123,12 +124,15 @@ window.__clearCache=()=>clearResultQueries();
 window.__revalidateCache=()=>revalidateResultQueries(${JSON.stringify(owner)}, ["followup:"]);
 const principal=${JSON.stringify(principal)}, parent=${JSON.stringify(parent)};
 function App(){
+  const [preparation,setPreparation]=useState({state:'loading',materialCount:0});
+  window.__setPreparation=setPreparation;
   const [route,setRoute]=useState(()=>{const next=readLocation(location.search, location.pathname);if(next.view==='practice')history.replaceState(null,'',locationHref(next));return next;});
   const [view,setView]=useState(location.pathname==='/history'?'history':location.pathname==='/feedback'?'recall':location.pathname.startsWith('/practice/reports/')?'report':'drill');
   const update=(next)=>{history.replaceState(null,'',locationHref(next));setRoute(next);};
   const target=(basis)=>{update({...route,view:'practice',mode:'drill',psid:'',pbsid:basis.sessionId,pbaid:basis.answerId,pbinvalid:false});setView('drill');};
   const report=(id)=>{update({...route,view:'report',rroute:id});setView('report');};
   window.__target=target;
+  if(location.pathname==='/preparation')return <RecallPreparationState {...preparation} onCourses={()=>{history.pushState(null,'','/courses');window.__coursesOpened=true;}}/>;
   return <>
     <div hidden={view!=='recall'}><RecallAnswerPage session={parent} initialShowFeedback locked={false} pending={false} conflict={false} gradeable={false} grading={false} aiEnabled messages={null} onSave={async()=>parent} onGrade={()=>{}} onRefresh={()=>{}} onBack={()=>{}} onDraftChange={()=>{}} onFollowup={target} onViewReport={()=>report(parent.sessionId)}/></div>
     {view==='history'&&<PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='synthetic' presentation='history' onFollowup={target} onViewReport={report}/>}
@@ -231,7 +235,7 @@ const server = http.createServer(async (request, response) => {
   if (url.pathname.endsWith("/followups"))
     return json({
       candidates: [
-        scenario === "ordinary"
+        scenario === "ordinary" || scenario.startsWith("entry-")
           ? {
               source: { ...selection, questionIds: ["Q2"] },
               basis,
@@ -270,10 +274,20 @@ const server = http.createServer(async (request, response) => {
       : null;
     state.readStarted?.();
     state.readStarted = null;
+    if (state.holdRead)
+      await new Promise((resolve) => {
+        state.releaseRead = resolve;
+      });
     if (state.delayReads)
       await new Promise((resolve) => setTimeout(resolve, state.delayReads));
     if (state.failReads) return failure();
-    if (scenario === "polish" && state.session.job?.state === "queued") {
+    const holdFeedback = state.deferCompletionReads > 0;
+    if (holdFeedback) state.deferCompletionReads--;
+    if (
+      (scenario === "polish" || scenario.startsWith("automatic-")) &&
+      state.session.job?.state === "queued" &&
+      !holdFeedback
+    ) {
       const answer = state.session.answers.at(-1);
       answer.grade = {
         answerId: answer.answerId,
@@ -352,7 +366,7 @@ const server = http.createServer(async (request, response) => {
       state.session.job.state = "complete";
       state.session.job.delivery = "returned";
       state.session.guided.state = "needs_correction";
-    } else if (scenario === "polish") {
+    } else if (scenario === "polish" || scenario.startsWith("automatic-")) {
       state.session.job.state = "queued";
       state.session.job.delivery = "not_sent";
     } else
@@ -416,6 +430,75 @@ const posts = (scenario, route) =>
     ?.posts.filter((post) => !route || post.route === route) ?? [];
 const contextPanel = (page) =>
   page.getByRole("region", { name: "追问来源与原反馈", exact: true });
+test("empty recall entry gives a course action only after confirmed reads and stops its waiting animation", async () => {
+  const f = await open("preparation", "/preparation");
+  const { page } = f;
+  try {
+    await page.getByText("正在读取可练习的资料…", { exact: true }).waitFor();
+    const indicator = page.locator(".recall-preparation-waiting");
+    assert.equal(
+      await indicator.evaluate(
+        (element) => getComputedStyle(element).animationName,
+      ),
+      "recall-preparation-pulse",
+    );
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    assert.equal(
+      await indicator.evaluate(
+        (element) => getComputedStyle(element).animationName,
+      ),
+      "none",
+    );
+    const courses = page.getByRole("button", {
+      name: "前往课程资料",
+      exact: true,
+    });
+    assert.equal(await courses.count(), 0);
+    await page.evaluate(() =>
+      window.__setPreparation({ state: "failed", materialCount: 0 }),
+    );
+    await page
+      .getByRole("region", { name: "回忆练习准备", exact: true })
+      .waitFor({ state: "hidden" });
+    assert.equal(
+      await courses.count(),
+      0,
+      "a failed read must use the workspace retry, never claim an empty library",
+    );
+    await page.evaluate(() =>
+      window.__setPreparation({ state: "ready", materialCount: 0 }),
+    );
+    await courses.waitFor();
+    if (process.env.FOLLOWUP_EVIDENCE_DIR) {
+      fs.mkdirSync(process.env.FOLLOWUP_EVIDENCE_DIR, { recursive: true });
+      for (const width of [360, 1280]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.screenshot({
+          path: path.join(
+            process.env.FOLLOWUP_EVIDENCE_DIR,
+            `recall-empty-${width}.png`,
+          ),
+          fullPage: true,
+        });
+      }
+    }
+    await courses.click();
+    assert.equal(new URL(page.url()).pathname, "/courses");
+    assert.equal(await page.evaluate(() => window.__coursesOpened), true);
+    assert.equal(await indicator.count(), 0);
+    await page.evaluate(() =>
+      window.__setPreparation({ state: "ready", materialCount: 1 }),
+    );
+    await page
+      .getByRole("region", { name: "回忆练习准备", exact: true })
+      .waitFor({ state: "hidden" });
+    assert.equal(posts("preparation").length, 0);
+    assert.deepEqual(f.errors, []);
+    assert.deepEqual(f.external, []);
+  } finally {
+    await f.context.close();
+  }
+});
 async function assertContext(page) {
   const panel = contextPanel(page);
   await panel.locator("details > summary").waitFor();
@@ -959,6 +1042,268 @@ test("ordinary next-question opening also records drill psid and resumes without
   }
 });
 
+test("submitted followup displays background feedback without another action and never re-submits", async () => {
+  const scenario = "automatic-feedback";
+  const f = await open(scenario);
+  const { page } = f;
+  try {
+    await start(page).click();
+    await page
+      .getByRole("textbox", { name: "我的作答", exact: true })
+      .fill("SYNTHETIC_AUTOMATIC_FEEDBACK");
+    // Two clicks in the same browser task exercise the synchronous queue guard.
+    await page
+      .getByRole("button", { name: "提交并检查", exact: true })
+      .evaluate((button) => {
+        button.click();
+        button.click();
+      });
+    await page.getByText("等待开始批改", { exact: true }).waitFor();
+    const waiting = page.locator(".followup-save-status .followup-waiting");
+    assert.equal(await waiting.count(), 1);
+    assert.equal(
+      await waiting.evaluate(
+        (element) => getComputedStyle(element).animationName,
+      ),
+      "followup-waiting-pulse",
+    );
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    assert.equal(
+      await waiting.evaluate(
+        (element) => getComputedStyle(element).animationName,
+      ),
+      "none",
+    );
+    await page
+      .getByText("SYNTHETIC_FEEDBACK_CORRECT_ONCE_MORE", { exact: true })
+      .waitFor();
+    await page.locator('[data-followup-step="3"]').waitFor();
+    assert.equal(
+      await waiting.count(),
+      0,
+      "the activity indicator stops when feedback is saved",
+    );
+    assert.equal(posts(scenario, "answer").length, 1);
+    assert.equal(posts(scenario, "grade").length, 1);
+    assert.deepEqual(f.errors, []);
+    assert.deepEqual(f.external, []);
+  } finally {
+    await f.context.close();
+  }
+});
+
+test("a stalled followup read releases the page after the actual read deadline, retains input and can retry", async () => {
+  const scenario = "stalled-read";
+  const f = await open(scenario);
+  const { page } = f;
+  let state;
+  try {
+    await start(page).click();
+    const input = page.getByRole("textbox", { name: "我的作答", exact: true });
+    await input.fill("SYNTHETIC_RETAINED_DURING_READ");
+    state = states.get(scenario);
+    state.holdRead = true;
+    await page.getByText("暂时不会或稍后继续", { exact: true }).click();
+    const started = new Promise((resolve) => {
+      state.readStarted = resolve;
+    });
+    await page
+      .getByRole("button", { name: "读取已有批改结果", exact: true })
+      .click();
+    await started;
+    const back = page.getByRole("button", {
+      name: "返回追问准备",
+      exact: true,
+    });
+    assert.equal(await back.isDisabled(), true);
+    await page
+      .getByText("此次读取或操作未完成，当前作答已保留，请重试。", {
+        exact: true,
+      })
+      .waitFor({ timeout: 20000 });
+    assert.equal(await back.isEnabled(), true);
+    assert.equal(await input.inputValue(), "SYNTHETIC_RETAINED_DURING_READ");
+    state.holdRead = false;
+    state.releaseRead();
+    await page
+      .getByRole("button", { name: "读取已有批改结果", exact: true })
+      .click();
+    await page.waitForFunction(
+      () =>
+        !window.__protected ||
+        !document.querySelector('.followup-status-area[aria-busy="true"]'),
+    );
+    assert.equal(await input.inputValue(), "SYNTHETIC_RETAINED_DURING_READ");
+    assert.equal(posts(scenario, "answer").length, 0);
+    assert.equal(posts(scenario, "grade").length, 0);
+    assert.deepEqual(f.errors, []);
+    assert.deepEqual(f.external, []);
+  } finally {
+    if (state) {
+      state.holdRead = false;
+      state.releaseRead?.();
+    }
+    await f.context.close();
+  }
+});
+
+test("leaving during a background read keeps preparation open and returning restores the same saved feedback", async () => {
+  const scenario = "automatic-return";
+  const f = await open(scenario);
+  const { page } = f;
+  let state;
+  try {
+    await start(page).click();
+    await page
+      .getByRole("textbox", { name: "我的作答", exact: true })
+      .fill("SYNTHETIC_RETURN_TO_FEEDBACK");
+    const savedUrl = page.url();
+    state = states.get(scenario);
+    state.holdRead = true;
+    const started = new Promise((resolve) => {
+      state.readStarted = resolve;
+    });
+    await page.getByRole("button", { name: "提交并检查", exact: true }).click();
+    await page.getByText("等待开始批改", { exact: true }).waitFor();
+    await started;
+    await page
+      .getByRole("button", { name: "返回追问准备", exact: true })
+      .click();
+    const response = page.waitForResponse((value) =>
+      value.url().includes("/learning/session?sessionId=" + drillId),
+    );
+    state.holdRead = false;
+    state.releaseRead();
+    await response;
+    assert.equal(
+      await page.locator(".followup-focus-page").count(),
+      0,
+      "a late GET must not reopen the exited question",
+    );
+    await page.goto(savedUrl);
+    await page
+      .getByText("SYNTHETIC_FEEDBACK_CORRECT_ONCE_MORE", { exact: true })
+      .waitFor();
+    await page
+      .getByText("SYNTHETIC_RETURN_TO_FEEDBACK", { exact: true })
+      .waitFor();
+    assert.equal(posts(scenario, "open").length, 1);
+    assert.equal(posts(scenario, "answer").length, 1);
+    assert.equal(posts(scenario, "grade").length, 1);
+    assert.deepEqual(f.errors, []);
+    assert.deepEqual(f.external, []);
+  } finally {
+    if (state) {
+      state.holdRead = false;
+      state.releaseRead?.();
+    }
+    await f.context.close();
+  }
+});
+
+test("repeated background read failures stop with a working recovery action and preserve the saved submission", async () => {
+  const scenario = "automatic-read-failures";
+  const f = await open(scenario);
+  const { page } = f;
+  try {
+    await start(page).click();
+    await page
+      .getByRole("textbox", { name: "我的作答", exact: true })
+      .fill("SYNTHETIC_SAVED_ON_READ_FAILURE");
+    const state = states.get(scenario);
+    state.failReads = true;
+    await page.getByRole("button", { name: "提交并检查", exact: true }).click();
+    await page
+      .getByText(
+        "批改状态读取中断，作答仍保留。请点击“读取已有批改结果”重试。",
+        { exact: true },
+      )
+      .waitFor();
+    const reads = state.sessionReads;
+    assert.equal(reads, 3);
+    assert.equal(
+      await page.locator(".followup-save-status .followup-waiting").count(),
+      0,
+      "failed automatic reads must stop the waiting animation",
+    );
+    await page.waitForTimeout(3200);
+    assert.equal(
+      state.sessionReads,
+      reads,
+      "automatic reads stop after three failures",
+    );
+    assert.equal(
+      await page
+        .getByRole("button", { name: "返回追问准备", exact: true })
+        .isEnabled(),
+      true,
+    );
+    state.failReads = false;
+    state.deferCompletionReads = 1;
+    await page
+      .getByRole("button", { name: "读取已有批改结果", exact: true })
+      .click();
+    await page
+      .getByText("SYNTHETIC_FEEDBACK_CORRECT_ONCE_MORE", { exact: true })
+      .waitFor();
+    await page
+      .getByText("SYNTHETIC_SAVED_ON_READ_FAILURE", { exact: true })
+      .waitFor();
+    assert.equal(
+      state.sessionReads,
+      reads + 2,
+      "a manual recovery that is still queued resumes automatic feedback reads",
+    );
+    assert.equal(posts(scenario, "answer").length, 1);
+    assert.equal(posts(scenario, "grade").length, 1);
+    assert.deepEqual(f.errors, []);
+    assert.deepEqual(f.external, []);
+  } finally {
+    await f.context.close();
+  }
+});
+
+test("clearing device queries while checking stops unconfirmed waiting and can recover the saved feedback", async () => {
+  const scenario = "automatic-cache-cleared";
+  const f = await open(scenario);
+  const { page } = f;
+  try {
+    await start(page).click();
+    await page
+      .getByRole("textbox", { name: "我的作答", exact: true })
+      .fill("SYNTHETIC_SAVED_BEFORE_CACHE_CLEAR");
+    await page.getByRole("button", { name: "提交并检查", exact: true }).click();
+    await page.getByText("等待开始批改", { exact: true }).waitFor();
+    await page.evaluate(() => window.__clearCache());
+    await page
+      .getByText(
+        "批改状态读取中断，作答仍保留。请点击“读取已有批改结果”重试。",
+        { exact: true },
+      )
+      .waitFor();
+    assert.equal(
+      await page.locator(".followup-save-status .followup-waiting").count(),
+      0,
+    );
+    states.get(scenario).deferCompletionReads = 1;
+    await page
+      .getByRole("button", { name: "读取已有批改结果", exact: true })
+      .click();
+    await page
+      .getByText("SYNTHETIC_FEEDBACK_CORRECT_ONCE_MORE", { exact: true })
+      .waitFor();
+    await page
+      .getByText("SYNTHETIC_SAVED_BEFORE_CACHE_CLEAR", { exact: true })
+      .waitFor();
+    assert.equal(posts(scenario, "answer").length, 1);
+    assert.equal(posts(scenario, "grade").length, 1);
+    assert.deepEqual(f.errors, []);
+    assert.deepEqual(f.external, []);
+  } finally {
+    await f.context.close();
+  }
+});
+
 test("polished flow retains a tab draft/position, distinguishes queued work from feedback, and never auto-grades", async () => {
   const f = await open("polish");
   const { page } = f;
@@ -1041,9 +1386,6 @@ test("polished flow retains a tab draft/position, distinguishes queued work from
     );
     await capture("followup-03-queued-mobile");
     await page
-      .getByRole("button", { name: "读取已有批改结果", exact: true })
-      .click();
-    await page
       .getByText("SYNTHETIC_FEEDBACK_CORRECT_ONCE_MORE", { exact: true })
       .waitFor();
     await page.locator('[data-followup-step="3"]').waitFor();
@@ -1057,9 +1399,6 @@ test("polished flow retains a tab draft/position, distinguishes queued work from
         exact: true,
       })
       .waitFor();
-    await page
-      .getByRole("button", { name: "读取已有批改结果", exact: true })
-      .click();
     await page
       .getByText("SYNTHETIC_FEEDBACK_CONFIRMED", { exact: true })
       .waitFor();

@@ -215,6 +215,26 @@
 .native-followup .followup-status-area p {
   margin-block: 8px;
 }
+.native-followup .followup-waiting {
+  display: inline-block;
+  width: 0.55em;
+  height: 0.55em;
+  margin-inline-end: 0.55em;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 0.08em;
+  animation: followup-waiting-pulse 1.1s ease-in-out infinite alternate;
+}
+@keyframes followup-waiting-pulse {
+  to {
+    opacity: 0.3;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .native-followup .followup-waiting {
+    animation: none;
+  }
+}
 .native-followup button.followup-primary {
   border-color: var(--primary);
   background: var(--primary);
