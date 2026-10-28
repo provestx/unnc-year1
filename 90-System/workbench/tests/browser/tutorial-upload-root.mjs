@@ -86,13 +86,11 @@ try {
     await open();
     assert.equal(await choice.isChecked(), true);
     assert.equal(await choice.isDisabled(), true);
-    await page
-      .locator('dialog[open] input[type="file"]')
-      .setInputFiles({
-        name: "synthetic-tutorial-long-filename.png",
-        mimeType: "image/png",
-        buffer: Buffer.from(screenshotPng()),
-      });
+    await page.locator('dialog[open] input[type="file"]').setInputFiles({
+      name: "synthetic-tutorial-long-filename.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(screenshotPng()),
+    });
     await close();
     await open();
     assert.equal(
@@ -119,7 +117,7 @@ try {
     assert.equal(await choice.isDisabled(), true);
     await page.screenshot({
       path: path.join(dir, `active-upload-${width}.png`),
-        animations: "disabled",
+      animations: "disabled",
     });
     await page.locator("dialog[open] [data-guide-upload-submit]").click();
     const more = page.getByRole("button", {
