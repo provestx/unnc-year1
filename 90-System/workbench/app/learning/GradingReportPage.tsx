@@ -3,6 +3,7 @@ import { useFirstPracticeEvidence } from "../account/first-practice-state";
 import { ReviewSchedule } from "./ReviewSchedule";
 import type { Task } from "../../lib/workbench-types";
 import { StudyText } from "../../components/StudyText";
+import { InlinePending } from "../../components/inline-pending";
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { uuid, type TrustedPrincipal } from "../../lib/stage2-contracts";
@@ -168,6 +169,7 @@ export function GradingReportPage({
   const [retry, setRetry] = useState(0);
   const [overviewQuestion, setOverviewQuestion] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const positionedAnswer = useRef("");
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
   }, [sessionId, operationId]);
@@ -287,7 +289,7 @@ export function GradingReportPage({
     void createLearningClient({
       accountId,
       csrfToken,
-      signal: controller.signal,
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
     })
       .followups()
       .then(
@@ -541,17 +543,28 @@ export function GradingReportPage({
                       </button>
                     )}
                   {followupAvailable &&
+                    followupRead?.revision !== report.revision && (
+                      <p role="status">
+                        <InlinePending>正在核对可用补练…</InlinePending>
+                      </p>
+                    )}
+                  {followupAvailable &&
                     followupRead?.revision === report.revision &&
                     followupRead.state === "failed" && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setFollowupRead(null);
-                          setFollowupRetry((value) => value + 1);
-                        }}
-                      >
-                        重新核对补练资格
-                      </button>
+                      <div>
+                        <p role="status">
+                          补练资格尚未确认，报告与其他操作仍可使用。
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFollowupRead(null);
+                            setFollowupRetry((value) => value + 1);
+                          }}
+                        >
+                          重新核对补练资格
+                        </button>
+                      </div>
                     )}
                 </div>
               )}
@@ -617,11 +630,18 @@ export function GradingReportPage({
                     id={`report-question-${index}`}
                     tabIndex={-1}
                     ref={(element) => {
-                      if (element && selectedAnswer)
+                      if (
+                        element &&
+                        selectedAnswer &&
+                        positionedAnswer.current !==
+                          `${sessionId}:${selectedAnswer.answerId}`
+                      ) {
+                        positionedAnswer.current = `${sessionId}:${selectedAnswer.answerId}`;
                         // Returning from a task restores the report's saved
                         // position, including after a delayed report refresh.
                         if (!window.history.state?.workbenchTaskFocusId)
                           element.scrollIntoView({ block: "start" });
+                      }
                     }}
                     data-selected-answer={selectedAnswer?.answerId}
                   >
