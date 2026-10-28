@@ -200,6 +200,26 @@ function BoundPrivateLearningPanel({
   const [selected, setSelected] = useState<string[]>([]);
   const customQuestions = useRef<HTMLDivElement>(null);
   const [session, setSession] = useState<LearningSession | null>(null);
+  const [sessionRead, setSessionRead] = useState<{
+    sessionId: string;
+    state: "loading" | "ready" | "failed" | "unavailable";
+  } | null>(null);
+  useFirstPracticeEvidence(
+    presentation === "practice" ? accountId : "",
+    "practiceRead",
+    {
+      sessionId: practiceSessionId ?? "",
+      ...(session && session.sessionId === practiceSessionId
+        ? { revision: session.revision }
+        : {}),
+      state:
+        sessionRead && sessionRead.sessionId === practiceSessionId
+          ? sessionRead.state
+          : session && session.sessionId === practiceSessionId
+            ? "ready"
+            : "loading",
+    },
+  );
   const [focused, setFocused] = useState(false);
   const [historyFeedbackSessionId, setHistoryFeedbackSessionId] = useState<
     string | null
@@ -388,6 +408,7 @@ function BoundPrivateLearningPanel({
   ) => {
     if (scope.controller.signal.aborted || scopeRef.current !== scope) return;
     setSession(value);
+    setSessionRead({ sessionId: value.sessionId, state: "ready" });
     setQuestionId((previous) =>
       value.source.questions.some((q) => q.questionId === previous)
         ? previous
@@ -450,6 +471,7 @@ function BoundPrivateLearningPanel({
           setResumeReadFailed(session.sessionId);
           return;
         }
+        setSessionRead({ sessionId: value.sessionId, state: "ready" });
         if (value.revision !== session.revision) setSession(value);
       })
       .catch(() => {
@@ -535,6 +557,7 @@ function BoundPrivateLearningPanel({
           setNotice("练习记录已变化，请手动刷新核对；当前输入仍保留。");
           return;
         }
+        setSessionRead({ sessionId: value.sessionId, state: "ready" });
         if (value.revision !== session.revision) setSession(value);
         failures = 0;
         if (
@@ -762,14 +785,25 @@ function BoundPrivateLearningPanel({
     setBusy(true);
     setError("");
     setNotice("");
+    setSessionRead({ sessionId, state: "loading" });
     try {
-      const value = await scope.client.session(sessionId);
+      const value = await createLearningClient({
+        accountId,
+        csrfToken,
+        signal: AbortSignal.any([
+          scope.controller.signal,
+          AbortSignal.timeout(15000),
+        ]),
+        onRemaining: setRemaining,
+      }).session(sessionId);
       if (scope.controller.signal.aborted) return;
       if (value.mode === "understanding") {
+        setSessionRead({ sessionId, state: "unavailable" });
         setError("这份记录属于理解辅助，请从对应资料的“帮我理解”入口继续。");
         return;
       }
       if (!fromCard && presentation !== "history" && value.mode === "drill") {
+        setSessionRead({ sessionId, state: "unavailable" });
         setError("这份记录属于精细追问，请从精细追问入口继续。");
         return;
       }
@@ -785,12 +819,25 @@ function BoundPrivateLearningPanel({
             materialVersionId,
           };
       }
-    } catch {
+    } catch (failure) {
       if (!scope.controller.signal.aborted) {
+        const unavailable =
+          failure instanceof LearningClientError &&
+          ["NOT_FOUND", "SOURCE_UNAVAILABLE", "FORBIDDEN"].includes(
+            failure.code,
+          );
+        setSessionRead({
+          sessionId,
+          state: unavailable ? "unavailable" : "failed",
+        });
         // A failed read did not replace the draft. The next retry needs fresh
         // consent rather than remaining blocked by the failed attempt.
         leavePrompts.current.shown.clear();
-        setError("此练习记录尚不能读取，请核对课件资格后重试。");
+        setError(
+          unavailable
+            ? "这轮练习暂不可用，原有记录仍保留。"
+            : "本轮练习读取未完成，原有作答仍保留。请重试读取。",
+        );
       }
     } finally {
       inProgress.current = false;
@@ -874,6 +921,19 @@ function BoundPrivateLearningPanel({
       : operationRoute === "answer"
         ? "确认上次保存结果"
         : "确认上次操作结果";
+  const sessionReadRecovery =
+    practiceSessionId &&
+    sessionRead?.sessionId === practiceSessionId &&
+    sessionRead.state === "failed" ? (
+      <button
+        type="button"
+        data-first-practice="session-read-retry"
+        disabled={locked}
+        onClick={() => void restoreHistory(practiceSessionId)}
+      >
+        重新读取本轮练习
+      </button>
+    ) : null;
   const gradeable =
     session?.state === "active" &&
     principal.kind === "account" &&
@@ -963,6 +1023,7 @@ function BoundPrivateLearningPanel({
         }}
         messages={
           <>
+            {sessionReadRecovery}
             {resumeReading && (
               <p role="status">
                 <InlinePending>正在更新本轮状态…</InlinePending>
@@ -1084,6 +1145,7 @@ function BoundPrivateLearningPanel({
         )}
       </details>
       {error && <p role="alert">{error}</p>}
+      {sessionReadRecovery}
       {historyError && <p role="alert">{historyError}</p>}
       {notice && <p role="status">{notice}</p>}
       <LearningProgressStatus

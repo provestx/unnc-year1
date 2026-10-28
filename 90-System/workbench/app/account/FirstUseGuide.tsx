@@ -346,6 +346,10 @@ export function FirstUseGuide({
     evidence.answer?.materialId === materialId
       ? evidence.answer
       : null;
+  const practiceRead =
+    evidence.practiceRead?.sessionId === sessionId
+      ? evidence.practiceRead
+      : null;
   const report = followingTransfer ? null : routeReport;
   const preparation =
     evidence.preparation?.materialId === materialId
@@ -563,6 +567,40 @@ export function FirstUseGuide({
       }
     }
   }
+  const waitingForSession = Boolean(
+    location.view === "practice" &&
+    location.mode !== "drill" &&
+    sessionId &&
+    (!practiceRead ||
+      practiceRead.state !== "ready" ||
+      !answer ||
+      answer.revision !== practiceRead.revision),
+  );
+  if (waitingForSession) {
+    step = 5;
+    const unavailable = practiceRead?.state === "unavailable";
+    const failed = practiceRead?.state === "failed";
+    heading = unavailable
+      ? "这轮练习暂不可用"
+      : failed
+        ? "本轮练习暂未读到"
+        : "正在读取本轮练习";
+    detail = unavailable
+      ? "请从课程资料选择可用练习，原有记录不会被删除。"
+      : failed
+        ? "尚未确认本轮状态，请重试读取。不会重新开始或提交批改。"
+        : "正在读取已保存的轮次，原有作答保留。";
+    selector = failed
+      ? '[data-first-practice="session-read-retry"]'
+      : ".first-practice-no-target";
+    waitingForCurrentPage = !failed && !unavailable;
+    action = unavailable
+      ? "查看课程资料"
+      : failed
+        ? "重新读取本轮练习"
+        : "正在读取…";
+    destination = unavailable ? () => onCourses(courseId) : () => {};
+  }
   const complete = Boolean(
     report?.ready && report.phase === "complete" && report.latestGraded,
   );
@@ -642,47 +680,48 @@ export function FirstUseGuide({
         ? "upload-review"
         : `step-${step}`;
   const attentionReady =
-    complete ||
-    (step === 1 || step === 2
-      ? Boolean(library?.ready && !library.error && !followingTransfer)
-      : step === 3
-        ? Boolean(
-            acceptedUpload ||
-            (queueItem &&
-              !evidence.queue?.error &&
-              ["queued", "processing", "needs_review"].includes(
-                queueItem.state,
-              )),
-          )
-        : step === 4
-          ? location.view === "practice"
-            ? Boolean(
-                (!materialRead || materialRead.state === "ready") &&
-                (questionReady || generation?.state === "empty"),
-              )
-            : Boolean(
-                (queueItem?.state === "archived" && !evidence.queue?.error) ||
-                (library?.ready &&
-                  !library.error &&
-                  library.materials.some(
-                    (item) => item.materialVersionId === materialId,
-                  )),
-              )
-          : step === 5 || step === 6
-            ? Boolean(
-                answer &&
-                !answer.failed &&
-                !answer.blocked &&
-                !answer.dirty &&
-                !answer.saving,
-              )
-            : Boolean(
-                (report?.ready &&
-                  ["queued", "running", "saving"].includes(report.phase)) ||
-                (answer?.job &&
-                  ["queued", "running", "validated"].includes(answer.job)),
-              ));
-  const { regionRef, headingRef } = useGuideAttention({
+    !waitingForSession &&
+    (complete ||
+      (step === 1 || step === 2
+        ? Boolean(library?.ready && !library.error && !followingTransfer)
+        : step === 3
+          ? Boolean(
+              acceptedUpload ||
+              (queueItem &&
+                !evidence.queue?.error &&
+                ["queued", "processing", "needs_review"].includes(
+                  queueItem.state,
+                )),
+            )
+          : step === 4
+            ? location.view === "practice"
+              ? Boolean(
+                  (!materialRead || materialRead.state === "ready") &&
+                  (questionReady || generation?.state === "empty"),
+                )
+              : Boolean(
+                  (queueItem?.state === "archived" && !evidence.queue?.error) ||
+                  (library?.ready &&
+                    !library.error &&
+                    library.materials.some(
+                      (item) => item.materialVersionId === materialId,
+                    )),
+                )
+            : step === 5 || step === 6
+              ? Boolean(
+                  answer &&
+                  !answer.failed &&
+                  !answer.blocked &&
+                  !answer.dirty &&
+                  !answer.saving,
+                )
+              : Boolean(
+                  (report?.ready &&
+                    ["queued", "running", "saving"].includes(report.phase)) ||
+                  (answer?.job &&
+                    ["queued", "running", "validated"].includes(answer.job)),
+                )));
+  const { regionRef, headingRef, cancelPendingAttention } = useGuideAttention({
     scopeKey: `${accountId}:${attentionScope.epoch}`,
     step: complete ? 8 : step,
     stepKey: attentionKey,
@@ -784,6 +823,9 @@ export function FirstUseGuide({
   }, [active, selector, hint, locateTick, location.view]);
   const locate = () => {
     if (waitingForCurrentPage) return;
+    // An explicit request to reach the control takes priority over a deferred
+    // announcement from the step that just completed.
+    cancelPendingAttention();
     const element = target.current;
     if (!element || !visible(element)) {
       destination();
@@ -869,11 +911,7 @@ export function FirstUseGuide({
             }
             onClick={locate}
           >
-            {waitingForCurrentPage
-              ? "正在准备…"
-              : inPlace
-                ? "定位当前操作"
-                : action}
+            {waitingForCurrentPage ? action : inPlace ? "定位当前操作" : action}
           </button>
         )}
         {complete && (

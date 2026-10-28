@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
 const attentionAttribute = "data-guide-attention";
 const attentionDuration = 2200;
@@ -61,6 +61,10 @@ export function useGuideAttention({
     seen: Set<string>;
   } | null>(null);
   const pending = useRef<string | null>(null);
+  const cancelPendingAttention = useCallback(() => {
+    pending.current = null;
+    regionRef.current?.removeAttribute(attentionAttribute);
+  }, []);
 
   useEffect(() => {
     if (!active || observed.current?.scope !== scopeKey) {
@@ -158,5 +162,5 @@ export function useGuideAttention({
     };
   }, [scopeKey, step, stepKey, active, ready, deferred]);
 
-  return { regionRef, headingRef };
+  return { regionRef, headingRef, cancelPendingAttention };
 }

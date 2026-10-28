@@ -172,6 +172,7 @@ export function RecallAnswerPage(props: Props) {
   );
   useFirstPracticeEvidence(session.ownerId, "answer", {
     sessionId: session.sessionId,
+    revision: session.revision,
     latestGraded: allGraded,
     materialId: session.source.selection.materialVersionId,
     total: session.source.questions.length,
