@@ -37,6 +37,7 @@ export type BackgroundUploadEntry = {
   intakeId?: string;
   hasFile: boolean;
   acknowledged?: boolean;
+  outcomeUnconfirmed?: boolean;
 };
 type UploadInput = { file: File; courseId: string; generateExercises: boolean };
 type ConfirmationInput = {
@@ -91,6 +92,17 @@ function selectedFile(input: UploadInput) {
     throw new IntakeClientError("INVALID_INPUT", false, null, "course");
 }
 function errorMessage(failure: unknown, resultUnconfirmed: boolean) {
+  if (resultUnconfirmed) {
+    if (
+      failure instanceof IntakeClientError &&
+      (failure.code === "FORBIDDEN" || failure.uploadResource)
+    )
+      return (
+        uploadErrorMessage(failure, true) ??
+        "上次上传结果仍未确认，请保留此记录并重试同一次上传。"
+      );
+    return "上次上传结果仍未确认，请保留此记录并重试同一次上传。";
+  }
   if (failure instanceof IntakeClientError) {
     if (failure.uploadIssue)
       return (
@@ -99,7 +111,6 @@ function errorMessage(failure: unknown, resultUnconfirmed: boolean) {
       );
     if (failure.code === "PDF_PASSWORD_REQUIRED")
       return "PDF 需要密码，请解锁文件后重新选择。";
-    if (resultUnconfirmed) return "上传结果未确认，可重试本次上传。";
     if (failure.code === "FORBIDDEN" || failure.code === "AUTH_REQUIRED")
       return "当前账号暂不能上传，请重新登录后重试。";
     if (failure.uploadResource?.reason === "ACTIVE_INTAKES")
@@ -112,9 +123,7 @@ function errorMessage(failure: unknown, resultUnconfirmed: boolean) {
       return "文件未被接收，请检查文件大小与图片像素。";
     return "文件未被接收，可以重试或重新选择文件。";
   }
-  return resultUnconfirmed
-    ? "连接中断，上传结果尚未确认。"
-    : "文件准备未完成，可以重试。";
+  return "文件准备未完成，可以重试。";
 }
 
 function stored(accountId: string): Snapshot {
@@ -138,15 +147,21 @@ function stored(accountId: string): Snapshot {
               typeof e.generateExercises === "boolean" &&
               (!e.intakeId || uuid.safeParse(e.intakeId).success),
           )
-          .map((e: BackgroundUploadEntry) => ({
-            ...e,
-            hasFile: false,
-            acknowledged: Boolean(e.intakeId) && e.acknowledged === true,
-            phase: e.intakeId ? "accepted" : "interrupted",
-            message: e.intakeId
-              ? "上传已接收，等待处理。"
-              : "页面已刷新，本次上传未确认。请选择原文件重试，或移除这条本地记录。",
-          }))
+          .map((e: BackgroundUploadEntry) => {
+            // Optional storage may retain any earlier snapshot after a quota error.
+            // Even failed/false cannot prove a later retry was never dispatched.
+            // Only a stored server intake id confirms this upload's handoff.
+            return {
+              ...e,
+              hasFile: false,
+              acknowledged: Boolean(e.intakeId) && e.acknowledged === true,
+              outcomeUnconfirmed: !e.intakeId,
+              phase: e.intakeId ? "accepted" : "interrupted",
+              message: e.intakeId
+                ? "上传已接收，可在处理队列查看当前结果。"
+                : "页面已刷新，上次上传结果仍未确认。请选择原文件重试，或移除这条本地记录。",
+            };
+          })
       : [];
     const confirmations: BackgroundConfirmationEntry[] = Array.isArray(
       value.confirmations,
@@ -285,7 +300,9 @@ class BackgroundIntakeStore {
               ...e,
               phase: "interrupted",
               hasFile: false,
-              message: "上传已中断，结果尚未确认。",
+              message: e.outcomeUnconfirmed
+                ? "上传已中断，上次上传结果仍未确认。"
+                : "上传准备已中断，文件尚未发送。",
             }
           : { ...e, hasFile: false },
       ),
@@ -341,6 +358,7 @@ class BackgroundIntakeStore {
       phase: "preparing",
       message: "正在准备文件…",
       hasFile: true,
+      outcomeUnconfirmed: false,
     };
     this.files.set(localId, input.file);
     this.trackedLocalId = localId;
@@ -381,6 +399,10 @@ class BackgroundIntakeStore {
         accountId: this.accountId,
         csrfToken: this.csrfToken,
         fetch: (url, init) => {
+          // Persist delivery uncertainty before handing bytes to the transport.
+          // Refreshing or retrying cannot erase an earlier unconfirmed request.
+          if (this.current(epoch))
+            this.update(localId, { outcomeUnconfirmed: true });
           sent = true;
           return fetch(url, {
             ...init,
@@ -403,8 +425,9 @@ class BackgroundIntakeStore {
       if (!this.current(epoch)) return;
       this.update(localId, {
         phase: "accepted",
+        outcomeUnconfirmed: false,
         intakeId: status.intakeId,
-        message: "上传已接收，等待处理。",
+        message: "上传已接收，可在处理队列查看当前结果。",
       });
       if (this.trackedLocalId === localId) {
         this.publish(this.accountId, "upload", {
@@ -431,12 +454,14 @@ class BackgroundIntakeStore {
     } catch (failure) {
       if (!this.current(epoch)) return;
       const uncertain =
-        sent &&
-        (!(failure instanceof IntakeClientError) ||
-          failure.status === null ||
-          failure.status >= 500);
+        entry.outcomeUnconfirmed === true ||
+        (sent &&
+          (!(failure instanceof IntakeClientError) ||
+            failure.status === null ||
+            failure.status >= 500));
       this.update(localId, {
         phase: uncertain ? "unknown" : "failed",
+        outcomeUnconfirmed: uncertain,
         message: errorMessage(failure, uncertain),
         requestId:
           failure instanceof IntakeClientError ? failure.requestId : undefined,

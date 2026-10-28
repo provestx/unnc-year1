@@ -116,12 +116,12 @@ export function automaticQueueItem(
     errorCode = "CANCELLED";
   } else if (
     ["reclaim_pending", "reclaimed"].includes(record.status.state) ||
-    (["queued", "processing"].includes(intent.state) &&
+    (["queued", "processing", "needs_review"].includes(intent.state) &&
       !["running", "unknown"].includes(record.status.modelJob?.state ?? "") &&
       Date.parse(record.status.retentionUntil) <= now.getTime())
   ) {
-    // Read-only projection: these records cannot be claimed by the existing
-    // runner. Never revive them or alter a retained uncertain model attempt.
+    // Read-only projection: expired work cannot advance or confirm its draft.
+    // Keep originals and drafts; never alter a retained uncertain model attempt.
     state = "failed";
     stage = null;
     errorCode = "RECLAIMED";
