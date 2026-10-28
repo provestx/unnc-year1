@@ -18,7 +18,14 @@ export function answerEvidenceState(session: LearningSession, answer: Answer) {
     return "unknown" as const;
   if (job.state === "failed") return "failed" as const;
   if (job.state === "cancelled") return "cancelled" as const;
-  if (job.state === "complete" && job.validatedGrade?.failures?.some(item => item.answerId === answer.answerId && item.questionId === answer.questionId))
+  if (
+    job.state === "complete" &&
+    job.validatedGrade?.failures?.some(
+      (item) =>
+        item.answerId === answer.answerId &&
+        item.questionId === answer.questionId,
+    )
+  )
     return "failed" as const;
   return "unknown" as const;
 }
@@ -40,14 +47,15 @@ export function learningEvidence(
       const question = session.source.questions.find(
         (q) => q.questionId === answer.questionId,
       );
-      if (!question || (!answer.text.trim() && answer.kind !== "dont_know")) continue;
+      if (!question || (!answer.text.trim() && answer.kind !== "dont_know"))
+        continue;
       const grade = answer.grade;
       rows.set(`${session.sessionId}:${answer.answerId}`, {
         sessionId: session.sessionId,
         answerId: answer.answerId,
         questionId: answer.questionId,
         savedAt: answer.savedAt,
-        ...(answer.kind ? {kind:answer.kind} : {}),
+        ...(answer.kind ? { kind: answer.kind } : {}),
         state: answerEvidenceState(session, answer),
         verdict: grade?.verdict ?? null,
         feedback: grade?.feedback.slice(0, 300) ?? null,
@@ -56,8 +64,5 @@ export function learningEvidence(
       });
     }
   }
-  return [...rows.values()].sort(
-    (a, b) =>
-      b.savedAt.localeCompare(a.savedAt),
-  );
+  return [...rows.values()].sort((a, b) => b.savedAt.localeCompare(a.savedAt));
 }

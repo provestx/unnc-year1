@@ -141,13 +141,11 @@ test("all invalid processing never becomes all feedback complete and keeps every
   const s = sample();
   s.answers[0].grade = null;
   s.job.validatedGrade.items = [];
-  s.job.validatedGrade.failures = s.answers
-    .slice(0, 2)
-    .map((a) => ({
-      answerId: a.answerId,
-      questionId: a.questionId,
-      reason: "invalid",
-    }));
+  s.job.validatedGrade.failures = s.answers.slice(0, 2).map((a) => ({
+    answerId: a.answerId,
+    questionId: a.questionId,
+    reason: "invalid",
+  }));
   validate(s);
   const report = gradingReport(s);
   assert.equal(reportOverview(report).graded, 0);

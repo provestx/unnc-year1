@@ -1874,7 +1874,8 @@ function WorkbenchContent() {
                   )}
                   {stage2?.principal.kind === "account" &&
                     accountSession?.csrfToken &&
-                    learningOpen && view !== "monitor" && (
+                    learningOpen &&
+                    view !== "monitor" && (
                       <FirstUseGuide
                         key={"first-practice-guide:" + uploadScopeKey}
                         accountId={stage2.principal.accountId}
@@ -1911,7 +1912,9 @@ function WorkbenchContent() {
                         csrfToken={accountSession.csrfToken}
                         courseId={location.course}
                         materialVersionId={location.mid}
-                        onCourseChange={(course) => navigate({view:"monitor", course, mid:""})}
+                        onCourseChange={(course) =>
+                          navigate({ view: "monitor", course, mid: "" })
+                        }
                         onMaterial={openNativeMaterial}
                         onMaterials={(course) =>
                           navigate({

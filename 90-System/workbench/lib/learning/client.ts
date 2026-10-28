@@ -143,7 +143,8 @@ const historyEntry = z
       .refine(
         (summary) =>
           summary.answeredQuestions <= summary.totalQuestions &&
-          summary.answeredQuestions + (summary.dontKnowQuestions ?? 0) <= summary.totalQuestions &&
+          summary.answeredQuestions + (summary.dontKnowQuestions ?? 0) <=
+            summary.totalQuestions &&
           (summary.gradedQuestions ?? 0) <= summary.answeredQuestions &&
           (!summary.hasFeedback ||
             summary.answeredQuestions === summary.totalQuestions) &&

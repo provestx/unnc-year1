@@ -10,20 +10,22 @@ export function projectMonitorMaterial(material: MonitorMaterial) {
   const questions = material.points.map((point) => {
     const records = material.evidence
       .filter((row) => row.questionId === point.questionId)
-      .sort(
-        (a, b) =>
-          b.savedAt.localeCompare(a.savedAt),
-      );
+      .sort((a, b) => b.savedAt.localeCompare(a.savedAt));
     const latest = records[0] as
       (LearningEvidence & { kind?: "text" | "dont_know" }) | undefined;
     const current = records.find((row) => row.answerId === point.answerId);
     const latestHidden = Boolean(
-      (material.evidenceLimited && latest && point.answerId && latest.answerId !== point.answerId) ||
-      (point.pending && (!latest || (latest.state === "graded" && latest.verdict))),
+      (material.evidenceLimited &&
+        latest &&
+        point.answerId &&
+        latest.answerId !== point.answerId) ||
+      (point.pending &&
+        (!latest || (latest.state === "graded" && latest.verdict))),
     );
     let status: QuestionStatus = "unknown";
     if (material.available) {
-      if (point.state === "untested" && !point.pending && point.answerId) status = "unpracticed";
+      if (point.state === "untested" && !point.pending && point.answerId)
+        status = "unpracticed";
       else if (latestHidden) status = "unknown";
       else if (latest?.kind === "dont_know") status = "dont_know";
       else if (

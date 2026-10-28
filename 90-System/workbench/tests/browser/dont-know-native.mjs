@@ -80,10 +80,17 @@ try {
       );
       await page.screenshot({
         path: path.join(dir, `${name}-${width}.png`),
-        fullPage: true,
+        fullPage: width !== 375,
       });
     };
-    const goHistory = async () => {
+    const viewportShot = async (name, target) => {
+      await target.scrollIntoViewIfNeeded();
+      await page.screenshot({
+        path: path.join(dir, `${name}-${width}.png`),
+        fullPage: false,
+      });
+    };
+    const goMenu = async (label, pathname) => {
       if (width < 768) {
         await page
           .getByRole("button", { name: "切换导航", exact: true })
@@ -94,14 +101,15 @@ try {
       }
       await page
         .locator('[aria-label="主要导航"]')
-        .getByRole("link", { name: "练习记录", exact: true })
+        .getByRole("link", { name: label, exact: true })
         .click();
-      await page.waitForURL((url) => url.pathname === "/history");
+      await page.waitForURL((url) => url.pathname === pathname);
       if (width < 768)
         await page
           .getByRole("button", { name: "关闭导航", exact: true })
           .waitFor({ state: "hidden" });
     };
+    const goHistory = () => goMenu("练习记录", "/history");
     try {
       await fixture.login(page, `know${width}`);
       const source = await fixture.seedLearning(context);
@@ -190,6 +198,11 @@ try {
       );
       assert.equal(posts.filter((p) => p.path.endsWith("/grade")).length, 0);
       await shot("02-all-dont-know-result");
+      if (width === 375)
+        await viewportShot(
+          "02-all-dont-know-last-question",
+          page.locator("#report-question-3"),
+        );
       await page
         .getByRole("button", { name: "继续本轮作答", exact: true })
         .click();
@@ -287,6 +300,11 @@ try {
         /已批改 1 \/ 4 题.*批改未完成 1 题.*不会 1 题.*未作答 1 题/,
       );
       await shot("03-partial-real-feedback");
+      if (width === 375)
+        await viewportShot(
+          "03-partial-failed-original",
+          page.locator("#report-question-1"),
+        );
       const history = (await api("learning/history")).history.find(
         (item) => item.sessionId === sid,
       );
@@ -303,6 +321,100 @@ try {
       await card.getByText("不会 1 题", { exact: true }).waitFor();
       await card.getByText("已批改 1 题", { exact: true }).waitFor();
       await shot("04-partial-history");
+      const monitorData = (await api("learning/monitor")).monitor;
+      const material = monitorData.materials.find(
+        (item) => item.materialVersionId === source.materialVersionId,
+      );
+      assert.ok(
+        material?.available,
+        "the same actual source is available in monitoring",
+      );
+      const evidenceFor = (n) =>
+        material.evidence.find(
+          (item) =>
+            item.questionId === source.initial.questions[n - 1].questionId,
+        );
+      assert.equal(evidenceFor(1).state, "graded");
+      assert.equal(evidenceFor(1).verdict, "correct");
+      assert.equal(evidenceFor(2).state, "failed");
+      assert.equal(evidenceFor(3).kind, "dont_know");
+      const blankPoint = material.points.find(
+        (item) => item.questionId === source.initial.questions[3].questionId,
+      );
+      assert.equal(blankPoint.state, "untested");
+      assert.equal(blankPoint.pending, false);
+      await card.locator(".learning-history-open").click();
+      await page
+        .getByRole("region", { name: "批改报告", exact: true })
+        .waitFor();
+      await page
+        .getByRole("button", { name: "查看此资料的掌握情况", exact: true })
+        .click();
+      await page.waitForURL(
+        (url) =>
+          url.pathname === "/courses/monitor" &&
+          url.searchParams.get("mid") === source.materialVersionId,
+      );
+      const monitor = page.getByRole("region", {
+        name: "掌握情况",
+        exact: true,
+      });
+      await monitor.locator(".monitor-evidence > li").first().waitFor();
+      assert.equal(
+        await page.locator(".first-use-guide:visible").count(),
+        0,
+        "shared guide is absent from the monitoring page",
+      );
+      const pointRow = (n) =>
+        monitor.locator(".monitor-evidence > li").filter({
+          has: page.getByRole("heading", {
+            name: source.initial.questions[n - 1].prompt,
+            exact: true,
+          }),
+        });
+      await pointRow(1).getByText("本次答对", { exact: true }).waitFor();
+      await pointRow(2).getByText("该题批改未完成", { exact: true }).waitFor();
+      assert.match(
+        await pointRow(3).locator(".monitor-state").innerText(),
+        /不会/,
+      );
+      await pointRow(4).getByText("尚未练习", { exact: true }).waitFor();
+      await viewportShot(
+        "05-monitor-summary",
+        monitor.locator(".monitor-summary"),
+      );
+      await viewportShot("06-monitor-valid-feedback", pointRow(1));
+      await viewportShot("07-monitor-failed-answer", pointRow(2));
+      await viewportShot("08-monitor-dont-know", pointRow(3));
+      await viewportShot("09-monitor-unpracticed", pointRow(4));
+      const courseSelect = monitor.locator("#monitor-course-filter");
+      assert.equal(
+        await courseSelect.isEnabled(),
+        true,
+        "the real course control remains usable in material scope",
+      );
+      await courseSelect.selectOption("");
+      await page.waitForURL(
+        (url) =>
+          url.pathname === "/courses/monitor" &&
+          !url.searchParams.has("mid") &&
+          !url.searchParams.has("course"),
+      );
+      await courseSelect.selectOption(material.courseId);
+      await page.waitForURL(
+        (url) =>
+          url.pathname === "/courses/monitor" &&
+          !url.searchParams.has("mid") &&
+          url.searchParams.get("course") === material.courseId,
+      );
+      await goHistory();
+      await goMenu("掌握情况", "/courses/monitor");
+      assert.equal(await page.locator(".first-use-guide:visible").count(), 0);
+      await monitor.locator(".monitor-evidence > li").first().waitFor();
+      await viewportShot(
+        "10-monitor-course-switch",
+        monitor.locator(".monitor-toolbar"),
+      );
       const gradePosts = posts.filter((p) => p.path.endsWith("/grade"));
       assert.equal(gradePosts.length, 1);
       assert.equal(
@@ -327,6 +439,10 @@ try {
         isolatedFailures: 1,
         gradePosts: 1,
         historyAndReportConsistent: true,
+        monitorKindAndFailureContract: true,
+        monitorCategoriesMatchApi: true,
+        monitorSharedGuideHidden: true,
+        courseChangeClearsMaterialScope: true,
       });
     } finally {
       hold = false;

@@ -187,7 +187,9 @@ export function CourseMonitor({
                   )?.courseId ?? courseId)
                 : selectedCourse
             }
-            disabled={loading || (Boolean(materialVersionId) && !onCourseChange)}
+            disabled={
+              loading || (Boolean(materialVersionId) && !onCourseChange)
+            }
             onChange={(event) => {
               if (onCourseChange) onCourseChange(event.target.value);
               else

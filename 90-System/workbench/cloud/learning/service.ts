@@ -522,7 +522,9 @@ export class PrivateLearningService {
             row.points = set.questions.map((question) => {
               const records = eligibleSessions
                 .flatMap((session) =>
-                  session.answers.slice().reverse()
+                  session.answers
+                    .slice()
+                    .reverse()
                     .filter(
                       (answer) => answer.questionId === question.questionId,
                     )
@@ -532,22 +534,32 @@ export class PrivateLearningService {
                   b.answer.savedAt.localeCompare(a.answer.savedAt),
                 );
               const latest = records[0];
-              const unanswered = Boolean(latest && latest.answer.kind !== "dont_know" && !latest.answer.text.trim());
-              const pending = Boolean(latest && !latest.answer.grade && latest.answer.kind !== "dont_know" && !unanswered);
+              const unanswered = Boolean(
+                latest &&
+                latest.answer.kind !== "dont_know" &&
+                !latest.answer.text.trim(),
+              );
+              const pending = Boolean(
+                latest &&
+                !latest.answer.grade &&
+                latest.answer.kind !== "dont_know" &&
+                !unanswered,
+              );
               const grade = latest?.answer.grade;
               return {
                 questionId: question.questionId,
                 prompt: question.prompt.slice(0, 180),
                 pending,
-                state: !latest || unanswered
-                  ? sessions.length === 100
-                    ? ("unknown" as const)
-                    : ("untested" as const)
-                  : !grade
-                    ? ("pending" as const)
-                    : grade.verdict === "correct"
-                      ? ("initial" as const)
-                      : ("review" as const),
+                state:
+                  !latest || unanswered
+                    ? sessions.length === 100
+                      ? ("unknown" as const)
+                      : ("untested" as const)
+                    : !grade
+                      ? ("pending" as const)
+                      : grade.verdict === "correct"
+                        ? ("initial" as const)
+                        : ("review" as const),
                 sessionId: latest?.session.sessionId ?? null,
                 answerId: latest?.answer.answerId ?? null,
                 reviewAnswerIds: records

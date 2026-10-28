@@ -192,7 +192,9 @@ test("report text remains bound to the submitted answer and isolates invalid or 
     value.items[0].report = invalid;
     const checked = await code.strictGradeValidator.validate(value, request);
     assert.equal(checked.items.length, 0);
-    assert.deepEqual(checked.failures, [{answerId, questionId:"Q1", reason:"invalid"}]);
+    assert.deepEqual(checked.failures, [
+      { answerId, questionId: "Q1", reason: "invalid" },
+    ]);
     assert.equal(request.answers[0].text, "answer");
   }
   const value = structuredClone(output);
