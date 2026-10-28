@@ -37,7 +37,7 @@ function Fixture() {
     deferred: false,
     active: true,
   });
-  const { regionRef, headingRef } = useGuideAttention({
+  const { regionRef, headingRef, cancelPendingAttention } = useGuideAttention({
     scopeKey: "synthetic-account",
     ...state,
   });
@@ -72,7 +72,14 @@ function Fixture() {
         </h2>
         <p>合成进度；不连接账号、上传或 AI 服务。</p>
         <div className="first-practice-actions">
-          <button type="button" className="first-practice-primary">
+          <button
+            type="button"
+            className="first-practice-primary"
+            onClick={() => {
+              cancelPendingAttention();
+              document.getElementById("next-action")?.focus();
+            }}
+          >
             定位当前操作
           </button>
         </div>
@@ -87,6 +94,9 @@ function Fixture() {
       </div>
       <button id="outside" type="button">
         结束编辑
+      </button>
+      <button id="next-action" type="button">
+        开始下一步
       </button>
       <dialog id="native-dialog">
         <input aria-label="对话框编辑" />

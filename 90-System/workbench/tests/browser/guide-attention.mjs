@@ -224,6 +224,24 @@ try {
       );
       await update({ ready: true });
       await expectAttention(1);
+      await page.locator("#answer").focus();
+      await update({ step: 9, stepKey: "next-action" });
+      await page
+        .getByRole("button", { name: "定位当前操作", exact: true })
+        .click();
+      await settle();
+      assert.equal(
+        await page
+          .locator("#next-action")
+          .evaluate((el) => el === document.activeElement),
+        true,
+        "explicitly locating the next action wins over deferred guide focus",
+      );
+      assert.equal(
+        await count(),
+        1,
+        "explicit locate does not trigger a second automatic scroll",
+      );
       await update({ active: false });
       await update({ active: true });
       assert.equal(await count(), 1, "resume rebaselines");
@@ -244,6 +262,7 @@ try {
           "back/return",
           "resume",
           "visibility and overflow",
+          "explicit next action wins over deferred focus",
         ],
       });
       await context.close();

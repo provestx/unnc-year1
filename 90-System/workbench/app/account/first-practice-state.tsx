@@ -16,6 +16,11 @@ import type {
 import type { OwnedMaterial } from "../../lib/materials/display";
 
 export type FirstPracticeEvidence = {
+  practiceRead: {
+    sessionId: string;
+    revision?: string;
+    state: "loading" | "ready" | "failed" | "unavailable";
+  };
   materialRead: {
     materialId: string | null;
     state: "loading" | "ready" | "failed" | "unavailable";
@@ -41,6 +46,7 @@ export type FirstPracticeEvidence = {
   };
   answer: {
     sessionId: string;
+    revision: string;
     materialId: string;
     total: number;
     saved: number;
@@ -99,10 +105,12 @@ export function useFirstPracticeEvidence<K extends keyof FirstPracticeEvidence>(
   const { publish } = useContext(GuideContext);
   const encoded = JSON.stringify(value);
   useLayoutEffect(() => {
-    if (kind === "materialRead") publish(account, kind, JSON.parse(encoded));
+    if (kind === "materialRead" || kind === "practiceRead")
+      publish(account, kind, JSON.parse(encoded));
   }, [account, kind, encoded, publish]);
   useEffect(() => {
-    if (kind !== "materialRead") publish(account, kind, JSON.parse(encoded));
+    if (kind !== "materialRead" && kind !== "practiceRead")
+      publish(account, kind, JSON.parse(encoded));
   }, [account, kind, encoded, publish]);
 }
 export function useFirstPracticeState(account: string) {

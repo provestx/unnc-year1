@@ -75,6 +75,7 @@ const privateNames = [
   "invalidateReads",
   "showSession",
   "mutate",
+  "restoreHistory",
 ];
 const privateFactory = await operationFactory(
   "app/learning/PrivateLearningPanel.tsx",
@@ -277,6 +278,7 @@ function fixture(factory = privateFactory, drill = false) {
       return {
         history: () => read(client.history),
         followups: () => read(client.followups),
+        session: (id) => read(() => client.session(id)),
       };
     },
     mutationVersion: { current: 0 },
@@ -294,6 +296,8 @@ function fixture(factory = privateFactory, drill = false) {
     window: { scrollY: 0, setTimeout, clearTimeout },
     scopeRef: { current: scope },
     inProgress: { current: false },
+    statusRead: { current: null },
+    leavePrompts: { current: { shown: new Set() } },
     working: { current: false },
     preserveOperationDraft: { current: false },
     pendingRoute: { current: null },
@@ -326,6 +330,9 @@ function fixture(factory = privateFactory, drill = false) {
     !value.controller.signal.aborted && context.scopeRef.current === value;
   for (const name of [
     "Session",
+    "SessionRead",
+    "HistoryFeedbackSessionId",
+    "Remaining",
     "Answer",
     "Draft",
     "QuestionId",
@@ -387,6 +394,101 @@ async function releaseReadback(f) {
   f.call("session").resolve();
   await tick();
 }
+test("restoring a round publishes confirmed read state, deduplicates clicks and performs no mutation", async () => {
+  const f = fixture();
+  f.context.answer = "";
+  const work = f.operations.restoreHistory(ids.session);
+  assert.deepEqual(f.context.sessionRead, {
+    sessionId: ids.session,
+    state: "loading",
+  });
+  assert.equal(f.context.busy, true);
+  await f.operations.restoreHistory(ids.session);
+  assert.deepEqual(
+    f.calls.map((call) => call.kind),
+    ["session"],
+  );
+  f.call("session").resolve();
+  await work;
+  assert.deepEqual(f.context.sessionRead, {
+    sessionId: ids.session,
+    state: "ready",
+  });
+  assert.equal(f.context.busy, false);
+  assert.deepEqual(
+    f.calls.map((call) => call.kind),
+    ["session"],
+  );
+});
+for (const code of ["UNAVAILABLE", "NOT_FOUND"])
+  test(`restoring a round ${code} exposes the actual failure and can read again without opening another round`, async () => {
+    const f = fixture();
+    f.context.answer = "";
+    const original = f.context.session;
+    const work = f.operations.restoreHistory(ids.session);
+    f.call("session").reject(new LearningClientError(code));
+    await work;
+    assert.equal(
+      f.context.sessionRead.state,
+      code === "NOT_FOUND" ? "unavailable" : "failed",
+    );
+    assert.equal(f.context.busy, false);
+    assert.equal(f.context.session, original);
+    const retry = f.operations.restoreHistory(ids.session);
+    f.call("session", 1).resolve();
+    await retry;
+    assert.equal(f.context.sessionRead.state, "ready");
+    assert.deepEqual(
+      f.calls.map((call) => call.kind),
+      ["session", "session"],
+    );
+  });
+test("round restore releases its bounded read after timeout and an old scope cannot publish a late success", async () => {
+  const f = fixture(),
+    timeout = new AbortController();
+  f.context.answer = "";
+  f.context.AbortSignal = {
+    any: AbortSignal.any.bind(AbortSignal),
+    timeout: (ms) => {
+      assert.equal(ms, 15000);
+      return timeout.signal;
+    },
+  };
+  const work = f.operations.restoreHistory(ids.session);
+  timeout.abort();
+  await work;
+  assert.equal(f.context.sessionRead.state, "failed");
+  assert.equal(f.context.busy, false);
+  const other = fixture();
+  other.context.answer = "";
+  const original = other.context.session;
+  const stale = other.operations.restoreHistory(ids.session);
+  other.scope.controller.abort();
+  other.call("session").resolve();
+  await stale;
+  assert.equal(other.context.session, original);
+  assert.notEqual(other.context.sessionRead.state, "ready");
+  assert.deepEqual(
+    other.calls.map((call) => call.kind),
+    ["session"],
+  );
+});
+test("a confirmed autosave replaces a previous read failure for the same round without another restore", async () => {
+  const f = fixture();
+  f.context.sessionRead = { sessionId: ids.session, state: "failed" };
+  const work = f.operations.mutate("answer", { ...f.input(), draft: true });
+  f.call("POST answer").resolve();
+  await tick();
+  f.call("session").resolve();
+  await work;
+  assert.equal(f.context.sessionRead.state, "ready");
+  assert.equal(f.context.sessionRead.sessionId, ids.session);
+  assert.equal(f.context.session.answers.at(-1).text, "original draft");
+  assert.deepEqual(
+    f.calls.map((call) => call.kind),
+    ["POST answer", "session"],
+  );
+});
 
 test("mutation confirms readback and unlocks before background history", async () => {
   const after = fixture();

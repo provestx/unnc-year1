@@ -179,6 +179,12 @@ test(
     ) => {
       await page.getByRole("button", { name: "上传资料", exact: true }).click();
       const dialog = page.getByRole("dialog");
+      await dialog.waitFor();
+      const continueUpload = dialog.getByRole("button", {
+        name: "继续上传资料",
+        exact: true,
+      });
+      if (await continueUpload.isVisible()) await continueUpload.click();
       await dialog.locator("input[type=file]").setInputFiles({
         name,
         mimeType:
@@ -285,7 +291,7 @@ test(
       .click();
     await step(4);
     await guide
-      .getByRole("heading", { name: "准备本轮题目", exact: true })
+      .getByRole("heading", { name: "生成这份资料的练习题", exact: true })
       .waitFor();
     await guide
       .getByRole("button", { name: "定位当前操作", exact: true })
@@ -296,9 +302,7 @@ test(
         .evaluate((el) => el === document.activeElement),
       true,
     );
-    await page
-      .getByRole("button", { name: "重新生成回忆题", exact: true })
-      .click();
+    await page.getByRole("button", { name: "生成练习题", exact: true }).click();
     await page
       .getByRole("button", { name: "开始个人练习", exact: true })
       .waitFor({ timeout: 45000 });
