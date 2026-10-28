@@ -106,19 +106,41 @@ export function createWranglerOAuthTransport({
     CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: "false",
   });
   const run = async (args, _execute, extraEnv) => {
-    try {
-      return await execute(process.execPath, [wranglerPath, ...args], {
-        cwd: source,
-        encoding: "utf8",
-        maxBuffer: 8 * 1024 * 1024,
-        timeout: 300000,
-        env: { ...env, ...extraEnv },
-      });
-    } catch (error) {
-      // CLI diagnostics can contain private SQL or binding values.
-      throw new ReleaseOperationError(
-        `Wrangler ${args.slice(0, 2).join(" ")} failed (${typeof error.code === "number" ? `exit ${error.code}` : "command error"}); private output suppressed`,
-      );
+    const readOnly =
+      (args[0] === "deployments" && args[1] === "status") ||
+      (args[0] === "versions" && args[1] === "view") ||
+      (args[0] === "d1" &&
+        (args[1] === "info" ||
+          (args[1] === "time-travel" && args[2] === "info") ||
+          (args[1] === "execute" &&
+            args.includes("--command") &&
+            /^SELECT\s/i.test(args[args.indexOf("--command") + 1] ?? ""))));
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        return await execute(process.execPath, [wranglerPath, ...args], {
+          cwd: source,
+          encoding: "utf8",
+          maxBuffer: 8 * 1024 * 1024,
+          timeout: 300000,
+          env: { ...env, ...extraEnv },
+        });
+      } catch (error) {
+        const transient =
+          ["ECONNRESET", "ETIMEDOUT", "ENOTFOUND"].includes(error.code) ||
+          /fetch failed|\bEOF\b|TLS handshake timeout|ECONNRESET|ETIMEDOUT|socket.*disconnect/i.test(
+            String(error.stderr ?? "") + String(error.stdout ?? ""),
+          );
+        if (readOnly && transient && attempt < 3) {
+          await new Promise((resolve) =>
+            setTimeout(resolve, 500 * (attempt + 1)),
+          );
+          continue;
+        }
+        // CLI diagnostics can contain private SQL or binding values.
+        throw new ReleaseOperationError(
+          `Wrangler ${args.slice(0, 2).join(" ")} failed (${typeof error.code === "number" ? `exit ${error.code}` : "command error"}); private output suppressed`,
+        );
+      }
     }
   };
   const json = async (args) => {

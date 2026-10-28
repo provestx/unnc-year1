@@ -112,24 +112,38 @@ async function githubRequest(url) {
   const prefix = `https://api.github.com/repos/${repository}/`;
   if (!url.startsWith(prefix)) throw Error("Unsupported source metadata route");
   const target = new URL(url);
-  const result = spawnSync(
-    "gh",
-    [
-      "api",
-      "--hostname",
-      "github.com",
-      target.pathname.slice(1) + target.search,
-    ],
-    {
-      encoding: "utf8",
-      timeout: 30000,
-    },
-  );
-  if (result.error || result.status !== 0)
-    throw Error(
-      "Existing GitHub CLI authentication could not read source metadata",
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const result = spawnSync(
+      "gh",
+      [
+        "api",
+        "--hostname",
+        "github.com",
+        target.pathname.slice(1) + target.search,
+      ],
+      {
+        encoding: "utf8",
+        timeout: 30000,
+      },
     );
-  return new Response(result.stdout, { status: 200 });
+    if (result.error || result.status !== 0) {
+      const transient =
+        result.error?.code === "ETIMEDOUT" ||
+        /\bEOF\b|TLS handshake timeout|ECONNRESET|ETIMEDOUT|socket.*disconnect|fetch failed/i.test(
+          String(result.stderr ?? ""),
+        );
+      if (transient && attempt < 3) {
+        await new Promise((resolve) =>
+          setTimeout(resolve, 500 * (attempt + 1)),
+        );
+        continue;
+      }
+      throw Error(
+        "Existing GitHub CLI authentication could not read source metadata",
+      );
+    }
+    return new Response(result.stdout, { status: 200 });
+  }
 }
 
 async function currentMain(sha, tree) {
