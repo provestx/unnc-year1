@@ -121,7 +121,10 @@ test(
     const createdCourse = new URL(page.url()).searchParams.get("course");
     assert.equal(courseOps.length, 2);
     assert.equal(courseOps[0], courseOps[1]);
-    await page.locator(".course-switcher select").selectOption(own.courseId);
+    await page.locator(".course-picker-disclosure > summary").click();
+    await page
+      .locator(`.course-picker-card[data-course-id="${own.courseId}"]`)
+      .click();
     await page
       .getByRole("button", { name: source.filename, exact: true })
       .click();

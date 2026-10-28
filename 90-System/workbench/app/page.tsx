@@ -119,7 +119,6 @@ const secondaryPages = [
 ];
 const pageDescriptions: Record<string, string> = {
   today: "先看今天的安排，再继续你的学习。",
-  courses: "浏览课程资料，上传后到处理队列查看整理进度。",
   processing: "资料自动排队整理，查看归档进度与需要核对的内容。",
   practice: "先独立回忆并保存作答，再查看批改与反馈。",
   tasks: "安排下一步，按截止时间逐项完成。",
@@ -1763,7 +1762,10 @@ function WorkbenchContent() {
                     }
                   >
                     <div>
-                      <div className="eyebrow" hidden={view === "monitor"}>
+                      <div
+                        className="eyebrow"
+                        hidden={view === "monitor" || view === "courses"}
+                      >
                         {isLearningView || isAccountPreview
                           ? [
                               data.week && data.week !== "未登记"

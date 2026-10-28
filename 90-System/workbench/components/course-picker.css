@@ -1,0 +1,219 @@
+.paper-workbench .workspace .learning-page .course-picker {
+  min-width: 0;
+}
+
+.paper-workbench .workspace .learning-page .course-picker .course-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 14px;
+  border: 0;
+  padding: 0;
+}
+
+.paper-workbench .workspace .learning-page .course-picker .course-picker-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  min-width: 0;
+  min-height: 180px;
+  max-width: 100%;
+  margin: 0;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow: 0 2px 5px #27313804;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease;
+}
+
+.paper-workbench
+  .workspace
+  .learning-page
+  .course-picker
+  .course-picker-card:hover,
+.paper-workbench
+  .workspace
+  .learning-page
+  .course-picker
+  .course-picker-card[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--border));
+  background: color-mix(in srgb, var(--primary) 4%, var(--card));
+}
+
+.paper-workbench
+  .workspace
+  .learning-page
+  .course-picker
+  .course-picker-card:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+
+.paper-workbench
+  .workspace
+  .learning-page
+  .course-picker
+  .course-picker-card
+  h2 {
+  margin: 0;
+  min-height: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.course-picker-card-top,
+.course-picker-action,
+.course-picker-selected {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.course-picker-card-top,
+.course-picker-action {
+  justify-content: space-between;
+}
+
+.course-picker-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--primary);
+}
+
+.course-picker-code {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+
+.course-picker-action {
+  margin-top: auto;
+  padding-top: 6px;
+  color: var(--primary);
+  font-size: 13px;
+}
+
+.course-picker-selected {
+  color: var(--primary);
+  font-size: 12px;
+}
+
+.paper-workbench .workspace .learning-page .course-picker-disclosure {
+  flex: 1 1 260px;
+}
+
+.course-picker-disclosure > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--primary);
+  cursor: pointer;
+  list-style: none;
+}
+
+.course-picker-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.course-picker-disclosure > summary strong {
+  min-width: 0;
+  flex: 1;
+  color: var(--foreground);
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.course-picker-disclosure > summary > :is(svg, span) {
+  flex-shrink: 0;
+}
+
+.course-picker-disclosure > summary > span {
+  font-size: 12px;
+}
+
+.course-picker-disclosure > summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+
+.course-picker-disclosure[open] > summary {
+  margin-bottom: 14px;
+}
+
+.course-picker-disclosure[open] > summary > svg:last-child {
+  transform: rotate(180deg);
+}
+
+.course-selection-browser.has-selection
+  .course-browser-toolbar:has(.course-picker-disclosure[open]) {
+  align-items: flex-start;
+}
+
+.paper-workbench
+  .workspace
+  .learning-page
+  .course-selection-browser
+  > .course-create-disclosure {
+  border: 0;
+  background: transparent;
+}
+
+@media (max-width: 600px) {
+  .paper-workbench
+    .workspace
+    .learning-page
+    .course-picker
+    .course-picker-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .paper-workbench
+    .workspace
+    .learning-page
+    .course-picker
+    .course-picker-card {
+    min-height: 160px;
+    padding: 16px;
+  }
+
+  .paper-workbench
+    .workspace
+    .learning-page
+    .course-selection-browser.has-selection
+    .course-browser-toolbar {
+    grid-template-areas: "back processing" "picker picker";
+  }
+
+  .course-selection-browser.has-selection .course-picker-disclosure {
+    grid-area: picker;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .paper-workbench
+    .workspace
+    .learning-page
+    .course-picker
+    .course-picker-card {
+    transition: none;
+  }
+}
