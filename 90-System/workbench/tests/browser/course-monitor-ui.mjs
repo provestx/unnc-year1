@@ -99,6 +99,16 @@ async function open(t, role, display = {}) {
   const context = await browser.newContext(),
     page = await context.newPage();
   page.setDefaultTimeout(8000);
+  if (display.guideStatus)
+    await context.addInitScript(
+      ({ account, status }) => {
+        localStorage.setItem(
+          `unnc:first-practice-guide:v2:${account}`,
+          JSON.stringify({ status }),
+        );
+      },
+      { account, status: display.guideStatus },
+    );
   const requests = [],
     errors = [],
     catalog = display.catalog ?? [],
@@ -430,7 +440,7 @@ async function open(t, role, display = {}) {
     .locator("#workbench-session-validation")
     .waitFor({ state: "detached" });
   await page
-    .locator("details.course-create-disclosure .course-creator")
+    .locator(".course-create-disclosure")
     .waitFor({ state: "attached" });
   t.after(async () => {
     await page.unrouteAll({ behavior: "wait" });
@@ -785,6 +795,7 @@ const monitorFixture = () => ({
             ...evidenceRow,
             answerId: `77777777-7777-4777-8777-77777777777${i}`,
             state,
+            questionId: `Q${i + 2}`,
             verdict: null,
             feedback: null,
             missingPoints: null,
@@ -797,13 +808,28 @@ const monitorFixture = () => ({
           prompt: evidenceQuestion.prompt,
           sources: [{ page: 3, unit: "page" }],
           state: "review",
-          pending: true,
+          pending: false,
           sessionId: evidenceSession,
           answerId: evidenceAnswer,
           reviewAnswerIds: [],
           lastAt: date,
           feedback: evidenceGrade.feedback,
         },
+        ...["awaiting_grade", "grading", "failed", "unknown", "cancelled"].map(
+          (state, i) => ({
+            ...evidenceQuestion,
+            questionId: `Q${i + 2}`,
+            prompt: `Synthetic pending question ${i + 2}`,
+            sources: [{ page: 3, unit: "page" }],
+            state: "pending",
+            pending: true,
+            sessionId: evidenceSession,
+            answerId: `77777777-7777-4777-8777-77777777777${i}`,
+            reviewAnswerIds: [],
+            lastAt: date,
+            feedback: null,
+          }),
+        ),
       ],
     },
   ],
@@ -871,7 +897,7 @@ for (const width of [320, 390, 1280])
     const panel = page.getByRole("region", { name: "掌握情况", exact: true });
     await panel.getByText("内层导数及其乘法步骤", { exact: true }).waitFor();
     for (const label of [
-      "作答条件：未知",
+      "需复习",
       "批改中",
       "批改失败",
       "批改结果未知",
@@ -936,7 +962,7 @@ test("mastery separates loading, read failure, no evidence and unavailable sourc
   };
   const { page } = await open(t, "user", display);
   await page.goto(origin + "/courses/monitor");
-  await page.getByText("正在读取资料和作答证据…", { exact: true }).waitFor();
+  await page.getByText("正在读取练习情况…", { exact: true }).waitFor();
   await page
     .getByRole("alert")
     .filter({ hasText: "掌握情况读取失败" })
@@ -944,6 +970,16 @@ test("mastery separates loading, read failure, no evidence and unavailable sourc
   assert.equal(await page.getByText(/暂无当前来源的作答记录/).count(), 0);
   display.monitorFail = false;
   display.monitor.materials[0].evidence = [];
+  display.monitor.materials[0].points = display.monitor.materials[0].points.map(
+    (point) => ({
+      ...point,
+      state: "untested",
+      pending: false,
+      sessionId: null,
+      answerId: null,
+      feedback: null,
+    }),
+  );
   await page.getByRole("button", { name: "刷新", exact: true }).click();
   await page.getByText("暂无当前来源的作答记录。", { exact: true }).waitFor();
   display.monitor.materials[0].available = false;
@@ -951,7 +987,7 @@ test("mastery separates loading, read failure, no evidence and unavailable sourc
   display.monitor.materials[0].sourceExcluded = true;
   display.monitor.historyLimited = true;
   await page.getByRole("button", { name: "刷新", exact: true }).click();
-  await page.getByText(/来源不可用：当前无法核对题目来源/).waitFor();
+  await page.getByText(/来源不可用：请到资料页确认/).waitFor();
   assert.ok(
     await page
       .getByText(/读取已达上限；未显示的记录不能视为不存在/)
@@ -960,9 +996,7 @@ test("mastery separates loading, read failure, no evidence and unavailable sourc
   assert.ok(
     await page.getByText(/来源已变更，相关旧记录未继承到当前题目/).isVisible(),
   );
-  assert.ok(
-    await page.getByText("作答条件：未知", { exact: true }).isVisible(),
-  );
+  assert.ok(await page.getByText("需复习", { exact: true }).isVisible());
   assert.equal(await page.getByText(/暂无当前来源的作答记录/).count(), 0);
 });
 
@@ -989,7 +1023,7 @@ test("course and sidebar mastery entries preserve explicit scope and clear impli
 });
 
 for (const width of [320, 390, 768, 1024, 1440])
-  test(`mastery layout, long filenames and evidence filters at ${width}px`, async (t) => {
+  test(`mastery layout after completed onboarding, long filenames and question filters at ${width}px`, async (t) => {
     const monitor = monitorFixture();
     const first = monitor.materials[0];
     first.title =
@@ -1001,10 +1035,19 @@ for (const width of [320, 390, 768, 1024, 1440])
       materialVersionId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
       title: "Synthetic-Week04-暂无作答记录.pdf",
       evidence: [],
+      points: first.points.map((point) => ({
+        ...point,
+        state: "untested",
+        pending: false,
+        sessionId: null,
+        answerId: null,
+        feedback: null,
+      })),
     });
     const { page, requests } = await open(t, "user", {
       catalog: structuredClone(catalog),
       monitor,
+      guideStatus: "done",
     });
     await page.setViewportSize({ width, height: 900 });
     await page.goto(origin + "/courses/monitor");
@@ -1028,7 +1071,7 @@ for (const width of [320, 390, 768, 1024, 1440])
     });
     console.log("mastery layout", JSON.stringify({ width, cards: boxes }));
     assert.ok(
-      boxes[0].y < (width >= 1024 ? 570 : 900),
+      boxes[0].y < (width >= 1024 ? 750 : 1050),
       "first card in initial viewport",
     );
     if (width >= 1024) {
@@ -1066,27 +1109,128 @@ for (const width of [320, 390, 768, 1024, 1440])
       await panel.innerText(),
       /仅描述已保存|未保存可核验|暂无可靠知识点|最近最多 100|读取于/,
     );
-    assert.ok(
-      await panel.getByText("作答条件：未知", { exact: true }).isVisible(),
-    );
-    const gaps = panel.getByRole("button", { name: "查看缺漏", exact: true });
+    assert.ok(await panel.locator(".monitor-state-review").first().isVisible());
+    const gaps = panel.getByRole("button", { name: /^需复习 \(1\)$/ });
     await gaps.focus();
     await page.keyboard.press("Enter");
     assert.equal(await gaps.getAttribute("aria-pressed"), "true");
     assert.equal(await panel.locator(".monitor-evidence > li").count(), 1);
-    await panel
-      .getByRole("button", { name: "待确认结果", exact: true })
-      .click();
+    await panel.getByRole("button", { name: /^待反馈 \(5\)$/ }).click();
     assert.equal(await panel.locator(".monitor-evidence > li").count(), 5);
-    await panel.getByRole("button", { name: "全部证据", exact: true }).click();
-    assert.equal(await panel.locator(".monitor-evidence > li").count(), 6);
-    const questions = cards.first().locator(".monitor-questions");
-    await questions.locator("summary").focus();
+    await panel.getByRole("button", { name: /^全部题目/ }).click();
+    assert.equal(await panel.locator(".monitor-evidence > li").count(), 12);
+    const explanation = panel.locator(".monitor-explanation");
+    await explanation.locator("summary").focus();
     await page.keyboard.press("Space");
-    assert.equal(await questions.getAttribute("open"), "");
+    assert.equal(await explanation.getAttribute("open"), "");
     assert.equal(
       requests.some((request) => request.method !== "GET"),
       false,
       "filtering and question expansion are read-only",
     );
   });
+
+test("course filtering changes counts, cards and direct actions without mixing other courses", async (t) => {
+  const secondCourse = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const secondMaterial = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const monitor = monitorFixture();
+  monitor.materials.push({
+    ...structuredClone(monitor.materials[0]),
+    materialVersionId: secondMaterial,
+    courseId: secondCourse,
+    title: "Synthetic separate course",
+    evidence: [],
+    points: monitor.materials[0].points.map((point) => ({
+      ...point,
+      state: "untested",
+      pending: false,
+      sessionId: null,
+      answerId: null,
+      feedback: null,
+    })),
+  });
+  const { page, requests } = await open(t, "user", {
+    catalog: [
+      ...structuredClone(catalog),
+      {
+        ...catalog[0],
+        courseId: secondCourse,
+        code: "OTHER",
+        name: "Other course",
+      },
+    ],
+    monitor,
+  });
+  await page.goto(origin + "/courses/monitor");
+  const panel = page.getByRole("region", { name: "掌握情况", exact: true });
+  await panel.getByText("内层导数及其乘法步骤", { exact: true }).waitFor();
+  await panel
+    .getByLabel("查看范围", { exact: true })
+    .selectOption(secondCourse);
+  assert.equal(await panel.locator(".monitor-course").count(), 1);
+  assert.equal(
+    await panel.locator(".monitor-course h2").innerText(),
+    "Synthetic separate course",
+  );
+  assert.equal(
+    await panel
+      .locator(".monitor-summary strong")
+      .allTextContents()
+      .then((v) => v.join(",")),
+    "0,0,0",
+  );
+  await panel.getByRole("button", { name: "需复习 (0)", exact: true }).click();
+  await panel.getByText("当前没有需复习的题目", { exact: true }).waitFor();
+  assert.equal(await panel.locator(".monitor-course").count(), 0);
+  await panel
+    .getByRole("button", { name: "查看全部题目", exact: true })
+    .click();
+  await panel.getByRole("button", { name: "查看此资料", exact: true }).click();
+  await page.waitForURL(
+    (url) => url.searchParams.get("mid") === secondMaterial,
+  );
+  assert.equal(new URL(page.url()).searchParams.get("course"), secondCourse);
+  assert.equal(
+    requests.some((request) => request.method !== "GET"),
+    false,
+  );
+});
+
+test("explicit dont_know is actionable but is not a written or graded answer", async (t) => {
+  const monitor = monitorFixture();
+  const material = monitor.materials[0];
+  material.points = [material.points[0]];
+  material.evidence = [
+    {
+      ...evidenceRow,
+      kind: "dont_know",
+      state: "awaiting_grade",
+      verdict: null,
+      missingPoints: null,
+      feedback: null,
+    },
+  ];
+  const { page, requests } = await open(t, "user", {
+    catalog: structuredClone(catalog),
+    monitor,
+  });
+  await page.goto(origin + "/courses/monitor");
+  const panel = page.getByRole("region", { name: "掌握情况", exact: true });
+  await panel.getByText("标记不会", { exact: true }).waitFor();
+  assert.deepEqual(
+    await panel.locator(".monitor-summary strong").allTextContents(),
+    ["0", "1", "0"],
+  );
+  assert.equal(
+    await panel.getByText("暂无当前来源的作答记录。", { exact: true }).count(),
+    0,
+  );
+  await panel.getByRole("button", { name: "需复习 (1)", exact: true }).click();
+  assert.equal(await panel.locator(".monitor-evidence > li").count(), 1);
+  await panel.getByRole("button", { name: "待反馈 (0)", exact: true }).click();
+  await panel.getByText("当前没有待反馈的题目", { exact: true }).waitFor();
+  assert.equal(
+    requests.some((request) => request.method !== "GET"),
+    false,
+  );
+});
