@@ -93,9 +93,9 @@ const principal={kind:'account',accountId:'${ids.account}',dataOwner:'${ids.acco
 const courses=${JSON.stringify(courseRows)};
 const queueMode=new URLSearchParams(location.search).has('queue');
 const navigateDirectory=new URLSearchParams(location.search).has('directory');
-const queueProps={principal,courses,csrfToken:'synthetic',onCourses:(...args)=>{window.navigation.push(args);if(navigateDirectory)window.render({directory:true,target:args[1],course:args[0]});},onPractice:()=>{},onArchived:()=>{},onProtectionChange:()=>{},onBeforeWithdraw:async()=>true,onMaterialChange:()=>{}};
+const queueProps={principal,courses,csrfToken:'synthetic',targetIntakeId:new URLSearchParams(location.search).has('inspect')?'${ids.intake}':undefined,onCourses:(...args)=>{window.navigation.push(args);if(navigateDirectory)window.render({directory:true,target:args[1],course:args[0]});},onPractice:(id)=>window.practiceNavigation.push(id),onArchived:()=>{},onProtectionChange:()=>{},onBeforeWithdraw:async()=>true,onMaterialChange:()=>{}};
 const root=createRoot(document.getElementById('root'));
-window.navigation=[];
+window.navigation=[];window.practiceNavigation=[];
 window.render=(patch={})=>{window.props={...window.props,...patch};flushSync(()=>root.render(window.props.open===false?null:window.props.directory?<Stage2Workspace principal={principal} csrfToken="synthetic" mode="disabled" learningEnabled={false} materialLifecycleEnabled={false} presentation="courses" currentCourseId={window.props.course} practiceMaterialVersionId={window.props.target} onChanged={()=>{}} onProtectionChange={()=>{}}/>:queueMode?<ProcessingQueue {...queueProps}/>:<ArchivedIntakeDetails {...window.props} onMaterial={(...args)=>window.navigation.push(args)}/>))};
 window.render({status:{state:'committed',receipt:{materialVersionId:'${ids.material}',committedAt:'2026-10-28T00:00:00Z'},draft:null},accountId:'${ids.account}',courseId:'${ids.course}',courses:[],csrfToken:'synthetic'});`,
       loader: "tsx",
@@ -165,6 +165,8 @@ window.render({status:{state:'committed',receipt:{materialVersionId:'${ids.mater
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify(value));
     };
+    if (url.pathname === "/api/local/v2/materials/initial-questions")
+      return json(null);
     if (url.pathname === "/api/local/v2/courses")
       return json({ contractVersion: "unnc-stage2-v1", courses: courseRows });
     if (url.pathname === "/api/local/v2/materials/mine")
@@ -259,7 +261,9 @@ async function fixture(options = {}) {
   await page.goto(
     origin +
       (options.queue
-        ? "/?queue=1" + (options.directory ? "&directory=1" : "")
+        ? "/?queue=1" +
+          (options.directory ? "&directory=1" : "") +
+          (options.inspect ? "&inspect=1" : "")
         : "/"),
   );
   return { page, state, errors, context };
@@ -563,3 +567,50 @@ for (const entry of ["queue", "details"])
       await context.close();
     }
   });
+
+test("an archive without generated questions keeps its version across queue, detail and practice entry without generating anything", async () => {
+  const { page, state, errors, context } = await fixture({
+    queue: true,
+    inspect: true,
+  });
+  try {
+    const row = page.locator('[data-guide-intake="' + ids.intake + '"]');
+    await row
+      .getByRole("button", { name: "去生成回忆题", exact: true })
+      .click();
+    assert.deepEqual(await page.evaluate(() => window.practiceNavigation), [
+      ids.material,
+    ]);
+    await row.getByText("归档详情与管理", { exact: true }).click();
+    await row
+      .getByRole("button", { name: "查看归档资料", exact: true })
+      .click();
+    const dialog = page.getByRole("dialog", {
+      name: "已归档资料",
+      exact: true,
+    });
+    await dialog
+      .getByRole("button", { name: "查看这份资料的练习准备", exact: true })
+      .click();
+    assert.deepEqual(await page.evaluate(() => window.practiceNavigation), [
+      ids.material,
+      ids.material,
+    ]);
+    assert.equal(await dialog.count(), 0);
+    await row
+      .getByRole("button", { name: "查看这份课程资料", exact: true })
+      .click();
+    assert.deepEqual(await page.evaluate(() => window.navigation), [
+      [undefined, ids.material],
+    ]);
+    assert.ok(
+      state.requests.some((request) =>
+        request.path.endsWith("/initial-questions"),
+      ),
+    );
+    assert.ok(state.requests.every((request) => request.method === "GET"));
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});

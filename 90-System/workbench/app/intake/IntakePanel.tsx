@@ -1377,14 +1377,21 @@ function OwnedIntakePanel({
         aria-label="本次上传"
       >
         <h3>
-          {upload?.phase === "accepted"
-            ? "上传已接收"
-            : upload?.phase === "failed" || upload?.phase === "unknown"
-              ? "上传需要处理"
-              : "正在上传"}
+          {!upload
+            ? "本地上传记录已移除"
+            : upload.phase === "interrupted"
+              ? "上传已中断"
+              : upload.phase === "accepted"
+                ? "上传已接收"
+                : upload?.phase === "failed" || upload?.phase === "unknown"
+                  ? "上传需要处理"
+                  : "正在上传"}
         </h3>
         <p>{upload?.filename}</p>
-        <p role="status">{upload?.message ?? "正在准备上传。"}</p>
+        <p role="status">
+          {upload?.message ??
+            "本地记录已移除；已被服务器接收的资料不受影响。可以继续上传资料。"}
+        </p>
         <div className="intake-actions">
           <button
             type="button"
@@ -1395,13 +1402,15 @@ function OwnedIntakePanel({
           >
             继续上传资料
           </button>
-          <button
-            type="button"
-            className="intake-primary"
-            onClick={() => onQueued?.(upload?.intakeId ?? backgroundUploadId)}
-          >
-            进入处理队列页面
-          </button>
+          {upload && onQueued && (
+            <button
+              type="button"
+              className="intake-primary"
+              onClick={() => onQueued(upload.intakeId ?? backgroundUploadId)}
+            >
+              进入处理队列页面
+            </button>
+          )}
         </div>
       </section>
     );
