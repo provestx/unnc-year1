@@ -24,7 +24,7 @@ const lifecycleSql = (sql) =>
 const prose =
   "Opportunity cost is the value of the next best alternative forgone. Scarcity requires choices because resources have alternative uses.";
 
-async function configured(t) {
+async function configured(t, { gradeContent = (raw) => raw } = {}) {
   const api = await stage2Api(t, {
     additionalExports:
       'export * from "./cloud/production-assembly.ts";export * from "./cloud/production-deepseek.ts";',
@@ -187,7 +187,13 @@ async function configured(t) {
       choices: [
         {
           finish_reason: "stop",
-          message: { role: "assistant", content: JSON.stringify(output) },
+          message: {
+            role: "assistant",
+            content:
+              input.domain === "unnc-intake-model-v1"
+                ? JSON.stringify(output)
+                : gradeContent(JSON.stringify(output)),
+          },
         },
       ],
       usage: { prompt_tokens: 1000, completion_tokens: 10, total_tokens: 1010 },
@@ -348,6 +354,26 @@ test("configured full grade reads one execution source and retains fresh atomic 
       productionReads: 0,
     }),
   );
+});
+
+test("configured local D1 saves fenced grading feedback and reads/replays without another provider call", async (t) => {
+  const f = await configured(t, {
+    gradeContent: (raw) => "\uFEFF \n```json\n" + raw + "\n```",
+  });
+  const input = await f.prepared(),
+    sendsBefore = f.sends.length;
+  await f.call(ALICE, "/learning/grade", { method: "POST", input });
+  const route = "/learning/session?sessionId=" + input.sessionId;
+  const first = (await f.call(ALICE, route)).session;
+  assert.equal(first.job.state, "complete");
+  assert.equal(
+    first.answers[0].text,
+    "Synthetic saved answer: the next best alternative forgone.",
+  );
+  assert.equal(first.answers[0].grade.verdict, "correct");
+  await f.call(ALICE, "/learning/grade", { method: "POST", input });
+  assert.deepEqual((await f.call(ALICE, route)).session, first);
+  assert.equal(f.sends.length - sendsBefore, 1);
 });
 
 test("configured grade blocks cross-account access before private reads or supplier entry", async (t) => {
