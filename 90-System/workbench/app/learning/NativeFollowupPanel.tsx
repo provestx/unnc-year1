@@ -131,6 +131,7 @@ function BoundFollowupPanel({
     [],
   );
   const [session, setSession] = useState<LearningSession | null>(null);
+  const [focusPaused, setFocusPaused] = useState(false);
   const [contextRetry, setContextRetry] = useState(0);
   const [parentContext, setParentContext] = useState<{
     key: string;
@@ -465,6 +466,7 @@ function BoundFollowupPanel({
     if (confirmed)
       writeDeviceResult(accountId, `followup:${value.sessionId}`, value);
     const changed = sessionRef.current?.sessionId !== value.sessionId;
+    if (changed) setFocusPaused(false);
     sessionRef.current = value;
     setSession(value);
     if (!grading(value)) setStatusReadError("");
@@ -797,6 +799,10 @@ function BoundFollowupPanel({
   useEffect(() => {
     const resumed = active && !previouslyActive.current;
     previouslyActive.current = active;
+    if (resumed)
+      void Promise.resolve().then(() => {
+        if (navigation.current.active) setFocusPaused(false);
+      });
     if (resumed && session && !working.current && !pending)
       void loadSession(session.sessionId);
   });
@@ -958,14 +964,20 @@ function BoundFollowupPanel({
   };
   const latest = session?.answers.at(-1),
     locked = busy || pending || cachedRead;
-  const immersive = active && Boolean(session?.guided);
+  const immersive = active && Boolean(session?.guided) && !focusPaused;
   const questionHeading = useRef<HTMLHeadingElement>(null);
   const preparationHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (immersive) questionHeading.current?.focus({ preventScroll: true });
   }, [immersive, session?.sessionId]);
   const exitPractice = () => {
-    if (!session || busy || pending || (draft && !localDraftSaved)) return;
+    if (!session || busy || (draft && !localDraftSaved)) return;
+    if (pending) {
+      // Leave the focus surface without discarding an unconfirmed operation.
+      // The same session, draft and queue remain available for read recovery.
+      setFocusPaused(true);
+      return;
+    }
     if (draft) retainDraft(session, draft);
     setSession(null);
     sessionRef.current = null;
@@ -1154,7 +1166,7 @@ function BoundFollowupPanel({
           <button
             type="button"
             onClick={exitPractice}
-            disabled={busy || pending || Boolean(draft && !localDraftSaved)}
+            disabled={busy || Boolean(draft && !localDraftSaved)}
           >
             返回追问准备
           </button>
@@ -1185,6 +1197,18 @@ function BoundFollowupPanel({
             )}
           </ol>
         </>
+      )}
+      {!immersive && session?.guided && (
+        <div>
+          {pending && (
+            <p role="status">
+              这轮追问及待确认操作仍保留，可以先查看其他学习任务，稍后回来核对。
+            </p>
+          )}
+          <button type="button" onClick={() => setFocusPaused(false)}>
+            继续查看本轮追问
+          </button>
+        </div>
       )}
       {!immersive && metadata}
       <div className="followup-status-area" aria-busy={busy}>

@@ -36,6 +36,11 @@ export function useWorkbenchLocation(
   const [location, setLocation] = useState<WorkbenchLocation>(locationDefaults);
   const positions = useRef(new Map<string, number>());
   const entryPositions = useRef(new Map<number, number>());
+  const presentedLocation = useRef(locationDefaults);
+  const scrollRestorePending = useRef(false);
+  useLayoutEffect(() => {
+    presentedLocation.current = location;
+  }, [location]);
   const current = useRef(locationDefaults),
     index = useRef(0),
     restoring = useRef<number | null>(null),
@@ -150,7 +155,30 @@ export function useWorkbenchLocation(
       index.current = nextIndex;
       commitLocation(next);
     }
+    function rememberScroll() {
+      // Save the current entry too: a reload has no accepted internal
+      // navigation/pop from which to capture its latest reading position.
+      if (
+        scrollRestorePending.current ||
+        locationHref(presentedLocation.current) !==
+          locationHref(current.current) ||
+        locationHref(current.current) !==
+          window.location.pathname + window.location.search
+      )
+        return;
+      const scrollY = window.scrollY;
+      positions.current.set(locationHref(current.current), scrollY);
+      entryPositions.current.set(index.current, scrollY);
+      window.history.replaceState(
+        { ...window.history.state, workbenchScrollY: scrollY },
+        "",
+      );
+    }
+    function hide() {
+      if (document.visibilityState === "hidden") rememberScroll();
+    }
     function unload(event: BeforeUnloadEvent) {
+      rememberScroll();
       if (guard.current()) {
         event.preventDefault();
         event.returnValue = "";
@@ -158,10 +186,14 @@ export function useWorkbenchLocation(
     }
     window.addEventListener("popstate", pop);
     window.addEventListener("beforeunload", unload);
+    window.addEventListener("pagehide", rememberScroll);
+    document.addEventListener("visibilitychange", hide);
     return () => {
       window.history.scrollRestoration = previousScrollRestoration;
       window.removeEventListener("popstate", pop);
       window.removeEventListener("beforeunload", unload);
+      window.removeEventListener("pagehide", rememberScroll);
+      document.removeEventListener("visibilitychange", hide);
       window.cancelAnimationFrame(restoreFrame.current);
       restoreFrame.current = 0;
       restoring.current = null;
@@ -170,10 +202,12 @@ export function useWorkbenchLocation(
   useLayoutEffect(() => {
     const top = window.history.state?.workbenchScrollY;
     if (typeof top !== "number" || !Number.isFinite(top)) return;
+    scrollRestorePending.current = true;
     // Cached content usually restores in one frame; allow a delayed read to
     // restore its height too, until the user starts interacting.
     let frame = 0;
     const stop = () => {
+      scrollRestorePending.current = false;
       cancelAnimationFrame(frame);
       observer.disconnect();
       clearTimeout(timeout);
@@ -203,6 +237,11 @@ export function useWorkbenchLocation(
       const next = readLocation(
         locationSearch({
           ...current.current,
+          ...(patch.view === "practice" &&
+          current.current.view !== "practice" &&
+          patch.mid === undefined
+            ? { mid: current.current.pmid }
+            : {}),
           ...patch,
           ...(patch.mode !== undefined &&
           patch.mode !== current.current.mode &&

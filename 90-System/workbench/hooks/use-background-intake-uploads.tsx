@@ -36,6 +36,8 @@ export type BackgroundUploadEntry = {
   requestId?: string;
   intakeId?: string;
   hasFile: boolean;
+  acknowledged?: boolean;
+  outcomeUnconfirmed?: boolean;
 };
 type UploadInput = { file: File; courseId: string; generateExercises: boolean };
 type ConfirmationInput = {
@@ -51,6 +53,8 @@ export type BackgroundConfirmationEntry = {
   filename: string;
   phase: "saving" | "confirmed" | "unknown" | "failed";
   canRetry?: boolean;
+  canRecover?: boolean;
+  checking?: boolean;
   failureStatus?: number | null;
   failureCode?: string;
   message: string;
@@ -88,6 +92,17 @@ function selectedFile(input: UploadInput) {
     throw new IntakeClientError("INVALID_INPUT", false, null, "course");
 }
 function errorMessage(failure: unknown, resultUnconfirmed: boolean) {
+  if (resultUnconfirmed) {
+    if (
+      failure instanceof IntakeClientError &&
+      (failure.code === "FORBIDDEN" || failure.uploadResource)
+    )
+      return (
+        uploadErrorMessage(failure, true) ??
+        "上次上传结果仍未确认，请保留此记录并重试同一次上传。"
+      );
+    return "上次上传结果仍未确认，请保留此记录并重试同一次上传。";
+  }
   if (failure instanceof IntakeClientError) {
     if (failure.uploadIssue)
       return (
@@ -96,7 +111,6 @@ function errorMessage(failure: unknown, resultUnconfirmed: boolean) {
       );
     if (failure.code === "PDF_PASSWORD_REQUIRED")
       return "PDF 需要密码，请解锁文件后重新选择。";
-    if (resultUnconfirmed) return "上传结果未确认，可重试本次上传。";
     if (failure.code === "FORBIDDEN" || failure.code === "AUTH_REQUIRED")
       return "当前账号暂不能上传，请重新登录后重试。";
     if (failure.uploadResource?.reason === "ACTIVE_INTAKES")
@@ -109,9 +123,7 @@ function errorMessage(failure: unknown, resultUnconfirmed: boolean) {
       return "文件未被接收，请检查文件大小与图片像素。";
     return "文件未被接收，可以重试或重新选择文件。";
   }
-  return resultUnconfirmed
-    ? "连接中断，上传结果尚未确认。"
-    : "文件准备未完成，可以重试。";
+  return "文件准备未完成，可以重试。";
 }
 
 function stored(accountId: string): Snapshot {
@@ -135,14 +147,21 @@ function stored(accountId: string): Snapshot {
               typeof e.generateExercises === "boolean" &&
               (!e.intakeId || uuid.safeParse(e.intakeId).success),
           )
-          .map((e: BackgroundUploadEntry) => ({
-            ...e,
-            hasFile: false,
-            phase: e.intakeId ? "accepted" : "interrupted",
-            message: e.intakeId
-              ? "上传已接收，等待处理。"
-              : "页面已刷新，本次上传未确认。请选择原文件重试，或移除这条本地记录。",
-          }))
+          .map((e: BackgroundUploadEntry) => {
+            // Optional storage may retain any earlier snapshot after a quota error.
+            // Even failed/false cannot prove a later retry was never dispatched.
+            // Only a stored server intake id confirms this upload's handoff.
+            return {
+              ...e,
+              hasFile: false,
+              acknowledged: Boolean(e.intakeId) && e.acknowledged === true,
+              outcomeUnconfirmed: !e.intakeId,
+              phase: e.intakeId ? "accepted" : "interrupted",
+              message: e.intakeId
+                ? "上传已接收，可在处理队列查看当前结果。"
+                : "页面已刷新，上次上传结果仍未确认。请选择原文件重试，或移除这条本地记录。",
+            };
+          })
       : [];
     const confirmations: BackgroundConfirmationEntry[] = Array.isArray(
       value.confirmations,
@@ -195,7 +214,9 @@ class BackgroundIntakeStore {
   private files = new Map<string, File>();
   private running = new Set<string>();
   private confirmationReads = new Map<string, () => Promise<IntakeStatus>>();
-  private checkingConfirmations = new Set<string>();
+  private checkingConfirmations = new Map<string, symbol>();
+  private confirmationAttempts = new Map<string, ConfirmationInput>();
+  private confirmationVersions = new Map<string, number>();
   private generation = 0;
   private trackedLocalId: string | null = null;
   private scope: AbortController | null = null;
@@ -260,6 +281,8 @@ class BackgroundIntakeStore {
     this.running.clear();
     this.checkingConfirmations.clear();
     this.confirmationReads.clear();
+    this.confirmationAttempts.clear();
+    this.confirmationVersions.clear();
     this.files.clear();
     const latest = this.trackedLocalId
       ? this.get(this.trackedLocalId)
@@ -277,7 +300,9 @@ class BackgroundIntakeStore {
               ...e,
               phase: "interrupted",
               hasFile: false,
-              message: "上传已中断，结果尚未确认。",
+              message: e.outcomeUnconfirmed
+                ? "上传已中断，上次上传结果仍未确认。"
+                : "上传准备已中断，文件尚未发送。",
             }
           : { ...e, hasFile: false },
       ),
@@ -286,10 +311,12 @@ class BackgroundIntakeStore {
           ? {
               ...e,
               phase: "unknown",
+              canRecover: false,
+              checking: false,
               session: undefined,
               message: "保存结果尚未确认。",
             }
-          : e,
+          : { ...e, canRecover: false, checking: false },
       ),
     });
   }
@@ -331,6 +358,7 @@ class BackgroundIntakeStore {
       phase: "preparing",
       message: "正在准备文件…",
       hasFile: true,
+      outcomeUnconfirmed: false,
     };
     this.files.set(localId, input.file);
     this.trackedLocalId = localId;
@@ -371,6 +399,10 @@ class BackgroundIntakeStore {
         accountId: this.accountId,
         csrfToken: this.csrfToken,
         fetch: (url, init) => {
+          // Persist delivery uncertainty before handing bytes to the transport.
+          // Refreshing or retrying cannot erase an earlier unconfirmed request.
+          if (this.current(epoch))
+            this.update(localId, { outcomeUnconfirmed: true });
           sent = true;
           return fetch(url, {
             ...init,
@@ -393,8 +425,9 @@ class BackgroundIntakeStore {
       if (!this.current(epoch)) return;
       this.update(localId, {
         phase: "accepted",
+        outcomeUnconfirmed: false,
         intakeId: status.intakeId,
-        message: "上传已接收，等待处理。",
+        message: "上传已接收，可在处理队列查看当前结果。",
       });
       if (this.trackedLocalId === localId) {
         this.publish(this.accountId, "upload", {
@@ -421,12 +454,14 @@ class BackgroundIntakeStore {
     } catch (failure) {
       if (!this.current(epoch)) return;
       const uncertain =
-        sent &&
-        (!(failure instanceof IntakeClientError) ||
-          failure.status === null ||
-          failure.status >= 500);
+        entry.outcomeUnconfirmed === true ||
+        (sent &&
+          (!(failure instanceof IntakeClientError) ||
+            failure.status === null ||
+            failure.status >= 500));
       this.update(localId, {
         phase: uncertain ? "unknown" : "failed",
+        outcomeUnconfirmed: uncertain,
         message: errorMessage(failure, uncertain),
         requestId:
           failure instanceof IntakeClientError ? failure.requestId : undefined,
@@ -463,6 +498,22 @@ class BackgroundIntakeStore {
     this.trackedLocalId = localId;
     void this.send(localId);
   };
+  acknowledge = (intakeIds: readonly string[]) => {
+    const received = new Set(intakeIds);
+    const matches = (entry: BackgroundUploadEntry) =>
+      entry.phase === "accepted" &&
+      !entry.acknowledged &&
+      Boolean(entry.intakeId && received.has(entry.intakeId));
+    if (!this.snapshot.entries.some(matches)) return;
+    // A server-observed transfer stays observed when a later queue window omits it.
+    // Retain the local target mapping; acknowledgment never cancels server work.
+    this.put({
+      ...this.snapshot,
+      entries: this.snapshot.entries.map((entry) =>
+        matches(entry) ? { ...entry, acknowledged: true } : entry,
+      ),
+    });
+  };
   remove = (localId: string) => {
     if (this.running.has(localId)) return;
     this.files.delete(localId);
@@ -479,22 +530,52 @@ class BackgroundIntakeStore {
   };
   getConfirmation = (intakeId: string) =>
     this.snapshot.confirmations.find((e) => e.intakeId === intakeId);
-  startConfirmation = (input: ConfirmationInput) => {
+  startConfirmation = (input: ConfirmationInput) => this.runConfirmation(input);
+
+  retryConfirmation = (intakeId: string) => {
+    const entry = this.getConfirmation(intakeId);
+    const input = this.confirmationAttempts.get(intakeId);
+    if (
+      !entry ||
+      entry.phase !== "unknown" ||
+      !entry.canRecover ||
+      !input?.session ||
+      entry.session !== input.session ||
+      !input.session.pendingConfirmation ||
+      input.session.hasConflict
+    )
+      return;
+    // Only this explicit action replays the retained session's original operation.
+    // Reads, remounts, and reloads never create or redispatch a confirmation.
+    this.runConfirmation(input, true);
+  };
+
+  private runConfirmation(input: ConfirmationInput, recovering = false) {
     const existing = this.getConfirmation(input.intakeId);
-    if (existing && existing.phase !== "failed") return input.intakeId;
+    if (existing && existing.phase !== "failed" && !recovering)
+      return input.intakeId;
     if (!this.scope || !uuid.safeParse(input.intakeId).success)
       throw new IntakeClientError("AUTH_REQUIRED");
     const epoch = this.generation;
+    const version = (this.confirmationVersions.get(input.intakeId) ?? 0) + 1;
+    this.confirmationVersions.set(input.intakeId, version);
+    this.checkingConfirmations.delete(input.intakeId);
+    this.confirmationAttempts.set(input.intakeId, input);
+    const currentAttempt = () =>
+      this.current(epoch) &&
+      this.confirmationVersions.get(input.intakeId) === version;
     this.confirmationReads.set(input.intakeId, input.read);
     const entry: BackgroundConfirmationEntry = {
       intakeId: input.intakeId,
       filename: input.filename ?? "已上传资料",
       phase: "saving",
+      canRecover: false,
+      checking: false,
       message: "正在保存…",
       session: input.session,
     };
     const update = (patch: Partial<BackgroundConfirmationEntry>) => {
-      if (!this.current(epoch)) return;
+      if (!currentAttempt()) return;
       const next = { ...this.getConfirmation(input.intakeId)!, ...patch };
       this.put({
         ...this.snapshot,
@@ -518,10 +599,16 @@ class BackgroundIntakeStore {
     void (async () => {
       try {
         const receipt = await input.run();
-        if (!this.current(epoch)) return;
+        if (!currentAttempt()) return;
         if (receipt.intakeId !== input.intakeId || !receipt.saved)
           throw new IntakeClientError("INVALID_RESPONSE");
-        update({ phase: "confirmed", message: "资料已归档。", receipt });
+        update({
+          phase: "confirmed",
+          canRecover: false,
+          message: "资料已归档。",
+          receipt,
+        });
+        this.confirmationAttempts.delete(input.intakeId);
         input.onConfirmed?.(receipt);
         window.dispatchEvent(
           new CustomEvent("workbench-background-confirmation-settled", {
@@ -533,7 +620,7 @@ class BackgroundIntakeStore {
           }),
         );
       } catch (failure) {
-        if (!this.current(epoch)) return;
+        if (!currentAttempt()) return;
         const rejected =
           failure instanceof IntakeClientError &&
           Boolean(input.session) &&
@@ -543,6 +630,10 @@ class BackgroundIntakeStore {
         update({
           phase: rejected ? "failed" : "unknown",
           canRetry: rejected,
+          canRecover:
+            !rejected &&
+            Boolean(input.session?.pendingConfirmation) &&
+            !input.session?.hasConflict,
           failureStatus:
             failure instanceof IntakeClientError ? failure.status : null,
           failureCode:
@@ -553,7 +644,7 @@ class BackgroundIntakeStore {
         });
         try {
           const status = await input.read();
-          if (!this.current(epoch)) return;
+          if (!currentAttempt()) return;
           update({
             status,
             message:
@@ -564,7 +655,7 @@ class BackgroundIntakeStore {
         } catch {
           /* Leave the original session pending; never resend here. */
         }
-        if (this.current(epoch))
+        if (currentAttempt())
           window.dispatchEvent(
             new CustomEvent("workbench-background-confirmation-settled", {
               detail: {
@@ -577,7 +668,7 @@ class BackgroundIntakeStore {
       }
     })();
     return input.intakeId;
-  };
+  }
 
   releaseRejectedConfirmation = (intakeId: string, session: IntakeSession) => {
     const entry = this.getConfirmation(intakeId);
@@ -636,10 +727,25 @@ class BackgroundIntakeStore {
             }),
         }).status(intakeId));
     const epoch = this.generation;
-    this.checkingConfirmations.add(intakeId);
+    const version = this.confirmationVersions.get(intakeId);
+    const currentCheck = () =>
+      this.current(epoch) &&
+      this.confirmationVersions.get(intakeId) === version;
+    const update = (patch: Partial<BackgroundConfirmationEntry>) => {
+      if (!currentCheck()) return;
+      this.put({
+        ...this.snapshot,
+        confirmations: this.snapshot.confirmations.map((item) =>
+          item.intakeId === intakeId ? { ...item, ...patch } : item,
+        ),
+      });
+    };
+    const check = Symbol();
+    this.checkingConfirmations.set(intakeId, check);
+    update({ checking: true });
     void read()
       .then((status) => {
-        if (!this.current(epoch)) return;
+        if (!currentCheck()) return;
         this.put({
           ...this.snapshot,
           confirmations: this.snapshot.confirmations.map((item) =>
@@ -656,9 +762,18 @@ class BackgroundIntakeStore {
           ),
         });
       })
-      .catch(() => {})
+      .catch(() =>
+        update({
+          message: "保存状态读取失败，请重试读取；原保存结果仍未确认。",
+        }),
+      )
       .finally(() => {
-        if (this.current(epoch)) this.checkingConfirmations.delete(intakeId);
+        if (
+          this.current(epoch) &&
+          this.checkingConfirmations.get(intakeId) === check
+        )
+          this.checkingConfirmations.delete(intakeId);
+        update({ checking: false });
       });
   };
 }
@@ -668,10 +783,12 @@ type BackgroundContext = Snapshot & {
   start: (input: UploadInput) => string;
   retry: (localId: string, file?: File) => void;
   remove: (localId: string) => void;
+  acknowledge: (intakeIds: readonly string[]) => void;
   get: (id: string) => BackgroundUploadEntry | undefined;
   startConfirmation: (input: ConfirmationInput) => string;
   getConfirmation: (id: string) => BackgroundConfirmationEntry | undefined;
   checkConfirmation: (id: string) => void;
+  retryConfirmation: (id: string) => void;
   bindConfirmationRead: (id: string, read: () => Promise<IntakeStatus>) => void;
   releaseRejectedConfirmation: (id: string, session: IntakeSession) => boolean;
 };
@@ -681,10 +798,12 @@ const Context = createContext<BackgroundContext>({
   start: () => "",
   retry: () => {},
   remove: () => {},
+  acknowledge: () => {},
   get: () => undefined,
   startConfirmation: () => "",
   getConfirmation: () => undefined,
   checkConfirmation: () => {},
+  retryConfirmation: () => {},
   bindConfirmationRead: () => {},
   releaseRejectedConfirmation: () => false,
 });
@@ -730,10 +849,12 @@ function BoundBackgroundProvider({
         start: store.start,
         retry: store.retry,
         remove: store.remove,
+        acknowledge: store.acknowledge,
         get: store.get,
         startConfirmation: store.startConfirmation,
         getConfirmation: store.getConfirmation,
         checkConfirmation: store.checkConfirmation,
+        retryConfirmation: store.retryConfirmation,
         bindConfirmationRead: store.bindConfirmationRead,
         releaseRejectedConfirmation: store.releaseRejectedConfirmation,
       }}

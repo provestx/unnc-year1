@@ -31,7 +31,7 @@ export function ArchivedIntakeDetails({
       <div className="intake-actions" aria-label="归档后的下一步">
         {onPractice && (
           <button type="button" onClick={() => onPractice(version)}>
-            开始这份资料的练习
+            查看这份资料的练习准备
           </button>
         )}
         {onMaterial && (

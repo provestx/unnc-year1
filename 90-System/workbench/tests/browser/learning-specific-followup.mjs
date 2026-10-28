@@ -116,14 +116,28 @@ import { RecallAnswerPage } from ${JSON.stringify(path.join(app, "app/learning/R
 import { PrivateLearningPanel } from ${JSON.stringify(path.join(app, "app/learning/PrivateLearningPanel.tsx"))};
 import { NativeFollowupPanel } from ${JSON.stringify(path.join(app, "app/learning/NativeFollowupPanel.tsx"))};
 import { RecallPreparationState } from ${JSON.stringify(path.join(app, "app/learning/RecallPreparationState.tsx"))};
+import { ContinueLearning } from ${JSON.stringify(path.join(app, "app/account/ContinueLearning.tsx"))};
 import { readLocation, locationHref } from ${JSON.stringify(path.join(app, "lib/workbench-state.mjs"))};
 import { readDeviceResult, writeDeviceResult, clearResultQueries, revalidateResultQueries } from ${JSON.stringify(path.join(app, "lib/device-result-cache.ts"))};
 window.__readCache=(id=${JSON.stringify(owner)})=>readDeviceResult(id, ${JSON.stringify("followup:")}+${JSON.stringify(drillId)});
 window.__writeCache=(value)=>writeDeviceResult(${JSON.stringify(owner)}, ${JSON.stringify("followup:")}+${JSON.stringify(drillId)}, value);
 window.__clearCache=()=>clearResultQueries();
 window.__revalidateCache=()=>revalidateResultQueries(${JSON.stringify(owner)}, ["followup:"]);
+window.__refreshReport=()=>revalidateResultQueries(${JSON.stringify(owner)}, ["learning:reports:session:"]);
 const principal=${JSON.stringify(principal)}, parent=${JSON.stringify(parent)};
+function CrossPageState(){
+  const [view,setView]=useState('editor');
+  const [target,setTarget]=useState(parent.sessionId);window.__selectCrossSession=setTarget;
+  return <>
+    <nav aria-label='合成跨页导航'>{['editor','report','home','records'].map(value=><button key={value} onClick={()=>setView(value)}>{value}</button>)}</nav>
+    <div hidden={view!=='editor'}><PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='synthetic' presentation='practice' practiceSessionId={target} suspended={view!=='editor'} onViewReport={()=>setView('report')}/></div>
+    {view==='report'&&<GradingReportPage principal={principal} csrfToken='synthetic' sessionId={parent.sessionId} onBack={()=>setView('editor')}/>}
+    {view==='home'&&<ContinueLearning principal={principal} csrfToken='synthetic' onResume={()=>setView('editor')} onReport={()=>setView('report')} onHistory={()=>{}} onCourses={()=>{}}/>}
+    {view==='records'&&<PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='synthetic' presentation='history' onViewReport={()=>setView('report')}/>}
+  </>;
+}
 function App(){
+  if(location.pathname==='/cross-state')return <CrossPageState/>;
   const [preparation,setPreparation]=useState({state:'loading',materialCount:0});
   window.__setPreparation=setPreparation;
   const [route,setRoute]=useState(()=>{const next=readLocation(location.search, location.pathname);if(next.view==='practice')history.replaceState(null,'',locationHref(next));return next;});
@@ -132,11 +146,14 @@ function App(){
   const target=(basis)=>{update({...route,view:'practice',mode:'drill',psid:'',pbsid:basis.sessionId,pbaid:basis.answerId,pbinvalid:false});setView('drill');};
   const report=(id)=>{update({...route,view:'report',rroute:id});setView('report');};
   window.__target=target;
+  window.__selectReportAnswer=(answerId)=>update({...route,raid:answerId});
+  window.__hideFollowup=()=>setView('other');window.__showFollowup=()=>setView('drill');
   if(location.pathname==='/preparation')return <RecallPreparationState {...preparation} onCourses={()=>{history.pushState(null,'','/courses');window.__coursesOpened=true;}}/>;
   return <>
+    <button onClick={()=>setView('other')}>查看其他学习任务</button>
     <div hidden={view!=='recall'}><RecallAnswerPage session={parent} initialShowFeedback locked={false} pending={false} conflict={false} gradeable={false} grading={false} aiEnabled messages={null} onSave={async()=>parent} onGrade={()=>{}} onRefresh={()=>{}} onBack={()=>{}} onDraftChange={()=>{}} onFollowup={target} onViewReport={()=>report(parent.sessionId)}/></div>
     {view==='history'&&<PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='synthetic' presentation='history' onFollowup={target} onViewReport={report}/>}
-    {view==='report'&&<GradingReportPage principal={principal} csrfToken='synthetic' sessionId={route.rroute} onBack={()=>setView('history')} onFollowup={target}/>}
+    {view==='report'&&<GradingReportPage principal={principal} csrfToken='synthetic' sessionId={route.rroute} answerId={route.raid||undefined} onBack={()=>setView('history')} onFollowup={target}/>}
     <NativeFollowupPanel principal={principal} csrfToken='synthetic' mode='synthetic' active={view==='drill'} practiceSessionId={route.psid||undefined}
       followupBasis={route.pbsid&&route.pbaid?{sessionId:route.pbsid,answerId:route.pbaid}:undefined} invalidFollowupTarget={route.pbinvalid}
       onSessionOpen={id=>{window.__opened=id;update({...route,view:'practice',mode:'drill',psid:id,pbsid:'',pbaid:'',pbinvalid:false});}}
@@ -225,17 +242,28 @@ const server = http.createServer(async (request, response) => {
             materialTitle: "Synthetic source",
             answeredQuestions: 2,
             totalQuestions: 2,
-            hasFeedback: true,
+            hasFeedback: scenario.startsWith("cross-state")
+              ? state.phase === "complete"
+              : true,
+            ...(scenario.startsWith("cross-state")
+              ? { status: state.phase === "complete" ? "graded" : "unknown" }
+              : {}),
             sourceAvailable: true,
             readOnly: false,
           },
         },
       ],
     });
-  if (url.pathname.endsWith("/followups"))
+  if (url.pathname.endsWith("/followups")) {
+    if (scenario === "report-followup-stalled" && !state.followupReleased)
+      await new Promise((resolve) => {
+        state.releaseFollowups = resolve;
+      });
     return json({
       candidates: [
-        scenario === "ordinary" || scenario.startsWith("entry-")
+        scenario === "ordinary" ||
+        scenario.startsWith("entry-") ||
+        scenario.startsWith("report-")
           ? {
               source: { ...selection, questionIds: ["Q2"] },
               basis,
@@ -246,9 +274,47 @@ const server = http.createServer(async (request, response) => {
           : candidate,
       ],
     });
+  }
   if (url.pathname.endsWith("/session")) {
     const id = url.searchParams.get("sessionId");
-    if (id === parentId) {
+    if (
+      id === parentId ||
+      (scenario.startsWith("cross-state") && id === drillId)
+    ) {
+      if (scenario.startsWith("cross-state")) {
+        state.parentReads = (state.parentReads ?? 0) + 1;
+        if (state.failRead) return failure();
+        const sample = structuredClone(state.snapshot ?? parent);
+        const phase =
+          state.phase ?? (scenario.endsWith("save") ? "answering" : "unknown");
+        sample.revision = phase === "complete" ? drillId : sample.revision;
+        sample.job = {
+          operationId: setId,
+          attemptId: material,
+          requestHash: "d".repeat(64),
+          answerIds: answers,
+          state: phase,
+          delivery: phase === "complete" ? "returned" : "possibly_sent",
+        };
+        if (phase === "answering") sample.job = null;
+        if (phase !== "complete")
+          sample.answers.forEach((answer) => (answer.grade = null));
+        if (id === drillId) {
+          sample.sessionId = drillId;
+          sample.answers.forEach(
+            (answer) => (answer.text = "OTHER_ROUND_CONFIRMED_ANSWER"),
+          );
+        }
+        if (state.holdRead && id === parentId)
+          await new Promise((resolve) => (state.releaseRead = resolve));
+        return json({ session: sample });
+      }
+      if (scenario === "report-scroll") {
+        state.parentReads = (state.parentReads ?? 0) + 1;
+        const sample = structuredClone(parent);
+        sample.answers[0].grade.feedback = `REPORT_REFRESH_${state.parentReads}`;
+        return json({ session: sample });
+      }
       if (scenario === "foreign") return failure("FORBIDDEN", 403);
       if (scenario === "typography" || scenario.startsWith("presentation-")) {
         const sample = structuredClone(parent);
@@ -316,6 +382,30 @@ const server = http.createServer(async (request, response) => {
   delete body.contractVersion;
   const route = url.pathname.split("/").at(-1);
   state.posts.push({ route, body });
+  if (scenario.startsWith("cross-state") && route === "answer") {
+    const sample = structuredClone(state.snapshot ?? parent);
+    sample.answers.forEach((answer) => (answer.grade = null));
+    sample.answers.push({
+      answerId: randomUUID(),
+      questionId: body.questionId,
+      text: body.answer,
+      savedAt: date,
+      grade: null,
+    });
+    sample.job = null;
+    sample.revision = randomUUID();
+    state.snapshot = sample;
+    return json({
+      session: sample,
+      receipt: {
+        status: "saved",
+        operationId: body.operationId,
+        requestHash: createHash("sha256").update(canonical(body)).digest("hex"),
+        sessionId: parentId,
+        revision: sample.revision,
+      },
+    });
+  }
   if (route === "open") {
     if (scenario === "stale") return failure("SOURCE_UNAVAILABLE", 403);
     // The intentional list candidate is a different question. Direct selection
@@ -424,12 +514,207 @@ async function open(scenario, pathname = direct()) {
 }
 const start = (page) =>
   page.getByRole("button", { name: "开始这题追问", exact: true });
+for (const width of [375, 390, 1280])
+  test(`cross-page state ${width}: a completed report and home agree with the retained editor without another submission`, async () => {
+    const scenario = `cross-state-${width}`;
+    const f = await open(scenario, "/cross-state");
+    const { page } = f;
+    try {
+      await page.setViewportSize({ width, height: 844 });
+      const editor = page.getByRole("region", { name: "回忆练习作答页" });
+      await editor.locator('[data-learning-phase="uncertain"]').waitFor();
+      await deepShot(page, `cross-state-before-${width}`);
+      states.get(scenario).phase = "complete";
+      const nav = page.getByRole("navigation", { name: "合成跨页导航" });
+      await nav.getByRole("button", { name: "report", exact: true }).click();
+      await page.locator('[data-report-phase="complete"]').waitFor();
+      await nav.getByRole("button", { name: "records", exact: true }).click();
+      await page
+        .locator('.learning-history-status[data-status="graded"]')
+        .waitFor();
+      await nav.getByRole("button", { name: "home", exact: true }).click();
+      await page.getByText("已批改完成", { exact: true }).waitFor();
+      await nav.getByRole("button", { name: "editor", exact: true }).click();
+      await editor.locator('[data-learning-phase="complete"]').waitFor();
+      assert.equal(
+        await editor.getByRole("textbox").first().inputValue(),
+        parent.answers[0].text,
+      );
+      assert.equal(
+        await editor
+          .getByRole("link", { name: "查看批改报告", exact: true })
+          .count(),
+        1,
+      );
+      assert.equal(posts(scenario).length, 0);
+      assert.deepEqual(f.errors, []);
+      assert.deepEqual(f.external, []);
+      await deepShot(page, `cross-state-after-${width}`);
+      await page.reload();
+      await editor.locator('[data-learning-phase="complete"]').waitFor();
+      assert.equal(posts(scenario).length, 0);
+    } finally {
+      await f.context.close();
+    }
+  });
+test("cross-page state: a late read of the previous round cannot replace an explicitly selected round", async () => {
+  const scenario = "cross-state-switch",
+    f = await open(scenario, "/cross-state"),
+    { page } = f;
+  try {
+    const editor = page.getByRole("region", { name: "回忆练习作答页" }),
+      nav = page.getByRole("navigation", { name: "合成跨页导航" });
+    await editor.waitFor();
+    await nav.getByRole("button", { name: "home", exact: true }).click();
+    await page.locator('[data-learning-state="ready"]').waitFor();
+    states.get(scenario).holdRead = true;
+    await nav.getByRole("button", { name: "editor", exact: true }).click();
+    await editor.getByText("正在更新本轮状态…", { exact: true }).waitFor();
+    await page.evaluate((id) => window.__selectCrossSession(id), drillId);
+    const input = editor.getByRole("textbox").first();
+    await page.waitForFunction(
+      () =>
+        document.querySelector(".recall-answer-page textarea")?.value ===
+        "OTHER_ROUND_CONFIRMED_ANSWER",
+    );
+    states.get(scenario).releaseRead();
+    await page.waitForTimeout(100);
+    assert.equal(await input.inputValue(), "OTHER_ROUND_CONFIRMED_ANSWER");
+    assert.equal(
+      await editor.getByText("正在更新本轮状态…", { exact: true }).count(),
+      0,
+    );
+    assert.equal(posts(scenario).length, 0);
+    assert.deepEqual(f.errors, []);
+  } finally {
+    states.get(scenario)?.releaseRead?.();
+    await f.context.close();
+  }
+});
+test("cross-page state: a failed return read preserves the original state and retries only GET", async () => {
+  const scenario = "cross-state-retry",
+    f = await open(scenario, "/cross-state"),
+    { page } = f;
+  try {
+    const editor = page.getByRole("region", { name: "回忆练习作答页" }),
+      nav = page.getByRole("navigation", { name: "合成跨页导航" });
+    await editor.locator('[data-learning-phase="uncertain"]').waitFor();
+    await nav.getByRole("button", { name: "home", exact: true }).click();
+    await page
+      .locator(".today-learning-status")
+      .getByText("批改结果待确认", { exact: true })
+      .waitFor();
+    states.get(scenario).failRead = true;
+    await nav.getByRole("button", { name: "editor", exact: true }).click();
+    const retry = page.getByRole("button", {
+      name: "重新读取本轮状态",
+      exact: true,
+    });
+    await retry.waitFor();
+    assert.equal(
+      await editor.locator('[data-learning-phase="uncertain"]').count(),
+      1,
+    );
+    assert.equal(
+      await editor.getByText("正在更新本轮状态…", { exact: true }).count(),
+      0,
+    );
+    states.get(scenario).phase = "complete";
+    states.get(scenario).failRead = false;
+    await retry.click();
+    await editor.locator('[data-learning-phase="complete"]').waitFor();
+    assert.equal(posts(scenario).length, 0);
+    assert.deepEqual(f.errors, []);
+  } finally {
+    await f.context.close();
+  }
+});
+test("cross-page state: a late return read cannot replace a newer autosave or leave a pending indicator", async () => {
+  const scenario = "cross-state-save",
+    f = await open(scenario, "/cross-state"),
+    { page } = f;
+  try {
+    const editor = page.getByRole("region", { name: "回忆练习作答页" }),
+      nav = page.getByRole("navigation", { name: "合成跨页导航" });
+    await editor.waitFor();
+    await nav.getByRole("button", { name: "home", exact: true }).click();
+    await page.locator('[data-learning-state="ready"]').waitFor();
+    states.get(scenario).holdRead = true;
+    await nav.getByRole("button", { name: "editor", exact: true }).click();
+    await editor.getByText("正在更新本轮状态…", { exact: true }).waitFor();
+    const input = editor.getByRole("textbox").first();
+    await input.fill("NEWER_SYNTHETIC_SAVED_ANSWER");
+    await input.blur();
+    await editor.getByText("作答已自动保存并确认", { exact: true }).waitFor();
+    assert.equal(
+      await editor.getByText("正在更新本轮状态…", { exact: true }).count(),
+      0,
+    );
+    states.get(scenario).releaseRead();
+    await page.waitForTimeout(100);
+    assert.equal(await input.inputValue(), "NEWER_SYNTHETIC_SAVED_ANSWER");
+    assert.equal(posts(scenario, "answer").length, 1);
+    assert.equal(posts(scenario, "grade").length, 0);
+    assert.deepEqual(f.errors, []);
+  } finally {
+    states.get(scenario)?.releaseRead?.();
+    await f.context.close();
+  }
+});
+test("cross-page state: a stalled return read releases its waiting state after 15 seconds and allows a read-only retry", async () => {
+  const scenario = "cross-state-timeout",
+    f = await open(scenario, "/cross-state"),
+    { page } = f;
+  try {
+    const editor = page.getByRole("region", { name: "回忆练习作答页" }),
+      nav = page.getByRole("navigation", { name: "合成跨页导航" });
+    await editor.locator('[data-learning-phase="uncertain"]').waitFor();
+    await nav.getByRole("button", { name: "home", exact: true }).click();
+    await page.locator('[data-learning-state="ready"]').waitFor();
+    await page.clock.install();
+    states.get(scenario).holdRead = true;
+    await nav.getByRole("button", { name: "editor", exact: true }).click();
+    await editor.getByText("正在更新本轮状态…", { exact: true }).waitFor();
+    await page.clock.fastForward(15001);
+    const retry = editor.getByRole("button", {
+      name: "重新读取本轮状态",
+      exact: true,
+    });
+    await retry.waitFor();
+    assert.equal(
+      await editor.getByText("正在更新本轮状态…", { exact: true }).count(),
+      0,
+    );
+    assert.equal(
+      await editor.locator('[data-learning-phase="uncertain"]').count(),
+      1,
+    );
+    states.get(scenario).holdRead = false;
+    states.get(scenario).phase = "complete";
+    states.get(scenario).releaseRead();
+    await retry.click();
+    await editor.locator('[data-learning-phase="complete"]').waitFor();
+    assert.equal(posts(scenario).length, 0);
+    assert.deepEqual(f.errors, []);
+  } finally {
+    states.get(scenario)?.releaseRead?.();
+    await f.context.close();
+  }
+});
 const posts = (scenario, route) =>
   states
     .get(scenario)
     ?.posts.filter((post) => !route || post.route === route) ?? [];
 const contextPanel = (page) =>
   page.getByRole("region", { name: "追问来源与原反馈", exact: true });
+async function deepShot(page, name) {
+  if (!process.env.DEEP_FLOW_EVIDENCE_DIR) return;
+  fs.mkdirSync(process.env.DEEP_FLOW_EVIDENCE_DIR, { recursive: true });
+  await page.screenshot({
+    path: path.join(process.env.DEEP_FLOW_EVIDENCE_DIR, name + ".png"),
+    fullPage: true,
+  });
+}
 test("empty recall entry gives a course action only after confirmed reads and stops its waiting animation", async () => {
   const f = await open("preparation", "/preparation");
   const { page } = f;
@@ -706,9 +991,21 @@ test("focused practice isolates the workspace, preserves exit/reload drafts, and
         assert.equal(
           await page
             .getByRole("button", { name: "返回追问准备", exact: true })
-            .isDisabled(),
+            .isEnabled(),
           true,
         );
+        await page
+          .getByRole("button", { name: "返回追问准备", exact: true })
+          .click();
+        assert.equal(
+          await input.inputValue(),
+          answer,
+          "pausing an uncertain save retains the pending draft",
+        );
+        await page
+          .getByRole("button", { name: "继续查看本轮追问", exact: true })
+          .click();
+        assert.equal(await input.inputValue(), answer);
         assert.equal(posts(scenario, "grade").length, 0);
         await capture("failure");
       } else {
@@ -1015,6 +1312,180 @@ test("active dirty/pending/UNKNOWN followup preserves its answer when another fe
     assert.equal(await start(page).count(), 0);
     assert.deepEqual(f.errors, []);
   } finally {
+    await f.context.close();
+  }
+});
+
+test("an uncertain followup can release full-screen navigation while retaining its pending operation and answer", async () => {
+  const scenario = "uncertain-exit";
+  const f = await open(scenario);
+  const { page } = f;
+  try {
+    await start(page).click();
+    await page
+      .getByRole("textbox", { name: "我的作答", exact: true })
+      .fill("SYNTHETIC_UNCERTAIN_SAVED_ANSWER");
+    await page.getByRole("button", { name: "提交并检查", exact: true }).click();
+    const reconcile = page.getByRole("button", {
+      name: "查看上次批改状态",
+      exact: true,
+    });
+    await reconcile.waitFor();
+    const back = page.getByRole("button", {
+      name: "返回追问准备",
+      exact: true,
+    });
+    assert.equal(
+      await back.isEnabled(),
+      true,
+      "a saved uncertain check must not trap the user in full-screen practice",
+    );
+    await back.click();
+    assert.equal(await page.locator("#root").isVisible(), true);
+    assert.equal(
+      await page.evaluate(() => window.__protected),
+      true,
+      "the pending operation still protects document exits",
+    );
+    await deepShot(page, "uncertain-followup-navigation-released");
+    await page
+      .getByRole("button", { name: "查看其他学习任务", exact: true })
+      .click();
+    await page.evaluate(() => window.__showFollowup());
+    await reconcile.waitFor();
+    await reconcile.click();
+    await page.getByText("批改结果待确认", { exact: true }).waitFor();
+    await page
+      .getByText("SYNTHETIC_UNCERTAIN_SAVED_ANSWER", { exact: true })
+      .waitFor();
+    assert.equal(posts(scenario, "open").length, 1);
+    assert.equal(posts(scenario, "answer").length, 1);
+    assert.equal(
+      posts(scenario, "grade").length,
+      1,
+      "leaving and read-only recovery cannot resubmit a paid check",
+    );
+    assert.deepEqual(f.errors, []);
+    assert.deepEqual(f.external, []);
+  } finally {
+    await f.context.close();
+  }
+});
+
+test("a report refresh does not move the reader back to the initially selected answer", async () => {
+  const f = await open(
+    "report-scroll",
+    `/practice/reports/${parentId}?raid=${answers[0]}`,
+  );
+  const { page } = f;
+  try {
+    await page.getByText("REPORT_REFRESH_1", { exact: true }).waitFor();
+    await page.waitForLoadState("networkidle");
+    await page.locator(".report-question").last().scrollIntoViewIfNeeded();
+    const position = await page.evaluate(() => scrollY);
+    assert.ok(position > 50);
+    await deepShot(page, "selected-report-reading-position");
+    await page.evaluate(() => {
+      const original = Element.prototype.scrollIntoView;
+      window.__reportScrollTargets = [];
+      Element.prototype.scrollIntoView = function (...args) {
+        if (this.classList.contains("report-question"))
+          window.__reportScrollTargets.push(this.id);
+        return original.apply(this, args);
+      };
+    });
+    await page.evaluate(() => window.__refreshReport());
+    await page.getByText("REPORT_REFRESH_2", { exact: true }).waitFor();
+    const after = await page.evaluate(() => scrollY);
+    assert.ok(
+      Math.abs(after - position) < 20,
+      "background confirmation must preserve the user's reading position",
+    );
+    console.log(
+      "REPORT_BACKGROUND_POSITION " +
+        JSON.stringify({ before: position, after }),
+    );
+    await deepShot(page, "selected-report-after-background-refresh");
+    assert.deepEqual(
+      await page.evaluate(() => window.__reportScrollTargets),
+      [],
+    );
+    await page.evaluate((id) => window.__selectReportAnswer(id), answers[1]);
+    await page
+      .locator(`.report-question[data-selected-answer="${answers[1]}"]`)
+      .waitFor();
+    assert.deepEqual(
+      await page.evaluate(() => window.__reportScrollTargets),
+      ["report-question-1"],
+      "a newly selected answer still receives its initial position",
+    );
+    await page.evaluate((id) => {
+      window.__selectReportAnswer(id);
+      history.replaceState(
+        { workbenchTaskFocusId: "synthetic" },
+        "",
+        location.href,
+      );
+    }, answers[0]);
+    await page
+      .locator(`.report-question[data-selected-answer="${answers[0]}"]`)
+      .waitFor();
+    assert.deepEqual(
+      await page.evaluate(() => window.__reportScrollTargets),
+      ["report-question-1"],
+      "task return restoration keeps its scroll ownership",
+    );
+    assert.deepEqual(f.errors, []);
+    assert.deepEqual(f.external, []);
+  } finally {
+    await f.context.close();
+  }
+});
+
+test("a stalled followup qualification read keeps the report available and exposes a retry without restarting practice", async () => {
+  const scenario = "report-followup-stalled";
+  const f = await open(scenario, `/practice/reports/${parentId}`);
+  const { page } = f;
+  try {
+    await page.getByText("ORIGINAL_FEEDBACK_2", { exact: true }).waitFor();
+    await page.getByText("正在核对可用补练…", { exact: true }).waitFor();
+    const waitingSince = performance.now();
+    const retry = page.getByRole("button", {
+      name: "重新核对补练资格",
+      exact: true,
+    });
+    await retry.waitFor({ timeout: 20000 });
+    console.log(
+      "REPORT_FOLLOWUP_TIMEOUT_MS " +
+        Math.round(performance.now() - waitingSince),
+    );
+    await deepShot(page, "report-followup-qualification-timeout");
+    assert.equal(
+      await page.getByText("正在核对可用补练…", { exact: true }).count(),
+      0,
+    );
+    await page.getByText("ORIGINAL_FEEDBACK_2", { exact: true }).waitFor();
+    const state = states.get(scenario);
+    state.followupReleased = true;
+    state.releaseFollowups?.();
+    await retry.click();
+    await page
+      .getByRole("button", { name: "从第 2 题开始补练", exact: true })
+      .click();
+    await assertContext(page);
+    assert.equal(
+      posts(scenario).length,
+      0,
+      "qualification recovery only reads saved data",
+    );
+    assert.deepEqual(f.errors, []);
+    assert.deepEqual(f.external, []);
+  } finally {
+    const state = states.get(scenario);
+    if (state) {
+      state.followupReleased = true;
+      state.releaseFollowups?.();
+    }
     await f.context.close();
   }
 });

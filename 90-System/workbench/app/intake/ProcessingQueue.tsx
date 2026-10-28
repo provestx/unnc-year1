@@ -182,6 +182,7 @@ export function ProcessingQueue({
     intakeId: string;
     input?: Parameters<IntakeClient["cancel"]>[0];
     remove?: boolean;
+    confirmed?: boolean;
   } | null>(null);
   const [cancelling, setCancelling] = useState(false),
     [notice, setNotice] = useState(""),
@@ -447,20 +448,13 @@ export function ProcessingQueue({
       if (!mounted.current) return;
       if (current.state === "committed" || current.receipt?.materialVersionId) {
         setNotice("此资料已归档。请从资料管理中删除，取消不会移除已归档资料。");
-      } else if (attempt.input && current.state !== "cancelled") {
-        setNotice("移除结果尚未确认。可稍后更新状态，当前记录仍保留。");
-        return;
-      } else if (
-        !attempt.remove &&
-        current.state !== "cancelled" &&
-        (["validating", "parsing"].includes(current.state) ||
-          ["running", "unknown"].includes(current.modelJob?.state ?? ""))
-      ) {
-        setNotice("本次仍在处理。可以稍后更新状态，或主动移除此条待处理记录。");
-        void refresh();
-        return;
+      } else if (attempt.confirmed && current.state !== "cancelled") {
+        setNotice(
+          "原移除操作已确认，但记录随后已变化。已读取最新状态；如需继续处理，请重新选择操作。",
+        );
       } else if (current.state !== "cancelled") {
         if (
+          !attempt.input &&
           ![
             "staged",
             "validating",
@@ -477,7 +471,7 @@ export function ProcessingQueue({
           !window.confirm(
             attempt.remove
               ? "移除将停止这条待处理记录，并清除未归档的草稿和题目。原件按原暂存期限保留，已发生的用量不变。确认移除？"
-              : "取消将清除这份资料未归档的草稿和题目。原件按原暂存期限保留。确认取消处理？",
+              : "取消将清除这份资料未归档的草稿和题目。原件按原暂存期限保留。已发生的用量不变。确认取消处理？",
           )
         )
           return;
@@ -492,20 +486,30 @@ export function ProcessingQueue({
           },
         };
         setCancelAttempt(attempt);
+        // An explicit recovery click replays the frozen cancellation, never a
+        // fresh operation. GET-only refresh above never retries this mutation.
         const result = await client.cancel(attempt.input!);
         if (!mounted.current) return;
         if (result.state !== "cancelled")
           throw new IntakeClientError("INVALID_RESPONSE");
-        const confirmed = await client.status(intakeId);
-        if (!mounted.current) return;
-        if (confirmed.state !== "cancelled" || confirmed.draft)
-          throw new IntakeClientError("INVALID_RESPONSE");
+        attempt = { ...attempt, confirmed: true };
+        setCancelAttempt(attempt);
         if (review === intakeId) {
           protectReview(false);
           setReviewOpen(false);
           setReview(null);
         }
-        setNotice("已移出待处理列表。原件按原暂存期限保留。");
+        const confirmed = await client.status(intakeId);
+        if (!mounted.current) return;
+        if (confirmed.state === "cancelled" && confirmed.draft)
+          throw new IntakeClientError("INVALID_RESPONSE");
+        // The immutable cancellation replay can predate a later explicit resume.
+        // Its confirmed receipt must not lock recovery or cancel the newer attempt.
+        setNotice(
+          confirmed.state === "cancelled"
+            ? "已移出待处理列表。原件按原暂存期限保留。"
+            : "原移除操作已确认，但记录随后已变化。已读取最新状态；如需继续处理，请重新选择操作。",
+        );
       } else {
         if (review === intakeId) {
           protectReview(false);
@@ -532,7 +536,11 @@ export function ProcessingQueue({
         protectedSlots.current.delete("queue-cancel");
         reportProtection();
       }
-      setCancelError("本次移除尚未确认，请更新处理状态后查看。");
+      setCancelError(
+        attempt.confirmed
+          ? "原移除操作已确认，记录的最新状态尚未读到。请核对最新状态，不会重发移除。"
+          : "本次移除尚未确认。可核对或重试原移除操作，不会重新识别。",
+      );
       void refresh();
     } finally {
       cancelLock.current = false;
@@ -687,7 +695,7 @@ export function ProcessingQueue({
           disabled={cancelling}
           onClick={() => void cancel(cancelAttempt.intakeId)}
         >
-          更新移除结果
+          核对或重试移除
         </Button>
       )}
       {!legacyOnly && (
@@ -722,6 +730,14 @@ export function ProcessingQueue({
             !items.some((item) => item.intakeId === currentIntakeId) && (
               <div className="processing-help">
                 <p role="status">当前队列尚未找到本次上传。</p>
+                <Button
+                  variant="outline"
+                  onClick={(event) =>
+                    openReview(currentIntakeId, event.currentTarget, true, true)
+                  }
+                >
+                  查看本次上传
+                </Button>
                 <Button
                   variant="outline"
                   disabled={busy}
@@ -802,7 +818,7 @@ export function ProcessingQueue({
               disabled={cancelling}
               onClick={() => void cancel(cancelAttempt.intakeId)}
             >
-              更新移除结果
+              核对或重试移除
             </Button>
           )}
           {!page ? (
@@ -993,7 +1009,14 @@ export function ProcessingQueue({
                                 ) && (
                                   <Button
                                     variant="outline"
-                                    disabled={cancelling}
+                                    disabled={
+                                      cancelling ||
+                                      Boolean(
+                                        cancelAttempt &&
+                                        cancelAttempt.intakeId !==
+                                          item.intakeId,
+                                      )
+                                    }
                                     onClick={() =>
                                       void cancel(item.intakeId, true)
                                     }
@@ -1023,7 +1046,7 @@ export function ProcessingQueue({
                                     onClick={() => void cancel(item.intakeId)}
                                   >
                                     {cancelAttempt?.intakeId === item.intakeId
-                                      ? "更新移除结果"
+                                      ? "核对或重试移除"
                                       : "取消处理"}
                                   </Button>
                                 )}
@@ -1223,6 +1246,7 @@ export function ProcessingQueue({
               }
               onStoredStatus={(value) => {
                 if (value.intakeId !== review) return;
+                background.acknowledge([value.intakeId]);
                 if (reviewSnapshots.current.scope !== reviewCacheScope)
                   reviewSnapshots.current = {
                     scope: reviewCacheScope,

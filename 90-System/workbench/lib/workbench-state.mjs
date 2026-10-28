@@ -4,6 +4,9 @@ export const locationDefaults = {
   view: "today",
   mode: "recall",
   psid: "",
+  // The last practice material stays paired with psid while another module
+  // uses mid. It is retained in history state, never in another page's URL.
+  pmid: "",
   mid: "",
   intake: "",
   rroute: "",
@@ -75,7 +78,7 @@ export function readLocation(search, pathname = "") {
   const p = new URLSearchParams(search),
     state = { ...locationDefaults };
   if (views.includes(p.get("view"))) state.view = p.get("view");
-  for (const key of ["mid", "intake"]) {
+  for (const key of ["mid", "intake", "pmid"]) {
     const value = p.get(key);
     if (
       /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
@@ -225,6 +228,7 @@ export function readLocation(search, pathname = "") {
       state[key] = p.get(key);
   state.trash = p.get("trash") === "true" || p.get("trash") === "1";
   state.hfull = p.get("hfull") === "true" || p.get("hfull") === "1";
+  if (state.view === "practice") state.pmid = state.mid;
   return state;
 }
 export function locationSearch(state) {
@@ -323,6 +327,7 @@ export function restoreLocation(search, pathname = "", saved) {
   );
   restored.view = linked.view;
   for (const key of activeLocationKeys(linked)) restored[key] = linked[key];
+  if (restored.view === "practice") restored.pmid = restored.mid;
   return restored;
 }
 function validTaskRoute(value) {
