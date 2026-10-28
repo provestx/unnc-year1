@@ -1,0 +1,82 @@
+"use client";
+
+import { useRef } from "react";
+import { ArrowUpRight, BookOpen, Check, ChevronDown } from "lucide-react";
+import "./course-picker.css";
+
+type CourseOption = { id: string; name: string; code?: string };
+
+export function CoursePicker({
+  courses,
+  selectedId,
+  onSelect,
+}: {
+  courses: readonly CourseOption[];
+  selectedId?: string;
+  onSelect: (id: string) => boolean;
+}) {
+  const disclosure = useRef<HTMLDetailsElement>(null);
+  const selected = courses.find((course) => course.id === selectedId);
+  const cards = (
+    <div
+      className="course-grid course-picker-grid"
+      role="group"
+      aria-label="选择课程"
+    >
+      {courses.map((course) => {
+        const active = course.id === selectedId;
+        const code = course.code?.trim();
+        return (
+          <button
+            type="button"
+            key={course.id}
+            data-course-id={course.id}
+            className="course-card course-picker-card"
+            aria-pressed={active}
+            onClick={() => {
+              if ((active || onSelect(course.id)) && disclosure.current)
+                disclosure.current.open = false;
+            }}
+          >
+            <span className="course-picker-card-top">
+              <span className="course-picker-icon" aria-hidden="true">
+                <BookOpen size={21} strokeWidth={1.7} />
+              </span>
+              {active && (
+                <span className="course-picker-selected">
+                  <Check size={14} aria-hidden="true" />
+                  已选择
+                </span>
+              )}
+            </span>
+            <h2>{course.name}</h2>
+            {code &&
+              code.toLowerCase() !== course.name.trim().toLowerCase() && (
+                <span className="course-picker-code">{code}</span>
+              )}
+            <span className="course-picker-action">
+              {active ? "当前课程" : "进入课程"}
+              <ArrowUpRight size={17} aria-hidden="true" />
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+  return selected ? (
+    <details
+      ref={disclosure}
+      className="course-picker course-picker-disclosure"
+    >
+      <summary aria-label={`切换课程：${selected.name}`}>
+        <BookOpen size={18} aria-hidden="true" />
+        <strong>{selected.name}</strong>
+        <span>切换课程</span>
+        <ChevronDown size={16} aria-hidden="true" />
+      </summary>
+      {cards}
+    </details>
+  ) : (
+    <div className="course-picker">{cards}</div>
+  );
+}

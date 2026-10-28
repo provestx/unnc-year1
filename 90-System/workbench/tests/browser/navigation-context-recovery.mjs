@@ -188,7 +188,7 @@ try {
       // An intervening document reload must preserve the inactive practice pair.
       await browseB();
       await page.reload();
-      await page.locator(".course-switcher").waitFor();
+      await page.locator(".course-picker-disclosure > summary").waitFor();
       assert.equal(
         await page.locator("dialog.material-actions-card[open]").count(),
         0,
