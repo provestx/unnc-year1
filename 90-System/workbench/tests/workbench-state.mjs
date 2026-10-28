@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   readLocation,
+  restoreLocation,
   locationHref,
   locationSearch,
   studyFileType,
@@ -263,4 +264,29 @@ test("evidence links retain material scope and exact saved answer without answer
     readLocation("?raid=arbitrary-answer-text", "/courses/monitor").raid,
     "",
   );
+});
+
+test("practice material is retained separately from material browsing and only active context appears in links", () => {
+  const a = "11111111-1111-4111-8111-111111111111";
+  const b = "22222222-2222-4222-8222-222222222222";
+  const sid = "33333333-3333-4333-8333-333333333333";
+  const practice = readLocation(`?psid=${sid}&mid=${a}`, "/practice/recall");
+  assert.equal(practice.pmid, a);
+  const browser = readLocation(
+    locationSearch({ ...practice, view: "courses", mid: b }),
+  );
+  assert.equal(browser.mid, b);
+  assert.equal(browser.pmid, a);
+  assert.equal(browser.psid, sid);
+  assert.equal(locationHref(browser), `/courses?mid=${b}`);
+  assert.equal(readLocation("?pmid=bad", "/courses").pmid, "");
+});
+
+test("an explicit practice URL replaces the retained practice material on document restore", () => {
+  const a = "11111111-1111-4111-8111-111111111111";
+  const b = "22222222-2222-4222-8222-222222222222";
+  const saved = readLocation(`?mid=${a}`, "/practice/recall");
+  const restored = restoreLocation(`?mid=${b}`, "/practice/recall", saved);
+  assert.equal(restored.mid, b);
+  assert.equal(restored.pmid, b);
 });

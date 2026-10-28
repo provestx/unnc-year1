@@ -120,6 +120,7 @@ type WorkspaceProps = {
   uploadDialogId?: string;
   onQueued?: (intakeId: string) => void;
   onMaterial?: (materialVersionId: string, courseId?: string) => void;
+  onMaterialClose?: (materialVersionId: string) => void;
   onCourseMaterials?: (courseId?: string) => void;
   onMastery?: (materialVersionId: string, courseId?: string) => void;
   onUnderstandingRecord?: (sessionId?: string) => void;
@@ -186,6 +187,7 @@ function WorkspaceSession({
   uploadDialogId,
   onQueued,
   onMaterial,
+  onMaterialClose,
   onCourseMaterials,
   onMastery,
   onUnderstandingRecord,
@@ -1749,7 +1751,10 @@ function WorkspaceSession({
             learningEnabled={learningEnabled}
             lifecycleEnabled={materialLifecycleEnabled}
             mode={learningMode}
-            onClose={() => setActionMaterial(null)}
+            onClose={() => {
+              setActionMaterial(null);
+              onMaterialClose?.(actionMaterial.materialVersionId);
+            }}
             onPractice={onPractice}
             onFollowup={onFollowup}
             onMastery={onMastery}

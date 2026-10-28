@@ -212,6 +212,30 @@ async function scenario(name, run) {
 
 try {
   await scenario(
+    "当前长页直接刷新后保留当前位置和筛选",
+    async ({ page, settle }) => {
+      await page.evaluate(() =>
+        window.nav.navigate({
+          view: "courses",
+          course: "CALC",
+          q: "synthetic retained search",
+          page: 3,
+        }),
+      );
+      await settle();
+      await page.evaluate(() => scrollTo(0, 700));
+      assert.equal(await page.evaluate(() => scrollY), 700);
+      await page.reload();
+      await settle();
+      assert.equal(await page.evaluate(() => scrollY), 700);
+      assert.equal(
+        await page.evaluate(() => window.nav.location.q),
+        "synthetic retained search",
+      );
+      assert.equal(await page.evaluate(() => window.nav.location.page), 3);
+    },
+  );
+  await scenario(
     "资源切换从当前任务顶部开始，筛选保留位置",
     async ({ page, settle }) => {
       await page.evaluate(() =>

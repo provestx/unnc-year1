@@ -1912,6 +1912,7 @@ function WorkbenchContent() {
                             view: "courses",
                             course,
                             ctab: "materials",
+                            mid: "",
                           })
                         }
                         onPractice={(materialVersionId) =>
@@ -2179,6 +2180,16 @@ function WorkbenchContent() {
                         practiceMaterialVersionId={location.mid || undefined}
                         onPractice={openNativePractice}
                         onMaterial={openNativeMaterial}
+                        onMaterialClose={(materialVersionId) => {
+                          const current =
+                            window.history.state?.workbenchLocation;
+                          if (
+                            current?.view === "courses" &&
+                            current.mid === materialVersionId
+                          )
+                            // The card has already accepted its own close guard.
+                            navigate({ mid: "" }, true, false);
+                        }}
                         onCourseMaterials={(course) =>
                           navigate({
                             view: "courses",
