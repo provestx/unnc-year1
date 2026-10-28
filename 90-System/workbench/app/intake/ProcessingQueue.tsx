@@ -864,6 +864,13 @@ export function ProcessingQueue({
                                 <strong>当前上传</strong>
                               )}
                               <span className="processing-state">
+                                {active(item) && (
+                                  <RefreshCw
+                                    className="spin"
+                                    size={14}
+                                    aria-hidden="true"
+                                  />
+                                )}
                                 {item.state === "failed" &&
                                 item.errorCode === "RECLAIMED"
                                   ? "暂存已结束"
@@ -966,8 +973,11 @@ export function ProcessingQueue({
                                     variant="outline"
                                     disabled={!item.materialVersionId}
                                     onClick={() =>
+                                      // The queue course is the upload intent. A
+                                      // reviewed archive may belong to another course;
+                                      // let the directory locate this exact version.
                                       onCourses(
-                                        item.courseId ?? undefined,
+                                        undefined,
                                         item.materialVersionId ?? undefined,
                                       )
                                     }

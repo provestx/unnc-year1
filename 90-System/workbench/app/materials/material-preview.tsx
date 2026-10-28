@@ -1,4 +1,5 @@
 "use client";
+import { LoaderCircle } from "lucide-react";
 import { StudyText } from "../../components/StudyText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
@@ -160,7 +161,7 @@ function BoundPreview({
             type="button"
             disabled
             data-preferred="true"
-            aria-busy={accessBusy || !display.originalId}
+            aria-busy={accessBusy}
           >
             我的私人原件
           </button>
@@ -179,7 +180,15 @@ function BoundPreview({
           "本人课件优先查看私人原件。"}
         本人待办、作答与评分保持私有。
       </p>
-      {accessBusy && <p role="status">正在读取本人资料状态。</p>}
+      {accessBusy && (
+        <p role="status">
+          <LoaderCircle className="spin" size={14} aria-hidden="true" />{" "}
+          正在读取本人资料状态。
+        </p>
+      )}
+      {!accessBusy && !accessError && isOwned && !display.originalId && (
+        <p>此记录未返回可用的私人原件引用。</p>
+      )}
       {accessError && (
         <div>
           <p role="alert">{accessError}</p>
