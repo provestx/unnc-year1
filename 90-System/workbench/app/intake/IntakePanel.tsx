@@ -1,4 +1,5 @@
 "use client";
+import { UploadFilePicker } from "./UploadFilePicker";
 import { ReviewReasons } from "./ReviewReasons";
 import { useBackgroundIntakeUploads } from "../../hooks/use-background-intake-uploads";
 import { useFirstPracticePublisher } from "../account/first-practice-state";
@@ -47,6 +48,8 @@ import { uploadErrorMessage } from "../../lib/intake/upload-error";
 
 export type IntakePanelProps = {
   uploadKind?: "schedule" | "material";
+  /** Set only for an active tutorial's new material-upload step. */
+  tutorialMode?: boolean;
   compactReview?: boolean;
   initialCourseId?: string;
   storedSummary?: {
@@ -181,6 +184,7 @@ export function IntakePanel(props: IntakePanelProps) {
 
 function OwnedIntakePanel({
   uploadKind = "material",
+  tutorialMode = false,
   compactReview = false,
   initialCourseId,
   storedSummary,
@@ -313,6 +317,10 @@ function OwnedIntakePanel({
   } | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [generateExercises, setGenerateExercises] = useState(false);
+  const tutorialExercisesRequired = tutorialMode && uploadKind !== "schedule";
+  const uploadExercises =
+    uploadKind !== "schedule" &&
+    (tutorialExercisesRequired || generateExercises);
   const [fileSelectionVersion, setFileSelectionVersion] = useState(0);
   const [protectionId] = useState(() => crypto.randomUUID());
   const protectionVersion = useRef(0);
@@ -1417,7 +1425,7 @@ function OwnedIntakePanel({
   }
   return (
     <section
-      className={`intake-panel${compactReview ? " intake-compact-review" : ""}`}
+      className={`intake-panel${compactReview ? " intake-compact-review" : ""}${queueUploads && !status && !intakeId && !recoveryOnly && canUpload ? " intake-upload-ready" : ""}`}
       aria-labelledby={compactReview ? undefined : "intake-title"}
     >
       {backgroundNotice && (
@@ -1495,8 +1503,7 @@ function OwnedIntakePanel({
                 const localId = background.start({
                   file,
                   courseId: selectedCourse.courseId,
-                  generateExercises:
-                    uploadKind === "schedule" ? false : generateExercises,
+                  generateExercises: uploadExercises,
                 });
                 setBackgroundUploadId(localId);
                 setFile(null);
@@ -1520,8 +1527,7 @@ function OwnedIntakePanel({
                   ? {
                       autoProcess: {
                         courseId: selectedCourse.courseId,
-                        generateExercises:
-                          uploadKind === "schedule" ? false : generateExercises,
+                        generateExercises: uploadExercises,
                       },
                     }
                   : {}),
@@ -1573,39 +1579,19 @@ function OwnedIntakePanel({
             });
           }}
         >
-          <label className="intake-file">
-            <span>1 · 选择课件或截图</span>
-            <input
-              ref={fileInput}
-              autoFocus={focusUpload}
-              type="file"
-              accept=".pdf,.pptx,.docx,.png,.jpg,.jpeg"
-              disabled={busy || Boolean(pendingUpload)}
-              onChange={(event) => {
-                setFileSelectionVersion((value) => value + 1);
-                setFile(event.target.files?.[0] ?? null);
-              }}
-            />
-          </label>
-          <p className="intake-help">
-            支持 PDF、PPTX、DOCX、PNG/JPEG；识别内容会发送给
-            DeepSeek，管理员可按审计规则查看正文。
+          <UploadFilePicker
+            file={file}
+            inputRef={fileInput}
+            autoFocus={focusUpload}
+            disabled={busy || Boolean(pendingUpload)}
+            onChange={(event) => {
+              setFileSelectionVersion((value) => value + 1);
+              setFile(event.target.files?.[0] ?? null);
+            }}
+          />
+          <p className="intake-help upload-privacy-note">
+            上传内容会交给 DeepSeek 处理；管理员可按审计规则查看正文。
           </p>
-          <p className="intake-help">
-            PNG/JPEG 最多 8 MiB，且不超过 4,000 万像素。扫描 PDF
-            原件与识别截图合计最多 20 MiB。
-          </p>
-          <details className="intake-help">
-            <summary>了解文件限制与隐私</summary>
-            <p>
-              PDF、PPTX、DOCX 最多 20 MiB，PNG/JPEG 最多 8 MiB。扫描 PDF
-              只识别前 8 页，截图合计最多 8 MiB，原件与截图合计最多 20 MiB。
-              {queueUploads
-                ? "AI 整理归档后仍请核对文字、分类和截止时间。"
-                : "请核对识别文字、课程与截止时间后再保存。"}
-              不要上传他人的个人信息、成绩或证件；资料与原件仅供本人使用。
-            </p>
-          </details>
         </form>
       )}
 
@@ -1626,7 +1612,13 @@ function OwnedIntakePanel({
               Boolean(pendingOperation)
             }
           >
-            <legend>{compactReview ? "归档课程" : "2 · 选择或新建课程"}</legend>
+            <legend>
+              {compactReview
+                ? "归档课程"
+                : queueUploads && !status
+                  ? "所属课程"
+                  : "2 · 选择或新建课程"}
+            </legend>
             {selectedCourse && !courseChooserOpen && !newCourse ? (
               <div className="intake-course-current">
                 <strong>
@@ -1695,7 +1687,7 @@ function OwnedIntakePanel({
                 }}
               />
             )}
-            {!compactReview && (
+            {!compactReview && !(queueUploads && !status) && (
               <p className="intake-help">
                 {queueUploads && !status
                   ? "资料会归档到这里选择的课程，只保存在你的账号中。"
@@ -1712,16 +1704,39 @@ function OwnedIntakePanel({
           <label className="intake-generation-option">
             <input
               type="checkbox"
-              checked={generateExercises}
-              disabled={busy || Boolean(pendingUpload)}
+              checked={
+                pendingUpload?.autoProcess?.generateExercises ?? uploadExercises
+              }
+              disabled={
+                busy || Boolean(pendingUpload) || tutorialExercisesRequired
+              }
               onChange={(event) => setGenerateExercises(event.target.checked)}
             />
             <span>
               <strong>同时生成练习题</strong>
-              <small>不勾选时仍识别、整理并归档资料，不生成练习题。</small>
+              <small>
+                {tutorialExercisesRequired && !pendingUpload
+                  ? "本轮引导需要练习题，已自动勾选。"
+                  : "不勾选时仅整理并归档资料。"}
+              </small>
             </span>
           </label>
         )}
+      {!status && !intakeId && canUpload && (
+        <details className="intake-help upload-entry-details">
+          <summary>文件限制与隐私</summary>
+          <p>
+            PDF、PPTX、DOCX 最多 20 MiB；PNG/JPEG 最多 8 MiB，且不超过 4,000
+            万像素。 扫描 PDF 只识别前 8 页，截图合计最多 8
+            MiB，原件与截图合计最多 20 MiB。
+            {queueUploads
+              ? "上传后可在处理队列查看整理进度。"
+              : "识别后可查看草稿，再确认保存。"}
+            不要上传他人的个人信息、成绩或证件；资料与原件仅供本人使用。
+            关闭窗口会保留已选文件与上传草稿。
+          </p>
+        </details>
+      )}
       {!status && !intakeId && canUpload && (
         <div className="intake-actions">
           <button
@@ -1739,7 +1754,12 @@ function OwnedIntakePanel({
                   ? "上传并加入队列"
                   : "上传并读取"}
           </button>
-          <p className="intake-help">
+          <p
+            className="intake-help"
+            hidden={
+              queueUploads && Boolean(file && selectedCourse && !newCourse)
+            }
+          >
             {!file
               ? "先选择文件。"
               : !selectedCourse || newCourse
