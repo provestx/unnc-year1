@@ -88,6 +88,25 @@
   text-align: left;
 }
 
+.recall-session-actions,
+.recall-overview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.recall-answer-page .recall-end-button {
+  background: transparent;
+  color: var(--muted-foreground, #61707c);
+}
+
+.recall-ended-overview .recall-overview-actions {
+  justify-content: flex-start;
+  margin-top: 24px;
+}
+
 .recall-question-nav {
   margin-bottom: 32px;
   padding: 18px 0;
@@ -120,6 +139,25 @@
   min-width: 48px;
   padding: 8px;
   color: var(--muted-foreground, #61707c);
+}
+
+.recall-response-choice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-height: 52px;
+  margin-bottom: 8px;
+}
+
+.recall-response-choice span {
+  font-size: 12px;
+  color: var(--muted-foreground, #61707c);
+}
+
+.recall-response-choice button[aria-pressed="true"] {
+  border-color: var(--primary, #30529c);
+  background: var(--accent, #e7edf8);
 }
 
 .recall-question-links button[data-filled] {

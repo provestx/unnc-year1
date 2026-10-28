@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { CoursePicker } from "../components/course-picker";
 import { StudyMarkdown } from "../components/StudyMarkdown";
 import {
   BookOpen,
@@ -312,7 +313,9 @@ export function CoursesView({
   }, [preview, retry]);
   const markdown = !!preview?.name.toLowerCase().endsWith(".md");
   return (
-    <div className={`course-browser${selected ? " has-selection" : ""}`}>
+    <div
+      className={`course-browser course-selection-browser${selected ? " has-selection" : ""}`}
+    >
       <div className="course-browser-toolbar">
         {selected ? (
           <>
@@ -324,31 +327,22 @@ export function CoursesView({
             >
               ← 所有课程
             </Button>
-            <label className="course-switcher">
-              切换课程
-              <select
-                aria-label="切换课程"
-                value={selected.id}
-                onChange={(event) =>
-                  navigate({
-                    course: event.target.value,
-                    file: "",
-                    mid: "",
-                    ctab: "materials",
-                    week: "all",
-                    q: "",
-                    page: 1,
-                    fpage: 1,
-                  })
-                }
-              >
-                {data.courses.map((course) => (
-                  <option key={course.id} value={course.id}>
-                    {course.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <CoursePicker
+              courses={data.courses}
+              selectedId={selected.id}
+              onSelect={(course) =>
+                navigate({
+                  course,
+                  file: "",
+                  mid: "",
+                  ctab: "materials",
+                  week: "all",
+                  q: "",
+                  page: 1,
+                  fpage: 1,
+                })
+              }
+            />
           </>
         ) : (
           <h2>{data.courses.length ? "选择课程" : "建一门课，开始整理资料"}</h2>
@@ -429,66 +423,27 @@ export function CoursesView({
           </Dialog>
         </div>
       )}
-      <div className="course-layout" hidden={Boolean(selected)}>
-        <div className="course-grid" role="group" aria-label="选择课程">
-          {data.courses.map((c) => (
-            <button
-              key={c.id}
-              onClick={() =>
-                navigate({
-                  course: c.id,
-                  week: "all",
-                  file: "",
-                  page: 1,
-                  fpage: 1,
-                  type: "all",
-                  q: "",
-                  ctab: "materials",
-                  tpage: 1,
-                  tdetail: "",
-                })
-              }
-              aria-pressed={selected?.id === c.id}
-              className={
-                "course-card" + (selected?.id === c.id ? " selected" : "")
-              }
-            >
-              <div className="course-card-head">
-                <span>
-                  {accountPreview || nativeAccount
-                    ? c.code &&
-                      c.code.trim().toLowerCase() !==
-                        c.name.trim().toLowerCase()
-                      ? c.code
-                      : "我的课程"
-                    : c.id}
-                </span>
-                <BookOpen size={20} />
-              </div>
-              <h2>{c.name}</h2>
-              {!accountPreview && !nativeAccount && (
-                <p>{c.code === "未知" ? "课程已登记" : c.code}</p>
-              )}
-              <div className="course-counts">
-                {accountPreview || catalogOnly(c.id) ? (
-                  <span>打开课程</span>
-                ) : (
-                  <>
-                    <span>{c.files.length} 份资料</span>
-                    <span>
-                      {c.due
-                        ? `${c.due} 题待复习`
-                        : c.questions
-                          ? "本轮无到期题"
-                          : "尚未出回忆题"}
-                    </span>
-                  </>
-                )}
-              </div>
-            </button>
-          ))}
+      {!selected && (
+        <div className="course-layout">
+          <CoursePicker
+            courses={data.courses}
+            onSelect={(course) =>
+              navigate({
+                course,
+                week: "all",
+                file: "",
+                page: 1,
+                fpage: 1,
+                type: "all",
+                q: "",
+                ctab: "materials",
+                tpage: 1,
+                tdetail: "",
+              })
+            }
+          />
         </div>
-      </div>
+      )}
       {location.file && !preview && (
         <p role="alert" className="danger">
           定位的资料不存在或当前账号无权读取。请选择现有资料。

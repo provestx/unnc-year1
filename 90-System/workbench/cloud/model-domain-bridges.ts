@@ -201,6 +201,7 @@ const learningSchema = z
             answerId: uuid,
             questionId: z.string().min(1).max(120),
             text: z.string().min(1).max(8000),
+            kind: z.literal("text").optional(),
             savedAt: z.string().datetime({ offset: true }),
             grade: gradeSchema.shape.items.element.nullable(),
           })

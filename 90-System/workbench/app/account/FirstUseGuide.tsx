@@ -564,8 +564,65 @@ export function FirstUseGuide({
           destination = () => onPractice(materialId || undefined, sessionId);
           action = "返回本轮作答";
         }
+        if (report.ready && report.hasSubmission === false) {
+          heading = report.nonTextOnly ? "本轮选择已记录" : "本轮文字尚未批改";
+          detail = report.nonTextOnly
+            ? "不会与未作答分别保留，本轮没有发起批改。"
+            : "返回本轮，由你决定是否批改已写答案。";
+          selector = report.nonTextOnly
+            ? ".first-practice-no-target"
+            : ".grading-report-page .report-summary-actions .report-action-primary";
+          destination = report.nonTextOnly
+            ? () => onCourses(courseId)
+            : () => onPractice(materialId || undefined, sessionId);
+          action = report.nonTextOnly ? "返回课程资料" : "返回本轮作答";
+        }
       }
     }
+  }
+  if (location.view === "practice" && answer?.ended) {
+    step = 5;
+    heading = "本次作答已结束";
+    detail = "保存状态见本轮概览，可继续作答或暂停引导。";
+    selector = '[data-first-practice="resume-practice"]';
+    destination = () =>
+      onPractice(materialId || undefined, sessionId || undefined);
+    action = "继续本轮作答";
+  }
+  if (
+    location.view === "practice" &&
+    !location.mid &&
+    !location.psid &&
+    !followingTransfer &&
+    library?.ready &&
+    !library.error &&
+    library.materials.length > 0
+  ) {
+    step = 4;
+    heading = "选择本次练习的资料";
+    detail = "选择课件开始；已有作答可从续答入口恢复。";
+    selector =
+      ".practice-root-entry select:enabled, .practice-root-entry button";
+    destination = () => onCourses(courseId);
+    action = "选择课程资料";
+  }
+  if (
+    location.view === "practice" &&
+    !answer?.ended &&
+    answer?.resultsAvailable &&
+    answer.saved > 0 &&
+    !answer.gradeable &&
+    !answer.job &&
+    !answer.dirty &&
+    !answer.saving &&
+    !answer.blocked
+  ) {
+    step = 6;
+    heading = "查看本轮结果";
+    detail = "按实际选择显示不会与未作答，不会自动批改。";
+    selector = '[data-first-practice="view-results"]';
+    destination = () => onReport(answer.sessionId);
+    action = "查看本轮结果";
   }
   const waitingForSession = Boolean(
     location.view === "practice" &&
@@ -591,7 +648,7 @@ export function FirstUseGuide({
         ? "尚未确认本轮状态，请重试读取。不会重新开始或提交批改。"
         : "正在读取已保存的轮次，原有作答保留。";
     selector = failed
-      ? '[data-first-practice="session-read-retry"]'
+      ? '[data-first-practice="session-read-retry"], [data-practice-feedback-trigger]'
       : ".first-practice-no-target";
     waitingForCurrentPage = !failed && !unavailable;
     action = unavailable
@@ -604,6 +661,23 @@ export function FirstUseGuide({
   const complete = Boolean(
     report?.ready && report.phase === "complete" && report.latestGraded,
   );
+  const finished = choice?.status === "done" || complete;
+  useEffect(() => {
+    if (!complete || choice?.status === "done") return;
+    const next: Choice = { ...choice, status: "done" };
+    // Only the confirmed current report completes the guide. Persist before a
+    // later route/read can replace that evidence; answer text is never stored.
+    try {
+      localStorage.setItem(key, JSON.stringify(next));
+    } catch {}
+    let current = true;
+    queueMicrotask(() => {
+      if (current) setChoice(next);
+    });
+    return () => {
+      current = false;
+    };
+  }, [complete, choice, key]);
   // Keep one presentation scope while prerequisites first become known. A
   // deliberate change of an established source starts a separate journey.
   const attentionMaterial =
@@ -725,13 +799,13 @@ export function FirstUseGuide({
     scopeKey: `${accountId}:${attentionScope.epoch}`,
     step: complete ? 8 : step,
     stepKey: attentionKey,
-    active,
+    active: active && !finished,
     ready: attentionReady,
   });
   const inPlace = targetFound;
   // Outline a real control without a modal, overlay, auto-click or focus theft.
   useEffect(() => {
-    if (!active) {
+    if (!active || finished) {
       target.current = null;
       return;
     }
@@ -820,7 +894,7 @@ export function FirstUseGuide({
       clear();
       target.current = null;
     };
-  }, [active, selector, hint, locateTick, location.view]);
+  }, [active, finished, selector, hint, locateTick, location.view]);
   const locate = () => {
     if (waitingForCurrentPage) return;
     // An explicit request to reach the control takes priority over a deferred
@@ -839,6 +913,7 @@ export function FirstUseGuide({
     element.scrollIntoView({ block: "center", behavior: "instant" });
     element.focus({ preventScroll: true });
   };
+  if (finished) return null;
   if (!active)
     return (
       <section
@@ -846,11 +921,7 @@ export function FirstUseGuide({
         aria-label="新手练习引导"
       >
         <span>
-          {choice?.status === "done"
-            ? "已完成一轮练习引导"
-            : choice?.status === "paused"
-              ? "练习引导已暂停"
-              : "新手练习引导"}
+          {choice?.status === "paused" ? "练习引导已暂停" : "新手练习引导"}
         </span>
         <button
           ref={resumeButton}
@@ -895,35 +966,23 @@ export function FirstUseGuide({
         {detail}
       </p>
       <div className="first-practice-actions">
-        {!complete && (
-          <button
-            ref={currentAction}
-            className="first-practice-primary"
-            type="button"
-            disabled={
-              waitingForCurrentPage ||
-              (location.view === "practice" &&
-                !sessionId &&
-                !followingTransfer &&
-                Boolean(routeMaterial) &&
-                materialRead?.state !== "unavailable" &&
-                !targetFound)
-            }
-            onClick={locate}
-          >
-            {waitingForCurrentPage ? action : inPlace ? "定位当前操作" : action}
-          </button>
-        )}
-        {complete && (
-          <button
-            ref={currentAction}
-            className="first-practice-primary"
-            type="button"
-            onClick={() => pause("done")}
-          >
-            结束引导
-          </button>
-        )}
+        <button
+          ref={currentAction}
+          className="first-practice-primary"
+          type="button"
+          disabled={
+            waitingForCurrentPage ||
+            (location.view === "practice" &&
+              !sessionId &&
+              !followingTransfer &&
+              Boolean(routeMaterial) &&
+              materialRead?.state !== "unavailable" &&
+              !targetFound)
+          }
+          onClick={locate}
+        >
+          {waitingForCurrentPage ? action : inPlace ? "定位当前操作" : action}
+        </button>
         <button
           type="button"
           className="first-practice-skip"

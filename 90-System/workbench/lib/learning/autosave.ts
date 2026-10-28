@@ -12,13 +12,19 @@ export function nextAnswerSave(
   drafts: Record<string, string>,
   editedAt: ReadonlyMap<string, number>,
   now: number,
+  kinds: Record<string, "text" | "dont_know"> = {},
 ) {
   const saved = latestAnswers(session);
   const dirty = session.source.questions
     .filter(
       ({ questionId }) =>
-        answerEditorText(drafts[questionId]) !==
-        answerEditorText(saved.get(questionId)?.text),
+        (kinds[questionId] ?? "text") !==
+          (saved.get(questionId)?.kind === "dont_know"
+            ? "dont_know"
+            : "text") ||
+        (kinds[questionId] !== "dont_know" &&
+          answerEditorText(drafts[questionId]) !==
+            answerEditorText(saved.get(questionId)?.text)),
     )
     .map(({ questionId }) => ({
       questionId,

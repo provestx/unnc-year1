@@ -11,6 +11,7 @@ export const learningHistoryStatuses = [
   "partial",
   "graded",
   "needs_correction",
+  "not_known",
 ] as const;
 export type LearningHistoryStatus = (typeof learningHistoryStatuses)[number];
 
@@ -28,6 +29,7 @@ export const learningHistoryStatusLabels: Record<
   partial: "部分已批改",
   graded: "已批改完成",
   needs_correction: "已批改 · 待补答",
+  not_known: "已记录不会",
 };
 
 // Project only persisted state. A previous grade cannot settle a newer job or
@@ -48,6 +50,13 @@ export function learningHistoryStatus(
   const answers = session.source.questions.map((question) =>
     latest.get(question.questionId),
   );
+  if (
+    job?.state === "complete" &&
+    job.validatedGrade?.failures?.some(
+      (item) => latest.get(item.questionId)?.answerId === item.answerId,
+    )
+  )
+    return answers.some((answer) => answer?.grade) ? "partial" : "failed";
   const allGraded =
     answers.length > 0 &&
     answers.every((answer) => answer?.text.trim() && answer.grade);
@@ -57,6 +66,13 @@ export function learningHistoryStatus(
       : "graded";
   if (allGraded) return "unknown";
   if (answers.some((answer) => answer?.grade)) return "partial";
+  if (
+    answers.some((answer) => answer?.kind === "dont_know") &&
+    !answers.some(
+      (answer) => answer?.kind !== "dont_know" && answer?.text.trim(),
+    )
+  )
+    return "not_known";
   return answers.length > 0 && answers.every((answer) => answer?.text.trim())
     ? "awaiting_grade"
     : "awaiting_answers";

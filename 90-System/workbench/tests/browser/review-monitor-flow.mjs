@@ -108,7 +108,7 @@ const monitor = {
           sessionId: session,
           answerId: oldAnswer,
           questionId: "Q1",
-          savedAt: now,
+          savedAt: "2026-10-01T00:00:00.000Z",
           state: "graded",
           verdict: "partial",
           feedback: "遗漏内层导数。",
@@ -224,7 +224,8 @@ const server = http.createServer(async (req, res) => {
       });
     }
     if (url.pathname.endsWith("/open")) {
-      const { contractVersion, ...input } = body;
+      const input = { ...body };
+      delete input.contractVersion;
       return json({
         contractVersion: version,
         receipt: {
@@ -296,17 +297,26 @@ try {
     const monitorBefore = calls.length;
     await page.goto(origin + "/monitor");
     const panel = page.getByRole("region", { name: "掌握情况", exact: true });
-    await panel.getByText("当前资料题目 2 道", { exact: true }).waitFor();
     await panel
-      .getByText("本页作答记录 2 条（1 道原题）", { exact: true })
+      .getByText("已作答 1 / 2 题 · 尚未练习 1 题", { exact: true })
       .waitFor();
-    await panel.getByText("本次有缺漏", { exact: true }).waitFor();
     await panel.getByText("待提交批改", { exact: true }).waitFor();
     assert.equal(await panel.locator(".monitor-evidence > li").count(), 2);
-    await panel.getByText("查看此资料的全部题目（2）", { exact: true }).click();
+    assert.equal(
+      await panel.getByText("本次有缺漏", { exact: true }).isVisible(),
+      false,
+    );
+    await panel.locator(".monitor-history summary").click();
+    await panel
+      .getByRole("button", { name: "查看这次作答", exact: true })
+      .click();
+    assert.deepEqual(await page.evaluate(() => window.__report), {
+      sessionId: session,
+      answerId: oldAnswer,
+    });
     await panel.getByText("解释导数的定义。", { exact: true }).waitFor();
     await panel
-      .getByText("本页未展示作答，请核对完整记录", { exact: true })
+      .getByText("尚无当前来源的作答，练习后再判断。", { exact: true })
       .waitFor();
     await panel
       .getByRole("button", { name: "查看此资料", exact: true })
@@ -331,16 +341,19 @@ try {
       .click();
     assert.deepEqual(await page.evaluate(() => window.__report), {
       sessionId: session,
-      answerId: oldAnswer,
+      answerId,
     });
-    await panel.getByRole("button", { name: "查看缺漏", exact: true }).click();
-    assert.equal(await panel.locator(".monitor-evidence > li").count(), 1);
+    await panel
+      .getByRole("button", { name: "需复习 (0)", exact: true })
+      .click();
+    assert.equal(await panel.locator(".monitor-evidence > li").count(), 0);
+    await panel.getByText("当前没有需复习的题目", { exact: true }).waitFor();
     assert.equal(
       await panel.getByText("待提交批改", { exact: true }).count(),
       0,
     );
     await panel
-      .getByRole("button", { name: "待确认结果", exact: true })
+      .getByRole("button", { name: "待反馈 (1)", exact: true })
       .click();
     assert.equal(await panel.locator(".monitor-evidence > li").count(), 1);
     await panel.getByText("待提交批改", { exact: true }).waitFor();

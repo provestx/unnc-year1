@@ -46,13 +46,17 @@ await build({
           calls.current.push(transition || null);
           events.current.push({kind:"guard", transition:transition || null, index:history.state?.workbenchIndex});
           if (!input.current.protectedInput) return false;
+          if (transition?.intent === "module-root" && input.current.scoped) return false;
           if (!transition || !input.current.scoped) return true;
           return transition.from.view === "tasks";
         }, []), confirmNavigation = useCallback(() => prompts.current.request({
           sources:["synthetic"],
           message:"当前有未保存的内容或正在处理的操作。继续离开吗？",
           confirm:message => window.confirm(message),
-        }), []), nav = useWorkbenchLocation(guard, confirmNavigation);
+        }), []), present = useCallback(update => {
+          if (window.holdLocationPresentation) window.resumeLocationPresentation = update;
+          else update();
+        }, []), nav = useWorkbenchLocation(guard, confirmNavigation, present);
         const go = patch => { window.lastNavigation = nav.navigate(patch); };
         useEffect(() => {
           const recheck = () => protect(input.current.protectedInput);
@@ -80,6 +84,8 @@ await build({
           <button id="history" onClick={() => go({view:"history", hroute:""})}>History</button>
           <button id="tasks" onClick={() => go({view:"tasks", troute:""})}>Tasks</button>
           <button id="same" onClick={() => go({view:nav.location.view})}>Same page</button>
+          <button id="root-practice" onClick={() => nav.navigateRoot("practice")}>Sidebar practice root</button>
+          <button id="root-courses" onClick={() => nav.navigateRoot("courses")}>Sidebar courses root</button>
           <button id="inactive" onClick={() => go({hq:"synthetic retained filter", tshow:"all"})}>Inactive filters</button>
           <button id="save-cycle" onClick={() => {
             protect(false);
@@ -211,6 +217,126 @@ async function scenario(name, run) {
 }
 
 try {
+  await scenario(
+    "明确栏目根页不等待旧页面截取，普通链接仍保留呈现契约",
+    async ({ page, settle }) => {
+      await page.evaluate(() =>
+        window.nav.navigate({
+          view: "practice",
+          psid: "11111111-1111-4111-8111-111111111111",
+        }),
+      );
+      await settle();
+      await page.evaluate(() => {
+        window.holdLocationPresentation = true;
+        document.querySelector("#root-courses").click();
+      });
+      await settle();
+      assert.equal(
+        (await page.evaluate(() => window.nav.location)).view,
+        "courses",
+      );
+      assert.equal(new URL(page.url()).pathname, "/courses");
+      await page.evaluate(() => window.nav.navigate({ view: "tasks" }));
+      assert.equal(new URL(page.url()).pathname, "/tasks");
+      assert.equal(
+        (await page.evaluate(() => window.nav.location)).view,
+        "courses",
+      );
+      await page.evaluate(() => {
+        window.holdLocationPresentation = false;
+        window.resumeLocationPresentation();
+      });
+      await settle();
+      assert.equal(
+        (await page.evaluate(() => window.nav.location)).view,
+        "tasks",
+      );
+    },
+  );
+  await scenario(
+    "明确点击栏目回根页且保留输入，后退前进恢复各自上下文",
+    async ({ page, settle, dialogs }) => {
+      const sid = "11111111-1111-4111-8111-111111111111",
+        mid = "22222222-2222-4222-8222-222222222222";
+      await page.evaluate(
+        ({ sid, mid }) =>
+          window.nav.navigate({
+            view: "practice",
+            mode: "recall",
+            psid: sid,
+            mid,
+            course: "CALC",
+            q: "old material",
+            hq: "old record",
+            troute: "old-task",
+          }),
+        { sid, mid },
+      );
+      await settle();
+      await page.locator("#scoped").check();
+      await page
+        .locator("#answer")
+        .fill("Retained draft while visiting a clean root");
+      await page.evaluate(() => scrollTo(0, 700));
+      await page.evaluate(() =>
+        document.querySelector("#root-practice").click(),
+      );
+      await settle();
+      let value = await page.evaluate(() => window.nav.location);
+      assert.equal(value.view, "practice");
+      assert.equal(value.psid, "");
+      assert.equal(value.mid, "");
+      assert.equal(value.course, "");
+      assert.equal(value.hq, "");
+      assert.equal(value.troute, "");
+      assert.equal(new URL(page.url()).pathname, "/practice/recall");
+      assert.equal(new URL(page.url()).search, "");
+      assert.equal(
+        await page.locator("#answer").inputValue(),
+        "Retained draft while visiting a clean root",
+      );
+      assert.equal(dialogs.length, 0);
+      await page.goBack();
+      await settle();
+      value = await page.evaluate(() => window.nav.location);
+      assert.equal(value.psid, sid);
+      assert.equal(value.mid, mid);
+      assert.equal(await page.evaluate(() => scrollY), 700);
+      await page.goForward();
+      await settle();
+      assert.equal((await page.evaluate(() => window.nav.location)).psid, "");
+      await page.evaluate(() => scrollTo(0, 600));
+      await page.evaluate(() =>
+        document.querySelector("#root-practice").click(),
+      );
+      await settle();
+      assert.equal(await page.evaluate(() => scrollY), 0);
+      await page.evaluate(() =>
+        window.nav.navigate({
+          view: "courses",
+          course: "CALC",
+          mid: "22222222-2222-4222-8222-222222222222",
+          q: "old material",
+        }),
+      );
+      await settle();
+      await page.evaluate(() =>
+        document.querySelector("#root-courses").click(),
+      );
+      await settle();
+      value = await page.evaluate(() => window.nav.location);
+      assert.equal(value.course, "");
+      assert.equal(value.mid, "");
+      assert.equal(value.q, "");
+      assert.equal(new URL(page.url()).pathname, "/courses");
+      assert.equal(new URL(page.url()).search, "");
+      assert.equal(
+        await page.locator("#answer").inputValue(),
+        "Retained draft while visiting a clean root",
+      );
+    },
+  );
   await scenario(
     "当前长页直接刷新后保留当前位置和筛选",
     async ({ page, settle }) => {

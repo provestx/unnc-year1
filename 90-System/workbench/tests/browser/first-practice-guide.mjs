@@ -453,10 +453,8 @@ test(
     await page
       .getByRole("heading", { name: "批改报告", exact: true })
       .waitFor();
-    await step(7);
-    await guide
-      .getByRole("heading", { name: "本轮报告已显示", exact: true })
-      .waitFor({ timeout: 45000 });
+    await until(async () => (await read()).job?.state === "complete");
+    await page.locator(".first-use-guide").waitFor({ state: "detached" });
     assert.equal(new URL(page.url()).pathname, "/practice/reports/" + sid);
     await page
       .locator(".grading-report-page")
@@ -464,10 +462,9 @@ test(
       .waitFor();
     await shots("07-complete-report");
     await page.reload();
-    await guide
-      .getByRole("heading", { name: "本轮报告已显示", exact: true })
-      .waitFor();
-    // A completed old operation must not certify a later edited answer.
+    await page.locator(".grading-report-page").waitFor();
+    assert.equal(await page.locator(".first-use-guide").count(), 0);
+    // Finishing the tutorial is permanent; later normal edits must not restart it.
     await page.goto(f.url + "/practice/recall?psid=" + sid);
     await page
       .getByRole("textbox", { name: "第 1 题作答", exact: true })
@@ -477,37 +474,20 @@ test(
         (a) => a.text === "GUIDE_REVISED_AFTER_OLD_REPORT",
       ),
     );
-    await step(6);
     await page.goto(f.url + "/practice/reports/" + sid);
-    await guide.getByText(/这是此前的批改/).waitFor();
-    assert.equal(
-      await guide
-        .getByRole("button", { name: "结束引导", exact: true })
-        .count(),
-      0,
-    );
+    await page.locator(".grading-report-page").waitFor();
+    assert.equal(await page.locator(".first-use-guide").count(), 0);
     await shots("08-old-report-ungraded-edit");
-    await guide
-      .getByRole("button", { name: "返回本轮作答", exact: true })
-      .click();
-    await step(6);
-    await page
-      .getByRole("button", { name: "开始 AI 批改", exact: true })
-      .click();
-    await guide
-      .getByRole("heading", { name: "本轮报告已显示", exact: true })
-      .waitFor({ timeout: 45000 });
     assert.equal(
       posts.filter((p) => p === "/api/local/v2/learning/grade").length,
-      2,
+      1,
     );
     checks.push(
-      "editing a graded answer invalidates guide completion; old historical report cannot finish latest ungraded answers; explicit regrading is required",
+      "confirmed report permanently dismisses tutorial; later edits retain answers without restarting guide or automatically regrading",
     );
-    await guide.getByRole("button", { name: "结束引导", exact: true }).click();
     await page.goto(f.url + "/today");
-    await page.getByText("已完成一轮练习引导", { exact: true }).waitFor();
-    assert.equal(await guide.count(), 0);
+    await page.locator(".today-workspace").waitFor();
+    assert.equal(await page.locator(".first-use-guide").count(), 0);
     const savedPref = await page.evaluate(() =>
       Object.fromEntries(
         Object.entries(localStorage).filter(([k]) =>

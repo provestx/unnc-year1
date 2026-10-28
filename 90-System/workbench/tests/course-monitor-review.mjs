@@ -40,7 +40,8 @@ await build({
 });
 await build({
   stdin: {
-    contents: 'export * from "./lib/learning/evidence.ts";',
+    contents:
+      'export * from "./lib/learning/evidence.ts"; export * from "./lib/learning/monitor-view.ts";',
     resolveDir: path.resolve(import.meta.dirname, ".."),
     loader: "ts",
   },
@@ -156,18 +157,19 @@ test("invalid optional recommendations preserve normal grading and original answ
     ]);
   }
 });
-test("monitor retains known weak evidence and scheduled answer IDs after a new ungraded draft", async (t) => {
+test("monitor keeps historical review targets separately while the latest ungraded response is pending", async (t) => {
   const f = await fixture(t),
     session = await graded(f),
     answerId = session.answers[0].answerId;
   f.advance(1);
-  await answered(f);
+  const latestReceipt = await answered(f);
+  const latest = await f.service.readSession(f.alice, latestReceipt.sessionId);
   const monitor = await f.service.readMonitoring(f.alice, library),
     [point, untested] = monitor.materials[0].points;
-  assert.equal(point.state, "review");
+  assert.equal(point.state, "pending");
   assert.equal(point.pending, true);
-  assert.equal(point.answerId, answerId);
-  assert.equal(point.sessionId, session.sessionId);
+  assert.equal(point.answerId, latest.answers[0].answerId);
+  assert.equal(point.sessionId, latest.sessionId);
   assert.deepEqual(point.reviewAnswerIds, [answerId]);
   assert.equal(untested.state, "untested");
   assert.equal(
@@ -211,6 +213,65 @@ test("monitor excludes withdrawn/current-source revisions and never substitutes 
     f.service.reviewSelection(f.alice, session.answers[0].answerId),
     "SOURCE_UNAVAILABLE",
   );
+});
+test("monitor carries a real empty dont-know choice and does not inherit an older grade at an equal timestamp", async (t) => {
+  const f = await fixture(t),
+    original = await graded(f),
+    source = f.counters.sends;
+  const receipt = await f.service.saveAnswer(f.alice, {
+    ...mutation(original),
+    questionId: original.source.questions[0].questionId,
+    answer: "",
+    answerKind: "dont_know",
+    draft: true,
+  });
+  const current = await f.service.readSession(f.alice, receipt.sessionId),
+    chosen = current.answers.at(-1);
+  const monitor = await f.service.readMonitoring(f.alice, library),
+    material = monitor.materials[0];
+  assert.equal(material.evidence[0].answerId, chosen.answerId);
+  assert.equal(material.evidence[0].kind, "dont_know");
+  assert.equal(material.evidence[0].verdict, null);
+  assert.equal(material.points[0].answerId, chosen.answerId);
+  assert.equal(material.points[0].pending, false);
+  const { projectMonitorMaterial } = await evidenceCode;
+  assert.equal(
+    projectMonitorMaterial(material).questions[0].status,
+    "dont_know",
+  );
+  assert.equal(f.counters.sends, source);
+  assert.equal(
+    JSON.stringify(monitor).includes(original.answers[0].text),
+    false,
+  );
+});
+test("clearing a previously graded response keeps its old feedback only in history, not as the current target", async (t) => {
+  const f = await fixture(t),
+    original = await graded(f);
+  const sent = f.counters.sends;
+  const receipt = await f.service.saveAnswer(f.alice, {
+    ...mutation(original),
+    questionId: original.source.questions[0].questionId,
+    answer: "",
+    answerKind: "text",
+    draft: true,
+  });
+  const monitor = await f.service.readMonitoring(f.alice, library),
+    point = monitor.materials[0].points[0];
+  assert.equal(point.state, "untested");
+  assert.equal(point.pending, false);
+  const { projectMonitorMaterial } = await evidenceCode;
+  const projected = projectMonitorMaterial(monitor.materials[0]).questions[0];
+  assert.equal(projected.status, "unpracticed");
+  assert.equal(projected.report, null);
+  assert.equal(projected.target, null);
+  assert.ok(
+    projected.history.some(
+      (row) => row.answerId === original.answers[0].answerId,
+    ),
+  );
+  assert.equal(f.counters.sends, sent);
+  assert.equal(receipt.sessionId, original.sessionId);
 });
 test("truncated history marks absent evidence unknown, not untested; a revoked read discloses nothing", async (t) => {
   const f = await fixture(t),

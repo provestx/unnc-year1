@@ -143,11 +143,20 @@ export const saveSchema = z
   .object({
     ...mutation,
     questionId,
-    answer: z.string().min(1).max(8000),
+    answer: z.string().max(8000),
+    answerKind: z.enum(["text", "dont_know"]).optional(),
     draft: z.boolean().optional(),
   })
-  .strict();
+  .strict()
+  .refine((value) => value.answerKind !== "dont_know" || value.answer === "");
 export const mutationSchema = z.object(mutation).strict();
+export const gradeFailureSchema = z
+  .object({
+    answerId: uuid,
+    questionId,
+    reason: z.enum(["invalid", "missing", "duplicate", "mismatch"]),
+  })
+  .strict();
 export const gradeSchema = z
   .object({
     schemaVersion: z.literal("unnc-private-grade-v1"),
@@ -205,8 +214,9 @@ export const gradeSchema = z
               (v.verdict === "incorrect" && v.errorKind === "core"),
           ),
       )
-      .min(1)
+      .min(0)
       .max(20),
+    failures: z.array(gradeFailureSchema).min(1).max(20).optional(),
   })
   .strict();
 export type ValidatedGrade = z.infer<typeof gradeSchema>;
@@ -214,6 +224,7 @@ export type Answer = {
   answerId: string;
   questionId: string;
   text: string;
+  kind?: "text" | "dont_know";
   savedAt: string;
   grade: ValidatedGrade["items"][number] | null;
 };
@@ -307,6 +318,8 @@ export type LearningHistorySummary = {
   materialVersionId: string;
   materialTitle: string | null;
   answeredQuestions: number;
+  dontKnowQuestions?: number;
+  gradedQuestions?: number;
   totalQuestions: number;
   hasFeedback: boolean;
   sourceAvailable: boolean;
@@ -320,6 +333,8 @@ export type LearningHistorySnapshot = {
   entry: LearningHistoryEntry;
   source: VerifiedSource;
   answeredQuestions: number;
+  dontKnowQuestions?: number;
+  gradedQuestions?: number;
   totalQuestions: number;
   hasFeedback: boolean;
 };

@@ -172,7 +172,7 @@ test("legacy grades remain readable and missing feedback stays missing; cache re
   });
   assert.equal(cache["7"].revision, "new");
 });
-test("report text remains bound to the submitted answer and rejects invalid or unsafe fields", async () => {
+test("report text remains bound to the submitted answer and isolates invalid or unsafe item fields", async () => {
   const answerId = op(),
     request = {
       answers: [{ answerId, questionId: "Q1", text: "answer" }],
@@ -190,10 +190,12 @@ test("report text remains bound to the submitted answer and rejects invalid or u
   ]) {
     const value = structuredClone(output);
     value.items[0].report = invalid;
-    await assert.rejects(
-      code.strictGradeValidator.validate(value, request),
-      (e) => e.code === "UNSAFE_OUTPUT",
-    );
+    const checked = await code.strictGradeValidator.validate(value, request);
+    assert.equal(checked.items.length, 0);
+    assert.deepEqual(checked.failures, [
+      { answerId, questionId: "Q1", reason: "invalid" },
+    ]);
+    assert.equal(request.answers[0].text, "answer");
   }
   const value = structuredClone(output);
   value.items[0].report = { missingPoints: null, allPoints: null };

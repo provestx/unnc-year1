@@ -1,4 +1,25 @@
-import type { LearningSession } from "./domain";
+import type { Answer, LearningSession } from "./domain";
+
+export function answerIsDontKnow(answer?: Pick<Answer, "kind"> | null) {
+  return answer?.kind === "dont_know";
+}
+export function hasSavedResponse(
+  answer?: Pick<Answer, "kind" | "text"> | null,
+) {
+  return Boolean(answer && (answerIsDontKnow(answer) || answer.text.trim()));
+}
+export function gradableAnswers(session: LearningSession) {
+  const answers = latestAnswers(session);
+  return session.source.questions.flatMap((q) => {
+    const answer = answers.get(q.questionId);
+    return answer &&
+      !answerIsDontKnow(answer) &&
+      answer.text.trim() &&
+      !answer.grade
+      ? [answer]
+      : [];
+  });
+}
 
 export function latestAnswers(session: LearningSession) {
   return new Map(session.answers.map((answer) => [answer.questionId, answer]));

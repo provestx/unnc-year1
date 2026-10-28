@@ -523,6 +523,8 @@ export class PrivateLearningService {
               const records = eligibleSessions
                 .flatMap((session) =>
                   session.answers
+                    .slice()
+                    .reverse()
                     .filter(
                       (answer) => answer.questionId === question.questionId,
                     )
@@ -531,23 +533,33 @@ export class PrivateLearningService {
                 .sort((a, b) =>
                   b.answer.savedAt.localeCompare(a.answer.savedAt),
                 );
-              const pending = Boolean(records[0] && !records[0].answer.grade);
-              const latest =
-                records.find((record) => record.answer.grade) ?? records[0];
+              const latest = records[0];
+              const unanswered = Boolean(
+                latest &&
+                latest.answer.kind !== "dont_know" &&
+                !latest.answer.text.trim(),
+              );
+              const pending = Boolean(
+                latest &&
+                !latest.answer.grade &&
+                latest.answer.kind !== "dont_know" &&
+                !unanswered,
+              );
               const grade = latest?.answer.grade;
               return {
                 questionId: question.questionId,
                 prompt: question.prompt.slice(0, 180),
                 pending,
-                state: !latest
-                  ? sessions.length === 100
-                    ? ("unknown" as const)
-                    : ("untested" as const)
-                  : !grade
-                    ? ("pending" as const)
-                    : grade.verdict === "correct"
-                      ? ("initial" as const)
-                      : ("review" as const),
+                state:
+                  !latest || unanswered
+                    ? sessions.length === 100
+                      ? ("unknown" as const)
+                      : ("untested" as const)
+                    : !grade
+                      ? ("pending" as const)
+                      : grade.verdict === "correct"
+                        ? ("initial" as const)
+                        : ("review" as const),
                 sessionId: latest?.session.sessionId ?? null,
                 answerId: latest?.answer.answerId ?? null,
                 reviewAnswerIds: records
@@ -736,6 +748,12 @@ export class PrivateLearningService {
           materialVersionId: row.source.selection.materialVersionId,
           materialTitle: null,
           answeredQuestions: row.answeredQuestions,
+          ...(row.dontKnowQuestions !== undefined
+            ? { dontKnowQuestions: row.dontKnowQuestions }
+            : {}),
+          ...(row.gradedQuestions !== undefined
+            ? { gradedQuestions: row.gradedQuestions }
+            : {}),
           totalQuestions: row.totalQuestions,
           hasFeedback: row.hasFeedback,
           sourceAvailable: false,
@@ -841,6 +859,14 @@ export class PrivateLearningService {
     if (receipt) return receipt;
     if (old.state !== "active")
       throw new LearningError("REVISION_CONFLICT", 409);
+    if (
+      (request.answerKind === "dont_know" || request.answer.length === 0) &&
+      (old.mode === "drill" ||
+        old.mode === "understanding" ||
+        old.guided ||
+        old.understanding)
+    )
+      throw new LearningError("INVALID_INPUT", 422);
     // A delayed autosave is not consent to cancel submitted grading. Keep the
     // claimed answers/result and uncertain delivery intact until resolved.
     if (request.draft === true && archiveBlockedByGrade(old.job))
@@ -875,6 +901,7 @@ export class PrivateLearningService {
       answerId: crypto.randomUUID(),
       questionId: request.questionId,
       text: request.answer,
+      ...(request.answerKind ? { kind: request.answerKind } : {}),
       savedAt: this.now(),
       grade: null,
     };
@@ -902,7 +929,7 @@ export class PrivateLearningService {
       hash,
     );
     if (receipt) return receipt;
-    if (old.mode !== "drill" && !allQuestionsAnswered(old))
+    if (old.mode === "understanding" && !allQuestionsAnswered(old))
       throw new LearningError("INVALID_INPUT", 422);
     if (!(this.deps.model ?? disabledLearningModel).enabled)
       throw new LearningError("MODEL_DISABLED", 503);
@@ -917,7 +944,12 @@ export class PrivateLearningService {
       const answer = old.answers
         .filter((a) => a.questionId === q.questionId)
         .at(-1);
-      return answer && answer.text.trim() && !answer.grade ? [answer] : [];
+      return answer &&
+        answer.kind !== "dont_know" &&
+        answer.text.trim() &&
+        !answer.grade
+        ? [answer]
+        : [];
     });
     if (!latest.length) throw new LearningError("INVALID_INPUT");
     if (old.job?.delivery === "possibly_sent")
@@ -1004,7 +1036,7 @@ export class PrivateLearningService {
     if (old.job.state !== "queued") return { state: old.job.state };
     if (old.state !== "active")
       throw new LearningError("REVISION_CONFLICT", 409);
-    if (old.mode !== "drill" && !allQuestionsAnswered(old))
+    if (old.mode === "understanding" && !allQuestionsAnswered(old))
       throw new LearningError("INVALID_INPUT", 422);
     // The only original-object read in this execution. Later guards rebuild
     // current D1 source evidence and assert its exact bytes atomically.

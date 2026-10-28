@@ -46,6 +46,10 @@ export type FirstPracticeEvidence = {
   };
   answer: {
     sessionId: string;
+    ended?: boolean;
+    resultsAvailable?: boolean;
+    written?: number;
+    dontKnow?: number;
     revision: string;
     materialId: string;
     total: number;
@@ -65,6 +69,8 @@ export type FirstPracticeEvidence = {
     ready: boolean;
     phase: string;
     latestGraded: boolean;
+    hasSubmission?: boolean;
+    nonTextOnly?: boolean;
   };
 };
 type Evidence = Partial<FirstPracticeEvidence>;

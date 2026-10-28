@@ -78,7 +78,7 @@ async function snapshot(f) {
 async function fixture(t, runtime, { parse, classify } = {}) {
   const api = await stage2Api(t, {
     additionalExports:
-      'export {bindSiteMaintenance,withSiteMaintenanceRequest} from "./cloud/access/site-maintenance.ts";export {sessionRole} from "./cloud/handler.ts";export {IntakeError} from "./lib/intake/errors.ts";export {draftValidator} from "./lib/intake/validation.ts";',
+      'export {bindSiteMaintenance,withSiteMaintenanceRequest} from "./cloud/access/site-maintenance.ts";export {sessionRole} from "./cloud/handler.ts";export {IntakeError} from "./lib/intake/errors.ts";export {draftValidator} from "./lib/intake/validation.ts";export {readPrivateOriginalSnapshot,privateOriginalQuestionSet} from "./cloud/learning/private-source.ts";',
   });
   const parser = api.createIntakeDocumentParser();
   const counts = { parse: 0, model: 0 };
@@ -168,8 +168,12 @@ for (const runtime of ["SQLite", "D1"]) {
   });
   test(`${runtime}: settled unsafe response is failed rather than unknown, with one model attempt`, async (t) => {
     const f = await fixture(t, runtime, {
-      async classify() {
-        throw new f.api.IntakeError("UNSAFE_OUTPUT", 422);
+      async classify(input) {
+        const draft = await syntheticProvider.classify(input);
+        draft.classification.evidence = [
+          { page: 1, excerpt: "Invented required evidence", unit: "page" },
+        ];
+        return draft;
       },
     });
     const ready = await f.advance(ALICE, operation(await f.stage()));
@@ -184,6 +188,17 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(failed.draft, null);
     assert.deepEqual(await f.advance(ALICE, input), failed);
     assert.equal(f.counts.model, 1);
+    const persisted = await record(f, ready.intakeId);
+    assert.equal(
+      persisted.pages.length,
+      1,
+      "failed recognition retains the parsed source",
+    );
+    assert.match(persisted.pages[0].text, /SYNTHETIC_SOURCE_ONLY/);
+    assert.equal(
+      persisted.original.serverSha256,
+      await f.api.bytesHash(textPdf()),
+    );
   });
   test(`${runtime}: optional exercise bounds keep a reviewable material draft without resending`, async (t) => {
     const f = await fixture(t, runtime, {
@@ -208,6 +223,70 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.match(completed.draft.value.warnings.at(-1), /练习引用长度/);
     assert.deepEqual(await f.advance(ALICE, input), completed);
     assert.equal(f.counts.model, 1);
+  });
+  test(`${runtime}: equivalent evidence and isolated bad questions persist through confirmation and private-source reads`, async (t) => {
+    let literal;
+    const f = await fixture(t, runtime, {
+      async classify(input) {
+        const draft = await syntheticProvider.classify(input);
+        literal = input.extractedPages[0].text;
+        const source = {
+          page: 1,
+          excerpt: literal.replace(/ /g, "\n"),
+          unit: "page",
+        };
+        draft.classification.evidence = [source];
+        draft.tasks[0].evidence = [source];
+        draft.recallQuestions = [
+          { prompt: "What should be reviewed?", sources: [source] },
+          {
+            prompt: "Unsupported question?",
+            sources: [{ page: 1, excerpt: "Invented quotation", unit: "page" }],
+          },
+        ];
+        return f.api.draftValidator.validate(draft, input);
+      },
+    });
+    const ready = await f.advance(ALICE, operation(await f.stage()));
+    const request = operation(ready, ready.modelJob.operationId);
+    const originals = [...f.objects.entries()].map(([key, bytes]) => [
+      key,
+      Array.from(bytes),
+    ]);
+    const completed = await f.advance(ALICE, request);
+    assert.equal(completed.modelJob.state, "complete");
+    assert.equal(completed.failure, null);
+    const draft = completed.draft.value;
+    assert.equal(draft.classification.evidence[0].excerpt, literal);
+    assert.equal(draft.tasks[0].evidence[0].excerpt, literal);
+    assert.equal(draft.recallQuestions.length, 1);
+    assert.equal(draft.recallQuestions[0].sources[0].excerpt, literal);
+    assert.match(draft.warnings.at(-1), /未保留/);
+    assert.deepEqual(await f.advance(ALICE, request), completed);
+    assert.deepEqual(await f.status(ALICE, ready.intakeId), completed);
+    const receipt = await successful(
+      await f.send(ALICE, "/intake/confirm", {
+        method: "POST",
+        input: { ...f.confirmation(completed), tasks: [] },
+      }),
+    );
+    const snapshot = await f.api.readPrivateOriginalSnapshot(
+      f.DB,
+      ALICE,
+      receipt.materialVersionId,
+    );
+    const questions = await f.api.privateOriginalQuestionSet(snapshot);
+    assert.equal(questions.questions.length, 1);
+    assert.equal(questions.questions[0].sourceText[0].text, literal);
+    assert.equal(
+      questions.questions[0].sources[0].excerptHash,
+      await f.api.bytesHash(new TextEncoder().encode(literal)),
+    );
+    assert.deepEqual(
+      [...f.objects.entries()].map(([key, bytes]) => [key, Array.from(bytes)]),
+      originals,
+    );
+    assert.deepEqual(f.counts, { parse: 1, model: 1 });
   });
   test(`${runtime}: unknown cancellation fences late model success and preserves held usage and originals`, async (t) => {
     let enter, release;

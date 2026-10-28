@@ -107,8 +107,18 @@ try {
         await page
           .locator("section")
           .evaluate((el) => getComputedStyle(el).animationName),
-        reducedMotion === "reduce" ? "none" : "guide-attention-in",
+        reducedMotion === "reduce" ? "none" : "guide-attention-wash",
       );
+      const regionStyle = await page.locator("section").evaluate((el) => ({
+        outline: getComputedStyle(el).outlineStyle,
+        shadow: getComputedStyle(el).boxShadow,
+        iterations: getComputedStyle(el).animationIterationCount,
+      }));
+      assert.deepEqual(regionStyle, {
+        outline: "none",
+        shadow: "none",
+        iterations: "1",
+      });
       assert.equal(
         await page.evaluate(() => window.guideFixture.scrolls[0].behavior),
         reducedMotion === "reduce" ? "instant" : "smooth",

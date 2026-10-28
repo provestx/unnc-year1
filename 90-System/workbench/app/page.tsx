@@ -1,5 +1,6 @@
 "use client";
 import { CourseWorkspaceSurface } from "../components/course-workspace-surface";
+import { WorkbenchBrand } from "../components/workbench-brand";
 import {
   PERSONAL_MATERIAL_FORMAT_HEADER,
   PERSONAL_MATERIAL_FORMAT,
@@ -119,7 +120,6 @@ const secondaryPages = [
 ];
 const pageDescriptions: Record<string, string> = {
   today: "先看今天的安排，再继续你的学习。",
-  courses: "浏览课程资料，上传后到处理队列查看整理进度。",
   processing: "资料自动排队整理，查看归档进度与需要核对的内容。",
   practice: "先独立回忆并保存作答，再查看批改与反馈。",
   tasks: "安排下一步，按截止时间逐项完成。",
@@ -475,6 +475,16 @@ function WorkbenchContent() {
       // protect document exits, but cannot block another page's navigation.
       const { from, to } = transition;
       if (
+        transition.intent === "module-root" &&
+        isAccountPreview &&
+        learningOpen &&
+        from.view === "practice" &&
+        !protections.current.course &&
+        !protections.current.processing
+      )
+        // Stage2 keeps the exact editor and queue mounted behind the root page.
+        return false;
+      if (
         from.view !== to.view &&
         [
           "today",
@@ -505,7 +515,7 @@ function WorkbenchContent() {
         return !!protections.current.course || !!protections.current.intake;
       return false;
     },
-    [shortFormNavigation],
+    [shortFormNavigation, isAccountPreview, learningOpen],
   );
   const onTaskProtection = useCallback(
     (value: boolean, contents?: Array<{ id: string; content: string }>) =>
@@ -520,6 +530,11 @@ function WorkbenchContent() {
   const onIntakeProtection = useCallback(
     (value: boolean, contents?: Array<{ id: string; content: string }>) =>
       registerProtection("intake", value, contents),
+    [registerProtection],
+  );
+  const onPracticeProtection = useCallback(
+    (value: boolean, contents?: Array<{ id: string; content: string }>) =>
+      registerProtection("practice", value, contents),
     [registerProtection],
   );
   const onProcessingProtection = useCallback(
@@ -622,6 +637,7 @@ function WorkbenchContent() {
   const {
     location,
     navigate,
+    navigateRoot,
     backToHistory,
     backToTaskSource,
     backFromReport,
@@ -687,6 +703,7 @@ function WorkbenchContent() {
     setLearningWorkspaceScope(uploadScopeKey);
   const [courseMaterialSlot, setCourseMaterialSlot] =
     useState<HTMLDivElement | null>(null);
+  const [sidebarRootRevision, setSidebarRootRevision] = useState(0);
   const updateMaterialChange = useCallback(
     (change: { materialVersionId: string; action: "withdraw" | "restore" }) =>
       setMaterialChange((previous) => ({
@@ -1537,15 +1554,7 @@ function WorkbenchContent() {
           </a>
           <Sidebar className="study-sidebar">
             <SidebarHeader className="paper-sidebar-header">
-              <div className="brand">
-                <div className="brand-mark">
-                  <BookOpen size={21} aria-hidden="true" />
-                </div>
-                <div>
-                  <strong>学习工作台</strong>
-                  <span>UNNC · YEAR 1</span>
-                </div>
-              </div>
+              <WorkbenchBrand />
             </SidebarHeader>
             <SidebarContent>
               <SidebarGroup>
@@ -1556,24 +1565,13 @@ function WorkbenchContent() {
                       practiceMode={practiceMode}
                       accountPreview={isAccountPreview}
                       learningOpen={learningOpen}
-                      onNavigate={(view, mode) =>
-                        navigate({
-                          view,
-                          ...(view === "history"
-                            ? {
-                                hroute: "",
-                                hsid: "",
-                                hquestion: "",
-                                hfull: false,
-                              }
-                            : {}),
-                          ...(view === "tasks" ? { troute: "" } : {}),
-                          ...(view === "monitor"
-                            ? { mid: "", course: "" }
-                            : {}),
-                          ...(mode ? { mode } : {}),
-                        })
-                      }
+                      onNavigate={(view, mode) => {
+                        if (!navigateRoot(view, mode)) return false;
+                        onUploadOpenChange(false);
+                        setUploadChooserScope(null);
+                        setSidebarRootRevision((value) => value + 1);
+                        return true;
+                      }}
                     />
                   </SidebarMenu>
                 </SidebarGroupContent>
@@ -1582,7 +1580,13 @@ function WorkbenchContent() {
             <SidebarFooter>
               <WorkbenchSettingsLink
                 active={view === "sync"}
-                onNavigate={() => navigate({ view: "sync" })}
+                onNavigate={() => {
+                  if (!navigateRoot("sync")) return false;
+                  onUploadOpenChange(false);
+                  setUploadChooserScope(null);
+                  setSidebarRootRevision((value) => value + 1);
+                  return true;
+                }}
               />
               {canManagePasswords && (
                 <Button
@@ -1763,7 +1767,10 @@ function WorkbenchContent() {
                     }
                   >
                     <div>
-                      <div className="eyebrow" hidden={view === "monitor"}>
+                      <div
+                        className="eyebrow"
+                        hidden={view === "monitor" || view === "courses"}
+                      >
                         {isLearningView || isAccountPreview
                           ? [
                               data.week && data.week !== "未登记"
@@ -1869,7 +1876,8 @@ function WorkbenchContent() {
                   )}
                   {stage2?.principal.kind === "account" &&
                     accountSession?.csrfToken &&
-                    learningOpen && (
+                    learningOpen &&
+                    view !== "monitor" && (
                       <FirstUseGuide
                         key={"first-practice-guide:" + uploadScopeKey}
                         accountId={stage2.principal.accountId}
@@ -1906,6 +1914,9 @@ function WorkbenchContent() {
                         csrfToken={accountSession.csrfToken}
                         courseId={location.course}
                         materialVersionId={location.mid}
+                        onCourseChange={(course) =>
+                          navigate({ view: "monitor", course, mid: "" })
+                        }
                         onMaterial={openNativeMaterial}
                         onMaterials={(course) =>
                           navigate({
@@ -2025,6 +2036,7 @@ function WorkbenchContent() {
                       tabIndex={-1}
                     >
                       <CoursesView
+                        key={sidebarRootRevision}
                         onMaterialSlot={setCourseMaterialSlot}
                         onProcessing={() => navigate({ view: "processing" })}
                         data={data}
@@ -2098,6 +2110,7 @@ function WorkbenchContent() {
                     >
                       <Stage2Workspace
                         key={stage2ScopeKey}
+                        sidebarRootRevision={sidebarRootRevision}
                         presentation={
                           view === "today"
                             ? "home"
@@ -2212,6 +2225,7 @@ function WorkbenchContent() {
                         onCourseCreated={courseCreated}
                         onChanged={() => void refreshTasks()}
                         onProtectionChange={onIntakeProtection}
+                        onPracticeProtectionChange={onPracticeProtection}
                       />
                     </CourseWorkspaceSurface>
                   )}

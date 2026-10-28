@@ -6,17 +6,20 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import {
   locationDefaults,
   locationSearch,
   locationHref,
   readLocation,
   restoreLocation,
+  moduleRootLocation,
 } from "@/lib/workbench-state.mjs";
 export type WorkbenchLocation = typeof locationDefaults;
 export type NavigationTransition = {
   from: WorkbenchLocation;
   to: WorkbenchLocation;
+  intent?: "module-root";
 };
 type HistorySource = {
   location: WorkbenchLocation;
@@ -53,11 +56,12 @@ export function useWorkbenchLocation(
     confirmation.current = confirmNavigation;
     presentation.current = presentLocation;
   }, [protectedInput, confirmNavigation, presentLocation]);
-  function commitLocation(next: WorkbenchLocation) {
+  function commitLocation(next: WorkbenchLocation, immediate = false) {
     const transition = { from: current.current, to: next };
     current.current = next;
     const update = () => setLocation(next);
-    if (presentation.current) presentation.current(update, transition);
+    if (immediate) flushSync(update);
+    else if (presentation.current) presentation.current(update, transition);
     else update();
   }
   function mayNavigate(transition: NavigationTransition) {
@@ -232,7 +236,12 @@ export function useWorkbenchLocation(
     };
   }, [location]);
   const navigate = useCallback(
-    (patch: Partial<WorkbenchLocation>, replace = false, check = true) => {
+    (
+      patch: Partial<WorkbenchLocation>,
+      replace = false,
+      check = true,
+      intent?: "module-root",
+    ) => {
       if (restoring.current !== null) return false;
       const next = readLocation(
         locationSearch({
@@ -250,11 +259,20 @@ export function useWorkbenchLocation(
             : {}),
         }),
       );
-      if (locationSearch(next) === locationSearch(current.current)) return true;
+      if (
+        locationSearch(next) === locationSearch(current.current) &&
+        intent !== "module-root"
+      )
+        return true;
       if (
         check &&
-        locationHref(next) !== locationHref(current.current) &&
-        !mayNavigate({ from: current.current, to: next })
+        (locationHref(next) !== locationHref(current.current) ||
+          intent === "module-root") &&
+        !mayNavigate({
+          from: current.current,
+          to: next,
+          ...(intent ? { intent } : {}),
+        })
       )
         return false;
       const previous = current.current,
@@ -317,9 +335,12 @@ export function useWorkbenchLocation(
         (next.view === "monitor" &&
           (next.course !== previous.course || next.mid !== previous.mid)) ||
         (next.view === "history" && next.hmode !== previous.hmode);
-      const nextScroll = routeChanged
-        ? (positions.current.get(locationHref(next)) ?? 0)
-        : scrollY;
+      const nextScroll =
+        intent === "module-root"
+          ? 0
+          : routeChanged
+            ? (positions.current.get(locationHref(next)) ?? 0)
+            : scrollY;
       // An accepted new branch replaces Forward entries at these indexes.
       if (!replace) {
         for (const key of entryPositions.current.keys())
@@ -344,10 +365,15 @@ export function useWorkbenchLocation(
         "",
         locationHref(next),
       );
-      commitLocation(next);
+      commitLocation(next, intent === "module-root");
       return true;
     },
     [],
+  );
+  const navigateRoot = useCallback(
+    (view: string, mode = "recall") =>
+      navigate(moduleRootLocation(view, mode), false, true, "module-root"),
+    [navigate],
   );
   const backToHistory = useCallback(() => {
     if (restoring.current !== null) return false;
@@ -409,6 +435,7 @@ export function useWorkbenchLocation(
   return {
     location,
     navigate,
+    navigateRoot,
     backToHistory,
     backToTaskSource,
     backFromReport,

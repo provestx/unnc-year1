@@ -65,7 +65,8 @@ const sessionSchema = z
           .object({
             answerId: uuid,
             questionId,
-            text: z.string().min(1).max(8000),
+            text: z.string().max(8000),
+            kind: z.enum(["text", "dont_know"]).optional(),
             savedAt: timestamp,
             grade: gradeSchema.shape.items.element.nullable(),
           })
@@ -129,6 +130,8 @@ const historyEntry = z
         materialVersionId: uuid,
         materialTitle: z.string().trim().min(1).max(200).nullable(),
         answeredQuestions: z.number().int().min(0).max(20),
+        dontKnowQuestions: z.number().int().min(0).max(20).optional(),
+        gradedQuestions: z.number().int().min(0).max(20).optional(),
         totalQuestions: z.number().int().min(1).max(20),
         hasFeedback: z.boolean(),
         status: z.enum(learningHistoryStatuses).optional(),
@@ -140,6 +143,9 @@ const historyEntry = z
       .refine(
         (summary) =>
           summary.answeredQuestions <= summary.totalQuestions &&
+          summary.answeredQuestions + (summary.dontKnowQuestions ?? 0) <=
+            summary.totalQuestions &&
+          (summary.gradedQuestions ?? 0) <= summary.answeredQuestions &&
           (!summary.hasFeedback ||
             summary.answeredQuestions === summary.totalQuestions) &&
           (!["graded", "needs_correction"].includes(summary.status ?? "") ||
@@ -256,6 +262,8 @@ export function validatedLearningSession(
     const question = questions.get(item.questionId);
     return (
       answer?.questionId === item.questionId &&
+      answer.kind !== "dont_know" &&
+      Boolean(answer.text.trim()) &&
       !!question &&
       item.sources.every((s) =>
         question.sources.some((q) => canonical(q) === canonical(s)),
@@ -280,21 +288,33 @@ export function validatedLearningSession(
     session.answers.some(
       (a) =>
         !questions.has(a.questionId) ||
+        (a.kind === "dont_know" && (a.text !== "" || a.grade !== null)) ||
         (a.grade && (!validGrade(a.grade) || a.grade.answerId !== a.answerId)),
     ) ||
     (session.job &&
       (new Set(session.job.answerIds).size !== session.job.answerIds.length ||
         session.job.answerIds.some((id) => !answers.has(id)) ||
         (session.job.validatedGrade &&
-          (session.job.validatedGrade.items.length !==
+          (session.job.validatedGrade.items.length +
+            (session.job.validatedGrade.failures?.length ?? 0) !==
             session.job.answerIds.length ||
-            new Set(
-              session.job.validatedGrade.items.map((item) => item.answerId),
-            ).size !== session.job.answerIds.length ||
+            new Set([
+              ...session.job.validatedGrade.items.map((item) => item.answerId),
+              ...(session.job.validatedGrade.failures ?? []).map(
+                (item) => item.answerId,
+              ),
+            ]).size !== session.job.answerIds.length ||
             session.job.validatedGrade.items.some(
               (item) =>
                 !session.job!.answerIds.includes(item.answerId) ||
                 !validGrade(item),
+            ) ||
+            session.job.validatedGrade.failures?.some(
+              (item) =>
+                !session.job!.answerIds.includes(item.answerId) ||
+                answers.get(item.answerId)?.questionId !== item.questionId ||
+                answers.get(item.answerId)?.kind === "dont_know" ||
+                !answers.get(item.answerId)?.text.trim(),
             ))))) ||
     (session.state === "active" &&
       (session.archivedAt !== null || session.retentionUntil !== null)) ||
@@ -454,7 +474,13 @@ export function createLearningClient(options: {
         "answer" in input &&
         session.answers.findLast(
           (answer) => answer.questionId === input.questionId,
-        )?.text !== input.answer)
+        )?.text !== input.answer) ||
+      (route === "answer" &&
+        "questionId" in input &&
+        (session.answers.findLast(
+          (answer) => answer.questionId === input.questionId,
+        )?.kind ?? "text") !==
+          (("answerKind" in input ? input.answerKind : undefined) ?? "text"))
     )
       throw invalid();
     return { receipt, session };

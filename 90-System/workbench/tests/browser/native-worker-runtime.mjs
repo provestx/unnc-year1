@@ -175,6 +175,16 @@ const runtime = new Miniflare({
             limitation: "Only the supplied synthetic source is confirmed.",
           };
         }
+        // Explicit test-only fault, after otherwise valid IDs and sources are
+        // preserved. Defaults and guided/understanding model fixtures stay intact.
+        if (
+          !input.understanding &&
+          !input.guided &&
+          output.items?.length >= 2 &&
+          workerOptions.bindings?.SYNTHETIC_GRADE_FAULT ===
+            "second-feedback-bounds"
+        )
+          output.items[1].feedback = "X".repeat(2001);
         return Response.json({
           model: "deepseek-flash",
           choices: [
