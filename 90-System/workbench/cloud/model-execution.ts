@@ -6,7 +6,11 @@ import {
   ModelNotSentError,
 } from "../lib/intake/errors";
 import { reportedModelUsage } from "../lib/model-usage.mjs";
-import { parseStrictModelJson, modelResponseContent } from "./model-response";
+import {
+  parseStrictModelJson,
+  parseGradeModelJson,
+  modelResponseContent,
+} from "./model-response";
 import {
   modelOutputDiagnostic,
   unsafeModelOutput,
@@ -54,8 +58,8 @@ export type ModelCapture = {
   // omit them. They never grant execution or settlement authority.
   requestParameters?: {
     model: "deepseek-flash";
-    thinkingType: "enabled";
-    reasoningEffort: "low";
+    thinkingType: "enabled" | "disabled";
+    reasoningEffort?: "low";
   };
   sourceSha256: string;
   originalSha256: string;
@@ -535,6 +539,10 @@ function executor(
           )
             return uncertain();
         });
+      const parseContent = (content: string) =>
+        state.purpose === "private_learning_grade"
+          ? parseGradeModelJson(content)
+          : parseStrictModelJson(content);
       const registerReceipt = async (
         receipt: ModelExecutionReceipt,
         signal = executionSignal(timeout, control?.signal),
@@ -554,7 +562,7 @@ function executor(
           return uncertain();
         const raw = parseStrictModelJson(receipt.capture.rawResponse, 256000);
         const output = await options.validateOutput(
-          parseStrictModelJson(modelResponseContent(raw, "deepseek-flash")),
+          parseContent(modelResponseContent(raw, "deepseek-flash")),
           request,
         );
         if ((await requestHash(output)) !== receipt.capture.outputSha256)
@@ -874,7 +882,7 @@ function executor(
         validationStage = "envelope";
         const content = modelResponseContent(envelope, "deepseek-flash");
         validationStage = "inner_json";
-        const decoded = parseStrictModelJson(content);
+        const decoded = parseContent(content);
         validationStage = "business";
         const output = await options.validateOutput(decoded, request);
         validationStage = "output_bound";
@@ -896,7 +904,9 @@ function executor(
             requestParameters: {
               model: wire.model,
               thinkingType: wire.thinking.type,
-              reasoningEffort: wire.reasoning_effort,
+              ...(wire.reasoning_effort !== undefined
+                ? { reasoningEffort: wire.reasoning_effort }
+                : {}),
             },
             sourceSha256: request.sourceSha256,
             originalSha256: request.originalSha256,

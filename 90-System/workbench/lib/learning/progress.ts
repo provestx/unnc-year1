@@ -140,6 +140,9 @@ export function learningProgress(
   return {
     phase: "rejected",
     title: "本次批改没有可用反馈",
-    detail: "结果未通过检查，请核对本轮状态和提示。",
+    detail:
+      job.failureCode === "UNSAFE_OUTPUT"
+        ? "模型返回的反馈格式无法读取或未通过校验，你的答案已保存。不会自动重新批改，请查看本轮状态和提示。"
+        : "结果未通过检查，请核对本轮状态和提示。",
   };
 }

@@ -224,7 +224,7 @@ test(`${engine}: mobile real React upload modal, MIME variants, rejection and lo
   assert.equal(await page.locator("input[type=file]").isDisabled(), true);
   assert.equal(
     await page
-      .getByRole("combobox", { name: "课程", exact: true })
+      .getByRole("button", { name: "更换课程", exact: true })
       .isDisabled(),
     true,
   );
@@ -251,7 +251,7 @@ test(`${engine}: mobile real React upload modal, MIME variants, rejection and lo
   assert.equal(await page.locator("input[type=file]").isDisabled(), false);
   assert.equal(
     await page
-      .getByRole("combobox", { name: "课程", exact: true })
+      .getByRole("button", { name: "更换课程", exact: true })
       .isDisabled(),
     false,
   );

@@ -106,6 +106,16 @@ test("not-sent, returned rejection and cancellation have separate retry semantic
   );
 });
 
+test("returned model output failure names the feedback problem and preserves the saved answer", () => {
+  const result = learningProgress(
+    session("failed", "returned", { failureCode: "UNSAFE_OUTPUT" }),
+  );
+  assert.equal(result.phase, "rejected");
+  assert.match(result.detail, /模型返回的反馈格式无法读取或未通过校验/);
+  assert.match(result.detail, /你的答案已保存/);
+  assert.match(result.detail, /不会自动重新批改/);
+});
+
 test("a recorded unknown failure stops waiting without authorizing a resend", () => {
   const progress = learningProgress(
     session("unknown", "possibly_sent", { failureCode: "UNAVAILABLE" }),

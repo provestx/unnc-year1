@@ -1055,7 +1055,7 @@ function BoundFollowupPanel({
         {remaining && (
           <p className="learning-quota">
             {temporaryQuota ||
-              `北京时间 ${remaining.day} 剩余 ${remaining.questions}/100 题。`}
+              `${remaining.day} 剩余 ${remaining.questions}/100 题。`}
           </p>
         )}
       </details>

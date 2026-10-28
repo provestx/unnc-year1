@@ -687,9 +687,7 @@ export function TasksView({
               }}
             />
           </label>
-          <p className="muted">
-            按北京时间截止日期展示；全天与具体时间分别标明。
-          </p>
+          <p className="muted">按截止日期展示；全天与具体时间分别标明。</p>
           <div className="task-calendar">
             {["一", "二", "三", "四", "五", "六", "日"].map((d) => (
               <strong key={d}>周{d}</strong>
@@ -779,22 +777,10 @@ export function TasksView({
               : "没有匹配任务。可调整课程、完成状态或搜索条件。"}
         </p>
       )}
-      {!compact && (
+      {!compact && !accountPreview && (
         <details className="task-view-details">
-          <summary>保存与读取状态</summary>
-          {!accountPreview && (
-            <p>任务修改保存成功后才会确认；未确认的编辑会保留。</p>
-          )}
-          {!preview && data.taskSync && (
-            <p className="muted" role="status">
-              {data.taskSync.readAt
-                ? "任务已读取：" +
-                  new Date(data.taskSync.readAt).toLocaleString("zh-CN", {
-                    timeZone: "Asia/Shanghai",
-                  })
-                : "当前显示已有任务"}
-            </p>
-          )}
+          <summary>保存说明</summary>
+          <p>任务修改保存成功后才会确认；未确认的编辑会保留。</p>
         </details>
       )}
       {location.tdetail && (
@@ -817,9 +803,7 @@ export function TasksView({
         <DialogContent className="task-editor">
           <DialogHeader>
             <DialogTitle>{editing ? "编辑任务" : "新增任务"}</DialogTitle>
-            <DialogDescription>
-              截止与开始日期均为北京时间。保存成功后在网站生效。
-            </DialogDescription>
+            <DialogDescription>保存成功后在网站生效。</DialogDescription>
           </DialogHeader>
           <fieldset disabled={busy || uncertain}>
             <label>

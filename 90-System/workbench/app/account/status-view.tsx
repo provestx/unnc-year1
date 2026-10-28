@@ -3,6 +3,7 @@ import { reconcileRead } from "../../lib/read-reconciliation";
 import { useEffect, useState } from "react";
 import { useRetainedState } from "@/hooks/use-retained-state";
 import { Button } from "@/components/ui/button";
+import { RefreshCw } from "lucide-react";
 import type { Stage2Access } from "@/hooks/use-stage2-access";
 import {
   canUsePrivateLearning,
@@ -98,7 +99,9 @@ export function AccountStatusView({
   ]);
   const remaining = result?.remaining;
   const platform = !remaining
-    ? "暂未取得额度，请稍后刷新"
+    ? reading
+      ? "正在获取额度…"
+      : "额度暂不可用，可重试读取"
     : access?.mode === "disabled"
       ? "AI 批改暂未启用，仍可保存作答"
       : remaining.questions <= 0
@@ -123,7 +126,12 @@ export function AccountStatusView({
           disabled={reading}
           onClick={() => setRetry((n) => n + 1)}
         >
-          {reading ? "正在读取…" : "刷新我的状态"}
+          <RefreshCw
+            size={15}
+            className={reading ? "spin" : undefined}
+            aria-hidden="true"
+          />
+          刷新我的状态
         </Button>
       </header>
       {error && (
@@ -136,12 +144,15 @@ export function AccountStatusView({
         <p role="status">正在确认当前账号的学习权限。</p>
       ) : (
         <>
-          {!result && !error && <p role="status">正在读取我的状态…</p>}
           <div className="account-status-metrics">
             <div>
               <span>今日剩余批改题额</span>
               <strong>
-                {remaining ? `${remaining.questions} / 100` : "待确认"}
+                {remaining
+                  ? `${remaining.questions} / 100`
+                  : reading
+                    ? "—"
+                    : "待确认"}
               </strong>
             </div>
             <div>
@@ -157,9 +168,9 @@ export function AccountStatusView({
             </Button>
           </div>
           <details className="account-status-details">
-            <summary>额度与更新详情</summary>
+            <summary>额度详情</summary>
             <p>
-              批改前会核对本轮题数和费用，已保存的作答保留。题额按北京时间自然日重置。
+              批改前会核对本轮题数和费用，已保存的作答保留。题额按自然日重置。
             </p>
             {remaining && (
               <p>
@@ -169,16 +180,6 @@ export function AccountStatusView({
                   (remaining.monthlyCostMicros ?? remaining.totalCostMicros) /
                   1_000_000
                 ).toFixed(2)}
-              </p>
-            )}
-            {result && (
-              <p className="account-status-read-time">
-                额度读取于{" "}
-                {new Date(result.readAt).toLocaleString("zh-CN", {
-                  timeZone: "Asia/Shanghai",
-                  hour12: false,
-                })}
-                {error ? " · 当前显示上次成功读取的结果" : ""}
               </p>
             )}
           </details>

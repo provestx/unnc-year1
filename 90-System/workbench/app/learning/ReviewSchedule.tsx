@@ -48,7 +48,7 @@ export function ReviewSchedule({
       <section className="review-schedule" aria-label="复测安排">
         <h3>复测已安排</h3>
         <p role="status">
-          {existing.start || existing.due}（北京时间）
+          {existing.start || existing.due}
           {existing.completed ? " · 任务已完成" : " · 已加入任务中心"}
         </p>
         {taskRouteId(existing) && (
@@ -166,7 +166,7 @@ export function ReviewSchedule({
                 {index === 0 ? " · AI 推荐" : ""}
               </strong>
               <span>
-                北京时间 · 预计 {option.durationMinutes} 分钟
+                预计 {option.durationMinutes} 分钟
                 {expired ? " · 已过期" : conflict ? " · 与现有安排重叠" : ""}
               </span>
               <p>{option.reason}</p>

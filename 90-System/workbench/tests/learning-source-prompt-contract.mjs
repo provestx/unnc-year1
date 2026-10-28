@@ -55,6 +55,11 @@ test("configured learning prompt specifies exact non-empty source copying withou
     /"sources"\s*:\s*\[|"page"\s*:\s*\d|"excerptHash"\s*:|"unit"\s*:/u,
   );
   for (const retained of [
+    "one complete valid JSON object",
+    "no Markdown fences",
+    "comments, or trailing commas",
+    "JSON escaping for quotation marks, backslashes and line breaks",
+    "do not reject the answer for being wrong, short, informal, misspelled, multilingual or unrelated",
     "Return exactly one item per supplied answer",
     "Correct requires errorKind none",
     "assess ONLY guided.prompt",

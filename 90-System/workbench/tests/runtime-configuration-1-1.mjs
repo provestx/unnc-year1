@@ -364,9 +364,12 @@ test("configured production wiring parses a private original, recognizes real qu
   globalThis.fetch = async (url, init) => {
     assert.equal(url, "https://api.deepseek.com/chat/completions");
     const body = JSON.parse(init.body);
-    assert.deepEqual(body.thinking, { type: "enabled" });
-    assert.equal(body.reasoning_effort, "low");
     const input = JSON.parse(JSON.parse(body.messages[1].content).source);
+    const recognition = input.domain === "unnc-intake-model-v1";
+    assert.deepEqual(body.thinking, {
+      type: recognition ? "disabled" : "enabled",
+    });
+    assert.equal(body.reasoning_effort, recognition ? undefined : "low");
     assert.equal(body.max_tokens, 8192);
     sends.push(input);
     const output =

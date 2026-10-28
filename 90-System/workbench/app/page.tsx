@@ -27,7 +27,6 @@ import {
   Brain,
   RefreshCw,
   Link2,
-  CircleCheck,
   Layers,
   History,
   Upload,
@@ -688,6 +687,21 @@ function WorkbenchContent() {
     accountSession?.csrfToken,
     stage2?.mode,
   ]);
+  const [guideActivity, setGuideActivity] = useState<{
+    scope: string;
+    active: boolean;
+  } | null>(null);
+  const onFirstPracticeActiveChange = useCallback(
+    (active: boolean) =>
+      setGuideActivity((previous) =>
+        previous?.scope === uploadScopeKey && previous.active === active
+          ? previous
+          : { scope: uploadScopeKey, active },
+      ),
+    [uploadScopeKey],
+  );
+  const tutorialMode =
+    guideActivity?.scope === uploadScopeKey && guideActivity.active;
   // Retain the same authenticated editor and exact operation queue across
   // internal pages; hidden pages suspend its readers and report navigation.
   const [learningWorkspaceScope, setLearningWorkspaceScope] = useState<
@@ -1781,17 +1795,10 @@ function WorkbenchContent() {
                                     ? "今日安排"
                                     : "我的学习空间",
                               data.today,
-                              data.today ? "北京时间" : "",
                             ]
                               .filter(Boolean)
                               .join(" · ")
-                          : [
-                              data.week,
-                              data.today,
-                              data.today ? "北京时间" : "",
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
+                          : [data.week, data.today].filter(Boolean).join(" · ")}
                         {data.importedAt && (
                           <>
                             {" "}
@@ -1883,6 +1890,7 @@ function WorkbenchContent() {
                         accountId={stage2.principal.accountId}
                         csrfToken={accountSession.csrfToken}
                         location={location}
+                        onActiveChange={onFirstPracticeActiveChange}
                         onCourses={(course) =>
                           navigate({
                             view: "courses",
@@ -2033,7 +2041,6 @@ function WorkbenchContent() {
                       id="course-library"
                       className="course-library"
                       aria-label="课程与资料目录"
-                      tabIndex={-1}
                     >
                       <CoursesView
                         key={sidebarRootRevision}
@@ -2121,6 +2128,7 @@ function WorkbenchContent() {
                                 : "processing"
                         }
                         uploadOpen={uploadOpen}
+                        tutorialMode={tutorialMode}
                         uploadKind={uploadKind}
                         onUploadOpenChange={onUploadOpenChange}
                         uploadDialogId={uploadDialogId}
@@ -2405,15 +2413,6 @@ function WorkbenchContent() {
                       csrfToken={accountSession.csrfToken}
                     />
                   )}
-                  <footer className="page-footer" hidden={view === "monitor"}>
-                    <CircleCheck size={15} />
-                    {isAccountPreview
-                      ? "我的资料读取于"
-                      : data.storageMode === "cloud"
-                        ? "云端状态读取于"
-                        : "本地资料读取于"}{" "}
-                    {time(data.readAt)}
-                  </footer>
                 </WorkbenchPageTransition>
               )}
             </main>

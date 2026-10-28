@@ -147,7 +147,6 @@ export function ContinueLearning({
               timeZone: "Asia/Shanghai",
               hour12: false,
             })}
-            （北京时间）
           </p>
           <div className="today-continuation-actions">
             <Button

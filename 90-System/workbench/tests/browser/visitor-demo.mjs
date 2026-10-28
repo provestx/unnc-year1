@@ -31,7 +31,7 @@ const { chromium } = await import(
 const requests = [],
   errors = [],
   results = [];
-const output = process.env.VISITOR_DEMO_EVIDENCE || "/tmp/unnc-visitor-demo";
+const output = process.env.VISITOR_DEMO_EVIDENCE || "/tmp/unnc-visitor-modules";
 await fs.mkdir(output, { recursive: true });
 const server = http.createServer(async (_request, response) => {
   const page = visitorPage();
@@ -77,12 +77,15 @@ async function fixture(options = {}) {
   return { page, context };
 }
 const timers = (page) => page.evaluate(() => window.demoTimers.size);
-const status = (page) => page.locator(".demo-state").textContent();
-const answer = (page) => page.locator("[data-demo-answer]").textContent();
-const height = (page) =>
-  page
-    .locator(".visitor-demo")
-    .evaluate((element) => element.getBoundingClientRect().height);
+const ink = (page) => page.locator(".demo-ink").allTextContents();
+const copy = (page) => page.locator(".demo-copy").allTextContents();
+const geometry = (page) =>
+  page.locator(".visitor-demo").evaluate((root) =>
+    [root, ...root.querySelectorAll("section")].map((element) => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return { x, y, width, height };
+    }),
+  );
 const waitTimer = (page) =>
   page.waitForFunction(() => window.demoTimers.size === 1);
 async function check(name, run) {
@@ -92,7 +95,7 @@ async function check(name, run) {
 }
 try {
   await check(
-    "three widths: typing, incremental feedback, hint, replay, stable card and no overflow",
+    "three widths: modules always readable, finite typing and feedback, stable geometry",
     async () => {
       for (const width of [1440, 768, 390]) {
         const { page, context } = await fixture({
@@ -100,13 +103,12 @@ try {
         });
         try {
           await waitTimer(page);
-          const initialHeight = await height(page);
+          const initial = await geometry(page);
           const hero = await page.locator(".hero").boundingBox();
-          const card = await page.locator(".visitor-demo").boundingBox();
           if (width > 680)
             assert.ok(
-              card.x > hero.x + hero.width / 2,
-              "existing right column",
+              initial[0].x > hero.x + hero.width / 2,
+              "original right column",
             );
           assert.equal(
             await page.evaluate(
@@ -114,67 +116,83 @@ try {
             ),
             true,
           );
-          await page.clock.runFor(250);
-          assert.ok(
-            (await answer(page)).length > 0 && (await answer(page)).length < 18,
+          assert.equal(
+            await page.locator("header strong").textContent(),
+            "UNNCStudy",
           );
+          assert.equal(
+            await page
+              .locator(
+                ".visitor-demo button, .visitor-demo [hidden], .visitor-demo [role=tab], .sample-label",
+              )
+              .count(),
+            0,
+          );
+          for (const title of [
+            "回忆题",
+            "示例作答",
+            "概念理解",
+            "简短例子",
+            "要点提示",
+            "示例反馈",
+          ]) {
+            assert.ok(
+              await page
+                .getByRole("heading", { name: title, exact: true })
+                .isVisible(),
+            );
+          }
+          const completeCopy = await copy(page);
+          assert.equal(completeCopy.length, 4);
+          assert.ok(completeCopy.every((text) => text.length > 25));
+          assert.ok(await page.locator(".demo-points").isVisible());
+          await page.clock.runFor(200);
+          assert.ok(
+            (await ink(page))[0].length > 0 &&
+              (await ink(page))[0].length < completeCopy[0].length,
+          );
+          assert.deepEqual(
+            await copy(page),
+            completeCopy,
+            "all original text stays readable while ink is typing",
+          );
+          assert.deepEqual(await geometry(page), initial);
           await page.screenshot({
             path: `${output}/${width}-typing.png`,
             fullPage: true,
           });
-          await page
-            .getByRole("button", { name: "要点提示", exact: true })
-            .click();
-          assert.equal(await timers(page), 0);
-          assert.equal(
-            await page
-              .getByRole("button", { name: "返回作答" })
-              .getAttribute("aria-expanded"),
-            "true",
-          );
-          assert.equal(await status(page), "要点提示");
-          assert.ok(await page.getByText("追问示例 · 理解要点").isVisible());
-          assert.equal(await height(page), initialHeight);
-          const paused = await answer(page);
-          await page.clock.runFor(5000);
-          assert.equal(await answer(page), paused);
-          await page.screenshot({
-            path: `${output}/${width}-hint.png`,
-            fullPage: true,
-          });
-          await page.getByRole("button", { name: "返回作答" }).click();
-          for (let step = 0; step < 50; step++) {
-            if (await page.locator("[data-demo-feedback]").textContent()) break;
+          for (let step = 0; step < 100; step++) {
+            if ((await ink(page))[2].length) break;
             await page.clock.runFor(100);
           }
-          assert.equal(await status(page), "正在演示反馈");
-          assert.equal(
-            await page.locator("[data-demo-feedback]").textContent(),
-            "还可以补充：",
+          const partial = (await ink(page))[2];
+          assert.ok(
+            partial.length > 0 && partial.length < completeCopy[2].length,
+            "feedback arrives in finite chunks",
           );
+          assert.deepEqual(await geometry(page), initial);
           await page.screenshot({
             path: `${output}/${width}-feedback.png`,
             fullPage: true,
           });
-          await page.clock.runFor(4000);
-          assert.equal(await status(page), "演示完成");
+          await page.clock.runFor(15000);
+          assert.deepEqual(await ink(page), completeCopy);
           assert.equal(await timers(page), 0);
-          assert.equal(await height(page), initialHeight);
+          assert.equal(await page.locator('[data-typing="true"]').count(), 0);
+          assert.deepEqual(await geometry(page), initial);
           await page.screenshot({
             path: `${output}/${width}-complete.png`,
             fullPage: true,
           });
-          await page.getByRole("button", { name: "重播", exact: true }).click();
-          assert.equal(await answer(page), "");
-          await waitTimer(page);
-          await page.getByRole("button", { name: "跳过动画" }).click();
-          assert.equal(await status(page), "演示完成");
-          assert.equal(await timers(page), 0);
-          assert.equal(await height(page), initialHeight);
           await page.clock.runFor(30000);
-          assert.equal(await status(page), "演示完成");
-          assert.equal(await timers(page), 0);
-          console.log(`  ${width}px card height ${initialHeight}px`);
+          assert.equal(
+            await timers(page),
+            0,
+            "no replay or infinite animation",
+          );
+          console.log(
+            `  ${width}px card: ${initial[0].width} × ${initial[0].height}`,
+          );
         } finally {
           await context.close();
         }
@@ -185,7 +203,7 @@ try {
     "visibility, offscreen, bfcache, removal and unload stop timers",
     async () => {
       const { page, context } = await fixture({
-        viewport: { width: 1280, height: 900 },
+        viewport: { width: 1280, height: 1000 },
       });
       try {
         await waitTimer(page);
@@ -197,9 +215,11 @@ try {
           document.dispatchEvent(new Event("visibilitychange"));
         });
         assert.equal(await timers(page), 0);
-        const paused = await answer(page);
+        const paused = await ink(page),
+          readable = await copy(page);
         await page.clock.runFor(30000);
-        assert.equal(await answer(page), paused);
+        assert.deepEqual(await ink(page), paused);
+        assert.deepEqual(await copy(page), readable);
         await page.evaluate(() => {
           Object.defineProperty(document, "hidden", {
             configurable: true,
@@ -217,11 +237,7 @@ try {
         await page.evaluate(() =>
           document.dispatchEvent(new Event("visibilitychange")),
         );
-        assert.equal(
-          await timers(page),
-          0,
-          "bfcache remains paused until pageshow",
-        );
+        assert.equal(await timers(page), 0);
         await page.evaluate(() =>
           window.dispatchEvent(
             new PageTransitionEvent("pageshow", { persisted: true }),
@@ -235,7 +251,9 @@ try {
           scrollTo(0, document.body.scrollHeight);
         });
         await page.waitForFunction(() => window.demoTimers.size === 0);
+        const offscreen = await ink(page);
         await page.clock.runFor(10000);
+        assert.deepEqual(await ink(page), offscreen);
         await page.locator(".visitor-demo").scrollIntoViewIfNeeded();
         await waitTimer(page);
         await page.evaluate(() =>
@@ -254,51 +272,58 @@ try {
           window.dispatchEvent(new PageTransitionEvent("pagehide")),
         );
         assert.equal(await timers(other.page), 0);
-        await other.page
-          .getByRole("button", { name: "重播", exact: true })
-          .click();
-        assert.equal(
-          await timers(other.page),
-          0,
-          "event handlers removed on unload",
-        );
+        const unloaded = await ink(other.page);
+        await other.page.evaluate(() => {
+          window.dispatchEvent(new PageTransitionEvent("pageshow"));
+          document.dispatchEvent(new Event("visibilitychange"));
+        });
+        await other.page.clock.runFor(10000);
+        assert.deepEqual(await ink(other.page), unloaded);
+        assert.equal(await timers(other.page), 0);
       } finally {
         await other.context.close();
       }
     },
   );
   await check(
-    "reduced motion initially and while running; keyboard-operable hint",
+    "reduced motion displays everything immediately and never restarts; keyboard links retained",
     async () => {
       const { page, context } = await fixture({ reducedMotion: "reduce" });
       try {
-        assert.equal(await status(page), "演示完成");
+        assert.deepEqual(await ink(page), await copy(page));
         assert.equal(await timers(page), 0);
-        await page.getByRole("button", { name: "重播", exact: true }).click();
-        assert.equal(await timers(page), 0);
-        const hint = page.locator("[data-demo-hint]");
-        await hint.focus();
-        await page.keyboard.press("Enter");
-        assert.equal(await hint.getAttribute("aria-expanded"), "true");
-        await page.keyboard.press("Space");
-        assert.equal(await hint.getAttribute("aria-expanded"), "false");
         await page.emulateMedia({ reducedMotion: "no-preference" });
-        await page.getByRole("button", { name: "重播", exact: true }).click();
-        await waitTimer(page);
-        await page.emulateMedia({ reducedMotion: "reduce" });
-        await page.waitForFunction(() => window.demoTimers.size === 0);
-        assert.equal(await status(page), "演示完成");
+        await page.clock.runFor(15000);
+        assert.equal(await timers(page), 0);
+        await page.keyboard.press("Tab");
+        assert.equal(await page.locator(":focus").textContent(), "如何使用");
+        await page.keyboard.press("Tab");
+        assert.equal(await page.locator(":focus").textContent(), "登录");
       } finally {
         await context.close();
+      }
+      const other = await fixture();
+      try {
+        await waitTimer(other.page);
+        await other.page.emulateMedia({ reducedMotion: "reduce" });
+        await other.page.waitForFunction(() => window.demoTimers.size === 0);
+        assert.deepEqual(await ink(other.page), await copy(other.page));
+      } finally {
+        await other.context.close();
       }
     },
   );
   await check(
-    "no-JS fallback and nonce CSP preserve static content and block arbitrary scripts",
+    "no-JS fallback, nonce CSP and no model/submission/upload requests",
     async () => {
       const { page, context } = await fixture({ javaScriptEnabled: false });
       try {
-        assert.equal(await answer(page), "函数在某一点附近的变化速度。");
+        assert.equal((await copy(page)).length, 4);
+        assert.ok(
+          await page
+            .getByRole("heading", { name: "要点提示", exact: true })
+            .isVisible(),
+        );
         assert.equal(await page.getByRole("button").count(), 0);
       } finally {
         await context.close();

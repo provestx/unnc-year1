@@ -54,7 +54,7 @@ export function ArchivedIntakeDetails({
             ? new Date(receipt.committedAt).toLocaleString("zh-CN", {
                 timeZone: "Asia/Shanghai",
                 hour12: false,
-              }) + "（北京时间）"
+              })
             : "未提供"}
         </dd>
       </dl>

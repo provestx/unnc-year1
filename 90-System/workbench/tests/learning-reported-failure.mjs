@@ -173,10 +173,10 @@ async function fixture(t, fault, runtime) {
           finish_reason: "stop",
           message: {
             role: "assistant",
-            content: JSON.stringify({
-              schemaVersion: "unnc-private-grade-v1",
-              items: [],
-            }),
+            // Reproduce the observed validation STAGE without claiming these
+            // synthetic bytes were present in the unavailable live response.
+            content:
+              '```json\n{"schemaVersion":"unnc-private-grade-v1","items":',
           },
         },
       ],
@@ -273,6 +273,10 @@ for (const runtime of ["SQLite", "D1"])
       const execution = JSON.parse(beforeReplay.execution.payload);
       assert.equal(execution.state, "unknown");
       assert.equal(execution.failurePhase, "response_validation");
+      assert.deepEqual(execution.failureDiagnostic, {
+        validationStage: "inner_json",
+        reason: "json_structure",
+      });
       assert.equal(execution.result.billing, "reported");
       assert.equal(execution.receipt, undefined);
       assert.equal(beforeReplay.usage.state, reported ? "settled" : "sent");

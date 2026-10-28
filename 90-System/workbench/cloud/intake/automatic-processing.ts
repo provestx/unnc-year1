@@ -170,6 +170,9 @@ export function automaticQueueItem(
     materialVersionId,
     reviewRequired: intent.reviewRequired,
     reviewReasons,
+    ...(state === "needs_review" && record.draft
+      ? { reviewWarningCount: record.draft.value.warnings.length }
+      : {}),
   });
 }
 

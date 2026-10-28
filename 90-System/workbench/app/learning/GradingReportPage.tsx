@@ -721,7 +721,6 @@ export function GradingReportPage({
                           timeZone: "Asia/Shanghai",
                           hour12: false,
                         })}
-                        （北京时间）
                       </p>
                     )}
                     <section className="report-section report-prompt">
@@ -833,7 +832,6 @@ export function GradingReportPage({
                     timeZone: "Asia/Shanghai",
                     hour12: false,
                   })}{" "}
-                  北京时间
                 </p>
                 {state === "ready" && report.materialVersionId && (
                   <nav

@@ -336,7 +336,7 @@ try {
         .count(),
       0,
     );
-    assert.equal(await historyPage.getByText(/北京时间/).count(), 1);
+    assert.equal(await historyPage.getByText(/北京时间/).count(), 0);
     assert.equal(await rows.filter({ hasText: "北京时间" }).count(), 0);
     assert.equal(await rows.filter({ hasText: "进行中" }).count(), 0);
     assert.equal(

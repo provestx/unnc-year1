@@ -700,6 +700,33 @@ for (const runtime of ["SQLite", "D1"]) {
         (item) => item.intakeId === s.intakeId,
       );
       assert.deepEqual(queueItem.reviewReasons, expectedReasons);
+      assert.equal(
+        queueItem.reviewWarningCount,
+        undefined,
+        "old strict clients keep the original representation",
+      );
+      const summary = await (
+        await f.call(ALICE, "/intake/queue", {
+          headers: { "X-Workbench-Queue-Summary": "counts-v1" },
+        })
+      ).json();
+      assert.equal(
+        summary.items.find((item) => item.intakeId === s.intakeId)
+          .reviewWarningCount,
+        record.draft.value.warnings.length,
+      );
+      if (variant === "warning") {
+        const unsupported = await (
+          await f.call(ALICE, "/intake/queue", {
+            headers: { "X-Workbench-Queue-Summary": "unknown-format" },
+          })
+        ).json();
+        assert.equal(
+          unsupported.items.find((item) => item.intakeId === s.intakeId)
+            .reviewWarningCount,
+          undefined,
+        );
+      }
       assert.equal(queueItem.errorCode, null);
       // Legacy records are corrected only in the read projection.
       const legacy = structuredClone(record);

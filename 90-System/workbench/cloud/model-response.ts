@@ -114,6 +114,22 @@ export function parseStrictModelJson(
   return parsed as Record<string, unknown>;
 }
 
+// Grading content can arrive wrapped in a Markdown JSON fence. Remove only a
+// complete, unambiguous presentation wrapper; do not search prose for objects,
+// choose between candidates, repair missing values or complete truncated JSON.
+// The raw byte bound and the duplicate-key/depth/number checks remain mandatory.
+// Provider envelopes, intake and durable execution records still use strict JSON.
+export function parseGradeModelJson(
+  raw: string,
+  maxBytes = 128_000,
+): Record<string, unknown> {
+  insist(typeof raw === "string");
+  insist(new TextEncoder().encode(raw).byteLength <= maxBytes, "json_size");
+  const content = raw.trim();
+  const fenced = /^```(?:json)?[\t ]*\r?\n([\s\S]*?)\r?\n```$/iu.exec(content);
+  return parseStrictModelJson(fenced ? fenced[1].trim() : content, maxBytes);
+}
+
 // Read raw bytes before JSON.parse can erase duplicate keys. The caller's same
 // deadline covers both the transport and the streamed body, including cancel.
 export async function readModelResponse(

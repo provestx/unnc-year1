@@ -511,7 +511,13 @@ test("visitor demo never creates account state or exposes private deep links or 
   const before = sql.prepare("SELECT * FROM auth_form_tokens").all();
   const page = await call("/");
   assert.equal(page.status, 200);
-  assert.match(page.text, /预设演示 · 非实时 AI/);
+  assert.match(page.text, /示例作答/);
+  assert.match(page.text, /示例反馈/);
+  assert.match(page.text, /<header><strong>UNNCStudy<\/strong>/);
+  assert.doesNotMatch(
+    page.text,
+    /预设演示|data-demo-replay|data-demo-skip|<button/,
+  );
   assert.match(page.text, /内测注册密码/);
   assert.equal(page.headers.get("Set-Cookie"), null);
   assert.match(page.headers.get("Cache-Control"), /no-store/);
@@ -547,7 +553,7 @@ test("visitor demo never creates account state or exposes private deep links or 
   assert.equal((await call("/auth/me")).status, 401);
   const legacyQuery = await call("/?view=practice");
   assert.equal(legacyQuery.status, 303);
-  assert.doesNotMatch(legacyQuery.text, /预设演示/);
+  assert.doesNotMatch(legacyQuery.text, /示例作答/);
   assert.equal((await call("/", { method: "POST" })).status, 303);
 });
 

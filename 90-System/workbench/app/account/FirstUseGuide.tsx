@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
 import { useGuideAttention } from "../../hooks/use-guide-attention";
+import { guideControl, useGuideLocator } from "../../hooks/use-guide-locator";
 import "./guide-attention.css";
 import type { WorkbenchLocation } from "../../hooks/use-workbench-location";
 import { createLearningClient } from "../../lib/learning/client";
@@ -71,6 +72,7 @@ export function FirstUseGuide({
   onProcessing,
   onPractice,
   onReport,
+  onActiveChange,
 }: {
   accountId: string;
   csrfToken: string;
@@ -79,6 +81,7 @@ export function FirstUseGuide({
   onProcessing: (intakeId?: string) => void;
   onPractice: (materialId?: string, sessionId?: string) => void;
   onReport: (sessionId: string) => void;
+  onActiveChange?: (active: boolean) => void;
 }) {
   const key = `unnc:first-practice-guide:v2:${accountId}`;
   const [choice, setChoice] = useState<Choice | null>(() => load(key));
@@ -662,6 +665,15 @@ export function FirstUseGuide({
     report?.ready && report.phase === "complete" && report.latestGraded,
   );
   const finished = choice?.status === "done" || complete;
+  const activeChange = useRef(onActiveChange);
+  useEffect(() => {
+    activeChange.current = onActiveChange;
+  }, [onActiveChange]);
+  const guideActive = active && !finished;
+  useEffect(() => {
+    activeChange.current?.(guideActive);
+  }, [guideActive, accountId]);
+  useEffect(() => () => activeChange.current?.(false), []);
   useEffect(() => {
     if (!complete || choice?.status === "done") return;
     const next: Choice = { ...choice, status: "done" };
@@ -802,8 +814,11 @@ export function FirstUseGuide({
     active: active && !finished,
     ready: attentionReady,
   });
+  const { locate: locateControl, cancel: cancelLocate } = useGuideLocator(
+    `${accountId}:${guideActive}:${attentionKey}:${selector}:${location.view}:${location.course}:${location.mid}:${location.psid}`,
+  );
   const inPlace = targetFound;
-  // Outline a real control without a modal, overlay, auto-click or focus theft.
+  // Resolve a real control; passive discovery never scrolls, focuses or adds layout.
   useEffect(() => {
     if (!active || finished) {
       target.current = null;
@@ -811,10 +826,7 @@ export function FirstUseGuide({
     }
     let marked: HTMLElement | null = null;
     let oldDescription: string | null = null;
-    let dialogHint: HTMLElement | null = null;
     const clear = () => {
-      dialogHint?.remove();
-      dialogHint = null;
       if (marked) {
         marked.removeAttribute("data-first-practice-target");
         if (oldDescription === null) marked.removeAttribute("aria-describedby");
@@ -828,7 +840,10 @@ export function FirstUseGuide({
           .flatMap((part) =>
             Array.from(document.querySelectorAll<HTMLElement>(part.trim())),
           )
-          .find(visible) ?? null;
+          .map(guideControl)
+          .find((candidate): candidate is HTMLElement =>
+            Boolean(candidate && visible(candidate)),
+          ) ?? null;
       const uploadDialog = selector.includes('first-practice="upload"')
         ? document.querySelector<HTMLDialogElement>("dialog[open]")
         : null;
@@ -845,34 +860,14 @@ export function FirstUseGuide({
           uploadDialog.querySelector<HTMLElement>(
             "[data-guide-upload-submit]",
           ) ?? next;
-      const reviewDialog = next?.closest<HTMLDialogElement>(
-        "dialog[data-guide-review-intake]",
-      );
-      const modalText = reviewDialog
-        ? "本次上传尚未归档。请核对课程、资料和待办；仅在你确认归档成功后，引导才会进入练习。"
-        : uploadFailed
-          ? "上传还未成功：请按页面错误提示核对文件或重试原操作。引导仍停留在上传这一步。"
-          : next?.matches("[data-guide-upload-submit]")
-            ? "文件已选择。核对课程和选项，再由你按上传按钮；等待结果时请勿重复提交。"
-            : "引导当前一步：选择课程资料并核对课程，再由你上传。上传失败会保留在本步。";
+      next = guideControl(next);
       target.current = next;
       setTargetFound(Boolean(next));
-      if (next === marked) {
-        if (dialogHint && dialogHint.textContent !== modalText)
-          dialogHint.textContent = modalText;
-        return;
-      }
+      if (next === marked) return;
+      cancelLocate();
       clear();
       marked = next;
       if (next) {
-        const dialog = next.closest("dialog");
-        if (dialog) {
-          dialogHint = document.createElement("p");
-          dialogHint.className = "first-practice-dialog-hint";
-          dialogHint.textContent = modalText;
-          const anchor = next.closest("label") ?? next;
-          anchor.parentElement?.insertBefore(dialogHint, anchor);
-        }
         oldDescription = next.getAttribute("aria-describedby");
         next.setAttribute("data-first-practice-target", "true");
         next.setAttribute(
@@ -891,10 +886,19 @@ export function FirstUseGuide({
     });
     return () => {
       observer.disconnect();
+      cancelLocate();
       clear();
       target.current = null;
     };
-  }, [active, finished, selector, hint, locateTick, location.view]);
+  }, [
+    active,
+    finished,
+    selector,
+    hint,
+    locateTick,
+    location.view,
+    cancelLocate,
+  ]);
   const locate = () => {
     if (waitingForCurrentPage) return;
     // An explicit request to reach the control takes priority over a deferred
@@ -908,10 +912,7 @@ export function FirstUseGuide({
     }
     const details = element.closest("details");
     if (details) details.open = true;
-    if (!element.matches("input,textarea,button,a,select,[tabindex]"))
-      element.tabIndex = -1;
-    element.scrollIntoView({ block: "center", behavior: "instant" });
-    element.focus({ preventScroll: true });
+    locateControl(element);
   };
   if (finished) return null;
   if (!active)

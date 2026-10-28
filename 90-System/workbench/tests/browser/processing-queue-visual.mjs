@@ -290,7 +290,7 @@ try {
       assert.equal(await page.locator(".processing-item").count(), 7);
       assert.equal(
         await page
-          .getByRole("button", { name: "核对资料与待办", exact: true })
+          .getByRole("button", { name: "查看结果", exact: true })
           .count(),
         1,
       );

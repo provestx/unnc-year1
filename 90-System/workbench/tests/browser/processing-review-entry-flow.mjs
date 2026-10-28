@@ -236,7 +236,7 @@ for (const width of [1280, 390, 320]) {
       });
       await page.goto(origin);
       const entries = page.getByRole("button", {
-          name: "核对资料与待办",
+          name: "查看结果",
           exact: true,
         }),
         first = entries.first();
@@ -252,7 +252,9 @@ for (const width of [1280, 390, 320]) {
       });
       let dialog = await open(page, first);
       const initialBox = await dialog.boundingBox();
-      await dialog.getByText("正在读取资料记录…", { exact: true }).waitFor();
+      await dialog
+        .locator('.intake-stored-loading[aria-busy="true"]')
+        .waitFor();
       assert.equal(await dialog.getByLabel("课程", { exact: true }).count(), 0);
       await page.screenshot({
         path: path.join(evidence, `review-loading-${width}.png`),

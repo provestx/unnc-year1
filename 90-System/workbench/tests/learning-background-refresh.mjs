@@ -858,7 +858,10 @@ test("temporary quota display expires locally and retains normal numeric quotas"
     clearTimeout: () => {},
   };
   const hook = quotaFactory(context);
-  assert.match(hook("2026-10-18T00:00:00.000Z"), /北京时间10月18日\s*08:00/);
+  assert.match(
+    hook("2026-10-18T00:00:00.000Z"),
+    /临时不限额至10月18日\s*08:00/,
+  );
   assert.equal(delay, 60_000);
   now += delay;
   callback();

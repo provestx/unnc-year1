@@ -16,12 +16,12 @@
   border-radius: 2px;
 }
 
-[data-first-practice-target="true"] {
+[data-guide-located="true"] {
   animation: guide-target-wash 2200ms ease-out;
 }
 
 /* Keyboard focus stays a single, persistent indicator, separate from the cue. */
-[data-first-practice-target="true"]:focus-visible {
+[data-guide-located="true"]:focus-visible {
   animation: none;
   outline: 2px solid var(--ring, #5f7259);
   outline-offset: 3px;
@@ -57,7 +57,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .paper-workbench .first-practice-guide[data-guide-attention="true"],
-  [data-first-practice-target="true"] {
+  [data-guide-located="true"] {
     animation: none;
   }
 
@@ -69,8 +69,23 @@
     );
   }
 
-  [data-first-practice-target="true"]:not(:focus-visible) {
+  [data-guide-located="true"]:not(:focus-visible) {
     box-shadow: inset 0 0 0 9999px
       color-mix(in srgb, var(--primary, #5f7259) 5%, transparent);
   }
+}
+
+/* The cue is outside document flow and never covers the located control. */
+.guide-locate-cue {
+  position: fixed;
+  z-index: 10000;
+  pointer-events: none;
+  max-width: calc(100vw - 16px);
+  padding: 4px 9px;
+  border-radius: 5px;
+  background: var(--primary, #5f7259);
+  color: var(--primary-foreground, white);
+  font-size: 12px;
+  line-height: 1.5;
+  box-shadow: 0 2px 8px #0001;
 }

@@ -420,13 +420,24 @@ test("confirmation can edit titles/body/planned deadline and delete all tasks wh
     [],
   );
 });
-test("confirmation rejects unresolved course/date, added task IDs and altered even genuine evidence", async () => {
+test("confirmation preserves an unresolved deadline instead of requiring task deletion", async () => {
+  const selected = {
+    classification: structuredClone(draft.classification),
+    tasks: structuredClone(draft.tasks),
+  };
+  selected.tasks[0].deadline = { value: null, basis: "needs_confirmation" };
+  assert.deepEqual(
+    await validation.validateSelection(selected, input, draft),
+    selected,
+  );
+});
+test("confirmation rejects unresolved course, inconsistent dates, added task IDs and altered even genuine evidence", async () => {
   for (const change of [
     (s) => {
       s.classification.courseId = null;
     },
     (s) => {
-      s.tasks[0].deadline = { value: null, basis: "needs_confirmation" };
+      s.tasks[0].deadline = { value: deadline, basis: "needs_confirmation" };
     },
     (s) => {
       s.tasks[0].draftTaskId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -592,7 +603,7 @@ test("synthetic mode requires explicit injection and sanitizes injected failures
   });
   await assert.rejects(bad.classify(input), codeIs("UNAVAILABLE"));
 });
-test("native request is fixed Flash/enabled-low/json, bounded and accounted before/after fake fetch", async () => {
+test("native recognition request is fixed Flash/disabled/json, bounded and accounted before/after fake fetch", async () => {
   let f;
   f = fakeLive(async (url, request) => {
     assert.equal(f.begins.length, 1);
@@ -600,11 +611,11 @@ test("native request is fixed Flash/enabled-low/json, bounded and accounted befo
     assert.equal(request.redirect, "error");
     const body = JSON.parse(request.body);
     assert.equal(body.model, "deepseek-flash");
-    assert.deepEqual(body.thinking, { type: "enabled" });
+    assert.deepEqual(body.thinking, { type: "disabled" });
     assert.deepEqual(body.response_format, { type: "json_object" });
     assert.equal(body.max_tokens, 8192);
     assert.equal(body.stream, false);
-    assert.equal(body.reasoning_effort, "low");
+    assert.equal(Object.hasOwn(body, "reasoning_effort"), false);
     assert.equal(body.messages.length, 2);
     return response();
   });

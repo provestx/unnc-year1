@@ -27,8 +27,12 @@ await build({
   platform: "node",
   format: "esm",
 });
-const { parseStrictModelJson, readModelResponse, modelResponseContent } =
-  await import(pathToFileURL(bundle));
+const {
+  parseStrictModelJson,
+  parseGradeModelJson,
+  readModelResponse,
+  modelResponseContent,
+} = await import(pathToFileURL(bundle));
 const network = denyNetwork();
 after(() => {
   fs.rmSync(temp, { recursive: true, force: true });
@@ -44,6 +48,63 @@ const envelope = () => ({
   choices: [{ finish_reason: "stop", message: { content } }],
 });
 const signal = () => new AbortController().signal;
+
+const gradeJson = JSON.stringify({
+  schemaVersion: "unnc-private-grade-v1",
+  items: [{ answerId: "synthetic-only", feedback: '引号 "，公式 \\alpha，🙂' }],
+});
+for (const [name, wrap] of [
+  ["plain JSON", (json) => json],
+  ["whitespace", (json) => ` \r\n${json}\t`],
+  ["BOM", (json) => `\uFEFF${json}`],
+  ["JSON fence", (json) => "```json\n" + json + "\n```"],
+  ["plain fence", (json) => "```\n" + json + "\n```"],
+  ["CRLF and uppercase fence", (json) => "```JSON \r\n" + json + "\r\n```"],
+  ["BOM and fenced JSON", (json) => "\uFEFF \n```json\n" + json + "\n```\n"],
+])
+  test(`grading parser accepts only presentation changes: ${name}`, () => {
+    const raw = wrap(gradeJson);
+    assert.deepEqual(parseGradeModelJson(raw), JSON.parse(gradeJson));
+    if (!raw.startsWith("{") && !/^[ \r\n\t]*\{/u.test(raw))
+      assert.throws(() => parseStrictModelJson(raw), unsafe);
+  });
+
+for (const [name, raw] of [
+  ["leading prose", "Here is the result:\n" + gradeJson],
+  ["trailing prose", gradeJson + "\nDone."],
+  ["two objects", gradeJson + "\n" + gradeJson],
+  [
+    "two fences",
+    "```json\n" + gradeJson + "\n```\n```json\n" + gradeJson + "\n```",
+  ],
+  ["incomplete fence", "```json\n" + gradeJson],
+  ["different language", "```javascript\n" + gradeJson + "\n```"],
+  ["truncated object", '{"items":[{"feedback":"incomplete'],
+  ["missing value", '{"items":}'],
+  ["trailing comma", '{"items":[],}'],
+  ["JSON comment", '{"items":[]/*comment*/}'],
+  ["duplicate key", '```json\n{"items":[],"items":[1]}\n```'],
+  ["escaped duplicate", '```json\n{"items":[],"\\u0069tems":[1]}\n```'],
+  ["nonfinite number", '```json\n{"score":1e400}\n```'],
+  ["array root", "```json\n[]\n```"],
+  ["embedded control", '{"feedback":"bad\u0000control"}'],
+])
+  test(`grading parser does not guess or repair ambiguous content: ${name}`, () => {
+    assert.throws(() => parseGradeModelJson(raw), unsafe);
+  });
+
+test("grading parser checks raw size before stripping whitespace or fences", () => {
+  for (const raw of [
+    " ".repeat(128_000) + "{}",
+    "```json\n{}\n```" + " ".repeat(128_000),
+  ])
+    assert.throws(() => parseGradeModelJson(raw), unsafe);
+  assert.throws(
+    () =>
+      parseGradeModelJson("```json\n" + JSON.stringify(nested(9)) + "\n```"),
+    unsafe,
+  );
+});
 function nested(depth) {
   let value = 0;
   // The outermost object is depth zero; the leaf is at the named depth.

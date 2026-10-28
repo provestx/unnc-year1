@@ -259,7 +259,6 @@ export function MaterialActionsCard({
             {new Date(material.uploadedAt).toLocaleString("zh-CN", {
               timeZone: "Asia/Shanghai",
             })}
-            （北京时间）
           </time>
         ) : (
           "暂未提供"
