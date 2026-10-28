@@ -174,15 +174,49 @@ export function createWranglerOAuthTransport({
     const command = releaseSql(sql, params);
     if (!schemaConfirmed && sql !== schemaQuery && !sql.startsWith("SELECT "))
       throw Error("Existing release schema must be confirmed before any write");
-    const result = await json([
-      "d1",
-      "execute",
-      "DB",
-      "--remote",
-      "--command",
-      command,
-      "--yes",
-    ]);
+    let result;
+    try {
+      result = await json([
+        "d1",
+        "execute",
+        "DB",
+        "--remote",
+        "--command",
+        command,
+        "--yes",
+      ]);
+    } catch (error) {
+      // A lost CLI reply is not a failed write. Read the exact operational
+      // postcondition; never repeat a write, upload or traffic selection here.
+      let confirmed = false;
+      if (sql.startsWith("CREATE TABLE IF NOT EXISTS study_writer_lease")) {
+        const r = await query(schemaQuery);
+        confirmed = r.results.some((x) => x.name === "study_writer_lease");
+      } else if (sql.startsWith("INSERT INTO task_sync_state")) {
+        const r = await query(
+          "SELECT payload FROM task_sync_state WHERE id=?",
+          [params[0]],
+        );
+        confirmed = r.results?.[0]?.payload === params[1];
+      } else if (
+        !sql.startsWith("SELECT ") &&
+        sql.includes("study_writer_lease")
+      ) {
+        const r = await query(
+          "SELECT owner,expires_at FROM study_writer_lease WHERE id=?",
+          ["study"],
+        );
+        const row = r.results?.[0];
+        if (sql.startsWith("DELETE ")) confirmed = row?.owner !== params[1];
+        if (sql.startsWith("UPDATE "))
+          confirmed = row?.owner === params[2] && row.expires_at >= params[0];
+        if (sql.startsWith("INSERT "))
+          confirmed = row?.owner === params[1] && row.expires_at >= params[2];
+      }
+      if (confirmed)
+        return { success: true, results: [], reconciledByRead: true };
+      throw error;
+    }
     if (
       !Array.isArray(result) ||
       result.length !== 1 ||

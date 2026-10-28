@@ -409,7 +409,10 @@ async function publishBuild(options) {
   };
   const backup = path.join(output, "backup");
   const publicationFile = path.join(output, "publication.json");
-  const saved = options.resumePublicReadback ? json(publicationFile) : null;
+  const saved =
+    options.resumePublicReadback || options.resumeBeforeUpload
+      ? json(publicationFile)
+      : null;
   if (saved) {
     const id = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
     if (
@@ -419,14 +422,20 @@ async function publishBuild(options) {
       saved.scope !== scope ||
       saved.authentication !== "existing-wrangler-oauth" ||
       saved.status !== "failed" ||
-      saved.lease !== "released" ||
-      saved.phase !== "traffic-selected" ||
-      saved.release?.phase !== "public-version-readback" ||
-      !id.test(saved.candidateVersionId) ||
+      (options.resumeBeforeUpload
+        ? saved.lease !== "release-unconfirmed" ||
+          saved.phase !== "backup" ||
+          saved.release?.phase !== "enable-maintenance" ||
+          saved.candidateVersionId ||
+          !/^operator-[a-f0-9-]{36}$/.test(saved.leaseOwner ?? "")
+        : saved.lease !== "released" ||
+          saved.phase !== "traffic-selected" ||
+          saved.release?.phase !== "public-version-readback" ||
+          !id.test(saved.candidateVersionId)) ||
       !id.test(saved.previousVersionId)
     )
       throw Error(
-        "Only a saved, released-lease public readback failure may resume",
+        "Saved release does not match the narrowly allowed continuation",
       );
     assertBackup(backup, options.sha);
   }
@@ -442,7 +451,9 @@ async function publishBuild(options) {
     throw Error(
       "Install the locked release tools in the source checkout first",
     );
-  const owner = `operator-${randomUUID()}`;
+  const owner = options.resumeBeforeUpload
+    ? saved.leaseOwner
+    : `operator-${randomUUID()}`;
   const transport = options.wranglerOAuth
     ? createWranglerOAuthTransport({
         source: options.source,
@@ -457,7 +468,9 @@ async function publishBuild(options) {
       ? {
           previousVersionId: saved.previousVersionId,
           candidateVersionId: saved.candidateVersionId,
-          continuation: "same-uploaded-candidate-public-readback",
+          continuation: options.resumeBeforeUpload
+            ? "same-build-before-first-upload-own-lease"
+            : "same-uploaded-candidate-public-readback",
           status: "resuming",
         }
       : {}),
@@ -493,15 +506,26 @@ async function publishBuild(options) {
       const live = await transport.preflight();
       if (
         saved &&
-        (live.versionId !== saved.candidateVersionId ||
-          live.sourceMessage !== `UNNC Study 1.1 ${options.sha}`)
+        (options.resumeBeforeUpload
+          ? live.versionId !== saved.previousVersionId
+          : live.versionId !== saved.candidateVersionId ||
+            live.sourceMessage !== `UNNC Study 1.1 ${options.sha}`)
       )
         throw Error(
           "Saved candidate is no longer live; no upload or selection is retried",
         );
     } else await readActiveVersion();
-    await checkpoint({ phase: "acquire-lease", lease: "acquisition-started" });
-    const acquiredLease = await ownLease("acquire");
+    await checkpoint({
+      phase: options.resumeBeforeUpload
+        ? "assert-saved-lease"
+        : "acquire-lease",
+      lease: options.resumeBeforeUpload
+        ? "assertion-started"
+        : "acquisition-started",
+    });
+    const acquiredLease = await ownLease(
+      options.resumeBeforeUpload ? "assert" : "acquire",
+    );
     if (acquiredLease.held !== true) {
       await checkpoint({
         lease: "not-acquired",
@@ -536,7 +560,9 @@ async function publishBuild(options) {
       checkpoint,
       ...(saved
         ? {
-            resumeCandidate: saved.candidateVersionId,
+            ...(options.resumeBeforeUpload
+              ? {}
+              : { resumeCandidate: saved.candidateVersionId }),
             previousVersionId: saved.previousVersionId,
           }
         : {}),
@@ -585,6 +611,7 @@ function argumentsFor(argv) {
         "--reopen-after-verification",
         "--wrangler-oauth",
         "--resume-public-readback",
+        "--resume-before-upload",
       ].includes(key)
     )
       values[key] = true;
@@ -609,6 +636,11 @@ function argumentsFor(argv) {
     throw Error("Reopening is only a publish option");
   if (operation !== "publish" && values["--resume-public-readback"])
     throw Error("Public readback continuation is only a publish option");
+  if (
+    values["--resume-before-upload"] &&
+    (operation !== "publish" || values["--resume-public-readback"])
+  )
+    throw Error("Before-upload continuation is an exclusive publish option");
   return {
     operation,
     sha: values["--sha"],
@@ -617,6 +649,7 @@ function argumentsFor(argv) {
     reopen: Boolean(values["--reopen-after-verification"]),
     wranglerOAuth: Boolean(values["--wrangler-oauth"]),
     resumePublicReadback: Boolean(values["--resume-public-readback"]),
+    resumeBeforeUpload: Boolean(values["--resume-before-upload"]),
   };
 }
 
