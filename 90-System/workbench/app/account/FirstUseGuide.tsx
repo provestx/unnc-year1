@@ -661,6 +661,23 @@ export function FirstUseGuide({
   const complete = Boolean(
     report?.ready && report.phase === "complete" && report.latestGraded,
   );
+  const finished = choice?.status === "done" || complete;
+  useEffect(() => {
+    if (!complete || choice?.status === "done") return;
+    const next: Choice = { ...choice, status: "done" };
+    // Only the confirmed current report completes the guide. Persist before a
+    // later route/read can replace that evidence; answer text is never stored.
+    try {
+      localStorage.setItem(key, JSON.stringify(next));
+    } catch {}
+    let current = true;
+    queueMicrotask(() => {
+      if (current) setChoice(next);
+    });
+    return () => {
+      current = false;
+    };
+  }, [complete, choice, key]);
   // Keep one presentation scope while prerequisites first become known. A
   // deliberate change of an established source starts a separate journey.
   const attentionMaterial =
@@ -782,13 +799,13 @@ export function FirstUseGuide({
     scopeKey: `${accountId}:${attentionScope.epoch}`,
     step: complete ? 8 : step,
     stepKey: attentionKey,
-    active,
+    active: active && !finished,
     ready: attentionReady,
   });
   const inPlace = targetFound;
   // Outline a real control without a modal, overlay, auto-click or focus theft.
   useEffect(() => {
-    if (!active) {
+    if (!active || finished) {
       target.current = null;
       return;
     }
@@ -877,7 +894,7 @@ export function FirstUseGuide({
       clear();
       target.current = null;
     };
-  }, [active, selector, hint, locateTick, location.view]);
+  }, [active, finished, selector, hint, locateTick, location.view]);
   const locate = () => {
     if (waitingForCurrentPage) return;
     // An explicit request to reach the control takes priority over a deferred
@@ -896,6 +913,7 @@ export function FirstUseGuide({
     element.scrollIntoView({ block: "center", behavior: "instant" });
     element.focus({ preventScroll: true });
   };
+  if (finished) return null;
   if (!active)
     return (
       <section
@@ -903,11 +921,7 @@ export function FirstUseGuide({
         aria-label="新手练习引导"
       >
         <span>
-          {choice?.status === "done"
-            ? "已完成一轮练习引导"
-            : choice?.status === "paused"
-              ? "练习引导已暂停"
-              : "新手练习引导"}
+          {choice?.status === "paused" ? "练习引导已暂停" : "新手练习引导"}
         </span>
         <button
           ref={resumeButton}
@@ -952,35 +966,23 @@ export function FirstUseGuide({
         {detail}
       </p>
       <div className="first-practice-actions">
-        {!complete && (
-          <button
-            ref={currentAction}
-            className="first-practice-primary"
-            type="button"
-            disabled={
-              waitingForCurrentPage ||
-              (location.view === "practice" &&
-                !sessionId &&
-                !followingTransfer &&
-                Boolean(routeMaterial) &&
-                materialRead?.state !== "unavailable" &&
-                !targetFound)
-            }
-            onClick={locate}
-          >
-            {waitingForCurrentPage ? action : inPlace ? "定位当前操作" : action}
-          </button>
-        )}
-        {complete && (
-          <button
-            ref={currentAction}
-            className="first-practice-primary"
-            type="button"
-            onClick={() => pause("done")}
-          >
-            结束引导
-          </button>
-        )}
+        <button
+          ref={currentAction}
+          className="first-practice-primary"
+          type="button"
+          disabled={
+            waitingForCurrentPage ||
+            (location.view === "practice" &&
+              !sessionId &&
+              !followingTransfer &&
+              Boolean(routeMaterial) &&
+              materialRead?.state !== "unavailable" &&
+              !targetFound)
+          }
+          onClick={locate}
+        >
+          {waitingForCurrentPage ? action : inPlace ? "定位当前操作" : action}
+        </button>
         <button
           type="button"
           className="first-practice-skip"
