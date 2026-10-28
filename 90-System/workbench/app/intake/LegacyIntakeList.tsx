@@ -521,8 +521,6 @@ function RetainedIntakeRecord({ status }: { status: IntakeStatus }) {
               <dd>{receipt.byteLength}</dd>
               <dt>原件校验值（SHA-256）</dt>
               <dd>{receipt.serverSha256}</dd>
-              <dt>接收验证时间</dt>
-              <dd>{date(receipt.verifiedAt)}</dd>
               <dt>归档时间</dt>
               <dd>
                 {receipt.committedAt
