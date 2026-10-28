@@ -81,10 +81,11 @@ try {
         await input.evaluate(
           (element) =>
             element.matches(":focus-visible") &&
-            getComputedStyle(element).outlineStyle !== "none",
+            getComputedStyle(element.closest(".material-directory-search"))
+              .outlineStyle !== "none",
         ),
         true,
-        "keyboard text input keeps its focus outline",
+        "keyboard text input keeps the search-field focus outline",
       );
       await input.fill("");
       // A stale generic focus restoration must also fail to select this
@@ -122,7 +123,9 @@ try {
         "explicit skip navigation retains its accessible main target",
       );
       await title.click();
-      await page.getByRole("button", { name: "所有课程", exact: true }).click();
+      await page
+        .getByRole("button", { name: "← 所有课程", exact: true })
+        .click();
       await page.locator(".course-picker-grid").waitFor();
       await page
         .locator(`.course-picker-card[data-course-id="${courseId}"]`)
