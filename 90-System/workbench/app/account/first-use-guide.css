@@ -51,8 +51,6 @@
   outline-offset: 3px;
 }
 [data-first-practice-target] {
-  outline: 3px solid var(--primary, #5f7259) !important;
-  outline-offset: 4px !important;
   scroll-margin-block: 100px;
 }
 @media (max-width: 600px) {
