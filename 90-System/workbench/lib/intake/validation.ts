@@ -12,11 +12,18 @@ import {
   type ErrorCode,
 } from "../stage2-contracts";
 import { IntakeError } from "./errors";
-import { withoutOutOfBoundsRecall } from "./optional-recall";
 import {
+  OPTIONAL_RECALL_EVIDENCE_WARNING,
+  withoutOutOfBoundsRecall,
+  withOptionalRecallWarning,
+} from "./optional-recall";
+import { literalEvidenceMatcher } from "./evidence";
+import {
+  modelOutputDiagnostic,
   unsafeModelOutput,
   unsafeModelSchema,
   type ModelOutputReason,
+  type ModelOutputSchemaPath,
 } from "../model-output-diagnostics";
 
 export type DraftInput = Parameters<DraftProviderPort["classify"]>[0];
@@ -39,8 +46,13 @@ const terms = new Set(["semester_1", "semester_2", "summer", "other"]);
 function fail(
   code: ErrorCode,
   reason: ModelOutputReason = "output_structure",
+  schemaPath?: ModelOutputSchemaPath,
 ): never {
-  if (code === "UNSAFE_OUTPUT") return unsafeModelOutput(reason);
+  if (code === "UNSAFE_OUTPUT")
+    return unsafeModelOutput(
+      reason,
+      schemaPath ? { schemaPath, schemaIssue: "other" } : undefined,
+    );
   throw new IntakeError(code);
 }
 function academicYear(value: string) {
@@ -222,19 +234,43 @@ function validateContents(
     fail(code);
   if (!c.title.trim()) fail(code, "business_title");
   const pages = new Map(
-    input.extractedPages.map((page) => [page.page, page.text]),
+    input.extractedPages.map((page) => [
+      page.page,
+      literalEvidenceMatcher(page.text),
+    ]),
   );
-  const evidence = (items: AiDraft["classification"]["evidence"]) => {
+  const evidence = (
+    items: AiDraft["classification"]["evidence"],
+    path:
+      | "classification.evidence"
+      | "tasks.[].evidence"
+      | "recallQuestions.[].sources",
+  ) => {
     const unit = input.document?.sourceUnit ?? "page";
     for (const item of items) {
-      const page = pages.get(item.page);
-      if (!item.excerpt.trim()) fail(code, "evidence_blank");
-      if (page === undefined) fail(code, "evidence_page");
-      if (!page.includes(item.excerpt)) fail(code, "evidence_excerpt");
-      if ((item.unit ?? "page") !== unit) fail(code, "evidence_unit");
+      const at = (field: "page" | "excerpt" | "unit") =>
+        `${path}.[].${field}` as ModelOutputSchemaPath;
+      if (!item.excerpt.trim()) fail(code, "evidence_blank", at("excerpt"));
+      const match = pages.get(item.page);
+      if (!match) fail(code, "evidence_page", at("page"));
+      if ((item.unit ?? "page") !== unit)
+        fail(code, "evidence_unit", at("unit"));
+      // Confirmation retains immutable evidence; normalization is only for
+      // newly recognized model output, before it becomes stored provenance.
+      const literal = confirming
+        ? input.extractedPages
+            .find((page) => page.page === item.page)!
+            .text.includes(item.excerpt)
+          ? item.excerpt
+          : null
+        : match(item.excerpt);
+      if (literal === null || literal.length > 500)
+        fail(code, "evidence_excerpt", at("excerpt"));
+      safeText(literal, code);
+      item.excerpt = literal;
     }
   };
-  evidence(c.evidence);
+  evidence(c.evidence, "classification.evidence");
   if (!confirming && c.confidence === "high" && !c.evidence.length)
     fail(code, "business_confidence");
   const ids = new Set<string>();
@@ -242,7 +278,7 @@ function validateContents(
     const id = task.draftTaskId.toLowerCase();
     if (ids.has(id) || !task.title.trim()) fail(code, "business_task");
     ids.add(id);
-    evidence(task.evidence);
+    evidence(task.evidence, "tasks.[].evidence");
     const { value, basis } = task.deadline;
     if (
       (basis === "none" || basis === "needs_confirmation") !==
@@ -259,6 +295,7 @@ function validateContents(
     )
       fail(code, "business_deadline");
   }
+  return evidence;
 }
 
 export class StrictDraftValidator implements DraftValidationPort {
@@ -281,28 +318,54 @@ export class StrictDraftValidator implements DraftValidationPort {
       parsed.data.recallQuestions?.length
     )
       fail("UNSAFE_OUTPUT", "business_question");
-    validateContents(parsed.data, input, "UNSAFE_OUTPUT", false);
-    const pages = new Map(
-      input.extractedPages.map((page) => [page.page, page]),
+    const evidence = validateContents(
+      parsed.data,
+      input,
+      "UNSAFE_OUTPUT",
+      false,
     );
     const prompts = new Set<string>();
+    const retained: NonNullable<AiDraft["recallQuestions"]> = [];
+    let discarded = false;
     for (const question of parsed.data.recallQuestions ?? []) {
-      if (!question.prompt.trim() || prompts.has(question.prompt))
-        fail("UNSAFE_OUTPUT", "business_question");
-      prompts.add(question.prompt);
-      for (const source of question.sources) {
-        const page = pages.get(source.page);
-        if (!page) fail("UNSAFE_OUTPUT", "evidence_page");
-        if (!source.excerpt.trim()) fail("UNSAFE_OUTPUT", "evidence_blank");
-        if (!page.text.includes(source.excerpt))
-          fail("UNSAFE_OUTPUT", "evidence_excerpt");
+      try {
+        if (!question.prompt.trim() || prompts.has(question.prompt))
+          fail(
+            "UNSAFE_OUTPUT",
+            "business_question",
+            "recallQuestions.[].prompt",
+          );
+        evidence(question.sources, "recallQuestions.[].sources");
+        prompts.add(question.prompt);
+        retained.push(question);
+      } catch (error) {
+        const diagnostic = modelOutputDiagnostic(error);
         if (
-          (source.unit ?? "page") !==
-          (page.unit ?? input.document?.sourceUnit ?? "page")
+          input.generateExercises === false ||
+          input.generationIntent === "recall_questions" ||
+          !diagnostic ||
+          ![
+            "evidence_page",
+            "evidence_blank",
+            "evidence_excerpt",
+            "evidence_unit",
+            "business_question",
+          ].includes(diagnostic.reason)
         )
-          fail("UNSAFE_OUTPUT", "evidence_unit");
+          throw error;
+        discarded = true;
       }
     }
+    if (discarded) {
+      if (retained.length) parsed.data.recallQuestions = retained;
+      else delete parsed.data.recallQuestions;
+      parsed.data.warnings = withOptionalRecallWarning(
+        parsed.data.warnings,
+        OPTIONAL_RECALL_EVIDENCE_WARNING,
+      );
+    }
+    // Literal restoration can expand whitespace; enforce all guards again.
+    boundedOutput(parsed.data, "UNSAFE_OUTPUT");
     return parsed.data;
   }
 }
@@ -327,7 +390,7 @@ export async function validateRecallQuestionsDraft(
     unsafeModelSchema("business_schema", parsed.error.issues);
   // Reuse the same literal evidence/unit/question checks as first recognition,
   // with no classifier or task fields accepted from this model response.
-  await draftValidator.validate(
+  const validated = await draftValidator.validate(
     {
       ...parsed.data,
       classification: {
@@ -343,9 +406,12 @@ export async function validateRecallQuestionsDraft(
       tasks: [],
       warnings: [],
     },
-    input,
+    { ...input, generationIntent: "recall_questions" },
   );
-  return parsed.data;
+  return {
+    schemaVersion: parsed.data.schemaVersion,
+    recallQuestions: validated.recallQuestions!,
+  };
 }
 
 // A single visual call returns its recognized source and draft together. The
