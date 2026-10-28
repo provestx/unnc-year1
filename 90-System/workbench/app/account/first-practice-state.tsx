@@ -69,6 +69,8 @@ export type FirstPracticeEvidence = {
     ready: boolean;
     phase: string;
     latestGraded: boolean;
+    hasSubmission?: boolean;
+    nonTextOnly?: boolean;
   };
 };
 type Evidence = Partial<FirstPracticeEvidence>;

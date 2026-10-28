@@ -564,6 +564,19 @@ export function FirstUseGuide({
           destination = () => onPractice(materialId || undefined, sessionId);
           action = "返回本轮作答";
         }
+        if (report.ready && report.hasSubmission === false) {
+          heading = report.nonTextOnly ? "本轮选择已记录" : "本轮文字尚未批改";
+          detail = report.nonTextOnly
+            ? "不会与未作答分别保留，本轮没有发起批改。"
+            : "返回本轮，由你决定是否批改已写答案。";
+          selector = report.nonTextOnly
+            ? ".first-practice-no-target"
+            : ".grading-report-page .report-summary-actions .report-action-primary";
+          destination = report.nonTextOnly
+            ? () => onCourses(courseId)
+            : () => onPractice(materialId || undefined, sessionId);
+          action = report.nonTextOnly ? "返回课程资料" : "返回本轮作答";
+        }
       }
     }
   }

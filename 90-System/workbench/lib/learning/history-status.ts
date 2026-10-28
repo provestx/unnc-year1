@@ -50,7 +50,12 @@ export function learningHistoryStatus(
   const answers = session.source.questions.map((question) =>
     latest.get(question.questionId),
   );
-  if (job?.state === "complete" && job.validatedGrade?.failures?.length)
+  if (
+    job?.state === "complete" &&
+    job.validatedGrade?.failures?.some(
+      (item) => latest.get(item.questionId)?.answerId === item.answerId,
+    )
+  )
     return answers.some((answer) => answer?.grade) ? "partial" : "failed";
   const allGraded =
     answers.length > 0 &&

@@ -344,6 +344,17 @@ export function GradingReportPage({
     materialId: report?.materialVersionId ?? "",
     ready: state === "ready",
     phase: progress.phase,
+    hasSubmission: Boolean(
+      report?.jobState ||
+      report?.questions.some((q) => q.answers.some((a) => a.grade)),
+    ),
+    nonTextOnly: Boolean(
+      report?.questions.length &&
+      report.questions.every((q) => {
+        const latest = q.answers.at(-1);
+        return !latest || latest.kind === "dont_know" || !latest.text.trim();
+      }),
+    ),
     latestGraded: Boolean(
       report?.questions.length &&
       report.questions.every((q) => q.answers.at(-1)?.grade),

@@ -196,6 +196,29 @@ try {
         await page.getByText("不会（已保存选择）", { exact: true }).count(),
         4,
       );
+      await page
+        .getByRole("button", { name: "恢复本轮引导", exact: true })
+        .click();
+      const activeGuide = page.locator(".first-practice-guide");
+      await activeGuide
+        .getByRole("heading", { name: "本轮选择已记录", exact: true })
+        .waitFor();
+      assert.equal(
+        await activeGuide
+          .getByRole("button", { name: "返回课程资料", exact: true })
+          .isEnabled(),
+        true,
+        "a real choice-only result offers an available next action without waiting for AI",
+      );
+      assert.equal(
+        await activeGuide
+          .getByText("本轮报告仍待完成", { exact: true })
+          .count(),
+        0,
+      );
+      await activeGuide
+        .getByRole("button", { name: "暂停引导", exact: true })
+        .click();
       assert.equal(posts.filter((p) => p.path.endsWith("/grade")).length, 0);
       await shot("02-all-dont-know-result");
       if (width === 375)
@@ -522,6 +545,7 @@ try {
         width,
         sid,
         allDontKnowNoGrade: true,
+        choiceOnlyGuideTruthful: true,
         endedPendingChoiceSaved: true,
         selectionSurvivesReload: true,
         written: 2,

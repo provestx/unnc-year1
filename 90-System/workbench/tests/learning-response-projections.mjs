@@ -175,6 +175,24 @@ test("all dont know is saved choice, not an answered/correct exercise or an AI c
   assert.equal(reportProgress(report).phase, "incomplete");
   assert.ok(cachedGradingReport({ [sid]: report }, owner, sid));
 });
+test("a prior failed feedback does not relabel later dont-know choices as current grading failures", () => {
+  const s = sample();
+  const oldItems = structuredClone(s.job.validatedGrade);
+  s.answers.push(
+    ...questions.map((q) => ({
+      answerId: randomUUID(),
+      questionId: q.questionId,
+      text: "",
+      kind: "dont_know",
+      savedAt: date,
+      grade: null,
+    })),
+  );
+  validate(s);
+  assert.equal(learningHistoryStatus(s), "not_known");
+  assert.deepEqual(s.job.validatedGrade, oldItems);
+  assert.equal(s.answers[1].text, "Written answer with invalid feedback");
+});
 test("blank text is readable without feedback and cannot be accepted as a graded or failed-written answer", () => {
   const s = sample();
   s.answers[0].text = "";
