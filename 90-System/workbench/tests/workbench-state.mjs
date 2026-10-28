@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   readLocation,
   restoreLocation,
+  moduleRootLocation,
+  locationDefaults,
   locationHref,
   locationSearch,
   studyFileType,
@@ -14,6 +16,32 @@ import {
   SYNC_TIMEOUT_MS,
   convergeSessionReview,
 } from "../lib/workbench-state.mjs";
+
+test("explicit module roots reset all public and inactive navigation context", () => {
+  for (const view of [
+    "today",
+    "courses",
+    "tasks",
+    "practice",
+    "history",
+    "processing",
+    "monitor",
+    "sync",
+  ]) {
+    const root = moduleRootLocation(view);
+    assert.deepEqual(root, { ...locationDefaults, view });
+    assert.equal(
+      new URL(locationHref(root), "https://synthetic.test").search,
+      "",
+    );
+  }
+  assert.equal(
+    locationHref(moduleRootLocation("practice", "drill")),
+    "/practice/drill",
+  );
+  assert.equal(moduleRootLocation("practice", "drill").psid, "");
+  assert.equal(moduleRootLocation("practice", "drill").pbsid, "");
+});
 
 test("pending upload links retain local ids only as queue display context", () => {
   const id = "local:44444444-4444-4444-8444-444444444444";

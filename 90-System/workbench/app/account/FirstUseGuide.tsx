@@ -576,6 +576,41 @@ export function FirstUseGuide({
       onPractice(materialId || undefined, sessionId || undefined);
     action = "继续本轮作答";
   }
+  if (
+    location.view === "practice" &&
+    !location.mid &&
+    !location.psid &&
+    !followingTransfer &&
+    library?.ready &&
+    !library.error &&
+    library.materials.length > 0
+  ) {
+    step = 4;
+    heading = "选择本次练习的资料";
+    detail = "选择课件开始；已有作答可从续答入口恢复。";
+    selector =
+      ".practice-root-entry select:enabled, .practice-root-entry button";
+    destination = () => onCourses(courseId);
+    action = "选择课程资料";
+  }
+  if (
+    location.view === "practice" &&
+    !answer?.ended &&
+    answer?.resultsAvailable &&
+    answer.saved > 0 &&
+    !answer.gradeable &&
+    !answer.job &&
+    !answer.dirty &&
+    !answer.saving &&
+    !answer.blocked
+  ) {
+    step = 6;
+    heading = "查看本轮结果";
+    detail = "按实际选择显示不会与未作答，不会自动批改。";
+    selector = '[data-first-practice="view-results"]';
+    destination = () => onReport(answer.sessionId);
+    action = "查看本轮结果";
+  }
   const waitingForSession = Boolean(
     location.view === "practice" &&
     location.mode !== "drill" &&
@@ -600,7 +635,7 @@ export function FirstUseGuide({
         ? "尚未确认本轮状态，请重试读取。不会重新开始或提交批改。"
         : "正在读取已保存的轮次，原有作答保留。";
     selector = failed
-      ? '[data-first-practice="session-read-retry"]'
+      ? '[data-first-practice="session-read-retry"], [data-practice-feedback-trigger]'
       : ".first-practice-no-target";
     waitingForCurrentPage = !failed && !unavailable;
     action = unavailable

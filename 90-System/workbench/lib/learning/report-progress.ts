@@ -37,6 +37,30 @@ export function reportProgress(
           true,
         );
   const state = report.jobState;
+  if (state === "complete" && report.failures?.length) {
+    const graded = report.questions.filter((q) =>
+      q.answers.some((a) => a.grade),
+    ).length;
+    return status(
+      "partial",
+      graded ? "部分批改反馈已保存" : "本轮暂无有效批改反馈",
+      `${report.failures.length} 题批改未完成，原答案保留；其他有效反馈正常显示。不会自动重新批改。`,
+    );
+  }
+  if (
+    !state &&
+    report.questions.every((q) => {
+      const latest = q.answers.at(-1);
+      return !latest || latest.kind === "dont_know" || !latest.text.trim();
+    })
+  )
+    return status(
+      "incomplete",
+      report.questions.some((q) => q.answers.at(-1)?.kind === "dont_know")
+        ? "本轮选择已保存"
+        : "本轮尚未作答",
+      "不会与未作答分别显示，本轮没有提交文字批改。",
+    );
   if (state === "queued")
     return status(
       "queued",
@@ -91,6 +115,12 @@ export function reportProgress(
           all.some((a) => a.answerId === id && a.grade),
         )
       : report.questions.every((q) => q.answers.at(-1)?.grade);
+  if (complete && report.questions.some((q) => !q.answers.at(-1)?.grade))
+    return status(
+      "partial",
+      "已保存部分题目反馈",
+      "其余题按不会、未作答或待批改分别显示，没有自动提交。",
+    );
   if (complete)
     return status(
       "complete",

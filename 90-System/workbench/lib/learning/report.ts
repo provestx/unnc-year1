@@ -1,6 +1,6 @@
 import { storedRecallModeSchema } from "./legacy-mode";
 import type { Answer, LearningSession } from "./domain";
-import { gradeSchema } from "./domain";
+import { gradeSchema, gradeFailureSchema, type ValidatedGrade } from "./domain";
 import { z } from "zod";
 import { uuid } from "../stage2-contracts";
 
@@ -21,6 +21,7 @@ export type GradingReport = {
   jobAnswerIds?: readonly string[];
   failureCode?: string;
   jobState: NonNullable<LearningSession["job"]>["state"] | null;
+  failures?: ValidatedGrade["failures"];
   questions: { questionId: string; prompt: string; answers: Answer[] }[];
 };
 export type GradingReportCache = Record<string, GradingReport>;
@@ -37,6 +38,7 @@ const reportSchema = z
     jobOperationId: uuid.optional(),
     jobDelivery: z.enum(["not_sent", "possibly_sent", "returned"]).optional(),
     jobAnswerIds: z.array(uuid).min(1).max(20).optional(),
+    failures: z.array(gradeFailureSchema).min(1).max(20).optional(),
     failureCode: z
       .string()
       .regex(/^[A-Z_]{1,40}$/)
@@ -64,7 +66,8 @@ const reportSchema = z
                   .object({
                     answerId: uuid,
                     questionId: z.string().min(1).max(120),
-                    text: z.string().min(1).max(8000),
+                    text: z.string().max(8000),
+                    kind: z.enum(["text", "dont_know"]).optional(),
                     savedAt: z.string().datetime({ offset: true }),
                     grade: gradeSchema.shape.items.element.nullable(),
                   })
@@ -102,11 +105,31 @@ export function cachedGradingReport(
       q.answers.some(
         (a) =>
           a.questionId !== q.questionId ||
+          (a.kind === "dont_know" && (a.text !== "" || a.grade !== null)) ||
           (a.grade &&
-            (a.grade.answerId !== a.answerId ||
+            (!a.text.trim() ||
+              a.grade.answerId !== a.answerId ||
               a.grade.questionId !== q.questionId)),
       ),
-    )
+    ) ||
+    (value.failures &&
+      (new Set(value.failures.map((item) => item.answerId)).size !==
+        value.failures.length ||
+        value.failures.some(
+          (item) =>
+            !value.jobAnswerIds?.includes(item.answerId) ||
+            !value.questions.some(
+              (q) =>
+                q.questionId === item.questionId &&
+                q.answers.some(
+                  (a) =>
+                    a.answerId === item.answerId &&
+                    a.kind !== "dont_know" &&
+                    Boolean(a.text.trim()) &&
+                    !a.grade,
+                ),
+            ),
+        )))
   )
     return null;
   return value;
@@ -126,6 +149,9 @@ export function gradingReport(session: LearningSession): GradingReport {
       ? {
           jobOperationId: session.job.operationId,
           jobAnswerIds: [...session.job.answerIds],
+          ...(session.job.validatedGrade?.failures?.length
+            ? { failures: session.job.validatedGrade.failures }
+            : {}),
           ...(session.job.delivery
             ? { jobDelivery: session.job.delivery }
             : {}),
@@ -181,7 +207,15 @@ export function reportAnswer(
     const target = question.answers.findLast((a) =>
       report.jobAnswerIds!.includes(a.answerId),
     );
-    return target ?? (latest && { ...latest, grade: null });
+    // A later partial retry only targets unresolved answers. Feedback already
+    // saved for a different question remains part of this round's result.
+    const targetsQuestion = question.answers.some((a) =>
+      report.jobAnswerIds!.includes(a.answerId),
+    );
+    return (
+      target ??
+      (targetsQuestion ? latest && { ...latest, grade: null } : latest)
+    );
   }
   return reportedAnswer(question);
 }

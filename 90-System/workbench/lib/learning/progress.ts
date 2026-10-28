@@ -10,7 +10,8 @@ export type LearningProgress = {
     | "uncertain"
     | "not_sent"
     | "rejected"
-    | "cancelled";
+    | "cancelled"
+    | "partial";
   title: string;
   detail: string;
 };
@@ -19,7 +20,8 @@ export type LearningProgress = {
 // in-flight POST alone never proves that a job was queued or a model was sent.
 export function learningProgress(
   session:
-    | (Pick<LearningSession, "job"> & Partial<Pick<LearningSession, "answers">>)
+    | (Pick<LearningSession, "job"> &
+        Partial<Pick<LearningSession, "answers" | "source">>)
     | null
     | undefined,
   {
@@ -52,6 +54,17 @@ export function learningProgress(
       detail: "正在等待服务端确认，请保留本页；本次批改的阶段尚未确认。",
     };
   if (!job) return null;
+  if (job.state === "complete" && job.validatedGrade?.failures?.length) {
+    const valid = job.validatedGrade.items.length;
+    return {
+      phase: "partial",
+      title: valid
+        ? `${valid} 题反馈已保存，${job.validatedGrade.failures.length} 题批改未完成`
+        : "本轮暂无有效批改反馈",
+      detail:
+        "已写答案仍保留，异常题没有被当作未作答或答错；系统不会自动重新批改。",
+    };
+  }
   if (job.state === "complete" && session?.answers) {
     const latest = new Map<string, LearningSession["answers"][number]>();
     for (const answer of session.answers) latest.set(answer.questionId, answer);
@@ -59,6 +72,15 @@ export function learningProgress(
       [...latest.values()].some((answer) => answer.text.trim() && !answer.grade)
     )
       return null;
+    if (
+      session.source &&
+      session.source.questions.some((q) => !latest.get(q.questionId)?.grade)
+    )
+      return {
+        phase: "partial",
+        title: "已保存部分题目反馈",
+        detail: "不会、未作答与待批改分别保留；未展示的反馈不表示答对。",
+      };
   }
   if (
     job.state === "unknown" ||

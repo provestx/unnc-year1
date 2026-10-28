@@ -45,7 +45,8 @@ const sessionSchema = z
           .object({
             answerId: uuid,
             questionId: text,
-            text: z.string().min(1).max(8000),
+            text: z.string().min(0).max(8000),
+            kind: z.enum(["text", "dont_know"]).optional(),
             savedAt: time,
             grade: gradeSchema.shape.items.element.nullable(),
           })
@@ -186,6 +187,11 @@ function consistentSession(value: LearningSession) {
     value.answers.some(
       (a) =>
         !questions.has(a.questionId) ||
+        (a.kind === "dont_know" &&
+          (a.text !== "" ||
+            a.grade !== null ||
+            value.mode === "drill" ||
+            value.mode === "understanding")) ||
         (a.grade &&
           (a.grade.answerId !== a.answerId ||
             a.grade.questionId !== a.questionId)),
@@ -193,11 +199,24 @@ function consistentSession(value: LearningSession) {
     (value.job &&
       (new Set(value.job.answerIds).size !== value.job.answerIds.length ||
         value.job.answerIds.some((id) => !answers.has(id)) ||
-        value.job.validatedGrade?.items.some(
-          (item) =>
-            !value.job!.answerIds.includes(item.answerId) ||
-            answers.get(item.answerId)?.questionId !== item.questionId,
-        )))
+        value.job.answerIds.some(
+          (id) => answers.get(id)?.kind === "dont_know",
+        ) ||
+        (value.job.validatedGrade &&
+          (() => {
+            const grade = value.job!.validatedGrade!;
+            const results = [...grade.items, ...(grade.failures ?? [])];
+            return (
+              results.length !== value.job!.answerIds.length ||
+              new Set(results.map((item) => item.answerId)).size !==
+                results.length ||
+              results.some(
+                (item) =>
+                  !value.job!.answerIds.includes(item.answerId) ||
+                  answers.get(item.answerId)?.questionId !== item.questionId,
+              )
+            );
+          })())))
   )
     throw unavailable();
 }
@@ -448,6 +467,12 @@ export class D1LearningRepository implements LearningRepository {
             : {}),
           answeredQuestions: session.source.questions.filter((question) =>
             latest.get(question.questionId)?.text.trim(),
+          ).length,
+          dontKnowQuestions: session.source.questions.filter(
+            (question) => latest.get(question.questionId)?.kind === "dont_know",
+          ).length,
+          gradedQuestions: session.source.questions.filter((question) =>
+            Boolean(latest.get(question.questionId)?.grade),
           ).length,
           totalQuestions: session.source.questions.length,
           hasFeedback: session.source.questions.every((question) =>

@@ -74,6 +74,11 @@ const dateValue = (v) =>
   /^\d{4}-\d{2}-\d{2}$/.test(v || "") &&
   !isNaN(Date.parse(v + "T00:00:00Z")) &&
   new Date(v + "T00:00:00Z").toISOString().slice(0, 10) === v;
+// An explicit sidebar visit starts at the module's public root. This is
+// separate from ordinary links and Back/Forward, which retain their context.
+export function moduleRootLocation(view, mode = "recall") {
+  return readLocation(locationSearch({ ...locationDefaults, view, mode }));
+}
 export function readLocation(search, pathname = "") {
   const p = new URLSearchParams(search),
     state = { ...locationDefaults };

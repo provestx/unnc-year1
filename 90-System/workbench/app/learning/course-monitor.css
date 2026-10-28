@@ -14,8 +14,8 @@
 .monitor-workspace .page-heading {
   margin-bottom: 18px;
 }
-.monitor-workspace .page-description {
-  margin-top: 6px;
+.monitor-workspace .page-heading h1 {
+  font-size: clamp(28px, 4vw, 42px);
 }
 .course-monitor {
   container-type: inline-size;
@@ -23,25 +23,99 @@
   gap: 16px;
   min-width: 0;
 }
-.monitor-toolbar {
+.monitor-toolbar,
+.monitor-scope,
+.monitor-actions,
+.monitor-evidence-meta {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 8px;
+}
+.monitor-toolbar,
+.monitor-evidence-meta {
   justify-content: space-between;
 }
-.monitor-course p,
-.monitor-note {
+.monitor-scope {
+  min-width: 0;
+  flex: 1;
+}
+.monitor-scope label,
+.monitor-scope span {
+  font-size: 13px;
   color: #52665b;
+}
+.monitor-scope select {
+  max-width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
   font-size: 14px;
-  line-height: 1.65;
+}
+.monitor-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  padding: 16px 4px;
+}
+.monitor-summary > div {
+  display: grid;
+  gap: 4px;
+  text-align: center;
+}
+.monitor-summary > div + div {
+  border-left: 1px solid var(--border);
+}
+.monitor-summary strong {
+  font-size: 26px;
+  line-height: 1.2;
+  color: var(--primary);
+}
+.monitor-summary span {
+  font-size: 13px;
+  color: #52665b;
+}
+.monitor-next {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 20px;
+  border-radius: 12px;
+  border: 1px solid #ccdcca;
+  background: #f0f5ef;
+  min-width: 0;
+}
+.monitor-next > div {
+  min-width: 0;
+}
+.monitor-next h2 {
+  margin: 4px 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+.monitor-next p {
+  margin: 4px 0;
+  font-size: 13px;
+  color: #52665b;
   overflow-wrap: anywhere;
+}
+.monitor-next button {
+  flex-shrink: 0;
 }
 .monitor-filters {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
   padding: 4px;
+  justify-self: start;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--card);
@@ -49,12 +123,6 @@
 .monitor-filters button {
   padding-inline: 14px;
   border-radius: 8px;
-}
-.monitor-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin: 16px 0;
 }
 .monitor-grid {
   display: grid;
@@ -70,7 +138,8 @@
   background: var(--card);
   min-width: 0;
 }
-.monitor-course h2 {
+.monitor-course h2,
+.monitor-empty h2 {
   margin: 8px 0;
   font-size: 18px;
   font-weight: 600;
@@ -78,17 +147,25 @@
   color: var(--primary);
   overflow-wrap: anywhere;
 }
+.monitor-course p,
+.monitor-empty p,
+.monitor-note {
+  color: #52665b;
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
 .monitor-course p {
   margin: 8px 0;
 }
+.monitor-eyebrow,
 .monitor-course > .monitor-eyebrow {
   margin: 0;
   font-size: 12px;
+  font-weight: 600;
 }
-.monitor-counts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
+.monitor-actions {
+  margin: 12px 0;
 }
 .monitor-course .monitor-weak {
   padding: 12px;
@@ -113,39 +190,15 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.monitor-eyebrow {
-  font-weight: 600;
+.course-monitor button:focus-visible,
+.monitor-scope select:focus-visible,
+.course-monitor summary:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
 }
-.monitor-boundary {
-  border: 1px solid var(--border);
-  background: #f0f5ef;
-  border-radius: 12px;
-  color: #315a45;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 44px;
-  padding: 10px 14px;
-  margin: 0;
-}
-.monitor-boundary > strong {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 14px;
-  line-height: 1.7;
-}
-.monitor-boundary > span {
-  flex: 1;
-  font-size: 13px;
-  color: #52665b;
-}
-.monitor-boundary svg {
-  flex-shrink: 0;
-}
-.monitor-note {
+.monitor-note,
+.monitor-course .monitor-source {
   font-size: 12px;
-  margin: 0;
 }
 .monitor-evidence {
   list-style: none;
@@ -159,13 +212,6 @@
   padding: 16px 0;
   border-top: 1px solid var(--border);
   overflow-wrap: anywhere;
-}
-.monitor-evidence-meta {
-  display: flex;
-  gap: 8px;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
 }
 .monitor-evidence time {
   font-size: 12px;
@@ -181,64 +227,93 @@
   padding-left: 20px;
   font-size: 14px;
 }
-.monitor-questions {
-  border-top: 1px solid var(--border);
-  padding-top: 4px;
-}
-.monitor-questions summary {
+.monitor-history summary,
+.monitor-explanation summary {
   cursor: pointer;
   padding-block: 12px;
-  font-size: 14px;
+  font-size: 13px;
   line-height: 1.6;
-  overflow-wrap: anywhere;
 }
-.monitor-questions ul {
+.monitor-history ul {
   list-style: none;
   padding: 0;
+  font-size: 13px;
 }
-.monitor-questions li {
-  padding: 12px 0;
-  border-bottom: 1px solid var(--border);
-  overflow-wrap: anywhere;
+.monitor-history li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
 }
-.monitor-questions small {
-  display: block;
-  color: #52665b;
-  margin-top: 6px;
+.monitor-explanation {
+  border-top: 1px solid var(--border);
+}
+.monitor-explanation p {
+  margin: 0 0 8px;
 }
 .monitor-unavailable {
   padding: 12px;
   background: #fff3e4;
   border-radius: 8px;
+  font-size: 14px;
 }
 .course-monitor > button {
   justify-self: start;
 }
-@container (max-width: 420px) {
-  .monitor-toolbar {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
+@container (max-width: 540px) {
+  .monitor-next {
+    align-items: stretch;
+    flex-direction: column;
+    padding: 14px;
     gap: 8px;
   }
+  .monitor-next h2 {
+    font-size: 17px;
+  }
+  .monitor-next button {
+    align-self: start;
+  }
+}
+@container (max-width: 420px) {
+  .monitor-toolbar {
+    gap: 8px;
+  }
+  .monitor-scope {
+    flex-basis: 100%;
+  }
+  .monitor-scope select {
+    flex: 1;
+    width: 180px;
+  }
   .monitor-toolbar > button {
-    justify-self: end;
+    margin-left: auto;
   }
   .monitor-filters {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
+    justify-self: stretch;
   }
   .monitor-filters button {
-    padding-inline: 6px;
-    font-size: 13px;
+    padding-inline: 4px;
+    font-size: 12px;
   }
   .monitor-course,
   .monitor-empty {
     padding: 14px;
   }
   .monitor-actions button {
-    flex: 1 1 140px;
+    flex: 1 1 120px;
   }
   .monitor-evidence > li > button {
     width: 100%;
   }
+}
+
+.monitor-next p:not(.monitor-eyebrow) {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }

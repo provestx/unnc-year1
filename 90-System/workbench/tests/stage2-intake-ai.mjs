@@ -117,7 +117,7 @@ test("optional exercise excerpt bounds preserve valid material with an explicit 
     );
   }
 });
-test("optional exercise recovery never bypasses required fields, source checks or text guards", async () => {
+test("optional exercise recovery never bypasses required fields, structural checks or text guards", async () => {
   for (const change of [
     (raw) => {
       raw.classification.title = "";
@@ -133,9 +133,6 @@ test("optional exercise recovery never bypasses required fields, source checks o
     },
     (raw) => {
       raw.recallQuestions[0].prompt = "<script>synthetic</script>";
-    },
-    (raw) => {
-      raw.warnings = Array(20).fill("Preserved note");
     },
   ]) {
     const raw = clone();
@@ -158,10 +155,10 @@ test("optional exercise recovery never bypasses required fields, source checks o
       sources: [{ page: 1, excerpt: "Invented quotation" }],
     },
   ];
-  await assert.rejects(
-    validation.draftValidator.validate(invented, input),
-    codeIs("UNSAFE_OUTPUT"),
-  );
+  const material = await validation.draftValidator.validate(invented, input);
+  assert.equal(material.recallQuestions, undefined);
+  assert.deepEqual(material.classification, invented.classification);
+  assert.match(material.warnings.at(-1), /练习或引用未通过核对/);
 });
 test("plain course names with academic punctuation cannot poison the selected or another course's intake", async () => {
   for (const name of ["Data: An Introduction", "Introduction to <Python>"]) {

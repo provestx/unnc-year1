@@ -1,0 +1,39 @@
+/* A module root conceals retained working surfaces without destroying their
+   identity-bound draft state or an in-flight operation. */
+.stage2-workspace[data-practice-root="true"] > :not(.practice-root-entry) {
+  display: none !important;
+}
+
+.practice-root-entry {
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+}
+
+.practice-root-entry h2 {
+  margin: 0 0 8px;
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.practice-root-entry p {
+  margin: 0 0 18px;
+  color: var(--muted-foreground);
+}
+
+.practice-root-picker {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.practice-root-picker select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: var(--background);
+}

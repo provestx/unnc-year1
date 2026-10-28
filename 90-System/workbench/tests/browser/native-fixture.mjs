@@ -15,8 +15,13 @@ export async function startNativeFixture({
   questionCount = 2,
   learningDelayMs = 0,
   reviewSuggestions = false,
+  gradeFault = "none",
   emptyAccounts = [],
 } = {}) {
+  assert.ok(
+    ["none", "second-feedback-bounds"].includes(gradeFault),
+    "Known synthetic grade fault required",
+  );
   const users = Object.fromEntries(
     usernames.map((username, i) => [
       username,
@@ -41,6 +46,7 @@ export async function startNativeFixture({
       config.vars.SYNTHETIC_QUESTION_COUNT = String(questionCount);
       config.vars.SYNTHETIC_LEARNING_DELAY_MS = String(learningDelayMs);
       config.vars.SYNTHETIC_REVIEW_SUGGESTIONS = String(reviewSuggestions);
+      if (gradeFault !== "none") config.vars.SYNTHETIC_GRADE_FAULT = gradeFault;
       let seed = "";
       for (const [username, user] of Object.entries(users)) {
         const salt = crypto.randomBytes(16),

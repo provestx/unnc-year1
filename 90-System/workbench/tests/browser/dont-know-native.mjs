@@ -1,0 +1,348 @@
+// Actual built Worker/auth/D1/R2 and practice/report/history UI. Synthetic only.
+// The local model's explicit second-item fault exercises real partial validation.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { chromium } from "playwright";
+import { startNativeFixture } from "./native-fixture.mjs";
+const dir = process.env.DONT_KNOW_NATIVE_DIR || "/tmp/unnc-dont-know-native";
+fs.mkdirSync(dir, { recursive: true });
+const fixture = await startNativeFixture({
+  usernames: ["know375", "know390", "know1280"],
+  emptyAccounts: ["know375", "know390", "know1280"],
+  questionCount: 4,
+  gradeFault: "second-feedback-bounds",
+});
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_EXECUTABLE || "/usr/bin/chromium",
+  args: ["--no-sandbox"],
+});
+const results = [];
+const until = async (read, label) => {
+  const deadline = Date.now() + 45000;
+  while (Date.now() < deadline) {
+    const value = await read();
+    if (value) return value;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw Error("Native condition did not settle: " + label);
+};
+try {
+  for (const width of [375, 390, 1280]) {
+    const context = await browser.newContext({
+        viewport: { width, height: 844 },
+      }),
+      page = await context.newPage();
+    page.setDefaultTimeout(15000);
+    const errors = [],
+      posts = [];
+    let hold = false,
+      release;
+    const gate = new Promise((resolve) => (release = resolve));
+    page.on("pageerror", (error) => errors.push(error.message));
+    await context.route("**/*", async (route) => {
+      const request = route.request(),
+        url = new URL(request.url());
+      assert.equal(url.origin, fixture.url);
+      if (
+        request.method() === "POST" &&
+        url.pathname.startsWith("/api/local/v2/learning/")
+      ) {
+        posts.push({ path: url.pathname, body: request.postDataJSON() });
+        if (hold && url.pathname.endsWith("/answer")) await gate;
+      }
+      return route.continue();
+    });
+    const api = async (suffix) => {
+      const response = await fixture.api(
+        context,
+        "/api/local/v2/" + suffix,
+        undefined,
+        suffix === "learning/history"
+          ? { headers: { "X-Learning-History": "summary" } }
+          : {},
+      );
+      assert.equal(response.status(), 200, await response.text());
+      return response.json();
+    };
+    const choose = (n) =>
+      page.getByRole("button", { name: `第 ${n} 题选择不会`, exact: true });
+    const write = (n) =>
+      page.getByRole("button", { name: `第 ${n} 题改为作答`, exact: true });
+    const field = (n) =>
+      page.getByRole("textbox", { name: `第 ${n} 题作答`, exact: true });
+    const shot = async (name) => {
+      assert.equal(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth > innerWidth,
+        ),
+        false,
+      );
+      await page.screenshot({
+        path: path.join(dir, `${name}-${width}.png`),
+        fullPage: true,
+      });
+    };
+    const goHistory = async () => {
+      if (width < 768) {
+        await page
+          .getByRole("button", { name: "切换导航", exact: true })
+          .click();
+        await page
+          .getByRole("button", { name: "关闭导航", exact: true })
+          .waitFor();
+      }
+      await page
+        .locator('[aria-label="主要导航"]')
+        .getByRole("link", { name: "练习记录", exact: true })
+        .click();
+      await page.waitForURL((url) => url.pathname === "/history");
+      if (width < 768)
+        await page
+          .getByRole("button", { name: "关闭导航", exact: true })
+          .waitFor({ state: "hidden" });
+    };
+    try {
+      await fixture.login(page, `know${width}`);
+      const source = await fixture.seedLearning(context);
+      assert.equal(source.initial.questions.length, 4);
+      const preparation = await fixture.openLearning(page, source, {
+        start: false,
+      });
+      await preparation
+        .getByRole("button", { name: "标准 5 题", exact: true })
+        .click();
+      await preparation
+        .getByText("本轮 4 题 · 可用 4 题", { exact: true })
+        .waitFor();
+      await preparation
+        .getByRole("button", { name: "开始个人练习", exact: true })
+        .click();
+      await field(1).waitFor();
+      const pause = page.getByRole("button", { name: "暂停引导", exact: true });
+      if (await pause.isVisible()) await pause.click();
+      const sid = new URL(page.url()).searchParams.get("psid");
+      assert.ok(sid);
+      const read = async () =>
+        (await api("learning/session?sessionId=" + sid)).session;
+      for (const n of [1, 2, 3]) {
+        await choose(n).click();
+        await until(async () => {
+          const answer = (await read()).answers.findLast(
+            (a) => a.questionId === source.initial.questions[n - 1].questionId,
+          );
+          return answer?.kind === "dont_know" && answer.text === "";
+        }, "do-not-know saved " + n);
+      }
+      hold = true;
+      await choose(4).click();
+      await page
+        .getByRole("button", { name: "结束本次练习", exact: true })
+        .first()
+        .click();
+      const overview = page.getByRole("region", {
+        name: "本轮练习概览",
+        exact: true,
+      });
+      await overview.waitFor();
+      await shot("01-ended-while-choice-pending");
+      assert.equal(posts.filter((p) => p.path.endsWith("/grade")).length, 0);
+      hold = false;
+      release();
+      const allDontKnow = await until(async () => {
+        const session = await read();
+        return (
+          source.initial.questions.every((q) => {
+            const answer = session.answers.findLast(
+              (a) => a.questionId === q.questionId,
+            );
+            return answer?.kind === "dont_know" && answer.text === "";
+          }) && session
+        );
+      }, "all choices saved");
+      assert.equal(allDontKnow.job, null);
+      assert.equal(allDontKnow.state, "active");
+      await page.reload();
+      await overview.waitFor();
+      await overview
+        .getByRole("button", { name: "继续本轮作答", exact: true })
+        .click();
+      for (const n of [1, 2, 3, 4]) await write(n).waitFor();
+      assert.equal(
+        await page
+          .getByRole("button", { name: "开始 AI 批改", exact: true })
+          .count(),
+        0,
+      );
+      await page
+        .getByRole("link", { name: "查看本轮结果", exact: true })
+        .click();
+      await page
+        .getByRole("region", { name: "批改报告", exact: true })
+        .waitFor();
+      await page
+        .getByText("不会（已保存选择）", { exact: true })
+        .first()
+        .waitFor();
+      assert.equal(
+        await page.getByText("不会（已保存选择）", { exact: true }).count(),
+        4,
+      );
+      assert.equal(posts.filter((p) => p.path.endsWith("/grade")).length, 0);
+      await shot("02-all-dont-know-result");
+      await page
+        .getByRole("button", { name: "继续本轮作答", exact: true })
+        .click();
+      const original1 = `SYNTHETIC_WRITTEN_ONE_${width}`,
+        original2 = `SYNTHETIC_WRITTEN_TWO_${width}`;
+      await write(1).click();
+      await field(1).fill(original1);
+      await until(async () => {
+        const answer = (await read()).answers.findLast(
+          (a) => a.questionId === source.initial.questions[0].questionId,
+        );
+        return answer?.kind !== "dont_know" && answer.text === original1;
+      }, "first actual written answer");
+      await write(2).click();
+      await field(2).fill(original2);
+      await until(async () => {
+        const answer = (await read()).answers.findLast(
+          (a) => a.questionId === source.initial.questions[1].questionId,
+        );
+        return answer?.kind !== "dont_know" && answer.text === original2;
+      }, "second actual written answer");
+      await write(4).click();
+      await until(async () => {
+        const answer = (await read()).answers.findLast(
+          (a) => a.questionId === source.initial.questions[3].questionId,
+        );
+        return answer?.kind !== "dont_know" && !answer.text.trim();
+      }, "empty answer remains distinct");
+      await page.reload();
+      await field(1).waitFor();
+      assert.equal(await field(1).inputValue(), original1);
+      assert.equal(await field(2).inputValue(), original2);
+      await write(3).waitFor();
+      assert.equal(await field(4).inputValue(), "");
+      const grade = page.getByRole("button", {
+        name: "开始 AI 批改",
+        exact: true,
+      });
+      assert.equal(
+        await grade.isEnabled(),
+        true,
+        "blank/do-not-know do not block written-answer grading",
+      );
+      await grade.click();
+      await page
+        .getByRole("region", { name: "批改报告", exact: true })
+        .waitFor();
+      const graded = await until(async () => {
+        const session = await read();
+        return session.job?.state === "complete" && session;
+      }, "partial grade persisted");
+      assert.equal(graded.job.validatedGrade.items.length, 1);
+      assert.equal(graded.job.validatedGrade.failures.length, 1);
+      assert.equal(graded.job.answerIds.length, 2);
+      const first = graded.answers.findLast(
+          (a) => a.questionId === source.initial.questions[0].questionId,
+        ),
+        second = graded.answers.findLast(
+          (a) => a.questionId === source.initial.questions[1].questionId,
+        );
+      assert.equal(first.text, original1);
+      assert.ok(first.grade);
+      assert.equal(second.text, original2);
+      assert.equal(second.grade, null);
+      assert.equal(
+        graded.job.validatedGrade.failures[0].answerId,
+        second.answerId,
+      );
+      await page
+        .locator("#report-question-0")
+        .getByText(original1, { exact: true })
+        .waitFor();
+      await page
+        .locator("#report-question-0")
+        .getByText("Synthetic fixture feedback", { exact: true })
+        .waitFor();
+      await page
+        .locator("#report-question-1")
+        .getByText(original2, { exact: true })
+        .waitFor();
+      await page
+        .locator("#report-question-1")
+        .getByText("该题批改未完成，原答案已保留。", { exact: true })
+        .waitFor();
+      await page
+        .locator("#report-question-2")
+        .getByText("不会（已保存选择）", { exact: true })
+        .waitFor();
+      await page
+        .locator("#report-question-3")
+        .getByText("未作答", { exact: true })
+        .waitFor();
+      assert.match(
+        await page.locator(".report-summary-count").innerText(),
+        /已批改 1 \/ 4 题.*批改未完成 1 题.*不会 1 题.*未作答 1 题/,
+      );
+      await shot("03-partial-real-feedback");
+      const history = (await api("learning/history")).history.find(
+        (item) => item.sessionId === sid,
+      );
+      assert.ok(history);
+      assert.equal(history.summary.answeredQuestions, 2);
+      assert.equal(history.summary.dontKnowQuestions, 1);
+      assert.equal(history.summary.gradedQuestions, 1);
+      assert.equal(history.summary.totalQuestions, 4);
+      assert.equal(history.summary.status, "partial");
+      await goHistory();
+      const card = page.locator(".learning-history-card:visible");
+      await card.waitFor();
+      await card.getByText("部分已批改", { exact: true }).waitFor();
+      await card.getByText("不会 1 题", { exact: true }).waitFor();
+      await card.getByText("已批改 1 题", { exact: true }).waitFor();
+      await shot("04-partial-history");
+      const gradePosts = posts.filter((p) => p.path.endsWith("/grade"));
+      assert.equal(gradePosts.length, 1);
+      assert.equal(
+        new Set(
+          posts
+            .filter((p) => p.path.endsWith("/answer"))
+            .map((p) => p.body.operationId),
+        ).size,
+        posts.filter((p) => p.path.endsWith("/answer")).length,
+      );
+      assert.deepEqual(errors, []);
+      results.push({
+        width,
+        sid,
+        allDontKnowNoGrade: true,
+        endedPendingChoiceSaved: true,
+        selectionSurvivesReload: true,
+        written: 2,
+        dontKnow: 1,
+        unanswered: 1,
+        validGrades: 1,
+        isolatedFailures: 1,
+        gradePosts: 1,
+        historyAndReportConsistent: true,
+      });
+    } finally {
+      hold = false;
+      release();
+      await context.close();
+    }
+  }
+  fs.writeFileSync(
+    path.join(dir, "results.json"),
+    JSON.stringify(results, null, 2),
+  );
+  console.log(
+    "PASS native do-not-know partial grading",
+    JSON.stringify(results),
+  );
+} finally {
+  await browser.close();
+  await fixture.close();
+}

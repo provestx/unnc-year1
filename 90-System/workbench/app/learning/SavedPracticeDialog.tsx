@@ -25,6 +25,7 @@ import {
   type LearningSession,
 } from "../../lib/learning/domain";
 import type { FollowupBasis } from "../../lib/learning/followup-context";
+import { latestAnswers } from "../../lib/learning/completion";
 
 export const privatePracticeBlocked = () =>
   typeof document !== "undefined" &&
@@ -74,6 +75,16 @@ export function SavedPracticeDialog({
     archiveBlockedByGrade(session?.job) ||
     error === learningArchiveBlockedMessage;
   const archived = (session?.state ?? entry.state) === "archived";
+  const latest = session ? latestAnswers(session) : null;
+  const dontKnow =
+    session?.source.questions.filter(
+      (q) => latest?.get(q.questionId)?.kind === "dont_know",
+    ).length ?? 0;
+  const written =
+    session?.source.questions.filter((q) => {
+      const answer = latest?.get(q.questionId);
+      return answer?.kind !== "dont_know" && answer?.text.trim();
+    }).length ?? 0;
   return (
     <Dialog
       open
@@ -106,10 +117,13 @@ export function SavedPracticeDialog({
               : "作答记录"}{" "}
           · {archived ? "已删除，可在保留期内恢复" : "已保存"}
         </DialogDescription>
-        {entry.summary && (
+        {entry.summary && !session && (
           <p>
-            已答 {entry.summary.answeredQuestions}/
+            已写 {entry.summary.answeredQuestions}/
             {entry.summary.totalQuestions} 题
+            {entry.summary.dontKnowQuestions
+              ? ` · 不会 ${entry.summary.dontKnowQuestions} 题`
+              : ""}
           </p>
         )}
         {busy && <p role="status">正在读取或核对练习，请稍候。</p>}
@@ -122,6 +136,11 @@ export function SavedPracticeDialog({
         )}
         {session && (
           <>
+            <p>
+              已写 {written} 题 · 不会 {dontKnow} 题 · 未作答{" "}
+              {session.source.questions.length - written - dontKnow} 题
+              {` · 已批改 ${session.source.questions.filter((q) => latest?.get(q.questionId)?.grade).length} 题`}
+            </p>
             {(session.job?.state === "unknown" ||
               session.job?.delivery === "possibly_sent") && (
               <p role="status">此前批改结果待确认，不会自动重发或退额。</p>
@@ -138,16 +157,16 @@ export function SavedPracticeDialog({
               <p role="status">材料资格已变化，此练习只读。</p>
             )}
             <div className="saved-practice-actions">
-              {onViewReport &&
-                (session.job ||
-                  session.answers.some((answer) => answer.grade)) && (
-                  <button type="button" onClick={onViewReport}>
-                    {session.job?.state === "complete" ||
-                    session.answers.some((answer) => answer.grade)
-                      ? "查看批改报告"
-                      : "查看批改状态"}
-                  </button>
-                )}
+              {onViewReport && (
+                <button type="button" onClick={onViewReport}>
+                  {session.job?.state === "complete" ||
+                  session.answers.some((answer) => answer.grade)
+                    ? "查看批改报告"
+                    : session.job
+                      ? "查看批改状态"
+                      : "查看本轮结果"}
+                </button>
+              )}
               {!archived && (
                 <button
                   type="button"
@@ -207,7 +226,13 @@ export function SavedPracticeDialog({
                       </StudyText>
                     </p>
                     <p className="saved-practice-answer">
-                      <StudyText>{saved.text}</StudyText>
+                      <StudyText>
+                        {saved.kind === "dont_know"
+                          ? "不会（已保存选择）"
+                          : saved.text.trim()
+                            ? saved.text
+                            : "未作答"}
+                      </StudyText>
                     </p>
                     {saved.grade ? (
                       <>
@@ -256,7 +281,19 @@ export function SavedPracticeDialog({
                           )}
                       </>
                     ) : (
-                      <p>尚未批改</p>
+                      <p>
+                        {saved.kind === "dont_know"
+                          ? "已选择不会，未判断为答对。"
+                          : !saved.text.trim()
+                            ? "未作答，本题没有提交批改。"
+                            : session.job?.validatedGrade?.failures?.some(
+                                  (item) =>
+                                    item.answerId === saved.answerId &&
+                                    item.questionId === saved.questionId,
+                                )
+                              ? "该题批改未完成，原答案已保留。"
+                              : "尚未批改"}
+                      </p>
                     )}
                   </article>
                 ))}

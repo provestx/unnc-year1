@@ -6,6 +6,7 @@ export const learningEvidenceSchema = z
     answerId: uuid,
     questionId: z.string().min(1).max(120),
     savedAt: z.string().datetime({ offset: true }),
+    kind: z.enum(["text", "dont_know"]).optional(),
     state: z.enum([
       "graded",
       "awaiting_grade",

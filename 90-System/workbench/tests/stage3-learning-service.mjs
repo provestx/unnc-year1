@@ -951,7 +951,7 @@ test("explicit running recovery uses CAS, is idempotent and fences a late return
   assert.equal(f.counters.sends, 1);
 });
 
-test("platform semantic validator cannot inject IDs after the strict adapter validation", async (t) => {
+test("platform semantic validator cannot attach alternate IDs to the original answer", async (t) => {
   const f = await setup(t, {
       async validate(value) {
         value.items[0].answerId = op();
@@ -959,13 +959,17 @@ test("platform semantic validator cannot inject IDs after the strict adapter val
       },
     }),
     q = await queued(f);
-  await rejects(
-    f.service.executeGrade(f.alice, q.receipt.sessionId, q.request.operationId),
-    "UNSAFE_OUTPUT",
+  await f.service.executeGrade(
+    f.alice,
+    q.receipt.sessionId,
+    q.request.operationId,
   );
   assert.equal(f.counters.validations, 1);
   const failed = await f.service.readSession(f.alice, q.receipt.sessionId);
-  assert.equal(failed.job.state, "failed");
+  assert.equal(failed.job.state, "complete");
+  assert.equal(failed.answers[0].grade, null);
+  assert.equal(failed.job.validatedGrade.items.length, 0);
+  assert.equal(failed.job.validatedGrade.failures.length, 1);
   assert.equal(failed.job.delivery, "returned");
   const counters = structuredClone(f.counters);
   const archived = await f.service.archive(f.alice, mutation(failed));
@@ -1018,7 +1022,9 @@ for (const [name, corrupt] of [
   ],
 ])
   test(
-    "unsafe structured grade " + name + " is rejected without answer writes",
+    "invalid single recall feedback " +
+      name +
+      " is isolated without fabricating a verdict",
     async (t) => {
       const f = await setup(t, {
         async send(request) {
@@ -1028,16 +1034,17 @@ for (const [name, corrupt] of [
         },
       });
       const q = await queued(f);
-      await rejects(
-        f.service.executeGrade(
-          f.alice,
-          q.receipt.sessionId,
-          q.request.operationId,
-        ),
-        "UNSAFE_OUTPUT",
+      await f.service.executeGrade(
+        f.alice,
+        q.receipt.sessionId,
+        q.request.operationId,
       );
       const current = await f.service.readSession(f.alice, q.receipt.sessionId);
       assert.equal(current.answers[0].grade, null);
+      assert.equal(current.answers[0].text, "SYNTHETIC_ANSWER_ONLY");
+      assert.equal(current.job.state, "complete");
+      assert.equal(current.job.validatedGrade.items.length, 0);
+      assert.equal(current.job.validatedGrade.failures.length, 1);
       assert.equal(current.job.delivery, "returned");
       assert.equal(f.counters.sends, 1);
       assert.equal(f.counters.settlements[0].state, "reported");

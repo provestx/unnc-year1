@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { z } from "zod";
-import { BookOpen, FileCheck2, RefreshCw } from "lucide-react";
+import { BookOpen, ArrowRight, RefreshCw } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { StudyText } from "../../components/StudyText";
 import { uuid, type TrustedPrincipal } from "../../lib/stage2-contracts";
@@ -12,6 +12,7 @@ import {
 import { canUsePrivateLearning } from "../../lib/learning/client";
 import {
   monitorSchema,
+  learningEvidenceSchema,
   type CourseMonitoring,
 } from "../../lib/learning/monitor";
 import "./course-monitor.css";
@@ -20,18 +21,33 @@ const coursesSchema = z.object({
     .array(z.object({ courseId: uuid, name: z.string(), code: z.string() }))
     .max(1000),
 });
-const states = {
-  graded: "已批改",
-  awaiting_grade: "待提交批改",
-  grading: "批改中",
-  failed: "批改失败",
-  unknown: "批改结果未知",
-  cancelled: "批改已取消",
-};
-const verdicts = {
-  correct: "本次判读正确",
-  partial: "本次有缺漏",
-  incorrect: "本次需要修正",
+import {
+  pendingLabels,
+  projectMonitorMaterial,
+} from "../../lib/learning/monitor-view";
+// Consume the core answer-kind addition without changing the shared monitor contract.
+const responseMonitorSchema = monitorSchema.extend({
+  materials: z
+    .array(
+      monitorSchema.shape.materials.element.extend({
+        evidence: z
+          .array(
+            learningEvidenceSchema.extend({
+              kind: z.enum(["text", "dont_know"]).optional(),
+            }),
+          )
+          .max(20),
+      }),
+    )
+    .max(100),
+});
+const statusLabels = {
+  dont_know: "标记不会",
+  review: "需复习",
+  feedback: "本次答对",
+  pending: "待反馈",
+  unpracticed: "尚未练习",
+  unknown: "记录待核对",
 };
 export function CourseMonitor({
   principal,
@@ -43,6 +59,7 @@ export function CourseMonitor({
   onPractice,
   onReport,
   onHistory,
+  onCourseChange,
 }: {
   principal: TrustedPrincipal;
   csrfToken: string;
@@ -53,6 +70,7 @@ export function CourseMonitor({
   onPractice: (material: string) => void;
   onReport: (sessionId: string, answerId: string) => void;
   onHistory: () => void;
+  onCourseChange?: (course: string) => void;
 }) {
   const [result, setResult] = useState<CourseMonitoring | null>(null);
   const [courses, setCourses] = useState<
@@ -62,6 +80,15 @@ export function CourseMonitor({
   const [loading, setLoading] = useState(true);
   const [revision, setRevision] = useState(0);
   const [filter, setFilter] = useState("all");
+  const [courseFilter, setCourseFilter] = useState({
+    scope: courseId,
+    value: courseId,
+  });
+  const selectedCourse = onCourseChange
+    ? courseId
+    : courseFilter.scope === courseId
+      ? courseFilter.value
+      : courseId;
   const eligible = canUsePrivateLearning(principal) && Boolean(csrfToken);
   useEffect(() => {
     if (!eligible) return;
@@ -90,7 +117,7 @@ export function CourseMonitor({
         const parsed = z
           .object({
             contractVersion: z.literal("unnc-stage2-v1"),
-            monitor: monitorSchema,
+            monitor: responseMonitorSchema,
           })
           .parse(data);
         const parsedCourses = coursesSchema.parse(catalog).courses;
@@ -106,11 +133,37 @@ export function CourseMonitor({
     return () => controller.abort();
   }, [eligible, revision]);
   const materials =
-    result?.materials.filter(
-      (m) =>
-        (!courseId || m.courseId === courseId) &&
-        (!materialVersionId || m.materialVersionId === materialVersionId),
-    ) ?? [];
+    result?.materials
+      .filter(
+        (m) =>
+          (!selectedCourse || m.courseId === selectedCourse) &&
+          (!materialVersionId || m.materialVersionId === materialVersionId),
+      )
+      .map(projectMonitorMaterial) ?? [];
+  const counts = materials.reduce(
+    (total, row) => ({
+      practiced: total.practiced + row.counts.practiced,
+      review: total.review + row.counts.review,
+      pending: total.pending + row.counts.pending,
+      questions: total.questions + row.questions.length,
+    }),
+    { practiced: 0, review: 0, pending: 0, questions: 0 },
+  );
+  const visible = materials.filter(
+    (row) =>
+      filter === "all" ||
+      row.questions.some(
+        (q) =>
+          q.status === filter ||
+          (filter === "review" && q.status === "dont_know"),
+      ),
+  );
+  const next =
+    materials.find((row) => row.counts.review > 0) ??
+    materials.find((row) => row.counts.pending > 0) ??
+    materials.find(
+      (row) => row.material.available && row.counts.unpracticed > 0,
+    );
   if (!eligible)
     return <p role="status">正在确认学习记录读取权限，请刷新重试。</p>;
   return (
@@ -119,28 +172,36 @@ export function CourseMonitor({
       aria-label="掌握情况"
       aria-busy={loading}
     >
-      <p className="monitor-boundary">
-        <strong>
-          <FileCheck2 size={18} aria-hidden="true" /> 作答条件：未知
-        </strong>
-        <span>仅作答证据</span>
-      </p>
       <header className="monitor-toolbar">
-        <div className="monitor-filters" role="group" aria-label="证据筛选">
-          {[
-            { id: "all", label: "全部证据" },
-            { id: "gaps", label: "查看缺漏" },
-            { id: "pending", label: "待确认结果" },
-          ].map((item) => (
-            <Button
-              key={item.id}
-              variant={filter === item.id ? "default" : "ghost"}
-              aria-pressed={filter === item.id}
-              onClick={() => setFilter(item.id)}
-            >
-              {item.label}
-            </Button>
-          ))}
+        <div className="monitor-scope">
+          <label htmlFor="monitor-course-filter">
+            {materialVersionId ? "当前资料" : "查看范围"}
+          </label>
+          <select
+            id="monitor-course-filter"
+            value={
+              materialVersionId
+                ? (result?.materials.find(
+                    (material) =>
+                      material.materialVersionId === materialVersionId,
+                  )?.courseId ?? courseId)
+                : selectedCourse
+            }
+            disabled={loading || (Boolean(materialVersionId) && !onCourseChange)}
+            onChange={(event) => {
+              if (onCourseChange) onCourseChange(event.target.value);
+              else
+                setCourseFilter({ scope: courseId, value: event.target.value });
+              setFilter("all");
+            }}
+          >
+            <option value="">全部课程</option>
+            {courses.map((course) => (
+              <option key={course.courseId} value={course.courseId}>
+                {course.code} · {course.name}
+              </option>
+            ))}
+          </select>
         </div>
         <Button
           variant="outline"
@@ -156,10 +217,84 @@ export function CourseMonitor({
           刷新
         </Button>
       </header>
-      {loading && <p role="status">正在读取资料和作答证据…</p>}
+      {loading && <p role="status">正在读取练习情况…</p>}
       {error && <p role="alert">{error}</p>}
       {result && (
         <>
+          {materials.length > 0 && (
+            <>
+              <div className="monitor-summary" aria-label="当前范围练习统计">
+                <div>
+                  <strong>{counts.practiced}</strong>
+                  <span>练过的题</span>
+                </div>
+                <div>
+                  <strong>{counts.review}</strong>
+                  <span>需复习</span>
+                </div>
+                <div>
+                  <strong>{counts.pending}</strong>
+                  <span>待反馈</span>
+                </div>
+              </div>
+              {next && (
+                <aside className="monitor-next" aria-label="下一步">
+                  <div>
+                    <p className="monitor-eyebrow">下一步</p>
+                    <h2>
+                      {next.counts.review
+                        ? next.counts.dontKnow === next.counts.review
+                          ? "先回看资料，再试着作答"
+                          : "把这次的缺漏补上"
+                        : next.counts.pending
+                          ? "先查看作答和批改状态"
+                          : "开始一轮练习"}
+                    </h2>
+                    <p>{next.material.title}</p>
+                  </div>
+                  <Button
+                    onClick={() => {
+                      const target = next.questions.find(
+                        (q) => q.status === "pending" && q.target,
+                      )?.target;
+                      if (!next.counts.review && next.counts.pending && target)
+                        onReport(target.sessionId, target.answerId);
+                      else if (next.counts.pending && !next.counts.review)
+                        onHistory();
+                      else onPractice(next.material.materialVersionId);
+                    }}
+                  >
+                    {next.counts.review
+                      ? "复习这份资料"
+                      : next.counts.pending
+                        ? "查看待反馈作答"
+                        : "开始练习"}
+                    <ArrowRight size={16} aria-hidden="true" />
+                  </Button>
+                </aside>
+              )}
+              <div
+                className="monitor-filters"
+                role="group"
+                aria-label="题目筛选"
+              >
+                {[
+                  { id: "all", label: `全部题目 (${counts.questions})` },
+                  { id: "review", label: `需复习 (${counts.review})` },
+                  { id: "pending", label: `待反馈 (${counts.pending})` },
+                ].map((item) => (
+                  <Button
+                    key={item.id}
+                    variant={filter === item.id ? "default" : "ghost"}
+                    aria-pressed={filter === item.id}
+                    onClick={() => setFilter(item.id)}
+                  >
+                    {item.label}
+                  </Button>
+                ))}
+              </div>
+            </>
+          )}
           {(result.historyLimited || result.materialsLimited) && (
             <p className="monitor-unavailable" role="status">
               读取已达上限；未显示的记录不能视为不存在。
@@ -169,31 +304,39 @@ export function CourseMonitor({
             <div className="monitor-empty">
               <BookOpen aria-hidden="true" />
               <h2>
-                {materialVersionId || courseId
+                {materialVersionId || selectedCourse
                   ? "当前范围暂无可展示资料"
                   : "从一份课程资料开始"}
               </h2>
-              <Button onClick={() => onMaterials(courseId)}>
+              <p>先选择资料练习，保存作答后再查看反馈。</p>
+              <Button onClick={() => onMaterials(selectedCourse)}>
                 查看课程资料
               </Button>
             </div>
           )}
+          {materials.length > 0 && !visible.length && (
+            <div className="monitor-empty" role="status">
+              <h2>
+                {filter === "review"
+                  ? "当前没有需复习的题目"
+                  : "当前没有待反馈的题目"}
+              </h2>
+              <p>这只反映当前可核对的记录。</p>
+              <Button variant="outline" onClick={() => setFilter("all")}>
+                查看全部题目
+              </Button>
+            </div>
+          )}
           <div className="monitor-grid">
-            {materials.map((material) => {
+            {visible.map(({ material, questions, counts: materialCounts }) => {
               const course = courses.find(
                 (c) => c.courseId === material.courseId,
               );
-              const evidence = material.evidence.filter(
-                (e) =>
+              const shown = questions.filter(
+                (q) =>
                   filter === "all" ||
-                  (filter === "gaps"
-                    ? e.verdict === "partial" ||
-                      e.verdict === "incorrect" ||
-                      !!e.missingPoints?.length
-                    : e.state !== "graded"),
-              );
-              const answered = new Set(
-                material.evidence.map((e) => e.questionId),
+                  q.status === filter ||
+                  (filter === "review" && q.status === "dont_know"),
               );
               return (
                 <article
@@ -207,29 +350,37 @@ export function CourseMonitor({
                   </p>
                   <h2>{material.title}</h2>
                   <p className="monitor-counts">
-                    <span>当前资料题目 {material.points.length} 道</span>
-                    <span>
-                      本页作答记录 {material.evidence.length} 条（
-                      {answered.size} 道原题）
-                    </span>
+                    {material.available ? (
+                      <>
+                        已作答 {materialCounts.practiced} / {questions.length}{" "}
+                        题
+                        {materialCounts.dontKnow > 0 &&
+                          ` · 不会 ${materialCounts.dontKnow} 题`}
+                        {materialCounts.unpracticed > 0 &&
+                          ` · 尚未练习 ${materialCounts.unpracticed} 题`}
+                      </>
+                    ) : (
+                      "题目暂不可用"
+                    )}
                   </p>
                   {!material.available && (
                     <p className="monitor-unavailable" role="status">
-                      来源不可用：当前无法核对题目来源，请到资料页确认整理或可用状态；不能据此判断掌握情况。
+                      来源不可用：请到资料页确认整理或可用状态。当前无法判断这些题目的练习情况。
                     </p>
                   )}
                   {material.sourceExcluded && (
-                    <p className="monitor-unavailable">
-                      来源已变更，相关旧记录未继承到当前题目。原作答和报告继续保留在练习记录；来源不可用时报告可能暂不能读取。
-                    </p>
-                  )}
-                  {material.evidenceLimited && (
                     <p className="monitor-note">
-                      仅展示此资料最近 20
-                      条记录。更多原答与报告请到练习记录查看；同题多次保存不等于多次独立验证。
+                      来源已变更，相关旧记录未继承到当前题目。原作答与报告保留在练习记录中。
                     </p>
                   )}
                   <div className="monitor-actions">
+                    {material.available && questions.length > 0 && (
+                      <Button
+                        onClick={() => onPractice(material.materialVersionId)}
+                      >
+                        {materialCounts.practiced ? "继续回忆练习" : "开始练习"}
+                      </Button>
+                    )}
                     <Button
                       variant="outline"
                       onClick={() =>
@@ -241,124 +392,148 @@ export function CourseMonitor({
                     >
                       查看此资料
                     </Button>
-                    {material.available && (
-                      <Button
-                        onClick={() => onPractice(material.materialVersionId)}
-                      >
-                        继续回忆练习
-                      </Button>
-                    )}
                   </div>
-                  {material.available && !material.evidence.length && (
+                  {material.available && !questions.length && (
                     <p role="status">
-                      {result.historyLimited
-                        ? "本次读取范围内未找到作答，完整历史情况未知。"
-                        : "暂无当前来源的作答记录。"}
+                      这份资料尚无可用练习题，请到资料页查看准备状态。
                     </p>
                   )}
-                  {!!material.evidence.length && !evidence.length && (
-                    <p role="status">当前筛选下没有记录。</p>
-                  )}
+                  {material.available &&
+                    questions.length > 0 &&
+                    materialCounts.unpracticed === questions.length && (
+                      <p role="status">
+                        {result.historyLimited
+                          ? "本次读取范围内未找到作答，完整历史情况未知。"
+                          : "暂无当前来源的作答记录。"}
+                      </p>
+                    )}
                   <ol className="monitor-evidence">
-                    {evidence.map((item) => {
-                      const question = material.points.find(
-                        (p) => p.questionId === item.questionId,
-                      );
-                      return (
-                        <li key={`${item.sessionId}:${item.answerId}`}>
-                          <div className="monitor-evidence-meta">
-                            <time dateTime={item.savedAt}>
-                              {new Date(item.savedAt).toLocaleString("zh-CN", {
-                                timeZone: "Asia/Shanghai",
-                                hour12: false,
-                              })}
-                              （北京时间）
-                            </time>
-                            <span
-                              className={`monitor-state ${item.verdict && item.verdict !== "correct" ? "monitor-state-review" : ""}`}
-                            >
-                              {item.verdict
-                                ? verdicts[item.verdict]
-                                : states[item.state]}
-                            </span>
-                          </div>
-                          <h3>
-                            <StudyText>
-                              {question?.prompt ?? item.questionId}
-                            </StudyText>
-                          </h3>
-                          <p>
-                            来源：
-                            {question?.sources
-                              .map(
-                                (s) =>
-                                  `${s.unit === "image" ? "图片" : "第"} ${s.page}${s.unit === "image" ? "" : " 页"}`,
-                              )
-                              .join("、") || "位置未知"}
-                          </p>
-                          {item.missingPoints === null ? (
-                            <p>
-                              {item.verdict
-                                ? "报告未列遗漏，缺漏未知。"
-                                : "尚无确认的批改反馈，缺漏未知。"}
-                            </p>
-                          ) : item.missingPoints.length ? (
-                            <div className="monitor-weak">
-                              <strong>这次遗漏了</strong>
-                              <ul>
-                                {item.missingPoints.map((point, i) => (
-                                  <li key={i}>
-                                    <StudyText>{point}</StudyText>
-                                  </li>
-                                ))}
-                              </ul>
-                              {item.omissionsLimited && (
-                                <p>更多遗漏请查看原报告。</p>
+                    {shown.map((q) => (
+                      <li key={q.point.questionId}>
+                        <div className="monitor-evidence-meta">
+                          <span
+                            className={`monitor-state ${q.status === "review" || q.status === "dont_know" ? "monitor-state-review" : ""}`}
+                          >
+                            {q.status === "pending" && q.report
+                              ? pendingLabels[q.report.state]
+                              : statusLabels[q.status]}
+                          </span>
+                          {q.report && (
+                            <time dateTime={q.report.savedAt}>
+                              {new Date(q.report.savedAt).toLocaleDateString(
+                                "zh-CN",
+                                { timeZone: "Asia/Shanghai" },
                               )}
-                            </div>
-                          ) : (
-                            <p>本次批改明确记录：未发现遗漏要点。</p>
+                            </time>
                           )}
-                          {item.feedback && (
-                            <p>
-                              <StudyText>{item.feedback}</StudyText>
-                            </p>
-                          )}
+                        </div>
+                        <h3>
+                          <StudyText>{q.point.prompt}</StudyText>
+                        </h3>
+                        {q.missingPoints?.length ? (
+                          <div className="monitor-weak">
+                            <strong>这次遗漏了</strong>
+                            <ul>
+                              {q.missingPoints.map((point, i) => (
+                                <li key={i}>
+                                  <StudyText>{point}</StudyText>
+                                </li>
+                              ))}
+                            </ul>
+                            {q.report?.omissionsLimited && (
+                              <p>更多遗漏请查看原报告。</p>
+                            )}
+                          </div>
+                        ) : q.status === "review" ? (
+                          <p>这次回答需要修正，查看报告后再练一次。</p>
+                        ) : null}
+                        {q.status === "dont_know" && (
+                          <p>你标记了不会，先回看资料，再试着作答。</p>
+                        )}
+                        {q.status === "pending" && (
+                          <p>已保存作答，尚无完整反馈；先查看批改状态。</p>
+                        )}
+                        {q.status === "unpracticed" && (
+                          <p>尚无当前来源的作答，练习后再判断。</p>
+                        )}
+                        {q.status === "unknown" && (
+                          <p>当前记录不足，请核对完整练习记录。</p>
+                        )}
+                        {q.feedback && (
+                          <p>
+                            <StudyText>{q.feedback}</StudyText>
+                          </p>
+                        )}
+                        <p className="monitor-source">
+                          {q.point.sources
+                            .map((source) =>
+                              source.unit === "image"
+                                ? `图片 ${source.page}`
+                                : `第 ${source.page} 页`,
+                            )
+                            .join("、") || "来源位置待核对"}
+                        </p>
+                        {q.target && (
                           <Button
                             variant="outline"
                             onClick={() =>
-                              onReport(item.sessionId, item.answerId)
+                              onReport(q.target!.sessionId, q.target!.answerId)
                             }
                           >
                             回看原题、原答与报告
                           </Button>
-                        </li>
-                      );
-                    })}
+                        )}
+                        {q.history.length > 0 && (
+                          <details className="monitor-history">
+                            <summary>此前作答（{q.history.length} 条）</summary>
+                            <ul>
+                              {q.history.map((row) => (
+                                <li key={`${row.sessionId}:${row.answerId}`}>
+                                  <span>
+                                    {new Date(row.savedAt).toLocaleDateString(
+                                      "zh-CN",
+                                      { timeZone: "Asia/Shanghai" },
+                                    )}{" "}
+                                    ·{" "}
+                                    {row.state === "graded" && row.verdict
+                                      ? {
+                                          correct: "本次答对",
+                                          partial: "本次有缺漏",
+                                          incorrect: "本次需修正",
+                                        }[row.verdict]
+                                      : pendingLabels[row.state]}
+                                  </span>
+                                  <Button
+                                    variant="ghost"
+                                    onClick={() =>
+                                      onReport(row.sessionId, row.answerId)
+                                    }
+                                  >
+                                    查看这次作答
+                                  </Button>
+                                </li>
+                              ))}
+                            </ul>
+                          </details>
+                        )}
+                      </li>
+                    ))}
                   </ol>
-                  {material.available && (
-                    <details className="monitor-questions">
-                      <summary>
-                        查看此资料的全部题目（{material.points.length}）
-                      </summary>
-                      <ul>
-                        {material.points.map((point) => (
-                          <li key={point.questionId}>
-                            <StudyText>{point.prompt}</StudyText>
-                            <small>
-                              {answered.has(point.questionId)
-                                ? "本页有作答记录"
-                                : "本页未展示作答，请核对完整记录"}
-                            </small>
-                          </li>
-                        ))}
-                      </ul>
-                    </details>
+                  {material.evidenceLimited && (
+                    <p className="monitor-note">
+                      作答详情仅含最近 20 条；完整原答与报告请查看练习记录。
+                    </p>
                   )}
                 </article>
               );
             })}
           </div>
+          <details className="monitor-note monitor-explanation">
+            <summary>这些结果说明什么？</summary>
+            <p>
+              只反映当前资料题目和已保存的回忆练习。尚未练习不代表不会；本次答对不代表整门课程已掌握。作答条件（是否查阅提示等）未知。缺少反馈时不判断对错。
+            </p>
+          </details>
         </>
       )}
       <Button variant="ghost" onClick={onHistory}>

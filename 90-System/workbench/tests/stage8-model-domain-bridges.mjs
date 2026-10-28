@@ -1349,3 +1349,60 @@ test("an acknowledged reported internal validation failure preserves UNAVAILABLE
   );
   assert.equal(f.sends(), 1);
 });
+
+test("recall partial feedback crosses executor validation and durable receipt recovery without another send", async (t) => {
+  const f = await fixture(t);
+  f.learning.source.selection.questionIds.push("Q2");
+  f.learning.source.questions.push({
+    questionId: "Q2",
+    prompt: "Explain another synthetic concept.",
+    sources: [{ page: 2, excerptHash: "e".repeat(64), unit: "page" }],
+  });
+  f.learning.answers[0].kind = "text";
+  f.learning.answers.push({
+    ...clone(f.learning.answers[0]),
+    answerId: id(),
+    questionId: "Q2",
+    text: "Another actual written synthetic answer.",
+  });
+  f.learning.source.fingerprint = await api.learningSourceFingerprint(
+    f.learning.source.selection,
+    f.learning.source.questions,
+    f.learning.source.qualificationRevision,
+  );
+  f.learning.requestHash = await api.learningModelHash(f.learning);
+  let calls = 0;
+  const pair = f.bridge({
+    execution: {
+      ...f.options().execution,
+      transport: async (body) => {
+        calls++;
+        const domain = JSON.parse(
+          JSON.parse(JSON.parse(body).messages[1].content).source,
+        );
+        const output = grade(domain);
+        output.items[0].feedback = "";
+        return envelope(output);
+      },
+    },
+  });
+  const output = await pair.learningModel.grade(
+    f.learning,
+    undefined,
+    async () => {},
+  );
+  assert.equal(output.items.length, 1);
+  assert.equal(output.items[0].questionId, "Q2");
+  assert.deepEqual(output.failures, [
+    {
+      answerId: f.learning.answers[0].answerId,
+      questionId: "Q1",
+      reason: "invalid",
+    },
+  ]);
+  assert.deepEqual(
+    await pair.learningModel.grade(f.learning, undefined, async () => {}),
+    output,
+  );
+  assert.equal(calls, 1);
+});

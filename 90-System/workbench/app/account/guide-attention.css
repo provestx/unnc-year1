@@ -3,27 +3,74 @@
 }
 
 .paper-workbench .first-practice-guide[data-guide-attention="true"] {
-  outline: 2px solid var(--primary, #5f7259);
-  outline-offset: 3px;
-  box-shadow: 0 0 0 6px
-    color-mix(in srgb, var(--primary, #5f7259) 18%, transparent);
-  animation: guide-attention-in 180ms ease-out;
+  animation: guide-attention-wash 2200ms ease-out;
 }
 
-.paper-workbench .first-practice-guide h2:focus {
+.paper-workbench .first-practice-guide h2:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.paper-workbench .first-practice-guide h2:focus-visible {
   outline: 2px solid var(--ring, #5f7259);
   outline-offset: 3px;
   border-radius: 2px;
 }
 
-@keyframes guide-attention-in {
+[data-first-practice-target="true"] {
+  animation: guide-target-wash 2200ms ease-out;
+}
+
+/* Keyboard focus stays a single, persistent indicator, separate from the cue. */
+[data-first-practice-target="true"]:focus-visible {
+  animation: none;
+  outline: 2px solid var(--ring, #5f7259);
+  outline-offset: 3px;
+  box-shadow: none;
+}
+
+@keyframes guide-attention-wash {
   from {
-    box-shadow: 0 0 0 2px transparent;
+    background-color: color-mix(
+      in srgb,
+      var(--primary, #5f7259) 7%,
+      var(--background, #f7f5ef)
+    );
+  }
+  to {
+    background-color: var(--background, #f7f5ef);
+  }
+}
+
+@keyframes guide-target-wash {
+  from {
+    box-shadow:
+      inset 0 0 0 9999px
+        color-mix(in srgb, var(--primary, #5f7259) 7%, transparent),
+      0 2px 12px color-mix(in srgb, var(--primary, #5f7259) 14%, transparent);
+  }
+  to {
+    box-shadow:
+      inset 0 0 0 9999px transparent,
+      0 2px 12px transparent;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .paper-workbench .first-practice-guide[data-guide-attention="true"] {
+  .paper-workbench .first-practice-guide[data-guide-attention="true"],
+  [data-first-practice-target="true"] {
     animation: none;
+  }
+
+  .paper-workbench .first-practice-guide[data-guide-attention="true"] {
+    background-color: color-mix(
+      in srgb,
+      var(--primary, #5f7259) 5%,
+      var(--background, #f7f5ef)
+    );
+  }
+
+  [data-first-practice-target="true"]:not(:focus-visible) {
+    box-shadow: inset 0 0 0 9999px
+      color-mix(in srgb, var(--primary, #5f7259) 5%, transparent);
   }
 }

@@ -563,7 +563,9 @@ export async function createProductionModelDomainPorts(
       job.operationId !== input.operationId ||
       job.attemptId !== input.attemptId ||
       job.requestHash !== input.requestHash ||
-      input.answers.some((answer) => !answer.text.trim()) ||
+      input.answers.some(
+        (answer) => answer.kind === "dont_know" || !answer.text.trim(),
+      ) ||
       (await learningModelHash(input)) !== input.requestHash ||
       (await requestHash(session.source)) !==
         (await requestHash(input.source)) ||

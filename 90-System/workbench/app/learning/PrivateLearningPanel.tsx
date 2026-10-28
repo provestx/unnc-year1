@@ -17,7 +17,7 @@ import {
   type LearningSession,
 } from "../../lib/learning/domain";
 import type { FollowupBasis } from "../../lib/learning/followup-context";
-import { allQuestionsAnswered } from "../../lib/learning/completion";
+import { gradableAnswers } from "../../lib/learning/completion";
 import { RecallAnswerPage } from "./RecallAnswerPage";
 import { LearningProgressStatus } from "./LearningProgressStatus";
 import type { RecallMode } from "../../lib/workbench-types";
@@ -67,6 +67,7 @@ type Props = {
   onViewReport?: (sessionId: string, operationId?: string) => void;
   onFollowup?: (basis: FollowupBasis) => void;
   onSessionOpen?: (sessionId: string) => void;
+  onSessionReady?: (sessionId: string, materialVersionId: string) => void;
   onSessionClose?: () => void;
   onProtectionChange?: (value: boolean, content?: string) => void;
   onPrepareQuestions?: () => void;
@@ -117,6 +118,7 @@ function BoundPrivateLearningPanel({
   onViewReport,
   onFollowup,
   onSessionOpen,
+  onSessionReady,
   onSessionClose,
   onProtectionChange,
   onPrepareQuestions,
@@ -418,6 +420,7 @@ function BoundPrivateLearningPanel({
   ) => {
     if (scope.controller.signal.aborted || scopeRef.current !== scope) return;
     setSession(value);
+    onSessionReady?.(value.sessionId, value.source.selection.materialVersionId);
     setSessionRead({ sessionId: value.sessionId, state: "ready" });
     setQuestionId((previous) =>
       value.source.questions.some((q) => q.questionId === previous)
@@ -679,6 +682,12 @@ function BoundPrivateLearningPanel({
                   ...prior.summary,
                   answeredQuestions: result.session.source.questions.filter(
                     (item) => latest.get(item.questionId)?.text.trim(),
+                  ).length,
+                  dontKnowQuestions: result.session.source.questions.filter(
+                    (item) => latest.get(item.questionId)?.kind === "dont_know",
+                  ).length,
+                  gradedQuestions: result.session.source.questions.filter(
+                    (item) => latest.get(item.questionId)?.grade,
                   ).length,
                   totalQuestions: result.session.source.questions.length,
                   hasFeedback: result.session.source.questions.every((item) =>
@@ -949,13 +958,7 @@ function BoundPrivateLearningPanel({
     principal.kind === "account" &&
     principal.capabilities.includes("own:learning:grade") &&
     !session.readOnly &&
-    session.source.questions.some((q) => {
-      const latest = session.answers
-        .filter((a) => a.questionId === q.questionId)
-        .at(-1);
-      return latest && !latest.grade;
-    }) &&
-    (session.mode === "drill" || allQuestionsAnswered(session)) &&
+    gradableAnswers(session).length > 0 &&
     !grading &&
     session.job?.state !== "unknown" &&
     session.job?.delivery !== "possibly_sent";
@@ -1014,13 +1017,27 @@ function BoundPrivateLearningPanel({
         )}
         onDraftChange={onFocusDraftChange}
         onEndChange={onPracticeEndChange}
+        operationAttention={Boolean(
+          error ||
+          resumeReadFailed === session.sessionId ||
+          (sessionRead?.sessionId === session.sessionId &&
+            sessionRead.state === "failed"),
+        )}
+        operationStatus={
+          error
+            ? "本轮操作尚未确认，打开详情恢复。"
+            : resumeReadFailed === session.sessionId
+              ? "本轮状态读取未完成，可打开详情重试。"
+              : undefined
+        }
         onFollowup={onFollowup}
-        onSave={(id, text) =>
+        onSave={(id, text, answerKind = "text") =>
           mutate("answer", {
             sessionId: session.sessionId,
             expectedRevision: session.revision,
             questionId: id,
             answer: text,
+            answerKind,
             draft: true,
           })
         }
@@ -1483,6 +1500,12 @@ function BoundPrivateLearningPanel({
                       ? `已答 ${entry.summary.answeredQuestions}/${entry.summary.totalQuestions} 题`
                       : "作答进度暂不可用"}
                   </span>
+                  {Boolean(entry.summary?.dontKnowQuestions) && (
+                    <span>不会 {entry.summary!.dontKnowQuestions} 题</span>
+                  )}
+                  {entry.summary?.gradedQuestions !== undefined && (
+                    <span>已批改 {entry.summary.gradedQuestions} 题</span>
+                  )}
                   <time dateTime={entry.updatedAt}>
                     更新于{" "}
                     {new Date(entry.updatedAt).toLocaleString("zh-CN", {
@@ -1512,6 +1535,8 @@ function BoundPrivateLearningPanel({
                           "failed",
                           "unknown",
                           "cancelled",
+                          "partial",
+                          "not_known",
                         ].includes(entry.summary?.status ?? ""))
                     ) {
                       viewReport(entry.sessionId, session ?? undefined);
@@ -1522,22 +1547,26 @@ function BoundPrivateLearningPanel({
                     void restoreHistory(entry.sessionId, true, true);
                   }}
                 >
-                  {entry.summary?.hasFeedback
-                    ? "查看批改报告"
-                    : entry.summary?.status === "awaiting_answers" &&
-                        entry.state === "active" &&
-                        !entry.summary?.readOnly &&
-                        entry.mode !== "drill"
-                      ? "继续作答"
-                      : [
-                            "queued",
-                            "grading",
-                            "failed",
-                            "unknown",
-                            "cancelled",
-                          ].includes(entry.summary?.status ?? "")
-                        ? "查看批改状态"
-                        : "查看作答记录"}
+                  {["partial", "not_known"].includes(
+                    entry.summary?.status ?? "",
+                  )
+                    ? "查看本轮结果"
+                    : entry.summary?.hasFeedback
+                      ? "查看批改报告"
+                      : entry.summary?.status === "awaiting_answers" &&
+                          entry.state === "active" &&
+                          !entry.summary?.readOnly &&
+                          entry.mode !== "drill"
+                        ? "继续作答"
+                        : [
+                              "queued",
+                              "grading",
+                              "failed",
+                              "unknown",
+                              "cancelled",
+                            ].includes(entry.summary?.status ?? "")
+                          ? "查看批改状态"
+                          : "查看作答记录"}
                 </button>
               </li>
             ))}

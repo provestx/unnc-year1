@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { uuid } from "../stage2-contracts";
 import { reviewPlanSchema } from "./review";
 import { gradeSchema, LearningError, type ValidatedGrade } from "./domain";
 import { canonical } from "../intake/primitives";
@@ -54,7 +56,7 @@ function bounded(value: unknown) {
 // Shape/provenance validation is mandatory even when the platform also performs
 // semantic/rubric validation. A syntactically valid output is not evidence that
 // a real student's answer is correct; production must supply that platform port.
-export const strictGradeValidator: LearningGradeValidatorPort = {
+const exactGradeValidator: LearningGradeValidatorPort = {
   async validate(
     value: unknown,
     request: LearningModelRequest,
@@ -95,7 +97,10 @@ export const strictGradeValidator: LearningGradeValidatorPort = {
         new LearningError("UNSAFE_OUTPUT", 422),
       );
     }
-    if (parsed.data.items.length !== request.answers.length)
+    if (
+      parsed.data.failures?.length ||
+      parsed.data.items.length !== request.answers.length
+    )
       reject("grade_count", "items");
     if (
       request.understanding &&
@@ -128,9 +133,14 @@ export const strictGradeValidator: LearningGradeValidatorPort = {
       if (ids.has(item.answerId))
         reject("grade_duplicate_answer", "items.[].answerId");
       if (
-        item.sources.some(
-          (s) => !question.sources.some((qs) => canonical(qs) === canonical(s)),
-        )
+        request.guided
+          ? item.sources.some(
+              (source) =>
+                !question.sources.some(
+                  (expected) => canonical(source) === canonical(expected),
+                ),
+            )
+          : canonical(item.sources) !== canonical(question.sources)
       )
         reject("grade_source_binding", "items.[].sources");
       if (unsafe(item.feedback)) reject("forbidden_text", "items.[].feedback");
@@ -191,5 +201,118 @@ export const strictGradeValidator: LearningGradeValidatorPort = {
       }
     }
     return parsed.data;
+  },
+};
+
+const partialEnvelope = z
+  .object({
+    schemaVersion: z.literal("unnc-private-grade-v1"),
+    items: z.array(z.unknown()).max(40),
+    failures: z
+      .array(
+        z
+          .object({
+            answerId: uuid,
+            questionId: z.string().min(1).max(120),
+            reason: z.enum(["invalid", "missing", "duplicate", "mismatch"]),
+          })
+          .strict(),
+      )
+      .max(20)
+      .optional(),
+  })
+  .strict();
+
+// Ordinary recall can keep independently verified feedback. A bad item never
+// becomes a verdict and can never be reassigned to another original answer.
+// Guided/explanation checks retain their existing single-result contract.
+export const strictGradeValidator: LearningGradeValidatorPort = {
+  async validate(value, request): Promise<ValidatedGrade> {
+    if (request.guided || request.understanding)
+      return exactGradeValidator.validate(value, request);
+    bounded(value);
+    const parsed = partialEnvelope.safeParse(value);
+    if (!parsed.success)
+      unsafeModelSchema(
+        "business_schema",
+        parsed.error.issues,
+        new LearningError("UNSAFE_OUTPUT", 422),
+      );
+    if (
+      !request.answers.length ||
+      request.answers.length > 20 ||
+      request.answers.some(
+        (answer) => answer.kind === "dont_know" || !answer.text.trim(),
+      ) ||
+      new Set(request.answers.map((answer) => answer.answerId)).size !==
+        request.answers.length ||
+      new Set(request.answers.map((answer) => answer.questionId)).size !==
+        request.answers.length
+    )
+      reject("grade_answer_binding", "items");
+    const items: ValidatedGrade["items"] = [];
+    const failures: NonNullable<ValidatedGrade["failures"]> = [];
+    for (const answer of request.answers) {
+      const matches = parsed.data.items.filter(
+        (item) =>
+          item &&
+          typeof item === "object" &&
+          (item as { answerId?: unknown }).answerId === answer.answerId,
+      );
+      let reason:
+        NonNullable<ValidatedGrade["failures"]>[number]["reason"] | undefined;
+      if (matches.length > 1) reason = "duplicate";
+      else if (!matches.length) {
+        const previous = parsed.data.failures?.filter(
+          (failure) =>
+            failure.answerId === answer.answerId &&
+            failure.questionId === answer.questionId,
+        );
+        const mismatched = parsed.data.items.some(
+          (item) =>
+            item &&
+            typeof item === "object" &&
+            (item as { questionId?: unknown }).questionId === answer.questionId,
+        );
+        // Re-validation of the persisted normalized result keeps its failure
+        // reason stable; these labels can never manufacture accepted feedback.
+        reason =
+          previous?.length === 1
+            ? previous[0].reason
+            : mismatched
+              ? "mismatch"
+              : "missing";
+      } else {
+        const candidate = matches[0] as { questionId?: unknown };
+        if (candidate.questionId !== answer.questionId) reason = "mismatch";
+        else {
+          try {
+            const checked = await exactGradeValidator.validate(
+              { schemaVersion: "unnc-private-grade-v1", items: [candidate] },
+              { ...request, answers: [answer] },
+            );
+            items.push(checked.items[0]);
+          } catch (error) {
+            if (
+              !(error instanceof LearningError) ||
+              error.code !== "UNSAFE_OUTPUT"
+            )
+              throw error;
+            reason = "invalid";
+          }
+        }
+      }
+      if (reason)
+        failures.push({
+          answerId: answer.answerId,
+          questionId: answer.questionId,
+          reason,
+        });
+    }
+    return {
+      schemaVersion: "unnc-private-grade-v1",
+      items,
+      ...(failures.length ? { failures } : {}),
+    };
   },
 };

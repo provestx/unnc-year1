@@ -37,15 +37,27 @@ import "./grading-report.css";
 import { reportProgress } from "../../lib/learning/report-progress";
 
 const verdict = { correct: "正确", partial: "部分正确", incorrect: "需要修正" };
-export function GradingAnswerFeedback({ answer }: { answer?: Answer }) {
-  const grade = answer?.grade;
+export function GradingAnswerFeedback({
+  answer,
+  gradingIncomplete = false,
+}: {
+  answer?: Answer;
+  gradingIncomplete?: boolean;
+}) {
+  const dontKnow = answer?.kind === "dont_know";
+  const unanswered = !dontKnow && !answer?.text.trim();
+  const grade = dontKnow || unanswered ? null : answer?.grade;
   return (
     <>
       <section className="report-section report-answer">
         <h4>本人的回答</h4>
         <p>
           <StudyText>
-            {answer?.text.trim() ? answer.text : "这道题没有已保存的回答。"}
+            {dontKnow
+              ? "不会（已保存选择）"
+              : answer?.text.trim()
+                ? answer.text
+                : "未作答"}
           </StudyText>
         </p>
       </section>
@@ -64,7 +76,13 @@ export function GradingAnswerFeedback({ answer }: { answer?: Answer }) {
           </>
         ) : (
           <p className="report-unavailable">
-            尚无批改反馈，暂不能判断回答是否正确。
+            {dontKnow
+              ? "已选择不会，未判断为答对。"
+              : unanswered
+                ? "未作答，本题没有提交批改。"
+                : gradingIncomplete
+                  ? "该题批改未完成，原答案已保留。"
+                  : "尚无有效批改反馈。"}
           </p>
         )}
       </section>
@@ -335,6 +353,30 @@ export function GradingReportPage({
     report?.jobState &&
     ["queued", "running", "validated"].includes(report.jobState);
   const overview = report && reportOverview(report, operationId);
+  const failedFor = (answer: Answer | undefined) =>
+    Boolean(
+      answer &&
+      report?.failures?.some(
+        (item) =>
+          item.answerId === answer.answerId &&
+          item.questionId === answer.questionId,
+      ),
+    );
+  const responseCounts = overview && {
+    dontKnow: overview.rows.filter(({ answer }) => answer?.kind === "dont_know")
+      .length,
+    unanswered: overview.rows.filter(
+      ({ answer }) => answer?.kind !== "dont_know" && !answer?.text.trim(),
+    ).length,
+    failed: overview.rows.filter(({ answer }) => failedFor(answer)).length,
+    pending: overview.rows.filter(
+      ({ answer }) =>
+        answer?.kind !== "dont_know" &&
+        answer?.text.trim() &&
+        !answer.grade &&
+        !failedFor(answer),
+    ).length,
+  };
   const canStartFollowup = (
     question: { prompt: string },
     answer: Answer | undefined,
@@ -420,7 +462,18 @@ export function GradingReportPage({
             {overview && (
               <p className="report-summary-count">
                 已批改 {overview.graded} / {report!.questions.length} 题
-                {overview.pending > 0 ? ` · 待确认 ${overview.pending} 题` : ""}
+                {responseCounts?.failed
+                  ? ` · 批改未完成 ${responseCounts.failed} 题`
+                  : ""}
+                {responseCounts?.dontKnow
+                  ? ` · 不会 ${responseCounts.dontKnow} 题`
+                  : ""}
+                {responseCounts?.unanswered
+                  ? ` · 未作答 ${responseCounts.unanswered} 题`
+                  : ""}
+                {responseCounts?.pending
+                  ? ` · 待批改 ${responseCounts.pending} 题`
+                  : ""}
                 {report!.state === "archived" ? " · 已归档" : ""}
               </p>
             )}
@@ -492,7 +545,9 @@ export function GradingReportPage({
               )}
             {state === "ready" &&
               report &&
-              ["complete", "incomplete"].includes(progress.phase) && (
+              ["complete", "incomplete", "partial"].includes(
+                progress.phase,
+              ) && (
                 <div className="report-summary-actions">
                   {canContinueCurrent ? (
                     <button
@@ -666,10 +721,15 @@ export function GradingReportPage({
                     </section>
                     {newer && (
                       <p className="report-unavailable">
-                        本题之后还有保存记录；以下展示所选回答及其对应反馈。
+                        {question.answers.at(-1)?.kind === "dont_know"
+                          ? "当前最新选择为“不会”；以下保留此前提交的原答及其对应反馈。"
+                          : "本题之后还有保存记录；以下展示所选回答及其对应反馈。"}
                       </p>
                     )}
-                    <GradingAnswerFeedback answer={answer} />
+                    <GradingAnswerFeedback
+                      answer={answer}
+                      gradingIncomplete={failedFor(answer)}
+                    />
                     {onFollowup &&
                       answer &&
                       canStartFollowup(question, answer) && (

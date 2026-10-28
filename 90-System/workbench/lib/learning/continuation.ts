@@ -1,5 +1,5 @@
 import type { LearningSession } from "./domain";
-import { latestAnswers } from "./completion";
+import { latestAnswers, hasSavedResponse, gradableAnswers } from "./completion";
 import {
   learningHistoryStatus,
   learningHistoryStatusLabels,
@@ -9,7 +9,7 @@ import {
 export function nextSavedQuestion(session: LearningSession) {
   const answers = latestAnswers(session);
   return session.source.questions.findIndex(
-    (question) => !answers.get(question.questionId)?.text.trim(),
+    (question) => !hasSavedResponse(answers.get(question.questionId)),
   );
 }
 
@@ -21,17 +21,22 @@ export function learningContinuation(session: LearningSession) {
   const answered = session.source.questions.filter((question) =>
     answers.get(question.questionId)?.text.trim(),
   ).length;
-  const report = [
-    "queued",
-    "grading",
-    "unknown",
-    "graded",
-    "needs_correction",
-  ].includes(status);
+  const report =
+    [
+      "queued",
+      "grading",
+      "unknown",
+      "graded",
+      "needs_correction",
+      "not_known",
+    ].includes(status) ||
+    (status === "partial" &&
+      (Boolean(session.job?.validatedGrade?.failures?.length) ||
+        gradableAnswers(session).length === 0));
   return {
     status,
     label: learningHistoryStatusLabels[status],
-    detail: `已确认保存 ${answered}/${total} 题`,
+    detail: `已确认保存 ${answered}/${total} 题${session.source.questions.some((q) => answers.get(q.questionId)?.kind === "dont_know") ? ` · 不会 ${session.source.questions.filter((q) => answers.get(q.questionId)?.kind === "dont_know").length} 题` : ""}`,
     position: !report && next >= 0 ? `第 ${next + 1}/${total} 题` : null,
     action:
       session.readOnly || session.state !== "active"
@@ -39,12 +44,15 @@ export function learningContinuation(session: LearningSession) {
         : report
           ? "report"
           : "resume",
-    actionLabel: report
-      ? ["graded", "needs_correction"].includes(status)
-        ? "查看批改报告"
-        : "查看本轮批改状态"
-      : next >= 0
-        ? "继续作答"
-        : "返回本轮核对并批改",
+    actionLabel:
+      status === "not_known"
+        ? "查看本轮结果"
+        : report
+          ? ["graded", "needs_correction"].includes(status)
+            ? "查看批改报告"
+            : "查看本轮批改状态"
+          : next >= 0
+            ? "继续作答"
+            : "返回本轮核对并批改",
   } as const;
 }
