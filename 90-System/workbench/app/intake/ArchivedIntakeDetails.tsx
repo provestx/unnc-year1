@@ -1,13 +1,6 @@
 "use client";
 import { MaterialNameEditor } from "../materials/MaterialNameEditor";
-import { useEffect, useState } from "react";
-import { z } from "zod";
 import type { CourseIdentity, IntakeStatus } from "../../lib/stage2-contracts";
-import { uuid } from "../../lib/stage2-contracts";
-import {
-  personalOriginalSchema,
-  type PersonalOriginal,
-} from "../../lib/materials/display";
 import { MaterialPreview } from "../materials/material-preview";
 export function ArchivedIntakeDetails({
   status,
@@ -26,46 +19,6 @@ export function ArchivedIntakeDetails({
 }) {
   const receipt = status.receipt;
   const version = receipt?.materialVersionId;
-  const [original, setOriginal] = useState<PersonalOriginal | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    if (!version) return;
-    let active = true;
-    void fetch(
-      "/api/local/v2/materials/preview?materialVersionId=" +
-        encodeURIComponent(version),
-      {
-        credentials: "same-origin",
-        cache: "no-store",
-        signal: AbortSignal.timeout(30000),
-      },
-    )
-      .then(async (response) => {
-        if (!response.ok) throw Error();
-        const value = z
-          .object({
-            contractVersion: z.literal("unnc-stage2-v1"),
-            materialVersionId: uuid,
-            personalOriginal: personalOriginalSchema.nullable(),
-          })
-          .strict()
-          .parse(await response.json());
-        if (value.materialVersionId !== version) throw Error();
-        if (active) {
-          setOriginal(value.personalOriginal);
-          setFailed(false);
-          setLoaded(true);
-        }
-      })
-      .catch(() => {
-        if (active) setFailed(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, [version, retry]);
   if (!version)
     return <p role="alert">归档记录缺少可核对的资料引用，请关闭后重新读取。</p>;
   const classification = status.draft?.value.classification;
@@ -121,23 +74,6 @@ export function ArchivedIntakeDetails({
       ) : (
         <p>此记录没有可展示的识别草稿，仍可核对已归档的原件。</p>
       )}
-      {!loaded && !failed && <p role="status">正在读取原件引用…</p>}
-      {loaded && !original && <p>此记录未返回可用的私人原件引用。</p>}
-      {failed && (
-        <div role="alert">
-          <p>原件引用读取失败，尚未确认当前可用性。</p>
-          <button
-            type="button"
-            onClick={() => {
-              setFailed(false);
-              setLoaded(false);
-              setRetry((value) => value + 1);
-            }}
-          >
-            重新读取原件引用
-          </button>
-        </div>
-      )}
       <MaterialNameEditor
         materialVersionId={version}
         csrfToken={csrfToken}
@@ -147,7 +83,7 @@ export function ArchivedIntakeDetails({
         materialVersionId={version}
         csrfToken={csrfToken}
         isOwned
-        personalOriginal={original}
+        scopeKey={accountId}
       />
     </section>
   );
