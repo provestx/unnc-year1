@@ -118,6 +118,7 @@ type WorkspaceProps = {
   presentation?: "courses" | "practice" | "processing" | "home" | "inline";
   uploadKind?: "schedule" | "material";
   uploadOpen?: boolean;
+  tutorialMode?: boolean;
   onUploadOpenChange?: (open: boolean) => void;
   uploadDialogId?: string;
   onQueued?: (intakeId: string) => void;
@@ -190,6 +191,7 @@ function WorkspaceSession({
   presentation = "inline",
   uploadKind = "material",
   uploadOpen,
+  tutorialMode = false,
   onUploadOpenChange,
   uploadDialogId,
   onQueued,
@@ -1423,6 +1425,7 @@ function WorkspaceSession({
         <IntakePanel
           key={uploadKind}
           uploadKind={uploadKind}
+          tutorialMode={tutorialMode}
           principal={principal}
           csrfToken={csrfToken}
           exactCourses={courses}

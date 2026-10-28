@@ -141,7 +141,6 @@ function OwnedRecords({
                   {new Date(entry.updatedAt).toLocaleString("zh-CN", {
                     timeZone: "Asia/Shanghai",
                   })}
-                  （北京时间）
                 </time>{" "}
                 ·{" "}
                 {entry.summary?.status

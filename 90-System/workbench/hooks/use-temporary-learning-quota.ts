@@ -22,5 +22,5 @@ export function useTemporaryLearningQuota(until?: string): string {
     minute: "2-digit",
     hour12: false,
   }).format(deadline);
-  return `临时不限额至北京时间${local}，费用照常记录。`;
+  return `临时不限额至${local}，费用照常记录。`;
 }

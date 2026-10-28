@@ -388,7 +388,7 @@ export function TaskDetailView({
             </header>
             <dl className="task-detail-properties">
               <div>
-                <dt>截止时间 · 北京时间</dt>
+                <dt>截止时间</dt>
                 <dd>
                   {task.due
                     ? task.due + (task.due.length === 10 ? " · 全天" : "")
@@ -396,7 +396,7 @@ export function TaskDetailView({
                 </dd>
               </div>
               <div>
-                <dt>开始时间 · 北京时间</dt>
+                <dt>开始时间</dt>
                 <dd>
                   {task.start
                     ? task.start + (task.start.length === 10 ? " · 全天" : "")
@@ -491,7 +491,7 @@ export function TaskDetailView({
             </section>
             <footer className="task-detail-source">
               <div>
-                <h2>来源与读取时间</h2>
+                <h2>来源</h2>
                 {href ? (
                   <a href={href} target="_blank" rel="noreferrer noopener">
                     打开原任务来源
@@ -502,14 +502,6 @@ export function TaskDetailView({
                 )}
               </div>
               <dl>
-                <div>
-                  <dt>任务快照读取</dt>
-                  <dd>{readTime(detail.source.snapshotReadAt)}</dd>
-                </div>
-                <div>
-                  <dt>正文缓存读取</dt>
-                  <dd>{readTime(detail.source.bodyReadAt)}</dd>
-                </div>
                 <div>
                   <dt>来源最后编辑</dt>
                   <dd>{readTime(detail.source.editedAt)}</dd>

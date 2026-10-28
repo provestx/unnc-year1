@@ -731,7 +731,7 @@ export function HistoryView({
                   ? "全部归档记录"
                   : "全部练习记录"}
             </h2>
-            <p>周次对应题目来源，日期按北京时间保存时间查询。</p>
+            <p>周次对应题目来源，日期按保存时间查询。</p>
           </div>
           {!courseRoute && (
             <button
@@ -1012,7 +1012,7 @@ export function HistoryView({
             <DialogDescription>
               {sessionId
                 ? `保存时间：${savedTime(currentSession?.updatedAt)}`
-                : "保留每次题干、原始回答和当时的判定；按北京时间保存时间排列。"}
+                : "保留每次题干、原始回答和当时的判定；按保存时间排列。"}
             </DialogDescription>
           </DialogHeader>
           <div className="history-dialog-body">

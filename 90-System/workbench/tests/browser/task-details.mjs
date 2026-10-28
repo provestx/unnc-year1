@@ -350,7 +350,11 @@ try {
       );
       assert.match(
         await a.locator(".task-detail-source").innerText(),
-        /任务快照读取[\s\S]*正文缓存读取[\s\S]*来源最后编辑/,
+        /来源最后编辑/,
+      );
+      assert.doesNotMatch(
+        await a.locator(".task-detail-source").innerText(),
+        /任务快照读取|正文缓存读取|北京时间/,
       );
       assert.equal((await body.innerText()).includes("任务快照摘要"), false);
       updateIsolatedDb(

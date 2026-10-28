@@ -1160,7 +1160,7 @@ function BoundPrivateLearningPanel({
             <p role="status" className="learning-quota">
               {temporaryQuota ||
                 (remaining
-                  ? `北京时间 ${remaining.day} 剩余 ${remaining.questions}/100 题。`
+                  ? `${remaining.day} 剩余 ${remaining.questions}/100 题。`
                   : "每日最多批改 100 题，剩余额度在读取练习或批改后更新。")}
             </p>
             {mode === "synthetic" ? (
@@ -1443,9 +1443,7 @@ function BoundPrivateLearningPanel({
                   : "已保存的作答"}
               </h4>
             )}
-            <p className="learning-history-note">
-              按最近更新排序 · 时间均为北京时间
-            </p>
+            <p className="learning-history-note">按最近更新排序</p>
           </div>
           <div className="learning-history-controls">
             {presentation !== "practice" && (
