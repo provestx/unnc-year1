@@ -457,8 +457,10 @@ try {
         .getByRole("button", { name: "查看正文与来源", exact: true })
         .click();
       await detail(a);
-      await a.locator("[role=dialog]").waitFor({ state: "detached" });
-      assert.equal(await a.locator("[role=dialog]").count(), 0);
+      // The shell retains a hidden native upload dialog; only visible dialogs
+      // represent an open task modal on the independent detail route.
+      await a.getByRole("dialog").waitFor({ state: "detached" });
+      assert.equal(await a.getByRole("dialog").count(), 0);
       await a.reload();
       await detail(a);
       await a
