@@ -14,6 +14,13 @@ export class IntakeError extends Error {
     public readonly code: ErrorCode,
     public readonly status = 422,
     public readonly retryable = false,
+    public readonly failureReason?:
+      | "source_characters"
+      | "request_bytes"
+      | "parsed_characters"
+      | "parser_limit"
+      | "parser_rejected"
+      | "source_unavailable",
   ) {
     super(code);
     this.name = "IntakeError";
@@ -65,8 +72,13 @@ export class ProviderHttpError extends IntakeError {
 // Only the server executor/transport can establish that provider dispatch never
 // began. Ordinary network errors cannot carry this monetary refund decision.
 export class ModelNotSentError extends IntakeError {
-  constructor(code: ErrorCode = "UNAVAILABLE", status = 503, retryable = true) {
-    super(code, status, retryable);
+  constructor(
+    code: ErrorCode = "UNAVAILABLE",
+    status = 503,
+    retryable = true,
+    failureReason?: IntakeError["failureReason"],
+  ) {
+    super(code, status, retryable, failureReason);
     this.name = "ModelNotSentError";
   }
 }

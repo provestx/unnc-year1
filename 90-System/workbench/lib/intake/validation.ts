@@ -189,7 +189,8 @@ export function validateDraftInput(
       fail("INVALID_INPUT");
     pages.add(source.page);
     total += source.text.length;
-    if (total > maxSourceCharacters) fail("INVALID_INPUT");
+    if (total > maxSourceCharacters)
+      throw new IntakeError("INVALID_INPUT", 422, false, "source_characters");
   }
   const courses = new Set<string>();
   for (const course of input.courses) {

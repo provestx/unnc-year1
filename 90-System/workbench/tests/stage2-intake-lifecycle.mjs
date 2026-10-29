@@ -240,6 +240,10 @@ test("parsed source total remains bounded and rejected original is retained", as
   assert.equal(status.state, "failed");
   assert.equal(status.failure.code, "INVALID_INPUT");
   const record = await repo.load(uploaded.intakeId);
+  assert.deepEqual(record.failureDiagnostic, {
+    revision: status.revision,
+    reason: "parsed_characters",
+  });
   assert.deepEqual(
     await storage.get(record.original.privateStorageKey),
     pdfBytes,
@@ -621,7 +625,12 @@ test("large parsed source rejected by recognition can still be manually archived
     try {
       validateDraftInput(input);
     } catch (error) {
-      throw new ModelNotSentError(error.code, error.status, false);
+      throw new ModelNotSentError(
+        error.code,
+        error.status,
+        false,
+        error.failureReason,
+      );
     }
     calls++;
     return draft();
@@ -631,6 +640,10 @@ test("large parsed source rejected by recognition can still be manually archived
   const failed = await service.draft(principal(), operation(parsed));
   assert.equal(failed.failure.code, "INVALID_INPUT");
   assert.equal(failed.failure.retryable, false);
+  assert.deepEqual((await repo.load(failed.intakeId)).failureDiagnostic, {
+    revision: failed.revision,
+    reason: "source_characters",
+  });
   assert.equal(failed.draft, null);
   assert.equal(calls, 0);
   const input = confirmation(failed);
