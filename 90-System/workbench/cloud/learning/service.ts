@@ -422,31 +422,43 @@ export class PrivateLearningService {
   }
   async readSession(principal: TrustedPrincipal, sessionId: string) {
     const value = await this.owned(principal, sessionId);
-    const source = await this.source(principal, value.source.selection);
+    account(principal, "own:learning:read");
+    // The immutable saved source must remain intact, but viewing a person's
+    // own answers is independent from eligibility for another paid action.
     const historicalFingerprint = await learningSourceFingerprint(
       value.source.selection,
       value.source.questions,
       value.source.qualificationRevision ?? null,
     );
-    const sameVerifiedContent =
-      (await learningSourceFingerprint(source.selection, source.questions)) ===
-      (await learningSourceFingerprint(
-        value.source.selection,
-        value.source.questions,
-      ));
-    if (
-      historicalFingerprint !== value.source.fingerprint ||
-      !sameVerifiedContent
-    )
+    if (historicalFingerprint !== value.source.fingerprint)
       throw new LearningError("SOURCE_UNAVAILABLE", 403);
+    let source: VerifiedSource | null = null;
+    try {
+      source = await this.source(principal, value.source.selection);
+    } catch (error) {
+      if (
+        !(error instanceof LearningError) ||
+        !["SOURCE_UNAVAILABLE", "UNAVAILABLE"].includes(error.code)
+      )
+        throw error;
+    }
+    const sameVerifiedContent =
+      source !== null &&
+      (await learningSourceFingerprint(source.selection, source.questions)) ===
+        (await learningSourceFingerprint(
+          value.source.selection,
+          value.source.questions,
+        ));
     await this.actor(principal);
     return {
       ...structuredClone(value),
-      ...(source.fingerprint !== value.source.fingerprint
+      ...(!sameVerifiedContent ||
+      source?.fingerprint !== value.source.fingerprint
         ? { readOnly: true }
         : {}),
     };
   }
+
   async readMonitoring(
     principal: TrustedPrincipal,
     library: readonly OwnedMaterial[],
@@ -687,6 +699,7 @@ export class PrivateLearningService {
     if (!Number.isInteger(limit) || limit < 1 || limit > 100)
       throw new LearningError("INVALID_INPUT");
     const ownerId = await this.actor(principal);
+    account(principal, "own:learning:read");
     const repository = this.deps.repository;
     if (!summaries || !repository.historySummaries) {
       const history = await repository.history(
@@ -728,7 +741,7 @@ export class PrivateLearningService {
           } catch (error) {
             if (
               !(error instanceof LearningError) ||
-              error.code !== "SOURCE_UNAVAILABLE"
+              !["SOURCE_UNAVAILABLE", "UNAVAILABLE"].includes(error.code)
             )
               throw error;
             metadata.set(id, null);
@@ -759,6 +772,18 @@ export class PrivateLearningService {
           sourceAvailable: false,
           readOnly: true,
         };
+        // This owner-scoped display name does not depend on the current
+        // question set matching the one used by a historical session.
+        if (snapshot?.title !== undefined) {
+          const title = z
+            .string()
+            .trim()
+            .min(1)
+            .max(200)
+            .safeParse(snapshot.title);
+          if (!title.success) throw new LearningError("UNAVAILABLE", 503);
+          summary.materialTitle = title.data;
+        }
         try {
           const current = await resolveLearningSource(
             {
@@ -787,18 +812,6 @@ export class PrivateLearningService {
             throw new LearningError("SOURCE_UNAVAILABLE", 403);
           summary.sourceAvailable = true;
           summary.readOnly = current.fingerprint !== row.source.fingerprint;
-          // Display-only metadata is deliberately excluded from VerifiedSource
-          // and every fingerprint/hash input, including historical sessions.
-          if (snapshot?.title !== undefined) {
-            const title = z
-              .string()
-              .trim()
-              .min(1)
-              .max(200)
-              .safeParse(snapshot.title);
-            if (!title.success) throw new LearningError("UNAVAILABLE", 503);
-            summary.materialTitle = title.data;
-          }
         } catch (error) {
           if (
             !(error instanceof LearningError) ||

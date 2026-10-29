@@ -24,7 +24,7 @@ fs.writeFileSync(path.join(temp, "global.css"), globalCss.css);
 const owner = randomUUID(),
   material = randomUUID(),
   setId = randomUUID();
-const ids = [randomUUID(), randomUUID(), randomUUID()];
+const ids = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
 const principal = {
   contractVersion: "unnc-stage2-v1",
   kind: "account",
@@ -100,7 +100,8 @@ function session(id, feedback) {
 const sessions = [
   session(ids[0], false),
   session(ids[1], true),
-  session(ids[2], false),
+  { ...session(ids[2], false), readOnly: true },
+  { ...session(ids[3], true), readOnly: true },
 ];
 const history = sessions.map((session, index) => ({
   sessionId: session.sessionId,
@@ -112,13 +113,19 @@ const history = sessions.map((session, index) => ({
   summary: {
     materialVersionId: material,
     materialTitle:
-      index === 2 ? null : index === 0 ? title : "已批改的可信资料",
-    answeredQuestions: index === 1 ? 2 : 1,
+      index === 2
+        ? null
+        : index === 3
+          ? "题集已更新的历史资料"
+          : index === 0
+            ? title
+            : "已批改的可信资料",
+    answeredQuestions: [1, 3].includes(index) ? 2 : 1,
     totalQuestions: 2,
-    hasFeedback: index === 1,
-    status: index === 1 ? "graded" : "awaiting_answers",
-    sourceAvailable: index !== 2,
-    readOnly: index === 2,
+    hasFeedback: [1, 3].includes(index),
+    status: [1, 3].includes(index) ? "graded" : "awaiting_answers",
+    sourceAvailable: index < 2,
+    readOnly: index >= 2,
   },
 }));
 const calls = { history: 0, session: 0, mutation: 0 };
@@ -127,7 +134,7 @@ const evidence = process.env.HISTORY_EVIDENCE_DIR;
 if (evidence) fs.mkdirSync(evidence, { recursive: true });
 fs.writeFileSync(
   path.join(temp, "harness.tsx"),
-  `import {createRoot} from 'react-dom/client'; import ${JSON.stringify(path.join(app, "app/stage2-workspace.css"))}; import ${JSON.stringify(path.join(app, "app/practice-workspace.css"))}; import {PrivateLearningPanel} from ${JSON.stringify(path.join(app, "app/learning/PrivateLearningPanel.tsx"))}; const isHistory = window.location.pathname === '/history'; createRoot(document.getElementById('root')).render(<div className='workspace'><div className={isHistory ? '' : 'practice-page'}><PrivateLearningPanel principal={${JSON.stringify(principal)}} csrfToken='synthetic' mode='synthetic' presentation={isHistory ? 'history' : 'practice'} onViewReport={isHistory ? id => {window.__openedReport = id} : undefined}/></div></div>);`,
+  `import {createRoot} from 'react-dom/client'; import ${JSON.stringify(path.join(app, "app/stage2-workspace.css"))}; import ${JSON.stringify(path.join(app, "app/practice-workspace.css"))}; import {PrivateLearningPanel} from ${JSON.stringify(path.join(app, "app/learning/PrivateLearningPanel.tsx"))}; import {GradingReportPage} from ${JSON.stringify(path.join(app, "app/learning/GradingReportPage.tsx"))}; const isHistory = window.location.pathname === '/history'; createRoot(document.getElementById('root')).render(window.location.pathname === '/report-unavailable' ? <GradingReportPage principal={${JSON.stringify(principal)}} csrfToken='synthetic' sessionId={${JSON.stringify(ids[3])}} onBack={() => {}}/> : <div className='workspace'><div className={isHistory ? '' : 'practice-page'}><PrivateLearningPanel principal={${JSON.stringify(principal)}} csrfToken='synthetic' mode='synthetic' presentation={isHistory ? 'history' : 'practice'} onViewReport={isHistory ? id => {window.__openedReport = id} : undefined}/></div></div>);`,
 );
 await build({
   entryPoints: [path.join(temp, "harness.tsx")],
@@ -185,13 +192,14 @@ const browser = await chromium.launch({
   args: ["--no-sandbox"],
 });
 try {
-  for (const width of [320, 390, 1280]) {
+  for (const width of [375, 390, 1280]) {
     historyRows = history;
     const page = await browser.newPage({ viewport: { width, height: 900 } });
     page.on("pageerror", (error) => errors.push(error.message));
     page.setDefaultTimeout(10000);
     const before = calls.session;
     await page.goto(`http://127.0.0.1:${server.address().port}`);
+    await page.locator("details.learning-history > summary").click();
     await page.getByText(title, { exact: true }).waitFor();
     await page.getByText("已答 1/2 题", { exact: false }).first().waitFor();
     assert.equal(
@@ -203,9 +211,11 @@ try {
       await page.getByText("SAVED_ANSWER_1", { exact: true }).count(),
       0,
     );
-    await page.getByText("资料名称未提供", { exact: true }).waitFor();
+    await page
+      .getByRole("heading", { name: "已保存的练习", exact: true })
+      .waitFor();
     await page.getByText("待继续作答", { exact: true }).first().waitFor();
-    await page.getByText("已批改完成", { exact: true }).waitFor();
+    await page.getByText("已批改完成", { exact: true }).first().waitFor();
     assert.equal(await page.locator(".learning-history li").count(), 3);
     if (evidence)
       await page.screenshot({
@@ -218,8 +228,28 @@ try {
         .nth(2)
         .getByRole("button")
         .isDisabled(),
+      false,
+    );
+    const missingSourceCard = page.locator(".learning-history li").nth(2);
+    assert.equal(
+      await missingSourceCard.getByRole("button").textContent(),
+      "查看作答记录",
+    );
+    await missingSourceCard.getByRole("button").click();
+    await page
+      .getByRole("dialog")
+      .getByText("SAVED_ANSWER_1", { exact: true })
+      .waitFor();
+    assert.equal(
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: "继续答题", exact: true })
+        .isDisabled(),
       true,
     );
+    await page
+      .getByRole("button", { name: "关闭练习卡片", exact: true })
+      .click();
     assert.equal(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= window.innerWidth,
@@ -246,12 +276,20 @@ try {
     await page
       .getByRole("button", { name: "返回回忆练习", exact: true })
       .click();
+    if (
+      !(await page
+        .locator("details.learning-history")
+        .evaluate((el) => el.open))
+    )
+      await page.locator("details.learning-history > summary").click();
     await page
+      .locator(".learning-history li")
+      .filter({ hasText: "已批改的可信资料" })
       .getByRole("button", { name: "查看批改报告", exact: true })
       .click();
     await page.getByRole("region", { name: "练习反馈" }).waitFor();
     await page.getByText(/SAVED_FEEDBACK_1/).waitFor();
-    assert.equal(calls.session, before + 2);
+    assert.equal(calls.session, before + 3);
     assert.equal(calls.mutation, 0);
     assert.equal(
       await page.evaluate(
@@ -315,7 +353,10 @@ try {
     historyPage.on("pageerror", (error) => errors.push(error.message));
     const detailsBefore = calls.session;
     await historyPage.goto(`http://127.0.0.1:${server.address().port}/history`);
-    await historyPage.getByText("已批改完成", { exact: true }).waitFor();
+    await historyPage
+      .getByText("已批改完成", { exact: true })
+      .first()
+      .waitFor();
     for (const [, label] of statuses)
       await historyPage.getByText(label, { exact: true }).waitFor();
     await historyPage.getByText("状态待核对", { exact: true }).waitFor();
@@ -384,8 +425,78 @@ try {
     await historyPage
       .getByRole("button", { name: "刷新练习列表", exact: true })
       .click();
-    await historyPage.getByText("已批改完成", { exact: true }).waitFor();
+    await historyPage
+      .getByText("已批改完成", { exact: true })
+      .first()
+      .waitFor();
+    const unavailableReport = rows
+      .filter({ hasText: "题集已更新的历史资料" })
+      .getByRole("button", { name: "查看批改报告", exact: true });
+    assert.equal(await unavailableReport.isDisabled(), false);
+    await unavailableReport.click();
+    assert.equal(
+      await historyPage.evaluate(() => window.__openedReport),
+      ids[3],
+    );
+    assert.equal(
+      calls.session,
+      detailsBefore,
+      "unavailable source must not add a pre-navigation read",
+    );
     await historyPage.close();
+
+    const reportPage = await browser.newPage({
+      viewport: { width, height: 900 },
+    });
+    reportPage.on("pageerror", (error) => errors.push(error.message));
+    await reportPage.goto(
+      `http://127.0.0.1:${server.address().port}/report-unavailable`,
+    );
+    await reportPage.getByText("SAVED_FEEDBACK_1", { exact: true }).waitFor();
+    await reportPage.getByText("SAVED_ANSWER_1", { exact: true }).waitFor();
+    assert.equal(
+      await reportPage
+        .locator(".report-header h2")
+        .evaluate((element) => getComputedStyle(element).outlineStyle),
+      "none",
+      "navigation title focus must not draw a container frame",
+    );
+    const questionTarget = reportPage.locator(".report-question").first();
+    await questionTarget.focus();
+    assert.equal(
+      await questionTarget.evaluate(
+        (element) => getComputedStyle(element).outlineStyle,
+      ),
+      "none",
+      "question navigation must not frame the entire original answer",
+    );
+    assert.match(
+      await questionTarget
+        .locator(".report-question-heading")
+        .evaluate((element) => getComputedStyle(element).textDecorationLine),
+      /underline/,
+    );
+    await reportPage.getByRole("button", { name: "返回", exact: true }).focus();
+    assert.notEqual(
+      await reportPage
+        .getByRole("button", { name: "返回", exact: true })
+        .evaluate((element) => getComputedStyle(element).outlineStyle),
+      "none",
+      "keyboard controls keep their own focus outline",
+    );
+    assert.equal(
+      await reportPage
+        .getByRole("button", { name: /开始.*补练|提交批改|继续作答/ })
+        .count(),
+      0,
+    );
+    assert.equal(calls.mutation, 0);
+    if (evidence)
+      await reportPage.screenshot({
+        path: path.join(evidence, `after-readonly-report-${width}.png`),
+        fullPage: true,
+      });
+    await reportPage.close();
 
     historyRows = [];
     const emptyPage = await browser.newPage({

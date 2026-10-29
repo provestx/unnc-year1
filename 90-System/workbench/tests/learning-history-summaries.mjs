@@ -84,6 +84,8 @@ test("history summaries use one session list and one distinct-version metadata r
     materialVersionId: selection.materialVersionId,
     materialTitle: "Persisted lecture title",
     answeredQuestions: 1,
+    dontKnowQuestions: 0,
+    gradedQuestions: 0,
     totalQuestions: 2,
     hasFeedback: false,
     status: "awaiting_answers",

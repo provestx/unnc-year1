@@ -830,6 +830,21 @@ test("history opts into safe summaries, accepts legacy lists, and rejects extra 
     ).history(),
     [entry],
   );
+  const readOnlyHistory = {
+    ...summary,
+    sourceAvailable: false,
+    readOnly: true,
+  };
+  assert.deepEqual(
+    await client(async () =>
+      json({
+        contractVersion: version,
+        history: [{ ...entry, summary: readOnlyHistory }],
+      }),
+    ).history(),
+    [{ ...entry, summary: readOnlyHistory }],
+    "a real persisted name may remain available for a read-only historical source",
+  );
   for (const bad of [
     { answeredQuestions: 3 },
     { totalQuestions: 0 },
