@@ -47,9 +47,24 @@ try {
   await page.goto(fixture.url + "/");
   const calendar = page.getByRole("region", { name: "学习日历" });
   await calendar.waitFor();
+  await calendar.getByRole("button", { name: "练习", exact: true }).click();
   await calendar
-    .getByText(/回忆作答 1 题 · 最新标记不会 1 题 · 待反馈 1 题/)
+    .getByRole("region", { name: "练习详情" })
+    .getByText("回忆作答", { exact: true })
     .waitFor();
+  assert.match(
+    await calendar.locator(".calendar-activity").innerText(),
+    /回忆作答\s*1\s*题/,
+  );
+  assert.match(
+    await calendar.locator(".calendar-activity").innerText(),
+    /最新标记不会\s*1\s*题/,
+  );
+  assert.match(
+    await calendar.locator(".calendar-activity").innerText(),
+    /待反馈\s*1\s*题/,
+  );
+  await calendar.getByRole("button", { name: "建议复习", exact: true }).click();
   const today = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Shanghai",
     year: "numeric",
@@ -113,6 +128,62 @@ try {
   await calendar
     .getByRole("button", { name: "在任务中心查看", exact: true })
     .waitFor();
+  await calendar
+    .getByRole("button", { name: "在任务中心查看", exact: true })
+    .click();
+  await page.route(
+    "**/api/local/v2/learning/review-plan?*",
+    async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "返回首页", exact: true }).click();
+  await calendar.waitFor();
+  assert.equal(
+    await calendar.locator(".calendar-summary h3").innerText(),
+    tomorrow,
+  );
+  await page.waitForFunction(
+    (id) =>
+      document.activeElement?.dataset?.taskOpen === id &&
+      !!document.activeElement?.closest(".today-calendar") &&
+      document.activeElement?.textContent?.includes("在任务中心查看"),
+    receipt.task.id,
+  );
+  await calendar
+    .getByRole("button", { name: "在任务中心查看", exact: true })
+    .click();
+  await page.route(
+    "**/api/local/v2/learning/review-plan?*",
+    async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const delayedReview = page.waitForResponse((response) =>
+    new URL(response.url()).pathname.endsWith("/learning/review-plan"),
+  );
+  await page.getByRole("button", { name: "返回首页", exact: true }).click();
+  const tasksTab = calendar.getByRole("button", { name: "任务", exact: true });
+  await tasksTab.click();
+  await delayedReview;
+  await page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      ),
+  );
+  assert.equal(
+    await tasksTab.evaluate((element) => document.activeElement === element),
+    true,
+  );
+  await calendar.getByRole("button", { name: "建议复习", exact: true }).click();
+  await calendar
+    .getByRole("button", { name: "在任务中心查看", exact: true })
+    .waitFor();
   const moved = new Date(date);
   moved.setUTCDate(moved.getUTCDate() + 1);
   const movedDay = moved.toISOString().slice(0, 10);
@@ -142,7 +213,9 @@ try {
   assert.equal(item.date, movedDay);
   assert.equal(item.scheduled, true);
   assert.equal(edited.task.due, movedDay);
-  await page.goto(fixture.url + "/tasks/" + receipt.task.id);
+  await calendar
+    .getByRole("button", { name: "在任务中心查看", exact: true })
+    .click();
   const taskStart = page.getByRole("button", { name: "开始复习", exact: true });
   await taskStart.waitFor();
   await taskStart.click();
@@ -168,6 +241,17 @@ try {
   );
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.getByRole("link", { name: "今天", exact: true }).first().click();
+  await calendar.waitFor();
+  assert.equal(
+    await calendar.locator(".calendar-summary h3").innerText(),
+    tomorrow,
+  );
+  assert.equal(
+    await calendar
+      .getByRole("button", { name: "建议复习", exact: true })
+      .getAttribute("aria-pressed"),
+    "true",
+  );
   await page.locator(".today-tasks").waitFor();
   await page.waitForFunction(
     (title) =>

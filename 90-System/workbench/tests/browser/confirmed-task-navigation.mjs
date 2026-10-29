@@ -175,7 +175,7 @@ test(
           fixture.url + "/tasks?tq=NO_MATCH_B1&tshow=done&tpage=2",
         );
         await page
-          .getByRole("textbox", { name: "任务搜索", exact: true })
+          .getByRole("searchbox", { name: "任务搜索", exact: true })
           .waitFor();
         await navigate("回忆练习");
         await page
@@ -401,7 +401,7 @@ test(
     assert.deepEqual(pendingBodies[0], pendingBodies[1]);
     await navigate("任务中心");
     await page
-      .getByRole("textbox", { name: "任务搜索", exact: true })
+      .getByRole("searchbox", { name: "任务搜索", exact: true })
       .waitFor();
     assert.equal(new URL(page.url()).pathname, "/tasks");
     results.push({

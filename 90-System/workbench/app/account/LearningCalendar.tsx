@@ -12,6 +12,7 @@ import {
   TodayCalendar,
   type CalendarData,
   type ReviewItem,
+  type CalendarView,
 } from "./TodayCalendar";
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -83,6 +84,10 @@ export function LearningCalendar({
   onTask,
   onOpen,
   onTasksChanged,
+  initialView,
+  onViewChange,
+  onPractice,
+  onTasks,
 }: {
   today: string;
   tasks: Task[];
@@ -91,6 +96,10 @@ export function LearningCalendar({
   csrfToken: string;
   onOpen: (sessionId: string) => void;
   onTasksChanged: () => void;
+  initialView?: CalendarView;
+  onViewChange?: (view: CalendarView) => void;
+  onPractice?: () => void;
+  onTasks?: () => void;
 }) {
   const {
     startReview,
@@ -286,6 +295,10 @@ export function LearningCalendar({
     <>
       <TodayCalendar
         today={today}
+        initialView={initialView}
+        onViewChange={onViewChange}
+        onPractice={onPractice}
+        onTasks={onTasks}
         tasks={tasks}
         calendar={current}
         onTask={onTask}
