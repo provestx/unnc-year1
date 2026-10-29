@@ -735,10 +735,16 @@ test("related history excludes every other material and action selection reads o
       .getByRole("button", { name: "B-misleading-name.pdf", exact: true })
       .waitFor();
     await page.evaluate(() => window.__enable());
+    const lifecycleRead = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname ===
+          "/api/local/v2/materials/lifecycle" && response.ok(),
+    );
     await page
       .getByRole("button", { name: "B-misleading-name.pdf", exact: true })
       .click();
     const card = page.getByRole("dialog");
+    await lifecycleRead;
     const before = requests.length;
     await card
       .getByRole("button", { name: "查看相关练习记录", exact: true })
@@ -788,10 +794,7 @@ test("confirmed synthetic deletion of final row returns to a valid page and canc
     await page
       .getByRole("button", { name: "Lecture 11.pdf", exact: true })
       .waitFor();
-    assert.equal(
-      await page.locator(".material-library-list button").count(),
-      10,
-    );
+    assert.equal(await page.locator(".material-library-list > li").count(), 10);
     assert.equal(
       await page
         .getByRole("button", { name: "下一页", exact: true })
