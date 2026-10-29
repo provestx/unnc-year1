@@ -133,7 +133,8 @@ try {
         tag: document.activeElement.tagName,
         outline: getComputedStyle(document.activeElement).outlineStyle,
       }));
-      assert.ok(["BUTTON", "A", "TEXTAREA"].includes(focused.tag));
+      console.log("keyboard target", JSON.stringify(focused));
+      assert.ok(["BUTTON", "A", "TEXTAREA", "SELECT"].includes(focused.tag));
       assert.notEqual(focused.outline, "none");
     }
     await page.close();

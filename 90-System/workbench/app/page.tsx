@@ -2126,6 +2126,8 @@ function WorkbenchContent() {
                       (t) =>
                         taskRouteId(t) === location.troute &&
                         !t.reviewLink &&
+                        !t.completed &&
+                        !t.archived &&
                         t.title.startsWith("复测 ·"),
                     ) && (
                       <ReviewTaskStart
@@ -2133,6 +2135,9 @@ function WorkbenchContent() {
                         answerId={location.troute.replace(/^site_/, "")}
                         accountId={stage2.principal.accountId}
                         csrfToken={accountSession.csrfToken}
+                        onHistory={() =>
+                          navigate({ view: "history", hroute: "" })
+                        }
                         onOpen={(sessionId) =>
                           openNativePractice(sessionId, "recall")
                         }
