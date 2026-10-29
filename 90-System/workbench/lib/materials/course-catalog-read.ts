@@ -1,0 +1,212 @@
+import { privateWriteCoordinator } from "../private-write-coordinator";
+import {
+  boundedLearningJson,
+  LEARNING_SESSION_RESPONSE_MAX_BYTES,
+} from "../learning/response-capacity";
+import {
+  READ_SCOPE_REQUEST,
+  READ_SCOPE_OWNER,
+  READ_SCOPE_GRANT,
+} from "../private-read-scope";
+import { z } from "zod";
+import { uuid } from "../stage2-contracts";
+
+const catalogSchema = z
+  .object({
+    contractVersion: z.literal("unnc-stage2-v1"),
+    courses: z.array(
+      z
+        .object({
+          courseId: uuid,
+          academicYear: z.string(),
+          term: z.enum(["semester_1", "semester_2", "summer", "other"]),
+          name: z.string(),
+          code: z.string(),
+          aliases: z.array(
+            z
+              .object({
+                source: z.enum(["legacy", "display"]),
+                value: z.string(),
+              })
+              .strict(),
+          ),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+
+type Scope = { accountId: string; grantRevision: string; csrfToken: string };
+type Entry = {
+  accountId: string;
+  controller: AbortController;
+  readers: number;
+  pending: Promise<unknown>;
+  done: boolean;
+  timer?: ReturnType<typeof setTimeout>;
+};
+const entries = new Map<string, Entry>();
+const versions = new Map<string, number>();
+const aborted = () => new DOMException("Read cancelled", "AbortError");
+function invalidate(accountId?: string) {
+  for (const [key, entry] of entries) {
+    if (accountId && entry.accountId !== accountId) continue;
+    entry.controller.abort();
+    if (entry.timer) clearTimeout(entry.timer);
+    entries.delete(key);
+  }
+  if (accountId) versions.set(accountId, (versions.get(accountId) ?? 0) + 1);
+  else versions.clear();
+}
+if (typeof window !== "undefined") {
+  window.addEventListener("workbench-device-cache-cleared", () => invalidate());
+  window.addEventListener("workbench-private-write-start", (event) => {
+    const detail = (
+      event as CustomEvent<{ accountId?: string; prefixes?: string[] }>
+    ).detail;
+    if (!detail?.accountId) return invalidate();
+    if (
+      !detail.prefixes?.length ||
+      detail.prefixes.some(
+        (prefix) =>
+          "courses:".startsWith(prefix) || prefix.startsWith("courses:"),
+      )
+    )
+      invalidate(detail.accountId);
+  });
+}
+
+// A consumer cancelling never cancels another. Completed values survive only
+// briefly and only within the same verified identity and write epoch.
+export async function readSharedCourseCatalog(
+  scope: Scope,
+  signal: AbortSignal,
+  options?: { force?: boolean },
+): Promise<unknown> {
+  const writeScope = JSON.stringify([scope.accountId, scope.csrfToken]);
+  while (privateWriteCoordinator.blocks(writeScope, "courses:")) {
+    await new Promise<void>((resolve, reject) => {
+      if (signal.aborted) return reject(aborted());
+      const finish = () => {
+        cleanup();
+        resolve();
+      };
+      const cancel = () => {
+        cleanup();
+        reject(aborted());
+      };
+      const cleanup = () => {
+        window.removeEventListener("workbench-private-write", finish);
+        signal.removeEventListener("abort", cancel);
+      };
+      window.addEventListener("workbench-private-write", finish, {
+        once: true,
+      });
+      signal.addEventListener("abort", cancel, { once: true });
+      if (!privateWriteCoordinator.blocks(writeScope, "courses:")) finish();
+    });
+  }
+  if (signal.aborted) throw aborted();
+  const epoch = versions.get(scope.accountId) ?? 0;
+  const key = JSON.stringify([
+    scope.accountId,
+    scope.grantRevision,
+    scope.csrfToken,
+    epoch,
+  ]);
+  let entry = entries.get(key);
+  if (options?.force && entry?.done) {
+    if (entry.timer) clearTimeout(entry.timer);
+    entries.delete(key);
+    entry = undefined;
+  }
+  if (!entry) {
+    const controller = new AbortController();
+    const created: Entry = {
+      accountId: scope.accountId,
+      controller,
+      readers: 0,
+      done: false,
+      pending: Promise.resolve(),
+    };
+    entries.set(key, created);
+    created.pending = (async () => {
+      const response = await fetch("/api/local/v2/courses", {
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { [READ_SCOPE_REQUEST]: "1" },
+        signal: AbortSignal.any([
+          controller.signal,
+          AbortSignal.timeout(30_000),
+        ]),
+      });
+      if (!response.ok)
+        throw Object.assign(new Error("课程目录读取未完成"), {
+          status: response.status,
+        });
+      let grant = "";
+      try {
+        grant = decodeURIComponent(
+          response.headers.get(READ_SCOPE_GRANT) ?? "",
+        );
+      } catch {
+        throw new Error("课程目录身份无法确认");
+      }
+      if (
+        response.headers.get(READ_SCOPE_OWNER) !== scope.accountId ||
+        grant !== scope.grantRevision
+      )
+        throw new Error("课程目录身份无法确认");
+      const value = catalogSchema.parse(
+        await boundedLearningJson(
+          response,
+          LEARNING_SESSION_RESPONSE_MAX_BYTES,
+        ),
+      );
+      if (
+        controller.signal.aborted ||
+        entries.get(key) !== created ||
+        (versions.get(scope.accountId) ?? 0) !== epoch
+      )
+        throw aborted();
+      created.done = true;
+      created.timer = setTimeout(() => {
+        if (entries.get(key) === created) entries.delete(key);
+      }, 500);
+      return value;
+    })().catch((error) => {
+      if (entries.get(key) === created) entries.delete(key);
+      throw error;
+    });
+    entry = created;
+  }
+  const selected = entry;
+  selected.readers++;
+  return new Promise((resolve, reject) => {
+    let finished = false;
+    const settle = (fn: () => void) => {
+      if (finished) return;
+      finished = true;
+      signal.removeEventListener("abort", cancel);
+      selected.readers--;
+      if (!selected.done && selected.readers === 0) {
+        selected.controller.abort();
+        if (entries.get(key) === selected) entries.delete(key);
+      }
+      fn();
+    };
+    const cancel = () => settle(() => reject(aborted()));
+    signal.addEventListener("abort", cancel, { once: true });
+    if (signal.aborted) return cancel();
+    selected.pending.then(
+      (value) =>
+        settle(() =>
+          entries.get(key) === selected &&
+          (versions.get(scope.accountId) ?? 0) === epoch
+            ? resolve(value)
+            : reject(aborted()),
+        ),
+      (error) => settle(() => reject(error)),
+    );
+  });
+}

@@ -335,3 +335,106 @@ test("account clearing removes review retry and preference records without touch
     "pending",
   );
 });
+
+test("a superseded GET that rejects after write settlement still performs one fresh read", async (t) => {
+  setup(t);
+  let calls = 0,
+    rejectFirst;
+  const shown = [];
+  cache.registerResultQuery(
+    A,
+    "courses:catalog",
+    () => {
+      calls++;
+      return calls === 1
+        ? new Promise((_resolve, reject) => {
+            rejectFirst = reject;
+          })
+        : Promise.resolve(["fresh"]);
+    },
+    (value) => shown.push(value),
+  );
+  const old = cache.refreshResultQuery(A, "courses:catalog");
+  await Promise.resolve();
+  cache.invalidatePrivateReads(A, ["courses:"], { deferRefresh: true });
+  cache.invalidatePrivateReads(A, ["courses:"]);
+  cache.revalidateResultQueries(A, ["courses:"]);
+  rejectFirst(new Error("aborted after settlement"));
+  assert.deepEqual(await old, ["fresh"]);
+  assert.deepEqual(shown, [["fresh"]]);
+  assert.equal(calls, 2);
+});
+
+test("replacing an aborted course loader retries with the new loader, while unmount alone does not", async (t) => {
+  setup(t);
+  let rejectOld,
+    calls = 0;
+  const unsubscribe = cache.registerResultQuery(A, "courses:catalog", () => {
+    calls++;
+    return new Promise((_resolve, reject) => {
+      rejectOld = reject;
+    });
+  });
+  const pending = cache.refreshResultQuery(A, "courses:catalog");
+  await Promise.resolve();
+  unsubscribe();
+  cache.registerResultQuery(
+    A,
+    "courses:catalog",
+    async () => {
+      calls++;
+      return ["new scope"];
+    },
+    undefined,
+    { supersedePending: true },
+  );
+  rejectOld(Error("old loader aborted"));
+  assert.deepEqual(await pending, ["new scope"]);
+  assert.equal(calls, 2);
+
+  let rejectUnmount;
+  const dispose = cache.registerResultQuery(A, "courses:other", () => {
+    calls++;
+    return new Promise((_resolve, reject) => {
+      rejectUnmount = reject;
+    });
+  });
+  const unmounted = cache.refreshResultQuery(A, "courses:other");
+  await Promise.resolve();
+  dispose();
+  rejectUnmount(Error("unmounted"));
+  await assert.rejects(unmounted, /unmounted/);
+  assert.equal(calls, 3);
+});
+
+test("permission failure discards only the current loader and epoch", (t) => {
+  setup(t);
+  const discarded = [];
+  window.addEventListener("workbench-result-discarded", (event) =>
+    discarded.push(event.detail),
+  );
+  const old = async () => ["old"],
+    current = async () => ["current"];
+  cache.registerResultQuery(A, "courses:catalog", old);
+  cache.writeDeviceResult(A, "courses:catalog", ["old"]);
+  const epoch = cache.deviceReadEpoch(A);
+  cache.registerResultQuery(A, "courses:catalog", current);
+  assert.equal(
+    cache.discardResultQuery(A, "courses:catalog", old, epoch),
+    false,
+  );
+  assert.deepEqual(cache.readDeviceResult(A, "courses:catalog"), ["old"]);
+  assert.equal(
+    cache.discardResultQuery(A, "courses:catalog", current, epoch),
+    true,
+  );
+  assert.equal(cache.readDeviceResult(A, "courses:catalog"), null);
+  assert.deepEqual(discarded, [
+    { accountId: A, key: "courses:catalog", epoch },
+  ]);
+  cache.invalidatePrivateReads(A, ["courses:"], { deferRefresh: true });
+  assert.equal(
+    cache.discardResultQuery(A, "courses:catalog", current, epoch),
+    false,
+  );
+});

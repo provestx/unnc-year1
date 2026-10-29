@@ -286,6 +286,15 @@ try {
     otherDay,
   );
   assert.equal(await tasks.getAttribute("aria-pressed"), "true");
+  await review.click();
+  await reviewPanel.getByText("每日复习上限", { exact: true }).click();
+  await itemInput.waitFor();
+  assert.equal(
+    await itemInput.inputValue(),
+    "8",
+    "draft survives leaving and browser back",
+  );
+  await tasks.click();
   await practice.click();
   await practicePanel.getByRole("button", { name: "进入回忆练习" }).click();
   await page.waitForURL("**/practice/recall**");
@@ -305,6 +314,15 @@ try {
     .waitFor();
   await review.click();
   await reviewPanel.getByText("复习建议暂不可用。", { exact: true }).waitFor();
+  await reviewPanel.getByText("每日复习上限", { exact: true }).click();
+  await itemInput.waitFor();
+  assert.equal(
+    await itemInput.inputValue(),
+    "8",
+    "draft survives reload in the same tab",
+  );
+  await reviewPanel.getByRole("button", { name: "放弃未保存的修改" }).click();
+  assert.equal(await itemInput.inputValue(), "10");
   mode = "empty";
   await page.getByRole("button", { name: "重试", exact: true }).click();
   await reviewPanel

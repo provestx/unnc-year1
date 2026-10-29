@@ -185,13 +185,18 @@ export function registerResultQuery<T>(
   key: string,
   load: () => Promise<T>,
   onValue?: (value: T) => void,
+  options?: { supersedePending?: boolean },
 ): () => void {
   const id = queryKey(accountId, key);
   let query = queries.get(id);
   if (!query) {
     query = { load, listeners: new Set(), version: 0, updatedAt: 0 };
     queries.set(id, query);
-  } else query.load = load;
+  } else {
+    if (options?.supersedePending && query.pending && query.load !== load)
+      query.version++;
+    query.load = load;
+  }
   const notify = onValue as ((value: unknown) => void) | undefined;
   if (notify) query.listeners.add(notify);
   while (queries.size > MAX_ENTRIES)
@@ -199,6 +204,28 @@ export function registerResultQuery<T>(
   return () => {
     if (notify) query!.listeners.delete(notify);
   };
+}
+// Discard only the result owned by this still-current loader and read epoch.
+// An error from a replaced session or superseded read must not clear its successor.
+export function discardResultQuery(
+  accountId: string,
+  key: string,
+  load: () => Promise<unknown>,
+  epoch: number,
+): boolean {
+  const query = queries.get(queryKey(accountId, key));
+  if (!query || query.load !== load || deviceReadEpoch(accountId) !== epoch)
+    return false;
+  query.value = undefined;
+  query.updatedAt = 0;
+  removeDeviceResult(accountId, key);
+  if (typeof window !== "undefined")
+    window.dispatchEvent(
+      new CustomEvent("workbench-result-discarded", {
+        detail: { accountId, key, epoch },
+      }),
+    );
+  return true;
 }
 export async function refreshResultQuery<T>(
   accountId: string,
@@ -212,7 +239,17 @@ export async function refreshResultQuery<T>(
     for (let attempt = 0; attempt < 3; attempt++) {
       const version = query.version,
         epoch = deviceReadEpoch(accountId);
-      const value = await query.load();
+      let value: unknown;
+      try {
+        value = await query.load();
+      } catch (error) {
+        if (queries.get(queryKey(accountId, key)) !== query) return null;
+        // A write can supersede an in-flight GET before its abort arrives.
+        // Reconcile only that superseded read; ordinary errors remain errors.
+        if (query.version !== version || deviceReadEpoch(accountId) !== epoch)
+          continue;
+        throw error;
+      }
       if (queries.get(queryKey(accountId, key)) !== query) return null;
       if (query.version !== version || deviceReadEpoch(accountId) !== epoch)
         continue;
