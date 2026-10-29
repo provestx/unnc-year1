@@ -1,7 +1,6 @@
 .paper-workbench .first-use-guide {
   margin: 0 0 24px;
   border: 1px solid var(--border);
-  border-left: 3px solid var(--primary);
   padding: 16px 20px;
   border-radius: 8px;
   min-width: 0;
@@ -89,4 +88,66 @@
 .paper-workbench .first-practice-actions > .first-practice-primary:disabled {
   opacity: 0.6;
   cursor: default;
+}
+
+.first-practice-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+}
+.first-practice-slot {
+  margin-bottom: 24px;
+}
+@media (max-width: 600px) {
+  .first-practice-slot {
+    margin-bottom: 18px;
+  }
+}
+.first-practice-spotlight {
+  position: fixed;
+  border-radius: 10px;
+  box-shadow:
+    0 0 0 9999px rgba(31, 39, 34, 0.66),
+    0 0 0 5px rgba(255, 252, 239, 0.72),
+    0 3px 20px rgba(255, 250, 228, 0.4);
+}
+.paper-workbench .first-use-guide.first-practice-floating {
+  position: fixed;
+  z-index: 10000;
+  width: min(340px, calc(100vw - 24px));
+  box-sizing: border-box;
+  margin: 0;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--background);
+  box-shadow: 0 12px 36px #18231c33;
+  pointer-events: auto;
+}
+.first-practice-progress {
+  height: 3px;
+  margin: 12px 0 16px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--muted);
+}
+.first-practice-progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary);
+  transition: width 200ms ease-out;
+}
+.first-practice-instruction {
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+.paper-workbench .first-practice-actions .first-practice-locate {
+  margin-left: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  .first-practice-progress span {
+    transition: none;
+  }
 }

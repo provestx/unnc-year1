@@ -1,17 +1,11 @@
 "use client";
 import { reconcileRead } from "../lib/read-reconciliation";
 import { StudyText } from "../components/StudyText";
+import { ContentLoading } from "../components/content-loading";
 
 import { useRetainedState } from "../hooks/use-retained-state";
 import { useEffect, useLayoutEffect, useState, useRef } from "react";
-import {
-  BookOpen,
-  ArrowRight,
-  ArrowLeft,
-  Search,
-  RefreshCw,
-  History,
-} from "lucide-react";
+import { BookOpen, ArrowRight, ArrowLeft, Search, History } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -897,10 +891,7 @@ export function HistoryView({
                 : "当前页未读取练习内容，请先重新检查状态。"}
             </p>
           ) : list.loading ? (
-            <p className="history-loading">
-              <RefreshCw size={17} className="spin" />
-              正在读取练习记录…
-            </p>
+            <ContentLoading label="正在读取练习记录" />
           ) : list.error ? (
             <div className="history-error" role="alert">
               {list.error}
@@ -1020,7 +1011,7 @@ export function HistoryView({
               <p role="status">{archiveUnavailable}</p>
             ) : sessionId ? (
               detail.loading ? (
-                <p>正在读取本轮记录…</p>
+                <ContentLoading label="正在读取本轮记录" rows={1} />
               ) : detail.error ? (
                 <div role="alert">
                   {detail.error}
@@ -1076,7 +1067,7 @@ export function HistoryView({
                 )
               )
             ) : timeline.loading ? (
-              <p>正在读取历次作答…</p>
+              <ContentLoading label="正在读取历次作答" rows={1} />
             ) : timeline.error ? (
               <div role="alert">
                 {timeline.error}
