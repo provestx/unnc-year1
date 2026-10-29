@@ -268,9 +268,10 @@ async function taskMaterials(
       json_extract(i.payload,'$.filename') filename,r.revoked_at
       FROM material_task_links l
       JOIN material_upload_receipts r ON r.owner_id=l.owner_id AND r.version_id=l.material_version_id AND r.committed_at IS NOT NULL
-      JOIN material_intakes i ON i.intake_id=r.intake_id AND i.owner_id=r.owner_id
+      JOIN material_intakes i ON i.intake_id=r.intake_id AND i.owner_id=r.owner_id AND i.state='committed'
+      JOIN material_originals o ON o.original_id=r.original_id AND o.intake_id=r.intake_id AND o.owner_id=r.owner_id
       JOIN material_versions v ON v.version_id=l.material_version_id
-      WHERE l.owner_id=? AND l.task_id=? ORDER BY l.material_version_id LIMIT 20`,
+      WHERE l.owner_id=? AND l.task_id=? ORDER BY l.material_version_id, r.revoked_at IS NOT NULL LIMIT 20`,
       )
       .bind(ownerId, key)
       .all<{
@@ -328,7 +329,11 @@ async function taskMaterials(
     // remain distinguishable from a confirmed absence of linked sources.
     return {
       materials: [],
-      state: /no such table:/i.test(String(error)) ? "ready" : "unavailable",
+      state: /no such table:\s*(?:main\.)?material_task_links\b/i.test(
+        String(error),
+      )
+        ? "ready"
+        : "unavailable",
     };
   }
 }
