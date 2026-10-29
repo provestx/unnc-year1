@@ -824,7 +824,6 @@ export function FirstUseGuide({
     stepKey: attentionKey,
     active: active && !finished,
     ready: attentionReady,
-    deferred: true,
   });
   const { locate: locateControl, cancel: cancelLocate } = useGuideLocator(
     `${accountId}:${guideActive}:${attentionKey}:${selector}:${location.view}:${location.course}:${location.mid}:${location.psid}`,
@@ -923,14 +922,34 @@ export function FirstUseGuide({
   useEffect(() => {
     if (!guideActive) return;
     const keydown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        pause("paused");
-      }
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        !(event.target instanceof Node) ||
+        !regionRef.current?.contains(event.target)
+      )
+        return;
+      // A modal owns Escape, including its native cancel event. The guide is
+      // not a global keyboard shortcut for closing the user's current work.
+      if (
+        Array.from(
+          document.querySelectorAll<HTMLElement>(
+            'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]',
+          ),
+        ).some(
+          (element) =>
+            element.getClientRects().length > 0 &&
+            !element.closest('[hidden], [inert], [aria-hidden="true"]'),
+        )
+      )
+        return;
+      event.preventDefault();
+      pause("paused");
     };
     document.addEventListener("keydown", keydown);
     return () => document.removeEventListener("keydown", keydown);
-  }, [guideActive]);
+  }, [guideActive, regionRef]);
   const spotlightKey = `${selector}:${heading}:${detail}`;
   const shownSpotlight =
     guideActive &&
@@ -1198,30 +1217,33 @@ export function FirstUseGuide({
       </div>
     </section>
   );
-  if (!shownSpotlight) return guide;
   return (
     <>
-      <div
-        aria-hidden="true"
-        className="first-practice-slot"
-        style={{ height: shownSpotlight.slotHeight }}
-      />
+      {shownSpotlight ? (
+        <div
+          aria-hidden="true"
+          className="first-practice-slot"
+          style={{ height: shownSpotlight.slotHeight }}
+        />
+      ) : null}
       {guide}
-      {createPortal(
-        <div className="first-practice-overlay">
-          <div
-            className="first-practice-spotlight"
-            aria-hidden="true"
-            style={{
-              top: shownSpotlight.rect.top - 5,
-              left: shownSpotlight.rect.left - 5,
-              width: shownSpotlight.rect.width + 10,
-              height: shownSpotlight.rect.height + 10,
-            }}
-          />
-        </div>,
-        document.body,
-      )}
+      {shownSpotlight
+        ? createPortal(
+            <div className="first-practice-overlay">
+              <div
+                className="first-practice-spotlight"
+                aria-hidden="true"
+                style={{
+                  top: shownSpotlight.rect.top - 5,
+                  left: shownSpotlight.rect.left - 5,
+                  width: shownSpotlight.rect.width + 10,
+                  height: shownSpotlight.rect.height + 10,
+                }}
+              />
+            </div>,
+            document.body,
+          )
+        : null}
     </>
   );
 }
