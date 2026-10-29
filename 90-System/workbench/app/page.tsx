@@ -100,6 +100,7 @@ import {
   type PrivateReadScope,
 } from "@/lib/private-read-scope";
 import { restoreSessionFocus } from "@/lib/session-focus";
+import { privateWriteCoordinator as writeCoordinator } from "@/lib/private-write-coordinator";
 import { canUsePrivateLearning } from "@/lib/learning/client";
 import { canUseIntake } from "@/lib/intake/client";
 import type { CourseIdentity } from "@/lib/stage2-contracts";
@@ -353,12 +354,16 @@ function WorkbenchContent() {
                   : [];
       // Capture the dispatch identity: a later account switch must never aim
       // settlement invalidation at the new account. This path never retries a write.
-      const writeAccountId = confirmedAccountSession.current?.account.id;
-      const fence = () => {
-        if (!changesPrivateData) return;
-        if (writeAccountId) invalidatePrivateReads(writeAccountId, prefixes);
-        else window.dispatchEvent(new Event("workbench-private-write"));
-      };
+      const writeSession = confirmedAccountSession.current;
+      const writeAccountId = writeSession?.account.id;
+      const writeScope = JSON.stringify([
+        writeAccountId,
+        writeSession?.csrfToken,
+      ]);
+      const finishWrite =
+        changesPrivateData && writeAccountId
+          ? writeCoordinator.begin(writeScope, prefixes)
+          : null;
       const readScope =
         method === "GET" &&
         url.origin === window.location.origin &&
@@ -384,13 +389,62 @@ function WorkbenchContent() {
           );
         scopedInit = { ...init, headers };
       }
-      fence();
+      if (changesPrivateData) {
+        if (writeAccountId) {
+          window.dispatchEvent(
+            new CustomEvent("workbench-write-activity", {
+              detail: { accountId: writeAccountId, active: true },
+            }),
+          );
+          invalidatePrivateReads(writeAccountId, prefixes, {
+            deferRefresh: true,
+          });
+        } else window.dispatchEvent(new Event("workbench-private-write"));
+      }
       return previousFetch
         .call(window, input, scopedInit)
         .finally(() => {
-          fence();
-          if (changesPrivateData && writeAccountId)
-            revalidateResultQueries(writeAccountId, prefixes);
+          const settled = finishWrite?.();
+          if (
+            finishWrite &&
+            writeAccountId &&
+            confirmedAccountSession.current?.account.id === writeAccountId &&
+            confirmedAccountSession.current.csrfToken ===
+              writeSession?.csrfToken
+          )
+            window.dispatchEvent(
+              new CustomEvent("workbench-write-activity", {
+                detail: {
+                  accountId: writeAccountId,
+                  active: writeCoordinator.hasActive(writeScope),
+                },
+              }),
+            );
+          if (
+            settled &&
+            writeAccountId &&
+            confirmedAccountSession.current?.account.id === writeAccountId &&
+            confirmedAccountSession.current.csrfToken ===
+              writeSession?.csrfToken
+          ) {
+            invalidatePrivateReads(writeAccountId, settled);
+            revalidateResultQueries(
+              writeAccountId,
+              settled.length
+                ? settled
+                : [
+                    "tasks:",
+                    "learning:",
+                    "courses:",
+                    "materials:",
+                    "queue:",
+                    "reports:",
+                    "followup:",
+                  ],
+            );
+          } else if (changesPrivateData && !writeAccountId) {
+            window.dispatchEvent(new Event("workbench-private-write"));
+          }
         })
         .then((response) => {
           if (readScope) {
@@ -1834,6 +1888,7 @@ function WorkbenchContent() {
                   location={location}
                   cacheScope={uploadScopeKey}
                   cacheAccountId={accountSession?.account.id}
+                  cacheSessionToken={accountSession?.csrfToken}
                 >
                   <div
                     className={`page-heading${view === "today" ? " today-heading" : ""}`}

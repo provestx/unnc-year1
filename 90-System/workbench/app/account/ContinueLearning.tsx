@@ -1,14 +1,15 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useMemoryRead } from "@/hooks/use-retained-state";
 import { ArrowRight, BookOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   canUsePrivateLearning,
   createLearningClient,
+  LearningClientError,
   type LearningHistory,
 } from "@/lib/learning/client";
 import { learningContinuation } from "@/lib/learning/continuation";
-import type { LearningSession } from "@/lib/learning/domain";
 import type { TrustedPrincipal } from "@/lib/stage2-contracts";
 import type { RecallMode } from "@/lib/workbench-types";
 
@@ -27,88 +28,71 @@ export function ContinueLearning({
   onHistory: () => void;
   onCourses: () => void;
 }) {
-  const [result, setResult] = useState<{
-    session: LearningSession;
-    title: string;
-  } | null>(null);
-  const [choices, setChoices] = useState<LearningHistory>([]);
   const [chosen, setChosen] = useState("");
-  const [state, setState] = useState("loading");
-  const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    let current = true;
-    const timeout = setTimeout(() => {
-      if (!current) return;
-      controller.abort();
-      setState("failed");
-    }, 30000);
-    void (async () => {
-      setState("loading");
-      setResult(null);
-      if (!canUsePrivateLearning(principal) || principal.kind !== "account") {
-        clearTimeout(timeout);
-        setState("failed");
-        return;
-      }
+  const read = useMemoryRead(
+    `learning:continuation:${chosen || "latest"}`,
+    async (signal) => {
+      if (!canUsePrivateLearning(principal) || principal.kind !== "account")
+        throw new Error("Learning unavailable");
       const client = createLearningClient({
         accountId: principal.accountId,
         csrfToken,
-        signal: controller.signal,
+        signal,
       });
-      try {
-        const history = await client.history();
-        const active = history
-          .filter((entry) => entry.state === "active")
-          .sort((a, b) => {
-            const incomplete = (entry: LearningHistory[number]) =>
-              entry.summary &&
-              !entry.summary.readOnly &&
-              entry.summary.sourceAvailable &&
-              entry.summary.answeredQuestions < entry.summary.totalQuestions
-                ? 1
-                : 0;
-            return (
-              incomplete(b) - incomplete(a) ||
-              b.updatedAt.localeCompare(a.updatedAt)
-            );
-          });
-        const latest =
-          active.find((entry) => entry.sessionId === chosen) ?? active[0];
-        if (controller.signal.aborted) return;
-        setChoices(active);
-        if (!latest) {
-          setState("empty");
-          return;
-        }
-        if (!latest.summary?.sourceAvailable) {
-          setState("unavailable");
-          return;
-        }
-        const session = await client.session(latest.sessionId);
-        if (controller.signal.aborted) return;
-        if (
-          session.source.selection.materialVersionId !==
-          latest.summary.materialVersionId
-        )
-          throw new Error("Material reference changed");
-        setResult({
+      const history = await client.history();
+      const active = history
+        .filter((entry) => entry.state === "active")
+        .sort((a, b) => {
+          const incomplete = (entry: LearningHistory[number]) =>
+            entry.summary &&
+            !entry.summary.readOnly &&
+            entry.summary.sourceAvailable &&
+            entry.summary.answeredQuestions < entry.summary.totalQuestions
+              ? 1
+              : 0;
+          return (
+            incomplete(b) - incomplete(a) ||
+            b.updatedAt.localeCompare(a.updatedAt)
+          );
+        });
+      const latest =
+        active.find((entry) => entry.sessionId === chosen) ?? active[0];
+      if (!latest)
+        return { state: "empty" as const, choices: active, result: null };
+      if (!latest.summary?.sourceAvailable)
+        return { state: "unavailable" as const, choices: active, result: null };
+      const session = await client.session(latest.sessionId);
+      if (
+        session.source.selection.materialVersionId !==
+        latest.summary.materialVersionId
+      )
+        throw new LearningClientError("SOURCE_UNAVAILABLE");
+      return {
+        state: "ready" as const,
+        choices: active,
+        result: {
           session,
           title: latest.summary.materialTitle ?? "未命名资料",
-        });
-        setState("ready");
-      } catch {
-        if (current && !controller.signal.aborted) setState("failed");
-      } finally {
-        clearTimeout(timeout);
-      }
-    })();
-    return () => {
-      current = false;
-      clearTimeout(timeout);
-      controller.abort();
-    };
-  }, [principal, csrfToken, retry, chosen]);
+        },
+      };
+    },
+    {
+      enabled: principal.kind === "account" && canUsePrivateLearning(principal),
+      timeoutMs: 30_000,
+      discardOnError: (error) =>
+        error instanceof LearningClientError &&
+        [
+          "AUTH_REQUIRED",
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "SOURCE_UNAVAILABLE",
+        ].includes(error.code),
+    },
+  );
+  const result = read.value?.result ?? null;
+  const choices = read.value?.choices ?? [];
+  const state =
+    read.value?.state ?? (read.error || !read.loading ? "failed" : "loading");
   const continuation = result && learningContinuation(result.session);
   const effectiveChosen = choices.some((entry) => entry.sessionId === chosen)
     ? chosen
@@ -118,7 +102,7 @@ export function ContinueLearning({
       className="today-continuation"
       data-learning-state={state}
       aria-label="最近保存的学习"
-      aria-busy={state === "loading"}
+      aria-busy={read.loading}
     >
       {state === "ready" && result && continuation ? (
         <>
@@ -199,10 +183,7 @@ export function ContinueLearning({
               </Button>
             ) : state !== "loading" ? (
               <>
-                <Button
-                  variant="outline"
-                  onClick={() => setRetry((value) => value + 1)}
-                >
+                <Button variant="outline" onClick={read.refresh}>
                   重新读取最近学习
                 </Button>
                 <Button variant="ghost" onClick={onHistory}>
@@ -212,6 +193,17 @@ export function ContinueLearning({
             ) : null}
           </div>
         </>
+      )}
+      {read.value && read.loading && (
+        <p role="status">显示上次读取的进度，正在更新…</p>
+      )}
+      {read.value && Boolean(read.error) && (
+        <p role="status">
+          更新失败，显示上次读取的结果。{" "}
+          <button type="button" onClick={read.refresh}>
+            重试
+          </button>
+        </p>
       )}
       {choices.length > 0 && (
         <details className="today-learning-alternatives">

@@ -20,12 +20,17 @@ import {
   deviceReadEpoch,
   invalidatePrivateReads,
 } from "../lib/device-result-cache";
+import { privateWriteCoordinator } from "../lib/private-write-coordinator";
 
 // One verified document identity owns this memory. Optional device read models
 // are account scoped; credentials, authorization and write retries stay separate.
 export class ViewReadCache {
-  constructor(readonly accountId?: string) {}
+  constructor(
+    readonly accountId?: string,
+    readonly sessionToken?: string,
+  ) {}
   readonly entries = new Map<string, unknown>();
+  readonly memoryReads = new Map<string, MemoryRead>();
   readonly operations = new Map<
     string,
     { value: unknown; dispose: () => void }
@@ -33,6 +38,16 @@ export class ViewReadCache {
   revision = 0;
   disposed = false;
   private disposalEpoch = 0;
+  blocked(key: string) {
+    return Boolean(
+      this.accountId &&
+      this.sessionToken &&
+      privateWriteCoordinator.blocks(
+        JSON.stringify([this.accountId, this.sessionToken]),
+        key,
+      ),
+    );
+  }
   attach() {
     this.disposed = false;
     return ++this.disposalEpoch;
@@ -45,13 +60,331 @@ export class ViewReadCache {
     // Keep confirmed content visible. The revision still fences late reads;
     // registered queries revalidate in the background after confirmed writes.
   }
+  invalidateMemory(prefixes: readonly string[]) {
+    for (const [key, entry] of this.memoryReads) {
+      if (prefixes.length && !prefixes.some((prefix) => key.startsWith(prefix)))
+        continue;
+      entry.version++;
+      entry.dirty = true;
+      entry.controller?.abort();
+      entry.pending = undefined;
+    }
+  }
+  clearMemory() {
+    for (const entry of this.memoryReads.values()) {
+      entry.version++;
+      entry.value = undefined;
+      entry.pending = undefined;
+      entry.savedAt = 0;
+      entry.dirty = true;
+      entry.controller?.abort();
+    }
+  }
   clear() {
     this.disposed = true;
     for (const operation of this.operations.values()) operation.dispose();
     this.operations.clear();
     this.revision++;
     this.entries.clear();
+    this.clearMemory();
+    this.memoryReads.clear();
   }
+}
+
+type MemoryRead = {
+  value?: unknown;
+  savedAt: number;
+  version: number;
+  dirty: boolean;
+  readers: number;
+  listeners: Set<(value: unknown, error?: unknown) => void>;
+  controller?: AbortController;
+  pending?: Promise<unknown>;
+  lastUsed: number;
+  background?: () => void;
+};
+const MEMORY_FRESH_MS = 15_000;
+const MEMORY_RETAIN_MS = 5 * 60_000;
+
+function startMemoryRead<T>(
+  cache: ViewReadCache | null,
+  entry: MemoryRead,
+  load: (signal: AbortSignal) => Promise<T>,
+  timeoutMs: number,
+): Promise<T> {
+  if (entry.pending) return entry.pending as Promise<T>;
+  const controller = new AbortController();
+  entry.controller = controller;
+  const version = entry.version;
+  let timeout: ReturnType<typeof setTimeout>;
+  const deadline = new Promise<never>((_, reject) => {
+    timeout = setTimeout(() => {
+      controller.abort();
+      reject(new Error("读取超时，请重试"));
+    }, timeoutMs);
+  });
+  const work = Promise.race([
+    Promise.resolve().then(() => load(controller.signal)),
+    deadline,
+  ])
+    .then((next) => {
+      if (
+        controller.signal.aborted ||
+        entry.version !== version ||
+        cache?.disposed
+      )
+        throw new Error("Read superseded");
+      entry.value = next;
+      entry.savedAt = Date.now();
+      entry.dirty = false;
+      return next;
+    })
+    .finally(() => {
+      clearTimeout(timeout!);
+      if (entry.pending === work) {
+        entry.pending = undefined;
+        entry.controller = undefined;
+      }
+    });
+  entry.pending = work;
+  return work;
+}
+
+// This cache belongs to the currently verified page identity only. It never
+// serializes task bodies or answers and cannot survive a sign-out/remount.
+export function useMemoryRead<T>(
+  key: string,
+  load: (signal: AbortSignal) => Promise<T>,
+  options: {
+    enabled: boolean;
+    timeoutMs: number;
+    freshMs?: number;
+    discardOnError?: (error: unknown) => boolean;
+  },
+) {
+  const cache = useContext(Context);
+  const loader = useRef(load);
+  const discard = useRef(options.discardOnError);
+  useLayoutEffect(() => {
+    loader.current = load;
+    discard.current = options.discardOnError;
+  }, [load, options.discardOnError]);
+  const [generation, setGeneration] = useState(0);
+  const initial = () => {
+    const entry = cache?.memoryReads.get(key);
+    return entry?.value !== undefined &&
+      Date.now() - entry.savedAt < MEMORY_RETAIN_MS
+      ? (entry.value as T)
+      : undefined;
+  };
+  const initiallyLoading = () => {
+    if (!options.enabled) return false;
+    const entry = cache?.memoryReads.get(key);
+    return (
+      !entry ||
+      entry.value === undefined ||
+      entry.dirty ||
+      Boolean(cache?.blocked(key)) ||
+      Date.now() - entry.savedAt >= (options.freshMs ?? MEMORY_FRESH_MS)
+    );
+  };
+  const [state, setState] = useState<{
+    key: string;
+    value?: T;
+    loading: boolean;
+    error?: unknown;
+  }>(() => ({
+    key,
+    value: initial(),
+    loading: initiallyLoading(),
+  }));
+  useEffect(() => {
+    if (!options.enabled) return;
+    let current = true;
+    let entry = cache?.memoryReads.get(key);
+    if (!entry) {
+      entry = {
+        savedAt: 0,
+        version: 0,
+        dirty: false,
+        readers: 0,
+        listeners: new Set(),
+        lastUsed: Date.now(),
+      };
+      cache?.memoryReads.set(key, entry);
+      if (cache && cache.memoryReads.size > 100) {
+        const oldest = [...cache.memoryReads].find(
+          ([, value]) => value.readers === 0 && value.listeners.size === 0,
+        )?.[0];
+        const evicted = oldest ? cache.memoryReads.get(oldest) : undefined;
+        if (evicted) {
+          evicted.version++;
+          evicted.value = undefined;
+          evicted.pending = undefined;
+          evicted.controller?.abort();
+          for (const notify of evicted.listeners)
+            notify(undefined, new Error("读取缓存已更新，请重试"));
+        }
+        if (oldest) cache.memoryReads.delete(oldest);
+      }
+    }
+    entry.lastUsed = Date.now();
+    const selectedEntry = entry;
+    const loadForKey = loader.current;
+    const discardForKey = discard.current;
+    entry.background = () => {
+      const version = selectedEntry.version;
+      void startMemoryRead(
+        cache,
+        selectedEntry,
+        loadForKey,
+        options.timeoutMs,
+      ).catch((error) => {
+        if (
+          selectedEntry.version !== version ||
+          cache?.disposed ||
+          !discardForKey?.(error)
+        )
+          return;
+        selectedEntry.value = undefined;
+        selectedEntry.savedAt = 0;
+        for (const notify of selectedEntry.listeners) notify(undefined, error);
+      });
+    };
+    const value =
+      entry.value !== undefined && Date.now() - entry.savedAt < MEMORY_RETAIN_MS
+        ? (entry.value as T)
+        : undefined;
+    if (cache?.blocked(key)) {
+      queueMicrotask(() => {
+        if (current) setState({ key, value, loading: true });
+      });
+      return () => {
+        current = false;
+      };
+    }
+    if (
+      value !== undefined &&
+      !entry.dirty &&
+      Date.now() - entry.savedAt < (options.freshMs ?? MEMORY_FRESH_MS) &&
+      !generation
+    ) {
+      queueMicrotask(() => {
+        if (current) setState({ key, value, loading: false });
+      });
+      return () => {
+        current = false;
+      };
+    }
+    queueMicrotask(() => {
+      if (current) setState({ key, value, loading: true });
+    });
+    const pending = startMemoryRead(
+      cache,
+      entry,
+      loadForKey,
+      options.timeoutMs,
+    );
+    const active = entry;
+    active.readers++;
+    const awaitedVersion = entry.version;
+    void pending
+      .then((next) => {
+        if (active.version !== awaitedVersion || cache?.disposed) return;
+        for (const notify of active.listeners) notify(next);
+        if (current) setState({ key, value: next as T, loading: false });
+      })
+      .catch((error) => {
+        if (!current || active.version !== awaitedVersion || cache?.disposed)
+          return;
+        const remove = discardForKey?.(error) ?? false;
+        if (remove && entry) {
+          entry.value = undefined;
+          entry.savedAt = 0;
+        }
+        for (const notify of active.listeners)
+          notify(remove ? undefined : active.value, error);
+        setState({
+          key,
+          value: remove ? undefined : value,
+          loading: false,
+          error,
+        });
+      });
+    return () => {
+      current = false;
+      active.readers--;
+      queueMicrotask(() => {
+        if (active.readers === 0 && active.pending) {
+          active.version++;
+          active.controller?.abort();
+          active.pending = undefined;
+        }
+      });
+    };
+  }, [
+    cache,
+    key,
+    options.enabled,
+    options.timeoutMs,
+    options.freshMs,
+    generation,
+  ]);
+  useEffect(() => {
+    if (!cache || !options.enabled) return;
+    const entry = cache.memoryReads.get(key);
+    const notify = (value: unknown, error?: unknown) =>
+      setState({ key, value: value as T | undefined, loading: false, error });
+    entry?.listeners.add(notify);
+    const invalidate = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      if (detail?.accountId && detail.accountId !== cache.accountId) return;
+      const prefixes = detail?.prefixes as string[] | undefined;
+      if (
+        prefixes?.length &&
+        !prefixes.some((prefix) => key.startsWith(prefix))
+      )
+        return;
+      if (detail?.deferRefresh) {
+        setState((previous) =>
+          previous.key === key ? { ...previous, loading: true } : previous,
+        );
+        return;
+      }
+      setGeneration((n) => n + 1);
+    };
+    window.addEventListener("workbench-private-write", invalidate);
+    const clear = () =>
+      setState({
+        key,
+        loading: false,
+        error: new Error("已清除读取缓存，请重试"),
+      });
+    window.addEventListener("workbench-device-cache-cleared", clear);
+    return () => {
+      entry?.listeners.delete(notify);
+      window.removeEventListener("workbench-private-write", invalidate);
+      window.removeEventListener("workbench-device-cache-cleared", clear);
+    };
+  }, [cache, key, options.enabled, generation]);
+  const refresh = useCallback(() => {
+    const entry = cache?.memoryReads.get(key);
+    if (entry) {
+      entry.version++;
+      entry.dirty = true;
+      entry.controller?.abort();
+      entry.pending = undefined;
+    }
+    setGeneration((n) => n + 1);
+  }, [cache, key]);
+  return {
+    ...(options.enabled
+      ? state.key === key
+        ? state
+        : { key, value: initial(), loading: initiallyLoading() }
+      : { key, value: undefined, loading: false }),
+    refresh,
+  };
 }
 
 // A consumer supplies one bounded, schema-validating GET loader. Loaded queries
@@ -99,19 +432,137 @@ const Context = createContext<ViewReadCache | null>(null);
 function BoundReadCache({
   children,
   accountId,
+  sessionToken,
 }: {
   children: ReactNode;
   accountId?: string;
+  sessionToken?: string;
 }) {
-  const [cache] = useState(() => new ViewReadCache(accountId));
+  const [cache] = useState(() => new ViewReadCache(accountId, sessionToken));
   useEffect(() => {
     const epoch = cache.attach();
+    let cancelIdle: (() => void) | undefined;
+    let writeActive = Boolean(
+      cache.accountId &&
+      sessionToken &&
+      privateWriteCoordinator.hasActive(
+        JSON.stringify([cache.accountId, sessionToken]),
+      ),
+    );
+    const pendingPrefixes = new Set<string>();
+    const schedule = (attempt = 0) => {
+      if (!pendingPrefixes.size) return;
+      cancelIdle?.();
+      const run = () => {
+        cancelIdle = undefined;
+        const focused = document.activeElement;
+        if (
+          cache.disposed ||
+          writeActive ||
+          document.visibilityState !== "visible" ||
+          (focused instanceof HTMLElement &&
+            (focused.isContentEditable ||
+              /^(INPUT|TEXTAREA|SELECT)$/.test(focused.tagName)))
+        )
+          return;
+        const prefixes = [...pendingPrefixes];
+        pendingPrefixes.clear();
+        const recent = [...cache.memoryReads.entries()]
+          .filter(
+            ([key, entry]) =>
+              prefixes.some((prefix) => key.startsWith(prefix)) &&
+              entry.dirty &&
+              entry.value !== undefined &&
+              Date.now() - entry.savedAt < MEMORY_RETAIN_MS &&
+              !entry.pending &&
+              entry.readers === 0 &&
+              entry.listeners.size === 0 &&
+              entry.background,
+          )
+          .sort((a, b) => b[1].lastUsed - a[1].lastUsed)
+          .slice(0, 2);
+        for (const [, entry] of recent) entry.background?.();
+      };
+      if (typeof window.requestIdleCallback === "function") {
+        const id = window.requestIdleCallback((deadline) => {
+          cancelIdle = undefined;
+          if (deadline.timeRemaining() < 1) {
+            if (attempt === 0) schedule(1);
+            return;
+          }
+          run();
+        });
+        cancelIdle = () => window.cancelIdleCallback(id);
+      } else {
+        // Older browsers have no idle callback; defer once and apply the same
+        // visibility, user-input and active-write checks, without polling.
+        const id = globalThis.setTimeout(run, 750);
+        cancelIdle = () => globalThis.clearTimeout(id);
+      }
+    };
+    const scheduleRecentReads = (event: Event) => {
+      const detail = (event as CustomEvent).detail as
+        { accountId?: string; prefixes?: string[] } | undefined;
+      if (
+        !cache.accountId ||
+        detail?.accountId !== cache.accountId ||
+        !detail.prefixes?.length
+      )
+        return;
+      for (const prefix of detail.prefixes) pendingPrefixes.add(prefix);
+      schedule();
+    };
+    const cancelBackground = () => {
+      cancelIdle?.();
+      cancelIdle = undefined;
+      for (const [key, entry] of cache.memoryReads)
+        if (
+          entry.pending &&
+          entry.readers === 0 &&
+          entry.listeners.size === 0
+        ) {
+          pendingPrefixes.add(key);
+          entry.version++;
+          entry.dirty = true;
+          entry.controller?.abort();
+          entry.pending = undefined;
+        }
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== "visible") cancelBackground();
+      else schedule();
+    };
+    const onFocus = (event: FocusEvent) => {
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
+      )
+        cancelBackground();
+    };
+    const onBlur = () => {
+      if (pendingPrefixes.size) schedule();
+    };
+    const onWriteActivity = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      if (!cache.accountId || detail?.accountId !== cache.accountId) return;
+      writeActive = detail.active === true;
+      if (writeActive) cancelBackground();
+      else schedule();
+    };
     const invalidate = (event: Event) => {
       const detail = (event as CustomEvent).detail;
       if (detail?.accountId) {
-        if (detail.accountId === cache.accountId) cache.invalidate();
+        if (detail.accountId === cache.accountId) {
+          cache.invalidate();
+          cache.invalidateMemory(detail.prefixes ?? []);
+        }
       } else if (cache.accountId) invalidatePrivateReads(cache.accountId, []);
-      else cache.invalidate();
+      else {
+        cache.invalidate();
+        cache.invalidateMemory([]);
+      }
     };
     const updated = (event: Event) => {
       const detail = (event as CustomEvent).detail;
@@ -131,34 +582,80 @@ function BoundReadCache({
           JSON.stringify(value)?.includes(detail.resourceId)
         )
           cache.entries.delete(key);
+      for (const [key, entry] of cache.memoryReads)
+        if (
+          key.startsWith("learning:continuation:") ||
+          key.includes(detail.resourceId) ||
+          JSON.stringify(entry.value)?.includes(detail.resourceId)
+        ) {
+          entry.version++;
+          entry.value = undefined;
+          entry.savedAt = 0;
+          entry.dirty = true;
+          entry.pending = undefined;
+          entry.controller?.abort();
+          for (const notify of entry.listeners)
+            notify(undefined, new Error("相关资料已变化，请重新读取"));
+        }
+    };
+    const clearMemory = () => {
+      cancelIdle?.();
+      cancelIdle = undefined;
+      pendingPrefixes.clear();
+      cache.clearMemory();
     };
     window.addEventListener("workbench-private-write", invalidate);
     window.addEventListener("workbench-result-updated", updated);
     window.addEventListener("workbench-result-removed", removed);
+    window.addEventListener("workbench-device-cache-cleared", clearMemory);
+    window.addEventListener("workbench-write-activity", onWriteActivity);
+    window.addEventListener(
+      "workbench-read-idle-revalidate",
+      scheduleRecentReads,
+    );
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    document.addEventListener("focusin", onFocus);
+    document.addEventListener("focusout", onBlur);
     return () => {
       window.removeEventListener("workbench-private-write", invalidate);
       window.removeEventListener("workbench-result-updated", updated);
       window.removeEventListener("workbench-result-removed", removed);
+      window.removeEventListener("workbench-device-cache-cleared", clearMemory);
+      window.removeEventListener("workbench-write-activity", onWriteActivity);
+      window.removeEventListener(
+        "workbench-read-idle-revalidate",
+        scheduleRecentReads,
+      );
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      document.removeEventListener("focusin", onFocus);
+      document.removeEventListener("focusout", onBlur);
+      cancelIdle?.();
       // React StrictMode reattaches effects in the same turn. Abort retained
       // writes only when this identity provider was actually removed.
       queueMicrotask(() => {
         cache.disposeIfDetached(epoch);
       });
     };
-  }, [cache]);
+  }, [cache, sessionToken]);
   return <Context.Provider value={cache}>{children}</Context.Provider>;
 }
 export function ViewReadCacheProvider({
   scope,
   children,
   accountId,
+  sessionToken,
 }: {
   scope: string;
   children: ReactNode;
   accountId?: string;
+  sessionToken?: string;
 }) {
   return (
-    <BoundReadCache key={scope} accountId={accountId}>
+    <BoundReadCache
+      key={scope}
+      accountId={accountId}
+      sessionToken={sessionToken}
+    >
       {children}
     </BoundReadCache>
   );

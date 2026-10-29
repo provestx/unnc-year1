@@ -60,6 +60,7 @@ import type { Data, RecallMode } from "../lib/workbench-types";
 import "./stage2-workspace.css";
 import "./material-directory.css";
 import "./sidebar-root-navigation.css";
+import "./practice-search.css";
 
 function MaterialDirectoryLabel({ item }: { item: OwnedMaterial }) {
   const extension = item.filename.includes(".")
@@ -389,6 +390,7 @@ function WorkspaceSession({
   );
   const [localPracticeCourse, setLocalPracticeCourse] = useState("all");
   const [practiceCourseNotice, setPracticeCourseNotice] = useState("");
+  const [practiceSearch, setPracticeSearch] = useState("");
   const practiceSourceMaterial =
     practiceMaterialVersionId ??
     (practiceSessionId &&
@@ -416,6 +418,16 @@ function WorkspaceSession({
     practiceCourse === "all"
       ? presentLibrary
       : materialsForCourse(presentLibrary, practiceCourse);
+  const searchTerms = practiceSearch
+    .trim()
+    .toLocaleLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+  const matchingPracticeMaterials = practiceMaterials.filter((item) => {
+    const names =
+      `${item.displayName ?? ""} ${item.filename}`.toLocaleLowerCase();
+    return searchTerms.every((term) => names.includes(term));
+  });
   const choosePracticeCourse = (courseId: string) => {
     if (courseId === practiceCourse) return;
     if (onPracticeCourseChange && !onPracticeCourseChange(courseId)) {
@@ -423,6 +435,7 @@ function WorkspaceSession({
       return;
     }
     setPracticeCourseNotice("");
+    setPracticeSearch("");
     setLocalPracticeCourse(courseId);
   };
   const practiceCoursePicker = (
@@ -1332,29 +1345,45 @@ function WorkspaceSession({
           <p>从课程资料选择本次练习。</p>
           {practiceMode === "recall" && practiceCoursePicker}
           {practiceMode === "recall" && library.length > 0 && (
-            <label className="practice-root-picker">
-              <span>练习课件</span>
-              <select
-                aria-label="练习课件"
-                value=""
-                onChange={(event) => {
-                  if (event.target.value)
-                    onPractice?.(undefined, "recall", event.target.value);
-                }}
-              >
-                <option value="" disabled>
-                  选择已上传的课件
-                </option>
-                {practiceMaterials.map((item) => (
-                  <option
-                    key={item.materialVersionId}
-                    value={item.materialVersionId}
-                  >
-                    {item.displayName ?? item.filename}
+            <>
+              <label className="practice-root-picker">
+                搜索练习课件
+                <input
+                  type="search"
+                  aria-label="搜索练习课件"
+                  value={practiceSearch}
+                  onChange={(event) => setPracticeSearch(event.target.value)}
+                  placeholder="输入课件名称或文件名"
+                />
+              </label>
+              <label className="practice-root-picker">
+                <span>练习课件</span>
+                <select
+                  aria-label="练习课件"
+                  value=""
+                  onChange={(event) => {
+                    if (event.target.value)
+                      onPractice?.(undefined, "recall", event.target.value);
+                  }}
+                >
+                  <option value="" disabled>
+                    选择已上传的课件
                   </option>
-                ))}
-              </select>
-            </label>
+                  {matchingPracticeMaterials.map((item) => (
+                    <option
+                      key={item.materialVersionId}
+                      value={item.materialVersionId}
+                    >
+                      {item.displayName ?? item.filename}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {searchTerms.length > 0 &&
+                matchingPracticeMaterials.length === 0 && (
+                  <p role="status">没有匹配的课件，请换个关键词或清空搜索。</p>
+                )}
+            </>
           )}
           {practiceMode === "recall" &&
             libraryReadConfirmed &&
@@ -1580,6 +1609,16 @@ function WorkspaceSession({
           >
             {practiceCoursePicker}
             <label>
+              搜索练习课件
+              <input
+                type="search"
+                aria-label="搜索练习课件"
+                value={practiceSearch}
+                onChange={(event) => setPracticeSearch(event.target.value)}
+                placeholder="输入课件名称或文件名"
+              />
+            </label>
+            <label>
               练习课件
               <select
                 aria-label="练习课件"
@@ -1607,16 +1646,26 @@ function WorkspaceSession({
                 <option value="" disabled>
                   选择已上传的课件
                 </option>
-                {practiceMaterials.map((item) => (
-                  <option
-                    key={item.materialVersionId}
-                    value={item.materialVersionId}
-                  >
-                    {item.displayName ?? item.filename}
-                  </option>
-                ))}
+                {practiceMaterials
+                  .filter(
+                    (item) =>
+                      item.materialVersionId === previewVersion ||
+                      matchingPracticeMaterials.includes(item),
+                  )
+                  .map((item) => (
+                    <option
+                      key={item.materialVersionId}
+                      value={item.materialVersionId}
+                    >
+                      {item.displayName ?? item.filename}
+                    </option>
+                  ))}
               </select>
             </label>
+            {searchTerms.length > 0 &&
+              matchingPracticeMaterials.length === 0 && (
+                <p role="status">没有匹配的课件，请换个关键词或清空搜索。</p>
+              )}
             {libraryReadConfirmed &&
               coursesReady &&
               !coursesError &&

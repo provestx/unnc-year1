@@ -98,9 +98,11 @@ export function WorkbenchPageTransition({
   children,
   cacheScope = "unavailable",
   cacheAccountId,
+  cacheSessionToken,
 }: {
   cacheScope?: string;
   cacheAccountId?: string;
+  cacheSessionToken?: string;
   location: WorkbenchLocation;
   children: ReactNode;
 }) {
@@ -118,7 +120,11 @@ export function WorkbenchPageTransition({
       }
       data-page={pageKey(location)}
     >
-      <ViewReadCacheProvider scope={cacheScope} accountId={cacheAccountId}>
+      <ViewReadCacheProvider
+        scope={cacheScope}
+        accountId={cacheAccountId}
+        sessionToken={cacheSessionToken}
+      >
         {children}
       </ViewReadCacheProvider>
     </div>
