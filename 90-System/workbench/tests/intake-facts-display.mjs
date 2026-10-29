@@ -1,0 +1,71 @@
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+
+const root = path.resolve(import.meta.dirname, "..");
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "intake-facts-"));
+after(() => fs.rmSync(dir, { recursive: true, force: true }));
+const require = createRequire(path.join(root, "package.json"));
+const { build } = createRequire(require.resolve("wrangler/package.json"))(
+  "esbuild",
+);
+await build({
+  stdin: {
+    contents:
+      'export * from "./lib/intake/coverage.ts";export * from "./lib/intake/failure-diagnostic.ts";',
+    resolveDir: root,
+    loader: "ts",
+  },
+  outfile: path.join(dir, "api.mjs"),
+  bundle: true,
+  platform: "node",
+  format: "esm",
+});
+const { intakeCoverageMessage, intakeFailureDiagnosticMessages } = await import(
+  pathToFileURL(path.join(dir, "api.mjs"))
+);
+
+test("coverage words reflect only supplied facts, never claim OCR success", () => {
+  assert.equal(intakeCoverageMessage(undefined), null);
+  assert.equal(
+    intakeCoverageMessage({
+      totalPages: 3,
+      textLayerEmptyPages: 0,
+      visualPagesProvided: null,
+    }),
+    null,
+  );
+  assert.match(
+    intakeCoverageMessage({
+      totalPages: 3,
+      textLayerEmptyPages: 2,
+      visualPagesProvided: null,
+    }),
+    /2 页没有提取到文字.*可能是空白页或图片页/,
+  );
+  assert.match(
+    intakeCoverageMessage({
+      totalPages: 10,
+      textLayerEmptyPages: null,
+      visualPagesProvided: 8,
+    }),
+    /前 8 页截图供识别.*其余页面未提供截图/,
+  );
+  assert.doesNotMatch(
+    intakeCoverageMessage({
+      totalPages: 10,
+      textLayerEmptyPages: null,
+      visualPagesProvided: 8,
+    }),
+    /识别完成|成功/,
+  );
+  assert.match(
+    intakeFailureDiagnosticMessages.request_bytes,
+    /请求超过大小上限/,
+  );
+  assert.doesNotMatch(intakeFailureDiagnosticMessages.parser_rejected, /损坏/);
+});

@@ -35,6 +35,12 @@ export interface ParseDispatcher {
   enqueue(job: ParseJob): Promise<void>;
 }
 export type IntakeRecord = {
+  failureDiagnostic?: {
+    revision: string;
+    reason: NonNullable<
+      import("../../lib/intake/errors").IntakeError["failureReason"]
+    >;
+  };
   autoProcess?: AutomaticUploadIntent;
   status: IntakeStatus;
   ownerId: string;

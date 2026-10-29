@@ -155,6 +155,8 @@ const root=createRoot(document.getElementById('root'));function render(){root.re
     if (url.pathname === "/api/local/v2/intake/status") {
       if (s.statusFailure) return json({}, 503);
       const snapshot = status(s.committed);
+      if (typeof s.explicitExpired === "boolean")
+        snapshot.retentionExpired = s.explicitExpired;
       if (s.holdStatus)
         await new Promise((resolve) => s.statusReleases.push(resolve));
       if (!res.destroyed) return json(snapshot);
@@ -165,6 +167,18 @@ const root=createRoot(document.getElementById('root'));function render(){root.re
       for await (const chunk of req) body += chunk;
       const input = JSON.parse(body);
       s.posts.push(input);
+      if (s.mode === "expired")
+        return json(
+          {
+            contractVersion: "unnc-stage2-v1",
+            error: {
+              code: "RECLAIMED",
+              retryable: false,
+              requestId: "synthetic-expired",
+            },
+          },
+          409,
+        );
       if (s.posts.length === 1 && s.mode === "conflict")
         return json(
           {
@@ -458,6 +472,90 @@ test("a known revision conflict retains its edit path and cannot replay as trans
     await page.getByRole("button", { name: "确认归档", exact: true }).waitFor();
     assert.equal(s.posts.length, 1);
     assert.equal(s.commits, 0);
+  } finally {
+    await context.close();
+  }
+});
+
+test("definite expiry survives old-format background status without another save", async () => {
+  const { page, s, context, errors } = await fixture("expired");
+  try {
+    await page.getByLabel("资料标题", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "确认归档", exact: true }).click();
+    await page.waitForFunction(
+      (id) =>
+        window.background.getConfirmation(id)?.phase === "failed" &&
+        window.background.getConfirmation(id)?.status,
+      ids.intake,
+    );
+    await page.getByText("暂存已结束，请重新上传。", { exact: true }).waitFor();
+    assert.equal(
+      await page
+        .getByRole("button", { name: "确认归档", exact: true })
+        .isDisabled(),
+      true,
+    );
+    assert.equal(
+      await page.evaluate(
+        (id) => window.background.getConfirmation(id).canRetry,
+        ids.intake,
+      ),
+      false,
+    );
+    assert.equal(
+      await page.evaluate(
+        (id) =>
+          window.background.getConfirmation(id).session.current
+            .retentionExpired,
+        ids.intake,
+      ),
+      true,
+    );
+    assert.equal(
+      await page.evaluate(
+        (id) => window.background.getConfirmation(id).message,
+        ids.intake,
+      ),
+      "暂存已结束，无法保存；原件可能已回收。",
+    );
+    assert.equal(s.posts.length, 1);
+    assert.equal(s.commits, 0);
+    await page.reload();
+    await page.getByText("暂存已结束，请重新上传。", { exact: true }).waitFor();
+    assert.equal(
+      await page
+        .getByRole("button", { name: "确认归档", exact: true })
+        .isDisabled(),
+      true,
+    );
+    assert.equal(
+      await page.evaluate(
+        (id) => window.background.getConfirmation(id).canRetry,
+        ids.intake,
+      ),
+      false,
+    );
+    assert.equal(s.posts.length, 1, "reload must not dispatch a save");
+    s.explicitExpired = false;
+    s.mode = "committed";
+    await page.evaluate(
+      (id) => window.background.checkConfirmation(id),
+      ids.intake,
+    );
+    await page.waitForFunction(
+      (id) =>
+        window.background.getConfirmation(id)?.status?.retentionExpired ===
+        false,
+      ids.intake,
+    );
+    await page.getByRole("button", { name: "确认归档", exact: true }).click();
+    await page.waitForFunction(() => window.receipts.length === 1);
+    assert.equal(
+      s.posts.length,
+      2,
+      "new saving requires a deliberate click after fresh server status",
+    );
+    assert.deepEqual(errors, []);
   } finally {
     await context.close();
   }

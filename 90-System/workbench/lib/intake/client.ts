@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { QUEUE_SUMMARY_HEADER, QUEUE_SUMMARY_FORMAT } from "./queue-summary";
+import { QUEUE_SUMMARY_HEADER, QUEUE_FACTS_FORMAT } from "./queue-summary";
 import {
   PERSONAL_MATERIAL_FORMAT_HEADER,
   PERSONAL_MATERIAL_FORMAT,
@@ -20,6 +20,8 @@ import {
   taskDraftSchema,
   uuid,
   intakeDocumentSchema,
+  intakeCoverageSchema,
+  intakeFailureDiagnosticSchema,
   taskIdSchema,
   modelJobSchema,
   uploadQueuePageSchema,
@@ -81,6 +83,9 @@ const statusSchema = z
     attempt: z.number().int().min(0),
     receipt: receiptSchema.nullable(),
     document: intakeDocumentSchema.optional(),
+    coverage: intakeCoverageSchema.optional(),
+    failureDiagnostic: intakeFailureDiagnosticSchema.optional(),
+    retentionExpired: z.boolean().optional(),
     modelJob: modelJobSchema.optional(),
     draft: z.object({ revision, value: aiDraftSchema }).strict().nullable(),
     failure: z
@@ -158,6 +163,7 @@ export type UploadInputIssue =
   | "course"
   | "scan_images"
   | "pdf_read"
+  | "pdf_resource_limit"
   | "pdf_preparation"
   | "combined_size";
 export class IntakeClientError extends Error {
@@ -313,8 +319,8 @@ export function createIntakeClient(
     accepted = [200],
   ): Promise<unknown> => {
     const headers = new Headers({ Accept: "application/json" });
-    if (path.startsWith("queue?"))
-      headers.set(QUEUE_SUMMARY_HEADER, QUEUE_SUMMARY_FORMAT);
+    if (path.startsWith("queue?") || path.startsWith("status?"))
+      headers.set(QUEUE_SUMMARY_HEADER, QUEUE_FACTS_FORMAT);
     if (path === "confirm")
       headers.set(PERSONAL_MATERIAL_FORMAT_HEADER, PERSONAL_MATERIAL_FORMAT);
     if (body && options.csrfToken)
@@ -829,6 +835,15 @@ export class IntakeSession {
       this.options.accountId,
     );
     const before = this.current;
+    // Old servers omit the negotiated fact. Do not erase a definite rejection
+    // for the same intake and retention deadline with an older-format read.
+    if (
+      before?.retentionExpired === true &&
+      status.retentionExpired === undefined &&
+      before.intakeId === status.intakeId &&
+      before.retentionUntil === status.retentionUntil
+    )
+      status.retentionExpired = true;
     this.current = status;
     if (
       !this.pending &&
@@ -954,6 +969,7 @@ export class IntakeSession {
   async confirm(): Promise<ConfirmationReceipt> {
     if (this.confirming) throw new IntakeClientError("UNAVAILABLE");
     if (this.receipt) return copy(this.receipt);
+    const recoveringExisting = Boolean(this.pending);
     const status = this.current;
     if (!this.pending) {
       if (
@@ -1024,6 +1040,20 @@ export class IntakeSession {
       ) {
         this.pending = null;
         this.pendingReceiptId = null;
+      }
+      // The first definite expiration rejection cannot have committed this
+      // request. A replay after an uncertain earlier dispatch is different:
+      // that earlier request may still commit, so retain its operation ID.
+      if (
+        !recoveringExisting &&
+        this.error.code === "RECLAIMED" &&
+        this.error.status === 409 &&
+        !this.error.retryable
+      ) {
+        this.pending = null;
+        this.pendingReceiptId = null;
+        if (this.current)
+          this.current = { ...this.current, retentionExpired: true };
       }
       this.conflicted =
         this.error.status === 409 &&

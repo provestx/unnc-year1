@@ -69,6 +69,21 @@ export const intakeReviewReasonSchema = z.enum([
   "TASK_SELECTION",
 ]);
 export type IntakeReviewReason = z.infer<typeof intakeReviewReasonSchema>;
+export const intakeFailureDiagnosticSchema = z.enum([
+  "source_characters",
+  "request_bytes",
+  "parsed_characters",
+  "parser_limit",
+  "parser_rejected",
+  "source_unavailable",
+]);
+export const intakeCoverageSchema = z
+  .object({
+    totalPages: z.number().int().min(1).max(2000),
+    textLayerEmptyPages: z.number().int().min(0).max(2000).nullable(),
+    visualPagesProvided: z.number().int().min(1).max(8).nullable(),
+  })
+  .strict();
 export const uploadQueueItemSchema = z
   .object({
     intakeId: uuid,
@@ -98,6 +113,8 @@ export const uploadQueueItemSchema = z
     reviewRequired: z.boolean(),
     reviewReasons: z.array(intakeReviewReasonSchema).max(8).optional(),
     reviewWarningCount: z.number().int().min(0).max(20).optional(),
+    coverage: intakeCoverageSchema.optional(),
+    failureDiagnostic: intakeFailureDiagnosticSchema.optional(),
   })
   .strict();
 export type UploadQueueItem = z.infer<typeof uploadQueueItemSchema>;
@@ -794,6 +811,10 @@ export type IntakeStatus = {
   modelJob?: z.infer<typeof modelJobSchema>;
   draft: { revision: string; value: AiDraft } | null; // Validated + safety cleared only.
   failure: { code: string; retryable: boolean } | null;
+  coverage?: z.infer<typeof intakeCoverageSchema>;
+  failureDiagnostic?: z.infer<typeof intakeFailureDiagnosticSchema>;
+  /** Server-side observation, only present on negotiated status reads. */
+  retentionExpired?: boolean;
   retentionUntil: string;
 };
 export type ConfirmationReceipt = {
@@ -1015,7 +1036,11 @@ export interface IntakePort {
       autoProcess?: UploadAutoProcessInput;
     },
   ): Promise<IntakeStatus>;
-  status(principal: TrustedPrincipal, intakeId: string): Promise<IntakeStatus>;
+  status(
+    principal: TrustedPrincipal,
+    intakeId: string,
+    includeFacts?: boolean,
+  ): Promise<IntakeStatus>;
   queue?(
     principal: TrustedPrincipal,
     input: z.infer<typeof uploadQueueQuerySchema>,

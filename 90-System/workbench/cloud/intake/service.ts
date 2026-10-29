@@ -46,6 +46,7 @@ import {
 } from "../../lib/intake/errors";
 import { inspectDocument } from "../../lib/intake/parsing";
 import {
+  INTAKE_AI_LIMITS,
   validateSelection,
   validateVisualDraft,
   validateRecallQuestionsDraft,
@@ -88,6 +89,7 @@ import {
   automaticQueueItem,
   readAutomaticQueueCursor,
   automaticIntent,
+  intakeRecordFacts,
 } from "./automatic-processing";
 
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -685,8 +687,19 @@ export class IntakeService implements IntakePort {
   async status(
     principal: TrustedPrincipal,
     intakeId: string,
+    includeFacts = false,
   ): Promise<IntakeStatus> {
-    return this.statusSnapshot(await this.own(principal, intakeId));
+    const record = await this.own(principal, intakeId);
+    return {
+      ...this.statusSnapshot(record),
+      ...(includeFacts
+        ? {
+            ...intakeRecordFacts(record),
+            retentionExpired:
+              this.now().getTime() >= Date.parse(record.status.retentionUntil),
+          }
+        : {}),
+    };
   }
   private statusSnapshot(record: IntakeRecord): IntakeStatus {
     const status = clone(record.status);
@@ -989,7 +1002,12 @@ export class IntakeService implements IntakePort {
         bytes.length > MAX_BYTES ||
         (await bytesHash(bytes)) !== previous.original.serverSha256
       )
-        throw new IntakeError("INVALID_INPUT", 422);
+        throw new IntakeError(
+          "INVALID_INPUT",
+          422,
+          false,
+          "source_unavailable",
+        );
       const parsing = this.next(previous, "parsing");
       parsing.parseAttempts += 1;
       if (automaticChecks.length)
@@ -1020,14 +1038,18 @@ export class IntakeService implements IntakePort {
         !document.pages.length ||
         document.pages.length > MAX_PAGES ||
         !document.pages.every(
-          (p, i) =>
-            p.page === i + 1 &&
-            typeof p.text === "string" &&
-            p.text.length <= 50000,
-        ) ||
-        document.pages.reduce((n, p) => n + p.text.length, 0) > 250000
+          (p, i) => p.page === i + 1 && typeof p.text === "string",
+        )
       )
         throw new IntakeError("INVALID_INPUT");
+      if (
+        document.pages.reduce((n, p) => n + p.text.length, 0) >
+          INTAKE_AI_LIMITS.parsedCharacters ||
+        document.pages.some(
+          (p) => p.text.length > INTAKE_AI_LIMITS.parsedCharacters,
+        )
+      )
+        throw new IntakeError("INVALID_INPUT", 413, false, "parsed_characters");
       const ready = this.next(previous, "awaiting_confirmation");
       if (
         previous.images &&
@@ -1115,6 +1137,15 @@ export class IntakeService implements IntakePort {
         ? error
         : new IntakeError("UNAVAILABLE", 503, true);
     next.status.failure = { code: safe.code, retryable: safe.retryable };
+    const reason =
+      safe.failureReason ??
+      (previous.status.state === "parsing" && safe.code === "INVALID_INPUT"
+        ? safe.status === 413
+          ? "parser_limit"
+          : "parser_rejected"
+        : undefined);
+    if (reason)
+      next.failureDiagnostic = { revision: next.status.revision, reason };
     if (next.status.modelJob?.state === "running")
       next.status.modelJob = {
         ...next.status.modelJob,
@@ -1536,6 +1567,11 @@ export class IntakeService implements IntakePort {
               !providerStarted,
             );
       next.status.failure = { code: safe.code, retryable: safe.retryable };
+      if (notSent && safe.failureReason)
+        next.failureDiagnostic = {
+          revision: next.status.revision,
+          reason: safe.failureReason,
+        };
       next.status.draft =
         regenerate || safe.code === "USAGE_LIMIT" || notSent
           ? clone(working.status.draft)

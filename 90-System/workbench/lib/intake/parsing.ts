@@ -1056,30 +1056,94 @@ function officeContext(
 }
 type OfficeContext = ReturnType<typeof officeContext>;
 
-function passivePaginationField(node: XmlNode, part: string): boolean {
-  // Only admit the closed pagination vocabulary used by Word, including in
-  // headers/footers. Read cached w:t results only; never update/evaluate a field
-  // or resolve a target. Other fields and non-Word metadata remain rejected.
-  if (!part.startsWith("word/")) return false;
-  const name = expandedXmlName(node.name, node.namespaces);
-  let instruction: string | undefined;
-  if (name === wordNs + "\0instrText") {
-    if (node.children.some((child) => typeof child !== "string")) return false;
-    instruction = node.children.join("");
-  } else if (name === wordNs + "\0fldSimple") {
-    instruction = Object.entries(node.attributes).find(
-      ([key]) =>
-        key.endsWith(":instr") &&
-        expandedXmlName(key, node.namespaces, true) === wordNs + "\0instr",
-    )?.[1];
-  }
+function passiveWordInstruction(instruction: string): boolean {
+  // Read cached w:t results only; never update/evaluate fields or resolve their
+  // targets. Admit pagination and Word's standard, fixed TOC instruction and
+  // cached table-of-contents page references only.
+  // Other fields and non-Word metadata remain rejected.
   return (
-    typeof instruction === "string" &&
     instruction.length <= 256 &&
-    /^[ \t\r\n]*(?:PAGE|NUMPAGES|SECTION|SECTIONPAGES)(?:[ \t\r\n]+\\\*[ \t\r\n]+(?:MERGEFORMAT|Arabic|ROMAN|ALPHABETIC))?[ \t\r\n]*$/i.test(
+    (/^[ \t\r\n]*(?:PAGE|NUMPAGES|SECTION|SECTIONPAGES)(?:[ \t\r\n]+\\\*[ \t\r\n]+(?:MERGEFORMAT|Arabic|ROMAN|ALPHABETIC))?[ \t\r\n]*$/i.test(
       instruction,
-    )
+    ) ||
+      /^[ \t\r\n]*TOC[ \t\r\n]+\\o[ \t\r\n]+"[1-9]-[1-9]"[ \t\r\n]+\\h[ \t\r\n]+\\z[ \t\r\n]+\\u[ \t\r\n]*$/i.test(
+        instruction,
+      ) ||
+      /^[ \t\r\n]*PAGEREF[ \t\r\n]+_Toc[0-9]{1,20}[ \t\r\n]+\\h[ \t\r\n]*$/i.test(
+        instruction,
+      ))
   );
+}
+
+function wordAttribute(node: XmlNode, local: string): string | undefined {
+  return Object.entries(node.attributes).find(
+    ([key]) =>
+      key.endsWith(":" + local) &&
+      expandedXmlName(key, node.namespaces, true) === wordNs + "\0" + local,
+  )?.[1];
+}
+function passiveWordFields(all: XmlNode[], part: string): Set<XmlNode> {
+  const accepted = new Set<XmlNode>(),
+    attached = new Set<XmlNode>();
+  if (!part.startsWith("word/")) return accepted;
+  const stack: { text: string; instructions: XmlNode[]; result: boolean }[] =
+    [];
+  const finish = (field: (typeof stack)[number]) => {
+    if (field.instructions.length && passiveWordInstruction(field.text))
+      for (const node of field.instructions) accepted.add(node);
+  };
+  for (const node of all) {
+    const name = expandedXmlName(node.name, node.namespaces);
+    if (
+      node.name.split(":").at(-1) === "fldChar" &&
+      name !== wordNs + "\0fldChar"
+    )
+      throw unsafe();
+    if (name === wordNs + "\0fldChar") {
+      const kind = wordAttribute(node, "fldCharType");
+      if (kind === "begin") {
+        if (stack.length >= 256) throw tooLarge();
+        stack.push({ text: "", instructions: [], result: false });
+      } else if (kind === "separate") {
+        if (!stack.length) throw unsafe();
+        const field = stack.at(-1)!;
+        if (field.result || !field.instructions.length) throw unsafe();
+        finish(field);
+        field.result = true;
+      } else if (kind === "end") {
+        if (!stack.length) throw unsafe();
+        const field = stack.pop()!;
+        if (!field.instructions.length) throw unsafe();
+        if (!field.result) finish(field);
+      } else throw unsafe();
+    } else if (name === wordNs + "\0instrText") {
+      if (node.children.some((child) => typeof child !== "string")) continue;
+      const field = stack.at(-1);
+      if (field) {
+        attached.add(node);
+        if (!field.result) {
+          field.text += node.children.join("");
+          if (field.text.length > 256) throw unsafe();
+          field.instructions.push(node);
+        }
+      }
+    } else if (name === wordNs + "\0fldSimple") {
+      const value = wordAttribute(node, "instr");
+      if (value !== undefined && passiveWordInstruction(value))
+        accepted.add(node);
+    }
+  }
+  // Unclosed enclosing fields cannot confer acceptance on nested instructions.
+  if (stack.length) throw unsafe();
+  for (const node of all)
+    if (
+      !attached.has(node) &&
+      expandedXmlName(node.name, node.namespaces) === wordNs + "\0instrText" &&
+      node.children.every((child) => typeof child === "string") &&
+      passiveWordInstruction(node.children.join(""))
+    )
+      accepted.add(node);
+  return accepted;
 }
 
 function validateOffice(
@@ -1120,11 +1184,14 @@ function validateOffice(
       )
         throw unsafe();
     if (/\.rels$/i.test(name)) context.relationships(name, xml);
-    for (const node of nodes(xml, "*")) {
+    const all = nodes(xml, "*");
+    const passive =
+      extension === "docx" ? passiveWordFields(all, name) : new Set<XmlNode>();
+    for (const node of all) {
       const localName = node.name.split(":").at(-1)!;
       if (
         (["instrText", "fldSimple"].includes(localName) &&
-          !(extension === "docx" && passivePaginationField(node, name))) ||
+          !passive.has(node)) ||
         ["altChunk", "OLEObject", "embeddedObject"].includes(localName)
       )
         throw unsafe();

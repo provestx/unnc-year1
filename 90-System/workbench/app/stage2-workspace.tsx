@@ -11,8 +11,11 @@ import {
 } from "react";
 import { useRetainedState } from "../hooks/use-retained-state";
 import { useMaterialWithdrawals } from "../hooks/use-material-withdrawals";
+import { readSharedCourseCatalog } from "../lib/materials/course-catalog-read";
 import {
   registerResultQuery,
+  discardResultQuery,
+  deviceReadEpoch,
   refreshResultQuery,
 } from "../lib/device-result-cache";
 import { LeavePromptCoordinator } from "../lib/leave-prompt.mjs";
@@ -331,6 +334,8 @@ function WorkspaceSession({
   const courseScope = JSON.stringify(principal);
   const queryAccountId =
     principal.kind === "account" ? principal.accountId : "";
+  const courseGrantRevision =
+    principal.kind === "account" ? principal.grantRevision : "";
   const [courses, setCourses] = useRetainedState<readonly CourseIdentity[]>(
     "courses:catalog",
     [],
@@ -1178,20 +1183,46 @@ function WorkspaceSession({
   useEffect(() => {
     const accountId = queryAccountId;
     let alive = true;
+    const courseController = new AbortController();
     const load = async () => {
-      const response = await fetch("/api/local/v2/courses", {
-        signal: AbortSignal.timeout(30000),
-        credentials: "same-origin",
-        cache: "no-store",
-      });
-      if (!response.ok) throw Error("课程目录读取未完成");
-      return z
-        .object({
-          contractVersion: z.literal("unnc-stage2-v1"),
-          courses: z.array(course),
-        })
-        .strict()
-        .parse(await response.json()).courses;
+      if (principal.kind !== "account") throw Error("课程目录读取未完成");
+      const epoch = deviceReadEpoch(accountId);
+      try {
+        const response = await readSharedCourseCatalog(
+          {
+            accountId: queryAccountId,
+            grantRevision: courseGrantRevision,
+            csrfToken,
+          },
+          alive
+            ? AbortSignal.any([
+                courseController.signal,
+                AbortSignal.timeout(30000),
+              ])
+            : AbortSignal.timeout(30000),
+        );
+        return z
+          .object({
+            contractVersion: z.literal("unnc-stage2-v1"),
+            courses: z.array(course),
+          })
+          .strict()
+          .parse(response).courses;
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          "status" in error &&
+          (error.status === 401 || error.status === 403) &&
+          discardResultQuery(accountId, "courses:catalog", load, epoch) &&
+          alive
+        ) {
+          setCourses([]);
+          setCoursesReady(false);
+          onCoursesChanged?.([]);
+          setCoursesError("课程目录读取未完成，请稍后重试。");
+        }
+        throw error;
+      }
     };
     const unsubscribe = registerResultQuery(
       accountId,
@@ -1202,6 +1233,7 @@ function WorkspaceSession({
         setCoursesReady(true);
         onCoursesChanged?.(items);
       },
+      { supersedePending: true },
     );
     const locks = readLocks.current;
     locks.courses = true;
@@ -1225,14 +1257,18 @@ function WorkspaceSession({
       });
     return () => {
       alive = false;
+      courseController.abort();
       unsubscribe();
       locks.courses = false;
     };
   }, [
     courseScope,
+    courseGrantRevision,
     coursesRetry,
     courseRevision,
+    csrfToken,
     onCoursesChanged,
+    principal.kind,
     queryAccountId,
     setCourses,
   ]);

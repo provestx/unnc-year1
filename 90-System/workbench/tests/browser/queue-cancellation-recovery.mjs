@@ -54,6 +54,7 @@ function status(id, s) {
         ? null
         : { code: "UNAVAILABLE", retryable: true },
     retentionUntil: "2099-10-28T00:00:00Z",
+    ...(s.statusOverride ?? {}),
   };
 }
 before(async () => {
@@ -123,29 +124,35 @@ window.showQueue();`,
       res.writeHead(code, { "Content-Type": "application/json" });
       res.end(JSON.stringify(value));
     };
-    s.requests.push({ method: req.method, path: u.pathname });
+    s.requests.push({
+      method: req.method,
+      path: u.pathname,
+      headers: req.headers,
+    });
     if (u.pathname.endsWith("/queue"))
       return json({
         contractVersion: version,
         nextCursor: null,
-        items: ids.map((id, index) => ({
-          intakeId: id,
-          filename: `Synthetic ${index + 1}.pdf`,
-          courseId: course,
-          courseName: "Synthetic course",
-          uploadedAt: "2026-10-28T00:00:00Z",
-          updatedAt: "2026-10-28T00:00:01Z",
-          generateExercises: false,
-          state: s.cancelled.has(id)
-            ? "cancelled"
-            : s.processing
-              ? "processing"
-              : "failed",
-          stage: s.processing ? "parse" : null,
-          errorCode: null,
-          materialVersionId: null,
-          reviewRequired: false,
-        })),
+        items:
+          s.items ??
+          ids.map((id, index) => ({
+            intakeId: id,
+            filename: `Synthetic ${index + 1}.pdf`,
+            courseId: course,
+            courseName: "Synthetic course",
+            uploadedAt: "2026-10-28T00:00:00Z",
+            updatedAt: "2026-10-28T00:00:01Z",
+            generateExercises: false,
+            state: s.cancelled.has(id)
+              ? "cancelled"
+              : s.processing
+                ? "processing"
+                : "failed",
+            stage: s.processing ? "parse" : null,
+            errorCode: null,
+            materialVersionId: null,
+            reviewRequired: false,
+          })),
       });
     if (u.pathname.endsWith("/pending"))
       return json({ contractVersion: version, nextCursor: null, items: [] });
@@ -873,6 +880,194 @@ test("a verified cancellation followed by a failed fresh read only retries GET, 
     assert.equal(v.state.cancelled.has(ids[0]), false);
     assert.equal(await v.row(0).getAttribute("data-state"), "processing");
     await finish(v);
+  } finally {
+    await v.context.close();
+  }
+});
+
+for (const width of [375, 390, 1280])
+  test(`queue shows negotiated coverage and failure facts at ${width}px`, async () => {
+    const base = (id, name, state) => ({
+      intakeId: id,
+      filename: name,
+      courseId: course,
+      courseName: "Synthetic course",
+      uploadedAt: "2026-10-28T00:00:00Z",
+      updatedAt: "2026-10-28T00:00:01Z",
+      generateExercises: false,
+      state,
+      stage: null,
+      errorCode: state === "failed" ? "INVALID_INPUT" : null,
+      materialVersionId:
+        state === "archived" ? "cccccccc-cccc-4ccc-8ccc-cccccccccccc" : null,
+      reviewRequired: false,
+    });
+    const oldId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    const emptyTextId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    const expiredId = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+    const v = await fixture({
+      items: [
+        {
+          ...base(ids[0], "Synthetic archived.pdf", "archived"),
+          coverage: {
+            totalPages: 9,
+            textLayerEmptyPages: 3,
+            visualPagesProvided: 8,
+          },
+        },
+        {
+          ...base(ids[1], "Synthetic too large.docx", "failed"),
+          failureDiagnostic: "source_characters",
+        },
+        base(oldId, "Synthetic old.pdf", "failed"),
+        {
+          ...base(emptyTextId, "Synthetic mixed.pdf", "archived"),
+          coverage: {
+            totalPages: 9,
+            textLayerEmptyPages: 2,
+            visualPagesProvided: null,
+          },
+        },
+        {
+          ...base(expiredId, "Synthetic expired.pdf", "failed"),
+          errorCode: "RECLAIMED",
+          failureDiagnostic: "source_characters",
+          coverage: {
+            totalPages: 9,
+            textLayerEmptyPages: null,
+            visualPagesProvided: 8,
+          },
+        },
+      ],
+    });
+    try {
+      await v.page.setViewportSize({ width, height: 900 });
+      await v
+        .row(0)
+        .getByText(
+          "只提供了前 8 页截图供识别；其余页面未提供截图，请在原件可用时查看。",
+          { exact: true },
+        )
+        .waitFor();
+      await v
+        .row(1)
+        .getByText(
+          "提取的文字超过自动整理上限。请查看处理状态，或拆分文件后重新上传。",
+          { exact: true },
+        )
+        .waitFor();
+      await v.page
+        .locator(`[data-guide-intake="${oldId}"]`)
+        .getByText("处理未完成。可以更新状态，或移除此条待处理记录。", {
+          exact: true,
+        })
+        .waitFor();
+      await v.page
+        .locator(`[data-guide-intake="${emptyTextId}"]`)
+        .getByText(
+          "2 页没有提取到文字，可能是空白页或图片页，请在原件可用时查看。",
+          {
+            exact: true,
+          },
+        )
+        .waitFor();
+      const expired = v.page.locator(`[data-guide-intake="${expiredId}"]`);
+      await expired
+        .getByText(
+          "暂存期已结束，处理已停止，文件可能已回收。不会重新识别或扣额；再次上传需要你主动选择文件。",
+          { exact: true },
+        )
+        .waitFor();
+      assert.equal(
+        await expired.getByText("原件已保留", { exact: false }).count(),
+        0,
+      );
+      assert.equal(
+        await expired.getByText("截图供识别", { exact: false }).count(),
+        0,
+      );
+      assert.equal(
+        await v.page.getByText("只识别了前8页", { exact: false }).count(),
+        0,
+      );
+      assert.equal(
+        await v.page.evaluate(
+          () => document.documentElement.scrollWidth > innerWidth + 1,
+        ),
+        false,
+      );
+      assert.ok(
+        v.state.requests.some(
+          (r) =>
+            r.path.endsWith("/queue") &&
+            r.headers["x-workbench-queue-summary"] === "facts-v2",
+        ),
+      );
+      assert.deepEqual(v.errors, []);
+      await v.page.screenshot({
+        path: `/tmp/unnc-intake-facts-queue-${width}.png`,
+        fullPage: true,
+      });
+    } finally {
+      await v.context.close();
+    }
+  });
+
+test("failed queue item opens manual recovery when its old course is unavailable", async () => {
+  const receipt = {
+    receiptId: "11111111-1111-4111-8111-111111111112",
+    intakeId: ids[0],
+    accountId: account,
+    serverSha256: "a".repeat(64),
+    byteLength: 32,
+    originalId: "11111111-1111-4111-8111-111111111113",
+    verifiedAt: "2026-10-28T00:00:00Z",
+    materialVersionId: null,
+    committedAt: null,
+  };
+  const v = await fixture({
+    items: [
+      {
+        intakeId: ids[0],
+        filename: "Synthetic source.pdf",
+        courseId: course,
+        courseName: "Removed course",
+        uploadedAt: "2026-10-28T00:00:00Z",
+        updatedAt: "2026-10-28T00:00:01Z",
+        generateExercises: false,
+        state: "failed",
+        stage: null,
+        errorCode: "INVALID_INPUT",
+        materialVersionId: null,
+        reviewRequired: false,
+        failureDiagnostic: "source_characters",
+      },
+    ],
+    statusOverride: {
+      state: "awaiting_confirmation",
+      receipt,
+      draft: null,
+      failure: { code: "INVALID_INPUT", retryable: false },
+      failureDiagnostic: "source_characters",
+      modelJob: {
+        operationId: ids[1],
+        state: "failed",
+        revision: "model-1",
+        attempt: 1,
+      },
+    },
+  });
+  try {
+    await v
+      .row(0)
+      .getByRole("button", { name: "查看处理状态", exact: true })
+      .click();
+    const dialog = v.page.getByRole("dialog", { name: "核对待归档资料" });
+    await dialog.getByLabel("课程", { exact: true }).waitFor();
+    await dialog.getByLabel("课程", { exact: true }).selectOption("__new__");
+    await dialog.getByLabel("课程名称", { exact: true }).waitFor();
+    assert.equal(v.state.posts.length, 0);
+    assert.deepEqual(v.errors, []);
   } finally {
     await v.context.close();
   }

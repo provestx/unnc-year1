@@ -126,7 +126,7 @@ function fakePdf({
       state.metadataReads++;
       return openAction;
     },
-    async getPage() {
+    async getPage(number) {
       state.pageReads++;
       return {
         async getJSActions() {
@@ -141,9 +141,18 @@ function fakePdf({
           if (stream) return stream;
           return new ReadableStream({
             start(controller) {
-              if (error) controller.error(error);
+              if (error && (typeof error !== "function" || error(number)))
+                controller.error(
+                  typeof error === "function"
+                    ? Error("synthetic page failure")
+                    : error,
+                );
               else {
-                controller.enqueue({ items: [{ str: text }] });
+                controller.enqueue({
+                  items: [
+                    { str: Array.isArray(text) ? text[number - 1] : text },
+                  ],
+                });
                 controller.close();
               }
             },
@@ -631,6 +640,39 @@ test("scanned PDF opt-in runs only after every page check and before destroying 
     assert.equal(fake.state.destroys, 1);
     if (signal) assert.equal(signal.aborted, true);
   }
+});
+test("mixed blank and text pages remain distinct; a later page failure never yields a partial document", async () => {
+  const texts = ["First page", "", "Third page"];
+  let screenshots = 0;
+  const fake = fakePdf({ count: 3, text: texts });
+  const result = await p
+    .createPdfDocumentParser({
+      ...fake.options,
+      onScannedPdf: async () => {
+        screenshots++;
+      },
+    })
+    .parse(pdfFixture(), "混合.pdf");
+  assert.deepEqual(
+    result.pages.map((page) => page.text),
+    texts,
+  );
+  assert.equal(
+    screenshots,
+    0,
+    "mixed documents use text extraction, not visual recognition",
+  );
+  const broken = fakePdf({
+    count: 3,
+    text: texts,
+    error: (page) => page === 3,
+  });
+  await assert.rejects(
+    p.createPdfDocumentParser(broken.options).parse(pdfFixture(), "mixed.pdf"),
+    code("INVALID_INPUT", 422),
+  );
+  assert.equal(broken.state.pageReads, 3);
+  assert.equal(broken.state.destroys, 1);
 });
 test("scanned PDF hooks remain passive when action/attachment metadata exists", async () => {
   for (const danger of [

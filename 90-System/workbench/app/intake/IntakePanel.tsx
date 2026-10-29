@@ -4,6 +4,8 @@ import { ReviewReasons } from "./ReviewReasons";
 import { useBackgroundIntakeUploads } from "../../hooks/use-background-intake-uploads";
 import { useFirstPracticePublisher } from "../account/first-practice-state";
 import { intakeReviewReasons } from "../../lib/intake/review";
+import { intakeCoverageMessage } from "../../lib/intake/coverage";
+import { intakeFailureDiagnosticMessages } from "../../lib/intake/failure-diagnostic";
 import { createPortal } from "react-dom";
 import { ArchivedIntakeDetails } from "./ArchivedIntakeDetails";
 
@@ -145,7 +147,7 @@ const errors: Record<string, string> = {
   MODEL_DISABLED: "自动整理暂未启用。可以人工确认资料分类，不添加待办。",
   USAGE_LIMIT:
     "今日或本月的平台 AI 额度已用完。原件和已有草稿仍保留，请次日或下月重新识别。",
-  RECLAIMED: "暂存文件已回收，请重新上传。",
+  RECLAIMED: "暂存已结束，文件可能已回收。请重新上传。",
   UNAVAILABLE: "服务暂时不可用，请稍后重试。",
   NETWORK_ERROR: "连接中断，结果尚未确认。请保留本页并重试同一次操作。",
   INVALID_RESPONSE:
@@ -350,11 +352,38 @@ function OwnedIntakePanel({
   const [storedReadSlow, setStoredReadSlow] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const status = session.current;
+  // Older status responses may provide PDF image counts without negotiated
+  // coverage. They establish what was supplied, not what the model understood.
+  const statusDocument = status?.document;
+  const fallbackCoverage =
+    statusDocument?.mediaType === "application/pdf" &&
+    statusDocument.unitCount &&
+    statusDocument.visualPageCount
+      ? {
+          totalPages: statusDocument.unitCount,
+          textLayerEmptyPages: null,
+          visualPagesProvided: statusDocument.visualPageCount,
+        }
+      : undefined;
+  const coverageMessage = intakeCoverageMessage(
+    status?.coverage ?? fallbackCoverage,
+  );
   const draft = session.editedDraft;
   const pending = session.pendingConfirmation;
   const backgroundConfirmation = intakeId
     ? background.getConfirmation(intakeId)
     : undefined;
+  const knownExpired = Boolean(
+    status &&
+    (status.retentionExpired === true ||
+      (status.retentionExpired === undefined &&
+        backgroundConfirmation?.phase === "failed" &&
+        backgroundConfirmation.failureCode === "RECLAIMED" &&
+        backgroundConfirmation.expiredRetentionUntil ===
+          status.retentionUntil)),
+  );
+  const confirmedExpired =
+    status?.state === "awaiting_confirmation" && knownExpired;
   const confirmationTransferred = Boolean(
     backgroundConfirmation && backgroundConfirmation.phase !== "failed",
   );
@@ -386,6 +415,7 @@ function OwnedIntakePanel({
 
   const recognitionNeedsReview = Boolean(
     status?.state === "awaiting_confirmation" &&
+    !confirmedExpired &&
     status.modelJob?.state === "complete" &&
     status.draft,
   );
@@ -655,6 +685,7 @@ function OwnedIntakePanel({
       if (
         !status ||
         !canUpload ||
+        (knownExpired && !pendingOperation && action !== "cancel") ||
         (recoveryOnly && action !== "cancel") ||
         (status.modelJob?.state === "unknown" &&
           !(action === "cancel" && pendingOperation?.action === "cancel")) ||
@@ -793,6 +824,7 @@ function OwnedIntakePanel({
     if (
       !canConfirm ||
       pendingOperation ||
+      (confirmedExpired && !pending) ||
       (status?.modelJob?.state === "unknown" && !pending)
     )
       return;
@@ -804,7 +836,15 @@ function OwnedIntakePanel({
       alignSelectedCourse();
     }
     if (background.available && intakeId) {
-      if (backgroundConfirmation && !backgroundConfirmation.canRetry) {
+      if (
+        backgroundConfirmation &&
+        !backgroundConfirmation.canRetry &&
+        !(
+          backgroundConfirmation.phase === "failed" &&
+          backgroundConfirmation.failureCode === "RECLAIMED" &&
+          !knownExpired
+        )
+      ) {
         background.checkConfirmation(intakeId);
         return;
       }
@@ -828,6 +868,7 @@ function OwnedIntakePanel({
     backgroundPhase !== "accepted" &&
     accountId &&
     status &&
+    (!knownExpired || Boolean(backgroundAttempt.current)) &&
     !status.draft &&
     !pendingOperation &&
     !pending &&
@@ -893,6 +934,7 @@ function OwnedIntakePanel({
   const confirmDisabled = Boolean(
     busy ||
     !canConfirm ||
+    (confirmedExpired && !pending) ||
     session.hasConflict ||
     (status?.modelJob?.state === "unknown" && !pending) ||
     (!pending &&
@@ -912,19 +954,21 @@ function OwnedIntakePanel({
           ? "正在处理，请等待本次结果。"
           : !canConfirm
             ? "当前账号暂不能确认归档。"
-            : session.hasConflict
-              ? "资料状态已变化，请先读取最新状态。"
-              : status?.modelJob?.state === "unknown" && !pending
-                ? "处理结果尚未确认，请更新状态。"
-                : pendingOperation
-                  ? "上次操作结果尚未确认，请先核对。"
-                  : !selectedCourse ||
-                      !draft?.classification.courseId ||
-                      newCourse
-                    ? "先选择或创建归档课程。"
-                    : !draft.classification.title.trim()
-                      ? "先填写资料标题。"
-                      : "资料尚不可确认，请先读取最新状态。";
+            : status?.modelJob?.state === "unknown" && !pending
+              ? "处理结果尚未确认，请更新状态。"
+              : confirmedExpired && !pending
+                ? "暂存已结束，请重新上传。"
+                : session.hasConflict
+                  ? "资料状态已变化，请先读取最新状态。"
+                  : pendingOperation
+                    ? "上次操作结果尚未确认，请先核对。"
+                    : !selectedCourse ||
+                        !draft?.classification.courseId ||
+                        newCourse
+                      ? "先选择或创建归档课程。"
+                      : !draft.classification.title.trim()
+                        ? "先填写资料标题。"
+                        : "资料尚不可确认，请先读取最新状态。";
   const confirmHelpId = `${uploadFormId}-confirm-help`;
   const academicFields = draft ? (
     <>
@@ -1016,7 +1060,7 @@ function OwnedIntakePanel({
                 hour12: false,
               })}
             </time>
-            （本地时间），确认后正式保存。
+            （本地时间）；请在期限内确认保存。
           </>
         )}
       </p>
@@ -1113,7 +1157,7 @@ function OwnedIntakePanel({
         </>
       ) : (
         <>
-          {compactReview &&
+          {(compactReview || (confirmedExpired && !pending)) &&
             confirmDisabledReason &&
             (status.state === "awaiting_confirmation" || pending) && (
               <p
@@ -1201,7 +1245,8 @@ function OwnedIntakePanel({
                 className="intake-primary"
                 disabled={confirmDisabled}
                 aria-describedby={
-                  compactReview && confirmDisabledReason
+                  (compactReview || (confirmedExpired && !pending)) &&
+                  confirmDisabledReason
                     ? confirmHelpId
                     : undefined
                 }
@@ -1229,6 +1274,7 @@ function OwnedIntakePanel({
                 disabled={
                   busy ||
                   !canUpload ||
+                  knownExpired ||
                   Boolean(pending) ||
                   ["queued", "running", "unknown"].includes(
                     status.modelJob?.state ?? "",
@@ -1286,6 +1332,7 @@ function OwnedIntakePanel({
                 disabled={
                   busy ||
                   !canUpload ||
+                  knownExpired ||
                   Boolean(pending) ||
                   status.modelJob?.state === "unknown"
                 }
@@ -1602,7 +1649,7 @@ function OwnedIntakePanel({
         !session.receipt &&
         status?.state !== "committed" &&
         (!recoveryOnly ||
-          (status?.draft &&
+          (status?.state === "awaiting_confirmation" &&
             !["queued", "running", "unknown"].includes(
               status.modelJob?.state ?? "",
             ))) && (
@@ -1776,9 +1823,11 @@ function OwnedIntakePanel({
 
       {error && (
         <p className="intake-error" role="alert">
-          {(!status && !intakeId
-            ? uploadErrorMessage(error, Boolean(pendingUpload))
-            : null) ??
+          {(error.code === "RECLAIMED" && pending
+            ? "上次保存结果仍待确认，请保留记录并再次确认。"
+            : !status && !intakeId
+              ? uploadErrorMessage(error, Boolean(pendingUpload))
+              : null) ??
             errors[error.code] ??
             "处理未完成，请稍后重试。"}{" "}
           <span className="intake-error-code">{error.code}</span>
@@ -1795,6 +1844,18 @@ function OwnedIntakePanel({
         <>
           <div className="intake-status-detail">
             {!compactReview && savedStatusDetails}
+            {knownExpired &&
+              status.state !== "awaiting_confirmation" &&
+              status.state !== "committed" &&
+              status.modelJob?.state !== "unknown" &&
+              !pending &&
+              !pendingOperation &&
+              !backgroundAttempt.current && (
+                <p role="status">暂存已结束，请重新上传。</p>
+              )}
+            {coverageMessage && (
+              <p className="intake-notice">{coverageMessage}</p>
+            )}
             {status.modelJob?.state === "unknown" && (
               <p className="intake-notice" role="status">
                 {recoveryOnly && status.state === "cancelled"
@@ -1826,21 +1887,34 @@ function OwnedIntakePanel({
               </p>
             )}
             {status.failure &&
+              !confirmedExpired &&
               status.modelJob?.state !== "unknown" &&
               !recognitionNeedsReview && (
                 <p>
-                  {status.state === "awaiting_confirmation" &&
-                  !status.draft &&
-                  status.failure.code === "INVALID_INPUT"
-                    ? "自动整理未完成；可填写标题后保存资料。"
-                    : status.modelJob?.state === "complete" && !status.draft
-                      ? "处理未完成，未生成可用的整理结果。"
-                      : (errors[status.failure.code] ??
-                        "处理未完成，可以更新状态。")}{" "}
+                  {status.failureDiagnostic &&
+                  ["awaiting_confirmation", "failed"].includes(status.state)
+                    ? intakeFailureDiagnosticMessages[status.failureDiagnostic]
+                    : status.state === "awaiting_confirmation" &&
+                        !status.draft &&
+                        status.failure.code === "INVALID_INPUT"
+                      ? "自动整理未完成；暂存有效时可填写标题保存资料。"
+                      : status.modelJob?.state === "complete" && !status.draft
+                        ? "处理未完成，未生成可用的整理结果。"
+                        : (errors[status.failure.code] ??
+                          "处理未完成，可以更新状态。")}{" "}
                   <span className="intake-error-code">
                     {status.failure.code}
                   </span>
                 </p>
+              )}
+            {status.failureDiagnostic &&
+              !confirmedExpired &&
+              ["source_characters", "request_bytes"].includes(
+                status.failureDiagnostic,
+              ) &&
+              status.state === "awaiting_confirmation" &&
+              status.modelJob?.state !== "unknown" && (
+                <p>若暂存仍有效，可填写分类后保存资料。</p>
               )}
             {(!compactReview ||
               recoveryOnly ||
@@ -1898,20 +1972,12 @@ function OwnedIntakePanel({
                     ? "3 · 核对整理草稿"
                     : "3 · 人工确认资料分类"}
               </h3>
-              {status.draft &&
-                status.document?.visualPageCount !== undefined &&
-                (status.document.unitCount ?? 0) >
-                  status.document.visualPageCount && (
-                  <p className="intake-notice">
-                    只识别了前8页。请核对识别内容；其余页面尚未识别。
-                  </p>
-                )}
               <p className="intake-help">
                 {status.draft
                   ? compactReview
                     ? "只保存勾选的待办。"
                     : "所选待办会随资料一起保存；可以编辑或取消选择全部待办。"
-                  : "自动草稿暂不可用。填写标题后可保存原件，本次不会生成练习题或待办。"}
+                  : "自动草稿暂不可用。暂存有效时可填写标题保存原件，本次不会生成练习题或待办。"}
               </p>
               <fieldset disabled={!editable}>
                 <legend>资料分类</legend>

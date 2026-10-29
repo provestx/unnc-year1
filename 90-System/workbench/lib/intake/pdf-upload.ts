@@ -45,12 +45,9 @@ export async function preparePdfUpload(file: File): Promise<File[]> {
             const blob = await new Promise<Blob | null>((resolve) =>
               canvas.toBlob(resolve, "image/png"),
             );
-            if (
-              !blob ||
-              signal.aborted ||
-              (bytes += blob.size) > 8 * 1024 * 1024
-            )
-              throw new Error();
+            if (!blob || signal.aborted) throw new Error();
+            if ((bytes += blob.size) > 8 * 1024 * 1024)
+              throw new IntakeError("INVALID_INPUT", 413);
             images.push(
               new File([blob], `page-${number}.png`, { type: "image/png" }),
             );
@@ -71,7 +68,9 @@ export async function preparePdfUpload(file: File): Promise<File[]> {
         error.code === "UNAVAILABLE"
           ? "pdf_preparation"
           : error.code === "INVALID_INPUT"
-            ? "pdf_read"
+            ? error.status === 413
+              ? "pdf_resource_limit"
+              : "pdf_read"
             : undefined,
       );
     throw new IntakeClientError("UNAVAILABLE", true, null, "pdf_preparation");

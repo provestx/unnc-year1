@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { boundedLearningJson } from "@/lib/learning/response-capacity";
 import { requestHash } from "@/lib/intake/primitives";
+import "./review-load-settings.css";
 
 const preferencesSchema = z.object({
   revision: z.string().uuid().nullable(),
@@ -21,8 +22,24 @@ const pendingSchema = z
   .strict();
 type Preferences = z.infer<typeof preferencesSchema>;
 type Pending = z.infer<typeof pendingSchema>;
+const draftSchema = z
+  .object({ items: z.string().max(32), minutes: z.string().max(32) })
+  .strict();
 
-export function ReviewLoadSettings({
+export function ReviewLoadSettings(props: {
+  accountId: string;
+  csrfToken: string;
+  onSaved: () => void;
+}) {
+  return (
+    <OwnedReviewLoadSettings
+      key={JSON.stringify([props.accountId, props.csrfToken])}
+      {...props}
+    />
+  );
+}
+
+function OwnedReviewLoadSettings({
   accountId,
   csrfToken,
   onSaved,
@@ -38,8 +55,43 @@ export function ReviewLoadSettings({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
+  const [needsRefresh, setNeedsRefresh] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshed, setRefreshed] = useState(false);
+  const [draftState, setDraftState] = useState<
+    "none" | "saved" | "unavailable"
+  >("none");
+  const preserveDraft = useRef(false);
   const controller = useRef<AbortController | null>(null);
   const key = `learning:review-preferences:v1:${accountId}`;
+  const draftKey = `learning:review-preferences-draft:v1:${accountId}`;
+  function retainDraft(nextItems: string, nextMinutes: string) {
+    try {
+      draftSchema.parse({ items: nextItems, minutes: nextMinutes });
+      window.sessionStorage.setItem(
+        draftKey,
+        JSON.stringify({ items: nextItems, minutes: nextMinutes }),
+      );
+      setDraftState("saved");
+    } catch {
+      try {
+        window.sessionStorage.removeItem(draftKey);
+      } catch {
+        /* The warning also covers an older retained draft. */
+      }
+      setDraftState("unavailable");
+    }
+  }
+  function clearDraft() {
+    try {
+      window.sessionStorage.removeItem(draftKey);
+      setDraftState("none");
+      return true;
+    } catch {
+      setDraftState("unavailable");
+      return false;
+    }
+  }
   useEffect(() => {
     const abort = new AbortController();
     void fetch("/api/local/v2/learning/review-preferences", {
@@ -52,25 +104,74 @@ export function ReviewLoadSettings({
         const value = z
           .object({ preferences: preferencesSchema })
           .parse(await boundedLearningJson(response)).preferences;
+        if (abort.signal.aborted) return;
         const raw = window.localStorage.getItem(key);
         const stored = raw ? pendingSchema.parse(JSON.parse(raw)) : null;
+        let draft: { items: string; minutes: string } | null = null;
+        let draftUnavailable = false;
+        let rawDraft: string | null = null;
+        try {
+          rawDraft = window.sessionStorage.getItem(draftKey);
+          if (rawDraft) {
+            const parsed = draftSchema.safeParse(JSON.parse(rawDraft));
+            if (parsed.success) draft = parsed.data;
+            else draftUnavailable = true;
+          }
+        } catch {
+          draftUnavailable = true;
+        }
+        if (
+          draft &&
+          !stored &&
+          !preserveDraft.current &&
+          Number(draft.items) === value.maxItems &&
+          Number(draft.minutes) === value.maxMinutes
+        ) {
+          try {
+            if (
+              !abort.signal.aborted &&
+              window.sessionStorage.getItem(draftKey) === rawDraft
+            )
+              window.sessionStorage.removeItem(draftKey);
+            draft = null;
+          } catch {
+            draftUnavailable = true;
+            draft = null;
+          }
+        }
         if (!abort.signal.aborted) {
           setValues(value);
-          setItems(String(stored?.maxItems ?? value.maxItems));
-          setMinutes(String(stored?.maxMinutes ?? value.maxMinutes));
+          if (!preserveDraft.current) {
+            setItems(
+              draft?.items ?? String(stored?.maxItems ?? value.maxItems),
+            );
+            setMinutes(
+              draft?.minutes ?? String(stored?.maxMinutes ?? value.maxMinutes),
+            );
+            setDraftState(
+              draftUnavailable ? "unavailable" : draft ? "saved" : "none",
+            );
+          } else {
+            preserveDraft.current = false;
+            setNeedsRefresh(false);
+            setRefreshed(true);
+          }
           setPending(stored);
         }
       })
       .catch(() => {
         if (!abort.signal.aborted) setError("复习设置读取失败，请稍后重试。");
+      })
+      .finally(() => {
+        if (!abort.signal.aborted) setRefreshing(false);
       });
     return () => {
       abort.abort();
       controller.current?.abort();
     };
-  }, [accountId, key, reload]);
+  }, [accountId, key, draftKey, reload]);
   async function save() {
-    if (controller.current || !values) return;
+    if (controller.current || !values || needsRefresh || refreshing) return;
     if (
       !pending &&
       (!Number.isInteger(Number(items)) ||
@@ -87,6 +188,7 @@ export function ReviewLoadSettings({
     controller.current = abort;
     setBusy(true);
     setError("");
+    setRefreshed(false);
     try {
       if (!navigator.locks || !window.localStorage) throw Error("STORAGE");
       await navigator.locks.request(
@@ -140,6 +242,7 @@ export function ReviewLoadSettings({
             ) {
               window.localStorage.removeItem(key);
               setPending(null);
+              setNeedsRefresh(true);
               throw Error("CONFLICT");
             }
             throw Error();
@@ -180,6 +283,10 @@ export function ReviewLoadSettings({
           ) {
             setItems(String(value.preferences.maxItems));
             setMinutes(String(value.preferences.maxMinutes));
+            if (!clearDraft())
+              setError(
+                "设置已保存，但旧的暂存输入无法清除。重新进入时请核对数值。",
+              );
           } else {
             setError("上次设置已确认；你输入的修改尚未保存。");
           }
@@ -190,7 +297,7 @@ export function ReviewLoadSettings({
       if (!abort.signal.aborted)
         setError(
           cause instanceof Error && cause.message === "CONFLICT"
-            ? "设置已在别处更新，请刷新页面后重试。"
+            ? "设置已在别处更新。请读取最新设置，你的输入会保留。"
             : cause instanceof Error && cause.message === "OTHER_PENDING"
               ? "另有未确认的设置，请先确认；你输入的修改会保留。"
               : cause instanceof Error && cause.message === "STORAGE"
@@ -205,11 +312,14 @@ export function ReviewLoadSettings({
     }
   }
   return (
-    <details>
-      <summary>每日复习负载</summary>
+    <details className="review-load-settings">
+      <summary>每日复习上限</summary>
       {values ? (
         <div>
-          <p>按每题约 2.5 分钟估算；超出的建议会顺延。</p>
+          <p>
+            设置每天复习的题数和时间上限。按每题约 2.5
+            分钟估算，超出的建议会顺延。
+          </p>
           <label>
             每天最多题数{" "}
             <input
@@ -218,7 +328,10 @@ export function ReviewLoadSettings({
               max="50"
               value={items}
               disabled={busy || !!pending}
-              onChange={(e) => setItems(e.target.value)}
+              onChange={(e) => {
+                setItems(e.target.value);
+                retainDraft(e.target.value, minutes);
+              }}
             />
           </label>{" "}
           <label>
@@ -229,10 +342,63 @@ export function ReviewLoadSettings({
               max="120"
               value={minutes}
               disabled={busy || !!pending}
-              onChange={(e) => setMinutes(e.target.value)}
+              onChange={(e) => {
+                setMinutes(e.target.value);
+                retainDraft(items, e.target.value);
+              }}
             />
           </label>{" "}
-          <button type="button" disabled={busy} onClick={() => void save()}>
+          {draftState !== "none" && (
+            <p role="status">
+              {draftState === "saved"
+                ? "输入暂存在当前标签页，返回后可继续；关闭标签页后可能丢失。"
+                : "浏览器无法暂存或清除输入；离开页面可能丢失，重新进入时也可能显示旧输入。请先保存并核对。"}
+            </p>
+          )}
+          {pending && (
+            <p role="status">
+              待确认的设置：每天最多 {pending.maxItems} 题、{pending.maxMinutes}{" "}
+              分钟。
+            </p>
+          )}
+          {draftState !== "none" && !pending && !busy && !needsRefresh && (
+            <button
+              type="button"
+              onClick={() => {
+                if (clearDraft()) {
+                  setItems(String(values.maxItems));
+                  setMinutes(String(values.maxMinutes));
+                } else setError("未能清除暂存输入，请稍后重试。");
+              }}
+            >
+              放弃未保存的修改
+            </button>
+          )}
+          {needsRefresh && (
+            <button
+              type="button"
+              disabled={refreshing}
+              onClick={() => {
+                preserveDraft.current = true;
+                setRefreshing(true);
+                setError("");
+                setReload((value) => value + 1);
+              }}
+            >
+              {refreshing ? "正在读取…" : "读取最新设置"}
+            </button>
+          )}
+          {refreshed && (
+            <p role="status">
+              当前已保存：每天最多 {values.maxItems} 题、{values.maxMinutes}{" "}
+              分钟。你的输入未保存，可检查后再次保存。
+            </p>
+          )}
+          <button
+            type="button"
+            disabled={busy || needsRefresh || refreshing}
+            onClick={() => void save()}
+          >
             {busy ? "保存中…" : pending ? "确认上次保存" : "保存设置"}
           </button>
         </div>

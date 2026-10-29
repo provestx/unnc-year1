@@ -93,6 +93,144 @@ async function setup(t, runtime) {
 }
 
 for (const runtime of ["SQLite", "D1"]) {
+  test(`${runtime}: PDF coverage facts are owner-scoped and negotiated for new queue clients`, async (t) => {
+    const f = await setup(t, runtime);
+    const record = await f.optIn();
+    record.parsedRevision = record.status.revision;
+    record.status.document = {
+      mediaType: "application/pdf",
+      sourceUnit: "page",
+      unitCount: 3,
+    };
+    record.pages = [
+      { page: 1, text: "Synthetic text" },
+      { page: 2, text: "" },
+      { page: 3, text: " " },
+    ];
+    await f.persist(record);
+    const get = async (owner, format) =>
+      (
+        await (
+          await f.call(owner, "/intake/queue?limit=20", {
+            headers: { "X-Workbench-Queue-Summary": format },
+          })
+        ).json()
+      ).items;
+    assert.deepEqual((await get(ALICE, "facts-v2"))[0].coverage, {
+      totalPages: 3,
+      textLayerEmptyPages: 2,
+      visualPagesProvided: null,
+    });
+    const statusUrl = `/intake/status?intakeId=${record.status.intakeId}`;
+    const legacyStatus = await f.call(ALICE, statusUrl);
+    assert.equal("coverage" in (await legacyStatus.json()), false);
+    const factStatus = await f.call(ALICE, statusUrl, {
+      headers: { "X-Workbench-Queue-Summary": "facts-v2" },
+    });
+    const factStatusBody = await factStatus.json();
+    assert.equal(factStatusBody.coverage.textLayerEmptyPages, 2);
+    assert.equal(typeof factStatusBody.retentionExpired, "boolean");
+    const originalRetention = record.status.retentionUntil;
+    record.status.retentionUntil = "2000-01-01T00:00:00.000Z";
+    await f.run(
+      "UPDATE material_intakes SET retention_until=?,payload=? WHERE intake_id=?",
+      record.status.retentionUntil,
+      JSON.stringify(record),
+      record.status.intakeId,
+    );
+    const expiredStatus = await (
+      await f.call(ALICE, statusUrl, {
+        headers: { "X-Workbench-Queue-Summary": "facts-v2" },
+      })
+    ).json();
+    assert.equal(expiredStatus.retentionExpired, true);
+    const expiredLegacyStatus = await (await f.call(ALICE, statusUrl)).json();
+    assert.equal("retentionExpired" in expiredLegacyStatus, false);
+    record.status.retentionUntil = originalRetention;
+    await f.run(
+      "UPDATE material_intakes SET retention_until=?,payload=? WHERE intake_id=?",
+      record.status.retentionUntil,
+      JSON.stringify(record),
+      record.status.intakeId,
+    );
+    assert.notEqual(
+      (
+        await f.call(BOB, statusUrl, {
+          headers: { "X-Workbench-Queue-Summary": "facts-v2" },
+        })
+      ).status,
+      200,
+    );
+    assert.equal("coverage" in (await get(ALICE, "counts-v1"))[0], false);
+    assert.equal("coverage" in (await get(ALICE, "legacy"))[0], false);
+    assert.deepEqual(await get(BOB, "facts-v2"), []);
+    record.status.failure = { code: "INVALID_INPUT", retryable: false };
+    record.failureDiagnostic = {
+      revision: record.status.revision,
+      reason: "request_bytes",
+    };
+    await f.persist(record);
+    assert.equal(
+      (await get(ALICE, "facts-v2"))[0].failureDiagnostic,
+      "request_bytes",
+    );
+    assert.equal(
+      (
+        await (
+          await f.call(ALICE, statusUrl, {
+            headers: { "X-Workbench-Queue-Summary": "facts-v2" },
+          })
+        ).json()
+      ).failureDiagnostic,
+      "request_bytes",
+    );
+    assert.equal(
+      "failureDiagnostic" in (await get(ALICE, "counts-v1"))[0],
+      false,
+    );
+    record.failureDiagnostic.revision = "stale";
+    await f.persist(record);
+    assert.equal(
+      "failureDiagnostic" in (await get(ALICE, "facts-v2"))[0],
+      false,
+    );
+    record.status.failure = null;
+    record.status.document = {
+      ...record.status.document,
+      unitCount: 10,
+      visualPageCount: 8,
+    };
+    record.pages = Array.from({ length: 10 }, (_, i) => ({
+      page: i + 1,
+      text: "",
+    }));
+    await f.persist(record);
+    assert.deepEqual((await get(ALICE, "facts-v2"))[0].coverage, {
+      totalPages: 10,
+      textLayerEmptyPages: null,
+      visualPagesProvided: 8,
+    });
+    record.parsedRevision = null;
+    await f.persist(record);
+    assert.equal("coverage" in (await get(ALICE, "facts-v2"))[0], false);
+    record.status.coverage = {
+      totalPages: 10,
+      textLayerEmptyPages: 0,
+      visualPagesProvided: null,
+    };
+    record.status.failureDiagnostic = "request_bytes";
+    await f.persist(record);
+    assert.equal((await f.call(ALICE, statusUrl)).status, 503);
+    assert.equal(
+      (
+        await f.call(ALICE, statusUrl, {
+          headers: { "X-Workbench-Queue-Summary": "facts-v2" },
+        })
+      ).status,
+      503,
+    );
+    assert.equal(f.jobs.length, 0);
+  });
   test(`${runtime}: expired or reclaimed queue work is terminal without changing records, fees or claim authority`, async (t) => {
     const f = await setup(t, runtime);
     const original = await f.optIn();

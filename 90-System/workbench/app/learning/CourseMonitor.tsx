@@ -1,6 +1,7 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMemoryRead } from "../../hooks/use-retained-state";
+import { readSharedCourseCatalog } from "../../lib/materials/course-catalog-read";
 import { z } from "zod";
 import { BookOpen, ArrowRight, RefreshCw } from "lucide-react";
 import { Button } from "../../components/ui/button";
@@ -89,6 +90,7 @@ export function CourseMonitor({
   const eligible = canUsePrivateLearning(principal) && Boolean(csrfToken);
   const accountKey =
     principal.kind === "account" ? principal.accountId : "unavailable";
+  const forceCourseRead = useRef(false);
   const loadJson = async (url: string, signal: AbortSignal) => {
     const response = await fetch(url, {
       credentials: "same-origin",
@@ -123,9 +125,23 @@ export function CourseMonitor({
   );
   const courseRead = useMemoryRead(
     `courses:monitor:${accountKey}`,
-    async (signal) =>
-      coursesSchema.parse(await loadJson("/api/local/v2/courses", signal))
-        .courses,
+    async (signal) => {
+      if (principal.kind !== "account")
+        throw new Error("Course access unavailable");
+      const force = forceCourseRead.current;
+      forceCourseRead.current = false;
+      return coursesSchema.parse(
+        await readSharedCourseCatalog(
+          {
+            accountId: principal.accountId,
+            grantRevision: principal.grantRevision,
+            csrfToken,
+          },
+          signal,
+          { force },
+        ),
+      ).courses;
+    },
     {
       enabled: eligible,
       timeoutMs: 30_000,
@@ -215,6 +231,7 @@ export function CourseMonitor({
           variant="outline"
           disabled={loading}
           onClick={() => {
+            forceCourseRead.current = true;
             monitorRead.refresh();
             courseRead.refresh();
           }}

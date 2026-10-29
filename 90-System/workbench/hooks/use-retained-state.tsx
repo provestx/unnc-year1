@@ -575,6 +575,15 @@ function BoundReadCache({
       )
         cache.entries.set(detail.key, detail.value);
     };
+    const discarded = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      if (
+        cache.accountId &&
+        detail?.accountId === cache.accountId &&
+        detail.epoch === deviceReadEpoch(cache.accountId)
+      )
+        cache.entries.delete(detail.key);
+    };
     const removed = (event: Event) => {
       const detail = (event as CustomEvent).detail;
       if (!cache.accountId || detail?.accountId !== cache.accountId) return;
@@ -609,6 +618,7 @@ function BoundReadCache({
     window.addEventListener("workbench-private-write", invalidate);
     window.addEventListener("workbench-private-write-start", invalidate);
     window.addEventListener("workbench-result-updated", updated);
+    window.addEventListener("workbench-result-discarded", discarded);
     window.addEventListener("workbench-result-removed", removed);
     window.addEventListener("workbench-device-cache-cleared", clearMemory);
     window.addEventListener("workbench-write-activity", onWriteActivity);
@@ -623,6 +633,7 @@ function BoundReadCache({
       window.removeEventListener("workbench-private-write", invalidate);
       window.removeEventListener("workbench-private-write-start", invalidate);
       window.removeEventListener("workbench-result-updated", updated);
+      window.removeEventListener("workbench-result-discarded", discarded);
       window.removeEventListener("workbench-result-removed", removed);
       window.removeEventListener("workbench-device-cache-cleared", clearMemory);
       window.removeEventListener("workbench-write-activity", onWriteActivity);

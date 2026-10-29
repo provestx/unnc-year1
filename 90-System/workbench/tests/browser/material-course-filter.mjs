@@ -173,8 +173,16 @@ const server = http.createServer(async (req, res) => {
     await new Promise((resolve) => {
       releaseCourses = resolve;
     });
-  if (url.pathname === "/api/local/v2/courses")
+  if (url.pathname === "/api/local/v2/courses") {
+    if (req.headers["x-workbench-read-scope"] === "1") {
+      res.setHeader(
+        "X-Workbench-Read-Owner",
+        "99999999-9999-4999-8999-999999999999",
+      );
+      res.setHeader("X-Workbench-Read-Grant", "one");
+    }
     return json({ contractVersion: "unnc-stage2-v1", courses });
+  }
   if (url.pathname === "/api/local/v2/materials/mine") {
     assert.equal(req.headers["x-workbench-material-course"], "1");
     const scenario = new URL(req.headers.referer).pathname;

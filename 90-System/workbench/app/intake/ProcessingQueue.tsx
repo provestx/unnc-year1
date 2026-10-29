@@ -8,6 +8,8 @@ import { BackgroundUploadList } from "./BackgroundUploadList";
 import { useBackgroundIntakeUploads } from "../../hooks/use-background-intake-uploads";
 import { createLearningClient } from "../../lib/learning/client";
 import { useFirstPracticeEvidence } from "../account/first-practice-state";
+import { intakeCoverageMessage } from "../../lib/intake/coverage";
+import { intakeFailureDiagnosticMessages } from "../../lib/intake/failure-diagnostic";
 
 import {
   useCallback,
@@ -1089,10 +1091,14 @@ export function ProcessingQueue({
                                               : item.state === "failed"
                                                 ? item.errorCode === "RECLAIMED"
                                                   ? "暂存期已结束，处理已停止，文件可能已回收。不会重新识别或扣额；再次上传需要你主动选择文件。"
-                                                  : item.errorCode ===
-                                                      "PDF_PASSWORD_REQUIRED"
-                                                    ? "PDF 需要密码才能读取。请先在本机解锁，再选择解锁后的文件上传。"
-                                                    : "处理未完成。可以更新状态，或移除此条待处理记录。"
+                                                  : item.failureDiagnostic
+                                                    ? intakeFailureDiagnosticMessages[
+                                                        item.failureDiagnostic
+                                                      ]
+                                                    : item.errorCode ===
+                                                        "PDF_PASSWORD_REQUIRED"
+                                                      ? "PDF 需要密码才能读取。请先在本机解锁，再选择解锁后的文件上传。"
+                                                      : "处理未完成。可以更新状态，或移除此条待处理记录。"
                                                 : "处理结果待查看。"}
                               </p>
                             )}
@@ -1100,6 +1106,25 @@ export function ProcessingQueue({
                               Boolean(item.reviewReasons?.length) && (
                                 <p className="processing-item-note">
                                   {reviewSummary(item)}。
+                                </p>
+                              )}
+                            {item.state === "needs_review" &&
+                              item.failureDiagnostic && (
+                                <p className="processing-item-note">
+                                  {
+                                    intakeFailureDiagnosticMessages[
+                                      item.failureDiagnostic
+                                    ]
+                                  }
+                                </p>
+                              )}
+                            {item.errorCode !== "RECLAIMED" &&
+                              ["archived", "needs_review", "failed"].includes(
+                                item.state,
+                              ) &&
+                              intakeCoverageMessage(item.coverage) && (
+                                <p className="processing-item-note">
+                                  {intakeCoverageMessage(item.coverage)}
                                 </p>
                               )}
                             {cancelling[item.intakeId] && (

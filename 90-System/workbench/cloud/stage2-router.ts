@@ -2,6 +2,7 @@ import { materialNameMutationSchema } from "../lib/materials/names";
 import {
   QUEUE_SUMMARY_HEADER,
   QUEUE_SUMMARY_FORMAT,
+  QUEUE_FACTS_FORMAT,
 } from "../lib/intake/queue-summary";
 import {
   PERSONAL_MATERIAL_FORMAT_HEADER,
@@ -782,19 +783,38 @@ async function dispatch(
         principal,
         query(url, queryQueue),
       );
-      if (request.headers.get(QUEUE_SUMMARY_HEADER) === QUEUE_SUMMARY_FORMAT)
-        return json(page);
+      const format = request.headers.get(QUEUE_SUMMARY_HEADER);
+      if (format === QUEUE_FACTS_FORMAT) return json(page);
       return json({
         ...page,
-        items: page.items.map(({ reviewWarningCount: _count, ...item }) => {
-          void _count;
-          return item;
-        }),
+        items: page.items.map(
+          ({
+            coverage: _coverage,
+            failureDiagnostic: _failureDiagnostic,
+            reviewWarningCount: _count,
+            ...item
+          }) => {
+            void _coverage;
+            void _failureDiagnostic;
+            return format === QUEUE_SUMMARY_FORMAT
+              ? {
+                  ...item,
+                  ...(_count === undefined
+                    ? {}
+                    : { reviewWarningCount: _count }),
+                }
+              : item;
+          },
+        ),
       });
     }
     if (path.endsWith("/status"))
       return json(
-        await intake.status(principal, query(url, queryIntake).intakeId),
+        await intake.status(
+          principal,
+          query(url, queryIntake).intakeId,
+          request.headers.get(QUEUE_SUMMARY_HEADER) === QUEUE_FACTS_FORMAT,
+        ),
       );
     if (path.endsWith("/upload"))
       return json(await intake.upload(principal, await readUpload(request)));

@@ -194,6 +194,7 @@ const requests = [];
 const pollReads = new Map();
 const storedReceipts = new Map();
 let lostFirstResponse = false;
+let pendingExpiredFirst = false;
 function sendJson(response, value, status = 200) {
   response.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
@@ -232,7 +233,10 @@ const server = http.createServer(async (request, response) => {
       url.pathname === "/api/local/v2/intake/status"
     ) {
       const status = fixtureStatus();
-      if (scenario === "manual-failed") {
+      if (scenario === "facts-just-expired") status.retentionExpired = false;
+      if (scenario === "facts-failed-expired") {
+        status.retentionExpired = true;
+        status.state = "failed";
         status.draft = null;
         status.failure = { code: "INVALID_INPUT", retryable: false };
         status.modelJob = {
@@ -241,6 +245,62 @@ const server = http.createServer(async (request, response) => {
           revision: "model-1",
           attempt: 1,
         };
+      }
+      if (scenario === "facts-unknown-expired") {
+        status.retentionExpired = true;
+        status.draft = null;
+        status.failure = { code: "UNAVAILABLE", retryable: false };
+        status.modelJob = {
+          operationId: ID.task,
+          state: "unknown",
+          revision: "model-1",
+          attempt: 1,
+        };
+      }
+      if (
+        ["facts-expired-draft", "facts-expired-draft-compact"].includes(
+          scenario,
+        )
+      ) {
+        status.retentionExpired = true;
+        status.modelJob = {
+          operationId: ID.task,
+          state: "complete",
+          revision: "model-1",
+          attempt: 1,
+        };
+      }
+      if (scenario === "facts-pending-expired" && pendingExpiredFirst)
+        status.retentionExpired = true;
+      if (
+        [
+          "manual-failed",
+          "facts-review",
+          "facts-no-course",
+          "facts-expired",
+        ].includes(scenario)
+      ) {
+        status.draft = null;
+        status.failure = { code: "INVALID_INPUT", retryable: false };
+        status.modelJob = {
+          operationId: ID.task,
+          state: "failed",
+          revision: "model-1",
+          attempt: 1,
+        };
+        if (
+          ["facts-review", "facts-no-course", "facts-expired"].includes(
+            scenario,
+          )
+        ) {
+          status.failureDiagnostic = "source_characters";
+          if (scenario === "facts-expired") status.retentionExpired = true;
+          status.coverage = {
+            totalPages: 9,
+            textLayerEmptyPages: 2,
+            visualPagesProvided: 8,
+          };
+        }
       }
       if (scenario.startsWith("poll-")) {
         const count = (pollReads.get(scenario) ?? 0) + 1;
@@ -404,11 +464,30 @@ const server = http.createServer(async (request, response) => {
       url.pathname === "/api/local/v2/intake/confirm"
     ) {
       const input = JSON.parse(body);
+      if (scenario === "facts-just-expired") {
+        sendJson(
+          response,
+          {
+            contractVersion: VERSION,
+            error: {
+              code: "RECLAIMED",
+              retryable: false,
+              requestId: "synthetic-expired",
+            },
+          },
+          409,
+        );
+        return;
+      }
       const key = scenario + ":" + input.operationId;
       if (!storedReceipts.has(key))
         storedReceipts.set(key, await matchingReceipt(input));
-      if (scenario === "lost" && !lostFirstResponse) {
-        lostFirstResponse = true;
+      if (
+        (scenario === "lost" && !lostFirstResponse) ||
+        (scenario === "facts-pending-expired" && !pendingExpiredFirst)
+      ) {
+        if (scenario === "lost") lostFirstResponse = true;
+        else pendingExpiredFirst = true;
         // The synthetic server has recorded a commit, but cannot deliver the
         // matching receipt. A stable 503 avoids Chromium transport auto-retry.
         sendJson(
@@ -453,6 +532,15 @@ const server = http.createServer(async (request, response) => {
       "poll-unmount",
       "restore",
       "manual-failed",
+      "facts-review",
+      "facts-no-course",
+      "facts-expired",
+      "facts-pending-expired",
+      "facts-just-expired",
+      "facts-expired-draft",
+      "facts-expired-draft-compact",
+      "facts-failed-expired",
+      "facts-unknown-expired",
       "invalid",
       "preview",
       "legacy",
@@ -491,20 +579,36 @@ const server = http.createServer(async (request, response) => {
         : accountPrincipal;
   const fixture = JSON.stringify({
     principal,
-    exactCourses: [
-      "/new-course",
-      "/course-pending",
-      "/upload-new-course",
-    ].includes(url.pathname)
-      ? []
-      : exactCourses,
+    exactCourses:
+      url.pathname === "/facts-no-course"
+        ? [
+            {
+              ...exactCourses[0],
+              courseId: ID.firstContributor,
+              name: "Available replacement",
+              code: "NEW",
+            },
+          ]
+        : ["/new-course", "/course-pending", "/upload-new-course"].includes(
+              url.pathname,
+            )
+          ? []
+          : exactCourses,
     intakeId:
       url.pathname.startsWith("/upload-") ||
       ["/preview", "/legacy"].includes(url.pathname)
         ? null
         : ID.intake,
     csrfToken: "synthetic-csrf",
-    compactReview: url.pathname === "/manual-failed",
+    compactReview: [
+      "/manual-failed",
+      "/facts-review",
+      "/facts-no-course",
+      "/facts-expired",
+      "/facts-expired-draft-compact",
+    ].includes(url.pathname),
+    recoveryOnly: url.pathname === "/facts-no-course",
+    reviewCourseId: url.pathname === "/facts-no-course" ? ID.course : undefined,
   }).replaceAll("<", "\\u003c");
   response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
   response.end(
@@ -544,7 +648,15 @@ async function open(scenario) {
   await page.goto(origin + "/" + scenario);
   if (scenario === "invalid")
     await page.locator(".intake-stored-loading").getByRole("alert").waitFor();
-  else if (scenario === "manual-failed")
+  else if (
+    [
+      "manual-failed",
+      "facts-review",
+      "facts-no-course",
+      "facts-expired",
+      "facts-expired-draft-compact",
+    ].includes(scenario)
+  )
     await page.getByLabel("资料标题", { exact: true }).waitFor();
   else
     await page
@@ -580,7 +692,7 @@ test(
         await page.getByText("先填写资料标题。", { exact: true }).waitFor();
         await page
           .getByText(
-            "自动草稿暂不可用。填写标题后可保存原件，本次不会生成练习题或待办。",
+            "自动草稿暂不可用。暂存有效时可填写标题保存原件，本次不会生成练习题或待办。",
             { exact: true },
           )
           .waitFor();
@@ -691,7 +803,9 @@ for (const [scenario, count, text, images] of [
         }
         assert.ok(total <= 8 * 1024 * 1024);
         assert.equal(
-          (await page.locator("body").textContent()).includes("只识别了前8页"),
+          (await page.locator("body").textContent()).includes(
+            "只提供了前 8 页截图供识别",
+          ),
           images === 8,
         );
         phase = "verify-isolation";
@@ -1294,5 +1408,282 @@ test("a new account selects a file then creates its course before starting recog
     assert.deepEqual(external, []);
   } finally {
     await context.close();
+  }
+});
+
+test("review shows negotiated failure and coverage without claiming complete recognition", async () => {
+  for (const width of [375, 390, 1280]) {
+    const { context, page, external, errors } = await open("facts-review");
+    try {
+      await page.setViewportSize({ width, height: 900 });
+      await page
+        .getByText(
+          "提取的文字超过自动整理上限。请查看处理状态，或拆分文件后重新上传。",
+          { exact: false },
+        )
+        .waitFor();
+      await page
+        .getByText(
+          "只提供了前 8 页截图供识别；其余页面未提供截图，请在原件可用时查看。",
+          { exact: true },
+        )
+        .waitFor();
+      assert.equal(
+        await page.getByText("只识别了前8页", { exact: false }).count(),
+        0,
+      );
+      assert.equal(
+        await page
+          .getByRole("button", { name: "确认归档", exact: true })
+          .isDisabled(),
+        true,
+      );
+      await page
+        .getByLabel("资料标题", { exact: true })
+        .fill("Synthetic saved source");
+      assert.equal(
+        await page
+          .getByRole("button", { name: "确认归档", exact: true })
+          .isEnabled(),
+        true,
+      );
+      assert.equal(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth > innerWidth + 1,
+        ),
+        false,
+      );
+      assert.ok(
+        requests.some(
+          (r) =>
+            r.scenario === "facts-review" &&
+            r.path.endsWith("/status") &&
+            r.headers["x-workbench-queue-summary"] === "facts-v2",
+        ),
+      );
+      assert.deepEqual(external, []);
+      assert.deepEqual(errors, []);
+      await page.screenshot({
+        path: `/tmp/unnc-intake-facts-review-${width}.png`,
+        fullPage: true,
+      });
+    } finally {
+      await context.close();
+    }
+  }
+});
+
+test("failed intake recovery allows choosing an available replacement course", async () => {
+  const { context, page, external, errors } = await open("facts-no-course");
+  try {
+    const course = page.getByLabel("课程", { exact: true });
+    await course.waitFor();
+    await course.selectOption(ID.firstContributor);
+    await page
+      .getByLabel("资料标题", { exact: true })
+      .fill("Synthetic replacement source");
+    const confirm = page.getByRole("button", { name: "确认归档", exact: true });
+    await confirm.waitFor({ state: "visible" });
+    assert.equal(await confirm.isEnabled(), true);
+    await confirm.click();
+    await page.waitForFunction(() => window.__receipts.length === 1);
+    const post = requests.find(
+      (r) => r.scenario === "facts-no-course" && r.path.endsWith("/confirm"),
+    );
+    assert.equal(
+      JSON.parse(post.body).classification.courseId,
+      ID.firstContributor,
+    );
+    assert.deepEqual(external, []);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("expired diagnostic never claims that the original can definitely be saved", async () => {
+  const { context, page, external, errors } = await open("facts-expired");
+  try {
+    await page.getByText("暂存已结束，请重新上传。", { exact: true }).waitFor();
+    await page
+      .getByLabel("资料标题", { exact: true })
+      .fill("Synthetic expired source");
+    assert.equal(
+      await page
+        .getByRole("button", { name: "确认归档", exact: true })
+        .isDisabled(),
+      true,
+    );
+    await page.getByText("暂存已结束，请重新上传。", { exact: true }).waitFor();
+    assert.equal(
+      await page
+        .getByText("原件已保留，可填写分类后保存资料", { exact: false })
+        .count(),
+      0,
+    );
+    assert.equal(
+      requests.filter(
+        (r) => r.scenario === "facts-expired" && r.method === "POST",
+      ).length,
+      0,
+    );
+    assert.deepEqual(external, []);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("an expired status still permits recovery of the original pending confirmation", async () => {
+  const { context, page, errors, external } = await open(
+    "facts-pending-expired",
+  );
+  try {
+    await page
+      .getByLabel("资料标题", { exact: true })
+      .fill("Synthetic pending recovery");
+    await page
+      .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+      .click();
+    await page.getByRole("alert").waitFor();
+    await page
+      .getByRole("button", { name: "读取最新状态", exact: true })
+      .click();
+    const retry = page.getByRole("button", {
+      name: "确认上次保存结果",
+      exact: true,
+    });
+    await retry.waitFor();
+    assert.equal(await retry.isEnabled(), true);
+    await retry.click();
+    await page.waitForFunction(() => window.__receipts.length === 1);
+    const posts = requests.filter(
+      (r) =>
+        r.scenario === "facts-pending-expired" && r.path.endsWith("/confirm"),
+    );
+    assert.equal(posts.length, 2);
+    assert.equal(posts[0].body, posts[1].body);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(external, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("first server-confirmed expiry rejects a new operation without trapping a fake pending save", async () => {
+  const { context, page, errors, external } = await open("facts-just-expired");
+  try {
+    await page
+      .getByLabel("资料标题", { exact: true })
+      .fill("Synthetic newly expired source");
+    await page
+      .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+      .click();
+    await page.getByRole("alert").filter({ hasText: "暂存已结束" }).waitFor();
+    await page.getByText("暂存已结束，请重新上传。", { exact: true }).waitFor();
+    assert.equal(
+      await page
+        .getByRole("button", { name: "确认上次保存结果", exact: true })
+        .count(),
+      0,
+    );
+    assert.equal(
+      await page
+        .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+        .isDisabled(),
+      true,
+    );
+    assert.equal(
+      requests.filter(
+        (r) =>
+          r.scenario === "facts-just-expired" && r.path.endsWith("/confirm"),
+      ).length,
+      1,
+    );
+    assert.deepEqual(errors, []);
+    assert.deepEqual(external, []);
+  } finally {
+    await context.close();
+  }
+});
+
+for (const scenario of ["facts-expired-draft", "facts-expired-draft-compact"])
+  test(`${scenario} retains the recognized draft and explains disabled confirmation`, async () => {
+    const { context, page, errors, external } = await open(scenario);
+    try {
+      await page.getByLabel("资料标题", { exact: true }).waitFor();
+      await page
+        .getByText("暂存已结束，请重新上传。", { exact: true })
+        .waitFor();
+      const label = scenario.endsWith("compact")
+        ? "确认归档"
+        : "确认保存资料与所选待办";
+      assert.equal(
+        await page
+          .getByRole("button", { name: label, exact: true })
+          .isDisabled(),
+        true,
+      );
+      assert.equal(
+        await page
+          .getByText("识别完成，请核对后归档。", { exact: false })
+          .count(),
+        0,
+      );
+      assert.equal(
+        requests.filter((r) => r.scenario === scenario && r.method === "POST")
+          .length,
+        0,
+      );
+      assert.deepEqual(errors, []);
+      assert.deepEqual(external, []);
+    } finally {
+      await context.close();
+    }
+  });
+
+test("expired failed work cannot start new processing, while unknown work stays unknown", async () => {
+  for (const scenario of ["facts-failed-expired", "facts-unknown-expired"]) {
+    const { context, page, errors, external } = await open(scenario);
+    try {
+      if (scenario === "facts-failed-expired") {
+        await page
+          .getByText("暂存已结束，请重新上传。", { exact: true })
+          .waitFor();
+        assert.equal(
+          await page
+            .getByRole("button", { name: "重新验证并恢复", exact: true })
+            .isDisabled(),
+          true,
+        );
+        assert.equal(
+          await page
+            .getByRole("button", { name: "交给云端继续处理", exact: true })
+            .count(),
+          0,
+        );
+      } else {
+        await page
+          .getByText("处理结果尚未确认。可以更新状态，或移除此条待处理记录。", {
+            exact: true,
+          })
+          .waitFor();
+        assert.equal(
+          await page
+            .getByText("暂存已结束，请重新上传。", { exact: true })
+            .count(),
+          0,
+        );
+      }
+      assert.equal(
+        requests.filter((r) => r.scenario === scenario && r.method === "POST")
+          .length,
+        0,
+      );
+      assert.deepEqual(errors, []);
+      assert.deepEqual(external, []);
+    } finally {
+      await context.close();
+    }
   }
 });

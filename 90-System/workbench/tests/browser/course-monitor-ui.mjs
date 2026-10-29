@@ -246,6 +246,11 @@ async function open(t, role, display = {}) {
       });
     }
     if (url.pathname === "/api/local/v2/courses") {
+      if (request.method() === "GET" && display.courseStatus)
+        return route.fulfill({
+          status: display.courseStatus,
+          json: { error: "UNAVAILABLE" },
+        });
       if (request.method() === "GET")
         return json({ contractVersion: version, courses: catalog });
       const input = request.postDataJSON();
@@ -1304,10 +1309,11 @@ for (const width of [375, 390, 1280])
       .first()
       .waitFor();
     assert.equal(readCount(monitorPath), monitorBefore + 1);
-    // The separate course workspace still refreshes its registered catalog
-    // query; the monitor's own refreshed catalog is the second read.
-    assert.ok(readCount(coursePath) - coursesBefore >= 1);
-    assert.ok(readCount(coursePath) - coursesBefore <= 2);
+    assert.equal(
+      readCount(coursePath),
+      coursesBefore + 1,
+      "the course workspace and monitor share the refresh",
+    );
     display.monitorFail = true;
     await panel.getByRole("button", { name: "刷新", exact: true }).click();
     await panel
@@ -1328,3 +1334,55 @@ for (const width of [375, 390, 1280])
       .filter({ hasText: "掌握情况读取失败" })
       .waitFor({ state: "detached" });
   });
+
+test("course permission failure during write refresh removes old options and allows retry", async (t) => {
+  const display = {
+    catalog: structuredClone(catalog),
+    monitor: monitorFixture(),
+  };
+  const { page } = await open(t, "user", display);
+  await page.getByRole("link", { name: "掌握情况", exact: true }).click();
+  const panel = page.getByRole("region", { name: "掌握情况", exact: true });
+  const filter = panel.getByLabel("查看范围", { exact: true });
+  await filter
+    .getByRole("option", { name: /微积分/ })
+    .waitFor({ state: "attached" });
+  display.courseStatus = 403;
+  await page.evaluate(async () => {
+    const response = await fetch("/api/local/v2/courses", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Synthetic",
+        academicYear: "2026-2027",
+        term: "semester_1",
+      }),
+    });
+    if (!response.ok) throw Error("Synthetic write failed");
+  });
+  await panel
+    .getByRole("alert")
+    .filter({ hasText: "掌握情况读取失败" })
+    .waitFor();
+  assert.equal(await filter.getByRole("option", { name: /微积分/ }).count(), 0);
+  await page.goBack();
+  await page.locator(".course-create-disclosure").waitFor();
+  assert.equal(await page.getByText("微积分", { exact: true }).count(), 0);
+  await page.goForward();
+  await panel
+    .getByRole("alert")
+    .filter({ hasText: "掌握情况读取失败" })
+    .waitFor();
+  display.courseStatus = 0;
+  await panel.getByRole("button", { name: "刷新", exact: true }).click();
+  await filter
+    .getByRole("option", { name: /微积分/ })
+    .waitFor({ state: "attached" });
+  assert.equal(
+    await panel
+      .getByRole("alert")
+      .filter({ hasText: "掌握情况读取失败" })
+      .count(),
+    0,
+  );
+});

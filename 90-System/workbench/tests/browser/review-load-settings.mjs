@@ -18,7 +18,7 @@ const account = randomUUID(),
   bRevision = randomUUID();
 await build({
   stdin: {
-    contents: `import React from 'react';import {createRoot} from 'react-dom/client';import {ReviewLoadSettings} from './app/account/ReviewLoadSettings';createRoot(document.querySelector('#root')).render(<ReviewLoadSettings accountId='${account}' csrfToken='fixture' onSaved={()=>{}}/>);`,
+    contents: `import React,{useState} from 'react';import {createRoot} from 'react-dom/client';import {ReviewLoadSettings} from './app/account/ReviewLoadSettings';function App(){const [accountId,setAccountId]=useState('${account}');window.__setAccount=setAccountId;return <ReviewLoadSettings accountId={accountId} csrfToken='fixture' onSaved={()=>{}}/>}createRoot(document.querySelector('#root')).render(<App/>);`,
     resolveDir: root,
     sourcefile: "settings-harness.tsx",
     loader: "tsx",
@@ -37,6 +37,8 @@ const canonical = (value) =>
     ),
   );
 let current = { revision: null, maxItems: 10, maxMinutes: 25 };
+let conflictScenario = false,
+  failNextRead = false;
 const calls = [];
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
@@ -44,8 +46,17 @@ const server = http.createServer(async (req, res) => {
     res.setHeader("Content-Type", "text/javascript");
     return res.end(fs.readFileSync(path.join(dir, "app.js")));
   }
+  if (url.pathname === "/app.css") {
+    res.setHeader("Content-Type", "text/css");
+    return res.end(fs.readFileSync(path.join(dir, "app.css")));
+  }
   if (url.pathname.endsWith("/review-preferences")) {
     res.setHeader("Content-Type", "application/json");
+    if (req.method === "GET" && failNextRead) {
+      failNextRead = false;
+      res.writeHead(503);
+      return res.end("{}");
+    }
     if (req.method === "GET")
       return res.end(JSON.stringify({ preferences: current }));
     const chunks = [];
@@ -55,6 +66,29 @@ const server = http.createServer(async (req, res) => {
     const request = { ...body };
     delete request.contractVersion;
     const hash = createHash("sha256").update(canonical(request)).digest("hex");
+    if (conflictScenario && body.expectedRevision !== current.revision) {
+      res.writeHead(409);
+      return res.end(JSON.stringify({ error: { code: "REVISION_CONFLICT" } }));
+    }
+    if (conflictScenario) {
+      current = {
+        revision: aRevision,
+        maxItems: body.maxItems,
+        maxMinutes: body.maxMinutes,
+      };
+      return res.end(
+        JSON.stringify({
+          preferences: current,
+          receipt: {
+            status: "saved",
+            operationId: body.operationId,
+            requestHash: hash,
+            revision: aRevision,
+            preferences: current,
+          },
+        }),
+      );
+    }
     if (calls.length === 1) {
       current = { revision: bRevision, maxItems: 12, maxMinutes: 30 };
       res.writeHead(503);
@@ -79,7 +113,7 @@ const server = http.createServer(async (req, res) => {
   }
   res.setHeader("Content-Type", "text/html");
   res.end(
-    '<!doctype html><div id="root"></div><script src="/app.js"></script>',
+    '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/app.css"><div id="root"></div><script src="/app.js"></script>',
   );
 });
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -108,6 +142,10 @@ try {
   await other.getByRole("button", { name: "保存设置" }).click();
   await other.getByRole("alert").filter({ hasText: "另有未确认" }).waitFor();
   assert.equal(await other.getByLabel("每天最多题数").inputValue(), "5");
+  await other
+    .getByRole("status")
+    .filter({ hasText: "待确认的设置：每天最多 8 题、20 分钟" })
+    .waitFor();
   await other.getByRole("button", { name: "确认上次保存" }).click();
   await other.getByRole("alert").filter({ hasText: "修改尚未保存" }).waitFor();
   assert.equal(await other.getByLabel("每天最多题数").inputValue(), "5");
@@ -126,6 +164,138 @@ try {
     null,
   );
   console.log("preference response loss + cross-tab pending + refresh: passed");
+  await context.close();
+  conflictScenario = true;
+  for (const width of [320, 390, 1280]) {
+    current = { revision: null, maxItems: 10, maxMinutes: 25 };
+    const conflictContext = await browser.newContext({
+      viewport: { width, height: 800 },
+    });
+    const conflictPage = await conflictContext.newPage();
+    await conflictPage.goto(`http://127.0.0.1:${server.address().port}`);
+    await conflictPage.locator("summary").click();
+    for (const element of [
+      conflictPage.locator("summary"),
+      conflictPage.getByLabel("每天最多题数"),
+      conflictPage.getByLabel("每天最多分钟"),
+      conflictPage.getByRole("button", { name: "保存设置" }),
+    ]) {
+      assert.ok((await element.boundingBox()).height >= 44);
+    }
+    await conflictPage.getByLabel("每天最多题数").fill("8");
+    await conflictPage.getByLabel("每天最多分钟").fill("20");
+    current = { revision: bRevision, maxItems: 12, maxMinutes: 30 };
+    await conflictPage.getByRole("button", { name: "保存设置" }).click();
+    await conflictPage
+      .getByRole("alert")
+      .filter({ hasText: "设置已在别处更新" })
+      .waitFor();
+    assert.equal(
+      await conflictPage.getByRole("button", { name: "保存设置" }).isDisabled(),
+      true,
+    );
+    failNextRead = true;
+    await conflictPage.getByRole("button", { name: "读取最新设置" }).click();
+    await conflictPage
+      .getByRole("alert")
+      .filter({ hasText: "读取失败" })
+      .waitFor();
+    assert.equal(
+      await conflictPage.getByLabel("每天最多题数").inputValue(),
+      "8",
+    );
+    await conflictPage.getByRole("button", { name: "读取最新设置" }).click();
+    await conflictPage
+      .getByRole("status")
+      .filter({ hasText: "每天最多 12 题、30 分钟" })
+      .waitFor();
+    assert.equal(
+      await conflictPage.getByLabel("每天最多分钟").inputValue(),
+      "20",
+    );
+    await conflictPage.getByRole("button", { name: "保存设置" }).click();
+    await conflictPage
+      .getByRole("button", { name: "保存设置" })
+      .waitFor({ state: "visible" });
+    await conflictPage.waitForFunction(
+      () =>
+        !document
+          .querySelector('[role="status"]')
+          ?.textContent?.includes("当前已保存"),
+    );
+    assert.deepEqual(current, {
+      revision: aRevision,
+      maxItems: 8,
+      maxMinutes: 20,
+    });
+    assert.equal(
+      await conflictPage.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      true,
+    );
+    await conflictContext.close();
+  }
+  console.log(
+    "conflict + failed refresh + preserved draft + explicit save at 320/390/1280: passed",
+  );
+  current = { revision: null, maxItems: 10, maxMinutes: 25 };
+  const unavailableContext = await browser.newContext();
+  await unavailableContext.addInitScript(() => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (
+        this === sessionStorage &&
+        key.startsWith("learning:review-preferences-draft:")
+      )
+        throw new DOMException("Unavailable", "QuotaExceededError");
+      return original.call(this, key, value);
+    };
+  });
+  const unavailablePage = await unavailableContext.newPage();
+  await unavailablePage.goto(`http://127.0.0.1:${server.address().port}`);
+  await unavailablePage.locator("summary").click();
+  await unavailablePage.getByLabel("每天最多题数").fill("7");
+  await unavailablePage
+    .getByRole("status")
+    .filter({ hasText: "离开页面可能丢失" })
+    .waitFor();
+  await unavailablePage.evaluate(
+    (next) => window.__setAccount(next),
+    randomUUID(),
+  );
+  await unavailablePage.locator("summary").click();
+  await unavailablePage.getByLabel("每天最多题数").waitFor();
+  assert.equal(
+    await unavailablePage.getByLabel("每天最多题数").inputValue(),
+    "10",
+  );
+  await unavailableContext.close();
+  console.log("unavailable draft storage warns before leaving: passed");
+  const removalContext = await browser.newContext();
+  await removalContext.addInitScript(() => {
+    const original = Storage.prototype.removeItem;
+    Storage.prototype.removeItem = function (key) {
+      if (
+        this === sessionStorage &&
+        key.startsWith("learning:review-preferences-draft:")
+      )
+        throw new DOMException("Unavailable", "SecurityError");
+      return original.call(this, key);
+    };
+  });
+  const removalPage = await removalContext.newPage();
+  await removalPage.goto(`http://127.0.0.1:${server.address().port}`);
+  await removalPage.locator("summary").click();
+  await removalPage.getByLabel("每天最多题数").fill("7");
+  await removalPage.getByRole("button", { name: "放弃未保存的修改" }).click();
+  await removalPage
+    .getByRole("alert")
+    .filter({ hasText: "未能清除" })
+    .waitFor();
+  assert.equal(await removalPage.getByLabel("每天最多题数").inputValue(), "7");
+  await removalContext.close();
+  console.log("failed draft removal keeps input and reports failure: passed");
 } finally {
   await browser.close();
   server.close();
