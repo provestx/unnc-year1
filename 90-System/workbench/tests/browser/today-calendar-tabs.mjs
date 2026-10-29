@@ -1,0 +1,295 @@
+// Synthetic local Worker only; route overrides exercise partial and failure states.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { chromium } from "playwright";
+import { startNativeFixture } from "./native-fixture.mjs";
+
+const out = "/tmp/unnc-calendar-tabs";
+fs.mkdirSync(out, { recursive: true });
+const fixture = await startNativeFixture({
+  usernames: ["provest"],
+  ownerUsername: "provest",
+});
+const browser = await chromium.launch({
+  headless: true,
+  executablePath: process.env.CHROMIUM_EXECUTABLE || "/usr/bin/chromium",
+  args: ["--no-sandbox"],
+});
+const context = await browser.newContext({
+  viewport: { width: 1280, height: 900 },
+});
+const page = await context.newPage();
+const errors = [];
+page.on("pageerror", (error) => errors.push(error.message));
+const paths = [];
+page.on("request", (request) => {
+  const path = new URL(request.url()).pathname;
+  if (
+    /\/learning\/(calendar|review-plan|task-deadlines|review-preferences)$/.test(
+      path,
+    )
+  )
+    paths.push(path);
+});
+const today = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Shanghai",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+}).format(new Date());
+let release;
+const gate = new Promise((resolve) => {
+  release = resolve;
+});
+let mode = "loading";
+try {
+  await fixture.login(page, "provest");
+  const previous = new Date(today + "T00:00:00Z");
+  previous.setUTCDate(previous.getUTCDate() - 1);
+  for (const [title, due] of [
+    ["合成今日任务", today],
+    ["合成逾期任务", previous.toISOString().slice(0, 10)],
+  ]) {
+    const response = await fixture.api(context, "/api/local/v2/tasks/save", {
+      opId: crypto.randomUUID(),
+      kind: "create",
+      patch: { title, due },
+    });
+    assert.equal(response.status(), 200);
+  }
+  await page.route("**/api/local/v2/learning/calendar?*", async (route) => {
+    const url = new URL(route.request().url());
+    if (mode === "loading") await gate;
+    if (mode === "failure")
+      return route.fulfill({ status: 503, body: "unavailable" });
+    const response = await route.fetch();
+    return route.fulfill({
+      response,
+      contentType: "application/json",
+      json: {
+        contractVersion: "unnc-stage2-v1",
+        calendar: {
+          from: url.searchParams.get("from"),
+          to: url.searchParams.get("to"),
+          coverage: "partial",
+          activity:
+            mode === "empty"
+              ? {}
+              : {
+                  [today]: {
+                    answered: 2,
+                    dontKnow: 3,
+                    pending: 2,
+                    guidedAnswered: 0,
+                    guidedPending: 0,
+                  },
+                },
+        },
+      },
+    });
+  });
+  await page.route("**/api/local/v2/learning/review-plan?*", async (route) => {
+    const url = new URL(route.request().url());
+    if (mode === "loading") await gate;
+    if (mode === "failure")
+      return route.fulfill({ status: 503, body: "unavailable" });
+    const response = await route.fetch();
+    return route.fulfill({
+      response,
+      contentType: "application/json",
+      json: {
+        contractVersion: "unnc-stage2-v1",
+        reviewPlan: {
+          from: url.searchParams.get("from"),
+          to: url.searchParams.get("to"),
+          coverage: "partial",
+          reviews: [],
+        },
+      },
+    });
+  });
+  await page.goto(fixture.url + "/", { waitUntil: "commit" });
+  const calendar = page.getByRole("region", { name: "学习日历" });
+  await calendar.waitFor();
+  const tasks = calendar.getByRole("button", { name: "任务", exact: true });
+  const practice = calendar.getByRole("button", { name: "练习", exact: true });
+  const review = calendar.getByRole("button", {
+    name: "建议复习",
+    exact: true,
+  });
+  const taskPanel = calendar.getByRole("region", { name: "任务详情" });
+  const practicePanel = calendar.getByRole("region", { name: "练习详情" });
+  const reviewPanel = calendar.getByRole("region", { name: "复习详情" });
+  assert.equal(await tasks.getAttribute("aria-pressed"), "true");
+  assert.equal(await taskPanel.isVisible(), true);
+  const taskText = await taskPanel.innerText();
+  assert.ok(
+    taskText.indexOf("合成逾期任务") < taskText.indexOf("合成今日任务"),
+  );
+  await page
+    .locator(".today-task-open")
+    .filter({ hasText: "合成今日任务" })
+    .click();
+  await page.getByRole("button", { name: "返回首页", exact: true }).click();
+  await page.waitForFunction(
+    () =>
+      Boolean(document.activeElement?.closest(".today-tasks")) &&
+      document.activeElement?.textContent?.includes("合成今日任务"),
+  );
+  assert.equal(await practicePanel.count(), 0);
+  await practice.click();
+  await practicePanel.getByText("正在读取练习记录…").waitFor();
+  await review.click();
+  await reviewPanel.getByText("正在读取复习建议…").waitFor();
+  mode = "loaded";
+  release();
+  await reviewPanel
+    .getByText("记录覆盖不完整，暂未找到可核实的复习建议。", { exact: true })
+    .waitFor();
+  await reviewPanel.getByText("每日复习负载", { exact: true }).click();
+  const itemInput = reviewPanel.getByLabel("每天最多题数");
+  await itemInput.waitFor();
+  await itemInput.fill("8");
+  const beforeSwitch = paths.length;
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await practice.focus();
+    const scrollBeforeSwitch = await page.evaluate(() => scrollY);
+    await page.keyboard.press("Space");
+    assert.equal(await practice.getAttribute("aria-pressed"), "true");
+    assert.equal(
+      await practice.evaluate((el) => document.activeElement === el),
+      true,
+    );
+    assert.equal(
+      await practice.evaluate((el) => getComputedStyle(el).outlineColor),
+      "rgb(57, 116, 84)",
+    );
+    assert.ok(
+      Math.abs((await page.evaluate(() => scrollY)) - scrollBeforeSwitch) <= 2,
+      `panel switch moved scroll at ${width}`,
+    );
+    assert.equal(await practicePanel.isVisible(), true);
+    assert.equal(await reviewPanel.count(), 0);
+    assert.match(
+      await calendar.locator(".calendar-activity").innerText(),
+      /回忆作答\s*2\s*题/,
+    );
+    assert.match(
+      await calendar.locator(".calendar-activity").innerText(),
+      /最新标记不会\s*3\s*题/,
+    );
+    assert.doesNotMatch(
+      await calendar.locator(".calendar-activity").innerText(),
+      /提示补练/,
+    );
+    await practicePanel.getByText("查看统计说明", { exact: true }).click();
+    await practicePanel
+      .getByText("理解问答未计入练习数。", { exact: true })
+      .waitFor();
+    assert.match(
+      await practicePanel.locator(".calendar-activity-details dl").innerText(),
+      /提示补练\s*0\s*题/,
+    );
+    await practicePanel.getByText("查看统计说明", { exact: true }).click();
+    await calendar.screenshot({ path: `${out}/practice-${width}.png` });
+    await review.click();
+    assert.equal(await itemInput.inputValue(), "8");
+    await calendar.screenshot({ path: `${out}/review-${width}.png` });
+    await tasks.click();
+    assert.equal(await taskPanel.isVisible(), true);
+    assert.equal(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth > innerWidth + 1,
+      ),
+      false,
+      `overflow at ${width}`,
+    );
+    await calendar.screenshot({ path: `${out}/tasks-${width}.png` });
+  }
+  await page.waitForTimeout(200);
+  assert.equal(
+    paths.length,
+    beforeSwitch,
+    "switching panels does not fetch data",
+  );
+  const otherDay =
+    today.slice(0, 8) + (Number(today.slice(8)) <= 2 ? "15" : "01");
+  if (!(await page.locator(".calendar-month").isVisible()))
+    await calendar.getByRole("button", { name: "展开月历" }).click();
+  await calendar
+    .locator(".calendar-month")
+    .getByRole("button", { name: new RegExp("^" + otherDay) })
+    .click();
+  assert.equal(await tasks.getAttribute("aria-pressed"), "true");
+  assert.equal(
+    await calendar.locator(".calendar-summary h3").innerText(),
+    otherDay,
+  );
+  await practice.click();
+  await practicePanel
+    .getByText(otherDay > today ? "尚未发生。" : "当天记录暂不完整。", {
+      exact: true,
+    })
+    .waitFor();
+  await review.click();
+  assert.equal(await itemInput.inputValue(), "8");
+  assert.equal(
+    paths.length,
+    beforeSwitch,
+    "changing date within the same month does not fetch data",
+  );
+  await tasks.click();
+  await taskPanel.getByRole("button", { name: "查看任务中心" }).click();
+  await page.waitForURL("**/tasks");
+  await page.goBack();
+  await calendar.waitFor();
+  assert.equal(
+    await calendar.locator(".calendar-summary h3").innerText(),
+    otherDay,
+  );
+  assert.equal(await tasks.getAttribute("aria-pressed"), "true");
+  await practice.click();
+  await practicePanel.getByRole("button", { name: "进入回忆练习" }).click();
+  await page.waitForURL("**/practice/recall**");
+  await page.goBack();
+  await calendar.waitFor();
+  assert.equal(
+    await calendar.locator(".calendar-summary h3").innerText(),
+    otherDay,
+  );
+  assert.equal(await practice.getAttribute("aria-pressed"), "true");
+  mode = "failure";
+  await page.reload();
+  await calendar.waitFor();
+  await practice.click();
+  await practicePanel
+    .getByText("练习记录暂不可用。", { exact: true })
+    .waitFor();
+  await review.click();
+  await reviewPanel.getByText("复习建议暂不可用。", { exact: true }).waitFor();
+  mode = "empty";
+  await page.getByRole("button", { name: "重试", exact: true }).click();
+  await reviewPanel
+    .getByText("记录覆盖不完整，暂未找到可核实的复习建议。", { exact: true })
+    .waitFor();
+  await practice.click();
+  await practicePanel
+    .getByText("当天记录暂不完整。", { exact: true })
+    .waitFor();
+  assert.deepEqual(errors, []);
+  console.log(
+    JSON.stringify({
+      status: "PASS",
+      widths: [1280, 390, 320],
+      switchingReads: 0,
+      sameMonthDateReads: 0,
+      states: ["loading", "partial", "empty", "failure", "retry"],
+      out,
+    }),
+  );
+} finally {
+  await context.close();
+  await browser.close();
+  await fixture.close();
+}

@@ -56,6 +56,7 @@ import { ReviewLinkedTaskStart } from "./learning/ReviewLinkedTaskStart";
 import { CourseMonitor } from "./learning/CourseMonitor";
 import { AccountToday } from "./account/AccountToday";
 import { LearningCalendar } from "./account/LearningCalendar";
+import type { CalendarView } from "./account/TodayCalendar";
 import {
   ShortFormNavigationProvider,
   useShortFormNavigation,
@@ -191,6 +192,10 @@ function WorkbenchContent() {
     [busy, setBusy] = useState(false),
     [taskReadError, setTaskReadError] = useState("");
   const [maintenanceBlocked, setMaintenanceBlocked] = useState(false);
+  const [calendarView, setCalendarView] = useState<{
+    scope: string;
+    view: CalendarView;
+  } | null>(null);
   const [courseCatalogRevision, setCourseCatalogRevision] = useState(0);
   const [materialChange, setMaterialChange] = useState<
     (MaterialChange & { scope: string }) | null
@@ -907,10 +912,19 @@ function WorkbenchContent() {
     setSessionUnconfirmed(true);
     setSessionValidationPending(false);
   }, [concealSession]);
-  function openTask(task: Task) {
+  function openTask(task: Task, fromCalendar = false) {
     if (isPreview) return;
     const id = taskRouteId(task);
-    if (id) navigate({ view: "tasks", troute: id, tdetail: "" });
+    if (id) {
+      window.history.replaceState(
+        {
+          ...window.history.state,
+          workbenchCalendarTaskFocusId: fromCalendar ? id : undefined,
+        },
+        "",
+      );
+      navigate({ view: "tasks", troute: id, tdetail: "" });
+    }
   }
   function openNativePractice(
     sessionId?: string,
@@ -1552,6 +1566,9 @@ function WorkbenchContent() {
       return;
     const focusId = window.history.state?.workbenchTaskFocusId;
     if (typeof focusId !== "string" || !focusId) return;
+    const calendarOrigin =
+      location.view === "today" &&
+      window.history.state?.workbenchCalendarTaskFocusId === focusId;
     const scrollY = window.history.state?.workbenchScrollY;
     let frame = 0;
     let observer: MutationObserver | undefined;
@@ -1578,7 +1595,9 @@ function WorkbenchContent() {
         ).find(
           (element) =>
             element.dataset.taskOpen === focusId &&
-            element.getClientRects().length > 0,
+            element.getClientRects().length > 0 &&
+            (location.view !== "today" ||
+              Boolean(element.closest(".today-calendar")) === calendarOrigin),
         );
         if (entry) {
           entry.focus({ preventScroll: true });
@@ -1597,7 +1616,7 @@ function WorkbenchContent() {
           window.scrollTo({ top: scrollY, behavior: "instant" });
       });
     };
-    if (location.view === "report") {
+    if (location.view === "report" || calendarOrigin) {
       observer = new MutationObserver(restore);
       observer.observe(
         document.querySelector(".grading-report-page") ?? document.body,
@@ -2081,7 +2100,22 @@ function WorkbenchContent() {
                             tasks={data.tasks}
                             accountId={stage2.principal.accountId}
                             csrfToken={accountSession.csrfToken}
-                            onTask={openTask}
+                            initialView={
+                              calendarView?.scope === uploadScopeKey
+                                ? calendarView.view
+                                : undefined
+                            }
+                            onViewChange={(value) =>
+                              setCalendarView({
+                                scope: uploadScopeKey,
+                                view: value,
+                              })
+                            }
+                            onPractice={() =>
+                              openNativePractice(undefined, "recall")
+                            }
+                            onTasks={() => navigate({ view: "tasks" })}
+                            onTask={(task) => openTask(task, true)}
                             onTasksChanged={() => void refreshTasks()}
                             onOpen={(sessionId) =>
                               openNativePractice(sessionId, "recall")
