@@ -514,7 +514,11 @@ function bridge(
         // executor is entered, only its own typed proof can establish not-sent.
         if (executionEntered) throw error;
         if (error instanceof IntakeError)
-          throw new ModelNotSentError(error.code, error.status);
+          throw new ModelNotSentError(
+            error.code,
+            error.status,
+            error.code !== "INVALID_INPUT",
+          );
         throw new ModelNotSentError();
       }
     },
