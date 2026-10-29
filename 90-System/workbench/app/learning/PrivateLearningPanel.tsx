@@ -3,6 +3,7 @@ import { useFirstPracticeEvidence } from "../account/first-practice-state";
 import { reconcileRead } from "../../lib/read-reconciliation";
 import { StudyText } from "../../components/StudyText";
 import { InlinePending } from "../../components/inline-pending";
+import { ContentLoading } from "../../components/content-loading";
 import { Button } from "../../components/ui/button";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -50,6 +51,7 @@ import "./learning-records.css";
 import { learningHistoryStatusLabels } from "../../lib/learning/history-status";
 import { confirmPracticeArchive, usePracticeArchive } from "./practice-archive";
 import { invalidatePrivateReads } from "../../lib/device-result-cache";
+import { privateWriteCoordinator } from "../../lib/private-write-coordinator";
 
 type Props = {
   principal: TrustedPrincipal;
@@ -633,8 +635,12 @@ function BoundPrivateLearningPanel({
             input.answerKind === "dont_know")),
       );
     const mayChangeReviewTask = reviewTaskPending.current;
+    const reviewWriteScope = JSON.stringify([accountId, csrfToken]);
+    const finishReviewWrite = mayChangeReviewTask
+      ? privateWriteCoordinator.begin(reviewWriteScope, ["tasks:"])
+      : null;
     if (mayChangeReviewTask) {
-      invalidatePrivateReads(accountId, ["tasks:"]);
+      invalidatePrivateReads(accountId, ["tasks:"], { deferRefresh: true });
       onReviewTaskChanged?.();
     }
     if (route) setOperationRoute(route);
@@ -781,10 +787,14 @@ function BoundPrivateLearningPanel({
       }
     } finally {
       inProgress.current = false;
+      finishReviewWrite?.();
+      // Release the coordinator even if the component unmounted. A locally
+      // aborted request can still commit remotely, so keep the task view dirty.
+      if (mayChangeReviewTask) {
+        onReviewTaskChanged?.();
+      }
       if (!scope.controller.signal.aborted) {
         if (mayChangeReviewTask) {
-          invalidatePrivateReads(accountId, ["tasks:"]);
-          onReviewTaskChanged?.();
           if (!scope.queue.hasPending) reviewTaskPending.current = false;
         }
         setBusy(false);
@@ -1582,7 +1592,12 @@ function BoundPrivateLearningPanel({
             </button>
           </div>
         </div>
-        {historyState === "loading" && <p role="status">正在读取练习列表…</p>}
+        {historyState === "loading" &&
+          (visibleHistory.length ? (
+            <p role="status">正在更新练习列表…</p>
+          ) : (
+            <ContentLoading label="正在读取练习列表" />
+          ))}
         {Array.from(archives.items.values()).some(
           (item) => item.phase === "pending",
         ) && <p role="status">正在删除练习记录…</p>}

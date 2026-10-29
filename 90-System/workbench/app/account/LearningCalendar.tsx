@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { useStartReview } from "@/app/learning/useStartReview";
 import { useArrangeReview } from "@/app/learning/useArrangeReview";
@@ -8,10 +8,12 @@ import { ReviewLoadSettings } from "./ReviewLoadSettings";
 import type { Task } from "@/lib/workbench-types";
 import { taskRouteId } from "@/lib/workbench-state.mjs";
 import { boundedLearningJson } from "@/lib/learning/response-capacity";
+import { privateWriteCoordinator } from "@/lib/private-write-coordinator";
 import {
   TodayCalendar,
   type CalendarData,
   type ReviewItem,
+  type CalendarView,
 } from "./TodayCalendar";
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -83,6 +85,10 @@ export function LearningCalendar({
   onTask,
   onOpen,
   onTasksChanged,
+  initialView,
+  onViewChange,
+  onPractice,
+  onTasks,
 }: {
   today: string;
   tasks: Task[];
@@ -91,6 +97,10 @@ export function LearningCalendar({
   csrfToken: string;
   onOpen: (sessionId: string) => void;
   onTasksChanged: () => void;
+  initialView?: CalendarView;
+  onViewChange?: (view: CalendarView) => void;
+  onPractice?: () => void;
+  onTasks?: () => void;
 }) {
   const {
     startReview,
@@ -111,6 +121,12 @@ export function LearningCalendar({
   });
   const [range, setRange] = useState<Range | null>(null);
   const [revision, setRevision] = useState(0);
+  const writeScope = JSON.stringify([accountId, csrfToken]);
+  const [writeBlocked, setWriteBlocked] = useState(() =>
+    privateWriteCoordinator.blocks(writeScope, "tasks:"),
+  );
+  const writeBlockedRef = useRef(writeBlocked);
+  const readController = useRef<AbortController | null>(null);
   const [result, setResult] = useState<{
     range: Range;
     value: CalendarData;
@@ -136,21 +152,30 @@ export function LearningCalendar({
     [setRange],
   );
   useEffect(() => {
-    if (!range) return;
+    if (
+      !range ||
+      writeBlocked ||
+      privateWriteCoordinator.blocks(writeScope, "tasks:")
+    )
+      return;
     const controller = new AbortController();
+    readController.current = controller;
     void Promise.resolve().then(() => {
       if (controller.signal.aborted) return;
       setError(false);
-      setDeadlineSnapshot(null);
-      setResult({
-        range,
-        value: {
-          activity: {},
-          coverage: "loading",
-          reviews: [],
-          reviewCoverage: "loading",
-        },
-      });
+      setResult((previous) =>
+        previous?.range.from === range.from && previous.range.to === range.to
+          ? { ...previous, range }
+          : {
+              range,
+              value: {
+                activity: {},
+                coverage: "loading",
+                reviews: [],
+                reviewCoverage: "loading",
+              },
+            },
+      );
     });
     const params = new URLSearchParams({ from: range.from, to: range.to });
     const read = async (path: string) => {
@@ -169,7 +194,10 @@ export function LearningCalendar({
       .then((data) => {
         const value = responseSchema.parse(data).calendar;
         if (value.from !== range.from || value.to !== range.to) throw Error();
-        if (!controller.signal.aborted)
+        if (
+          !controller.signal.aborted &&
+          !privateWriteCoordinator.blocks(writeScope, "tasks:")
+        )
           setResult((current) =>
             current?.range === range
               ? {
@@ -184,7 +212,10 @@ export function LearningCalendar({
           );
       })
       .catch(() => {
-        if (!controller.signal.aborted) {
+        if (
+          !controller.signal.aborted &&
+          !privateWriteCoordinator.blocks(writeScope, "tasks:")
+        ) {
           setError(true);
           setResult((current) =>
             current?.range === range
@@ -200,7 +231,10 @@ export function LearningCalendar({
       .then((data) => {
         const value = reviewResponseSchema.parse(data).reviewPlan;
         if (value.from !== range.from || value.to !== range.to) throw Error();
-        if (!controller.signal.aborted)
+        if (
+          !controller.signal.aborted &&
+          !privateWriteCoordinator.blocks(writeScope, "tasks:")
+        )
           setResult((current) =>
             current?.range === range
               ? {
@@ -215,7 +249,10 @@ export function LearningCalendar({
           );
       })
       .catch(() => {
-        if (!controller.signal.aborted) {
+        if (
+          !controller.signal.aborted &&
+          !privateWriteCoordinator.blocks(writeScope, "tasks:")
+        ) {
           setError(true);
           setResult((current) =>
             current?.range === range
@@ -238,34 +275,81 @@ export function LearningCalendar({
           .taskDeadlines;
       })
       .then((snapshot) => {
-        if (!controller.signal.aborted) setDeadlineSnapshot(snapshot);
+        if (
+          !controller.signal.aborted &&
+          !privateWriteCoordinator.blocks(writeScope, "tasks:")
+        )
+          setDeadlineSnapshot(snapshot);
       })
       .catch(() => {
-        if (!controller.signal.aborted) setDeadlineSnapshot(null);
+        if (
+          !controller.signal.aborted &&
+          !privateWriteCoordinator.blocks(writeScope, "tasks:")
+        )
+          setDeadlineSnapshot(null);
       });
-    return () => controller.abort();
-  }, [range, revision]);
+    return () => {
+      controller.abort();
+      if (readController.current === controller) readController.current = null;
+    };
+  }, [range, revision, writeBlocked, writeScope]);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const update = () => {
       clearTimeout(timer);
+      if (privateWriteCoordinator.blocks(writeScope, "tasks:")) {
+        writeBlockedRef.current = true;
+        setWriteBlocked(true);
+        return;
+      }
+      if (writeBlockedRef.current) {
+        writeBlockedRef.current = false;
+        setWriteBlocked(false);
+        // Also advance when a very fast write was batched into one render.
+        setRevision((value) => value + 1);
+        return;
+      }
       timer = setTimeout(() => setRevision((value) => value + 1), 500);
     };
-    const onWrite = (event: Event) => {
+    const onWriteStart = (event: Event) => {
       const detail = (event as CustomEvent<{ accountId?: string }>).detail;
-      if (!detail?.accountId || detail.accountId === accountId) update();
+      if (
+        detail?.accountId === accountId &&
+        privateWriteCoordinator.blocks(writeScope, "tasks:")
+      ) {
+        clearTimeout(timer);
+        readController.current?.abort();
+        writeBlockedRef.current = true;
+        setWriteBlocked(true);
+      }
+    };
+    const onWrite = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{ accountId?: string; prefixes?: string[] }>
+      ).detail;
+      if (detail?.accountId && detail.accountId !== accountId) return;
+      if (
+        detail?.prefixes?.length &&
+        !detail.prefixes.some((prefix) =>
+          ["tasks:", "learning:", "courses:", "materials:"].includes(prefix),
+        )
+      )
+        return;
+      update();
     };
     const onVisible = () => {
       if (document.visibilityState === "visible") update();
     };
     window.addEventListener("workbench-private-write", onWrite);
+    window.addEventListener("workbench-private-write-start", onWriteStart);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       clearTimeout(timer);
       window.removeEventListener("workbench-private-write", onWrite);
+      window.removeEventListener("workbench-private-write-start", onWriteStart);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [accountId]);
+  }, [accountId, writeScope]);
   useEffect(() => {
     if (
       !result ||
@@ -286,6 +370,10 @@ export function LearningCalendar({
     <>
       <TodayCalendar
         today={today}
+        initialView={initialView}
+        onViewChange={onViewChange}
+        onPractice={onPractice}
+        onTasks={onTasks}
         tasks={tasks}
         calendar={current}
         onTask={onTask}

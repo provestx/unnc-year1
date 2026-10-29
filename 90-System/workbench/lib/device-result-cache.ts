@@ -259,10 +259,17 @@ export function revalidateResultQueries(
         () => {},
       );
   }
+  if (typeof window !== "undefined" && prefixes.length)
+    window.dispatchEvent(
+      new CustomEvent("workbench-read-idle-revalidate", {
+        detail: { accountId, prefixes },
+      }),
+    );
 }
 export function invalidatePrivateReads(
   accountId: string,
   prefixes: readonly string[],
+  options?: { deferRefresh?: boolean },
 ): void {
   advanceEpoch(accountId);
   for (const [id, query] of queries)
@@ -281,9 +288,19 @@ export function invalidatePrivateReads(
   }
   if (typeof window !== "undefined")
     window.dispatchEvent(
-      new CustomEvent("workbench-private-write", {
-        detail: { accountId, epoch: deviceReadEpoch(accountId) },
-      }),
+      new CustomEvent(
+        options?.deferRefresh
+          ? "workbench-private-write-start"
+          : "workbench-private-write",
+        {
+          detail: {
+            accountId,
+            epoch: deviceReadEpoch(accountId),
+            prefixes,
+            deferRefresh: options?.deferRefresh === true,
+          },
+        },
+      ),
     );
 }
 export function clearResultQueries(accountId?: string): void {

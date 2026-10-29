@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useGuideAttention } from "../../hooks/use-guide-attention";
 import { guideControl, useGuideLocator } from "../../hooks/use-guide-locator";
 import "./guide-attention.css";
@@ -88,7 +89,16 @@ export function FirstUseGuide({
   const [historyState, setHistoryState] = useState("loading");
   const [retry, setRetry] = useState(0);
   const [locateTick, setLocateTick] = useState(0);
-  const [targetFound, setTargetFound] = useState(false);
+  const [targetElement, setTargetElement] = useState<HTMLElement | null>(null);
+  const targetFound = Boolean(targetElement);
+  const [spotlight, setSpotlight] = useState<{
+    target: HTMLElement;
+    key: string;
+    slotHeight: number;
+    rect: { top: number; left: number; width: number; height: number };
+    card: { top: number; left: number };
+  } | null>(null);
+  const floatingCard = useRef<HTMLElement>(null);
   const target = useRef<HTMLElement | null>(null);
   const resumeButton = useRef<HTMLButtonElement>(null);
   const currentAction = useRef<HTMLButtonElement>(null);
@@ -400,7 +410,8 @@ export function FirstUseGuide({
     detail = library?.error
       ? "尚未确认进度，请重新读取课程资料。"
       : "正在读取账号数据，稍后可暂停或重试。";
-    selector = ".stage2-workspace button";
+    selector = ".first-practice-no-target";
+    waitingForCurrentPage = !library?.error;
   } else if (library?.courses.length || queueItem) {
     step = 2;
     heading = "上传一份课程资料";
@@ -512,7 +523,7 @@ export function FirstUseGuide({
     action = "继续本轮作答";
     if (answer?.failed || answer?.blocked || answer?.saving || answer?.dirty) {
       detail = answer.blocked
-        ? "结果待确认或暂不可写，请核对原操作。"
+        ? "结果待确认或暂不可写，请打开“保存与恢复”核对原操作。"
         : answer.failed
           ? "保存未成功，输入仍保留。请重试或核对。"
           : "作答正在保存，确认后再继续。";
@@ -862,7 +873,7 @@ export function FirstUseGuide({
           ) ?? next;
       next = guideControl(next);
       target.current = next;
-      setTargetFound(Boolean(next));
+      setTargetElement(next);
       if (next === marked) return;
       cancelLocate();
       clear();
@@ -882,7 +893,16 @@ export function FirstUseGuide({
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["open", "disabled"],
+      attributeFilter: [
+        "open",
+        "disabled",
+        "hidden",
+        "inert",
+        "aria-hidden",
+        "data-state",
+        "class",
+        "style",
+      ],
     });
     return () => {
       observer.disconnect();
@@ -899,6 +919,187 @@ export function FirstUseGuide({
     location.view,
     cancelLocate,
   ]);
+  useEffect(() => {
+    if (!guideActive) return;
+    const keydown = (event: KeyboardEvent) => {
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        !(event.target instanceof Node) ||
+        !regionRef.current?.contains(event.target)
+      )
+        return;
+      // A modal owns Escape, including its native cancel event. The guide is
+      // not a global keyboard shortcut for closing the user's current work.
+      if (
+        Array.from(
+          document.querySelectorAll<HTMLElement>(
+            'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]',
+          ),
+        ).some(
+          (element) =>
+            element.getClientRects().length > 0 &&
+            !element.closest('[hidden], [inert], [aria-hidden="true"]'),
+        )
+      )
+        return;
+      event.preventDefault();
+      pause("paused");
+    };
+    document.addEventListener("keydown", keydown);
+    return () => document.removeEventListener("keydown", keydown);
+  }, [guideActive, regionRef]);
+  const spotlightKey = `${selector}:${heading}:${detail}`;
+  const shownSpotlight =
+    guideActive &&
+    targetFound &&
+    attentionReady &&
+    !waitingForCurrentPage &&
+    spotlight?.key === spotlightKey
+      ? spotlight
+      : null;
+  useEffect(() => {
+    if (
+      !guideActive ||
+      !targetFound ||
+      !attentionReady ||
+      waitingForCurrentPage
+    )
+      return;
+    let frame = 0;
+    const measure = () => {
+      const element = target.current;
+      if (!element || !visible(element)) {
+        setSpotlight(null);
+        return;
+      }
+      // Dialogs already provide their own focus and interaction context. A
+      // floating card there can cover another field or the submit button.
+      if (element.closest('dialog[open], [role="dialog"]')) {
+        setSpotlight(null);
+        return;
+      }
+      const r = element.getBoundingClientRect();
+      const gap = 16,
+        margin = 12;
+      const width = Math.min(340, innerWidth - margin * 2);
+      const height = Math.max(300, floatingCard.current?.offsetHeight || 0);
+      if (
+        r.top < margin ||
+        r.left < margin ||
+        r.right > innerWidth - margin ||
+        r.bottom > innerHeight - margin
+      ) {
+        setSpotlight(null);
+        return;
+      }
+      const alignedLeft = Math.min(
+        Math.max(margin, r.left),
+        innerWidth - width - margin,
+      );
+      const alignedTop = Math.max(
+        margin,
+        Math.min(r.top, innerHeight - height - margin),
+      );
+      const controls = Array.from(
+        document.querySelectorAll<HTMLElement>(
+          'button, a[href], input:not([type="hidden"]), textarea, select, [role="button"], [role="combobox"]',
+        ),
+      )
+        .filter(
+          (control) =>
+            control !== element &&
+            !control.closest(".first-use-guide") &&
+            visible(control),
+        )
+        .map((control) => control.getBoundingClientRect());
+      const position = [
+        { left: r.right + gap, top: alignedTop },
+        { left: r.left - gap - width, top: alignedTop },
+        { left: alignedLeft, top: r.bottom + gap },
+        { left: alignedLeft, top: r.top - gap - height },
+      ].find(
+        ({ left, top }) =>
+          left >= margin &&
+          top >= margin &&
+          left + width <= innerWidth - margin &&
+          top + height <= innerHeight - margin &&
+          controls.every(
+            (c) =>
+              left + width <= c.left ||
+              left >= c.right ||
+              top + height <= c.top ||
+              top >= c.bottom,
+          ),
+      );
+      if (!position) {
+        setSpotlight(null);
+        return;
+      }
+      const next = {
+        target: element,
+        key: spotlightKey,
+        slotHeight: floatingCard.current?.offsetHeight || 0,
+        rect: { top: r.top, left: r.left, width: r.width, height: r.height },
+        card: position,
+      };
+      setSpotlight((previous) => {
+        if (previous?.key === next.key) next.slotHeight = previous.slotHeight;
+        return previous &&
+          previous.target === next.target &&
+          previous.key === next.key &&
+          JSON.stringify(previous.rect) === JSON.stringify(next.rect) &&
+          JSON.stringify(previous.card) === JSON.stringify(next.card)
+          ? previous
+          : next;
+      });
+    };
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    };
+    const observer = new ResizeObserver(schedule);
+    if (target.current) observer.observe(target.current);
+    observer.observe(document.body);
+    const layoutObserver = new MutationObserver(schedule);
+    layoutObserver.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["style", "class", "hidden", "open"],
+    });
+    window.addEventListener("resize", schedule);
+    window.addEventListener("scroll", schedule, true);
+    schedule();
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      layoutObserver.disconnect();
+      window.removeEventListener("resize", schedule);
+      window.removeEventListener("scroll", schedule, true);
+    };
+  }, [
+    guideActive,
+    targetFound,
+    targetElement,
+    attentionReady,
+    waitingForCurrentPage,
+    selector,
+    locateTick,
+    heading,
+    detail,
+    spotlightKey,
+  ]);
+  const spotlightTarget = shownSpotlight?.target;
+  useEffect(() => {
+    if (!spotlightTarget || !floatingCard.current) return;
+    const observer = new ResizeObserver(() =>
+      window.dispatchEvent(new Event("resize")),
+    );
+    observer.observe(floatingCard.current);
+    return () => observer.disconnect();
+  }, [spotlightTarget]);
   const locate = () => {
     if (waitingForCurrentPage) return;
     // An explicit request to reach the control takes priority over a deferred
@@ -947,18 +1148,33 @@ export function FirstUseGuide({
         )}
       </section>
     );
-  return (
+  const guide = (
     <section
-      ref={regionRef}
-      className="first-use-guide first-practice-guide"
+      ref={(element) => {
+        regionRef.current = element;
+        floatingCard.current = element;
+      }}
+      className={`first-use-guide first-practice-guide${shownSpotlight ? " first-practice-floating" : ""}`}
+      style={
+        shownSpotlight
+          ? { top: shownSpotlight.card.top, left: shownSpotlight.card.left }
+          : undefined
+      }
       aria-labelledby={title}
       data-guide-step={step}
     >
       <div className="first-practice-heading">
         <span>一轮练习 · 第 {step}/7 步</span>
-        <button type="button" onClick={() => pause("paused")}>
-          暂停引导
+        <button
+          type="button"
+          onClick={() => pause("paused")}
+          aria-label="暂停引导"
+        >
+          跳过引导
         </button>
+      </div>
+      <div className="first-practice-progress" aria-hidden="true">
+        <span style={{ width: `${(step / 7) * 100}%` }} />
       </div>
       <h2 id={title} ref={headingRef} tabIndex={-1}>
         {heading}
@@ -967,9 +1183,14 @@ export function FirstUseGuide({
         {detail}
       </p>
       <div className="first-practice-actions">
+        {shownSpotlight && (
+          <span className="first-practice-instruction">请在亮起的位置操作</span>
+        )}
         <button
           ref={currentAction}
-          className="first-practice-primary"
+          className={
+            shownSpotlight ? "first-practice-locate" : "first-practice-primary"
+          }
           type="button"
           disabled={
             waitingForCurrentPage ||
@@ -984,14 +1205,45 @@ export function FirstUseGuide({
         >
           {waitingForCurrentPage ? action : inPlace ? "定位当前操作" : action}
         </button>
-        <button
-          type="button"
-          className="first-practice-skip"
-          onClick={() => pause("paused")}
-        >
-          跳过，自己操作
-        </button>
+        {!shownSpotlight && (
+          <button
+            type="button"
+            className="first-practice-skip"
+            onClick={() => pause("paused")}
+          >
+            跳过，自己操作
+          </button>
+        )}
       </div>
     </section>
+  );
+  return (
+    <>
+      {shownSpotlight ? (
+        <div
+          aria-hidden="true"
+          className="first-practice-slot"
+          style={{ height: shownSpotlight.slotHeight }}
+        />
+      ) : null}
+      {guide}
+      {shownSpotlight
+        ? createPortal(
+            <div className="first-practice-overlay">
+              <div
+                className="first-practice-spotlight"
+                aria-hidden="true"
+                style={{
+                  top: shownSpotlight.rect.top - 5,
+                  left: shownSpotlight.rect.left - 5,
+                  width: shownSpotlight.rect.width + 10,
+                  height: shownSpotlight.rect.height + 10,
+                }}
+              />
+            </div>,
+            document.body,
+          )
+        : null}
+    </>
   );
 }

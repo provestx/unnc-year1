@@ -1,4 +1,9 @@
 "use client";
+import {
+  readCancelJournal,
+  writeCancelJournal,
+  type CancelAttempt,
+} from "../../lib/intake/cancel-journal";
 import { BackgroundUploadList } from "./BackgroundUploadList";
 import { useBackgroundIntakeUploads } from "../../hooks/use-background-intake-uploads";
 import { createLearningClient } from "../../lib/learning/client";
@@ -27,7 +32,6 @@ import {
   createIntakeClient,
   canUseIntake,
   IntakeClientError,
-  type IntakeClient,
 } from "../../lib/intake/client";
 import type {
   CourseIdentity,
@@ -99,6 +103,7 @@ const privacyAttributes = [
 ];
 const privacyBlocked = () =>
   privacyAttributes.some((name) => document.documentElement.hasAttribute(name));
+const activeCancelOperations = new Set<string>();
 
 function focusReviewEntry(element: HTMLButtonElement | null) {
   if (
@@ -196,16 +201,30 @@ export function ProcessingQueue({
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   const reviewEntry = useRef<HTMLButtonElement | null>(null);
   const [managed, setManaged] = useState<UploadQueueItem | null>(null);
-  const [cancelAttempt, setCancelAttempt] = useState<{
-    intakeId: string;
-    input?: Parameters<IntakeClient["cancel"]>[0];
-    remove?: boolean;
-    confirmed?: boolean;
-  } | null>(null);
+  const journalAccount =
+    principal.kind === "account" ? principal.accountId : "";
+  const [cancelAttempts, setCancelAttempts] = useState<
+    Record<string, CancelAttempt>
+  >(() => readCancelJournal(journalAccount));
+  const attemptsRef = useRef(cancelAttempts);
+  const waitingForCancel = useRef(new Set<string>());
+  const accountRef = useRef(journalAccount);
+  useLayoutEffect(() => {
+    accountRef.current = journalAccount;
+  }, [journalAccount]);
+  const [cancelling, setCancelling] = useState<Record<string, boolean>>({});
+  const [cancelErrors, setCancelErrors] = useState<Record<string, string>>({});
   const [retainedRefresh, setRetainedRefresh] = useState(0);
-  const [cancelling, setCancelling] = useState(false),
-    [notice, setNotice] = useState(""),
-    [cancelError, setCancelError] = useState("");
+  const [notice, setNotice] = useState("");
+  const changeAttempt = (id: string, attempt: CancelAttempt | null) => {
+    const next = { ...attemptsRef.current };
+    if (attempt) next[id] = attempt;
+    else delete next[id];
+    attemptsRef.current = next;
+    setCancelAttempts(next);
+    return writeCancelJournal(journalAccount, id, attempt);
+  };
+  const firstAttempt = Object.values(cancelAttempts)[0];
   const reviewProtected = useRef(false),
     mounted = useRef(true),
     reading = useRef<number | null>(null),
@@ -219,7 +238,7 @@ export function ProcessingQueue({
   );
   const reviewIds = useRef<string[]>([]),
     lifecycleIds = useRef(new Set<string>()),
-    cancelLock = useRef(false);
+    cancelLock = useRef(new Set<string>());
   const reportProtection = useCallback(
     () =>
       onProtectionChange(protectedSlots.current.size > 0, [
@@ -441,37 +460,64 @@ export function ProcessingQueue({
     [reportProtection],
   );
   const canCancel = canUseIntake(principal, "own:uploads:write");
-  const cancel = async (intakeId: string, remove = false) => {
+  const cancel = async (
+    intakeId: string,
+    remove = false,
+    verifyOnly = false,
+  ) => {
+    const operationKey = `${journalAccount}:${intakeId}`;
     if (
       !canCancel ||
-      cancelLock.current ||
-      (cancelAttempt && cancelAttempt.intakeId !== intakeId)
+      cancelLock.current.has(operationKey) ||
+      activeCancelOperations.has(operationKey)
     )
       return;
-    cancelLock.current = true;
-    setCancelling(true);
-    setCancelError("");
-    setNotice("");
-    let attempt: NonNullable<typeof cancelAttempt> = cancelAttempt ?? {
-      intakeId,
-      remove,
-    };
-    setCancelAttempt(attempt);
-    protectedSlots.current.set("queue-cancel", {
-      id: "queue-cancel",
-      content: intakeId,
-    });
-    reportProtection();
+    activeCancelOperations.add(operationKey);
+    cancelLock.current.add(operationKey);
+    setCancelling((previous) => ({ ...previous, [intakeId]: true }));
+    setCancelErrors((previous) => ({ ...previous, [intakeId]: "" }));
+    let attempt: CancelAttempt = attemptsRef.current[intakeId] ??
+      readCancelJournal(journalAccount)[intakeId] ?? {
+        intakeId,
+        remove,
+      };
+    const hadPendingAttempt = Boolean(attempt.input);
+    changeAttempt(intakeId, attempt);
+    let posting = false;
     try {
       const current = await client.status(intakeId);
-      if (!mounted.current) return;
+      if (!mounted.current || accountRef.current !== journalAccount) return;
       if (current.state === "committed" || current.receipt?.materialVersionId) {
-        setNotice("此资料已归档。请从资料管理中删除，取消不会移除已归档资料。");
-      } else if (attempt.confirmed && current.state !== "cancelled") {
-        setNotice(
-          "原移除操作已确认，但记录随后已变化。已读取最新状态；如需继续处理，请重新选择操作。",
-        );
-      } else if (current.state !== "cancelled") {
+        changeAttempt(intakeId, null);
+        setCancelErrors((previous) => ({
+          ...previous,
+          [intakeId]: "资料已归档，请在资料管理中处理。",
+        }));
+      } else if (current.state === "cancelled") {
+        if (current.draft) throw new IntakeClientError("INVALID_RESPONSE");
+        changeAttempt(intakeId, null);
+        setNotice("此条待处理记录已移除，原件按原暂存期限保留。");
+        if (review === intakeId) {
+          protectReview(false);
+          setReviewOpen(false);
+          setReview(null);
+        }
+        setRetainedRefresh((value) => value + 1);
+        invalidateReads();
+        void refresh();
+      } else if (attempt.confirmed) {
+        changeAttempt(intakeId, null);
+        setCancelErrors((previous) => ({
+          ...previous,
+          [intakeId]: "原移除已确认，但记录随后发生变化，请查看最新状态。",
+        }));
+        void refresh();
+      } else if (verifyOnly) {
+        setCancelErrors((previous) => ({
+          ...previous,
+          [intakeId]: "移除结果尚未确认，可重试同一次操作。",
+        }));
+      } else {
         if (
           !attempt.input &&
           ![
@@ -482,7 +528,11 @@ export function ProcessingQueue({
             "failed",
           ].includes(current.state)
         ) {
-          setNotice("当前记录不支持取消。历史记录仍保留，请刷新核对状态。");
+          changeAttempt(intakeId, null);
+          setCancelErrors((previous) => ({
+            ...previous,
+            [intakeId]: "当前状态不支持移除，请查看处理状态。",
+          }));
           return;
         }
         if (
@@ -492,8 +542,10 @@ export function ProcessingQueue({
               ? "移除将停止这条待处理记录，并清除未归档的草稿和题目。原件按原暂存期限保留，已发生的用量不变。确认移除？"
               : "取消将清除这份资料未归档的草稿和题目。原件按原暂存期限保留。已发生的用量不变。确认取消处理？",
           )
-        )
+        ) {
+          changeAttempt(intakeId, null);
           return;
+        }
         attempt = {
           intakeId,
           remove: attempt.remove,
@@ -504,79 +556,162 @@ export function ProcessingQueue({
             expectedRevision: current.revision,
           },
         };
-        setCancelAttempt(attempt);
-        // An explicit recovery click replays the frozen cancellation, never a
-        // fresh operation. GET-only refresh above never retries this mutation.
+        if (!changeAttempt(intakeId, attempt)) {
+          if (!hadPendingAttempt) changeAttempt(intakeId, null);
+          setCancelErrors((previous) => ({
+            ...previous,
+            [intakeId]: "无法保存本次操作的恢复信息，请检查浏览器存储后重试。",
+          }));
+          return;
+        }
+        posting = true;
         const result = await client.cancel(attempt.input!);
-        if (!mounted.current) return;
+        posting = false;
+        if (!mounted.current || accountRef.current !== journalAccount) return;
         if (result.state !== "cancelled")
           throw new IntakeClientError("INVALID_RESPONSE");
         attempt = { ...attempt, confirmed: true };
-        setCancelAttempt(attempt);
-        if (review === intakeId) {
+        changeAttempt(intakeId, attempt);
+        const confirmed = await client.status(intakeId);
+        if (!mounted.current || accountRef.current !== journalAccount) return;
+        if (confirmed.state === "cancelled" && confirmed.draft)
+          throw new IntakeClientError("INVALID_RESPONSE");
+        changeAttempt(intakeId, null);
+        if (review === intakeId && confirmed.state === "cancelled") {
           protectReview(false);
           setReviewOpen(false);
           setReview(null);
         }
-        const confirmed = await client.status(intakeId);
-        if (!mounted.current) return;
-        if (confirmed.state === "cancelled" && confirmed.draft)
-          throw new IntakeClientError("INVALID_RESPONSE");
-        // The immutable cancellation replay can predate a later explicit resume.
-        // Its confirmed receipt must not lock recovery or cancel the newer attempt.
         setNotice(
           confirmed.state === "cancelled"
             ? "已移出待处理列表。原件按原暂存期限保留。"
-            : "原移除操作已确认，但记录随后已变化。已读取最新状态；如需继续处理，请重新选择操作。",
+            : "原移除已确认，但记录随后发生变化，请查看最新状态。",
         );
-      } else {
-        if (review === intakeId) {
-          protectReview(false);
-          setReviewOpen(false);
-          setReview(null);
-        }
-        setNotice("此条待处理记录已移除，原件按原暂存期限保留。");
+        setRetainedRefresh((value) => value + 1);
+        invalidateReads();
+        void refresh();
       }
-      setCancelAttempt(null);
-      protectedSlots.current.delete("queue-cancel");
-      reportProtection();
-      setRetainedRefresh((value) => value + 1);
-      invalidateReads();
-      void refresh();
     } catch (failure) {
-      if (!mounted.current) return;
+      if (!mounted.current || accountRef.current !== journalAccount) return;
+      const definitelyRejected =
+        posting &&
+        failure instanceof IntakeClientError &&
+        !failure.retryable &&
+        (!hadPendingAttempt || failure.code === "REVISION_CONFLICT") &&
+        !["NETWORK_ERROR", "INVALID_RESPONSE", "UNAVAILABLE"].includes(
+          failure.code,
+        );
+      if (!attempt.input || definitelyRejected) changeAttempt(intakeId, null);
       if (
-        !attempt.input ||
-        (failure instanceof IntakeClientError &&
-          !failure.retryable &&
-          !["NETWORK_ERROR", "INVALID_RESPONSE", "UNAVAILABLE"].includes(
-            failure.code,
-          ))
+        posting &&
+        attempt.input &&
+        !attempt.confirmed &&
+        !definitelyRejected &&
+        !verifyOnly
       ) {
-        setCancelAttempt(null);
-        protectedSlots.current.delete("queue-cancel");
-        reportProtection();
-      }
-      setCancelError(
-        attempt.confirmed
-          ? "原移除操作已确认，记录的最新状态尚未读到。请核对最新状态，不会重发移除。"
-          : "本次移除尚未确认。可核对或重试原移除操作，不会重新识别。",
-      );
-      setRetainedRefresh((value) => value + 1);
-      invalidateReads();
-      void refresh();
-    } finally {
-      cancelLock.current = false;
-      if (mounted.current) {
-        setCancelling(false);
-        if (!attempt.input) {
-          setCancelAttempt(null);
-          protectedSlots.current.delete("queue-cancel");
-          reportProtection();
+        try {
+          const current = await client.status(intakeId);
+          if (!mounted.current || accountRef.current !== journalAccount) return;
+          if (current.state === "cancelled" && !current.draft) {
+            changeAttempt(intakeId, null);
+            setNotice("此条待处理记录已移除，原件按原暂存期限保留。");
+            setRetainedRefresh((value) => value + 1);
+            invalidateReads();
+            void refresh();
+            return;
+          }
+        } catch {
+          /* Keep the exact operation for read-only recovery. */
         }
       }
+      setCancelErrors((previous) => ({
+        ...previous,
+        [intakeId]:
+          posting &&
+          failure instanceof IntakeClientError &&
+          failure.code === "REVISION_CONFLICT"
+            ? "记录已变化，请查看最新状态并重新确认移除。"
+            : attempt.confirmed
+              ? "移除已确认，最新状态读取失败，请核对状态。"
+              : hadPendingAttempt &&
+                  posting &&
+                  failure instanceof IntakeClientError &&
+                  !failure.retryable
+                ? "本次重试被拒，原移除结果仍待确认；请稍后重试同一次操作。"
+                : attempt.input && !definitelyRejected
+                  ? "移除结果尚未确认，可重试同一次操作。"
+                  : "移除未完成，请查看状态后重试。",
+      }));
+    } finally {
+      cancelLock.current.delete(operationKey);
+      activeCancelOperations.delete(operationKey);
+      if (mounted.current && accountRef.current === journalAccount)
+        setCancelling((previous) => ({ ...previous, [intakeId]: false }));
+      window.dispatchEvent(
+        new CustomEvent("intake-cancel-settled", {
+          detail: {
+            accountId: journalAccount,
+            intakeId,
+          },
+        }),
+      );
     }
   };
+  useEffect(() => {
+    let current = true;
+    void Promise.resolve().then(() => {
+      if (!current) return;
+      const attempts = readCancelJournal(journalAccount);
+      attemptsRef.current = attempts;
+      waitingForCancel.current.clear();
+      setCancelAttempts(attempts);
+      setCancelling({});
+      setCancelErrors({});
+      for (const attempt of Object.values(attempts)) {
+        if (!attempt.input) continue;
+        if (
+          activeCancelOperations.has(`${journalAccount}:${attempt.intakeId}`)
+        ) {
+          waitingForCancel.current.add(attempt.intakeId);
+          setCancelling((previous) => ({
+            ...previous,
+            [attempt.intakeId]: true,
+          }));
+        } else void cancel(attempt.intakeId, false, true);
+      }
+    });
+    return () => {
+      current = false;
+    };
+    // Recover only the original account-scoped journal, never resend on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [journalAccount]);
+  useEffect(() => {
+    const settled = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      if (
+        detail?.accountId !== journalAccount ||
+        !waitingForCancel.current.has(detail.intakeId)
+      )
+        return;
+      if (activeCancelOperations.has(`${journalAccount}:${detail.intakeId}`))
+        return;
+      waitingForCancel.current.delete(detail.intakeId);
+      const attempt = readCancelJournal(journalAccount)[detail.intakeId];
+      changeAttempt(detail.intakeId, attempt ?? null);
+      setCancelling((previous) => ({ ...previous, [detail.intakeId]: false }));
+      if (attempt?.input) void cancel(detail.intakeId, false, true);
+      else {
+        setRetainedRefresh((value) => value + 1);
+        invalidateReads();
+        void refresh();
+      }
+    };
+    window.addEventListener("intake-cancel-settled", settled);
+    return () => window.removeEventListener("intake-cancel-settled", settled);
+    // Reconcile only operations from the same account and a different mounted instance.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [journalAccount, client]);
   const closeReview = () => setReviewOpen(false);
   const openReview = (
     id: string,
@@ -668,11 +803,13 @@ export function ProcessingQueue({
           privacyAttributes={privacyAttributes}
           onReturn={() => onCourses()}
           onRemove={canCancel ? (id) => void cancel(id, true) : undefined}
-          removal={
-            cancelAttempt
-              ? { intakeId: cancelAttempt.intakeId, busy: cancelling }
-              : null
-          }
+          removals={Object.fromEntries(
+            Object.keys(cancelAttempts).map((id) => [
+              id,
+              Boolean(cancelling[id]),
+            ]),
+          )}
+          removalErrors={cancelErrors}
           refreshRevision={retainedRefresh}
         />
       </LegacySection>
@@ -718,13 +855,22 @@ export function ProcessingQueue({
           }}
         />
       )}
-      {cancelError && <p role="alert">{cancelError}</p>}
+
       {legacyOnly && notice && <p role="status">{notice}</p>}
-      {legacyOnly && cancelAttempt && (
+      {legacyOnly &&
+        Object.entries(cancelErrors).map(
+          ([id, message]) =>
+            message && (
+              <p role="alert" key={id}>
+                {message}
+              </p>
+            ),
+        )}
+      {legacyOnly && firstAttempt && (
         <Button
           variant="outline"
-          disabled={cancelling}
-          onClick={() => void cancel(cancelAttempt.intakeId)}
+          disabled={Boolean(cancelling[firstAttempt.intakeId])}
+          onClick={() => void cancel(firstAttempt.intakeId)}
         >
           核对或重试移除
         </Button>
@@ -843,15 +989,6 @@ export function ProcessingQueue({
               {notice}
             </p>
           )}
-          {cancelAttempt && (
-            <Button
-              variant="outline"
-              disabled={cancelling}
-              onClick={() => void cancel(cancelAttempt.intakeId)}
-            >
-              核对或重试移除
-            </Button>
-          )}
           {!page ? (
             <p role="status" className="processing-empty">
               {busy
@@ -965,6 +1102,14 @@ export function ProcessingQueue({
                                   {reviewSummary(item)}。
                                 </p>
                               )}
+                            {cancelling[item.intakeId] && (
+                              <p role="status">
+                                正在移除这条记录，可以继续处理其他资料。
+                              </p>
+                            )}
+                            {cancelErrors[item.intakeId] && (
+                              <p role="alert">{cancelErrors[item.intakeId]}</p>
+                            )}
                             <div className="processing-item-actions">
                               {[
                                 "needs_review",
@@ -1039,24 +1184,22 @@ export function ProcessingQueue({
                               )}
                               {!item.materialVersionId &&
                                 canCancel &&
+                                !cancelAttempts[item.intakeId] &&
                                 ["failed", "unknown", "paused"].includes(
                                   item.state,
                                 ) && (
                                   <Button
                                     variant="outline"
-                                    disabled={
-                                      cancelling ||
-                                      Boolean(
-                                        cancelAttempt &&
-                                        cancelAttempt.intakeId !==
-                                          item.intakeId,
-                                      )
-                                    }
+                                    disabled={Boolean(
+                                      cancelling[item.intakeId],
+                                    )}
                                     onClick={() =>
                                       void cancel(item.intakeId, true)
                                     }
                                   >
-                                    移除上传记录
+                                    {cancelling[item.intakeId]
+                                      ? "正在移除…"
+                                      : "移除上传记录"}
                                   </Button>
                                 )}
                               {!item.materialVersionId &&
@@ -1066,22 +1209,18 @@ export function ProcessingQueue({
                                   "paused",
                                   "needs_review",
                                 ].includes(item.state) ||
-                                  cancelAttempt?.intakeId ===
-                                    item.intakeId) && (
+                                  Boolean(cancelAttempts[item.intakeId])) && (
                                   <Button
                                     variant="outline"
-                                    disabled={
-                                      cancelling ||
-                                      Boolean(
-                                        cancelAttempt &&
-                                        cancelAttempt.intakeId !==
-                                          item.intakeId,
-                                      )
-                                    }
+                                    disabled={Boolean(
+                                      cancelling[item.intakeId],
+                                    )}
                                     onClick={() => void cancel(item.intakeId)}
                                   >
-                                    {cancelAttempt?.intakeId === item.intakeId
-                                      ? "核对或重试移除"
+                                    {cancelAttempts[item.intakeId]
+                                      ? cancelling[item.intakeId]
+                                        ? "正在移除…"
+                                        : "核对或重试移除"
                                       : "取消处理"}
                                   </Button>
                                 )}

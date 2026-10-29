@@ -76,6 +76,7 @@ const history = [
 const adapters = {
   client: `
     export class LearningClientError extends Error {}
+    export class LearningMutationQueue {}
     export const canUsePrivateLearning = () => true;
     export const createLearningClient = ({signal}) => {
       const read = (kind) => new Promise((resolve, reject) => {
@@ -90,6 +91,7 @@ const adapters = {
   `,
   retained: `
     import {useState} from 'react';
+    export {useMemoryRead, useRetainedOperation} from ${JSON.stringify(root + "hooks/use-retained-state.tsx")};
     export function useRetainedState(key, initial) {
       return useState(() => key === 'learning:reports:v1' && window.fixture.cached
         ? {[window.fixture.session.sessionId]: window.fixture.initialReport}
@@ -112,6 +114,10 @@ const adapters = {
       return value;
     }
     export function removeResourceResults() {}
+    export function readDeviceResult() { return null; }
+    export function writeDeviceResult() {}
+    export function deviceReadEpoch() { return 0; }
+    export function invalidatePrivateReads() {}
   `,
   button: `export function Button({variant, ...props}) { return <button {...props}/>; }`,
   text: `export function StudyText({children}) { return <>{children}</>; }`,

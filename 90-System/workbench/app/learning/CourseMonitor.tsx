@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useMemoryRead } from "../../hooks/use-retained-state";
 import { z } from "zod";
 import { BookOpen, ArrowRight, RefreshCw } from "lucide-react";
 import { Button } from "../../components/ui/button";
@@ -75,13 +76,6 @@ export function CourseMonitor({
   onCourseChange?: (course: string) => void;
   onOpenReview: (sessionId: string) => void;
 }) {
-  const [result, setResult] = useState<CourseMonitoring | null>(null);
-  const [courses, setCourses] = useState<
-    z.infer<typeof coursesSchema>["courses"]
-  >([]);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [revision, setRevision] = useState(0);
   const [filter, setFilter] = useState("all");
   const [courseFilter, setCourseFilter] = useState({
     scope: courseId,
@@ -93,48 +87,56 @@ export function CourseMonitor({
       ? courseFilter.value
       : courseId;
   const eligible = canUsePrivateLearning(principal) && Boolean(csrfToken);
-  useEffect(() => {
-    if (!eligible) return;
-    const controller = new AbortController();
-    void Promise.all(
-      ["/api/local/v2/learning/monitor", "/api/local/v2/courses"].map(
-        async (url) => {
-          const response = await fetch(url, {
-            credentials: "same-origin",
-            cache: "no-store",
-            signal: AbortSignal.any([
-              controller.signal,
-              AbortSignal.timeout(30000),
-            ]),
-          });
-          if (!response.ok) throw Error();
-          return boundedLearningJson(
-            response,
-            LEARNING_SESSION_RESPONSE_MAX_BYTES,
-          );
-        },
-      ),
-    )
-      .then(([data, catalog]) => {
-        if (controller.signal.aborted) return;
-        const parsed = z
-          .object({
-            contractVersion: z.literal("unnc-stage2-v1"),
-            monitor: responseMonitorSchema,
-          })
-          .parse(data);
-        const parsedCourses = coursesSchema.parse(catalog).courses;
-        setResult(parsed.monitor);
-        setCourses(parsedCourses);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setError("掌握情况读取失败，请重试。");
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+  const accountKey =
+    principal.kind === "account" ? principal.accountId : "unavailable";
+  const loadJson = async (url: string, signal: AbortSignal) => {
+    const response = await fetch(url, {
+      credentials: "same-origin",
+      cache: "no-store",
+      signal,
+    });
+    if (!response.ok)
+      throw Object.assign(new Error("read failed"), {
+        status: response.status,
       });
-    return () => controller.abort();
-  }, [eligible, revision]);
+    return boundedLearningJson(response, LEARNING_SESSION_RESPONSE_MAX_BYTES);
+  };
+  const discardUnauthorized = (error: unknown) =>
+    error instanceof Error &&
+    "status" in error &&
+    (error.status === 401 || error.status === 403);
+  const monitorRead = useMemoryRead<CourseMonitoring>(
+    `learning:monitor:${accountKey}`,
+    async (signal) =>
+      z
+        .object({
+          contractVersion: z.literal("unnc-stage2-v1"),
+          monitor: responseMonitorSchema,
+        })
+        .parse(await loadJson("/api/local/v2/learning/monitor", signal))
+        .monitor,
+    {
+      enabled: eligible,
+      timeoutMs: 30_000,
+      discardOnError: discardUnauthorized,
+    },
+  );
+  const courseRead = useMemoryRead(
+    `courses:monitor:${accountKey}`,
+    async (signal) =>
+      coursesSchema.parse(await loadJson("/api/local/v2/courses", signal))
+        .courses,
+    {
+      enabled: eligible,
+      timeoutMs: 30_000,
+      discardOnError: discardUnauthorized,
+    },
+  );
+  const result = monitorRead.value ?? null;
+  const courses = courseRead.value ?? [];
+  const loading = monitorRead.loading || courseRead.loading;
+  const error =
+    monitorRead.error || courseRead.error ? "掌握情况读取失败，请重试。" : "";
   const materials =
     result?.materials
       .filter(
@@ -191,7 +193,8 @@ export function CourseMonitor({
                 : selectedCourse
             }
             disabled={
-              loading || (Boolean(materialVersionId) && !onCourseChange)
+              (!courseRead.value && courseRead.loading) ||
+              (Boolean(materialVersionId) && !onCourseChange)
             }
             onChange={(event) => {
               if (onCourseChange) onCourseChange(event.target.value);
@@ -212,17 +215,19 @@ export function CourseMonitor({
           variant="outline"
           disabled={loading}
           onClick={() => {
-            setLoading(true);
-            setResult(null);
-            setError("");
-            setRevision((v) => v + 1);
+            monitorRead.refresh();
+            courseRead.refresh();
           }}
         >
           <RefreshCw size={16} aria-hidden="true" />
           刷新
         </Button>
       </header>
-      {loading && <p role="status">正在读取练习情况…</p>}
+      {loading && (
+        <p role="status">
+          {result ? "正在更新练习情况…" : "正在读取练习情况…"}
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
       {result && (
         <>

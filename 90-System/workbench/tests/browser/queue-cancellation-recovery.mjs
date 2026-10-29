@@ -61,8 +61,12 @@ before(async () => {
     stdin: {
       contents: `import {createRoot} from 'react-dom/client';
 import {ProcessingQueue} from './app/intake/ProcessingQueue';
-const principal={kind:'account',accountId:'${account}',dataOwner:'${account}',username:'Synthetic',role:'user',capabilities:['own:uploads:write','own:intake:confirm'],grantRevision:'one'};
-createRoot(document.getElementById('root')).render(<ProcessingQueue principal={principal} csrfToken="synthetic" courses={[]} onCourses={()=>{}} onPractice={()=>{}} onArchived={()=>{}} onBeforeWithdraw={async()=>true} onMaterialChange={()=>{}} onProtectionChange={()=>{}}/>);`,
+let principal={kind:'account',accountId:'${account}',dataOwner:'${account}',username:'Synthetic',role:'user',capabilities:['own:uploads:write','own:intake:confirm'],grantRevision:'one'};
+const root=createRoot(document.getElementById('root'));
+window.hideQueue=()=>root.render(null);
+window.showQueue=()=>root.render(<ProcessingQueue principal={principal} csrfToken="synthetic" courses={[]} onCourses={()=>{}} onPractice={()=>{}} onArchived={()=>{}} onBeforeWithdraw={async()=>true} onMaterialChange={()=>{}} onProtectionChange={()=>{}}/>);
+window.setAccount=(id)=>{principal={...principal,accountId:id,dataOwner:id};window.showQueue();};
+window.showQueue();`,
       loader: "tsx",
       resolveDir: app,
     },
@@ -84,7 +88,7 @@ createRoot(document.getElementById('root')).render(<ProcessingQueue principal={p
                       "git",
                       [
                         "show",
-                        "d17f6ef:90-System/workbench/app/intake/ProcessingQueue.tsx",
+                        "71d1ac3206df6e3672a9ed01f3b7b21dc791e5d5:90-System/workbench/app/intake/ProcessingQueue.tsx",
                       ],
                       { cwd: app, encoding: "utf8" },
                     ),
@@ -147,6 +151,26 @@ createRoot(document.getElementById('root')).render(<ProcessingQueue principal={p
       return json({ contractVersion: version, nextCursor: null, items: [] });
     if (u.pathname.endsWith("/status")) {
       s.statusReads = (s.statusReads ?? 0) + 1;
+      if (s.holdStatusAt === s.statusReads) {
+        s.statusStarted();
+        await new Promise((resolve) => {
+          s.releaseStatus = resolve;
+        });
+      }
+      if (s.rejectStatusOnce) {
+        s.rejectStatusOnce = false;
+        return json(
+          {
+            contractVersion: version,
+            error: {
+              code: "REVISION_CONFLICT",
+              retryable: false,
+              requestId: "synthetic-status-error",
+            },
+          },
+          409,
+        );
+      }
       if (s.failVerification && s.statusReads === 2)
         return json(
           {
@@ -166,6 +190,29 @@ createRoot(document.getElementById('root')).render(<ProcessingQueue principal={p
       for await (const chunk of req) body += chunk;
       const input = JSON.parse(body);
       s.posts.push(input);
+      if (s.rejectRetryOnce) {
+        s.rejectRetryOnce = false;
+        return json(
+          {
+            contractVersion: version,
+            error: {
+              code: "FORBIDDEN",
+              retryable: false,
+              requestId: "synthetic-forbidden",
+            },
+          },
+          403,
+        );
+      }
+      if (s.slowId === input.intakeId && !s.slowReleased) {
+        s.slowStarted();
+        await new Promise((resolve) => {
+          s.releaseSlow = () => {
+            s.slowReleased = true;
+            resolve();
+          };
+        });
+      }
       if (s.receipts.has(input.operationId))
         return json(s.receipts.get(input.operationId));
       if (input.expectedRevision !== s.revision)
@@ -211,6 +258,12 @@ async function fixture(options = {}) {
       receipts: new Map(),
       ...options,
     };
+  state.slowStartedPromise = new Promise((resolve) => {
+    state.slowStarted = resolve;
+  });
+  state.statusStartedPromise = new Promise((resolve) => {
+    state.statusStarted = resolve;
+  });
   scenarios.set(key, state);
   const context = await browser.newContext();
   await context.addCookies([{ name: "scenario", value: key, url: origin }]);
@@ -313,7 +366,7 @@ test("lost unsent cancellation can be retried with the same operation and unlock
       ids[0],
     );
     assert.equal(v.state.posts.length, 2);
-    assert.equal(otherLocked, true);
+    assert.equal(otherLocked, false);
     assert.deepEqual(v.state.posts[1], v.state.posts[0]);
     assert.equal(v.prompts.length, 1);
     assert.equal(
@@ -328,6 +381,236 @@ test("lost unsent cancellation can be retried with the same operation and unlock
     await v.context.close();
   }
 });
+
+test("slow removal shows local progress, rejects double click and does not block another record", async () => {
+  const v = await fixture({ slowId: ids[0] });
+  try {
+    await v.page.setViewportSize({ width: 360, height: 800 });
+    const start = Date.now();
+    await v
+      .row(0)
+      .getByRole("button", { name: "移除上传记录", exact: true })
+      .evaluate((button) => {
+        button.click();
+        button.click();
+      });
+    await v.state.slowStartedPromise;
+    const progress = await v
+      .row(0)
+      .getByText("正在移除这条记录，可以继续处理其他资料。", { exact: true })
+      .count();
+    const otherEnabled = await v
+      .row(1)
+      .getByRole("button", { name: "移除上传记录", exact: true })
+      .isEnabled();
+    console.log(
+      "INTAKE_REMOVE_SLOW " +
+        JSON.stringify({
+          progress,
+          otherEnabled,
+          clicks: 2,
+          firstPosts: v.state.posts.filter((p) => p.intakeId === ids[0]).length,
+          elapsedMs: Date.now() - start,
+          width: 360,
+        }),
+    );
+    assert.equal(progress, 1);
+    assert.equal(otherEnabled, true);
+    assert.equal(v.state.posts.filter((p) => p.intakeId === ids[0]).length, 1);
+    await v
+      .row(1)
+      .getByRole("button", { name: "移除上传记录", exact: true })
+      .click();
+    await v.page.waitForFunction(
+      (id) =>
+        document.querySelector(`[data-guide-intake="${id}"]`)?.dataset.state ===
+        "cancelled",
+      ids[1],
+    );
+    assert.equal(v.state.cancelled.has(ids[0]), false);
+    v.state.releaseSlow();
+    await v.page.waitForFunction(
+      (id) =>
+        document.querySelector(`[data-guide-intake="${id}"]`)?.dataset.state ===
+        "cancelled",
+      ids[0],
+    );
+    assert.equal(
+      await v.page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      true,
+    );
+    await finish(v);
+  } finally {
+    v.state.releaseSlow?.();
+    await v.context.close();
+  }
+});
+
+test("unknown removal survives page refresh; automatic recovery only reads and explicit retry reuses the operation", async () => {
+  const v = await fixture({ dropFirst: true });
+  try {
+    await v
+      .row(0)
+      .getByRole("button", { name: "移除上传记录", exact: true })
+      .click();
+    await v.row(0).getByRole("alert").waitFor();
+    assert.equal(v.state.posts.length, 1);
+    const original = v.state.posts[0];
+    await v.page.reload();
+    await v.row(0).getByRole("alert").waitFor();
+    assert.equal(
+      v.state.posts.length,
+      1,
+      "reload reconciliation must not send a mutation",
+    );
+    await v
+      .row(0)
+      .getByRole("button", { name: "核对或重试移除", exact: true })
+      .click();
+    await v.page.waitForFunction(
+      (id) =>
+        document.querySelector(`[data-guide-intake="${id}"]`)?.dataset.state ===
+        "cancelled",
+      ids[0],
+    );
+    assert.equal(v.state.posts.length, 2);
+    assert.deepEqual(v.state.posts[1], original);
+    assert.equal(v.prompts.length, 1);
+    await finish(v);
+  } finally {
+    await v.context.close();
+  }
+});
+test("leaving and returning while removal is in flight reconciles without a second POST", async () => {
+  const v = await fixture({ slowId: ids[0] });
+  try {
+    await v
+      .row(0)
+      .getByRole("button", { name: "移除上传记录", exact: true })
+      .click();
+    await v.state.slowStartedPromise;
+    await v.page.evaluate(() => window.hideQueue());
+    await v.row(0).waitFor({ state: "detached" });
+    await v.page.evaluate(() => window.showQueue());
+    await v.row(0).waitFor();
+    v.state.releaseSlow();
+    await v.page.waitForFunction(
+      (id) =>
+        document.querySelector(`[data-guide-intake="${id}"]`)?.dataset.state ===
+        "cancelled",
+      ids[0],
+    );
+    assert.equal(v.state.posts.length, 1);
+    assert.equal(v.prompts.length, 1);
+    await finish(v);
+  } finally {
+    v.state.releaseSlow?.();
+    await v.context.close();
+  }
+});
+test("repeated navigation during recovery resumes read-only verification", async () => {
+  const v = await fixture({ dropFirst: true, holdStatusAt: 3 });
+  try {
+    await v
+      .row(0)
+      .getByRole("button", { name: "移除上传记录", exact: true })
+      .click();
+    await v.row(0).getByRole("alert").waitFor();
+    await v.page.reload();
+    await v.state.statusStartedPromise;
+    for (let i = 0; i < 2; i++) {
+      await v.page.evaluate(() => window.hideQueue());
+      await v.row(0).waitFor({ state: "detached" });
+      await v.page.evaluate(() => window.showQueue());
+      await v.row(0).waitFor();
+    }
+    v.state.releaseStatus();
+    await v.row(0).getByRole("alert").waitFor();
+    assert.equal(v.state.posts.length, 1);
+    await v
+      .row(0)
+      .getByRole("button", { name: "核对或重试移除", exact: true })
+      .click();
+    await v.page.waitForFunction(
+      (id) =>
+        document.querySelector(`[data-guide-intake="${id}"]`)?.dataset.state ===
+        "cancelled",
+      ids[0],
+    );
+    assert.deepEqual(v.state.posts[1], v.state.posts[0]);
+    await finish(v);
+  } finally {
+    v.state.releaseStatus?.();
+    await v.context.close();
+  }
+});
+test("a nonretryable status read preserves an uncertain operation identity", async () => {
+  const v = await fixture({ dropFirst: true });
+  try {
+    await v
+      .row(0)
+      .getByRole("button", { name: "移除上传记录", exact: true })
+      .click();
+    await v.row(0).getByRole("alert").waitFor();
+    v.state.rejectStatusOnce = true;
+    await v.page.reload();
+    await v.row(0).getByRole("alert").waitFor();
+    assert.equal(v.state.posts.length, 1);
+    await v
+      .row(0)
+      .getByRole("button", { name: "核对或重试移除", exact: true })
+      .click();
+    await v.page.waitForFunction(
+      (id) =>
+        document.querySelector(`[data-guide-intake="${id}"]`)?.dataset.state ===
+        "cancelled",
+      ids[0],
+    );
+    assert.deepEqual(v.state.posts[1], v.state.posts[0]);
+    await finish(v);
+  } finally {
+    await v.context.close();
+  }
+});
+test("switching accounts keeps each recovery identity in its own account", async () => {
+  const v = await fixture({ dropFirst: true });
+  try {
+    await v
+      .row(0)
+      .getByRole("button", { name: "移除上传记录", exact: true })
+      .click();
+    await v.row(0).getByRole("alert").waitFor();
+    const first = v.state.posts[0];
+    await v.page.evaluate(
+      (id) => window.setAccount(id),
+      "33333333-3333-4333-8333-333333333333",
+    );
+    await v
+      .row(0)
+      .getByRole("button", { name: "移除上传记录", exact: true })
+      .waitFor();
+    assert.equal(v.state.posts.length, 1);
+    await v.page.evaluate((id) => window.setAccount(id), account);
+    await v.row(0).getByRole("alert").waitFor();
+    await v
+      .row(0)
+      .getByRole("button", { name: "核对或重试移除", exact: true })
+      .click();
+    await v.page.waitForFunction(
+      (id) =>
+        document.querySelector(`[data-guide-intake="${id}"]`)?.dataset.state ===
+        "cancelled",
+      ids[0],
+    );
+    assert.deepEqual(v.state.posts[1], first);
+    assert.equal(v.prompts.length, 1);
+    await finish(v);
+  } finally {
+    await v.context.close();
+  }
+});
 test("a lost cancellation response already applied on the server is reconciled by GET without another POST", async () => {
   const v = await fixture({ dropFirst: true, acceptFirst: true });
   try {
@@ -335,11 +618,12 @@ test("a lost cancellation response already applied on the server is reconciled b
       .row(0)
       .getByRole("button", { name: "移除上传记录", exact: true })
       .click();
-    await v.page.getByRole("alert").first().waitFor();
-    await v.page
-      .getByRole("button", { name: /^(核对或重试移除|更新移除结果)$/ })
-      .first()
-      .click();
+    await v.page.waitForFunction(
+      (id) =>
+        document.querySelector(`[data-guide-intake="${id}"]`)?.dataset.state ===
+        "cancelled",
+      ids[0],
+    );
     await v.page.waitForFunction(
       () =>
         ![...document.querySelectorAll("button")].some((b) =>
@@ -366,6 +650,12 @@ test("declining cancellation sends no write and leaves other records usable", as
       .row(0)
       .getByRole("button", { name: "取消处理", exact: true })
       .click();
+    await v.page.waitForFunction(
+      () =>
+        !document.querySelector(
+          '[data-guide-intake="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"] [role="status"]',
+        ),
+    );
     await settled(v.page);
     assert.equal(v.state.posts.length, 0);
     assert.equal(v.prompts.length, 1);
@@ -381,7 +671,89 @@ test("declining cancellation sends no write and leaves other records usable", as
     await v.context.close();
   }
 });
-test("a retry conflict clears the pending lock and needs fresh user confirmation before a new operation", async () => {
+test("a rejected retry retains the original identity across refresh", async () => {
+  const v = await fixture({ dropFirst: true });
+  try {
+    await v
+      .row(0)
+      .getByRole("button", { name: "移除上传记录", exact: true })
+      .click();
+    await v.row(0).getByRole("alert").waitFor();
+    v.state.rejectRetryOnce = true;
+    await v
+      .row(0)
+      .getByRole("button", { name: "核对或重试移除", exact: true })
+      .click();
+    await v
+      .row(0)
+      .getByRole("alert")
+      .filter({ hasText: "本次重试被拒" })
+      .waitFor();
+    await v.page.reload();
+    await v.row(0).getByRole("alert").waitFor();
+    assert.equal(v.state.posts.length, 2);
+    await v
+      .row(0)
+      .getByRole("button", { name: "核对或重试移除", exact: true })
+      .click();
+    await v.page.waitForFunction(
+      (id) =>
+        document.querySelector(`[data-guide-intake="${id}"]`)?.dataset.state ===
+        "cancelled",
+      ids[0],
+    );
+    assert.deepEqual(v.state.posts[1], v.state.posts[0]);
+    assert.deepEqual(v.state.posts[2], v.state.posts[0]);
+    assert.equal(v.prompts.length, 1);
+    await finish(v);
+  } finally {
+    await v.context.close();
+  }
+});
+test("a storage write failure cannot erase an uncertain operation", async () => {
+  const v = await fixture({ dropFirst: true });
+  try {
+    await v
+      .row(0)
+      .getByRole("button", { name: "移除上传记录", exact: true })
+      .click();
+    await v.row(0).getByRole("alert").waitFor();
+    await v.page.evaluate(() => {
+      window.originalStorageSet = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key.startsWith("intake-cancel:"))
+          throw new Error("synthetic storage failure");
+        return window.originalStorageSet.call(this, key, value);
+      };
+    });
+    await v
+      .row(0)
+      .getByRole("button", { name: "核对或重试移除", exact: true })
+      .click();
+    await v.row(0).getByRole("alert").filter({ hasText: "无法保存" }).waitFor();
+    assert.equal(v.state.posts.length, 1);
+    await v.page.evaluate(() => {
+      Storage.prototype.setItem = window.originalStorageSet;
+    });
+    await v.page.reload();
+    await v.row(0).getByRole("alert").waitFor();
+    await v
+      .row(0)
+      .getByRole("button", { name: "核对或重试移除", exact: true })
+      .click();
+    await v.page.waitForFunction(
+      (id) =>
+        document.querySelector(`[data-guide-intake="${id}"]`)?.dataset.state ===
+        "cancelled",
+      ids[0],
+    );
+    assert.deepEqual(v.state.posts[1], v.state.posts[0]);
+    await finish(v);
+  } finally {
+    await v.context.close();
+  }
+});
+test("a terminal revision conflict permits a freshly confirmed operation", async () => {
   const v = await fixture({ dropFirst: true });
   try {
     await v
@@ -395,12 +767,11 @@ test("a retry conflict clears the pending lock and needs fresh user confirmation
       .getByRole("button", { name: /^(核对或重试移除|更新移除结果)$/ })
       .first()
       .click();
-    await v.page.waitForFunction(
-      () =>
-        ![...document.querySelectorAll("button")].some((b) =>
-          /^(核对或重试移除|更新移除结果)$/.test(b.textContent),
-        ),
-    );
+    await v
+      .row(0)
+      .getByRole("alert")
+      .filter({ hasText: "记录已变化" })
+      .waitFor();
     assert.equal(v.state.posts.length, 2);
     assert.deepEqual(v.state.posts[1], v.state.posts[0]);
     assert.equal(v.prompts.length, 1);
@@ -425,7 +796,11 @@ test("a retry conflict clears the pending lock and needs fresh user confirmation
 });
 
 test("a confirmed cancellation replay unlocks after another tab resumed the record, without cancelling the newer attempt", async () => {
-  const v = await fixture({ dropFirst: true, acceptFirst: true });
+  const v = await fixture({
+    dropFirst: true,
+    acceptFirst: true,
+    failVerification: true,
+  });
   try {
     await v
       .row(0)
@@ -441,10 +816,10 @@ test("a confirmed cancellation replay unlocks after another tab resumed the reco
       .first()
       .click();
     await v.page.waitForFunction(
-      () =>
-        ![...document.querySelectorAll("button")].some((b) =>
-          /^(核对或重试移除|更新移除结果)$/.test(b.textContent),
-        ),
+      (id) =>
+        document.querySelector(`[data-guide-intake="${id}"]`)?.dataset.state ===
+        "processing",
+      ids[0],
     );
     assert.equal(v.state.posts.length, 2);
     assert.deepEqual(v.state.posts[1], v.state.posts[0]);
@@ -475,10 +850,7 @@ test("a verified cancellation followed by a failed fresh read only retries GET, 
       .row(0)
       .getByRole("button", { name: "移除上传记录", exact: true })
       .click();
-    await v.page
-      .getByRole("alert")
-      .filter({ hasText: "原移除操作已确认" })
-      .waitFor();
+    await v.page.getByRole("alert").filter({ hasText: "移除已确认" }).waitFor();
     await settled(v.page);
     v.state.cancelled.delete(ids[0]);
     v.state.processing = true;
@@ -488,10 +860,10 @@ test("a verified cancellation followed by a failed fresh read only retries GET, 
       .first()
       .click();
     await v.page.waitForFunction(
-      () =>
-        ![...document.querySelectorAll("button")].some((b) =>
-          /^(核对或重试移除|更新移除结果)$/.test(b.textContent),
-        ),
+      (id) =>
+        document.querySelector(`[data-guide-intake="${id}"]`)?.dataset.state ===
+        "processing",
+      ids[0],
     );
     assert.equal(
       v.state.posts.length,

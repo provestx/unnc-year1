@@ -448,6 +448,89 @@ test("practice keeps the requested course while its catalog loads", async () => 
     await f.context.close();
   }
 });
+test("practice searches course materials locally without losing selection or fetching", async () => {
+  const f = await open("filter"),
+    { page } = f;
+  try {
+    const css = await require("postcss")([
+      require("@tailwindcss/postcss")(),
+    ]).process(fs.readFileSync(path.join(app, "app/globals.css"), "utf8"), {
+      from: path.join(app, "app/globals.css"),
+    });
+    await page.addStyleTag({ content: css.css });
+    await page.evaluate(() => window.__practiceRoot());
+    const course = page.locator('select[aria-label="练习课程"]:visible');
+    const materials = page.locator('select[aria-label="练习课件"]:visible');
+    const search = page.getByRole("searchbox", { name: "搜索练习课件" });
+    await materials.locator("option").nth(3).waitFor({ state: "attached" });
+    for (const width of [375, 390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await course.selectOption("all");
+      const before = requests.length;
+      await search.fill("  MISLEADING   name  ");
+      assert.equal(await materials.locator("option").count(), 3);
+      await search.fill("a-MISLEADING");
+      assert.equal(
+        await search.evaluate((el) => document.activeElement === el),
+        true,
+      );
+      await search.press("Tab");
+      assert.equal(
+        await materials.evaluate((el) => document.activeElement === el),
+        true,
+      );
+      await page.screenshot({ path: `/tmp/practice-search-${width}.png` });
+      assert.deepEqual(await materials.locator("option").allTextContents(), [
+        "选择已上传的课件",
+        "A-misleading-name.pdf",
+      ]);
+      assert.deepEqual(requests.slice(before), []);
+      await search.fill("not-a-match");
+      await page
+        .getByRole("region", { name: "回忆练习首页" })
+        .getByText("没有匹配的课件，请换个关键词或清空搜索。", { exact: true })
+        .waitFor();
+      await search.fill("");
+      assert.equal(await materials.locator("option").count(), 4);
+      await course.selectOption(B);
+      await search.fill("b-misleading");
+      assert.equal(await materials.locator("option").count(), 1);
+      await course.selectOption(A);
+      assert.equal(await search.inputValue(), "");
+      assert.deepEqual(await materials.locator("option").allTextContents(), [
+        "选择已上传的课件",
+        "B-misleading-name.pdf",
+      ]);
+      assert.equal(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+        true,
+      );
+    }
+    await page.evaluate(
+      ({ A, material }) => window.__practiceRoot(A, material),
+      { A, material },
+    );
+    await search.fill("unmatched-while-selected");
+    assert.equal(await materials.inputValue(), material);
+    assert.equal(
+      await materials.locator(`option[value="${material}"]`).count(),
+      1,
+    );
+    await page.evaluate(() => {
+      window.__blockCourse = true;
+    });
+    await search.fill("b-misleading");
+    await course.selectOption(B);
+    assert.equal(await course.inputValue(), A);
+    assert.equal(await search.inputValue(), "b-misleading");
+    assert.deepEqual(f.errors, []);
+    assert.deepEqual(f.external, []);
+  } finally {
+    await f.context.close();
+  }
+});
 test("practice materials follow the selected course and preserve the current course on blocked switches", async () => {
   const f = await open("filter"),
     { page } = f;

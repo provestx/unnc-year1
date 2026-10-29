@@ -70,6 +70,25 @@ test("device results isolate accounts, expire, reject damaged records and refuse
   storage[key] = "{broken";
   assert.equal(cache.readDeviceResult(A, "tasks:rows"), null);
 });
+test("write start fences caches without notifying legacy completion listeners", (t) => {
+  setup(t);
+  const started = [],
+    completed = [];
+  window.addEventListener("workbench-private-write-start", (event) =>
+    started.push(event.detail),
+  );
+  window.addEventListener("workbench-private-write", (event) =>
+    completed.push(event.detail),
+  );
+  cache.writeDeviceResult(A, "tasks:rows", [{ title: "before" }]);
+  cache.invalidatePrivateReads(A, ["tasks:"], { deferRefresh: true });
+  assert.equal(cache.readDeviceResult(A, "tasks:rows"), null);
+  assert.equal(started.length, 1);
+  assert.equal(completed.length, 0);
+  cache.invalidatePrivateReads(A, ["tasks:"]);
+  assert.equal(completed.length, 1);
+  assert.deepEqual(completed[0].prefixes, ["tasks:"]);
+});
 test("device cache stays bounded and storage failures never block results", (t) => {
   const storage = setup(t);
   for (let i = 0; i < 25; i++) cache.writeDeviceResult(A, "result:" + i, { i });

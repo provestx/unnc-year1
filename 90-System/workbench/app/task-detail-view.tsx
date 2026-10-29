@@ -1,11 +1,13 @@
 "use client";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ArrowLeft, ExternalLink, FileText, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { Data } from "@/lib/workbench-types";
+import { useMemoryRead } from "@/hooks/use-retained-state";
 import { taskCourseLabel, taskPublicId } from "@/lib/task-course-label";
+import { taskRouteId } from "@/lib/workbench-state.mjs";
 import type {
   TaskContentBlock,
   TaskDetail,
@@ -203,6 +205,15 @@ function hasUnsupported(blocks: TaskContentBlock[], depth = 0): boolean {
   );
 }
 
+class TaskReadError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+  ) {
+    super(message);
+  }
+}
+
 export function TaskDetailView({
   taskId,
   data,
@@ -217,84 +228,68 @@ export function TaskDetailView({
   const preview = data.userRole === "preview",
     expectedOwner =
       data.userRole === "user" ? data.account?.id : "legacy:admin";
-  const [value, setValue] = useState<{
-      id: string;
-      detail?: TaskDetail;
-      error?: string;
-      status?: number;
-    }>({ id: "" }),
-    [retry, setRetry] = useState(0);
   const heading = useRef<HTMLHeadingElement | null>(null);
-  const focusedDetail = useRef<TaskDetail | null>(null);
-  useEffect(() => {
-    if (preview) return;
-    const controller = new AbortController(),
-      timeout = setTimeout(() => controller.abort(), 15000);
-    let current = true;
-    void (async () => {
-      try {
-        const response = await fetch(
-          "/api/local/tasks/detail?id=" + encodeURIComponent(taskId),
-          { signal: controller.signal, cache: "no-store" },
-        );
-        if (response.status === 401) {
-          if (current)
-            window.dispatchEvent(new Event("workbench-auth-expired"));
-          return;
-        }
-        const result = (await response.json()) as TaskDetail & {
-          error?: string;
-        };
-        if (!response.ok) {
-          if (current)
-            setValue({
-              id: taskId,
-              status: response.status,
-              error: result.error || "任务详情暂时无法读取",
-            });
-          return;
-        }
-        if (!expectedOwner || result.ownerId !== expectedOwner) {
-          if (current)
-            window.dispatchEvent(new Event("workbench-auth-expired"));
-          return;
-        }
-        if (
-          !result.task ||
-          !result.body ||
-          !result.source ||
-          !Array.isArray(result.body.blocks)
-        )
-          throw new Error("任务详情格式异常，请重试");
-        if (current) setValue({ id: taskId, detail: result });
-      } catch (error) {
-        if (current)
-          setValue({
-            id: taskId,
-            error:
-              error instanceof Error && error.name !== "AbortError"
-                ? error.message
-                : "任务详情读取超时，请重试",
-          });
-      } finally {
-        clearTimeout(timeout);
+  const focusedDetail = useRef<string | null>(null);
+  const snapshotTask = data.tasks?.find((task) => taskRouteId(task) === taskId);
+  const revisions = [
+    snapshotTask?.version,
+    snapshotTask?.editedAt,
+    data.sync?.notionReadAt,
+    data.taskSync?.lastReconciledAt,
+  ].filter(Boolean);
+  const sourceRevision = revisions.length ? JSON.stringify(revisions) : null;
+  const read = useMemoryRead(
+    `tasks:detail:${taskId}:${sourceRevision ?? "unversioned"}`,
+    async (signal) => {
+      const response = await fetch(
+        "/api/local/tasks/detail?id=" + encodeURIComponent(taskId),
+        { signal, cache: "no-store" },
+      );
+      if (signal.aborted) throw new Error("Read superseded");
+      if (response.status === 401) {
+        throw new TaskReadError("请重新登录后读取任务详情", response.status);
       }
-    })();
-    return () => {
-      current = false;
-      controller.abort();
-      clearTimeout(timeout);
-    };
-  }, [taskId, retry, preview, expectedOwner]);
-  const detail = value.id === taskId ? value.detail : undefined,
-    error = value.id === taskId ? value.error : undefined,
-    loading = !preview && !detail && !error;
+      const result = (await response.json()) as TaskDetail & { error?: string };
+      if (signal.aborted) throw new Error("Read superseded");
+      if (!response.ok)
+        throw new TaskReadError(
+          result.error || "任务详情暂时无法读取",
+          response.status,
+        );
+      if (!expectedOwner || result.ownerId !== expectedOwner) {
+        throw new TaskReadError("账号状态已变化", 401);
+      }
+      if (
+        !result.task ||
+        !result.body ||
+        !result.source ||
+        !Array.isArray(result.body.blocks)
+      )
+        throw new TaskReadError("任务详情格式异常，请重试");
+      return result;
+    },
+    {
+      enabled: !preview && Boolean(expectedOwner),
+      timeoutMs: 15_000,
+      freshMs: sourceRevision ? undefined : 0,
+      discardOnError: (error) =>
+        error instanceof TaskReadError &&
+        [401, 403, 404].includes(error.status ?? 0),
+    },
+  );
+  const detail = read.value;
+  const error = read.error instanceof Error ? read.error : undefined;
+  const loading = !preview && !detail && !error;
   useEffect(() => {
-    if (!detail || !readyForFocus || focusedDetail.current === detail) return;
+    if (error instanceof TaskReadError && error.status === 401)
+      window.dispatchEvent(new Event("workbench-auth-expired"));
+  }, [error]);
+  useEffect(() => {
+    if (!detail || !readyForFocus || focusedDetail.current === taskId) return;
     const frame = requestAnimationFrame(() => {
       heading.current?.focus({ preventScroll: true });
       if (document.activeElement !== heading.current) return;
-      focusedDetail.current = detail;
+      focusedDetail.current = taskId;
       const scrollY = window.history.state?.workbenchScrollY;
       window.scrollTo({
         top:
@@ -303,7 +298,7 @@ export function TaskDetailView({
       });
     });
     return () => cancelAnimationFrame(frame);
-  }, [detail, readyForFocus]);
+  }, [detail, readyForFocus, taskId]);
   const sourceView =
       typeof window !== "undefined"
         ? window.history.state?.workbenchTaskSource?.location?.view
@@ -344,22 +339,23 @@ export function TaskDetailView({
           <h2>正在读取任务详情…</h2>
           <p>读取当前账号已同步的任务内容。</p>
         </section>
-      ) : error ? (
+      ) : error && !detail ? (
         <section className="task-detail-state task-detail-error" role="alert">
           <FileText />
           <h2>
-            {value.status === 404 ? "未找到这项任务" : "任务详情暂时无法读取"}
+            {error instanceof TaskReadError && error.status === 404
+              ? "未找到这项任务"
+              : "任务详情暂时无法读取"}
           </h2>
           <p>
-            {value.status === 404
+            {error instanceof TaskReadError && error.status === 404
               ? "此任务不存在或不属于当前账号。请返回列表选择现有任务。"
-              : error}
+              : error?.message || "任务详情读取超时，请重试"}
           </p>
           <Button
             variant="outline"
             onClick={() => {
-              setValue({ id: "" });
-              setRetry((n) => n + 1);
+              read.refresh();
             }}
           >
             重试读取详情
@@ -369,6 +365,15 @@ export function TaskDetailView({
         task &&
         detail && (
           <>
+            {read.loading && <p role="status">正在更新任务详情…</p>}
+            {Boolean(read.error) && (
+              <p role="status">
+                更新失败，显示上次读取的内容。{" "}
+                <button type="button" onClick={read.refresh}>
+                  重试
+                </button>
+              </p>
+            )}
             <header className="task-detail-heading">
               <div>
                 <span className="eyebrow">
