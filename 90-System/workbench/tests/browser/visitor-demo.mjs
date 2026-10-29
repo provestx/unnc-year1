@@ -32,7 +32,7 @@ const requests = [],
   errors = [],
   results = [];
 const output =
-  process.env.VISITOR_DEMO_EVIDENCE || "/tmp/unnc-visitor-hidden-typing";
+  process.env.VISITOR_DEMO_EVIDENCE || "/tmp/unnc-visitor-source-format";
 await fs.mkdir(output, { recursive: true });
 const server = http.createServer(async (_request, response) => {
   const page = visitorPage();
@@ -154,6 +154,19 @@ try {
           assert.equal(completeCopy.length, 4);
           assert.ok(completeCopy.every((text) => text.length > 25));
           assert.ok(await page.locator(".demo-points").isVisible());
+          assert.equal(
+            await page.locator(".demo-source").textContent(),
+            "示例课件：导数与变化率",
+          );
+          assert.ok(await page.locator(".demo-source").isVisible());
+          const source = await page.locator(".demo-source").boundingBox();
+          const questionTitle = await page
+            .locator("#demo-question-title")
+            .boundingBox();
+          assert.ok(
+            source.y + source.height <= questionTitle.y,
+            "source is above the question",
+          );
           assert.deepEqual(await ink(page), ["", "", "", ""]);
           assert.deepEqual(await copyOpacity(page), ["0", "0", "0", "0"]);
           await page.screenshot({
@@ -197,6 +210,43 @@ try {
           });
           await page.clock.runFor(15000);
           assert.deepEqual(await ink(page), completeCopy);
+          assert.equal(
+            await page.evaluate(() => {
+              const style = (selector) =>
+                getComputedStyle(document.querySelector(selector));
+              const points = style(".demo-points p"),
+                feedback = style(".demo-feedback .demo-ink");
+              const keys = [
+                "fontFamily",
+                "fontSize",
+                "fontWeight",
+                "lineHeight",
+                "color",
+              ];
+              return (
+                keys.every((key) => points[key] === feedback[key]) &&
+                style("#demo-points-title").fontWeight ===
+                  style("#demo-feedback-title").fontWeight &&
+                style(".demo-points p+p").marginTop ===
+                  style(".demo-feedback p+p").marginTop
+              );
+            }),
+            true,
+            "points and feedback share type hierarchy and paragraph spacing",
+          );
+          assert.equal(
+            await page
+              .locator(".demo-source strong")
+              .evaluate(
+                (element) =>
+                  parseFloat(getComputedStyle(element).fontSize) >
+                    parseFloat(
+                      getComputedStyle(element.parentElement).fontSize,
+                    ) && parseInt(getComputedStyle(element).fontWeight) >= 600,
+              ),
+            true,
+            "the example courseware name is prominent",
+          );
           assert.deepEqual(await copyOpacity(page), ["1", "1", "1", "1"]);
           assert.equal(await timers(page), 0);
           assert.equal(await page.locator('[data-typing="true"]').count(), 0);
