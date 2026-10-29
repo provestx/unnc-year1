@@ -746,7 +746,7 @@ export function TasksView({
       </p>
       {mode === "list" || mode === "board" ? (
         <>
-          {location.tshow === "done" ? (
+          {location.tshow === "done" && mode === "list" ? (
             <div className="task-center-list">{paged.map(card)}</div>
           ) : (
             <div
@@ -754,7 +754,7 @@ export function TasksView({
             >
               {groups.map((group) => {
                 const items = paged.filter((t) => groupKey(t) === group.key);
-                const total = openTasks.filter(
+                const total = mainTasks.filter(
                   (t) => groupKey(t) === group.key,
                 ).length;
                 if (mode === "list" && !items.length) return null;

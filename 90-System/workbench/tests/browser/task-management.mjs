@@ -271,6 +271,9 @@ try {
   assert.deepEqual(calls[0], calls[1], "same operation retries after failure");
   await page.getByRole("button", { name: /查看已完成/ }).click();
   assert.equal(await card("overdue").isVisible(), true);
+  await page.getByRole("button", { name: "看板", exact: true }).click();
+  assert.equal(await page.locator(".task-board .task-group").count(), 3);
+  assert.equal(await page.locator(".task-board .task-center-card").count(), 2);
   await card("overdue")
     .getByRole("button", { name: "重新打开", exact: true })
     .click();
