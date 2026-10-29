@@ -526,6 +526,10 @@ try {
     .getByRole("textbox", { name: "任务备注", exact: true })
     .fill("复习第2页，再核对定义。\n保留第二行");
   const start = calls.length;
+  await page.waitForFunction(
+    () =>
+      document.querySelector(".task-quick-notes button")?.disabled === false,
+  );
   await dialog
     .getByRole("button", { name: "保存备注", exact: true })
     .evaluate((button) => {
@@ -618,6 +622,24 @@ try {
   );
   page.once("dialog", (message) => message.accept());
   await page.getByRole("button", { name: "关闭任务详情" }).click();
+  await card("today")
+    .getByRole("button", { name: "详情", exact: true })
+    .click();
+  await dialog
+    .getByRole("link", { name: "synthetic.pdf", exact: true })
+    .click();
+  assert.equal(
+    await page.evaluate(() => window.controls.location.view),
+    "courses",
+  );
+  assert.equal(
+    await page.evaluate(() => window.controls.location.mid),
+    secondCourse,
+  );
+  assert.equal(
+    await page.evaluate(() => window.controls.location.course),
+    courseId,
+  );
   checks.push(
     "备注真实保存接口、防重/失败同请求重试、冲突保留草稿、关闭保护、迟到来源不覆盖备注；真实来源名称/位置/跳转",
   );

@@ -513,11 +513,14 @@ try {
           { exact: true },
         )
         .waitFor();
-      for (const name of ["新增任务", "编辑", "完成", "删除"])
-        for (const button of await page
+      for (const name of ["新增任务", "编辑", "完成", "删除"]) {
+        const buttons = await page
           .getByRole("button", { name, exact: true })
-          .all())
+          .all();
+        assert.ok(buttons.length > 0, `${name} must be present`);
+        for (const button of buttons)
           assert.equal(await button.isDisabled(), true);
+      }
       assert.equal(calls.length, 0);
       assert.equal(await editor(page).count(), 0);
     },

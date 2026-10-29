@@ -833,7 +833,7 @@ export function TasksView({
               size="sm"
               variant="ghost"
               data-task-open={taskRouteId(t)}
-              onClick={() => setQuickTaskId(taskRouteId(t))}
+              onClick={() => openQuick(t)}
             >
               详情
             </Button>
@@ -1273,7 +1273,11 @@ export function TasksView({
                   <Button
                     size="sm"
                     disabled={
-                      !canEdit(quickTask) || busy || (!notesDirty && !attempted)
+                      !noteBase ||
+                      !canEdit(noteBase) ||
+                      !canEdit(quickTask) ||
+                      busy ||
+                      (!notesDirty && !attempted)
                     }
                     onClick={saveNotes}
                   >
@@ -1290,7 +1294,13 @@ export function TasksView({
                   maxLength={4000}
                   rows={3}
                   placeholder="添加自己的提醒或进度…"
-                  disabled={!canEdit(quickTask) || busy || uncertain}
+                  disabled={
+                    !noteBase ||
+                    !canEdit(noteBase) ||
+                    !canEdit(quickTask) ||
+                    busy ||
+                    uncertain
+                  }
                   onChange={(event) => setNoteDraft(event.target.value)}
                 />
                 {noteError && (
@@ -1333,7 +1343,7 @@ export function TasksView({
                         key={source.materialVersionId}
                       >
                         {source.unavailable ? (
-                          <span>{source.filename} · 已撤回</span>
+                          <span>{source.filename} · 来源不可用</span>
                         ) : (
                           <a
                             href={locationHref({

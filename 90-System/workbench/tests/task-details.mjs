@@ -1700,8 +1700,9 @@ test("user HEAD/mutations, legacy preview and old body requests are refused befo
 
 test("task source links use only the current owner's committed upload receipts and retain recorded positions", async () => {
   sql.exec(`CREATE TABLE material_task_links(owner_id TEXT,task_id TEXT,material_version_id TEXT,evidence_json TEXT);
-    CREATE TABLE material_upload_receipts(owner_id TEXT,version_id TEXT,intake_id TEXT,committed_at TEXT,revoked_at TEXT);
-    CREATE TABLE material_intakes(owner_id TEXT,intake_id TEXT,payload TEXT);
+    CREATE TABLE material_upload_receipts(owner_id TEXT,version_id TEXT,intake_id TEXT,original_id TEXT,committed_at TEXT,revoked_at TEXT);
+    CREATE TABLE material_intakes(owner_id TEXT,intake_id TEXT,state TEXT,payload TEXT);
+    CREATE TABLE material_originals(owner_id TEXT,intake_id TEXT,original_id TEXT);
     CREATE TABLE material_versions(version_id TEXT,payload TEXT);`);
   const version = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
     foreign = "ffffffff-ffff-4fff-8fff-ffffffffffff",
@@ -1720,11 +1721,14 @@ test("task source links use only the current owner's committed upload receipts a
       );
     sql
       .prepare(
-        "INSERT INTO material_upload_receipts VALUES(?,?,?,'2026-10-12',NULL)",
+        "INSERT INTO material_upload_receipts VALUES(?,?,?,?,'2026-10-12',NULL)",
       )
+      .run(owner, id, id, id);
+    sql
+      .prepare("INSERT INTO material_originals VALUES(?,?,?)")
       .run(owner, id, id);
     sql
-      .prepare("INSERT INTO material_intakes VALUES(?,?,?)")
+      .prepare("INSERT INTO material_intakes VALUES(?,?,'committed',?)")
       .run(owner, id, JSON.stringify({ filename: name }));
     sql
       .prepare("INSERT INTO material_versions VALUES(?,?)")
@@ -1755,6 +1759,12 @@ test("task source links use only the current owner's committed upload receipts a
     (await call(undefined, { cookie: A.cookie })).body.source.materials[0]
       .unavailable,
     true,
+  );
+  sql.exec("DROP TABLE material_originals");
+  assert.equal(
+    (await call(undefined, { cookie: A.cookie })).body.source.state,
+    "unavailable",
+    "missing dependent material data is not reported as no source",
   );
   sql.exec("DROP TABLE material_task_links");
   sql.exec("CREATE TABLE material_task_links(owner_id TEXT)");

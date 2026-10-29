@@ -1164,6 +1164,21 @@ for (const runtime of ["SQLite", "Miniflare D1"]) {
     assert.equal(saved.task.notes, request.patch.notes);
     assert.equal(saved.task.next, stored.next);
     assert.equal(saved.task.title, stored.title);
+    for (const key of Object.keys(stored).filter(
+      (key) =>
+        ![
+          "version",
+          "savedAt",
+          "operationId",
+          "syncStatus",
+          "legacyPending",
+        ].includes(key),
+    ))
+      assert.deepEqual(
+        saved.task[key],
+        stored[key],
+        `original task field ${key} remains intact`,
+      );
     assert.equal(
       (await f.port.save(f.principals[0], request)).task.notes,
       request.patch.notes,
