@@ -578,7 +578,7 @@ test("disabled and missing live approval never fetch, including when a key is pr
   await assert.rejects(
     oversized.provider.classify({
       ...input,
-      extractedPages: [{ page: 1, text: "x".repeat(60_001) }],
+      extractedPages: [{ page: 1, text: "x".repeat(160_001) }],
     }),
     codeIs("INVALID_INPUT"),
   );

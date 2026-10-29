@@ -735,6 +735,69 @@ test("valid long answers exceeding the domain envelope persist failed/not_sent a
   assert.equal(f.sends(), 0);
 });
 
+test("long intake sends every source page within the existing bounded envelope", async (t) => {
+  const f = await fixture(t);
+  const pages = Array.from({ length: 148 }, (_, i) => ({
+    page: i + 1,
+    unit: "page",
+    text: i === 0 ? "Prepare chapter two." : "x".repeat(1020),
+  }));
+  pages[147].text += "x".repeat(
+    151100 - pages.reduce((n, p) => n + p.text.length, 0),
+  );
+  const input = {
+    ...f.intake,
+    document: { ...f.intake.document, unitCount: pages.length },
+    extractedPages: pages,
+  };
+  const authority = api.createSyntheticModelProofAuthority(
+    {
+      ...evidence,
+      bound: {
+        kind: "complete_encoder",
+        evidenceSha256: "a".repeat(64),
+        completeAcceptedBillableInput: true,
+        countUpperTokens: (body) => body.length + 512,
+      },
+    },
+    templates,
+  );
+  const result = await f.bridge({ authority }).draftProvider.classify(input);
+  assert.equal(result.classification.title, "Synthetic lecture");
+  assert.equal(f.sends(), 1);
+  assert.deepEqual(f.bodies[0].extractedPages, pages);
+  const pool = await f.pool();
+  assert.equal(pool.reservations.length, 1);
+  assert.ok(pool.reservations[0].reservedCostMicros > 300000);
+  assert.ok(pool.reservations[0].reservedCostMicros <= 1000000);
+  const row = await f.db
+    .prepare("SELECT payload FROM material_model_calls")
+    .first();
+  assert.ok(
+    row,
+    "the single bounded request is recorded in the existing ledger",
+  );
+});
+
+test("long intake above character or encoded request limits fails before model dispatch", async (t) => {
+  for (const text of ["x".repeat(160001), "中".repeat(100000)]) {
+    const f = await fixture(t);
+    await assert.rejects(
+      f.bridge().draftProvider.classify({
+        ...f.intake,
+        extractedPages: [{ page: 1, unit: "page", text }],
+      }),
+      (error) => {
+        assert.ok(error instanceof api.ModelNotSentError);
+        assert.equal(error.code, "INVALID_INPUT");
+        return true;
+      },
+    );
+    assert.equal(f.sends(), 0);
+    assert.equal(await f.pool(), null);
+  }
+});
+
 test("intake preparation failures prove no executor entry without inventing UNKNOWN", async (t) => {
   for (const kind of ["source-unavailable", "unexpected", "aborted"]) {
     const f = await fixture(t);
