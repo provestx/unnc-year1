@@ -16,7 +16,11 @@ const app = path.resolve(import.meta.dirname, "../.."),
   tailwind = require("@tailwindcss/postcss"),
   { chromium } = require("playwright");
 
-test("saved practice uses one centering offset with complete Tailwind CSS before and after loading", async (t) => {
+const copyOnly = process.env.SAVED_PRACTICE_COPY_ONLY === "1";
+const testName = copyOnly
+  ? "deleted read-only practice describes the actual restore availability"
+  : "saved practice uses one centering offset with complete Tailwind CSS before and after loading";
+test(testName, async (t) => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-dialog-layout-"));
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
   const globals = await postcss([tailwind({ base: app })]).process(
@@ -38,7 +42,7 @@ test("saved practice uses one centering offset with complete Tailwind CSS before
     const entry={sessionId:'synthetic',state:'active',summary:{materialTitle:'Synthetic saved practice title',answeredQuestions:1,totalQuestions:1},mode:'recall'};
     const session={state:'active',mode:'recall',source:{questions:[{questionId:'Q1',prompt:'Synthetic question'}]},answers:[{answerId:'A1',questionId:'Q1',text:'Long saved synthetic answer. '.repeat(500),grade:null}],job:null};
     const noop=()=>{};
-    function App(){const[open,setOpen]=useState(false),[loaded,setLoaded]=useState(false),[job,setJob]=useState(null),[error,setError]=useState(''),entryButton=useRef(null);window.finishLoading=()=>setLoaded(true);window.setGradeJob=setJob;window.rejectArchive=()=>setError(learningArchiveBlockedMessage);window.refreshes??=0;return <><button ref={entryButton} onClick={()=>{setLoaded(false);setOpen(true)}}>Open saved practice</button>{open&&<SavedPracticeDialog entry={entry} session={loaded?{...session,job}:null} busy={!loaded} writing={false} pending={false} error={error} recovery={null} entryButton={entryButton} onClose={()=>setOpen(false)} onContinue={noop} onDelete={()=>{throw Error('Deletion must not run')}} onRestore={noop} onRetry={()=>{window.refreshes++;setJob(null);setError('')}}/>}</>}
+    function App(){const[open,setOpen]=useState(false),[loaded,setLoaded]=useState(false),[job,setJob]=useState(null),[error,setError]=useState(''),[archiveCase,setArchiveCase]=useState(null),entryButton=useRef(null);window.finishLoading=()=>setLoaded(true);window.setArchiveCase=setArchiveCase;window.setGradeJob=setJob;window.rejectArchive=()=>setError(learningArchiveBlockedMessage);window.refreshes??=0;window.restoreAttempts??=0;const shownEntry=archiveCase?{...entry,state:'archived',summary:{...entry.summary,readOnly:archiveCase.summaryReadOnly??archiveCase.readOnly}}:entry;const shownSession=loaded?{...session,job,...(archiveCase?{state:'archived',readOnly:archiveCase.readOnly}:{})}:null;return <><button ref={entryButton} onClick={()=>{setLoaded(false);setOpen(true)}}>Open saved practice</button>{open&&<SavedPracticeDialog entry={shownEntry} session={shownSession} busy={!loaded} writing={false} pending={false} error={error} recovery={null} entryButton={entryButton} onClose={()=>setOpen(false)} onContinue={noop} onDelete={()=>{throw Error('Deletion must not run')}} onRestore={()=>{window.restoreAttempts++}} onRetry={()=>{window.refreshes++;setJob(null);setError('')}}/>}</>}
     createRoot(document.getElementById('root')).render(<App/>);`,
       loader: "tsx",
       resolveDir: app,
@@ -141,6 +145,51 @@ test("saved practice uses one centering offset with complete Tailwind CSS before
         exact: true,
       }),
       close = card.getByRole("button", { name: "关闭练习卡片", exact: true });
+    if (copyOnly) {
+      await page.evaluate(() => window.setArchiveCase({ readOnly: true }));
+      await card.getByText(/已删除，当前资料不可用，暂不能恢复/).waitFor();
+      assert.equal(
+        await card.getByText(/可在保留期内恢复/).count(),
+        0,
+        "read-only summary must not promise restoration during loading",
+      );
+      await page.evaluate(() => window.finishLoading());
+      const restore = card.getByRole("button", {
+        name: "恢复练习",
+        exact: true,
+      });
+      await restore.waitFor();
+      assert.equal(await restore.isDisabled(), true);
+      await restore.evaluate((element) => element.click());
+      assert.equal(await page.evaluate(() => window.restoreAttempts), 0);
+      await page.evaluate(() =>
+        window.setArchiveCase({ readOnly: false, summaryReadOnly: true }),
+      );
+      await card.getByText(/已删除，可在保留期内恢复/).waitFor();
+      assert.equal(
+        await restore.isEnabled(),
+        true,
+        "a fresh usable session overrides a stale read-only summary",
+      );
+      await page.evaluate(() =>
+        window.setArchiveCase({ readOnly: true, summaryReadOnly: false }),
+      );
+      await card.getByText(/已删除，当前资料不可用，暂不能恢复/).waitFor();
+      assert.equal(
+        await restore.isDisabled(),
+        true,
+        "a fresh read-only session overrides a stale usable summary",
+      );
+      measurements.push({
+        width,
+        height,
+        stage: "read-only-archive-copy",
+        restoreBlocked: true,
+        sessionOverridesSummary: true,
+      });
+      await page.close();
+      continue;
+    }
     for (const stage of ["loading", "loaded"]) {
       if (stage === "loaded") await page.evaluate(() => window.finishLoading());
       else await card.getByRole("status").waitFor();
@@ -234,5 +283,8 @@ test("saved practice uses one centering offset with complete Tailwind CSS before
   }
   assert.deepEqual(errors, []);
   assert.ok(requests.every((req) => req.method === "GET"));
-  console.log("SAVED_PRACTICE_LAYOUT " + JSON.stringify(measurements));
+  console.log(
+    (copyOnly ? "SAVED_PRACTICE_RESTORE_COPY " : "SAVED_PRACTICE_LAYOUT ") +
+      JSON.stringify(measurements),
+  );
 });
