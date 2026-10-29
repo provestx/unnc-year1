@@ -182,7 +182,7 @@ export function screenshotContent(
 ): VisionContent[] {
   if (
     typeof text !== "string" ||
-    text.length > INTAKE_AI_LIMITS.sourceCharacters ||
+    text.length > INTAKE_AI_LIMITS.screenshotTextCharacters ||
     !Array.isArray(screenshots) ||
     !screenshots.length ||
     screenshots.length > DEEPSEEK_REQUEST_LIMITS.images

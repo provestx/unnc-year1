@@ -501,7 +501,7 @@ test("large parsed source rejected by recognition can still be manually archived
     mediaType: "application/pdf",
     pages: Array.from({ length: 148 }, (_, i) => ({
       page: i + 1,
-      text: "x".repeat(i === 147 ? 1013 : 1021),
+      text: "x".repeat(i === 147 ? 993 : 1082),
     })),
   });
   provider.classify = async (input) => {
