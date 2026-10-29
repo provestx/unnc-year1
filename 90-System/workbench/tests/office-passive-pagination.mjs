@@ -174,6 +174,40 @@ test("pagination exception retains denial of other fields, spoofed namespaces an
   });
 });
 
+test("standard Word contents field exposes cached text only and still rejects extra instructions", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async () => {
+    throw Error("Unexpected Office egress");
+  });
+  const instruction = ' TOC \\o "1-3" \\h \\z \\u ';
+  const base = await api.parseDocument(officeSample("docx"), filename);
+  for (const simple of [false, true]) {
+    const bytes = pagination(instruction, { simple });
+    api.inspectDocument(bytes, filename);
+    const result = await api.parseDocument(bytes, filename);
+    assert.equal(result.pages[0].text, base.pages[0].text + "7");
+    for (const bad of [
+      instruction + " INCLUDETEXT secret",
+      ' TOC \\o "1-3" \\h \\z \\u \\t "file:///secret" ',
+    ]) {
+      await assert.rejects(
+        api.parseDocument(pagination(bad, { simple }), filename),
+        { code: "UNSAFE_OUTPUT" },
+      );
+    }
+    await assert.rejects(
+      api.parseDocument(
+        pagination(instruction, {
+          simple,
+          extra: '<w:fldSimple w:instr="DDEAUTO cmd"/>',
+        }),
+        filename,
+      ),
+      { code: "UNSAFE_OUTPUT" },
+    );
+  }
+  assert.equal(fetch.mock.calls.length, 0);
+});
+
 test("native workerd extracts pagination DOCX with zero outbound requests and recovers after refusal", async (t) => {
   const worker = await startParserWorker(t);
   for (const simple of [false, true]) {
