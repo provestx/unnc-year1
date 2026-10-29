@@ -31,7 +31,8 @@ const { chromium } = await import(
 const requests = [],
   errors = [],
   results = [];
-const output = process.env.VISITOR_DEMO_EVIDENCE || "/tmp/unnc-visitor-modules";
+const output =
+  process.env.VISITOR_DEMO_EVIDENCE || "/tmp/unnc-visitor-hidden-typing";
 await fs.mkdir(output, { recursive: true });
 const server = http.createServer(async (_request, response) => {
   const page = visitorPage();
@@ -54,7 +55,8 @@ async function fixture(options = {}) {
   await context.route("**/*", (route) =>
     route.request().url() === origin + "/" ? route.continue() : route.abort(),
   );
-  await page.clock.install();
+  await page.clock.install({ time: new Date("2026-10-29T00:00:00Z") });
+  await page.clock.pauseAt(new Date("2026-10-29T00:00:01Z"));
   await page.addInitScript(() => {
     const active = new Set();
     const set = window.setTimeout,
@@ -79,6 +81,12 @@ async function fixture(options = {}) {
 const timers = (page) => page.evaluate(() => window.demoTimers.size);
 const ink = (page) => page.locator(".demo-ink").allTextContents();
 const copy = (page) => page.locator(".demo-copy").allTextContents();
+const copyOpacity = (page) =>
+  page
+    .locator(".demo-copy")
+    .evaluateAll((elements) =>
+      elements.map((element) => getComputedStyle(element).opacity),
+    );
 const geometry = (page) =>
   page.locator(".visitor-demo").evaluate((root) =>
     [root, ...root.querySelectorAll("section")].map((element) => {
@@ -95,7 +103,7 @@ async function check(name, run) {
 }
 try {
   await check(
-    "three widths: modules always readable, finite typing and feedback, stable geometry",
+    "three widths: blank initial copy, sequential text, finite animation and stable geometry",
     async () => {
       for (const width of [1440, 768, 390]) {
         const { page, context } = await fixture({
@@ -146,6 +154,12 @@ try {
           assert.equal(completeCopy.length, 4);
           assert.ok(completeCopy.every((text) => text.length > 25));
           assert.ok(await page.locator(".demo-points").isVisible());
+          assert.deepEqual(await ink(page), ["", "", "", ""]);
+          assert.deepEqual(await copyOpacity(page), ["0", "0", "0", "0"]);
+          await page.screenshot({
+            path: `${output}/${width}-initial.png`,
+            fullPage: true,
+          });
           await page.clock.runFor(200);
           assert.ok(
             (await ink(page))[0].length > 0 &&
@@ -154,8 +168,14 @@ try {
           assert.deepEqual(
             await copy(page),
             completeCopy,
-            "all original text stays readable while ink is typing",
+            "complete text still reserves the same layout space",
           );
+          assert.deepEqual(
+            (await ink(page)).slice(1),
+            ["", "", ""],
+            "later paragraphs stay blank",
+          );
+          assert.deepEqual(await copyOpacity(page), ["0", "0", "0", "0"]);
           assert.deepEqual(await geometry(page), initial);
           await page.screenshot({
             path: `${output}/${width}-typing.png`,
@@ -177,6 +197,7 @@ try {
           });
           await page.clock.runFor(15000);
           assert.deepEqual(await ink(page), completeCopy);
+          assert.deepEqual(await copyOpacity(page), ["1", "1", "1", "1"]);
           assert.equal(await timers(page), 0);
           assert.equal(await page.locator('[data-typing="true"]').count(), 0);
           assert.deepEqual(await geometry(page), initial);
@@ -196,6 +217,48 @@ try {
         } finally {
           await context.close();
         }
+      }
+    },
+  );
+  await check(
+    "remount clears stale text and starts one animation without changing layout",
+    async () => {
+      const { page, context } = await fixture({
+        viewport: { width: 390, height: 1000 },
+      });
+      try {
+        await waitTimer(page);
+        const initial = await geometry(page);
+        for (const finishFirst of [false, true]) {
+          await page.clock.runFor(finishFirst ? 15000 : 200);
+          await page.evaluate(() => {
+            const originalScript = document.querySelector("script[nonce]");
+            const root = document.querySelector(".visitor-demo");
+            root.replaceWith(root.cloneNode(true));
+            const script = document.createElement("script");
+            script.nonce = originalScript.nonce;
+            script.textContent = originalScript.textContent;
+            document.body.append(script);
+            script.remove();
+          });
+          await waitTimer(page);
+          assert.deepEqual(await ink(page), ["", "", "", ""]);
+          assert.deepEqual(await copyOpacity(page), ["0", "0", "0", "0"]);
+          assert.deepEqual(await geometry(page), initial);
+          await page.clock.runFor(35);
+          assert.equal(
+            (await ink(page))[0].length,
+            1,
+            "one character from one active timer",
+          );
+          assert.deepEqual((await ink(page)).slice(1), ["", "", ""]);
+        }
+        await page.clock.runFor(15000);
+        assert.deepEqual(await ink(page), await copy(page));
+        assert.deepEqual(await copyOpacity(page), ["1", "1", "1", "1"]);
+        assert.equal(await timers(page), 0);
+      } finally {
+        await context.close();
       }
     },
   );
@@ -291,6 +354,7 @@ try {
       const { page, context } = await fixture({ reducedMotion: "reduce" });
       try {
         assert.deepEqual(await ink(page), await copy(page));
+        assert.deepEqual(await copyOpacity(page), ["1", "1", "1", "1"]);
         assert.equal(await timers(page), 0);
         await page.emulateMedia({ reducedMotion: "no-preference" });
         await page.clock.runFor(15000);
@@ -308,6 +372,7 @@ try {
         await other.page.emulateMedia({ reducedMotion: "reduce" });
         await other.page.waitForFunction(() => window.demoTimers.size === 0);
         assert.deepEqual(await ink(other.page), await copy(other.page));
+        assert.deepEqual(await copyOpacity(other.page), ["1", "1", "1", "1"]);
       } finally {
         await other.context.close();
       }
@@ -319,6 +384,7 @@ try {
       const { page, context } = await fixture({ javaScriptEnabled: false });
       try {
         assert.equal((await copy(page)).length, 4);
+        assert.deepEqual(await copyOpacity(page), ["1", "1", "1", "1"]);
         assert.ok(
           await page
             .getByRole("heading", { name: "要点提示", exact: true })
