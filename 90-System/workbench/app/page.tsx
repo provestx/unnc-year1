@@ -1056,8 +1056,9 @@ function WorkbenchContent() {
             cacheTaskWorkspace(sessionIdentity.current, d);
           setError("");
           setTaskReadError("");
+          return true;
         }
-        return true;
+        return false;
       } catch (e) {
         if (sequence === readSequence.current)
           setError(
@@ -1119,6 +1120,7 @@ function WorkbenchContent() {
 
   const reviewTaskRefreshScope = useRef("");
   const reviewTaskGeneration = useRef(0);
+  const reviewTaskRetryGeneration = useRef(-1);
   const reviewTaskRead = useRef<string | null>(null);
   const currentReviewScope = useRef(uploadScopeKey);
   useLayoutEffect(() => {
@@ -1143,8 +1145,12 @@ function WorkbenchContent() {
       return;
     const generation = reviewTaskGeneration.current;
     reviewTaskRead.current = uploadScopeKey;
-    void refreshTasks()
+    const request = refreshTasks();
+    const sequence = readSequence.current;
+    let applied = false;
+    void request
       .then((ok) => {
+        applied = ok;
         if (
           ok &&
           currentReviewScope.current === uploadScopeKey &&
@@ -1155,9 +1161,14 @@ function WorkbenchContent() {
       .finally(() => {
         if (reviewTaskRead.current === uploadScopeKey)
           reviewTaskRead.current = null;
+        const retrySuperseded =
+          !applied &&
+          sequence !== readSequence.current &&
+          reviewTaskRetryGeneration.current !== generation;
+        if (retrySuperseded) reviewTaskRetryGeneration.current = generation;
         if (
           currentReviewScope.current === uploadScopeKey &&
-          generation !== reviewTaskGeneration.current
+          (generation !== reviewTaskGeneration.current || retrySuperseded)
         )
           window.dispatchEvent(new Event("workbench-review-refresh-needed"));
       });
