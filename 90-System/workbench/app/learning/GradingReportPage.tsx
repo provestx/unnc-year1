@@ -35,6 +35,7 @@ import {
 import type { FollowupBasis } from "../../lib/learning/followup-context";
 import "./grading-report.css";
 import { reportProgress } from "../../lib/learning/report-progress";
+import { confirmPracticeArchive, usePracticeArchive } from "./practice-archive";
 
 const verdict = { correct: "正确", partial: "部分正确", incorrect: "需要修正" };
 export function GradingAnswerFeedback({
@@ -135,6 +136,7 @@ export function GradingReportPage({
   answerId,
   onMastery,
   onBack,
+  onDeleted,
   onResume,
   onFollowup,
   tasks,
@@ -155,6 +157,7 @@ export function GradingReportPage({
   onTasks?: () => void;
   onTask?: (task: Task) => void;
   onBack: () => void;
+  onDeleted?: () => void;
   onResume?: () => void;
   onFollowup?: (basis: FollowupBasis) => void;
   onMaterial?: (materialVersionId: string) => void;
@@ -165,6 +168,8 @@ export function GradingReportPage({
     {},
   );
   const accountId = principal.kind === "account" ? principal.accountId : "";
+  const archives = usePracticeArchive(accountId, csrfToken);
+  const archive = archives.items.get(sessionId);
   const eligible =
     canUsePrivateLearning(principal) &&
     Boolean(csrfToken) &&
@@ -179,14 +184,25 @@ export function GradingReportPage({
     null,
   );
   const report =
-    eligible && loaded?.sessionId === sessionId && loaded.ownerId === accountId
-      ? cachedGradingReport({ [sessionId]: loaded }, accountId, sessionId)
-      : cached;
+    eligible && archive?.phase === "complete" && archive.session
+      ? gradingReport(archive.session)
+      : eligible &&
+          loaded?.sessionId === sessionId &&
+          loaded.ownerId === accountId
+        ? cachedGradingReport({ [sessionId]: loaded }, accountId, sessionId)
+        : cached;
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [overviewQuestion, setOverviewQuestion] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const reportMounted = useRef(false);
+  useEffect(() => {
+    reportMounted.current = true;
+    return () => {
+      reportMounted.current = false;
+    };
+  }, []);
   const positionedAnswer = useRef("");
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
@@ -203,13 +219,15 @@ export function GradingReportPage({
       key,
       async () => {
         try {
-          return gradingReport(
-            await createLearningClient({
-              accountId,
-              csrfToken,
-              signal: AbortSignal.timeout(30000),
-            }).session(sessionId),
-          );
+          const completed = archives.completed();
+          const current = await createLearningClient({
+            accountId,
+            csrfToken,
+            signal: AbortSignal.timeout(30000),
+          }).session(sessionId);
+          if (!controller.signal.aborted)
+            archives.acceptHistory([current], completed);
+          return gradingReport(current);
         } catch (failure) {
           if (
             failure instanceof LearningClientError &&
@@ -284,6 +302,7 @@ export function GradingReportPage({
     };
   }, [
     eligible,
+    archives,
     accountId,
     csrfToken,
     sessionId,
@@ -452,6 +471,59 @@ export function GradingReportPage({
           批改报告
         </h2>
         <p>逐题回看原题、提交时的回答和已保存的批改结果。</p>
+        {report &&
+          (report.state === "active" ||
+            archive?.phase === "failed" ||
+            archive?.phase === "conflict") &&
+          archive?.phase !== "complete" && (
+            <button
+              type="button"
+              disabled={
+                archive?.phase === "pending" ||
+                (state !== "ready" &&
+                  !archive?.queue.hasPending &&
+                  archive?.phase !== "conflict")
+              }
+              onClick={() => {
+                if (
+                  archive?.phase === "conflict" ||
+                  archive?.queue.hasPending ||
+                  confirmPracticeArchive(report.readOnly)
+                ) {
+                  void archives
+                    .start(
+                      sessionId,
+                      report.revision,
+                      {
+                        sessionId,
+                        revision: report.revision,
+                        state: report.state,
+                        mode: report.mode,
+                        createdAt: report.updatedAt,
+                        updatedAt: report.updatedAt,
+                      },
+                      undefined,
+                      report.materialVersionId,
+                    )
+                    .then(() => {
+                      if (
+                        reportMounted.current &&
+                        archives.items.get(sessionId)?.phase === "complete"
+                      )
+                        (onDeleted ?? onBack)();
+                    });
+                }
+              }}
+            >
+              {archive?.phase === "pending"
+                ? "正在删除…"
+                : archive
+                  ? "重试删除"
+                  : "删除记录"}
+            </button>
+          )}
+        {archive?.message && <p role="alert">{archive.message}</p>}
+        {archive?.phase === "complete" && <p role="status">此记录已删除。</p>}
       </header>
       {!eligible ? (
         <p role="alert">报告链接无效或当前账号无权读取。</p>

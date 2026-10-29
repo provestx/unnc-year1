@@ -10,6 +10,34 @@ import {
   selection,
 } from "./stage3-learning-fixture.mjs";
 
+test("owner can soft-delete source-unavailable history with conflict and replay protection", async (t) => {
+  const f = await setup(t);
+  const saved = await answered(f);
+  f.eligible(false);
+  const before = await f.service.readSession(f.alice, saved.sessionId);
+  assert.equal(before.readOnly, true);
+  const request = mutation(before);
+  await assert.rejects(f.service.archive(f.bob, request), {
+    code: "NOT_FOUND",
+  });
+  await assert.rejects(
+    f.service.archive(f.alice, {
+      ...request,
+      expectedRevision: crypto.randomUUID(),
+    }),
+    { code: "REVISION_CONFLICT" },
+  );
+  const receipt = await f.service.archive(f.alice, request);
+  assert.deepEqual(await f.service.archive(f.alice, request), receipt);
+  const after = await f.service.readSession(f.alice, saved.sessionId);
+  assert.equal(after.state, "archived");
+  assert.deepEqual(after.answers, before.answers);
+  assert.deepEqual(after.source, before.source);
+  await assert.rejects(f.service.restore(f.alice, mutation(after)), {
+    code: "SOURCE_UNAVAILABLE",
+  });
+});
+
 for (const change of ["questions_changed", "withdrawn", "source_unknown"]) {
   test(`saved original answers and feedback remain read-only when ${change}`, async (t) => {
     const f = await setup(t);
