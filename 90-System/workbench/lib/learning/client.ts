@@ -150,8 +150,7 @@ const historyEntry = z
             summary.answeredQuestions === summary.totalQuestions) &&
           (!["graded", "needs_correction"].includes(summary.status ?? "") ||
             summary.hasFeedback) &&
-          (summary.sourceAvailable ||
-            (summary.materialTitle === null && summary.readOnly)),
+          (summary.sourceAvailable || summary.readOnly),
       )
       .optional(),
   })

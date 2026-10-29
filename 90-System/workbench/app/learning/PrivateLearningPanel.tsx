@@ -1478,7 +1478,7 @@ function BoundPrivateLearningPanel({
             {visibleHistory.map((entry) => (
               <li key={entry.sessionId} className="learning-history-card">
                 <div className="learning-history-card-heading">
-                  <h5>{entry.summary?.materialTitle ?? "资料名称未提供"}</h5>
+                  <h5>{entry.summary?.materialTitle ?? "已保存的练习"}</h5>
                   <span
                     className="learning-history-status"
                     data-status={entry.summary?.status}
@@ -1517,7 +1517,7 @@ function BoundPrivateLearningPanel({
                   {entry.state === "archived" && <span>已删除</span>}
                 </p>
                 {entry.summary && !entry.summary.sourceAvailable && (
-                  <p>原资料暂不可用，请核对资料状态后刷新。</p>
+                  <p>原资料当前不可用于继续练习，原答与结果仍保留。</p>
                 )}
                 {entry.summary?.sourceAvailable && entry.summary.readOnly && (
                   <p>资料资格已变化，此练习只读。</p>
@@ -1525,7 +1525,7 @@ function BoundPrivateLearningPanel({
                 <button
                   className="learning-history-open"
                   type="button"
-                  disabled={locked || entry.summary?.sourceAvailable === false}
+                  disabled={locked}
                   onClick={(event) => {
                     if (
                       onViewReport &&
@@ -1556,6 +1556,7 @@ function BoundPrivateLearningPanel({
                       ? "查看批改报告"
                       : entry.summary?.status === "awaiting_answers" &&
                           entry.state === "active" &&
+                          entry.summary?.sourceAvailable !== false &&
                           !entry.summary?.readOnly &&
                           entry.mode !== "drill"
                         ? "继续作答"

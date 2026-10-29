@@ -1563,7 +1563,15 @@ function WorkbenchContent() {
             } as CSSProperties
           }
         >
-          <a className="workbench-skip-link" href="#workbench-main">
+          <a
+            className="workbench-skip-link"
+            href="#workbench-main"
+            onClick={() => {
+              document
+                .getElementById("workbench-main")
+                ?.setAttribute("tabindex", "-1");
+            }}
+          >
             跳到主要内容
           </a>
           <Sidebar className="study-sidebar">
@@ -1720,7 +1728,10 @@ function WorkbenchContent() {
             </header>
             <main
               id="workbench-main"
-              tabIndex={-1}
+              onBlur={(event) => {
+                if (event.target === event.currentTarget)
+                  event.currentTarget.removeAttribute("tabindex");
+              }}
               className={
                 "workspace" +
                 (view === "courses"

@@ -75,6 +75,9 @@ export function SavedPracticeDialog({
     archiveBlockedByGrade(session?.job) ||
     error === learningArchiveBlockedMessage;
   const archived = (session?.state ?? entry.state) === "archived";
+  const readOnly = session
+    ? Boolean(session.readOnly)
+    : entry.summary?.readOnly === true;
   const latest = session ? latestAnswers(session) : null;
   const dontKnow =
     session?.source.questions.filter(
@@ -115,7 +118,12 @@ export function SavedPracticeDialog({
             : entry.mode === "recall"
               ? "回忆作答"
               : "作答记录"}{" "}
-          · {archived ? "已删除，可在保留期内恢复" : "已保存"}
+          ·{" "}
+          {archived
+            ? readOnly
+              ? "已删除，当前资料不可用，暂不能恢复"
+              : "已删除，可在保留期内恢复"
+            : "已保存"}
         </DialogDescription>
         {entry.summary && !session && (
           <p>

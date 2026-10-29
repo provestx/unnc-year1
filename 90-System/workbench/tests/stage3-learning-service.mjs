@@ -414,7 +414,7 @@ for (const [name, change] of [
   test(
     "source " +
       name +
-      " invalidates reads, saves, grading and stale-operation replay",
+      " makes historical reads read-only and invalidates saves, grading and stale-operation replay",
     async (t) => {
       const f = await setup(t),
         openRequest = {
@@ -431,11 +431,9 @@ for (const [name, change] of [
       const set = structuredClone(initialSet);
       change(set);
       f.source(set);
-      await rejects(
-        f.service.readSession(f.alice, saved.sessionId),
-        "SOURCE_UNAVAILABLE",
-        403,
-      );
+      const historical = await f.service.readSession(f.alice, saved.sessionId);
+      assert.equal(historical.readOnly, true);
+      assert.equal(historical.answers[0].text, "synthetic");
       await rejects(
         f.service.saveAnswer(f.alice, {
           ...mutation(saved),

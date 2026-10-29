@@ -129,8 +129,14 @@ export function TasksView({
     completed: boolean;
   } | null>(null);
   const [confirmedTasks, setConfirmedTasks] = useState<
-    Record<string, { baseVersion: string | undefined; task: Task }>
+    Record<string, { baseVersions: Array<string | undefined>; task: Task }>
   >({});
+  const [quickTaskId, setQuickTaskId] = useState("");
+  const [taskError, setTaskError] = useState<{
+    id: string;
+    message: string;
+  } | null>(null);
+  const [completedPage, setCompletedPage] = useState(1);
   const [show, setShow] = useState(false),
     [editing, setEditing] = useState<Task | null>(null),
     [form, setForm] = useState<Form>(blank),
@@ -214,31 +220,80 @@ export function TasksView({
     );
   }, [show, protectedEditor, editorContent, onProtectionChange]);
   useEffect(() => () => onProtectionChange?.(false, []), [onProtectionChange]);
-  const tasks = data.tasks
+  const matchingTasks = data.tasks
     .map((task) => {
       const saved = confirmedTasks[taskRouteId(task)];
-      return saved && task.version === saved.baseVersion ? saved.task : task;
+      return saved?.baseVersions.includes(task.version) ? saved.task : task;
     })
     .filter(
       (t) =>
         (!(course || filter) ||
+          (t.courseIds || []).includes(course || filter) ||
           (t.courses || []).includes(course || filter) ||
           t.course === (course || filter)) &&
-        t.title.toLowerCase().includes(q.toLowerCase()) &&
-        (location.tshow === "all" ||
-          (location.tshow === "done") === !!t.completed),
+        t.title.toLowerCase().includes(q.toLowerCase()),
     );
   const dueViews = new Map(
-    tasks.map((task) => [task, taskDuePresentation(task.due)]),
+    matchingTasks.map((task) => [task, taskDuePresentation(task.due)]),
   );
-  const monthTasks = tasks
-      .filter((t) => dueViews.get(t)?.month === month)
-      .sort((a, b) =>
-        dueViews.get(a)!.sortKey.localeCompare(dueViews.get(b)!.sortKey),
-      ),
-    pageTasks = mode === "calendar" ? monthTasks : tasks;
+  const weekEnd = new Date(data.today + "T00:00:00Z");
+  weekEnd.setUTCDate(weekEnd.getUTCDate() + 7);
+  const weekEndDate = weekEnd.toISOString().slice(0, 10);
+  const groupKey = (t: Task) => {
+    const due = dueViews.get(t);
+    return !due ? "undated" : due.date <= weekEndDate ? "soon" : "later";
+  };
+  const groups = [
+    { key: "soon", title: "临近截止", hint: "含已过截止 · 未来 7 天" },
+    { key: "later", title: "之后安排", hint: "7 天以后截止" },
+    { key: "undated", title: "无截止日期", hint: "未设置或日期待核对" },
+  ];
+  const sorted = [...matchingTasks].sort((a, b) => {
+    const aDue = dueViews.get(a),
+      bDue = dueViews.get(b);
+    return aDue && bDue
+      ? aDue.sortKey.localeCompare(bDue.sortKey)
+      : aDue
+        ? -1
+        : bDue
+          ? 1
+          : 0;
+  });
+  const openTasks = sorted.filter((t) => !t.completed),
+    doneTasks = sorted.filter((t) => t.completed),
+    tasks =
+      location.tshow === "done"
+        ? doneTasks
+        : location.tshow === "all"
+          ? sorted
+          : openTasks,
+    // Completed work has its own collapsed section and pagination. It never
+    // takes the place of an actionable task on the current page.
+    mainTasks = location.tshow === "done" ? doneTasks : openTasks,
+    monthTasks = tasks.filter((t) => dueViews.get(t)?.month === month),
+    pageTasks = mode === "calendar" ? monthTasks : mainTasks;
   const page = clampPage(location.tpage, Math.ceil(pageTasks.length / 12)),
-    paged = pageTasks.slice((page - 1) * 12, page * 12);
+    paged = pageTasks.slice((page - 1) * 12, page * 12),
+    donePage = clampPage(completedPage, Math.ceil(doneTasks.length / 12)),
+    pagedDone = doneTasks.slice((donePage - 1) * 12, donePage * 12),
+    nextTask =
+      location.tshow !== "done"
+        ? (mode === "calendar" ? monthTasks : openTasks).find(
+            (t) => !t.completed && !t.archived,
+          )
+        : undefined,
+    quickTask = matchingTasks.find((t) => taskRouteId(t) === quickTaskId);
+  const dueLabel = (t: Task) => {
+    const due = dueViews.get(t);
+    if (!due) return t.due ? "日期待核对" : "无截止日期";
+    const prefix =
+      !t.completed && due.date < data.today
+        ? "已过截止 · "
+        : !t.completed && due.date === data.today
+          ? "今天 · "
+          : "";
+    return prefix + due.display;
+  };
   useEffect(() => {
     if (location.tpage !== page) navigate({ tpage: page }, true, false);
   }, [location.tpage, page, navigate]);
@@ -419,6 +474,7 @@ export function TasksView({
     busyRef.current = true;
     setBusy(true);
     setError("");
+    setTaskError(null);
     setSuccess("");
     setPendingTask({ id: taskRouteId(t), completed: !t.completed });
     try {
@@ -435,22 +491,30 @@ export function TasksView({
         ...request,
         opId: attempts.current.get(fingerprint)!,
       });
-      setConfirmedTasks((previous) => ({
-        ...previous,
-        [taskRouteId(saved)]: { baseVersion: t.version, task: saved },
-      }));
+      setConfirmedTasks((previous) => {
+        const id = taskRouteId(saved),
+          prior = previous[id];
+        // A follow-up action can finish before the parent refresh. Keep each
+        // acknowledged predecessor from replacing the latest confirmed result.
+        const baseVersions =
+          prior?.task.version === t.version
+            ? [...prior.baseVersions, t.version]
+            : [t.version];
+        return { ...previous, [id]: { baseVersions, task: saved } };
+      });
       setSuccess(
         `“${saved.title}”${saved.completed ? "已完成" : "已重新打开"}，已保存到网站。`,
       );
       onChanged();
     } catch (e) {
-      setError(
+      const message =
         e instanceof Error && e.name === "AbortError"
           ? "保存响应超时，结果尚未确认；请重试同一操作或刷新核对。"
           : e instanceof Error
             ? e.message
-            : "操作失败",
-      );
+            : "操作失败";
+      setError(message);
+      setTaskError({ id: taskRouteId(t), message });
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -460,9 +524,15 @@ export function TasksView({
   const canEdit = (t: Task) =>
     !t.archived && canWrite && !!t.version && !!taskRouteId(t);
   function card(t: Task) {
+    const pending = pendingTask?.id === taskRouteId(t);
     return (
-      <article className="task-center-card" key={taskRouteId(t)}>
-        <div>
+      <article
+        className="task-center-card"
+        key={taskRouteId(t)}
+        data-completed={t.completed}
+        aria-busy={pending}
+      >
+        <div className="task-card-main">
           {canReadDetails && taskRouteId(t) ? (
             <a
               className="task-center-title"
@@ -481,7 +551,7 @@ export function TasksView({
                   !event.altKey
                 ) {
                   event.preventDefault();
-                  openDetail(t);
+                  setQuickTaskId(taskRouteId(t));
                 }
               }}
             >
@@ -490,43 +560,40 @@ export function TasksView({
           ) : (
             <strong>{t.title}</strong>
           )}
-          <span className="task-sync-status" role="status">
-            {pendingTask?.id === taskRouteId(t)
-              ? "正在保存到网站，结果待确认…"
-              : taskStatus(t)}
-          </span>
+          <div className="task-card-meta">
+            <span
+              data-urgent={
+                !t.completed &&
+                !!dueViews.get(t) &&
+                dueViews.get(t)!.date <= data.today
+              }
+            >
+              {dueLabel(t)}
+            </span>
+            <span>{taskCourseLabel(t, data.courses)}</span>
+            {t.archived && <span>已归档</span>}
+            {t.legacyPending && <span>历史请求未确认</span>}
+            {t.syncStatus === "legacy-draft" && <span>草稿待保存</span>}
+          </div>
+          {pending && (
+            <span className="task-sync-status" role="status">
+              正在保存到网站，结果待确认…
+            </span>
+          )}
+          {taskError && taskError.id === taskRouteId(t) && (
+            <span className="task-sync-status failed" role="status">
+              {taskError.message}
+            </span>
+          )}
         </div>
-        <p>
-          {t.due ? dueViews.get(t)?.display || t.due : "无截止"} ·{" "}
-          {taskCourseLabel(t, data.courses)} ·{" "}
-          {t.completed ? "已完成" : "未完成"}
-        </p>
-        {t.start && (
-          <p>开始：{taskDuePresentation(t.start)?.display || t.start}</p>
-        )}
-        {t.savedAt && (
-          <p>
-            网站保存：
-            {new Date(t.savedAt).toLocaleString("zh-CN", {
-              timeZone: "Asia/Shanghai",
-            })}
-          </p>
-        )}
-        {t.archived && <p>此任务已归档，保留内容与来源供查看。</p>}
-        {t.legacyPending && (
-          <p>历史请求尚未确认，不作为完成依据。可重新编辑并保存到网站。</p>
-        )}
-        {["missing", "unmapped"].includes(t.courseMapping || "") && (
-          <small>此任务尚未关联课程，可在编辑时选择。</small>
-        )}
         <div className="task-card-actions">
           <Button
-            variant="outline"
+            variant={t.completed ? "outline" : "default"}
             size="sm"
             disabled={!canEdit(t) || busy}
             onClick={() => complete(t)}
           >
-            {pendingTask?.id === taskRouteId(t)
+            {pending
               ? pendingTask?.completed
                 ? "标记完成中…"
                 : "正在重新打开…"
@@ -535,7 +602,7 @@ export function TasksView({
                 : "完成"}
           </Button>
           <Button
-            variant="outline"
+            variant="ghost"
             size="sm"
             disabled={!canEdit(t) || busy}
             onClick={() => open(t)}
@@ -547,7 +614,7 @@ export function TasksView({
               size="sm"
               variant="ghost"
               data-task-open={taskRouteId(t)}
-              onClick={() => openDetail(t)}
+              onClick={() => setQuickTaskId(taskRouteId(t))}
             >
               详情
             </Button>
@@ -564,15 +631,7 @@ export function TasksView({
   return (
     <section className="tasks-view">
       <div className="section-heading">
-        <h2>
-          {compact
-            ? "课程任务"
-            : location.tshow === "done"
-              ? "已完成任务"
-              : location.tshow === "all"
-                ? "全部任务"
-                : "未完成任务"}
-        </h2>
+        <h2>{compact ? "课程任务" : "任务中心"}</h2>
         <div className="task-card-actions">
           <Button variant="ghost" disabled={busy} onClick={onChanged}>
             刷新任务
@@ -605,6 +664,24 @@ export function TasksView({
         </p>
       )}
       {success && <p role="status">{success}</p>}
+      {nextTask && (
+        <div className="task-next" aria-label="下一项任务">
+          <div>
+            <span className="task-next-label">
+              {dueViews.get(nextTask)
+                ? "接下来 · 最近截止"
+                : "接下来 · 自主安排"}
+            </span>
+            <strong>{nextTask.title}</strong>
+            <span className="task-next-meta">{dueLabel(nextTask)}</span>
+          </div>
+          {canReadDetails && taskRouteId(nextTask) && (
+            <Button onClick={() => setQuickTaskId(taskRouteId(nextTask))}>
+              查看任务
+            </Button>
+          )}
+        </div>
+      )}
       <div className="task-toolbar">
         {!course && (
           <label>
@@ -663,17 +740,80 @@ export function TasksView({
           ))}
         </div>
       </div>
-      {mode === "list" ? (
-        <div className="task-center-list">{paged.map(card)}</div>
-      ) : mode === "board" ? (
-        <div className="task-board">
-          {[false, true].map((done) => (
-            <div key={String(done)}>
-              <h3>{done ? "已完成" : "未完成"}</h3>
-              {paged.filter((t) => t.completed === done).map(card)}
+      <p className="task-result-count" role="status">
+        {tasks.length} 项匹配 · {openTasks.length} 项未完成 · {doneTasks.length}{" "}
+        项已完成
+      </p>
+      {mode === "list" || mode === "board" ? (
+        <>
+          {location.tshow === "done" && mode === "list" ? (
+            <div className="task-center-list">{paged.map(card)}</div>
+          ) : (
+            <div
+              className={mode === "board" ? "task-board" : "task-grouped-list"}
+            >
+              {groups.map((group) => {
+                const items = paged.filter((t) => groupKey(t) === group.key);
+                const total = mainTasks.filter(
+                  (t) => groupKey(t) === group.key,
+                ).length;
+                if (mode === "list" && !items.length) return null;
+                return (
+                  <section
+                    className="task-group"
+                    key={group.key}
+                    aria-label={group.title}
+                  >
+                    <div className="task-group-heading">
+                      <h3>
+                        {group.title} <span>{total}</span>
+                      </h3>
+                      <small>{group.hint}</small>
+                    </div>
+                    <div className="task-center-list">{items.map(card)}</div>
+                    {!items.length && (
+                      <p className="task-group-empty">
+                        {total ? "任务在其他页" : "暂无任务"}
+                      </p>
+                    )}
+                  </section>
+                );
+              })}
             </div>
-          ))}
-        </div>
+          )}
+          <ListPagination
+            page={page}
+            total={mainTasks.length}
+            onPage={(tpage) => navigate({ tpage }, false, !protectedEditor)}
+            label="任务分页"
+          />
+          {location.tshow === "all" && doneTasks.length > 0 && (
+            <details className="task-completed">
+              <summary>
+                已完成 <span>{doneTasks.length}</span>
+              </summary>
+              <div className="task-center-list">{pagedDone.map(card)}</div>
+              <ListPagination
+                page={donePage}
+                total={doneTasks.length}
+                onPage={setCompletedPage}
+                label="已完成任务分页"
+              />
+            </details>
+          )}
+          {location.tshow === "open" && doneTasks.length > 0 && (
+            <Button
+              className="task-completed-link"
+              variant="ghost"
+              onClick={() => change({ tshow: "done" })}
+            >
+              查看已完成（{doneTasks.length}）
+            </Button>
+          )}
+          {!mainTasks.length && tasks.length > 0 && (
+            <p className="empty-line">当前没有未完成任务，可展开已完成记录。</p>
+          )}
+        </>
       ) : (
         <>
           <label className="task-month">
@@ -744,7 +884,6 @@ export function TasksView({
                 </div>
               ),
             )}
-            {!monthTasks.length && <p>本月没有匹配的截止任务。</p>}
             <ListPagination
               page={page}
               total={monthTasks.length}
@@ -752,18 +891,20 @@ export function TasksView({
               label="任务议程分页"
             />
           </div>
-          <p>
-            无截止任务：{tasks.filter((t) => !t.due).length} 项（列表可查看）
-          </p>
+          {!monthTasks.length && (
+            <p className="empty-line" role="status">
+              本月没有匹配的截止任务。
+            </p>
+          )}
+          <div className="task-calendar-undated">
+            <span>
+              无截止日期：{tasks.filter((t) => !dueViews.get(t)).length} 项
+            </span>
+            <Button variant="ghost" onClick={() => change({ tview: "list" })}>
+              转到列表查看
+            </Button>
+          </div>
         </>
-      )}
-      {mode !== "calendar" && (
-        <ListPagination
-          page={page}
-          total={tasks.length}
-          onPage={(tpage) => navigate({ tpage }, false, !protectedEditor)}
-          label="任务分页"
-        />
       )}
       {!tasks.length && (
         <p className="empty-line">
@@ -794,6 +935,89 @@ export function TasksView({
           </Button>
         </p>
       )}
+      <Dialog
+        open={!!quickTask}
+        onOpenChange={(value) => {
+          if (!value) setQuickTaskId("");
+        }}
+      >
+        <DialogContent
+          className="task-quick-detail"
+          closeButtonLabel="关闭任务详情"
+        >
+          <DialogHeader>
+            <DialogTitle>{quickTask?.title}</DialogTitle>
+            <DialogDescription>
+              {quickTask?.completed ? "已完成" : "未完成"} ·{" "}
+              {quickTask ? taskCourseLabel(quickTask, data.courses) : ""}
+            </DialogDescription>
+          </DialogHeader>
+          {quickTask && (
+            <>
+              <dl>
+                <div>
+                  <dt>截止</dt>
+                  <dd>
+                    {dueViews.get(quickTask)?.display ||
+                      quickTask.due ||
+                      "无截止日期"}
+                  </dd>
+                </div>
+                {quickTask.start && (
+                  <div>
+                    <dt>开始</dt>
+                    <dd>
+                      {taskDuePresentation(quickTask.start)?.display ||
+                        quickTask.start}
+                    </dd>
+                  </div>
+                )}
+                <div>
+                  <dt>保存状态</dt>
+                  <dd>{taskStatus(quickTask)}</dd>
+                </div>
+                {quickTask.savedAt && (
+                  <div>
+                    <dt>网站保存</dt>
+                    <dd>
+                      {new Date(quickTask.savedAt).toLocaleString("zh-CN", {
+                        timeZone: "Asia/Shanghai",
+                      })}
+                    </dd>
+                  </div>
+                )}
+              </dl>
+              {quickTask.archived && <p>已归档，内容与来源保留供查看。</p>}
+              {quickTask.legacyPending && (
+                <p>历史请求未确认，可编辑后重新保存。</p>
+              )}
+              {["missing", "unmapped"].includes(
+                quickTask.courseMapping || "",
+              ) && <p>尚未关联课程，可在编辑时选择。</p>}
+              <div className="task-card-actions">
+                <Button
+                  onClick={() => {
+                    setQuickTaskId("");
+                    openDetail(quickTask);
+                  }}
+                >
+                  查看正文与来源
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={!canEdit(quickTask) || busy}
+                  onClick={() => {
+                    setQuickTaskId("");
+                    open(quickTask);
+                  }}
+                >
+                  编辑任务
+                </Button>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
       <Dialog
         open={show}
         onOpenChange={(v) => {

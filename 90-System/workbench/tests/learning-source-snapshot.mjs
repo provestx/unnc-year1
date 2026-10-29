@@ -16,7 +16,7 @@ const code = await stage2Api(
       'export * from "./cloud/learning/private-source.ts"; export * from "./cloud/learning/source.ts";',
   },
 );
-async function setup(t, runtime) {
+async function setup(t, runtime, learning = {}) {
   let identity, modules;
   const f = await runtimeFixture(t, {
     runtime,
@@ -50,7 +50,7 @@ async function setup(t, runtime) {
       modules = api.createStage2Modules(DB, ports, {
         ...options,
         materialLifecycle: true,
-        learning: {},
+        learning,
         privateLearningSource: api.createD1PrivateLearningSource(
           DB,
           options.storage,
@@ -125,6 +125,86 @@ function trace(f, interrupt = () => {}) {
 }
 const unavailable = { code: "UNAVAILABLE", status: 503 };
 for (const runtime of ["SQLite", "D1"]) {
+  test(`${runtime}: historical answers survive persisted material withdrawal without restoring source access`, async (t) => {
+    const f = await setup(t, runtime, {
+      model: {
+        enabled: true,
+        async grade() {
+          throw new Error("Must not send model work for a withdrawn source");
+        },
+      },
+    });
+    const service = f.modules.learning;
+    const opened = await service.open(f.actor, {
+      operationId: crypto.randomUUID(),
+      source: f.selection,
+    });
+    const saved = await service.saveAnswer(f.actor, {
+      operationId: crypto.randomUUID(),
+      sessionId: opened.sessionId,
+      expectedRevision: opened.revision,
+      questionId: f.selection.questionIds[0],
+      answer: "Saved answer retained after material removal",
+    });
+    const stamp = new Date().toISOString();
+    const revision = crypto.randomUUID();
+    const lifecycle = {
+      ownerId: ALICE,
+      materialVersionId: f.selection.materialVersionId,
+      revision,
+      state: "withdrawn",
+      withdrawnAt: stamp,
+      retentionUntil: new Date(Date.now() + 86400000).toISOString(),
+    };
+    await f.run(
+      "INSERT INTO material_lifecycle(owner_id,version_id,revision,state,withdrawn_at,retention_until,payload) VALUES(?,?,?,'withdrawn',?,?,?)",
+      ALICE,
+      f.selection.materialVersionId,
+      revision,
+      stamp,
+      lifecycle.retentionUntil,
+      JSON.stringify(lifecycle),
+    );
+    await assert.rejects(
+      f.privateSource.learningSourceMetadata(
+        f.actor,
+        f.selection.materialVersionId,
+      ),
+      { code: "SOURCE_UNAVAILABLE" },
+    );
+    const current = await service.readSession(f.actor, saved.sessionId);
+    assert.equal(current.readOnly, true);
+    assert.equal(
+      current.answers[0].text,
+      "Saved answer retained after material removal",
+    );
+    const history = await service.readHistory(f.actor, 50, true);
+    assert.equal(history[0].summary.materialTitle, null);
+    assert.equal(history[0].summary.sourceAvailable, false);
+    assert.equal(history[0].summary.readOnly, true);
+    await assert.rejects(
+      service.saveAnswer(f.actor, {
+        operationId: crypto.randomUUID(),
+        sessionId: saved.sessionId,
+        expectedRevision: saved.revision,
+        questionId: f.selection.questionIds[0],
+        answer: "Must not restore a deleted source",
+      }),
+      { code: "SOURCE_UNAVAILABLE" },
+    );
+    await assert.rejects(
+      service.requestGrade(f.actor, {
+        operationId: crypto.randomUUID(),
+        sessionId: saved.sessionId,
+        expectedRevision: saved.revision,
+      }),
+      { code: "SOURCE_UNAVAILABLE" },
+    );
+    await assert.rejects(service.readSession(f.other, saved.sessionId), {
+      code: "NOT_FOUND",
+    });
+    assert.deepEqual(await f.privateSource.library(f.actor), []);
+  });
   test(`${runtime}: internal and public adapters each resolve one original, preserving the exact source`, async (t) => {
     const f = await setup(t, runtime);
     const old = await code.resolveLearningSource(

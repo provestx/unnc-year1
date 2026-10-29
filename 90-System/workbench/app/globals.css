@@ -237,6 +237,10 @@ a:focus-visible {
   width: 100%;
   margin: 0 auto;
 }
+/* The skip link may focus this landmark; controls retain their own indicators. */
+#workbench-main:focus {
+  outline: none;
+}
 .workbench-page {
   min-width: 0;
   view-transition-name: workbench-page;

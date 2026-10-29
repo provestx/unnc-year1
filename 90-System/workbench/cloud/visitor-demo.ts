@@ -8,10 +8,12 @@ export const visitorDemoStyles = `
 .visitor-demo .demo-points p+p,.visitor-demo .demo-feedback p+p{margin-top:8px}
 .visitor-demo .demo-reserve{display:grid;position:relative}.visitor-demo .demo-reserve>span{grid-area:1/1;overflow-wrap:anywhere}
 .visitor-demo .demo-copy{color:#61707c}.visitor-demo .demo-ink{color:#273138;pointer-events:none}
+.visitor-demo[data-animating] .demo-copy{opacity:0}
+@media(prefers-reduced-motion:reduce){.visitor-demo[data-animating] .demo-copy{opacity:1}}
 .visitor-demo [data-typing="true"]:after{content:"";position:absolute;display:inline-block;width:2px;height:1em;margin:5px 0 0 2px;background:#30529c}
 `;
 
-// The complete copy remains readable throughout; the overlay only adds emphasis.
+// Complete copy reserves layout and remains available without the animation.
 function animatedCopy(text: string, mode: "answer" | "feedback") {
   return `<span class="demo-reserve"><span class="demo-copy">${text}</span><span class="demo-ink" data-demo-${mode} aria-hidden="true"></span></span>`;
 }
@@ -33,13 +35,14 @@ export const visitorDemoScript = String.raw`(() => {
   const root = document.querySelector('.visitor-demo');
   if (!root) return;
   const overlays = [...root.querySelectorAll('.demo-ink')];
+  overlays.forEach((target) => { target.textContent = ''; target.dataset.typing = 'false'; });
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const steps = [];
   overlays.forEach((target) => {
     const text = target.previousElementSibling.textContent;
-    const size = target.hasAttribute('data-demo-answer') ? 2 : 10;
+    const size = target.hasAttribute('data-demo-answer') ? 1 : 10;
     for (let n = size; n < text.length + size; n += size) {
-      steps.push({ target, text: text.slice(0, n), delay: size === 2 ? (n % 10 === 0 ? 115 : 55) : 160 });
+      steps.push({ target, text: text.slice(0, n), delay: size === 1 ? (n % 10 === 0 ? 115 : 35) : 160 });
     }
   });
   let timer = null, index = 0, inView = false, disposed = false, pagePaused = false;
@@ -77,6 +80,7 @@ export const visitorDemoScript = String.raw`(() => {
   function cleanup() {
     if (disposed) return;
     disposed = true; stopTimer(); observer.disconnect(); removed.disconnect();
+    root.removeAttribute('data-animating');
     overlays.forEach((target) => { target.dataset.typing = 'false'; });
     document.removeEventListener('visibilitychange', visibility);
     window.removeEventListener('pagehide', pageHide); window.removeEventListener('pageshow', pageShow);
@@ -87,4 +91,5 @@ export const visitorDemoScript = String.raw`(() => {
   window.addEventListener('pagehide', pageHide); window.addEventListener('pageshow', pageShow);
   motion.addEventListener('change', changedMotion);
   observer.observe(root); removed.observe(document.body, { childList: true, subtree: true });
+  root.setAttribute('data-animating', '');
 })();`;

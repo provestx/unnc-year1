@@ -92,10 +92,17 @@
   text-decoration: underline;
   text-underline-offset: 4px;
 }
-.grading-report-page :is(button, a, summary, .study-math):focus-visible,
-.grading-report-page :is(h2, .report-question):focus-visible {
+.grading-report-page :is(button, a, summary, .study-math):focus-visible {
   outline: 2px solid var(--ring, #4166b0);
   outline-offset: 4px;
+}
+.grading-report-page :is(h2, .report-question):focus {
+  outline: none;
+}
+.grading-report-page .report-question:focus-visible .report-question-heading {
+  text-decoration: underline;
+  text-decoration-color: var(--ring, #4166b0);
+  text-underline-offset: 0.2em;
 }
 .grading-report-page a {
   color: var(--primary, #30529c);

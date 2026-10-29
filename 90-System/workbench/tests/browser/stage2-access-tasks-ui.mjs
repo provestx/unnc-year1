@@ -557,7 +557,10 @@ try {
     async ({ page, calls, plans }) => {
       await newEditor(page, "账号 A 的未提交私人输入");
       await page.evaluate(() => window.controls.switchAccount());
-      await page.getByText("账号 B 的已有任务", { exact: true }).waitFor();
+      await page
+        .locator(".task-center-title")
+        .getByText("账号 B 的已有任务", { exact: true })
+        .waitFor();
       assert.equal(await editor(page).count(), 0);
       assert.equal(calls.length, 0);
       await page.getByRole("button", { name: "新增任务", exact: true }).click();
@@ -605,7 +608,10 @@ try {
       );
       assert.equal(calls.length, 1);
       await page.evaluate(() => window.controls.switchAccount());
-      await page.getByText("账号 B 的已有任务", { exact: true }).waitFor();
+      await page
+        .locator(".task-center-title")
+        .getByText("账号 B 的已有任务", { exact: true })
+        .waitFor();
       assert.equal(await editor(page).count(), 0);
       await release(0);
       assert.deepEqual(await changed(page), []);
