@@ -1713,7 +1713,9 @@ function BoundPrivateLearningPanel({
           <p>
             {session.mode === "drill" ? "精细追问 · " : "回忆练习 · "}
             {session.state === "archived"
-              ? "此练习已归档，可在保留期内恢复。"
+              ? session.readOnly
+                ? "此练习已删除，当前资料不可用，暂不能恢复。"
+                : "此练习已删除，可在保留期内恢复。"
               : historyOnly
                 ? "已保存的练习与反馈。"
                 : "逐题作答并保存。"}
