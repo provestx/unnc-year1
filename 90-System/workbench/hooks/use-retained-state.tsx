@@ -354,6 +354,7 @@ export function useMemoryRead<T>(
       setGeneration((n) => n + 1);
     };
     window.addEventListener("workbench-private-write", invalidate);
+    window.addEventListener("workbench-private-write-start", invalidate);
     const clear = () =>
       setState({
         key,
@@ -364,6 +365,7 @@ export function useMemoryRead<T>(
     return () => {
       entry?.listeners.delete(notify);
       window.removeEventListener("workbench-private-write", invalidate);
+      window.removeEventListener("workbench-private-write-start", invalidate);
       window.removeEventListener("workbench-device-cache-cleared", clear);
     };
   }, [cache, key, options.enabled, generation]);
@@ -605,6 +607,7 @@ function BoundReadCache({
       cache.clearMemory();
     };
     window.addEventListener("workbench-private-write", invalidate);
+    window.addEventListener("workbench-private-write-start", invalidate);
     window.addEventListener("workbench-result-updated", updated);
     window.addEventListener("workbench-result-removed", removed);
     window.addEventListener("workbench-device-cache-cleared", clearMemory);
@@ -618,6 +621,7 @@ function BoundReadCache({
     document.addEventListener("focusout", onBlur);
     return () => {
       window.removeEventListener("workbench-private-write", invalidate);
+      window.removeEventListener("workbench-private-write-start", invalidate);
       window.removeEventListener("workbench-result-updated", updated);
       window.removeEventListener("workbench-result-removed", removed);
       window.removeEventListener("workbench-device-cache-cleared", clearMemory);

@@ -288,14 +288,19 @@ export function invalidatePrivateReads(
   }
   if (typeof window !== "undefined")
     window.dispatchEvent(
-      new CustomEvent("workbench-private-write", {
-        detail: {
-          accountId,
-          epoch: deviceReadEpoch(accountId),
-          prefixes,
-          deferRefresh: options?.deferRefresh === true,
+      new CustomEvent(
+        options?.deferRefresh
+          ? "workbench-private-write-start"
+          : "workbench-private-write",
+        {
+          detail: {
+            accountId,
+            epoch: deviceReadEpoch(accountId),
+            prefixes,
+            deferRefresh: options?.deferRefresh === true,
+          },
         },
-      }),
+      ),
     );
 }
 export function clearResultQueries(accountId?: string): void {

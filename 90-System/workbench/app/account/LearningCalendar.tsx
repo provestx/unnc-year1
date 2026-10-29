@@ -261,8 +261,18 @@ export function LearningCalendar({
       timer = setTimeout(() => setRevision((value) => value + 1), 500);
     };
     const onWrite = (event: Event) => {
-      const detail = (event as CustomEvent<{ accountId?: string }>).detail;
-      if (!detail?.accountId || detail.accountId === accountId) update();
+      const detail = (
+        event as CustomEvent<{ accountId?: string; prefixes?: string[] }>
+      ).detail;
+      if (detail?.accountId && detail.accountId !== accountId) return;
+      if (
+        detail?.prefixes?.length &&
+        !detail.prefixes.some((prefix) =>
+          ["tasks:", "learning:", "courses:", "materials:"].includes(prefix),
+        )
+      )
+        return;
+      update();
     };
     const onVisible = () => {
       if (document.visibilityState === "visible") update();

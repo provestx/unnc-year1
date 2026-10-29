@@ -213,6 +213,38 @@ try {
     beforeSwitch,
     "switching panels does not fetch data",
   );
+  const beforeWrite = paths.length;
+  await page.evaluate(() => {
+    window.dispatchEvent(
+      new CustomEvent("workbench-private-write-start", {
+        detail: { prefixes: ["tasks:"], deferRefresh: true },
+      }),
+    );
+    window.dispatchEvent(
+      new CustomEvent("workbench-private-write", {
+        detail: { prefixes: ["queue:"] },
+      }),
+    );
+  });
+  await page.waitForTimeout(750);
+  assert.equal(
+    paths.length,
+    beforeWrite,
+    "in-progress and unrelated writes do not refresh calendar",
+  );
+  await page.evaluate(() =>
+    window.dispatchEvent(
+      new CustomEvent("workbench-private-write", {
+        detail: { prefixes: ["tasks:"] },
+      }),
+    ),
+  );
+  await page.waitForTimeout(800);
+  assert.equal(
+    paths.length,
+    beforeWrite + 3,
+    "completed related write refreshes each calendar resource once",
+  );
   const otherDay =
     today.slice(0, 8) + (Number(today.slice(8)) <= 2 ? "15" : "01");
   if (!(await page.locator(".calendar-month").isVisible()))
