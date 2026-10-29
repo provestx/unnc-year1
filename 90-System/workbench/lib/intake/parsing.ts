@@ -1056,10 +1056,10 @@ function officeContext(
 }
 type OfficeContext = ReturnType<typeof officeContext>;
 
-function passivePaginationField(node: XmlNode, part: string): boolean {
-  // Only admit the closed pagination vocabulary used by Word, including in
-  // headers/footers. Read cached w:t results only; never update/evaluate a field
-  // or resolve a target. Other fields and non-Word metadata remain rejected.
+function passiveWordField(node: XmlNode, part: string): boolean {
+  // Read cached w:t results only; never update/evaluate fields or resolve their
+  // targets. Admit pagination and Word's standard, fixed TOC instruction only.
+  // Other fields and non-Word metadata remain rejected.
   if (!part.startsWith("word/")) return false;
   const name = expandedXmlName(node.name, node.namespaces);
   let instruction: string | undefined;
@@ -1076,9 +1076,12 @@ function passivePaginationField(node: XmlNode, part: string): boolean {
   return (
     typeof instruction === "string" &&
     instruction.length <= 256 &&
-    /^[ \t\r\n]*(?:PAGE|NUMPAGES|SECTION|SECTIONPAGES)(?:[ \t\r\n]+\\\*[ \t\r\n]+(?:MERGEFORMAT|Arabic|ROMAN|ALPHABETIC))?[ \t\r\n]*$/i.test(
+    (/^[ \t\r\n]*(?:PAGE|NUMPAGES|SECTION|SECTIONPAGES)(?:[ \t\r\n]+\\\*[ \t\r\n]+(?:MERGEFORMAT|Arabic|ROMAN|ALPHABETIC))?[ \t\r\n]*$/i.test(
       instruction,
-    )
+    ) ||
+      /^[ \t\r\n]*TOC[ \t\r\n]+\\o[ \t\r\n]+"[1-9]-[1-9]"[ \t\r\n]+\\h[ \t\r\n]+\\z[ \t\r\n]+\\u[ \t\r\n]*$/i.test(
+        instruction,
+      ))
   );
 }
 
@@ -1124,7 +1127,7 @@ function validateOffice(
       const localName = node.name.split(":").at(-1)!;
       if (
         (["instrText", "fldSimple"].includes(localName) &&
-          !(extension === "docx" && passivePaginationField(node, name))) ||
+          !(extension === "docx" && passiveWordField(node, name))) ||
         ["altChunk", "OLEObject", "embeddedObject"].includes(localName)
       )
         throw unsafe();
