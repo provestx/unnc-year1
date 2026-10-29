@@ -865,6 +865,9 @@ function WorkbenchContent() {
       !navigate({
         view: "practice",
         mode,
+        ...(location.view === "courses" && location.course
+          ? { pcourse: location.course }
+          : {}),
         psid: sessionId || "",
         mid: materialVersionId || "",
         pbsid: "",
@@ -2246,6 +2249,22 @@ function WorkbenchContent() {
                           setNativeLearningTarget(null);
                         }}
                         practiceMaterialVersionId={location.mid || undefined}
+                        practiceCourseId={location.pcourse}
+                        onPracticeCourseChange={(courseId) => {
+                          if (protections.current.practice) return false;
+                          const moved = navigate({
+                            view: "practice",
+                            mode: "recall",
+                            pcourse: courseId,
+                            mid: "",
+                            psid: "",
+                            pbsid: "",
+                            pbaid: "",
+                            pbinvalid: false,
+                          });
+                          if (moved) setNativeLearningTarget(null);
+                          return moved;
+                        }}
                         onPractice={openNativePractice}
                         onMaterial={openNativeMaterial}
                         onMaterialClose={(materialVersionId) => {
