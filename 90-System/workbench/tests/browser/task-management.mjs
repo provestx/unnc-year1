@@ -208,6 +208,11 @@ try {
   assert.match(await card("offset").innerText(), /2026-10-19 00:30/);
   await fit();
   await shot("desktop-list");
+  await card("offset")
+    .getByRole("button", { name: "详情", exact: true })
+    .click();
+  assert.match(await page.getByRole("dialog").innerText(), /2026-10-18 00:30/);
+  await page.getByRole("button", { name: "关闭任务详情" }).click();
   await card("today")
     .getByRole("button", { name: "详情", exact: true })
     .click();
