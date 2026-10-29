@@ -221,6 +221,70 @@ try {
     },
   );
   await check(
+    "adjacent responsive breakpoints preserve wrapping, spacing and animation slots",
+    async () => {
+      for (const width of [349, 350, 351, 679, 680, 681, 1024]) {
+        const { page, context } = await fixture({
+          viewport: { width, height: 1000 },
+        });
+        try {
+          await waitTimer(page);
+          const initial = await geometry(page);
+          assert.equal(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth <= innerWidth,
+            ),
+            true,
+          );
+          for (let i = 2; i < initial.length; i++) {
+            assert.ok(
+              initial[i].y >= initial[i - 1].y + initial[i - 1].height,
+              "expanded modules never overlap",
+            );
+          }
+          assert.deepEqual(
+            await page
+              .locator(
+                ".visitor-demo h3, .visitor-demo h4, .visitor-demo h5, .visitor-demo p",
+              )
+              .evaluateAll((elements) =>
+                elements
+                  .filter(
+                    (element) => element.scrollWidth > element.clientWidth + 1,
+                  )
+                  .map((element) => element.textContent),
+              ),
+            [],
+            "titles and paragraphs wrap inside the card",
+          );
+          const introduction = await page.locator(".hero > div").boundingBox();
+          if (width > 680)
+            assert.ok(
+              introduction.x + introduction.width <= initial[0].x,
+              "original side-by-side layout",
+            );
+          else
+            assert.ok(
+              initial[0].y >= introduction.y + introduction.height,
+              "original stacked mobile layout",
+            );
+          await page.clock.runFor(200);
+          assert.deepEqual(await geometry(page), initial);
+          await page.clock.runFor(15000);
+          assert.deepEqual(await geometry(page), initial);
+          assert.deepEqual(await copyOpacity(page), ["1", "1", "1", "1"]);
+          if ([350, 680, 681].includes(width))
+            await page.screenshot({
+              path: `${output}/${width}-breakpoint.png`,
+              fullPage: true,
+            });
+        } finally {
+          await context.close();
+        }
+      }
+    },
+  );
+  await check(
     "remount clears stale text and starts one animation without changing layout",
     async () => {
       const { page, context } = await fixture({
