@@ -1017,7 +1017,7 @@ test("transport accepts ordered PNG/JPEG inline arrays through the 8 MiB boundar
 
 test("HTTP classification keeps only the original status and retryability while cancelling unread error bodies", async (t) => {
   const f = await fixture(t);
-  for (const status of [400, 401, 402, 403, 408, 422, 429, 500, 503]) {
+  for (const status of [400, 401, 402, 403, 408, 413, 422, 429, 500, 503]) {
     let bodyReads = 0,
       cancellations = 0;
     const transport = api.createProductionDeepSeekTransport(
@@ -1110,7 +1110,7 @@ test("missing/malformed/throwing secret is disabled without leaking its value", 
 });
 
 test("HTTP/redirect/response overflow/transport loss becomes durable unknown with one dispatch and no replay", async (t) => {
-  for (const scenario of ["http", "redirect", "overflow", "loss"]) {
+  for (const scenario of [400, 413, 429, 500, "redirect", "overflow", "loss"]) {
     const f = await fixture(t);
     let sends = 0,
       cancelled = 0;
@@ -1128,7 +1128,11 @@ test("HTTP/redirect/response overflow/transport loss becomes durable unknown wit
             }),
             {
               status:
-                scenario === "http" ? 429 : scenario === "redirect" ? 302 : 200,
+                typeof scenario === "number"
+                  ? scenario
+                  : scenario === "redirect"
+                    ? 302
+                    : 200,
               headers:
                 scenario === "overflow"
                   ? { "content-length": "256001" }
@@ -1147,7 +1151,11 @@ test("HTTP/redirect/response overflow/transport loss becomes durable unknown wit
     assert.equal(JSON.parse(f.call().payload).billing, "unknown");
     assert.equal(
       JSON.parse(f.call().payload).providerHttpStatus,
-      scenario === "http" ? 429 : scenario === "redirect" ? 302 : undefined,
+      typeof scenario === "number"
+        ? scenario
+        : scenario === "redirect"
+          ? 302
+          : undefined,
     );
   }
 });

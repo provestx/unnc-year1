@@ -83,6 +83,50 @@ const codeIs = (code) => (error) => {
   assert.equal(error.message, code);
   return true;
 };
+test("ten-page scanned PDF retains visual scope and leaves the two unrecognized pages empty", async () => {
+  const context = {
+    ...input,
+    document: {
+      mediaType: "application/pdf",
+      sourceUnit: "page",
+      unitCount: 10,
+      visualPageCount: 8,
+    },
+    extractedPages: Array.from({ length: 10 }, (_, index) => ({
+      page: index + 1,
+      unit: "page",
+      text: "",
+    })),
+  };
+  const visualPages = Array.from({ length: 8 }, (_, index) => ({
+    page: index + 1,
+    unit: "page",
+    text: index === 0 ? sourceText : "",
+  }));
+  const result = await validation.validateVisualDraft(
+    { visualPages, draft: clone() },
+    context,
+  );
+  assert.equal(result.visualPages.length, 8);
+  assert.equal(result.visualPages[0].text, sourceText);
+  assert.deepEqual(
+    context.extractedPages.slice(8).map((page) => page.text),
+    ["", ""],
+  );
+  await assert.rejects(
+    validation.validateVisualDraft(
+      {
+        visualPages: [
+          ...visualPages,
+          { page: 9, unit: "page", text: "invented" },
+        ],
+        draft: clone(),
+      },
+      context,
+    ),
+    codeIs("UNSAFE_OUTPUT"),
+  );
+});
 test("optional exercise excerpt bounds preserve valid material with an explicit review warning", async () => {
   for (const excerpt of ["", "x".repeat(501)]) {
     const raw = clone();
