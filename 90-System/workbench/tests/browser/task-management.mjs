@@ -307,6 +307,126 @@ try {
     "完成等待确认、失败不丢任务、同请求重试、确认后下一项、已完成收起及可查",
   );
 
+  for (const view of ["列表", "看板"]) {
+    await reset();
+    await page.getByRole("button", { name: view, exact: true }).click();
+    await page.getByLabel("任务课程筛选").selectOption(courseId);
+    await page.getByLabel("任务搜索").fill("合成任务");
+    const start = calls.length;
+    await card("overdue")
+      .getByRole("button", { name: "删除", exact: true })
+      .evaluate((button) => {
+        button.click();
+        button.click();
+      });
+    await page.waitForFunction(() =>
+      document.querySelector('[aria-busy="true"]'),
+    );
+    assert.equal(calls.length, start + 1, "double click creates one request");
+    assert.equal(
+      await card("overdue")
+        .getByRole("button", { name: "正在删除…", exact: true })
+        .isDisabled(),
+      true,
+    );
+    reply = { status: 503, json: { error: "合成删除失败，请重试" } };
+    release();
+    await card("overdue")
+      .getByText("合成删除失败，请重试", { exact: true })
+      .waitFor();
+    assert.equal(
+      await card("overdue").isVisible(),
+      true,
+      "failed removal retains original row",
+    );
+    reply = null;
+    await card("overdue")
+      .getByRole("button", { name: "删除", exact: true })
+      .click();
+    await page.waitForFunction(() =>
+      document.querySelector('[aria-busy="true"]'),
+    );
+    assert.deepEqual(
+      calls[start + 1],
+      calls[start],
+      "deletion retry retains request UUID and version",
+    );
+    assert.deepEqual(calls[start].patch, { archived: true });
+    release();
+    await page.getByText(/“合成任务 overdue”已删除/).waitFor();
+    assert.equal(await card("overdue").count(), 0);
+    assert.equal(await page.getByLabel("任务课程筛选").inputValue(), courseId);
+    assert.equal(await page.getByLabel("任务搜索").inputValue(), "合成任务");
+    await page
+      .getByRole("button", { name: "已删除（1）", exact: true })
+      .click();
+    await card("overdue")
+      .getByRole("button", { name: "详情", exact: true })
+      .click();
+    assert.match(await page.getByRole("dialog").innerText(), /已删除 · 可恢复/);
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "恢复", exact: true })
+      .click();
+    await page
+      .getByRole("dialog")
+      .getByText("正在保存到网站，结果待确认…", { exact: true })
+      .waitFor();
+    release();
+    await page.getByText(/“合成任务 overdue”已恢复/).waitFor();
+    assert.equal(
+      await page.getByRole("dialog").count(),
+      1,
+      "detail stays open across restoration",
+    );
+    assert.equal(
+      (await page.getByRole("dialog").innerText()).includes("已删除 · 可恢复"),
+      false,
+    );
+    await page.getByRole("button", { name: "关闭任务详情" }).click();
+    await page.getByRole("button", { name: "返回任务", exact: true }).click();
+    assert.equal(await card("overdue").isVisible(), true);
+  }
+  await reset();
+  const beforeUncertain = calls.length;
+  await card("today")
+    .getByRole("button", { name: "删除", exact: true })
+    .click();
+  await page.waitForFunction(() =>
+    document.querySelector('[aria-busy="true"]'),
+  );
+  reply = {
+    status: 202,
+    json: {
+      saved: true,
+      operationId: calls.at(-1).opId,
+      task: {
+        ...fixtures[1],
+        archived: true,
+        version: "unconfirmed",
+        savedAt: "2026-10-12T01:00:00Z",
+      },
+    },
+  };
+  release();
+  await card("today")
+    .getByText(/尚未确认本次保存/)
+    .waitFor();
+  assert.equal(await card("today").isVisible(), true);
+  reply = null;
+  await card("today")
+    .getByRole("button", { name: "删除", exact: true })
+    .click();
+  await page.waitForFunction(() =>
+    document.querySelector('[aria-busy="true"]'),
+  );
+  assert.deepEqual(calls.at(-1), calls[beforeUncertain]);
+  release();
+  await page.getByText(/“合成任务 today”已删除/).waitFor();
+  checks.push(
+    "列表/看板删除即时反馈、防重、失败原项恢复及同 UUID 重试，保留课程/搜索，详情中恢复保持状态；202 不假确认",
+  );
+
   const many = Array.from({ length: 29 }, (_, i) =>
     task(
       "many" + i,
@@ -335,6 +455,40 @@ try {
     assert.equal(await page.locator(".task-center-title").count(), 1);
     assert.equal(await page.evaluate(() => window.controls.location.tpage), 1);
   }
+  await reset(
+    Array.from({ length: 13 }, (_, i) => task("page" + i, "2026-10-13")),
+  );
+  await page
+    .getByRole("navigation", { name: "任务分页", exact: true })
+    .getByRole("button", { name: "下一页" })
+    .click();
+  // The transport returns this synthetic task's matching durable acknowledgement.
+  const lastTask = task("page12", "2026-10-13");
+  await card("page12")
+    .getByRole("button", { name: "删除", exact: true })
+    .click();
+  await page.waitForFunction(() =>
+    document.querySelector('[aria-busy="true"]'),
+  );
+  reply = {
+    status: 200,
+    json: {
+      saved: true,
+      operationId: calls.at(-1).opId,
+      task: {
+        ...lastTask,
+        archived: true,
+        version: "removed-last-page",
+        savedAt: "2026-10-12T01:00:00Z",
+      },
+    },
+  };
+  release();
+  await page.getByText(/“合成任务 page12”已删除/).waitFor();
+  assert.equal(await page.evaluate(() => window.controls.location.tpage), 1);
+  assert.equal(await page.locator(".task-center-card").count(), 12);
+  reply = null;
+  checks.push("删除末页最后一项自动回到有效页，其他任务不丢失");
   await reset(
     Array.from({ length: 25 }, (_, i) => task("done" + i, null, true)),
   );

@@ -2269,6 +2269,7 @@ function WorkbenchContent() {
                         navigate({ view: "monitor", mid, course: "" })
                       }
                       onBack={backFromReport}
+                      onDeleted={backToHistory}
                       onResume={() =>
                         openNativePractice(location.rroute, "recall")
                       }

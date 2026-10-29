@@ -48,6 +48,7 @@ import {
 } from "../../lib/learning/report";
 import "./learning-records.css";
 import { learningHistoryStatusLabels } from "../../lib/learning/history-status";
+import { confirmPracticeArchive, usePracticeArchive } from "./practice-archive";
 
 type Props = {
   principal: TrustedPrincipal;
@@ -126,6 +127,7 @@ function BoundPrivateLearningPanel({
   onPrepareQuestions,
   onMaterial,
 }: Props & { accountId: string }) {
+  const archives = usePracticeArchive(accountId, csrfToken);
   const operationIdentity = ownerIdentity ?? materialVersionId;
   const [, setReportCache] = useRetainedState<GradingReportCache>(
     GRADING_REPORT_CACHE_KEY,
@@ -312,13 +314,15 @@ function BoundPrivateLearningPanel({
     if (!scope || suspended) return;
     const { signal } = scope.controller;
     const historyRead = ++scope.historyRead;
+    const completed = archives.completed();
     void reconcileRead(
       beginHistoryRead,
       () => scope.client.history(),
       () => !signal.aborted && historyRead === scope.historyRead,
     )
-      .then(() => {
+      .then((rows) => {
         if (!signal.aborted && historyRead === scope.historyRead) {
+          archives.acceptHistory(rows, completed);
           setHistoryState("ready");
         }
       })
@@ -330,7 +334,14 @@ function BoundPrivateLearningPanel({
           setHistoryState("failed");
         }
       });
-  }, [accountId, csrfToken, materialVersionId, beginHistoryRead, suspended]);
+  }, [
+    accountId,
+    csrfToken,
+    materialVersionId,
+    beginHistoryRead,
+    suspended,
+    archives,
+  ]);
   useEffect(() => {
     const scope = scopeRef.current;
     if (
@@ -389,18 +400,20 @@ function BoundPrivateLearningPanel({
     failureMessage = "练习记录读取未完成，请重试。",
   ) => {
     const historyRead = ++scope.historyRead;
+    const completed = archives.completed();
     setHistoryState("loading");
     const current = () =>
       !scope.controller.signal.aborted &&
       scopeRef.current === scope &&
       historyRead === scope.historyRead;
     try {
-      await reconcileRead(
+      const rows = await reconcileRead(
         beginHistoryRead,
         () => scope.client.history(),
         current,
       );
       if (current()) {
+        archives.acceptHistory(rows, completed);
         setHistoryState("ready");
         setHistoryError("");
       }
@@ -975,20 +988,94 @@ function BoundPrivateLearningPanel({
     },
   );
   const historyOnly = presentation === "history";
+  const historyWithPending = [...history];
+  for (const [id, operation] of archives.items) {
+    if (
+      (operation.phase === "failed" || operation.phase === "conflict") &&
+      operation.entry &&
+      !historyWithPending.some((entry) => entry.sessionId === id)
+    )
+      historyWithPending.splice(
+        Math.min(
+          operation.position ?? historyWithPending.length,
+          historyWithPending.length,
+        ),
+        0,
+        operation.entry,
+      );
+  }
+  const historyWithArchives = historyWithPending
+    .filter((entry) => archives.items.get(entry.sessionId)?.phase !== "pending")
+    .map((entry) => {
+      const operation = archives.items.get(entry.sessionId);
+      return operation?.phase === "complete" && operation.session
+        ? {
+            ...entry,
+            state: operation.session.state,
+            revision: operation.session.revision,
+            updatedAt: operation.session.updatedAt,
+          }
+        : entry;
+    });
   const scopedHistory = historyMaterialVersionId
-    ? history.filter(
+    ? historyWithArchives.filter(
         (entry) =>
-          entry.summary?.materialVersionId === historyMaterialVersionId,
+          (entry.summary?.materialVersionId ??
+            archives.items.get(entry.sessionId)?.materialVersionId) ===
+          historyMaterialVersionId,
       )
-    : history;
+    : historyWithArchives;
+  const needsArchiveRecovery = (entry: LearningHistory[number]) =>
+    ["failed", "conflict"].includes(
+      archives.items.get(entry.sessionId)?.phase ?? "",
+    );
+  const recentPracticeIds = new Set(
+    scopedHistory
+      .filter(
+        (entry) =>
+          entry.state === "active" &&
+          entry.mode !== "drill" &&
+          !needsArchiveRecovery(entry),
+      )
+      .slice(0, 3)
+      .map((entry) => entry.sessionId),
+  );
   const visibleHistory =
     presentation === "practice"
-      ? scopedHistory
-          .filter((entry) => entry.state === "active" && entry.mode !== "drill")
-          .slice(0, 3)
+      ? scopedHistory.filter(
+          (entry) =>
+            needsArchiveRecovery(entry) ||
+            recentPracticeIds.has(entry.sessionId),
+        )
       : scopedHistory.filter(
-          (entry) => showDeleted || entry.state !== "archived",
+          (entry) =>
+            showDeleted ||
+            entry.state !== "archived" ||
+            ["failed", "conflict"].includes(
+              archives.items.get(entry.sessionId)?.phase ?? "",
+            ),
         );
+  const deleteHistoryRecord = (entry: LearningHistory[number]) => {
+    if (session?.sessionId === entry.sessionId) {
+      if (answer || focusDraft || writing || pending) {
+        setNotice("请先保存当前作答，再删除这条记录。");
+        return;
+      }
+      setSession(null);
+      setFocused(false);
+    }
+    const scope = scopeRef.current;
+    if (scope) invalidateReads(scope);
+    const position = history.findIndex(
+      (row) => row.sessionId === entry.sessionId,
+    );
+    void archives.start(
+      entry.sessionId,
+      entry.revision,
+      entry,
+      position < 0 ? undefined : position,
+    );
+  };
   if (
     presentation === "practice" &&
     focused &&
@@ -1419,15 +1506,21 @@ function BoundPrivateLearningPanel({
             }
           }}
           onDelete={() => {
-            if (mutationInput)
-              void mutate("archive", mutationInput).then((value) => {
-                if (value?.state === "archived") setHistoryCard(null);
+            if (session && !answer && !focusDraft && !writing && !pending) {
+              deleteHistoryRecord({
+                ...historyCard,
+                revision: session.revision,
               });
+              setHistoryCard(null);
+            } else setNotice("请先保存当前作答，再删除这条记录。");
           }}
           onRestore={() => {
             if (mutationInput)
               void mutate("restore", mutationInput).then((value) => {
-                if (value?.state === "active") setHistoryCard(null);
+                if (value?.state === "active") {
+                  archives.forget(value.sessionId);
+                  setHistoryCard(null);
+                }
               });
           }}
         />
@@ -1466,6 +1559,9 @@ function BoundPrivateLearningPanel({
           </div>
         </div>
         {historyState === "loading" && <p role="status">正在读取练习列表…</p>}
+        {Array.from(archives.items.values()).some(
+          (item) => item.phase === "pending",
+        ) && <p role="status">正在删除练习记录…</p>}
         {historyState === "idle" && visibleHistory.length === 0 && (
           <p>练习列表尚未读取完整，可刷新查看已保存记录。</p>
         )}
@@ -1528,6 +1624,7 @@ function BoundPrivateLearningPanel({
                   disabled={locked}
                   onClick={(event) => {
                     if (
+                      entry.state !== "archived" &&
                       onViewReport &&
                       (entry.summary?.hasFeedback ||
                         [
@@ -1570,6 +1667,34 @@ function BoundPrivateLearningPanel({
                           ? "查看批改状态"
                           : "查看作答记录"}
                 </button>
+                {(entry.state === "active" ||
+                  ["failed", "conflict"].includes(
+                    archives.items.get(entry.sessionId)?.phase ?? "",
+                  )) && (
+                  <button
+                    type="button"
+                    disabled={locked}
+                    onClick={() => {
+                      const operation = archives.items.get(entry.sessionId);
+                      if (
+                        operation?.phase === "conflict" ||
+                        operation?.queue.hasPending ||
+                        confirmPracticeArchive(Boolean(entry.summary?.readOnly))
+                      ) {
+                        deleteHistoryRecord(entry);
+                      }
+                    }}
+                  >
+                    {archives.items.has(entry.sessionId)
+                      ? "重试删除"
+                      : "删除记录"}
+                  </button>
+                )}
+                {archives.items.get(entry.sessionId)?.message && (
+                  <p role="alert">
+                    {archives.items.get(entry.sessionId)?.message}
+                  </p>
+                )}
               </li>
             ))}
           </ul>
@@ -1588,7 +1713,9 @@ function BoundPrivateLearningPanel({
           <p>
             {session.mode === "drill" ? "精细追问 · " : "回忆练习 · "}
             {session.state === "archived"
-              ? "此练习已归档，可在保留期内恢复。"
+              ? session.readOnly
+                ? "此练习已删除，当前资料不可用，暂不能恢复。"
+                : "此练习已删除，可在保留期内恢复。"
               : historyOnly
                 ? "已保存的练习与反馈。"
                 : "逐题作答并保存。"}

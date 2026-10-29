@@ -313,8 +313,10 @@ export function SavedPracticeDialog({
           <AlertDialogContent className="saved-practice-delete">
             <AlertDialogTitle>删除这份练习？</AlertDialogTitle>
             <AlertDialogDescription>
-              练习会移出常用列表，保留 30
-              天可恢复；原资料仍保留。已发送或结果待确认的批改不会自动重发或退额。
+              {readOnly
+                ? "练习会移出常用列表，原资料仍保留。当前资料不可用，暂不能恢复。"
+                : "练习会移出常用列表，保留 30 天可恢复；原资料仍保留。"}
+              已发送或结果待确认的批改不会自动重发或退额。
             </AlertDialogDescription>
             <AlertDialogFooter>
               <AlertDialogCancel>保留练习</AlertDialogCancel>

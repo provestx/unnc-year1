@@ -1041,6 +1041,96 @@ for (const runtime of ["SQLite", "Miniflare D1"]) {
     await assert.rejects(f.prepare(), hasCode("AUTH_REQUIRED"));
   });
 
+  test(`${runtime}: reversible task removal preserves bodies, materials, owner isolation and atomic receipts`, async (t) => {
+    const f = await fixture(t, runtime);
+    const plan = await f.prepare();
+    await f.DB.batch(f.statements(plan));
+    const stored = JSON.parse(
+      (
+        await f.DB.prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+          .bind(stateId(accounts[0].id))
+          .first()
+      ).payload,
+    ).tasks[0];
+    const before = await durable(f.DB);
+    const request = {
+      opId: operation2,
+      kind: "update",
+      pageId: stored.id,
+      baseVersion: stored.version,
+      patch: { archived: true },
+    };
+    for (const value of [null, "true", 1]) {
+      await assert.rejects(
+        f.port.save(f.principals[0], {
+          ...request,
+          patch: { archived: value },
+        }),
+        hasCode("INVALID_INPUT"),
+      );
+    }
+    await assert.rejects(
+      f.port.save(f.principals[0], {
+        opId: operation2,
+        kind: "create",
+        patch: { title: "Cannot start deleted", due: null, archived: true },
+      }),
+      hasCode("INVALID_INPUT"),
+    );
+    await assert.rejects(
+      f.port.save(f.principals[1], request),
+      hasCode("INVALID_INPUT"),
+    );
+    assert.deepEqual(await durable(f.DB), before);
+    const removed = await f.port.save(f.principals[0], request);
+    assert.equal(removed.task.archived, true);
+    assert.equal(
+      (await f.port.save(f.principals[0], request)).task.version,
+      removed.task.version,
+    );
+    await assert.rejects(
+      f.port.save(f.principals[0], {
+        ...request,
+        opId: intake,
+        patch: { archived: false },
+      }),
+      hasCode("REVISION_CONFLICT"),
+    );
+    const restored = await f.port.save(f.principals[0], {
+      ...request,
+      opId: intake,
+      baseVersion: removed.task.version,
+      patch: { archived: false },
+    });
+    assert.equal(restored.task.archived, false);
+    const contentKeys = Object.keys(stored).filter(
+      (key) =>
+        ![
+          "archived",
+          "version",
+          "savedAt",
+          "syncStatus",
+          "operationId",
+        ].includes(key),
+    );
+    const content = (task) =>
+      Object.fromEntries(contentKeys.map((key) => [key, task[key]]));
+    assert.deepEqual(content(restored.task), content(stored));
+    assert.equal(
+      (await f.port.save(f.principals[0], request)).task.archived,
+      false,
+      "old deletion receipt cannot undo a later restore",
+    );
+    const after = await durable(f.DB);
+    delete before.workbench_snapshot;
+    delete after.workbench_snapshot;
+    assert.deepEqual(
+      after,
+      before,
+      "task removal never changes source bodies, material links, intake or other owner data",
+    );
+  });
+
   test(`${runtime}: ordinary own-save preserves optimistic CAS, retries and cross-account isolation`, async (t) => {
     const f = await fixture(t, runtime);
     const create = {

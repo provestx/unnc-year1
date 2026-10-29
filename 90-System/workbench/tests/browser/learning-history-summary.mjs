@@ -226,16 +226,16 @@ try {
       await page
         .locator(".learning-history li")
         .nth(2)
-        .getByRole("button")
+        .locator(".learning-history-open")
         .isDisabled(),
       false,
     );
     const missingSourceCard = page.locator(".learning-history li").nth(2);
     assert.equal(
-      await missingSourceCard.getByRole("button").textContent(),
+      await missingSourceCard.locator(".learning-history-open").textContent(),
       "查看作答记录",
     );
-    await missingSourceCard.getByRole("button").click();
+    await missingSourceCard.locator(".learning-history-open").click();
     await page
       .getByRole("dialog")
       .getByText("SAVED_ANSWER_1", { exact: true })
