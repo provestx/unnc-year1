@@ -231,8 +231,66 @@ test("standard Word contents field exposes cached text only and still rejects ex
   assert.equal(fetch.mock.calls.length, 0);
 });
 
+test("a complex contents field split across Word runs is validated as one bounded instruction", async () => {
+  const source = pagination(' TOC \\o "1-3" \\h \\z \\u ');
+  const split = (tail, end = true) => {
+    const parts = unzipSync(source);
+    let xml = new TextDecoder().decode(parts["word/document.xml"]);
+    xml = xml.replace(
+      " TOC \\o &quot;1-3&quot; \\h \\z \\u ",
+      ` TOC \\o &quot;1-3&quot; </w:instrText></w:r><w:r><w:instrText>${tail}`,
+    );
+    if (!end)
+      xml = xml.replace('<w:r><w:fldChar w:fldCharType="end"/></w:r>', "");
+    parts["word/document.xml"] = strToU8(xml);
+    return zipSync(parts);
+  };
+  const base = await api.parseDocument(officeSample("docx"), filename);
+  const accepted = await api.parseDocument(split("\\h \\z \\u "), filename);
+  assert.equal(accepted.pages[0].text, base.pages[0].text + "7");
+  for (const bad of [
+    "\\h \\z \\u INCLUDETEXT file:///secret",
+    "\\h \\z \\u " + "x".repeat(256),
+  ])
+    await assert.rejects(api.parseDocument(split(bad), filename), {
+      code: "UNSAFE_OUTPUT",
+    });
+  await assert.rejects(
+    api.parseDocument(split("\\h \\z \\u ", false), filename),
+    { code: "UNSAFE_OUTPUT" },
+  );
+  for (const field of [
+    '<w:r><w:fldChar w:fldCharType="begin"/><w:fldChar w:fldCharType="begin"/><w:instrText>PAGE</w:instrText><w:fldChar w:fldCharType="separate"/><w:fldChar w:fldCharType="end"/></w:r>',
+    '<w:r><w:fldChar w:fldCharType="begin"/></w:r>',
+    '<w:r><w:instrText>PAGE</w:instrText><w:fldChar w:fldCharType="end"/></w:r>',
+    '<w:r><w:instrText>PAGE</w:instrText><w:fldChar w:fldCharType="separate"/></w:r>',
+    '<w:r><w:fldChar w:fldCharType="begin"/><w:fldChar w:fldCharType="end"/></w:r>',
+    '<w:r><w:fldChar w:fldCharType="other"/></w:r>',
+    '<w:r><q:fldChar xmlns:q="https://spoof.invalid" q:fldCharType="begin"/></w:r>',
+  ])
+    await assert.rejects(
+      api.parseDocument(
+        pagination("PAGE", { simple: true, extra: field }),
+        filename,
+      ),
+      { code: "UNSAFE_OUTPUT" },
+    );
+});
+
 test("native workerd extracts pagination DOCX with zero outbound requests and recovers after refusal", async (t) => {
   const worker = await startParserWorker(t);
+  const splitParts = unzipSync(pagination(' TOC \\o "1-3" \\h \\z \\u '));
+  splitParts["word/document.xml"] = strToU8(
+    new TextDecoder()
+      .decode(splitParts["word/document.xml"])
+      .replace(
+        " TOC \\o &quot;1-3&quot; \\h \\z \\u ",
+        " TOC \\o &quot;1-3&quot; </w:instrText></w:r><w:r><w:instrText>\\h \\z \\u ",
+      ),
+  );
+  const split = await worker.parse(zipSync(splitParts), filename);
+  assert.equal(split.status, 200, JSON.stringify(split));
+  assert.equal(split.value.outboundRequests, 0);
   for (const simple of [false, true]) {
     const toc = await worker.parse(
       pagination(' TOC \\o "1-3" \\h \\z \\u ', { simple }),
@@ -245,7 +303,7 @@ test("native workerd extracts pagination DOCX with zero outbound requests and re
       pagination(' TOC \\o "1-3" \\h \\z \\u ', {
         simple,
         extra:
-          "<w:r><w:instrText> PAGEREF _Toc123456 \\h </w:instrText><w:t>8</w:t></w:r>",
+          '<w:r><w:fldChar w:fldCharType="begin"/><w:instrText> PAGEREF _Toc123456 \\h </w:instrText><w:fldChar w:fldCharType="separate"/><w:t>8</w:t><w:fldChar w:fldCharType="end"/></w:r>',
       }),
       filename,
     );
