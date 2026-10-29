@@ -113,7 +113,7 @@ test("actual React calendar/agenda/list put accepted UTC month-boundary task on 
       agenda.indexOf("SYNTHETIC_LATE_NOVEMBER"),
   );
   assert.ok(november.includes("2026-11-01 02:00"));
-  assert.ok(november.includes("开始：2026-11-01 01:00"));
+  // Start dates now live in the quick-detail dialog, covered in browser/task-management.
   assert.equal(november.includes("SYNTHETIC_ALL_DAY_OCTOBER"), false);
   assert.equal(november.includes("18:00:00Z"), false);
   assert.ok(render(tasks, "2026-11", "list").includes("2026-11-01 02:00"));

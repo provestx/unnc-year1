@@ -442,7 +442,7 @@ try {
     },
   );
   await check(
-    "任务中心看板完整筛选与滚动保留，详情按钮和键盘标题均进入独立页",
+    "任务中心看板保留筛选与滚动，轻量详情可继续进入独立正文页",
     async () => {
       const source =
         url +
@@ -452,7 +452,12 @@ try {
       await a.goto(source);
       await a.locator(".task-center-card").waitFor();
       await a.getByRole("button", { name: "详情", exact: true }).click();
+      await a.getByRole("dialog").waitFor();
+      await a
+        .getByRole("button", { name: "查看正文与来源", exact: true })
+        .click();
       await detail(a);
+      await a.locator("[role=dialog]").waitFor({ state: "detached" });
       assert.equal(await a.locator("[role=dialog]").count(), 0);
       await a.reload();
       await detail(a);
@@ -465,6 +470,10 @@ try {
       assert.equal(await a.getByLabel("任务完成状态").inputValue(), "all");
       await a.locator(".task-center-title").focus();
       await a.keyboard.press("Enter");
+      await a.getByRole("dialog").waitFor();
+      await a
+        .getByRole("button", { name: "查看正文与来源", exact: true })
+        .click();
       await detail(a);
       await a
         .getByRole("button", { name: "返回任务中心", exact: true })
@@ -496,6 +505,10 @@ try {
       await a.goto(source);
       await a.locator(".task-center-card").waitFor();
       await a.getByRole("button", { name: "详情", exact: true }).click();
+      await a.getByRole("dialog").waitFor();
+      await a
+        .getByRole("button", { name: "查看正文与来源", exact: true })
+        .click();
       await detail(a);
       await a
         .getByRole("button", { name: "返回课程任务", exact: true })
