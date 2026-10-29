@@ -505,7 +505,11 @@ test("large parsed source rejected by recognition can still be manually archived
     })),
   });
   provider.classify = async (input) => {
-    validateDraftInput(input);
+    try {
+      validateDraftInput(input);
+    } catch (error) {
+      throw new ModelNotSentError(error.code, error.status, false);
+    }
     calls++;
     return draft();
   };
@@ -513,6 +517,7 @@ test("large parsed source rejected by recognition can still be manually archived
   assert.equal(parsed.state, "awaiting_confirmation");
   const failed = await service.draft(principal(), operation(parsed));
   assert.equal(failed.failure.code, "INVALID_INPUT");
+  assert.equal(failed.failure.retryable, false);
   assert.equal(failed.draft, null);
   assert.equal(calls, 0);
   const input = confirmation(failed);

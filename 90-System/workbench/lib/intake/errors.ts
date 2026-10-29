@@ -65,8 +65,8 @@ export class ProviderHttpError extends IntakeError {
 // Only the server executor/transport can establish that provider dispatch never
 // began. Ordinary network errors cannot carry this monetary refund decision.
 export class ModelNotSentError extends IntakeError {
-  constructor(code: ErrorCode = "UNAVAILABLE", status = 503) {
-    super(code, status, true);
+  constructor(code: ErrorCode = "UNAVAILABLE", status = 503, retryable = true) {
+    super(code, status, retryable);
     this.name = "ModelNotSentError";
   }
 }

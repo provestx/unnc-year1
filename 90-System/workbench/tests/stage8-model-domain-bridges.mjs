@@ -790,6 +790,7 @@ test("long intake above character or encoded request limits fails before model d
       (error) => {
         assert.ok(error instanceof api.ModelNotSentError);
         assert.equal(error.code, "INVALID_INPUT");
+        assert.equal(error.retryable, false);
         return true;
       },
     );
