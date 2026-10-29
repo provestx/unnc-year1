@@ -162,6 +162,15 @@ test(
       return;
     }
     assert.deepEqual(counts, { history: 1, session: 1, task: 1 });
+    for (let i = 0; i < 3; i++) {
+      await page.getByRole("button", { name: "task", exact: true }).click();
+      await page
+        .getByRole("heading", { name: "Synthetic task " + account })
+        .waitFor();
+      await page.getByRole("button", { name: "home", exact: true }).click();
+      await page.getByText("Synthetic " + account, { exact: true }).waitFor();
+    }
+    assert.deepEqual(await page.evaluate(() => ({ ...window.counts })), counts);
     await page.getByRole("button", { name: "away", exact: true }).click();
     await page.evaluate(() => {
       window.invalidate("learning:");
