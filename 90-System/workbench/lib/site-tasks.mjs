@@ -8,6 +8,7 @@ export const siteTaskFields = [
   "completed",
   "type",
   "optional",
+  "archived",
 ];
 const relationKey = (value) =>
   typeof value === "string"
@@ -72,7 +73,11 @@ export function sitePatchValues(
         throw new Error("请填写任务名称（最多200字）");
       result[key] = value.trim();
     } else if (key === "due" || key === "start") result[key] = validDate(value);
-    else if (key === "completed" || key === "optional") {
+    else if (key === "archived") {
+      if (create || typeof value !== "boolean")
+        throw new Error("任务移除状态无效");
+      result[key] = value;
+    } else if (key === "completed" || key === "optional") {
       if (typeof value !== "boolean") throw new Error("状态无效");
       result[key] = value;
     } else if (key === "type") {
