@@ -20,6 +20,14 @@ export type TaskDetailResponse = {
   task: Task;
   source: {
     url: string | null;
+    materials?: Array<{
+      materialVersionId: string;
+      courseId: string;
+      filename: string;
+      pages: number[];
+      unavailable: boolean;
+    }>;
+    state?: "ready" | "unavailable";
     snapshotReadAt: string | null;
     bodyReadAt: string | null;
     editedAt: string | null;

@@ -1131,6 +1131,61 @@ for (const runtime of ["SQLite", "Miniflare D1"]) {
     );
   });
 
+  test(`${runtime}: task notes save with CAS and keep original body, summary and material data intact`, async (t) => {
+    const f = await fixture(t, runtime),
+      plan = await f.prepare();
+    await f.DB.batch(f.statements(plan));
+    const stored = JSON.parse(
+      (
+        await f.DB.prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+          .bind(stateId(accounts[0].id))
+          .first()
+      ).payload,
+    ).tasks[0];
+    const before = await durable(f.DB);
+    const request = {
+      opId: operation2,
+      kind: "update",
+      pageId: stored.id,
+      baseVersion: stored.version,
+      patch: { notes: "我的提醒\n第二行" },
+    };
+    for (const value of [null, 5, "x".repeat(4001)])
+      await assert.rejects(
+        f.port.save(f.principals[0], { ...request, patch: { notes: value } }),
+        hasCode("INVALID_INPUT"),
+      );
+    await assert.rejects(
+      f.port.save(f.principals[1], request),
+      hasCode("INVALID_INPUT"),
+    );
+    assert.deepEqual(await durable(f.DB), before);
+    const saved = await f.port.save(f.principals[0], request);
+    assert.equal(saved.task.notes, request.patch.notes);
+    assert.equal(saved.task.next, stored.next);
+    assert.equal(saved.task.title, stored.title);
+    assert.equal(
+      (await f.port.save(f.principals[0], request)).task.notes,
+      request.patch.notes,
+    );
+    const after = await durable(f.DB);
+    delete before.workbench_snapshot;
+    delete after.workbench_snapshot;
+    assert.deepEqual(after, before);
+    await assert.rejects(
+      f.port.save(f.principals[0], {
+        ...request,
+        opId: intake,
+        patch: { notes: "stale override" },
+      }),
+      hasCode("REVISION_CONFLICT"),
+    );
+    assert.equal(
+      (await f.port.save(f.principals[0], request)).task.notes,
+      request.patch.notes,
+    );
+  });
+
   test(`${runtime}: ordinary own-save preserves optimistic CAS, retries and cross-account isolation`, async (t) => {
     const f = await fixture(t, runtime);
     const create = {
