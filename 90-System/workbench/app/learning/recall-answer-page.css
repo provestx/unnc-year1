@@ -378,10 +378,13 @@
 }
 
 .recall-answer-page :is(button, a, textarea):focus-visible,
-.recall-question-number:focus,
-.recall-answer-next:focus {
+.recall-question-number:focus {
   outline: 2px solid var(--ring, #4166b0);
   outline-offset: 3px;
+}
+
+.recall-answer-next > h3:focus {
+  outline: none;
 }
 
 .recall-feedback {

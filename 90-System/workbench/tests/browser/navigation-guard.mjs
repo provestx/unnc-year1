@@ -218,6 +218,94 @@ async function scenario(name, run) {
 
 try {
   await scenario(
+    "followup return from deep link uses its original report",
+    async ({ page, settle }) => {
+      const sid = "11111111-1111-4111-8111-111111111111",
+        aid = "22222222-2222-4222-8222-222222222222",
+        drill = "33333333-3333-4333-8333-333333333333";
+      await page.goto(`${origin}/practice/drill?pbsid=${sid}&pbaid=${aid}`);
+      await page.waitForFunction(() => window.nav?.location.pbsid);
+      await page.evaluate(
+        ({ drill }) =>
+          window.nav.navigate(
+            { psid: drill, pbsid: "", pbaid: "" },
+            true,
+            false,
+          ),
+        { drill },
+      );
+      await settle();
+      await page.evaluate(() => window.nav.backFromFollowup());
+      const state = await settle();
+      assert.equal(state.location.view, "report");
+      assert.equal(state.location.rroute, sid);
+      assert.equal(state.state.workbenchReportSource, undefined);
+      await page.evaluate(() => window.nav.backFromReport());
+      const parent = await settle();
+      assert.equal(parent.location.view, "history");
+    },
+  );
+  await scenario(
+    "followup return restores report and retains protected input",
+    async ({ page, settle, accept }) => {
+      const sid = "11111111-1111-4111-8111-111111111111",
+        aid = "22222222-2222-4222-8222-222222222222",
+        drill = "33333333-3333-4333-8333-333333333333";
+      await page.evaluate(
+        ({ sid }) => window.nav.navigate({ view: "report", rroute: sid }),
+        { sid },
+      );
+      await settle();
+      await page.evaluate(
+        ({ sid, aid }) =>
+          window.nav.navigate({
+            view: "practice",
+            mode: "drill",
+            pbsid: sid,
+            pbaid: aid,
+          }),
+        { sid, aid },
+      );
+      await settle();
+      await page.evaluate(
+        ({ drill }) =>
+          window.nav.navigate(
+            { psid: drill, pbsid: "", pbaid: "" },
+            true,
+            false,
+          ),
+        { drill },
+      );
+      await settle();
+      await page.locator("#answer").fill("retained synthetic answer");
+      accept(false);
+      await page.evaluate(() => window.nav.backFromFollowup());
+      await page.waitForTimeout(400);
+      assert.equal(
+        (await page.evaluate(() => window.nav.location)).mode,
+        "drill",
+      );
+      assert.equal(
+        await page.locator("#answer").inputValue(),
+        "retained synthetic answer",
+      );
+      accept(true);
+      await page.evaluate(() => window.nav.backFromFollowup());
+      await page.waitForFunction(() => window.nav.location.view === "report");
+      await settle();
+      assert.equal(
+        (await page.evaluate(() => window.nav.location)).rroute,
+        sid,
+      );
+      await page.goForward();
+      await settle();
+      assert.equal(
+        (await page.evaluate(() => window.nav.location)).mode,
+        "drill",
+      );
+    },
+  );
+  await scenario(
     "明确栏目根页不等待旧页面截取，普通链接仍保留呈现契约",
     async ({ page, settle }) => {
       await page.evaluate(() =>

@@ -60,6 +60,8 @@ type Props = {
   invalidFollowupTarget?: boolean;
   onSessionOpen?: (sessionId: string) => void;
   onSessionClose?: () => void;
+  onBack?: () => void;
+  backLabel?: string;
   active?: boolean;
   onProtectionChange?: (value: boolean, content?: string) => void;
 };
@@ -108,6 +110,8 @@ function BoundFollowupPanel({
   invalidFollowupTarget = false,
   onSessionOpen,
   onSessionClose,
+  onBack,
+  backLabel = "返回回忆练习",
   active = true,
   onProtectionChange,
 }: Props & { accountId: string }) {
@@ -1178,6 +1182,11 @@ function BoundFollowupPanel({
       ) : (
         <>
           <header className="followup-header">
+            {onBack && (
+              <button type="button" onClick={onBack}>
+                {backLabel}
+              </button>
+            )}
             <h3 ref={preparationHeading} tabIndex={-1}>
               一次弄懂一个小问题
             </h3>

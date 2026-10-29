@@ -143,6 +143,8 @@ type WorkspaceProps = {
   followupBasis?: FollowupBasis;
   invalidFollowupTarget?: boolean;
   onFollowup?: (basis: FollowupBasis) => void;
+  onFollowupBack?: () => void;
+  followupBackLabel?: string;
   onPracticeSessionClose?: () => void;
   onViewReport?: (sessionId: string, operationId?: string) => void;
   reportOpen?: boolean;
@@ -217,6 +219,8 @@ function WorkspaceSession({
   followupBasis,
   invalidFollowupTarget,
   onFollowup,
+  onFollowupBack,
+  followupBackLabel,
   onPracticeSessionClose,
   onViewReport,
   reportOpen = false,
@@ -2249,6 +2253,8 @@ function WorkspaceSession({
               hidden={presentation !== "practice" || practiceMode !== "drill"}
             >
               <NativeFollowupPanel
+                onBack={onFollowupBack}
+                backLabel={followupBackLabel}
                 principal={principal}
                 csrfToken={csrfToken}
                 mode={learningMode}

@@ -166,6 +166,12 @@ export function RecallAnswerPage(props: Props) {
     return () => onDraftChange("");
   }, [draftContent, onDraftChange]);
   useEffect(() => {
+    const active = document.activeElement;
+    if (
+      active instanceof HTMLElement &&
+      active.matches('input, textarea, select, [contenteditable="true"]')
+    )
+      return;
     const next = nextSavedQuestion(session);
     const target =
       next >= 0
@@ -174,7 +180,11 @@ export function RecallAnswerPage(props: Props) {
           )
         : document.getElementById(`recall-next-${session.sessionId}`);
     target?.focus({ preventScroll: true });
-    target?.scrollIntoView({ block: "start" });
+    if (target) {
+      const rect = target.getBoundingClientRect();
+      if (rect.top < 0 || rect.bottom > window.innerHeight)
+        target.scrollIntoView({ block: "start" });
+    }
     // Mount is keyed by session ID. Saving must not move focus while typing.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -631,12 +641,10 @@ export function RecallAnswerPage(props: Props) {
           </span>
         </article>
       ))}
-      <footer
-        className="recall-answer-next"
-        id={`recall-next-${session.sessionId}`}
-        tabIndex={-1}
-      >
-        <h3>本轮下一步</h3>
+      <footer className="recall-answer-next">
+        <h3 id={`recall-next-${session.sessionId}`} tabIndex={-1}>
+          本轮下一步
+        </h3>
         <p>
           {props.conflict && dirty.length
             ? "作答保存失败，请先核对最新练习记录。"

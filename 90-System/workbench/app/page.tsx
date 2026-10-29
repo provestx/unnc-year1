@@ -640,7 +640,33 @@ function WorkbenchContent() {
     backToHistory,
     backToTaskSource,
     backFromReport,
+    backFromFollowup,
   } = useWorkbenchLocation(protectedInput, confirmNavigation, presentLocation);
+  const sourceBackLabel = (key: string, fallback: string) => {
+    const item =
+      typeof window === "undefined" ? undefined : window.history.state?.[key];
+    const source =
+      item &&
+      Number.isSafeInteger(item.index) &&
+      item.index >= 0 &&
+      item.index < window.history.state?.workbenchIndex
+        ? item.location
+        : undefined;
+    const view = source?.view;
+    if (view === "practice" && source.mode === "drill") return "返回精细追问";
+    return (
+      (
+        {
+          report: "返回批改报告",
+          history: "返回练习记录",
+          courses: "返回课程资料",
+          practice: "返回回忆练习",
+          today: "返回今天",
+          tasks: "返回任务中心",
+        } as Record<string, string>
+      )[view] ?? fallback
+    );
+  };
   const openGradingReport = (
     sessionId: string,
     operationId?: string,
@@ -2127,6 +2153,16 @@ function WorkbenchContent() {
                       }
                     >
                       <Stage2Workspace
+                        onFollowupBack={backFromFollowup}
+                        followupBackLabel={sourceBackLabel(
+                          "workbenchFollowupSource",
+                          location.pbsid ||
+                            (typeof window !== "undefined" &&
+                              window.history.state
+                                ?.workbenchFollowupParentSession)
+                            ? "返回批改报告"
+                            : "返回回忆练习",
+                        )}
                         key={stage2ScopeKey}
                         sidebarRootRevision={sidebarRootRevision}
                         presentation={
@@ -2269,6 +2305,10 @@ function WorkbenchContent() {
                         navigate({ view: "monitor", mid, course: "" })
                       }
                       onBack={backFromReport}
+                      backLabel={sourceBackLabel(
+                        "workbenchReportSource",
+                        "返回练习记录",
+                      )}
                       onDeleted={backToHistory}
                       onResume={() =>
                         openNativePractice(location.rroute, "recall")

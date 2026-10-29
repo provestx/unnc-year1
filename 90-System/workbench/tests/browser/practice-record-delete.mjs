@@ -288,7 +288,9 @@ try {
       .getByRole("button", { name: "查看批改报告" })
       .click();
     await page.getByRole("heading", { name: "批改报告" }).waitFor();
-    await page.getByRole("button", { name: "返回", exact: true }).click();
+    await page
+      .getByRole("button", { name: "返回练习记录", exact: true })
+      .click();
     await page.getByText("正在删除练习记录…").waitFor();
     assert.equal(
       await page.locator(".learning-history-card").count(),

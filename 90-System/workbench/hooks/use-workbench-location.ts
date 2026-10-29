@@ -306,6 +306,14 @@ export function useWorkbenchLocation(
         next.view === "report"
           ? previous.view === "report"
             ? window.history.state?.workbenchReportSource
+            : replace
+              ? undefined
+              : { location: previous, scrollY, index: index.current }
+          : undefined;
+      const followupSource: HistorySource | undefined =
+        next.view === "practice" && next.mode === "drill"
+          ? previous.view === "practice" && previous.mode === "drill"
+            ? window.history.state?.workbenchFollowupSource
             : { location: previous, scrollY, index: index.current }
           : undefined;
       window.history.replaceState(
@@ -359,6 +367,15 @@ export function useWorkbenchLocation(
           workbenchHistorySource: historySource,
           workbenchTaskSource: taskSource,
           workbenchReportSource: reportSource,
+          workbenchFollowupSource: followupSource,
+          workbenchFollowupParentSession:
+            next.view === "practice" && next.mode === "drill"
+              ? next.pbsid ||
+                (previous.view === "practice" && previous.mode === "drill"
+                  ? previous.pbsid ||
+                    window.history.state?.workbenchFollowupParentSession
+                  : "")
+              : "",
           workbenchTaskFocusId: undefined,
           workbenchScrollY: nextScroll,
         },
@@ -432,6 +449,29 @@ export function useWorkbenchLocation(
     }
     return navigate({ ...locationDefaults, view: "history" });
   }, [navigate]);
+  const backFromFollowup = useCallback(() => {
+    if (restoring.current !== null) return false;
+    const source = window.history.state?.workbenchFollowupSource as
+      HistorySource | undefined;
+    if (
+      source?.location?.view &&
+      Number.isSafeInteger(source.index) &&
+      source.index >= 0 &&
+      source.index < index.current
+    ) {
+      window.history.go(source.index - index.current);
+      return true;
+    }
+    const basis =
+      current.current.pbsid ||
+      window.history.state?.workbenchFollowupParentSession;
+    return basis
+      ? navigate({ ...locationDefaults, view: "report", rroute: basis }, true)
+      : navigate(
+          { ...locationDefaults, view: "practice", mode: "recall" },
+          true,
+        );
+  }, [navigate]);
   return {
     location,
     navigate,
@@ -439,5 +479,6 @@ export function useWorkbenchLocation(
     backToHistory,
     backToTaskSource,
     backFromReport,
+    backFromFollowup,
   };
 }
