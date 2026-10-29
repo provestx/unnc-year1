@@ -381,15 +381,23 @@ async function dispatch(
           learning.remaining(principal),
         ),
       });
-    if (path.endsWith("/session"))
-      return learningJson({
-        session: await timeLearning("readback", () =>
-          learning.readSession(
-            principal,
-            query(url, z.object({ sessionId: uuid }).strict()).sessionId,
-          ),
+    // Both are owner-authorized read-only projections; neither depends on the
+    // other. Keep both checks and await both before disclosing the response.
+    const sessionAndRemaining = (sessionId: string) =>
+      Promise.all([
+        timeLearning("readback", () =>
+          learning.readSession(principal, sessionId),
         ),
-      });
+        timeLearning("quota", () => learning.remaining(principal)),
+      ]);
+    if (path.endsWith("/session")) {
+      const sessionId = query(
+        url,
+        z.object({ sessionId: uuid }).strict(),
+      ).sessionId;
+      const [session, remaining] = await sessionAndRemaining(sessionId);
+      return json({ contractVersion: CONTRACT_VERSION, session, remaining });
+    }
     if (path.endsWith("/history")) {
       const input = query(
         url,
@@ -481,13 +489,16 @@ async function dispatch(
       return learningJson({ receipt });
     // Keep the normal identity/source-validated readback in this request, so a
     // trusted mutation response can confirm saving without a second full GET.
-    const session = await timeLearning("readback", () =>
-      learning.readSession(principal, receipt.sessionId),
-    );
+    const [session, remaining] = await sessionAndRemaining(receipt.sessionId);
     const bound = path.endsWith("/grade")
       ? session.job?.operationId === receipt.operationId
       : session.revision === receipt.revision;
-    return learningJson({ receipt, ...(bound ? { session } : {}) });
+    return json({
+      contractVersion: CONTRACT_VERSION,
+      receipt,
+      ...(bound ? { session } : {}),
+      remaining,
+    });
   }
   if (path === "/api/local/v2/me") {
     query(url, z.object({}).strict());
