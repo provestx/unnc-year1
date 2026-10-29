@@ -43,7 +43,7 @@ const gate = new Promise((resolve) => {
 });
 let mode = "loading";
 try {
-  await fixture.login(page, "provest");
+  const session = await fixture.login(page, "provest");
   const previous = new Date(today + "T00:00:00Z");
   previous.setUTCDate(previous.getUTCDate() - 1);
   for (const [title, due] of [
@@ -213,31 +213,35 @@ try {
     beforeSwitch,
     "switching panels does not fetch data",
   );
+  // Let any earlier visibility-change debounce settle before measuring writes.
+  await page.waitForTimeout(750);
   const beforeWrite = paths.length;
-  await page.evaluate(() => {
+  await page.evaluate((accountId) => {
     window.dispatchEvent(
       new CustomEvent("workbench-private-write-start", {
-        detail: { prefixes: ["tasks:"], deferRefresh: true },
+        detail: { accountId, prefixes: ["tasks:"], deferRefresh: true },
       }),
     );
     window.dispatchEvent(
       new CustomEvent("workbench-private-write", {
-        detail: { prefixes: ["queue:"] },
+        detail: { accountId, prefixes: ["queue:"] },
       }),
     );
-  });
+  }, session.account.id);
   await page.waitForTimeout(750);
   assert.equal(
     paths.length,
     beforeWrite,
     "in-progress and unrelated writes do not refresh calendar",
   );
-  await page.evaluate(() =>
-    window.dispatchEvent(
-      new CustomEvent("workbench-private-write", {
-        detail: { prefixes: ["tasks:"] },
-      }),
-    ),
+  await page.evaluate(
+    (accountId) =>
+      window.dispatchEvent(
+        new CustomEvent("workbench-private-write", {
+          detail: { accountId, prefixes: ["tasks:"] },
+        }),
+      ),
+    session.account.id,
   );
   await page.waitForTimeout(800);
   assert.equal(
@@ -245,6 +249,7 @@ try {
     beforeWrite + 3,
     "completed related write refreshes each calendar resource once",
   );
+  const beforeDate = paths.length;
   const otherDay =
     today.slice(0, 8) + (Number(today.slice(8)) <= 2 ? "15" : "01");
   if (!(await page.locator(".calendar-month").isVisible()))
@@ -268,7 +273,7 @@ try {
   assert.equal(await itemInput.inputValue(), "8");
   assert.equal(
     paths.length,
-    beforeSwitch,
+    beforeDate,
     "changing date within the same month does not fetch data",
   );
   await tasks.click();
@@ -321,6 +326,7 @@ try {
     }),
   );
 } finally {
+  await page.unrouteAll({ behavior: "ignoreErrors" });
   await context.close();
   await browser.close();
   await fixture.close();
