@@ -57,6 +57,7 @@ export type BackgroundConfirmationEntry = {
   checking?: boolean;
   failureStatus?: number | null;
   failureCode?: string;
+  expiredRetentionUntil?: string;
   message: string;
   session?: IntakeSession;
   receipt?: ConfirmationReceipt;
@@ -182,13 +183,33 @@ function stored(accountId: string): Snapshot {
                 : e.phase === "failed"
                   ? "failed"
                   : "unknown",
-            canRetry: e.phase === "failed",
+            canRetry:
+              e.phase === "failed" &&
+              !(
+                e.failureCode === "RECLAIMED" &&
+                typeof e.expiredRetentionUntil === "string" &&
+                Number.isFinite(Date.parse(e.expiredRetentionUntil))
+              ),
+            ...(e.phase === "failed" &&
+            e.failureCode === "RECLAIMED" &&
+            typeof e.expiredRetentionUntil === "string" &&
+            Number.isFinite(Date.parse(e.expiredRetentionUntil))
+              ? {
+                  failureCode: "RECLAIMED",
+                  expiredRetentionUntil: e.expiredRetentionUntil,
+                }
+              : {}),
             message:
               e.phase === "confirmed"
                 ? "本次保存已确认。"
-                : e.phase === "failed"
-                  ? "上次保存未完成，可以打开资料修改后再保存。"
-                  : "页面已刷新，保存结果尚未确认。请打开这份资料查看。",
+                : e.phase === "failed" &&
+                    e.failureCode === "RECLAIMED" &&
+                    typeof e.expiredRetentionUntil === "string" &&
+                    Number.isFinite(Date.parse(e.expiredRetentionUntil))
+                  ? "暂存已结束，无法保存；原件可能已回收。"
+                  : e.phase === "failed"
+                    ? "上次保存未完成，可以打开资料修改后再保存。"
+                    : "页面已刷新，保存结果尚未确认。请打开这份资料查看。",
           }))
       : [];
     return {
@@ -251,7 +272,22 @@ class BackgroundIntakeStore {
             hasFile: false,
           })),
           confirmations: snapshot.confirmations.map(
-            ({ intakeId, filename, phase }) => ({ intakeId, filename, phase }),
+            ({
+              intakeId,
+              filename,
+              phase,
+              failureCode,
+              expiredRetentionUntil,
+            }) => ({
+              intakeId,
+              filename,
+              phase,
+              ...(phase === "failed" &&
+              failureCode === "RECLAIMED" &&
+              expiredRetentionUntil
+                ? { failureCode, expiredRetentionUntil }
+                : {}),
+            }),
           ),
         }),
       );
@@ -627,9 +663,13 @@ class BackgroundIntakeStore {
           !input.session?.pendingConfirmation &&
           ((failure.status !== null && failure.status < 500) ||
             (failure.code === "INVALID_INPUT" && failure.status === null));
+        const expired =
+          rejected &&
+          failure instanceof IntakeClientError &&
+          failure.code === "RECLAIMED";
         update({
           phase: rejected ? "failed" : "unknown",
-          canRetry: rejected,
+          canRetry: rejected && !expired,
           canRecover:
             !rejected &&
             Boolean(input.session?.pendingConfirmation) &&
@@ -638,19 +678,38 @@ class BackgroundIntakeStore {
             failure instanceof IntakeClientError ? failure.status : null,
           failureCode:
             failure instanceof IntakeClientError ? failure.code : undefined,
-          message: rejected
-            ? "保存未完成，请打开资料修改后再保存。"
-            : "保存结果未确认，可以继续其他操作。",
+          expiredRetentionUntil: expired
+            ? input.session?.current?.retentionUntil
+            : undefined,
+          message: expired
+            ? "暂存已结束，无法保存；原件可能已回收。"
+            : rejected
+              ? "保存未完成，请打开资料修改后再保存。"
+              : "保存结果未确认，可以继续其他操作。",
         });
         try {
           const status = await input.read();
           if (!currentAttempt()) return;
+          const expirationChanged =
+            expired &&
+            status.state === "awaiting_confirmation" &&
+            (status.retentionExpired === false ||
+              status.retentionUntil !== input.session?.current?.retentionUntil);
           update({
             status,
+            ...(expirationChanged
+              ? {
+                  canRetry: true,
+                  failureCode: undefined,
+                  expiredRetentionUntil: undefined,
+                }
+              : {}),
             message:
               status.state === "committed"
                 ? "资料已入库，本次保存结果仍待确认。"
-                : "保存未完成，编辑仍保留，请打开资料继续。",
+                : expired && !expirationChanged
+                  ? "暂存已结束，无法保存；原件可能已回收。"
+                  : "保存未完成，编辑仍保留，请打开资料继续。",
           });
         } catch {
           /* Leave the original session pending; never resend here. */
@@ -748,18 +807,38 @@ class BackgroundIntakeStore {
         if (!currentCheck()) return;
         this.put({
           ...this.snapshot,
-          confirmations: this.snapshot.confirmations.map((item) =>
-            item.intakeId === intakeId
+          confirmations: this.snapshot.confirmations.map((item) => {
+            const expirationChanged =
+              item.phase === "failed" &&
+              item.failureCode === "RECLAIMED" &&
+              status.state === "awaiting_confirmation" &&
+              (status.retentionExpired === false ||
+                Boolean(
+                  item.expiredRetentionUntil &&
+                  status.retentionUntil !== item.expiredRetentionUntil,
+                ));
+            return item.intakeId === intakeId
               ? {
                   ...item,
                   status,
+                  ...(expirationChanged
+                    ? {
+                        canRetry: true,
+                        failureCode: undefined,
+                        expiredRetentionUntil: undefined,
+                      }
+                    : {}),
                   message:
                     status.state === "committed"
                       ? "资料已入库，本次保存结果仍待确认。"
-                      : "保存尚未完成，编辑仍保留。",
+                      : item.phase === "failed" &&
+                          item.failureCode === "RECLAIMED" &&
+                          !expirationChanged
+                        ? "暂存已结束，无法保存；原件可能已回收。"
+                        : "保存尚未完成，编辑仍保留。",
                 }
-              : item,
-          ),
+              : item;
+          }),
         });
       })
       .catch(() =>

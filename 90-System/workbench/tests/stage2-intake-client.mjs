@@ -1178,3 +1178,44 @@ test("an unfinished deselected deadline does not block zero-task confirmation", 
   assert.deepEqual(result.taskIds, []);
   assert.equal(controller.editedDraft.tasks[0].deadline.value, "2026-10");
 });
+
+test("a first definite expiry rejection clears only the rejected confirmation", async () => {
+  const controller = session(async () => contractError("RECLAIMED"));
+  const edit = draft();
+  edit.classification.title = "Saved in this editor";
+  controller.setEditedDraft(edit);
+  await assert.rejects(controller.confirm(), rejectsCode("RECLAIMED"));
+  assert.equal(controller.pendingConfirmation, null);
+  assert.equal(controller.current.retentionExpired, true);
+  assert.deepEqual(controller.editedDraft, edit);
+  controller.applyStatus(status());
+  assert.equal(
+    controller.current.retentionExpired,
+    true,
+    "old-format status cannot erase a definite rejection",
+  );
+  controller.applyStatus(status({ retentionExpired: false }));
+  assert.equal(
+    controller.current.retentionExpired,
+    false,
+    "new server facts supersede the retained observation",
+  );
+});
+
+test("expiry rejection on recovery retains the original possibly committed operation", async () => {
+  const bodies = [];
+  const controller = session(async (_url, init) => {
+    bodies.push(init.body);
+    if (bodies.length === 1) throw new TypeError("Synthetic lost response");
+    if (bodies.length === 2) return contractError("RECLAIMED");
+    return json(await receipt(JSON.parse(init.body)));
+  });
+  await assert.rejects(controller.confirm(), rejectsCode("NETWORK_ERROR"));
+  const original = structuredClone(controller.pendingConfirmation);
+  await assert.rejects(controller.confirm(), rejectsCode("RECLAIMED"));
+  assert.deepEqual(controller.pendingConfirmation, original);
+  await controller.confirm();
+  assert.equal(bodies.length, 3);
+  assert.ok(bodies.every((body) => body === bodies[0]));
+  assert.ok(controller.receipt);
+});

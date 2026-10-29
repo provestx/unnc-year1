@@ -813,6 +813,8 @@ export type IntakeStatus = {
   failure: { code: string; retryable: boolean } | null;
   coverage?: z.infer<typeof intakeCoverageSchema>;
   failureDiagnostic?: z.infer<typeof intakeFailureDiagnosticSchema>;
+  /** Server-side observation, only present on negotiated status reads. */
+  retentionExpired?: boolean;
   retentionUntil: string;
 };
 export type ConfirmationReceipt = {

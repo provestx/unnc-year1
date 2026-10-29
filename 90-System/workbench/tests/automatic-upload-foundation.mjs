@@ -127,7 +127,32 @@ for (const runtime of ["SQLite", "D1"]) {
     const factStatus = await f.call(ALICE, statusUrl, {
       headers: { "X-Workbench-Queue-Summary": "facts-v2" },
     });
-    assert.equal((await factStatus.json()).coverage.textLayerEmptyPages, 2);
+    const factStatusBody = await factStatus.json();
+    assert.equal(factStatusBody.coverage.textLayerEmptyPages, 2);
+    assert.equal(typeof factStatusBody.retentionExpired, "boolean");
+    const originalRetention = record.status.retentionUntil;
+    record.status.retentionUntil = "2000-01-01T00:00:00.000Z";
+    await f.run(
+      "UPDATE material_intakes SET retention_until=?,payload=? WHERE intake_id=?",
+      record.status.retentionUntil,
+      JSON.stringify(record),
+      record.status.intakeId,
+    );
+    const expiredStatus = await (
+      await f.call(ALICE, statusUrl, {
+        headers: { "X-Workbench-Queue-Summary": "facts-v2" },
+      })
+    ).json();
+    assert.equal(expiredStatus.retentionExpired, true);
+    const expiredLegacyStatus = await (await f.call(ALICE, statusUrl)).json();
+    assert.equal("retentionExpired" in expiredLegacyStatus, false);
+    record.status.retentionUntil = originalRetention;
+    await f.run(
+      "UPDATE material_intakes SET retention_until=?,payload=? WHERE intake_id=?",
+      record.status.retentionUntil,
+      JSON.stringify(record),
+      record.status.intakeId,
+    );
     assert.notEqual(
       (
         await f.call(BOB, statusUrl, {

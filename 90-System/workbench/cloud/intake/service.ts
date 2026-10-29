@@ -692,7 +692,13 @@ export class IntakeService implements IntakePort {
     const record = await this.own(principal, intakeId);
     return {
       ...this.statusSnapshot(record),
-      ...(includeFacts ? intakeRecordFacts(record) : {}),
+      ...(includeFacts
+        ? {
+            ...intakeRecordFacts(record),
+            retentionExpired:
+              this.now().getTime() >= Date.parse(record.status.retentionUntil),
+          }
+        : {}),
     };
   }
   private statusSnapshot(record: IntakeRecord): IntakeStatus {

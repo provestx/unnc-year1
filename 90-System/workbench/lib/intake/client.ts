@@ -85,6 +85,7 @@ const statusSchema = z
     document: intakeDocumentSchema.optional(),
     coverage: intakeCoverageSchema.optional(),
     failureDiagnostic: intakeFailureDiagnosticSchema.optional(),
+    retentionExpired: z.boolean().optional(),
     modelJob: modelJobSchema.optional(),
     draft: z.object({ revision, value: aiDraftSchema }).strict().nullable(),
     failure: z
@@ -834,6 +835,15 @@ export class IntakeSession {
       this.options.accountId,
     );
     const before = this.current;
+    // Old servers omit the negotiated fact. Do not erase a definite rejection
+    // for the same intake and retention deadline with an older-format read.
+    if (
+      before?.retentionExpired === true &&
+      status.retentionExpired === undefined &&
+      before.intakeId === status.intakeId &&
+      before.retentionUntil === status.retentionUntil
+    )
+      status.retentionExpired = true;
     this.current = status;
     if (
       !this.pending &&
@@ -959,6 +969,7 @@ export class IntakeSession {
   async confirm(): Promise<ConfirmationReceipt> {
     if (this.confirming) throw new IntakeClientError("UNAVAILABLE");
     if (this.receipt) return copy(this.receipt);
+    const recoveringExisting = Boolean(this.pending);
     const status = this.current;
     if (!this.pending) {
       if (
@@ -1029,6 +1040,20 @@ export class IntakeSession {
       ) {
         this.pending = null;
         this.pendingReceiptId = null;
+      }
+      // The first definite expiration rejection cannot have committed this
+      // request. A replay after an uncertain earlier dispatch is different:
+      // that earlier request may still commit, so retain its operation ID.
+      if (
+        !recoveringExisting &&
+        this.error.code === "RECLAIMED" &&
+        this.error.status === 409 &&
+        !this.error.retryable
+      ) {
+        this.pending = null;
+        this.pendingReceiptId = null;
+        if (this.current)
+          this.current = { ...this.current, retentionExpired: true };
       }
       this.conflicted =
         this.error.status === 409 &&
