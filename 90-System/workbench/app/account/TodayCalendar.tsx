@@ -1,21 +1,40 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { taskDuePresentation } from "@/lib/task-due-time.mjs";
+import { taskRouteId } from "@/lib/workbench-state.mjs";
 import type { Task } from "@/lib/workbench-types";
 import "./today-calendar.css";
 
-type DayActivity = { answered: number; dontKnow: number; pending: number };
-type ReviewItem = {
+type DayActivity = {
+  answered: number;
+  dontKnow: number;
+  pending: number;
+  guidedAnswered: number;
+  guidedPending: number;
+};
+export type ReviewItem = {
   id: string;
   title: string;
   reason: string;
   date: string;
+  originalDate: string;
+  deferred: boolean;
+  deferReason: "overdue" | "capacity" | null;
+  scheduled?: boolean;
+  scheduledDate?: string;
+  taskId?: string;
+  legacyStatus?: "verified" | "previous" | "uncertain";
+  legacyTaskId?: string;
   materialVersionId: string;
+  sessionId: string;
+  answerId: string;
 };
 export type CalendarData = {
   activity: Record<string, DayActivity>;
+  coverage: "complete" | "partial" | "unavailable" | "loading";
   reviews: ReviewItem[];
+  reviewCoverage: "complete" | "partial" | "unavailable" | "loading";
 };
 
 function dateOf(day: string) {
@@ -43,15 +62,31 @@ export function TodayCalendar({
   calendar,
   onTask,
   onReview,
+  onRangeChange,
+  reviewBusy = false,
+  settings,
+  onSchedule,
+  scheduleBusy = false,
+  deadlineBasis = {},
 }: {
   today: string;
   tasks: Task[];
   calendar: CalendarData | null;
   onTask: (task: Task) => void;
-  onReview: (materialVersionId: string) => void;
+  onReview: (review: ReviewItem) => void;
+  onRangeChange?: (from: string, to: string) => void;
+  reviewBusy?: boolean;
+  settings?: ReactNode;
+  onSchedule?: (review: ReviewItem, date: string) => void;
+  scheduleBusy?: boolean;
+  deadlineBasis?: Record<string, "source" | "proposed" | "unknown">;
 }) {
   const [selected, setSelected] = useState(today);
   const [mobileMonth, setMobileMonth] = useState(false);
+  const [desktopWeek, setDesktopWeek] = useState(false);
+  const [scheduleDates, setScheduleDates] = useState<Record<string, string>>(
+    {},
+  );
   const month = monthStart(selected);
   const monthDays = useMemo(() => {
     const first = weekStart(month);
@@ -63,6 +98,9 @@ export function TodayCalendar({
     for (let day = first; day <= end; day = shift(day, 1)) days.push(day);
     return days;
   }, [month]);
+  useEffect(() => {
+    onRangeChange?.(monthDays[0], monthDays[monthDays.length - 1]);
+  }, [monthDays, onRangeChange]);
   const week = useMemo(
     () => Array.from({ length: 7 }, (_, i) => shift(weekStart(selected), i)),
     [selected],
@@ -90,6 +128,10 @@ export function TodayCalendar({
   const activity = calendar?.activity[selected];
   const reviews =
     calendar?.reviews.filter((item) => item.date === selected) ?? [];
+  const firstReview = reviews.find(
+    (item) =>
+      item.legacyStatus !== "previous" && item.legacyStatus !== "uncertain",
+  );
   const renderDays = (days: string[]) =>
     days.map((day) => {
       const count = pending.filter(
@@ -119,6 +161,11 @@ export function TodayCalendar({
         <li key={task.pageId || task.id || i}>
           <button type="button" onClick={() => onTask(task)}>
             {task.title}
+            <span>
+              {taskDuePresentation(task.due)?.display ?? "未安排日期"}
+              {task.due &&
+                ` · ${deadlineBasis[taskRouteId(task)] === "source" ? "资料截止" : deadlineBasis[taskRouteId(task)] === "proposed" ? "建议日期" : "截止依据未知"}`}
+            </span>
           </button>
         </li>
       ))}
@@ -158,15 +205,23 @@ export function TodayCalendar({
           ))}
         </div>
         <div
-          className={`calendar-days calendar-month${mobileMonth ? " is-expanded" : ""}`}
+          className={`calendar-days calendar-month${mobileMonth ? " is-expanded" : ""}${desktopWeek ? " is-week-mode" : ""}`}
         >
           {renderDays(monthDays)}
         </div>
         <div
-          className={`calendar-days calendar-week${mobileMonth ? " is-hidden" : ""}`}
+          className={`calendar-days calendar-week${mobileMonth ? " is-hidden" : ""}${desktopWeek ? " is-week-mode" : ""}`}
         >
           {renderDays(week)}
         </div>
+        <button
+          className="calendar-desktop-toggle"
+          type="button"
+          aria-pressed={desktopWeek}
+          onClick={() => setDesktopWeek(!desktopWeek)}
+        >
+          {desktopWeek ? "显示整月" : "显示本周"}
+        </button>
         <button
           className="calendar-expand"
           type="button"
@@ -199,40 +254,157 @@ export function TodayCalendar({
         </section>
         <section>
           <h4>练习</h4>
-          {!calendar ? (
+          {!calendar || calendar.coverage === "loading" ? (
+            <p role="status">正在读取练习记录…</p>
+          ) : calendar.coverage === "unavailable" ? (
             <p>练习记录暂不可用。</p>
           ) : selected > today ? (
             <p>尚未发生。</p>
           ) : activity ? (
-            <p>
-              已保存作答 {activity.answered} 题 · 标记不会 {activity.dontKnow}{" "}
-              题 · 待反馈 {activity.pending} 题
-            </p>
+            <>
+              <p>
+                回忆作答 {activity.answered} 题 · 最新标记不会{" "}
+                {activity.dontKnow} 题 · 待反馈 {activity.pending} 题
+              </p>
+              <p>
+                提示补练 {activity.guidedAnswered} 题 · 待反馈{" "}
+                {activity.guidedPending} 题
+              </p>
+              <p>理解问答未计入练习数。</p>
+              {calendar.coverage === "partial" && (
+                <p>历史记录不完整，仅显示可核实的记录。</p>
+              )}
+            </>
+          ) : calendar.coverage === "partial" ? (
+            <p>当天记录暂不完整。</p>
           ) : (
             <p>当天没有保存作答。</p>
           )}
         </section>
         <section>
           <h4>建议复习</h4>
-          {!calendar ? (
+          {!calendar || calendar.reviewCoverage === "loading" ? (
+            <p role="status">正在读取复习建议…</p>
+          ) : calendar.reviewCoverage === "unavailable" ? (
             <p>复习建议暂不可用。</p>
           ) : reviews.length ? (
-            <ul className="calendar-items">
-              {reviews.map((item) => (
-                <li key={item.id}>
-                  <button
-                    type="button"
-                    onClick={() => onReview(item.materialVersionId)}
-                  >
-                    <strong>{item.title}</strong>
-                    <span>{item.reason} · 开始复习</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <>
+              <button
+                className="calendar-start"
+                type="button"
+                disabled={reviewBusy || !firstReview}
+                onClick={() => firstReview && onReview(firstReview)}
+              >
+                开始复习
+              </button>
+              <ul className="calendar-items">
+                {reviews.map((item) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      disabled={
+                        reviewBusy ||
+                        item.legacyStatus === "previous" ||
+                        item.legacyStatus === "uncertain"
+                      }
+                      onClick={() => onReview(item)}
+                    >
+                      <strong>{item.title}</strong>
+                      <span>
+                        {item.reason}
+                        {item.deferred
+                          ? ` · ${item.scheduledDate ? "原安排" : "原建议"} ${item.scheduledDate ?? item.originalDate}，${item.deferReason === "capacity" ? "因每日安排较多顺延" : "已结转"}`
+                          : ""}
+                      </span>
+                    </button>
+                    {item.legacyStatus === "previous" ||
+                    item.legacyStatus === "uncertain" ? (
+                      <div>
+                        <p>
+                          {item.legacyStatus === "previous"
+                            ? "有一项早期复习安排，请先核对。"
+                            : "可能存在旧复习安排，请先核对。"}
+                        </p>
+                        {tasks.find(
+                          (task) => taskRouteId(task) === item.legacyTaskId,
+                        ) && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onTask(
+                                tasks.find(
+                                  (task) =>
+                                    taskRouteId(task) === item.legacyTaskId,
+                                )!,
+                              )
+                            }
+                          >
+                            查看旧任务
+                          </button>
+                        )}
+                      </div>
+                    ) : item.scheduled ? (
+                      tasks.find(
+                        (task) => taskRouteId(task) === item.taskId,
+                      ) ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onTask(
+                              tasks.find(
+                                (task) => taskRouteId(task) === item.taskId,
+                              )!,
+                            )
+                          }
+                        >
+                          在任务中心查看
+                        </button>
+                      ) : (
+                        <p>已加入任务中心</p>
+                      )
+                    ) : (
+                      onSchedule && (
+                        <details>
+                          <summary>加入任务中心</summary>
+                          <label>
+                            安排日期{" "}
+                            <input
+                              type="date"
+                              value={scheduleDates[item.id] ?? item.date}
+                              disabled={scheduleBusy}
+                              onChange={(event) =>
+                                setScheduleDates((current) => ({
+                                  ...current,
+                                  [item.id]: event.target.value,
+                                }))
+                              }
+                            />
+                          </label>{" "}
+                          <button
+                            type="button"
+                            disabled={scheduleBusy}
+                            onClick={() =>
+                              onSchedule(
+                                item,
+                                scheduleDates[item.id] ?? item.date,
+                              )
+                            }
+                          >
+                            保存安排
+                          </button>
+                        </details>
+                      )
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : calendar.reviewCoverage === "partial" ? (
+            <p>复习记录不完整，请稍后查看。</p>
           ) : (
             <p>当天暂无复习建议。</p>
           )}
+          {settings}
           <details>
             <summary>复习规则</summary>
             <p>

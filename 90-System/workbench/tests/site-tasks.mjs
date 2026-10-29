@@ -49,6 +49,7 @@ await build({
 const {
   overlaySiteTasks,
   saveSiteTask,
+  readReviewTaskReceipt,
   SiteTaskInputError,
   SiteTaskUnavailable,
 } = await import(pathToFileURL(path.join(temp, "site-tasks.mjs")));
@@ -1148,4 +1149,239 @@ test("provided owner scopes fail closed when missing, invalid, or backed by anot
     "wrong-owner state is preserved and never accepted or overwritten",
   );
   assert.equal(externalCalls, 0);
+});
+
+test("review task links commit with receipts, survive edits and cannot be forged in task patches", async () => {
+  const scope = { ownerId: aliceId, source: "provided" };
+  const data = structuredClone(snapshot);
+  data.tasks = [];
+  const link = {
+    version: 1,
+    materialVersionId: crypto.randomUUID(),
+    setId: crypto.randomUUID(),
+    setRevision: "v1",
+    questionId: "Q1",
+    sessionId: crypto.randomUUID(),
+    answerId: crypto.randomUUID(),
+  };
+  const checks = [{ sql: "SELECT 1", bindings: [] }];
+  const operation = newOperation({
+    patch: { title: "Review", due: "2026-10-16", courseIds: [] },
+  });
+  const preChecks = [
+    {
+      sql: "SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=?) THEN 1 ELSE 0 END",
+      bindings: ["site-tasks:" + aliceId],
+    },
+  ];
+  const created = await saveSiteTask(env, data, operation, scope, {
+    reviewLink: link,
+    checks,
+    preChecks,
+  });
+  assert.deepEqual(created.task.reviewLink, link);
+  assert.deepEqual(
+    await saveSiteTask(env, data, operation, scope, {
+      reviewLink: link,
+      checks,
+    }),
+    created,
+  );
+  await assert.rejects(
+    saveSiteTask(env, data, operation, scope, {
+      reviewLink: { ...link, questionId: "Q2" },
+      checks,
+    }),
+  );
+  await assert.rejects(
+    saveSiteTask(
+      env,
+      data,
+      newOperation({ patch: { ...operation.patch, reviewLink: link } }),
+      scope,
+    ),
+  );
+  const update = {
+    opId: crypto.randomUUID(),
+    kind: "update",
+    pageId: created.task.pageId,
+    baseVersion: created.task.version,
+    patch: { due: "2026-11-01", completed: true },
+  };
+  const changed = await saveSiteTask(env, data, update, scope);
+  assert.deepEqual(changed.task.reviewLink, link);
+  assert.equal(changed.task.due, "2026-11-01");
+  assert.equal(changed.task.completed, true);
+  const recovery = {
+    operationId: operation.opId,
+    sessionId: link.sessionId,
+    answerId: link.answerId,
+    date: operation.patch.due.slice(0, 10),
+  };
+  // Also exercise a separately linked task after a later edit.
+  const dateOnlyLink = { ...link, answerId: crypto.randomUUID() };
+  const dateOp = newOperation({
+    patch: { ...operation.patch, due: "2026-11-02" },
+  });
+  const dateTask = await saveSiteTask(env, data, dateOp, scope, {
+    reviewLink: dateOnlyLink,
+    checks,
+  });
+  const dateRecovery = {
+    operationId: dateOp.opId,
+    sessionId: dateOnlyLink.sessionId,
+    answerId: dateOnlyLink.answerId,
+    date: "2026-11-02",
+  };
+  assert.deepEqual(
+    await readReviewTaskReceipt(env, scope, dateRecovery),
+    dateTask,
+  );
+  const modified = await saveSiteTask(
+    env,
+    data,
+    {
+      opId: crypto.randomUUID(),
+      kind: "update",
+      pageId: dateTask.task.pageId,
+      baseVersion: dateTask.task.version,
+      patch: { due: "2026-11-03", archived: true },
+    },
+    scope,
+  );
+  assert.deepEqual(
+    (await readReviewTaskReceipt(env, scope, dateRecovery)).task,
+    modified.task,
+  );
+  assert.equal(
+    await readReviewTaskReceipt(
+      env,
+      { ownerId: bobId, source: "provided" },
+      dateRecovery,
+    ),
+    null,
+  );
+  await assert.rejects(
+    readReviewTaskReceipt(env, scope, {
+      ...dateRecovery,
+      answerId: crypto.randomUUID(),
+    }),
+  );
+  await assert.rejects(
+    readReviewTaskReceipt(env, scope, { ...dateRecovery, date: "2026-11-03" }),
+  );
+  assert.equal(
+    (await readReviewTaskReceipt(env, scope, recovery)).task.due,
+    "2026-11-01",
+  );
+  await assert.rejects(
+    saveSiteTask(
+      env,
+      data,
+      newOperation({
+        patch: { title: "Review", due: "2026-10-16", courseIds: [] },
+      }),
+      scope,
+      {
+        reviewLink: link,
+        checks,
+      },
+    ),
+  );
+});
+
+test("review task guard failure rolls back both state and receipt; concurrent same cycle yields at most one", async () => {
+  const scope = { ownerId: aliceId, source: "provided" };
+  const data = structuredClone(snapshot);
+  data.tasks = [];
+  const link = {
+    version: 1,
+    materialVersionId: crypto.randomUUID(),
+    setId: crypto.randomUUID(),
+    setRevision: "v1",
+    questionId: "Q1",
+    sessionId: crypto.randomUUID(),
+    answerId: crypto.randomUUID(),
+  };
+  const failing = newOperation({
+    patch: { title: "Review", due: "2026-10-16", courseIds: [] },
+  });
+  await assert.rejects(
+    saveSiteTask(env, data, failing, scope, {
+      reviewLink: link,
+      checks: [{ sql: "SELECT 0", bindings: [] }],
+    }),
+  );
+  assert.equal(
+    sql
+      .prepare("SELECT 1 FROM workbench_snapshot WHERE id=?")
+      .get("site-tasks:" + aliceId),
+    undefined,
+  );
+  assert.equal(
+    sql
+      .prepare("SELECT 1 FROM workbench_snapshot WHERE id=?")
+      .get("site-task-op:" + aliceId + ":" + failing.opId),
+    undefined,
+  );
+  const checks = [{ sql: "SELECT 1", bindings: [] }];
+  raceNextBatches();
+  const results = await Promise.allSettled([
+    saveSiteTask(
+      env,
+      data,
+      newOperation({
+        patch: { title: "Review", due: "2026-10-16", courseIds: [] },
+      }),
+      scope,
+      {
+        reviewLink: link,
+        checks,
+      },
+    ),
+    saveSiteTask(
+      env,
+      data,
+      newOperation({
+        patch: { title: "Review", due: "2026-10-16", courseIds: [] },
+      }),
+      scope,
+      {
+        reviewLink: link,
+        checks,
+      },
+    ),
+  ]);
+  assert.equal(
+    results.filter((result) => result.status === "fulfilled").length,
+    1,
+  );
+  const persisted = JSON.parse(
+    sql
+      .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+      .get("site-tasks:" + aliceId).payload,
+  );
+  assert.equal(persisted.tasks.length, 1);
+  assert.deepEqual(persisted.tasks[0].reviewLink, link);
+});
+
+test("untrusted imported snapshot metadata cannot invent a review link", async () => {
+  const scope = { ownerId: aliceId, source: "provided" };
+  const data = structuredClone(snapshot);
+  data.tasks = [
+    {
+      ...data.tasks[0],
+      reviewLink: {
+        version: 1,
+        materialVersionId: crypto.randomUUID(),
+        setId: crypto.randomUUID(),
+        setRevision: "v1",
+        questionId: "Q1",
+        sessionId: crypto.randomUUID(),
+        answerId: crypto.randomUUID(),
+      },
+    },
+  ];
+  await overlaySiteTasks(env, data, scope);
+  assert.equal(data.tasks[0].reviewLink, undefined);
 });

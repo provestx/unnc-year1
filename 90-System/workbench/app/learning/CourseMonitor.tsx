@@ -16,6 +16,7 @@ import {
   type CourseMonitoring,
 } from "../../lib/learning/monitor";
 import "./course-monitor.css";
+import { DueReviewSummary } from "./DueReviewSummary";
 const coursesSchema = z.object({
   courses: z
     .array(z.object({ courseId: uuid, name: z.string(), code: z.string() }))
@@ -60,6 +61,7 @@ export function CourseMonitor({
   onReport,
   onHistory,
   onCourseChange,
+  onOpenReview,
 }: {
   principal: TrustedPrincipal;
   csrfToken: string;
@@ -71,6 +73,7 @@ export function CourseMonitor({
   onReport: (sessionId: string, answerId: string) => void;
   onHistory: () => void;
   onCourseChange?: (course: string) => void;
+  onOpenReview: (sessionId: string) => void;
 }) {
   const [result, setResult] = useState<CourseMonitoring | null>(null);
   const [courses, setCourses] = useState<
@@ -223,6 +226,16 @@ export function CourseMonitor({
       {error && <p role="alert">{error}</p>}
       {result && (
         <>
+          {principal.kind === "account" && (
+            <DueReviewSummary
+              accountId={principal.accountId}
+              csrfToken={csrfToken}
+              allowedMaterials={materials.map(
+                (m) => m.material.materialVersionId,
+              )}
+              onOpen={onOpenReview}
+            />
+          )}
           {materials.length > 0 && (
             <>
               <div className="monitor-summary" aria-label="当前范围练习统计">

@@ -10,9 +10,12 @@ import {
 } from "../../lib/stage2-contracts";
 import {
   readSiteTaskState,
+  readReviewTaskReceipt,
   saveSiteTask,
   SiteTaskInputError,
   SiteTaskConflict,
+  type SiteTaskSaveOptions,
+  type SiteState,
 } from "../site-tasks";
 import type { AccessIdentityPort } from "./identity";
 import { AccessError } from "./grants";
@@ -130,8 +133,20 @@ export function createTaskConfirmationPort(
     principal: TrustedPrincipal,
     input: Record<string, unknown>,
     data?: Data,
-    saveOptions?: { replayOnly?: boolean },
+    saveOptions?: SiteTaskSaveOptions,
   ): ReturnType<typeof saveSiteTask>;
+  read(
+    principal: TrustedPrincipal,
+  ): Promise<{ state: SiteState; payload: string | null }>;
+  reviewReceipt(
+    principal: TrustedPrincipal,
+    input: {
+      operationId: string;
+      sessionId: string;
+      answerId: string;
+      date: string;
+    },
+  ): ReturnType<typeof readReviewTaskReceipt>;
 } {
   const prepared = new WeakMap<TaskWritePlan, Prepared>();
   const load = options.readOwnData || ((id: string) => ownData(env, id));
@@ -631,6 +646,38 @@ export function createTaskConfirmationPort(
         },
       ]);
       await verifyPlan(plan);
+    },
+    async read(principal) {
+      const actor = await identity.revalidate(principal, "own:learning:read");
+      const snapshot = await readSiteTaskState(
+        env,
+        await load(actor.accountId),
+        { ownerId: actor.accountId, source: "provided" },
+      );
+      await identity.revalidate(principal, "own:learning:read");
+      return snapshot;
+    },
+    async reviewReceipt(principal, input) {
+      const actor = await identity.revalidate(principal, "own:tasks:write");
+      await identity.revalidate(principal, "own:learning:read");
+      try {
+        const result = await readReviewTaskReceipt(
+          env,
+          { ownerId: actor.accountId, source: "provided" },
+          input,
+        );
+        await identity.revalidate(principal, "own:learning:read");
+        return result;
+      } catch (error) {
+        if (error instanceof AccessError) throw error;
+        throw new TaskConfirmationError(
+          error instanceof SiteTaskInputError
+            ? "INVALID_INPUT"
+            : error instanceof SiteTaskConflict
+              ? "IDEMPOTENCY_CONFLICT"
+              : "UNAVAILABLE",
+        );
+      }
     },
     async save(principal, input, data, saveOptions) {
       const actor = await identity.revalidate(principal, "own:tasks:write");

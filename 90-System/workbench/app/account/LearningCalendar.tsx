@@ -1,0 +1,323 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { z } from "zod";
+import { useStartReview } from "@/app/learning/useStartReview";
+import { useArrangeReview } from "@/app/learning/useArrangeReview";
+import { ReviewLoadSettings } from "./ReviewLoadSettings";
+import type { Task } from "@/lib/workbench-types";
+import { taskRouteId } from "@/lib/workbench-state.mjs";
+import { boundedLearningJson } from "@/lib/learning/response-capacity";
+import {
+  TodayCalendar,
+  type CalendarData,
+  type ReviewItem,
+} from "./TodayCalendar";
+
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const responseSchema = z.object({
+  contractVersion: z.literal("unnc-stage2-v1"),
+  calendar: z.object({
+    from: day,
+    to: day,
+    coverage: z.enum(["complete", "partial"]),
+    activity: z.record(
+      day,
+      z.object({
+        answered: z.number().int().nonnegative(),
+        dontKnow: z.number().int().nonnegative(),
+        pending: z.number().int().nonnegative(),
+        guidedAnswered: z.number().int().nonnegative(),
+        guidedPending: z.number().int().nonnegative(),
+      }),
+    ),
+  }),
+});
+
+const reviewResponseSchema = z.object({
+  contractVersion: z.literal("unnc-stage2-v1"),
+  reviewPlan: z.object({
+    from: day,
+    to: day,
+    coverage: z.enum(["complete", "partial"]),
+    reviews: z
+      .array(
+        z.object({
+          id: z.string().min(1).max(600),
+          title: z.string().min(1).max(4000),
+          reason: z.string().min(1).max(300),
+          date: day,
+          originalDate: day,
+          deferred: z.boolean(),
+          deferReason: z.enum(["overdue", "capacity"]).nullable(),
+          scheduled: z.boolean().optional(),
+          scheduledDate: day.optional(),
+          taskId: z.string().optional(),
+          legacyStatus: z
+            .enum(["verified", "previous", "uncertain"])
+            .optional(),
+          legacyTaskId: z.string().optional(),
+          materialVersionId: z.string().uuid(),
+          sessionId: z.string().uuid(),
+          answerId: z.string().uuid(),
+        }),
+      )
+      .max(10000),
+  }),
+});
+
+const taskDeadlinesSchema = z.object({
+  taskDeadlines: z.object({
+    coverage: z.enum(["complete", "partial"]),
+    basis: z.record(z.string(), z.enum(["source", "proposed", "unknown"])),
+    due: z.record(z.string(), z.string().nullable()),
+  }),
+});
+
+type Range = { from: string; to: string };
+export function LearningCalendar({
+  today,
+  tasks,
+  accountId,
+  csrfToken,
+  onTask,
+  onOpen,
+  onTasksChanged,
+}: {
+  today: string;
+  tasks: Task[];
+  accountId: string;
+  onTask: (task: Task) => void;
+  csrfToken: string;
+  onOpen: (sessionId: string) => void;
+  onTasksChanged: () => void;
+}) {
+  const {
+    startReview,
+    busy,
+    error: startError,
+  } = useStartReview({ accountId, csrfToken, onOpen });
+  const {
+    arrange,
+    busy: scheduleBusy,
+    error: scheduleError,
+  } = useArrangeReview({
+    accountId,
+    csrfToken,
+    onSaved: () => {
+      onTasksChanged();
+      setRevision((value) => value + 1);
+    },
+  });
+  const [range, setRange] = useState<Range | null>(null);
+  const [revision, setRevision] = useState(0);
+  const [result, setResult] = useState<{
+    range: Range;
+    value: CalendarData;
+  } | null>(null);
+  const [error, setError] = useState(false);
+  const [deadlineSnapshot, setDeadlineSnapshot] = useState<
+    z.infer<typeof taskDeadlinesSchema>["taskDeadlines"] | null
+  >(null);
+  const deadlineBasis = Object.fromEntries(
+    tasks.flatMap((task) => {
+      const id = taskRouteId(task);
+      return id && deadlineSnapshot?.due[id] === task.due
+        ? [[id, deadlineSnapshot.basis[id] ?? "unknown"]]
+        : [];
+    }),
+  ) as Record<string, "source" | "proposed" | "unknown">;
+  const onRangeChange = useCallback(
+    (from: string, to: string) => {
+      setRange((previous) =>
+        previous?.from === from && previous.to === to ? previous : { from, to },
+      );
+    },
+    [setRange],
+  );
+  useEffect(() => {
+    if (!range) return;
+    const controller = new AbortController();
+    void Promise.resolve().then(() => {
+      if (controller.signal.aborted) return;
+      setError(false);
+      setDeadlineSnapshot(null);
+      setResult({
+        range,
+        value: {
+          activity: {},
+          coverage: "loading",
+          reviews: [],
+          reviewCoverage: "loading",
+        },
+      });
+    });
+    const params = new URLSearchParams({ from: range.from, to: range.to });
+    const read = async (path: string) => {
+      const response = await fetch(`/api/local/v2/learning/${path}?${params}`, {
+        credentials: "same-origin",
+        cache: "no-store",
+        signal: AbortSignal.any([
+          controller.signal,
+          AbortSignal.timeout(30000),
+        ]),
+      });
+      if (!response.ok) throw Error();
+      return boundedLearningJson(response);
+    };
+    void read("calendar")
+      .then((data) => {
+        const value = responseSchema.parse(data).calendar;
+        if (value.from !== range.from || value.to !== range.to) throw Error();
+        if (!controller.signal.aborted)
+          setResult((current) =>
+            current?.range === range
+              ? {
+                  ...current,
+                  value: {
+                    ...current.value,
+                    activity: value.activity,
+                    coverage: value.coverage,
+                  },
+                }
+              : current,
+          );
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setError(true);
+          setResult((current) =>
+            current?.range === range
+              ? {
+                  ...current,
+                  value: { ...current.value, coverage: "unavailable" },
+                }
+              : current,
+          );
+        }
+      });
+    void read("review-plan")
+      .then((data) => {
+        const value = reviewResponseSchema.parse(data).reviewPlan;
+        if (value.from !== range.from || value.to !== range.to) throw Error();
+        if (!controller.signal.aborted)
+          setResult((current) =>
+            current?.range === range
+              ? {
+                  ...current,
+                  value: {
+                    ...current.value,
+                    reviews: value.reviews,
+                    reviewCoverage: value.coverage,
+                  },
+                }
+              : current,
+          );
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setError(true);
+          setResult((current) =>
+            current?.range === range
+              ? {
+                  ...current,
+                  value: { ...current.value, reviewCoverage: "unavailable" },
+                }
+              : current,
+          );
+        }
+      });
+    void fetch("/api/local/v2/learning/task-deadlines", {
+      credentials: "same-origin",
+      cache: "no-store",
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]),
+    })
+      .then(async (response) => {
+        if (!response.ok) throw Error();
+        return taskDeadlinesSchema.parse(await boundedLearningJson(response))
+          .taskDeadlines;
+      })
+      .then((snapshot) => {
+        if (!controller.signal.aborted) setDeadlineSnapshot(snapshot);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setDeadlineSnapshot(null);
+      });
+    return () => controller.abort();
+  }, [range, revision]);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const update = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => setRevision((value) => value + 1), 500);
+    };
+    const onWrite = (event: Event) => {
+      const detail = (event as CustomEvent<{ accountId?: string }>).detail;
+      if (!detail?.accountId || detail.accountId === accountId) update();
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") update();
+    };
+    window.addEventListener("workbench-private-write", onWrite);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("workbench-private-write", onWrite);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [accountId]);
+  useEffect(() => {
+    if (
+      !result ||
+      !Object.values(result.value.activity).some((day) => day.pending)
+    )
+      return;
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible")
+        setRevision((value) => value + 1);
+    }, 30000);
+    return () => clearInterval(timer);
+  }, [result]);
+  const current =
+    range && result?.range.from === range.from && result.range.to === range.to
+      ? result.value
+      : null;
+  return (
+    <>
+      <TodayCalendar
+        today={today}
+        tasks={tasks}
+        calendar={current}
+        onTask={onTask}
+        onReview={(review: ReviewItem) =>
+          void startReview(review.sessionId, review.answerId)
+        }
+        reviewBusy={busy}
+        deadlineBasis={deadlineBasis}
+        onSchedule={(review, date) => void arrange(review, date)}
+        scheduleBusy={scheduleBusy}
+        settings={
+          <ReviewLoadSettings
+            accountId={accountId}
+            csrfToken={csrfToken}
+            onSaved={() => setRevision((value) => value + 1)}
+          />
+        }
+        onRangeChange={onRangeChange}
+      />
+      {startError && <p role="alert">{startError}</p>}
+      {scheduleError && <p role="alert">{scheduleError}</p>}
+      {error && (
+        <p role="alert">
+          学习日历记录读取失败。{" "}
+          <button
+            type="button"
+            onClick={() => setRevision((value) => value + 1)}
+          >
+            重试
+          </button>
+        </p>
+      )}
+    </>
+  );
+}

@@ -3,8 +3,12 @@ import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { Button } from "../../components/ui/button";
 import { selectionSchema } from "../../lib/learning/domain";
-import { createLearningClient } from "../../lib/learning/client";
+import { uuid } from "../../lib/stage2-contracts";
 import { boundedLearningJson } from "../../lib/learning/response-capacity";
+import { useStartReview } from "./useStartReview";
+
+// Older tasks have no stored structured link. The server recovers their
+// exact original basis only when the saved creation receipt proves it.
 export function ReviewTaskStart({
   answerId,
   accountId,
@@ -17,57 +21,59 @@ export function ReviewTaskStart({
   onOpen: (sessionId: string) => void;
 }) {
   const request = useRef<AbortController | null>(null);
-  const operation = useRef(crypto.randomUUID());
-  const [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
+  const [reading, setReading] = useState(false),
+    [readError, setReadError] = useState("");
+  const { startReview, busy, error } = useStartReview({
+    accountId,
+    csrfToken,
+    onOpen,
+  });
   useEffect(() => () => request.current?.abort(), []);
   async function start() {
-    if (request.current) return;
+    if (request.current || busy) return;
     const controller = new AbortController();
     request.current = controller;
-    setBusy(true);
-    setError("");
-    const signal = AbortSignal.any([
-      controller.signal,
-      AbortSignal.timeout(30000),
-    ]);
+    setReading(true);
+    setReadError("");
     try {
       const response = await fetch(
         "/api/local/v2/learning/review-task?answerId=" +
           encodeURIComponent(answerId),
-        { credentials: "same-origin", cache: "no-store", signal },
+        {
+          credentials: "same-origin",
+          cache: "no-store",
+          signal: AbortSignal.any([
+            controller.signal,
+            AbortSignal.timeout(30000),
+          ]),
+        },
       );
       if (!response.ok) throw Error();
-      const { source } = z
-        .object({ source: selectionSchema })
+      const value = z
+        .object({ source: selectionSchema, sessionId: uuid })
         .parse(await boundedLearningJson(response));
-      const client = createLearningClient({ accountId, csrfToken, signal });
-      const opened = await client.mutateWithSession("open", {
-        operationId: operation.current,
-        source,
-        mode: "recall",
-      });
-      if (!signal.aborted) onOpen(opened.receipt.sessionId);
+      if (!controller.signal.aborted)
+        await startReview(value.sessionId, answerId);
     } catch {
       if (!controller.signal.aborted)
-        setError(
-          "复测暂未开启，请重试。若资料已更新，请从课程监测重新选择检测范围。",
+        setReadError(
+          "旧安排暂无法核实，请回任务中心查看或从课程资料重新选择。",
         );
     } finally {
-      if (!controller.signal.aborted) setBusy(false);
-      request.current = null;
+      if (request.current === controller) {
+        request.current = null;
+        if (!controller.signal.aborted) setReading(false);
+      }
     }
   }
   return (
     <section className="review-schedule">
       <h2>开始独立复测</h2>
-      <p>
-        使用对应资料中的同一检测题目独立作答，不显示原答案或补练提示。完成后可回任务中心更新任务状态。
-      </p>
-      <Button disabled={busy} onClick={() => void start()}>
-        {busy ? "正在开启复测…" : "开始复测"}
+      <p>使用对应资料中的同一题目独立作答。</p>
+      <Button disabled={reading || busy} onClick={() => void start()}>
+        {reading || busy ? "正在开启复测…" : "开始复测"}
       </Button>
-      {error && <p role="alert">{error}</p>}
+      {(readError || error) && <p role="alert">{readError || error}</p>}
     </section>
   );
 }

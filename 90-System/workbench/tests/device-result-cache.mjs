@@ -291,3 +291,28 @@ test("disabled storage does not block scope activation or weaken its read epoch"
   assert.ok(cache.deviceReadEpoch(A) > before);
   assert.equal(cache.readDeviceResult(A, "courses:catalog"), null);
 });
+
+test("account clearing removes review retry and preference records without touching another account", (t) => {
+  const storage = setup(t);
+  for (const owner of [A, B]) {
+    storage.setItem(
+      `learning:review-open:v1:${owner}:session:answer`,
+      "pending",
+    );
+    storage.setItem(`learning:review-preferences:v1:${owner}`, "pending");
+  }
+  cache.clearDeviceResults(A);
+  assert.equal(
+    storage.getItem(`learning:review-open:v1:${A}:session:answer`),
+    null,
+  );
+  assert.equal(storage.getItem(`learning:review-preferences:v1:${A}`), null);
+  assert.equal(
+    storage.getItem(`learning:review-open:v1:${B}:session:answer`),
+    "pending",
+  );
+  assert.equal(
+    storage.getItem(`learning:review-preferences:v1:${B}`),
+    "pending",
+  );
+});

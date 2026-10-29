@@ -33,6 +33,13 @@ export const guidedSchema = z
   })
   .strict();
 export type GuidedContext = z.infer<typeof guidedSchema>;
+export const reviewLegacyProofSchema = z
+  .object({
+    taskId: z.string().regex(/^site_[0-9a-f-]{36}$/),
+    receiptHash: sha256,
+    receiptDigest: sha256,
+  })
+  .strict();
 export const followupCandidateSchema = z
   .object({
     source: selectionSchema,
@@ -127,6 +134,7 @@ export const openSchema = z
     mode: z.enum(["recall", "drill", "understanding"]).optional(),
     understanding: understandingRequestSchema.optional(),
     basis: guidedBasisSchema.optional(),
+    reviewBasis: guidedBasisSchema.optional(),
   })
   .strict()
   .refine(
@@ -138,6 +146,11 @@ export const openSchema = z
     v.mode === "drill"
       ? !!v.basis && v.source.questionIds.length === 1
       : !v.basis,
+  )
+  .refine(
+    (v) =>
+      !v.reviewBasis ||
+      (v.mode === "recall" && v.source.questionIds.length === 1),
   );
 export const saveSchema = z
   .object({
@@ -145,6 +158,7 @@ export const saveSchema = z
     questionId,
     answer: z.string().max(8000),
     answerKind: z.enum(["text", "dont_know"]).optional(),
+    condition: z.enum(["unknown", "independent", "hinted"]).optional(),
     draft: z.boolean().optional(),
   })
   .strict()
@@ -225,6 +239,8 @@ export type Answer = {
   questionId: string;
   text: string;
   kind?: "text" | "dont_know";
+  // Independent is a learner report; absent legacy conditions are unknown.
+  condition?: "unknown" | "independent" | "hinted";
   savedAt: string;
   grade: ValidatedGrade["items"][number] | null;
 };
@@ -268,6 +284,8 @@ export type LearningSession = {
   mode?: "recall" | "drill" | "understanding";
   understanding?: UnderstandingContext;
   guided?: GuidedContext;
+  reviewBasis?: z.infer<typeof guidedBasisSchema>;
+  reviewLegacyTask?: z.infer<typeof reviewLegacyProofSchema>;
   answers: Answer[];
   job: GradeJob | null;
   state: "active" | "archived";
@@ -307,6 +325,12 @@ export type CommitPlan = {
   expectedRevision: string | null;
   session: LearningSession;
   checks: readonly SqlCheck[];
+  reviewTaskCompletion?: {
+    expectedPayload: string | null;
+    nextPayload: string | null;
+    receiptPayload: string | null;
+    legacyReceiptPayload?: string;
+  };
 };
 export type LearningHistoryEntry = Pick<
   LearningSession,
@@ -339,6 +363,64 @@ export type LearningHistorySnapshot = {
   hasFeedback: boolean;
 };
 export interface LearningRepository {
+  taskDeadlineEvidence?(
+    ownerId: string,
+    taskIds: readonly string[],
+  ): Promise<{
+    rows: readonly { taskId: string; evidence: string }[];
+    limited: boolean;
+  }>;
+  readReviewPreferences?(
+    ownerId: string,
+  ): Promise<import("./review-preferences").ReviewPreferences>;
+  writeReviewPreferences?(
+    ownerId: string,
+    input: import("./review-preferences").ReviewPreferencesRequest,
+    hash: string,
+    checks: readonly SqlCheck[],
+    now: string,
+  ): Promise<import("./review-preferences").ReviewPreferenceReceipt>;
+  reviewWatermark?(ownerId: string): Promise<number>;
+  legacyReviewReceiptHash?(
+    ownerId: string,
+    answerId: string,
+  ): Promise<{
+    requestHash: string;
+    receiptDigest: string;
+    payload: string;
+    task: Record<string, unknown>;
+  } | null>;
+  reviewEvidence?(ownerId: string): Promise<
+    readonly {
+      order: number;
+      route: "save" | "grade.complete";
+      sessionId: string;
+      selection: Selection;
+      fingerprint: string;
+      questionId: string;
+      answerId: string;
+      day: string;
+      anchorDay: string;
+      result: "dont_know" | "correct" | "partial" | "incorrect";
+      condition: "unknown" | "independent" | "hinted";
+    }[]
+  >;
+  calendarActivity?(
+    ownerId: string,
+    from: string,
+    to: string,
+  ): Promise<
+    Record<
+      string,
+      {
+        answered: number;
+        dontKnow: number;
+        pending: number;
+        guidedAnswered: number;
+        guidedPending: number;
+      }
+    >
+  >;
   answerSession?(
     ownerId: string,
     answerId: string,

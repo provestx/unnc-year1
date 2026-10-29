@@ -155,6 +155,26 @@
   color: var(--muted-foreground, #61707c);
 }
 
+.recall-condition {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+  color: var(--muted-foreground, #61707c);
+  font-size: 12px;
+}
+
+.recall-condition select {
+  max-width: 100%;
+  border: 1px solid var(--border, #d7e0e5);
+  border-radius: 7px;
+  padding: 6px 8px;
+  background: var(--background, white);
+  color: var(--foreground, #1f2933);
+  font: inherit;
+}
+
 .recall-response-choice button[aria-pressed="true"] {
   border-color: var(--primary, #30529c);
   background: var(--accent, #e7edf8);

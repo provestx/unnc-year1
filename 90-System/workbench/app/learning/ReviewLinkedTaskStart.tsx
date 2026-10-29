@@ -1,0 +1,37 @@
+"use client";
+import { Button } from "../../components/ui/button";
+import { useStartReview } from "./useStartReview";
+export function ReviewLinkedTaskStart({
+  accountId,
+  csrfToken,
+  sessionId,
+  answerId,
+  onOpen,
+}: {
+  accountId: string;
+  csrfToken: string;
+  sessionId: string;
+  answerId: string;
+  onOpen: (sessionId: string) => void;
+}) {
+  const { startReview, busy, error } = useStartReview({
+    accountId,
+    csrfToken,
+    onOpen,
+  });
+  return (
+    <section className="review-schedule">
+      <h2>开始复习</h2>
+      <p>
+        使用对应资料中的题目独立作答。提交批改或选择不会后，本次安排自动完成。
+      </p>
+      <Button
+        disabled={busy}
+        onClick={() => void startReview(sessionId, answerId)}
+      >
+        {busy ? "正在开启…" : "开始复习"}
+      </Button>
+      {error && <p role="alert">{error}</p>}
+    </section>
+  );
+}

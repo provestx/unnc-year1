@@ -828,11 +828,10 @@ export function GradingReportPage({
                           针对这题精细追问
                         </button>
                       )}
-                    {answer?.grade &&
+                    {answer &&
                       report.mode === "recall" &&
                       !report.readOnly &&
                       report.state === "active" &&
-                      !processing &&
                       (!operationId ||
                         report.jobOperationId === operationId) && (
                         <ReviewSchedule

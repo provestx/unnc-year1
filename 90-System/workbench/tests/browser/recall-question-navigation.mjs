@@ -22,7 +22,10 @@ const makeSession = (scenario) => ({
   ownerId: randomUUID(),
   sessionId: randomUUID(),
   revision: randomUUID(),
-  source: { questions },
+  source: {
+    questions,
+    selection: { materialVersionId: "11111111-1111-4111-8111-111111111111" },
+  },
   mode: "recall",
   state: "active",
   job: null,
@@ -246,7 +249,7 @@ try {
   saveGate = Promise.resolve();
   await page.waitForFunction(() =>
     document
-      .querySelector('header p[role="status"]')
+      .querySelector('header [role="status"]')
       ?.textContent.includes("作答已自动保存并确认"),
   );
   await page.reload();
@@ -308,7 +311,7 @@ try {
   const settled = (page) =>
     page.waitForFunction(() =>
       document
-        .querySelector('header p[role="status"]')
+        .querySelector('header [role="status"]')
         ?.textContent.includes("作答已自动保存并确认"),
     );
   const ownRequests = (scenario) =>
@@ -404,9 +407,18 @@ try {
     "Synthetic draft retained through two failures",
   );
   for (let attempt = 0; attempt < 2; attempt++) {
-    await boundary
-      .getByRole("button", { name: "重试自动保存", exact: true })
-      .waitFor();
+    const retry = boundary.getByRole("button", {
+      name: "重试自动保存",
+      exact: true,
+    });
+    const trigger = boundary.getByRole("button", {
+      name: "保存与恢复",
+      exact: true,
+    });
+    await trigger.waitFor();
+    if ((await trigger.getAttribute("data-state")) !== "open")
+      await trigger.click();
+    await retry.waitFor();
     assert.equal(
       await editor(boundary, 2).inputValue(),
       "Synthetic draft retained through two failures",

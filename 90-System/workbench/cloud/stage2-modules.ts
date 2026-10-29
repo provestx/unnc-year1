@@ -358,6 +358,15 @@ export function createStage2Modules(
             commitGuard: createD1LearningCommitGuard(db, ports.identity, {
               materialLifecycle: Boolean(options.materialLifecycle),
             }),
+            reviewTasks: (principal) => ports.tasks.read(principal),
+            reviewMaterialLibrary: async (principal) => {
+              const fresh = await ports.identity.revalidate(principal);
+              if (!privateSource.library)
+                throw new IntakeError("UNAVAILABLE", 503);
+              const items = await privateSource.library(fresh);
+              await ports.identity.revalidate(principal);
+              return items;
+            },
             model: learningModel,
             remaining: options.modelDomainPorts
               ? (ownerId) => new D1DailyUsage(db).remaining(`native:${ownerId}`)

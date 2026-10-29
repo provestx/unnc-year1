@@ -16,7 +16,12 @@ function addDays(day, days) {
 export function projectReview(events) {
   const unique = new Map();
   for (const event of events) {
-    if (!event.id || !validDay(event.day) || !Number.isSafeInteger(event.order))
+    if (
+      !event.id ||
+      !validDay(event.day) ||
+      !validDay(event.anchorDay ?? event.day) ||
+      !Number.isSafeInteger(event.order)
+    )
       throw new Error("Invalid review evidence");
     const previous = unique.get(event.id);
     if (previous && JSON.stringify(previous) !== JSON.stringify(event))
@@ -29,6 +34,7 @@ export function projectReview(events) {
   for (const event of [...unique.values()].sort(
     (a, b) => a.order - b.order || a.id.localeCompare(b.id),
   )) {
+    const anchorDay = event.anchorDay ?? event.day;
     if (
       event.result === "dont_know" ||
       event.result === "incorrect" ||
@@ -37,7 +43,7 @@ export function projectReview(events) {
       stage = -1;
       lastIndependentDay = null;
       suggestion = {
-        date: addDays(event.day, 1),
+        date: addDays(anchorDay, 1),
         reason:
           event.result === "dont_know"
             ? "上次标记了不会"
@@ -50,7 +56,7 @@ export function projectReview(events) {
       stage = -1;
       lastIndependentDay = null;
       suggestion = {
-        date: addDays(event.day, 1),
+        date: addDays(anchorDay, 1),
         reason: "上次使用了提示，需要独立确认",
         evidenceId: event.id,
       };
@@ -62,7 +68,7 @@ export function projectReview(events) {
         stage = Math.min(stage + 1, intervals.length - 1);
         lastIndependentDay = event.day;
         suggestion = {
-          date: addDays(event.day, intervals[stage]),
+          date: addDays(anchorDay, intervals[stage]),
           reason: "到了建议复习时间",
           evidenceId: event.id,
         };

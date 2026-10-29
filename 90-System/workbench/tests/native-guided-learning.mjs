@@ -502,3 +502,88 @@ test("ambiguous guided delivery persists unknown across service restart and neve
   assert.equal(f.counters.settlements.at(-1).state, "unknown");
   assert.deepEqual(masteryRows(f), before);
 });
+
+test("daily activity counts saved guided practice separately and deduplicates edits", async (t) => {
+  const f = await fixture(t);
+  const { candidate } = await formalBasis(f);
+  const opened = await openGuided(f, candidate);
+  let saved = await f.service.saveAnswer(f.alice, {
+    ...mutation(opened.session),
+    questionId,
+    answer: "INCOMPLETE_GUIDED_ANSWER",
+  });
+  let day = (
+    await f.service.readCalendarActivity(f.alice, "2026-10-13", "2026-10-13")
+  ).activity["2026-10-13"];
+  assert.deepEqual(day, {
+    answered: 1,
+    dontKnow: 0,
+    pending: 0,
+    guidedAnswered: 1,
+    guidedPending: 1,
+  });
+  const first = await gradeSaved(f, saved);
+  day = (
+    await f.service.readCalendarActivity(f.alice, "2026-10-13", "2026-10-13")
+  ).activity["2026-10-13"];
+  assert.equal(day.guidedPending, 0);
+  saved = await f.service.saveAnswer(f.alice, {
+    ...mutation(first.session),
+    questionId,
+    answer: "COMPLETE_GUIDED_ANSWER",
+  });
+  day = (
+    await f.service.readCalendarActivity(f.alice, "2026-10-13", "2026-10-13")
+  ).activity["2026-10-13"];
+  assert.equal(day.guidedAnswered, 1);
+  assert.equal(day.guidedPending, 1);
+  const graded = await gradeSaved(f, saved);
+  day = (
+    await f.service.readCalendarActivity(f.alice, "2026-10-13", "2026-10-13")
+  ).activity["2026-10-13"];
+  assert.equal(day.guidedAnswered, 1);
+  assert.equal(day.guidedPending, 0);
+  let hinted = await f.service.open(f.alice, {
+    operationId: op(),
+    source: oneQuestion,
+    mode: "recall",
+  });
+  await f.service.saveAnswer(f.alice, {
+    ...mutation(hinted),
+    questionId,
+    answer: "used hint",
+    condition: "hinted",
+  });
+  day = (
+    await f.service.readCalendarActivity(f.alice, "2026-10-13", "2026-10-13")
+  ).activity["2026-10-13"];
+  assert.equal(day.answered, 1);
+  assert.equal(day.guidedAnswered, 2);
+  assert.equal(day.guidedPending, 1);
+  await f.service.archive(f.alice, mutation(graded.session));
+  day = (
+    await f.service.readCalendarActivity(f.alice, "2026-10-13", "2026-10-13")
+  ).activity["2026-10-13"];
+  assert.equal(day.guidedAnswered, 1);
+  assert.equal(day.guidedPending, 1);
+});
+
+test("dont-know after feedback remains counted when assistance condition is hinted", async (t) => {
+  const f = await fixture(t);
+  const { session } = await formalBasis(f);
+  const saved = await f.service.saveAnswer(f.alice, {
+    ...mutation(session),
+    questionId,
+    answer: "",
+    answerKind: "dont_know",
+    condition: "hinted",
+  });
+  const latest = await f.service.readSession(f.alice, saved.sessionId);
+  assert.equal(latest.answers.at(-1).condition, "hinted");
+  const day = (
+    await f.service.readCalendarActivity(f.alice, "2026-10-13", "2026-10-13")
+  ).activity["2026-10-13"];
+  assert.equal(day.dontKnow, 1);
+  assert.equal(day.answered, 0);
+  assert.equal(day.guidedAnswered, 0);
+});

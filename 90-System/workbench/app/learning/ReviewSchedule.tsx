@@ -1,22 +1,68 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+
+import { useEffect, useState } from "react";
+import { z } from "zod";
 import type { Answer } from "../../lib/learning/domain";
 import type { Task } from "../../lib/workbench-types";
-import { reviewTime } from "../../lib/learning/review";
-import { confirmedSiteTask } from "../../lib/site-task-save";
 import {
   taskRouteId,
-  parseDue,
   locationDefaults,
   locationHref,
 } from "../../lib/workbench-state.mjs";
 import { boundedLearningJson } from "../../lib/learning/response-capacity";
+
+const itemSchema = z.discriminatedUnion("state", [
+  z.object({
+    state: z.literal("ready"),
+    answerId: z.string().uuid(),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    reason: z.string(),
+    scheduled: z.boolean(),
+    legacyStatus: z.enum(["verified", "previous", "uncertain"]).optional(),
+    legacyTaskId: z.string().optional(),
+    scheduledDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
+    deferReason: z.enum(["overdue", "capacity"]).nullable().optional(),
+    taskId: z.string().optional(),
+  }),
+  z.object({ state: z.literal("pending"), answerId: z.string().uuid() }),
+  z.object({ state: z.literal("no_plan"), answerId: z.string().uuid() }),
+  z.object({ state: z.literal("unavailable"), answerId: z.string().uuid() }),
+]);
+const resultsSchema = z.object({ results: z.array(itemSchema).max(100) });
+type ReviewResult = z.infer<typeof itemSchema>;
+const pending = new Map<string, Promise<ReviewResult[]>>();
+// Only coalesce in-flight reads, scoped to the authenticated token and session.
+// No settled result is retained, so a later feedback mutation cannot be hidden.
+function readResults(sessionId: string, csrfToken: string) {
+  const key = `${csrfToken}:${sessionId}`;
+  const existing = pending.get(key);
+  if (existing) return existing;
+  const query = new URLSearchParams({ sessionId });
+  const request = fetch(`/api/local/v2/learning/review-results?${query}`, {
+    credentials: "same-origin",
+    cache: "no-store",
+    signal: AbortSignal.timeout(30000),
+  })
+    .then(async (response) => {
+      if (!response.ok) throw Error();
+      return resultsSchema.parse(await boundedLearningJson(response)).results;
+    })
+    .finally(() => {
+      if (pending.get(key) === request) pending.delete(key);
+    });
+  pending.set(key, request);
+  return request;
+}
+
+// Every answer in a report shares one read of the server's review projection.
 export function ReviewSchedule({
   sessionId,
   answer,
   csrfToken,
   tasks = [],
-  onScheduled,
   onTasks,
   onTask,
 }: {
@@ -28,167 +74,127 @@ export function ReviewSchedule({
   onTasks?: () => void;
   onTask?: (task: Task) => void;
 }) {
-  const plan = answer.grade?.report?.review;
-  const lock = useRef(false);
-  const [attempt, setAttempt] = useState<number | null>(null);
-  const [now, setNow] = useState(() => Date.now());
+  const [result, setResult] = useState<ReviewResult | null>(null);
+  const [state, setState] = useState<"loading" | "failed" | "ready">("loading");
+  const [revision, setRevision] = useState(0);
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 60000);
-    return () => clearInterval(timer);
-  }, []);
-  const [busy, setBusy] = useState(false);
-  const [saved, setSaved] = useState<Task | null>(null);
-  const [error, setError] = useState("");
-  const [hidden, setHidden] = useState(false);
-  const existing =
-    saved ?? tasks.find((t) => taskRouteId(t) === "site_" + answer.answerId);
-  if (hidden) return <p role="status">暂不安排复测。之后可从报告回来选择。</p>;
-  if (existing)
-    return (
-      <section className="review-schedule" aria-label="复测安排">
-        <h3>复测已安排</h3>
-        <p role="status">
-          {existing.start || existing.due}
-          {existing.completed ? " · 任务已完成" : " · 已加入任务中心"}
-        </p>
-        {taskRouteId(existing) && (
-          <a
-            href={locationHref({
-              ...locationDefaults,
-              view: "tasks",
-              troute: taskRouteId(existing),
-            })}
-            data-task-open={taskRouteId(existing)}
-            onClick={(event) => {
-              if (
-                onTask &&
-                event.button === 0 &&
-                !event.metaKey &&
-                !event.ctrlKey &&
-                !event.shiftKey &&
-                !event.altKey
-              ) {
-                event.preventDefault();
-                onTask(existing);
-              }
-            }}
-          >
-            在任务中心查看或调整
-          </a>
-        )}
-      </section>
-    );
-  if (!plan?.generatedAt)
-    return (
-      <p className="report-unavailable">
-        这份报告没有可用的 AI 复测时间建议，批改反馈仍可正常查看。
-      </p>
-    );
-  async function save(choice: number) {
-    if (lock.current || !plan) return;
-    lock.current = true;
-    const chosen = attempt ?? choice;
-    setAttempt(chosen);
-    setBusy(true);
-    setError("");
-    try {
-      const response = await fetch("/api/local/v2/learning/schedule-review", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Workbench-CSRF": csrfToken,
-        },
-        body: JSON.stringify({
-          sessionId,
-          answerId: answer.answerId,
-          choice: chosen,
-        }),
-        signal: AbortSignal.timeout(30000),
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) setState("loading");
+    });
+    void readResults(sessionId, csrfToken)
+      .then((rows) => {
+        if (active) {
+          setResult(
+            rows.find((row) => row.answerId === answer.answerId) ?? null,
+          );
+          setState("ready");
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setResult(null);
+          setState("failed");
+        }
       });
-      const value = await boundedLearningJson(response);
-      const task = confirmedSiteTask(response.status, value, {
-        opId: answer.answerId,
-        kind: "create",
-        patch: {},
-      });
-      if (!task) throw Error();
-      setSaved(task);
-      onScheduled?.();
-    } catch {
-      setError(
-        "尚未确认保存结果，请重试同一选项，或刷新任务中心核对。不会重复创建复测任务。",
-      );
-    } finally {
-      lock.current = false;
-      setBusy(false);
-    }
-  }
-  const available = plan.options.some(
-    (_, i) => Date.parse(reviewTime(plan, i) ?? "") > now,
-  );
+    return () => {
+      active = false;
+    };
+  }, [
+    sessionId,
+    csrfToken,
+    answer.answerId,
+    answer.grade,
+    answer.kind,
+    revision,
+  ]);
+  useEffect(() => {
+    const refresh = () => {
+      pending.delete(`${csrfToken}:${sessionId}`);
+      setRevision((v) => v + 1);
+    };
+    window.addEventListener("workbench-private-write", refresh);
+    return () => window.removeEventListener("workbench-private-write", refresh);
+  }, [sessionId, csrfToken]);
+  const task =
+    result?.state === "ready" && result.taskId
+      ? tasks.find((t) => taskRouteId(t) === result.taskId)
+      : undefined;
+  const taskHref = task
+    ? locationHref({
+        ...locationDefaults,
+        view: "tasks",
+        troute: taskRouteId(task),
+      })
+    : null;
   return (
-    <section className="review-schedule" aria-label="选择复测时间">
-      <h3>选择复测时间</h3>
-      <p>
-        AI
-        已随批改生成以下建议，依据本次作答；点选即可加入任务中心。可先安排，再补强薄弱点。
-      </p>
-      <div className="review-options">
-        {plan.options.map((option, index) => {
-          const due = reviewTime(plan, index)!;
-          const expired = Date.parse(due) <= now;
-          const conflict = tasks.some(
-            (task) =>
-              !task.completed &&
-              parseDue(task.start || task.due) <
-                Date.parse(due) + option.durationMinutes * 60000 &&
-              parseDue(task.due) > Date.parse(due),
-          );
-          return (
-            <button
-              key={index}
-              disabled={
-                busy || expired || (attempt !== null && attempt !== index)
-              }
-              onClick={() => void save(index)}
+    <section className="review-schedule" aria-label="复习安排">
+      <h3>复习建议</h3>
+      {state === "loading" ? (
+        <p role="status">正在读取复习建议…</p>
+      ) : state === "failed" ? (
+        <p role="alert">
+          复习建议暂不可用。{" "}
+          <button type="button" onClick={() => setRevision((v) => v + 1)}>
+            重试
+          </button>
+        </p>
+      ) : result?.state === "ready" &&
+        (result.legacyStatus === "previous" ||
+          result.legacyStatus === "uncertain") ? (
+        <p>请先在任务中心核对早期复习安排；当前记录尚未确认关联。</p>
+      ) : result?.state === "ready" ? (
+        <>
+          <p>
+            {result.scheduled
+              ? result.scheduledDate
+                ? `已安排复习：${result.scheduledDate}`
+                : "已安排复习，日期暂不可用"
+              : `下次建议复习：${result.date}`}
+            {result.scheduled && result.deferReason === "overdue"
+              ? ` · 已结转至 ${result.date}`
+              : ""}{" "}
+            · {result.reason}
+          </p>
+          {taskHref && (
+            <a
+              href={taskHref}
+              data-task-open={taskRouteId(task!)}
+              onClick={(event) => {
+                if (
+                  onTask &&
+                  event.button === 0 &&
+                  !event.metaKey &&
+                  !event.ctrlKey &&
+                  !event.shiftKey &&
+                  !event.altKey
+                ) {
+                  event.preventDefault();
+                  onTask(task!);
+                }
+              }}
             >
-              <strong>
-                {new Date(due).toLocaleString("zh-CN", {
-                  timeZone: "Asia/Shanghai",
-                  month: "long",
-                  day: "numeric",
-                  weekday: "short",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                  hour12: false,
-                })}
-                {index === 0 ? " · AI 推荐" : ""}
-              </strong>
-              <span>
-                预计 {option.durationMinutes} 分钟
-                {expired ? " · 已过期" : conflict ? " · 与现有安排重叠" : ""}
-              </span>
-              <p>{option.reason}</p>
-            </button>
-          );
-        })}
-      </div>
-      {!available && <p>这些建议时间已过期，可在任务中心安排新的复测时间。</p>}
-      {error && <p role="alert">{error}</p>}
-      {busy && <p role="status">正在保存复测任务…</p>}
-      {error && attempt !== null && (
-        <button disabled={busy} onClick={() => void save(attempt!)}>
-          重试保存所选时间
+              在任务中心查看或调整
+            </a>
+          )}
+          {!result.scheduled && (
+            <a href={locationHref({ ...locationDefaults, view: "today" })}>
+              在今天页查看复习
+            </a>
+          )}
+        </>
+      ) : result?.state === "pending" ? (
+        <p>作答已保存，反馈完成后更新复习建议。</p>
+      ) : result?.state === "unavailable" ? (
+        <p>资料当前不可用，暂无法安排复习。</p>
+      ) : (
+        <p>当前没有可确认的复习日期，记录可能尚不完整。</p>
+      )}
+      {onTasks && (
+        <button type="button" onClick={onTasks}>
+          查看任务中心
         </button>
       )}
-      <button
-        disabled={busy || attempt !== null}
-        onClick={() => setHidden(true)}
-      >
-        暂不安排
-      </button>
-      {onTasks && <button onClick={onTasks}>查看任务中心</button>}
     </section>
   );
 }
