@@ -513,7 +513,7 @@ try {
           { exact: true },
         )
         .waitFor();
-      for (const name of ["新增任务", "编辑", "完成"])
+      for (const name of ["新增任务", "编辑", "完成", "删除"])
         assert.equal(
           await page.getByRole("button", { name, exact: true }).isDisabled(),
           true,
@@ -544,6 +544,12 @@ try {
         assert.equal(
           await page
             .getByRole("button", { name: "新增任务", exact: true })
+            .isDisabled(),
+          true,
+        );
+        assert.equal(
+          await page
+            .getByRole("button", { name: "删除", exact: true })
             .isDisabled(),
           true,
         );

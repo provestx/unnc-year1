@@ -126,12 +126,14 @@ export function TasksView({
     q = location.tq;
   const [pendingTask, setPendingTask] = useState<{
     id: string;
-    completed: boolean;
+    field: "completed" | "archived";
+    value: boolean;
   } | null>(null);
   const [confirmedTasks, setConfirmedTasks] = useState<
     Record<string, { baseVersions: Array<string | undefined>; task: Task }>
   >({});
   const [quickTaskId, setQuickTaskId] = useState("");
+  const [showArchived, setShowArchived] = useState(false);
   const [taskError, setTaskError] = useState<{
     id: string;
     message: string;
@@ -220,7 +222,7 @@ export function TasksView({
     );
   }, [show, protectedEditor, editorContent, onProtectionChange]);
   useEffect(() => () => onProtectionChange?.(false, []), [onProtectionChange]);
-  const matchingTasks = data.tasks
+  const allMatchingTasks = data.tasks
     .map((task) => {
       const saved = confirmedTasks[taskRouteId(task)];
       return saved?.baseVersions.includes(task.version) ? saved.task : task;
@@ -233,6 +235,14 @@ export function TasksView({
           t.course === (course || filter)) &&
         t.title.toLowerCase().includes(q.toLowerCase()),
     );
+  const archivedCount = allMatchingTasks.filter(
+    (t) =>
+      t.archived &&
+      (location.tshow === "all" || (location.tshow === "done") === t.completed),
+  ).length;
+  const matchingTasks = allMatchingTasks.filter(
+    (t) => !!t.archived === showArchived,
+  );
   const dueViews = new Map(
     matchingTasks.map((task) => [task, taskDuePresentation(task.due)]),
   );
@@ -277,12 +287,12 @@ export function TasksView({
     donePage = clampPage(completedPage, Math.ceil(doneTasks.length / 12)),
     pagedDone = doneTasks.slice((donePage - 1) * 12, donePage * 12),
     nextTask =
-      location.tshow !== "done"
+      !showArchived && location.tshow !== "done"
         ? (mode === "calendar" ? monthTasks : openTasks).find(
             (t) => !t.completed && !t.archived,
           )
         : undefined,
-    quickTask = matchingTasks.find((t) => taskRouteId(t) === quickTaskId);
+    quickTask = allMatchingTasks.find((t) => taskRouteId(t) === quickTaskId);
   const dueLabel = (t: Task) => {
     const due = dueViews.get(t);
     if (!due) return t.due ? "日期待核对" : "无截止日期";
@@ -469,20 +479,21 @@ export function TasksView({
       setBusy(false);
     }
   }
-  async function complete(t: Task) {
-    if (busyRef.current || !canEdit(t)) return;
+  async function mutateTask(t: Task, field: "completed" | "archived") {
+    if (busyRef.current || !(field === "archived" ? canMove(t) : canEdit(t)))
+      return;
     busyRef.current = true;
     setBusy(true);
     setError("");
     setTaskError(null);
     setSuccess("");
-    setPendingTask({ id: taskRouteId(t), completed: !t.completed });
+    setPendingTask({ id: taskRouteId(t), field, value: !t[field] });
     try {
       const request = {
         kind: "update" as const,
         pageId: taskRouteId(t),
         baseVersion: t.version,
-        patch: { completed: !t.completed },
+        patch: { [field]: !t[field] },
       };
       const fingerprint = JSON.stringify(request);
       if (!attempts.current.has(fingerprint))
@@ -503,7 +514,9 @@ export function TasksView({
         return { ...previous, [id]: { baseVersions, task: saved } };
       });
       setSuccess(
-        `“${saved.title}”${saved.completed ? "已完成" : "已重新打开"}，已保存到网站。`,
+        field === "archived"
+          ? `“${saved.title}”${saved.archived ? "已删除，可在已删除中恢复" : "已恢复"}。`
+          : `“${saved.title}”${saved.completed ? "已完成" : "已重新打开"}，已保存到网站。`,
       );
       onChanged();
     } catch (e) {
@@ -521,8 +534,31 @@ export function TasksView({
       setPendingTask(null);
     }
   }
-  const canEdit = (t: Task) =>
-    !t.archived && canWrite && !!t.version && !!taskRouteId(t);
+  const canMove = (t: Task) => canWrite && !!t.version && !!taskRouteId(t);
+  const canEdit = (t: Task) => !t.archived && canMove(t);
+  function removeButton(t: Task) {
+    const pending =
+      pendingTask &&
+      pendingTask.id === taskRouteId(t) &&
+      pendingTask.field === "archived";
+    return (
+      <Button
+        className="task-remove"
+        variant="ghost"
+        size="sm"
+        disabled={!canMove(t) || busy}
+        onClick={() => mutateTask(t, "archived")}
+      >
+        {pending
+          ? pendingTask?.value
+            ? "正在删除…"
+            : "正在恢复…"
+          : t.archived
+            ? "恢复"
+            : "删除"}
+      </Button>
+    );
+  }
   function card(t: Task) {
     const pending = pendingTask?.id === taskRouteId(t);
     return (
@@ -571,7 +607,7 @@ export function TasksView({
               {dueLabel(t)}
             </span>
             <span>{taskCourseLabel(t, data.courses)}</span>
-            {t.archived && <span>已归档</span>}
+            {t.archived && <span>已删除 · 可恢复</span>}
             {t.legacyPending && <span>历史请求未确认</span>}
             {t.syncStatus === "legacy-draft" && <span>草稿待保存</span>}
           </div>
@@ -587,28 +623,32 @@ export function TasksView({
           )}
         </div>
         <div className="task-card-actions">
-          <Button
-            variant={t.completed ? "outline" : "default"}
-            size="sm"
-            disabled={!canEdit(t) || busy}
-            onClick={() => complete(t)}
-          >
-            {pending
-              ? pendingTask?.completed
-                ? "标记完成中…"
-                : "正在重新打开…"
-              : t.completed
-                ? "重新打开"
-                : "完成"}
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={!canEdit(t) || busy}
-            onClick={() => open(t)}
-          >
-            编辑
-          </Button>
+          {!t.archived && (
+            <>
+              <Button
+                variant={t.completed ? "outline" : "default"}
+                size="sm"
+                disabled={!canEdit(t) || busy}
+                onClick={() => mutateTask(t, "completed")}
+              >
+                {pending && pendingTask?.field === "completed"
+                  ? pendingTask.value
+                    ? "标记完成中…"
+                    : "正在重新打开…"
+                  : t.completed
+                    ? "重新打开"
+                    : "完成"}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={!canEdit(t) || busy}
+                onClick={() => open(t)}
+              >
+                编辑
+              </Button>
+            </>
+          )}
           {canReadDetails && taskRouteId(t) && (
             <Button
               size="sm"
@@ -619,6 +659,7 @@ export function TasksView({
               详情
             </Button>
           )}
+          {removeButton(t)}
         </div>
       </article>
     );
@@ -682,6 +723,21 @@ export function TasksView({
           )}
         </div>
       )}
+      <div className="task-trash-toolbar">
+        <Button
+          variant="ghost"
+          aria-pressed={showArchived}
+          onClick={() => {
+            if (change({})) {
+              setShowArchived(!showArchived);
+              setCompletedPage(1);
+            }
+          }}
+        >
+          {showArchived ? "返回任务" : `已删除（${archivedCount}）`}
+        </Button>
+        {showArchived && <span>已删除任务可恢复，课件与练习记录保留。</span>}
+      </div>
       <div className="task-toolbar">
         {!course && (
           <label>
@@ -908,14 +964,16 @@ export function TasksView({
       )}
       {!tasks.length && (
         <p className="empty-line">
-          {(course || filter) &&
-          data.tasks.some((t) =>
-            ["missing", "unmapped"].includes(t.courseMapping || ""),
-          )
-            ? "部分任务尚未关联课程，可在全部任务中查看并编辑课程关联。"
-            : accountPreview && !data.tasks.length
-              ? "此账号还没有任务。任务新增与修改暂未开放。"
-              : "没有匹配任务。可调整课程、完成状态或搜索条件。"}
+          {showArchived
+            ? "没有匹配的已删除任务。"
+            : (course || filter) &&
+                data.tasks.some((t) =>
+                  ["missing", "unmapped"].includes(t.courseMapping || ""),
+                )
+              ? "部分任务尚未关联课程，可在全部任务中查看并编辑课程关联。"
+              : accountPreview && !data.tasks.length
+                ? "此账号还没有任务。任务新增与修改暂未开放。"
+                : "没有匹配任务。可调整课程、完成状态或搜索条件。"}
         </p>
       )}
       {!compact && !accountPreview && (
@@ -948,8 +1006,12 @@ export function TasksView({
           <DialogHeader>
             <DialogTitle>{quickTask?.title}</DialogTitle>
             <DialogDescription>
-              {quickTask?.completed ? "已完成" : "未完成"} ·{" "}
-              {quickTask ? taskCourseLabel(quickTask, data.courses) : ""}
+              {quickTask?.archived
+                ? "已删除 · 可恢复"
+                : quickTask?.completed
+                  ? "已完成"
+                  : "未完成"}{" "}
+              · {quickTask ? taskCourseLabel(quickTask, data.courses) : ""}
             </DialogDescription>
           </DialogHeader>
           {quickTask && (
@@ -958,7 +1020,7 @@ export function TasksView({
                 <div>
                   <dt>截止</dt>
                   <dd>
-                    {dueViews.get(quickTask)?.display ||
+                    {taskDuePresentation(quickTask.due)?.display ||
                       quickTask.due ||
                       "无截止日期"}
                   </dd>
@@ -987,7 +1049,17 @@ export function TasksView({
                   </div>
                 )}
               </dl>
-              {quickTask.archived && <p>已归档，内容与来源保留供查看。</p>}
+              {quickTask.archived && (
+                <p>任务已移出待办，正文、来源与关联资料保留。</p>
+              )}
+              {pendingTask?.id === taskRouteId(quickTask) && (
+                <p role="status">正在保存到网站，结果待确认…</p>
+              )}
+              {taskError?.id === taskRouteId(quickTask) && (
+                <p className="task-sync-status failed" role="status">
+                  {taskError?.message}
+                </p>
+              )}
               {quickTask.legacyPending && (
                 <p>历史请求未确认，可编辑后重新保存。</p>
               )}
@@ -1013,6 +1085,7 @@ export function TasksView({
                 >
                   编辑任务
                 </Button>
+                {removeButton(quickTask)}
               </div>
             </>
           )}
