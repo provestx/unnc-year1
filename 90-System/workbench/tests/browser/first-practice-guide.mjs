@@ -276,33 +276,16 @@ test(
     await step(4);
     await shots("04-archived-refreshed");
     const mid = archived.materialVersionId;
-    assert.equal(
+    // The active tutorial forces generation during upload; the confirmed
+    // archive should already have a real question set before practice opens.
+    assert.ok(
       await api("materials/initial-questions?materialVersionId=" + mid),
-      null,
-    );
-    assert.equal(
-      posts.filter((p) => p === "/api/local/v2/materials/regenerate-questions")
-        .length,
-      0,
     );
     await page
       .locator(`[data-guide-intake="${intakeId}"]`)
-      .getByRole("button", { name: "去生成回忆题", exact: true })
+      .getByRole("button", { name: "选择题目开始练习", exact: true })
       .click();
     await step(4);
-    await guide
-      .getByRole("heading", { name: "生成这份资料的练习题", exact: true })
-      .waitFor();
-    await guide
-      .getByRole("button", { name: "定位当前操作", exact: true })
-      .click();
-    assert.equal(
-      await page
-        .locator('[data-first-practice="generate-questions"]')
-        .evaluate((el) => el === document.activeElement),
-      true,
-    );
-    await page.getByRole("button", { name: "生成练习题", exact: true }).click();
     await page
       .getByRole("button", { name: "开始个人练习", exact: true })
       .waitFor({ timeout: 45000 });
@@ -320,7 +303,7 @@ test(
     const read = async () =>
       (await api("learning/session?sessionId=" + sid)).session;
     checks.push(
-      "invalid upload is rejected and remains on upload step; confirmed archive skips completed prerequisites after processing-page refresh; generating and starting require explicit clicks",
+      "invalid upload is rejected and remains on upload step; confirmed archive skips completed prerequisites after processing-page refresh; tutorial upload generates questions; starting requires an explicit click",
     );
     // Inject a transport failure before the server receives this one save. No successful data is mocked.
     let failSave = true;
@@ -341,6 +324,7 @@ test(
     await page
       .getByRole("textbox", { name: "第 1 题作答", exact: true })
       .fill("GUIDE_SAVED_ORIGINAL_ONE");
+    await page.getByRole("button", { name: "保存与恢复", exact: true }).click();
     await page
       .getByRole("button", { name: "确认上次保存结果", exact: true })
       .waitFor();
@@ -361,9 +345,7 @@ test(
         .inputValue(),
       "GUIDE_SAVED_ORIGINAL_ONE",
     );
-    await guide
-      .getByRole("button", { name: "跳过，自己操作", exact: true })
-      .click();
+    await guide.getByRole("button", { name: "暂停引导", exact: true }).click();
     await page.reload();
     await resume.waitFor();
     await resume.click();
@@ -441,6 +423,9 @@ test(
     await guide
       .getByRole("button", { name: "定位当前操作", exact: true })
       .click();
+    await page.waitForFunction(
+      () => document.activeElement?.textContent?.trim() === "开始 AI 批改",
+    );
     assert.equal(
       await page
         .getByRole("button", { name: "开始 AI 批改", exact: true })

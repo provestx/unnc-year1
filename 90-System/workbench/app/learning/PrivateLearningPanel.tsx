@@ -3,6 +3,7 @@ import { useFirstPracticeEvidence } from "../account/first-practice-state";
 import { reconcileRead } from "../../lib/read-reconciliation";
 import { StudyText } from "../../components/StudyText";
 import { InlinePending } from "../../components/inline-pending";
+import { ContentLoading } from "../../components/content-loading";
 import { Button } from "../../components/ui/button";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -1591,7 +1592,12 @@ function BoundPrivateLearningPanel({
             </button>
           </div>
         </div>
-        {historyState === "loading" && <p role="status">正在读取练习列表…</p>}
+        {historyState === "loading" &&
+          (visibleHistory.length ? (
+            <p role="status">正在更新练习列表…</p>
+          ) : (
+            <ContentLoading label="正在读取练习列表" />
+          ))}
         {Array.from(archives.items.values()).some(
           (item) => item.phase === "pending",
         ) && <p role="status">正在删除练习记录…</p>}
