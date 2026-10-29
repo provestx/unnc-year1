@@ -57,7 +57,8 @@ export function LegacyIntakeList({
   pending = false,
   onRemove,
   onReturn,
-  removal = null,
+  removals = {},
+  removalErrors = {},
   refreshRevision = 0,
 }: {
   client: Pick<IntakeClient, "pending" | "legacy" | "metadata" | "status">;
@@ -66,7 +67,8 @@ export function LegacyIntakeList({
   pending?: boolean;
   onRemove?: (intakeId: string) => void;
   onReturn?: () => void;
-  removal?: { intakeId: string; busy: boolean } | null;
+  removals?: Record<string, boolean>;
+  removalErrors?: Record<string, string>;
   refreshRevision?: number;
 }) {
   const [page, setPage, beginPageRead] =
@@ -358,7 +360,7 @@ export function LegacyIntakeList({
           {page.items.map((item) => (
             <li
               key={item.intakeId}
-              aria-busy={removal?.intakeId === item.intakeId && removal.busy}
+              aria-busy={Boolean(removals[item.intakeId])}
             >
               <div className="legacy-intake-heading">
                 <h4>{item.filename}</h4>
@@ -378,6 +380,9 @@ export function LegacyIntakeList({
                 </span>
               </div>
               <p className="processing-help">{capacityReason(item)}</p>
+              {removalErrors[item.intakeId] && (
+                <p role="alert">{removalErrors[item.intakeId]}</p>
+              )}
               <Button
                 variant="outline"
                 disabled={busy}
@@ -400,17 +405,11 @@ export function LegacyIntakeList({
                 ].includes(item.state) && (
                   <Button
                     variant="outline"
-                    disabled={
-                      busy ||
-                      Boolean(
-                        removal &&
-                        (removal.busy || removal.intakeId !== item.intakeId),
-                      )
-                    }
+                    disabled={Boolean(removals[item.intakeId])}
                     onClick={() => onRemove(item.intakeId)}
                   >
-                    {removal?.intakeId === item.intakeId
-                      ? removal.busy
+                    {item.intakeId in removals
+                      ? removals[item.intakeId]
                         ? "正在移除…"
                         : "核对或重试移除"
                       : "移除上传记录"}
