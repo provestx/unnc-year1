@@ -27,13 +27,15 @@ import {
   cleanReferenceSha256,
 } from "../lib/materials/cleaning";
 import { materialNameReceiptSchema } from "../lib/materials/names";
+import { reviewPreferencesSchema } from "../lib/learning/review-preferences";
 import { uuid, sha256, modelJobSchema } from "../lib/stage2-contracts";
 
 export type ApplicationSchemaProfile =
   | "stage8-6264621"
   | "legacy-0005-6264621"
   | "daily-0012-v1"
-  | "personal-0013-v1";
+  | "personal-0013-v1"
+  | "review-0014-v1";
 
 // Frozen local schema authority only. Actual resources/keys/ASSETS and closed
 // epoch authority must be supplied independently by the production integrator.
@@ -404,6 +406,7 @@ export function createApplicationBackupProjection(
       "legacy-0005-6264621",
       "daily-0012-v1",
       "personal-0013-v1",
+      "review-0014-v1",
     ].includes(options?.schemaProfile) ||
     !options.limits ||
     Object.values(options.limits).some(
@@ -436,25 +439,29 @@ export function createApplicationBackupProjection(
   const limits = { ...options.limits };
   const schemaProfile = options.schemaProfile;
   const profileColumns =
-    schemaProfile === "personal-0013-v1"
-      ? personalColumns
-      : schemaProfile === "daily-0012-v1"
-        ? dailyColumns
-        : schemaProfile === "stage8-6264621"
-          ? frozenColumns
-          : Object.fromEntries(
-              legacyTableNames.map((n) => [n, frozenColumns[n]]),
-            );
+    schemaProfile === "review-0014-v1"
+      ? reviewColumns
+      : schemaProfile === "personal-0013-v1"
+        ? personalColumns
+        : schemaProfile === "daily-0012-v1"
+          ? dailyColumns
+          : schemaProfile === "stage8-6264621"
+            ? frozenColumns
+            : Object.fromEntries(
+                legacyTableNames.map((n) => [n, frozenColumns[n]]),
+              );
   const profileSchema =
-    schemaProfile === "personal-0013-v1"
-      ? personalSchema
-      : schemaProfile === "daily-0012-v1"
-        ? dailySchema
-        : schemaProfile === "stage8-6264621"
-          ? frozenSchema
-          : Object.fromEntries(
-              legacySchemaNames.map((n) => [n, frozenSchema[n]]),
-            );
+    schemaProfile === "review-0014-v1"
+      ? reviewSchema
+      : schemaProfile === "personal-0013-v1"
+        ? personalSchema
+        : schemaProfile === "daily-0012-v1"
+          ? dailySchema
+          : schemaProfile === "stage8-6264621"
+            ? frozenSchema
+            : Object.fromEntries(
+                legacySchemaNames.map((n) => [n, frozenSchema[n]]),
+              );
   const profileJobTables = jobTables.filter((n) =>
     Object.hasOwn(profileColumns, n),
   );
@@ -1532,7 +1539,9 @@ export function createApplicationBackupProjection(
   ): Promise<ApplicationBackupCoverage> {
     const snapshot = structuredClone(raw),
       rows = await checkSnapshot(snapshot);
-    if (schemaProfile === "personal-0013-v1") checkPersonalRows(snapshot);
+    if (["personal-0013-v1", "review-0014-v1"].includes(schemaProfile))
+      checkPersonalRows(snapshot);
+    if (schemaProfile === "review-0014-v1") checkReviewRows(snapshot);
     const refs = new Map<string, BackupObjectReference>(),
       assetKeys = new Set<string>();
     let jobs = 0;
@@ -2683,6 +2692,99 @@ const personalSchema: typeof frozenSchema = {
     sha256: "be50a8c99a81cf4dd3ef3c3edc754082c13d141ce26b7c1e34178c7f436a320b",
   },
 };
+
+// The migration is an explicit successor, not an expansion of older profiles.
+const reviewColumns: typeof frozenColumns = {
+  ...personalColumns,
+  private_learning_review_preferences: [
+    "owner_id",
+    "revision",
+    "max_items",
+    "max_minutes",
+    "updated_at",
+  ],
+  private_learning_review_preference_ops: [
+    "owner_id",
+    "operation_id",
+    "request_hash",
+    "receipt",
+  ],
+};
+const reviewSchema: typeof frozenSchema = {
+  ...personalSchema,
+  private_learning_review_preferences: {
+    type: "table",
+    tableName: "private_learning_review_preferences",
+    sha256: "370ec541cd5cbbd3889d3b6e27f02b538b82e0fe160daad3dbf539ef50e15d2f",
+  },
+  private_learning_review_preference_ops: {
+    type: "table",
+    tableName: "private_learning_review_preference_ops",
+    sha256: "c2caa4bed25c5b9d42b393c2164d10e9f317680b69f8612636f704a30512228f",
+  },
+  private_learning_review_preference_ops_no_delete: {
+    type: "trigger",
+    tableName: "private_learning_review_preference_ops",
+    sha256: "c08b84078f161aa14d6acaf13927422ca458153887a9c9ea7247245346350806",
+  },
+  private_learning_review_preference_ops_no_replace: {
+    type: "trigger",
+    tableName: "private_learning_review_preference_ops",
+    sha256: "43b3e88c5b0b5dab3ac1af38cf8fa2f1cc62bdc4fcc03b160c63c7d5626e76ac",
+  },
+  private_learning_review_preference_ops_no_update: {
+    type: "trigger",
+    tableName: "private_learning_review_preference_ops",
+    sha256: "908626848dd4e31a6021cdaf7af9824581c77934fcd645c2fb9412ef81dea0e4",
+  },
+};
+
+function checkReviewRows(snapshot: D1ApplicationSnapshot) {
+  const rows = (name: string) =>
+    snapshot.tables.find((t) => t.name === name)!.rows;
+  const owners = new Set(rows("auth_users").map((r) => r.id));
+  const receiptSchema = z
+    .object({
+      ownerId: uuid,
+      operationId: uuid,
+      requestHash: sha256,
+      preferences: reviewPreferencesSchema.extend({ revision: uuid }),
+    })
+    .strict();
+  const receipts = rows("private_learning_review_preference_ops").map((row) => {
+    const receipt = receiptSchema.safeParse(json(row.receipt));
+    if (
+      !receipt.success ||
+      !owners.has(row.owner_id) ||
+      receipt.data.ownerId !== row.owner_id ||
+      receipt.data.operationId !== row.operation_id ||
+      receipt.data.requestHash !== row.request_hash
+    )
+      fail();
+    return receipt.data;
+  });
+  for (const row of rows("private_learning_review_preferences")) {
+    const preferences = reviewPreferencesSchema
+      .extend({ revision: uuid })
+      .safeParse({
+        revision: row.revision,
+        maxItems: row.max_items,
+        maxMinutes: row.max_minutes,
+      });
+    if (
+      !owners.has(row.owner_id) ||
+      !preferences.success ||
+      !z.string().datetime({ offset: true }).safeParse(row.updated_at)
+        .success ||
+      !receipts.some(
+        (receipt) =>
+          receipt.ownerId === row.owner_id &&
+          canonical(receipt.preferences) === canonical(preferences.data),
+      )
+    )
+      fail();
+  }
+}
 
 function checkPersonalRows(snapshot: D1ApplicationSnapshot) {
   const rows = (name: string) =>

@@ -8,6 +8,7 @@ import {
   TEST_SCHEMA_VERSION,
 } from "./fixtures/test-schema.mjs";
 import { personalMaterialsSchemaPlan } from "../scripts/personal-materials-schema-plan.mjs";
+import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
 import {
   personalCatalogHash,
   personalSchemaProfiles,
@@ -27,6 +28,69 @@ const catalogAt0013 = (rows) =>
   rows.filter(
     (row) => !row.name.startsWith("private_learning_review_preference"),
   );
+test("0014 adds only preference tables and immutable receipt triggers without changing existing data", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec("PRAGMA foreign_keys=ON");
+    db.exec(createTestSchema({ profile: "before-0014" }).sql);
+    db.prepare(
+      "INSERT INTO workbench_snapshot VALUES('synthetic','retained')",
+    ).run();
+    const before = catalog(db);
+    db.exec(stage3SchemaPlan("0014-review-preferences.sql").sql);
+    const after = catalog(db);
+    assert.deepEqual(
+      after.filter((entry) => before.some((old) => old.name === entry.name)),
+      before,
+    );
+    assert.deepEqual(
+      after
+        .filter((entry) => !before.some((old) => old.name === entry.name))
+        .map(({ name, type }) => ({ name, type })),
+      [
+        { name: "private_learning_review_preference_ops", type: "table" },
+        {
+          name: "private_learning_review_preference_ops_no_delete",
+          type: "trigger",
+        },
+        {
+          name: "private_learning_review_preference_ops_no_replace",
+          type: "trigger",
+        },
+        {
+          name: "private_learning_review_preference_ops_no_update",
+          type: "trigger",
+        },
+        { name: "private_learning_review_preferences", type: "table" },
+      ],
+    );
+    assert.equal(
+      db
+        .prepare("SELECT payload FROM workbench_snapshot WHERE id='synthetic'")
+        .get().payload,
+      "retained",
+    );
+    assert.equal(
+      db
+        .prepare(
+          "SELECT count(*) AS n FROM private_learning_review_preferences",
+        )
+        .get().n,
+      0,
+    );
+    assert.equal(
+      db
+        .prepare(
+          "SELECT count(*) AS n FROM private_learning_review_preference_ops",
+        )
+        .get().n,
+      0,
+    );
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+  } finally {
+    db.close();
+  }
+});
 test("current disposable schema matches the application's pinned complete contract and every migration is accounted for", () => {
   const db = new DatabaseSync(":memory:");
   try {

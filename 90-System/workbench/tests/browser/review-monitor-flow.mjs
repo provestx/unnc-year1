@@ -456,6 +456,9 @@ try {
     );
     const sharedReview = panel.getByRole("region", { name: "建议复习" });
     await sharedReview.getByText(new RegExp(recommendedDate)).waitFor();
+    await sharedReview
+      .getByText("记录覆盖不完整，仅显示可核实的复习建议。", { exact: true })
+      .waitFor();
     await sharedReview.getByRole("button", { name: /求复合函数/ }).click();
     await page.waitForFunction(() => window.__opened);
     const scheduledOpen = calls
