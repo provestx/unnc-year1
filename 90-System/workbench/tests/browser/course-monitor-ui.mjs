@@ -224,6 +224,10 @@ async function open(t, role, display = {}) {
       return json(principal, { "X-Stage2-Model-Mode": "synthetic" });
     if (url.pathname === "/api/local/v2/learning/review-plan")
       return json({ reviewPlan: { coverage: "partial", reviews: [] } });
+    if (url.pathname === "/api/local/v2/learning/review-results")
+      return json({ results: [] });
+    if (url.pathname === "/api/local/v2/materials/initial-questions")
+      return json(null);
     if (url.pathname === "/api/local/v2/learning/monitor") {
       if (display.monitorDelay)
         await new Promise((resolve) =>
@@ -901,7 +905,7 @@ for (const width of [320, 390, 1280])
     for (const label of [
       "需复习",
       "批改中",
-      "批改失败",
+      "该题批改未完成",
       "批改结果未知",
       "待提交批改",
       "批改已取消",
