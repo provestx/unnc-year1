@@ -4,8 +4,10 @@ export const visitorDemoStyles = `
 .visitor-demo h5{font:500 12px/1.5 system-ui,-apple-system,sans-serif;margin:12px 0 4px;color:#61707c}
 .visitor-demo p{margin:0;font-size:14px;line-height:1.7}.visitor-demo section+section{margin-top:20px}
 .visitor-demo .demo-answer{border-left:3px solid #30529c;padding-left:14px}
-.visitor-demo .demo-points{padding:14px 16px;border-radius:8px;background:#f5f6fa}
+.visitor-demo .demo-points p{color:#273138}
 .visitor-demo .demo-points p+p,.visitor-demo .demo-feedback p+p{margin-top:8px}
+.visitor-demo .demo-source{margin:0 0 12px;font-size:13px;overflow-wrap:anywhere}
+.visitor-demo .demo-source strong{font-size:16px;font-weight:700;color:#30529c}
 .visitor-demo .demo-reserve{display:grid;position:relative}.visitor-demo .demo-reserve>span{grid-area:1/1;overflow-wrap:anywhere}
 .visitor-demo .demo-copy{color:#61707c}.visitor-demo .demo-ink{color:#273138;pointer-events:none}
 .visitor-demo[data-animating] .demo-copy{opacity:0}
@@ -20,7 +22,7 @@ function animatedCopy(text: string, mode: "answer" | "feedback") {
 
 export const visitorDemoMarkup = `<aside class="sample visitor-demo" aria-label="学习示例">
 <h3>微积分 · 导数</h3>
-<section class="demo-question" aria-labelledby="demo-question-title"><h4 id="demo-question-title">回忆题</h4><p>用自己的话解释：导数描述了什么？<br>试着举一个简单例子。</p></section>
+<section class="demo-question" aria-labelledby="demo-question-title"><p class="demo-source">示例课件：<strong>导数与变化率</strong></p><h4 id="demo-question-title">回忆题</h4><p>用自己的话解释：导数描述了什么？<br>试着举一个简单例子。</p></section>
 <section class="demo-answer" aria-labelledby="demo-answer-title"><h4 id="demo-answer-title">示例作答</h4>
 <h5>概念理解</h5><p>${animatedCopy("导数描述函数在某一点的瞬时变化率，也可以理解为曲线在该点的切线斜率。", "answer")}</p>
 <h5>简短例子</h5><p>${animatedCopy("例如 f(x) = x²，在 x = 2 处，导数是 4：x 增加很小的一点时，函数值约增加它的 4 倍。", "answer")}</p></section>
