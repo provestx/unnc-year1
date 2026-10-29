@@ -465,11 +465,18 @@ function fixture(
       .definitions)
       f.sql.exec(d.sql);
   }
-  if (profile === "personal-0013-v1") {
+  if (["personal-0013-v1", "review-0014-v1"].includes(profile)) {
     f.sql.exec("BEGIN");
     f.sql.exec(personalMaterialsSchemaPlan().sql);
     f.sql.exec("COMMIT");
   }
+  if (profile === "review-0014-v1")
+    f.sql.exec(
+      fs.readFileSync(
+        path.join(app, "cloud/migrations/0014-review-preferences.sql"),
+        "utf8",
+      ),
+    );
   const ids = Object.fromEntries(
     [
       "owner",
@@ -882,6 +889,132 @@ test("unknown application schema and changed trigger string literals are not tre
     f.sql.exec("DROP TRIGGER native_owner_insert");
     f.sql.exec(row.sql.replace("'owner conflict'", `'${literal}'`));
     await reject(projection().inspectCoverage(f.snapshot()));
+  }
+});
+
+test("review-0014 captures preferences, receipts and new learning/task payloads while retaining frozen profiles", async (t) => {
+  const f = fixture(t, { profile: "review-0014-v1", work: true });
+  const revision = id(),
+    operationId = id(),
+    requestHash = hash(bytes("synthetic-preference"));
+  const preferences = { revision, maxItems: 10, maxMinutes: 25 };
+  const receipt = {
+    ownerId: f.ids.owner,
+    operationId,
+    requestHash,
+    preferences,
+  };
+  f.sql
+    .prepare(
+      "INSERT INTO private_learning_review_preferences VALUES(?,?,?,?,?)",
+    )
+    .run(f.ids.owner, revision, 10, 25, time);
+  f.sql
+    .prepare(
+      "INSERT INTO private_learning_review_preference_ops VALUES(?,?,?,?)",
+    )
+    .run(f.ids.owner, operationId, requestHash, canonical(receipt));
+  const stored = f.sql
+    .prepare("SELECT payload FROM private_learning_sessions WHERE session_id=?")
+    .get(f.ids.session);
+  const session = JSON.parse(stored.payload);
+  const basis = { sessionId: id(), answerId: id() };
+  session.mode = "recall";
+  session.reviewBasis = basis;
+  session.reviewLegacyTask = {
+    taskId: `site_${basis.answerId}`,
+    receiptHash: hash(bytes("old")),
+    receiptDigest: hash(bytes("old receipt")),
+  };
+  session.answers[0].condition = "independent";
+  f.sql
+    .prepare(
+      "UPDATE private_learning_sessions SET payload=? WHERE session_id=?",
+    )
+    .run(canonical(session), f.ids.session);
+  const taskOp = id(),
+    taskId = `site_${taskOp}`;
+  const link = {
+    version: 1,
+    ...session.source.selection,
+    questionId: "SYN-Q1",
+    ...basis,
+  };
+  delete link.questionIds;
+  const task = {
+    id: taskId,
+    pageId: taskId,
+    version: id(),
+    title: "Synthetic review",
+    reviewLink: link,
+  };
+  f.sql.prepare("INSERT INTO workbench_snapshot VALUES(?,?)").run(
+    `site-tasks:${f.ids.owner}`,
+    canonical({
+      version: 1,
+      ownerId: f.ids.owner,
+      tasks: [task],
+      legacyPending: 0,
+      updatedAt: time,
+    }),
+  );
+  f.sql.prepare("INSERT INTO workbench_snapshot VALUES(?,?)").run(
+    `site-task-op:${f.ids.owner}:${taskOp}`,
+    canonical({
+      version: 1,
+      ownerId: f.ids.owner,
+      saved: true,
+      task,
+      operationId: taskOp,
+      requestHash: hash(bytes("synthetic-task")),
+    }),
+  );
+  const image = f.snapshot(),
+    p = projection({
+      schemaProfile: "review-0014-v1",
+      legacyAssets: assetCoverage().port,
+    });
+  assert.equal((await p.inspectCoverage(image)).complete, true);
+  await p.referenceProjector(image);
+  assert.equal(
+    (await projectTable(p, image, "private_learning_sessions")).length,
+    1,
+  );
+  await reject(
+    projection({ schemaProfile: "personal-0013-v1" }).inspectCoverage(image),
+  );
+  await reject(
+    p.inspectCoverage(fixture(t, { profile: "personal-0013-v1" }).snapshot()),
+  );
+  for (const change of [
+    (copy) => {
+      copy.schema = copy.schema.filter(
+        (row) =>
+          row.name !== "private_learning_review_preference_ops_no_delete",
+      );
+    },
+    (copy) => {
+      copy.schema.find(
+        (row) =>
+          row.name === "private_learning_review_preference_ops_no_replace",
+      ).sql += " /* altered */";
+    },
+    (copy) => {
+      table(copy, "private_learning_review_preferences").columns.reverse();
+    },
+    (copy) => {
+      table(copy, "private_learning_review_preferences").rows[0].max_items = 11;
+    },
+    (copy) => {
+      table(
+        copy,
+        "private_learning_review_preference_ops",
+      ).rows[0].request_hash = "f".repeat(64);
+    },
+  ]) {
+    const invalid = clone(image);
+    change(invalid);
+    await reject(p.inspectCoverage(invalid));
   }
 });
 
@@ -1491,7 +1624,12 @@ test("explicit pre-migration legacy profile captures real old jobs and assets wh
   await reject(p.inspectCoverage(snapshot(f.sql)));
 });
 
-for (const profile of ["stage8-6264621", "daily-0012-v1", "personal-0013-v1"])
+for (const profile of [
+  "stage8-6264621",
+  "daily-0012-v1",
+  "personal-0013-v1",
+  "review-0014-v1",
+])
   test(`${profile}: actual R2 and independent target restore through persisted protected artifact`, async (t) => {
     const f = fixture(t, { work: true, assets: true, profile }),
       target = database(t, false),
@@ -1531,7 +1669,7 @@ for (const profile of ["stage8-6264621", "daily-0012-v1", "personal-0013-v1"])
         )
         .run(id(), "2026-10-25", "account:" + f.ids.owner, "d".repeat(64));
     }
-    if (profile === "personal-0013-v1") {
+    if (["personal-0013-v1", "review-0014-v1"].includes(profile)) {
       seedPersonalName(f);
       const version = {
           ...f.sql.prepare("SELECT * FROM material_versions").get(),
@@ -1555,6 +1693,27 @@ for (const profile of ["stage8-6264621", "daily-0012-v1", "personal-0013-v1"])
       assert.equal(versions.length, 2);
       assert.equal(new Set(versions.map((v) => v.server_hash)).size, 1);
       assert.equal(new Set(versions.map((v) => v.version_id)).size, 2);
+    }
+    if (profile === "review-0014-v1") {
+      const revision = id(),
+        operationId = id(),
+        requestHash = hash(bytes("restore preference"));
+      const receipt = {
+        ownerId: f.ids.owner,
+        operationId,
+        requestHash,
+        preferences: { revision, maxItems: 12, maxMinutes: 30 },
+      };
+      f.sql
+        .prepare(
+          "INSERT INTO private_learning_review_preferences VALUES(?,?,?,?,?)",
+        )
+        .run(f.ids.owner, revision, 12, 30, time);
+      f.sql
+        .prepare(
+          "INSERT INTO private_learning_review_preference_ops VALUES(?,?,?,?)",
+        )
+        .run(f.ids.owner, operationId, requestHash, canonical(receipt));
     }
     const originals = await mf.getR2Bucket("ORIGINALS"),
       clean = await mf.getR2Bucket("CLEAN"),

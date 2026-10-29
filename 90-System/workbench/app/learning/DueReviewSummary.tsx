@@ -112,32 +112,37 @@ export function DueReviewSummary({
         ) : !result ? (
           <p>正在读取复习安排…</p>
         ) : reviews.length ? (
-          <ul>
-            {reviews.slice(0, 3).map((item) => (
-              <li key={item.id}>
-                <button
-                  disabled={
-                    busy ||
-                    item.legacyStatus === "previous" ||
+          <>
+            <ul>
+              {reviews.slice(0, 3).map((item) => (
+                <li key={item.id}>
+                  <button
+                    disabled={
+                      busy ||
+                      item.legacyStatus === "previous" ||
+                      item.legacyStatus === "uncertain"
+                    }
+                    onClick={() =>
+                      void startReview(item.sessionId, item.answerId)
+                    }
+                  >
+                    {item.title} · {item.date} · {item.reason}
+                    {item.legacyStatus === "previous" ||
                     item.legacyStatus === "uncertain"
-                  }
-                  onClick={() =>
-                    void startReview(item.sessionId, item.answerId)
-                  }
-                >
-                  {item.title} · {item.date} · {item.reason}
-                  {item.legacyStatus === "previous" ||
-                  item.legacyStatus === "uncertain"
-                    ? " · 请先在任务中心核对旧安排"
-                    : ""}
-                </button>
-              </li>
-            ))}
-          </ul>
+                      ? " · 请先在任务中心核对旧安排"
+                      : ""}
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {result.coverage === "partial" && (
+              <p>记录覆盖不完整，仅显示可核实的复习建议。</p>
+            )}
+          </>
         ) : (
           <p>
             {result.coverage === "partial"
-              ? "复习记录不完整，请稍后查看。"
+              ? "记录覆盖不完整，暂未找到可核实的复习建议。"
               : "暂无复习建议。"}
           </p>
         )}

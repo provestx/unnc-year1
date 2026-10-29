@@ -398,9 +398,12 @@ export function TodayCalendar({
                   </li>
                 ))}
               </ul>
+              {calendar.reviewCoverage === "partial" && (
+                <p>记录覆盖不完整，仅显示可核实的复习建议。</p>
+              )}
             </>
           ) : calendar.reviewCoverage === "partial" ? (
-            <p>复习记录不完整，请稍后查看。</p>
+            <p>记录覆盖不完整，暂未找到可核实的复习建议。</p>
           ) : (
             <p>当天暂无复习建议。</p>
           )}

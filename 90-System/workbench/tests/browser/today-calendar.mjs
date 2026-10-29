@@ -76,6 +76,9 @@ try {
       .getByText("上次标记了不会", { exact: false })
       .first()
       .waitFor();
+    await calendar
+      .getByText("记录覆盖不完整，仅显示可核实的复习建议。", { exact: true })
+      .waitFor();
     assert.equal(
       await page.evaluate(
         () => document.documentElement.scrollWidth > innerWidth + 1,
