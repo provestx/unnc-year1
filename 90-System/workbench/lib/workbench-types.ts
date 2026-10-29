@@ -66,6 +66,7 @@ export type Task = {
   courses?: string[];
   courseMapping?: string;
   archived?: boolean;
+  notes?: string;
   desiredCompleted?: boolean;
   syncStatus?: string;
   operationId?: string;

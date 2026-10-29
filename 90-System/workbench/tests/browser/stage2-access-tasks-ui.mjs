@@ -514,10 +514,10 @@ try {
         )
         .waitFor();
       for (const name of ["新增任务", "编辑", "完成", "删除"])
-        assert.equal(
-          await page.getByRole("button", { name, exact: true }).isDisabled(),
-          true,
-        );
+        for (const button of await page
+          .getByRole("button", { name, exact: true })
+          .all())
+          assert.equal(await button.isDisabled(), true);
       assert.equal(calls.length, 0);
       assert.equal(await editor(page).count(), 0);
     },
@@ -547,12 +547,10 @@ try {
             .isDisabled(),
           true,
         );
-        assert.equal(
-          await page
-            .getByRole("button", { name: "删除", exact: true })
-            .isDisabled(),
-          true,
-        );
+        for (const button of await page
+          .getByRole("button", { name: "删除", exact: true })
+          .all())
+          assert.equal(await button.isDisabled(), true);
         assert.equal(calls.length, 0);
       },
     );

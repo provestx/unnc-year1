@@ -404,6 +404,8 @@ test("same task ID/key serves A, B and legacy admin only their own cached bodies
     assert.ok(response.text.includes(expected));
     for (const secret of foreign) assert.ok(!response.text.includes(secret));
     assert.deepEqual(response.body.source, {
+      materials: [],
+      state: "ready",
       url: "https://app.notion.com/" + page,
       snapshotReadAt: snapshotAt,
       bodyReadAt: bodyAt,
@@ -1694,4 +1696,71 @@ test("user HEAD/mutations, legacy preview and old body requests are refused befo
   for (const table of Object.keys(before).filter((t) => !t.startsWith("auth_")))
     assert.deepEqual(after[table], before[table], table);
   assertNoWork();
+});
+
+test("task source links use only the current owner's committed upload receipts and retain recorded positions", async () => {
+  sql.exec(`CREATE TABLE material_task_links(owner_id TEXT,task_id TEXT,material_version_id TEXT,evidence_json TEXT);
+    CREATE TABLE material_upload_receipts(owner_id TEXT,version_id TEXT,intake_id TEXT,committed_at TEXT,revoked_at TEXT);
+    CREATE TABLE material_intakes(owner_id TEXT,intake_id TEXT,payload TEXT);
+    CREATE TABLE material_versions(version_id TEXT,payload TEXT);`);
+  const version = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+    foreign = "ffffffff-ffff-4fff-8fff-ffffffffffff",
+    course = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  for (const [owner, id, name] of [
+    [A.id, version, "owned.pdf"],
+    [B.id, foreign, "FOREIGN_SOURCE_SECRET.pdf"],
+  ]) {
+    sql
+      .prepare("INSERT INTO material_task_links VALUES(?,?,?,?)")
+      .run(
+        owner,
+        page,
+        id,
+        JSON.stringify({ sources: [{ page: 2 }, { page: 4 }, { page: 2 }] }),
+      );
+    sql
+      .prepare(
+        "INSERT INTO material_upload_receipts VALUES(?,?,?,'2026-10-12',NULL)",
+      )
+      .run(owner, id, id);
+    sql
+      .prepare("INSERT INTO material_intakes VALUES(?,?,?)")
+      .run(owner, id, JSON.stringify({ filename: name }));
+    sql
+      .prepare("INSERT INTO material_versions VALUES(?,?)")
+      .run(id, JSON.stringify({ version: { courseId: course } }));
+  }
+  // A forged cross-owner task link cannot select B's receipt or filename.
+  sql
+    .prepare("INSERT INTO material_task_links VALUES(?,?,?,?)")
+    .run(A.id, page, foreign, JSON.stringify({ sources: [{ page: 99 }] }));
+  const read = await call(undefined, { cookie: A.cookie });
+  assert.equal(read.status, 200);
+  assert.deepEqual(read.body.source.materials, [
+    {
+      materialVersionId: version,
+      courseId: course,
+      filename: "owned.pdf",
+      pages: [2, 4],
+      unavailable: false,
+    },
+  ]);
+  assert.equal(read.text.includes("FOREIGN_SOURCE_SECRET"), false);
+  sql
+    .prepare(
+      "UPDATE material_upload_receipts SET revoked_at='2026-10-13' WHERE owner_id=?",
+    )
+    .run(A.id);
+  assert.equal(
+    (await call(undefined, { cookie: A.cookie })).body.source.materials[0]
+      .unavailable,
+    true,
+  );
+  sql.exec("DROP TABLE material_task_links");
+  sql.exec("CREATE TABLE material_task_links(owner_id TEXT)");
+  assert.equal(
+    (await call(undefined, { cookie: A.cookie })).body.source.state,
+    "unavailable",
+    "query/schema failures are distinct from no linked source",
+  );
 });
