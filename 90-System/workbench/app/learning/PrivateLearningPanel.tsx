@@ -50,6 +50,7 @@ import "./learning-records.css";
 import { learningHistoryStatusLabels } from "../../lib/learning/history-status";
 import { confirmPracticeArchive, usePracticeArchive } from "./practice-archive";
 import { invalidatePrivateReads } from "../../lib/device-result-cache";
+import { privateWriteCoordinator } from "../../lib/private-write-coordinator";
 
 type Props = {
   principal: TrustedPrincipal;
@@ -633,8 +634,12 @@ function BoundPrivateLearningPanel({
             input.answerKind === "dont_know")),
       );
     const mayChangeReviewTask = reviewTaskPending.current;
+    const reviewWriteScope = JSON.stringify([accountId, csrfToken]);
+    const finishReviewWrite = mayChangeReviewTask
+      ? privateWriteCoordinator.begin(reviewWriteScope, ["tasks:"])
+      : null;
     if (mayChangeReviewTask) {
-      invalidatePrivateReads(accountId, ["tasks:"]);
+      invalidatePrivateReads(accountId, ["tasks:"], { deferRefresh: true });
       onReviewTaskChanged?.();
     }
     if (route) setOperationRoute(route);
@@ -781,10 +786,14 @@ function BoundPrivateLearningPanel({
       }
     } finally {
       inProgress.current = false;
+      finishReviewWrite?.();
+      // Release the coordinator even if the component unmounted. A locally
+      // aborted request can still commit remotely, so keep the task view dirty.
+      if (mayChangeReviewTask) {
+        onReviewTaskChanged?.();
+      }
       if (!scope.controller.signal.aborted) {
         if (mayChangeReviewTask) {
-          invalidatePrivateReads(accountId, ["tasks:"]);
-          onReviewTaskChanged?.();
           if (!scope.queue.hasPending) reviewTaskPending.current = false;
         }
         setBusy(false);

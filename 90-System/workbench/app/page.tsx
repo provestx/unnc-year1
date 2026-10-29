@@ -333,7 +333,7 @@ function WorkbenchContent() {
         !["GET", "HEAD", "OPTIONS"].includes(method);
       const prefixes =
         url.pathname === "/api/local/v2/courses"
-          ? ["courses:", "materials:", "tasks:"]
+          ? ["courses:", "materials:", "tasks:", "learning:"]
           : url.pathname.includes("/tasks/")
             ? ["tasks:", "courses:", "reports:"]
             : url.pathname.includes("/intake/")
@@ -1075,8 +1075,7 @@ function WorkbenchContent() {
   );
   const refreshTasks = useCallback(async () => {
     if (isAccountPreview) {
-      await refresh(false);
-      return;
+      return await refresh(false);
     }
     const sequence = ++readSequence.current,
       controller = new AbortController(),
@@ -1087,8 +1086,8 @@ function WorkbenchContent() {
         cache: "no-store",
       });
       if (r.status === 401) {
-        login();
-        return;
+        if (sequence === readSequence.current) login();
+        return false;
       }
       const d = (await r.json()) as Pick<
         Data,
@@ -1102,7 +1101,9 @@ function WorkbenchContent() {
             : current,
         );
         setTaskReadError("");
+        return true;
       }
+      return false;
     } catch (e) {
       if (sequence === readSequence.current)
         setTaskReadError(
@@ -1110,29 +1111,111 @@ function WorkbenchContent() {
             ? e.message
             : "任务状态读取超时，请重试；上次读取的任务仍保留。",
         );
+      return false;
     } finally {
       clearTimeout(timeout);
     }
   }, [isAccountPreview, login, refresh]);
 
   const reviewTaskRefreshScope = useRef("");
-  const onReviewTasksChanged = useCallback(() => {
-    reviewTaskRefreshScope.current = stage2ScopeKey;
-    void refreshTasks();
-  }, [stage2ScopeKey, refreshTasks]);
-  useEffect(() => {
+  const reviewTaskGeneration = useRef(0);
+  const reviewTaskRead = useRef<string | null>(null);
+  const currentReviewScope = useRef(uploadScopeKey);
+  useLayoutEffect(() => {
+    currentReviewScope.current = uploadScopeKey;
+  }, [uploadScopeKey]);
+  const refreshReviewTasks = useCallback(() => {
     if (
-      !["today", "tasks"].includes(view) ||
-      reviewTaskRefreshScope.current !== stage2ScopeKey
+      currentReviewScope.current !== uploadScopeKey ||
+      reviewTaskRefreshScope.current !== uploadScopeKey ||
+      reviewTaskRead.current === uploadScopeKey ||
+      !["today", "tasks"].includes(visibleLocation.current.view)
     )
       return;
-    void refreshTasks();
+    const session = confirmedAccountSession.current;
+    if (
+      !session ||
+      writeCoordinator.blocks(
+        JSON.stringify([session.account.id, session.csrfToken]),
+        "tasks:",
+      )
+    )
+      return;
+    const generation = reviewTaskGeneration.current;
+    reviewTaskRead.current = uploadScopeKey;
+    void refreshTasks()
+      .then((ok) => {
+        if (
+          ok &&
+          currentReviewScope.current === uploadScopeKey &&
+          generation === reviewTaskGeneration.current
+        )
+          reviewTaskRefreshScope.current = "";
+      })
+      .finally(() => {
+        if (reviewTaskRead.current === uploadScopeKey)
+          reviewTaskRead.current = null;
+        if (
+          currentReviewScope.current === uploadScopeKey &&
+          generation !== reviewTaskGeneration.current
+        )
+          window.dispatchEvent(new Event("workbench-review-refresh-needed"));
+      });
+  }, [uploadScopeKey, refreshTasks]);
+  const onReviewTasksChanged = useCallback(() => {
+    if (currentReviewScope.current !== uploadScopeKey) return;
+    const session = confirmedAccountSession.current;
+    if (
+      !session ||
+      session.account.id !== accountSession?.account.id ||
+      session.csrfToken !== accountSession?.csrfToken
+    )
+      return;
+    reviewTaskRefreshScope.current = uploadScopeKey;
+    reviewTaskGeneration.current++;
+    // Prevent a read started before the write from restoring stale tasks.
+    readSequence.current++;
+    if (
+      !writeCoordinator.blocks(
+        JSON.stringify([session.account.id, session.csrfToken]),
+        "tasks:",
+      )
+    )
+      invalidatePrivateReads(session.account.id, ["tasks:"]);
+  }, [uploadScopeKey, accountSession]);
+  useEffect(() => {
+    refreshReviewTasks();
     const revalidate = () => {
-      if (document.visibilityState === "visible") void refreshTasks();
+      if (document.visibilityState === "visible") refreshReviewTasks();
+    };
+    const settled = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{ accountId?: string; prefixes?: string[] }>
+      ).detail;
+      const session = confirmedAccountSession.current;
+      if (
+        !session ||
+        detail?.accountId !== session.account.id ||
+        (detail.prefixes?.length && !detail.prefixes.includes("tasks:"))
+      )
+        return;
+      refreshReviewTasks();
     };
     document.addEventListener("visibilitychange", revalidate);
-    return () => document.removeEventListener("visibilitychange", revalidate);
-  }, [view, stage2ScopeKey, refreshTasks]);
+    window.addEventListener("workbench-private-write", settled);
+    window.addEventListener(
+      "workbench-review-refresh-needed",
+      refreshReviewTasks,
+    );
+    return () => {
+      document.removeEventListener("visibilitychange", revalidate);
+      window.removeEventListener("workbench-private-write", settled);
+      window.removeEventListener(
+        "workbench-review-refresh-needed",
+        refreshReviewTasks,
+      );
+    };
+  }, [view, refreshReviewTasks]);
 
   async function logout() {
     if (loggingOut) return;
