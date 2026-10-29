@@ -46,6 +46,7 @@ import {
 } from "../../lib/intake/errors";
 import { inspectDocument } from "../../lib/intake/parsing";
 import {
+  INTAKE_AI_LIMITS,
   validateSelection,
   validateVisualDraft,
   validateRecallQuestionsDraft,
@@ -1023,9 +1024,10 @@ export class IntakeService implements IntakePort {
           (p, i) =>
             p.page === i + 1 &&
             typeof p.text === "string" &&
-            p.text.length <= 50000,
+            p.text.length <= INTAKE_AI_LIMITS.parsedCharacters,
         ) ||
-        document.pages.reduce((n, p) => n + p.text.length, 0) > 250000
+        document.pages.reduce((n, p) => n + p.text.length, 0) >
+          INTAKE_AI_LIMITS.parsedCharacters
       )
         throw new IntakeError("INVALID_INPUT");
       const ready = this.next(previous, "awaiting_confirmation");
