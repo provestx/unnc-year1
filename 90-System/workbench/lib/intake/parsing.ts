@@ -1058,7 +1058,8 @@ type OfficeContext = ReturnType<typeof officeContext>;
 
 function passiveWordField(node: XmlNode, part: string): boolean {
   // Read cached w:t results only; never update/evaluate fields or resolve their
-  // targets. Admit pagination and Word's standard, fixed TOC instruction only.
+  // targets. Admit pagination and Word's standard, fixed TOC instruction and
+  // cached table-of-contents page references only.
   // Other fields and non-Word metadata remain rejected.
   if (!part.startsWith("word/")) return false;
   const name = expandedXmlName(node.name, node.namespaces);
@@ -1080,6 +1081,9 @@ function passiveWordField(node: XmlNode, part: string): boolean {
       instruction,
     ) ||
       /^[ \t\r\n]*TOC[ \t\r\n]+\\o[ \t\r\n]+"[1-9]-[1-9]"[ \t\r\n]+\\h[ \t\r\n]+\\z[ \t\r\n]+\\u[ \t\r\n]*$/i.test(
+        instruction,
+      ) ||
+      /^[ \t\r\n]*PAGEREF[ \t\r\n]+_Toc[0-9]{1,20}[ \t\r\n]+\\h[ \t\r\n]*$/i.test(
         instruction,
       ))
   );

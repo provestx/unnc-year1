@@ -204,6 +204,29 @@ test("standard Word contents field exposes cached text only and still rejects ex
       ),
       { code: "UNSAFE_OUTPUT" },
     );
+    const pageRef =
+      '<w:r><w:fldChar w:fldCharType="begin"/><w:instrText> PAGEREF _Toc123456 \\h </w:instrText><w:fldChar w:fldCharType="separate"/><w:t>8</w:t><w:fldChar w:fldCharType="end"/></w:r>';
+    const nested = await api.parseDocument(
+      pagination(instruction, { simple, extra: pageRef }),
+      filename,
+    );
+    assert.equal(nested.pages[0].text, base.pages[0].text + "78");
+    for (const bad of [
+      "PAGEREF _Toc123456 \\h INCLUDETEXT secret",
+      "PAGEREF ../secret \\h",
+      "PAGEREF _Toc123 \\h \\t file:///secret",
+    ]) {
+      await assert.rejects(
+        api.parseDocument(
+          pagination(instruction, {
+            simple,
+            extra: `<w:r><w:instrText>${bad}</w:instrText></w:r>`,
+          }),
+          filename,
+        ),
+        { code: "UNSAFE_OUTPUT" },
+      );
+    }
   }
   assert.equal(fetch.mock.calls.length, 0);
 });
@@ -211,6 +234,23 @@ test("standard Word contents field exposes cached text only and still rejects ex
 test("native workerd extracts pagination DOCX with zero outbound requests and recovers after refusal", async (t) => {
   const worker = await startParserWorker(t);
   for (const simple of [false, true]) {
+    const toc = await worker.parse(
+      pagination(' TOC \\o "1-3" \\h \\z \\u ', { simple }),
+      filename,
+    );
+    assert.equal(toc.status, 200, JSON.stringify(toc));
+    assert.equal(toc.value.unitCount, 1);
+    assert.equal(toc.value.outboundRequests, 0);
+    const nestedToc = await worker.parse(
+      pagination(' TOC \\o "1-3" \\h \\z \\u ', {
+        simple,
+        extra:
+          "<w:r><w:instrText> PAGEREF _Toc123456 \\h </w:instrText><w:t>8</w:t></w:r>",
+      }),
+      filename,
+    );
+    assert.equal(nestedToc.status, 200, JSON.stringify(nestedToc));
+    assert.equal(nestedToc.value.outboundRequests, 0);
     const good = await worker.parse(
       pagination("PAGE \\* MERGEFORMAT", { simple, footer: true }),
       filename,
