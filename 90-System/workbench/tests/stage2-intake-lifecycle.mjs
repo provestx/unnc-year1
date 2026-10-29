@@ -36,7 +36,7 @@ for (const [entry, name] of [
       ? {
           stdin: {
             contents:
-              'export * from "./cloud/intake/service.ts"; export {createPdfDocumentParser} from "./lib/intake/parsing.ts"; export {ModelNotSentError} from "./lib/intake/errors.ts"; export {validateDraftInput} from "./lib/intake/validation.ts";',
+              'export * from "./cloud/intake/service.ts"; export {createPdfDocumentParser,createIntakeDocumentParser} from "./lib/intake/parsing.ts"; export {readPrivateOriginalSnapshot} from "./cloud/learning/private-source.ts"; export {ModelNotSentError} from "./lib/intake/errors.ts"; export {validateDraftInput} from "./lib/intake/validation.ts";',
             resolveDir: app,
             loader: "ts",
           },
@@ -51,6 +51,8 @@ for (const [entry, name] of [
 const {
   IntakeService,
   createPdfDocumentParser,
+  createIntakeDocumentParser,
+  readPrivateOriginalSnapshot,
   ModelNotSentError,
   validateDraftInput,
 } = await import(pathToFileURL(path.join(temp, "service.mjs")));
@@ -131,6 +133,117 @@ const confirmation = (s) => ({
   draftRevision: s.draft?.revision || s.revision,
   classification: s.draft?.value.classification || draft(false).classification,
   tasks: s.draft?.value.tasks || [],
+});
+
+test("long DOCX remains one document unit through upload, manual archive and private source read", async () => {
+  const { zipSync, strToU8 } = require("fflate");
+  const content = "Synthetic course content. ".repeat(3500);
+  const parts = {
+    "[Content_Types].xml":
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+    "_rels/.rels":
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="root" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+    "word/document.xml": `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${content}</w:t></w:r></w:p></w:body></w:document>`,
+  };
+  const bytes = zipSync(
+    Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, strToU8(v)])),
+    { level: 0 },
+  );
+  parser = createIntakeDocumentParser();
+  service = create();
+  const uploaded = await service.upload(principal(), {
+    operationId: crypto.randomUUID(),
+    filename: "课程 workbook.docx",
+    bytes,
+  });
+  await service.process({
+    intakeId: uploaded.intakeId,
+    revision: uploaded.revision,
+    attempt: uploaded.attempt,
+  });
+  const ready = await service.status(principal(), uploaded.intakeId);
+  assert.equal(ready.state, "awaiting_confirmation");
+  assert.equal(ready.document.sourceUnit, "document");
+  const result = await service.confirm(principal(), {
+    ...operation(ready),
+    draftRevision: ready.revision,
+    classification: { ...draft(false).classification, evidence: [] },
+    tasks: [],
+  });
+  assert.equal(result.saved, true);
+  d1.db.exec(
+    "CREATE TABLE material_display_names(owner_id TEXT, version_id TEXT, display_name TEXT)",
+  );
+  const snapshot = await readPrivateOriginalSnapshot(
+    d1,
+    aliceId,
+    result.materialVersionId,
+  );
+  assert.equal(snapshot.pages[0].text, content.trim());
+  assert.equal(snapshot.pages[0].unit, "document");
+  assert.equal(
+    await readPrivateOriginalSnapshot(d1, bobId, result.materialVersionId),
+    null,
+  );
+
+  provider.classify = async () => ({
+    ...draft(false),
+    classification: { ...draft(false).classification, evidence: [] },
+  });
+  const next = await service.upload(principal(), {
+    operationId: crypto.randomUUID(),
+    filename: "课程 workbook.docx",
+    bytes,
+  });
+  await service.process({
+    intakeId: next.intakeId,
+    revision: next.revision,
+    attempt: next.attempt,
+  });
+  const prepared = await service.status(principal(), next.intakeId);
+  const recognized = await service.draft(principal(), operation(prepared));
+  assert.equal(recognized.modelJob.state, "complete");
+  const archived = await service.confirm(principal(), confirmation(recognized));
+  const recognizedSource = await readPrivateOriginalSnapshot(
+    d1,
+    aliceId,
+    archived.materialVersionId,
+  );
+  assert.equal(recognizedSource.pages[0].text, content.trim());
+});
+
+test("parsed source total remains bounded and rejected original is retained", async () => {
+  let length = 250000;
+  parser = {
+    async parse() {
+      return {
+        mediaType: "application/pdf",
+        pages: [{ page: 1, text: "x".repeat(length) }],
+      };
+    },
+  };
+  service = create();
+  const atLimit = await ready();
+  assert.equal(atLimit.state, "awaiting_confirmation");
+  length++;
+  const uploaded = await service.upload(principal(), {
+    operationId: crypto.randomUUID(),
+    filename: "large.pdf",
+    bytes: pdfBytes,
+  });
+  await service.process({
+    intakeId: uploaded.intakeId,
+    revision: uploaded.revision,
+    attempt: uploaded.attempt,
+  });
+  const status = await service.status(principal(), uploaded.intakeId);
+  assert.equal(status.state, "failed");
+  assert.equal(status.failure.code, "INVALID_INPUT");
+  const record = await repo.load(uploaded.intakeId);
+  assert.deepEqual(
+    await storage.get(record.original.privateStorageKey),
+    pdfBytes,
+  );
 });
 
 test("staging is private, receipt follows validation, confirmation atomically writes material and own tasks", async () => {

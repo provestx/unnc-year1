@@ -17,6 +17,7 @@ import {
   requestHash,
 } from "../../lib/intake/primitives";
 import { validatedStatus } from "../../lib/intake/status";
+import { INTAKE_AI_LIMITS } from "../../lib/intake/validation";
 import { projectCourseCatalog } from "../../lib/materials/courses";
 import { LearningError, type SqlCheck } from "../../lib/learning/domain";
 import type { PrivateStorage } from "../intake/ports";
@@ -80,7 +81,7 @@ const versionSchema = z
 const pageSchema = z
   .object({
     page: z.number().int().min(1).max(2000),
-    text: z.string().max(50000),
+    text: z.string().max(INTAKE_AI_LIMITS.parsedCharacters),
     unit: sourceUnitSchema.optional(),
   })
   .strict();
@@ -284,7 +285,8 @@ export async function readPrivateOriginalSnapshot(
           page.page !== index + 1 ||
           (page.unit ?? "page") !== (version.sourceUnit ?? "page"),
       ) ||
-      record.pages.reduce((sum, page) => sum + page.text.length, 0) > 250000
+      record.pages.reduce((sum, page) => sum + page.text.length, 0) >
+        INTAKE_AI_LIMITS.parsedCharacters
     )
       throw denied();
     assertLearningSourceSignal(options.signal);
