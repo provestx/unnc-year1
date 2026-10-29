@@ -79,9 +79,6 @@ export function ReviewSchedule({
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     let active = true;
-    void Promise.resolve().then(() => {
-      if (active) setState("loading");
-    });
     void readResults(sessionId, csrfToken)
       .then((rows) => {
         if (active) {
@@ -128,7 +125,11 @@ export function ReviewSchedule({
       })
     : null;
   return (
-    <section className="review-schedule" aria-label="复习安排">
+    <section
+      className="review-schedule"
+      aria-label="复习安排"
+      aria-busy={state === "loading"}
+    >
       <h3>复习建议</h3>
       {state === "loading" ? (
         <p role="status">正在读取复习建议…</p>
