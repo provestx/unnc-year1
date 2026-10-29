@@ -1237,78 +1237,90 @@ test("explicit dont_know is actionable but is not a written or graded answer", a
   );
 });
 
-test("mastery reentry retains results and relevant writes refresh them", async (t) => {
-  const display = {
-    catalog: structuredClone(catalog),
-    monitor: monitorFixture(),
-    monitorDelay: 400,
-  };
-  const { page, requests } = await open(t, "user", display);
-  await page.getByRole("link", { name: "掌握情况", exact: true }).click();
-  const panel = page.getByRole("region", { name: "掌握情况", exact: true });
-  await panel.getByText("内层导数及其乘法步骤", { exact: true }).waitFor();
-  const readCount = (path) =>
-    requests.filter((r) => r.path === path && r.method === "GET").length;
-  const monitorPath = "/api/local/v2/learning/monitor",
-    coursePath = "/api/local/v2/courses";
-  const monitorBefore = readCount(monitorPath),
-    coursesBefore = readCount(coursePath);
-  await page.goBack();
-  await page.locator(".course-create-disclosure").waitFor();
-  const start = Date.now();
-  await page.goForward();
-  await panel.getByText("内层导数及其乘法步骤", { exact: true }).waitFor();
-  assert.equal(
-    await panel.getByText("正在读取练习情况…", { exact: true }).count(),
-    0,
-  );
-  assert.equal(readCount(monitorPath), monitorBefore);
-  assert.equal(readCount(coursePath), coursesBefore);
-  console.log(
-    "MASTERY_WARM",
-    JSON.stringify({
-      waitMs: Date.now() - start,
-      extraMonitor: readCount(monitorPath) - monitorBefore,
-      extraCourses: readCount(coursePath) - coursesBefore,
-    }),
-  );
-  display.monitor.materials[0].title = "更新后的资料名称";
-  await page.evaluate(async () => {
-    const response = await fetch("/api/local/v2/courses", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: "合成课程",
-        code: "SYN",
-        academicYear: "2026-2027",
-        term: "semester_1",
+for (const width of [375, 390, 1280])
+  test(`mastery reentry retains results and relevant writes refresh them at ${width}px`, async (t) => {
+    const display = {
+      catalog: structuredClone(catalog),
+      monitor: monitorFixture(),
+      monitorDelay: 400,
+    };
+    const { page, requests } = await open(t, "user", display);
+    await page.setViewportSize({ width, height: 900 });
+    if (width < 768)
+      await page.locator('[data-slot="sidebar-trigger"]').first().click();
+    const sidebar = page.locator(
+      width < 768
+        ? '[data-sidebar="sidebar"][data-mobile="true"]'
+        : '[data-slot="sidebar"][data-side="left"]',
+    );
+    await sidebar.getByRole("link", { name: "掌握情况", exact: true }).click();
+    const panel = page.getByRole("region", { name: "掌握情况", exact: true });
+    await panel.getByText("内层导数及其乘法步骤", { exact: true }).waitFor();
+    const readCount = (path) =>
+      requests.filter((r) => r.path === path && r.method === "GET").length;
+    const monitorPath = "/api/local/v2/learning/monitor",
+      coursePath = "/api/local/v2/courses";
+    const monitorBefore = readCount(monitorPath),
+      coursesBefore = readCount(coursePath);
+    await page.goBack();
+    await page.locator(".course-create-disclosure").waitFor();
+    const start = Date.now();
+    await page.goForward();
+    await panel.getByText("内层导数及其乘法步骤", { exact: true }).waitFor();
+    assert.equal(
+      await panel.getByText("正在读取练习情况…", { exact: true }).count(),
+      0,
+    );
+    assert.equal(readCount(monitorPath), monitorBefore);
+    assert.equal(readCount(coursePath), coursesBefore);
+    console.log(
+      "MASTERY_WARM",
+      JSON.stringify({
+        waitMs: Date.now() - start,
+        extraMonitor: readCount(monitorPath) - monitorBefore,
+        extraCourses: readCount(coursePath) - coursesBefore,
       }),
+    );
+    display.monitor.materials[0].title = "更新后的资料名称";
+    await page.evaluate(async () => {
+      const response = await fetch("/api/local/v2/courses", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "合成课程",
+          code: "SYN",
+          academicYear: "2026-2027",
+          term: "semester_1",
+        }),
+      });
+      if (!response.ok) throw Error("synthetic write failed");
     });
-    if (!response.ok) throw Error("synthetic write failed");
-  });
-  await panel.getByText("更新后的资料名称", { exact: true }).first().waitFor();
-  assert.equal(readCount(monitorPath), monitorBefore + 1);
-  // The separate course workspace still refreshes its registered catalog
-  // query; the monitor's own refreshed catalog is the second read.
-  assert.ok(readCount(coursePath) - coursesBefore >= 1);
-  assert.ok(readCount(coursePath) - coursesBefore <= 2);
-  display.monitorFail = true;
-  await panel.getByRole("button", { name: "刷新", exact: true }).click();
-  await panel
-    .getByRole("alert")
-    .filter({ hasText: "掌握情况读取失败" })
-    .waitFor();
-  assert.equal(
     await panel
       .getByText("更新后的资料名称", { exact: true })
       .first()
-      .isVisible(),
-    true,
-  );
-  display.monitorFail = false;
-  await panel.getByRole("button", { name: "刷新", exact: true }).click();
-  await panel
-    .getByRole("alert")
-    .filter({ hasText: "掌握情况读取失败" })
-    .waitFor({ state: "detached" });
-});
+      .waitFor();
+    assert.equal(readCount(monitorPath), monitorBefore + 1);
+    // The separate course workspace still refreshes its registered catalog
+    // query; the monitor's own refreshed catalog is the second read.
+    assert.ok(readCount(coursePath) - coursesBefore >= 1);
+    assert.ok(readCount(coursePath) - coursesBefore <= 2);
+    display.monitorFail = true;
+    await panel.getByRole("button", { name: "刷新", exact: true }).click();
+    await panel
+      .getByRole("alert")
+      .filter({ hasText: "掌握情况读取失败" })
+      .waitFor();
+    assert.equal(
+      await panel
+        .getByText("更新后的资料名称", { exact: true })
+        .first()
+        .isVisible(),
+      true,
+    );
+    display.monitorFail = false;
+    await panel.getByRole("button", { name: "刷新", exact: true }).click();
+    await panel
+      .getByRole("alert")
+      .filter({ hasText: "掌握情况读取失败" })
+      .waitFor({ state: "detached" });
+  });
