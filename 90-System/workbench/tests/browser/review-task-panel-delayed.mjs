@@ -60,7 +60,7 @@ const canonical = (value) =>
         )
       : item;
   });
-const entry = `import React,{useState,useRef} from 'react';import{createRoot}from'react-dom/client';import{PrivateLearningPanel}from'./app/learning/PrivateLearningPanel';import{LearningCalendar}from'./app/account/LearningCalendar';import{ViewReadCacheProvider}from'./hooks/use-retained-state';import{privateWriteCoordinator}from'./lib/private-write-coordinator';import{invalidatePrivateReads}from'./lib/device-result-cache';const principal=${JSON.stringify(principal)},account=${JSON.stringify(owner)},scope=JSON.stringify([account,'synthetic']);function App(){const[view,setView]=useState('practice'),active=useRef('practice'),dirty=useRef(false);active.current=view;const refresh=()=>{if(dirty.current&&active.current==='today'&&!privateWriteCoordinator.blocks(scope,'tasks:')){dirty.current=false;fetch('/api/local/tasks/data')}};const changed=()=>{dirty.current=true;if(!privateWriteCoordinator.blocks(scope,'tasks:')){invalidatePrivateReads(account,['tasks:']);refresh()}};window.goToday=()=>{active.current='today';setView('today');refresh()};window.goPractice=()=>{active.current='practice';setView('practice')};return <ViewReadCacheProvider scope='synthetic' accountId={account} sessionToken='synthetic'><div hidden={view!=='practice'}><PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='approved_live' presentation='practice' practiceSessionId=${JSON.stringify(sid)} suspended={view!=='practice'} onReviewTaskChanged={changed}/></div>{view==='today'&&<LearningCalendar today='2026-10-29' tasks={[]} accountId={account} csrfToken='synthetic' onTask={()=>{}} onOpen={()=>{}} onTasksChanged={()=>{}}/>}</ViewReadCacheProvider>}createRoot(document.getElementById('root')).render(<App/>);`;
+const entry = `import React,{useState,useRef} from 'react';import{createRoot}from'react-dom/client';import{PrivateLearningPanel}from'./app/learning/PrivateLearningPanel';import{LearningCalendar}from'./app/account/LearningCalendar';import{ViewReadCacheProvider}from'./hooks/use-retained-state';import{privateWriteCoordinator}from'./lib/private-write-coordinator';import{invalidatePrivateReads}from'./lib/device-result-cache';const principal=${JSON.stringify(principal)},account=${JSON.stringify(owner)},scope=JSON.stringify([account,'synthetic']);function App(){const[view,setView]=useState('practice'),active=useRef('practice'),dirty=useRef(false);active.current=view;const refresh=()=>{if(dirty.current&&active.current==='today'&&!privateWriteCoordinator.blocks(scope,'tasks:')){dirty.current=false;fetch('/api/local/tasks/data')}};const changed=()=>{dirty.current=true;if(!privateWriteCoordinator.blocks(scope,'tasks:')){invalidatePrivateReads(account,['tasks:']);refresh()}};window.goToday=()=>{active.current='today';setView('today');refresh()};window.goPractice=()=>{active.current='practice';setView('practice')};window.goHistory=()=>{active.current='history';setView('history')};return <ViewReadCacheProvider scope='synthetic' accountId={account} sessionToken='synthetic'><div hidden={view!=='practice'}><PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='approved_live' presentation='practice' practiceSessionId=${JSON.stringify(sid)} suspended={view!=='practice'} onReviewTaskChanged={changed}/></div>{view==='history'&&<PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='approved_live' presentation='history'/>}{view==='today'&&<LearningCalendar today='2026-10-29' tasks={[]} accountId={account} csrfToken='synthetic' onTask={()=>{}} onOpen={()=>{}} onTasksChanged={()=>{}}/>}</ViewReadCacheProvider>}createRoot(document.getElementById('root')).render(<App/>);`;
 const compiled = await build({
   stdin: { contents: entry, resolveDir: process.cwd(), loader: "tsx" },
   bundle: true,
@@ -142,7 +142,11 @@ const server = http.createServer(async (req, res) => {
     }
     return json({ receipt, session: state.session });
   }
-  if (url.pathname.endsWith("/history")) return json({ history: [] });
+  if (url.pathname.endsWith("/history")) {
+    if (state.historyFails)
+      return json({ error: { code: "UNAVAILABLE" } }, 503);
+    return json({ history: [] });
+  }
   if (url.pathname.endsWith("/session"))
     return json({ session: state.session });
   if (url.pathname.endsWith("/calendar")) {
@@ -255,5 +259,36 @@ test(
       } else assert.equal(state.session.answers[0].kind, "dont_know");
       await page.close();
     }
+    state = {
+      session: initial(),
+      posts: [],
+      taskReads: 0,
+      operations: new Map(),
+      historyFails: true,
+    };
+    const page = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+    });
+    await page.goto(`http://127.0.0.1:${server.address().port}`);
+    await page.evaluate(() => window.goHistory());
+    await page
+      .getByRole("alert")
+      .filter({ hasText: /练习记录读取(失败|未完成)/ })
+      .waitFor();
+    assert.equal(
+      await page.getByText("暂无练习记录。", { exact: true }).count(),
+      0,
+      "failed read must not become an empty result",
+    );
+    state.historyFails = false;
+    await page
+      .getByRole("button", { name: "刷新练习列表", exact: true })
+      .click();
+    await page.getByText("暂无练习记录。", { exact: true }).waitFor();
+    await page
+      .getByRole("alert")
+      .filter({ hasText: /练习记录读取(失败|未完成)/ })
+      .waitFor({ state: "detached" });
+    await page.close();
   },
 );
