@@ -821,6 +821,39 @@ test("long intake above character or encoded request limits fails before model d
   }
 });
 
+test("Chinese source within the byte envelope reaches the model intact and reserves a bounded quote", async (t) => {
+  const f = await fixture(t);
+  const pages = [
+    f.intake.extractedPages[0],
+    { page: 2, unit: "page", text: "中文课程内容".repeat(13000) },
+  ];
+  const authority = api.createSyntheticModelProofAuthority(
+    {
+      ...evidence,
+      bound: {
+        kind: "complete_encoder",
+        evidenceSha256: "a".repeat(64),
+        completeAcceptedBillableInput: true,
+        countUpperTokens: (body) => body.length + 512,
+      },
+    },
+    templates,
+  );
+  await f
+    .bridge({ authority })
+    .draftProvider.classify({
+      ...f.intake,
+      document: { ...f.intake.document, unitCount: 2 },
+      extractedPages: pages,
+    });
+  assert.equal(f.sends(), 1);
+  assert.deepEqual(f.bodies[0].extractedPages, pages);
+  const pool = await f.pool();
+  assert.equal(pool.reservations.length, 1);
+  assert.ok(pool.reservations[0].reservedCostMicros > 400000);
+  assert.ok(pool.reservations[0].reservedCostMicros <= 1000000);
+});
+
 test("intake preparation failures prove no executor entry without inventing UNKNOWN", async (t) => {
   for (const kind of ["source-unavailable", "unexpected", "aborted"]) {
     const f = await fixture(t);

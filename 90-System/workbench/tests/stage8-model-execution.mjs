@@ -127,6 +127,29 @@ const rejected = (code) => (error) => {
   return true;
 };
 
+test("the complete encoded model request accepts its byte limit and rejects the next byte before quoting", async () => {
+  const a = authority();
+  const raw = input();
+  const prepare = (text) =>
+    api.prepareModelRequest(
+      a,
+      { ...raw, source: { ...raw.source, text } },
+      epoch,
+    );
+  const base = await prepare("中");
+  const overhead = base.inputBytes - Buffer.byteLength("中");
+  const chinese = "中".repeat(50000);
+  const filler = 256000 - overhead - Buffer.byteLength(chinese);
+  assert.ok(filler > 0);
+  const atLimit = await prepare(chinese + "x".repeat(filler));
+  assert.equal(atLimit.inputBytes, 256000);
+  assert.ok(api.quoteModelRequest(atLimit, epoch).costMicros > 0);
+  await assert.rejects(
+    prepare(chinese + "x".repeat(filler + 1)),
+    rejected("INVALID_INPUT"),
+  );
+});
+
 async function fixture(t, runtime = "SQLite") {
   let db;
   if (runtime === "D1") {
