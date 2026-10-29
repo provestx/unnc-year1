@@ -8,7 +8,10 @@ const messages: Record<UploadInputIssue, string> = {
   image_size: "图片超过 8 MiB 的上传大小限制，尚未上传。",
   course: "请选择当前账号中的课程后上传。",
   scan_images: "扫描 PDF 的截图必须为 PNG，最多 8 页且合计不超过 8 MiB。",
-  pdf_read: "当前 PDF 读取校验未通过，文件尚未上传。",
+  pdf_read:
+    "无法读取 PDF 的内容，文件尚未上传。请确认文件能打开，或另存后再试。",
+  pdf_resource_limit:
+    "PDF 读取达到处理限制，文件尚未上传。请缩小或拆分文件后再试。",
   pdf_preparation:
     "当前设备暂未完成 PDF 读取或截图准备，文件尚未上传；可以重试。",
   combined_size: "PDF 原件与识别截图合计超过 20 MiB，尚未上传。",

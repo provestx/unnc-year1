@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { QUEUE_SUMMARY_HEADER, QUEUE_SUMMARY_FORMAT } from "./queue-summary";
+import { QUEUE_SUMMARY_HEADER, QUEUE_FACTS_FORMAT } from "./queue-summary";
 import {
   PERSONAL_MATERIAL_FORMAT_HEADER,
   PERSONAL_MATERIAL_FORMAT,
@@ -158,6 +158,7 @@ export type UploadInputIssue =
   | "course"
   | "scan_images"
   | "pdf_read"
+  | "pdf_resource_limit"
   | "pdf_preparation"
   | "combined_size";
 export class IntakeClientError extends Error {
@@ -314,7 +315,7 @@ export function createIntakeClient(
   ): Promise<unknown> => {
     const headers = new Headers({ Accept: "application/json" });
     if (path.startsWith("queue?"))
-      headers.set(QUEUE_SUMMARY_HEADER, QUEUE_SUMMARY_FORMAT);
+      headers.set(QUEUE_SUMMARY_HEADER, QUEUE_FACTS_FORMAT);
     if (path === "confirm")
       headers.set(PERSONAL_MATERIAL_FORMAT_HEADER, PERSONAL_MATERIAL_FORMAT);
     if (body && options.csrfToken)

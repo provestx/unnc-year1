@@ -127,7 +127,7 @@ test("queue reads are bounded GETs and reject malformed or duplicate task states
   assert.equal(requests[0].init.method, "GET");
   assert.equal(
     new Headers(requests[0].init.headers).get("X-Workbench-Queue-Summary"),
-    "counts-v1",
+    "facts-v2",
   );
   assert.equal(requests[0].init.body, undefined);
   value = { ...value, items: [item, item] };

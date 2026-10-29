@@ -69,6 +69,14 @@ export const intakeReviewReasonSchema = z.enum([
   "TASK_SELECTION",
 ]);
 export type IntakeReviewReason = z.infer<typeof intakeReviewReasonSchema>;
+export const intakeFailureDiagnosticSchema = z.enum([
+  "source_characters",
+  "request_bytes",
+  "parsed_characters",
+  "parser_limit",
+  "parser_rejected",
+  "source_unavailable",
+]);
 export const uploadQueueItemSchema = z
   .object({
     intakeId: uuid,
@@ -98,6 +106,15 @@ export const uploadQueueItemSchema = z
     reviewRequired: z.boolean(),
     reviewReasons: z.array(intakeReviewReasonSchema).max(8).optional(),
     reviewWarningCount: z.number().int().min(0).max(20).optional(),
+    coverage: z
+      .object({
+        totalPages: z.number().int().min(1).max(2000),
+        textLayerEmptyPages: z.number().int().min(0).max(2000).nullable(),
+        visualPagesProvided: z.number().int().min(1).max(8).nullable(),
+      })
+      .strict()
+      .optional(),
+    failureDiagnostic: intakeFailureDiagnosticSchema.optional(),
   })
   .strict();
 export type UploadQueueItem = z.infer<typeof uploadQueueItemSchema>;

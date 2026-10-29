@@ -324,7 +324,7 @@ export function createDeepSeekDraftProvider(
       });
       const inputBytes = new TextEncoder().encode(body).byteLength;
       if (inputBytes > DEEPSEEK_REQUEST_LIMITS.inputBytes)
-        throw new IntakeError("INVALID_INPUT");
+        throw new IntakeError("INVALID_INPUT", 422, false, "request_bytes");
       const attemptId = crypto.randomUUID();
       let approval: LiveApproval | null;
       try {

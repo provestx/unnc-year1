@@ -266,7 +266,7 @@ function bridge(
   const bounded = (value: unknown): string => {
     const text = JSON.stringify(value);
     if (new TextEncoder().encode(text).length > options.maxDomainBytes)
-      throw new IntakeError("INVALID_INPUT");
+      throw new IntakeError("INVALID_INPUT", 422, false, "request_bytes");
     return text;
   };
   const contextFor = (request: PreparedModelRequest): DomainContext => {
@@ -518,6 +518,7 @@ function bridge(
             error.code,
             error.status,
             error.code !== "INVALID_INPUT",
+            error.failureReason,
           );
         throw new ModelNotSentError();
       }

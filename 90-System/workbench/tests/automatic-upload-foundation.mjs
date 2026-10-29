@@ -93,6 +93,78 @@ async function setup(t, runtime) {
 }
 
 for (const runtime of ["SQLite", "D1"]) {
+  test(`${runtime}: PDF coverage facts are owner-scoped and negotiated for new queue clients`, async (t) => {
+    const f = await setup(t, runtime);
+    const record = await f.optIn();
+    record.parsedRevision = record.status.revision;
+    record.status.document = {
+      mediaType: "application/pdf",
+      sourceUnit: "page",
+      unitCount: 3,
+    };
+    record.pages = [
+      { page: 1, text: "Synthetic text" },
+      { page: 2, text: "" },
+      { page: 3, text: " " },
+    ];
+    await f.persist(record);
+    const get = async (owner, format) =>
+      (
+        await (
+          await f.call(owner, "/intake/queue?limit=20", {
+            headers: { "X-Workbench-Queue-Summary": format },
+          })
+        ).json()
+      ).items;
+    assert.deepEqual((await get(ALICE, "facts-v2"))[0].coverage, {
+      totalPages: 3,
+      textLayerEmptyPages: 2,
+      visualPagesProvided: null,
+    });
+    assert.equal("coverage" in (await get(ALICE, "counts-v1"))[0], false);
+    assert.equal("coverage" in (await get(ALICE, "legacy"))[0], false);
+    assert.deepEqual(await get(BOB, "facts-v2"), []);
+    record.status.failure = { code: "INVALID_INPUT", retryable: false };
+    record.failureDiagnostic = {
+      revision: record.status.revision,
+      reason: "request_bytes",
+    };
+    await f.persist(record);
+    assert.equal(
+      (await get(ALICE, "facts-v2"))[0].failureDiagnostic,
+      "request_bytes",
+    );
+    assert.equal(
+      "failureDiagnostic" in (await get(ALICE, "counts-v1"))[0],
+      false,
+    );
+    record.failureDiagnostic.revision = "stale";
+    await f.persist(record);
+    assert.equal(
+      "failureDiagnostic" in (await get(ALICE, "facts-v2"))[0],
+      false,
+    );
+    record.status.failure = null;
+    record.status.document = {
+      ...record.status.document,
+      unitCount: 10,
+      visualPageCount: 8,
+    };
+    record.pages = Array.from({ length: 10 }, (_, i) => ({
+      page: i + 1,
+      text: "",
+    }));
+    await f.persist(record);
+    assert.deepEqual((await get(ALICE, "facts-v2"))[0].coverage, {
+      totalPages: 10,
+      textLayerEmptyPages: null,
+      visualPagesProvided: 8,
+    });
+    record.parsedRevision = null;
+    await f.persist(record);
+    assert.equal("coverage" in (await get(ALICE, "facts-v2"))[0], false);
+    assert.equal(f.jobs.length, 0);
+  });
   test(`${runtime}: expired or reclaimed queue work is terminal without changing records, fees or claim authority`, async (t) => {
     const f = await setup(t, runtime);
     const original = await f.optIn();

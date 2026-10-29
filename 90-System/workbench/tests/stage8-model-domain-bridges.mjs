@@ -802,7 +802,10 @@ test("long intake sends every source page within the existing bounded envelope",
 });
 
 test("long intake above character or encoded request limits fails before model dispatch", async (t) => {
-  for (const text of ["x".repeat(160001), "中".repeat(100000)]) {
+  for (const [text, diagnostic] of [
+    ["x".repeat(160001), "source_characters"],
+    ["中".repeat(100000), "request_bytes"],
+  ]) {
     const f = await fixture(t);
     await assert.rejects(
       f.bridge().draftProvider.classify({
@@ -813,6 +816,7 @@ test("long intake above character or encoded request limits fails before model d
         assert.ok(error instanceof api.ModelNotSentError);
         assert.equal(error.code, "INVALID_INPUT");
         assert.equal(error.retryable, false);
+        assert.equal(error.failureReason, diagnostic);
         return true;
       },
     );
@@ -839,13 +843,11 @@ test("Chinese source within the byte envelope reaches the model intact and reser
     },
     templates,
   );
-  await f
-    .bridge({ authority })
-    .draftProvider.classify({
-      ...f.intake,
-      document: { ...f.intake.document, unitCount: 2 },
-      extractedPages: pages,
-    });
+  await f.bridge({ authority }).draftProvider.classify({
+    ...f.intake,
+    document: { ...f.intake.document, unitCount: 2 },
+    extractedPages: pages,
+  });
   assert.equal(f.sends(), 1);
   assert.deepEqual(f.bodies[0].extractedPages, pages);
   const pool = await f.pool();

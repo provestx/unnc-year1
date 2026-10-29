@@ -740,7 +740,7 @@ export async function prepareModelRequest(
       ? DEEPSEEK_REQUEST_LIMITS.requestBytes
       : DEEPSEEK_REQUEST_LIMITS.inputBytes)
   )
-    fail("INVALID_INPUT");
+    throw new IntakeError("INVALID_INPUT", 400, false, "request_bytes");
   const actorHash = await modelActorHash(input.actor);
   const bodySha256 = await bytesHash(encoder.encode(body));
   const bindingHash = await requestHash({
