@@ -1,0 +1,31 @@
+.review-load-settings summary,
+.review-load-settings button,
+.review-load-settings input {
+  min-height: 44px;
+}
+
+.review-load-settings summary {
+  display: list-item;
+  padding-block: 10px;
+  cursor: pointer;
+}
+
+.review-load-settings label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 12px 4px 0;
+}
+
+.review-load-settings input {
+  width: 5rem;
+}
+
+.review-load-settings button {
+  margin: 4px 8px 4px 0;
+}
+
+.review-load-settings :focus-visible {
+  outline: 2px solid var(--primary, #246c48);
+  outline-offset: 2px;
+}

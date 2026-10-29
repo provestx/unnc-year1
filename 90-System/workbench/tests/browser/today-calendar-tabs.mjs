@@ -146,7 +146,7 @@ try {
   await reviewPanel
     .getByText("记录覆盖不完整，暂未找到可核实的复习建议。", { exact: true })
     .waitFor();
-  await reviewPanel.getByText("每日复习负载", { exact: true }).click();
+  await reviewPanel.getByText("每日复习上限", { exact: true }).click();
   const itemInput = reviewPanel.getByLabel("每天最多题数");
   await itemInput.waitFor();
   await itemInput.fill("8");
