@@ -89,6 +89,7 @@ import {
   automaticQueueItem,
   readAutomaticQueueCursor,
   automaticIntent,
+  intakeRecordFacts,
 } from "./automatic-processing";
 
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -686,8 +687,13 @@ export class IntakeService implements IntakePort {
   async status(
     principal: TrustedPrincipal,
     intakeId: string,
+    includeFacts = false,
   ): Promise<IntakeStatus> {
-    return this.statusSnapshot(await this.own(principal, intakeId));
+    const record = await this.own(principal, intakeId);
+    return {
+      ...this.statusSnapshot(record),
+      ...(includeFacts ? intakeRecordFacts(record) : {}),
+    };
   }
   private statusSnapshot(record: IntakeRecord): IntakeStatus {
     const status = clone(record.status);

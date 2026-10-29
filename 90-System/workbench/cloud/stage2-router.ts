@@ -810,7 +810,11 @@ async function dispatch(
     }
     if (path.endsWith("/status"))
       return json(
-        await intake.status(principal, query(url, queryIntake).intakeId),
+        await intake.status(
+          principal,
+          query(url, queryIntake).intakeId,
+          request.headers.get(QUEUE_SUMMARY_HEADER) === QUEUE_FACTS_FORMAT,
+        ),
       );
     if (path.endsWith("/upload"))
       return json(await intake.upload(principal, await readUpload(request)));

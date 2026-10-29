@@ -77,6 +77,13 @@ export const intakeFailureDiagnosticSchema = z.enum([
   "parser_rejected",
   "source_unavailable",
 ]);
+export const intakeCoverageSchema = z
+  .object({
+    totalPages: z.number().int().min(1).max(2000),
+    textLayerEmptyPages: z.number().int().min(0).max(2000).nullable(),
+    visualPagesProvided: z.number().int().min(1).max(8).nullable(),
+  })
+  .strict();
 export const uploadQueueItemSchema = z
   .object({
     intakeId: uuid,
@@ -106,14 +113,7 @@ export const uploadQueueItemSchema = z
     reviewRequired: z.boolean(),
     reviewReasons: z.array(intakeReviewReasonSchema).max(8).optional(),
     reviewWarningCount: z.number().int().min(0).max(20).optional(),
-    coverage: z
-      .object({
-        totalPages: z.number().int().min(1).max(2000),
-        textLayerEmptyPages: z.number().int().min(0).max(2000).nullable(),
-        visualPagesProvided: z.number().int().min(1).max(8).nullable(),
-      })
-      .strict()
-      .optional(),
+    coverage: intakeCoverageSchema.optional(),
     failureDiagnostic: intakeFailureDiagnosticSchema.optional(),
   })
   .strict();
@@ -811,6 +811,8 @@ export type IntakeStatus = {
   modelJob?: z.infer<typeof modelJobSchema>;
   draft: { revision: string; value: AiDraft } | null; // Validated + safety cleared only.
   failure: { code: string; retryable: boolean } | null;
+  coverage?: z.infer<typeof intakeCoverageSchema>;
+  failureDiagnostic?: z.infer<typeof intakeFailureDiagnosticSchema>;
   retentionUntil: string;
 };
 export type ConfirmationReceipt = {
@@ -1032,7 +1034,11 @@ export interface IntakePort {
       autoProcess?: UploadAutoProcessInput;
     },
   ): Promise<IntakeStatus>;
-  status(principal: TrustedPrincipal, intakeId: string): Promise<IntakeStatus>;
+  status(
+    principal: TrustedPrincipal,
+    intakeId: string,
+    includeFacts?: boolean,
+  ): Promise<IntakeStatus>;
   queue?(
     principal: TrustedPrincipal,
     input: z.infer<typeof uploadQueueQuerySchema>,
