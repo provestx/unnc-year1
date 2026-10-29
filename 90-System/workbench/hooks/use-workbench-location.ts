@@ -210,22 +210,59 @@ export function useWorkbenchLocation(
     // Cached content usually restores in one frame; allow a delayed read to
     // restore its height too, until the user starts interacting.
     let frame = 0;
+    const focusId = window.history.state?.workbenchTaskFocusId;
+    const waitForReport =
+      location.view === "report" &&
+      typeof focusId === "string" &&
+      Boolean(focusId);
+    let reportObserver: MutationObserver | undefined;
+    let settleTimer: ReturnType<typeof setTimeout> | undefined;
     const stop = () => {
       scrollRestorePending.current = false;
       cancelAnimationFrame(frame);
+      clearTimeout(settleTimer);
       observer.disconnect();
+      reportObserver?.disconnect();
       clearTimeout(timeout);
     };
+    const reportReady = () =>
+      !waitForReport ||
+      (Array.from(
+        document.querySelectorAll<HTMLElement>("[data-task-open]"),
+      ).some(
+        (entry) =>
+          entry.dataset.taskOpen === focusId &&
+          entry.getClientRects().length > 0,
+      ) &&
+        !document.querySelector(
+          '.grading-report-page [aria-label="复习安排"][aria-busy="true"]',
+        ));
     const restore = () => {
+      clearTimeout(settleTimer);
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         window.scrollTo({ top, behavior: "instant" });
-        if (Math.abs(window.scrollY - top) < 2) stop();
+        if (Math.abs(window.scrollY - top) < 2 && reportReady()) {
+          if (!waitForReport) stop();
+          else settleTimer = setTimeout(() => {
+            if (Math.abs(window.scrollY - top) < 2 && reportReady()) stop();
+            else restore();
+          }, 150);
+        }
       });
     };
     const observer = new ResizeObserver(restore);
     const timeout = setTimeout(stop, 5000);
     observer.observe(document.body);
+    if (waitForReport) {
+      reportObserver = new MutationObserver(restore);
+      reportObserver.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["aria-busy"],
+      });
+    }
     for (const name of ["wheel", "touchstart", "pointerdown", "keydown"])
       window.addEventListener(name, stop, { once: true, passive: true });
     restore();

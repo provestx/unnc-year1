@@ -1528,8 +1528,10 @@ function WorkbenchContent() {
         );
         if (entry) {
           entry.focus({ preventScroll: true });
-          restoredTaskFocus.current = location;
-          stop();
+          if (document.activeElement === entry) {
+            restoredTaskFocus.current = location;
+            stop();
+          }
         }
         // Report height may arrive asynchronously. Its existing navigation
         // scroll restoration owns the position; focus must not fight it.
