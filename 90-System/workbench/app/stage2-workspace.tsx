@@ -157,6 +157,7 @@ type WorkspaceProps = {
     materialVersionId?: string,
   ) => void;
   onChanged: () => void;
+  onReviewTaskChanged?: () => void;
   currentCourseId?: string;
   courseRevision?: number;
   onCoursesChanged?: (courses: readonly CourseIdentity[]) => void;
@@ -209,6 +210,7 @@ function WorkspaceSession({
   csrfToken,
   mode,
   onChanged,
+  onReviewTaskChanged,
   onProtectionChange,
   learningEnabled = false,
   learningMode = "disabled",
@@ -2322,6 +2324,7 @@ function WorkspaceSession({
                 onSessionReady={rememberRecallSession}
                 onFollowup={onFollowup}
                 onSessionClose={onPracticeSessionClose}
+                onReviewTaskChanged={onReviewTaskChanged}
                 onViewReport={openVisiblePracticeReport}
                 suspended={
                   !active ||

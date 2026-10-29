@@ -166,6 +166,9 @@ async function configured(t, { gradeContent = (raw) => raw } = {}) {
       };
     } else {
       assert.equal(input.domain, "unnc-learning-model-v1");
+      assert.ok(
+        input.answers.every((answer) => !Object.hasOwn(answer, "condition")),
+      );
       phase = "afterSupplier";
       output = {
         schemaVersion: "unnc-private-grade-v1",
@@ -270,7 +273,7 @@ async function configured(t, { gradeContent = (raw) => raw } = {}) {
     setRevision: set.revision,
     questionIds: [set.questions[0].questionId],
   };
-  const prepared = async () => {
+  const prepared = async (condition) => {
     const opened = await call(ALICE, "/learning/open", {
       method: "POST",
       input: mutation({ source }),
@@ -282,6 +285,7 @@ async function configured(t, { gradeContent = (raw) => raw } = {}) {
         expectedRevision: opened.receipt.revision,
         questionId: source.questionIds[0],
         answer: "Synthetic saved answer: the next best alternative forgone.",
+        ...(condition ? { condition } : {}),
       }),
     });
     return mutation({
@@ -311,6 +315,59 @@ async function configured(t, { gradeContent = (raw) => raw } = {}) {
     },
   };
 }
+
+test("configured local grade keeps condition for exact authorization but omits it from provider input", async (t) => {
+  const f = await configured(t);
+  const sendsBefore = f.sends.length;
+  for (const condition of [undefined, "unknown", "independent", "hinted"]) {
+    const input = await f.prepared(condition);
+    await f.call(ALICE, "/learning/grade", { method: "POST", input });
+    const saved = (
+      await f.call(ALICE, "/learning/session?sessionId=" + input.sessionId)
+    ).session;
+    assert.equal(saved.answers[0].condition, condition);
+    assert.equal(saved.answers[0].grade.verdict, "correct");
+  }
+  assert.equal(f.sends.length - sendsBefore, 4);
+});
+
+test("configured grade refuses changed answer condition before sending", async (t) => {
+  const f = await configured(t),
+    input = await f.prepared("independent"),
+    sendsBefore = f.sends.length;
+  let injected = false,
+    runningReads = 0;
+  f.beforeSql(async ({ sql, method }) => {
+    if (
+      injected ||
+      method !== "first" ||
+      !sql.startsWith(
+        "SELECT owner_id,session_id,revision,state,created_at,updated_at,payload FROM private_learning_sessions",
+      )
+    )
+      return;
+    const row = await f.DB.prepare(
+      "SELECT json_extract(payload,'$.job.state') AS state FROM private_learning_sessions WHERE owner_id=? AND session_id=?",
+    )
+      .bind(ALICE, input.sessionId)
+      .first();
+    if (row?.state !== "running") return;
+    if (++runningReads < 2) return;
+    injected = true;
+    await f.run(
+      "UPDATE private_learning_sessions SET payload=json_set(payload,'$.answers[0].condition','hinted') WHERE owner_id=? AND session_id=?",
+      ALICE,
+      input.sessionId,
+    );
+  });
+  const response = await f.request(ALICE, "/learning/grade", {
+    method: "POST",
+    input,
+  });
+  assert.equal(injected, true);
+  assert.equal(response.status, 403);
+  assert.equal(f.sends.length, sendsBefore);
+});
 function summary(trace) {
   const result = { total: {}, phases: {} };
   for (const { phase, type } of trace) {

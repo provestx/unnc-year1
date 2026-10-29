@@ -14,6 +14,7 @@ export type AccountTodayProps = {
   onTask: (task: Task) => void;
   onTasks: () => void;
   continuation?: ReactNode;
+  calendar?: ReactNode;
 };
 
 export function AccountToday({
@@ -21,6 +22,7 @@ export function AccountToday({
   onTask,
   onTasks,
   continuation,
+  calendar,
 }: AccountTodayProps) {
   const id = useId();
   const readAt = taskDuePresentation(data.readAt);
@@ -61,6 +63,7 @@ export function AccountToday({
 
   return (
     <section className="today-workspace" aria-label="今日学习">
+      {calendar}
       <section
         className="today-surface today-current-learning"
         aria-label="本次学习"

@@ -1,0 +1,491 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { code, setup, op, selection } from "./stage3-learning-fixture.mjs";
+
+test("preferences persist per account and retry uses original receipt without overwriting newer revision", async (t) => {
+  const f = await setup(t);
+  assert.deepEqual(await f.service.readReviewPreferences(f.alice), {
+    revision: null,
+    maxItems: 10,
+    maxMinutes: 25,
+  });
+  const input = {
+    operationId: op(),
+    expectedRevision: null,
+    maxItems: 4,
+    maxMinutes: 15,
+  };
+  const first = await f.service.saveReviewPreferences(f.alice, input);
+  const next = await f.service.saveReviewPreferences(f.alice, {
+    operationId: op(),
+    expectedRevision: first.preferences.revision,
+    maxItems: 7,
+    maxMinutes: 40,
+  });
+  const retry = await f.service.saveReviewPreferences(f.alice, input);
+  assert.equal(retry.receipt.revision, first.receipt.revision);
+  assert.equal(retry.receipt.requestHash, first.receipt.requestHash);
+  assert.deepEqual(retry.receipt.preferences, first.preferences);
+  assert.deepEqual(retry.preferences, next.preferences);
+  assert.deepEqual(await f.service.readReviewPreferences(f.bob), {
+    revision: null,
+    maxItems: 10,
+    maxMinutes: 25,
+  });
+  await assert.rejects(
+    f.service.saveReviewPreferences(f.alice, { ...input, maxItems: 5 }),
+    (e) => e.code === "IDEMPOTENCY_CONFLICT",
+  );
+  await assert.rejects(
+    f.service.saveReviewPreferences(f.alice, {
+      operationId: op(),
+      expectedRevision: null,
+      maxItems: 3,
+      maxMinutes: 10,
+    }),
+    (e) => e.code === "REVISION_CONFLICT",
+  );
+  for (const bad of [
+    { maxItems: 0, maxMinutes: 10 },
+    { maxItems: 51, maxMinutes: 10 },
+    { maxItems: 3, maxMinutes: 4 },
+    { maxItems: 3, maxMinutes: 121 },
+  ])
+    await assert.rejects(
+      f.service.saveReviewPreferences(f.alice, {
+        operationId: op(),
+        expectedRevision: null,
+        ...bad,
+      }),
+      (e) => e.code === "INVALID_INPUT",
+    );
+});
+
+test("concurrent revisions conflict and failed transaction guard leaves no preference or receipt", async (t) => {
+  const f = await setup(t);
+  const cases = await Promise.allSettled(
+    [3, 7].map((maxItems) =>
+      f.service.saveReviewPreferences(f.alice, {
+        operationId: op(),
+        expectedRevision: null,
+        maxItems,
+        maxMinutes: 15,
+      }),
+    ),
+  );
+  assert.equal(cases.filter((x) => x.status === "fulfilled").length, 1);
+  assert.equal(
+    cases.filter(
+      (x) => x.status === "rejected" && x.reason.code === "REVISION_CONFLICT",
+    ).length,
+    1,
+  );
+  const failing = new code.PrivateLearningService({
+    ...f.dependencies,
+    commitGuard: {
+      checks: async () => [
+        { sql: "SELECT json('invalid-guard')", bindings: [] },
+      ],
+    },
+  });
+  await assert.rejects(
+    failing.saveReviewPreferences(f.bob, {
+      operationId: op(),
+      expectedRevision: null,
+      maxItems: 1,
+      maxMinutes: 5,
+    }),
+    (e) => e.code === "UNAVAILABLE",
+  );
+  assert.deepEqual(await f.service.readReviewPreferences(f.bob), {
+    revision: null,
+    maxItems: 10,
+    maxMinutes: 25,
+  });
+  assert.equal(
+    f.sql
+      .prepare(
+        "SELECT count(*) AS n FROM private_learning_review_preference_ops WHERE owner_id=?",
+      )
+      .get(f.bob.accountId).n,
+    0,
+  );
+});
+
+test("review-plan uses saved limit for both time and item capacities", async (t) => {
+  const f = await setup(t);
+  await f.service.saveReviewPreferences(f.alice, {
+    operationId: op(),
+    expectedRevision: null,
+    maxItems: 3,
+    maxMinutes: 5,
+  });
+  const rows = Array.from({ length: 5 }, (_, i) => ({
+    order: i + 1,
+    route: "save",
+    sessionId: op(),
+    selection: { ...selection, questionIds: ["Q" + i] },
+    fingerprint: "1".repeat(64),
+    questionId: "Q" + i,
+    answerId: op(),
+    day: "2026-10-01",
+    anchorDay: "2026-10-01",
+    result: "dont_know",
+    condition: "unknown",
+  }));
+  f.repository.reviewEvidence = async () => rows;
+  f.service.source = async (_principal, sel) => ({
+    selection: sel,
+    fingerprint: "1".repeat(64),
+    questions: [
+      {
+        questionId: sel.questionIds[0],
+        prompt: "Question " + sel.questionIds[0],
+      },
+    ],
+  });
+  const plan = await f.service.readReviewPlan(
+    f.alice,
+    "2026-10-13",
+    "2026-10-31",
+  );
+  assert.equal(plan.preferences.maxItems, 3);
+  assert.equal(plan.preferences.maxMinutes, 5);
+  assert.equal(plan.reviews.filter((x) => x.date === "2026-10-13").length, 2);
+  assert.equal(plan.reviews.filter((x) => x.date === "2026-10-14").length, 2);
+  assert.equal(plan.reviews.filter((x) => x.date === "2026-10-15").length, 1);
+});
+
+test("preference route enforces origin, authentication and input schema", async (t) => {
+  const f = await setup(t),
+    origin = "https://synthetic.invalid";
+  const adapters = {
+    identity: {
+      ...f.identity,
+      resolve: (request) => f.principal(f.alice.accountId, request),
+    },
+    learning: f.service,
+    mutationGuard: async (_req, principal) => f.identity.revalidate(principal),
+  };
+  const headers = {
+    Cookie: "__Host-workbench=v2." + "1".repeat(64),
+    Origin: origin,
+    "Content-Type": "application/json",
+    "X-Workbench-CSRF": await code.tokenHash("csrf:v2." + "1".repeat(64)),
+  };
+  const payload = {
+    contractVersion: "unnc-stage2-v1",
+    operationId: op(),
+    expectedRevision: null,
+    maxItems: 2,
+    maxMinutes: 5,
+  };
+  const save = await code.stage2Request(
+    new Request(origin + "/api/local/v2/learning/review-preferences", {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+    }),
+    adapters,
+  );
+  assert.equal(save.status, 200, JSON.stringify(await save.clone().json()));
+  const data = await save.json();
+  assert.equal(data.receipt.status, "saved");
+  const read = await code.stage2Request(
+    new Request(origin + "/api/local/v2/learning/review-preferences", {
+      headers,
+    }),
+    adapters,
+  );
+  assert.deepEqual((await read.json()).preferences, data.preferences);
+  const blocked = await code.stage2Request(
+    new Request(origin + "/api/local/v2/learning/review-preferences", {
+      method: "POST",
+      headers: { ...headers, Origin: "https://bad.invalid" },
+      body: JSON.stringify(payload),
+    }),
+    adapters,
+  );
+  assert.equal(blocked.status, 403);
+});
+
+test("false authority checks abort atomically; revocation during batch blocks writes and replay", async (t) => {
+  const f = await setup(t);
+  const falsy = new code.PrivateLearningService({
+    ...f.dependencies,
+    commitGuard: { checks: async () => [{ sql: "SELECT 0", bindings: [] }] },
+  });
+  await assert.rejects(
+    falsy.saveReviewPreferences(f.alice, {
+      operationId: op(),
+      expectedRevision: null,
+      maxItems: 4,
+      maxMinutes: 10,
+    }),
+    (e) => e.code === "UNAVAILABLE",
+  );
+  assert.equal(
+    f.sql
+      .prepare("SELECT count(*) AS n FROM private_learning_review_preferences")
+      .get().n,
+    0,
+  );
+  assert.equal(
+    f.sql
+      .prepare(
+        "SELECT count(*) AS n FROM private_learning_review_preference_ops",
+      )
+      .get().n,
+    0,
+  );
+  const input = {
+    operationId: op(),
+    expectedRevision: null,
+    maxItems: 3,
+    maxMinutes: 10,
+  };
+  const actualBatch = f.DB.batch;
+  f.DB.batch = async (statements) => {
+    await f.revoke();
+    return actualBatch(statements);
+  };
+  await assert.rejects(
+    f.service.saveReviewPreferences(f.alice, input),
+    (e) => e.code === "AUTH_REQUIRED",
+  );
+  assert.equal(
+    f.sql
+      .prepare("SELECT count(*) AS n FROM private_learning_review_preferences")
+      .get().n,
+    0,
+  );
+  assert.equal(
+    f.sql
+      .prepare(
+        "SELECT count(*) AS n FROM private_learning_review_preference_ops",
+      )
+      .get().n,
+    0,
+  );
+});
+
+test("same receipt replay cannot bypass session revocation or a failed transaction fence", async (t) => {
+  const f = await setup(t);
+  const input = {
+    operationId: op(),
+    expectedRevision: null,
+    maxItems: 4,
+    maxMinutes: 10,
+  };
+  await f.service.saveReviewPreferences(f.alice, input);
+  const falsy = new code.PrivateLearningService({
+    ...f.dependencies,
+    commitGuard: { checks: async () => [{ sql: "SELECT 0", bindings: [] }] },
+  });
+  await assert.rejects(
+    falsy.saveReviewPreferences(f.alice, input),
+    (e) => e.code === "UNAVAILABLE",
+  );
+  await f.revoke();
+  await assert.rejects(
+    f.service.saveReviewPreferences(f.alice, input),
+    (e) => e.code === "AUTH_REQUIRED",
+  );
+});
+
+test("same operation committed between receipt and state read replays confirmed receipt", async (t) => {
+  const f = await setup(t);
+  const input = {
+    operationId: op(),
+    expectedRevision: null,
+    maxItems: 4,
+    maxMinutes: 10,
+  };
+  const prepare = f.DB.prepare;
+  let triggered = false;
+  f.DB.prepare = (sql) => {
+    const statement = prepare(sql);
+    if (
+      !sql.startsWith(
+        "SELECT revision,max_items,max_minutes FROM private_learning_review_preferences",
+      )
+    )
+      return statement;
+    return new Proxy(statement, {
+      get(target, key) {
+        if (key === "bind")
+          return (...bindings) => {
+            const bound = target.bind(...bindings);
+            return new Proxy(bound, {
+              get(inner, part) {
+                if (part === "first")
+                  return async (...args) => {
+                    if (!triggered) {
+                      triggered = true;
+                      await f.service.saveReviewPreferences(f.alice, input);
+                    }
+                    return inner.first(...args);
+                  };
+                return Reflect.get(inner, part);
+              },
+            });
+          };
+        return Reflect.get(target, key);
+      },
+    });
+  };
+  const result = await f.service.saveReviewPreferences(f.alice, input);
+  assert.equal(result.receipt.operationId, input.operationId);
+  assert.equal(result.receipt.preferences.maxItems, 4);
+  assert.equal(
+    f.sql
+      .prepare(
+        "SELECT count(*) AS n FROM private_learning_review_preference_ops",
+      )
+      .get().n,
+    1,
+  );
+});
+
+test("grant revision changed before batch rejects write and leaves no receipt", async (t) => {
+  const f = await setup(t);
+  const actualBatch = f.DB.batch;
+  f.DB.batch = async (statements) => {
+    f.sql
+      .prepare(
+        "INSERT INTO account_grant_state(user_id,revision) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET revision=excluded.revision",
+      )
+      .run(f.alice.accountId, "changed");
+    return actualBatch(statements);
+  };
+  await assert.rejects(
+    f.service.saveReviewPreferences(f.alice, {
+      operationId: op(),
+      expectedRevision: null,
+      maxItems: 3,
+      maxMinutes: 10,
+    }),
+    (e) => e.code === "FORBIDDEN",
+  );
+  assert.equal(
+    f.sql
+      .prepare("SELECT count(*) AS n FROM private_learning_review_preferences")
+      .get().n,
+    0,
+  );
+  assert.equal(
+    f.sql
+      .prepare(
+        "SELECT count(*) AS n FROM private_learning_review_preference_ops",
+      )
+      .get().n,
+    0,
+  );
+});
+
+test("native local D1 atomically enforces guard, CAS and idempotent retry", async (t) => {
+  const { Miniflare, NoOpLog } = await import("miniflare");
+  const { createTestSchema } = await import("./fixtures/test-schema.mjs");
+  const mf = new Miniflare({
+    modules: true,
+    script: 'export default {fetch(){return new Response("local")}}',
+    compatibilityDate: "2026-05-15",
+    host: "127.0.0.1",
+    port: 0,
+    inspectorPort: 0,
+    cf: false,
+    log: new NoOpLog(),
+    d1Databases: { DB: crypto.randomUUID() },
+    d1Persist: false,
+    outboundService() {
+      throw Error("External IO forbidden");
+    },
+  });
+  t.after(() => mf.dispose());
+  const db = await mf.getD1Database("DB");
+  await db.batch(createTestSchema().statements.map((sql) => db.prepare(sql)));
+  const owner = crypto.randomUUID();
+  await db
+    .prepare(
+      "INSERT INTO auth_users(id,username,password_hash,role,created_at) VALUES(?,?,?,'user',?)",
+    )
+    .bind(owner, "synthetic", "synthetic", Date.now())
+    .run();
+  const repository = new code.D1LearningRepository(db);
+  const blocked = {
+    operationId: op(),
+    expectedRevision: null,
+    maxItems: 3,
+    maxMinutes: 10,
+  };
+  await assert.rejects(
+    repository.writeReviewPreferences(
+      owner,
+      blocked,
+      "a".repeat(64),
+      [{ sql: "SELECT 0", bindings: [] }],
+      new Date().toISOString(),
+    ),
+    (e) => e.code === "UNAVAILABLE",
+  );
+  assert.deepEqual(await repository.readReviewPreferences(owner), {
+    revision: null,
+    maxItems: 10,
+    maxMinutes: 25,
+  });
+  const one = {
+    operationId: op(),
+    expectedRevision: null,
+    maxItems: 3,
+    maxMinutes: 10,
+  };
+  const two = {
+    operationId: op(),
+    expectedRevision: null,
+    maxItems: 5,
+    maxMinutes: 15,
+  };
+  const attempts = await Promise.allSettled([
+    repository.writeReviewPreferences(
+      owner,
+      one,
+      "1".repeat(64),
+      [{ sql: "SELECT 1", bindings: [] }],
+      new Date().toISOString(),
+    ),
+    repository.writeReviewPreferences(
+      owner,
+      two,
+      "2".repeat(64),
+      [{ sql: "SELECT 1", bindings: [] }],
+      new Date().toISOString(),
+    ),
+  ]);
+  assert.equal(attempts.filter((x) => x.status === "fulfilled").length, 1);
+  assert.equal(
+    attempts.filter(
+      (x) => x.status === "rejected" && x.reason.code === "REVISION_CONFLICT",
+    ).length,
+    1,
+  );
+  const winner = attempts[0].status === "fulfilled" ? one : two,
+    hash = attempts[0].status === "fulfilled" ? "1".repeat(64) : "2".repeat(64);
+  const replay = await repository.writeReviewPreferences(
+    owner,
+    winner,
+    hash,
+    [{ sql: "SELECT 1", bindings: [] }],
+    new Date().toISOString(),
+  );
+  assert.equal(replay.operationId, winner.operationId);
+  await assert.rejects(
+    repository.writeReviewPreferences(
+      owner,
+      winner,
+      hash,
+      [{ sql: "SELECT 0", bindings: [] }],
+      new Date().toISOString(),
+    ),
+    (e) => e.code === "UNAVAILABLE",
+  );
+});

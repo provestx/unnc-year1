@@ -52,8 +52,10 @@ import {
 } from "../components/workbench-navigation";
 import { HomeUploadChooser } from "./home-upload-chooser";
 import { ReviewTaskStart } from "./learning/ReviewTaskStart";
+import { ReviewLinkedTaskStart } from "./learning/ReviewLinkedTaskStart";
 import { CourseMonitor } from "./learning/CourseMonitor";
 import { AccountToday } from "./account/AccountToday";
+import { LearningCalendar } from "./account/LearningCalendar";
 import {
   ShortFormNavigationProvider,
   useShortFormNavigation,
@@ -1045,6 +1047,25 @@ function WorkbenchContent() {
     }
   }, [isAccountPreview, login, refresh]);
 
+  const reviewTaskRefreshScope = useRef("");
+  const onReviewTasksChanged = useCallback(() => {
+    reviewTaskRefreshScope.current = stage2ScopeKey;
+    void refreshTasks();
+  }, [stage2ScopeKey, refreshTasks]);
+  useEffect(() => {
+    if (
+      !["today", "tasks"].includes(view) ||
+      reviewTaskRefreshScope.current !== stage2ScopeKey
+    )
+      return;
+    void refreshTasks();
+    const revalidate = () => {
+      if (document.visibilityState === "visible") void refreshTasks();
+    };
+    document.addEventListener("visibilitychange", revalidate);
+    return () => document.removeEventListener("visibilitychange", revalidate);
+  }, [view, stage2ScopeKey, refreshTasks]);
+
   async function logout() {
     if (loggingOut) return;
     if (shortFormNavigation.blocked()) {
@@ -1985,11 +2006,32 @@ function WorkbenchContent() {
                           openGradingReport(sessionId, undefined, answerId)
                         }
                         onHistory={openHistory}
+                        onOpenReview={(sessionId) =>
+                          openNativePractice(sessionId, "recall")
+                        }
                       />
                     )}
                   {view === "today" && isAccountPreview && (
                     <AccountToday
                       data={data}
+                      calendar={
+                        stage2?.principal.kind === "account" &&
+                        accountSession?.csrfToken &&
+                        learningOpen ? (
+                          <LearningCalendar
+                            key={uploadScopeKey}
+                            today={data.today}
+                            tasks={data.tasks}
+                            accountId={stage2.principal.accountId}
+                            csrfToken={accountSession.csrfToken}
+                            onTask={openTask}
+                            onTasksChanged={() => void refreshTasks()}
+                            onOpen={(sessionId) =>
+                              openNativePractice(sessionId, "recall")
+                            }
+                          />
+                        ) : undefined
+                      }
                       continuation={
                         stage2 && accountSession?.csrfToken && learningOpen ? (
                           <ContinueLearning
@@ -2046,9 +2088,42 @@ function WorkbenchContent() {
                     location.troute &&
                     stage2?.principal.kind === "account" &&
                     accountSession?.csrfToken &&
+                    data.tasks.find(
+                      (task) =>
+                        taskRouteId(task) === location.troute &&
+                        task.reviewLink &&
+                        !task.completed &&
+                        !task.archived,
+                    ) &&
+                    (() => {
+                      const task = data.tasks.find(
+                        (item) =>
+                          taskRouteId(item) === location.troute &&
+                          item.reviewLink &&
+                          !item.completed &&
+                          !item.archived,
+                      )!;
+                      return (
+                        <ReviewLinkedTaskStart
+                          key={uploadScopeKey + location.troute}
+                          accountId={stage2.principal.accountId}
+                          csrfToken={accountSession.csrfToken}
+                          sessionId={task.reviewLink!.sessionId}
+                          answerId={task.reviewLink!.answerId}
+                          onOpen={(sessionId) =>
+                            openNativePractice(sessionId, "recall")
+                          }
+                        />
+                      );
+                    })()}
+                  {view === "tasks" &&
+                    location.troute &&
+                    stage2?.principal.kind === "account" &&
+                    accountSession?.csrfToken &&
                     data.tasks.some(
                       (t) =>
                         taskRouteId(t) === location.troute &&
+                        !t.reviewLink &&
                         t.title.startsWith("复测 ·"),
                     ) && (
                       <ReviewTaskStart
@@ -2298,6 +2373,7 @@ function WorkbenchContent() {
                         onCoursesChanged={updateCourseCatalog}
                         onCourseCreated={courseCreated}
                         onChanged={() => void refreshTasks()}
+                        onReviewTaskChanged={onReviewTasksChanged}
                         onProtectionChange={onIntakeProtection}
                         onPracticeProtectionChange={onPracticeProtection}
                       />

@@ -1,0 +1,159 @@
+// Actual router, learning service and task writer with disposable SQLite data.
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  setup,
+  code,
+  answered,
+  mutation,
+  materialId,
+} from "./stage3-learning-fixture.mjs";
+
+test("arranging a review shares date and completion with tasks and recovers its receipt", async (t) => {
+  const f = await setup(t),
+    saved = await answered(f),
+    before = await f.service.readSession(f.alice, saved.sessionId);
+  const unknown = await f.service.saveAnswer(f.alice, {
+    ...mutation(before),
+    questionId: "SYN-Q1",
+    answer: "",
+    answerKind: "dont_know",
+    draft: true,
+  });
+  const session = await f.service.readSession(f.alice, unknown.sessionId),
+    answerId = session.answers.at(-1).answerId;
+  const body = {
+    contractVersion: "unnc-stage2-v1",
+    operationId: crypto.randomUUID(),
+    sessionId: session.sessionId,
+    answerId,
+    date: "2026-10-16",
+  };
+  const env = { DB: f.DB },
+    data = { tasks: [], courses: [] };
+  const scope = (p) => ({ ownerId: p.accountId, source: "provided" });
+  const adapters = {
+    identity: {
+      ...f.identity,
+      resolve: async () => f.alice,
+      authorize: async (principal, route) =>
+        f.identity.revalidate(principal, route.capability),
+    },
+    learning: f.service,
+    mutationGuard: async () => {},
+    materialLibrary: async () => [
+      {
+        materialVersionId: materialId,
+        filename: "Synthetic.pdf",
+        courseId: null,
+      },
+    ],
+    readReviewTaskReceipt: (p, input) =>
+      code.readReviewTaskReceipt(env, scope(p), input),
+    saveTask: (p, input, options) =>
+      code.saveSiteTask(env, data, input, scope(p), options),
+  };
+  const send = () =>
+    code.stage2Request(
+      new Request(
+        "https://synthetic.invalid/api/local/v2/learning/arrange-review",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: "https://synthetic.invalid",
+          },
+          body: JSON.stringify(body),
+        },
+      ),
+      adapters,
+    );
+  const response = await send();
+  assert.equal(response.status, 200, await response.clone().text());
+  const created = await response.json();
+  assert.equal(created.task.due, body.date);
+  assert.equal(created.task.reviewLink.answerId, answerId);
+  let plan = await f.service.readReviewPlan(
+    f.alice,
+    "2026-10-13",
+    "2026-10-31",
+  );
+  assert.equal(plan.reviews[0].date, body.date);
+  assert.equal(plan.reviews[0].taskId, created.task.id);
+  assert.equal(plan.reviews[0].scheduled, true);
+  const edited = await code.saveSiteTask(
+    env,
+    data,
+    {
+      opId: crypto.randomUUID(),
+      kind: "update",
+      pageId: created.task.id,
+      baseVersion: created.task.version,
+      patch: { due: "2026-10-19" },
+    },
+    scope(f.alice),
+  );
+  plan = await f.service.readReviewPlan(f.alice, "2026-10-13", "2026-10-31");
+  assert.equal(plan.reviews[0].date, "2026-10-19");
+  assert.equal(
+    (await f.service.readReviewResult(f.alice, session.sessionId, answerId))
+      .date,
+    "2026-10-19",
+  );
+  const overdue = await code.saveSiteTask(
+    env,
+    data,
+    {
+      opId: crypto.randomUUID(),
+      kind: "update",
+      pageId: edited.task.id,
+      baseVersion: edited.task.version,
+      patch: { due: "2026-10-12" },
+    },
+    scope(f.alice),
+  );
+  const overduePlan = await f.service.readReviewPlan(
+    f.alice,
+    "2026-10-13",
+    "2026-10-13",
+  );
+  assert.equal(overduePlan.reviews[0].date, "2026-10-13");
+  assert.equal(overduePlan.reviews[0].scheduledDate, "2026-10-12");
+  assert.equal(overduePlan.reviews[0].deferReason, "overdue");
+  const completed = await code.saveSiteTask(
+    env,
+    data,
+    {
+      opId: crypto.randomUUID(),
+      kind: "update",
+      pageId: edited.task.id,
+      baseVersion: overdue.task.version,
+      patch: { completed: true },
+    },
+    scope(f.alice),
+  );
+  assert.equal(
+    (await f.service.readReviewPlan(f.alice, "2026-10-13", "2026-10-31"))
+      .reviews.length,
+    0,
+  );
+  const replay = await send();
+  assert.equal(replay.status, 200, await replay.clone().text());
+  assert.equal((await replay.json()).task.completed, true);
+  assert.equal(completed.task.completed, true);
+  const bad = await code.stage2Request(
+    new Request(
+      "https://synthetic.invalid/api/local/v2/learning/arrange-review",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "https://synthetic.invalid",
+        },
+        body: JSON.stringify({ ...body, contractVersion: "bad" }),
+      },
+    ),
+    adapters,
+  );
+  assert.equal(bad.status, 422);
+});

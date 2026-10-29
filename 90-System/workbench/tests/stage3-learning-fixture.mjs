@@ -24,6 +24,7 @@ await build({
       'export * from "./cloud/learning/service.ts";',
       'export { LearningError } from "./lib/learning/domain.ts";',
       'export * from "./cloud/learning/repository.ts";',
+      'export * from "./cloud/site-tasks.ts";',
       'export * from "./cloud/learning/model.ts";',
       'export { resolveLearningSource } from "./cloud/learning/source.ts";',
       'export { stage2Request } from "./cloud/stage2-router.ts";',
@@ -112,6 +113,7 @@ CREATE TABLE account_grant_state(user_id TEXT PRIMARY KEY,revision TEXT NOT NULL
 CREATE TABLE account_capability_grants(user_id TEXT NOT NULL,capability TEXT NOT NULL,revision TEXT NOT NULL,revoked_at TEXT,PRIMARY KEY(user_id,capability));
 CREATE TABLE platform_owner(singleton INTEGER PRIMARY KEY CHECK(singleton=1),user_id TEXT UNIQUE,revision TEXT NOT NULL);
 CREATE TABLE fixture_learning_sources(owner_id TEXT NOT NULL,material_version_id TEXT NOT NULL,eligible INTEGER NOT NULL,set_payload TEXT NOT NULL,PRIMARY KEY(owner_id,material_version_id));
+CREATE TABLE workbench_snapshot(id TEXT PRIMARY KEY,payload TEXT NOT NULL);
 `;
 
 export async function setup(t, options = {}) {
@@ -129,6 +131,12 @@ export async function setup(t, options = {}) {
   sql.exec(
     fs.readFileSync(
       path.join(app, "cloud/learning/schema-proposal.sql"),
+      "utf8",
+    ),
+  );
+  sql.exec(
+    fs.readFileSync(
+      path.join(app, "cloud/migrations/0014-review-preferences.sql"),
       "utf8",
     ),
   );
@@ -328,6 +336,25 @@ export async function setup(t, options = {}) {
     materials,
     commitGuard,
     repository,
+    async reviewTasks(principal) {
+      const fresh = await identity.revalidate(principal);
+      const payload =
+        sql
+          .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+          .get("site-tasks:" + fresh.accountId)?.payload ?? null;
+      return {
+        payload,
+        state: payload
+          ? JSON.parse(payload)
+          : {
+              version: 1,
+              ownerId: fresh.accountId,
+              tasks: [],
+              legacyPending: 0,
+              updatedAt: null,
+            },
+      };
+    },
     now: () => new Date(clock),
     ...(options.noModel ? {} : { model }),
   };

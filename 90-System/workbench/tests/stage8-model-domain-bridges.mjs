@@ -629,6 +629,28 @@ test("pair-authenticated prepared context supplies exact original learning job h
   assert.ok(calls >= 4);
   assert.equal(f.bodies[0].answers[0].text, f.learning.answers[0].text);
 });
+test("learning condition metadata is accepted and excluded from the actual model prompt", async (t) => {
+  const f = await fixture(t);
+  const request = clone(f.learning);
+  request.answers[0].condition = "independent";
+  assert.equal(await api.learningModelHash(request), f.learning.requestHash);
+  let checked = 0;
+  const result = await f
+    .bridge({
+      learningEgress: {
+        async authorize(value) {
+          assert.equal(value.answers[0].condition, "independent");
+          checked++;
+        },
+      },
+    })
+    .learningModel.grade(request, undefined, async () => {});
+  assert.deepEqual(result, grade(f.learning));
+  assert.equal(f.sends(), 1);
+  assert.ok(checked > 0);
+  assert.equal(Object.hasOwn(f.bodies[0].answers[0], "condition"), false);
+  assert.deepEqual(f.bodies[0].answers, f.learning.answers);
+});
 test("valid long answers exceeding the domain envelope persist failed/not_sent and permit an explicit new attempt", async (t) => {
   const f = await fixture(t);
   const local = await learningServiceFixture(t);

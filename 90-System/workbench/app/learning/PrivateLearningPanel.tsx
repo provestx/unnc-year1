@@ -49,6 +49,7 @@ import {
 import "./learning-records.css";
 import { learningHistoryStatusLabels } from "../../lib/learning/history-status";
 import { confirmPracticeArchive, usePracticeArchive } from "./practice-archive";
+import { invalidatePrivateReads } from "../../lib/device-result-cache";
 
 type Props = {
   principal: TrustedPrincipal;
@@ -71,6 +72,7 @@ type Props = {
   onSessionOpen?: (sessionId: string) => void;
   onSessionReady?: (sessionId: string, materialVersionId: string) => void;
   onSessionClose?: () => void;
+  onReviewTaskChanged?: () => void;
   onProtectionChange?: (value: boolean, content?: string) => void;
   onPrepareQuestions?: () => void;
   onMaterial?: (materialVersionId: string) => void;
@@ -123,6 +125,7 @@ function BoundPrivateLearningPanel({
   onSessionOpen,
   onSessionReady,
   onSessionClose,
+  onReviewTaskChanged,
   onProtectionChange,
   onPrepareQuestions,
   onMaterial,
@@ -168,6 +171,7 @@ function BoundPrivateLearningPanel({
   );
   const scopeRef = useRef<LearningScope | null>(null);
   const inProgress = useRef(false);
+  const reviewTaskPending = useRef(false);
   const statusRead = useRef<string | null>(null);
   const [operationRoute, setOperationRoute] = useState<LearningRoute | null>(
     null,
@@ -619,6 +623,20 @@ function BoundPrivateLearningPanel({
     if (!scope || inProgress.current) return;
     if ((route === "open" || route === "archive") && !allowReplacement())
       return;
+    if (route)
+      reviewTaskPending.current = Boolean(
+        session?.reviewBasis &&
+        (route === "grade" ||
+          (route === "answer" &&
+            input &&
+            "answerKind" in input &&
+            input.answerKind === "dont_know")),
+      );
+    const mayChangeReviewTask = reviewTaskPending.current;
+    if (mayChangeReviewTask) {
+      invalidatePrivateReads(accountId, ["tasks:"]);
+      onReviewTaskChanged?.();
+    }
     if (route) setOperationRoute(route);
     if (route)
       preserveOperationDraft.current =
@@ -764,6 +782,11 @@ function BoundPrivateLearningPanel({
     } finally {
       inProgress.current = false;
       if (!scope.controller.signal.aborted) {
+        if (mayChangeReviewTask) {
+          invalidatePrivateReads(accountId, ["tasks:"]);
+          onReviewTaskChanged?.();
+          if (!scope.queue.hasPending) reviewTaskPending.current = false;
+        }
         setBusy(false);
         setWriting(false);
       }
@@ -1121,13 +1144,14 @@ function BoundPrivateLearningPanel({
               : undefined
         }
         onFollowup={onFollowup}
-        onSave={(id, text, answerKind = "text") =>
+        onSave={(id, text, answerKind = "text", condition = "unknown") =>
           mutate("answer", {
             sessionId: session.sessionId,
             expectedRevision: session.revision,
             questionId: id,
             answer: text,
             answerKind,
+            condition,
             draft: true,
           })
         }

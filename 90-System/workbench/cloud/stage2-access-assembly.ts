@@ -207,6 +207,9 @@ export function createStage2AccessAssembly(
             }).assign(principal, input)
           : grants.assign(principal, input),
       ),
+    readTasks: (principal) => remap(() => tasks.read(principal)),
+    readReviewTaskReceipt: (principal, input) =>
+      remap(() => tasks.reviewReceipt(principal, input)),
     saveTask: (principal, input, saveOptions) =>
       remap(async () => {
         if (!input || typeof input !== "object" || Array.isArray(input))

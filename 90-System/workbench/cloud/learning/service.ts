@@ -1,8 +1,15 @@
+import { prepareReviewTaskCompletion } from "../site-tasks";
 import { understandingHasExcerpt } from "../../lib/learning/understanding";
 import { learningEvidence } from "../../lib/learning/evidence";
 import type { OwnedMaterial } from "../../lib/materials/display";
 import type { CourseMonitoring } from "../../lib/learning/monitor";
 import { reviewTime } from "../../lib/learning/review";
+import { reviewOperationId } from "../../lib/learning/review-identity";
+import { taskDuePresentation } from "../../lib/task-due-time.mjs";
+import {
+  projectReview,
+  type ReviewEvidenceEvent,
+} from "../../lib/learning/review-scheduler.mjs";
 import { timeLearning } from "./timing";
 import { z } from "zod";
 import {
@@ -19,6 +26,7 @@ import {
   archiveBlockedByGrade,
   LearningError,
   type LearningSession,
+  type SqlCheck,
   type Receipt,
   type VerifiedSource,
   type FollowupCandidate,
@@ -35,11 +43,27 @@ import {
 import { resolveLearningSource, learningSourceFingerprint } from "./source";
 import { DailyUsageError } from "../intake/daily-usage";
 import { allQuestionsAnswered } from "../../lib/learning/completion";
+import { reviewPreferencesInput } from "../../lib/learning/review-preferences";
+import type { Task } from "../../lib/workbench-types";
 
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const result = schema.safeParse(value);
   if (!result.success) throw new LearningError("INVALID_INPUT");
   return result.data;
+}
+function validCalendarRange(from: string, to: string, maxDays = 61) {
+  const valid = (day: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+    const date = new Date(day + "T00:00:00Z");
+    return Number.isFinite(+date) && date.toISOString().slice(0, 10) === day;
+  };
+  return (
+    valid(from) &&
+    valid(to) &&
+    from <= to &&
+    Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z") <=
+      maxDays * 86400000
+  );
 }
 
 // No HTTP registration, legacy bridge, admin bypass, automatic model call or
@@ -47,6 +71,456 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
 export class PrivateLearningService {
   private readonly controllers = new Map<string, AbortController>();
   constructor(private readonly deps: LearningDependencies) {}
+  async readTaskDeadlineBasis(
+    principal: TrustedPrincipal,
+    tasks: readonly Task[],
+  ) {
+    const ownerId = await this.actor(principal);
+    account(principal, "own:learning:read");
+    if (!this.deps.repository.taskDeadlineEvidence)
+      throw new LearningError("UNAVAILABLE", 503);
+    if (tasks.length > 10000) throw new LearningError("UNAVAILABLE", 503);
+    const byId = new Map<string, Task[]>();
+    for (const task of tasks) {
+      const id = task.id ?? task.pageId;
+      if (typeof id !== "string" || !id || id.length > 120) continue;
+      const values = byId.get(id) ?? [];
+      values.push(task);
+      byId.set(id, values);
+    }
+    const evidence = await this.deps.repository.taskDeadlineEvidence(ownerId, [
+      ...byId.keys(),
+    ]);
+    const grouped = new Map<string, string[]>();
+    for (const row of evidence.rows) {
+      if (!byId.has(row.taskId)) throw new LearningError("UNAVAILABLE", 503);
+      const values = grouped.get(row.taskId) ?? [];
+      values.push(row.evidence);
+      grouped.set(row.taskId, values);
+    }
+    const schema = z.object({
+      deadline: z.object({
+        basis: z.enum(["source", "proposed", "none", "needs_confirmation"]),
+        value: z.string().nullable(),
+      }),
+    });
+    const key = (value: string | null) => {
+      if (!value) return null;
+      const p = taskDuePresentation(value);
+      return p ? (p.allDay ? "date:" + p.date : "time:" + p.sortKey) : null;
+    };
+    const basis: Record<string, "source" | "proposed" | "unknown"> =
+      Object.create(null);
+    const dueById: Record<string, string | null> = Object.create(null);
+    for (const [id, items] of byId) {
+      basis[id] = "unknown";
+      dueById[id] =
+        items.length === 1 && typeof items[0].due === "string"
+          ? items[0].due
+          : null;
+      if (evidence.limited || items.length !== 1) continue;
+      const due = key(items[0].due);
+      const rows = grouped.get(id);
+      if (!due || !rows?.length) continue;
+      const matches: ("source" | "proposed")[] = [];
+      for (const raw of rows) {
+        let parsed: z.SafeParseReturnType<unknown, z.infer<typeof schema>>;
+        try {
+          parsed = schema.safeParse(JSON.parse(raw));
+        } catch {
+          break;
+        }
+        if (
+          !parsed.success ||
+          !["source", "proposed"].includes(parsed.data.deadline.basis) ||
+          key(parsed.data.deadline.value) !== due
+        )
+          break;
+        matches.push(parsed.data.deadline.basis as "source" | "proposed");
+      }
+      if (
+        matches.length === rows.length &&
+        matches.every((v) => v === matches[0])
+      )
+        basis[id] = matches[0];
+    }
+    await this.actor(principal);
+    return {
+      coverage: evidence.limited ? ("partial" as const) : ("complete" as const),
+      basis,
+      due: dueById,
+    };
+  }
+  async readReviewPreferences(principal: TrustedPrincipal) {
+    const ownerId = await this.actor(principal);
+    account(principal, "own:learning:read");
+    if (!this.deps.repository.readReviewPreferences)
+      throw new LearningError("UNAVAILABLE", 503);
+    const preferences =
+      await this.deps.repository.readReviewPreferences(ownerId);
+    await this.actor(principal);
+    return preferences;
+  }
+  async saveReviewPreferences(principal: TrustedPrincipal, input: unknown) {
+    const request = parse(reviewPreferencesInput, input);
+    const ownerId = await this.actor(principal);
+    account(principal, "own:learning:write");
+    if (
+      !this.deps.repository.writeReviewPreferences ||
+      !this.deps.repository.readReviewPreferences
+    )
+      throw new LearningError("UNAVAILABLE", 503);
+    const hash = await requestHash(request);
+    const checks = await this.deps.commitGuard.checks(principal, null);
+    let saved;
+    try {
+      saved = await this.deps.repository.writeReviewPreferences(
+        ownerId,
+        request,
+        hash,
+        checks,
+        this.now(),
+      );
+    } catch (error) {
+      await this.actor(principal);
+      throw error;
+    }
+    const preferences =
+      await this.deps.repository.readReviewPreferences(ownerId);
+    await this.actor(principal);
+    return {
+      preferences,
+      receipt: {
+        status: "saved" as const,
+        operationId: saved.operationId,
+        requestHash: saved.requestHash,
+        revision: saved.preferences.revision,
+        preferences: saved.preferences,
+      },
+    };
+  }
+  async readReviewPlan(
+    principal: TrustedPrincipal,
+    from: string,
+    to: string,
+    internal = false,
+  ) {
+    if (!validCalendarRange(from, to, internal ? 366 : 61))
+      throw new LearningError("INVALID_INPUT", 422);
+    const ownerId = await this.actor(principal);
+    account(principal, "own:learning:read");
+    const preferences = await this.readReviewPreferences(principal);
+    if (!this.deps.reviewTasks) throw new LearningError("UNAVAILABLE", 503);
+    const taskSnapshot = await this.deps.reviewTasks(principal);
+    if (!this.deps.repository.reviewEvidence)
+      throw new LearningError("UNAVAILABLE", 503);
+    const evidence = await this.deps.repository.reviewEvidence(ownerId);
+    const groups = new Map<string, (typeof evidence)[number][]>();
+    for (const row of evidence) {
+      const key = JSON.stringify([
+        row.selection.materialVersionId,
+        row.selection.setId,
+        row.selection.setRevision,
+        row.questionId,
+      ]);
+      const rows = groups.get(key) ?? [];
+      rows.push(row);
+      groups.set(key, rows);
+    }
+    type Item = {
+      id: string;
+      title: string;
+      date: string;
+      originalDate: string;
+      deferred: boolean;
+      deferReason: "overdue" | "capacity" | null;
+      reason: string;
+      materialVersionId: string;
+      setId: string;
+      setRevision: string;
+      questionId: string;
+      sessionId: string;
+      answerId: string;
+      scheduled: boolean;
+      taskId?: string;
+      scheduledDate?: string;
+      legacyStatus?: "verified" | "previous" | "uncertain";
+      legacyTaskId?: string;
+      legacyReceiptHash?: string;
+      legacyReceiptDigest?: string;
+    };
+    const candidates: Item[] = [];
+    const sourceCache = new Map<string, Promise<VerifiedSource | null>>();
+    const entries = [...groups].slice(0, 200);
+    let cursor = 0;
+    await Promise.all(
+      Array.from({ length: Math.min(4, entries.length) }, async () => {
+        while (cursor < entries.length) {
+          const [key, rows] = entries[cursor++];
+          const events = new Map<string, ReviewEvidenceEvent>();
+          const refs = new Map<string, (typeof rows)[number]>();
+          const titles = new Map<string, string>();
+          for (const row of rows) {
+            const sourceKey = JSON.stringify([row.selection, row.fingerprint]);
+            let promise = sourceCache.get(sourceKey);
+            if (!promise) {
+              promise = this.source(principal, row.selection)
+                .then((source) =>
+                  source.fingerprint === row.fingerprint ? source : null,
+                )
+                .catch((error: unknown) => {
+                  if (
+                    error instanceof LearningError &&
+                    error.code === "SOURCE_UNAVAILABLE"
+                  )
+                    return null;
+                  throw error;
+                });
+              sourceCache.set(sourceKey, promise);
+            }
+            const source = await promise;
+            if (!source) continue;
+            const question = source.questions.find(
+              (q) => q.questionId === row.questionId,
+            );
+            if (!question) continue;
+            const id = row.route + ":" + row.answerId;
+            const prior = events.get(id);
+            if (!prior || row.order < prior.order) {
+              events.set(id, {
+                id,
+                day: row.day,
+                anchorDay: row.anchorDay,
+                order: row.order,
+                result: row.result,
+                condition: row.condition,
+              });
+              refs.set(id, row);
+              titles.set(
+                id,
+                Array.from(question.prompt).slice(0, 180).join(""),
+              );
+            }
+          }
+          const projected = projectReview([...events.values()]);
+          if (!projected) continue;
+          const target = refs.get(projected.evidenceId);
+          if (!target) throw new LearningError("UNAVAILABLE", 503);
+          candidates.push({
+            id: key,
+            title: titles.get(projected.evidenceId)!,
+            date: projected.date,
+            originalDate: projected.date,
+            deferred: false,
+            deferReason: null,
+            reason: projected.reason,
+            materialVersionId: target.selection.materialVersionId,
+            setId: target.selection.setId,
+            setRevision: target.selection.setRevision,
+            questionId: target.questionId,
+            sessionId: target.sessionId,
+            answerId: target.answerId,
+            scheduled: false,
+          });
+        }
+      }),
+    );
+    // Recommendations are projected from today onward. Past days cannot be
+    // reconstructed from present evidence as if this scheduler had existed.
+    const today = new Date(Date.parse(this.now()) + 8 * 3600000)
+      .toISOString()
+      .slice(0, 10);
+    const addDay = (day: string) =>
+      new Date(Date.parse(day + "T00:00:00Z") + 86400000)
+        .toISOString()
+        .slice(0, 10);
+    const priority = (item: Item) =>
+      item.reason.includes("不会") || item.reason.includes("没有答对")
+        ? 0
+        : item.reason.includes("遗漏")
+          ? 1
+          : 2;
+    candidates.sort(
+      (a, b) =>
+        a.originalDate.localeCompare(b.originalDate) ||
+        priority(a) - priority(b) ||
+        a.id.localeCompare(b.id),
+    );
+    const load = new Map<string, number>();
+    const activeCandidates: Item[] = [];
+    let legacyLibrary: Promise<readonly OwnedMaterial[]> | undefined;
+    const verifyLegacy = async (sessionId: string, answerId: string) => {
+      if (
+        !this.deps.repository.legacyReviewReceiptHash ||
+        !this.deps.reviewMaterialLibrary
+      )
+        return false;
+      const recorded = await this.deps.repository.legacyReviewReceiptHash(
+        ownerId,
+        answerId,
+      );
+      if (!recorded) return false;
+      legacyLibrary ??= this.deps.reviewMaterialLibrary(principal);
+      const library = await legacyLibrary;
+      try {
+        const session = await this.readSession(principal, sessionId);
+        const answer = session.answers.find(
+          (item) => item.answerId === answerId,
+        );
+        const plan = answer?.grade?.report?.review;
+        if (!plan) return false;
+        for (let choice = 0; choice < plan.options.length; choice++) {
+          const original = await this.reviewTaskInput(
+            principal,
+            { sessionId, answerId, choice },
+            library,
+          );
+          const matchesPatch = Object.entries(original.taskInput.patch).every(
+            ([field, value]) =>
+              canonical(recorded.task[field]) === canonical(value),
+          );
+          if (
+            (await requestHash(original.taskInput)) === recorded.requestHash &&
+            matchesPatch
+          )
+            return recorded;
+        }
+        return false;
+      } catch (error) {
+        if (
+          error instanceof LearningError &&
+          ["SOURCE_UNAVAILABLE", "INVALID_INPUT", "NOT_FOUND"].includes(
+            error.code,
+          )
+        )
+          return false;
+        throw error;
+      }
+    };
+    for (const item of candidates) {
+      const matches =
+        taskSnapshot?.state.tasks.filter((task) => {
+          const link = task.reviewLink;
+          return (
+            link &&
+            link.materialVersionId === item.materialVersionId &&
+            link.setId === item.setId &&
+            link.setRevision === item.setRevision &&
+            link.questionId === item.questionId &&
+            link.sessionId === item.sessionId &&
+            link.answerId === item.answerId
+          );
+        }) ?? [];
+      if (matches.length > 1) throw new LearningError("UNAVAILABLE", 503);
+      let task = matches[0];
+      if (!task) {
+        // The legacy task ID is only a candidate locator; exact immutable
+        // receipt hash and a current verified original source are mandatory.
+        const oldRows = groups.get(item.id) ?? [];
+        const seen = new Set<string>();
+        const legacy = [];
+        for (const row of oldRows) {
+          if (seen.has(row.answerId)) continue;
+          seen.add(row.answerId);
+          const old = taskSnapshot.state.tasks.find(
+            (t) =>
+              (t.id === `site_${row.answerId}` ||
+                t.pageId === `site_${row.answerId}`) &&
+              !t.reviewLink,
+          );
+          if (
+            old &&
+            (!(old.archived || old.completed) ||
+              (row.sessionId === item.sessionId &&
+                row.answerId === item.answerId))
+          )
+            legacy.push({ old, row });
+        }
+        if (legacy.length === 1) {
+          const { old, row } = legacy[0];
+          item.legacyTaskId = old.id ?? old.pageId;
+          const verified = await verifyLegacy(row.sessionId, row.answerId);
+          if (!verified) item.legacyStatus = "uncertain";
+          else if (
+            row.sessionId === item.sessionId &&
+            row.answerId === item.answerId
+          ) {
+            item.legacyStatus = "verified";
+            item.legacyReceiptHash = verified.requestHash;
+            item.legacyReceiptDigest = verified.receiptDigest;
+            task = old;
+          } else item.legacyStatus = "previous";
+        } else if (legacy.length > 1) {
+          item.legacyStatus = "uncertain";
+          item.legacyTaskId = legacy[0].old.id ?? legacy[0].old.pageId;
+        }
+      }
+      if (task) {
+        if (task.archived || task.completed) continue;
+        const due = taskDuePresentation(task.due);
+        if (!due) continue; // The task remains visible in the undated task list.
+        item.date = due.date < today ? today : due.date;
+        item.scheduledDate = due.date;
+        item.deferred = due.date < today;
+        item.deferReason = due.date < today ? "overdue" : null;
+        item.taskId = task.id ?? task.pageId;
+        if (!item.taskId) throw new LearningError("UNAVAILABLE", 503);
+        item.scheduled = true;
+        load.set(item.date, (load.get(item.date) ?? 0) + 1);
+      }
+      activeCandidates.push(item);
+    }
+    for (const item of activeCandidates) {
+      if (item.scheduled) continue;
+      let day = item.originalDate < today ? today : item.originalDate;
+      const initialDay = day;
+      const capacity = Math.min(
+        preferences.maxItems,
+        Math.floor(preferences.maxMinutes / 2.5),
+      );
+      while ((load.get(day) ?? 0) >= capacity) day = addDay(day);
+      load.set(day, (load.get(day) ?? 0) + 1);
+      item.date = day;
+      item.deferred = day > item.originalDate;
+      item.deferReason =
+        day > initialDay
+          ? "capacity"
+          : item.originalDate < today
+            ? "overdue"
+            : null;
+    }
+    const reviews = activeCandidates
+      .filter((item) => internal || (item.date >= from && item.date <= to))
+      .sort(
+        (a, b) =>
+          a.date.localeCompare(b.date) ||
+          a.originalDate.localeCompare(b.originalDate) ||
+          priority(a) - priority(b) ||
+          a.id.localeCompare(b.id),
+      );
+    await this.actor(principal);
+    return { from, to, coverage: "partial" as const, preferences, reviews };
+  }
+  async readCalendarActivity(
+    principal: TrustedPrincipal,
+    from: string,
+    to: string,
+  ) {
+    if (!validCalendarRange(from, to))
+      throw new LearningError("INVALID_INPUT", 422);
+    const ownerId = await this.actor(principal);
+    account(principal, "own:learning:read");
+    if (!this.deps.repository.calendarActivity)
+      throw new LearningError("UNAVAILABLE", 503);
+    const activity = await this.deps.repository.calendarActivity(
+      ownerId,
+      from,
+      to,
+    );
+    await this.actor(principal);
+    // Existing save snapshots don't constitute a complete day-activity index.
+    return { from, to, coverage: "partial" as const, activity };
+  }
   private now() {
     return (this.deps.now?.() ?? new Date()).toISOString();
   }
@@ -115,6 +589,8 @@ export class PrivateLearningService {
     old: LearningSession | null,
     next: LearningSession,
     verifiedSource?: VerifiedSource,
+    additionalChecks: readonly SqlCheck[] = [],
+    reviewTaskCompletion?: import("../../lib/learning/domain").CommitPlan["reviewTaskCompletion"],
   ) {
     const lifecycle = ["cancel", "archive", "recover", "grade.unsent"].includes(
       route,
@@ -140,11 +616,49 @@ export class PrivateLearningService {
         requestHash: hash,
         expectedRevision: old?.revision ?? null,
         session: next,
-        checks,
+        checks: [...checks, ...additionalChecks],
+        ...(reviewTaskCompletion ? { reviewTaskCompletion } : {}),
       }),
     );
     await this.actor(principal);
     return result;
+  }
+  private async prepareReviewCompletion(
+    principal: TrustedPrincipal,
+    session: LearningSession,
+    operationId: string,
+  ) {
+    if (!session.reviewBasis) return undefined;
+    const ownerId = await this.actor(principal);
+    account(principal, "own:tasks:write");
+    if (!this.deps.reviewTasks) throw new LearningError("UNAVAILABLE", 503);
+    const snapshot = await this.deps.reviewTasks(principal);
+    let legacyReceiptPayload: string | undefined;
+    if (session.reviewLegacyTask) {
+      const recorded = await this.deps.repository.legacyReviewReceiptHash?.(
+        ownerId,
+        session.reviewBasis.answerId,
+      );
+      if (
+        !recorded ||
+        recorded.requestHash !== session.reviewLegacyTask.receiptHash ||
+        recorded.receiptDigest !== session.reviewLegacyTask.receiptDigest
+      )
+        throw new LearningError("REVISION_CONFLICT", 409);
+      legacyReceiptPayload = recorded.payload;
+    }
+    const completion = await prepareReviewTaskCompletion(
+      ownerId,
+      snapshot,
+      session.source.selection,
+      session.reviewBasis,
+      operationId,
+      session.updatedAt,
+      session.reviewLegacyTask,
+      legacyReceiptPayload,
+    );
+    await this.actor(principal);
+    return completion;
   }
   private next(old: LearningSession): LearningSession {
     return {
@@ -350,6 +864,16 @@ export class PrivateLearningService {
     const request = parse(openSchema, input),
       ownerId = await this.actor(principal);
     const hash = await requestHash(request);
+    if (
+      request.reviewBasis &&
+      request.operationId !==
+        (await reviewOperationId(
+          ownerId,
+          request.reviewBasis.sessionId,
+          request.reviewBasis.answerId,
+        ))
+    )
+      throw new LearningError("INVALID_INPUT", 422);
     const source = await this.source(principal, request.source);
     if (
       request.understanding &&
@@ -369,6 +893,52 @@ export class PrivateLearningService {
         throw new LearningError("SOURCE_UNAVAILABLE", 403);
       await this.actor(principal);
       return existing;
+    }
+    let reviewWatermark: number | undefined;
+    let reviewPreferenceRevision: string | null | undefined;
+    let reviewTaskPayload: string | null | undefined;
+    let reviewLegacyTask: LearningSession["reviewLegacyTask"];
+    let reviewLegacyReceiptPayload: string | undefined;
+    if (request.reviewBasis) {
+      if (
+        !this.deps.repository.reviewWatermark ||
+        !this.deps.repository.readReviewPreferences
+      )
+        throw new LearningError("UNAVAILABLE", 503);
+      // Read before projection; the transaction guard rejects any intervening
+      // owner operation, including one committed while projection is running.
+      reviewWatermark = await this.deps.repository.reviewWatermark(ownerId);
+      reviewPreferenceRevision = (
+        await this.deps.repository.readReviewPreferences(ownerId)
+      ).revision;
+      if (this.deps.reviewTasks)
+        reviewTaskPayload = (await this.deps.reviewTasks(principal)).payload;
+      const resolved = await this.resolveReviewTarget(
+        principal,
+        request.reviewBasis.sessionId,
+        request.reviewBasis.answerId,
+      );
+      if (canonical(resolved.source) !== canonical(request.source))
+        throw new LearningError("REVISION_CONFLICT", 409);
+      if (resolved.item.legacyStatus === "verified") {
+        const recorded = await this.deps.repository.legacyReviewReceiptHash?.(
+          ownerId,
+          request.reviewBasis.answerId,
+        );
+        if (
+          !recorded ||
+          recorded.requestHash !== resolved.item.legacyReceiptHash ||
+          recorded.receiptDigest !== resolved.item.legacyReceiptDigest ||
+          resolved.item.taskId !== `site_${request.reviewBasis.answerId}`
+        )
+          throw new LearningError("REVISION_CONFLICT", 409);
+        reviewLegacyTask = {
+          taskId: resolved.item.taskId,
+          receiptHash: recorded.requestHash,
+          receiptDigest: recorded.receiptDigest,
+        };
+        reviewLegacyReceiptPayload = recorded.payload;
+      }
     }
     let guided: GuidedContext | undefined;
     if (request.mode === "drill" && request.basis) {
@@ -398,6 +968,8 @@ export class PrivateLearningService {
       source,
       ...(request.mode ? { mode: request.mode } : {}),
       ...(guided ? { guided } : {}),
+      ...(request.reviewBasis ? { reviewBasis: request.reviewBasis } : {}),
+      ...(reviewLegacyTask ? { reviewLegacyTask } : {}),
       ...(request.understanding
         ? { understanding: request.understanding }
         : {}),
@@ -409,16 +981,89 @@ export class PrivateLearningService {
       archivedAt: null,
       retentionUntil: null,
     };
-    return (
-      await this.commit(
-        principal,
-        "open",
-        request.operationId,
-        hash,
-        null,
-        next,
-      )
-    ).receipt;
+    try {
+      return (
+        await this.commit(
+          principal,
+          "open",
+          request.operationId,
+          hash,
+          null,
+          next,
+          source,
+          reviewWatermark === undefined
+            ? []
+            : [
+                {
+                  sql: "SELECT CASE WHEN COALESCE((SELECT MAX(rowid) FROM private_learning_operations WHERE owner_id=?),0)=? THEN 1 ELSE 0 END",
+                  bindings: [ownerId, reviewWatermark],
+                },
+                {
+                  sql: "SELECT CASE WHEN (SELECT revision FROM private_learning_review_preferences WHERE owner_id=?) IS ? THEN 1 ELSE 0 END",
+                  bindings: [ownerId, reviewPreferenceRevision ?? null],
+                },
+                ...(reviewLegacyTask && request.reviewBasis
+                  ? [
+                      {
+                        sql: "SELECT CASE WHEN (SELECT payload FROM workbench_snapshot WHERE id=?) IS ? THEN 1 ELSE 0 END",
+                        bindings: [
+                          "site-task-op:" +
+                            ownerId +
+                            ":" +
+                            request.reviewBasis.answerId,
+                          reviewLegacyReceiptPayload!,
+                        ],
+                      },
+                    ]
+                  : []),
+                ...(reviewTaskPayload === undefined
+                  ? []
+                  : [
+                      {
+                        sql: "SELECT CASE WHEN (SELECT payload FROM workbench_snapshot WHERE id=?) IS ? THEN 1 ELSE 0 END",
+                        bindings: ["site-tasks:" + ownerId, reviewTaskPayload],
+                      },
+                    ]),
+              ],
+        )
+      ).receipt;
+    } catch (error) {
+      if (
+        reviewWatermark !== undefined &&
+        this.deps.repository.reviewWatermark
+      ) {
+        // A lost response may follow a committed batch: recover its exact
+        // receipt before deciding whether the watermark fence rejected it.
+        const receipt = await this.existing(
+          ownerId,
+          "open",
+          request.operationId,
+          hash,
+        );
+        if (receipt) {
+          await this.actor(principal);
+          return receipt;
+        }
+        if (
+          (await this.deps.repository.reviewWatermark(ownerId)) !==
+          reviewWatermark
+        )
+          throw new LearningError("REVISION_CONFLICT", 409);
+        if (
+          this.deps.repository.readReviewPreferences &&
+          (await this.deps.repository.readReviewPreferences(ownerId))
+            .revision !== reviewPreferenceRevision
+        )
+          throw new LearningError("REVISION_CONFLICT", 409);
+        if (
+          reviewTaskPayload !== undefined &&
+          this.deps.reviewTasks &&
+          (await this.deps.reviewTasks(principal)).payload !== reviewTaskPayload
+        )
+          throw new LearningError("REVISION_CONFLICT", 409);
+      }
+      throw error;
+    }
   }
   async readSession(principal: TrustedPrincipal, sessionId: string) {
     const value = await this.owned(principal, sessionId);
@@ -621,6 +1266,258 @@ export class PrivateLearningService {
       throw new LearningError("SOURCE_UNAVAILABLE", 403);
     await this.actor(principal);
     return { ...session.source.selection, questionIds: [answer.questionId] };
+  }
+  // Resolve the exact saved question against its original current version.
+  // Merely possessing an answer ID never authorizes another user's source.
+  private async resolveReviewTarget(
+    principal: TrustedPrincipal,
+    sessionId: string,
+    answerId: string,
+  ) {
+    const session = await this.readSession(principal, parse(uuid, sessionId));
+    const answer = session.answers.find(
+      (item) => item.answerId === parse(uuid, answerId),
+    );
+    if (
+      session.state !== "active" ||
+      session.readOnly ||
+      session.mode === "drill" ||
+      session.mode === "understanding" ||
+      session.guided ||
+      !answer ||
+      !(answer.kind === "dont_know" || (answer.text.trim() && answer.grade)) ||
+      !session.source.questions.some(
+        (question) => question.questionId === answer.questionId,
+      )
+    )
+      throw new LearningError("SOURCE_UNAVAILABLE", 403);
+    const today = new Date(Date.parse(this.now()) + 8 * 3600000)
+      .toISOString()
+      .slice(0, 10);
+    const end = new Date(Date.parse(today + "T00:00:00Z") + 61 * 86400000)
+      .toISOString()
+      .slice(0, 10);
+    const plan = await this.readReviewPlan(principal, today, end, true);
+    const active = plan.reviews.find(
+      (item) => item.sessionId === sessionId && item.answerId === answerId,
+    );
+    if (
+      !active ||
+      active.legacyStatus === "previous" ||
+      active.legacyStatus === "uncertain"
+    )
+      throw new LearningError("REVISION_CONFLICT", 409);
+    await this.actor(principal);
+    return {
+      source: { ...session.source.selection, questionIds: [answer.questionId] },
+      item: active,
+    };
+  }
+  async reviewLegacyTaskTarget(principal: TrustedPrincipal, answerId: string) {
+    const ownerId = await this.actor(principal);
+    if (!this.deps.repository.answerSession)
+      throw new LearningError("UNAVAILABLE", 503);
+    const session = await this.deps.repository.answerSession(
+      ownerId,
+      parse(uuid, answerId),
+    );
+    if (!session || session.ownerId !== ownerId)
+      throw new LearningError("NOT_FOUND", 404);
+    const resolved = await this.resolveReviewTarget(
+      principal,
+      session.sessionId,
+      answerId,
+    );
+    if (
+      resolved.item.legacyStatus !== "verified" ||
+      resolved.item.taskId !== `site_${answerId}`
+    )
+      throw new LearningError("REVISION_CONFLICT", 409);
+    await this.actor(principal);
+    return { source: resolved.source, sessionId: session.sessionId };
+  }
+  async reviewTarget(
+    principal: TrustedPrincipal,
+    sessionId: string,
+    answerId: string,
+  ) {
+    return (await this.resolveReviewTarget(principal, sessionId, answerId))
+      .source;
+  }
+  async readReviewResults(principal: TrustedPrincipal, sessionId: string) {
+    const session = await this.readSession(principal, parse(uuid, sessionId));
+    const today = new Date(Date.parse(this.now()) + 8 * 3600000)
+      .toISOString()
+      .slice(0, 10);
+    const available = !session.readOnly && session.state === "active";
+    const plan = available
+      ? await this.readReviewPlan(principal, today, today, true)
+      : null;
+    return {
+      results: session.answers.map((answer) => {
+        if (!available)
+          return { answerId: answer.answerId, state: "unavailable" as const };
+        if (answer.kind !== "dont_know" && !answer.grade)
+          return {
+            answerId: answer.answerId,
+            state: answer.text.trim()
+              ? ("pending" as const)
+              : ("no_plan" as const),
+          };
+        const item = plan!.reviews.find(
+          (row) =>
+            row.sessionId === sessionId && row.answerId === answer.answerId,
+        );
+        if (!item)
+          return { answerId: answer.answerId, state: "no_plan" as const };
+        return {
+          answerId: answer.answerId,
+          state: "ready" as const,
+          date: item.date,
+          reason: item.reason,
+          scheduled: item.scheduled,
+          ...(item.legacyStatus ? { legacyStatus: item.legacyStatus } : {}),
+          ...(item.legacyTaskId ? { legacyTaskId: item.legacyTaskId } : {}),
+          deferReason: item.deferReason,
+          ...(item.scheduledDate ? { scheduledDate: item.scheduledDate } : {}),
+          ...(item.taskId ? { taskId: item.taskId } : {}),
+        };
+      }),
+    };
+  }
+  async readReviewResult(
+    principal: TrustedPrincipal,
+    sessionId: string,
+    answerId: string,
+  ) {
+    const parsedId = parse(uuid, answerId);
+    const result = (
+      await this.readReviewResults(principal, sessionId)
+    ).results.find((row) => row.answerId === parsedId);
+    if (!result) throw new LearningError("NOT_FOUND", 404);
+    const { answerId: _answerId, ...value } = result;
+    void _answerId;
+    return value;
+  }
+  async prepareReviewTask(
+    principal: TrustedPrincipal,
+    input: unknown,
+    library: readonly OwnedMaterial[],
+  ) {
+    const request = parse(
+      z
+        .object({
+          operationId: uuid,
+          sessionId: uuid,
+          answerId: uuid,
+          date: z.string(),
+        })
+        .strict(),
+      input,
+    );
+    const ownerId = await this.actor(principal);
+    account(principal, "own:learning:read");
+    account(principal, "own:tasks:write");
+    const today = new Date(Date.parse(this.now()) + 8 * 3600000)
+      .toISOString()
+      .slice(0, 10);
+    if (!validCalendarRange(request.date, request.date) || request.date < today)
+      throw new LearningError("INVALID_INPUT", 422);
+    if (
+      !this.deps.repository.reviewWatermark ||
+      !this.deps.repository.readReviewPreferences ||
+      !this.deps.reviewTasks
+    )
+      throw new LearningError("UNAVAILABLE", 503);
+    const watermark = await this.deps.repository.reviewWatermark(ownerId);
+    const preferences =
+      await this.deps.repository.readReviewPreferences(ownerId);
+    const taskSnapshot = await this.deps.reviewTasks(principal);
+    const currentPlan = await this.readReviewPlan(
+      principal,
+      today,
+      today,
+      true,
+    );
+    const entry = currentPlan.reviews.find(
+      (item) =>
+        item.sessionId === request.sessionId &&
+        item.answerId === request.answerId,
+    );
+    if (
+      !entry ||
+      entry.scheduled ||
+      entry.legacyStatus === "previous" ||
+      entry.legacyStatus === "uncertain"
+    )
+      throw new LearningError("REVISION_CONFLICT", 409);
+    const selection = await this.reviewTarget(
+      principal,
+      request.sessionId,
+      request.answerId,
+    );
+    const session = await this.readSession(principal, request.sessionId);
+    const current = await this.source(principal, session.source.selection);
+    if (current.fingerprint !== session.source.fingerprint || session.readOnly)
+      throw new LearningError("SOURCE_UNAVAILABLE", 403);
+    const material = library.find(
+      (item) => item.materialVersionId === selection.materialVersionId,
+    );
+    const question = current.questions.find(
+      (item) => item.questionId === selection.questionIds[0],
+    );
+    if (!material || !question)
+      throw new LearningError("SOURCE_UNAVAILABLE", 403);
+    const sourceChecks = await this.deps.commitGuard.checks(principal, current);
+    if (!sourceChecks.length) throw new LearningError("UNAVAILABLE", 503);
+    await this.actor(principal);
+    return {
+      taskInput: {
+        opId: request.operationId,
+        kind: "create" as const,
+        patch: {
+          title: (
+            "复测 · " +
+            (material.displayName ?? material.filename) +
+            " · " +
+            question.prompt
+          ).slice(0, 200),
+          due: request.date,
+          start: null,
+          courseIds: material.courseId ? [material.courseId] : [],
+          type: "事务",
+          optional: false,
+        },
+      },
+      options: {
+        reviewLink: {
+          version: 1 as const,
+          materialVersionId: selection.materialVersionId,
+          setId: selection.setId,
+          setRevision: selection.setRevision,
+          questionId: selection.questionIds[0],
+          sessionId: request.sessionId,
+          answerId: request.answerId,
+        },
+        checks: [
+          ...sourceChecks,
+          {
+            sql: "SELECT CASE WHEN COALESCE((SELECT MAX(rowid) FROM private_learning_operations WHERE owner_id=?),0)=? THEN 1 ELSE 0 END",
+            bindings: [ownerId, watermark],
+          },
+          {
+            sql: "SELECT CASE WHEN (SELECT revision FROM private_learning_review_preferences WHERE owner_id=?) IS ? THEN 1 ELSE 0 END",
+            bindings: [ownerId, preferences.revision],
+          },
+        ],
+        preChecks: [
+          {
+            sql: "SELECT CASE WHEN (SELECT payload FROM workbench_snapshot WHERE id=?) IS ? THEN 1 ELSE 0 END",
+            bindings: ["site-tasks:" + ownerId, taskSnapshot.payload],
+          },
+        ],
+      },
+    };
   }
   async reviewTaskInput(
     principal: TrustedPrincipal,
@@ -910,11 +1807,25 @@ export class PrivateLearningService {
       throw new LearningError("INVALID_INPUT", 413);
     const next = this.next(old);
     if (next.guided) next.guided.state = "answering";
+    // A previous answer's feedback, or a guided question, is known assistance.
+    // Never allow a later client declaration to erase that evidence within the
+    // same session. Legacy answers with no declaration stay unknown.
+    const condition =
+      old.mode === "drill" ||
+      old.guided ||
+      old.answers.some(
+        (item) =>
+          item.questionId === request.questionId &&
+          (item.grade || item.condition === "hinted"),
+      )
+        ? ("hinted" as const)
+        : request.condition;
     const answer = {
       answerId: crypto.randomUUID(),
       questionId: request.questionId,
       text: request.answer,
       ...(request.answerKind ? { kind: request.answerKind } : {}),
+      ...(condition ? { condition } : {}),
       savedAt: this.now(),
       grade: null,
     };
@@ -922,8 +1833,26 @@ export class PrivateLearningService {
     else next.answers.push(answer);
     if (next.job && ["queued", "running", "validated"].includes(next.job.state))
       next.job.state = "cancelled";
+    const completion =
+      request.answerKind === "dont_know"
+        ? await this.prepareReviewCompletion(
+            principal,
+            next,
+            request.operationId,
+          )
+        : undefined;
     const saved = (
-      await this.commit(principal, "save", request.operationId, hash, old, next)
+      await this.commit(
+        principal,
+        "save",
+        request.operationId,
+        hash,
+        old,
+        next,
+        undefined,
+        [],
+        completion,
+      )
     ).receipt;
     if (old.job && next.job?.state === "cancelled")
       this.controllers.get(old.job.attemptId)?.abort();
@@ -1000,6 +1929,12 @@ export class PrivateLearningService {
         old,
         next,
         old.source,
+        [],
+        await this.prepareReviewCompletion(
+          principal,
+          next,
+          request.operationId,
+        ),
       )
     ).receipt;
   }

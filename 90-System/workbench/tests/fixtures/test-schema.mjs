@@ -6,7 +6,7 @@ import { stage2SchemaPlan } from "../../scripts/stage2-schema-plan.mjs";
 import { stage3SchemaPlan } from "../../scripts/stage3-schema-plan.mjs";
 import { personalMaterialsSchemaPlan } from "../../scripts/personal-materials-schema-plan.mjs";
 
-export const TEST_SCHEMA_VERSION = "0013";
+export const TEST_SCHEMA_VERSION = "0014";
 const baseFiles = Object.freeze([
   "schema.sql",
   "migrations/0002-isolated-account-preview.sql",
@@ -42,6 +42,7 @@ function orderedPlan() {
     })),
     ...laterFiles.map((name) => stage3SchemaPlan(name)),
     personalMaterialsSchemaPlan(),
+    stage3SchemaPlan("0014-review-preferences.sql"),
   ];
 }
 // Frozen historical cutoffs deliberately do not acquire future migrations.
@@ -52,7 +53,7 @@ export function createTestSchema({ profile = "current" } = {}) {
   let steps = orderedPlan();
   if (
     profile.startsWith("before-") &&
-    /^before-00(?:0[2-9]|1[0-3])$/.test(profile)
+    /^before-00(?:0[2-9]|1[0-4])$/.test(profile)
   ) {
     const cutoff = Number(profile.slice(7));
     steps = steps.filter(

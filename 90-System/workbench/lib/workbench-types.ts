@@ -69,6 +69,15 @@ export type Task = {
   desiredCompleted?: boolean;
   syncStatus?: string;
   operationId?: string;
+  reviewLink?: {
+    version: 1;
+    materialVersionId: string;
+    setId: string;
+    setRevision: string;
+    questionId: string;
+    sessionId: string;
+    answerId: string;
+  };
   syncError?: string | null;
   conflictVersion?: string | null;
   conflict?: Record<

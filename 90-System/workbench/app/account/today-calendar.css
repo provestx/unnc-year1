@@ -143,3 +143,39 @@
     margin: 8px auto 0;
   }
 }
+.calendar-start {
+  border: 0;
+  border-radius: 8px;
+  padding: 9px 15px;
+  background: #234c3c;
+  color: white;
+  cursor: pointer;
+  font-weight: 600;
+}
+.calendar-desktop-toggle {
+  display: block;
+  margin: 8px auto 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+@media (min-width: 701px) {
+  .calendar-month.is-week-mode {
+    display: none;
+  }
+  .calendar-week.is-week-mode {
+    display: grid;
+  }
+}
+@media (max-width: 700px) {
+  .calendar-desktop-toggle {
+    display: none;
+  }
+}
+.calendar-summary details input[type="number"] {
+  max-width: 5rem;
+}
+.calendar-summary details input {
+  max-width: 100%;
+}

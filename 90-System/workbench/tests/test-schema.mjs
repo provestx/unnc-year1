@@ -23,6 +23,10 @@ const table = (db, name) =>
   db
     .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?")
     .get(name);
+const catalogAt0013 = (rows) =>
+  rows.filter(
+    (row) => !row.name.startsWith("private_learning_review_preference"),
+  );
 test("current disposable schema matches the application's pinned complete contract and every migration is accounted for", () => {
   const db = new DatabaseSync(":memory:");
   try {
@@ -31,7 +35,7 @@ test("current disposable schema matches the application's pinned complete contra
     db.exec(plan.sql);
     assert.equal(plan.version, TEST_SCHEMA_VERSION);
     assert.equal(
-      personalCatalogHash(catalog(db)),
+      personalCatalogHash(catalogAt0013(catalog(db))),
       personalSchemaProfiles().afterCatalogHash,
     );
     assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
@@ -58,6 +62,8 @@ test("current disposable schema matches the application's pinned complete contra
       "ai_daily_usage",
       "private_learning_sessions",
       "release_maintenance",
+      "private_learning_review_preferences",
+      "private_learning_review_preference_ops",
     ])
       assert.ok(table(db, name), name);
     assert.throws(
@@ -157,7 +163,7 @@ test("same current plan initializes disposable D1 including trigger bodies and r
       .all()
   ).results;
   assert.equal(
-    personalCatalogHash(rows),
+    personalCatalogHash(catalogAt0013(rows)),
     personalSchemaProfiles().afterCatalogHash,
   );
   assert.deepEqual(

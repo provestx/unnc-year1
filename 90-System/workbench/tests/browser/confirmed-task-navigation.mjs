@@ -125,6 +125,7 @@ test(
         expectedRevision: current.revision,
         questionId: current.source.questions[i].questionId,
         answer: "B1_SYNTHETIC_SAVED_" + i,
+        condition: "independent",
       });
     }
     const current = await session(sessionId),
@@ -140,28 +141,29 @@ test(
     });
     await page.goto(fixture.url + "/practice/reports/" + sessionId);
     const recommendation = page
-      .getByRole("region", { name: "选择复测时间", exact: true })
+      .getByRole("region", { name: "复习安排", exact: true })
       .first();
-    await recommendation.waitFor();
-    // Transparently capture the real Worker receipt. Chromium may release its
-    // response-body handle during the concurrent account workspace refresh.
-    let receipt;
-    await page.route(
-      "**/api/local/v2/learning/schedule-review",
-      async (route) => {
-        const response = await route.fetch();
-        assert.equal(response.status(), 200);
-        receipt = await response.json();
-        await route.fulfill({ response });
-      },
+    await recommendation.getByText(/建议下次复习/).waitFor();
+    const selected = await api(
+      "learning/review-result?sessionId=" +
+        sessionId +
+        "&answerId=" +
+        graded.answers[0].answerId,
     );
-    await recommendation.getByRole("button", { name: /AI 推荐/ }).click();
+    assert.equal(selected.result.state, "ready");
+    const receipt = await api("learning/arrange-review", {
+      operationId: randomUUID(),
+      sessionId,
+      answerId: graded.answers[0].answerId,
+      date: selected.result.date,
+    });
+    assert.equal(receipt.saved, true);
+    const taskId = receipt.task.id;
+    await page.reload();
     const taskLink = page
       .getByRole("link", { name: "在任务中心查看或调整", exact: true })
       .first();
     await taskLink.waitFor();
-    assert.equal(receipt.saved, true);
-    const taskId = receipt.task.id;
     const navigationPosts = requests.filter(
       (request) => request.method === "POST",
     ).length;
