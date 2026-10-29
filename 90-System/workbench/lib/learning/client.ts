@@ -12,6 +12,8 @@ import {
 import {
   gradeSchema,
   guidedSchema,
+  guidedBasisSchema,
+  reviewLegacyProofSchema,
   followupCandidateSchema,
   initialSetSchema,
   mutationSchema,
@@ -58,6 +60,8 @@ const sessionSchema = z
       .union([storedRecallModeSchema, z.literal("understanding")])
       .optional(),
     guided: guidedSchema.optional(),
+    reviewBasis: guidedBasisSchema.optional(),
+    reviewLegacyTask: reviewLegacyProofSchema.optional(),
     understanding: understandingContextSchema.optional(),
     answers: z
       .array(
@@ -67,6 +71,7 @@ const sessionSchema = z
             questionId,
             text: z.string().max(8000),
             kind: z.enum(["text", "dont_know"]).optional(),
+            condition: z.enum(["unknown", "independent", "hinted"]).optional(),
             savedAt: timestamp,
             grade: gradeSchema.shape.items.element.nullable(),
           })
@@ -276,6 +281,14 @@ export function validatedLearningSession(
     (session.understanding &&
       (session.source.questions.length !== 1 || session.guided)) ||
     (session.mode === "drill") !== !!session.guided ||
+    (session.reviewLegacyTask &&
+      (!session.reviewBasis ||
+        session.reviewLegacyTask.taskId !==
+          "site_" + session.reviewBasis.answerId)) ||
+    (session.reviewBasis &&
+      (session.mode !== "recall" ||
+        session.guided ||
+        session.source.questions.length !== 1)) ||
     (session.guided &&
       (session.source.questions.length !== 1 ||
         session.guided.questionId !==

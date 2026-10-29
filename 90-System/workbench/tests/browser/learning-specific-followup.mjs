@@ -154,7 +154,7 @@ function App(){
     <div hidden={view!=='recall'}><RecallAnswerPage session={parent} initialShowFeedback locked={false} pending={false} conflict={false} gradeable={false} grading={false} aiEnabled messages={null} onSave={async()=>parent} onGrade={()=>{}} onRefresh={()=>{}} onBack={()=>{}} onDraftChange={()=>{}} onFollowup={target} onViewReport={()=>report(parent.sessionId)}/></div>
     {view==='history'&&<PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='synthetic' presentation='history' onFollowup={target} onViewReport={report}/>}
     {view==='report'&&<GradingReportPage principal={principal} csrfToken='synthetic' sessionId={route.rroute} answerId={route.raid||undefined} onBack={()=>setView('history')} onFollowup={target}/>}
-    <NativeFollowupPanel principal={principal} csrfToken='synthetic' mode='synthetic' active={view==='drill'} practiceSessionId={route.psid||undefined}
+    <NativeFollowupPanel principal={principal} csrfToken='synthetic' mode='synthetic' active={view==='drill'} practiceSessionId={route.psid||undefined} onBack={()=>setView('report')} backLabel='返回批改报告'
       followupBasis={route.pbsid&&route.pbaid?{sessionId:route.pbsid,answerId:route.pbaid}:undefined} invalidFollowupTarget={route.pbinvalid}
       onSessionOpen={id=>{window.__opened=id;update({...route,view:'practice',mode:'drill',psid:id,pbsid:'',pbaid:'',pbinvalid:false});}}
       onSessionClose={()=>update({...route,psid:'',pbsid:'',pbaid:'',pbinvalid:false})} onProtectionChange={(value)=>window.__protected=value}/>
@@ -1089,6 +1089,16 @@ for (const entry of ["feedback", "history"])
         await page
           .getByRole("link", { name: "查看批改报告", exact: true })
           .click();
+      await page
+        .getByRole("button", { name: "针对这题精细追问", exact: true })
+        .click();
+      await assertContext(page);
+      await page
+        .getByRole("button", { name: "返回批改报告", exact: true })
+        .click();
+      await page
+        .getByRole("heading", { name: "批改报告", exact: true })
+        .waitFor();
       await page
         .getByRole("button", { name: "针对这题精细追问", exact: true })
         .click();

@@ -254,6 +254,90 @@ function bodyFromCache(
     warnings: [...warnings],
   };
 }
+async function taskMaterials(
+  db: D1Database,
+  ownerId: string,
+  key: string,
+): Promise<Pick<TaskDetailResponse["source"], "materials" | "state">> {
+  if (ownerId === "legacy:admin") return { materials: [], state: "ready" };
+  try {
+    const result = await db
+      .prepare(
+        `SELECT DISTINCT l.material_version_id,l.evidence_json,
+      json_extract(v.payload,'$.version.courseId') course_id,
+      json_extract(i.payload,'$.filename') filename,r.revoked_at
+      FROM material_task_links l
+      JOIN material_upload_receipts r ON r.owner_id=l.owner_id AND r.version_id=l.material_version_id AND r.committed_at IS NOT NULL
+      JOIN material_intakes i ON i.intake_id=r.intake_id AND i.owner_id=r.owner_id AND i.state='committed'
+      JOIN material_originals o ON o.original_id=r.original_id AND o.intake_id=r.intake_id AND o.owner_id=r.owner_id
+      JOIN material_versions v ON v.version_id=l.material_version_id
+      WHERE l.owner_id=? AND l.task_id=? ORDER BY l.material_version_id, r.revoked_at IS NOT NULL LIMIT 20`,
+      )
+      .bind(ownerId, key)
+      .all<{
+        material_version_id: string;
+        evidence_json: string;
+        course_id: string;
+        filename: string;
+        revoked_at: string | null;
+      }>();
+    if (!result.success) throw new Error("SOURCE_READ_FAILED");
+    const validId =
+      /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+    const materials: NonNullable<TaskDetailResponse["source"]["materials"]> =
+      [];
+    for (const row of result.results) {
+      if (
+        !validId.test(row.material_version_id) ||
+        !validId.test(row.course_id) ||
+        typeof row.evidence_json !== "string" ||
+        row.evidence_json.length > 64000
+      )
+        throw new Error("SOURCE_INVALID");
+      if (
+        materials.some(
+          (item) => item.materialVersionId === row.material_version_id,
+        )
+      )
+        continue;
+      const evidence = JSON.parse(row.evidence_json);
+      if (!object(evidence) || !Array.isArray(evidence.sources))
+        throw new Error("SOURCE_INVALID");
+      const pages = [
+        ...new Set<number>(
+          evidence.sources
+            .map((source: unknown) => object(source)?.page)
+            .filter(
+              (page: unknown): page is number =>
+                Number.isSafeInteger(page) &&
+                (page as number) > 0 &&
+                (page as number) <= 100000,
+            ),
+        ),
+      ].slice(0, 30);
+      materials.push({
+        materialVersionId: row.material_version_id,
+        courseId: row.course_id,
+        filename: text(row.filename).slice(0, 200) || "关联课件",
+        pages,
+        unavailable: row.revoked_at !== null,
+      });
+    }
+    return { materials, state: "ready" };
+  } catch (error) {
+    // Historical snapshots predate native upload/task links. Other failures
+    // remain distinguishable from a confirmed absence of linked sources.
+    return {
+      materials: [],
+      state: /no such table:\s*(?:main\.)?material_task_links\b/i.test(
+        String(error),
+      )
+        ? "ready"
+        : "unavailable",
+    };
+  }
+}
+
 export async function readOwnTaskDetail(
   db: D1Database,
   ownerId: string,
@@ -292,6 +376,7 @@ export async function readOwnTaskDetail(
     task: { ...task, notion: safeTaskLink(task.notion) || "" },
     source: {
       url: safeTaskLink(task.notion),
+      ...(await taskMaterials(db, ownerId, key)),
       snapshotReadAt:
         timestamp(task.attributesReadAt) || timestamp(snapshotReadAt),
       bodyReadAt: row ? timestamp(row.read_at) : null,

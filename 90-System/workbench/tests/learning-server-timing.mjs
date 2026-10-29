@@ -12,6 +12,7 @@ import {
   selection,
   mutation,
   aliceId,
+  syntheticGrade,
 } from "./stage3-learning-fixture.mjs";
 
 const app = path.resolve(import.meta.dirname, "..");
@@ -42,6 +43,280 @@ const deferred = () => {
   });
   return { promise, resolve };
 };
+
+test("session read and quota read overlap without weakening receipt or result checks", async (t) => {
+  const f = await setup(t);
+  const opened = await f.service.open(f.alice, {
+    operationId: uuid(),
+    source: { ...selection, questionIds: ["SYN-Q1"] },
+  });
+  const events = [];
+  const observations = [];
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 120));
+  const learning = Object.create(f.service);
+  learning.readSession = async (...args) => {
+    events.push("read-start");
+    await pause();
+    const result = await f.service.readSession(...args);
+    events.push("read-end");
+    return result;
+  };
+  learning.remaining = async (...args) => {
+    events.push("quota-start");
+    await pause();
+    const result = await f.service.remaining(...args);
+    events.push("quota-end");
+    return result;
+  };
+  const headers = {
+    Cookie: "__Host-workbench=v2." + "1".repeat(64),
+    Origin: "https://synthetic.invalid",
+    "Content-Type": "application/json",
+    "X-Workbench-CSRF": await code.tokenHash("csrf:v2." + "1".repeat(64)),
+    "X-Learning-Readback": "session",
+    "X-Learning-Execution": "background",
+  };
+  const adapters = {
+    identity: {
+      ...f.identity,
+      resolve: (request) => f.principal(aliceId, request),
+    },
+    learning,
+    learningBackground: true,
+    mutationGuard: async (_request, principal) =>
+      f.identity.revalidate(principal),
+  };
+  const call = async (path, input) => {
+    events.length = 0;
+    const start = performance.now();
+    const response = await code.stage2Request(
+      new Request(
+        "https://synthetic.invalid/api/local/v2/learning/" + path,
+        input
+          ? {
+              method: "POST",
+              headers,
+              body: JSON.stringify({
+                contractVersion: "unnc-stage2-v1",
+                ...input,
+              }),
+            }
+          : { headers },
+      ),
+      adapters,
+    );
+    const body = await response.json();
+    const elapsedMs = Math.round(performance.now() - start);
+    console.log(
+      "SYNTHETIC_GRADING_STAGE " + JSON.stringify({ path, elapsedMs, events }),
+    );
+    observations.push([...events]);
+    assert.equal(response.status, 200, JSON.stringify(body));
+    return body;
+  };
+  const saved = await call("answer", {
+    ...mutation(opened),
+    questionId: "SYN-Q1",
+    answer: "SYNTHETIC_ONLY",
+    draft: true,
+  });
+  assert.equal(saved.session.answers[0].text, "SYNTHETIC_ONLY");
+  const queued = await call("grade", mutation(saved.receipt));
+  assert.equal(queued.session.job.state, "queued");
+  assert.equal(f.counters.sends, 0);
+  const modelStart = performance.now();
+  await f.service.executeGrade(
+    f.alice,
+    queued.receipt.sessionId,
+    queued.receipt.operationId,
+  );
+  console.log(
+    "SYNTHETIC_MODEL_AND_PERSIST_MS " +
+      Math.round(performance.now() - modelStart),
+  );
+  const report = await call("session?sessionId=" + queued.receipt.sessionId);
+  assert.equal(report.session.job.state, "complete");
+  assert.ok(report.session.answers[0].grade);
+  assert.equal(f.counters.sends, 1);
+  for (const observation of observations)
+    assert.ok(
+      observation.indexOf("quota-start") < observation.indexOf("read-end"),
+      "quota must start before the independent session read finishes",
+    );
+});
+
+test("delayed synthetic model is called once and its validated result is persisted before report read", async (t) => {
+  let modelStart = 0,
+    modelEnd = 0;
+  const f = await setup(t, {
+    send: async (request) => {
+      modelStart = performance.now();
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      modelEnd = performance.now();
+      return {
+        output: syntheticGrade(request),
+        usage: { inputTokens: 10, outputTokens: 20 },
+      };
+    },
+  });
+  const opened = await f.service.open(f.alice, {
+    operationId: uuid(),
+    source: { ...selection, questionIds: ["SYN-Q1"] },
+  });
+  const saved = await f.service.saveAnswer(f.alice, {
+    ...mutation(opened),
+    questionId: "SYN-Q1",
+    answer: "SYNTHETIC_ONLY",
+    draft: true,
+  });
+  const queued = await f.service.requestGrade(f.alice, mutation(saved));
+  const started = performance.now();
+  await f.service.executeGrade(f.alice, queued.sessionId, queued.operationId);
+  const persisted = performance.now();
+  const report = await f.service.readSession(f.alice, queued.sessionId);
+  const reportRead = performance.now();
+  assert.equal(report.job.state, "complete");
+  assert.ok(report.answers[0].grade);
+  await f.service.executeGrade(f.alice, queued.sessionId, queued.operationId);
+  assert.equal(f.counters.sends, 1);
+  console.log(
+    "SYNTHETIC_BACKGROUND_STAGES " +
+      JSON.stringify({
+        preModelMs: Math.round(modelStart - started),
+        modelMs: Math.round(modelEnd - modelStart),
+        postModelPersistMs: Math.round(persisted - modelEnd),
+        reportReadMs: Math.round(reportRead - persisted),
+        sends: f.counters.sends,
+      }),
+  );
+});
+
+for (const failedRead of ["session", "quota"]) {
+  test(`parallel ${failedRead} failure withholds receipt and exact replay recovers the committed answer`, async (t) => {
+    const f = await setup(t);
+    const opened = await f.service.open(f.alice, {
+      operationId: uuid(),
+      source: { ...selection, questionIds: ["SYN-Q1"] },
+    });
+    const input = {
+      ...mutation(opened),
+      questionId: "SYN-Q1",
+      answer: "SYNTHETIC_REPLAY",
+      draft: true,
+    };
+    let fail = true;
+    const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const learning = Object.create(f.service);
+    learning.readSession = async (...args) => {
+      await delay(failedRead === "session" ? 60 : 5);
+      if (fail && failedRead === "session")
+        throw Error("synthetic read failure");
+      return f.service.readSession(...args);
+    };
+    learning.remaining = async (...args) => {
+      await delay(failedRead === "quota" ? 60 : 5);
+      if (fail && failedRead === "quota")
+        throw Error("synthetic quota failure");
+      return f.service.remaining(...args);
+    };
+    const headers = {
+      Cookie: "__Host-workbench=v2." + "1".repeat(64),
+      Origin: "https://synthetic.invalid",
+      "Content-Type": "application/json",
+      "X-Workbench-CSRF": await code.tokenHash("csrf:v2." + "1".repeat(64)),
+      "X-Learning-Readback": "session",
+    };
+    const adapters = {
+      identity: {
+        ...f.identity,
+        resolve: (request) => f.principal(aliceId, request),
+      },
+      learning,
+      mutationGuard: async (_request, principal) =>
+        f.identity.revalidate(principal),
+    };
+    const call = () =>
+      code.stage2Request(
+        new Request("https://synthetic.invalid/api/local/v2/learning/answer", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ contractVersion: "unnc-stage2-v1", ...input }),
+        }),
+        adapters,
+      );
+    const rejected = await call();
+    assert.equal(rejected.status, 503);
+    const body = await rejected.json();
+    assert.equal(body.session, undefined);
+    assert.equal(body.receipt, undefined);
+    assert.doesNotMatch(JSON.stringify(body), /SYNTHETIC_REPLAY/);
+    const stored = await f.repository.session(aliceId, opened.sessionId);
+    assert.equal(stored.answers[0].text, input.answer);
+    fail = false;
+    const replay = await call();
+    assert.equal(replay.status, 200);
+    const confirmed = await replay.json();
+    assert.equal(confirmed.receipt.operationId, input.operationId);
+    assert.equal(confirmed.session.answers[0].text, input.answer);
+    assert.equal(confirmed.session.answers.length, 1);
+    assert.equal(f.counters.sends, 0);
+  });
+}
+
+for (const fast of ["session", "quota"]) {
+  test(`session revoked after ${fast} completes cannot disclose concurrent response`, async (t) => {
+    const f = await setup(t);
+    const opened = await f.service.open(f.alice, {
+      operationId: uuid(),
+      source: { ...selection, questionIds: ["SYN-Q1"] },
+    });
+    const saved = await f.service.saveAnswer(f.alice, {
+      ...mutation(opened),
+      questionId: "SYN-Q1",
+      answer: "SYNTHETIC_SECRET",
+      draft: true,
+    });
+    const gate = deferred();
+    const learning = Object.create(f.service);
+    learning.readSession = async (...args) => {
+      if (fast !== "session") await gate.promise;
+      const result = await f.service.readSession(...args);
+      if (fast === "session") {
+        await f.revoke();
+        gate.resolve();
+      }
+      return result;
+    };
+    learning.remaining = async (...args) => {
+      if (fast !== "quota") await gate.promise;
+      const result = await f.service.remaining(...args);
+      if (fast === "quota") {
+        await f.revoke();
+        gate.resolve();
+      }
+      return result;
+    };
+    const adapters = {
+      identity: {
+        ...f.identity,
+        resolve: (request) => f.principal(aliceId, request),
+      },
+      learning,
+    };
+    const response = await code.stage2Request(
+      new Request(
+        "https://synthetic.invalid/api/local/v2/learning/session?sessionId=" +
+          saved.sessionId,
+        { headers: { Cookie: "__Host-workbench=v2." + "1".repeat(64) } },
+      ),
+      adapters,
+    );
+    assert.notEqual(response.status, 200);
+    const body = await response.text();
+    assert.doesNotMatch(body, /SYNTHETIC_SECRET/);
+    assert.equal(JSON.parse(body).session, undefined);
+  });
+}
 
 test("fake clock attributes inclusive waits and emits only fixed bounded numeric fields", async () => {
   let now = 10;

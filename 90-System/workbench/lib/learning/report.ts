@@ -68,6 +68,9 @@ const reportSchema = z
                     questionId: z.string().min(1).max(120),
                     text: z.string().max(8000),
                     kind: z.enum(["text", "dont_know"]).optional(),
+                    condition: z
+                      .enum(["unknown", "independent", "hinted"])
+                      .optional(),
                     savedAt: z.string().datetime({ offset: true }),
                     grade: gradeSchema.shape.items.element.nullable(),
                   })

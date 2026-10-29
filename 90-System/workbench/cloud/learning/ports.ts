@@ -82,6 +82,13 @@ export type LearningDependencies = {
     >;
   };
   commitGuard: LearningCommitGuard;
+  reviewMaterialLibrary?: (
+    principal: TrustedPrincipal,
+  ) => Promise<readonly import("../../lib/materials/display").OwnedMaterial[]>;
+  reviewTasks?: (principal: TrustedPrincipal) => Promise<{
+    state: import("../site-tasks").SiteState;
+    payload: string | null;
+  }>;
   materials: Pick<
     import("../../lib/stage2-contracts").MaterialPort,
     | "availability"

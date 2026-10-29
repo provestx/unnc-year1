@@ -52,8 +52,10 @@ import {
 } from "../components/workbench-navigation";
 import { HomeUploadChooser } from "./home-upload-chooser";
 import { ReviewTaskStart } from "./learning/ReviewTaskStart";
+import { ReviewLinkedTaskStart } from "./learning/ReviewLinkedTaskStart";
 import { CourseMonitor } from "./learning/CourseMonitor";
 import { AccountToday } from "./account/AccountToday";
+import { LearningCalendar } from "./account/LearningCalendar";
 import {
   ShortFormNavigationProvider,
   useShortFormNavigation,
@@ -640,7 +642,33 @@ function WorkbenchContent() {
     backToHistory,
     backToTaskSource,
     backFromReport,
+    backFromFollowup,
   } = useWorkbenchLocation(protectedInput, confirmNavigation, presentLocation);
+  const sourceBackLabel = (key: string, fallback: string) => {
+    const item =
+      typeof window === "undefined" ? undefined : window.history.state?.[key];
+    const source =
+      item &&
+      Number.isSafeInteger(item.index) &&
+      item.index >= 0 &&
+      item.index < window.history.state?.workbenchIndex
+        ? item.location
+        : undefined;
+    const view = source?.view;
+    if (view === "practice" && source.mode === "drill") return "返回精细追问";
+    return (
+      (
+        {
+          report: "返回批改报告",
+          history: "返回练习记录",
+          courses: "返回课程资料",
+          practice: "返回回忆练习",
+          today: "返回今天",
+          tasks: "返回任务中心",
+        } as Record<string, string>
+      )[view] ?? fallback
+    );
+  };
   const openGradingReport = (
     sessionId: string,
     operationId?: string,
@@ -839,6 +867,9 @@ function WorkbenchContent() {
       !navigate({
         view: "practice",
         mode,
+        ...(location.view === "courses" && location.course
+          ? { pcourse: location.course }
+          : {}),
         psid: sessionId || "",
         mid: materialVersionId || "",
         pbsid: "",
@@ -1015,6 +1046,25 @@ function WorkbenchContent() {
       clearTimeout(timeout);
     }
   }, [isAccountPreview, login, refresh]);
+
+  const reviewTaskRefreshScope = useRef("");
+  const onReviewTasksChanged = useCallback(() => {
+    reviewTaskRefreshScope.current = stage2ScopeKey;
+    void refreshTasks();
+  }, [stage2ScopeKey, refreshTasks]);
+  useEffect(() => {
+    if (
+      !["today", "tasks"].includes(view) ||
+      reviewTaskRefreshScope.current !== stage2ScopeKey
+    )
+      return;
+    void refreshTasks();
+    const revalidate = () => {
+      if (document.visibilityState === "visible") void refreshTasks();
+    };
+    document.addEventListener("visibilitychange", revalidate);
+    return () => document.removeEventListener("visibilitychange", revalidate);
+  }, [view, stage2ScopeKey, refreshTasks]);
 
   async function logout() {
     if (loggingOut) return;
@@ -1478,8 +1528,10 @@ function WorkbenchContent() {
         );
         if (entry) {
           entry.focus({ preventScroll: true });
-          restoredTaskFocus.current = location;
-          stop();
+          if (document.activeElement === entry) {
+            restoredTaskFocus.current = location;
+            stop();
+          }
         }
         // Report height may arrive asynchronously. Its existing navigation
         // scroll restoration owns the position; focus must not fight it.
@@ -1956,11 +2008,32 @@ function WorkbenchContent() {
                           openGradingReport(sessionId, undefined, answerId)
                         }
                         onHistory={openHistory}
+                        onOpenReview={(sessionId) =>
+                          openNativePractice(sessionId, "recall")
+                        }
                       />
                     )}
                   {view === "today" && isAccountPreview && (
                     <AccountToday
                       data={data}
+                      calendar={
+                        stage2?.principal.kind === "account" &&
+                        accountSession?.csrfToken &&
+                        learningOpen ? (
+                          <LearningCalendar
+                            key={uploadScopeKey}
+                            today={data.today}
+                            tasks={data.tasks}
+                            accountId={stage2.principal.accountId}
+                            csrfToken={accountSession.csrfToken}
+                            onTask={openTask}
+                            onTasksChanged={() => void refreshTasks()}
+                            onOpen={(sessionId) =>
+                              openNativePractice(sessionId, "recall")
+                            }
+                          />
+                        ) : undefined
+                      }
                       continuation={
                         stage2 && accountSession?.csrfToken && learningOpen ? (
                           <ContinueLearning
@@ -2017,9 +2090,44 @@ function WorkbenchContent() {
                     location.troute &&
                     stage2?.principal.kind === "account" &&
                     accountSession?.csrfToken &&
+                    data.tasks.find(
+                      (task) =>
+                        taskRouteId(task) === location.troute &&
+                        task.reviewLink &&
+                        !task.completed &&
+                        !task.archived,
+                    ) &&
+                    (() => {
+                      const task = data.tasks.find(
+                        (item) =>
+                          taskRouteId(item) === location.troute &&
+                          item.reviewLink &&
+                          !item.completed &&
+                          !item.archived,
+                      )!;
+                      return (
+                        <ReviewLinkedTaskStart
+                          key={uploadScopeKey + location.troute}
+                          accountId={stage2.principal.accountId}
+                          csrfToken={accountSession.csrfToken}
+                          sessionId={task.reviewLink!.sessionId}
+                          answerId={task.reviewLink!.answerId}
+                          onOpen={(sessionId) =>
+                            openNativePractice(sessionId, "recall")
+                          }
+                        />
+                      );
+                    })()}
+                  {view === "tasks" &&
+                    location.troute &&
+                    stage2?.principal.kind === "account" &&
+                    accountSession?.csrfToken &&
                     data.tasks.some(
                       (t) =>
                         taskRouteId(t) === location.troute &&
+                        !t.reviewLink &&
+                        !t.completed &&
+                        !t.archived &&
                         t.title.startsWith("复测 ·"),
                     ) && (
                       <ReviewTaskStart
@@ -2027,6 +2135,9 @@ function WorkbenchContent() {
                         answerId={location.troute.replace(/^site_/, "")}
                         accountId={stage2.principal.accountId}
                         csrfToken={accountSession.csrfToken}
+                        onHistory={() =>
+                          navigate({ view: "history", hroute: "" })
+                        }
                         onOpen={(sessionId) =>
                           openNativePractice(sessionId, "recall")
                         }
@@ -2127,6 +2238,16 @@ function WorkbenchContent() {
                       }
                     >
                       <Stage2Workspace
+                        onFollowupBack={backFromFollowup}
+                        followupBackLabel={sourceBackLabel(
+                          "workbenchFollowupSource",
+                          location.pbsid ||
+                            (typeof window !== "undefined" &&
+                              window.history.state
+                                ?.workbenchFollowupParentSession)
+                            ? "返回批改报告"
+                            : "返回回忆练习",
+                        )}
                         key={stage2ScopeKey}
                         sidebarRootRevision={sidebarRootRevision}
                         presentation={
@@ -2210,6 +2331,22 @@ function WorkbenchContent() {
                           setNativeLearningTarget(null);
                         }}
                         practiceMaterialVersionId={location.mid || undefined}
+                        practiceCourseId={location.pcourse}
+                        onPracticeCourseChange={(courseId) => {
+                          if (protections.current.practice) return false;
+                          const moved = navigate({
+                            view: "practice",
+                            mode: "recall",
+                            pcourse: courseId,
+                            mid: "",
+                            psid: "",
+                            pbsid: "",
+                            pbaid: "",
+                            pbinvalid: false,
+                          });
+                          if (moved) setNativeLearningTarget(null);
+                          return moved;
+                        }}
                         onPractice={openNativePractice}
                         onMaterial={openNativeMaterial}
                         onMaterialClose={(materialVersionId) => {
@@ -2243,6 +2380,7 @@ function WorkbenchContent() {
                         onCoursesChanged={updateCourseCatalog}
                         onCourseCreated={courseCreated}
                         onChanged={() => void refreshTasks()}
+                        onReviewTaskChanged={onReviewTasksChanged}
                         onProtectionChange={onIntakeProtection}
                         onPracticeProtectionChange={onPracticeProtection}
                       />
@@ -2269,6 +2407,10 @@ function WorkbenchContent() {
                         navigate({ view: "monitor", mid, course: "" })
                       }
                       onBack={backFromReport}
+                      backLabel={sourceBackLabel(
+                        "workbenchReportSource",
+                        "返回练习记录",
+                      )}
                       onDeleted={backToHistory}
                       onResume={() =>
                         openNativePractice(location.rroute, "recall")

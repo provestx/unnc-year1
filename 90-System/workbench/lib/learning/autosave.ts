@@ -13,6 +13,7 @@ export function nextAnswerSave(
   editedAt: ReadonlyMap<string, number>,
   now: number,
   kinds: Record<string, "text" | "dont_know"> = {},
+  conditions: Record<string, "unknown" | "independent" | "hinted"> = {},
 ) {
   const saved = latestAnswers(session);
   const dirty = session.source.questions
@@ -22,6 +23,8 @@ export function nextAnswerSave(
           (saved.get(questionId)?.kind === "dont_know"
             ? "dont_know"
             : "text") ||
+        (conditions[questionId] ?? "unknown") !==
+          (saved.get(questionId)?.condition ?? "unknown") ||
         (kinds[questionId] !== "dont_know" &&
           answerEditorText(drafts[questionId]) !==
             answerEditorText(saved.get(questionId)?.text)),

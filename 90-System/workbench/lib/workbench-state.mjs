@@ -23,7 +23,7 @@ export const locationDefaults = {
   ctab: "materials",
   type: "all",
   q: "",
-  pcourse: "CALC",
+  pcourse: "all",
   tcourse: "",
   tq: "",
   tshow: "open",

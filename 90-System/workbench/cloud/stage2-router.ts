@@ -21,6 +21,11 @@ import { IntakeError, uploadResourceErrorHeaders } from "../lib/intake/errors";
 import { DailyUsageError } from "./intake/daily-usage";
 import { AccessError } from "./access/grants";
 import type { PrivateLearningService } from "./learning/service";
+import type {
+  SiteTaskSaveOptions,
+  SiteState,
+  readReviewTaskReceipt,
+} from "./site-tasks";
 import {
   personalOriginalSchema,
   ownedMaterialSchema,
@@ -95,8 +100,20 @@ export type Stage2Adapters = {
   saveTask?: (
     principal: TrustedPrincipal,
     input: unknown,
-    saveOptions?: { replayOnly?: boolean },
+    saveOptions?: SiteTaskSaveOptions,
   ) => Promise<unknown>;
+  readTasks?: (
+    principal: TrustedPrincipal,
+  ) => Promise<{ state: SiteState; payload: string | null }>;
+  readReviewTaskReceipt?: (
+    principal: TrustedPrincipal,
+    input: {
+      operationId: string;
+      sessionId: string;
+      answerId: string;
+      date: string;
+    },
+  ) => ReturnType<typeof readReviewTaskReceipt>;
   learning?: PrivateLearningService;
   learningBackground?: boolean;
   materialLibrary?: (
@@ -381,15 +398,82 @@ async function dispatch(
           learning.remaining(principal),
         ),
       });
-    if (path.endsWith("/session"))
+    if (path.endsWith("/task-deadlines")) {
+      query(url, z.object({}).strict());
+      const { state } = await requireAdapter(adapters.readTasks)(principal);
+      if (principal.kind !== "account" || state.ownerId !== principal.accountId)
+        throw new Stage2BoundaryError("FORBIDDEN");
       return learningJson({
-        session: await timeLearning("readback", () =>
-          learning.readSession(
-            principal,
-            query(url, z.object({ sessionId: uuid }).strict()).sessionId,
-          ),
+        taskDeadlines: await learning.readTaskDeadlineBasis(
+          principal,
+          state.tasks,
         ),
       });
+    }
+    if (path.endsWith("/review-preferences")) {
+      if (request.method === "GET") {
+        query(url, z.object({}).strict());
+        return learningJson({
+          preferences: await learning.readReviewPreferences(principal),
+        });
+      }
+      const raw = await readJson(request);
+      if (
+        !raw ||
+        typeof raw !== "object" ||
+        Array.isArray(raw) ||
+        (raw as Record<string, unknown>).contractVersion !== CONTRACT_VERSION
+      )
+        throw new Stage2BoundaryError("INVALID_INPUT");
+      const input = { ...(raw as Record<string, unknown>) };
+      delete input.contractVersion;
+      return learningJson(
+        await learning.saveReviewPreferences(principal, input),
+      );
+    }
+    if (path.endsWith("/calendar")) {
+      const input = query(
+        url,
+        z.object({ from: z.string(), to: z.string() }).strict(),
+      );
+      return learningJson({
+        calendar: await learning.readCalendarActivity(
+          principal,
+          input.from,
+          input.to,
+        ),
+      });
+    }
+    if (path.endsWith("/review-plan")) {
+      const input = query(
+        url,
+        z.object({ from: z.string(), to: z.string() }).strict(),
+      );
+      return learningJson({
+        reviewPlan: await learning.readReviewPlan(
+          principal,
+          input.from,
+          input.to,
+        ),
+      });
+    }
+    // Both are owner-authorized read-only projections; neither depends on the
+    // other. Keep both checks and await both before disclosing the response.
+    const sessionAndRemaining = (sessionId: string) =>
+      Promise.all([
+        timeLearning("readback", () =>
+          learning.readSession(principal, sessionId),
+        ),
+        timeLearning("quota", () => learning.remaining(principal)),
+      ]);
+    if (path.endsWith("/session")) {
+      const sessionId = query(
+        url,
+        z.object({ sessionId: uuid }).strict(),
+      ).sessionId;
+      const [session, remaining] = await sessionAndRemaining(sessionId);
+      return json({ contractVersion: CONTRACT_VERSION, session, remaining });
+    }
     if (path.endsWith("/history")) {
       const input = query(
         url,
@@ -410,9 +494,41 @@ async function dispatch(
     }
     if (path.endsWith("/review-task")) {
       const input = query(url, z.object({ answerId: uuid }).strict());
+      return learningJson(
+        await learning.reviewLegacyTaskTarget(principal, input.answerId),
+      );
+    }
+    if (path.endsWith("/review-target")) {
+      const input = query(
+        url,
+        z.object({ sessionId: uuid, answerId: uuid }).strict(),
+      );
       return learningJson({
-        source: await learning.reviewSelection(principal, input.answerId),
+        source: await learning.reviewTarget(
+          principal,
+          input.sessionId,
+          input.answerId,
+        ),
       });
+    }
+    if (path.endsWith("/review-result")) {
+      const input = query(
+        url,
+        z.object({ sessionId: uuid, answerId: uuid }).strict(),
+      );
+      return learningJson({
+        result: await learning.readReviewResult(
+          principal,
+          input.sessionId,
+          input.answerId,
+        ),
+      });
+    }
+    if (path.endsWith("/review-results")) {
+      const input = query(url, z.object({ sessionId: uuid }).strict());
+      return learningJson(
+        await learning.readReviewResults(principal, input.sessionId),
+      );
     }
     if (path.endsWith("/monitor")) {
       query(url, z.object({}).strict());
@@ -430,8 +546,37 @@ async function dispatch(
       );
       return json(
         await requireAdapter(adapters.saveTask)(principal, input.taskInput, {
-          replayOnly: input.replayOnly,
+          replayOnly: true,
         }),
+      );
+    }
+    if (path.endsWith("/arrange-review")) {
+      const { contractVersion: _contractVersion, ...input } = parsed(
+        z
+          .object({
+            contractVersion: z.literal(CONTRACT_VERSION),
+            operationId: uuid,
+            sessionId: uuid,
+            answerId: uuid,
+            date: z.string(),
+          })
+          .strict(),
+        await readJson(request),
+      );
+      void _contractVersion;
+      const existing = await requireAdapter(adapters.readReviewTaskReceipt)(
+        principal,
+        input,
+      );
+      if (existing) return json(existing);
+      const library = await requireAdapter(adapters.materialLibrary)(principal);
+      const plan = await learning.prepareReviewTask(principal, input, library);
+      return json(
+        await requireAdapter(adapters.saveTask)(
+          principal,
+          plan.taskInput,
+          plan.options,
+        ),
       );
     }
     if (path.endsWith("/followups")) {
@@ -481,13 +626,16 @@ async function dispatch(
       return learningJson({ receipt });
     // Keep the normal identity/source-validated readback in this request, so a
     // trusted mutation response can confirm saving without a second full GET.
-    const session = await timeLearning("readback", () =>
-      learning.readSession(principal, receipt.sessionId),
-    );
+    const [session, remaining] = await sessionAndRemaining(receipt.sessionId);
     const bound = path.endsWith("/grade")
       ? session.job?.operationId === receipt.operationId
       : session.revision === receipt.revision;
-    return learningJson({ receipt, ...(bound ? { session } : {}) });
+    return json({
+      contractVersion: CONTRACT_VERSION,
+      receipt,
+      ...(bound ? { session } : {}),
+      remaining,
+    });
   }
   if (path === "/api/local/v2/me") {
     query(url, z.object({}).strict());

@@ -138,11 +138,15 @@ type WorkspaceProps = {
   practiceSessionId?: string;
   practiceRequestId?: number;
   practiceMaterialVersionId?: string;
+  practiceCourseId?: string;
+  onPracticeCourseChange?: (courseId: string) => boolean;
   sidebarRootRevision?: number;
   onPracticeSessionOpen?: (sessionId: string, mode?: RecallMode) => void;
   followupBasis?: FollowupBasis;
   invalidFollowupTarget?: boolean;
   onFollowup?: (basis: FollowupBasis) => void;
+  onFollowupBack?: () => void;
+  followupBackLabel?: string;
   onPracticeSessionClose?: () => void;
   onViewReport?: (sessionId: string, operationId?: string) => void;
   reportOpen?: boolean;
@@ -153,6 +157,7 @@ type WorkspaceProps = {
     materialVersionId?: string,
   ) => void;
   onChanged: () => void;
+  onReviewTaskChanged?: () => void;
   currentCourseId?: string;
   courseRevision?: number;
   onCoursesChanged?: (courses: readonly CourseIdentity[]) => void;
@@ -205,6 +210,7 @@ function WorkspaceSession({
   csrfToken,
   mode,
   onChanged,
+  onReviewTaskChanged,
   onProtectionChange,
   learningEnabled = false,
   learningMode = "disabled",
@@ -212,11 +218,15 @@ function WorkspaceSession({
   practiceSessionId,
   practiceRequestId = 0,
   practiceMaterialVersionId,
+  practiceCourseId,
+  onPracticeCourseChange,
   sidebarRootRevision = 0,
   onPracticeSessionOpen,
   followupBasis,
   invalidFollowupTarget,
   onFollowup,
+  onFollowupBack,
+  followupBackLabel,
   onPracticeSessionClose,
   onViewReport,
   reportOpen = false,
@@ -324,6 +334,9 @@ function WorkspaceSession({
     "courses:catalog",
     [],
   );
+  const [coursesRetry, setCoursesRetry] = useState(0);
+  const [coursesReady, setCoursesReady] = useState(false);
+  const [coursesError, setCoursesError] = useState("");
   const [receipt, setReceipt] = useState<ConfirmationReceipt | null>(null);
   const [tasks, setTasks] = useState<Data["tasks"]>([]);
   const [personalOriginal, setPersonalOriginal] =
@@ -373,6 +386,80 @@ function WorkspaceSession({
   });
   const presentLibrary = library.filter(
     (item) => !withdrawals.hiddenIds.has(item.materialVersionId),
+  );
+  const [localPracticeCourse, setLocalPracticeCourse] = useState("all");
+  const [practiceCourseNotice, setPracticeCourseNotice] = useState("");
+  const practiceSourceMaterial =
+    practiceMaterialVersionId ??
+    (practiceSessionId &&
+    retainedPractice.recall?.sessionId === practiceSessionId &&
+    retainedPractice.recall.sourceConfirmed
+      ? retainedPractice.recall.materialId
+      : undefined);
+  const currentPracticeMaterial = presentLibrary.find(
+    (item) => item.materialVersionId === practiceSourceMaterial,
+  );
+  const requestedPracticeCourse = currentPracticeMaterial
+    ? (currentPracticeMaterial.courseId ?? "all")
+    : practiceSourceMaterial
+      ? "__unknown__"
+      : (practiceCourseId ?? localPracticeCourse);
+  const resolvedPracticeCourse = resolveMaterialCourseId(
+    requestedPracticeCourse,
+    courses,
+  );
+  const practiceCourse =
+    requestedPracticeCourse === "all"
+      ? "all"
+      : (resolvedPracticeCourse ?? requestedPracticeCourse);
+  const practiceMaterials =
+    practiceCourse === "all"
+      ? presentLibrary
+      : materialsForCourse(presentLibrary, practiceCourse);
+  const choosePracticeCourse = (courseId: string) => {
+    if (courseId === practiceCourse) return;
+    if (onPracticeCourseChange && !onPracticeCourseChange(courseId)) {
+      setPracticeCourseNotice("当前练习仍有未完成操作，请先处理后切换课程。");
+      return;
+    }
+    setPracticeCourseNotice("");
+    setLocalPracticeCourse(courseId);
+  };
+  const practiceCoursePicker = (
+    <>
+      <label className="practice-root-picker">
+        <span>课程</span>
+        <select
+          aria-label="练习课程"
+          value={practiceCourse}
+          onChange={(event) => choosePracticeCourse(event.target.value)}
+        >
+          <option value="all">全部课程</option>
+          {practiceCourse !== "all" &&
+            !courses.some((course) => course.courseId === practiceCourse) && (
+              <option value={practiceCourse} disabled>
+                当前课程名称暂不可用
+              </option>
+            )}
+          {courses.map((course) => (
+            <option key={course.courseId} value={course.courseId}>
+              {course.name}
+            </option>
+          ))}
+        </select>
+        {practiceCourseNotice && (
+          <span role="status">{practiceCourseNotice}</span>
+        )}
+      </label>
+      {coursesError && (
+        <div role="status">
+          课程读取失败。{" "}
+          <button type="button" onClick={() => setCoursesRetry((n) => n + 1)}>
+            重试读取课程
+          </button>
+        </div>
+      )}
+    </>
   );
   const libraryCourseScope = currentCourseId ?? "";
   const [libraryFilter, setLibraryFilter] = useRetainedState(
@@ -503,10 +590,8 @@ function WorkspaceSession({
     window.addEventListener("material-name-changed", changed);
     return () => window.removeEventListener("material-name-changed", changed);
   }, [queryAccountId, setLibrary]);
-  const [coursesRetry, setCoursesRetry] = useState(0);
   const [originalRetry, setOriginalRetry] = useState(0);
   const [libraryBusy, setLibraryBusy] = useState(false);
-  const [coursesReady, setCoursesReady] = useState(false);
   const [coursesBusy, setCoursesBusy] = useState(false);
   const [originalBusy, setOriginalBusy] = useState(false);
   const [libraryErrorMessage, setLibraryError] = useState("");
@@ -521,7 +606,6 @@ function WorkspaceSession({
   const libraryReadConfirmed = confirmedLibraryRead === libraryReadKey;
   const libraryError =
     libraryFailureKey === libraryReadKey ? libraryErrorMessage : "";
-  const [coursesError, setCoursesError] = useState("");
   const [originalError, setOriginalError] = useState<{
     materialVersionId: string;
     message: string;
@@ -1246,6 +1330,7 @@ function WorkspaceSession({
         >
           <h2>{practiceMode === "drill" ? "开始精细追问" : "开始回忆练习"}</h2>
           <p>从课程资料选择本次练习。</p>
+          {practiceMode === "recall" && practiceCoursePicker}
           {practiceMode === "recall" && library.length > 0 && (
             <label className="practice-root-picker">
               <span>练习课件</span>
@@ -1260,7 +1345,7 @@ function WorkspaceSession({
                 <option value="" disabled>
                   选择已上传的课件
                 </option>
-                {library.map((item) => (
+                {practiceMaterials.map((item) => (
                   <option
                     key={item.materialVersionId}
                     value={item.materialVersionId}
@@ -1271,8 +1356,28 @@ function WorkspaceSession({
               </select>
             </label>
           )}
+          {practiceMode === "recall" &&
+            libraryReadConfirmed &&
+            coursesReady &&
+            !coursesError &&
+            !libraryError &&
+            (practiceCourse === "all" || Boolean(resolvedPracticeCourse)) &&
+            practiceMaterials.length === 0 && (
+              <p>未在已读取的资料中找到课件，请前往课程资料查看或上传。</p>
+            )}
+          {practiceMode === "recall" &&
+            library.length >= 1000 &&
+            practiceMaterials.length > 0 && (
+              <p>仅显示最近的资料，可到课程资料中继续查找。</p>
+            )}
           <div className="flex flex-wrap gap-2">
-            <Button onClick={() => onCourseMaterials?.()}>选择课程资料</Button>
+            <Button
+              onClick={() =>
+                onCourseMaterials?.(resolvedPracticeCourse ?? undefined)
+              }
+            >
+              选择课程资料
+            </Button>
             {(practiceMode === "recall" ? recallTarget : drillTarget) && (
               <Button
                 variant="outline"
@@ -1461,7 +1566,9 @@ function WorkspaceSession({
                   : "loading"
             }
             materialCount={library.length}
-            onCourses={() => onCourseMaterials(currentCourseId)}
+            onCourses={() =>
+              onCourseMaterials(resolvedPracticeCourse ?? undefined)
+            }
           />
         )}
       {presentation === "practice" &&
@@ -1471,12 +1578,16 @@ function WorkspaceSession({
             className="practice-material-picker"
             aria-label="选择练习课件"
           >
+            {practiceCoursePicker}
             <label>
               练习课件
               <select
                 aria-label="练习课件"
                 value={
                   library.some(
+                    (item) => item.materialVersionId === previewVersion,
+                  ) &&
+                  practiceMaterials.some(
                     (item) => item.materialVersionId === previewVersion,
                   )
                     ? previewVersion
@@ -1496,7 +1607,7 @@ function WorkspaceSession({
                 <option value="" disabled>
                   选择已上传的课件
                 </option>
-                {library.map((item) => (
+                {practiceMaterials.map((item) => (
                   <option
                     key={item.materialVersionId}
                     value={item.materialVersionId}
@@ -1506,6 +1617,14 @@ function WorkspaceSession({
                 ))}
               </select>
             </label>
+            {libraryReadConfirmed &&
+              coursesReady &&
+              !coursesError &&
+              !libraryError &&
+              (practiceCourse === "all" || Boolean(resolvedPracticeCourse)) &&
+              practiceMaterials.length === 0 && (
+                <p>未在已读取的资料中找到课件，可前往课程资料查看。</p>
+              )}
             <p>选择课件开始新练习，或在下方继续已保存的练习。</p>
           </section>
         )}
@@ -2205,6 +2324,7 @@ function WorkspaceSession({
                 onSessionReady={rememberRecallSession}
                 onFollowup={onFollowup}
                 onSessionClose={onPracticeSessionClose}
+                onReviewTaskChanged={onReviewTaskChanged}
                 onViewReport={openVisiblePracticeReport}
                 suspended={
                   !active ||
@@ -2249,6 +2369,8 @@ function WorkspaceSession({
               hidden={presentation !== "practice" || practiceMode !== "drill"}
             >
               <NativeFollowupPanel
+                onBack={onFollowupBack}
+                backLabel={followupBackLabel}
                 principal={principal}
                 csrfToken={csrfToken}
                 mode={learningMode}

@@ -385,7 +385,9 @@ try {
       path: path.join(temp, `report-${width}.png`),
       fullPage: true,
     });
-    await page.getByRole("button", { name: "返回", exact: true }).click();
+    await page
+      .getByRole("button", { name: "返回练习记录", exact: true })
+      .click();
     await page.waitForURL(origin + "/practice/recall");
     gate = new Promise((resolve) => (release = resolve));
     await page.getByRole("link", { name: "查看批改报告", exact: true }).click();
@@ -409,7 +411,9 @@ try {
       .getByText("ANSWER_SPECIFIC_FEEDBACK_1", { exact: true })
       .waitFor();
     assert.equal(new URL(page.url()).pathname, reportPath);
-    await page.getByRole("button", { name: "返回", exact: true }).click();
+    await page
+      .getByRole("button", { name: "返回练习记录", exact: true })
+      .click();
     await page.waitForURL(origin + "/practice/recall");
     await page.getByRole("button", { name: "显示历史", exact: true }).click();
     await page.waitForURL(origin + "/history");
@@ -448,7 +452,7 @@ try {
   behavior = "success";
   await page.getByRole("button", { name: "重试读取报告", exact: true }).click();
   await page.getByText("ANSWER_SPECIFIC_FEEDBACK_1", { exact: true }).waitFor();
-  await page.getByRole("button", { name: "返回", exact: true }).click();
+  await page.getByRole("button", { name: "返回练习记录", exact: true }).click();
   await page.waitForURL(origin + "/history");
   behavior = "forbidden";
   await page.getByRole("button", { name: "查看批改报告", exact: true }).click();

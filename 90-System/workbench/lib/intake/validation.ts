@@ -28,7 +28,11 @@ import {
 
 export type DraftInput = Parameters<DraftProviderPort["classify"]>[0];
 export const INTAKE_AI_LIMITS = {
-  sourceCharacters: 60_000,
+  // Long course workbooks may exceed 60k characters. The complete request is
+  // still bounded by the model bridge's 256k-byte envelope and quoted before
+  // dispatch; no pages are silently dropped to fit this limit.
+  sourceCharacters: 160_000,
+  screenshotTextCharacters: 60_000,
   parsedCharacters: 250_000,
   pages: 2000,
   courses: 200,

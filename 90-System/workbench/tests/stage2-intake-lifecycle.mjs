@@ -36,7 +36,7 @@ for (const [entry, name] of [
       ? {
           stdin: {
             contents:
-              'export * from "./cloud/intake/service.ts"; export {createPdfDocumentParser} from "./lib/intake/parsing.ts"; export {ModelNotSentError} from "./lib/intake/errors.ts";',
+              'export * from "./cloud/intake/service.ts"; export {createPdfDocumentParser} from "./lib/intake/parsing.ts"; export {ModelNotSentError} from "./lib/intake/errors.ts"; export {validateDraftInput} from "./lib/intake/validation.ts";',
             resolveDir: app,
             loader: "ts",
           },
@@ -48,8 +48,12 @@ for (const [entry, name] of [
     format: "esm",
     external: ["pdfjs-dist/legacy/build/pdf.mjs"],
   });
-const { IntakeService, createPdfDocumentParser, ModelNotSentError } =
-  await import(pathToFileURL(path.join(temp, "service.mjs")));
+const {
+  IntakeService,
+  createPdfDocumentParser,
+  ModelNotSentError,
+  validateDraftInput,
+} = await import(pathToFileURL(path.join(temp, "service.mjs")));
 const { IntakeRepository } = await import(
   pathToFileURL(path.join(temp, "repo.mjs"))
 );
@@ -491,6 +495,37 @@ test("disabled/unsafe drafts never display or become tasks; validated manual zer
   assert.equal(calls, 0);
   const result = await service.confirm(principal(), confirmation(failed));
   assert.deepEqual(result.taskIds, []);
+});
+test("large parsed source rejected by recognition can still be manually archived without tasks", async () => {
+  parser.parse = async () => ({
+    mediaType: "application/pdf",
+    pages: Array.from({ length: 148 }, (_, i) => ({
+      page: i + 1,
+      text: "x".repeat(i === 147 ? 993 : 1082),
+    })),
+  });
+  provider.classify = async (input) => {
+    try {
+      validateDraftInput(input);
+    } catch (error) {
+      throw new ModelNotSentError(error.code, error.status, false);
+    }
+    calls++;
+    return draft();
+  };
+  const parsed = await ready();
+  assert.equal(parsed.state, "awaiting_confirmation");
+  const failed = await service.draft(principal(), operation(parsed));
+  assert.equal(failed.failure.code, "INVALID_INPUT");
+  assert.equal(failed.failure.retryable, false);
+  assert.equal(failed.draft, null);
+  assert.equal(calls, 0);
+  const input = confirmation(failed);
+  input.classification.evidence = [];
+  const result = await service.confirm(principal(), input);
+  assert.equal(result.saved, true);
+  assert.deepEqual(result.taskIds, []);
+  assert.equal((await repo.load(failed.intakeId)).status.state, "committed");
 });
 test("draft operation replays without model call and concurrent new operation is fenced", async () => {
   let unblock;

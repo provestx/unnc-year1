@@ -210,22 +210,59 @@ export function useWorkbenchLocation(
     // Cached content usually restores in one frame; allow a delayed read to
     // restore its height too, until the user starts interacting.
     let frame = 0;
+    const focusId = window.history.state?.workbenchTaskFocusId;
+    const waitForReport =
+      location.view === "report" &&
+      typeof focusId === "string" &&
+      Boolean(focusId);
+    let reportObserver: MutationObserver | undefined;
+    let settleTimer: ReturnType<typeof setTimeout> | undefined;
     const stop = () => {
       scrollRestorePending.current = false;
       cancelAnimationFrame(frame);
+      clearTimeout(settleTimer);
       observer.disconnect();
+      reportObserver?.disconnect();
       clearTimeout(timeout);
     };
+    const reportReady = () =>
+      !waitForReport ||
+      (Array.from(
+        document.querySelectorAll<HTMLElement>("[data-task-open]"),
+      ).some(
+        (entry) =>
+          entry.dataset.taskOpen === focusId &&
+          entry.getClientRects().length > 0,
+      ) &&
+        !document.querySelector(
+          '.grading-report-page [aria-label="复习安排"][aria-busy="true"]',
+        ));
     const restore = () => {
+      clearTimeout(settleTimer);
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         window.scrollTo({ top, behavior: "instant" });
-        if (Math.abs(window.scrollY - top) < 2) stop();
+        if (Math.abs(window.scrollY - top) < 2 && reportReady()) {
+          if (!waitForReport) stop();
+          else settleTimer = setTimeout(() => {
+            if (Math.abs(window.scrollY - top) < 2 && reportReady()) stop();
+            else restore();
+          }, 150);
+        }
       });
     };
     const observer = new ResizeObserver(restore);
     const timeout = setTimeout(stop, 5000);
     observer.observe(document.body);
+    if (waitForReport) {
+      reportObserver = new MutationObserver(restore);
+      reportObserver.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["aria-busy"],
+      });
+    }
     for (const name of ["wheel", "touchstart", "pointerdown", "keydown"])
       window.addEventListener(name, stop, { once: true, passive: true });
     restore();
@@ -306,6 +343,14 @@ export function useWorkbenchLocation(
         next.view === "report"
           ? previous.view === "report"
             ? window.history.state?.workbenchReportSource
+            : replace
+              ? undefined
+              : { location: previous, scrollY, index: index.current }
+          : undefined;
+      const followupSource: HistorySource | undefined =
+        next.view === "practice" && next.mode === "drill"
+          ? previous.view === "practice" && previous.mode === "drill"
+            ? window.history.state?.workbenchFollowupSource
             : { location: previous, scrollY, index: index.current }
           : undefined;
       window.history.replaceState(
@@ -359,6 +404,15 @@ export function useWorkbenchLocation(
           workbenchHistorySource: historySource,
           workbenchTaskSource: taskSource,
           workbenchReportSource: reportSource,
+          workbenchFollowupSource: followupSource,
+          workbenchFollowupParentSession:
+            next.view === "practice" && next.mode === "drill"
+              ? next.pbsid ||
+                (previous.view === "practice" && previous.mode === "drill"
+                  ? previous.pbsid ||
+                    window.history.state?.workbenchFollowupParentSession
+                  : "")
+              : "",
           workbenchTaskFocusId: undefined,
           workbenchScrollY: nextScroll,
         },
@@ -432,6 +486,29 @@ export function useWorkbenchLocation(
     }
     return navigate({ ...locationDefaults, view: "history" });
   }, [navigate]);
+  const backFromFollowup = useCallback(() => {
+    if (restoring.current !== null) return false;
+    const source = window.history.state?.workbenchFollowupSource as
+      HistorySource | undefined;
+    if (
+      source?.location?.view &&
+      Number.isSafeInteger(source.index) &&
+      source.index >= 0 &&
+      source.index < index.current
+    ) {
+      window.history.go(source.index - index.current);
+      return true;
+    }
+    const basis =
+      current.current.pbsid ||
+      window.history.state?.workbenchFollowupParentSession;
+    return basis
+      ? navigate({ ...locationDefaults, view: "report", rroute: basis }, true)
+      : navigate(
+          { ...locationDefaults, view: "practice", mode: "recall" },
+          true,
+        );
+  }, [navigate]);
   return {
     location,
     navigate,
@@ -439,5 +516,6 @@ export function useWorkbenchLocation(
     backToHistory,
     backToTaskSource,
     backFromReport,
+    backFromFollowup,
   };
 }

@@ -1,4 +1,8 @@
+import { prepareReviewTaskCompletion } from "../site-tasks";
+import { bytesHash } from "../../lib/intake/primitives";
 import { understandingContextSchema } from "../../lib/learning/understanding";
+import { ReviewPreferenceStore } from "./review-preferences";
+import type { ReviewPreferencesRequest } from "../../lib/learning/review-preferences";
 import { storedRecallModeSchema } from "../../lib/learning/legacy-mode";
 import { learningHistoryStatus } from "../../lib/learning/history-status";
 import { timeLearning } from "./timing";
@@ -7,6 +11,8 @@ import { sha256, uuid } from "../../lib/stage2-contracts";
 import {
   gradeSchema,
   guidedSchema,
+  guidedBasisSchema,
+  reviewLegacyProofSchema,
   LearningError,
   selectionSchema,
   learningQuestionSchema,
@@ -38,6 +44,8 @@ const sessionSchema = z
       .union([storedRecallModeSchema, z.literal("understanding")])
       .optional(),
     guided: guidedSchema.optional(),
+    reviewBasis: guidedBasisSchema.optional(),
+    reviewLegacyTask: reviewLegacyProofSchema.optional(),
     understanding: understandingContextSchema.optional(),
     answers: z
       .array(
@@ -47,6 +55,7 @@ const sessionSchema = z
             questionId: text,
             text: z.string().min(0).max(8000),
             kind: z.enum(["text", "dont_know"]).optional(),
+            condition: z.enum(["unknown", "independent", "hinted"]).optional(),
             savedAt: time,
             grade: gradeSchema.shape.items.element.nullable(),
           })
@@ -177,6 +186,14 @@ function consistentSession(value: LearningSession) {
     (value.understanding &&
       (value.source.questions.length !== 1 || value.guided)) ||
     (value.mode === "drill") !== !!value.guided ||
+    (value.reviewLegacyTask &&
+      (!value.reviewBasis ||
+        value.reviewLegacyTask.taskId !==
+          "site_" + value.reviewBasis.answerId)) ||
+    (value.reviewBasis &&
+      (value.mode !== "recall" ||
+        value.guided ||
+        value.source.questions.length !== 1)) ||
     (value.guided &&
       (value.source.questions.length !== 1 ||
         value.guided.questionId !== value.source.questions[0].questionId)) ||
@@ -224,6 +241,353 @@ function consistentSession(value: LearningSession) {
 // never from HTTP input; a check may read/assert but may not mutate state.
 export class D1LearningRepository implements LearningRepository {
   constructor(readonly db: D1Database) {}
+  async taskDeadlineEvidence(ownerId: string, taskIds: readonly string[]) {
+    owner(ownerId);
+    if (
+      taskIds.length > 10000 ||
+      taskIds.some(
+        (id) => typeof id !== "string" || id.length < 1 || id.length > 120,
+      )
+    )
+      throw new LearningError("INVALID_INPUT", 422);
+    if (!taskIds.length) return { rows: [], limited: false };
+    const result = await this.db
+      .prepare(
+        `SELECT l.task_id AS taskId,l.evidence_json AS evidence
+      FROM material_task_links l JOIN json_each(?) requested ON requested.value=l.task_id
+      WHERE l.owner_id=? ORDER BY l.task_id,l.material_version_id LIMIT 5001`,
+      )
+      .bind(JSON.stringify([...new Set(taskIds)]), ownerId)
+      .all<{ taskId: string; evidence: string }>();
+    if (!result.success) throw unavailable();
+    return {
+      rows: result.results.slice(0, 5000),
+      limited: result.results.length > 5000,
+    };
+  }
+  readReviewPreferences(ownerId: string) {
+    return new ReviewPreferenceStore(this.db).read(ownerId);
+  }
+  writeReviewPreferences(
+    ownerId: string,
+    input: ReviewPreferencesRequest,
+    hash: string,
+    checks: readonly SqlCheck[],
+    now: string,
+  ) {
+    return new ReviewPreferenceStore(this.db).write(
+      ownerId,
+      input,
+      hash,
+      checks,
+      now,
+    );
+  }
+  async legacyReviewReceiptHash(
+    ownerId: string,
+    answerId: string,
+  ): Promise<{
+    requestHash: string;
+    receiptDigest: string;
+    payload: string;
+    task: Record<string, unknown>;
+  } | null> {
+    owner(ownerId);
+    if (!uuid.safeParse(answerId).success)
+      throw new LearningError("INVALID_INPUT");
+    const row = await this.db
+      .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+      .bind(`site-task-op:${ownerId}:${answerId}`)
+      .first<{ payload: string }>();
+    if (!row) return null;
+    try {
+      const value = z
+        .object({
+          version: z.literal(1),
+          ownerId: uuid,
+          requestHash: sha256,
+          saved: z.literal(true),
+          operationId: uuid,
+          task: z
+            .object({
+              id: z.string(),
+              pageId: z.string().optional(),
+              version: z.string(),
+              reviewLink: z.unknown().optional(),
+            })
+            .passthrough(),
+        })
+        .strict()
+        .parse(JSON.parse(row.payload));
+      if (
+        value.ownerId !== ownerId ||
+        value.operationId !== answerId ||
+        value.task.id !== `site_${answerId}` ||
+        (value.task.pageId && value.task.pageId !== value.task.id) ||
+        value.task.version !== `site:${answerId}` ||
+        value.task.reviewLink !== undefined
+      )
+        throw new Error("invalid legacy receipt");
+      return {
+        requestHash: value.requestHash,
+        receiptDigest: await bytesHash(new TextEncoder().encode(row.payload)),
+        payload: row.payload,
+        task: value.task,
+      };
+    } catch {
+      throw unavailable();
+    }
+  }
+  async reviewWatermark(ownerId: string): Promise<number> {
+    owner(ownerId);
+    const row = await this.db
+      .prepare(
+        "SELECT COALESCE(MAX(rowid),0) AS value FROM private_learning_operations WHERE owner_id=?",
+      )
+      .bind(ownerId)
+      .first<{ value: number }>();
+    if (!row || !Number.isSafeInteger(row.value) || row.value < 0)
+      throw unavailable();
+    return row.value;
+  }
+  async reviewEvidence(ownerId: string) {
+    owner(ownerId);
+    const result = await this.db
+      .prepare(
+        `
+      WITH recent AS MATERIALIZED (
+        SELECT rowid AS seq,owner_id,session_id,route,evidence
+        FROM private_learning_operations
+        WHERE owner_id=? AND route IN ('save','grade.complete')
+        ORDER BY rowid DESC LIMIT 1000
+      )
+      SELECT (SELECT MIN(saved.rowid) FROM private_learning_operations saved
+        WHERE saved.owner_id=o.owner_id AND saved.session_id=o.session_id AND saved.route='save'
+          AND EXISTS(SELECT 1 FROM json_each(saved.evidence,'$.session.answers') prior
+            WHERE json_extract(prior.value,'$.answerId')=json_extract(a.value,'$.answerId'))
+        ) AS sequence, o.route,
+        o.session_id AS sessionId,
+        json_extract(o.evidence,'$.session.source.selection') AS selection,
+        json_extract(o.evidence,'$.session.source.fingerprint') AS fingerprint,
+        json_extract(a.value,'$.questionId') AS questionId,
+        json_extract(a.value,'$.answerId') AS answerId,
+        strftime('%Y-%m-%d',json_extract(a.value,'$.savedAt'),'+08:00') AS day,
+        strftime('%Y-%m-%d',CASE WHEN o.route='save' THEN json_extract(a.value,'$.savedAt')
+          ELSE json_extract(o.evidence,'$.session.updatedAt') END,'+08:00') AS anchorDay,
+        CASE WHEN o.route='save' THEN 'dont_know' ELSE json_extract(a.value,'$.grade.verdict') END AS result,
+        COALESCE(json_extract(a.value,'$.condition'),'unknown') AS condition
+      FROM recent o
+      JOIN private_learning_sessions s ON s.owner_id=o.owner_id AND s.session_id=o.session_id,
+        json_each(o.evidence,'$.session.answers') a
+      WHERE o.owner_id=? AND s.state='active' AND json_extract(s.payload,'$.erased') IS NOT 1
+        AND COALESCE(json_extract(o.evidence,'$.session.mode'),'recall') NOT IN ('drill','understanding')
+        AND json_type(o.evidence,'$.session.guided') IS NULL
+        AND ((o.route='save' AND json_extract(a.value,'$.kind')='dont_know'
+             AND EXISTS(SELECT 1 FROM json_each(s.payload,'$.answers') current
+               WHERE json_extract(current.value,'$.answerId')=json_extract(a.value,'$.answerId')))
+          OR (o.route='grade.complete' AND json_extract(a.value,'$.grade.verdict') IN ('correct','partial','incorrect')
+             AND EXISTS(SELECT 1 FROM json_each(o.evidence,'$.session.job.answerIds') ids
+               WHERE ids.value=json_extract(a.value,'$.answerId'))))
+      ORDER BY o.seq DESC,CAST(a.key AS INTEGER) DESC LIMIT 10000
+    `,
+      )
+      .bind(ownerId, ownerId)
+      .all<{
+        sequence: number;
+        route: string;
+        sessionId: string;
+        selection: string;
+        fingerprint: string;
+        questionId: string;
+        answerId: string;
+        day: string;
+        anchorDay: string;
+        result: string;
+        condition: string;
+      }>();
+    if (!result.success) throw unavailable();
+    return result.results.map((row) => {
+      const selection = parsed(selectionSchema, row.selection);
+      if (
+        !Number.isSafeInteger(row.sequence) ||
+        !uuid.safeParse(row.sessionId).success ||
+        !uuid.safeParse(row.answerId).success ||
+        !sha256.safeParse(row.fingerprint).success ||
+        !selection.questionIds.includes(row.questionId) ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(row.day) ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(row.anchorDay) ||
+        !["save", "grade.complete"].includes(row.route) ||
+        !["dont_know", "correct", "partial", "incorrect"].includes(
+          row.result,
+        ) ||
+        !["unknown", "independent", "hinted"].includes(row.condition)
+      )
+        throw unavailable();
+      return {
+        order: row.sequence,
+        route: row.route as "save" | "grade.complete",
+        sessionId: row.sessionId,
+        selection,
+        fingerprint: row.fingerprint,
+        questionId: row.questionId,
+        answerId: row.answerId,
+        day: row.day,
+        anchorDay: row.anchorDay,
+        result: row.result as "dont_know" | "correct" | "partial" | "incorrect",
+        condition: row.condition as "unknown" | "independent" | "hinted",
+      };
+    });
+  }
+  async calendarActivity(ownerId: string, from: string, to: string) {
+    owner(ownerId);
+    // Save receipts are immutable; only same-day snapshots are considered.
+    // This is a bounded historical reconstruction, not a full activity index.
+    const result = await this.db
+      .prepare(
+        `
+      WITH recent AS MATERIALIZED (
+        SELECT rowid AS seq,owner_id,session_id,route,evidence
+        FROM private_learning_operations
+        WHERE owner_id=? AND route='save'
+          AND strftime('%Y-%m-%d',json_extract(evidence,'$.session.updatedAt'),'+08:00') BETWEEN ? AND ?
+        ORDER BY rowid DESC LIMIT 1000
+      ), candidates AS MATERIALIZED (
+      SELECT o.seq AS seq, CAST(a.key AS INTEGER) AS answerIndex,
+        json_extract(o.evidence,'$.session.sessionId') AS sessionId,
+        json_extract(o.evidence,'$.session.source.selection.materialVersionId') AS materialVersionId,
+        json_extract(o.evidence,'$.session.source.selection.setId') AS setId,
+        json_extract(o.evidence,'$.session.source.selection.setRevision') AS setRevision,
+        json_extract(a.value,'$.questionId') AS questionId,
+        json_extract(a.value,'$.answerId') AS answerId,
+        COALESCE(json_extract(a.value,'$.kind'),'text') AS kind,
+        CASE WHEN json_extract(a.value,'$.kind')='dont_know' THEN 'recall'
+          WHEN json_extract(o.evidence,'$.session.mode')='drill'
+          OR json_type(o.evidence,'$.session.guided')='object'
+          OR json_extract(a.value,'$.condition')='hinted'
+          THEN 'guided' ELSE 'recall' END AS category,
+        json_extract(a.value,'$.text') AS answerText,
+        strftime('%Y-%m-%d',json_extract(a.value,'$.savedAt'),'+08:00') AS day,
+        NOT EXISTS(SELECT 1 FROM json_each(s.payload,'$.answers') current
+          WHERE json_extract(current.value,'$.answerId')=json_extract(a.value,'$.answerId')
+            AND json_extract(current.value,'$.grade') IS NOT NULL) AS pending
+      FROM recent o
+      JOIN private_learning_sessions s ON s.owner_id=o.owner_id AND s.session_id=o.session_id,
+        json_each(o.evidence,'$.session.answers') a
+      WHERE o.owner_id=? AND o.route='save' AND s.state='active'
+        AND json_extract(s.payload,'$.erased') IS NOT 1
+        AND COALESCE(json_extract(o.evidence,'$.session.mode'),'recall') != 'understanding'
+        AND strftime('%Y-%m-%d',json_extract(o.evidence,'$.session.updatedAt'),'+08:00') BETWEEN ? AND ?
+        AND strftime('%Y-%m-%d',json_extract(a.value,'$.savedAt'),'+08:00') BETWEEN ? AND ?
+      ORDER BY o.seq DESC, CAST(a.key AS INTEGER) DESC LIMIT 10000
+      ), origins AS MATERIALIZED (
+        SELECT candidate.sessionId,candidate.answerId,
+          (SELECT MIN(saved.rowid) FROM private_learning_operations saved
+           WHERE saved.owner_id=? AND saved.session_id=candidate.sessionId AND saved.route='save'
+             AND EXISTS(SELECT 1 FROM json_each(saved.evidence,'$.session.answers') prior
+               WHERE json_extract(prior.value,'$.answerId')=candidate.answerId)
+          ) AS answerSeq
+        FROM candidates candidate GROUP BY candidate.sessionId,candidate.answerId
+      )
+      SELECT candidate.*,origins.answerSeq FROM candidates candidate
+        JOIN origins ON origins.sessionId=candidate.sessionId AND origins.answerId=candidate.answerId
+        ORDER BY candidate.seq DESC,candidate.answerIndex DESC
+    `,
+      )
+      .bind(ownerId, from, to, ownerId, from, to, from, to, ownerId)
+      .all<{
+        seq: number;
+        answerSeq: number;
+        sessionId: string;
+        materialVersionId: string;
+        setId: string;
+        setRevision: string;
+        questionId: string;
+        answerId: string;
+        kind: string;
+        category: string;
+        answerText: string;
+        day: string;
+        pending: number;
+      }>();
+    if (!result.success) throw unavailable();
+    const perSession = new Map<string, (typeof result.results)[number]>();
+    for (const row of result.results) {
+      if (
+        !Number.isSafeInteger(row.answerSeq) ||
+        !uuid.safeParse(row.sessionId).success ||
+        !uuid.safeParse(row.materialVersionId).success ||
+        !uuid.safeParse(row.setId).success ||
+        !uuid.safeParse(row.answerId).success ||
+        typeof row.questionId !== "string" ||
+        !row.questionId ||
+        typeof row.setRevision !== "string" ||
+        !row.setRevision ||
+        typeof row.answerText !== "string" ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(row.day) ||
+        !["text", "dont_know"].includes(row.kind)
+      )
+        throw unavailable();
+      const key = JSON.stringify([
+        row.day,
+        row.sessionId,
+        row.materialVersionId,
+        row.setId,
+        row.setRevision,
+        row.questionId,
+      ]);
+      if (!perSession.has(key)) perSession.set(key, row);
+    }
+    // Different sessions may answer the same question on one day. The latest
+    // actual answer save wins, not the latest snapshot that happened to contain
+    // it. "dontKnow" is a latest daily state, not a count of all selections.
+    // An empty draft cannot erase another session's valid saved answer.
+    const perQuestion = new Map<string, (typeof result.results)[number]>();
+    for (const row of perSession.values()) {
+      if (row.kind !== "dont_know" && !row.answerText.trim()) continue;
+      const key = JSON.stringify([
+        row.day,
+        row.category,
+        ...(row.category === "guided" ? [row.sessionId] : []),
+        row.materialVersionId,
+        row.setId,
+        row.setRevision,
+        row.questionId,
+      ]);
+      const previous = perQuestion.get(key);
+      if (!previous || row.answerSeq > previous.answerSeq)
+        perQuestion.set(key, row);
+    }
+    const activity: Record<
+      string,
+      {
+        answered: number;
+        dontKnow: number;
+        pending: number;
+        guidedAnswered: number;
+        guidedPending: number;
+      }
+    > = {};
+    for (const row of perQuestion.values()) {
+      const day = (activity[row.day] ??= {
+        answered: 0,
+        dontKnow: 0,
+        pending: 0,
+        guidedAnswered: 0,
+        guidedPending: 0,
+      });
+      if (row.category === "guided") {
+        if (row.kind === "text") {
+          day.guidedAnswered++;
+          if (row.pending) day.guidedPending++;
+        }
+      } else if (row.kind === "dont_know") day.dontKnow++;
+      else {
+        day.answered++;
+        if (row.pending) day.pending++;
+      }
+    }
+    return activity;
+  }
   async followupCandidates(ownerId: string) {
     owner(ownerId);
     const rows = await timeLearning("db_read", () =>
@@ -601,7 +965,7 @@ export class D1LearningRepository implements LearningRepository {
       throw unavailable();
     }
   }
-  private validate(plan: CommitPlan): CommitPlan {
+  private async validate(plan: CommitPlan): Promise<CommitPlan> {
     owner(plan.ownerId);
     if (plan.session?.ownerId !== plan.ownerId)
       throw new LearningError("FORBIDDEN", 403);
@@ -624,6 +988,55 @@ export class D1LearningRepository implements LearningRepository {
       consistentSession(session.data);
     } catch {
       throw new LearningError("INVALID_INPUT");
+    }
+    if (plan.reviewTaskCompletion) {
+      const value = plan.reviewTaskCompletion;
+      if (
+        !session.data.reviewBasis ||
+        !["save", "grade"].includes(plan.route) ||
+        (plan.route === "save" &&
+          session.data.answers.at(-1)?.kind !== "dont_know") ||
+        (plan.route === "grade" && session.data.job?.state !== "queued") ||
+        (value.expectedPayload !== null &&
+          typeof value.expectedPayload !== "string") ||
+        (value.nextPayload !== null && typeof value.nextPayload !== "string") ||
+        (value.receiptPayload !== null &&
+          typeof value.receiptPayload !== "string")
+      )
+        throw new LearningError("INVALID_INPUT");
+      try {
+        const expected = await prepareReviewTaskCompletion(
+          plan.ownerId,
+          {
+            payload: value.expectedPayload,
+            state: {
+              version: 1,
+              ownerId: plan.ownerId,
+              tasks: [],
+              legacyPending: 0,
+              updatedAt: null,
+            },
+          },
+          session.data.source.selection,
+          session.data.reviewBasis,
+          plan.operationId,
+          session.data.updatedAt,
+          session.data.reviewLegacyTask,
+          value.legacyReceiptPayload,
+        );
+        if (
+          session.data.reviewLegacyTask &&
+          (typeof value.legacyReceiptPayload !== "string" ||
+            (await bytesHash(
+              new TextEncoder().encode(value.legacyReceiptPayload),
+            )) !== session.data.reviewLegacyTask.receiptDigest)
+        )
+          throw new LearningError("INVALID_INPUT");
+        if (json(value) !== json(expected))
+          throw new LearningError("INVALID_INPUT");
+      } catch {
+        throw new LearningError("INVALID_INPUT");
+      }
     }
     return {
       ...plan,
@@ -651,7 +1064,7 @@ export class D1LearningRepository implements LearningRepository {
   async commit(
     input: CommitPlan,
   ): Promise<{ receipt: Receipt; applied: boolean }> {
-    const plan = this.validate(input),
+    const plan = await this.validate(input),
       session = plan.session;
     const existing = await this.storedOperation(
       plan.ownerId,
@@ -681,8 +1094,48 @@ export class D1LearningRepository implements LearningRepository {
     const payload = json(session),
       receiptPayload = json(receipt),
       evidencePayload = json(evidence);
+    const task = plan.reviewTaskCompletion;
+    const taskStateId = "site-tasks:" + plan.ownerId;
+    const taskReceiptId =
+      "site-task-op:" + plan.ownerId + ":" + plan.operationId.toLowerCase();
+    const taskWrites: SqlCheck[] = task
+      ? [
+          checkpoint(
+            "(SELECT payload FROM workbench_snapshot WHERE id=?) IS ?",
+            [taskStateId, task.expectedPayload],
+          ),
+        ]
+      : [];
+    if (task && session.reviewLegacyTask && session.reviewBasis) {
+      taskWrites.unshift(
+        checkpoint("(SELECT payload FROM workbench_snapshot WHERE id=?) IS ?", [
+          "site-task-op:" + plan.ownerId + ":" + session.reviewBasis.answerId,
+          task.legacyReceiptPayload!,
+        ]),
+      );
+    }
+    if (task?.nextPayload !== null && task?.nextPayload !== undefined) {
+      taskWrites.push(
+        {
+          sql: "UPDATE workbench_snapshot SET payload=? WHERE id=? AND payload=? AND NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=?)",
+          bindings: [
+            task.nextPayload,
+            taskStateId,
+            task.expectedPayload,
+            taskReceiptId,
+          ],
+        },
+        checkpoint("changes()=1", []),
+        {
+          sql: "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?) ON CONFLICT(id) DO NOTHING",
+          bindings: [taskReceiptId, task.receiptPayload],
+        },
+        checkpoint("changes()=1", []),
+      );
+    }
     const statements: SqlCheck[] = [
       ...plan.checks,
+      ...taskWrites,
       plan.expectedRevision === null
         ? {
             sql: "INSERT INTO private_learning_sessions(owner_id,session_id,revision,state,created_at,updated_at,payload) VALUES(?,?,?,?,?,?,?) ON CONFLICT(session_id) DO NOTHING",
@@ -760,6 +1213,17 @@ export class D1LearningRepository implements LearningRepository {
         }
       }
       const current = await this.session(plan.ownerId, session.sessionId);
+      if (plan.reviewTaskCompletion) {
+        const taskState = await this.db
+          .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+          .bind("site-tasks:" + plan.ownerId)
+          .first<{ payload: string }>();
+        if (
+          (taskState?.payload ?? null) !==
+          plan.reviewTaskCompletion.expectedPayload
+        )
+          throw new LearningError("REVISION_CONFLICT", 409);
+      }
       if (
         current?.revision !== plan.expectedRevision &&
         !(current === null && plan.expectedRevision === null)

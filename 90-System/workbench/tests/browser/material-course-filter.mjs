@@ -65,6 +65,7 @@ window.__course = (course) => { props.currentCourseId = course; render(); };
 window.__visible = (value) => { visible = value; render(); };
 window.__inline = () => { props.presentation = "inline"; props.materialLifecycleEnabled = true; render(); };
 window.__drill = () => { props.presentation = "practice"; props.learningEnabled = true; props.practiceMode = "drill"; props.practiceMaterialVersionId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"; render(); };
+window.__practiceRoot = (course = "all", mid = undefined) => { props.presentation = "practice"; props.learningEnabled = true; props.practiceMode = "recall"; props.practiceCourseId = course; props.practiceMaterialVersionId = mid; props.onCourseMaterials=id=>{window.__courseDestination=id}; props.onPracticeCourseChange = next => { if(window.__blockCourse)return false; props.practiceCourseId=next; props.practiceMaterialVersionId=undefined; render(); return true; }; props.onPractice=(id,mode,mid)=>{window.__practice={id,mode,mid};}; render(); };
 window.__enable = () => { props.learningEnabled = true; props.materialLifecycleEnabled = true; props.onPractice = (id, mode, materialVersionId) => { window.__practice = {id, mode, materialVersionId}; }; render(); };
 window.__course(props.currentCourseId);
 `,
@@ -142,6 +143,7 @@ const lifecycle = (id, scenario = "") => ({
   affectedQuestionCount: scenario === "/delete-unknown" ? null : 2,
 });
 const reads = new Map();
+let releaseCourses;
 const mutations = [];
 const openInputs = [];
 const requests = [];
@@ -164,6 +166,13 @@ const server = http.createServer(async (req, res) => {
     res.end(fs.readFileSync(path.join(temp, url.pathname.slice(1))));
     return;
   }
+  if (
+    url.pathname === "/api/local/v2/courses" &&
+    new URL(req.headers.referer).pathname === "/course-delay"
+  )
+    await new Promise((resolve) => {
+      releaseCourses = resolve;
+    });
   if (url.pathname === "/api/local/v2/courses")
     return json({ contractVersion: "unnc-stage2-v1", courses });
   if (url.pathname === "/api/local/v2/materials/mine") {
@@ -415,6 +424,101 @@ async function open(scenario) {
   await page.goto(origin + "/" + scenario);
   return { context, page, external, errors };
 }
+test("practice keeps the requested course while its catalog loads", async () => {
+  const f = await open("course-delay"),
+    { page } = f;
+  try {
+    await page.evaluate((id) => window.__practiceRoot(id), B);
+    const course = page.locator('select[aria-label="练习课程"]:visible');
+    const materials = page.locator('select[aria-label="练习课件"]:visible');
+    await materials.waitFor();
+    assert.equal(await course.inputValue(), B);
+    assert.deepEqual(await materials.locator("option").allTextContents(), [
+      "选择已上传的课件",
+      "A-misleading-name.pdf",
+    ]);
+    assert.equal(typeof releaseCourses, "function");
+    releaseCourses();
+    await course
+      .locator(`option[value="${B}"]`)
+      .getByText("Course 1")
+      .waitFor({ state: "attached" });
+  } finally {
+    if (releaseCourses) releaseCourses();
+    await f.context.close();
+  }
+});
+test("practice materials follow the selected course and preserve the current course on blocked switches", async () => {
+  const f = await open("filter"),
+    { page } = f;
+  try {
+    const css = await require("postcss")([
+      require("@tailwindcss/postcss")(),
+    ]).process(fs.readFileSync(path.join(app, "app/globals.css"), "utf8"), {
+      from: path.join(app, "app/globals.css"),
+    });
+    await page.addStyleTag({ content: css.css });
+    await page.evaluate(() => window.__practiceRoot());
+    const course = page.locator('select[aria-label="练习课程"]:visible'),
+      materials = page.locator('select[aria-label="练习课件"]:visible');
+    await course.locator("option").nth(2).waitFor({ state: "attached" });
+    for (const width of [375, 390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await course.selectOption(B);
+      await page
+        .getByRole("button", { name: "选择课程资料", exact: true })
+        .click();
+      assert.equal(await page.evaluate(() => window.__courseDestination), B);
+      await page.screenshot({ path: `/tmp/practice-course-${width}.png` });
+      assert.deepEqual(await materials.locator("option").allTextContents(), [
+        "选择已上传的课件",
+        "A-misleading-name.pdf",
+      ]);
+      await course.selectOption(A);
+      assert.deepEqual(await materials.locator("option").allTextContents(), [
+        "选择已上传的课件",
+        "B-misleading-name.pdf",
+      ]);
+      await course.selectOption("all");
+      assert.equal(await materials.locator("option").count(), 4);
+      assert.equal(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+        true,
+      );
+    }
+    await page.evaluate(
+      ({ A, material }) => window.__practiceRoot(A, material),
+      { A, material },
+    );
+    await course.waitFor();
+    assert.equal(await course.inputValue(), A);
+    await page.evaluate(() => (window.__blockCourse = true));
+    await course.selectOption(B);
+    await page
+      .getByText("当前练习仍有未完成操作，请先处理后切换课程。")
+      .waitFor();
+    assert.equal(await course.inputValue(), A);
+    await page.evaluate(() => {
+      window.__blockCourse = false;
+      window.__practiceRoot(
+        "11111111-1111-4111-8111-111111111111",
+        "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      );
+    });
+    await page.waitForFunction(
+      () =>
+        document.querySelector('select[aria-label="练习课程"]:not([disabled])')
+          ?.value === "all",
+    );
+    assert.equal(await course.inputValue(), "all");
+    assert.deepEqual(f.errors, []);
+    assert.deepEqual(f.external, []);
+  } finally {
+    await f.context.close();
+  }
+});
 test("current-course default, explicit all courses, course changes and mobile details stay isolated", async () => {
   const f = await open("filter");
   const { page } = f;
@@ -631,10 +735,16 @@ test("related history excludes every other material and action selection reads o
       .getByRole("button", { name: "B-misleading-name.pdf", exact: true })
       .waitFor();
     await page.evaluate(() => window.__enable());
+    const lifecycleRead = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname ===
+          "/api/local/v2/materials/lifecycle" && response.ok(),
+    );
     await page
       .getByRole("button", { name: "B-misleading-name.pdf", exact: true })
       .click();
     const card = page.getByRole("dialog");
+    await lifecycleRead;
     const before = requests.length;
     await card
       .getByRole("button", { name: "查看相关练习记录", exact: true })
@@ -684,10 +794,7 @@ test("confirmed synthetic deletion of final row returns to a valid page and canc
     await page
       .getByRole("button", { name: "Lecture 11.pdf", exact: true })
       .waitFor();
-    assert.equal(
-      await page.locator(".material-library-list button").count(),
-      10,
-    );
+    assert.equal(await page.locator(".material-library-list > li").count(), 10);
     assert.equal(
       await page
         .getByRole("button", { name: "下一页", exact: true })

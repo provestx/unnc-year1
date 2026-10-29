@@ -8,6 +8,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
+import type { TaskDetailResponse } from "@/lib/task-detail-types";
 import type { Data, Task } from "@/lib/workbench-types";
 import { taskCourseLabel } from "@/lib/task-course-label";
 import { equal } from "@/lib/tasks.mjs";
@@ -134,6 +135,18 @@ export function TasksView({
   >({});
   const [quickTaskId, setQuickTaskId] = useState("");
   const [showArchived, setShowArchived] = useState(false);
+  const [noteDraft, setNoteDraft] = useState("");
+  const [noteBase, setNoteBase] = useState<Task | null>(null);
+  const [noteError, setNoteError] = useState("");
+  const [quickSource, setQuickSource] = useState<{
+    id: string;
+    source?: TaskDetailResponse["source"];
+    error?: string;
+  }>({ id: "" });
+  const [sourceRetry, setSourceRetry] = useState(0);
+  const noteDirtyRef = useRef(false);
+  const noteEpoch = useRef(0);
+  const quickHeading = useRef<HTMLHeadingElement>(null);
   const [taskError, setTaskError] = useState<{
     id: string;
     message: string;
@@ -164,12 +177,36 @@ export function TasksView({
     };
   }, []);
   const dirty = show && !equal(form, initialForm),
-    protectedEditor = show && (dirty || busy || attempted),
+    notesDirty = !!quickTaskId && noteDraft !== (noteBase?.notes ?? ""),
+    protectedNotes = !!quickTaskId && (notesDirty || busy || attempted),
+    protectedEditor = (show && (dirty || busy || attempted)) || protectedNotes,
     editorContent = JSON.stringify(form);
+  useLayoutEffect(() => {
+    noteDirtyRef.current = notesDirty || attempted;
+  }, [notesDirty, attempted]);
+  function openQuick(t: Task) {
+    if (!mayDiscardEditor()) return;
+    noteEpoch.current++;
+    setQuickTaskId(taskRouteId(t));
+    setQuickSource({ id: taskRouteId(t) });
+    setNoteBase(t);
+    setNoteDraft(t.notes ?? "");
+    setNoteError("");
+    setAttempted(false);
+    setUncertain(false);
+    editorAttempt.current = null;
+  }
+  function closeQuick() {
+    if (!mayDiscardEditor()) return false;
+    setQuickTaskId("");
+    setAttempted(false);
+    setUncertain(false);
+    return true;
+  }
   const canReadDetails = data.userRole !== "preview";
-  function openDetail(t: Task) {
+  function openDetail(t: Task, discardChecked = false) {
     const id = taskRouteId(t);
-    if (canReadDetails && id && mayDiscardEditor())
+    if (canReadDetails && id && (discardChecked || mayDiscardEditor()))
       navigate(
         { view: "tasks", troute: id, tdetail: "" },
         false,
@@ -179,7 +216,19 @@ export function TasksView({
   const change = (patch: Partial<WorkbenchLocation>, replace = false) =>
     navigate({ ...patch, tpage: 1 }, replace, !protectedEditor);
   function mayDiscardEditor() {
-    if (!show) return true;
+    if (!show) {
+      if (!protectedNotes) return true;
+      if (busyRef.current) {
+        setNoteError("正在保存，请稍候再关闭。");
+        return false;
+      }
+      const message = uncertain
+        ? "备注保存结果尚未确认。关闭会丢弃重试信息，确认关闭吗？"
+        : "备注尚未保存，确认关闭并丢弃吗？";
+      return onConfirmLeave
+        ? onConfirmLeave(message, true, ["task-notes:" + quickTaskId])
+        : window.confirm(message);
+    }
     if (busyRef.current) {
       setError("任务正在保存或处理，已保留当前表单，请完成后再关闭或切换。");
       return false;
@@ -218,9 +267,21 @@ export function TasksView({
   useLayoutEffect(() => {
     onProtectionChange?.(
       protectedEditor,
-      show ? [{ id: editorId.current, content: editorContent }] : [],
+      show
+        ? [{ id: editorId.current, content: editorContent }]
+        : protectedNotes
+          ? [{ id: "task-notes:" + quickTaskId, content: noteDraft }]
+          : [],
     );
-  }, [show, protectedEditor, editorContent, onProtectionChange]);
+  }, [
+    show,
+    protectedEditor,
+    editorContent,
+    onProtectionChange,
+    protectedNotes,
+    quickTaskId,
+    noteDraft,
+  ]);
   useEffect(() => () => onProtectionChange?.(false, []), [onProtectionChange]);
   const allMatchingTasks = data.tasks
     .map((task) => {
@@ -307,8 +368,8 @@ export function TasksView({
   useEffect(() => {
     if (location.tpage !== page) navigate({ tpage: page }, true, false);
   }, [location.tpage, page, navigate]);
-  function open(t: Task | null) {
-    if (!canWrite || !mayDiscardEditor()) return;
+  function open(t: Task | null, discardChecked = false) {
+    if (!canWrite || (!discardChecked && !mayDiscardEditor())) return;
     editorId.current = `task-editor:${course || "global"}:${t?.pageId || t?.id || "new"}:${crypto.randomUUID()}`;
     setEditing(t);
     editorAttempt.current = null;
@@ -479,6 +540,124 @@ export function TasksView({
       setBusy(false);
     }
   }
+  async function saveNotes() {
+    if (
+      !noteBase ||
+      !canEdit(noteBase) ||
+      busyRef.current ||
+      (!notesDirty && !attempted)
+    )
+      return;
+    busyRef.current = true;
+    noteEpoch.current++;
+    setBusy(true);
+    setNoteError("");
+    setSuccess("");
+    const request = {
+      kind: "update" as const,
+      pageId: taskRouteId(noteBase),
+      baseVersion: noteBase.version,
+      patch: { notes: noteDraft },
+    };
+    const fingerprint = JSON.stringify(request);
+    if (editorAttempt.current?.fingerprint !== fingerprint)
+      editorAttempt.current = { fingerprint, opId: crypto.randomUUID() };
+    setAttempted(true);
+    try {
+      const saved = await saveTask({
+        ...request,
+        opId: editorAttempt.current.opId,
+      });
+      setConfirmedTasks((previous) => {
+        const id = taskRouteId(saved),
+          prior = previous[id];
+        return {
+          ...previous,
+          [id]: {
+            baseVersions:
+              prior?.task.version === noteBase.version
+                ? [...prior.baseVersions, noteBase.version]
+                : [noteBase.version],
+            task: saved,
+          },
+        };
+      });
+      setNoteBase(saved);
+      setNoteDraft(saved.notes ?? "");
+      setAttempted(false);
+      setUncertain(false);
+      setSuccess("备注已保存。");
+      onChanged();
+    } catch (e) {
+      setUncertain(
+        e instanceof SaveError
+          ? e.uncertain
+          : e instanceof TypeError ||
+              (e instanceof Error && e.name === "AbortError"),
+      );
+      setNoteError(
+        (e instanceof Error ? e.message : "备注保存失败") + " 备注草稿已保留。",
+      );
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
+  useEffect(() => {
+    if (!quickTaskId || !canReadDetails) return;
+    const controller = new AbortController();
+    let current = true;
+    const epoch = noteEpoch.current;
+    const timer = setTimeout(() => controller.abort(), 15000);
+    void (async () => {
+      try {
+        const response = await fetch(
+          "/api/local/tasks/detail?id=" + encodeURIComponent(quickTaskId),
+          { signal: controller.signal, cache: "no-store" },
+        );
+        if (response.status === 401)
+          window.dispatchEvent(new Event("workbench-auth-expired"));
+        if (!response.ok) throw new Error("来源暂时无法读取");
+        const reply = (await response.json()) as TaskDetailResponse;
+        const expectedOwner =
+          data.userRole === "user" ? data.account?.id : "legacy:admin";
+        if (
+          reply.ownerId !== expectedOwner ||
+          !reply.task ||
+          taskRouteId(reply.task) !== quickTaskId ||
+          !reply.source
+        )
+          throw new Error("来源归属无法确认");
+        if (!current) return;
+        setQuickSource({ id: quickTaskId, source: reply.source });
+        if (
+          noteEpoch.current === epoch &&
+          !noteDirtyRef.current &&
+          !busyRef.current &&
+          typeof reply.task.version === "string"
+        ) {
+          setNoteBase(reply.task);
+          setNoteDraft(reply.task.notes ?? "");
+        }
+      } catch {
+        if (current)
+          setQuickSource({ id: quickTaskId, error: "来源暂时无法读取" });
+      } finally {
+        clearTimeout(timer);
+      }
+    })();
+    return () => {
+      current = false;
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [
+    quickTaskId,
+    sourceRetry,
+    canReadDetails,
+    data.userRole,
+    data.account?.id,
+  ]);
   async function mutateTask(t: Task, field: "completed" | "archived") {
     if (busyRef.current || !(field === "archived" ? canMove(t) : canEdit(t)))
       return;
@@ -546,7 +725,7 @@ export function TasksView({
         className="task-remove"
         variant="ghost"
         size="sm"
-        disabled={!canMove(t) || busy}
+        disabled={!canMove(t) || busy || protectedNotes}
         onClick={() => mutateTask(t, "archived")}
       >
         {pending
@@ -587,7 +766,7 @@ export function TasksView({
                   !event.altKey
                 ) {
                   event.preventDefault();
-                  setQuickTaskId(taskRouteId(t));
+                  openQuick(t);
                 }
               }}
             >
@@ -654,7 +833,7 @@ export function TasksView({
               size="sm"
               variant="ghost"
               data-task-open={taskRouteId(t)}
-              onClick={() => setQuickTaskId(taskRouteId(t))}
+              onClick={() => openQuick(t)}
             >
               详情
             </Button>
@@ -716,90 +895,106 @@ export function TasksView({
             <strong>{nextTask.title}</strong>
             <span className="task-next-meta">{dueLabel(nextTask)}</span>
           </div>
-          {canReadDetails && taskRouteId(nextTask) && (
-            <Button onClick={() => setQuickTaskId(taskRouteId(nextTask))}>
-              查看任务
+          <div className="task-next-actions">
+            <Button
+              disabled={!canEdit(nextTask) || busy}
+              onClick={() => mutateTask(nextTask, "completed")}
+            >
+              {pendingTask &&
+              pendingTask.id === taskRouteId(nextTask) &&
+              pendingTask.field === "completed"
+                ? "标记完成中…"
+                : "完成"}
             </Button>
-          )}
+            {canReadDetails && taskRouteId(nextTask) && (
+              <Button variant="ghost" onClick={() => openQuick(nextTask)}>
+                查看任务
+              </Button>
+            )}
+            {removeButton(nextTask)}
+          </div>
         </div>
       )}
-      <div className="task-trash-toolbar">
-        <Button
-          variant="ghost"
-          aria-pressed={showArchived}
-          onClick={() => {
-            if (change({})) {
-              setShowArchived(!showArchived);
-              setCompletedPage(1);
-            }
-          }}
-        >
-          {showArchived ? "返回任务" : `已删除（${archivedCount}）`}
-        </Button>
-        {showArchived && <span>已删除任务可恢复，课件与练习记录保留。</span>}
-      </div>
-      <div className="task-toolbar">
-        {!course && (
-          <label>
-            课程
+      <div className="task-controls">
+        <div className="task-trash-toolbar">
+          <Button
+            variant="ghost"
+            aria-pressed={showArchived}
+            onClick={() => {
+              if (change({})) {
+                setShowArchived(!showArchived);
+                setCompletedPage(1);
+              }
+            }}
+          >
+            {showArchived ? "返回任务" : `已删除（${archivedCount}）`}
+          </Button>
+          {showArchived && <span>已删除任务可恢复，课件与练习记录保留。</span>}
+        </div>
+        <div className="task-toolbar">
+          {!course && (
+            <label className="task-filter-course">
+              <span>课程</span>
+              <select
+                aria-label="任务课程筛选"
+                value={filter}
+                onChange={(e) => change({ tcourse: e.target.value })}
+              >
+                <option value="">全部课程</option>
+                {data.courses.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {taskCourseLabel({ course: c.id }, data.courses)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label className="task-filter-status">
+            <span>完成状态</span>
             <select
-              aria-label="任务课程筛选"
-              value={filter}
-              onChange={(e) => change({ tcourse: e.target.value })}
+              aria-label="任务完成状态"
+              value={location.tshow}
+              onChange={(e) => change({ tshow: e.target.value })}
             >
-              <option value="">全部课程</option>
-              {data.courses.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {taskCourseLabel({ course: c.id }, data.courses)}
-                </option>
-              ))}
+              <option value="open">未完成</option>
+              <option value="done">已完成</option>
+              <option value="all">全部任务</option>
             </select>
           </label>
-        )}
-        <label>
-          完成状态
-          <select
-            aria-label="任务完成状态"
-            value={location.tshow}
-            onChange={(e) => change({ tshow: e.target.value })}
+          <label className="task-filter-search">
+            <span>搜索任务</span>
+            <input
+              type="search"
+              aria-label="任务搜索"
+              value={q}
+              onChange={(e) => change({ tq: e.target.value }, true)}
+              placeholder="任务名称"
+              maxLength={100}
+            />
+          </label>
+          <div
+            className="task-view-switch"
+            role="group"
+            aria-label="任务显示方式"
           >
-            <option value="open">未完成</option>
-            <option value="done">已完成</option>
-            <option value="all">全部任务</option>
-          </select>
-        </label>
-        <label>
-          搜索
-          <input
-            aria-label="任务搜索"
-            value={q}
-            onChange={(e) => change({ tq: e.target.value }, true)}
-            placeholder="任务名称"
-            maxLength={100}
-          />
-        </label>
-        <div
-          className="task-view-switch"
-          role="group"
-          aria-label="任务显示方式"
-        >
-          {(["list", "board", "calendar"] as const).map((m) => (
-            <Button
-              key={m}
-              variant="ghost"
-              aria-pressed={mode === m}
-              data-active={mode === m}
-              onClick={() => change({ tview: m })}
-            >
-              {m === "list" ? "列表" : m === "board" ? "看板" : "日历"}
-            </Button>
-          ))}
+            {(["list", "board", "calendar"] as const).map((m) => (
+              <Button
+                key={m}
+                variant="ghost"
+                aria-pressed={mode === m}
+                data-active={mode === m}
+                onClick={() => change({ tview: m })}
+              >
+                {m === "list" ? "列表" : m === "board" ? "看板" : "日历"}
+              </Button>
+            ))}
+          </div>
         </div>
+        <p className="task-result-count" role="status">
+          {tasks.length} 项匹配 · {openTasks.length} 项未完成 ·{" "}
+          {doneTasks.length} 项已完成
+        </p>
       </div>
-      <p className="task-result-count" role="status">
-        {tasks.length} 项匹配 · {openTasks.length} 项未完成 · {doneTasks.length}{" "}
-        项已完成
-      </p>
       {mode === "list" || mode === "board" ? (
         <>
           {location.tshow === "done" && mode === "list" ? (
@@ -996,15 +1191,21 @@ export function TasksView({
       <Dialog
         open={!!quickTask}
         onOpenChange={(value) => {
-          if (!value) setQuickTaskId("");
+          if (!value) closeQuick();
         }}
       >
         <DialogContent
           className="task-quick-detail"
           closeButtonLabel="关闭任务详情"
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            quickHeading.current?.focus({ preventScroll: true });
+          }}
         >
           <DialogHeader>
-            <DialogTitle>{quickTask?.title}</DialogTitle>
+            <DialogTitle ref={quickHeading} tabIndex={-1}>
+              {quickTask?.title}
+            </DialogTitle>
             <DialogDescription>
               {quickTask?.archived
                 ? "已删除 · 可恢复"
@@ -1066,11 +1267,149 @@ export function TasksView({
               {["missing", "unmapped"].includes(
                 quickTask.courseMapping || "",
               ) && <p>尚未关联课程，可在编辑时选择。</p>}
+              <section className="task-quick-notes" aria-label="任务备注区域">
+                <div className="task-quick-section-heading">
+                  <h3>备注</h3>
+                  <Button
+                    size="sm"
+                    disabled={
+                      !noteBase ||
+                      !canEdit(noteBase) ||
+                      !canEdit(quickTask) ||
+                      busy ||
+                      (!notesDirty && !attempted)
+                    }
+                    onClick={saveNotes}
+                  >
+                    {busy && attempted
+                      ? "保存中…"
+                      : attempted
+                        ? "重试保存"
+                        : "保存备注"}
+                  </Button>
+                </div>
+                <textarea
+                  aria-label="任务备注"
+                  value={noteDraft}
+                  maxLength={4000}
+                  rows={3}
+                  placeholder="添加自己的提醒或进度…"
+                  disabled={
+                    !noteBase ||
+                    !canEdit(noteBase) ||
+                    !canEdit(quickTask) ||
+                    busy ||
+                    uncertain
+                  }
+                  onChange={(event) => setNoteDraft(event.target.value)}
+                />
+                {noteError && (
+                  <p className="task-sync-status failed" role="alert">
+                    {noteError}
+                  </p>
+                )}
+                {success === "备注已保存。" && (
+                  <p role="status">备注已保存。</p>
+                )}
+              </section>
+              <section className="task-quick-sources" aria-label="任务来源">
+                <div className="task-quick-section-heading">
+                  <h3>来源</h3>
+                  {(quickSource.error ||
+                    quickSource.source?.state === "unavailable") && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setQuickSource({ id: quickTaskId });
+                        setSourceRetry((value) => value + 1);
+                      }}
+                    >
+                      重试读取来源
+                    </Button>
+                  )}
+                </div>
+                {quickSource.id !== quickTaskId ||
+                (!quickSource.source && !quickSource.error) ? (
+                  <p role="status">正在读取来源…</p>
+                ) : quickSource.error ||
+                  quickSource.source?.state === "unavailable" ? (
+                  <p role="status">来源暂时无法读取。</p>
+                ) : (
+                  <>
+                    {quickSource.source?.materials?.map((source) => (
+                      <div
+                        className="task-source-item"
+                        key={source.materialVersionId}
+                      >
+                        {source.unavailable ? (
+                          <span>{source.filename} · 来源不可用</span>
+                        ) : (
+                          <a
+                            href={locationHref({
+                              ...locationDefaults,
+                              view: "courses",
+                              course: source.courseId,
+                              mid: source.materialVersionId,
+                              ctab: "materials",
+                            })}
+                            onClick={(event) => {
+                              if (
+                                !event.metaKey &&
+                                !event.ctrlKey &&
+                                !event.shiftKey &&
+                                !event.altKey
+                              ) {
+                                event.preventDefault();
+                                if (closeQuick())
+                                  navigate({
+                                    view: "courses",
+                                    course: source.courseId,
+                                    mid: source.materialVersionId,
+                                    ctab: "materials",
+                                  });
+                              }
+                            }}
+                          >
+                            {source.filename}
+                          </a>
+                        )}
+                        {source.pages.length > 0 && (
+                          <small>
+                            {source.pages
+                              .map((page) =>
+                                /\.pdf$/i.test(source.filename)
+                                  ? `第 ${page} 页`
+                                  : /\.pptx?$/i.test(source.filename)
+                                    ? `第 ${page} 张幻灯片`
+                                    : `位置 ${page}`,
+                              )
+                              .join("、")}
+                          </small>
+                        )}
+                      </div>
+                    ))}
+                    {quickSource.source?.url &&
+                      /^https:\/\//i.test(quickSource.source.url) && (
+                        <a
+                          href={quickSource.source.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          打开原任务来源
+                        </a>
+                      )}
+                    {!quickSource.source?.url &&
+                      !quickSource.source?.materials?.length && (
+                        <p>未关联来源</p>
+                      )}
+                  </>
+                )}
+              </section>
               <div className="task-card-actions">
                 <Button
                   onClick={() => {
-                    setQuickTaskId("");
-                    openDetail(quickTask);
+                    if (closeQuick()) openDetail(quickTask, true);
                   }}
                 >
                   查看正文与来源
@@ -1079,8 +1418,7 @@ export function TasksView({
                   variant="outline"
                   disabled={!canEdit(quickTask) || busy}
                   onClick={() => {
-                    setQuickTaskId("");
-                    open(quickTask);
+                    if (closeQuick()) open(quickTask, true);
                   }}
                 >
                   编辑任务

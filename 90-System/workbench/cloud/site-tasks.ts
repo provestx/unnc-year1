@@ -3,6 +3,12 @@ import { siteCourseIds, sitePatchValues } from "../lib/site-tasks.mjs";
 import { taskKey } from "./task-details";
 import { commitSiteWrites } from "./access/site-writes";
 import { ReleaseMaintenanceError } from "../lib/access/release-maintenance";
+import {
+  reviewTaskLinkSchema,
+  sameReviewCycle,
+  type ReviewTaskLink,
+  type ReviewTaskCheck,
+} from "./review-task-link";
 
 // Server-only boundary: the authenticated handler supplies both the owner and
 // the allowed seed source. This interface grants no account write permissions.
@@ -11,7 +17,17 @@ export type SiteTaskScope = {
   source: "legacy-admin" | "provided";
 };
 type StoreScope = SiteTaskScope & { stateId: string; receiptPrefix: string };
-type SiteTask = Task & { savedAt?: string; legacyPending?: boolean };
+type SiteTask = Task & {
+  savedAt?: string;
+  legacyPending?: boolean;
+  reviewLink?: ReviewTaskLink;
+};
+export type SiteTaskSaveOptions = {
+  replayOnly?: boolean;
+  reviewLink?: ReviewTaskLink;
+  checks?: readonly ReviewTaskCheck[];
+  preChecks?: readonly ReviewTaskCheck[];
+};
 export type SiteState = {
   version: 1;
   ownerId: string;
@@ -120,6 +136,8 @@ function parseState(payload: string, scope: StoreScope): SiteState {
     !value.tasks.every(
       (task) =>
         object(task) &&
+        (task.reviewLink === undefined ||
+          reviewTaskLinkSchema.safeParse(task.reviewLink).success) &&
         typeof task.title === "string" &&
         typeof task.completed === "boolean" &&
         typeof task.version === "string" &&
@@ -226,7 +244,10 @@ async function seed(
       : [],
     tasks = new Map<string, SiteTask>();
   for (const [index, raw] of data.tasks.entries()) {
-    const task = { ...raw };
+    const task: SiteTask = { ...raw };
+    // Imported/legacy snapshots are not authoritative review links. Only the
+    // server-side linked creation path may add this field to the task state.
+    delete task.reviewLink;
     let key = taskKey(task);
     if (!key) {
       key = "legacy_" + (await hash({ index, task })).slice(0, 32);
@@ -375,7 +396,7 @@ export async function saveSiteTask(
   data: Data,
   input: Record<string, unknown>,
   inputScope: SiteTaskScope,
-  saveOptions: { replayOnly?: boolean } = {},
+  saveOptions: SiteTaskSaveOptions = {},
 ): Promise<SaveResult> {
   try {
     const scope = storeScope(inputScope);
@@ -390,8 +411,28 @@ export async function saveSiteTask(
     if (!uuid(input.opId)) throw new SiteTaskInputError("操作 UUID 无效");
     if (!["create", "update"].includes(input.kind as string))
       throw new SiteTaskInputError("任务操作无效");
+    const reviewLink =
+      saveOptions.reviewLink === undefined
+        ? undefined
+        : reviewTaskLinkSchema.parse(saveOptions.reviewLink);
+    if (
+      reviewLink &&
+      (input.kind !== "create" ||
+        !saveOptions.checks?.length ||
+        !object(input.patch) ||
+        typeof input.patch.due !== "string" ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(input.patch.due))
+    )
+      throw new SiteTaskInputError("复习关联条件无效");
+    if (
+      !reviewLink &&
+      (saveOptions.checks?.length || saveOptions.preChecks?.length)
+    )
+      throw new SiteTaskInputError("复习关联条件无效");
     const opId = input.opId.toLowerCase(),
-      requestHash = await hash({ ...input, opId }),
+      requestHash = await hash(
+        reviewLink ? { ...input, opId, reviewLink } : { ...input, opId },
+      ),
       replay = await receipt(env, opId, requestHash, scope);
     if (replay) return replay;
     if (saveOptions.replayOnly)
@@ -406,6 +447,14 @@ export async function saveSiteTask(
         input.baseVersion.length > 200)
     )
       throw new SiteTaskInputError("任务标识或保存版本无效");
+    if (
+      reviewLink &&
+      state.tasks.some(
+        (task) =>
+          task.reviewLink && sameReviewCycle(task.reviewLink, reviewLink),
+      )
+    )
+      throw new SiteTaskConflict("此复习已安排，请刷新后查看");
     const key = create ? "site_" + opId : pageKey(input.pageId as string),
       matches = state.tasks.filter(
         (task) => taskKey(task) === key || task.id === key,
@@ -448,6 +497,7 @@ export async function saveSiteTask(
             changed: false,
           }),
           ...patch,
+          ...(reviewLink ? { reviewLink } : {}),
           version: "site:" + opId,
           savedAt: time,
           legacyPending: false,
@@ -475,14 +525,36 @@ export async function saveSiteTask(
       receiptId = scope.receiptPrefix + opId;
     // Both state and receipt commit in one D1 transaction. The receipt guard
     // prevents a concurrent reused UUID from ever applying different content.
-    const results = await commitSiteWrites(env.DB, [
+    const guarded = (checks: readonly ReviewTaskCheck[]) =>
+      checks.map((check) =>
+        env.DB.prepare(
+          `SELECT CASE WHEN (SELECT * FROM (${check.sql}))=1 THEN 1 ELSE json('review-task-guard-failed') END`,
+        ).bind(...check.bindings),
+      );
+    const guards = guarded(saveOptions.checks ?? []);
+    // A snapshot comparison is valid only before the task update. Authority,
+    // source and learning evidence guards remain checked both before/after.
+    const preGuards = guarded(saveOptions.preChecks ?? []);
+    const writes = [
       env.DB.prepare(
         "INSERT INTO workbench_snapshot(id,payload) SELECT ?,? WHERE NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload WHERE workbench_snapshot.payload=? AND NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=?)",
       ).bind(scope.stateId, nextPayload, receiptId, payload, receiptId),
       env.DB.prepare(
         "INSERT INTO workbench_snapshot(id,payload) SELECT ?,? WHERE EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=?) ON CONFLICT(id) DO NOTHING",
       ).bind(receiptId, JSON.stringify(result), scope.stateId, nextPayload),
+    ];
+    const batch = await commitSiteWrites(env.DB, [
+      ...preGuards,
+      ...guards,
+      ...writes,
+      ...guards,
     ]);
+    if (batch.length !== 2 + preGuards.length + guards.length * 2)
+      throw new SiteTaskUnavailable("网站任务未取得可靠保存回执，请重试");
+    const results = batch.slice(
+      preGuards.length + guards.length,
+      preGuards.length + guards.length + 2,
+    );
     if (
       !Array.isArray(results) ||
       results.length !== 2 ||
@@ -500,4 +572,177 @@ export async function saveSiteTask(
   } catch (error) {
     available(error);
   }
+}
+
+// Recover a possibly committed review arrangement before re-evaluating its
+// original evidence: the basis may have changed after the commit. The caller
+// supplies only the original operation, basis and date, not untrusted links.
+export async function readReviewTaskReceipt(
+  env: SiteEnv,
+  inputScope: SiteTaskScope,
+  input: {
+    operationId: string;
+    sessionId: string;
+    answerId: string;
+    date: string;
+  },
+): Promise<SaveResult | null> {
+  try {
+    const scope = storeScope(inputScope);
+    const day = new Date(`${input.date}T00:00:00Z`);
+    if (
+      !uuid(input.operationId) ||
+      !uuid(input.sessionId) ||
+      !uuid(input.answerId) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(input.date) ||
+      !Number.isFinite(+day) ||
+      day.toISOString().slice(0, 10) !== input.date
+    )
+      throw new SiteTaskInputError("复习安排回执参数无效");
+    const opId = input.operationId.toLowerCase();
+    const rowData = await row(env, scope.receiptPrefix + opId);
+    if (!rowData) return null;
+    const original = JSON.parse(rowData.payload) as Receipt;
+    if (
+      !object(original) ||
+      original.version !== 1 ||
+      original.ownerId !== scope.ownerId ||
+      original.operationId !== opId ||
+      original.saved !== true ||
+      typeof original.requestHash !== "string" ||
+      !/^[0-9a-f]{64}$/.test(original.requestHash) ||
+      !object(original.task) ||
+      taskKey(original.task) !== `site_${opId}` ||
+      typeof original.task.version !== "string"
+    )
+      throw new SiteTaskUnavailable("网站任务保存回执异常，已保留原记录");
+    const parsed = reviewTaskLinkSchema.safeParse(original.task.reviewLink);
+    if (
+      !parsed.success ||
+      parsed.data.sessionId !== input.sessionId ||
+      parsed.data.answerId !== input.answerId ||
+      original.task.due !== input.date
+    )
+      throw new SiteTaskConflict("同一操作 ID 的复习安排内容不能改变");
+    const state = await row(env, scope.stateId);
+    const latest =
+      state &&
+      parseState(state.payload, scope).tasks.find(
+        (task) => taskKey(task) === taskKey(original.task),
+      );
+    if (
+      !latest ||
+      !latest.reviewLink ||
+      !sameReviewCycle(latest.reviewLink, parsed.data)
+    )
+      throw new SiteTaskUnavailable("复习任务与保存回执不一致，请重试");
+    return { saved: true, task: latest, operationId: opId };
+  } catch (error) {
+    available(error);
+  }
+}
+
+// Prepare (but do not commit) the linked task update for the *same* D1 batch
+// as a saved don't-know or queued grading attempt. A read-only expected payload
+// still fences a concurrent task creation when there is no current link.
+export async function prepareReviewTaskCompletion(
+  ownerId: string,
+  snapshot: { state: SiteState; payload: string | null },
+  selection: {
+    materialVersionId: string;
+    setId: string;
+    setRevision: string;
+    questionIds: string[];
+  },
+  basis: { sessionId: string; answerId: string },
+  operationId: string,
+  now: string,
+  legacyProof?: { taskId: string; receiptHash: string; receiptDigest: string },
+  legacyReceiptPayload?: string,
+): Promise<import("./review-task-link").ReviewTaskCompletion> {
+  const scope = storeScope({ ownerId, source: "provided" });
+  if (
+    !uuid(operationId) ||
+    selection.questionIds.length !== 1 ||
+    !Number.isFinite(Date.parse(now))
+  )
+    throw new SiteTaskInputError("复习完成条件无效");
+  const link = reviewTaskLinkSchema.parse({
+    version: 1,
+    materialVersionId: selection.materialVersionId,
+    setId: selection.setId,
+    setRevision: selection.setRevision,
+    questionId: selection.questionIds[0],
+    ...basis,
+  });
+  const state =
+    snapshot.payload === null
+      ? snapshot.state
+      : parseState(snapshot.payload, scope);
+  if (state.ownerId !== scope.ownerId)
+    throw new SiteTaskUnavailable("复习任务来源无效");
+  const matched = state.tasks.filter(
+    (task) => task.reviewLink && sameReviewCycle(task.reviewLink, link),
+  );
+  if (legacyProof) {
+    if (
+      legacyProof.taskId !== `site_${basis.answerId}` ||
+      !/^[0-9a-f]{64}$/.test(legacyProof.receiptHash) ||
+      !/^[0-9a-f]{64}$/.test(legacyProof.receiptDigest) ||
+      typeof legacyReceiptPayload !== "string"
+    )
+      throw new SiteTaskInputError("旧复习回执无效");
+    const old = state.tasks.find(
+      (task) => taskKey(task) === legacyProof.taskId && !task.reviewLink,
+    );
+    if (old) matched.push(old);
+  }
+  if (matched.length > 1) throw new SiteTaskUnavailable("复习任务关联重复");
+  const task = matched[0];
+  if (!task || task.completed || task.archived)
+    return {
+      expectedPayload: snapshot.payload,
+      nextPayload: null,
+      receiptPayload: null,
+      ...(legacyProof ? { legacyReceiptPayload } : {}),
+    };
+  if (!snapshot.payload || !taskKey(task) || typeof task.version !== "string")
+    throw new SiteTaskUnavailable("复习任务状态无效");
+  const opId = operationId.toLowerCase();
+  const input = {
+    opId,
+    kind: "update",
+    pageId: taskKey(task)!,
+    baseVersion: task.version,
+    patch: { completed: true },
+  };
+  const updated: SiteTask = {
+    ...task,
+    completed: true,
+    desiredCompleted: true,
+    version: "site:" + opId,
+    savedAt: now,
+    operationId: opId,
+    syncStatus: "saved",
+    legacyPending: false,
+  };
+  const next: SiteState = {
+    ...state,
+    updatedAt: now,
+    tasks: state.tasks.map((item) => (item === task ? updated : item)),
+  };
+  const receipt: Receipt = {
+    version: 1,
+    ownerId: scope.ownerId,
+    requestHash: await hash(input),
+    saved: true,
+    task: updated,
+    operationId: opId,
+  };
+  return {
+    expectedPayload: snapshot.payload,
+    nextPayload: JSON.stringify(next),
+    receiptPayload: JSON.stringify(receipt),
+    ...(legacyProof ? { legacyReceiptPayload } : {}),
+  };
 }

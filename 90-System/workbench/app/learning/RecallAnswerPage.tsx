@@ -35,6 +35,7 @@ type Props = {
     questionId: string,
     text: string,
     answerKind?: "text" | "dont_know",
+    condition?: "unknown" | "independent" | "hinted",
   ) => Promise<LearningSession | undefined>;
   onGrade: () => void;
   onRefresh: () => void;
@@ -71,6 +72,16 @@ export function RecallAnswerPage(props: Props) {
       ]),
     ),
   );
+  const [conditions, setConditions] = useState<
+    Record<string, "unknown" | "independent" | "hinted">
+  >(() =>
+    Object.fromEntries(
+      session.source.questions.map(({ questionId }) => [
+        questionId,
+        saved.get(questionId)?.condition ?? "unknown",
+      ]),
+    ),
+  );
   const editedQuestions = useRef(new Set<string>());
   const editedAt = useRef(new Map<string, number>());
   useEffect(() => {
@@ -90,6 +101,8 @@ export function RecallAnswerPage(props: Props) {
             : "text";
         if (
           kinds[questionId] === confirmedKind &&
+          (conditions[questionId] ?? "unknown") ===
+            (confirmedAnswers.get(questionId)?.condition ?? "unknown") &&
           (confirmedKind === "dont_know" ||
             editorText(current[questionId]) === confirmed)
         ) {
@@ -120,7 +133,21 @@ export function RecallAnswerPage(props: Props) {
       }
       return changed ? next : current;
     });
-  }, [session, kinds]);
+    setConditions((current) => {
+      const next = { ...current };
+      let changed = false;
+      for (const { questionId } of session.source.questions) {
+        if (editedQuestions.current.has(questionId)) continue;
+        const confirmed =
+          confirmedAnswers.get(questionId)?.condition ?? "unknown";
+        if (current[questionId] !== confirmed) {
+          next[questionId] = confirmed;
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+  }, [session, kinds, conditions]);
   const [saveFailed, setSaveFailed] = useState(false);
   const [savingQuestion, setSavingQuestion] = useState("");
   const [lastSaveQuestion, setLastSaveQuestion] = useState("");
@@ -132,6 +159,8 @@ export function RecallAnswerPage(props: Props) {
     propsRef.current = props;
   });
   const matchesSaved = (questionId: string) =>
+    (conditions[questionId] ?? "unknown") ===
+      (saved.get(questionId)?.condition ?? "unknown") &&
     (kinds[questionId] ?? "text") ===
       (saved.get(questionId)?.kind === "dont_know" ? "dont_know" : "text") &&
     (kinds[questionId] === "dont_know" ||
@@ -160,12 +189,20 @@ export function RecallAnswerPage(props: Props) {
     // Only an explicit end/resume changes presentation or moves focus.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ended]);
-  const draftContent = dirty.length ? JSON.stringify({ drafts, kinds }) : "";
+  const draftContent = dirty.length
+    ? JSON.stringify({ drafts, kinds, conditions })
+    : "";
   useEffect(() => {
     onDraftChange(draftContent);
     return () => onDraftChange("");
   }, [draftContent, onDraftChange]);
   useEffect(() => {
+    const active = document.activeElement;
+    if (
+      active instanceof HTMLElement &&
+      active.matches('input, textarea, select, [contenteditable="true"]')
+    )
+      return;
     const next = nextSavedQuestion(session);
     const target =
       next >= 0
@@ -174,7 +211,11 @@ export function RecallAnswerPage(props: Props) {
           )
         : document.getElementById(`recall-next-${session.sessionId}`);
     target?.focus({ preventScroll: true });
-    target?.scrollIntoView({ block: "start" });
+    if (target) {
+      const rect = target.getBoundingClientRect();
+      if (rect.top < 0 || rect.bottom > window.innerHeight)
+        target.scrollIntoView({ block: "start" });
+    }
     // Mount is keyed by session ID. Saving must not move focus while typing.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -197,6 +238,7 @@ export function RecallAnswerPage(props: Props) {
       editedAt.current,
       performance.now(),
       kinds,
+      conditions,
     );
     if (!question || sending.current || saveFailed) return;
     const timer = window.setTimeout(async () => {
@@ -210,6 +252,7 @@ export function RecallAnswerPage(props: Props) {
             ? ""
             : drafts[question.questionId] || " ",
           kinds[question.questionId] ?? "text",
+          conditions[question.questionId] ?? "unknown",
         );
         if (!result) setSaveFailed(true);
         else setRetry((value) => value + 1);
@@ -224,6 +267,7 @@ export function RecallAnswerPage(props: Props) {
   }, [
     drafts,
     kinds,
+    conditions,
     session,
     locked,
     grading,
@@ -526,41 +570,6 @@ export function RecallAnswerPage(props: Props) {
             <span>你的回答</span>
             <small>先用自己的话回答</small>
           </div>
-          <div className="recall-response-choice">
-            <button
-              type="button"
-              aria-pressed={kinds[question.questionId] === "dont_know"}
-              aria-label={`第 ${index + 1} 题${kinds[question.questionId] === "dont_know" ? "改为作答" : "选择不会"}`}
-              disabled={Boolean(
-                props.pending ||
-                grading ||
-                session.readOnly ||
-                session.state !== "active" ||
-                session.job?.state === "unknown" ||
-                session.job?.delivery === "possibly_sent" ||
-                (locked && !saving),
-              )}
-              onClick={() => {
-                editedQuestions.current.add(question.questionId);
-                editedAt.current.set(question.questionId, -Infinity);
-                setSaveFailed(false);
-                setKinds((current) => ({
-                  ...current,
-                  [question.questionId]:
-                    current[question.questionId] === "dont_know"
-                      ? "text"
-                      : "dont_know",
-                }));
-              }}
-            >
-              {kinds[question.questionId] === "dont_know" ? "改为作答" : "不会"}
-            </button>
-            <span>
-              {kinds[question.questionId] === "dont_know"
-                ? "已选不会，未判断为答对。"
-                : "可以写答案，或明确选择不会。"}
-            </span>
-          </div>
           <textarea
             data-guide-question={index}
             id={`recall-${question.questionId}`}
@@ -591,6 +600,17 @@ export function RecallAnswerPage(props: Props) {
               editedQuestions.current.add(question.questionId);
               editedAt.current.set(question.questionId, performance.now());
               setSaveFailed(false);
+              if (
+                session.answers.some(
+                  (a) =>
+                    a.questionId === question.questionId &&
+                    (a.grade || a.condition === "hinted"),
+                )
+              )
+                setConditions((current) => ({
+                  ...current,
+                  [question.questionId]: "hinted",
+                }));
               setDrafts((previous) => ({
                 ...previous,
                 [question.questionId]: text,
@@ -603,6 +623,98 @@ export function RecallAnswerPage(props: Props) {
               setRetry((value) => value + 1);
             }}
           />
+          <div className="recall-response-choice">
+            <button
+              type="button"
+              aria-pressed={kinds[question.questionId] === "dont_know"}
+              aria-label={`第 ${index + 1} 题${kinds[question.questionId] === "dont_know" ? "改为作答" : "选择不会"}`}
+              disabled={Boolean(
+                props.pending ||
+                grading ||
+                session.readOnly ||
+                session.state !== "active" ||
+                session.job?.state === "unknown" ||
+                session.job?.delivery === "possibly_sent" ||
+                (locked && !saving),
+              )}
+              onClick={() => {
+                editedQuestions.current.add(question.questionId);
+                editedAt.current.set(question.questionId, -Infinity);
+                setSaveFailed(false);
+                if (
+                  session.answers.some(
+                    (a) =>
+                      a.questionId === question.questionId &&
+                      (a.grade || a.condition === "hinted"),
+                  )
+                )
+                  setConditions((current) => ({
+                    ...current,
+                    [question.questionId]: "hinted",
+                  }));
+                setKinds((current) => ({
+                  ...current,
+                  [question.questionId]:
+                    current[question.questionId] === "dont_know"
+                      ? "text"
+                      : "dont_know",
+                }));
+              }}
+            >
+              {kinds[question.questionId] === "dont_know" ? "改为作答" : "不会"}
+            </button>
+            <span>
+              {kinds[question.questionId] === "dont_know"
+                ? "已选不会，未判断为答对。"
+                : "可以写答案，或明确选择不会。"}
+            </span>
+          </div>
+          <label className="recall-condition">
+            本次是否参考了提示或资料？
+            <select
+              aria-label={`第 ${index + 1} 题作答条件`}
+              value={conditions[question.questionId] ?? "unknown"}
+              disabled={Boolean(
+                blocked ||
+                props.pending ||
+                kinds[question.questionId] === "dont_know" ||
+                Boolean(saved.get(question.questionId)?.grade),
+              )}
+              onChange={(event) => {
+                editedQuestions.current.add(question.questionId);
+                editedAt.current.set(question.questionId, -Infinity);
+                setSaveFailed(false);
+                const value = event.target.value as
+                  "unknown" | "independent" | "hinted";
+                setConditions((current) => ({
+                  ...current,
+                  [question.questionId]: value,
+                }));
+              }}
+            >
+              <option
+                value="unknown"
+                disabled={session.answers.some(
+                  (a) =>
+                    a.questionId === question.questionId &&
+                    (a.grade || a.condition === "hinted"),
+                )}
+              >
+                未标记
+              </option>
+              <option
+                value="independent"
+                disabled={session.answers.some(
+                  (a) =>
+                    a.questionId === question.questionId &&
+                    (a.grade || a.condition === "hinted"),
+                )}
+              >
+                没有参考
+              </option>
+              <option value="hinted">参考了提示或资料</option>
+            </select>
+          </label>
           <span
             className="recall-question-save-state"
             data-confirmed={
@@ -631,12 +743,10 @@ export function RecallAnswerPage(props: Props) {
           </span>
         </article>
       ))}
-      <footer
-        className="recall-answer-next"
-        id={`recall-next-${session.sessionId}`}
-        tabIndex={-1}
-      >
-        <h3>本轮下一步</h3>
+      <footer className="recall-answer-next">
+        <h3 id={`recall-next-${session.sessionId}`} tabIndex={-1}>
+          本轮下一步
+        </h3>
         <p>
           {props.conflict && dirty.length
             ? "作答保存失败，请先核对最新练习记录。"

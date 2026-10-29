@@ -899,6 +899,7 @@ function OwnedIntakePanel({
       (!editable ||
         !selectedCourse ||
         !draft?.classification.courseId ||
+        !draft.classification.title.trim() ||
         newCourse)),
   );
   const confirmDisabledReason = !confirmDisabled
@@ -921,7 +922,9 @@ function OwnedIntakePanel({
                       !draft?.classification.courseId ||
                       newCourse
                     ? "先选择或创建归档课程。"
-                    : "资料尚不可确认，请先读取最新状态。";
+                    : !draft.classification.title.trim()
+                      ? "先填写资料标题。"
+                      : "资料尚不可确认，请先读取最新状态。";
   const confirmHelpId = `${uploadFormId}-confirm-help`;
   const academicFields = draft ? (
     <>
@@ -1826,10 +1829,14 @@ function OwnedIntakePanel({
               status.modelJob?.state !== "unknown" &&
               !recognitionNeedsReview && (
                 <p>
-                  {status.modelJob?.state === "complete" && !status.draft
-                    ? "处理未完成，未生成可用的整理结果。"
-                    : (errors[status.failure.code] ??
-                      "处理未完成，可以更新状态。")}{" "}
+                  {status.state === "awaiting_confirmation" &&
+                  !status.draft &&
+                  status.failure.code === "INVALID_INPUT"
+                    ? "自动整理未完成；可填写标题后保存资料。"
+                    : status.modelJob?.state === "complete" && !status.draft
+                      ? "处理未完成，未生成可用的整理结果。"
+                      : (errors[status.failure.code] ??
+                        "处理未完成，可以更新状态。")}{" "}
                   <span className="intake-error-code">
                     {status.failure.code}
                   </span>
@@ -1904,7 +1911,7 @@ function OwnedIntakePanel({
                   ? compactReview
                     ? "只保存勾选的待办。"
                     : "所选待办会随资料一起保存；可以编辑或取消选择全部待办。"
-                  : "自动草稿暂不可用。可以先保存资料；没有可核验任务来源时不新增待办。"}
+                  : "自动草稿暂不可用。填写标题后可保存原件，本次不会生成练习题或待办。"}
               </p>
               <fieldset disabled={!editable}>
                 <legend>资料分类</legend>
@@ -1914,6 +1921,12 @@ function OwnedIntakePanel({
                     <input
                       value={draft.classification.title}
                       maxLength={200}
+                      required
+                      aria-describedby={
+                        editable && !draft.classification.title.trim()
+                          ? `${uploadFormId}-title-help`
+                          : undefined
+                      }
                       onChange={(event) =>
                         edit((next) => {
                           next.classification.title = event.target.value;
@@ -1921,6 +1934,14 @@ function OwnedIntakePanel({
                       }
                     />
                   </label>
+                  {editable && !draft.classification.title.trim() && (
+                    <p
+                      id={`${uploadFormId}-title-help`}
+                      className="intake-help intake-wide"
+                    >
+                      请填写资料标题。
+                    </p>
+                  )}
                   <label>
                     资料类型
                     <select

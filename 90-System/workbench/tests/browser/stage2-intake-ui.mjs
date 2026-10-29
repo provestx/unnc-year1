@@ -232,6 +232,16 @@ const server = http.createServer(async (request, response) => {
       url.pathname === "/api/local/v2/intake/status"
     ) {
       const status = fixtureStatus();
+      if (scenario === "manual-failed") {
+        status.draft = null;
+        status.failure = { code: "INVALID_INPUT", retryable: false };
+        status.modelJob = {
+          operationId: ID.task,
+          state: "failed",
+          revision: "model-1",
+          attempt: 1,
+        };
+      }
       if (scenario.startsWith("poll-")) {
         const count = (pollReads.get(scenario) ?? 0) + 1;
         pollReads.set(scenario, count);
@@ -442,6 +452,7 @@ const server = http.createServer(async (request, response) => {
       "poll-exhausted",
       "poll-unmount",
       "restore",
+      "manual-failed",
       "invalid",
       "preview",
       "legacy",
@@ -493,6 +504,7 @@ const server = http.createServer(async (request, response) => {
         ? null
         : ID.intake,
     csrfToken: "synthetic-csrf",
+    compactReview: url.pathname === "/manual-failed",
   }).replaceAll("<", "\\u003c");
   response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
   response.end(
@@ -532,6 +544,8 @@ async function open(scenario) {
   await page.goto(origin + "/" + scenario);
   if (scenario === "invalid")
     await page.locator(".intake-stored-loading").getByRole("alert").waitFor();
+  else if (scenario === "manual-failed")
+    await page.getByLabel("资料标题", { exact: true }).waitFor();
   else
     await page
       .getByRole("heading", { name: "上传资料", exact: true })
@@ -547,6 +561,55 @@ async function assertPrivateStorage(page) {
   }));
   assert.deepEqual(state, { local: [], session: [], databases: [] });
 }
+
+test(
+  "a failed automatic draft can be manually archived after entering a title",
+  { timeout: 15000 },
+  async () => {
+    for (const width of [375, 390, 1280]) {
+      const { context, page, external, errors } = await open("manual-failed");
+      try {
+        await page.setViewportSize({ width, height: 900 });
+        const title = page.getByLabel("资料标题", { exact: true });
+        await title.waitFor();
+        const confirm = page.getByRole("button", {
+          name: "确认归档",
+          exact: true,
+        });
+        assert.equal(await confirm.isDisabled(), true);
+        await page.getByText("先填写资料标题。", { exact: true }).waitFor();
+        await page
+          .getByText(
+            "自动草稿暂不可用。填写标题后可保存原件，本次不会生成练习题或待办。",
+            { exact: true },
+          )
+          .waitFor();
+        await title.fill("   ");
+        assert.equal(await confirm.isDisabled(), true);
+        await title.fill(`Synthetic material ${width}`);
+        assert.equal(await confirm.isEnabled(), true);
+        const before = requests.filter(
+          (r) => r.scenario === "manual-failed" && r.method === "POST",
+        ).length;
+        await confirm.click();
+        await page.waitForFunction(() => window.__receipts.length === 1);
+        const posts = requests
+          .filter((r) => r.scenario === "manual-failed" && r.method === "POST")
+          .slice(before);
+        assert.equal(posts.length, 1);
+        assert.equal(posts[0].path, "/api/local/v2/intake/confirm");
+        const input = JSON.parse(posts[0].body);
+        assert.equal(input.classification.title, `Synthetic material ${width}`);
+        assert.deepEqual(input.tasks, []);
+        assert.deepEqual(input.classification.evidence, []);
+        assert.deepEqual(external, []);
+        assert.deepEqual(errors, []);
+      } finally {
+        await context.close();
+      }
+    }
+  },
+);
 
 for (const [scenario, count, text, images] of [
   ["upload-scanned", 9, "", 8],

@@ -202,6 +202,7 @@ const learningSchema = z
             questionId: z.string().min(1).max(120),
             text: z.string().min(1).max(8000),
             kind: z.literal("text").optional(),
+            condition: z.enum(["unknown", "independent", "hinted"]).optional(),
             savedAt: z.string().datetime({ offset: true }),
             grade: gradeSchema.shape.items.element.nullable(),
           })
@@ -513,7 +514,11 @@ function bridge(
         // executor is entered, only its own typed proof can establish not-sent.
         if (executionEntered) throw error;
         if (error instanceof IntakeError)
-          throw new ModelNotSentError(error.code, error.status);
+          throw new ModelNotSentError(
+            error.code,
+            error.status,
+            error.code !== "INVALID_INPUT",
+          );
         throw new ModelNotSentError();
       }
     },
@@ -544,8 +549,21 @@ function bridge(
         if (!authorizeExecution || signal?.aborted)
           throw new LearningError("UNAVAILABLE", 503);
         const { actor, ...wire } = raw;
-        const parsed = parse(learningSchema, wire);
-        const input: LearningModelRequest = { ...parsed, actor };
+        const validated = parse(learningSchema, wire);
+        // Scheduling metadata is not needed for grading. Validate it at the
+        // boundary, then keep it out of the model payload and prompt.
+        const parsed = {
+          ...validated,
+          answers: validated.answers.map(
+            ({ condition: _condition, ...answer }) => {
+              void _condition;
+              return answer;
+            },
+          ),
+        };
+        // Authorization must compare the exact saved answer, including condition.
+        // Only the provider-facing serialized copy above removes that field.
+        const input: LearningModelRequest = { ...validated, actor };
         await assertLearningSourceText(
           input.source.questions,
           realm === "reviewed",

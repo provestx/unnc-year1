@@ -8,7 +8,7 @@ import { chromium } from "playwright";
 import { startNativeFixture } from "./native-fixture.mjs";
 
 test(
-  "confirmed review task navigation and cancelled mobile navigation preserve their source",
+  "confirmed review task navigation and pending mobile navigation preserve their source",
   { timeout: 180000 },
   async (t) => {
     const fixture = await startNativeFixture({
@@ -125,6 +125,7 @@ test(
         expectedRevision: current.revision,
         questionId: current.source.questions[i].questionId,
         answer: "B1_SYNTHETIC_SAVED_" + i,
+        condition: "independent",
       });
     }
     const current = await session(sessionId),
@@ -140,28 +141,29 @@ test(
     });
     await page.goto(fixture.url + "/practice/reports/" + sessionId);
     const recommendation = page
-      .getByRole("region", { name: "选择复测时间", exact: true })
+      .getByRole("region", { name: "复习安排", exact: true })
       .first();
-    await recommendation.waitFor();
-    // Transparently capture the real Worker receipt. Chromium may release its
-    // response-body handle during the concurrent account workspace refresh.
-    let receipt;
-    await page.route(
-      "**/api/local/v2/learning/schedule-review",
-      async (route) => {
-        const response = await route.fetch();
-        assert.equal(response.status(), 200);
-        receipt = await response.json();
-        await route.fulfill({ response });
-      },
+    await recommendation.getByText(/下次建议复习/).waitFor();
+    const selected = await api(
+      "learning/review-result?sessionId=" +
+        sessionId +
+        "&answerId=" +
+        graded.answers[0].answerId,
     );
-    await recommendation.getByRole("button", { name: /AI 推荐/ }).click();
+    assert.equal(selected.result.state, "ready");
+    const receipt = await api("learning/arrange-review", {
+      operationId: randomUUID(),
+      sessionId,
+      answerId: graded.answers[0].answerId,
+      date: selected.result.date,
+    });
+    assert.equal(receipt.saved, true);
+    const taskId = receipt.task.id;
+    await page.reload();
     const taskLink = page
       .getByRole("link", { name: "在任务中心查看或调整", exact: true })
       .first();
     await taskLink.waitFor();
-    assert.equal(receipt.saved, true);
-    const taskId = receipt.task.id;
     const navigationPosts = requests.filter(
       (request) => request.method === "POST",
     ).length;
@@ -176,6 +178,9 @@ test(
           .getByRole("textbox", { name: "任务搜索", exact: true })
           .waitFor();
         await navigate("回忆练习");
+        await page
+          .getByRole("button", { name: "练习记录", exact: true })
+          .click();
         await page
           .getByRole("button", { name: "查看批改报告", exact: true })
           .first()
@@ -306,7 +311,7 @@ test(
       .waitFor();
     const reportRead =
       "**/api/local/v2/learning/session?sessionId=" + sessionId;
-    await page.unroute(reportRead);
+    await page.unrouteAll({ behavior: "wait" });
     await page.route(reportRead, async (route) => {
       await new Promise((resolve) => setTimeout(resolve, 1800));
       await route.continue();
@@ -349,7 +354,7 @@ test(
       "Navigation never schedules again or calls the model",
     );
 
-    // Real pending answer, real sidebar and real leave guard. Only its first
+    // A pending answer survives sidebar navigation and return. Only its first
     // transport is interrupted; retry must retain the original operation/body.
     const pendingSession = await open();
     await page.goto(fixture.url + "/practice/recall?psid=" + pendingSession);
@@ -364,41 +369,35 @@ test(
       return route.continue();
     });
     await input.fill("B1_KEEP_UNCONFIRMED_INPUT");
+    await page.getByText("本轮操作尚未确认，打开详情恢复。", { exact: true }).waitFor();
+    await page.getByText("保存与恢复", { exact: true }).click();
     await page
       .getByRole("button", { name: "确认上次保存结果", exact: true })
       .waitFor();
     await page.getByRole("button", { name: "切换导航", exact: true }).click();
     const target = sidebar.getByRole("link", { name: "任务中心", exact: true });
     await target.focus();
-    const unchangedUrl = page.url(),
-      beforeCancel = requests.length;
-    const dialog = page.waitForEvent("dialog");
-    const click = target.click();
-    await (await dialog).dismiss();
-    await click;
-    assert.equal(page.url(), unchangedUrl);
-    assert.equal(await sidebar.isVisible(), true);
-    assert.equal(await input.inputValue(), "B1_KEEP_UNCONFIRMED_INPUT");
-    assert.equal(
-      await target.evaluate((element) => document.activeElement === element),
-      true,
-    );
-    assert.equal(
-      requests
-        .slice(beforeCancel)
-        .some((request) => request.path.includes("/tasks/")),
-      false,
-    );
-    await capture("mobile-cancel-keeps-sidebar");
-    await page.keyboard.press("Escape");
+    const practiceUrl = page.url();
+    await target.click();
     await sidebar.waitFor({ state: "hidden" });
+    assert.equal(new URL(page.url()).pathname, "/tasks");
+    await page.goBack();
+    await input.waitFor();
+    assert.equal(page.url(), practiceUrl);
+    assert.equal(await input.inputValue(), "B1_KEEP_UNCONFIRMED_INPUT");
+    await capture("mobile-pending-return");
+    await page.getByText("保存与恢复", { exact: true }).click();
     await page
       .getByRole("button", { name: "确认上次保存结果", exact: true })
       .click();
     await until(
       async () => (await session(pendingSession)).answers.length === 1,
     );
-    await page.getByText("作答已自动保存并确认", { exact: false }).waitFor();
+    await page
+      .getByRole("dialog", { name: "本轮保存状态与恢复" })
+      .getByText("作答已自动保存并确认", { exact: true })
+      .waitFor();
+    await page.keyboard.press("Escape");
     assert.deepEqual(pendingBodies[0], pendingBodies[1]);
     await navigate("任务中心");
     await page
@@ -406,8 +405,7 @@ test(
       .waitFor();
     assert.equal(new URL(page.url()).pathname, "/tasks");
     results.push({
-      mobileCancelled: true,
-      sidebarRetained: true,
+      mobileNavigationPreservedPending: true,
       inputRetained: true,
       acceptedNavigationClosesSidebar: true,
       sameOperationRetry: true,

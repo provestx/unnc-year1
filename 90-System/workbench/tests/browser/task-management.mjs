@@ -125,11 +125,52 @@ try {
   page.on("pageerror", (error) => errors.push(error.message));
   let reply = null,
     release;
+  let sourceOverrides = {};
+  let holdSource = false,
+    releaseSource;
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) {
       requests.push(url.origin);
       return route.abort();
+    }
+    if (url.pathname === "/api/local/tasks/detail") {
+      const task =
+        sourceOverrides[url.searchParams.get("id")] ??
+        fixtures.find((t) => t.id === url.searchParams.get("id"));
+      const sourceReply = {
+        status: 200,
+        json: {
+          ownerId: accountId,
+          task,
+          source: {
+            url: null,
+            state: "ready",
+            materials:
+              task?.id === "site_today"
+                ? [
+                    {
+                      materialVersionId: secondCourse,
+                      courseId,
+                      filename: "synthetic.pdf",
+                      pages: [2, 4],
+                      unavailable: false,
+                    },
+                  ]
+                : [],
+          },
+          body: { state: "unavailable", blocks: [], warnings: [] },
+          readOnly: true,
+        },
+      };
+      if (holdSource)
+        return new Promise((resolve) => {
+          releaseSource = async () => {
+            await route.fulfill(sourceReply);
+            resolve();
+          };
+        });
+      return route.fulfill(sourceReply);
     }
     if (url.pathname !== "/api/local/v2/tasks/save") return route.continue();
     const input = route.request().postDataJSON();
@@ -137,25 +178,33 @@ try {
     await new Promise((resolve) => {
       release = resolve;
     });
-    await route.fulfill(
-      reply || {
-        status: 200,
-        json: {
-          saved: true,
-          operationId: input.opId,
-          task: {
-            ...fixtures.find((t) => t.id === input.pageId),
-            ...input.patch,
-            version: "saved-" + calls.length,
-            savedAt: "2026-10-12T01:00:00Z",
-          },
+    const response = reply || {
+      status: 200,
+      json: {
+        saved: true,
+        operationId: input.opId,
+        task: {
+          ...fixtures.find((t) => t.id === input.pageId),
+          ...input.patch,
+          version: "saved-" + calls.length,
+          savedAt: "2026-10-12T01:00:00Z",
         },
       },
-    );
+    };
+    if (
+      response.status === 200 &&
+      response.json?.saved &&
+      response.json?.task?.id
+    )
+      sourceOverrides[response.json.task.id] = response.json.task;
+    await route.fulfill(response);
   });
   const card = (id) =>
     page.locator(`.task-center-card:has([data-task-open="site_${id}"])`);
   const reset = async (tasks = fixtures) => {
+    sourceOverrides = {};
+    holdSource = false;
+    reply = null;
     await page.reload();
     await page.waitForFunction(() => !!window.controls);
     if (tasks !== fixtures)
@@ -171,7 +220,7 @@ try {
     if (evidence)
       await page.screenshot({
         path: path.join(evidence, name + ".png"),
-        fullPage: name !== "mobile-detail",
+        fullPage: name !== "mobile-detail" && name !== "desktop-notes-source",
       });
   };
   const fit = async () =>
@@ -425,6 +474,174 @@ try {
   await page.getByText(/“合成任务 today”已删除/).waitFor();
   checks.push(
     "列表/看板删除即时反馈、防重、失败原项恢复及同 UUID 重试，保留课程/搜索，详情中恢复保持状态；202 不假确认",
+  );
+
+  for (const field of ["completed", "archived"]) {
+    await reset();
+    const start = calls.length;
+    const button = page.getByLabel("下一项任务").getByRole("button", {
+      name: field === "completed" ? "完成" : "删除",
+      exact: true,
+    });
+    await button.evaluate((button) => {
+      button.click();
+      button.click();
+    });
+    await page.waitForFunction(() =>
+      document.querySelector('[aria-busy="true"]'),
+    );
+    assert.equal(calls.length, start + 1);
+    assert.equal(await card("overdue").getAttribute("aria-busy"), "true");
+    reply = { status: 503, json: { error: "推荐卡保存失败" } };
+    release();
+    await page.getByRole("alert").waitFor();
+    assert.match(await page.getByLabel("下一项任务").innerText(), /overdue/);
+    reply = null;
+    await button.click();
+    await page.waitForFunction(() =>
+      document.querySelector('[aria-busy="true"]'),
+    );
+    assert.deepEqual(calls[start], calls[start + 1]);
+    release();
+    await card("overdue").waitFor({ state: "detached" });
+    assert.match(await page.getByLabel("下一项任务").innerText(), /today/);
+    if (field === "archived") {
+      await page
+        .getByRole("button", { name: "已删除（1）", exact: true })
+        .click();
+      assert.equal(await card("overdue").isVisible(), true);
+    }
+  }
+  checks.push(
+    "顶部推荐卡完成/删除复用同一条任务、防重、失败保留、确认后推进与可恢复",
+  );
+
+  await reset();
+  holdSource = true;
+  await card("today")
+    .getByRole("button", { name: "详情", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog");
+  await dialog
+    .getByRole("textbox", { name: "任务备注", exact: true })
+    .fill("复习第2页，再核对定义。\n保留第二行");
+  const start = calls.length;
+  await page.waitForFunction(
+    () =>
+      document.querySelector(".task-quick-notes button")?.disabled === false,
+  );
+  await dialog
+    .getByRole("button", { name: "保存备注", exact: true })
+    .evaluate((button) => {
+      button.click();
+      button.click();
+    });
+  await page.waitForFunction(
+    () => document.querySelector('[role="dialog"] textarea')?.disabled,
+  );
+  assert.equal(calls.length, start + 1);
+  assert.deepEqual(calls.at(-1).patch, {
+    notes: "复习第2页，再核对定义。\n保留第二行",
+  });
+  reply = { status: 503, json: { error: "合成备注保存失败" } };
+  release();
+  await dialog.getByRole("alert").waitFor();
+  assert.equal(
+    await dialog
+      .getByRole("textbox", { name: "任务备注", exact: true })
+      .inputValue(),
+    "复习第2页，再核对定义。\n保留第二行",
+  );
+  reply = null;
+  await dialog.getByRole("button", { name: "重试保存", exact: true }).click();
+  await page.waitForFunction(
+    () => document.querySelector('[role="dialog"] textarea')?.disabled,
+  );
+  assert.deepEqual(calls[start], calls[start + 1]);
+  release();
+  await dialog.getByText("备注已保存。", { exact: true }).waitFor();
+  await releaseSource();
+  holdSource = false;
+  await dialog
+    .getByRole("link", { name: "synthetic.pdf", exact: true })
+    .waitFor();
+  assert.equal(
+    await dialog
+      .getByRole("textbox", { name: "任务备注", exact: true })
+      .inputValue(),
+    "复习第2页，再核对定义。\n保留第二行",
+    "late source detail cannot overwrite saved notes",
+  );
+  assert.match(
+    await dialog.getByRole("region", { name: "任务来源" }).innerText(),
+    /第 2 页、第 4 页/,
+  );
+  assert.ok(
+    (
+      await dialog
+        .getByRole("link", { name: "synthetic.pdf", exact: true })
+        .getAttribute("href")
+    ).includes(secondCourse),
+  );
+  await shot("desktop-notes-source");
+  await page.getByRole("button", { name: "关闭任务详情" }).click();
+  await card("today")
+    .getByRole("button", { name: "详情", exact: true })
+    .click();
+  await dialog
+    .getByRole("link", { name: "synthetic.pdf", exact: true })
+    .waitFor();
+  assert.match(
+    await dialog
+      .getByRole("textbox", { name: "任务备注", exact: true })
+      .inputValue(),
+    /复习第2页/,
+  );
+  await dialog
+    .getByRole("textbox", { name: "任务备注", exact: true })
+    .fill("未保存的备注");
+  page.once("dialog", (message) => message.dismiss());
+  await page.getByRole("button", { name: "关闭任务详情" }).click();
+  assert.equal(
+    await dialog.isVisible(),
+    true,
+    "cancel discard retains note draft",
+  );
+  await dialog.getByRole("button", { name: "保存备注", exact: true }).click();
+  await page.waitForFunction(
+    () => document.querySelector('[role="dialog"] textarea')?.disabled,
+  );
+  reply = { status: 409, json: { error: "任务已更新，请核对最新内容" } };
+  release();
+  await dialog.getByRole("alert").waitFor();
+  assert.equal(
+    await dialog
+      .getByRole("textbox", { name: "任务备注", exact: true })
+      .inputValue(),
+    "未保存的备注",
+  );
+  page.once("dialog", (message) => message.accept());
+  await page.getByRole("button", { name: "关闭任务详情" }).click();
+  await card("today")
+    .getByRole("button", { name: "详情", exact: true })
+    .click();
+  await dialog
+    .getByRole("link", { name: "synthetic.pdf", exact: true })
+    .click();
+  assert.equal(
+    await page.evaluate(() => window.controls.location.view),
+    "courses",
+  );
+  assert.equal(
+    await page.evaluate(() => window.controls.location.mid),
+    secondCourse,
+  );
+  assert.equal(
+    await page.evaluate(() => window.controls.location.course),
+    courseId,
+  );
+  checks.push(
+    "备注真实保存接口、防重/失败同请求重试、冲突保留草稿、关闭保护、迟到来源不覆盖备注；真实来源名称/位置/跳转",
   );
 
   const many = Array.from({ length: 29 }, (_, i) =>

@@ -136,6 +136,7 @@ export function GradingReportPage({
   answerId,
   onMastery,
   onBack,
+  backLabel = "返回练习记录",
   onDeleted,
   onResume,
   onFollowup,
@@ -157,6 +158,7 @@ export function GradingReportPage({
   onTasks?: () => void;
   onTask?: (task: Task) => void;
   onBack: () => void;
+  backLabel?: string;
   onDeleted?: () => void;
   onResume?: () => void;
   onFollowup?: (basis: FollowupBasis) => void;
@@ -465,7 +467,7 @@ export function GradingReportPage({
     >
       <header className="report-header">
         <button className="report-back" type="button" onClick={onBack}>
-          返回
+          {backLabel}
         </button>
         <h2 ref={heading} tabIndex={-1}>
           批改报告
@@ -828,11 +830,10 @@ export function GradingReportPage({
                           针对这题精细追问
                         </button>
                       )}
-                    {answer?.grade &&
+                    {answer &&
                       report.mode === "recall" &&
                       !report.readOnly &&
                       report.state === "active" &&
-                      !processing &&
                       (!operationId ||
                         report.jobOperationId === operationId) && (
                         <ReviewSchedule

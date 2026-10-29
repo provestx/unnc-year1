@@ -2,6 +2,8 @@
 // retries stay outside this cache. Every consumer still validates its schema.
 const PREFIX = "unnc:device-result:v2:";
 const OLD_PREFIX = "unnc:device-result:v1:";
+const REVIEW_OPEN_PREFIX = "learning:review-open:v1:";
+const REVIEW_PREFERENCES_PREFIX = "learning:review-preferences:v1:";
 const readEpochs = new Map<string, number>();
 const accountScopes = new Map<string, string>();
 export const deviceReadEpoch = (accountId: string) => {
@@ -126,8 +128,16 @@ export function clearDeviceResults(accountId?: string): void {
     if (target)
       for (const key of Object.keys(target))
         if (
-          [PREFIX, OLD_PREFIX].some((prefix) =>
-            key.startsWith(accountId ? prefix + accountId + ":" : prefix),
+          [
+            PREFIX,
+            OLD_PREFIX,
+            REVIEW_OPEN_PREFIX,
+            REVIEW_PREFERENCES_PREFIX,
+          ].some((prefix) =>
+            accountId
+              ? key === prefix + accountId ||
+                key.startsWith(prefix + accountId + ":")
+              : key.startsWith(prefix),
           )
         )
           target.removeItem(key);
