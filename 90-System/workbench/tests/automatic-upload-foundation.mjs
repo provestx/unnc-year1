@@ -121,6 +121,21 @@ for (const runtime of ["SQLite", "D1"]) {
       textLayerEmptyPages: 2,
       visualPagesProvided: null,
     });
+    const statusUrl = `/intake/status?intakeId=${record.status.intakeId}`;
+    const legacyStatus = await f.call(ALICE, statusUrl);
+    assert.equal("coverage" in (await legacyStatus.json()), false);
+    const factStatus = await f.call(ALICE, statusUrl, {
+      headers: { "X-Workbench-Queue-Summary": "facts-v2" },
+    });
+    assert.equal((await factStatus.json()).coverage.textLayerEmptyPages, 2);
+    assert.notEqual(
+      (
+        await f.call(BOB, statusUrl, {
+          headers: { "X-Workbench-Queue-Summary": "facts-v2" },
+        })
+      ).status,
+      200,
+    );
     assert.equal("coverage" in (await get(ALICE, "counts-v1"))[0], false);
     assert.equal("coverage" in (await get(ALICE, "legacy"))[0], false);
     assert.deepEqual(await get(BOB, "facts-v2"), []);
@@ -132,6 +147,16 @@ for (const runtime of ["SQLite", "D1"]) {
     await f.persist(record);
     assert.equal(
       (await get(ALICE, "facts-v2"))[0].failureDiagnostic,
+      "request_bytes",
+    );
+    assert.equal(
+      (
+        await (
+          await f.call(ALICE, statusUrl, {
+            headers: { "X-Workbench-Queue-Summary": "facts-v2" },
+          })
+        ).json()
+      ).failureDiagnostic,
       "request_bytes",
     );
     assert.equal(
@@ -163,6 +188,22 @@ for (const runtime of ["SQLite", "D1"]) {
     record.parsedRevision = null;
     await f.persist(record);
     assert.equal("coverage" in (await get(ALICE, "facts-v2"))[0], false);
+    record.status.coverage = {
+      totalPages: 10,
+      textLayerEmptyPages: 0,
+      visualPagesProvided: null,
+    };
+    record.status.failureDiagnostic = "request_bytes";
+    await f.persist(record);
+    assert.equal((await f.call(ALICE, statusUrl)).status, 503);
+    assert.equal(
+      (
+        await f.call(ALICE, statusUrl, {
+          headers: { "X-Workbench-Queue-Summary": "facts-v2" },
+        })
+      ).status,
+      503,
+    );
     assert.equal(f.jobs.length, 0);
   });
   test(`${runtime}: expired or reclaimed queue work is terminal without changing records, fees or claim authority`, async (t) => {

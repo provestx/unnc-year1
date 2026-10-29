@@ -20,6 +20,8 @@ import {
   taskDraftSchema,
   uuid,
   intakeDocumentSchema,
+  intakeCoverageSchema,
+  intakeFailureDiagnosticSchema,
   taskIdSchema,
   modelJobSchema,
   uploadQueuePageSchema,
@@ -81,6 +83,8 @@ const statusSchema = z
     attempt: z.number().int().min(0),
     receipt: receiptSchema.nullable(),
     document: intakeDocumentSchema.optional(),
+    coverage: intakeCoverageSchema.optional(),
+    failureDiagnostic: intakeFailureDiagnosticSchema.optional(),
     modelJob: modelJobSchema.optional(),
     draft: z.object({ revision, value: aiDraftSchema }).strict().nullable(),
     failure: z
@@ -314,7 +318,7 @@ export function createIntakeClient(
     accepted = [200],
   ): Promise<unknown> => {
     const headers = new Headers({ Accept: "application/json" });
-    if (path.startsWith("queue?"))
+    if (path.startsWith("queue?") || path.startsWith("status?"))
       headers.set(QUEUE_SUMMARY_HEADER, QUEUE_FACTS_FORMAT);
     if (path === "confirm")
       headers.set(PERSONAL_MATERIAL_FORMAT_HEADER, PERSONAL_MATERIAL_FORMAT);

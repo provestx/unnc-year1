@@ -413,7 +413,8 @@ export function createStage2Modules(
           return result;
         }),
       upload: (actor, input) => safe(() => intake.upload(actor, input)),
-      status: (actor, id) => safe(() => intake.status(actor, id)),
+      status: (actor, id, includeFacts) =>
+        safe(() => intake.status(actor, id, includeFacts)),
       draft: (actor, input) =>
         safe(async () => {
           await ports.identity.revalidate(actor);

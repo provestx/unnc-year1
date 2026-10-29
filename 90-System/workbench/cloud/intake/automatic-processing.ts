@@ -96,6 +96,34 @@ export function automaticQueueCursor(record: IntakeRecord): string {
   );
 }
 
+export function intakeRecordFacts(record: IntakeRecord) {
+  const document = record.status.document;
+  const failureDiagnostic =
+    record.status.failure &&
+    record.failureDiagnostic?.revision === record.status.revision
+      ? intakeFailureDiagnosticSchema.safeParse(record.failureDiagnostic.reason)
+      : null;
+  const coverage =
+    document?.mediaType === "application/pdf" &&
+    document.unitCount !== null &&
+    record.parsedRevision &&
+    record.pages.length === document.unitCount
+      ? {
+          totalPages: document.unitCount,
+          textLayerEmptyPages:
+            document.visualPageCount === undefined
+              ? record.pages.filter((page) => !page.text.trim()).length
+              : null,
+          visualPagesProvided: document.visualPageCount ?? null,
+        }
+      : undefined;
+  return {
+    ...(coverage ? { coverage } : {}),
+    ...(failureDiagnostic?.success
+      ? { failureDiagnostic: failureDiagnostic.data }
+      : {}),
+  };
+}
 export function automaticQueueItem(
   record: IntakeRecord,
   now = new Date(),
@@ -157,26 +185,6 @@ export function automaticQueueItem(
   // Old workers stored this normal review gate as INVALID_INPUT. Project the
   // known reasons without rewriting the record or hiding other input failures.
   if (reviewReasons.length && errorCode === "INVALID_INPUT") errorCode = null;
-  const document = record.status.document;
-  const failureDiagnostic =
-    record.status.failure &&
-    record.failureDiagnostic?.revision === record.status.revision
-      ? intakeFailureDiagnosticSchema.safeParse(record.failureDiagnostic.reason)
-      : null;
-  const coverage =
-    document?.mediaType === "application/pdf" &&
-    document.unitCount !== null &&
-    record.parsedRevision &&
-    record.pages.length === document.unitCount
-      ? {
-          totalPages: document.unitCount,
-          textLayerEmptyPages:
-            document.visualPageCount === undefined
-              ? record.pages.filter((page) => !page.text.trim()).length
-              : null,
-          visualPagesProvided: document.visualPageCount ?? null,
-        }
-      : undefined;
   return uploadQueueItemSchema.parse({
     intakeId: record.status.intakeId,
     filename: record.filename,
@@ -191,10 +199,7 @@ export function automaticQueueItem(
     materialVersionId,
     reviewRequired: intent.reviewRequired,
     reviewReasons,
-    ...(coverage ? { coverage } : {}),
-    ...(failureDiagnostic?.success
-      ? { failureDiagnostic: failureDiagnostic.data }
-      : {}),
+    ...intakeRecordFacts(record),
     ...(state === "needs_review" && record.draft
       ? { reviewWarningCount: record.draft.value.warnings.length }
       : {}),
