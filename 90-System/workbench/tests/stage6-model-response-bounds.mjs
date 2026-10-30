@@ -17,7 +17,8 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
 const bundle = path.join(temp, "response.mjs");
 await build({
   stdin: {
-    contents: 'export * from "./cloud/model-response.ts";',
+    contents:
+      'export * from "./cloud/model-response.ts"; export { modelOutputDiagnostic } from "./lib/model-output-diagnostics.ts";',
     resolveDir: app,
     sourcefile: "synthetic-response-bounds.ts",
     loader: "ts",
@@ -32,6 +33,7 @@ const {
   parseGradeModelJson,
   readModelResponse,
   modelResponseContent,
+  modelOutputDiagnostic,
 } = await import(pathToFileURL(bundle));
 const network = denyNetwork();
 after(() => {
@@ -52,6 +54,38 @@ const signal = () => new AbortController().signal;
 const gradeJson = JSON.stringify({
   schemaVersion: "unnc-private-grade-v1",
   items: [{ answerId: "synthetic-only", feedback: '引号 "，公式 \\alpha，🙂' }],
+});
+
+test("grading syntax diagnostics classify structure without retaining content", () => {
+  for (const [input, reason] of [
+    ["{secret:1}", "json_expected_key"],
+    ['{"secret" 1}', "json_expected_colon"],
+    ['{"secret":1 "other":2}', "json_expected_separator"],
+    ['{"secret":oops}', "json_invalid_token"],
+    ['{"secret":"line\nbreak"}', "json_invalid_string"],
+  ]) {
+    assert.throws(
+      () => parseGradeModelJson(input),
+      (error) => {
+        assert.equal(error.code, "UNSAFE_OUTPUT");
+        assert.deepEqual(modelOutputDiagnostic(error), { reason });
+        assert.doesNotMatch(
+          JSON.stringify(modelOutputDiagnostic(error)),
+          /secret|other|oops|line|break/,
+        );
+        return true;
+      },
+    );
+    assert.throws(
+      () => parseStrictModelJson(input),
+      (error) => {
+        assert.deepEqual(modelOutputDiagnostic(error), {
+          reason: "json_structure",
+        });
+        return true;
+      },
+    );
+  }
 });
 for (const [name, wrap] of [
   ["plain JSON", (json) => json],

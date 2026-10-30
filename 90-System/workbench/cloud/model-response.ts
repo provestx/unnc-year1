@@ -30,7 +30,7 @@ export function parseStrictModelJson(
     while (i < raw.length && /[\x20\t\r\n]/.test(raw[i])) i++;
   };
   const string = (): string => {
-    insist(raw[i] === '"');
+    insist(raw[i] === '"', jsonReason("json_expected_key"));
     const start = i++;
     while (i < raw.length) {
       const c = raw[i++];
@@ -55,7 +55,7 @@ export function parseStrictModelJson(
         try {
           return JSON.parse(raw.slice(start, i));
         } catch {
-          unsafe();
+          unsafeModelOutput(jsonReason("json_invalid_string"));
         }
       }
     }
@@ -83,12 +83,12 @@ export function parseStrictModelJson(
         insist(!keys.has(key), "json_duplicate_key");
         keys.add(key);
         ws();
-        insist(raw[i++] === ":");
+        insist(raw[i++] === ":", jsonReason("json_expected_colon"));
         value(depth + 1);
         ws();
         const end = raw[i++];
         if (end === "}") return;
-        insist(end === ",");
+        insist(end === ",", jsonReason("json_expected_separator"));
       }
     }
     if (raw[i] === "[") {
@@ -103,14 +103,14 @@ export function parseStrictModelJson(
         ws();
         const end = raw[i++];
         if (end === "]") return;
-        insist(end === ",");
+        insist(end === ",", jsonReason("json_expected_separator"));
       }
     }
     const token =
       /^(?:true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)/.exec(
         raw.slice(i),
       );
-    insist(token !== null);
+    insist(token !== null, jsonReason("json_invalid_token"));
     i += token[0].length;
     if (/^-?\d/.test(token[0]))
       insist(Number.isFinite(Number(token[0])), "json_number");
