@@ -438,3 +438,65 @@ test("permission failure discards only the current loader and epoch", (t) => {
     false,
   );
 });
+
+test("single-key reads never enumerate or parse unrelated device records", (t) => {
+  const storage = setup(t);
+  cache.writeDeviceResult(A, "target", { confirmed: true });
+  for (let i = 0; i < 1000; i++) storage["unrelated:" + i] = "{broken";
+  let scans = 0,
+    reads = 0;
+  window.localStorage = new Proxy(Object.create(storage), {
+    ownKeys() {
+      scans++;
+      return Reflect.ownKeys(storage);
+    },
+    getOwnPropertyDescriptor(_target, key) {
+      const descriptor = Object.getOwnPropertyDescriptor(storage, key);
+      return descriptor ? { ...descriptor, configurable: true } : undefined;
+    },
+    get(_target, key) {
+      if (key === "getItem")
+        return (name) => {
+          reads++;
+          return storage.getItem(name);
+        };
+      return Reflect.get(storage, key);
+    },
+  });
+  assert.deepEqual(cache.readDeviceResult(A, "target"), { confirmed: true });
+  assert.equal(scans, 0);
+  assert.equal(reads, 1);
+});
+test("direct reads remove only the requested malformed, future, foreign or obsolete scope entry", (t) => {
+  const storage = setup(t),
+    key = "unnc:device-result:v2:" + A + ":target";
+  cache.activateDeviceReadScope(A, "direct-scope");
+  cache.writeDeviceResult(A, "other", { confirmed: true });
+  for (const entry of [
+    null,
+    [],
+    { accountId: B, key: "target", savedAt: Date.now(), value: "foreign" },
+    {
+      accountId: A,
+      key: "target",
+      savedAt: Date.now() + 10000,
+      value: "future",
+      scope: "direct-scope",
+    },
+    {
+      accountId: A,
+      key: "target",
+      savedAt: Date.now(),
+      value: "old grant",
+      scope: "old",
+    },
+  ]) {
+    storage[key] = JSON.stringify(entry);
+    assert.equal(cache.readDeviceResult(A, "target"), null);
+    assert.equal(storage[key], undefined);
+    assert.deepEqual(cache.readDeviceResult(A, "other"), { confirmed: true });
+  }
+  storage["unnc:device-result:v1:" + A + ":target"] = "old";
+  cache.readDeviceResult(A, "target");
+  assert.equal(storage["unnc:device-result:v1:" + A + ":target"], undefined);
+});

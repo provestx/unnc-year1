@@ -1,3 +1,4 @@
+import { revalidatedPrivatePdf } from "./private-file-cache";
 import {
   projectSnapshot,
   projectReview,
@@ -637,7 +638,10 @@ async function cloudRequestInMaintenanceEpoch(
         const runtime = stage2Runtime(env);
         if (runtime) {
           try {
-            const own = await runtime.project(request);
+            const own = await runtime.project(
+              request,
+              url.pathname === "/api/local/tasks/data",
+            );
             if (own) {
               if (url.pathname === "/api/local/tasks/detail")
                 return userRequest(request, env, identity, own);
@@ -660,9 +664,22 @@ async function cloudRequestInMaintenanceEpoch(
               )
                 .toISOString()
                 .slice(0, 10);
-              return accountJson(own);
+              return accountJson(
+                url.pathname === "/api/local/tasks/data"
+                  ? {
+                      tasks: own.tasks,
+                      taskSync: own.taskSync,
+                      sync: own.sync,
+                      account: own.account,
+                      readAt: own.readAt,
+                      today: own.today,
+                      end: own.end,
+                    }
+                  : own,
+              );
             }
-          } catch {
+          } catch (error) {
+            if (error instanceof AccessError) return accessErrorResponse(error);
             return accountJson({ error: "本人任务状态暂时不可用" }, 503);
           }
         }
@@ -977,7 +994,11 @@ async function cloudRequestInMaintenanceEpoch(
       headers.set("X-Content-Type-Options", "nosniff");
       if (!["application/pdf", "image/png", "image/jpeg"].includes(asset.type))
         headers.set("Content-Security-Policy", "sandbox; default-src 'none'");
-      return new Response(r.body, { status: r.status, headers });
+      return revalidatedPrivatePdf(
+        request,
+        new Response(r.body, { status: r.status, headers }),
+        `${identity?.id ?? role}:${filePath}:${asset.version ?? ""}`,
+      );
     }
     if (url.pathname.startsWith("/api/local/"))
       return json({ error: "未找到此功能" }, 404);

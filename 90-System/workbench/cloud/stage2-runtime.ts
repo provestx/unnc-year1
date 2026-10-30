@@ -251,15 +251,18 @@ export function createStage2Runtime(
   let modules: Stage2Package;
   const loadOwn =
     options.readOwnData ??
-    (async (accountId: string) => {
+    (async (accountId: string, tasksOnly = false) => {
       const row = await env.DB.prepare(
-        "SELECT payload FROM user_workbench_snapshots WHERE user_id=?",
+        tasksOnly
+          ? "SELECT json_object('tasks',json_extract(payload,'$.tasks'),'courses',json('[]')) AS payload FROM user_workbench_snapshots WHERE user_id=?"
+          : "SELECT payload FROM user_workbench_snapshots WHERE user_id=?",
       )
         .bind(accountId)
         .first<{ payload: string }>();
       const own = row ? (JSON.parse(row.payload) as Data) : emptyAccountData();
       if (!Array.isArray(own.tasks) || !Array.isArray(own.courses))
         throw new AccessError("UNAVAILABLE", 503, true);
+      if (tasksOnly) return { ...emptyAccountData(), tasks: own.tasks };
       const catalog = await modules.catalog(accountId);
       for (const course of catalog) {
         if (!uuid.safeParse(course.courseId).success)
@@ -405,13 +408,13 @@ export function createStage2Runtime(
       headers.set("X-Stage2-Model-Mode", modules.provider.mode);
       return new Response(response.body, { status: response.status, headers });
     },
-    async project(request: Request): Promise<Data | null> {
+    async project(request: Request, tasksOnly = false): Promise<Data | null> {
       if (options.productionAuthority)
         assertProductionBinding(env, options.productionAuthority);
       if (env.STAGE2_ACCESS_ENABLED !== "true") return null;
       const actor = await access.identity.resolve(request);
       if (!actor || actor.kind !== "account") return null;
-      return access.projectOwnData(actor);
+      return access.projectOwnData(actor, tasksOnly);
     },
     async process(raw: unknown) {
       if (options.productionAuthority)

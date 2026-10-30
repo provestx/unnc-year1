@@ -1,3 +1,4 @@
+import { revalidatedPrivatePdf } from "./private-file-cache";
 import { projectSnapshot } from "../lib/learning/retired-projection.mjs";
 import { visitorPage } from "./visitor-page";
 import { authPageStyles } from "./auth-page-styles";
@@ -1349,28 +1350,65 @@ export async function userRequest(
         : accountJson({ error: "此账号练习历史暂时不可用，请稍后重试" }, 503);
     }
   }
+  if (path === "/api/local/tasks/data" && request.method === "GET") {
+    try {
+      const own =
+        projectedData ??
+        JSON.parse(
+          (
+            await env.DB.prepare(
+              "SELECT json_object('tasks',json_extract(payload,'$.tasks')) AS payload FROM user_workbench_snapshots WHERE user_id=?",
+            )
+              .bind(identity.id)
+              .first<{ payload: string }>()
+          )?.payload ?? "null",
+        );
+      if (!own || !Array.isArray(own.tasks)) throw Error();
+      const shell = emptyAccountData();
+      return accountJson({
+        tasks: own.tasks,
+        taskSync: own.taskSync ?? shell.taskSync,
+        sync: own.sync ?? shell.sync,
+        account: { id: identity.id, username: identity.username },
+        readAt: new Date().toISOString(),
+      });
+    } catch {
+      return accountJson({ error: "此账号任务暂时不可用，请稍后重试" }, 503);
+    }
+  }
   if (path === "/api/local/data" && request.method === "GET") {
     try {
-      const row = await env.DB.prepare(
-        "SELECT payload FROM user_workbench_snapshots WHERE user_id=?",
+      const [snapshotResult, filesResult] = await env.DB.batch<{
+        payload?: string;
+        path?: string;
+      }>([
+        env.DB.prepare(
+          "SELECT payload FROM user_workbench_snapshots WHERE user_id=?",
+        ).bind(identity.id),
+        env.DB.prepare("SELECT path FROM user_files WHERE user_id=?").bind(
+          identity.id,
+        ),
+      ]);
+      if (
+        snapshotResult?.success !== true ||
+        filesResult?.success !== true ||
+        !Array.isArray(snapshotResult.results) ||
+        snapshotResult.results.length !== 1 ||
+        typeof snapshotResult.results[0]?.payload !== "string" ||
+        !Array.isArray(filesResult.results) ||
+        filesResult.results.some((row) => typeof row.path !== "string")
       )
-        .bind(identity.id)
-        .first<{ payload: string }>();
-      if (!row) throw new Error("missing");
-      const own = projectSnapshot(JSON.parse(row.payload)) as Data;
+        throw Error("projection unavailable");
+      const own = projectSnapshot(
+        JSON.parse(snapshotResult.results[0].payload),
+      ) as Data;
       if (
         !Array.isArray(own.courses) ||
         !Array.isArray(own.questions) ||
         !Array.isArray(own.tasks)
       )
-        throw new Error("invalid");
-      const files = await env.DB.prepare(
-        "SELECT path FROM user_files WHERE user_id=?",
-      )
-        .bind(identity.id)
-        .all<{ path: string }>();
-      if (files.success !== true || !Array.isArray(files.results))
-        throw new Error("files unavailable");
+        throw Error("invalid");
+      const files = { results: filesResult.results as { path: string }[] };
       const allowed = new Set(files.results.map((f) => f.path)),
         now = new Date(),
         today = new Intl.DateTimeFormat("sv-SE", {
@@ -1479,10 +1517,14 @@ export async function userRequest(
         headers.set("Content-Range", `bytes ${start}-${end}/${bytes.length}`);
       }
       headers.set("Content-Length", String(body.length));
-      return new Response(request.method === "HEAD" ? null : body, {
-        status,
-        headers,
-      });
+      return revalidatedPrivatePdf(
+        request,
+        new Response(request.method === "HEAD" ? null : body, {
+          status,
+          headers,
+        }),
+        `${identity.id}:${file}`,
+      );
     } catch {
       return accountJson({ error: "此账号资料暂时不可用，请稍后重试" }, 503);
     }

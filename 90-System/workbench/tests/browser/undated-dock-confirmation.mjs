@@ -110,7 +110,14 @@ server = http.createServer(async (request, response) => {
     );
   }
   response.setHeader("Content-Type", "text/html");
-  response.end('<div id="root"></div><script src="/app.js"></script>');
+  const css =
+    fs.readFileSync(root + "/app/design-tokens.css", "utf8") +
+    fs.readFileSync(root + "/app/account/today-calendar.css", "utf8");
+  response.end(
+    "<style>*{box-sizing:border-box}body{margin:16px}.calendar-summary{width:100%}" +
+      css +
+      '</style><div class="paper-workbench"><div class="calendar-summary" id="root"></div></div><script src="/app.js"></script>',
+  );
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const origin = "http://127.0.0.1:" + server.address().port,
@@ -128,6 +135,40 @@ const open = async (scenario) => {
 };
 const own = (scenario) => calls.filter((c) => c.scenario === scenario);
 try {
+  for (const width of [390, 1280]) {
+    const custom = await open("custom-date-" + width);
+    await custom.setViewportSize({ width, height: 900 });
+    await custom.getByRole("button", { name: "其他日期", exact: true }).click();
+    assert.equal(own("custom-date-" + width).length, 0);
+    const date = custom.getByLabel("安排日期", { exact: true });
+    await date.fill("2026-12-12");
+    await custom.getByRole("button", { name: "取消", exact: true }).click();
+    assert.equal(own("custom-date-" + width).length, 0);
+    await custom.getByRole("button", { name: "其他日期", exact: true }).click();
+    await date.fill("2026-12-13");
+    for (const control of await custom
+      .locator(".dock-schedule-actions button")
+      .all())
+      assert.ok((await control.boundingBox()).height >= 44);
+    assert.equal(
+      await custom.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      true,
+    );
+    await custom.getByRole("button", { name: "确认安排", exact: true }).click();
+    await custom.locator(".dock-toast").waitFor();
+    assert.equal(own("custom-date-" + width).length, 1);
+    assert.equal(own("custom-date-" + width)[0].body.patch.due, "2026-12-13");
+    results.push({
+      scenario: "custom-date",
+      width,
+      cancelPosts: 0,
+      explicitDate: "2026-12-13",
+      confirmed: true,
+    });
+    await custom.close();
+  }
   let page = await open("false");
   await page.getByRole("button", { name: "纳入今日", exact: true }).click();
   assert.equal(await page.locator(".dock-toast").count(), 0);

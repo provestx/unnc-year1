@@ -87,23 +87,42 @@ export function projectCalendarActivity(
   }
   return result;
 }
+export function calendarSourceIndex(provenance?: CalendarProvenance) {
+  return {
+    titles: new Map(
+      provenance?.materials.map((m) => [m.materialVersionId, m.title]),
+    ),
+    sessions: new Set(provenance?.activeSessionIds),
+    taskSources: new Map(
+      provenance?.taskSources.map((s) => [s.taskId, s.materialVersionIds]),
+    ),
+  };
+}
 export function calendarTaskSource(
   task: Task,
   provenance?: CalendarProvenance,
+  index?: ReturnType<typeof calendarSourceIndex>,
 ): { visible: boolean; label: string } {
   if (!provenance) return { visible: false, label: "来源待确认" };
   const ids = task.reviewLink
     ? [task.reviewLink.materialVersionId]
-    : (provenance.taskSources.find((s) => s.taskId === taskRouteId(task))
-        ?.materialVersionIds ?? []);
+    : index
+      ? (index.taskSources.get(taskRouteId(task)) ?? [])
+      : (provenance.taskSources.find((s) => s.taskId === taskRouteId(task))
+          ?.materialVersionIds ?? []);
   if (
     task.reviewLink &&
-    !provenance.activeSessionIds.includes(task.reviewLink.sessionId)
+    !(index
+      ? index.sessions.has(task.reviewLink.sessionId)
+      : provenance.activeSessionIds.includes(task.reviewLink.sessionId))
   )
     return { visible: false, label: "练习已归档或删除" };
   const titles = ids.flatMap(
     (id) =>
-      provenance.materials.find((m) => m.materialVersionId === id)?.title ?? [],
+      (index
+        ? index.titles.get(id)
+        : provenance.materials.find((m) => m.materialVersionId === id)
+            ?.title) ?? [],
   );
   if (ids.length)
     return {

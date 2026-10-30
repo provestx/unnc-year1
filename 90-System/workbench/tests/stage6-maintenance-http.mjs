@@ -18,9 +18,16 @@ async function json(response, status = 200) {
   assert.equal(response.status, status, text);
   return JSON.parse(text);
 }
-function privateHeaders(response) {
+function privateHeaders(response, pdf = false) {
   assert.match(response.headers.get("Cache-Control"), /private/);
-  assert.match(response.headers.get("Cache-Control"), /no-store/);
+  if (pdf) {
+    assert.equal(response.headers.get("Content-Type"), "application/pdf");
+    assert.equal(
+      response.headers.get("Cache-Control"),
+      "private, no-cache, must-revalidate",
+    );
+    assert.match(response.headers.get("ETag"), /^"[a-f0-9]{64}"$/);
+  } else assert.match(response.headers.get("Cache-Control"), /no-store/);
   assert.match(response.headers.get("Vary"), /Cookie/i);
 }
 async function count(f, table, where = "", values = []) {
@@ -403,7 +410,7 @@ test("pre-runtime open preserves real-cookie private-source qualification, owner
     "/materials/original?originalId=" + b.original.originalId,
   );
   assert.equal(ownOriginal.status, 200);
-  privateHeaders(ownOriginal);
+  privateHeaders(ownOriginal, true);
   assert.ok((await ownOriginal.arrayBuffer()).byteLength > 0);
   const selection = await source(f, alice, versionId);
   const bobSelection = await source(f, bob, b.receipt.materialVersionId);

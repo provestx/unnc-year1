@@ -240,6 +240,8 @@ function WorkbenchContent() {
     protections = useRef<Record<string, boolean>>({}),
     readSequence = useRef(0),
     sessionIdentity = useRef(""),
+    pendingWorkspace = useRef<Data | null>(null),
+    confirmedWorkspace = useRef<Data | null>(null),
     sessionEnded = useRef(false),
     authChannel = useRef<BroadcastChannel | null>(null),
     identityAnnounced = useRef(false),
@@ -396,6 +398,9 @@ function WorkbenchContent() {
         scopedInit = { ...init, headers };
       }
       if (changesPrivateData) {
+        readSequence.current++;
+        if (url.pathname !== "/api/local/v2/tasks/save")
+          confirmedWorkspace.current = null;
         if (writeAccountId) {
           window.dispatchEvent(
             new CustomEvent("workbench-write-activity", {
@@ -404,6 +409,7 @@ function WorkbenchContent() {
           );
           invalidatePrivateReads(writeAccountId, prefixes, {
             deferRefresh: true,
+            writePath: url.pathname,
           });
         } else window.dispatchEvent(new Event("workbench-private-write"));
       }
@@ -433,7 +439,9 @@ function WorkbenchContent() {
             confirmedAccountSession.current.csrfToken ===
               writeSession?.csrfToken
           ) {
-            invalidatePrivateReads(writeAccountId, settled);
+            invalidatePrivateReads(writeAccountId, settled, {
+              writePath: url.pathname,
+            });
             revalidateResultQueries(
               writeAccountId,
               settled.length
@@ -871,6 +879,8 @@ function WorkbenchContent() {
     document.documentElement.dataset.workbenchRevalidating = "true";
     document.documentElement.dataset.workbenchSessionHidden = "true";
     confirmedSession.current = false;
+    pendingWorkspace.current = null;
+    confirmedWorkspace.current = null;
     confirmedAccountSession.current = null;
     confirmedReadScope.current = null;
     validationFocus.current = null;
@@ -1047,7 +1057,9 @@ function WorkbenchContent() {
           signal: controller.signal,
           cache: "no-store",
         });
-        if (r.status === 401) {
+        if (sequence !== readSequence.current || sessionEnded.current)
+          return false;
+        if (r.status === 401 || r.status === 403) {
           login();
           return false;
         }
@@ -1064,8 +1076,15 @@ function WorkbenchContent() {
         if (sequence === readSequence.current && !sessionEnded.current) {
           if (d.account) sessionIdentity.current = d.account.id;
           setData(d);
-          if (sessionIdentity.current)
-            cacheTaskWorkspace(sessionIdentity.current, d);
+          const currentSession = confirmedAccountSession.current;
+          if (
+            confirmedSession.current &&
+            currentSession &&
+            currentSession.account.id === d.account?.id
+          ) {
+            confirmedWorkspace.current = d;
+            cacheTaskWorkspace(currentSession.account.id, d);
+          } else pendingWorkspace.current = d;
           setError("");
           setTaskReadError("");
           return true;
@@ -1087,9 +1106,6 @@ function WorkbenchContent() {
     [login],
   );
   const refreshTasks = useCallback(async () => {
-    if (isAccountPreview) {
-      return await refresh(false);
-    }
     const sequence = ++readSequence.current,
       controller = new AbortController(),
       timeout = setTimeout(() => controller.abort(), 20000);
@@ -1104,15 +1120,57 @@ function WorkbenchContent() {
       }
       const d = (await r.json()) as Pick<
         Data,
-        "tasks" | "taskSync" | "sync"
+        "tasks" | "taskSync" | "sync" | "account" | "readAt" | "today" | "end"
       > & { error?: string };
-      if (!r.ok) throw new Error(d.error || "任务状态读取失败");
-      if (sequence === readSequence.current) {
+      if (r.status === 403) {
+        if (sequence === readSequence.current) login();
+        return false;
+      }
+      if (!r.ok)
+        throw new Error(
+          typeof d.error === "string" ? d.error : "任务状态读取失败",
+        );
+      const owner = confirmedAccountSession.current?.account.id;
+      if (
+        !Array.isArray(d.tasks) ||
+        !d.sync ||
+        (owner && d.account?.id !== owner)
+      ) {
+        if (sequence === readSequence.current) login();
+        return false;
+      }
+      if (
+        sequence === readSequence.current &&
+        !sessionEnded.current &&
+        owner === sessionIdentity.current
+      ) {
         setData((current) =>
           current
-            ? { ...current, tasks: d.tasks, taskSync: d.taskSync, sync: d.sync }
+            ? {
+                ...current,
+                tasks: d.tasks,
+                taskSync: d.taskSync,
+                sync: d.sync,
+                ...(typeof d.readAt === "string" ? { readAt: d.readAt } : {}),
+                ...(typeof d.today === "string" ? { today: d.today } : {}),
+                ...(typeof d.end === "string" ? { end: d.end } : {}),
+              }
             : current,
         );
+        const snapshot = confirmedWorkspace.current;
+        if (snapshot?.account?.id === owner) {
+          const next = {
+            ...snapshot,
+            tasks: d.tasks,
+            taskSync: d.taskSync,
+            sync: d.sync,
+            ...(typeof d.readAt === "string" ? { readAt: d.readAt } : {}),
+            ...(typeof d.today === "string" ? { today: d.today } : {}),
+            ...(typeof d.end === "string" ? { end: d.end } : {}),
+          };
+          confirmedWorkspace.current = next;
+          cacheTaskWorkspace(owner, next);
+        }
         setTaskReadError("");
         return true;
       }
@@ -1128,7 +1186,7 @@ function WorkbenchContent() {
     } finally {
       clearTimeout(timeout);
     }
-  }, [isAccountPreview, login, refresh]);
+  }, [login]);
 
   const reviewTaskRefreshScope = useRef("");
   const reviewTaskGeneration = useRef(0);
@@ -1339,6 +1397,21 @@ function WorkbenchContent() {
       channel.close();
     };
   }, [login]);
+  useEffect(() => {
+    const clear = (event: Event) => {
+      const owner = (event as CustomEvent<{ accountId?: string }>).detail
+        ?.accountId;
+      if (owner && owner !== sessionIdentity.current) return;
+      confirmedWorkspace.current = null;
+      pendingWorkspace.current = null;
+    };
+    window.addEventListener("workbench-device-cache-cleared", clear);
+    window.addEventListener("workbench-result-removed", clear);
+    return () => {
+      window.removeEventListener("workbench-device-cache-cleared", clear);
+      window.removeEventListener("workbench-result-removed", clear);
+    };
+  }, []);
   // Initial data fetch owns the loading indicator until its asynchronous response.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -1404,6 +1477,12 @@ function WorkbenchContent() {
         unavailable();
       }, 15000);
       try {
+        const accessRead = fetch("/api/local/v2/me", {
+          cache: "no-store",
+          credentials: "same-origin",
+          signal: controller.signal,
+        });
+        void accessRead.catch(() => {});
         const response = await fetch("/auth/me", {
           cache: "no-store",
           credentials: "same-origin",
@@ -1449,11 +1528,7 @@ function WorkbenchContent() {
           }
           let access: Stage2Access | null = null;
           if (session.account.role === "user") {
-            const accessResponse = await fetch("/api/local/v2/me", {
-              cache: "no-store",
-              credentials: "same-origin",
-              signal: controller.signal,
-            });
+            const accessResponse = await accessRead;
             if (pausedForMaintenance(accessResponse)) return;
             access = await readStage2Access(accessResponse, session.account.id);
             if (!current() || controller.signal.aborted || sessionEnded.current)
@@ -1478,6 +1553,8 @@ function WorkbenchContent() {
                 nextReadScope.grantRevision,
               );
             if (confirmedReadScope.current) {
+              confirmedWorkspace.current = null;
+              pendingWorkspace.current = null;
               readSequence.current++;
               void refresh(false);
             }
@@ -1494,6 +1571,12 @@ function WorkbenchContent() {
             );
           confirmedSession.current = true;
           confirmedAccountSession.current = session;
+          const freshWorkspace = pendingWorkspace.current;
+          pendingWorkspace.current = null;
+          if (freshWorkspace?.account?.id === session.account.id) {
+            confirmedWorkspace.current = freshWorkspace;
+            cacheTaskWorkspace(session.account.id, freshWorkspace);
+          }
           setStage2Confirmation(access);
           setAccountSession(session);
           setSessionUnconfirmed(false);
@@ -1517,6 +1600,7 @@ function WorkbenchContent() {
         }
       } finally {
         clearTimeout(timeout);
+        controller.abort();
         if (validationController === controller) validationController = null;
       }
     };

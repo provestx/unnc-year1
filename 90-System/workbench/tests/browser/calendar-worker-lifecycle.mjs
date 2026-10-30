@@ -130,6 +130,10 @@ try {
     .locator(".calendar-month")
     .getByRole("button", { name: new RegExp("^" + item.date) })
     .click();
+  await calendar
+    .getByRole("group", { name: "日历模块" })
+    .getByRole("button", { name: "复习", exact: true })
+    .click();
   await calendar.locator(`[data-task-open="${arranged.task.id}"]`).waitFor();
   assert.match(
     await calendar.innerText(),

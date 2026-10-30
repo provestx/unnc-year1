@@ -224,7 +224,14 @@ try {
       exact: true,
     });
     await calendar.getByRole("button", { name: /MANUAL_TASK/ }).waitFor();
+    const show = async (label) =>
+      calendar
+        .getByRole("group", { name: "日历模块", exact: true })
+        .getByRole("button", { name: label, exact: true })
+        .click();
+    await show("复习");
     await calendar.getByRole("button", { name: /ACTIVE_QUESTION/ }).waitFor();
+    await show("任务");
     assert.match(await calendar.innerText(), /手动添加 · 无关联资料/);
     assert.match(await calendar.innerText(), /SOURCE_ONE/);
     assert.match(await calendar.innerText(), /SOURCE_TWO/);
@@ -232,14 +239,17 @@ try {
       await calendar
         .getByRole("button", {
           name: /ARCHIVED_QUESTION|DELETED_QUESTION|ARCHIVED_REVIEW_TASK|DELETED_REVIEW_TASK|DELETED_SOURCE_TASK/,
+          includeHidden: true,
         })
         .count(),
       0,
     );
+    await show("练习");
     assert.match(
       await calendar.locator(".calendar-activity-main").innerText(),
       /5/,
     );
+    await show("任务");
     held = true;
     const arrival = new Promise((r) => (arrive = r));
     await page.evaluate(
@@ -281,14 +291,17 @@ try {
       await calendar
         .getByRole("button", {
           name: /M1_TASK|ACTIVE_REVIEW_TASK|ACTIVE_QUESTION/,
+          includeHidden: true,
         })
         .count(),
       0,
     );
+    await show("练习");
     assert.match(
       await calendar.locator(".calendar-activity-main").innerText(),
       /3/,
     );
+    await show("任务");
     assert.doesNotMatch(await calendar.innerText(), /SOURCE_ONE/);
     release();
     await page.waitForFunction(

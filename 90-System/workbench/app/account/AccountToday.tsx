@@ -2,7 +2,7 @@
 
 import { TaskCompletion } from "./TaskCompletion";
 import type { TrustedPrincipal } from "@/lib/stage2-contracts";
-import { useId } from "react";
+import { useId, useMemo } from "react";
 import { ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { taskDuePresentation } from "@/lib/task-due-time.mjs";
@@ -33,41 +33,51 @@ export function AccountToday({
   calendar,
 }: AccountTodayProps) {
   const id = useId();
-  const readAt = taskDuePresentation(data.readAt);
-  const pending = data.tasks
-    .filter((task) => !task.completed && !task.archived)
-    .map((task) => ({ task, due: taskDuePresentation(task.due) }))
-    .sort((a, b) => {
-      const order = (due: typeof a.due) =>
-        due
-          ? due.allDay
-            ? `${due.date}T23:59:59.999`
-            : due.sortKey
-          : "\uffff";
-      return order(a.due).localeCompare(order(b.due));
-    });
-  const overdue = (item: (typeof pending)[number]) =>
-    !!item.due &&
-    (item.due.date < data.today ||
-      (!item.due.allDay &&
-        item.due.date === data.today &&
-        readAt?.date === data.today &&
-        item.due.sortKey < readAt.sortKey));
-  const groups = [
-    { label: "逾期", items: pending.filter(overdue) },
-    {
-      label: "今日",
-      items: pending.filter(
-        (item) => !overdue(item) && item.due?.date === data.today,
-      ),
-    },
-    {
-      label: "之后",
-      items: pending.filter(
-        (item) => !overdue(item) && item.due?.date !== data.today,
-      ),
-    },
-  ];
+  const hasCalendar = Boolean(calendar);
+  const { pending, groups } = useMemo(() => {
+    if (hasCalendar) return { pending: [], groups: [] };
+    const readAt = taskDuePresentation(data.readAt);
+    const pending = data.tasks
+      .filter((task) => !task.completed && !task.archived)
+      .map((task) => {
+        const due = taskDuePresentation(task.due);
+        const overdue =
+          !!due &&
+          (due.date < data.today ||
+            (!due.allDay &&
+              due.date === data.today &&
+              readAt?.date === data.today &&
+              due.sortKey < readAt.sortKey));
+        return { task, due, overdue };
+      })
+      .sort((a, b) => {
+        const order = (due: typeof a.due) =>
+          due
+            ? due.allDay
+              ? `${due.date}T23:59:59.999`
+              : due.sortKey
+            : "\uffff";
+        return order(a.due).localeCompare(order(b.due));
+      });
+    return {
+      pending,
+      groups: [
+        { label: "逾期", items: pending.filter((item) => item.overdue) },
+        {
+          label: "今日",
+          items: pending.filter(
+            (item) => !item.overdue && item.due?.date === data.today,
+          ),
+        },
+        {
+          label: "之后",
+          items: pending.filter(
+            (item) => !item.overdue && item.due?.date !== data.today,
+          ),
+        },
+      ],
+    };
+  }, [data.tasks, data.today, data.readAt, hasCalendar]);
 
   return (
     <section className="today-workspace" aria-label="今日学习">
@@ -133,14 +143,14 @@ export function AccountToday({
                                 <span className="today-task-meta">
                                   <span
                                     className={
-                                      overdue(item)
+                                      item.overdue
                                         ? "today-overdue"
                                         : due?.date === data.today
                                           ? "today-due"
                                           : undefined
                                     }
                                   >
-                                    {overdue(item)
+                                    {item.overdue
                                       ? "已逾期 · "
                                       : due?.date === data.today
                                         ? "今天 · "

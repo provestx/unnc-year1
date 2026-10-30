@@ -711,3 +711,88 @@
 .calendar-activity-sources span {
   color: var(--muted-foreground);
 }
+
+/* Keep titles, provenance and scheduling controls in separate readable rows. */
+.calendar-summary .dock-item {
+  padding: 16px;
+  gap: 12px;
+}
+.calendar-summary .dock-item-main {
+  min-width: 0;
+}
+.calendar-summary .dock-item-btn {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+  text-align: left;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  color: var(--academic-ink);
+}
+.calendar-summary .dock-item-status {
+  flex-shrink: 0;
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: var(--academic-ice);
+  font-size: 11px;
+  color: var(--academic-muted);
+}
+.calendar-summary .dock-item-meta {
+  display: block;
+  margin: 0;
+}
+.calendar-summary .dock-item-source {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.calendar-summary .dock-stagnant-badge {
+  display: inline-block;
+  margin: 8px 0 0;
+}
+.calendar-summary .dock-schedule-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.calendar-summary .dock-schedule-actions button,
+.calendar-summary .dock-date-picker button {
+  min-height: 44px;
+  padding: 9px 10px;
+  border: 1px solid var(--academic-border);
+  border-radius: 8px;
+  background: var(--academic-paper);
+  color: var(--academic-primary);
+  font-size: 13px;
+}
+.calendar-summary .dock-date-picker {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--academic-border);
+  border-radius: 8px;
+}
+.calendar-summary .dock-date-picker label {
+  font-size: 12px;
+}
+.calendar-summary .dock-date-picker input {
+  min-height: 44px;
+  min-width: 0;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--academic-border);
+  border-radius: 6px;
+}
+.calendar-summary .dock-date-picker > div {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.calendar-summary .dock-date-picker button {
+  flex: 1;
+}

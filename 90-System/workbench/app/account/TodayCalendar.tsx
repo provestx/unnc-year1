@@ -4,11 +4,12 @@ import {
   UndatedTasksDock,
   type UndatedTasksDockProps,
 } from "./UndatedTasksDock";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { taskDuePresentation } from "@/lib/task-due-time.mjs";
 import { taskRouteId } from "@/lib/workbench-state.mjs";
 import {
   calendarTaskSource,
+  calendarSourceIndex,
   projectCalendarActivity,
   type CalendarProvenance,
   type CalendarActivityDay,
@@ -104,12 +105,16 @@ export function TodayCalendar({
   onScheduleTask?: UndatedTasksDockProps["onScheduleTask"];
   isTaskAvailable?: (task: Task) => boolean;
 }) {
+  const moduleId = useId();
+  const [module, setModuleState] = useState<CalendarView["module"]>(
+    initialView?.module ?? "tasks",
+  );
   const [selected, setSelectedState] = useState(initialView?.selected ?? today);
   const [mobileMonth, setMobileMonth] = useState(false);
   const [desktopWeek, setDesktopWeek] = useState(false);
   const setSelected = (day: string) => {
     setSelectedState(day);
-    onViewChange?.({ selected: day, module: "tasks" });
+    onViewChange?.({ selected: day, module });
   };
   const [scheduleDates, setScheduleDates] = useState<Record<string, string>>(
     {},
@@ -137,56 +142,130 @@ export function TodayCalendar({
     date.setUTCMonth(date.getUTCMonth() + delta);
     setSelected(stamp(date));
   };
-  const activityByDay = calendar?.provenance
-    ? projectCalendarActivity(calendar.activity, calendar.provenance)
-    : {};
-  const eligibleReviews = calendar?.provenance
-    ? calendar.reviews.filter(
-        (item) =>
-          calendar.provenance!.activeSessionIds.includes(item.sessionId) &&
-          calendar.provenance!.materials.some(
-            (material) => material.materialVersionId === item.materialVersionId,
+  const provenance = calendar?.provenance;
+  const sourceIndex = useMemo(
+    () => calendarSourceIndex(provenance),
+    [provenance],
+  );
+  const activityByDay = useMemo(
+    () =>
+      provenance && calendar
+        ? projectCalendarActivity(calendar.activity, provenance)
+        : {},
+    [provenance, calendar],
+  );
+  const eligibleReviews = useMemo(
+    () =>
+      provenance && calendar
+        ? calendar.reviews.filter(
+            (item) =>
+              sourceIndex.sessions.has(item.sessionId) &&
+              sourceIndex.titles.has(item.materialVersionId),
+          )
+        : [],
+    [provenance, calendar, sourceIndex],
+  );
+  const pendingItems = useMemo(
+    () =>
+      tasks
+        .filter(
+          (task) =>
+            !task.archived &&
+            !task.completed &&
+            calendarTaskSource(task, provenance, sourceIndex).visible,
+        )
+        .map((task) => ({ task, due: taskDuePresentation(task.due) }))
+        .sort((a, b) =>
+          (a.due?.sortKey ?? "\uffff").localeCompare(
+            b.due?.sortKey ?? "\uffff",
           ),
-      )
-    : [];
-  const pending = tasks
-    .filter(
-      (task) =>
-        !task.archived &&
-        !task.completed &&
-        calendarTaskSource(task, calendar?.provenance).visible,
-    )
-    .sort((a, b) =>
-      (taskDuePresentation(a.due)?.sortKey ?? "\uffff").localeCompare(
-        taskDuePresentation(b.due)?.sortKey ?? "\uffff",
-      ),
-    );
-  const dated = pending.filter(
-    (task) =>
-      !task.reviewLink && taskDuePresentation(task.due)?.date === selected,
+        ),
+    [tasks, provenance, sourceIndex],
   );
-  const reviewTasks = pending.filter(
-    (task) =>
-      task.reviewLink && taskDuePresentation(task.due)?.date === selected,
+  const {
+    days: dayBuckets,
+    carriedTasks,
+    earlierReviewTasks,
+    allUndated,
+  } = useMemo(() => {
+    type Bucket = {
+      tasks: Task[];
+      deadlines: Task[];
+      reviewTasks: Task[];
+      reviews: ReviewItem[];
+      reviewCount: number;
+      nextTime: string;
+    };
+    const days = new Map<string, Bucket>();
+    const bucket = (day: string) => {
+      let value = days.get(day);
+      if (!value) {
+        value = {
+          tasks: [],
+          deadlines: [],
+          reviewTasks: [],
+          reviews: [],
+          reviewCount: 0,
+          nextTime: "",
+        };
+        days.set(day, value);
+      }
+      return value;
+    };
+    const carriedTasks: Task[] = [],
+      earlierReviewTasks: Task[] = [],
+      allUndated: Task[] = [];
+    for (const { task, due } of pendingItems) {
+      if (!due) {
+        if (!task.reviewLink) allUndated.push(task);
+        continue;
+      }
+      const day = bucket(due.date);
+      day.tasks.push(task);
+      if (task.reviewLink) day.reviewTasks.push(task);
+      else {
+        day.deadlines.push(task);
+        if (!day.nextTime && due.time) day.nextTime = due.time;
+      }
+      if (due.date < today)
+        (task.reviewLink ? earlierReviewTasks : carriedTasks).push(task);
+    }
+    for (const review of eligibleReviews)
+      bucket(review.date).reviews.push(review);
+    for (const day of days.values()) {
+      const scheduled = new Set(day.reviews.map((review) => review.taskId));
+      day.reviewCount =
+        day.reviews.length +
+        day.reviewTasks.filter((task) => !scheduled.has(taskRouteId(task)))
+          .length;
+    }
+    return {
+      days,
+      pending: pendingItems.map((item) => item.task),
+      carriedTasks,
+      earlierReviewTasks,
+      allUndated,
+    };
+  }, [pendingItems, eligibleReviews, today]);
+  const dated = dayBuckets.get(selected)?.deadlines ?? [];
+  const reviewTasks = dayBuckets.get(selected)?.reviewTasks ?? [];
+  const carried = selected === today ? carriedTasks : [];
+  const earlierReviews = selected === today ? earlierReviewTasks : [];
+  const undated = selected === today ? allUndated : [];
+  const dueByTask = useMemo(
+    () =>
+      new Map(pendingItems.map((item) => [taskRouteId(item.task), item.due])),
+    [pendingItems],
   );
-  const carried =
-    selected === today
-      ? pending.filter((task) => {
-          const due = taskDuePresentation(task.due);
-          return !task.reviewLink && !!due && due.date < today;
-        })
-      : [];
-  const earlierReviews =
-    selected === today
-      ? pending.filter((task) => {
-          const due = taskDuePresentation(task.due);
-          return !!task.reviewLink && !!due && due.date < today;
-        })
-      : [];
-  const undated =
-    selected === today
-      ? pending.filter((task) => !taskDuePresentation(task.due))
-      : [];
+  const availableTaskIds = useMemo(
+    () =>
+      tasks
+        .filter(
+          (task) => calendarTaskSource(task, provenance, sourceIndex).visible,
+        )
+        .map(taskRouteId),
+    [tasks, provenance, sourceIndex],
+  );
   const activity = activityByDay[selected];
   const activityDetails = activity
     ? ([
@@ -196,29 +275,20 @@ export function TodayCalendar({
         ["补练待反馈", activity.guidedPending],
       ] as const)
     : [];
-  const reviews = eligibleReviews.filter((item) => item.date === selected);
+  const reviews = dayBuckets.get(selected)?.reviews ?? [];
   const firstReview = reviews.find(
     (item) =>
       item.legacyStatus !== "previous" && item.legacyStatus !== "uncertain",
   );
   const renderDays = (days: string[]) =>
     days.map((day) => {
-      const dayTasks = pending.filter(
-        (task) => taskDuePresentation(task.due)?.date === day,
-      );
-      const dayReviews = eligibleReviews.filter((r) => r.date === day);
+      const bucket = dayBuckets.get(day);
+      const dayTasks = bucket?.tasks ?? [],
+        dayReviews = bucket?.reviews ?? [];
       const dayActivity = activityByDay[day];
-      const deadlines = dayTasks.filter((task) => !task.reviewLink);
-      const reviewCount =
-        dayReviews.length +
-        dayTasks.filter(
-          (task) =>
-            task.reviewLink &&
-            !dayReviews.some((r) => r.taskId === taskRouteId(task)),
-        ).length;
-      const nextTime = deadlines
-        .map((task) => taskDuePresentation(task.due)?.time)
-        .find(Boolean);
+      const deadlines = bucket?.deadlines ?? [],
+        reviewCount = bucket?.reviewCount ?? 0,
+        nextTime = bucket?.nextTime;
       const pills = [
         ...(deadlines.length
           ? [
@@ -270,24 +340,29 @@ export function TodayCalendar({
     });
   const taskList = (rows: Task[]) => (
     <ul className="calendar-items">
-      {rows.map((task, i) => (
-        <li className="calendar-task-row" key={task.pageId || task.id || i}>
-          {taskActions?.(task)}
-          <button
-            type="button"
-            data-task-open={taskRouteId(task)}
-            onClick={() => onTask(task)}
-          >
-            {task.title}
-            <span>{calendarTaskSource(task, calendar?.provenance).label}</span>
-            <span>
-              {taskDuePresentation(task.due)?.display ?? "未安排日期"}
-              {task.due &&
-                ` · ${deadlineBasis[taskRouteId(task)] === "source" ? "资料截止" : deadlineBasis[taskRouteId(task)] === "proposed" ? "建议日期" : "截止依据未知"}`}
-            </span>
-          </button>
-        </li>
-      ))}
+      {rows.map((task, i) => {
+        const due = dueByTask.get(taskRouteId(task));
+        return (
+          <li className="calendar-task-row" key={task.pageId || task.id || i}>
+            {taskActions?.(task)}
+            <button
+              type="button"
+              data-task-open={taskRouteId(task)}
+              onClick={() => onTask(task)}
+            >
+              {task.title}
+              <span>
+                {calendarTaskSource(task, provenance, sourceIndex).label}
+              </span>
+              <span>
+                {due?.display ?? "未安排日期"}
+                {task.due &&
+                  ` · ${deadlineBasis[taskRouteId(task)] === "source" ? "资料截止" : deadlineBasis[taskRouteId(task)] === "proposed" ? "建议日期" : "截止依据未知"}`}
+              </span>
+            </button>
+          </li>
+        );
+      })}
     </ul>
   );
   return (
@@ -361,7 +436,37 @@ export function TodayCalendar({
             </p>
           )}
         </div>
-        <section aria-label="任务详情">
+        <div
+          className="calendar-module-switch"
+          role="group"
+          aria-label="日历模块"
+        >
+          {(
+            [
+              ["tasks", "任务"],
+              ["review", "复习"],
+              ["practice", "练习"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={module === key}
+              aria-controls={`${moduleId}-${key}`}
+              onClick={() => {
+                setModuleState(key);
+                onViewChange?.({ selected, module: key });
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <section
+          id={`${moduleId}-tasks`}
+          aria-label="任务详情"
+          hidden={module !== "tasks"}
+        >
           <h4>任务</h4>
           {selected < today && (
             <p className="calendar-note">
@@ -392,14 +497,9 @@ export function TodayCalendar({
             onTasks={onTasks}
             taskSnapshot={tasks}
             isTaskAvailable={isTaskAvailable}
-            availableTaskIds={tasks
-              .filter(
-                (task) =>
-                  calendarTaskSource(task, calendar?.provenance).visible,
-              )
-              .map(taskRouteId)}
+            availableTaskIds={availableTaskIds}
             sourceLabel={(task) =>
-              calendarTaskSource(task, calendar?.provenance).label
+              calendarTaskSource(task, provenance, sourceIndex).label
             }
           />
           {!dated.length && !carried.length && !undated.length && onTasks && (
@@ -412,7 +512,11 @@ export function TodayCalendar({
             </button>
           )}
         </section>
-        <section aria-label="复习详情">
+        <section
+          id={`${moduleId}-review`}
+          aria-label="复习详情"
+          hidden={module !== "review"}
+        >
           <h4>复习</h4>
           {reviewTasks.length > 0 && taskList(reviewTasks)}
           {earlierReviews.length > 0 && (
@@ -561,7 +665,11 @@ export function TodayCalendar({
             </details>
           </div>
         </section>
-        <section aria-label="练习详情">
+        <section
+          id={`${moduleId}-practice`}
+          aria-label="练习详情"
+          hidden={module !== "practice"}
+        >
           <h4>练习</h4>
           {!calendar || calendar.coverage === "loading" ? (
             <p role="status">正在读取练习记录…</p>

@@ -1,3 +1,4 @@
+import { revalidatedPrivatePdf } from "./private-file-cache";
 import { projectCalendarActivity } from "../lib/learning/calendar-provenance";
 import { materialNameMutationSchema } from "../lib/materials/names";
 import {
@@ -1051,17 +1052,29 @@ export async function stage2Request(
         );
         contentLength(request, requestLimit(request));
       }
-      const response = privateResponse(
+      let response = privateResponse(
         await dispatch(request, url, principal, adapters, requestId),
       );
-      if (
+      const conditionalPdf =
+        request.method === "GET" &&
+        url.pathname.endsWith("/materials/original") &&
+        principal.kind === "account" &&
+        response.status === 200 &&
+        response.headers.get("Content-Type")?.split(";")[0] ===
+          "application/pdf";
+      const scopedRead =
         request.method === "GET" &&
         request.headers.get(READ_SCOPE_REQUEST) === "1" &&
-        principal.kind === "account"
-      ) {
-        // Bind to the principal actually used by this request, never to a
-        // caller-supplied owner. Revalidate before releasing its private body.
+        principal.kind === "account";
+      if (conditionalPdf || scopedRead)
         await adapters.identity.authorize(principal, route);
+      if (conditionalPdf && principal.kind === "account")
+        response = await revalidatedPrivatePdf(
+          request,
+          response,
+          `${principal.accountId}:${principal.grantRevision}:${url.searchParams.get("originalId")}`,
+        );
+      if (scopedRead && principal.kind === "account") {
         const headers = new Headers(response.headers);
         headers.set(READ_SCOPE_OWNER, principal.accountId);
         headers.set(
