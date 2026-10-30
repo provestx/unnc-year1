@@ -47,7 +47,6 @@ test("restored question refuses changed source until the learner explicitly sele
   ];
   const f = await setup(t, {
     send: async (request) => {
-      modelRequests.push(structuredClone(request));
       const output = syntheticGrade(request),
         item = output.items[0];
       item.nextPrompt = "What must stay fixed?";
@@ -89,63 +88,8 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     define: { "process.env.NODE_ENV": '"development"' },
   });
   const errors = [],
-    gradeOperations = [],
-    modelRequests = [],
-    answerOperations = [],
-    sessionOperations = [],
     openOperations = [];
   let loseGradeResponse = true;
-  let holdSessionId = "";
-  let nextOpenGate;
-  const holdNextOpen = () => {
-    let signalHeld, release, signalSent;
-    const held = new Promise((resolve) => {
-      signalHeld = resolve;
-    });
-    const released = new Promise((resolve) => {
-      release = resolve;
-    });
-    const sent = new Promise((resolve) => {
-      signalSent = resolve;
-    });
-    return (nextOpenGate = {
-      held,
-      released,
-      sent,
-      signalHeld,
-      release,
-      signalSent,
-    });
-  };
-  let failSessionId = "";
-  let allowBeforeFailure = 0;
-  let failedReadsRemaining = 0;
-  let holdAnswerSessionId = "";
-  let releaseHeld;
-  let signalHeld;
-  let signalReleased;
-  let signalAnswerHeld;
-  let releaseAnswer;
-  let signalOldGrade;
-  let watchOldGrade = false;
-  const answerHeld = new Promise((resolve) => {
-    signalAnswerHeld = resolve;
-  });
-  const answerRelease = new Promise((resolve) => {
-    releaseAnswer = resolve;
-  });
-  const oldGrade = new Promise((resolve) => {
-    signalOldGrade = resolve;
-  });
-  const held = new Promise((resolve) => {
-    signalHeld = resolve;
-  });
-  const release = new Promise((resolve) => {
-    releaseHeld = resolve;
-  });
-  const released = new Promise((resolve) => {
-    signalReleased = resolve;
-  });
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://local");
     const json = (value, status = 200) => {
@@ -172,77 +116,32 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
           contractVersion: "unnc-stage2-v1",
           history: await f.service.readHistory(f.alice, 50, true, true),
         });
-      if (url.pathname.endsWith("/session")) {
-        const sessionId = url.searchParams.get("sessionId");
-        sessionOperations.push(sessionId);
-        if (sessionId === failSessionId) {
-          if (allowBeforeFailure > 0) allowBeforeFailure--;
-          else if (failedReadsRemaining > 0) {
-            failedReadsRemaining--;
-            return json(
-              {
-                contractVersion: "unnc-stage2-v1",
-                error: {
-                  code: "UNAVAILABLE",
-                  retryable: true,
-                  requestId: randomUUID(),
-                },
-              },
-              503,
-            );
-          }
-        }
-        const session = await f.service.readSession(f.alice, sessionId);
-        let delayed = false;
-        if (sessionId === holdSessionId) {
-          holdSessionId = "";
-          delayed = true;
-          signalHeld();
-          await release;
-        }
-        json({
+      if (url.pathname.endsWith("/session"))
+        return json({
           contractVersion: "unnc-stage2-v1",
-          session,
+          session: await f.service.readSession(
+            f.alice,
+            url.searchParams.get("sessionId"),
+          ),
         });
-        if (delayed) signalReleased();
-        return;
-      }
       const buffers = [];
       for await (const part of req) buffers.push(part);
       const { contractVersion, ...input } = JSON.parse(Buffer.concat(buffers));
       assert.equal(contractVersion, "unnc-stage2-v1");
       const route = url.pathname.split("/").at(-1);
       let receipt;
-      let delayedOpen;
       if (route === "open") {
         openOperations.push(structuredClone(input));
         receipt = await f.service.open(f.alice, input);
-        if (nextOpenGate) {
-          delayedOpen = nextOpenGate;
-          nextOpenGate = undefined;
-          delayedOpen.signalHeld();
-          await delayedOpen.released;
-        }
       } else if (route === "answer") {
-        answerOperations.push(structuredClone(input));
         receipt = await f.service.saveAnswer(f.alice, input);
-        if (input.sessionId === holdAnswerSessionId) {
-          holdAnswerSessionId = "";
-          signalAnswerHeld();
-          await answerRelease;
-        }
       } else if (route === "grade") {
-        gradeOperations.push(input.operationId);
         receipt = await f.service.requestGrade(f.alice, input);
         await f.service.executeGrade(
           f.alice,
           receipt.sessionId,
           receipt.operationId,
         );
-        if (watchOldGrade && input.sessionId === originalId) {
-          watchOldGrade = false;
-          signalOldGrade();
-        }
         if (loseGradeResponse) {
           loseGradeResponse = false;
           return json(
@@ -267,7 +166,6 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
         receipt,
         session: await f.service.readSession(f.alice, receipt.sessionId),
       });
-      if (delayedOpen) delayedOpen.signalSent();
       return;
     } catch (error) {
       errors.push(error);
