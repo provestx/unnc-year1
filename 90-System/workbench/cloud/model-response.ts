@@ -1,5 +1,6 @@
 import { IntakeError } from "../lib/intake/errors";
 import {
+  modelOutputDiagnostic,
   unsafeModelOutput,
   type ModelOutputReason,
 } from "../lib/model-output-diagnostics";
@@ -19,6 +20,7 @@ export function parseStrictModelJson(
   raw: string,
   maxBytes = 128_000,
   gradingDiagnostics = false,
+  maxDepth = 8,
 ): Record<string, unknown> {
   const jsonReason = (reason: ModelOutputReason): ModelOutputReason =>
     gradingDiagnostics ? reason : "json_structure";
@@ -62,7 +64,7 @@ export function parseStrictModelJson(
     return unsafeModelOutput(jsonReason("json_unexpected_end"));
   };
   const value = (depth: number): void => {
-    insist(++nodes <= 6000 && depth <= 8, "json_depth");
+    insist(++nodes <= 6000 && depth <= maxDepth, "json_depth");
     ws();
     insist(i < raw.length, jsonReason("json_unexpected_end"));
     if (raw[i] === '"') {
@@ -145,11 +147,49 @@ export function parseGradeModelJson(
   const content = raw.trim();
   insist(content.length > 0, "json_empty");
   const fenced = /^```(?:json)?[\t ]*\r?\n([\s\S]*?)\r?\n```$/iu.exec(content);
-  return parseStrictModelJson(
-    fenced ? fenced[1].trim() : content,
-    maxBytes,
-    true,
-  );
+  const json = fenced ? fenced[1].trim() : content;
+  try {
+    return parseStrictModelJson(json, maxBytes, true);
+  } catch (originalError) {
+    // Observed synthetic failure: the final item, containing report.review,
+    // lacks exactly its closing brace before the final items-array bracket.
+    // Insert only this structural delimiter; never synthesize fields or values.
+    // Strict scanning and the unchanged source/answer validator still apply.
+    if (
+      modelOutputDiagnostic(originalError)?.reason !== "json_expected_separator"
+    )
+      throw originalError;
+    const ending = /\}\s*\}\s*\](\s*)\}\s*$/u.exec(json);
+    if (!ending) throw originalError;
+    const bracket = ending.index + ending[0].indexOf("]");
+    try {
+      const parsed = parseStrictModelJson(
+        json.slice(0, bracket) + "}" + json.slice(bracket),
+        maxBytes,
+        true,
+      );
+      const last = Array.isArray(parsed.items) ? parsed.items.at(-1) : null;
+      const report =
+        last && typeof last === "object" && !Array.isArray(last)
+          ? (last as Record<string, unknown>).report
+          : null;
+      const review =
+        report && typeof report === "object" && !Array.isArray(report)
+          ? (report as Record<string, unknown>).review
+          : null;
+      if (
+        parsed.schemaVersion === "unnc-private-grade-v1" &&
+        review &&
+        typeof review === "object" &&
+        !Array.isArray(review) &&
+        Array.isArray((review as Record<string, unknown>).options)
+      )
+        return parsed;
+    } catch {
+      // Preserve the original diagnostic; never accept a partially repaired body.
+    }
+    throw originalError;
+  }
 }
 
 // Read raw bytes before JSON.parse can erase duplicate keys. The caller's same

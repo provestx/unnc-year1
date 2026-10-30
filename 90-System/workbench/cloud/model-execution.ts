@@ -414,7 +414,9 @@ function ledgerFor(options: ModelExecutionOptions, state: RequestState) {
 function snapshot(raw: string | null): RecordState | null {
   if (raw === null) return null;
   if (raw.length > 600000) return uncertain();
-  const parsed = parseStrictModelJson(raw, 600000) as RecordState;
+  // A stored receipt wraps the already bounded grading output; its wrapper
+  // adds levels beyond the provider response's ordinary depth-8 limit.
+  const parsed = parseStrictModelJson(raw, 600000, false, 12) as RecordState;
   if (
     !/^[a-f0-9]{64}$/.test(parsed.requestHash) ||
     !/^[a-f0-9]{64}$/.test(parsed.actorHash) ||
