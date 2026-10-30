@@ -684,30 +684,34 @@ export function GradingReportPage({
                         回看本轮资料
                       </button>
                     )}
-                  {followupAvailable &&
-                    followupRead?.revision !== report.revision && (
-                      <p role="status">
-                        <InlinePending>正在核对可用补练…</InlinePending>
-                      </p>
-                    )}
-                  {followupAvailable &&
-                    followupRead?.revision === report.revision &&
-                    followupRead.state === "failed" && (
-                      <div>
-                        <p role="status">
-                          补练资格尚未确认，报告与其他操作仍可使用。
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setFollowupRead(null);
-                            setFollowupRetry((value) => value + 1);
-                          }}
-                        >
-                          重新核对补练资格
-                        </button>
-                      </div>
-                    )}
+                  {followupAvailable && (
+                    <div className="report-followup-status">
+                      {followupAvailable &&
+                        followupRead?.revision !== report.revision && (
+                          <p role="status">
+                            <InlinePending>正在核对可用补练…</InlinePending>
+                          </p>
+                        )}
+                      {followupAvailable &&
+                        followupRead?.revision === report.revision &&
+                        followupRead.state === "failed" && (
+                          <div>
+                            <p role="status">
+                              补练资格尚未确认，报告与其他操作仍可使用。
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setFollowupRead(null);
+                                setFollowupRetry((value) => value + 1);
+                              }}
+                            >
+                              重新核对补练资格
+                            </button>
+                          </div>
+                        )}
+                    </div>
+                  )}
                 </div>
               )}
             {!progress.active &&

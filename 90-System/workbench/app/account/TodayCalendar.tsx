@@ -137,16 +137,24 @@ export function TodayCalendar({
     );
   const dated = pending.filter(
     (task) =>
-      taskDuePresentation(task.due)?.date === selected &&
-      !calendar?.reviews.some(
-        (r) => r.date === selected && r.taskId === taskRouteId(task),
-      ),
+      !task.reviewLink && taskDuePresentation(task.due)?.date === selected,
+  );
+  const reviewTasks = pending.filter(
+    (task) =>
+      task.reviewLink && taskDuePresentation(task.due)?.date === selected,
   );
   const carried =
     selected === today
       ? pending.filter((task) => {
           const due = taskDuePresentation(task.due);
-          return !!due && due.date < today;
+          return !task.reviewLink && !!due && due.date < today;
+        })
+      : [];
+  const earlierReviews =
+    selected === today
+      ? pending.filter((task) => {
+          const due = taskDuePresentation(task.due);
+          return !!task.reviewLink && !!due && due.date < today;
         })
       : [];
   const undated =
@@ -358,7 +366,14 @@ export function TodayCalendar({
           )}
         </section>
         <section aria-label="复习详情">
-          <h4>建议复习</h4>
+          <h4>复习</h4>
+          {reviewTasks.length > 0 && taskList(reviewTasks)}
+          {earlierReviews.length > 0 && (
+            <details>
+              <summary>较早的复习任务 · {earlierReviews.length} 项</summary>
+              {taskList(earlierReviews)}
+            </details>
+          )}
           {!calendar || calendar.reviewCoverage === "loading" ? (
             <p className="calendar-status" role="status">
               正在读取复习建议…
@@ -423,25 +438,7 @@ export function TodayCalendar({
                         )}
                       </div>
                     ) : item.scheduled ? (
-                      tasks.find(
-                        (task) => taskRouteId(task) === item.taskId,
-                      ) ? (
-                        <button
-                          type="button"
-                          data-task-open={item.taskId}
-                          onClick={() =>
-                            onTask(
-                              tasks.find(
-                                (task) => taskRouteId(task) === item.taskId,
-                              )!,
-                            )
-                          }
-                        >
-                          在任务中心查看
-                        </button>
-                      ) : (
-                        <p>已加入任务中心</p>
-                      )
+                      <p>已加入任务中心</p>
                     ) : (
                       onSchedule && (
                         <div className="calendar-scheduling">

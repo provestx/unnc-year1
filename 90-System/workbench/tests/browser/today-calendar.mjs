@@ -47,7 +47,6 @@ try {
   await page.goto(fixture.url + "/");
   const calendar = page.getByRole("region", { name: "学习日历" });
   await calendar.waitFor();
-  await calendar.getByRole("button", { name: "练习", exact: true }).click();
   await calendar
     .getByRole("region", { name: "练习详情" })
     .getByText("回忆作答", { exact: true })
@@ -64,7 +63,6 @@ try {
     await calendar.locator(".calendar-activity").innerText(),
     /待反馈\s*1\s*题/,
   );
-  await calendar.getByRole("button", { name: "建议复习", exact: true }).click();
   const today = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Shanghai",
     year: "numeric",
@@ -111,7 +109,7 @@ try {
     .locator(".calendar-month")
     .getByRole("button", { name: new RegExp("^" + tomorrow) })
     .click();
-  await calendar.getByText("加入任务中心", { exact: true }).first().click();
+  await calendar.getByText("调整日期", { exact: true }).first().click();
   const arrangedResponse = page.waitForResponse(
     (response) =>
       new URL(response.url()).pathname ===
@@ -125,12 +123,8 @@ try {
   const arranged = await arrangedResponse;
   assert.equal(arranged.status(), 200, await arranged.text());
   const receipt = await arranged.json();
-  await calendar
-    .getByRole("button", { name: "在任务中心查看", exact: true })
-    .waitFor();
-  await calendar
-    .getByRole("button", { name: "在任务中心查看", exact: true })
-    .click();
+  await calendar.locator(`[data-task-open="${receipt.task.id}"]`).waitFor();
+  await calendar.locator(`[data-task-open="${receipt.task.id}"]`).click();
   await page.route(
     "**/api/local/v2/learning/review-plan?*",
     async (route) => {
@@ -149,12 +143,10 @@ try {
     (id) =>
       document.activeElement?.dataset?.taskOpen === id &&
       !!document.activeElement?.closest(".today-calendar") &&
-      document.activeElement?.textContent?.includes("在任务中心查看"),
+      document.activeElement?.textContent?.includes("复习"),
     receipt.task.id,
   );
-  await calendar
-    .getByRole("button", { name: "在任务中心查看", exact: true })
-    .click();
+  await calendar.locator(`[data-task-open="${receipt.task.id}"]`).click();
   await page.route(
     "**/api/local/v2/learning/review-plan?*",
     async (route) => {
@@ -180,10 +172,7 @@ try {
     await tasksTab.evaluate((element) => document.activeElement === element),
     true,
   );
-  await calendar.getByRole("button", { name: "建议复习", exact: true }).click();
-  await calendar
-    .getByRole("button", { name: "在任务中心查看", exact: true })
-    .waitFor();
+  await calendar.locator(`[data-task-open="${receipt.task.id}"]`).waitFor();
   const moved = new Date(date);
   moved.setUTCDate(moved.getUTCDate() + 1);
   const movedDay = moved.toISOString().slice(0, 10);
@@ -213,9 +202,7 @@ try {
   assert.equal(item.date, movedDay);
   assert.equal(item.scheduled, true);
   assert.equal(edited.task.due, movedDay);
-  await calendar
-    .getByRole("button", { name: "在任务中心查看", exact: true })
-    .click();
+  await calendar.locator(`[data-task-open="${receipt.task.id}"]`).click();
   const taskStart = page.getByRole("button", { name: "开始复习", exact: true });
   await taskStart.waitFor();
   await taskStart.click();
@@ -248,14 +235,14 @@ try {
   );
   assert.equal(
     await calendar
-      .getByRole("button", { name: "建议复习", exact: true })
-      .getAttribute("aria-pressed"),
-    "true",
+      .getByRole("region", { name: "复习详情", exact: true })
+      .isVisible(),
+    true,
   );
-  await page.locator(".today-tasks").waitFor();
+  await page.locator(".calendar-summary").waitFor();
   await page.waitForFunction(
     (title) =>
-      !document.querySelector(".today-tasks")?.textContent.includes(title),
+      !document.querySelector(".calendar-summary")?.textContent.includes(title),
     receipt.task.title,
   );
 

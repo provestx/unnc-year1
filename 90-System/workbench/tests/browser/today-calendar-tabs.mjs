@@ -111,35 +111,28 @@ try {
   await page.goto(fixture.url + "/", { waitUntil: "commit" });
   const calendar = page.getByRole("region", { name: "学习日历" });
   await calendar.waitFor();
-  const tasks = calendar.getByRole("button", { name: "任务", exact: true });
-  const practice = calendar.getByRole("button", { name: "练习", exact: true });
-  const review = calendar.getByRole("button", {
-    name: "建议复习",
-    exact: true,
-  });
   const taskPanel = calendar.getByRole("region", { name: "任务详情" });
   const practicePanel = calendar.getByRole("region", { name: "练习详情" });
   const reviewPanel = calendar.getByRole("region", { name: "复习详情" });
-  assert.equal(await tasks.getAttribute("aria-pressed"), "true");
   assert.equal(await taskPanel.isVisible(), true);
-  const taskText = await taskPanel.innerText();
+  assert.equal(await practicePanel.isVisible(), true);
+  assert.equal(await reviewPanel.isVisible(), true);
+  assert.equal(await taskPanel.isVisible(), true);
+  const taskText = await taskPanel.textContent();
   assert.ok(
-    taskText.indexOf("合成逾期任务") < taskText.indexOf("合成今日任务"),
+    taskText.indexOf("合成今日任务") < taskText.indexOf("合成逾期任务"),
   );
-  await page
-    .locator(".today-task-open")
-    .filter({ hasText: "合成今日任务" })
-    .click();
+  await taskPanel.getByRole("button", { name: /合成今日任务/ }).click();
   await page.getByRole("button", { name: "返回首页", exact: true }).click();
   await page.waitForFunction(
     () =>
-      Boolean(document.activeElement?.closest(".today-tasks")) &&
+      Boolean(document.activeElement?.closest(".calendar-items")) &&
       document.activeElement?.textContent?.includes("合成今日任务"),
   );
-  assert.equal(await practicePanel.count(), 0);
-  await practice.click();
+  assert.equal(await practicePanel.isVisible(), true);
+
   await practicePanel.getByText("正在读取练习记录…").waitFor();
-  await review.click();
+
   await reviewPanel.getByText("正在读取复习建议…").waitFor();
   mode = "loaded";
   release();
@@ -153,24 +146,31 @@ try {
   const beforeSwitch = paths.length;
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
+    const practice = calendar.locator(
+      width < 701
+        ? ".calendar-week .calendar-day.is-selected"
+        : ".calendar-month .calendar-day.is-selected",
+    );
     await practice.focus();
     const scrollBeforeSwitch = await page.evaluate(() => scrollY);
     await page.keyboard.press("Space");
-    assert.equal(await practice.getAttribute("aria-pressed"), "true");
+    assert.equal(await taskPanel.isVisible(), true);
+    assert.equal(await practicePanel.isVisible(), true);
+    assert.equal(await reviewPanel.isVisible(), true);
     assert.equal(
       await practice.evaluate((el) => document.activeElement === el),
       true,
     );
     assert.equal(
       await practice.evaluate((el) => getComputedStyle(el).outlineColor),
-      "rgb(57, 116, 84)",
+      "rgb(65, 102, 176)",
     );
     assert.ok(
       Math.abs((await page.evaluate(() => scrollY)) - scrollBeforeSwitch) <= 2,
       `panel switch moved scroll at ${width}`,
     );
     assert.equal(await practicePanel.isVisible(), true);
-    assert.equal(await reviewPanel.count(), 0);
+    assert.equal(await reviewPanel.isVisible(), true);
     assert.match(
       await calendar.locator(".calendar-activity").innerText(),
       /回忆作答\s*2\s*题/,
@@ -193,10 +193,10 @@ try {
     );
     await practicePanel.getByText("查看统计说明", { exact: true }).click();
     await calendar.screenshot({ path: `${out}/practice-${width}.png` });
-    await review.click();
+
     assert.equal(await itemInput.inputValue(), "8");
     await calendar.screenshot({ path: `${out}/review-${width}.png` });
-    await tasks.click();
+
     assert.equal(await taskPanel.isVisible(), true);
     assert.equal(
       await page.evaluate(
@@ -258,25 +258,27 @@ try {
     .locator(".calendar-month")
     .getByRole("button", { name: new RegExp("^" + otherDay) })
     .click();
-  assert.equal(await tasks.getAttribute("aria-pressed"), "true");
+  assert.equal(await taskPanel.isVisible(), true);
+  assert.equal(await practicePanel.isVisible(), true);
+  assert.equal(await reviewPanel.isVisible(), true);
   assert.equal(
     await calendar.locator(".calendar-summary h3").innerText(),
     otherDay,
   );
-  await practice.click();
+
   await practicePanel
     .getByText(otherDay > today ? "尚未发生。" : "当天记录暂不完整。", {
       exact: true,
     })
     .waitFor();
-  await review.click();
+
   assert.equal(await itemInput.inputValue(), "8");
   assert.equal(
     paths.length,
     beforeDate,
     "changing date within the same month does not fetch data",
   );
-  await tasks.click();
+
   await taskPanel.getByRole("button", { name: "查看任务中心" }).click();
   await page.waitForURL("**/tasks");
   await page.goBack();
@@ -285,17 +287,21 @@ try {
     await calendar.locator(".calendar-summary h3").innerText(),
     otherDay,
   );
-  assert.equal(await tasks.getAttribute("aria-pressed"), "true");
-  await review.click();
-  await reviewPanel.getByText("每日复习上限", { exact: true }).click();
+  assert.equal(await taskPanel.isVisible(), true);
+  assert.equal(await practicePanel.isVisible(), true);
+  assert.equal(await reviewPanel.isVisible(), true);
+
+  if (
+    !(await reviewPanel.locator(".review-load-settings").getAttribute("open"))
+  )
+    await reviewPanel.getByText("每日复习上限", { exact: true }).click();
   await itemInput.waitFor();
   assert.equal(
     await itemInput.inputValue(),
     "8",
     "draft survives leaving and browser back",
   );
-  await tasks.click();
-  await practice.click();
+
   await practicePanel.getByRole("button", { name: "进入回忆练习" }).click();
   await page.waitForURL("**/practice/recall**");
   await page.goBack();
@@ -304,17 +310,22 @@ try {
     await calendar.locator(".calendar-summary h3").innerText(),
     otherDay,
   );
-  assert.equal(await practice.getAttribute("aria-pressed"), "true");
+  assert.equal(await taskPanel.isVisible(), true);
+  assert.equal(await practicePanel.isVisible(), true);
+  assert.equal(await reviewPanel.isVisible(), true);
   mode = "failure";
   await page.reload();
   await calendar.waitFor();
-  await practice.click();
+
   await practicePanel
     .getByText("练习记录暂不可用。", { exact: true })
     .waitFor();
-  await review.click();
+
   await reviewPanel.getByText("复习建议暂不可用。", { exact: true }).waitFor();
-  await reviewPanel.getByText("每日复习上限", { exact: true }).click();
+  if (
+    !(await reviewPanel.locator(".review-load-settings").getAttribute("open"))
+  )
+    await reviewPanel.getByText("每日复习上限", { exact: true }).click();
   await itemInput.waitFor();
   assert.equal(
     await itemInput.inputValue(),
@@ -328,7 +339,7 @@ try {
   await reviewPanel
     .getByText("记录覆盖不完整，暂未找到可核实的复习建议。", { exact: true })
     .waitFor();
-  await practice.click();
+
   await practicePanel
     .getByText("当天记录暂不完整。", { exact: true })
     .waitFor();
@@ -337,7 +348,7 @@ try {
     JSON.stringify({
       status: "PASS",
       widths: [1280, 390, 320],
-      switchingReads: 0,
+      dateFocusReads: 0,
       sameMonthDateReads: 0,
       states: ["loading", "partial", "empty", "failure", "retry"],
       out,

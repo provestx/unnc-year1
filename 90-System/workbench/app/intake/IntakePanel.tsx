@@ -1397,7 +1397,7 @@ function OwnedIntakePanel({
         {backgroundConfirmation?.phase === "unknown" && (
           <div className="intake-notice" role="status">
             <p>
-              资料当前已入库，但本页无法核对上次保存的匹配回执；这不代表那次保存与所选待办已获确认。以下只读查看当前资料。
+              资料已入库，但上次保存及关联任务的结果仍待核对。以下可先查看当前资料。
             </p>
             <button
               type="button"
@@ -2230,7 +2230,7 @@ function OwnedIntakePanel({
           )}
           {status.state === "committed" && !session.receipt && !pending && (
             <p className="intake-help">
-              当前上传已入库。此状态记录不替代其他操作的确认回执。
+              当前上传已入库；其他待处理操作仍需分别确认。
             </p>
           )}
           {canStartNew && (

@@ -135,7 +135,7 @@
   font-size: 14px;
 }
 .calendar-summary .calendar-note {
-  color: #718078;
+  color: var(--muted-foreground, #5b6975);
   font-size: 12px;
 }
 .calendar-activity {
@@ -248,7 +248,7 @@
   justify-content: space-between;
   min-height: 38px;
   padding: 8px 11px;
-  border: 1px solid #dce7df;
+  border: 1px solid var(--border, #e2e8f0);
   border-radius: 9px;
   background: #fff;
   color: var(--primary, #1e3a8a);
@@ -276,20 +276,20 @@
   justify-content: space-between;
   gap: 10px;
   margin: 10px 0;
-  color: #40584a;
+  color: var(--muted-foreground, #5b6975);
 }
 .calendar-controls input {
   width: 5rem;
   padding: 7px 8px;
-  border: 1px solid #cbd9d0;
+  border: 1px solid var(--input, #cbd5e1);
   border-radius: 7px;
   background: #fff;
-  color: #263f31;
+  color: var(--foreground, #17233d);
 }
 .calendar-controls button {
   min-height: 36px;
   padding: 7px 12px;
-  border: 1px solid #b7cbbb;
+  border: 1px solid var(--border, #e2e8f0);
   border-radius: 8px;
   background: var(--accent, #f0f5ff);
   color: var(--primary, #1e3a8a);
@@ -337,7 +337,7 @@
   min-height: 38px;
   margin-top: 14px;
   padding: 8px 12px;
-  border: 1px solid #b7cbbb;
+  border: 1px solid var(--border, #e2e8f0);
   border-radius: 8px;
   background: #fff;
   color: var(--primary, #1e3a8a);

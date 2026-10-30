@@ -796,7 +796,7 @@ try {
           await page.waitForFunction(
             () => !document.getElementById("workbench-session-validation"),
           );
-          assert.equal(await page.locator(".page-heading").isVisible(), true);
+          assert.equal(await page.locator("#course-library").isVisible(), true);
           cases.push({
             viewport: "375px touch/mobile",
             firstResponse: first,
