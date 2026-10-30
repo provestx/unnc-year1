@@ -72,6 +72,18 @@ try {
           from: url.searchParams.get("from"),
           to: url.searchParams.get("to"),
           coverage: "partial",
+          provenance: {
+            ownerId: session.account.id,
+            materials: [
+              {
+                materialVersionId: "55555555-5555-4555-8555-555555555555",
+                title: "合成日历来源资料",
+                courseId: null,
+              },
+            ],
+            activeSessionIds: ["66666666-6666-4666-8666-666666666666"],
+            taskSources: [],
+          },
           activity:
             mode === "empty"
               ? {}
@@ -82,6 +94,18 @@ try {
                     pending: 2,
                     guidedAnswered: 0,
                     guidedPending: 0,
+                    sources: [
+                      {
+                        materialVersionId:
+                          "55555555-5555-4555-8555-555555555555",
+                        sessionId: "66666666-6666-4666-8666-666666666666",
+                        answered: 2,
+                        dontKnow: 3,
+                        pending: 2,
+                        guidedAnswered: 0,
+                        guidedPending: 0,
+                      },
+                    ],
                   },
                 },
         },

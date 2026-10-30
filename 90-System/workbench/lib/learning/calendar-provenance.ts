@@ -14,27 +14,42 @@ export const activitySourceSchema = activityCountersSchema.extend({
   materialVersionId: uuid,
   sessionId: uuid,
 });
-export const calendarProvenanceSchema = z.object({
-  ownerId: uuid,
-  materials: z
-    .array(
-      z.object({
-        materialVersionId: uuid,
-        title: z.string().min(1).max(200),
-        courseId: uuid.nullable(),
-      }),
+export const calendarProvenanceSchema = z
+  .object({
+    ownerId: uuid,
+    materials: z
+      .array(
+        z.object({
+          materialVersionId: uuid,
+          title: z.string().min(1).max(200),
+          courseId: uuid.nullable(),
+        }),
+      )
+      .max(10000),
+    activeSessionIds: z.array(uuid).max(10000),
+    taskSources: z
+      .array(
+        z.object({
+          taskId: z.string().min(1).max(120),
+          materialVersionIds: z.array(uuid).max(100),
+        }),
+      )
+      .max(10000),
+  })
+  .superRefine((value, context) => {
+    if (
+      value.taskSources.reduce(
+        (sum, row) => sum + row.materialVersionIds.length,
+        0,
+      ) > 10000
     )
-    .max(10000),
-  activeSessionIds: z.array(uuid).max(10000),
-  taskSources: z
-    .array(
-      z.object({
-        taskId: z.string().min(1).max(120),
-        materialVersionIds: z.array(uuid).max(100),
-      }),
-    )
-    .max(10000),
-});
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Calendar source links exceed the bounded projection",
+      });
+  });
+// Covers the bounded 10k metadata/link projection, escaped titles and activity.
+export const CALENDAR_RESPONSE_MAX_BYTES = 24 * 1024 * 1024;
 export type CalendarProvenance = z.infer<typeof calendarProvenanceSchema>;
 export type ActivitySource = z.infer<typeof activitySourceSchema>;
 export type CalendarActivityDay = ActivityCounters & {
@@ -57,10 +72,9 @@ export function projectCalendarActivity(
     sessions = new Set(provenance.activeSessionIds),
     result: Record<string, CalendarActivityDay> = {};
   for (const [date, day] of Object.entries(activity)) {
-    if (!day.sources) {
-      result[date] = { ...day };
-      continue;
-    }
+    // An aggregate without source ids cannot prove whether archived/deleted
+    // evidence is still included. Do not present it as verified activity.
+    if (!day.sources) continue;
     const sources = day.sources.filter(
       (s) => materials.has(s.materialVersionId) && sessions.has(s.sessionId),
     );

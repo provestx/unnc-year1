@@ -395,11 +395,10 @@ export function createStage2Modules(
         if (fresh.kind !== "account" || fresh.dataOwner !== fresh.accountId)
           throw new AccessError("FORBIDDEN");
         if (!privateSource.library) throw new IntakeError("UNAVAILABLE", 503);
-        const library = await privateSource.library(fresh);
         const projection = await readCalendarProvenance(
           db,
           fresh.accountId,
-          library,
+          (ids) => privateSource.library!(fresh, ids),
         );
         await ports.identity.revalidate(actor);
         return projection;

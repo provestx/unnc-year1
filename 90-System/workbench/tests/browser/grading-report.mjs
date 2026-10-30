@@ -508,14 +508,54 @@ try {
   ]) {
     behavior = next;
     await page.reload();
+    if (next === "explicit-empty")
+      await page
+        .locator(".report-question")
+        .nth(1)
+        .getByText("已掌握 · 展开作答与解析", { exact: true })
+        .click();
     await page.getByText(message, { exact: true }).waitFor();
+    assert.equal(
+      (await page.locator(".report-summary-count").textContent())
+        .replace(/\s+/g, " ")
+        .trim(),
+      "已批改 2 / 4 题 · 未作答 1 题 · 待批改 1 题",
+      `${next} preserves known graded feedback and separates blank from pending answers`,
+    );
+    assert.equal(
+      await page.locator(".report-status").getAttribute("data-report-phase"),
+      {
+        running: "running",
+        "job-failed": "failed",
+        unknown: "uncertain",
+        "explicit-empty": "incomplete",
+      }[next],
+      `${next} keeps its actual job state instead of classifying every ungraded question as failed`,
+    );
   }
   behavior = "success";
   await page.reload();
-  await page
-    .locator(".report-summary-count")
-    .filter({ hasText: "已批改 2 / 4 题 · 待确认 2 题" })
-    .waitFor();
+  const summary = page.locator(".report-summary-count");
+  await summary.waitFor();
+  const summaryText = (await summary.textContent()).replace(/\s+/g, " ").trim();
+  assert.equal(summaryText, "已批改 2 / 4 题 · 未作答 1 题 · 待批改 1 题");
+  assert.doesNotMatch(
+    summaryText,
+    /批改未完成|不会/,
+    "blank and pending answers are not failed or marked don't-know",
+  );
+  console.log(
+    "GRADING_COUNTS " +
+      JSON.stringify({
+        graded: 2,
+        total: 4,
+        unanswered: 1,
+        pending: 1,
+        failed: 0,
+        dontKnow: 0,
+        summaryText,
+      }),
+  );
   await page
     .getByText(
       "部分反馈未提供独立的遗漏或完整要点；这里只展示已保存内容，缺失不代表没有遗漏。",
@@ -609,6 +649,17 @@ try {
   await page.waitForURL(origin + reportPath);
   const navigationMs = Math.round(performance.now() - start);
   await page.getByText("本次批改未获得结果", { exact: true }).waitFor();
+  assert.equal(
+    (await page.locator(".report-summary-count").textContent())
+      .replace(/\s+/g, " ")
+      .trim(),
+    "已批改 0 / 4 题 · 未作答 1 题 · 待批改 3 题",
+    "unknown transport outcome retains three original written answers and one blank, without claiming successful or per-question failed grades",
+  );
+  assert.equal(
+    await page.locator(".report-status").getAttribute("data-report-phase"),
+    "uncertain",
+  );
   gate = null;
   assert.equal(
     reads(),

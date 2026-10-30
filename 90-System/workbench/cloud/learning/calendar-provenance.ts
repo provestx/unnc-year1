@@ -5,15 +5,15 @@ import { LearningError } from "../../lib/learning/domain";
 export async function readCalendarProvenance(
   db: D1Database,
   ownerId: string,
-  materials: readonly OwnedMaterial[],
+  loadMaterials: (ids: readonly string[]) => Promise<readonly OwnedMaterial[]>,
 ) {
   const [sessions, links] = await Promise.all([
     db
       .prepare(
-        "SELECT session_id FROM private_learning_sessions WHERE owner_id=? AND state='active' AND json_extract(payload,'$.erased') IS NOT 1 ORDER BY session_id LIMIT 10001",
+        "SELECT session_id,json_extract(payload,'$.source.selection.materialVersionId') AS material_version_id FROM private_learning_sessions WHERE owner_id=? AND state='active' AND json_extract(payload,'$.erased') IS NOT 1 ORDER BY session_id LIMIT 10001",
       )
       .bind(ownerId)
-      .all<{ session_id: string }>(),
+      .all<{ session_id: string; material_version_id: string }>(),
     db
       .prepare(
         "SELECT task_id,material_version_id FROM material_task_links WHERE owner_id=? ORDER BY task_id,material_version_id LIMIT 10001",
@@ -34,6 +34,14 @@ export async function readCalendarProvenance(
     ids.add(row.material_version_id);
     grouped.set(row.task_id, ids);
   }
+  const ids = [
+    ...new Set([
+      ...sessions.results.map((s) => s.material_version_id),
+      ...links.results.map((l) => l.material_version_id),
+    ]),
+  ];
+  if (ids.length > 10000) throw new LearningError("UNAVAILABLE", 503);
+  const materials = await loadMaterials(ids);
   const parsed = calendarProvenanceSchema.safeParse({
     ownerId,
     materials: materials.map((m) => ({

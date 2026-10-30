@@ -1,27 +1,31 @@
 "use client";
-
 import { useState, useRef, useEffect } from "react";
 import { taskRouteId } from "@/lib/workbench-state.mjs";
 import type { Task } from "@/lib/workbench-types";
-
 export type UndatedTasksDockProps = {
   tasks: Task[];
   today: string;
   selected: string;
   onTask: (task: Task) => void;
-  onScheduleTask?: (
-    task: Task,
-    newDue: string | null,
-  ) => Promise<boolean | void> | void;
+  onScheduleTask?: (task: Task, due: string | null) => Promise<Task>;
   onTasks?: () => void;
+  taskSnapshot?: Task[];
+  sourceLabel?: (task: Task) => string;
+  isTaskAvailable?: (task: Task) => boolean;
 };
-
-function shift(day: string, offset: number) {
-  const d = new Date(`${day}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + offset);
-  return d.toISOString().slice(0, 10);
+export function undatedAgeDays(
+  savedAt: string | undefined,
+  today: string,
+): number | null {
+  const saved = Date.parse(savedAt ?? "");
+  if (!Number.isFinite(saved) || !/^\d{4}-\d{2}-\d{2}$/.test(today))
+    return null;
+  const day = new Date(saved + 8 * 3600000).toISOString().slice(0, 10);
+  return Math.floor(
+    (Date.parse(today + "T00:00:00Z") - Date.parse(day + "T00:00:00Z")) /
+      86400000,
+  );
 }
-
 export function UndatedTasksDock({
   tasks,
   today,
@@ -29,58 +33,114 @@ export function UndatedTasksDock({
   onTask,
   onScheduleTask,
   onTasks,
+  taskSnapshot = [],
+  sourceLabel,
+  isTaskAvailable,
 }: UndatedTasksDockProps) {
-  const [isOpen, setIsOpen] = useState(false);
-  const [scheduledToast, setScheduledToast] = useState<{
+  const [isOpen, setIsOpen] = useState(false),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  const [pending, setPending] = useState<
+    Record<string, { task: Task; due: string | null }>
+  >({});
+  const pendingEntries = Object.values(pending);
+  const clearPending = (id: string) =>
+    setPending((current) => {
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+  const [toast, setToast] = useState<{
     task: Task;
-    previousDue: string | null;
+    originalVersion: string | undefined;
     targetDate: string;
   } | null>(null);
-  const toastTimerRef = useRef<NodeJS.Timeout | null>(null);
-
-  const tomorrow = shift(today, 1);
-  const isCapReached = tasks.length >= 7;
-
+  const undoWindow = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null),
+    live = useRef(true),
+    sending = useRef(false);
   useEffect(() => {
+    live.current = true;
     return () => {
-      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      live.current = false;
+      undoWindow.current = false;
+      if (timer.current) clearTimeout(timer.current);
     };
   }, []);
-
-  const handleSchedule = async (task: Task, targetDate: string) => {
-    const previousDue = task.due ?? null;
-    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-
-    setScheduledToast({
-      task,
-      previousDue,
-      targetDate,
-    });
-
-    toastTimerRef.current = setTimeout(() => {
-      setScheduledToast(null);
-    }, 6000);
-
-    if (onScheduleTask) {
-      await onScheduleTask(task, targetDate);
+  const eligible = tasks.filter(
+    (t) => !t.reviewLink && !t.archived && !t.completed && !t.due,
+  );
+  const tomorrow = new Date(Date.parse(today + "T00:00:00Z") + 86400000)
+    .toISOString()
+    .slice(0, 10);
+  const handleSchedule = async (task: Task, due: string | null) => {
+    if (!onScheduleTask || sending.current) return;
+    const id = taskRouteId(task),
+      prior = pending[id];
+    if (prior && prior.due !== due) {
+      setError("请先确认这项任务的原排期。");
+      return;
+    }
+    sending.current = true;
+    setBusy(true);
+    setError("");
+    setPending((current) => ({
+      ...current,
+      [id]: current[id] ?? { task, due },
+    }));
+    try {
+      const saved = await onScheduleTask(task, due);
+      if (!live.current) return;
+      if (!saved || !saved.version || saved.due !== due)
+        throw Error("排期结果尚未确认，请重试原操作。");
+      clearPending(id);
+      if (timer.current) clearTimeout(timer.current);
+      if (due === null) {
+        undoWindow.current = false;
+        setToast(null);
+        setError("已撤销排期。");
+      } else {
+        setToast({
+          task: saved,
+          originalVersion: task.version,
+          targetDate: due,
+        });
+        undoWindow.current = true;
+        timer.current = setTimeout(() => {
+          undoWindow.current = false;
+          setToast(null);
+        }, 6000);
+      }
+    } catch (failure) {
+      if (
+        live.current &&
+        failure &&
+        typeof failure === "object" &&
+        "definite" in failure
+      )
+        clearPending(id);
+      if (live.current)
+        setError(
+          failure instanceof Error
+            ? failure.message
+            : "排期结果尚未确认，请重试原操作。",
+        );
+    } finally {
+      sending.current = false;
+      if (live.current) setBusy(false);
     }
   };
-
-  const handleUndo = async () => {
-    if (!scheduledToast) return;
-    const { task, previousDue } = scheduledToast;
-    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    setScheduledToast(null);
-
-    if (onScheduleTask) {
-      await onScheduleTask(task, previousDue);
-    }
-  };
-
-  if (tasks.length === 0) {
+  const current = toast
+    ? taskSnapshot.find((t) => taskRouteId(t) === taskRouteId(toast.task))
+    : undefined;
+  const changed = !!(
+    toast &&
+    current &&
+    current.version !== toast.task.version &&
+    current.version !== toast.originalVersion
+  );
+  if (!eligible.length && !toast && !pendingEntries.length && !error)
     return null;
-  }
-
   return (
     <div className="undated-dock" aria-label="随身备忘箱">
       <button
@@ -90,110 +150,111 @@ export function UndatedTasksDock({
         onClick={() => setIsOpen(!isOpen)}
       >
         <span className="undated-dock-title">
-          <span>📦 随身备忘箱</span>
-          <span className="dock-count-badge">{tasks.length}/7</span>
-          {isCapReached && (
-            <span className="dock-cap-pill">已达上限 (7项)</span>
+          <span>随身备忘箱</span>
+          <span className="dock-count-badge">{eligible.length}/7</span>
+          {eligible.length >= 7 && (
+            <span className="dock-cap-pill">建议容量提醒</span>
           )}
         </span>
-        <span className="undated-dock-toggle-icon" aria-hidden="true">
-          {isOpen ? "收起 ▲" : "展开 ▼"}
-        </span>
+        <span>{isOpen ? "收起" : "展开"}</span>
       </button>
-
-      {isCapReached && isOpen && (
-        <div className="dock-cap-banner" role="status">
-          随身备忘箱已满（7项）。为保证学业专注度，请先处理、排期或归档现有备忘。
-        </div>
-      )}
-
       {isOpen && (
-        <ul className="dock-items-list">
-          {tasks.slice(0, 7).map((task, i) => {
-            const isStagnant = (() => {
-              if (!task.savedAt) return false;
-              const saved = Date.parse(task.savedAt);
-              if (isNaN(saved)) return false;
-              return Date.now() - saved > 14 * 24 * 60 * 60 * 1000;
-            })();
-
-            return (
-              <li key={task.pageId || task.id || i} className="dock-item">
-                <div className="dock-item-main">
-                  <button
-                    type="button"
-                    className="dock-item-btn"
-                    data-task-open={taskRouteId(task)}
-                    onClick={() => onTask(task)}
-                  >
-                    {task.title}
-                  </button>
-                </div>
-
-                <div className="dock-item-meta">
-                  {task.course && (
-                    <span className="dock-course-pill">{task.course}</span>
-                  )}
-                  {task.optional && (
-                    <span className="dock-tag-optional">按需</span>
-                  )}
-                  {isStagnant && (
-                    <span
-                      className="dock-stagnant-badge"
-                      title="该事项已连续创建/静置超两周未安排"
-                    >
-                      ⚠️ 静置超两周
-                    </span>
-                  )}
-                </div>
-
+        <>
+          <p className="calendar-note">七项是整理提示，不限制添加或安排。</p>
+          <ul className="dock-items-list">
+            {eligible.map((task) => (
+              <li key={taskRouteId(task)} className="dock-item">
+                <button
+                  type="button"
+                  className="dock-item-btn"
+                  data-task-open={taskRouteId(task)}
+                  onClick={() => onTask(task)}
+                >
+                  {task.title}
+                </button>
+                <p>{sourceLabel?.(task) ?? "来源待确认"}</p>
+                {(undatedAgeDays(task.savedAt, today) ?? -1) >= 14 && (
+                  <p className="dock-stagnant-badge">
+                    距上次保存已满两周，尚未安排
+                  </p>
+                )}
                 <div className="dock-schedule-actions">
-                  <span className="dock-schedule-label">快捷排期：</span>
                   <button
                     type="button"
-                    className="dock-pill dock-pill-today"
-                    title={`安排至今天 (${today})`}
-                    onClick={() => handleSchedule(task, today)}
+                    disabled={
+                      busy || !onScheduleTask || !!pending[taskRouteId(task)]
+                    }
+                    onClick={() => void handleSchedule(task, today)}
                   >
                     纳入今日
                   </button>
                   <button
                     type="button"
-                    className="dock-pill dock-pill-tomorrow"
-                    title={`安排至明天 (${tomorrow})`}
-                    onClick={() => handleSchedule(task, tomorrow)}
+                    disabled={
+                      busy || !onScheduleTask || !!pending[taskRouteId(task)]
+                    }
+                    onClick={() => void handleSchedule(task, tomorrow)}
                   >
                     纳入明天
                   </button>
                   {selected !== today && selected !== tomorrow && (
                     <button
                       type="button"
-                      className="dock-pill dock-pill-selected"
-                      title={`安排至当前选中日期 (${selected})`}
-                      onClick={() => handleSchedule(task, selected)}
+                      disabled={
+                        busy || !onScheduleTask || !!pending[taskRouteId(task)]
+                      }
+                      onClick={() => void handleSchedule(task, selected)}
                     >
                       安排至所选日
                     </button>
                   )}
                 </div>
               </li>
-            );
-          })}
-        </ul>
+            ))}
+          </ul>
+          {onTasks && (
+            <button type="button" onClick={onTasks}>
+              查看任务中心
+            </button>
+          )}
+        </>
       )}
-
-      {scheduledToast && (
+      {busy && <p role="status">正在确认排期…</p>}
+      {error && <p role="status">{error}</p>}
+      {!busy &&
+        pendingEntries
+          .filter((entry) => !isTaskAvailable || isTaskAvailable(entry.task))
+          .map((entry) => (
+            <div key={taskRouteId(entry.task)}>
+              <span>{entry.task.title}</span>
+              <button
+                type="button"
+                onClick={() => void handleSchedule(entry.task, entry.due)}
+              >
+                重试原排期
+              </button>
+            </div>
+          ))}
+      {toast && (!isTaskAvailable || isTaskAvailable(toast.task)) && (
         <div className="dock-toast" role="status">
           <span>
-            已安排《{scheduledToast.task.title}》至 {scheduledToast.targetDate}
+            已安排《{toast.task.title}》至 {toast.targetDate}
           </span>
           <button
             type="button"
             className="dock-toast-undo"
-            onClick={handleUndo}
+            disabled={busy || changed}
+            onClick={() => {
+              if (!undoWindow.current) {
+                setToast(null);
+                return;
+              }
+              void handleSchedule(toast.task, null);
+            }}
           >
             撤销排期
           </button>
+          {changed && <span>任务已更新，请在任务中心调整。</span>}
         </div>
       )}
     </div>

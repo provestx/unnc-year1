@@ -9,6 +9,35 @@ import {
   op,
 } from "./stage3-learning-fixture.mjs";
 
+// Counter assertions remain exact; the new source projection must also add up
+// to those counters and contain only this verified material's session ids.
+async function readCalendar(service, ...args) {
+  const result = await service.readCalendarActivity(...args);
+  return {
+    ...result,
+    activity: Object.fromEntries(
+      Object.entries(result.activity).map(([date, day]) => {
+        const { sources, ...counts } = day;
+        assert.ok(Array.isArray(sources) && sources.length > 0);
+        const totals = {
+          answered: 0,
+          dontKnow: 0,
+          pending: 0,
+          guidedAnswered: 0,
+          guidedPending: 0,
+        };
+        for (const source of sources) {
+          assert.equal(source.materialVersionId, selection.materialVersionId);
+          assert.match(source.sessionId, /^[a-f0-9-]{36}$/);
+          for (const key of Object.keys(totals)) totals[key] += source[key];
+        }
+        assert.deepEqual(totals, counts);
+        return [date, counts];
+      }),
+    ),
+  };
+}
+
 test("calendar aggregates persisted responses, deduplicates sessions and keeps uncertainty visible", async (t) => {
   const f = await setup(t);
   const first = await answered(f, f.alice, "SYN-Q1", selection.questionIds);
@@ -18,7 +47,8 @@ test("calendar aggregates persisted responses, deduplicates sessions and keeps u
     answer: "",
     answerKind: "dont_know",
   });
-  let result = await f.service.readCalendarActivity(
+  let result = await readCalendar(
+    f.service,
     f.alice,
     "2026-10-01",
     "2026-10-31",
@@ -32,11 +62,7 @@ test("calendar aggregates persisted responses, deduplicates sessions and keeps u
     guidedPending: 0,
   });
   await answered(f, f.alice, "SYN-Q1");
-  result = await f.service.readCalendarActivity(
-    f.alice,
-    "2026-10-01",
-    "2026-10-31",
-  );
+  result = await readCalendar(f.service, f.alice, "2026-10-01", "2026-10-31");
   assert.deepEqual(result.activity["2026-10-13"], {
     answered: 1,
     dontKnow: 1,
@@ -47,16 +73,11 @@ test("calendar aggregates persisted responses, deduplicates sessions and keeps u
   const grade = mutation(next);
   await f.service.requestGrade(f.alice, grade);
   await f.service.executeGrade(f.alice, next.sessionId, grade.operationId);
-  result = await f.service.readCalendarActivity(
-    f.alice,
-    "2026-10-01",
-    "2026-10-31",
-  );
+  result = await readCalendar(f.service, f.alice, "2026-10-01", "2026-10-31");
   // The later session is ungraded, so it remains the current displayed evidence.
   assert.equal(result.activity["2026-10-13"].pending, 1);
   assert.deepEqual(
-    (await f.service.readCalendarActivity(f.bob, "2026-10-01", "2026-10-31"))
-      .activity,
+    (await readCalendar(f.service, f.bob, "2026-10-01", "2026-10-31")).activity,
     {},
   );
   assert.equal(JSON.stringify(result).includes("SYNTHETIC_ANSWER_ONLY"), false);
@@ -77,7 +98,7 @@ test("cleared draft does not count, retry cannot add a second answer; date input
   let saved = await f.service.saveAnswer(f.alice, request);
   assert.deepEqual(await f.service.saveAnswer(f.alice, request), saved);
   assert.deepEqual(
-    (await f.service.readCalendarActivity(f.alice, "2026-10-13", "2026-10-13"))
+    (await readCalendar(f.service, f.alice, "2026-10-13", "2026-10-13"))
       .activity["2026-10-13"],
     {
       answered: 1,
@@ -94,7 +115,7 @@ test("cleared draft does not count, retry cannot add a second answer; date input
     draft: true,
   });
   assert.deepEqual(
-    (await f.service.readCalendarActivity(f.alice, "2026-10-13", "2026-10-13"))
+    (await readCalendar(f.service, f.alice, "2026-10-13", "2026-10-13"))
       .activity,
     {},
   );
@@ -111,20 +132,20 @@ test("cleared draft does not count, retry cannot add a second answer; date input
     draft: true,
   });
   assert.deepEqual(
-    (await f.service.readCalendarActivity(f.alice, "2026-10-13", "2026-10-13"))
+    (await readCalendar(f.service, f.alice, "2026-10-13", "2026-10-13"))
       .activity,
     {},
   );
   await assert.rejects(
-    f.service.readCalendarActivity(f.alice, "2026-02-30", "2026-03-01"),
+    readCalendar(f.service, f.alice, "2026-02-30", "2026-03-01"),
     (e) => e.code === "INVALID_INPUT",
   );
   await assert.rejects(
-    f.service.readCalendarActivity(f.alice, "2026-01-01", "2026-04-01"),
+    readCalendar(f.service, f.alice, "2026-01-01", "2026-04-01"),
     (e) => e.code === "INVALID_INPUT",
   );
   await assert.rejects(
-    f.service.readCalendarActivity(f.preview, "2026-10-01", "2026-10-31"),
+    readCalendar(f.service, f.preview, "2026-10-01", "2026-10-31"),
     (e) => e.code === "FORBIDDEN",
   );
 });
@@ -148,7 +169,8 @@ test("replaced draft on a later day does not falsely become graded", async (t) =
     answer: "second draft",
     draft: true,
   });
-  const result = await f.service.readCalendarActivity(
+  const result = await readCalendar(
+    f.service,
     f.alice,
     "2026-10-13",
     "2026-10-14",
@@ -369,7 +391,8 @@ test("new pending attempt does not replace previous valid feedback or infer a wr
   );
   assert.equal(plan.reviews[0].originalDate, "2026-10-16");
   assert.equal(plan.reviews[0].reason, "到了建议复习时间");
-  const activity = await f.service.readCalendarActivity(
+  const activity = await readCalendar(
+    f.service,
     f.alice,
     "2026-10-14",
     "2026-10-14",
@@ -407,10 +430,22 @@ test("saving another question on a later day does not postpone earlier dont-know
 
 test("calendar and review-plan route validate and enforce authenticated account access", async (t) => {
   const f = await setup(t);
-  await answered(f);
+  const saved = await answered(f);
   const adapters = {
     identity: f.identity,
     learning: f.service,
+    calendarProvenance: async (principal) => ({
+      ownerId: principal.accountId,
+      materials: [
+        {
+          materialVersionId: selection.materialVersionId,
+          title: "Synthetic owned source",
+          courseId: null,
+        },
+      ],
+      activeSessionIds: [saved.sessionId],
+      taskSources: [],
+    }),
     mutationGuard: async (_request, principal) =>
       f.identity.revalidate(principal),
   };
@@ -500,7 +535,8 @@ test("bounded recent receipts report partial and preserve newer day grouping whe
     );
   }
   f.sql.exec("COMMIT");
-  const activity = await f.service.readCalendarActivity(
+  const activity = await readCalendar(
+    f.service,
     f.alice,
     "2026-10-13",
     "2026-10-14",
@@ -579,7 +615,7 @@ test("daily latest question state follows its own save, not a later snapshot for
     answer: "another question",
   });
   const day = (
-    await f.service.readCalendarActivity(f.alice, "2026-10-13", "2026-10-13")
+    await readCalendar(f.service, f.alice, "2026-10-13", "2026-10-13")
   ).activity["2026-10-13"];
   assert.deepEqual(day, {
     answered: 2,

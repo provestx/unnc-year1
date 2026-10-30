@@ -42,6 +42,14 @@ const review = {
   answerId: "a1",
 };
 const data = {
+  provenance: {
+    ownerId: "11111111-1111-4111-8111-111111111111",
+    materials: [
+      { materialVersionId: "m1", title: "Synthetic source", courseId: null },
+    ],
+    activeSessionIds: ["s1"],
+    taskSources: [],
+  },
   coverage: "partial",
   reviewCoverage: "complete",
   reviews: [review],
@@ -52,6 +60,17 @@ const data = {
       pending: 1,
       guidedAnswered: 2,
       guidedPending: 0,
+      sources: [
+        {
+          materialVersionId: "m1",
+          sessionId: "s1",
+          answered: 4,
+          dontKnow: 1,
+          pending: 1,
+          guidedAnswered: 2,
+          guidedPending: 0,
+        },
+      ],
     },
   },
 };
@@ -59,7 +78,7 @@ await build({
   stdin: {
     resolveDir: root,
     loader: "tsx",
-    contents: `import{createRoot}from'react-dom/client';import{useState}from'react';import{TodayCalendar}from'./app/account/TodayCalendar';import './app/design-tokens.css';window.schedules=[];window.opens=[];window.changes=[];function App(){const[state,setState]=useState('ready');window.setCoverage=setState;return <TodayCalendar today='${today}' tasks={${JSON.stringify(tasks)}} calendar={state==='loading'?null:state==='failed'?{coverage:'unavailable',reviewCoverage:'unavailable',reviews:[],activity:{}}:${JSON.stringify(data)}} onTask={t=>window.opens.push(t.id)} onReview={r=>window.opens.push(r.id)} onViewChange={v=>window.changes.push(v)} onSchedule={(r,d)=>window.schedules.push({id:r.id,date:d})}/>};createRoot(document.querySelector('#root')).render(<App/>);`,
+    contents: `import{createRoot}from'react-dom/client';import{useState}from'react';import{TodayCalendar}from'./app/account/TodayCalendar';import './app/design-tokens.css';window.schedules=[];window.opens=[];window.changes=[];function App(){const[state,setState]=useState('ready');window.setCoverage=setState;return <TodayCalendar today='${today}' tasks={${JSON.stringify(tasks)}} calendar={state==='loading'?null:state==='failed'?{...${JSON.stringify(data)},coverage:'unavailable',reviewCoverage:'unavailable',reviews:[],activity:{}}:${JSON.stringify(data)}} onTask={t=>window.opens.push(t.id)} onReview={r=>window.opens.push(r.id)} onViewChange={v=>window.changes.push(v)} onSchedule={(r,d)=>window.schedules.push({id:r.id,date:d})}/>};createRoot(document.querySelector('#root')).render(<App/>);`,
   },
   bundle: true,
   platform: "browser",

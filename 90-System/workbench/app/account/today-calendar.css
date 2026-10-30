@@ -696,3 +696,18 @@
 .dock-toast-undo:hover {
   color: #93c5fd;
 }
+
+.calendar-activity-sources {
+  padding: 0;
+  list-style: none;
+}
+.calendar-activity-sources li {
+  display: grid;
+  gap: 3px;
+  margin-block: 8px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.calendar-activity-sources span {
+  color: var(--muted-foreground);
+}

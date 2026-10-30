@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  UndatedTasksDock,
+  type UndatedTasksDockProps,
+} from "./UndatedTasksDock";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { taskDuePresentation } from "@/lib/task-due-time.mjs";
 import { taskRouteId } from "@/lib/workbench-state.mjs";
@@ -78,6 +82,8 @@ export function TodayCalendar({
   onPractice,
   onTasks,
   taskActions,
+  onScheduleTask,
+  isTaskAvailable,
 }: {
   today: string;
   tasks: Task[];
@@ -95,6 +101,8 @@ export function TodayCalendar({
   onPractice?: () => void;
   onTasks?: () => void;
   taskActions?: (task: Task) => ReactNode;
+  onScheduleTask?: UndatedTasksDockProps["onScheduleTask"];
+  isTaskAvailable?: (task: Task) => boolean;
 }) {
   const [selected, setSelectedState] = useState(initialView?.selected ?? today);
   const [mobileMonth, setMobileMonth] = useState(false);
@@ -375,12 +383,19 @@ export function TodayCalendar({
               {taskList(carried)}
             </details>
           )}
-          {undated.length > 0 && (
-            <details className="calendar-undated">
-              <summary>未安排日期 · {undated.length} 项</summary>
-              {taskList(undated)}
-            </details>
-          )}
+          <UndatedTasksDock
+            tasks={undated}
+            today={today}
+            selected={selected}
+            onTask={onTask}
+            onScheduleTask={onScheduleTask}
+            onTasks={onTasks}
+            taskSnapshot={tasks}
+            isTaskAvailable={isTaskAvailable}
+            sourceLabel={(task) =>
+              calendarTaskSource(task, calendar?.provenance).label
+            }
+          />
           {!dated.length && !carried.length && !undated.length && onTasks && (
             <button
               className="calendar-secondary"

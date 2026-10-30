@@ -8,12 +8,16 @@ import {
   type ReactNode,
 } from "react";
 import { z } from "zod";
+import { useTaskDeadlineMutation } from "@/hooks/use-task-deadline-mutation";
 import { useStartReview } from "@/app/learning/useStartReview";
 import { useArrangeReview } from "@/app/learning/useArrangeReview";
 import {
+  CALENDAR_RESPONSE_MAX_BYTES,
   activityCountersSchema,
   activitySourceSchema,
   calendarProvenanceSchema,
+  calendarTaskSource,
+  type CalendarProvenance,
   projectCalendarActivity,
 } from "@/lib/learning/calendar-provenance";
 import { ReviewLoadSettings } from "./ReviewLoadSettings";
@@ -86,7 +90,21 @@ const taskDeadlinesSchema = z.object({
 });
 
 type Range = { from: string; to: string };
-export function LearningCalendar({
+const calendarWriteBlocked = (scope: string) =>
+  ["tasks:", "materials:", "learning:", "courses:"].some((prefix) =>
+    privateWriteCoordinator.blocks(scope, prefix),
+  );
+export function LearningCalendar(
+  props: Parameters<typeof OwnedLearningCalendar>[0],
+) {
+  return (
+    <OwnedLearningCalendar
+      key={JSON.stringify([props.accountId, props.csrfToken])}
+      {...props}
+    />
+  );
+}
+function OwnedLearningCalendar({
   today,
   tasks,
   accountId,
@@ -130,42 +148,24 @@ export function LearningCalendar({
       setRevision((value) => value + 1);
     },
   });
-  const handleTaskSchedule = useCallback(
-    async (task: Task, newDue: string | null) => {
-      try {
-        const opId = crypto.randomUUID();
-        const response = await fetch("/api/local/tasks/save", {
-          method: "POST",
-          credentials: "same-origin",
-          headers: {
-            "Content-Type": "application/json",
-            "X-Workbench-CSRF": csrfToken,
-          },
-          body: JSON.stringify({
-            opId,
-            kind: "update",
-            pageId: task.pageId,
-            baseVersion: task.version,
-            patch: { due: newDue },
-          }),
-        });
-        if (response.ok) {
-          onTasksChanged();
-          setRevision((value) => value + 1);
-          return true;
-        }
-      } catch {
-        // handled
-      }
-      return false;
-    },
-    [csrfToken, onTasksChanged],
+  const actionProvenance = useRef<CalendarProvenance | null>(null);
+  const saveTaskDeadline = useTaskDeadlineMutation(
+    accountId,
+    csrfToken,
+    onTasksChanged,
   );
+  const isTaskAvailable = (task: Task) =>
+    calendarTaskSource(task, actionProvenance.current ?? undefined).visible;
+  const handleTaskSchedule = async (task: Task, due: string | null) => {
+    if (!isTaskAvailable(task))
+      throw Error("任务来源正在核对或已不可用，请刷新后再安排。");
+    return saveTaskDeadline(task, due);
+  };
   const [range, setRange] = useState<Range | null>(null);
   const [revision, setRevision] = useState(0);
   const writeScope = JSON.stringify([accountId, csrfToken]);
   const [writeBlocked, setWriteBlocked] = useState(() =>
-    privateWriteCoordinator.blocks(writeScope, "tasks:"),
+    calendarWriteBlocked(writeScope),
   );
   const writeBlockedRef = useRef(writeBlocked);
   const readController = useRef<AbortController | null>(null);
@@ -194,12 +194,7 @@ export function LearningCalendar({
     [setRange],
   );
   useEffect(() => {
-    if (
-      !range ||
-      writeBlocked ||
-      privateWriteCoordinator.blocks(writeScope, "tasks:")
-    )
-      return;
+    if (!range || writeBlocked || calendarWriteBlocked(writeScope)) return;
     const controller = new AbortController();
     readController.current = controller;
     void Promise.resolve().then(() => {
@@ -220,6 +215,26 @@ export function LearningCalendar({
       );
     });
     const params = new URLSearchParams({ from: range.from, to: range.to });
+    const rejectAccess = (response: Response) => {
+      if (
+        !response.ok &&
+        [401, 403].includes(response.status) &&
+        !controller.signal.aborted
+      ) {
+        actionProvenance.current = null;
+        setResult(null);
+        setDeadlineSnapshot(null);
+        setError(true);
+        controller.abort();
+        window.dispatchEvent(
+          new Event(
+            response.status === 401
+              ? "workbench-auth-expired"
+              : "workbench-private-read-mismatch",
+          ),
+        );
+      }
+    };
     const read = async (path: string) => {
       const response = await fetch(`/api/local/v2/learning/${path}?${params}`, {
         credentials: "same-origin",
@@ -229,21 +244,29 @@ export function LearningCalendar({
           AbortSignal.timeout(30000),
         ]),
       });
+      rejectAccess(response);
       if (!response.ok) throw Error();
-      return boundedLearningJson(response);
+      return boundedLearningJson(
+        response,
+        path === "calendar" ? CALENDAR_RESPONSE_MAX_BYTES : undefined,
+      );
     };
     void read("calendar")
       .then((data) => {
+        if (controller.signal.aborted) return;
         const value = responseSchema.parse(data).calendar;
         if (value.provenance && value.provenance.ownerId !== accountId) {
+          actionProvenance.current = null;
+          setResult(null);
+          setDeadlineSnapshot(null);
+          controller.abort();
+          setError(true);
           window.dispatchEvent(new Event("workbench-private-read-mismatch"));
           throw Error();
         }
         if (value.from !== range.from || value.to !== range.to) throw Error();
-        if (
-          !controller.signal.aborted &&
-          !privateWriteCoordinator.blocks(writeScope, "tasks:")
-        )
+        if (!controller.signal.aborted && !calendarWriteBlocked(writeScope)) {
+          actionProvenance.current = value.provenance ?? null;
           setResult((current) =>
             current?.range === range
               ? {
@@ -257,12 +280,10 @@ export function LearningCalendar({
                 }
               : current,
           );
+        }
       })
       .catch(() => {
-        if (
-          !controller.signal.aborted &&
-          !privateWriteCoordinator.blocks(writeScope, "tasks:")
-        ) {
+        if (!controller.signal.aborted && !calendarWriteBlocked(writeScope)) {
           setError(true);
           setResult((current) =>
             current?.range === range
@@ -278,10 +299,7 @@ export function LearningCalendar({
       .then((data) => {
         const value = reviewResponseSchema.parse(data).reviewPlan;
         if (value.from !== range.from || value.to !== range.to) throw Error();
-        if (
-          !controller.signal.aborted &&
-          !privateWriteCoordinator.blocks(writeScope, "tasks:")
-        )
+        if (!controller.signal.aborted && !calendarWriteBlocked(writeScope))
           setResult((current) =>
             current?.range === range
               ? {
@@ -296,10 +314,7 @@ export function LearningCalendar({
           );
       })
       .catch(() => {
-        if (
-          !controller.signal.aborted &&
-          !privateWriteCoordinator.blocks(writeScope, "tasks:")
-        ) {
+        if (!controller.signal.aborted && !calendarWriteBlocked(writeScope)) {
           setError(true);
           setResult((current) =>
             current?.range === range
@@ -317,34 +332,29 @@ export function LearningCalendar({
       signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]),
     })
       .then(async (response) => {
+        rejectAccess(response);
         if (!response.ok) throw Error();
         return taskDeadlinesSchema.parse(await boundedLearningJson(response))
           .taskDeadlines;
       })
       .then((snapshot) => {
-        if (
-          !controller.signal.aborted &&
-          !privateWriteCoordinator.blocks(writeScope, "tasks:")
-        )
+        if (!controller.signal.aborted && !calendarWriteBlocked(writeScope))
           setDeadlineSnapshot(snapshot);
       })
       .catch(() => {
-        if (
-          !controller.signal.aborted &&
-          !privateWriteCoordinator.blocks(writeScope, "tasks:")
-        )
+        if (!controller.signal.aborted && !calendarWriteBlocked(writeScope))
           setDeadlineSnapshot(null);
       });
     return () => {
       controller.abort();
       if (readController.current === controller) readController.current = null;
     };
-  }, [range, revision, writeBlocked, writeScope]);
+  }, [range, revision, writeBlocked, writeScope, accountId]);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const update = () => {
       clearTimeout(timer);
-      if (privateWriteCoordinator.blocks(writeScope, "tasks:")) {
+      if (calendarWriteBlocked(writeScope)) {
         writeBlockedRef.current = true;
         setWriteBlocked(true);
         return;
@@ -359,13 +369,25 @@ export function LearningCalendar({
       timer = setTimeout(() => setRevision((value) => value + 1), 500);
     };
     const onWriteStart = (event: Event) => {
-      const detail = (event as CustomEvent<{ accountId?: string }>).detail;
+      const detail = (
+        event as CustomEvent<{ accountId?: string; prefixes?: string[] }>
+      ).detail;
+      if (detail?.accountId !== accountId) return;
       if (
-        detail?.accountId === accountId &&
-        privateWriteCoordinator.blocks(writeScope, "tasks:")
-      ) {
-        clearTimeout(timer);
-        readController.current?.abort();
+        detail.prefixes?.length &&
+        !detail.prefixes.some((prefix) =>
+          ["tasks:", "learning:", "materials:", "courses:"].some((scope) =>
+            prefix.startsWith(scope),
+          ),
+        )
+      )
+        return;
+      clearTimeout(timer);
+      actionProvenance.current = null;
+      readController.current?.abort();
+      setResult(null);
+      setDeadlineSnapshot(null);
+      if (calendarWriteBlocked(writeScope)) {
         writeBlockedRef.current = true;
         setWriteBlocked(true);
       }
@@ -384,6 +406,7 @@ export function LearningCalendar({
         )
       )
         return;
+      actionProvenance.current = null;
       readController.current?.abort();
       setResult(null);
       setDeadlineSnapshot(null);
@@ -392,6 +415,16 @@ export function LearningCalendar({
     const removed = (event: Event) => {
       const detail = (event as CustomEvent).detail;
       if (detail?.accountId !== accountId) return;
+      if (actionProvenance.current)
+        actionProvenance.current = {
+          ...actionProvenance.current,
+          materials: actionProvenance.current.materials.filter(
+            (m) => m.materialVersionId !== detail.resourceId,
+          ),
+          activeSessionIds: actionProvenance.current.activeSessionIds.filter(
+            (id) => id !== detail.resourceId,
+          ),
+        };
       readController.current?.abort();
       setResult(null);
       setDeadlineSnapshot(null);
@@ -473,6 +506,7 @@ export function LearningCalendar({
         onSchedule={(review, date) => void arrange(review, date)}
         scheduleBusy={scheduleBusy}
         onScheduleTask={handleTaskSchedule}
+        isTaskAvailable={isTaskAvailable}
         settings={
           <ReviewLoadSettings
             accountId={accountId}
