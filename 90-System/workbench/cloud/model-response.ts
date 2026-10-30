@@ -18,7 +18,10 @@ const insist: (
 export function parseStrictModelJson(
   raw: string,
   maxBytes = 128_000,
+  gradingDiagnostics = false,
 ): Record<string, unknown> {
+  const jsonReason = (reason: ModelOutputReason): ModelOutputReason =>
+    gradingDiagnostics ? reason : "json_structure";
   insist(typeof raw === "string");
   insist(new TextEncoder().encode(raw).byteLength <= maxBytes, "json_size");
   let i = 0,
@@ -32,6 +35,19 @@ export function parseStrictModelJson(
     while (i < raw.length) {
       const c = raw[i++];
       if (c === "\\") {
+        insist(i < raw.length, jsonReason("json_unexpected_end"));
+        const escaped = raw[i];
+        insist(
+          '"\\/bfnrtu'.includes(escaped),
+          jsonReason("json_invalid_escape"),
+        );
+        if (escaped === "u") {
+          insist(i + 4 < raw.length, jsonReason("json_unexpected_end"));
+          insist(
+            /^[0-9a-fA-F]{4}$/.test(raw.slice(i + 1, i + 5)),
+            jsonReason("json_invalid_escape"),
+          );
+        }
         i++;
         continue;
       }
@@ -43,11 +59,12 @@ export function parseStrictModelJson(
         }
       }
     }
-    return unsafe();
+    return unsafeModelOutput(jsonReason("json_unexpected_end"));
   };
   const value = (depth: number): void => {
     insist(++nodes <= 6000 && depth <= 8, "json_depth");
     ws();
+    insist(i < raw.length, jsonReason("json_unexpected_end"));
     if (raw[i] === '"') {
       string();
       return;
@@ -100,7 +117,7 @@ export function parseStrictModelJson(
   };
   value(0);
   ws();
-  insist(i === raw.length);
+  insist(i === raw.length, jsonReason("json_trailing_text"));
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -126,8 +143,13 @@ export function parseGradeModelJson(
   insist(typeof raw === "string");
   insist(new TextEncoder().encode(raw).byteLength <= maxBytes, "json_size");
   const content = raw.trim();
+  insist(content.length > 0, "json_empty");
   const fenced = /^```(?:json)?[\t ]*\r?\n([\s\S]*?)\r?\n```$/iu.exec(content);
-  return parseStrictModelJson(fenced ? fenced[1].trim() : content, maxBytes);
+  return parseStrictModelJson(
+    fenced ? fenced[1].trim() : content,
+    maxBytes,
+    true,
+  );
 }
 
 // Read raw bytes before JSON.parse can erase duplicate keys. The caller's same

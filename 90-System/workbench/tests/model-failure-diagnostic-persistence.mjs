@@ -104,10 +104,19 @@ async function fixture(t, runtime, mode) {
           finish_reason: mode === "envelope" ? "length" : "stop",
           message: {
             role: "assistant",
-            content: JSON.stringify({
-              schemaVersion: "unnc-private-grade-v1",
-              items: privateText,
-            }),
+            content:
+              mode === "empty"
+                ? ""
+                : mode === "invalid_escape"
+                  ? '{"a":"' + privateText + '\\alpha"}'
+                  : mode === "unexpected_end"
+                    ? '{"a":"' + privateText
+                    : mode === "trailing"
+                      ? '{"a":"' + privateText + '"} trailing'
+                      : JSON.stringify({
+                          schemaVersion: "unnc-private-grade-v1",
+                          items: privateText,
+                        }),
           },
         },
       ],
@@ -196,6 +205,16 @@ async function fixture(t, runtime, mode) {
 }
 
 const cases = {
+  empty: { validationStage: "inner_json", reason: "json_empty" },
+  invalid_escape: {
+    validationStage: "inner_json",
+    reason: "json_invalid_escape",
+  },
+  unexpected_end: {
+    validationStage: "inner_json",
+    reason: "json_unexpected_end",
+  },
+  trailing: { validationStage: "inner_json", reason: "json_trailing_text" },
   schema: {
     validationStage: "business",
     reason: "business_schema",
