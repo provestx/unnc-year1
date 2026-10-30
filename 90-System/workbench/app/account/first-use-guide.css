@@ -24,6 +24,18 @@
   font-size: 18px;
   margin: 4px 0 8px;
 }
+.paper-workbench .first-practice-guide {
+  border: 1px solid color-mix(in srgb, var(--primary) 26%, var(--border));
+  border-left: 4px solid var(--primary);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--primary) 4%, white);
+  box-shadow: 0 4px 16px #18231c0d;
+}
+.paper-workbench .first-practice-heading > span {
+  color: var(--primary);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
 .paper-workbench .first-use-guide p {
   margin: 0 0 12px;
   font-size: 13px;
@@ -96,34 +108,15 @@
   z-index: 9999;
   pointer-events: none;
 }
-.first-practice-slot {
-  margin-bottom: 24px;
-}
-@media (max-width: 600px) {
-  .first-practice-slot {
-    margin-bottom: 18px;
-  }
-}
 .first-practice-spotlight {
-  position: fixed;
-  border-radius: 10px;
-  box-shadow:
-    0 0 0 9999px rgba(31, 39, 34, 0.66),
-    0 0 0 5px rgba(255, 252, 239, 0.72),
-    0 3px 20px rgba(255, 250, 228, 0.4);
+  fill: none;
+  stroke: rgba(255, 252, 239, 0.85);
+  stroke-width: 3px;
+  filter: drop-shadow(0 2px 6px rgba(255, 250, 228, 0.4));
 }
-.paper-workbench .first-use-guide.first-practice-floating {
-  position: fixed;
+.paper-workbench .first-use-guide.first-practice-focus {
+  position: relative;
   z-index: 10000;
-  width: min(340px, calc(100vw - 24px));
-  box-sizing: border-box;
-  margin: 0;
-  padding: 18px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--background);
-  box-shadow: 0 12px 36px #18231c33;
-  pointer-events: auto;
 }
 .first-practice-progress {
   height: 3px;
@@ -140,11 +133,11 @@
   transition: width 200ms ease-out;
 }
 .first-practice-instruction {
+  min-height: 22px;
   font-size: 13px;
-  color: var(--muted-foreground);
-}
-.paper-workbench .first-practice-actions .first-practice-locate {
-  margin-left: auto;
+  line-height: 22px;
+  font-weight: 600;
+  color: var(--primary);
 }
 @media (prefers-reduced-motion: reduce) {
   .first-practice-progress span {

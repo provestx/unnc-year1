@@ -64,6 +64,14 @@ const visible = (element: HTMLElement) => {
     !element.closest("[hidden], [inert], [aria-hidden=true]")
   );
 };
+const roundedHole = (
+  rect: { left: number; top: number; width: number; height: number },
+  radius: number,
+) => {
+  const { left: x, top: y, width: w, height: h } = rect;
+  const r = Math.min(radius, w / 2, h / 2);
+  return `M${x + r} ${y} H${x + w - r} Q${x + w} ${y} ${x + w} ${y + r} V${y + h - r} Q${x + w} ${y + h} ${x + w - r} ${y + h} H${x + r} Q${x} ${y + h} ${x} ${y + h - r} V${y + r} Q${x} ${y} ${x + r} ${y} Z`;
+};
 
 export function FirstUseGuide({
   accountId,
@@ -94,9 +102,9 @@ export function FirstUseGuide({
   const [spotlight, setSpotlight] = useState<{
     target: HTMLElement;
     key: string;
-    slotHeight: number;
     rect: { top: number; left: number; width: number; height: number };
-    card: { top: number; left: number };
+    card: { top: number; left: number; width: number; height: number };
+    viewport: { width: number; height: number };
   } | null>(null);
   const floatingCard = useRef<HTMLElement>(null);
   const target = useRef<HTMLElement | null>(null);
@@ -1013,23 +1021,35 @@ export function FirstUseGuide({
     return () => document.removeEventListener("keydown", keydown);
   }, [guideActive, regionRef]);
   const spotlightKey = `${selector}:${heading}:${detail}`;
+  // Attention announcements wait for confirmed progress. A retry or recovery
+  // control is nevertheless a real next action; allow those explicit markers
+  // to be highlighted without treating the failed operation as complete.
+  const spotlightReady =
+    attentionReady ||
+    Boolean(
+      targetElement?.matches(
+        '[data-guide-local-action], [data-guide-review-open], [data-first-practice="queue-refresh"], [data-first-practice="save-recovery"], [data-first-practice="session-read-retry"], [data-first-practice="report-read-retry"], [data-first-practice="adjust-material-search"], [data-first-practice="choose-course-material"], .practice-root-entry select[aria-label="练习课件"]',
+      ),
+    );
   const shownSpotlight =
     guideActive &&
     targetFound &&
-    attentionReady &&
+    spotlightReady &&
     !waitingForCurrentPage &&
     spotlight?.key === spotlightKey
       ? spotlight
       : null;
+  const trackingSpotlight = Boolean(shownSpotlight);
   useEffect(() => {
     if (
       !guideActive ||
       !targetFound ||
-      !attentionReady ||
+      !spotlightReady ||
       waitingForCurrentPage
     )
       return;
     let frame = 0;
+    let trackingFrame = 0;
     const measure = () => {
       const element = target.current;
       if (!element || !visible(element)) {
@@ -1081,76 +1101,51 @@ export function FirstUseGuide({
           return;
         }
       }
-      const gap = 16,
-        margin = 12;
-      const width = Math.min(340, innerWidth - margin * 2);
-      const height = Math.max(300, floatingCard.current?.offsetHeight || 0);
+      // Leave the guide in document flow. Replacing it with a measured
+      // placeholder can move the target as the card wraps, causing a loop.
+      // Only darken the page when both the unchanged card and target fit.
+      const cardElement = floatingCard.current;
+      const card = cardElement?.getBoundingClientRect();
+      const margin = 8;
       if (
+        !card ||
+        card.top < margin ||
+        card.bottom > innerHeight - margin ||
+        card.left < margin ||
+        card.right > innerWidth - margin ||
         r.top < margin ||
+        r.bottom > innerHeight - margin ||
         r.left < margin ||
         r.right > innerWidth - margin ||
-        r.bottom > innerHeight - margin
-      ) {
-        setSpotlight(null);
-        return;
-      }
-      const alignedLeft = Math.min(
-        Math.max(margin, r.left),
-        innerWidth - width - margin,
-      );
-      const alignedTop = Math.max(
-        margin,
-        Math.min(r.top, innerHeight - height - margin),
-      );
-      const controls = Array.from(
-        document.querySelectorAll<HTMLElement>(
-          'button, a[href], input:not([type="hidden"]), textarea, select, [role="button"], [role="combobox"]',
-        ),
-      )
-        .filter(
-          (control) =>
-            control !== element &&
-            !control.closest(".first-use-guide") &&
-            visible(control),
+        !(
+          card.right <= r.left ||
+          card.left >= r.right ||
+          card.bottom <= r.top ||
+          card.top >= r.bottom
         )
-        .map((control) => control.getBoundingClientRect());
-      const position = [
-        { left: r.right + gap, top: alignedTop },
-        { left: r.left - gap - width, top: alignedTop },
-        { left: alignedLeft, top: r.bottom + gap },
-        { left: alignedLeft, top: r.top - gap - height },
-      ].find(
-        ({ left, top }) =>
-          left >= margin &&
-          top >= margin &&
-          left + width <= innerWidth - margin &&
-          top + height <= innerHeight - margin &&
-          controls.every(
-            (c) =>
-              left + width <= c.left ||
-              left >= c.right ||
-              top + height <= c.top ||
-              top >= c.bottom,
-          ),
-      );
-      if (!position) {
+      ) {
         setSpotlight(null);
         return;
       }
       const next = {
         target: element,
         key: spotlightKey,
-        slotHeight: floatingCard.current?.offsetHeight || 0,
         rect: { top: r.top, left: r.left, width: r.width, height: r.height },
-        card: position,
+        card: {
+          top: card.top,
+          left: card.left,
+          width: card.width,
+          height: card.height,
+        },
+        viewport: { width: innerWidth, height: innerHeight },
       };
       setSpotlight((previous) => {
-        if (previous?.key === next.key) next.slotHeight = previous.slotHeight;
         return previous &&
           previous.target === next.target &&
           previous.key === next.key &&
           JSON.stringify(previous.rect) === JSON.stringify(next.rect) &&
-          JSON.stringify(previous.card) === JSON.stringify(next.card)
+          JSON.stringify(previous.card) === JSON.stringify(next.card) &&
+          JSON.stringify(previous.viewport) === JSON.stringify(next.viewport)
           ? previous
           : next;
       });
@@ -1158,6 +1153,40 @@ export function FirstUseGuide({
     const schedule = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(measure);
+    };
+    // ResizeObserver does not report transform animations. Compare only the
+    // two rectangles on animation frames and remeasure when either moves.
+    let lastGeometry = "";
+    const track = () => {
+      if (document.visibilityState !== "visible") return;
+      const element = target.current;
+      const card = floatingCard.current;
+      if (element && card) {
+        const r = element.getBoundingClientRect();
+        const c = card.getBoundingClientRect();
+        const geometry = [
+          r.left,
+          r.top,
+          r.width,
+          r.height,
+          c.left,
+          c.top,
+          c.width,
+          c.height,
+        ].join(":");
+        if (geometry !== lastGeometry) {
+          lastGeometry = geometry;
+          schedule();
+        }
+      }
+      trackingFrame = requestAnimationFrame(track);
+    };
+    const visibilityChange = () => {
+      cancelAnimationFrame(trackingFrame);
+      if (document.visibilityState === "visible") {
+        schedule();
+        if (trackingSpotlight) trackingFrame = requestAnimationFrame(track);
+      }
     };
     const observer = new ResizeObserver(schedule);
     if (target.current) observer.observe(target.current);
@@ -1171,17 +1200,25 @@ export function FirstUseGuide({
     });
     window.addEventListener("resize", schedule);
     window.addEventListener("scroll", schedule, true);
+    document.addEventListener("transitionend", schedule, true);
+    document.addEventListener("animationend", schedule, true);
+    document.addEventListener("visibilitychange", visibilityChange);
     document.addEventListener("focusin", schedule);
     document.addEventListener("focusout", schedule);
     window.visualViewport?.addEventListener("resize", schedule);
     window.visualViewport?.addEventListener("scroll", schedule);
     schedule();
+    if (trackingSpotlight) trackingFrame = requestAnimationFrame(track);
     return () => {
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(trackingFrame);
       observer.disconnect();
       layoutObserver.disconnect();
       window.removeEventListener("resize", schedule);
       window.removeEventListener("scroll", schedule, true);
+      document.removeEventListener("transitionend", schedule, true);
+      document.removeEventListener("animationend", schedule, true);
+      document.removeEventListener("visibilitychange", visibilityChange);
       document.removeEventListener("focusin", schedule);
       document.removeEventListener("focusout", schedule);
       window.visualViewport?.removeEventListener("resize", schedule);
@@ -1192,6 +1229,8 @@ export function FirstUseGuide({
     targetFound,
     targetElement,
     attentionReady,
+    spotlightReady,
+    trackingSpotlight,
     waitingForCurrentPage,
     selector,
     locateTick,
@@ -1262,12 +1301,7 @@ export function FirstUseGuide({
         regionRef.current = element;
         floatingCard.current = element;
       }}
-      className={`first-use-guide first-practice-guide${shownSpotlight ? " first-practice-floating" : ""}`}
-      style={
-        shownSpotlight
-          ? { top: shownSpotlight.card.top, left: shownSpotlight.card.left }
-          : undefined
-      }
+      className={`first-use-guide first-practice-guide${shownSpotlight ? " first-practice-focus" : ""}`}
       aria-labelledby={title}
       data-guide-step={step}
     >
@@ -1290,15 +1324,13 @@ export function FirstUseGuide({
       <p id={hint} role="status">
         {detail}
       </p>
+      <div className="first-practice-instruction" aria-hidden="true">
+        {shownSpotlight ? "请点击亮起的位置" : "\u00a0"}
+      </div>
       <div className="first-practice-actions">
-        {shownSpotlight && (
-          <span className="first-practice-instruction">请在亮起的位置操作</span>
-        )}
         <button
           ref={currentAction}
-          className={
-            shownSpotlight ? "first-practice-locate" : "first-practice-primary"
-          }
+          className="first-practice-primary"
           type="button"
           disabled={
             waitingForCurrentPage ||
@@ -1318,28 +1350,29 @@ export function FirstUseGuide({
   );
   return (
     <>
-      {shownSpotlight ? (
-        <div
-          aria-hidden="true"
-          className="first-practice-slot"
-          style={{ height: shownSpotlight.slotHeight }}
-        />
-      ) : null}
       {guide}
       {shownSpotlight
         ? createPortal(
-            <div className="first-practice-overlay">
-              <div
-                className="first-practice-spotlight"
-                aria-hidden="true"
-                style={{
-                  top: shownSpotlight.rect.top - 5,
-                  left: shownSpotlight.rect.left - 5,
-                  width: shownSpotlight.rect.width + 10,
-                  height: shownSpotlight.rect.height + 10,
-                }}
+            <svg
+              className="first-practice-overlay"
+              aria-hidden="true"
+              width={shownSpotlight.viewport.width}
+              height={shownSpotlight.viewport.height}
+            >
+              <path
+                fill="rgba(31, 39, 34, 0.66)"
+                fillRule="evenodd"
+                d={`M0 0 H${shownSpotlight.viewport.width} V${shownSpotlight.viewport.height} H0 Z ${roundedHole(shownSpotlight.card, 12)} ${roundedHole({ left: shownSpotlight.rect.left - 5, top: shownSpotlight.rect.top - 5, width: shownSpotlight.rect.width + 10, height: shownSpotlight.rect.height + 10 }, 8)}`}
               />
-            </div>,
+              <rect
+                className="first-practice-spotlight"
+                x={shownSpotlight.rect.left - 5}
+                y={shownSpotlight.rect.top - 5}
+                width={shownSpotlight.rect.width + 10}
+                height={shownSpotlight.rect.height + 10}
+                rx="8"
+              />
+            </svg>,
             document.body,
           )
         : null}

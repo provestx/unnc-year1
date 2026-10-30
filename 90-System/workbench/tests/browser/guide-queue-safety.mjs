@@ -74,6 +74,41 @@ for (const width of [320, 390, 430, 1280, 1440])
           .querySelector("#view-processing")
           ?.hasAttribute("data-first-practice-target"),
       );
+      await page.locator(".first-practice-spotlight").waitFor();
+      const highlighted = await page
+        .locator(".first-practice-spotlight")
+        .boundingBox();
+      const intended = await page.locator("#view-processing").boundingBox();
+      assert.ok(
+        highlighted &&
+          intended &&
+          highlighted.x <= intended.x &&
+          highlighted.y <= intended.y &&
+          highlighted.x + highlighted.width >= intended.x + intended.width &&
+          highlighted.y + highlighted.height >= intended.y + intended.height,
+        `${state}: highlight surrounds the actual recovery action`,
+      );
+      if (state === "failed") {
+        const frames = await page.evaluate(async () => {
+          const values = [];
+          for (let i = 0; i < 15; i++) {
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+            values.push({
+              y: document
+                .querySelector("#view-processing")
+                .getBoundingClientRect().top,
+              spotlight: Boolean(
+                document.querySelector(".first-practice-spotlight"),
+              ),
+            });
+          }
+          return values;
+        });
+        assert.ok(
+          frames.every((frame) => frame.spotlight && frame.y === frames[0].y),
+          "recovery target and spotlight remain stable",
+        );
+      }
       assert.equal(
         await page
           .locator("#cancel-processing")

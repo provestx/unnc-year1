@@ -94,7 +94,74 @@ test(
       .waitFor();
   },
 );
+test("a locate cue is removed when the viewport changes", async (t) => {
+  const { ctx, page } = await ready();
+  t.after(() => ctx.close());
+  await page.getByRole("button", { name: "定位当前操作" }).click();
+  await page.locator(".guide-locate-cue").waitFor();
+  await page.setViewportSize({ width: 430, height: 844 });
+  await page.locator(".guide-locate-cue").waitFor({ state: "detached" });
+});
+test("the spotlight follows a target moved by a CSS transition", async (t) => {
+  const { ctx, page } = await ready(390);
+  t.after(() => ctx.close());
+  await page.locator(".first-practice-spotlight").waitFor();
+  await page.locator("#target-0").evaluate((el) => {
+    el.style.transition = "transform 300ms linear";
+    requestAnimationFrame(() => {
+      el.style.transform = "translateX(100px)";
+    });
+  });
+  await page.waitForTimeout(450);
+  const target = await page.locator("#target-0").boundingBox();
+  const spotlight = await page
+    .locator(".first-practice-spotlight")
+    .boundingBox();
+  assert.ok(target && spotlight);
+  assert.ok(
+    Math.abs(
+      spotlight.x + spotlight.width / 2 - (target.x + target.width / 2),
+    ) < 1,
+    `the bright area follows the real target: ${JSON.stringify({ target, spotlight })}`,
+  );
+});
 for (const width of [320, 390, 430, 1280, 1440]) {
+  test(`visible target has a usable spotlight at ${width}`, async (t) => {
+    const { ctx, page } = await ready(width);
+    t.after(() => ctx.close());
+    await page.locator(".first-practice-spotlight").waitFor();
+    assert.equal(
+      await page.evaluate(
+        () =>
+          document.querySelector(".first-practice-overlay")?.parentElement ===
+          document.body,
+      ),
+      true,
+      "the mask covers the viewport across page stacking contexts",
+    );
+    assert.equal(
+      await page
+        .locator(".first-practice-overlay path")
+        .getAttribute("fill-rule"),
+      "evenodd",
+    );
+    const target = await page.locator("#target-0").boundingBox();
+    const card = await page.locator(".first-practice-guide").boundingBox();
+    assert.ok(target && card);
+    assert.ok(
+      card.y + card.height <= target.y ||
+        card.y >= target.y + target.height ||
+        card.x + card.width <= target.x ||
+        card.x >= target.x + target.width,
+      "guide never covers its target",
+    );
+    await page.locator("#target-0").click();
+    assert.ok(
+      await page.evaluate(() =>
+        window.guideLocate.trace.some((item) => item.kind === "target-click"),
+      ),
+    );
+  });
   for (const motion of ["no-preference", "reduce"]) {
     test(`confirmed steps never pull focus or scroll at ${width}, ${motion}`, async (t) => {
       const { ctx, page } = await ready(width, motion);
