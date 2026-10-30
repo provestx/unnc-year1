@@ -18,6 +18,7 @@ import type {
   InitialQuestionSet,
   TrustedPrincipal,
 } from "../../lib/stage2-contracts";
+import { normalizeUnderstandingWhitespace } from "../../lib/learning/understanding";
 import "./material-understanding.css";
 
 type Props = {
@@ -39,6 +40,7 @@ type Draft = {
   excerpt: string;
   answer: string;
   questionId: string;
+  followup?: string;
   sessionId?: string;
   newQuestion?: boolean;
 };
@@ -165,8 +167,7 @@ function BoundUnderstanding({
   const accept = (value: LearningSession) => {
     if (
       value.mode !== "understanding" ||
-      value.source.selection.materialVersionId !== materialVersionId ||
-      (initialSessionId && value.sessionId !== initialSessionId)
+      value.source.selection.materialVersionId !== materialVersionId
     )
       throw new Error("Source mismatch");
     scope.remember(value);
@@ -299,15 +300,17 @@ function BoundUnderstanding({
   );
   const explanation = explanationAnswer?.grade?.understanding;
   const latest = session?.answers.at(-1);
-  const checkAnswer =
-    explanationAnswer && latest?.answerId !== explanationAnswer.answerId
-      ? latest
-      : null;
+  const checkAnswers =
+    session?.answers.filter(
+      (answer) => answer.answerId !== explanationAnswer?.answerId,
+    ) ?? [];
+  const [channel, setChannel] = useState<"check" | "followup">("check");
   const protectedInput =
     scope.queue.hasPending ||
     scope.working ||
     (!session && Boolean(draft.question || draft.excerpt)) ||
-    Boolean(draft.answer && draft.answer !== latest?.text);
+    Boolean(draft.answer && draft.answer !== latest?.text) ||
+    Boolean(draft.followup?.trim());
   useEffect(() => {
     onProtectionChange?.(
       protectedInput,
@@ -315,6 +318,7 @@ function BoundUnderstanding({
         draft.question,
         draft.excerpt,
         draft.answer,
+        draft.followup,
         scope.queue.pendingOperationId,
       ]),
     );
@@ -323,6 +327,7 @@ function BoundUnderstanding({
     draft.question,
     draft.excerpt,
     draft.answer,
+    draft.followup,
     scope.queue.pendingOperationId,
     onProtectionChange,
   ]);
@@ -382,7 +387,9 @@ function BoundUnderstanding({
           },
           understanding: {
             question,
-            ...(draft.excerpt ? { excerpt: draft.excerpt } : {}),
+            ...(draft.excerpt
+              ? { excerpt: normalizeUnderstandingWhitespace(draft.excerpt) }
+              : {}),
           },
         });
       }
@@ -394,6 +401,38 @@ function BoundUnderstanding({
           answer: value.understanding!.question,
         });
       if (value.answers.at(-1)?.grade || value.job?.state === "unknown") return;
+      await perform(current, "grade", {
+        sessionId: value.sessionId,
+        expectedRevision: value.revision,
+      });
+    });
+  const submitFollowup = () =>
+    run(async (current) => {
+      if (!session || !explanation || !draft.followup?.trim()) return;
+      // A follow-up is a new assisted explanation, never an answer to the check.
+      // Include the previous explanation as untrusted conversational context.
+      const question =
+        `针对上次讲解继续追问：${draft.followup.trim()}\n上次问题摘要：${(session.understanding?.question ?? "").slice(0, 300)}\n上次讲解摘要（仅供上下文）：${explanation.explanation.slice(0, 600)}`.slice(
+          0,
+          2000,
+        );
+      let value = await perform(current, "open", {
+        mode: "understanding",
+        source: session.source.selection,
+        understanding: {
+          question,
+          ...(session.understanding?.excerpt
+            ? { excerpt: session.understanding.excerpt }
+            : {}),
+        },
+      });
+      setField({ followup: "" });
+      value = await perform(current, "answer", {
+        sessionId: value.sessionId,
+        expectedRevision: value.revision,
+        questionId: value.source.questions[0].questionId,
+        answer: value.understanding!.question,
+      });
       await perform(current, "grade", {
         sessionId: value.sessionId,
         expectedRevision: value.revision,
@@ -428,7 +467,7 @@ function BoundUnderstanding({
       } else if (initialSessionId || session || draft.sessionId)
         accept(
           await current.client.session(
-            initialSessionId ?? session?.sessionId ?? draft.sessionId!,
+            session?.sessionId ?? draft.sessionId ?? initialSessionId!,
           ),
         );
       else {
@@ -575,7 +614,7 @@ function BoundUnderstanding({
                     .filter((q) => q.sourceText?.length)
                     .map((q) => (
                       <option key={q.questionId} value={q.questionId}>
-                        {q.prompt.slice(0, 100)}
+                        {`${q.sourceText![0].unit ?? "page"} ${q.sourceText![0].page}: ${normalizeUnderstandingWhitespace(q.sourceText![0].text).slice(0, 100)}`}
                       </option>
                     ))}
                 </select>
@@ -599,13 +638,37 @@ function BoundUnderstanding({
                           : `第 ${text.page} 页`}
                   </strong>
                   <blockquote
+                    onTouchEnd={(event) => {
+                      const target = event.currentTarget;
+                      window.setTimeout(() => {
+                        const selection = window.getSelection();
+                        const selected = normalizeUnderstandingWhitespace(
+                          selection?.toString() ?? "",
+                        );
+                        if (
+                          !session &&
+                          !locked &&
+                          selected &&
+                          normalizeUnderstandingWhitespace(text.text).includes(
+                            selected,
+                          ) &&
+                          target.contains(selection?.anchorNode ?? null) &&
+                          target.contains(selection?.focusNode ?? null)
+                        )
+                          setField({
+                            excerpt: normalizeUnderstandingWhitespace(selected),
+                          });
+                      }, 0);
+                    }}
                     onMouseUp={(event) => {
                       if (session || locked) return;
                       const selection = window.getSelection();
                       const selected = selection?.toString().trim() ?? "";
                       if (
                         selected &&
-                        text.text.includes(selected) &&
+                        normalizeUnderstandingWhitespace(text.text).includes(
+                          normalizeUnderstandingWhitespace(selected),
+                        ) &&
                         event.currentTarget.contains(
                           selection?.anchorNode ?? null,
                         ) &&
@@ -613,7 +676,9 @@ function BoundUnderstanding({
                           selection?.focusNode ?? null,
                         )
                       )
-                        setField({ excerpt: selected });
+                        setField({
+                          excerpt: normalizeUnderstandingWhitespace(selected),
+                        });
                     }}
                   >
                     {text.text}
@@ -700,52 +765,108 @@ function BoundUnderstanding({
                 <h4>AI 解释</h4>
                 <StudyText>{explanation.explanation}</StudyText>
               </div>
-              <div aria-label="补充例子">
-                <h4>补充例子 · AI 假设情境，非资料原文</h4>
-                <StudyText>{explanation.example}</StudyText>
-              </div>
+              {explanation.example && (
+                <div aria-label="补充例子">
+                  <h4>补充例子 · AI 假设情境，非资料原文</h4>
+                  <StudyText>{explanation.example}</StudyText>
+                </div>
+              )}
               <p className="understanding-muted">
                 资料可确认范围：{explanation.limitation}{" "}
                 请对照上方实际来源核对。
               </p>
-              <label>
-                <strong>理解检查 · 有讲解辅助</strong>
-                <StudyText>
-                  {session?.understanding?.checkPrompt ?? ""}
-                </StudyText>
-                <textarea
-                  aria-label="理解检查答案"
-                  value={draft.answer}
-                  maxLength={8000}
-                  disabled={locked}
-                  onChange={(event) => setField({ answer: event.target.value })}
-                />
-              </label>
-              <Button
-                disabled={
-                  locked ||
-                  mode === "disabled" ||
-                  !draft.answer.trim() ||
-                  !!scope.queue.hasPending
-                }
-                onClick={() => void submitCheck()}
-              >
-                保存并检查我的理解
-              </Button>
-              {checkAnswer && (
+              <div className="understanding-actions" aria-label="选择下一步">
+                <Button
+                  variant={channel === "check" ? "default" : "outline"}
+                  onClick={() => setChannel("check")}
+                >
+                  回答小测
+                </Button>
+                <Button
+                  variant={channel === "followup" ? "default" : "outline"}
+                  onClick={() => setChannel("followup")}
+                >
+                  继续追问
+                </Button>
+              </div>
+              {channel === "followup" ? (
+                <>
+                  <p>
+                    追问将以新讲解记录保存，并携带当前资料片段和本次讲解上下文；会占用一次讲解额度。
+                  </p>
+                  <label>
+                    你的追问
+                    <textarea
+                      aria-label="继续追问"
+                      maxLength={1000}
+                      disabled={locked}
+                      value={draft.followup ?? ""}
+                      onChange={(event) =>
+                        setField({ followup: event.target.value })
+                      }
+                    />
+                  </label>
+                  <Button
+                    disabled={
+                      locked ||
+                      mode === "disabled" ||
+                      !draft.followup?.trim() ||
+                      !!scope.queue.hasPending
+                    }
+                    onClick={() => void submitFollowup()}
+                  >
+                    生成追问讲解
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <label>
+                    <strong>理解检查 · 有讲解辅助</strong>
+                    <StudyText>
+                      {session?.understanding?.checkPrompt ?? ""}
+                    </StudyText>
+                    <textarea
+                      aria-label="理解检查答案"
+                      value={draft.answer}
+                      maxLength={8000}
+                      disabled={locked}
+                      onChange={(event) =>
+                        setField({ answer: event.target.value })
+                      }
+                    />
+                  </label>
+                  <Button
+                    disabled={
+                      locked ||
+                      mode === "disabled" ||
+                      !draft.answer.trim() ||
+                      !!scope.queue.hasPending
+                    }
+                    onClick={() => void submitCheck()}
+                  >
+                    保存并检查我的理解
+                  </Button>
+                </>
+              )}
+              {checkAnswers.length > 0 && (
                 <div aria-label="辅助检查记录">
                   <h4>辅助检查记录</h4>
-                  <StudyText>{checkAnswer.text}</StudyText>
-                  {checkAnswer.grade && (
-                    <>
-                      <p>
-                        {checkAnswer.grade.verdict === "correct"
-                          ? "本次辅助检查通过；这不代表无提示独立检测通过。"
-                          : "还可以再想一想，补答会另外保留。"}
-                      </p>
-                      <StudyText>{checkAnswer.grade.feedback}</StudyText>
-                    </>
-                  )}
+                  {checkAnswers.map((checkAnswer, index) => (
+                    <div key={checkAnswer.answerId}>
+                      <strong>第 {index + 1} 次回答</strong>
+                      <StudyText>{checkAnswer.text}</StudyText>
+                      {checkAnswer.grade && (
+                        <>
+                          <p>
+                            {checkAnswer.grade.verdict === "correct"
+                              ? "本次辅助检查通过；这不代表无提示独立检测通过。"
+                              : "还可以再想一想，补答会另外保留。"}
+                          </p>
+                          <StudyText>{checkAnswer.grade.feedback}</StudyText>
+                        </>
+                      )}
+                    </div>
+                  ))}
                 </div>
               )}
             </>
@@ -840,7 +961,30 @@ function BoundUnderstanding({
                       });
                     }}
                   >
-                    提出新的资料问题
+                    新建空白问题
+                  </Button>
+                )}
+              {session &&
+                !initialSessionId &&
+                !locked &&
+                !scope.queue.hasPending && (
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      const questionId = session.source.questions[0].questionId;
+                      const excerpt = session.understanding?.excerpt ?? "";
+                      scope.remember(null);
+                      setSession(null);
+                      setDraft({
+                        ...freshDraft(),
+                        open: true,
+                        newQuestion: true,
+                        questionId,
+                        excerpt,
+                      });
+                    }}
+                  >
+                    基于当前资料片段提问
                   </Button>
                 )}
             </div>
