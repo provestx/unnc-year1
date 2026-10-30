@@ -56,6 +56,41 @@ const gradeJson = JSON.stringify({
   items: [{ answerId: "synthetic-only", feedback: '引号 "，公式 \\alpha，🙂' }],
 });
 
+test("one missing final item brace is repaired only for the observed report shape", () => {
+  const grade = {
+    schemaVersion: "unnc-private-grade-v1",
+    items: [
+      {
+        answerId: "synthetic",
+        report: {
+          missingPoints: [],
+          allPoints: [],
+          review: { options: [{ reason: '嵌套 ] } 与转义 \\"' }] },
+        },
+      },
+    ],
+  };
+  const valid = JSON.stringify(grade);
+  const damaged = valid.replace(/\}\}\}\]\}$/u, "}}]}");
+  assert.notEqual(damaged, valid);
+  assert.throws(() => JSON.parse(damaged));
+  assert.deepEqual(parseGradeModelJson(damaged), grade);
+  assert.deepEqual(parseGradeModelJson("```json\n" + damaged + "\n```"), grade);
+  assert.throws(() => parseStrictModelJson(damaged), unsafe);
+  for (const raw of [
+    damaged.replace('"unnc-private-grade-v1"', '"other"'),
+    damaged.replace('"options"', '"wrong"'),
+    damaged.replace(
+      '"answerId":"synthetic"',
+      '"answerId":"synthetic","answerId":"other"',
+    ),
+    damaged.slice(0, -1),
+    damaged + " trailing",
+    damaged.replace('"reason":', '"reason" '),
+  ])
+    assert.throws(() => parseGradeModelJson(raw), unsafe);
+});
+
 test("grading syntax diagnostics classify structure without retaining content", () => {
   for (const [input, reason] of [
     ["{secret:1}", "json_expected_key"],
@@ -145,6 +180,19 @@ function nested(depth) {
   for (let level = 0; level < depth; level++) value = { value };
   return value;
 }
+test("stored receipt wrapper has a separate bounded depth without weakening response limits", () => {
+  const body = JSON.stringify(nested(9));
+  assert.throws(() => parseStrictModelJson(body), unsafe);
+  assert.deepEqual(parseStrictModelJson(body, 600000, false, 12), nested(9));
+  assert.throws(
+    () => parseStrictModelJson(JSON.stringify(nested(13)), 600000, false, 12),
+    unsafe,
+  );
+  assert.throws(
+    () => parseStrictModelJson('{"x":1,"x":2}', 600000, false, 12),
+    unsafe,
+  );
+});
 function chunksResponse(chunks) {
   return new Response(
     new ReadableStream({

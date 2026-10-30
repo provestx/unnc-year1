@@ -478,6 +478,60 @@ test("JSON wrapper tolerance cannot rebind another answer or turn malformed feed
   assert.equal(f.sends, 1);
 });
 
+for (const scenario of [
+  "valid",
+  "missing_source",
+  "wrong_source",
+  "wrong_answer",
+]) {
+  test(`repaired synthetic response retains strict identity and source checks: ${scenario}`, async (t) => {
+    const output = gradingOutput();
+    output.items[0].report = {
+      missingPoints: [],
+      allPoints: ["Synthetic point."],
+      review: {
+        options: [
+          {
+            afterDays: 2,
+            localTime: "10:00",
+            durationMinutes: 5,
+            reason: "Review the definition.",
+          },
+          {
+            afterDays: 5,
+            localTime: "10:00",
+            durationMinutes: 5,
+            reason: "Check recall later.",
+          },
+        ],
+      },
+    };
+    if (scenario === "missing_source") delete output.items[0].sources;
+    if (scenario === "wrong_source")
+      output.items[0].sources = [{ page: 2, excerptHash: "b".repeat(64) }];
+    if (scenario === "wrong_answer")
+      output.items[0].answerId = "22222222-2222-4222-8222-222222222222";
+    const valid = JSON.stringify(output);
+    const damaged = valid.replace(/\}\}\}\]\}$/u, "}}]}");
+    assert.notEqual(damaged, valid);
+    const f = await fixture(t, {
+      timeoutMs: 5000,
+      settlement: syntheticSettlement,
+      validateOutput: (value) =>
+        api.strictGradeValidator.validate(value, gradingContext),
+      transport: async (_body, _signal, beforeSend) => {
+        beforeSend();
+        return jsonResponse(damaged);
+      },
+    });
+    const result = await f.execute();
+    assert.equal(result.output.items.length, scenario === "valid" ? 1 : 0);
+    if (scenario !== "valid") assert.equal(result.output.failures.length, 1);
+    await f.execute();
+    assert.equal(f.sends, 1);
+  });
+}
+
 for (const identity of [1, 2, 3])
   test(`learning deadline stops later I/O at identity check ${identity}`, async (t) => {
     const entered = deferred(),

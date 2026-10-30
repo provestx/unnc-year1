@@ -48,6 +48,9 @@ test("configured learning prompt specifies exact non-empty source copying withou
     "unit value",
     "whether unit is absent",
     "preserve its answerId and questionId exactly",
+    "copy the matching question’s complete sources array unchanged before writing verdict",
+    "Sources are mandatory even when the answer is correct",
+    "close the review object, report object, item object, items array and outer object in order",
   ])
     assert.ok(prompt.includes(contract), contract);
   assert.doesNotMatch(
