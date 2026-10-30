@@ -86,8 +86,7 @@ for (const variant of ["baseline", "candidate"])
     ],
   });
 const calls = [];
-let hold = null,
-  release;
+let hold = null;
 const server = http.createServer(async (q, r) => {
   const u = new URL(q.url, "http://local");
   if (u.pathname.endsWith(".js")) {

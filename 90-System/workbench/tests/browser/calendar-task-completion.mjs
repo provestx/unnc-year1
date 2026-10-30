@@ -91,6 +91,13 @@ try {
       }
     };
     await page.route("**/api/local/v2/tasks/save", intercept);
+    await box.scrollIntoViewIfNeeded();
+    await box.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve)),
+        ),
+    );
     assert.equal(
       await box.evaluate((el) => {
         const r = el.getBoundingClientRect();
@@ -111,7 +118,9 @@ try {
       });
       assert.equal(await box.isDisabled(), true);
       assert.equal(await box.isChecked(), false);
-      await box.locator("..").click();
+      // A physical second click must stay blocked while disabled. Playwright
+      // otherwise waits for re-enabling, which exercises the later retry instead.
+      await box.locator("..").click({ force: true });
       assert.equal(calls.length, 1);
       assert.equal(await box.count(), 1);
       release();
