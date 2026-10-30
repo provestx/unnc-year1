@@ -69,9 +69,10 @@ import {StrictMode,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {MaterialUnderstanding} from ${JSON.stringify(path.join(app, "app/materials/MaterialUnderstanding.tsx"))};
 import {UnderstandingRecords} from ${JSON.stringify(path.join(app, "app/learning/UnderstandingRecords.tsx"))};
-import {ViewReadCacheProvider} from ${JSON.stringify(path.join(app, "hooks/use-retained-state.tsx"))};
+import {WorkbenchPageTransition} from ${JSON.stringify(path.join(app, "components/workbench-page-transition.tsx"))};
 const props={principal:${JSON.stringify(f.alice)},csrfToken:'synthetic-csrf',materialVersionId:'${materialId}',originalId:'${randomUUID()}',mode:'synthetic',onProtectionChange:(value)=>window.understandingProtected=value};
-function App(){const[active,setActive]=useState(true);const[record,setRecord]=useState('');return <ViewReadCacheProvider scope='synthetic' accountId='${aliceId}'><button onClick={()=>setActive(a=>!a)}>{active?'离开资料':'回到资料'}</button><button onClick={()=>setRecord(window.recordId)}>进入记录</button>{active&&(record?<UnderstandingRecords {...props} sessionId={record} onSelect={setRecord} onMaterial={()=>{}}/>:<MaterialUnderstanding {...props}/>)}</ViewReadCacheProvider>;}
+const reportMemory=(scope,contents)=>window.memoryContents=contents;
+function App(){const[active,setActive]=useState(true);const[record,setRecord]=useState('');return <WorkbenchPageTransition cacheScope='synthetic' cacheAccountId='${aliceId}' location={{view:'history',mode:'',troute:'',hroute:''}} onUnderstandingMemoryProtection={reportMemory}><button onClick={()=>setActive(a=>!a)}>{active?'离开资料':'回到资料'}</button><button onClick={()=>setRecord(window.recordId)}>进入记录</button>{active&&(record?<UnderstandingRecords {...props} sessionId={record} onSelect={setRecord} onMaterial={()=>{}}/>:<MaterialUnderstanding {...props}/>)}</WorkbenchPageTransition>;}
 createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMode>);`,
   );
   await build({
@@ -92,6 +93,17 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     sessionOperations = [];
   let loseGradeResponse = true;
   let holdSessionId = "";
+  let holdOpen = false;
+  let signalOpenHeld, releaseOpen, signalOpenSent;
+  const openHeld = new Promise((resolve) => {
+    signalOpenHeld = resolve;
+  });
+  const openRelease = new Promise((resolve) => {
+    releaseOpen = resolve;
+  });
+  const openSent = new Promise((resolve) => {
+    signalOpenSent = resolve;
+  });
   let failSessionId = "";
   let allowBeforeFailure = 0;
   let failedReadsRemaining = 0;
@@ -188,8 +200,16 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
       assert.equal(contractVersion, "unnc-stage2-v1");
       const route = url.pathname.split("/").at(-1);
       let receipt;
-      if (route === "open") receipt = await f.service.open(f.alice, input);
-      else if (route === "answer") {
+      let delayedOpen = false;
+      if (route === "open") {
+        receipt = await f.service.open(f.alice, input);
+        if (holdOpen) {
+          holdOpen = false;
+          delayedOpen = true;
+          signalOpenHeld();
+          await openRelease;
+        }
+      } else if (route === "answer") {
         answerOperations.push(structuredClone(input));
         receipt = await f.service.saveAnswer(f.alice, input);
         if (input.sessionId === holdAnswerSessionId) {
@@ -228,11 +248,13 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
         receipt.requestHash,
         createHash("sha256").update(canonical(input)).digest("hex"),
       );
-      return json({
+      json({
         contractVersion: "unnc-stage2-v1",
         receipt,
         session: await f.service.readSession(f.alice, receipt.sessionId),
       });
+      if (delayedOpen) signalOpenSent();
+      return;
     } catch (error) {
       errors.push(error);
       json(
@@ -430,6 +452,43 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   await page.getByLabel("AI解释", { exact: true }).waitFor();
   await page.getByRole("button", { name: "继续追问" }).click();
   await page.getByLabel("继续追问").fill("What changes in this case?");
+  holdOpen = true;
+  await page.getByRole("button", { name: "生成追问讲解" }).click();
+  await openHeld;
+  await page.evaluate((id) => {
+    window.recordId = id;
+  }, originalId);
+  await page.getByRole("button", { name: "进入记录" }).click();
+  await page.getByText("你的问题：Why must the constant stay fixed?").waitFor();
+  await page.evaluate((id) => {
+    window.recordId = id;
+  }, recordId);
+  await page.getByRole("button", { name: "进入记录" }).click();
+  await page.waitForFunction(
+    (id) =>
+      [...document.querySelectorAll("a")].some(
+        (link) =>
+          link.textContent.trim() === "查看这次理解记录" &&
+          new URL(link.href).searchParams.get("hsid") === id,
+      ),
+    recordId,
+  );
+  releaseOpen();
+  await openSent;
+  await page.getByRole("button", { name: "新建空白问题" }).waitFor();
+  const afterLateOpen = await page
+    .getByRole("link", { name: "查看这次理解记录" })
+    .getAttribute("href");
+  assert.equal(
+    new URL(afterLateOpen, "http://local").searchParams.get("hsid"),
+    recordId,
+  );
+  assert.equal(f.counters.sends, 6, "stale open must not start a paid grade");
+  await page.getByRole("button", { name: "继续追问" }).click();
+  assert.equal(
+    await page.getByLabel("继续追问").inputValue(),
+    "What changes in this case?",
+  );
   await page.getByRole("button", { name: "生成追问讲解" }).click();
   await page
     .getByText(/针对上次讲解继续追问：What changes in this case/)
@@ -481,11 +540,66 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
       .count(),
     0,
   );
+  await page.getByRole("button", { name: "继续追问" }).click();
+  await page.getByLabel("继续追问").fill("An unsent follow-up draft.");
+  await page.waitForFunction(() => window.memoryContents?.length > 0);
+  await page.getByRole("button", { name: "新建空白问题" }).click();
+  await page.getByLabel("针对当前资料的问题").waitFor();
+  await page.evaluate((id) => {
+    window.recordId = id;
+  }, originalId);
+  await page.getByRole("button", { name: "进入记录" }).click();
+  await page.getByText("你的问题：Why must the constant stay fixed?").waitFor();
+  await page.evaluate((id) => {
+    window.recordId = id;
+  }, recordId);
+  await page.getByRole("button", { name: "进入记录" }).click();
+  await page.waitForFunction(
+    (id) =>
+      [...document.querySelectorAll("a")].some(
+        (link) =>
+          link.textContent.trim() === "查看这次理解记录" &&
+          new URL(link.href).searchParams.get("hsid") === id,
+      ),
+    recordId,
+  );
+  await page.getByRole("button", { name: "继续追问" }).click();
+  assert.equal(
+    await page.getByLabel("继续追问").inputValue(),
+    "An unsent follow-up draft.",
+  );
+  await page.getByRole("button", { name: "基于当前资料片段提问" }).click();
+  await page.getByLabel("针对当前资料的问题").waitFor();
+  await page.evaluate((id) => {
+    window.recordId = id;
+  }, originalId);
+  await page.getByRole("button", { name: "进入记录" }).click();
+  await page.getByText("你的问题：Why must the constant stay fixed?").waitFor();
+  await page.evaluate((id) => {
+    window.recordId = id;
+  }, recordId);
+  await page.getByRole("button", { name: "进入记录" }).click();
+  await page.waitForFunction(
+    (id) =>
+      [...document.querySelectorAll("a")].some(
+        (link) =>
+          link.textContent.trim() === "查看这次理解记录" &&
+          new URL(link.href).searchParams.get("hsid") === id,
+      ),
+    recordId,
+  );
+  await page.getByRole("button", { name: "继续追问" }).click();
+  assert.equal(
+    await page.getByLabel("继续追问").inputValue(),
+    "An unsent follow-up draft.",
+  );
   await page.getByRole("button", { name: "新建空白问题" }).click();
   await page
     .getByLabel("针对当前资料的问题")
     .fill("Keep this new draft after navigation.");
+  await page.waitForFunction(() => window.memoryContents?.length > 0);
   await page.getByRole("button", { name: "离开资料" }).click();
+  await page.waitForFunction(() => window.memoryContents?.length > 0);
   await page.getByRole("button", { name: "回到资料" }).click();
   await page.getByLabel("针对当前资料的问题").waitFor();
   assert.equal(

@@ -9,3 +9,5 @@
 - `node --test tests/preview-account.mjs`：7 通过、3 失败；三个失败项期望旧练习接口返回 200，实际返回 410 LEGACY_FEATURE_RETIRED。未更改旧接口。
 - `git diff --check bd804cf663c4b4038640e8f6faad558c1760cbe5`：通过。
 - 未做 preview 网络抓包、真实 Worker/D1 和独立审查。
+
+本文件以上结果对应原受测提交，不代表后续整合候选已验收。2026-10-30 用户将范围收敛为注册用户，取消访客／preview 体验；后续候选、修复及测试须按实际提交另行报告。
