@@ -351,7 +351,7 @@ function OwnedReviewLoadSettings({
           {draftState !== "none" && (
             <p role="status">
               {draftState === "saved"
-                ? "输入暂存在当前标签页，返回后可继续；关闭标签页后可能丢失。"
+                ? "尚未保存，可继续调整后一起保存。"
                 : "浏览器无法暂存或清除输入；离开页面可能丢失，重新进入时也可能显示旧输入。请先保存并核对。"}
             </p>
           )}

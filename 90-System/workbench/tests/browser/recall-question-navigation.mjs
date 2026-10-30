@@ -222,6 +222,36 @@ try {
     await assertFocus(page, 2);
     assert.equal(await page.evaluate(() => window.gradeCalls), 0);
   }
+  for (const page of pages) {
+    const trace = await page.evaluate(async () => {
+      const positions = [];
+      for (let i = 0; i <= 8; i++) {
+        window.scrollTo(
+          0,
+          ((document.documentElement.scrollHeight - innerHeight) * i) / 8,
+        );
+        await new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve)),
+        );
+        const rect = document
+          .querySelector(".recall-floating-actions")
+          .getBoundingClientRect();
+        positions.push({
+          top: rect.top,
+          bottom: rect.bottom,
+          width: document.documentElement.scrollWidth,
+          viewport: innerWidth,
+        });
+      }
+      return positions;
+    });
+    assert.ok(
+      trace.every(
+        (p) => p.top >= 0 && p.bottom <= 900 && p.width <= p.viewport,
+      ),
+      JSON.stringify(trace),
+    );
+  }
   assert.equal(requests.length, 0, "navigation must not read, save or grade");
   const page = pages[1],
     nav = page.getByRole("navigation", { name: "本轮题号导航" });

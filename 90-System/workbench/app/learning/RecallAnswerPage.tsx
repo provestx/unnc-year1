@@ -52,58 +52,67 @@ export function RecallAnswerPage(props: Props) {
     `ui:recall-ended:${session.sessionId}`,
     false,
   );
+  const floatingActions = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const bar = floatingActions.current;
+    if (!bar) return;
+    const observer = new ResizeObserver(() =>
+      bar
+        .closest<HTMLElement>(".recall-answer-page")
+        ?.style.setProperty(
+          "--recall-action-height",
+          `${bar.getBoundingClientRect().height}px`,
+        ),
+    );
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, [ended]);
   const overviewHeading = useRef<HTMLHeadingElement>(null);
   const previouslyEnded = useRef(ended);
   const saved = latestAnswers(session);
-  const [drafts, setDrafts] = useRetainedState<Record<string, string>>(
-    `ui:recall-drafts:${session.sessionId}`,
-    () =>
-      Object.fromEntries(
-        session.source.questions.map((question) => [
-          question.questionId,
-          editorText(saved.get(question.questionId)?.text),
-        ]),
-      ),
-  );
-  const [kinds, setKinds] = useRetainedState<
-    Record<string, "text" | "dont_know">
-  >(`ui:recall-kinds:${session.sessionId}`, () =>
-    Object.fromEntries(
-      session.source.questions.map((question) => [
-        question.questionId,
-        saved.get(question.questionId)?.kind === "dont_know"
-          ? "dont_know"
-          : "text",
-      ]),
-    ),
-  );
-  const [conditions, setConditions] = useRetainedState<
-    Record<string, "unknown" | "independent" | "hinted">
-  >(`ui:recall-conditions:${session.sessionId}`, () =>
+  const [retainedDraft, retainDraft] = useRetainedState<{
+    revision: string;
+    drafts: Record<string, string>;
+    kinds: Record<string, "text" | "dont_know">;
+    conditions: Record<string, "unknown" | "independent" | "hinted">;
+    ids: string[];
+  } | null>(`recall-draft:${session.sessionId}`, null);
+  const restored = retainedDraft;
+  const [drafts, setDrafts] = useState<Record<string, string>>(() =>
     Object.fromEntries(
       session.source.questions.map(({ questionId }) => [
         questionId,
-        saved.get(questionId)?.condition ?? "unknown",
+        restored?.ids.includes(questionId)
+          ? restored.drafts[questionId]
+          : editorText(saved.get(questionId)?.text),
       ]),
     ),
   );
-  const editedQuestions = useRef(
-    new Set(
-      session.source.questions
-        .filter(
-          ({ questionId }) =>
-            editorText(drafts[questionId]) !==
-              editorText(saved.get(questionId)?.text) ||
-            kinds[questionId] !==
-              (saved.get(questionId)?.kind === "dont_know"
-                ? "dont_know"
-                : "text") ||
-            conditions[questionId] !==
-              (saved.get(questionId)?.condition ?? "unknown"),
-        )
-        .map(({ questionId }) => questionId),
+  const [kinds, setKinds] = useState<Record<string, "text" | "dont_know">>(() =>
+    Object.fromEntries(
+      session.source.questions.map(({ questionId }) => [
+        questionId,
+        restored?.ids.includes(questionId)
+          ? restored.kinds[questionId]
+          : saved.get(questionId)?.kind === "dont_know"
+            ? "dont_know"
+            : "text",
+      ]),
     ),
   );
+  const [conditions, setConditions] = useState<
+    Record<string, "unknown" | "independent" | "hinted">
+  >(() =>
+    Object.fromEntries(
+      session.source.questions.map(({ questionId }) => [
+        questionId,
+        restored?.ids.includes(questionId)
+          ? restored.conditions[questionId]
+          : (saved.get(questionId)?.condition ?? "unknown"),
+      ]),
+    ),
+  );
+  const editedQuestions = useRef(new Set(restored?.ids ?? []));
   const editedAt = useRef(new Map<string, number>());
   useEffect(() => {
     const confirmedAnswers = latestAnswers(session);
@@ -169,7 +178,9 @@ export function RecallAnswerPage(props: Props) {
       return changed ? next : current;
     });
   }, [session, kinds, conditions]);
-  const [saveFailed, setSaveFailed] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(
+    Boolean(restored?.ids.length && restored.revision !== session.revision),
+  );
   const [savingQuestion, setSavingQuestion] = useState("");
   const [lastSaveQuestion, setLastSaveQuestion] = useState("");
   const saving = Boolean(savingQuestion);
@@ -385,7 +396,20 @@ export function RecallAnswerPage(props: Props) {
               : saved.size === 0
                 ? "尚未作答"
                 : "作答已自动保存并确认";
-  const backToPractice = () => props.onBack();
+  const backToPractice = () => {
+    retainDraft(
+      dirty.length
+        ? {
+            revision: session.revision,
+            drafts,
+            kinds,
+            conditions,
+            ids: dirty.map((q) => q.questionId),
+          }
+        : null,
+    );
+    props.onBack();
+  };
   const endPractice = () => {
     // End only the visible answering period. Keep this component and its exact
     // revision-bound save queue alive, including an already dispatched write.
@@ -531,9 +555,20 @@ export function RecallAnswerPage(props: Props) {
             </button>
           )}
         </PracticeSaveFeedback>
+        {restored?.ids.length &&
+        restored.revision !== session.revision &&
+        saveFailed ? (
+          <p role="status">
+            练习记录已更新。保留的草稿尚未重新保存，请核对后再选择重试保存。
+          </p>
+        ) : null}
         <p>可以分批保存。有文字作答的题可主动批改；空题和“不会”会单独保留。</p>
       </header>
-      <aside className="recall-floating-actions" aria-label="作答操作">
+      <aside
+        ref={floatingActions}
+        className="recall-floating-actions"
+        aria-label="作答操作"
+      >
         <span role="status">
           已写 {completed} / {session.source.questions.length} 题 · {saveStatus}
         </span>

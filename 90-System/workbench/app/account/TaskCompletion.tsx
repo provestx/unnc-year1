@@ -19,8 +19,11 @@ export function TaskCompletion({
   const [busy, setBusy] = useState(false),
     [message, setMessage] = useState("");
   const [unconfirmed, setUnconfirmed] = useState(false);
-  const [settled, setSettled] = useState<Task | null>(null);
+  const [settled, setSettled] = useState<{ task: Task; base?: string } | null>(
+    null,
+  );
   const [conflict, setConflict] = useState(false);
+  const [conflictVersion, setConflictVersion] = useState<string>();
   const request = useRef<AbortController | null>(null);
   const attempt = useRef<TaskSaveInput | null>(null);
   useEffect(() => () => request.current?.abort(), []);
@@ -35,11 +38,13 @@ export function TaskCompletion({
     !task.archived;
   async function save() {
     if (!allowed || request.current) return;
+    if (conflict && attempt.current?.baseVersion === task.version) {
+      onSaved();
+      return;
+    }
     if (conflict) {
       attempt.current = null;
       setConflict(false);
-      onSaved();
-      return;
     }
     const controller = new AbortController();
     request.current = controller;
@@ -70,6 +75,7 @@ export function TaskCompletion({
         window.dispatchEvent(new Event("workbench-auth-expired"));
       if (response.status === 409) {
         setConflict(true);
+        setConflictVersion(task.version);
         setMessage("任务已更新，请读取最新状态后再操作。");
         return;
       }
@@ -82,7 +88,7 @@ export function TaskCompletion({
       if (!controller.signal.aborted) {
         attempt.current = null;
         setUnconfirmed(false);
-        setSettled(saved);
+        setSettled({ task: saved, base: input.baseVersion });
         setMessage(saved.completed ? "已完成，已保存到网站。" : "已重新打开。");
         onSaved();
       }
@@ -101,14 +107,14 @@ export function TaskCompletion({
     <div className="task-completion">
       <button
         type="button"
-        disabled={busy || !!(settled && settled.version !== task.version)}
+        disabled={busy || !!(settled && settled.base === task.version)}
         onClick={() => void save()}
       >
         {busy
           ? "正在保存…"
-          : conflict
+          : conflict && conflictVersion === task.version
             ? "读取最新任务"
-            : settled && settled.version !== task.version
+            : settled && settled.base === task.version
               ? "已保存，正在更新…"
               : unconfirmed
                 ? "重试确认"

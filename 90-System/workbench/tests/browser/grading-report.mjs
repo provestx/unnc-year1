@@ -361,12 +361,12 @@ try {
     await page
       .locator(".report-question")
       .nth(2)
-      .getByText("尚无批改反馈，暂不能判断回答是否正确。", { exact: true })
+      .getByText("尚无有效批改反馈。", { exact: true })
       .waitFor();
     await page
       .locator(".report-question")
       .nth(3)
-      .getByText("这道题没有已保存的回答。", { exact: true })
+      .getByText("未作答", { exact: true })
       .waitFor();
     assert.equal(
       await page
@@ -477,10 +477,7 @@ try {
   );
   behavior = "empty";
   await page.reload();
-  await page
-    .getByText("这道题没有已保存的回答。", { exact: true })
-    .first()
-    .waitFor();
+  await page.getByText("未作答", { exact: true }).first().waitFor();
   assert.equal(await page.getByText("正确", { exact: true }).count(), 0);
   for (const [next, message] of [
     ["running", "后台正在检查你的回答，完成后会直接显示在此页。"],
