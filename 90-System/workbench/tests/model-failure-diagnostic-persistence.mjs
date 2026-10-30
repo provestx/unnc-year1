@@ -109,14 +109,16 @@ async function fixture(t, runtime, mode) {
                 ? ""
                 : mode === "invalid_escape"
                   ? '{"a":"' + privateText + '\\alpha"}'
-                  : mode === "unexpected_end"
-                    ? '{"a":"' + privateText
-                    : mode === "trailing"
-                      ? '{"a":"' + privateText + '"} trailing'
-                      : JSON.stringify({
-                          schemaVersion: "unnc-private-grade-v1",
-                          items: privateText,
-                        }),
+                  : mode === "missing_colon"
+                    ? '{"' + privateText + '" 1}'
+                    : mode === "unexpected_end"
+                      ? '{"a":"' + privateText
+                      : mode === "trailing"
+                        ? '{"a":"' + privateText + '"} trailing'
+                        : JSON.stringify({
+                            schemaVersion: "unnc-private-grade-v1",
+                            items: privateText,
+                          }),
           },
         },
       ],
@@ -209,6 +211,10 @@ const cases = {
   invalid_escape: {
     validationStage: "inner_json",
     reason: "json_invalid_escape",
+  },
+  missing_colon: {
+    validationStage: "inner_json",
+    reason: "json_expected_colon",
   },
   unexpected_end: {
     validationStage: "inner_json",

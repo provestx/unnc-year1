@@ -727,7 +727,7 @@ for (const kind of ["intake", "learning_session"]) {
       [
         { finish_reason: "stop", message: { content: "PRIVATE_NON_JSON" } },
         "inner_json",
-        "json_structure",
+        kind === "intake" ? "json_structure" : "json_invalid_token",
       ],
       [
         {
