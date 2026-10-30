@@ -193,15 +193,18 @@ function BoundUnderstanding({
   }, [scope, recordSelectionVersion]);
   const setField = (patch: Partial<Draft>) => {
     if (!selectionIsCurrent()) return;
-    if ("question" in patch || "excerpt" in patch)
+    if ("question" in patch || "excerpt" in patch || "questionId" in patch) {
+      const questionId = patch.questionId ?? draft.questionId;
       checkDrafts.set(
         questionKey,
         JSON.stringify([
           patch.question ?? draft.question,
           patch.excerpt ?? draft.excerpt,
+          questionId,
         ]),
-        JSON.stringify(["", ""]),
+        JSON.stringify(["", "", questionId]),
       );
+    }
     setDraft((value) => ({ ...value, ...patch }));
   };
   const accept = (value: LearningSession) => {
@@ -220,7 +223,7 @@ function BoundUnderstanding({
     )
       checkDrafts.confirm(
         questionKey,
-        JSON.stringify([draft.question, draft.excerpt]),
+        JSON.stringify([draft.question, draft.excerpt, draft.questionId]),
       );
     scope.remember(value, recordSelectionVersion);
     setPollState("active");
@@ -447,13 +450,16 @@ function BoundUnderstanding({
     current: typeof scope,
     route: LearningRoute,
     input: LearningMutationInput,
+    stillCurrent?: () => boolean,
   ) => {
     const result = await current.queue.perform(
       route,
       input,
       route === "grade" ? { backgroundGrade: true } : undefined,
     );
-    return accept(result.session);
+    return stillCurrent && !stillCurrent()
+      ? result.session
+      : accept(result.session);
   };
   const generate = () =>
     run(async (current) => {
@@ -497,6 +503,10 @@ function BoundUnderstanding({
       if (!session || !explanation || !followup.trim()) return;
       const submittedFollowup = checkDrafts.entries.get(followupKey);
       if (!submittedFollowup) return;
+      const followupIsCurrent = () =>
+        selectionIsCurrent() &&
+        checkDrafts.entries.get(followupKey)?.revision ===
+          submittedFollowup.revision;
       // A follow-up is a new assisted explanation, never an answer to the check.
       // Include the previous explanation as untrusted conversational context.
       const question =
@@ -504,17 +514,22 @@ function BoundUnderstanding({
           0,
           2000,
         );
-      let value = await perform(current, "open", {
-        mode: "understanding",
-        source: session.source.selection,
-        understanding: {
-          question,
-          ...(session.understanding?.excerpt
-            ? { excerpt: session.understanding.excerpt }
-            : {}),
+      let value = await perform(
+        current,
+        "open",
+        {
+          mode: "understanding",
+          source: session.source.selection,
+          understanding: {
+            question,
+            ...(session.understanding?.excerpt
+              ? { excerpt: session.understanding.excerpt }
+              : {}),
+          },
         },
-      });
-      if (!selectionIsCurrent()) return;
+        followupIsCurrent,
+      );
+      if (!followupIsCurrent()) return;
       if (!checkDrafts.clearIfRevision(followupKey, submittedFollowup.revision))
         return;
       value = await perform(current, "answer", {
@@ -615,6 +630,27 @@ function BoundUnderstanding({
       }
       setInitial(available);
       setInitialReadState("ready");
+      const retained = checkDrafts.entries.get(questionKey);
+      if (retained && retained.text !== retained.saved) {
+        const [question, excerpt, questionId] = JSON.parse(retained.text) as [
+          string,
+          string,
+          string,
+        ];
+        scope.remember(null, recordSelectionVersion);
+        setSession(null);
+        setDraft({
+          ...freshDraft(),
+          open: true,
+          newQuestion: true,
+          recordSelectionVersion,
+          question,
+          excerpt,
+          questionId,
+        });
+        setError("已恢复此记录下未提交的问题草稿，请核对资料片段后继续。");
+        return;
+      }
       const questionId = keepSource
         ? session.source.questions[0].questionId
         : "";
@@ -648,8 +684,8 @@ function BoundUnderstanding({
       });
       checkDrafts.set(
         questionKey,
-        JSON.stringify(["", excerpt]),
-        JSON.stringify(["", ""]),
+        JSON.stringify(["", excerpt, questionId]),
+        JSON.stringify(["", "", questionId]),
       );
     });
   return (

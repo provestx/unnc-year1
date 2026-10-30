@@ -402,6 +402,28 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     3,
     "a revised follow-up must not start the stale grade",
   );
+  await page.evaluate(() => {
+    window.recordId = "";
+  });
+  await page.getByRole("button", { name: "进入记录" }).click();
+  await page.getByText("你的问题：Why must the constant stay fixed?").waitFor();
+  const returnedMaterialUrl = await page
+    .getByRole("link", { name: "查看这次理解记录" })
+    .getAttribute("href");
+  assert.equal(
+    new URL(returnedMaterialUrl, "http://local").searchParams.get("hsid"),
+    originalId,
+  );
+  await page.getByRole("button", { name: "继续追问" }).click();
+  assert.equal(
+    await page.getByLabel("继续追问").inputValue(),
+    "A newer follow-up draft",
+  );
+  await page.evaluate((id) => {
+    window.recordId = id;
+  }, originalId);
+  await page.getByRole("button", { name: "进入记录" }).click();
+  await page.getByLabel("AI解释", { exact: true }).waitFor();
   await page.getByRole("button", { name: "继续追问" }).click();
   await page.getByLabel("继续追问").fill("Why does this condition matter?");
   await page.getByRole("button", { name: "生成追问讲解" }).click();
@@ -663,6 +685,34 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     "Keep this new draft after navigation.",
   );
   assert.equal(await page.getByLabel("AI解释", { exact: true }).count(), 0);
+  await page.evaluate((id) => {
+    window.recordId = id;
+  }, originalId);
+  await page.getByRole("button", { name: "进入记录" }).click();
+  await page.getByText("你的问题：Why must the constant stay fixed?").waitFor();
+  await page.evaluate((id) => {
+    window.recordId = id;
+  }, recordId);
+  await page.getByRole("button", { name: "进入记录" }).click();
+  await page.waitForFunction(
+    (id) =>
+      [...document.querySelectorAll("a")].some(
+        (link) =>
+          link.textContent.trim() === "查看这次理解记录" &&
+          new URL(link.href).searchParams.get("hsid") === id,
+      ),
+    recordId,
+  );
+  await page.getByRole("button", { name: "新建空白问题" }).click();
+  await page.getByLabel("针对当前资料的问题").waitFor();
+  assert.equal(
+    await page.getByLabel("针对当前资料的问题").inputValue(),
+    "Keep this new draft after navigation.",
+  );
+  assert.match(
+    await page.getByRole("alert").innerText(),
+    /已恢复此记录下未提交的问题草稿/,
+  );
   await page
     .getByRole("button", { name: "重新读取当前状态", exact: true })
     .click();
