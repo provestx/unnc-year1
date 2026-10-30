@@ -161,6 +161,23 @@ function BoundUnderstanding({
     initialSessionId ?? "",
   ]);
   useLayoutEffect(() => {
+    const retained = checkDrafts.entries.get(questionKey);
+    if (!initialSessionId && retained && retained.text !== retained.saved) {
+      const [question, excerpt, questionId] = JSON.parse(retained.text) as [
+        string,
+        string,
+        string,
+      ];
+      setDraft((value) => ({
+        ...value,
+        question,
+        excerpt,
+        questionId,
+        newQuestion: true,
+      }));
+    }
+  }, [checkDrafts, initialSessionId, questionKey, setDraft]);
+  useLayoutEffect(() => {
     if (initialSessionId && recordSelectionVersion !== undefined)
       checkDrafts.selections.set(initialSessionId, recordSelectionVersion);
   }, [checkDrafts, initialSessionId, recordSelectionVersion]);

@@ -65,14 +65,16 @@ test("current-material understanding preserves drafts and exact pending operatio
   fs.writeFileSync(
     path.join(temp, "harness.tsx"),
     `
-import {StrictMode,useState} from 'react';
+import {StrictMode,useState,useEffect} from 'react';
 import {createRoot} from 'react-dom/client';
 import {MaterialUnderstanding} from ${JSON.stringify(path.join(app, "app/materials/MaterialUnderstanding.tsx"))};
 import {UnderstandingRecords} from ${JSON.stringify(path.join(app, "app/learning/UnderstandingRecords.tsx"))};
 import {WorkbenchPageTransition} from ${JSON.stringify(path.join(app, "components/workbench-page-transition.tsx"))};
+import {useRetainedState} from ${JSON.stringify(path.join(app, "hooks/use-retained-state.tsx"))};
+function Evict({i}){const[,setValue]=useRetainedState('audit-evict:'+i,'');useEffect(()=>setValue('synthetic'),[setValue]);return null;}
 const props={principal:${JSON.stringify(f.alice)},csrfToken:'synthetic-csrf',materialVersionId:'${materialId}',originalId:'${randomUUID()}',mode:'synthetic',onProtectionChange:(value)=>window.understandingProtected=value};
 const reportMemory=(scope,contents)=>window.memoryContents=contents;
-function App(){const[active,setActive]=useState(true);const[record,setRecord]=useState('');return <WorkbenchPageTransition cacheScope='synthetic' cacheAccountId='${aliceId}' location={{view:'history',mode:'',troute:'',hroute:''}} onUnderstandingMemoryProtection={reportMemory}><button onClick={()=>setActive(a=>!a)}>{active?'离开资料':'回到资料'}</button><button onClick={()=>setRecord(window.recordId)}>进入记录</button>{active&&(record?<UnderstandingRecords {...props} sessionId={record} onSelect={setRecord} onMaterial={()=>{}}/>:<MaterialUnderstanding {...props}/>)}</WorkbenchPageTransition>;}
+function App(){const[active,setActive]=useState(true);const[record,setRecord]=useState('');const[churn,setChurn]=useState(false);return <WorkbenchPageTransition cacheScope='synthetic' cacheAccountId='${aliceId}' location={{view:'history',mode:'',troute:'',hroute:''}} onUnderstandingMemoryProtection={reportMemory}><button onClick={()=>setActive(a=>!a)}>{active?'离开资料':'回到资料'}</button><button onClick={()=>setRecord(window.recordId)}>进入记录</button><button onClick={()=>setChurn(true)}>填满缓存</button>{churn&&Array.from({length:110},(_,i)=><Evict key={i} i={i}/>)}{active&&(record?<UnderstandingRecords {...props} sessionId={record} onSelect={setRecord} onMaterial={()=>{}}/>:<MaterialUnderstanding {...props}/>)}</WorkbenchPageTransition>;}
 createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMode>);`,
   );
   await build({
@@ -307,7 +309,10 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   await page.waitForFunction(() => window.memoryContents?.length > 0);
   await page.getByRole("button", { name: "离开资料" }).click();
   await page.waitForFunction(() => window.memoryContents?.length > 0);
+  await page.getByRole("button", { name: "填满缓存" }).click();
   await page.getByRole("button", { name: "回到资料" }).click();
+  if ((await page.getByLabel("针对当前资料的问题").count()) === 0)
+    await page.getByRole("button", { name: "帮我理解", exact: true }).click();
   await page.getByLabel("针对当前资料的问题").waitFor();
   assert.equal(
     await page.getByLabel("针对当前资料的问题").inputValue(),
