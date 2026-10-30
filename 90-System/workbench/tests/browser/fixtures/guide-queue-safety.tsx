@@ -21,14 +21,19 @@ type QueueState =
 declare global {
   interface Window {
     setQueueState: (value: QueueState) => void;
+    setQueueFar: (value: boolean) => void;
+    setQueueView: (value: "processing" | "courses") => void;
   }
 }
 function Fixture() {
   const [state, setState] = useState<QueueState>("processing");
+  const [far, setFar] = useState(false);
   const [view, setView] = useState<"processing" | "courses">("processing");
   const publish = useFirstPracticePublisher();
   useEffect(() => {
     window.setQueueState = setState;
+    window.setQueueFar = setFar;
+    window.setQueueView = setView;
   }, []);
   useEffect(() => {
     publish(account, "library", {
@@ -67,9 +72,12 @@ function Fixture() {
         onPractice={() => {}}
         onReport={() => {}}
       />
+      <div data-test-queue-spacer style={{ height: far ? "120vh" : 0 }} />
       <section className="processing-queue">
         <li data-guide-intake={intake}>
-          <p>合成处理状态</p>
+          <div className="processing-item-heading">
+            <p>合成处理状态</p>
+          </div>
           <div className="processing-item-actions">
             {["failed", "unknown", "needs_review"].includes(state) && (
               <button id="view-processing" data-guide-review-open={intake}>

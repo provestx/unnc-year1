@@ -1,5 +1,12 @@
 "use client";
-import { useEffect, useId, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { createPortal } from "react-dom";
 import { useGuideAttention } from "../../hooks/use-guide-attention";
 import { guideControl, useGuideLocator } from "../../hooks/use-guide-locator";
@@ -73,6 +80,191 @@ const roundedHole = (
   return `M${x + r} ${y} H${x + w - r} Q${x + w} ${y} ${x + w} ${y + r} V${y + h - r} Q${x + w} ${y + h} ${x + w - r} ${y + h} H${x + r} Q${x} ${y + h} ${x} ${y + h - r} V${y + r} Q${x} ${y} ${x + r} ${y} Z`;
 };
 
+type ScreenRect = { left: number; top: number; width: number; height: number };
+function restoreCompactFocus(candidates: Array<HTMLElement | null>) {
+  const previous = candidates.find((element) => {
+    const bounds = element?.getBoundingClientRect();
+    return Boolean(
+      element?.isConnected &&
+      bounds &&
+      bounds.top >= 0 &&
+      bounds.bottom <= innerHeight &&
+      bounds.left >= 0 &&
+      bounds.right <= innerWidth &&
+      visible(element) &&
+      !element.matches(':disabled, [aria-disabled="true"]') &&
+      !element.matches(
+        'input, textarea, select, [contenteditable="true"], [role="textbox"], [role="combobox"]',
+      ),
+    );
+  });
+  previous?.focus({ preventScroll: true });
+}
+function CompactGuide({
+  cardRef,
+  before,
+  target,
+  rect,
+  step,
+  heading,
+  instruction,
+  onPause,
+}: {
+  cardRef: RefObject<HTMLElement | null>;
+  before: RefObject<HTMLElement | null>;
+  target: RefObject<HTMLElement | null>;
+  rect: ScreenRect;
+  step: number;
+  heading: string;
+  instruction: string;
+  onPause: (keyboard: boolean) => void;
+}) {
+  const node = useRef<HTMLElement | null>(null);
+  useLayoutEffect(
+    () => () => {
+      if (node.current?.contains(document.activeElement))
+        restoreCompactFocus([before.current, target.current]);
+    },
+    [before, target],
+  );
+  return (
+    <div className="paper-workbench first-practice-context-host">
+      <aside
+        ref={(element) => {
+          node.current = element;
+          cardRef.current = element;
+        }}
+        onFocus={(event) => {
+          if (
+            event.relatedTarget instanceof HTMLElement &&
+            !event.currentTarget.contains(event.relatedTarget)
+          )
+            before.current = event.relatedTarget;
+        }}
+        className="first-practice-context"
+        aria-label={`新手引导，第 ${step} 步`}
+        style={{
+          top: rect.top,
+          left: rect.left,
+          width: rect.width,
+          height: rect.height,
+        }}
+      >
+        <div className="first-practice-context-heading">
+          <span>一轮练习 · {step}/7</span>
+          <button
+            type="button"
+            onClick={(event) => onPause(event.detail === 0)}
+            aria-label="暂停引导"
+          >
+            跳过
+          </button>
+        </div>
+        <div className="first-practice-context-message">
+          <strong>{heading}</strong>
+          <span>{instruction}</span>
+        </div>
+      </aside>
+    </div>
+  );
+}
+const apart = (a: ScreenRect, b: ScreenRect) =>
+  a.left + a.width <= b.left ||
+  a.left >= b.left + b.width ||
+  a.top + a.height <= b.top ||
+  a.top >= b.top + b.height;
+const movesGeometry = (name: string) =>
+  /^(transform|translate|rotate|scale|top|left|right|bottom|inset|width|height|blocksize|inlinesize|minwidth|maxwidth|minheight|maxheight|minblocksize|maxblocksize|mininlinesize|maxinlinesize|margin|padding|gap|rowgap|columngap|flexbasis|gridtemplate)/i.test(
+    name.replaceAll("-", ""),
+  );
+const protectedContent =
+  'button, a[href], input:not([type="hidden"]), textarea, select, summary, [contenteditable="true"], [role="button"], [role="combobox"], [role="alert"], [role="status"], [aria-live], header, nav, h1, h2, h3, [role="heading"], .processing-item-heading, .processing-course, .processing-item-note';
+const movementTarget = (element: EventTarget | null): element is HTMLElement =>
+  element instanceof HTMLElement &&
+  !element.closest(".first-use-guide, .first-practice-context") &&
+  Boolean(
+    element.matches(protectedContent) ||
+    element.querySelector(protectedContent),
+  );
+const geometryAnimation = (animation: Animation) => {
+  const effect = animation.effect;
+  return (
+    animation.playState === "running" &&
+    effect instanceof KeyframeEffect &&
+    movementTarget(effect.target) &&
+    effect
+      .getKeyframes()
+      .some((frame) => Object.keys(frame).some(movesGeometry))
+  );
+};
+function compactPosition(
+  r: DOMRect,
+  element: HTMLElement,
+  measured: DOMRect | undefined,
+) {
+  if (document.getAnimations().some(geometryAnimation)) return undefined;
+  if (!measured || !measured.width || !measured.height) return undefined;
+  const width = measured.width,
+    height = measured.height,
+    gap = 16;
+  const bounds = Array.from(
+    document.querySelectorAll<HTMLElement>(protectedContent),
+  )
+    .filter(
+      (control) =>
+        control !== element &&
+        !control.closest(".first-use-guide, .first-practice-context") &&
+        visible(control),
+    )
+    .map((control) => control.getBoundingClientRect());
+  const guide = document
+    .querySelector<HTMLElement>(".first-practice-guide")
+    ?.getBoundingClientRect();
+  if (guide) bounds.push(guide);
+  const centered = Math.max(12, Math.min(r.left, innerWidth - width - 12));
+  const scan = Array.from(
+    { length: Math.max(0, Math.floor((innerHeight - height - 64) / 8) + 1) },
+    (_, i) => ({ left: 12, top: 16 + i * 8 }),
+  ).sort(
+    (a, b) =>
+      Math.abs(a.top + height / 2 - (r.top + r.height / 2)) -
+      Math.abs(b.top + height / 2 - (r.top + r.height / 2)),
+  );
+  const candidates =
+    innerWidth <= 600
+      ? [
+          { left: 12, top: innerHeight - height - 48 },
+          { left: 12, top: 16 },
+          { left: centered, top: r.bottom + gap },
+          { left: centered, top: r.top - gap - height },
+          ...scan,
+        ]
+      : [
+          {
+            left: r.right + gap,
+            top: Math.max(12, Math.min(r.top, innerHeight - height - 12)),
+          },
+          {
+            left: r.left - gap - width,
+            top: Math.max(12, Math.min(r.top, innerHeight - height - 12)),
+          },
+          { left: centered, top: r.bottom + gap },
+          { left: centered, top: r.top - gap - height },
+          { left: 12, top: innerHeight - height - 16 },
+          ...scan,
+        ];
+  return candidates
+    .map((item) => ({ ...item, width, height }))
+    .find(
+      (item) =>
+        item.left >= 8 &&
+        item.top >= 8 &&
+        item.left + width <= innerWidth - 8 &&
+        item.top + height <= innerHeight - 8 &&
+        apart(item, r) &&
+        bounds.every((bound) => apart(item, bound)),
+    );
+}
 export function FirstUseGuide({
   accountId,
   csrfToken,
@@ -105,8 +297,17 @@ export function FirstUseGuide({
     rect: { top: number; left: number; width: number; height: number };
     card: { top: number; left: number; width: number; height: number };
     viewport: { width: number; height: number };
+    compact: boolean;
   } | null>(null);
+  const [waitingCard, setWaitingCard] = useState<{
+    key: string;
+    rect: ScreenRect;
+  } | null>(null);
+  const [movingControls, setMovingControls] = useState(false);
   const floatingCard = useRef<HTMLElement>(null);
+  const compactCard = useRef<HTMLElement>(null);
+  const compactMeasure = useRef<HTMLElement>(null);
+  const beforeCompact = useRef<HTMLElement | null>(null);
   const target = useRef<HTMLElement | null>(null);
   const resumeButton = useRef<HTMLButtonElement>(null);
   const currentAction = useRef<HTMLButtonElement>(null);
@@ -117,8 +318,14 @@ export function FirstUseGuide({
   const evidence = useFirstPracticeState(accountId);
   const library = evidence.library;
   const active = choice?.status === "active";
-  const pause = (status: "paused" | "done") => {
-    restoreFocus.current = true;
+  const pause = (
+    status: "paused" | "done",
+    fromCompact = false,
+    keyboard = false,
+  ) => {
+    restoreFocus.current = !fromCompact;
+    if (fromCompact && keyboard)
+      restoreCompactFocus([target.current, beforeCompact.current]);
     setChoice((previous) => ({ ...previous, status }));
   };
   useEffect(() => {
@@ -997,7 +1204,8 @@ export function FirstUseGuide({
         event.defaultPrevented ||
         event.isComposing ||
         !(event.target instanceof Node) ||
-        !regionRef.current?.contains(event.target)
+        (!regionRef.current?.contains(event.target) &&
+          !compactCard.current?.contains(event.target))
       )
         return;
       // A modal owns Escape, including its native cancel event. The guide is
@@ -1015,12 +1223,80 @@ export function FirstUseGuide({
       )
         return;
       event.preventDefault();
-      pause("paused");
+      pause(
+        "paused",
+        Boolean(compactCard.current?.contains(event.target)),
+        true,
+      );
     };
     document.addEventListener("keydown", keydown);
     return () => document.removeEventListener("keydown", keydown);
   }, [guideActive, regionRef]);
   const spotlightKey = `${selector}:${heading}:${detail}`;
+  // An animated control can move underneath a previously safe compact card.
+  // Hide that card during relevant motion and choose a new position once it
+  // ends, without polling every control on every animation frame.
+  useEffect(() => {
+    if (!guideActive) return;
+    const motions = new Map<HTMLElement, Set<string>>();
+    const key = (event: Event) =>
+      event instanceof TransitionEvent
+        ? `t:${event.propertyName}`
+        : `a:${(event as AnimationEvent).animationName}`;
+    const start = (event: Event) => {
+      if (!movementTarget(event.target)) return;
+      if (
+        event instanceof TransitionEvent
+          ? !movesGeometry(event.propertyName)
+          : !event.target.getAnimations().some(geometryAnimation)
+      )
+        return;
+      const entries = motions.get(event.target) ?? new Set<string>();
+      entries.add(key(event));
+      motions.set(event.target, entries);
+      setMovingControls(true);
+    };
+    const end = (event: Event) => {
+      if (!(event.target instanceof HTMLElement)) return;
+      const entries = motions.get(event.target);
+      entries?.delete(key(event));
+      if (!entries?.size) motions.delete(event.target);
+      setMovingControls(motions.size > 0);
+    };
+    const sweep = new MutationObserver(() => {
+      for (const element of motions.keys())
+        if (
+          !element.isConnected ||
+          getComputedStyle(element).display === "none" ||
+          getComputedStyle(element).visibility === "hidden"
+        )
+          motions.delete(element);
+      setMovingControls(motions.size > 0);
+    });
+    sweep.observe(document.body, { childList: true, subtree: true });
+    for (const name of ["transitionrun", "animationstart"])
+      document.addEventListener(name, start, true);
+    for (const name of [
+      "transitionend",
+      "transitioncancel",
+      "animationend",
+      "animationcancel",
+    ])
+      document.addEventListener(name, end, true);
+    setMovingControls(false);
+    return () => {
+      sweep.disconnect();
+      for (const name of ["transitionrun", "animationstart"])
+        document.removeEventListener(name, start, true);
+      for (const name of [
+        "transitionend",
+        "transitioncancel",
+        "animationend",
+        "animationcancel",
+      ])
+        document.removeEventListener(name, end, true);
+    };
+  }, [guideActive]);
   // Attention announcements wait for confirmed progress. A retry or recovery
   // control is nevertheless a real next action; allow those explicit markers
   // to be highlighted without treating the failed operation as complete.
@@ -1036,6 +1312,7 @@ export function FirstUseGuide({
     targetFound &&
     spotlightReady &&
     !waitingForCurrentPage &&
+    (!spotlight?.compact || !movingControls) &&
     spotlight?.key === spotlightKey
       ? spotlight
       : null;
@@ -1063,6 +1340,14 @@ export function FirstUseGuide({
         return;
       }
       const r = element.getBoundingClientRect();
+      const hit = document.elementFromPoint(
+        r.left + r.width / 2,
+        r.top + r.height / 2,
+      );
+      if (!hit || !element.contains(hit)) {
+        setSpotlight(null);
+        return;
+      }
       const focused = document.activeElement;
       const viewport = window.visualViewport;
       if (
@@ -1101,48 +1386,62 @@ export function FirstUseGuide({
           return;
         }
       }
-      // Leave the guide in document flow. Replacing it with a measured
-      // placeholder can move the target as the card wraps, causing a loop.
-      // Only darken the page when both the unchanged card and target fit.
+      // Keep the original card in flow. When it is offscreen, a compact
+      // contextual card can occupy an unused part of the viewport instead.
       const cardElement = floatingCard.current;
       const card = cardElement?.getBoundingClientRect();
       const margin = 8;
       if (
         !card ||
-        card.top < margin ||
-        card.bottom > innerHeight - margin ||
-        card.left < margin ||
-        card.right > innerWidth - margin ||
         r.top < margin ||
         r.bottom > innerHeight - margin ||
         r.left < margin ||
-        r.right > innerWidth - margin ||
-        !(
-          card.right <= r.left ||
-          card.left >= r.right ||
-          card.bottom <= r.top ||
-          card.top >= r.bottom
-        )
+        r.right > innerWidth - margin
       ) {
         setSpotlight(null);
         return;
+      }
+      const inline =
+        card.top >= margin &&
+        card.bottom <= innerHeight - margin &&
+        card.left >= margin &&
+        card.right <= innerWidth - margin &&
+        apart(card, r);
+      let shownCard = {
+        top: card.top,
+        left: card.left,
+        width: card.width,
+        height: card.height,
+      };
+      if (!inline) {
+        if (movingControls) {
+          setSpotlight(null);
+          return;
+        }
+        const position = compactPosition(
+          r,
+          element,
+          compactMeasure.current?.getBoundingClientRect(),
+        );
+        if (!position) {
+          setSpotlight(null);
+          return;
+        }
+        shownCard = position;
       }
       const next = {
         target: element,
         key: spotlightKey,
         rect: { top: r.top, left: r.left, width: r.width, height: r.height },
-        card: {
-          top: card.top,
-          left: card.left,
-          width: card.width,
-          height: card.height,
-        },
+        card: shownCard,
+        compact: !inline,
         viewport: { width: innerWidth, height: innerHeight },
       };
       setSpotlight((previous) => {
         return previous &&
           previous.target === next.target &&
           previous.key === next.key &&
+          previous.compact === next.compact &&
           JSON.stringify(previous.rect) === JSON.stringify(next.rect) &&
           JSON.stringify(previous.card) === JSON.stringify(next.card) &&
           JSON.stringify(previous.viewport) === JSON.stringify(next.viewport)
@@ -1190,6 +1489,7 @@ export function FirstUseGuide({
     };
     const observer = new ResizeObserver(schedule);
     if (target.current) observer.observe(target.current);
+    if (compactMeasure.current) observer.observe(compactMeasure.current);
     observer.observe(document.body);
     const layoutObserver = new MutationObserver(schedule);
     layoutObserver.observe(document.body, {
@@ -1200,11 +1500,13 @@ export function FirstUseGuide({
     });
     window.addEventListener("resize", schedule);
     window.addEventListener("scroll", schedule, true);
-    document.addEventListener("transitionend", schedule, true);
-    document.addEventListener("animationend", schedule, true);
     document.addEventListener("visibilitychange", visibilityChange);
     document.addEventListener("focusin", schedule);
     document.addEventListener("focusout", schedule);
+    document.addEventListener("transitionend", schedule, true);
+    document.addEventListener("transitioncancel", schedule, true);
+    document.addEventListener("animationend", schedule, true);
+    document.addEventListener("animationcancel", schedule, true);
     window.visualViewport?.addEventListener("resize", schedule);
     window.visualViewport?.addEventListener("scroll", schedule);
     schedule();
@@ -1216,11 +1518,13 @@ export function FirstUseGuide({
       layoutObserver.disconnect();
       window.removeEventListener("resize", schedule);
       window.removeEventListener("scroll", schedule, true);
-      document.removeEventListener("transitionend", schedule, true);
-      document.removeEventListener("animationend", schedule, true);
       document.removeEventListener("visibilitychange", visibilityChange);
       document.removeEventListener("focusin", schedule);
       document.removeEventListener("focusout", schedule);
+      document.removeEventListener("transitionend", schedule, true);
+      document.removeEventListener("transitioncancel", schedule, true);
+      document.removeEventListener("animationend", schedule, true);
+      document.removeEventListener("animationcancel", schedule, true);
       window.visualViewport?.removeEventListener("resize", schedule);
       window.visualViewport?.removeEventListener("scroll", schedule);
     };
@@ -1232,6 +1536,7 @@ export function FirstUseGuide({
     spotlightReady,
     trackingSpotlight,
     waitingForCurrentPage,
+    movingControls,
     selector,
     locateTick,
     heading,
@@ -1247,6 +1552,106 @@ export function FirstUseGuide({
     observer.observe(floatingCard.current);
     return () => observer.disconnect();
   }, [spotlightTarget]);
+  const waitKey = `${queueItem?.intakeId}:${queueItem?.state}:${location.view}`;
+  const waitIntakeId = queueItem?.intakeId;
+  const showWaitingCard =
+    guideActive &&
+    !movingControls &&
+    location.view === "processing" &&
+    waitingForCurrentPage &&
+    !evidence.queue?.error &&
+    Boolean(queueItem && ["queued", "processing"].includes(queueItem.state));
+  useEffect(() => {
+    if (!showWaitingCard || !waitIntakeId) return;
+    let frame = 0;
+    const measure = () => {
+      const guide = floatingCard.current?.getBoundingClientRect();
+      const focused = document.activeElement;
+      const viewport = window.visualViewport;
+      const anchor = document.querySelector<HTMLElement>(
+        `[data-guide-intake="${CSS.escape(waitIntakeId)}"] .processing-item-heading`,
+      );
+      const r = anchor?.getBoundingClientRect();
+      if (
+        !guide ||
+        (guide.top >= 8 &&
+          guide.bottom <= innerHeight - 8 &&
+          guide.left >= 8 &&
+          guide.right <= innerWidth - 8) ||
+        !anchor ||
+        !r ||
+        r.bottom <= 8 ||
+        r.top >= innerHeight - 8 ||
+        !visible(anchor) ||
+        document.querySelector(
+          'dialog[open], [role="dialog"][data-state="open"]',
+        ) ||
+        (focused instanceof HTMLElement &&
+          (focused.isContentEditable ||
+            focused.matches(
+              'input, textarea, select, [role="textbox"], [role="combobox"]',
+            ))) ||
+        (viewport &&
+          (viewport.height < innerHeight - 80 ||
+            viewport.width < innerWidth - 80))
+      ) {
+        setWaitingCard(null);
+        return;
+      }
+      const rect = compactPosition(
+        r,
+        anchor,
+        compactMeasure.current?.getBoundingClientRect(),
+      );
+      if (!rect) {
+        setWaitingCard(null);
+        return;
+      }
+      setWaitingCard((previous) =>
+        previous?.key === waitKey &&
+        JSON.stringify(previous.rect) === JSON.stringify(rect)
+          ? previous
+          : { key: waitKey, rect },
+      );
+    };
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    };
+    const observer = new MutationObserver(schedule);
+    const resizeObserver = new ResizeObserver(schedule);
+    if (compactMeasure.current) resizeObserver.observe(compactMeasure.current);
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["class", "style", "hidden", "open"],
+    });
+    window.addEventListener("scroll", schedule, true);
+    window.addEventListener("resize", schedule);
+    document.addEventListener("focusin", schedule);
+    document.addEventListener("focusout", schedule);
+    document.addEventListener("transitionend", schedule, true);
+    document.addEventListener("transitioncancel", schedule, true);
+    document.addEventListener("animationend", schedule, true);
+    document.addEventListener("animationcancel", schedule, true);
+    window.visualViewport?.addEventListener("resize", schedule);
+    schedule();
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      resizeObserver.disconnect();
+      window.removeEventListener("scroll", schedule, true);
+      window.removeEventListener("resize", schedule);
+      document.removeEventListener("focusin", schedule);
+      document.removeEventListener("focusout", schedule);
+      document.removeEventListener("transitionend", schedule, true);
+      document.removeEventListener("transitioncancel", schedule, true);
+      document.removeEventListener("animationend", schedule, true);
+      document.removeEventListener("animationcancel", schedule, true);
+      window.visualViewport?.removeEventListener("resize", schedule);
+    };
+  }, [showWaitingCard, waitKey, waitIntakeId]);
   const locate = () => {
     if (waitingForCurrentPage) return;
     // An explicit request to reach the control takes priority over a deferred
@@ -1351,28 +1756,79 @@ export function FirstUseGuide({
   return (
     <>
       {guide}
+      <aside
+        ref={compactMeasure}
+        className="first-practice-context first-practice-context-measure"
+        data-guide-measure
+        aria-hidden="true"
+      >
+        <div className="first-practice-context-heading">
+          <span>一轮练习 · {step}/7</span>
+          <button tabIndex={-1} type="button">
+            跳过
+          </button>
+        </div>
+        <div className="first-practice-context-message">
+          <strong>{showWaitingCard ? "资料处理中" : heading}</strong>
+          <span>
+            {showWaitingCard
+              ? "完成后继续，可先离开页面。"
+              : "请点击亮起的位置"}
+          </span>
+        </div>
+      </aside>
+      {showWaitingCard &&
+        waitingCard?.key === waitKey &&
+        !shownSpotlight &&
+        createPortal(
+          <CompactGuide
+            cardRef={compactCard}
+            before={beforeCompact}
+            target={target}
+            rect={waitingCard.rect}
+            step={3}
+            heading="资料处理中"
+            instruction="完成后继续，可先离开页面。"
+            onPause={(keyboard) => pause("paused", true, keyboard)}
+          />,
+          document.body,
+        )}
       {shownSpotlight
         ? createPortal(
-            <svg
-              className="first-practice-overlay"
-              aria-hidden="true"
-              width={shownSpotlight.viewport.width}
-              height={shownSpotlight.viewport.height}
-            >
-              <path
-                fill="rgba(31, 39, 34, 0.66)"
-                fillRule="evenodd"
-                d={`M0 0 H${shownSpotlight.viewport.width} V${shownSpotlight.viewport.height} H0 Z ${roundedHole(shownSpotlight.card, 12)} ${roundedHole({ left: shownSpotlight.rect.left - 5, top: shownSpotlight.rect.top - 5, width: shownSpotlight.rect.width + 10, height: shownSpotlight.rect.height + 10 }, 8)}`}
-              />
-              <rect
-                className="first-practice-spotlight"
-                x={shownSpotlight.rect.left - 5}
-                y={shownSpotlight.rect.top - 5}
-                width={shownSpotlight.rect.width + 10}
-                height={shownSpotlight.rect.height + 10}
-                rx="8"
-              />
-            </svg>,
+            <>
+              <svg
+                className="first-practice-overlay"
+                aria-hidden="true"
+                width={shownSpotlight.viewport.width}
+                height={shownSpotlight.viewport.height}
+              >
+                <path
+                  fill="rgba(31, 39, 34, 0.66)"
+                  fillRule="evenodd"
+                  d={`M0 0 H${shownSpotlight.viewport.width} V${shownSpotlight.viewport.height} H0 Z ${roundedHole(shownSpotlight.card, 12)} ${roundedHole({ left: shownSpotlight.rect.left - 5, top: shownSpotlight.rect.top - 5, width: shownSpotlight.rect.width + 10, height: shownSpotlight.rect.height + 10 }, 8)}`}
+                />
+                <rect
+                  className="first-practice-spotlight"
+                  x={shownSpotlight.rect.left - 5}
+                  y={shownSpotlight.rect.top - 5}
+                  width={shownSpotlight.rect.width + 10}
+                  height={shownSpotlight.rect.height + 10}
+                  rx="8"
+                />
+              </svg>
+              {shownSpotlight.compact && (
+                <CompactGuide
+                  cardRef={compactCard}
+                  before={beforeCompact}
+                  target={target}
+                  rect={shownSpotlight.card}
+                  step={step}
+                  heading={heading}
+                  instruction="请点击亮起的位置"
+                  onPause={(keyboard) => pause("paused", true, keyboard)}
+                />
+              )}
+            </>,
             document.body,
           )
         : null}

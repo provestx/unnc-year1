@@ -125,7 +125,209 @@ test("the spotlight follows a target moved by a CSS transition", async (t) => {
     `the bright area follows the real target: ${JSON.stringify({ target, spotlight })}`,
   );
 });
+test("skipping a compact guide for an input restores a visible prior button", async (t) => {
+  const { ctx, page } = await ready(390);
+  t.after(() => ctx.close());
+  await page.evaluate(() => window.guideLocate.far(true));
+  await page.locator("#target-0").scrollIntoViewIfNeeded();
+  await page.evaluate(() => {
+    const old = document.querySelector("#target-0");
+    const input = document.createElement("input");
+    input.id = "input-target";
+    input.setAttribute("data-first-practice", "open-course");
+    old.replaceWith(input);
+    const prior = document.createElement("button");
+    prior.id = "prior-action";
+    prior.textContent = "之前的操作";
+    prior.style.cssText = "position:fixed;bottom:0;right:0";
+    document.body.append(prior);
+    prior.focus({ preventScroll: true });
+  });
+  const context = page.locator(
+    ".first-practice-context:not([data-guide-measure])",
+  );
+  await context.waitFor();
+  await context.getByRole("button", { name: "暂停引导" }).focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "恢复本轮引导" }).waitFor();
+  assert.equal(
+    await page.evaluate(() => document.activeElement?.id),
+    "prior-action",
+  );
+});
+test("a moving nearby button cannot be covered by the contextual guide", async (t) => {
+  const { ctx, page } = await ready(390);
+  t.after(() => ctx.close());
+  await page.evaluate(() => window.guideLocate.far(true));
+  await page.locator("#target-0").scrollIntoViewIfNeeded();
+  const hint = page.locator(
+    ".first-practice-context:not([data-guide-measure])",
+  );
+  await hint.waitFor();
+  const card = await hint.boundingBox();
+  await page.evaluate((top) => {
+    const control = document.createElement("button");
+    control.id = "moving-neighbour";
+    control.textContent = "其他操作";
+    control.style.cssText = `position:fixed;left:390px;top:${top}px;transition:transform 350ms linear`;
+    document.body.append(control);
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        control.style.transform = "translateX(-220px)";
+      }),
+    );
+  }, card.y + 20);
+  await hint.waitFor({ state: "detached" });
+  await hint.waitFor();
+  const moving = await page.locator("#moving-neighbour").boundingBox();
+  const after = await hint.boundingBox();
+  assert.ok(
+    moving &&
+      after &&
+      (after.x + after.width <= moving.x ||
+        after.x >= moving.x + moving.width ||
+        after.y + after.height <= moving.y ||
+        after.y >= moving.y + moving.height),
+  );
+  assert.equal(
+    await page.locator("#moving-neighbour").evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return el.contains(
+        document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2),
+      );
+    }),
+    true,
+  );
+});
+test("larger text is measured without clipping the contextual prompt", async (t) => {
+  const { ctx, page } = await ready(390);
+  t.after(() => ctx.close());
+  await page.evaluate(() => window.guideLocate.far(true));
+  await page.locator("#target-0").scrollIntoViewIfNeeded();
+  const hint = page.locator(
+    ".first-practice-context:not([data-guide-measure])",
+  );
+  await hint.waitFor();
+  await page.addStyleTag({
+    content: ".first-practice-context { font-size: 26px !important; }",
+  });
+  await page.waitForFunction(() => {
+    const card = document.querySelector(
+      ".first-practice-context:not([data-guide-measure])",
+    );
+    return card && card.getBoundingClientRect().height > 112;
+  });
+  const bounds = await hint.evaluate((el) => {
+    const outer = el.getBoundingClientRect(),
+      title = el.querySelector("strong").getBoundingClientRect(),
+      instruction = el
+        .querySelector(".first-practice-context-message span")
+        .getBoundingClientRect();
+    return {
+      outer: { top: outer.top, bottom: outer.bottom },
+      title: { top: title.top, bottom: title.bottom, height: title.height },
+      instruction: { bottom: instruction.bottom },
+    };
+  });
+  assert.ok(
+    bounds.title.height >= 30 &&
+      bounds.title.top >= bounds.outer.top &&
+      bounds.instruction.bottom <= bounds.outer.bottom,
+    "larger text remains readable within the card",
+  );
+});
 for (const width of [320, 390, 430, 1280, 1440]) {
+  test(`offscreen guide keeps a nonblocking contextual prompt at ${width}`, async (t) => {
+    const { ctx, page } = await ready(width);
+    t.after(() => ctx.close());
+    await page.evaluate(() => window.guideLocate.far(true));
+    await page.locator("#target-0").scrollIntoViewIfNeeded();
+    const context = page.locator(
+      ".first-practice-context:not([data-guide-measure])",
+    );
+    await context.waitFor();
+    const guide = await page.locator(".first-practice-guide").boundingBox();
+    const target = await page.locator("#target-0").boundingBox();
+    const card = await context.boundingBox();
+    assert.ok(guide && target && card && guide.y + guide.height < 0);
+    assert.ok(
+      card.x + card.width <= target.x ||
+        card.x >= target.x + target.width ||
+        card.y + card.height <= target.y ||
+        card.y >= target.y + target.height,
+      "compact guide does not cover the target",
+    );
+    const editor = await page.locator("#draft").boundingBox();
+    assert.ok(
+      editor &&
+        (card.x + card.width <= editor.x ||
+          card.x >= editor.x + editor.width ||
+          card.y + card.height <= editor.y ||
+          card.y >= editor.y + editor.height),
+      "compact guide does not cover another control",
+    );
+    assert.ok(
+      card.height >= 72,
+      "compact card has sufficient room for its contents",
+    );
+    const skip = await context
+      .getByRole("button", { name: "暂停引导" })
+      .boundingBox();
+    assert.ok(
+      skip && skip.width >= 44 && skip.height >= 44,
+      "skip has a usable touch target",
+    );
+    assert.match(await context.innerText(), /建一门课程/);
+    if (width === 390) {
+      await page
+        .locator("#draft")
+        .evaluate((el) => el.focus({ preventScroll: true }));
+      await context.waitFor({ state: "detached" });
+      assert.equal(
+        await page.locator(".first-practice-spotlight").count(),
+        0,
+        "editing hides contextual guidance",
+      );
+      await page.locator("#draft").evaluate((el) => el.blur());
+      await context.waitFor();
+      await page.evaluate(() => {
+        Object.defineProperty(window.visualViewport, "height", {
+          configurable: true,
+          value: 400,
+        });
+        window.visualViewport.dispatchEvent(new Event("resize"));
+      });
+      await context.waitFor({ state: "detached" });
+      await page.evaluate(() => {
+        delete window.visualViewport.height;
+        window.visualViewport.dispatchEvent(new Event("resize"));
+      });
+      await context.waitFor();
+      await page.evaluate(() => {
+        const control = document.createElement("button");
+        control.id = "crowded-space";
+        control.style.cssText =
+          "position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none";
+        document.body.append(control);
+      });
+      await context.waitFor({ state: "detached" });
+      await page.locator("#crowded-space").evaluate((el) => el.remove());
+      await context.waitFor();
+    }
+    await page.locator("#target-0").click();
+    assert.ok(
+      await page.evaluate(() =>
+        window.guideLocate.trace.some((item) => item.kind === "target-click"),
+      ),
+    );
+    await context.getByRole("button", { name: "暂停引导" }).focus();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "恢复本轮引导" }).waitFor();
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.id),
+      "target-0",
+    );
+  });
   test(`visible target has a usable spotlight at ${width}`, async (t) => {
     const { ctx, page } = await ready(width);
     t.after(() => ctx.close());

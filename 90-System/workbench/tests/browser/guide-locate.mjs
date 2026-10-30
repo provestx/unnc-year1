@@ -297,7 +297,10 @@ try {
         [false, true],
         "inline callback identity does not retrigger parent",
       );
-      await page.getByRole("button", { name: "暂停引导", exact: true }).click();
+      await page
+        .locator(".first-practice-guide")
+        .getByRole("button", { name: "暂停引导", exact: true })
+        .click();
       assert.deepEqual(await active(), [false, true, false]);
       await page
         .getByRole("button", { name: "恢复本轮引导", exact: true })
