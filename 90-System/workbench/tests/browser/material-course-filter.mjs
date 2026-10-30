@@ -498,7 +498,12 @@ test("practice searches course materials locally without losing selection or fet
         .getByRole("region", { name: "回忆练习首页" })
         .getByText("没有匹配的课件，请换个关键词或清空搜索。", { exact: true })
         .waitFor();
+      assert.equal(
+        await search.getAttribute("data-first-practice"),
+        "adjust-material-search",
+      );
       await search.fill("");
+      assert.equal(await search.getAttribute("data-first-practice"), null);
       assert.equal(await materials.locator("option").count(), 4);
       await course.selectOption(B);
       await search.fill("b-misleading");

@@ -165,13 +165,11 @@ test(
       posts.filter((p) => p === "/api/local/v2/intake/upload").length,
       1,
     );
-    await until(() =>
-      guide.evaluate((el) => el.hasAttribute("data-guide-attention")),
-    );
     assert.equal(
       await guide.locator("h2").evaluate((el) => el === document.activeElement),
-      true,
+      false,
     );
+    assert.match(await guide.getByRole("status").innerText(), /上传已接收/);
     await shots("02-accepted-queue-read-failed");
     const item = await until(async () => {
       const v = (await api("intake/queue")).items.find(
@@ -200,6 +198,12 @@ test(
     await guide
       .getByRole("button", { name: "定位当前操作", exact: true })
       .click();
+    await page.waitForFunction(
+      (id) =>
+        document.querySelector(`[data-guide-review-open="${id}"]`) ===
+        document.activeElement,
+      intakeId,
+    );
     assert.equal(
       await row
         .locator("[data-guide-review-open]")
@@ -401,6 +405,9 @@ test(
       term: "semester_1",
     });
     await page.goto(f.url + "/courses?course=" + course.courseId);
+    // This case intentionally exercises a non-tutorial upload without
+    // question generation; active tutorial uploads always generate questions.
+    await guide.getByRole("button", { name: "暂停引导", exact: true }).click();
     await page.getByRole("button", { name: "上传资料", exact: true }).click();
     const upload = page.locator("dialog[open]");
     await upload.locator("input[type=file]").setInputFiles({
@@ -452,6 +459,9 @@ test(
       await api("materials/initial-questions?materialVersionId=" + mid),
       null,
     );
+    await page
+      .getByRole("button", { name: "恢复本轮引导", exact: true })
+      .click();
     const primary = page.locator(
       `[data-guide-intake="${intakeId}"] [data-question-readiness="empty"]`,
     );
@@ -570,14 +580,13 @@ test(
       "confirmed save progression never steals focus while editing",
     );
     await secondAnswer.evaluate((el) => el.blur());
-    await until(() =>
-      guide.evaluate((el) => el.hasAttribute("data-guide-attention")),
-    );
+    await page.waitForTimeout(300);
     assert.equal(
       await guide.locator("h2").evaluate((el) => el === document.activeElement),
-      true,
-      "confirmed next step is announced after editing ends",
+      false,
+      "confirmed next step does not steal focus after editing ends",
     );
+    assert.match(await guide.getByRole("status").innerText(), /已确认保存/);
     await shots("10-saved-answer-attention");
     assert.equal(
       posts.filter((p) => p === "/api/local/v2/learning/grade").length,

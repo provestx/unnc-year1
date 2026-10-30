@@ -393,7 +393,7 @@ export function FirstUseGuide({
       followedTransfer?.state === "uploading"
         ? "文件正在准备或传送中，服务器尚未确认接收。可继续浏览，进度会保留在本次上传中，请勿重复选择上传。"
         : "本次上传没有确认的服务器回执。请查看这次上传的错误或中断状态，再决定是否重试原操作。";
-    selector = `[data-guide-local-upload="${selectorId(followedLocalId)}"]`;
+    selector = `[data-guide-local-upload="${selectorId(followedLocalId)}"] [data-guide-local-action]`;
     destination = () => onProcessing(followedLocalId);
     action = "查看本次上传";
   } else if (uploadReference && !queueItem) {
@@ -402,7 +402,7 @@ export function FirstUseGuide({
     detail = acceptedUpload
       ? "上传已接收，归档结果仍待确认。请查看本次处理状态，无需重复上传。"
       : "正在核对这次上传的实际状态，尚不能确认已归档。可重新读取或暂停引导。";
-    selector = ".processing-queue .processing-help button, .processing-queue";
+    selector = `[data-guide-upload-status="${selectorId(uploadReference)}"]`;
     destination = () => onProcessing(uploadReference);
     action = "查看本次处理状态";
   } else if ((!library?.ready || library.error) && !queueItem) {
@@ -416,7 +416,8 @@ export function FirstUseGuide({
     step = 2;
     heading = "上传一份课程资料";
     detail = "选择资料并核对课程，归档确认后继续。";
-    selector = 'dialog[open] input[type=file], [data-first-practice="upload"]';
+    selector =
+      'dialog.practice-upload-card[open] input[type=file], [data-first-practice="upload"]';
     destination = () => onCourses(courseId);
     action = "打开这门课程";
     if (queueItem && queueItem.state !== "archived") {
@@ -436,17 +437,63 @@ export function FirstUseGuide({
             ? "处理中，尚未归档。稍后可恢复引导，无需重复上传。"
             : "尚未归档，请核对本次处理状态。";
       const reviewScope = `dialog[open][data-guide-review-intake="${selectorId(queueItem.intakeId)}"]`;
-      selector = `${reviewScope} [data-first-practice="intake-review-action"]:not(:disabled), ${reviewScope} select:enabled, ${reviewScope} .processing-review-body, [data-guide-review-open="${selectorId(queueItem.intakeId)}"], [data-guide-intake="${selectorId(queueItem.intakeId)}"]`;
+      const processing = ["queued", "processing"].includes(queueItem.state);
+      selector = evidence.queue?.error
+        ? '[data-first-practice="queue-refresh"]'
+        : processing
+          ? ".first-practice-no-target"
+          : `${reviewScope} [data-first-practice="intake-review-action"]:not(:disabled), ${reviewScope} select:enabled, [data-guide-review-open="${selectorId(queueItem.intakeId)}"]`;
 
       destination = () => onProcessing(queueItem.intakeId);
       action = "查看这份处理状态";
+      if (evidence.queue?.error && location.view === "processing") {
+        waitingForCurrentPage = !targetElement?.matches(selector);
+        action = waitingForCurrentPage ? "正在读取…" : "重新读取处理状态";
+      }
+      if (
+        processing &&
+        location.view === "processing" &&
+        !evidence.queue?.error
+      ) {
+        waitingForCurrentPage = true;
+        action = "正在处理…";
+      }
+      if (
+        !evidence.queue?.error &&
+        (["cancelled", "deleted"].includes(queueItem.state) ||
+          queueItem.errorCode === "RECLAIMED")
+      ) {
+        heading =
+          queueItem.state === "deleted"
+            ? "资料已移入回收站"
+            : "这份资料已停止处理";
+        detail =
+          queueItem.state === "deleted"
+            ? "回课程资料查看回收站，或选择其他资料。"
+            : "回课程资料重新选择文件，或选择其他资料。";
+        selector = ".first-practice-no-target";
+        waitingForCurrentPage = false;
+        action = "返回课程资料";
+        destination = () => {
+          setChoice((previous) => {
+            if (!previous) return previous;
+            const next = { ...previous };
+            delete next.intakeId;
+            delete next.uploadLocalId;
+            delete next.uploadOriginMaterialId;
+            delete next.uploadOriginSessionId;
+            return next;
+          });
+          onCourses(courseId);
+        };
+      }
     } else if (materialId) {
       step = 4;
       heading = "从这份资料进入练习";
       detail = "已归档，接着用这份资料练习。";
       selector = `[data-guide-material="${selectorId(materialId)}"]`;
       if (location.view === "processing")
-        selector = `[data-guide-intake="${selectorId(queueItem?.intakeId)}"] .processing-item-actions button`;
+        selector = `[data-guide-intake="${selectorId(queueItem?.intakeId)}"] [data-first-practice="archived-practice"]`;
       destination = () => onCourses(courseId);
       action = "返回这份课程资料";
     }
@@ -494,7 +541,7 @@ export function FirstUseGuide({
       ? ".first-practice-no-target"
       : questionsReady
         ? '[data-first-practice="start-practice"]'
-        : `[data-question-preparation="${selectorId(materialId)}"] [data-first-practice="generate-questions"], [data-question-preparation="${selectorId(materialId)}"] button, [data-first-practice="prepare-retry"]`;
+        : `[data-question-preparation="${selectorId(materialId)}"] [data-first-practice="generate-questions"], [data-question-preparation="${selectorId(materialId)}"] [data-first-practice="prepare-retry"]`;
     waitingForCurrentPage = loading;
     action = loading ? "正在准备…" : "定位当前操作";
     destination = () => {};
@@ -528,7 +575,7 @@ export function FirstUseGuide({
           ? "保存未成功，输入仍保留。请重试或核对。"
           : "作答正在保存，确认后再继续。";
       if (answer.failed || answer.blocked)
-        selector = '[data-first-practice="save-recovery"], .recall-answer-next';
+        selector = '[data-first-practice="save-recovery"]';
     } else if (answer && answer.saved === answer.total && answer.gradeable) {
       step = 6;
       heading = "由你开始 AI 批改";
@@ -555,7 +602,9 @@ export function FirstUseGuide({
       destination = () => onReport(sessionId);
       action = "打开本轮报告";
       if (report) {
-        selector = ".grading-report-page .report-header h2";
+        selector = ".first-practice-no-target";
+        destination = () => onPractice(materialId || undefined, sessionId);
+        action = "返回本轮作答";
         heading =
           report.ready && report.phase === "complete" && report.latestGraded
             ? "本轮报告已显示"
@@ -567,6 +616,16 @@ export function FirstUseGuide({
         if (!report.ready && report.phase === "complete") {
           heading = "正在更新本轮报告";
           detail = "已保存的报告可查看，正在读取最新状态。";
+        }
+        if (!report.ready) {
+          selector = '[data-first-practice="report-read-retry"]';
+          waitingForCurrentPage = !targetElement?.matches(selector);
+          action = waitingForCurrentPage ? "正在读取…" : "重新读取报告";
+        } else if (
+          ["checking", "queued", "running", "saving"].includes(report.phase)
+        ) {
+          waitingForCurrentPage = true;
+          action = "等待报告…";
         }
         if (
           report.ready &&
@@ -583,9 +642,7 @@ export function FirstUseGuide({
           detail = report.nonTextOnly
             ? "不会与未作答分别保留，本轮没有发起批改。"
             : "返回本轮，由你决定是否批改已写答案。";
-          selector = report.nonTextOnly
-            ? ".first-practice-no-target"
-            : ".grading-report-page .report-summary-actions .report-action-primary";
+          selector = ".first-practice-no-target";
           destination = report.nonTextOnly
             ? () => onCourses(courseId)
             : () => onPractice(materialId || undefined, sessionId);
@@ -614,9 +671,9 @@ export function FirstUseGuide({
   ) {
     step = 4;
     heading = "选择本次练习的资料";
-    detail = "选择课件开始；已有作答可从续答入口恢复。";
+    detail = "搜索或选择课件；已有作答可从续答入口恢复。";
     selector =
-      ".practice-root-entry select:enabled, .practice-root-entry button";
+      '[data-first-practice="adjust-material-search"], .practice-root-entry select[aria-label="练习课件"]:enabled:has(option:not(:disabled)), [data-first-practice="choose-course-material"]';
     destination = () => onCourses(courseId);
     action = "选择课程资料";
   }
@@ -824,6 +881,9 @@ export function FirstUseGuide({
     stepKey: attentionKey,
     active: active && !finished,
     ready: attentionReady,
+    // Evidence can arrive while the learner is working elsewhere. Keep the
+    // live status update, but leave scrolling and focus to explicit actions.
+    deferred: true,
   });
   const { locate: locateControl, cancel: cancelLocate } = useGuideLocator(
     `${accountId}:${guideActive}:${attentionKey}:${selector}:${location.view}:${location.course}:${location.mid}:${location.psid}`,
@@ -856,7 +916,9 @@ export function FirstUseGuide({
             Boolean(candidate && visible(candidate)),
           ) ?? null;
       const uploadDialog = selector.includes('first-practice="upload"')
-        ? document.querySelector<HTMLDialogElement>("dialog[open]")
+        ? document.querySelector<HTMLDialogElement>(
+            "dialog.practice-upload-card[open]",
+          )
         : null;
       const uploadFailed = Boolean(
         uploadDialog?.querySelector(".intake-error"),
@@ -981,6 +1043,44 @@ export function FirstUseGuide({
         return;
       }
       const r = element.getBoundingClientRect();
+      const focused = document.activeElement;
+      const viewport = window.visualViewport;
+      if (
+        (focused instanceof HTMLElement &&
+          (focused.isContentEditable ||
+            focused.matches(
+              'input:not([type="button"]):not([type="submit"]):not([type="reset"]), textarea, select, [role="textbox"], [role="combobox"]',
+            ))) ||
+        (viewport &&
+          (viewport.height < innerHeight - 80 ||
+            viewport.width < innerWidth - 80))
+      ) {
+        setSpotlight(null);
+        return;
+      }
+      // A bounding rectangle can be inside the window yet clipped by a
+      // scrolling or overflow-hidden ancestor. Never advertise an unclickable
+      // portion as a lit target.
+      for (
+        let parent = element.parentElement;
+        parent;
+        parent = parent.parentElement
+      ) {
+        const style = getComputedStyle(parent);
+        const bounds = parent.getBoundingClientRect();
+        if (
+          (/auto|scroll|hidden|clip/.test(style.overflowX) &&
+            (r.left < bounds.left + parent.clientLeft ||
+              r.right >
+                bounds.left + parent.clientLeft + parent.clientWidth)) ||
+          (/auto|scroll|hidden|clip/.test(style.overflowY) &&
+            (r.top < bounds.top + parent.clientTop ||
+              r.bottom > bounds.top + parent.clientTop + parent.clientHeight))
+        ) {
+          setSpotlight(null);
+          return;
+        }
+      }
       const gap = 16,
         margin = 12;
       const width = Math.min(340, innerWidth - margin * 2);
@@ -1071,6 +1171,10 @@ export function FirstUseGuide({
     });
     window.addEventListener("resize", schedule);
     window.addEventListener("scroll", schedule, true);
+    document.addEventListener("focusin", schedule);
+    document.addEventListener("focusout", schedule);
+    window.visualViewport?.addEventListener("resize", schedule);
+    window.visualViewport?.addEventListener("scroll", schedule);
     schedule();
     return () => {
       cancelAnimationFrame(frame);
@@ -1078,6 +1182,10 @@ export function FirstUseGuide({
       layoutObserver.disconnect();
       window.removeEventListener("resize", schedule);
       window.removeEventListener("scroll", schedule, true);
+      document.removeEventListener("focusin", schedule);
+      document.removeEventListener("focusout", schedule);
+      window.visualViewport?.removeEventListener("resize", schedule);
+      window.visualViewport?.removeEventListener("scroll", schedule);
     };
   }, [
     guideActive,
@@ -1205,15 +1313,6 @@ export function FirstUseGuide({
         >
           {waitingForCurrentPage ? action : inPlace ? "定位当前操作" : action}
         </button>
-        {!shownSpotlight && (
-          <button
-            type="button"
-            className="first-practice-skip"
-            onClick={() => pause("paused")}
-          >
-            跳过，自己操作
-          </button>
-        )}
       </div>
     </section>
   );
