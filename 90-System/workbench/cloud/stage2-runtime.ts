@@ -62,6 +62,11 @@ import {
 } from "./production-owner-operations";
 
 export type Stage2Package = {
+  calendarProvenance?: (
+    principal: TrustedPrincipal,
+  ) => Promise<
+    import("../lib/learning/calendar-provenance").CalendarProvenance
+  >;
   intake: IntakePort;
   materialLifecycle?: MaterialLifecyclePort;
   materialNames?: MaterialNamePort;

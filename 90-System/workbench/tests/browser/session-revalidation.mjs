@@ -6,10 +6,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import net from "node:net";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { readCurrentVersion } from "../../build/version-plugin.mjs";
 import { taskRouteId } from "../../lib/workbench-state.mjs";
-import { testWorker } from "./fixture.mjs";
+import { startNativeFixture } from "./native-fixture.mjs";
 
 const app = path.resolve(import.meta.dirname, "../..");
 for (const name of ["dist/server/index.js", "dist/server/wrangler.json"])
@@ -539,7 +539,7 @@ async function sameMountedAnswer(page, { focused = false } = {}) {
       const input = window.__originalAnswer;
       return {
         connected: input?.isConnected === true,
-        sameInput: document.querySelector(".answer-input") === input,
+        sameInput: document.getElementById(input.id) === input,
         value: input?.value,
         sameOwner:
           document.querySelector("[data-session-owner]")?.dataset
@@ -550,7 +550,7 @@ async function sameMountedAnswer(page, { focused = false } = {}) {
     {
       connected: true,
       sameInput: true,
-      value: "SYNTHETIC_UNSAVED_ADMIN_ANSWER",
+      value: "SYNTHETIC_UNSAVED_ACCOUNT_ANSWER",
       sameOwner: true,
       unchangedUrl: true,
     },
@@ -561,11 +561,14 @@ async function sameMountedAnswer(page, { focused = false } = {}) {
       () => document.activeElement === window.__originalAnswer,
     );
     assert.deepEqual(
-      await page.getByLabel("我的回答").evaluate((input) => ({
-        start: input.selectionStart,
-        end: input.selectionEnd,
-        direction: input.selectionDirection,
-      })),
+      await page.evaluate(() => {
+        const input = window.__originalAnswer;
+        return {
+          start: input.selectionStart,
+          end: input.selectionEnd,
+          direction: input.selectionDirection,
+        };
+      }),
       { start: 2, end: 9, direction: "forward" },
     );
   }
@@ -577,14 +580,14 @@ async function blockedWrites(page) {
     // route. These probes contain no session data and cannot invoke a model.
     const probes = [
       () =>
-        fetch("/api/local/sessions", {
+        fetch("/api/local/v2/learning/answer", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: "{}",
         }),
       () =>
         fetch(
-          new Request(new URL("/api/local/sessions/grade", location.href), {
+          new Request(new URL("/api/local/v2/learning/grade", location.href), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: "{}",
@@ -967,9 +970,12 @@ try {
     },
   );
   await check(
-    "可信会话失效后挂起登录导航：旧 admin 任务 POST 迟到 503 不能回填已清空私有数据或解除遮盖",
+    "可信会话失效后挂起登录导航：注册用户任务 POST 迟到 503 不能回填已清空私有数据或解除遮盖",
     async () => {
-      const worker = await testWorker(),
+      const worker = await startNativeFixture({
+          usernames: ["provest"],
+          ownerUsername: "provest",
+        }),
         context = await browser.newContext({
           viewport: { width: 1280, height: 900 },
         });
@@ -1012,7 +1018,7 @@ try {
           clearTimeout(timer);
         }
       };
-      const taskRoute = /\/api\/local\/tasks\/save$/,
+      const taskRoute = /\/api\/local\/v2\/tasks\/save$/,
         heldPost = async (route) => {
           if (route.request().method() !== "POST") return route.continue();
           try {
@@ -1068,24 +1074,21 @@ try {
             status: 401,
             json: { error: "Synthetic trusted session expiry" },
           });
-      secrets.push("synthetic-admin-only");
+      secrets.push(worker.users.provest.password);
       page.setDefaultTimeout(20000);
       page.on("pageerror", (error) => pageErrors.push(safe(error.message)));
       try {
-        await page.goto(worker.url + "/auth/login");
-        await page.getByLabel("用户名", { exact: true }).fill("admin");
-        await page
-          .getByLabel("密码", { exact: true })
-          .fill("synthetic-admin-only");
-        await page
-          .getByRole("button", { name: "进入工作台", exact: true })
-          .click();
-        await page
-          .locator(
-            ".page-heading:visible, .today-workspace:visible, .retired-feature-note:visible",
-          )
-          .first()
-          .waitFor();
+        await worker.login(page, "provest");
+        const created = await worker.api(context, "/api/local/v2/tasks/save", {
+          opId: crypto.randomUUID(),
+          kind: "create",
+          patch: {
+            title: "第5天合成截止任务",
+            due: new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10),
+          },
+        });
+        assert.equal(created.status(), 200);
+        await page.goto(worker.url + "/");
         await page.waitForFunction(
           () =>
             !document.documentElement.hasAttribute(
@@ -1097,14 +1100,14 @@ try {
         const auth = await context.request.get(worker.url + "/auth/me"),
           account = (await auth.json()).account;
         assert.equal(auth.status(), 200);
-        assert.equal(account?.role, "admin");
+        assert.equal(account?.role, "user");
         assert.match(
           await page.locator("body").innerText(),
           /第5天合成截止任务/,
         );
         const checkbox = page
           .getByRole("checkbox", {
-            name: "标记完成：第5天合成截止任务",
+            name: "完成任务：第5天合成截止任务",
             exact: true,
           })
           .first();
@@ -1169,7 +1172,7 @@ try {
         const probe = () =>
           oldEvaluate(`(() => ({
           sameOldDocument: window.__sessionExitDocument === document,
-          privateTaskAndCourseNodes: document.querySelectorAll('.task-row,.course-card').length,
+          privateTaskAndCourseNodes: document.querySelectorAll('.task-row,.calendar-task-row,.course-card').length,
           previousOwnerNodes: [...document.querySelectorAll('[data-session-owner]')].filter(node => node.dataset.sessionOwner === ${JSON.stringify(account.id)}).length,
           identityGate: document.documentElement.hasAttribute('data-workbench-revalidating'),
           visiblePrivateNodes: [...document.querySelectorAll(${JSON.stringify(privateSelectors)})].filter(node => getComputedStyle(node).visibility !== 'hidden' && getComputedStyle(node).display !== 'none' && node.getClientRects().length > 0).length,
@@ -1186,7 +1189,7 @@ try {
         assert.equal(original.status, 200);
         assert.equal(original.saved, true);
         assert.equal(original.matchingOperation, true);
-        assert.equal(original.path, "/api/local/tasks/save");
+        assert.equal(original.path, "/api/local/v2/tasks/save");
         assert.deepEqual(unsafe, [{ path: original.path, method: "POST" }]);
         await page.route("**/auth/login", heldNavigation);
         await page.route("**/auth/me", expired);
@@ -1198,7 +1201,7 @@ try {
         // RAF can stop during a pending document navigation. Keep this exact
         // old document inspectable and use a bounded timer to observe updates.
         const trace = {
-          role: "synthetic admin",
+          role: "synthetic registered user",
           originalTaskHttpPath: original.path,
           actualIsolatedWorkerWriteStatus: original.status,
           actualIsolatedWorkerSaved: original.saved,
@@ -1219,7 +1222,7 @@ try {
           window.__latePrivateReentries = [];
           const observe = () => {
             if (
-              document.querySelector(".task-row,.course-card") ||
+              document.querySelector(".task-row,.calendar-task-row,.course-card") ||
               /第5天合成截止任务|Synthetic calculus/.test(
                 document.body.textContent,
               )
@@ -1320,107 +1323,31 @@ try {
     "late-task",
   );
   await check(
-    "合成 admin 显式 bfcache 503 复核遮盖未存作答：900ms 防抖和模型 POST 无网络，同账号重试保留草稿、焦点与选区",
+    "注册用户 bfcache 503 保留作答与选区，未知会话期间阻止两个fetch重载和批改POST，恢复不自动重放",
     async () => {
-      const worker = await testWorker(),
+      const worker = await startNativeFixture({
+          usernames: ["provest"],
+          ownerUsername: "provest",
+        }),
         context = await browser.newContext({
           viewport: { width: 1280, height: 900 },
-        });
-      assert.notEqual(new URL(worker.url).port, "5173");
-      await context.addInitScript(() => {
-        globalThis.BroadcastChannel = undefined;
-        // Count the real cloud-sync one-second interval callbacks. The
-        // assertions below wait for parent rerenders, rather than sleeping.
-        const original = window.setInterval;
-        window.__cloudSyncTicks = 0;
-        window.setInterval = (callback, delay, ...args) =>
-          original(
-            typeof callback === "function" && delay === 1000
-              ? function (...values) {
-                  window.__cloudSyncTicks++;
-                  return Reflect.apply(callback, this, values);
-                }
-              : callback,
-            delay,
-            ...args,
-          );
-      });
-      const page = await context.newPage(),
-        unsafe = [];
-      let held,
-        complete = false;
-      secrets.push("synthetic-admin-only");
-      page.setDefaultTimeout(20000);
+        }),
+        page = await context.newPage();
+      const unsafe = [];
+      let complete = false;
       page.on("pageerror", (error) => pageErrors.push(safe(error.message)));
       try {
-        const firedAt = new Date().toISOString(),
-          seeded = spawnSync(
-            process.execPath,
-            [
-              path.join(app, "node_modules/wrangler/bin/wrangler.js"),
-              "d1",
-              "execute",
-              "DB",
-              "--local",
-              "--config",
-              path.join(worker.temp, "wrangler.json"),
-              "--persist-to",
-              path.join(worker.temp, "state"),
-              "--command",
-              `INSERT INTO cloud_sync(id,fired_at,session_url,finished_at) VALUES('routine','${firedAt}',NULL,NULL)`,
-            ],
-            { cwd: worker.temp, env, encoding: "utf8" },
-          );
-        assert.equal(
-          seeded.status,
-          0,
-          "Disposable synthetic cloud-sync seed failed: " + seeded.stderr,
-        );
-        await page.goto(worker.url + "/auth/login");
-        await page.getByLabel("用户名", { exact: true }).fill("admin");
-        await page
-          .getByLabel("密码", { exact: true })
-          .fill("synthetic-admin-only");
-        await page
-          .getByRole("button", { name: "进入工作台", exact: true })
-          .click();
-        await page
-          .locator(
-            ".page-heading:visible, .today-workspace:visible, .retired-feature-note:visible",
-          )
-          .first()
-          .waitFor();
-        await page.waitForFunction(
-          () =>
-            !document.documentElement.hasAttribute(
-              "data-workbench-revalidating",
-            ) &&
-            !!document.querySelector("[data-session-owner]")?.dataset
-              .sessionOwner,
-        );
-        const sessionResponse = await context.request.get(
-            worker.url + "/auth/me",
-          ),
-          session = await sessionResponse.json();
-        assert.equal(sessionResponse.status(), 200);
-        assert.equal(session.account?.role, "admin");
-        const runningResponse = await context.request.get(
-            worker.url + "/api/local/data",
-          ),
-          runningData = await runningResponse.json();
-        assert.equal(runningResponse.status(), 200);
-        assert.equal(runningData.cloudSync?.firedAt, firedAt);
-        assert.equal(runningData.cloudSync?.finishedAt, null);
+        const session = await worker.login(page, "provest"),
+          source = await worker.seedLearning(context),
+          panel = await worker.openLearning(page, source);
         await suppressTabEvents(page);
-        await page
-          .getByRole("link", { name: "回忆练习", exact: true })
-          .first()
-          .click();
-        await page
-          .getByRole("button", { name: "开始回忆练习", exact: true })
-          .click();
-        const answer = page.getByLabel("我的回答");
-        await answer.waitFor();
+        const answer = panel.getByLabel("第 1 题作答", { exact: true });
+        const fault = (route) =>
+          route.fulfill({
+            status: 503,
+            json: { error: "Synthetic session verification unavailable" },
+          });
+        await page.route("**/auth/me", fault);
         page.on("request", (request) => {
           const pathname = new URL(request.url()).pathname;
           if (
@@ -1429,7 +1356,11 @@ try {
           )
             unsafe.push({ path: pathname, method: request.method() });
         });
-        await answer.fill("SYNTHETIC_UNSAVED_ADMIN_ANSWER");
+        // Freeze the autosave debounce before invalidating identity. No real
+        // answer or model write is allowed to escape the gate in this case.
+        await page.clock.install();
+        await page.clock.pauseAt(new Date());
+        await answer.fill("SYNTHETIC_UNSAVED_ACCOUNT_ANSWER");
         await answer.focus();
         await answer.evaluate((input, owner) => {
           input.setSelectionRange(2, 9, "forward");
@@ -1437,48 +1368,39 @@ try {
           window.__originalAnswerOwner = owner;
           window.__originalAnswerUrl = location.href;
         }, session.account.id);
-        const fault = (route) =>
-          route.fulfill({
-            status: 503,
-            json: { error: "Synthetic session verification unavailable" },
-          });
-        await page.route("**/auth/me", fault);
         await trigger(page, "pageshow");
         await cleared(page);
         await sameMountedAnswer(page);
-        await page.waitForFunction(
-          () =>
-            document
-              .querySelector(".save-status")
-              ?.textContent?.includes("保存失败"),
-          undefined,
-          { timeout: 4000 },
-        );
+        assert.equal(await answer.isVisible(), false);
+        await page.clock.runFor(1000);
         await blockedWrites(page);
         assert.deepEqual(unsafe, []);
         for (const control of [
-          page.getByRole("button", {
-            name: "重新检查会话",
-            exact: true,
-          }),
+          page.getByRole("button", { name: "重新检查会话", exact: true }),
           page.getByRole("link", { name: "重新登录", exact: true }),
         ]) {
           await control.focus();
-          const start = await page.evaluate(() => window.__cloudSyncTicks);
-          await page.waitForFunction(
-            (before) => window.__cloudSyncTicks >= before + 2,
-            start,
-            { timeout: 4000 },
-          );
+          for (let i = 0; i < 2; i++)
+            await page.evaluate(
+              (accountId) =>
+                window.dispatchEvent(
+                  new CustomEvent("workbench-private-write", {
+                    detail: { accountId, prefixes: ["tasks:"] },
+                  }),
+                ),
+              session.account.id,
+            );
+          await page.clock.runFor(1000);
           assert.equal(
             await control.evaluate(
               (element) => document.activeElement === element,
             ),
             true,
-            "Live cloud-sync rerenders must retain focus on recovery controls",
+            "read-model refreshes must retain recovery control focus",
           );
         }
         await page.unroute("**/auth/me", fault);
+        await page.clock.resume();
         const verified = page.waitForResponse(
           (response) =>
             new URL(response.url()).pathname === "/auth/me" &&
@@ -1488,7 +1410,7 @@ try {
           .getByRole("button", { name: "重新检查会话", exact: true })
           .click();
         assert.equal(
-          (await (await verified).json()).account?.id,
+          (await (await verified).json()).account.id,
           session.account.id,
         );
         await page.waitForFunction(
@@ -1499,37 +1421,23 @@ try {
         );
         await sameMountedAnswer(page, { focused: true });
         assert.equal(await answer.isVisible(), true);
-        assert.deepEqual(
-          unsafe,
-          [],
-          "Recovery must not automatically replay paused writes",
-        );
+        assert.deepEqual(unsafe, []);
         cases.push({
-          role: "synthetic admin",
-          faults: ["page.route HTTP 503"],
-          actualDebounceSaveReachedGuard: true,
+          role: "synthetic registered user",
+          faults: ["bfcache HTTP 503"],
           unsafeRequestsWhileUnconfirmed: 0,
           fetchInitAndRequestOverloadsBlocked: true,
           modelPostBlockedBeforeNetwork: true,
           sameMountedEditor: true,
           originalOwnerBindingRetained: true,
-          unsubmittedAnswerRetained: true,
           focusAndSelectionRestored: true,
-          runningCloudSyncVerifiedByActualD1: true,
-          recoveryControlsRetainFocusAcrossSyncTicks: true,
+          recoveryControlsRetainFocusAcrossReadRefresh: true,
           resumedWritesReplayed: false,
         });
         complete = true;
       } finally {
-        try {
-          if (held) await held.close();
-        } finally {
-          try {
-            await context.close();
-          } finally {
-            await worker.close({ failed: !complete });
-          }
-        }
+        await context.close();
+        await worker.close({ failed: !complete });
       }
     },
   );

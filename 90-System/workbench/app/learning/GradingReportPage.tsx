@@ -11,6 +11,7 @@ import {
   canUsePrivateLearning,
   createLearningClient,
   LearningClientError,
+  LearningIdentityMismatchError,
 } from "../../lib/learning/client";
 import {
   registerResultQuery,
@@ -221,29 +222,17 @@ export function GradingReportPage({
       accountId,
       key,
       async () => {
-        try {
-          const completed = archives.completed();
-          const current = await createLearningClient({
-            accountId,
-            csrfToken,
-            signal: AbortSignal.timeout(30000),
-          }).session(sessionId);
-          if (!controller.signal.aborted)
-            archives.acceptHistory([current], completed);
-          return gradingReport(current);
-        } catch (failure) {
-          if (
-            failure instanceof LearningClientError &&
-            [
-              "AUTH_REQUIRED",
-              "FORBIDDEN",
-              "NOT_FOUND",
-              "SOURCE_UNAVAILABLE",
-            ].includes(failure.code)
-          )
-            removeResourceResults(accountId, sessionId);
-          throw failure;
-        }
+        // Definitive rejection is handled after this read settles; invalidating
+        // here would supersede this same read and retry a denial.
+        const completed = archives.completed();
+        const current = await createLearningClient({
+          accountId,
+          csrfToken,
+          signal: AbortSignal.timeout(30000),
+        }).session(sessionId);
+        if (!controller.signal.aborted)
+          archives.acceptHistory([current], completed);
+        return gradingReport(current);
       },
       (value) => {
         setLoaded(value);
@@ -266,14 +255,18 @@ export function GradingReportPage({
         .catch((failure) => {
           if (controller.signal.aborted) return;
           if (
-            failure instanceof LearningClientError &&
-            [
-              "AUTH_REQUIRED",
-              "FORBIDDEN",
-              "NOT_FOUND",
-              "SOURCE_UNAVAILABLE",
-            ].includes(failure.code)
+            failure instanceof LearningIdentityMismatchError ||
+            (failure instanceof LearningClientError &&
+              [
+                "AUTH_REQUIRED",
+                "FORBIDDEN",
+                "NOT_FOUND",
+                "SOURCE_UNAVAILABLE",
+              ].includes(failure.code))
           ) {
+            removeResourceResults(accountId, sessionId);
+            if (archives.items.get(sessionId)?.phase === "complete")
+              archives.forget(sessionId);
             setLoaded(null);
             setReports((previous) =>
               Object.fromEntries(

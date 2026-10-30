@@ -227,6 +227,12 @@ export class LearningClientError extends Error {
     this.name = "LearningClientError";
   }
 }
+export class LearningIdentityMismatchError extends LearningClientError {
+  constructor() {
+    super("INVALID_RESPONSE");
+    this.name = "LearningIdentityMismatchError";
+  }
+}
 export class ConfirmedUnsentGrade extends LearningClientError {
   constructor(readonly session: LearningSession) {
     super("GRADE_NOT_SENT");
@@ -257,6 +263,7 @@ export function validatedLearningSession(
   const result = parsed.safeParse(value);
   if (!result.success) throw invalid();
   const session = result.data.session;
+  if (session.ownerId !== accountId) throw new LearningIdentityMismatchError();
   const questions = new Map(
     session.source.questions.map((q) => [q.questionId, q]),
   );
@@ -275,7 +282,6 @@ export function validatedLearningSession(
     );
   };
   if (
-    session.ownerId !== accountId ||
     session.sessionId !== expectedSessionId ||
     (session.mode === "understanding") !== !!session.understanding ||
     (session.understanding &&

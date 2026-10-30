@@ -10,6 +10,12 @@ import {
 import { z } from "zod";
 import { useStartReview } from "@/app/learning/useStartReview";
 import { useArrangeReview } from "@/app/learning/useArrangeReview";
+import {
+  activityCountersSchema,
+  activitySourceSchema,
+  calendarProvenanceSchema,
+  projectCalendarActivity,
+} from "@/lib/learning/calendar-provenance";
 import { ReviewLoadSettings } from "./ReviewLoadSettings";
 import type { Task } from "@/lib/workbench-types";
 import { taskRouteId } from "@/lib/workbench-state.mjs";
@@ -31,14 +37,11 @@ const responseSchema = z.object({
     coverage: z.enum(["complete", "partial"]),
     activity: z.record(
       day,
-      z.object({
-        answered: z.number().int().nonnegative(),
-        dontKnow: z.number().int().nonnegative(),
-        pending: z.number().int().nonnegative(),
-        guidedAnswered: z.number().int().nonnegative(),
-        guidedPending: z.number().int().nonnegative(),
+      activityCountersSchema.extend({
+        sources: z.array(activitySourceSchema).max(10000).optional(),
       }),
     ),
+    provenance: calendarProvenanceSchema.optional(),
   }),
 });
 
@@ -201,6 +204,10 @@ export function LearningCalendar({
     void read("calendar")
       .then((data) => {
         const value = responseSchema.parse(data).calendar;
+        if (value.provenance && value.provenance.ownerId !== accountId) {
+          window.dispatchEvent(new Event("workbench-private-read-mismatch"));
+          throw Error();
+        }
         if (value.from !== range.from || value.to !== range.to) throw Error();
         if (
           !controller.signal.aborted &&
@@ -213,6 +220,7 @@ export function LearningCalendar({
                   value: {
                     ...current.value,
                     activity: value.activity,
+                    provenance: value.provenance,
                     coverage: value.coverage,
                   },
                 }
@@ -339,20 +347,37 @@ export function LearningCalendar({
       if (
         detail?.prefixes?.length &&
         !detail.prefixes.some((prefix) =>
-          ["tasks:", "learning:", "courses:", "materials:"].includes(prefix),
+          ["tasks:", "learning:", "courses:", "materials:"].some((scope) =>
+            prefix.startsWith(scope),
+          ),
         )
       )
         return;
+      readController.current?.abort();
+      setResult(null);
+      setDeadlineSnapshot(null);
+      update();
+    };
+    const removed = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      if (detail?.accountId !== accountId) return;
+      readController.current?.abort();
+      setResult(null);
+      setDeadlineSnapshot(null);
       update();
     };
     const onVisible = () => {
       if (document.visibilityState === "visible") update();
     };
+    window.addEventListener("workbench-result-removed", removed);
+    window.addEventListener("focus", onVisible);
     window.addEventListener("workbench-private-write", onWrite);
     window.addEventListener("workbench-private-write-start", onWriteStart);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       clearTimeout(timer);
+      window.removeEventListener("workbench-result-removed", removed);
+      window.removeEventListener("focus", onVisible);
       window.removeEventListener("workbench-private-write", onWrite);
       window.removeEventListener("workbench-private-write-start", onWriteStart);
       document.removeEventListener("visibilitychange", onVisible);
@@ -370,10 +395,33 @@ export function LearningCalendar({
     }, 30000);
     return () => clearInterval(timer);
   }, [result]);
-  const current =
+  const loaded =
     range && result?.range.from === range.from && result.range.to === range.to
       ? result.value
       : null;
+  const provenance = loaded?.provenance;
+  const current = loaded
+    ? {
+        ...loaded,
+        activity: provenance
+          ? projectCalendarActivity(loaded.activity, provenance)
+          : {},
+        reviews: provenance
+          ? loaded.reviews.filter(
+              (r) =>
+                provenance.activeSessionIds.includes(r.sessionId) &&
+                provenance.materials.some(
+                  (m) => m.materialVersionId === r.materialVersionId,
+                ),
+            )
+          : [],
+        reviewCoverage: provenance
+          ? loaded.reviewCoverage
+          : loaded.coverage === "unavailable"
+            ? ("unavailable" as const)
+            : ("loading" as const),
+      }
+    : null;
   return (
     <>
       <TodayCalendar

@@ -271,8 +271,18 @@ test("session rejects another owner, unknown fields and inconsistent source or g
     validatedLearningSession(envelope(session()), ids.owner, ids.session),
     session(),
   );
+  assert.throws(
+    () =>
+      validatedLearningSession(
+        envelope(session({ ownerId: ids.other })),
+        ids.owner,
+        ids.session,
+      ),
+    (error) =>
+      error.code === "INVALID_RESPONSE" &&
+      error.name === "LearningIdentityMismatchError",
+  );
   const changed = [
-    session({ ownerId: ids.other }),
     session({ sessionId: ids.other }),
     session({ unreviewed: true }),
     session({

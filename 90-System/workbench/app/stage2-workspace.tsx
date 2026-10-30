@@ -1794,7 +1794,7 @@ function WorkspaceSession({
                           variant="ghost"
                           onClick={() => void withdrawals.retry(entry.id)}
                         >
-                          重试读取
+                          确认上次删除
                         </Button>
                       )}
                       {entry.phase === "failed" && (

@@ -217,9 +217,14 @@ const server = http.createServer(async (req, res) => {
               : materials,
     });
   }
-  if (url.pathname === "/api/local/v2/materials/trash")
-    return json({ contractVersion: "unnc-stage2-v1", materials: [] });
   const scenario = new URL(req.headers.referer || "http://127.0.0.1").pathname;
+  if (url.pathname === "/api/local/v2/materials/trash")
+    return json({
+      contractVersion: "unnc-stage2-v1",
+      materials: deletedScenarios.has(scenario)
+        ? [lifecycle(material, scenario)]
+        : [],
+    });
   if (url.pathname === "/api/local/v2/materials/lifecycle")
     return json({
       contractVersion: "unnc-stage2-v1",
@@ -369,6 +374,12 @@ const server = http.createServer(async (req, res) => {
       items: [],
       nextCursor: null,
     });
+  // Understanding history must not contain recall sessions with no readable session fixture.
+  if (
+    url.pathname === "/api/local/v2/learning/history" &&
+    req.headers["x-learning-history"] === "understanding-summary"
+  )
+    return json({ contractVersion: "unnc-stage2-v1", history: [] });
   if (url.pathname === "/api/local/v2/learning/history")
     return json({
       contractVersion: "unnc-stage2-v1",
@@ -428,6 +439,7 @@ async function open(scenario) {
     return route.continue();
   });
   const page = await context.newPage();
+  page.setDefaultTimeout(10_000); // Every HTTP response is a local synthetic fixture.
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(origin + "/" + scenario);
   return { context, page, external, errors };
@@ -914,7 +926,9 @@ test("material-scoped followup never chooses another source and legacy entry sta
       .getByRole("button", { name: "B-misleading-name.pdf", exact: true })
       .waitFor();
     const before = requests.length;
-    await page.getByText("待归档与较早上传的资料", { exact: true }).click();
+    const writesBefore = mutations.length;
+    const openedBefore = openInputs.length;
+    await page.getByText("待处理的上传名额", { exact: true }).click();
     await page
       .getByText("当前没有占用上传名额的资料。", { exact: true })
       .waitFor();
@@ -928,11 +942,18 @@ test("material-scoped followup never chooses another source and legacy entry sta
         .count(),
       0,
     );
-    await page.getByText("没有待核对资料。", { exact: true }).waitFor();
+    assert.equal(
+      mutations.length,
+      writesBefore,
+      "opening the upload-slot list is read-only",
+    );
+    assert.equal(
+      openInputs.length,
+      openedBefore,
+      "opening legacy uploads never starts learning",
+    );
     await page.evaluate(() => window.__drill());
-    await page
-      .getByText("有 1 项来自本人已检查作答的追问。", { exact: true })
-      .waitFor();
+    await page.getByText("还有 1 个小问题可练习。", { exact: true }).waitFor();
     await page
       .getByRole("button", { name: "开始一个小问题", exact: true })
       .click();
@@ -1124,24 +1145,69 @@ test("compact delete: one accurate confirmation, double clicks send one operatio
   }
 });
 
-test("compact delete: unknown reply retains original operation, navigation cancel and exact retry", async () => {
+test("compact delete: unknown reply retains original operation across navigation and exact retry", async () => {
   const f = await open("delete-retry");
   try {
     const { page } = f;
     const { card, remove } = await deleteCard(f);
     page.once("dialog", (dialog) => dialog.accept());
     await remove.click();
-    const retry = card.getByRole("button", {
-      name: "继续核对原材料操作",
+    await card.waitFor({ state: "detached" });
+    const retry = page.getByRole("button", {
+      name: "确认上次删除",
       exact: true,
     });
     await retry.waitFor();
-    assert.ok(await remove.isDisabled());
-    page.once("dialog", (dialog) => dialog.dismiss());
-    await page.keyboard.press("Escape");
-    assert.ok(await card.isVisible());
+    assert.equal(
+      withdrawInputs.filter((row) => row.scenario === "/delete-retry").length,
+      1,
+      "an unknown response is not automatically resent",
+    );
+    // The confirmed delete runs in the background; changing the directory
+    // course must retain the original operation without starting another write.
+    await page.evaluate((course) => window.__course(course), B);
+    await page
+      .getByRole("button", { name: "A-misleading-name.pdf", exact: true })
+      .waitFor();
+    await page.evaluate((course) => window.__course(course), A);
+    await retry.waitFor();
+    assert.equal(
+      withdrawInputs.filter((row) => row.scenario === "/delete-retry").length,
+      1,
+    );
+    // A view lifetime change reconstructs the identity-bound transaction from
+    // its account ledger. Mount may read, but must never replay the mutation.
+    await page.evaluate(() => window.__visible(false));
+    await page.getByText("其他页面", { exact: true }).waitFor();
+    await page.evaluate(() => window.__visible(true));
+    await retry.waitFor();
+    assert.equal(
+      withdrawInputs.filter((row) => row.scenario === "/delete-retry").length,
+      1,
+      "restoring a pending account ledger is read-only",
+    );
     await retry.click();
-    await card.waitFor({ state: "detached" });
+    // Confirmed background entries leave the status list. Require the exact
+    // receipt-backed ledger state rather than waiting for transient copy.
+    await page.waitForFunction(() =>
+      JSON.parse(
+        sessionStorage.getItem(
+          "material-withdrawals:99999999-9999-4999-8999-999999999999",
+        ) || "[]",
+      ).some(
+        (entry) =>
+          entry.id === "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" &&
+          entry.phase === "confirmed" &&
+          entry.operation === null,
+      ),
+    );
+    await retry.waitFor({ state: "detached" });
+    assert.equal(
+      await page
+        .getByRole("button", { name: "B-misleading-name.pdf", exact: true })
+        .count(),
+      0,
+    );
     const inputs = withdrawInputs.filter(
       (row) => row.scenario === "/delete-retry",
     );
@@ -1163,14 +1229,20 @@ test("compact delete: conflict readback sends no replacement, fresh consent star
       confirmations++;
       void dialog.accept();
     });
+    const lifecycleReads = requests.filter((url) =>
+      url.startsWith("/api/local/v2/materials/lifecycle"),
+    ).length;
     await remove.click();
-    const reconcile = card.getByRole("button", {
-      name: "核对冲突材料最新状态",
-      exact: true,
-    });
-    await reconcile.waitFor();
-    assert.ok(await remove.isDisabled());
-    await reconcile.click();
+    await page.getByText("删除未完成，资料已保留。", { exact: true }).waitFor();
+    assert.ok(
+      requests.filter((url) =>
+        url.startsWith("/api/local/v2/materials/lifecycle"),
+      ).length > lifecycleReads,
+      "409 is reconciled by a read before offering fresh consent",
+    );
+    await card.waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "重新操作", exact: true }).click();
+    await remove.waitFor();
     await page.waitForFunction(
       () => !document.querySelector(".material-delete-trigger")?.disabled,
     );
@@ -1205,10 +1277,12 @@ test("compact delete: unknown impact blocks deletion and supports read-only refr
       .getByRole("button", { name: "B-misleading-name.pdf", exact: true })
       .click();
     const card = page.getByRole("dialog");
-    const refresh = card.getByRole("button", {
-      name: "刷新本人材料状态",
-      exact: true,
-    });
+    const refresh = card
+      .locator(".material-lifecycle-action")
+      .getByRole("button", {
+        name: "重试",
+        exact: true,
+      });
     await refresh.waitFor();
     assert.ok(
       await card
@@ -1216,8 +1290,20 @@ test("compact delete: unknown impact blocks deletion and supports read-only refr
         .isDisabled(),
     );
     const before = mutations.length;
+    const read = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname ===
+          "/api/local/v2/materials/lifecycle" &&
+        response.request().method() === "GET",
+    );
     await refresh.click();
+    await read;
     assert.equal(mutations.length, before);
+    assert.ok(
+      await card
+        .getByRole("button", { name: "删除资料", exact: true })
+        .isDisabled(),
+    );
     assert.deepEqual(f.errors, []);
   } finally {
     await f.context.close();
@@ -1268,6 +1354,7 @@ test("processing entry includes retained draft warning in one confirmation and u
   const f = await open("delete-processing");
   try {
     const { page } = f;
+    await page.getByText("归档详情与管理", { exact: true }).click();
     await page
       .getByRole("button", { name: "管理与删除资料", exact: true })
       .click();
@@ -1362,8 +1449,7 @@ for (const entry of ["card", "inline"])
           .click();
       else
         await page
-          .getByRole("region", { name: "帮我理解当前资料", exact: true })
-          .getByRole("button", { name: "帮我理解", exact: true })
+          .getByRole("button", { name: "需要讲解？", exact: true })
           .click();
       const understanding = page.getByRole("region", {
         name: "帮我理解当前资料",
@@ -1395,28 +1481,52 @@ for (const entry of ["card", "inline"])
         "SYNTHETIC_UNDERSTANDING_DRAFT",
       );
       await remove.click();
-      await page
-        .getByRole("button", { name: "核对冲突材料最新状态", exact: true })
-        .click();
-      await page
-        .getByRole("button", { name: "恢复此资料", exact: true })
-        .waitFor();
-      await understanding.waitFor({ state: "hidden" });
-      assert.equal(
+      if (entry === "card") {
+        await page.getByRole("dialog").waitFor({ state: "detached" });
+        await page.getByText("资料回收站", { exact: true }).click();
         await page
-          .locator(
-            '.material-understanding textarea[aria-label="针对当前资料的问题"]',
-          )
-          .inputValue(),
-        "SYNTHETIC_UNDERSTANDING_DRAFT",
-      );
-      await page
-        .getByRole("button", { name: "恢复此资料", exact: true })
-        .click();
+          .getByRole("button", { name: "恢复到本人资料", exact: true })
+          .click();
+        await page
+          .getByRole("button", { name: "B-misleading-name.pdf", exact: true })
+          .click();
+        await page
+          .getByRole("dialog")
+          .getByRole("button", { name: "帮我理解", exact: true })
+          .click();
+      } else {
+        await page
+          .locator(".material-lifecycle-panel")
+          .getByRole("button", { name: "重试", exact: true })
+          .first()
+          .click();
+        await page
+          .getByRole("button", { name: "恢复此资料", exact: true })
+          .waitFor();
+        await understanding.waitFor({ state: "hidden" });
+        assert.equal(
+          await page
+            .locator(
+              '.material-understanding textarea[aria-label="针对当前资料的问题"]',
+            )
+            .inputValue(),
+          "SYNTHETIC_UNDERSTANDING_DRAFT",
+        );
+        await page
+          .getByRole("button", { name: "恢复此资料", exact: true })
+          .click();
+      }
       await understanding.waitFor({ state: "visible" });
       assert.equal(
         await question.inputValue(),
         "SYNTHETIC_UNDERSTANDING_DRAFT",
+      );
+      assert.equal(
+        withdrawInputs.filter(
+          (row) => row.scenario === "/delete-understanding-" + entry,
+        ).length,
+        1,
+        "cancel sends nothing and 409 readback/restore never resends withdrawal",
       );
       assert.equal(confirmations, 2);
       assert.deepEqual(f.errors, []);
@@ -1447,9 +1557,7 @@ test("combined inline delete consent does not discard an understanding draft cha
       name: "帮我理解当前资料",
       exact: true,
     });
-    await understanding
-      .getByRole("button", { name: "帮我理解", exact: true })
-      .click();
+    await page.getByRole("button", { name: "需要讲解？", exact: true }).click();
     const question = understanding.getByRole("textbox", {
       name: "针对当前资料的问题",
       exact: true,
@@ -1475,10 +1583,13 @@ test("combined inline delete consent does not discard an understanding draft cha
     await page
       .getByRole("button", { name: "恢复此资料", exact: true })
       .waitFor();
+    // Background withdrawal keeps the editor mounted and hides its unavailable source.
+    // No content is discarded, so it needs no second discard confirmation. The
+    // hidden-input and post-restore assertions below protect the newer draft.
     assert.equal(
       confirmations,
-      2,
-      "only new post-consent content requires a fresh leave decision",
+      1,
+      "background withdrawal retains the editor instead of requiring discard consent",
     );
     assert.equal(
       await page

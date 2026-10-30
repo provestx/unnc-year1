@@ -231,6 +231,7 @@ export function createStage2AccessAssembly(
     createCourse: options.createCourse ?? modules?.createCourse,
     learning: options.learning ?? modules?.learning,
     learningBackground: modules?.learningBackground,
+    calendarProvenance: modules?.calendarProvenance,
     materialLibrary: options.materialLibrary ?? modules?.materialLibrary,
     materialPreview: options.materialPreview ?? modules?.materialPreview,
   };

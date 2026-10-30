@@ -63,6 +63,11 @@ import {
 // Integration-owned assembly only. Not imported by handler.ts or worker.ts.
 // No default identity, model, storage, audit, or mock implementation is supplied.
 export type Stage2Adapters = {
+  calendarProvenance?: (
+    principal: TrustedPrincipal,
+  ) => Promise<
+    import("../lib/learning/calendar-provenance").CalendarProvenance
+  >;
   identity: IdentityPort;
   mutationGuard: (
     request: Request,
@@ -438,11 +443,16 @@ async function dispatch(
         z.object({ from: z.string(), to: z.string() }).strict(),
       );
       return learningJson({
-        calendar: await learning.readCalendarActivity(
-          principal,
-          input.from,
-          input.to,
-        ),
+        calendar: {
+          ...(await learning.readCalendarActivity(
+            principal,
+            input.from,
+            input.to,
+          )),
+          provenance: await requireAdapter(adapters.calendarProvenance)(
+            principal,
+          ),
+        },
       });
     }
     if (path.endsWith("/review-plan")) {

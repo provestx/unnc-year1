@@ -3,16 +3,16 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { taskDuePresentation } from "@/lib/task-due-time.mjs";
 import { taskRouteId } from "@/lib/workbench-state.mjs";
+import {
+  calendarTaskSource,
+  projectCalendarActivity,
+  type CalendarProvenance,
+  type CalendarActivityDay,
+} from "@/lib/learning/calendar-provenance";
 import type { Task } from "@/lib/workbench-types";
 import "./today-calendar.css";
 
-type DayActivity = {
-  answered: number;
-  dontKnow: number;
-  pending: number;
-  guidedAnswered: number;
-  guidedPending: number;
-};
+type DayActivity = CalendarActivityDay;
 export type ReviewItem = {
   id: string;
   title: string;
@@ -31,6 +31,7 @@ export type ReviewItem = {
   answerId: string;
 };
 export type CalendarData = {
+  provenance?: CalendarProvenance;
   activity: Record<string, DayActivity>;
   coverage: "complete" | "partial" | "unavailable" | "loading";
   reviews: ReviewItem[];
@@ -128,8 +129,25 @@ export function TodayCalendar({
     date.setUTCMonth(date.getUTCMonth() + delta);
     setSelected(stamp(date));
   };
+  const activityByDay = calendar?.provenance
+    ? projectCalendarActivity(calendar.activity, calendar.provenance)
+    : {};
+  const eligibleReviews = calendar?.provenance
+    ? calendar.reviews.filter(
+        (item) =>
+          calendar.provenance!.activeSessionIds.includes(item.sessionId) &&
+          calendar.provenance!.materials.some(
+            (material) => material.materialVersionId === item.materialVersionId,
+          ),
+      )
+    : [];
   const pending = tasks
-    .filter((task) => !task.archived && !task.completed)
+    .filter(
+      (task) =>
+        !task.archived &&
+        !task.completed &&
+        calendarTaskSource(task, calendar?.provenance).visible,
+    )
     .sort((a, b) =>
       (taskDuePresentation(a.due)?.sortKey ?? "\uffff").localeCompare(
         taskDuePresentation(b.due)?.sortKey ?? "\uffff",
@@ -161,7 +179,7 @@ export function TodayCalendar({
     selected === today
       ? pending.filter((task) => !taskDuePresentation(task.due))
       : [];
-  const activity = calendar?.activity[selected];
+  const activity = activityByDay[selected];
   const activityDetails = activity
     ? ([
         ["最新标记不会", activity.dontKnow],
@@ -170,8 +188,7 @@ export function TodayCalendar({
         ["补练待反馈", activity.guidedPending],
       ] as const)
     : [];
-  const reviews =
-    calendar?.reviews.filter((item) => item.date === selected) ?? [];
+  const reviews = eligibleReviews.filter((item) => item.date === selected);
   const firstReview = reviews.find(
     (item) =>
       item.legacyStatus !== "previous" && item.legacyStatus !== "uncertain",
@@ -181,8 +198,8 @@ export function TodayCalendar({
       const dayTasks = pending.filter(
         (task) => taskDuePresentation(task.due)?.date === day,
       );
-      const dayReviews = calendar?.reviews.filter((r) => r.date === day) ?? [];
-      const dayActivity = calendar?.activity[day];
+      const dayReviews = eligibleReviews.filter((r) => r.date === day);
+      const dayActivity = activityByDay[day];
       const deadlines = dayTasks.filter((task) => !task.reviewLink);
       const reviewCount =
         dayReviews.length +
@@ -254,6 +271,7 @@ export function TodayCalendar({
             onClick={() => onTask(task)}
           >
             {task.title}
+            <span>{calendarTaskSource(task, calendar?.provenance).label}</span>
             <span>
               {taskDuePresentation(task.due)?.display ?? "未安排日期"}
               {task.due &&
@@ -342,7 +360,15 @@ export function TodayCalendar({
               历史状态可能不完整；仅显示当前未完成任务。
             </p>
           )}
-          {dated.length ? taskList(dated) : <p>当天没有待办截止任务。</p>}
+          {dated.length ? (
+            taskList(dated)
+          ) : (
+            <p>
+              {calendar?.provenance
+                ? "当天没有待办截止任务。"
+                : "正在核对任务来源…"}
+            </p>
+          )}
           {carried.length > 0 && (
             <details className="calendar-carried">
               <summary>历史逾期需关注 · {carried.length} 项</summary>
@@ -403,6 +429,12 @@ export function TodayCalendar({
                       onClick={() => onReview(item)}
                     >
                       <strong>{item.title}</strong>
+                      <span>
+                        来源：
+                        {calendar?.provenance?.materials.find(
+                          (m) => m.materialVersionId === item.materialVersionId,
+                        )?.title ?? "来源待确认"}
+                      </span>
                       <span>
                         {item.reason}
                         {item.deferred
@@ -542,6 +574,26 @@ export function TodayCalendar({
                 <p className="calendar-note">
                   记录不完整，仅显示可核实的记录。
                 </p>
+              )}
+              {activity.sources?.length ? (
+                <ul className="calendar-activity-sources">
+                  {activity.sources.map((source) => (
+                    <li key={`${source.materialVersionId}:${source.sessionId}`}>
+                      <strong>
+                        {calendar?.provenance?.materials.find(
+                          (m) =>
+                            m.materialVersionId === source.materialVersionId,
+                        )?.title ?? "来源待确认"}
+                      </strong>
+                      <span>
+                        回忆 {source.answered} 题 · 不会 {source.dontKnow} 题 ·
+                        补练 {source.guidedAnswered} 题
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="calendar-note">来源信息尚未提供。</p>
               )}
               <details className="calendar-activity-details">
                 <summary>查看统计说明</summary>

@@ -455,6 +455,7 @@ try {
   await page.getByRole("button", { name: "返回练习记录", exact: true }).click();
   await page.waitForURL(origin + "/history");
   behavior = "forbidden";
+  const beforeDenial = reads();
   await page.getByRole("button", { name: "查看批改报告", exact: true }).click();
   await page
     .getByText("这份报告暂不可访问，请核对登录账号和练习状态。", {
@@ -466,6 +467,26 @@ try {
     0,
     "revoked access clears cached report body",
   );
+  assert.equal(
+    reads(),
+    beforeDenial + 1,
+    "a definitive 403 is not retried as a superseded read",
+  );
+  assert.equal(
+    await page
+      .locator(".report-question, .report-question-followup, .review-schedule")
+      .count(),
+    0,
+    "revocation removes prompts, follow-up and scheduling actions",
+  );
+  assert.equal(
+    await page
+      .locator(".grading-report-page")
+      .getByText("ORIGINAL_QUESTION_1", { exact: true })
+      .count(),
+    0,
+  );
+
   behavior = "foreign";
   await page.reload();
   await page
