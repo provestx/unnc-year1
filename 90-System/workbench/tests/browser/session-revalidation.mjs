@@ -65,7 +65,14 @@ const secrets = [],
   onlyCase = process.env.SESSION_REVALIDATION_CASE;
 assert.ok(
   !onlyCase ||
-    ["late-task", "initial-loading", "maintenance"].includes(onlyCase),
+    [
+      "late-task",
+      "initial-loading",
+      "maintenance",
+      "remaining",
+      "bfcache",
+      "shell-tail",
+    ].includes(onlyCase),
   "Unknown targeted test case",
 );
 function safe(value) {
@@ -429,7 +436,15 @@ async function recovered(
   await backendAccount(context, username);
 }
 async function check(name, run, id) {
-  if (onlyCase && onlyCase !== id) return;
+  if (
+    onlyCase &&
+    (onlyCase === "remaining"
+      ? !["bfcache", "timeout", "logout", "maintenance"].includes(id)
+      : onlyCase === "shell-tail"
+        ? !["timeout", "logout", "maintenance"].includes(id)
+        : onlyCase !== id)
+  )
+    return;
   await run();
   checks.push(name);
   console.log("PASS " + name);
@@ -1079,12 +1094,17 @@ try {
       page.on("pageerror", (error) => pageErrors.push(safe(error.message)));
       try {
         await worker.login(page, "provest");
+        const taskData = await context.request.get(
+          worker.url + "/api/local/data",
+        );
+        assert.equal(taskData.status(), 200);
+        const taskToday = (await taskData.json()).today;
         const created = await worker.api(context, "/api/local/v2/tasks/save", {
           opId: crypto.randomUUID(),
           kind: "create",
           patch: {
             title: "第5天合成截止任务",
-            due: new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10),
+            due: taskToday,
           },
         });
         assert.equal(created.status(), 200);
@@ -1101,6 +1121,13 @@ try {
           account = (await auth.json()).account;
         assert.equal(auth.status(), 200);
         assert.equal(account?.role, "user");
+        await page
+          .getByRole("checkbox", {
+            name: "完成任务：第5天合成截止任务",
+            exact: true,
+          })
+          .first()
+          .waitFor();
         assert.match(
           await page.locator("body").innerText(),
           /第5天合成截止任务/,
@@ -1338,8 +1365,15 @@ try {
       page.on("pageerror", (error) => pageErrors.push(safe(error.message)));
       try {
         const session = await worker.login(page, "provest"),
-          source = await worker.seedLearning(context),
-          panel = await worker.openLearning(page, source);
+          source = await worker.seedLearning(context);
+        const openedResponse = page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname ===
+              "/api/local/v2/learning/open" &&
+            response.request().method() === "POST",
+        );
+        const panel = await worker.openLearning(page, source);
+        const initialSession = (await (await openedResponse).json()).session;
         await suppressTabEvents(page);
         const answer = panel.getByLabel("第 1 题作答", { exact: true });
         const fault = (route) =>
@@ -1348,6 +1382,15 @@ try {
             json: { error: "Synthetic session verification unavailable" },
           });
         await page.route("**/auth/me", fault);
+        await page.evaluate(() => {
+          const generate = crypto.randomUUID.bind(crypto);
+          window.__queuedOperationIds = [];
+          crypto.randomUUID = () => {
+            const id = generate();
+            window.__queuedOperationIds.push(id);
+            return id;
+          };
+        });
         page.on("request", (request) => {
           const pathname = new URL(request.url()).pathname;
           if (
@@ -1419,9 +1462,88 @@ try {
               "data-workbench-revalidating",
             ),
         );
-        await sameMountedAnswer(page, { focused: true });
+
+        await sameMountedAnswer(page);
         assert.equal(await answer.isVisible(), true);
-        assert.deepEqual(unsafe, []);
+        assert.deepEqual(
+          unsafe,
+          [],
+          "confirmed identity alone must not replay a blocked queued save",
+        );
+        const queuedIds = await page.evaluate(
+          () => window.__queuedOperationIds,
+        );
+        assert.equal(
+          queuedIds.length,
+          1,
+          "one blocked autosave retains exactly one original operation id",
+        );
+        const originalInput = {
+          operationId: queuedIds[0],
+          sessionId: initialSession.sessionId,
+          expectedRevision: initialSession.revision,
+          questionId: initialSession.source.questions[0].questionId,
+          answer: "SYNTHETIC_UNSAVED_ACCOUNT_ANSWER",
+          answerKind: "text",
+          condition: "unknown",
+          draft: true,
+        };
+        assert.equal(
+          await answer.isDisabled(),
+          true,
+          "pending original operation remains protected",
+        );
+        const savedResponse = page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname ===
+              "/api/local/v2/learning/answer" &&
+            response.request().method() === "POST",
+        );
+        await panel
+          .getByRole("button", { name: "确认上次保存结果", exact: true })
+          .click();
+        const savedHttp = await savedResponse;
+        assert.deepEqual(
+          savedHttp.request().postDataJSON(),
+          originalInput,
+          "explicit confirmation must reuse the complete original operation",
+        );
+        assert.equal(savedHttp.status(), 200);
+        const saved = await savedHttp.json();
+        assert.equal(saved.receipt.operationId, originalInput.operationId);
+        assert.equal(saved.receipt.sessionId, originalInput.sessionId);
+        await answer.waitFor({ state: "visible" });
+        await page.waitForFunction(() => !window.__originalAnswer.disabled);
+        await sameMountedAnswer(page);
+        await answer.focus();
+        await sameMountedAnswer(page, { focused: true });
+        assert.deepEqual(unsafe, [
+          { path: "/api/local/v2/learning/answer", method: "POST" },
+        ]);
+        // A separate clean editor has no unresolved save. Its focus can return
+        // automatically after the identity portal releases without user focus
+        // being moved to another visible control.
+        await page.route("**/auth/me", fault);
+        await trigger(page, "pageshow");
+        await cleared(page);
+        await sameMountedAnswer(page);
+        await page.unroute("**/auth/me", fault);
+        const cleanVerified = page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname === "/auth/me" &&
+            response.status() === 200,
+        );
+        await page
+          .getByRole("button", { name: "重新检查会话", exact: true })
+          .click();
+        assert.equal(
+          (await (await cleanVerified).json()).account.id,
+          session.account.id,
+        );
+        await sameMountedAnswer(page, { focused: true });
+        assert.deepEqual(unsafe, [
+          { path: "/api/local/v2/learning/answer", method: "POST" },
+        ]);
         cases.push({
           role: "synthetic registered user",
           faults: ["bfcache HTTP 503"],
@@ -1433,6 +1555,8 @@ try {
           focusAndSelectionRestored: true,
           recoveryControlsRetainFocusAcrossReadRefresh: true,
           resumedWritesReplayed: false,
+          explicitOriginalOperationConfirmationPosts: 1,
+          automaticFocusRestoredForCleanEditor: true,
         });
         complete = true;
       } finally {
@@ -1440,6 +1564,7 @@ try {
         await worker.close({ failed: !complete });
       }
     },
+    "bfcache",
   );
   await check(
     "60 秒节流静默复核保留 PDF portal 与输入：超时不遮罩，单次新复核确认异号才清空",
@@ -1549,40 +1674,45 @@ try {
         }
       }
     },
+    "timeout",
   );
-  await check("跨标签退出立即清空旧账号，不等待 60 秒复核", async () => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
-    try {
-      await login(page, "alice_demo");
-      await backendAccount(context, "alice_demo");
-      let authRequests = 0;
-      page.on("request", (request) => {
-        if (new URL(request.url()).pathname === "/auth/me") authRequests++;
-      });
-      const other = await context.newPage();
-      await other.goto(origin);
-      await other.locator(".account-topbar").waitFor();
-      await other
-        .locator(".account-topbar")
-        .getByRole("button", { name: "退出", exact: true })
-        .click();
-      await page.waitForURL((url) => url.pathname === "/auth/login");
-      assert.equal(await page.locator(privateSelectors).count(), 0);
-      assert.equal(
-        authRequests,
-        0,
-        "Broadcast notification must bypass focus throttling",
-      );
-      cases.push({
-        broadcastLogout: true,
-        immediatePrivateClear: true,
-        focusChecksNeeded: 0,
-      });
-    } finally {
-      await context.close();
-    }
-  });
+  await check(
+    "跨标签退出立即清空旧账号，不等待 60 秒复核",
+    async () => {
+      const context = await browser.newContext();
+      const page = await context.newPage();
+      try {
+        await login(page, "alice_demo");
+        await backendAccount(context, "alice_demo");
+        let authRequests = 0;
+        page.on("request", (request) => {
+          if (new URL(request.url()).pathname === "/auth/me") authRequests++;
+        });
+        const other = await context.newPage();
+        await other.goto(origin);
+        await other.locator(".account-topbar").waitFor();
+        await other
+          .locator(".account-topbar")
+          .getByRole("button", { name: "退出", exact: true })
+          .click();
+        await page.waitForURL((url) => url.pathname === "/auth/login");
+        assert.equal(await page.locator(privateSelectors).count(), 0);
+        assert.equal(
+          authRequests,
+          0,
+          "Broadcast notification must bypass focus throttling",
+        );
+        cases.push({
+          broadcastLogout: true,
+          immediatePrivateClear: true,
+          focusChecksNeeded: 0,
+        });
+      } finally {
+        await context.close();
+      }
+    },
+    "logout",
+  );
   await check(
     "维护 503 显示预计恢复时间并保留 PDF 草稿，恢复后沿用原输入",
     async () => {
@@ -1711,7 +1841,14 @@ try {
       {
         version: readCurrentVersion(),
         passed: checks.length,
-        total: onlyCase ? 1 : 9,
+        total:
+          onlyCase === "remaining"
+            ? 4
+            : onlyCase === "shell-tail"
+              ? 3
+              : onlyCase
+                ? 1
+                : 9,
         ...(onlyCase ? { targetedCase: onlyCase } : {}),
         failed,
         checks,

@@ -20,8 +20,8 @@ const context = await browser.newContext({
 page.on("pageerror", (e) => errors.push(e.message));
 let failed = true;
 const json = async (response, status = 200) => {
-  assert.equal(response.status(), status, await response.text());
-  return response.json();
+  assert.equal(response.status(), status);
+  return status === 200 ? response.json() : null;
 };
 const dayPlus = (day, n) =>
   new Date(Date.parse(day + "T00:00:00Z") + n * 86400000)

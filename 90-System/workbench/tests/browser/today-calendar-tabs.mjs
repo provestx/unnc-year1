@@ -41,6 +41,10 @@ let release;
 const gate = new Promise((resolve) => {
   release = resolve;
 });
+let releaseCalendar;
+const calendarGate = new Promise((resolve) => {
+  releaseCalendar = resolve;
+});
 let mode = "loading";
 try {
   const session = await fixture.login(page, "provest");
@@ -59,7 +63,7 @@ try {
   }
   await page.route("**/api/local/v2/learning/calendar?*", async (route) => {
     const url = new URL(route.request().url());
-    if (mode === "loading") await gate;
+    if (mode === "loading") await calendarGate;
     if (mode === "failure")
       return route.fulfill({ status: 503, body: "unavailable" });
     const response = await route.fetch();
@@ -142,6 +146,10 @@ try {
   assert.equal(await practicePanel.isVisible(), true);
   assert.equal(await reviewPanel.isVisible(), true);
   assert.equal(await taskPanel.isVisible(), true);
+  await taskPanel.getByText("正在核对任务来源…").waitFor();
+  await practicePanel.getByText("正在读取练习记录…").waitFor();
+  releaseCalendar();
+  await taskPanel.getByRole("button", { name: /合成今日任务/ }).waitFor();
   const taskText = await taskPanel.textContent();
   assert.ok(
     taskText.indexOf("合成今日任务") < taskText.indexOf("合成逾期任务"),
@@ -154,8 +162,6 @@ try {
       document.activeElement?.textContent?.includes("合成今日任务"),
   );
   assert.equal(await practicePanel.isVisible(), true);
-
-  await practicePanel.getByText("正在读取练习记录…").waitFor();
 
   await reviewPanel.getByText("正在读取复习建议…").waitFor();
   mode = "loaded";
