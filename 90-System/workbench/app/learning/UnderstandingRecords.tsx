@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { MaterialUnderstanding } from "../materials/MaterialUnderstanding";
+import { useRetainedState } from "../../hooks/use-retained-state";
 import {
   canUsePrivateLearning,
   createLearningClient,
@@ -52,6 +53,18 @@ function OwnedRecords({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  const [selection, setSelection] = useRetainedState(
+    "understanding:history-selection:" + accountId,
+    () => ({ sessionId, version: 0 }),
+  );
+  const selectionVersion =
+    selection.sessionId === sessionId
+      ? selection.version
+      : selection.version + 1;
+  useEffect(() => {
+    if (selection.sessionId !== sessionId)
+      setSelection({ sessionId, version: selectionVersion });
+  }, [selection.sessionId, selectionVersion, sessionId, setSelection]);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -188,6 +201,7 @@ function OwnedRecords({
             materialVersionId={selected.source.selection.materialVersionId}
             initialOpen
             initialSessionId={selected.sessionId}
+            recordSelectionVersion={selectionVersion}
             onViewRecord={(id) => onSelect(id ?? "")}
             mode={mode}
             onProtectionChange={onProtectionChange}

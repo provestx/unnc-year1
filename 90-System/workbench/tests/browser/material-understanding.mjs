@@ -68,9 +68,10 @@ test("current-material understanding preserves drafts and exact pending operatio
 import {StrictMode,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {MaterialUnderstanding} from ${JSON.stringify(path.join(app, "app/materials/MaterialUnderstanding.tsx"))};
+import {UnderstandingRecords} from ${JSON.stringify(path.join(app, "app/learning/UnderstandingRecords.tsx"))};
 import {ViewReadCacheProvider} from ${JSON.stringify(path.join(app, "hooks/use-retained-state.tsx"))};
 const props={principal:${JSON.stringify(f.alice)},csrfToken:'synthetic-csrf',materialVersionId:'${materialId}',originalId:'${randomUUID()}',mode:'synthetic',onProtectionChange:(value)=>window.understandingProtected=value};
-function App(){const[active,setActive]=useState(true);const[record,setRecord]=useState('');return <ViewReadCacheProvider scope='synthetic' accountId='${aliceId}'><button onClick={()=>setActive(a=>!a)}>{active?'离开资料':'回到资料'}</button><button onClick={()=>setRecord(window.recordId)}>进入记录</button>{active&&<MaterialUnderstanding {...props} initialSessionId={record||undefined} initialOpen={Boolean(record)}/>}</ViewReadCacheProvider>;}
+function App(){const[active,setActive]=useState(true);const[record,setRecord]=useState('');return <ViewReadCacheProvider scope='synthetic' accountId='${aliceId}'><button onClick={()=>setActive(a=>!a)}>{active?'离开资料':'回到资料'}</button><button onClick={()=>setRecord(window.recordId)}>进入记录</button>{active&&(record?<UnderstandingRecords {...props} sessionId={record} onSelect={setRecord} onMaterial={()=>{}}/>:<MaterialUnderstanding {...props}/>)}</ViewReadCacheProvider>;}
 createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMode>);`,
   );
   await build({
@@ -86,8 +87,40 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   });
   const errors = [],
     gradeOperations = [],
-    modelRequests = [];
+    modelRequests = [],
+    answerOperations = [],
+    sessionOperations = [];
   let loseGradeResponse = true;
+  let holdSessionId = "";
+  let failSessionId = "";
+  let allowBeforeFailure = 0;
+  let failedReadsRemaining = 0;
+  let holdAnswerSessionId = "";
+  let releaseHeld;
+  let signalHeld;
+  let signalReleased;
+  let signalAnswerHeld;
+  let releaseAnswer;
+  let signalOldGrade;
+  let watchOldGrade = false;
+  const answerHeld = new Promise((resolve) => {
+    signalAnswerHeld = resolve;
+  });
+  const answerRelease = new Promise((resolve) => {
+    releaseAnswer = resolve;
+  });
+  const oldGrade = new Promise((resolve) => {
+    signalOldGrade = resolve;
+  });
+  const held = new Promise((resolve) => {
+    signalHeld = resolve;
+  });
+  const release = new Promise((resolve) => {
+    releaseHeld = resolve;
+  });
+  const released = new Promise((resolve) => {
+    signalReleased = resolve;
+  });
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://local");
     const json = (value, status = 200) => {
@@ -114,14 +147,41 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
           contractVersion: "unnc-stage2-v1",
           history: await f.service.readHistory(f.alice, 50, true, true),
         });
-      if (url.pathname.endsWith("/session"))
-        return json({
+      if (url.pathname.endsWith("/session")) {
+        const sessionId = url.searchParams.get("sessionId");
+        sessionOperations.push(sessionId);
+        if (sessionId === failSessionId) {
+          if (allowBeforeFailure > 0) allowBeforeFailure--;
+          else if (failedReadsRemaining > 0) {
+            failedReadsRemaining--;
+            return json(
+              {
+                contractVersion: "unnc-stage2-v1",
+                error: {
+                  code: "UNAVAILABLE",
+                  retryable: true,
+                  requestId: randomUUID(),
+                },
+              },
+              503,
+            );
+          }
+        }
+        const session = await f.service.readSession(f.alice, sessionId);
+        let delayed = false;
+        if (sessionId === holdSessionId) {
+          holdSessionId = "";
+          delayed = true;
+          signalHeld();
+          await release;
+        }
+        json({
           contractVersion: "unnc-stage2-v1",
-          session: await f.service.readSession(
-            f.alice,
-            url.searchParams.get("sessionId"),
-          ),
+          session,
         });
+        if (delayed) signalReleased();
+        return;
+      }
       const buffers = [];
       for await (const part of req) buffers.push(part);
       const { contractVersion, ...input } = JSON.parse(Buffer.concat(buffers));
@@ -129,9 +189,15 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
       const route = url.pathname.split("/").at(-1);
       let receipt;
       if (route === "open") receipt = await f.service.open(f.alice, input);
-      else if (route === "answer")
+      else if (route === "answer") {
+        answerOperations.push(structuredClone(input));
         receipt = await f.service.saveAnswer(f.alice, input);
-      else if (route === "grade") {
+        if (input.sessionId === holdAnswerSessionId) {
+          holdAnswerSessionId = "";
+          signalAnswerHeld();
+          await answerRelease;
+        }
+      } else if (route === "grade") {
         gradeOperations.push(input.operationId);
         receipt = await f.service.requestGrade(f.alice, input);
         await f.service.executeGrade(
@@ -139,6 +205,10 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
           receipt.sessionId,
           receipt.operationId,
         );
+        if (watchOldGrade && input.sessionId === originalId) {
+          watchOldGrade = false;
+          signalOldGrade();
+        }
         if (loseGradeResponse) {
           loseGradeResponse = false;
           return json(
@@ -260,6 +330,13 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     await page.getByLabel("辅助检查记录").innerText(),
     /A second attempt/,
   );
+  const originalUrl = await page
+    .getByRole("link", { name: "查看这次理解记录" })
+    .getAttribute("href");
+  const originalId = new URL(originalUrl, "http://local").searchParams.get(
+    "hsid",
+  );
+  await page.getByLabel("理解检查答案").fill("Draft for the original check.");
   await page.getByRole("button", { name: "继续追问" }).click();
   await page.getByLabel("继续追问").fill("Why does this condition matter?");
   await page.getByRole("button", { name: "生成追问讲解" }).click();
@@ -277,6 +354,75 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     .getByRole("link", { name: "查看这次理解记录" })
     .getAttribute("href");
   const recordId = new URL(recordUrl, "http://local").searchParams.get("hsid");
+  assert.notEqual(recordId, originalId);
+  await page.getByRole("button", { name: "回答小测" }).click();
+  assert.equal(await page.getByLabel("理解检查答案").inputValue(), "");
+  await page.waitForFunction(() => window.understandingProtected === true);
+  await page.getByLabel("理解检查答案").fill("Answer for the follow-up check.");
+  await page.getByRole("button", { name: "保存并检查我的理解" }).click();
+  await page.getByText("第 1 次回答", { exact: true }).waitFor();
+  assert.equal(answerOperations.at(-1).sessionId, recordId);
+  assert.equal(
+    answerOperations.at(-1).questionId,
+    initial.questions[0].questionId,
+  );
+  assert.equal(
+    answerOperations.at(-1).answer,
+    "Answer for the follow-up check.",
+  );
+  await page.evaluate((id) => {
+    window.recordId = id;
+  }, originalId);
+  await page.getByRole("button", { name: "进入记录" }).click();
+  await page.getByLabel("理解检查答案").waitFor();
+  assert.equal(
+    await page.getByLabel("理解检查答案").inputValue(),
+    "Draft for the original check.",
+  );
+  holdAnswerSessionId = originalId;
+  watchOldGrade = true;
+  await page.getByRole("button", { name: "保存并检查我的理解" }).click();
+  await answerHeld;
+  await page.evaluate((id) => {
+    window.recordId = id;
+  }, recordId);
+  await page.getByRole("button", { name: "进入记录" }).click();
+  await page.getByLabel("理解检查答案").waitFor();
+  assert.equal(
+    await page.getByLabel("理解检查答案").inputValue(),
+    "Answer for the follow-up check.",
+  );
+  await page
+    .getByLabel("理解检查答案")
+    .fill("Follow-up draft during old save.");
+  releaseAnswer();
+  await oldGrade;
+  assert.equal(answerOperations.at(-1).sessionId, originalId);
+  assert.equal(answerOperations.at(-1).answer, "Draft for the original check.");
+  assert.equal(
+    await page.getByLabel("理解检查答案").inputValue(),
+    "Follow-up draft during old save.",
+  );
+  holdSessionId = originalId;
+  await page.evaluate((id) => {
+    window.recordId = id;
+  }, originalId);
+  await page.getByRole("button", { name: "进入记录" }).click();
+  await held;
+  await page.evaluate((id) => {
+    window.recordId = id;
+  }, recordId);
+  await page.getByRole("button", { name: "进入记录" }).click();
+  await page.getByLabel("理解检查答案").waitFor();
+  await page
+    .getByLabel("理解检查答案")
+    .fill("Follow-up draft after switching.");
+  releaseHeld();
+  await released;
+  assert.equal(
+    await page.getByLabel("理解检查答案").inputValue(),
+    "Follow-up draft after switching.",
+  );
   await page.evaluate((id) => {
     window.recordId = id;
   }, recordId);
@@ -293,7 +439,48 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   await page
     .getByText(/针对上次讲解继续追问：What changes in this case/)
     .waitFor();
-  assert.equal(f.counters.sends, 5);
+  assert.equal(f.counters.sends, 7);
+  await page.evaluate((id) => {
+    window.recordId = id;
+  }, originalId);
+  await page.getByRole("button", { name: "进入记录" }).click();
+  await page.getByText("你的问题：Why must the constant stay fixed?").waitFor();
+  await page.evaluate((id) => {
+    window.recordId = id;
+  }, recordId);
+  failSessionId = recordId;
+  allowBeforeFailure = 1; // The outer history view reads before the editor.
+  failedReadsRemaining = 4;
+  await page.getByRole("button", { name: "进入记录" }).click();
+  await page.getByRole("alert").filter({ hasText: "资料尚未就绪" }).waitFor();
+  failSessionId = "";
+  await page.getByRole("button", { name: "重新读取资料" }).click();
+  await page.waitForFunction(
+    (id) =>
+      [...document.querySelectorAll("a")].some(
+        (link) =>
+          link.textContent.trim() === "查看这次理解记录" &&
+          new URL(link.href).searchParams.get("hsid") === id,
+      ),
+    recordId,
+  );
+  await page
+    .getByText(/针对上次讲解继续追问：Why does this condition matter/)
+    .waitFor();
+  const selectedUrl = await page
+    .getByRole("link", { name: "查看这次理解记录" })
+    .getAttribute("href");
+  assert.equal(
+    new URL(selectedUrl, "http://local").searchParams.get("hsid"),
+    recordId,
+    JSON.stringify(sessionOperations.slice(-12)),
+  );
+  assert.equal(
+    await page
+      .getByText(/针对上次讲解继续追问：What changes in this case/)
+      .count(),
+    0,
+  );
   await page.getByRole("button", { name: "新建空白问题" }).click();
   await page
     .getByLabel("针对当前资料的问题")

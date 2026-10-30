@@ -69,7 +69,9 @@ test(
       .fill("SYNTHETIC_NEW_TASK");
     await page.getByLabel("截止类型", { exact: true }).selectOption("none");
     await page.getByRole("button", { name: "保存任务", exact: true }).click();
-    await page.locator("[role=dialog]").waitFor({ state: "detached" });
+    await page
+      .getByRole("dialog", { name: "新增任务" })
+      .waitFor({ state: "detached" });
     await page.getByRole("button", { name: "详情", exact: true }).click();
     await page
       .getByRole("heading", { name: "SYNTHETIC_NEW_TASK", exact: true })
@@ -89,7 +91,9 @@ test(
       .getByLabel("任务名称", { exact: true })
       .fill("SYNTHETIC_UPDATED_TASK");
     await page.getByRole("button", { name: "保存任务", exact: true }).click();
-    await page.locator("[role=dialog]").waitFor({ state: "detached" });
+    await page
+      .getByRole("dialog", { name: "编辑任务" })
+      .waitFor({ state: "detached" });
     await page.getByRole("button", { name: "完成", exact: true }).click();
     await page.getByLabel("任务完成状态", { exact: true }).selectOption("all");
     await page.getByRole("button", { name: "重新打开", exact: true }).waitFor();
@@ -137,7 +141,7 @@ test(
     const first = await explain("FIRST_SYNTHETIC_UNDERSTANDING_QUESTION");
     const sendsBefore = modelSends();
     await page
-      .getByRole("button", { name: "提出新的资料问题", exact: true })
+      .getByRole("button", { name: "新建空白问题", exact: true })
       .click();
     await page
       .getByLabel("针对当前资料的问题")

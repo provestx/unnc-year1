@@ -340,7 +340,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     };
     const newQuestion = async () => {
       await page
-        .getByRole("button", { name: "提出新的资料问题", exact: true })
+        .getByRole("button", { name: "新建空白问题", exact: true })
         .click();
       await page.getByLabel("针对当前资料的问题").waitFor();
     };
@@ -543,13 +543,10 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
       (id) => window.__selectUnderstandingRecord(id),
       older.sessionId,
     );
-    await page
-      .getByRole("alert")
-      .filter({ hasText: "资料或讲解记录读取未完成" })
-      .waitFor();
+    await page.getByRole("alert").filter({ hasText: "资料尚未就绪" }).waitFor();
     failSessionReads = 0;
     await page
-      .getByRole("button", { name: "重新读取当前状态", exact: true })
+      .getByRole("button", { name: "重新读取资料", exact: true })
       .click();
     await page
       .getByText("你的问题：Normal async explanation", { exact: true })

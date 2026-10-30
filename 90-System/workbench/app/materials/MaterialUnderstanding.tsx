@@ -29,6 +29,7 @@ type Props = {
   initialOpen?: boolean;
   embedded?: boolean;
   initialSessionId?: string;
+  recordSelectionVersion?: number;
   onViewRecord?: (sessionId?: string) => void;
   onPrepareQuestions?: () => void;
   mode: "disabled" | "synthetic" | "approved_live";
@@ -38,17 +39,16 @@ type Draft = {
   open: boolean;
   question: string;
   excerpt: string;
-  answer: string;
   questionId: string;
   followup?: string;
   sessionId?: string;
+  recordSelectionVersion?: number;
   newQuestion?: boolean;
 };
 const freshDraft = (): Draft => ({
   open: false,
   question: "",
   excerpt: "",
-  answer: "",
   questionId: "",
 });
 class UnderstandingOperation {
@@ -84,8 +84,36 @@ class UnderstandingOperation {
     this.notify();
   }
 }
+class UnderstandingCheckDrafts {
+  readonly entries = new Map<string, { text: string; saved: string }>();
+  readonly listeners = new Set<() => void>();
+  notify() {
+    this.listeners.forEach((listener) => listener());
+  }
+  set(key: string, text: string, saved: string) {
+    this.entries.set(key, { text, saved });
+    this.notify();
+  }
+  confirm(key: string, text: string) {
+    const current = this.entries.get(key);
+    if (current?.text === text) {
+      this.entries.set(key, { text, saved: text });
+      this.notify();
+    }
+  }
+  dirty() {
+    return [...this.entries.values()].some(({ text, saved }) =>
+      Boolean(text && text !== saved),
+    );
+  }
+  dispose() {
+    this.entries.clear();
+    this.listeners.clear();
+  }
+}
 const disposeScope = (value: { controller: AbortController }) =>
   value.controller.abort();
+const disposeCheckDrafts = (value: UnderstandingCheckDrafts) => value.dispose();
 export function MaterialUnderstanding(props: Props) {
   if (
     props.principal.kind !== "account" ||
@@ -116,6 +144,7 @@ function BoundUnderstanding({
   initialOpen = false,
   embedded = false,
   initialSessionId,
+  recordSelectionVersion,
   onViewRecord,
   onPrepareQuestions,
   mode,
@@ -151,7 +180,19 @@ function BoundUnderstanding({
     () => new UnderstandingOperation(accountId, csrfToken),
     disposeScope,
   );
+  const checkDrafts = useRetainedOperation(
+    "understanding:check-drafts:" + accountId + ":" + materialVersionId,
+    () => new UnderstandingCheckDrafts(),
+    disposeCheckDrafts,
+  );
   const [, render] = useState(0);
+  useEffect(() => {
+    const changed = () => render((n) => n + 1);
+    checkDrafts.listeners.add(changed);
+    return () => {
+      checkDrafts.listeners.delete(changed);
+    };
+  }, [checkDrafts]);
   useEffect(() => {
     const changed = () => {
       render((n) => n + 1);
@@ -173,7 +214,11 @@ function BoundUnderstanding({
     scope.remember(value);
     setPollState("active");
     setSession(value);
-    setField({ sessionId: value.sessionId, newQuestion: false });
+    setField({
+      sessionId: value.sessionId,
+      newQuestion: false,
+      recordSelectionVersion,
+    });
     return value;
   };
   useEffect(() => {
@@ -196,12 +241,19 @@ function BoundUnderstanding({
       setError("");
       setInitialReadState("loading");
       try {
-        if (initialSessionId && !draft.newQuestion) {
+        const selectedAnotherRecord =
+          recordSelectionVersion !== undefined &&
+          draft.recordSelectionVersion !== recordSelectionVersion;
+        if (initialSessionId && (!draft.newQuestion || selectedAnotherRecord)) {
           // The record can lead to a new follow-up session. On remount, resume
           // the confirmed current session rather than replacing it with the
           // original history selection.
           const saved = await readClient.session(
-            draft.sessionId ?? scope.session?.sessionId ?? initialSessionId,
+            selectedAnotherRecord
+              ? initialSessionId
+              : (draft.sessionId ??
+                  scope.session?.sessionId ??
+                  initialSessionId),
           );
           if (active) {
             accept(saved);
@@ -305,6 +357,13 @@ function BoundUnderstanding({
   );
   const explanation = explanationAnswer?.grade?.understanding;
   const latest = session?.answers.at(-1);
+  // Drafts stay in the account-scoped memory and follow the exact check.
+  const checkKey = JSON.stringify([
+    session?.sessionId ?? "",
+    session?.source.questions[0]?.questionId ?? "",
+    session?.understanding?.checkPrompt ?? "",
+  ]);
+  const answer = checkDrafts.entries.get(checkKey)?.text ?? "";
   const checkAnswers =
     session?.answers.filter(
       (answer) => answer.answerId !== explanationAnswer?.answerId,
@@ -314,7 +373,7 @@ function BoundUnderstanding({
     scope.queue.hasPending ||
     scope.working ||
     (!session && Boolean(draft.question || draft.excerpt)) ||
-    Boolean(draft.answer && draft.answer !== latest?.text) ||
+    checkDrafts.dirty() ||
     Boolean(draft.followup?.trim());
   useEffect(() => {
     onProtectionChange?.(
@@ -322,7 +381,7 @@ function BoundUnderstanding({
       JSON.stringify([
         draft.question,
         draft.excerpt,
-        draft.answer,
+        answer,
         draft.followup,
         scope.queue.pendingOperationId,
       ]),
@@ -331,7 +390,7 @@ function BoundUnderstanding({
     protectedInput,
     draft.question,
     draft.excerpt,
-    draft.answer,
+    answer,
     draft.followup,
     scope.queue.pendingOperationId,
     onProtectionChange,
@@ -445,18 +504,17 @@ function BoundUnderstanding({
     });
   const submitCheck = () =>
     run(async (current) => {
-      if (!session || !draft.answer.trim()) return;
+      if (!session || !answer.trim()) return;
       let value = session;
-      if (
-        value.answers.at(-1)?.text !== draft.answer ||
-        value.answers.at(-1)?.grade
-      )
+      if (value.answers.at(-1)?.text !== answer || value.answers.at(-1)?.grade)
         value = await perform(current, "answer", {
           sessionId: value.sessionId,
           expectedRevision: value.revision,
           questionId: value.source.questions[0].questionId,
-          answer: draft.answer,
+          answer,
         });
+      if (value.answers.at(-1)?.text === answer)
+        checkDrafts.confirm(checkKey, answer);
       await perform(current, "grade", {
         sessionId: value.sessionId,
         expectedRevision: value.revision,
@@ -469,6 +527,12 @@ function BoundUnderstanding({
           ? await current.queue.recoverConflict()
           : (await current.queue.retry()).session;
         accept(result);
+      } else if (
+        initialSessionId &&
+        recordSelectionVersion !== undefined &&
+        draft.recordSelectionVersion !== recordSelectionVersion
+      ) {
+        accept(await current.client.session(initialSessionId));
       } else if (
         session ||
         draft.sessionId ||
@@ -549,6 +613,7 @@ function BoundUnderstanding({
         ...freshDraft(),
         open: true,
         newQuestion: true,
+        recordSelectionVersion,
         questionId,
         excerpt,
       });
@@ -878,11 +943,15 @@ function BoundUnderstanding({
                     </StudyText>
                     <textarea
                       aria-label="理解检查答案"
-                      value={draft.answer}
+                      value={answer}
                       maxLength={8000}
                       disabled={locked}
                       onChange={(event) =>
-                        setField({ answer: event.target.value })
+                        checkDrafts.set(
+                          checkKey,
+                          event.target.value,
+                          latest?.text ?? "",
+                        )
                       }
                     />
                   </label>
@@ -890,7 +959,7 @@ function BoundUnderstanding({
                     disabled={
                       locked ||
                       mode === "disabled" ||
-                      !draft.answer.trim() ||
+                      !answer.trim() ||
                       !!scope.queue.hasPending
                     }
                     onClick={() => void submitCheck()}
