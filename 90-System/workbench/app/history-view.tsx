@@ -305,7 +305,38 @@ export function HistoryView({
     canPractice = learningOpen;
   const [expanded, setExpanded] = useState(false);
   const historyTabs = useRef<HTMLDivElement>(null);
+  const pendingHistoryScroll = useRef<{
+    top: number;
+    index: unknown;
+    disconnect?: () => void;
+  } | null>(null);
   const courseRoute = location.hroute;
+  useLayoutEffect(() => {
+    const top = window.history.state?.workbenchScrollY;
+    const max = Math.max(
+      0,
+      document.documentElement.scrollHeight - innerHeight,
+    );
+    pendingHistoryScroll.current =
+      !window.history.state?.workbenchScrollRestoreCancelled &&
+      typeof top === "number" &&
+      Number.isFinite(top) &&
+      top > max + 1
+        ? { top, index: window.history.state?.workbenchIndex }
+        : null;
+    const cancel = () => {
+      pendingHistoryScroll.current?.disconnect?.();
+      pendingHistoryScroll.current = null;
+    };
+    const interactions = ["wheel", "touchstart", "pointerdown", "keydown"];
+    for (const name of interactions)
+      window.addEventListener(name, cancel, { capture: true, passive: true });
+    return () => {
+      cancel();
+      for (const name of interactions)
+        window.removeEventListener(name, cancel, true);
+    };
+  }, [location]);
   const sourceTrash =
     typeof window !== "undefined" &&
     window.history.state?.workbenchHistorySource?.location?.trash === true;
@@ -405,6 +436,39 @@ export function HistoryView({
     "/api/local/history?" + params,
     readable,
   );
+  useEffect(() => {
+    if (!list.data || list.loading || !pendingHistoryScroll.current) return;
+    let frame = 0;
+    const restore = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const pending = pendingHistoryScroll.current;
+        if (!pending) return;
+        if (window.history.state?.workbenchIndex !== pending.index) {
+          pending.disconnect?.();
+          pendingHistoryScroll.current = null;
+          return;
+        }
+        const max = Math.max(
+          0,
+          document.documentElement.scrollHeight - innerHeight,
+        );
+        if (max + 1 < pending.top) return;
+        pending.disconnect?.();
+        pendingHistoryScroll.current = null;
+        if (Math.abs(window.scrollY - pending.top) > 1)
+          window.scrollTo({ top: pending.top, behavior: "instant" });
+      });
+    };
+    const observer = new ResizeObserver(restore);
+    observer.observe(document.body);
+    pendingHistoryScroll.current.disconnect = () => observer.disconnect();
+    restore();
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [list.data, list.loading, location]);
   const detail = useResource<{ session: Session }>(
     "/api/local/history/session?id=" +
       encodeURIComponent(sessionId) +
@@ -487,20 +551,6 @@ export function HistoryView({
     )
       navigate({ htpage: timeline.data.pageNumber }, true, false);
   }, [timeline.data, location.htpage, navigate]);
-  useEffect(() => {
-    if (!list.data || list.loading) return;
-    const scrollY = window.history.state?.workbenchScrollY;
-    if (
-      typeof scrollY === "number" &&
-      Number.isFinite(scrollY) &&
-      scrollY >= 0
-    ) {
-      const frame = requestAnimationFrame(() =>
-        window.scrollTo({ top: scrollY, behavior: "instant" }),
-      );
-      return () => cancelAnimationFrame(frame);
-    }
-  }, [list.data, list.loading, courseRoute]);
   const courseIds = [
     ...new Set([
       ...data.courses.map((c) => c.id),

@@ -5,7 +5,13 @@ import { StudyText } from "../../components/StudyText";
 import { InlinePending } from "../../components/inline-pending";
 import { ContentLoading } from "../../components/content-loading";
 import { Button } from "../../components/ui/button";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   uuid,
   type InitialQuestionSet,
@@ -158,6 +164,23 @@ function BoundPrivateLearningPanel({
     materialVersionId?: string;
   } | null>(null);
   const practiceEnded = useRef(false);
+  // A read may finish after the learner has moved elsewhere. The click that
+  // starts a read is intentional; only later interactions cancel its focus.
+  const interactedSincePracticeRequest = useRef(false);
+  useLayoutEffect(() => {
+    const markInteraction = () => {
+      interactedSincePracticeRequest.current = true;
+    };
+    for (const event of ["wheel", "touchstart", "pointerdown", "keydown"])
+      window.addEventListener(event, markInteraction, {
+        capture: true,
+        passive: true,
+      });
+    return () => {
+      for (const event of ["wheel", "touchstart", "pointerdown", "keydown"])
+        window.removeEventListener(event, markInteraction, true);
+    };
+  }, []);
   const visiblePractice = useRef(presentation !== "history" && !suspended);
   useEffect(() => {
     visiblePractice.current =
@@ -644,6 +667,7 @@ function BoundPrivateLearningPanel({
       onReviewTaskChanged?.();
     }
     if (route) setOperationRoute(route);
+    if (route === "open") interactedSincePracticeRequest.current = false;
     if (route)
       preserveOperationDraft.current =
         route === "grade" || route === "cancel" || route === "restore";
@@ -848,6 +872,7 @@ function BoundPrivateLearningPanel({
     }
     const scope = scopeRef.current;
     if (!scope || inProgress.current || pending || !allowReplacement()) return;
+    interactedSincePracticeRequest.current = false;
     inProgress.current = true;
     invalidateReads(scope);
     setBusy(true);
@@ -1119,6 +1144,7 @@ function BoundPrivateLearningPanel({
       <RecallAnswerPage
         key={session.sessionId}
         session={session}
+        allowInitialFocus={() => !interactedSincePracticeRequest.current}
         initialShowFeedback={historyFeedbackSessionId === session.sessionId}
         onViewReport={
           onViewReport
@@ -1535,6 +1561,7 @@ function BoundPrivateLearningPanel({
                 session.mode === "drill" ? "drill" : "recall",
               );
             else {
+              interactedSincePracticeRequest.current = false;
               setFocused(true);
               onSessionOpen?.(session.sessionId);
             }

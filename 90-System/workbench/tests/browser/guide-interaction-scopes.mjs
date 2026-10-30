@@ -51,6 +51,98 @@ async function ready(width = 390, reducedMotion = "no-preference") {
   await page.waitForTimeout(250);
   return { ctx, page };
 }
+for (const width of [320, 390, 1280, 1496]) {
+  test(`upload step stays stable during asynchronous page updates at ${width}`, async (t) => {
+    const { ctx, page } = await ready(width);
+    t.after(() => ctx.close());
+    if (width === 1496) await page.setViewportSize({ width, height: 600 });
+    await page.evaluate(() => {
+      window.guideLocate.mode("upload");
+      window.guideLocate.far(true);
+    });
+    await page.locator('.first-practice-guide[data-guide-step="2"]').waitFor();
+    await page.locator("#upload-control").scrollIntoViewIfNeeded();
+    const hint = page.locator(
+      ".first-practice-context:not([data-guide-measure])",
+    );
+    await hint.waitFor();
+    const samples = await page.evaluate(async () => {
+      const result = [];
+      const start = performance.now();
+      let last = -1;
+      while (performance.now() - start < 800) {
+        await new Promise(requestAnimationFrame);
+        const next = Math.floor((performance.now() - start) / 100);
+        if (next !== last) {
+          last = next;
+          window.guideLocate.rerender();
+        }
+        const r = document
+          .querySelector(".first-practice-context:not([data-guide-measure])")
+          ?.getBoundingClientRect();
+        result.push(
+          r
+            ? [Math.round(r.left), Math.round(r.top), Math.round(scrollY)]
+            : null,
+        );
+      }
+      return result;
+    });
+    const distinct = [...new Set(samples.map(JSON.stringify))];
+    console.log(
+      "upload samples",
+      JSON.stringify({ width, count: samples.length, distinct }),
+    );
+    assert.equal(distinct.length, 1);
+    const card = await hint.boundingBox();
+    const target = await page.locator("#upload-control").boundingBox();
+    assert.ok(
+      card &&
+        target &&
+        (card.x + card.width <= target.x ||
+          card.x >= target.x + target.width ||
+          card.y + card.height <= target.y ||
+          card.y >= target.y + target.height),
+    );
+    await page.locator("#upload-control").click();
+  });
+}
+for (const width of [390, 1280]) {
+  for (const scope of ["body", "root"])
+    test(`scaled ${scope} keeps spotlight aligned at ${width}`, async (t) => {
+      const { ctx, page } = await ready(width);
+      t.after(() => ctx.close());
+      await page.evaluate((scope) => {
+        (scope === "body"
+          ? document.body
+          : document.querySelector("#root")
+        ).style.zoom = "1.15";
+        window.guideLocate.far(true);
+      }, scope);
+      await page.locator("#target-0").scrollIntoViewIfNeeded();
+      const spotlight = page.locator(".first-practice-spotlight");
+      const hint = page.locator(
+        ".first-practice-context:not([data-guide-measure])",
+      );
+      await hint.waitFor();
+      const target = await page.locator("#target-0").boundingBox();
+      const light = await spotlight.boundingBox();
+      const card = await hint.boundingBox();
+      assert.ok(target && light && card);
+      assert.ok(
+        Math.abs(target.x + target.width / 2 - light.x - light.width / 2) < 1,
+      );
+      assert.ok(
+        Math.abs(target.y + target.height / 2 - light.y - light.height / 2) < 1,
+      );
+      assert.ok(
+        card.x + card.width <= target.x ||
+          card.x >= target.x + target.width ||
+          card.y + card.height <= target.y ||
+          card.y >= target.y + target.height,
+      );
+    });
+}
 test(
   "Escape is reserved for the current dialog or editor, and pauses only from the guide",
   { timeout: 20000 },

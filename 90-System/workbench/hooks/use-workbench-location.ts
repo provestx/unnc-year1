@@ -88,6 +88,12 @@ export function useWorkbenchLocation(
         ...window.history.state,
         workbenchIndex: index.current,
         workbenchLocation: initial,
+        workbenchScrollY:
+          typeof window.history.state?.workbenchScrollY === "number" &&
+          Number.isFinite(window.history.state.workbenchScrollY)
+            ? window.history.state.workbenchScrollY
+            : window.scrollY,
+        workbenchScrollRestoreCancelled: false,
       },
       "",
       locationHref(initial),
@@ -150,12 +156,16 @@ export function useWorkbenchLocation(
       positions.current.set(locationHref(current.current), window.scrollY);
       entryPositions.current.set(index.current, window.scrollY);
       const savedScroll = entryPositions.current.get(nextIndex);
-      if (savedScroll !== undefined) {
-        window.history.replaceState(
-          { ...event.state, workbenchScrollY: savedScroll },
-          "",
-        );
-      }
+      window.history.replaceState(
+        {
+          ...event.state,
+          ...(savedScroll !== undefined
+            ? { workbenchScrollY: savedScroll }
+            : {}),
+          workbenchScrollRestoreCancelled: false,
+        },
+        "",
+      );
       index.current = nextIndex;
       commitLocation(next);
     }
@@ -211,6 +221,8 @@ export function useWorkbenchLocation(
     // restore its height too, until the user starts interacting.
     let frame = 0;
     const focusId = window.history.state?.workbenchTaskFocusId;
+    const entryIndex = window.history.state?.workbenchIndex;
+    const entryHref = locationHref(location);
     const waitForReport =
       location.view === "report" &&
       typeof focusId === "string" &&
@@ -244,10 +256,11 @@ export function useWorkbenchLocation(
         window.scrollTo({ top, behavior: "instant" });
         if (Math.abs(window.scrollY - top) < 2 && reportReady()) {
           if (!waitForReport) stop();
-          else settleTimer = setTimeout(() => {
-            if (Math.abs(window.scrollY - top) < 2 && reportReady()) stop();
-            else restore();
-          }, 150);
+          else
+            settleTimer = setTimeout(() => {
+              if (Math.abs(window.scrollY - top) < 2 && reportReady()) stop();
+              else restore();
+            }, 150);
         }
       });
     };
@@ -263,13 +276,28 @@ export function useWorkbenchLocation(
         attributeFilter: ["aria-busy"],
       });
     }
+    const cancelForInteraction = () => {
+      if (
+        window.history.state?.workbenchIndex === entryIndex &&
+        window.location.pathname + window.location.search === entryHref
+      )
+        window.history.replaceState(
+          { ...window.history.state, workbenchScrollRestoreCancelled: true },
+          "",
+        );
+      stop();
+    };
     for (const name of ["wheel", "touchstart", "pointerdown", "keydown"])
-      window.addEventListener(name, stop, { once: true, passive: true });
+      window.addEventListener(name, cancelForInteraction, {
+        capture: true,
+        once: true,
+        passive: true,
+      });
     restore();
     return () => {
       stop();
       for (const name of ["wheel", "touchstart", "pointerdown", "keydown"])
-        window.removeEventListener(name, stop);
+        window.removeEventListener(name, cancelForInteraction, true);
     };
   }, [location]);
   const navigate = useCallback(
@@ -415,6 +443,7 @@ export function useWorkbenchLocation(
               : "",
           workbenchTaskFocusId: undefined,
           workbenchScrollY: nextScroll,
+          workbenchScrollRestoreCancelled: false,
         },
         "",
         locationHref(next),
