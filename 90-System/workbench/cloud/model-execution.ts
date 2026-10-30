@@ -1,4 +1,6 @@
 import type { ModelUsage } from "../lib/workbench-types";
+import { SYNTHETIC_CAPTURE } from "../lib/learning/synthetic-capture-scope";
+import { captureSyntheticGrade } from "./synthetic-grade-capture";
 import { bytesHash, requestHash } from "../lib/intake/primitives";
 import {
   IntakeError,
@@ -881,6 +883,17 @@ function executor(
         usageSettled = true;
         validationStage = "envelope";
         const content = modelResponseContent(envelope, "deepseek-flash");
+        captureSyntheticGrade(
+          {
+            actor: state.actor,
+            purpose: state.purpose,
+            resource: state.resource,
+            operationId: state.operationId,
+            wire,
+            content,
+          },
+          { enabled: SYNTHETIC_CAPTURE.enabled, now: now() },
+        );
         validationStage = "inner_json";
         const decoded = parseContent(content);
         validationStage = "business";
