@@ -683,6 +683,9 @@ try {
         };
         try {
           await login(page, "alice_demo");
+          // This is the cold-start privacy negative; the warm-cache fast path
+          // is tested separately after both identity checks succeed.
+          await page.evaluate(() => localStorage.clear());
           auth = await heldAuth(page);
           await page.route("**/api/local/data", dataHandler);
           await page.goto(origin + "/courses?course=MATH");
@@ -1366,14 +1369,16 @@ try {
       try {
         const session = await worker.login(page, "provest"),
           source = await worker.seedLearning(context);
-        const openedResponse = page.waitForResponse(
-          (response) =>
-            new URL(response.url()).pathname ===
-              "/api/local/v2/learning/open" &&
-            response.request().method() === "POST",
-        );
+        const openedResponse = page
+          .waitForResponse(
+            (response) =>
+              new URL(response.url()).pathname ===
+                "/api/local/v2/learning/open" &&
+              response.request().method() === "POST",
+          )
+          .then((response) => response.json());
         const panel = await worker.openLearning(page, source);
-        const initialSession = (await (await openedResponse).json()).session;
+        const initialSession = (await openedResponse).session;
         await suppressTabEvents(page);
         const answer = panel.getByLabel("第 1 题作答", { exact: true });
         const fault = (route) =>

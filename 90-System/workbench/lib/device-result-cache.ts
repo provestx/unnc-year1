@@ -28,36 +28,39 @@ const storage = () =>
 const valid = (account: string, key: string) =>
   /^[0-9a-f-]{36}$/i.test(account) && key.length > 0 && key.length <= 240;
 const name = (account: string, key: string) => PREFIX + account + ":" + key;
+function parseEntry(raw: string, entryName: string, now: number) {
+  const size = new TextEncoder().encode(raw).byteLength;
+  if (size > MAX_ITEM) return null;
+  const entry = JSON.parse(raw) as Entry | null;
+  if (
+    !entry ||
+    typeof entry !== "object" ||
+    Array.isArray(entry) ||
+    typeof entry.accountId !== "string" ||
+    typeof entry.key !== "string" ||
+    !valid(entry.accountId, entry.key) ||
+    entryName !== name(entry.accountId, entry.key) ||
+    !Number.isFinite(entry.savedAt) ||
+    entry.savedAt > now ||
+    now - entry.savedAt >= TTL ||
+    (accountScopes.has(entry.accountId) &&
+      entry.scope !== accountScopes.get(entry.accountId))
+  )
+    return null;
+  return { name: entryName, entry, size };
+}
 function entries(): Array<{ name: string; entry: Entry; size: number }> {
   const target = storage();
   if (!target) return [];
-  const result = [];
+  const result = [],
+    now = Date.now();
   for (const key of Object.keys(target)) {
-    // Old catalog entries have no response-identity provenance. Do not migrate
-    // their values into the new protocol, even if the account prefix matches.
     if (key.startsWith(OLD_PREFIX)) target.removeItem(key);
     if (!key.startsWith(PREFIX)) continue;
     try {
-      const raw = target.getItem(key) ?? "";
-      const entry = JSON.parse(raw) as Entry;
-      if (
-        !valid(entry.accountId, entry.key) ||
-        key !== name(entry.accountId, entry.key) ||
-        !Number.isFinite(entry.savedAt) ||
-        entry.savedAt > Date.now() ||
-        (accountScopes.has(entry.accountId) &&
-          entry.scope !== accountScopes.get(entry.accountId)) ||
-        Date.now() - entry.savedAt >= TTL ||
-        new TextEncoder().encode(raw).byteLength > MAX_ITEM
-      ) {
-        target.removeItem(key);
-        continue;
-      }
-      result.push({
-        name: key,
-        entry,
-        size: new TextEncoder().encode(raw).byteLength,
-      });
+      const item = parseEntry(target.getItem(key) ?? "", key, now);
+      if (item) result.push(item);
+      else target.removeItem(key);
     } catch {
       target.removeItem(key);
     }
@@ -67,8 +70,20 @@ function entries(): Array<{ name: string; entry: Entry; size: number }> {
 export function readDeviceResult<T>(accountId: string, key: string): T | null {
   try {
     if (!valid(accountId, key)) return null;
-    const found = entries().find((item) => item.name === name(accountId, key));
-    return found ? (found.entry.value as T) : null;
+    const target = storage();
+    if (!target) return null;
+    target.removeItem(OLD_PREFIX + accountId + ":" + key);
+    const entryName = name(accountId, key),
+      raw = target.getItem(entryName);
+    if (raw === null) return null;
+    try {
+      const item = parseEntry(raw, entryName, Date.now());
+      if (item) return item.entry.value as T;
+    } catch {
+      /* Drop only the damaged requested entry. */
+    }
+    target.removeItem(entryName);
+    return null;
   } catch {
     return null;
   }
@@ -306,7 +321,7 @@ export function revalidateResultQueries(
 export function invalidatePrivateReads(
   accountId: string,
   prefixes: readonly string[],
-  options?: { deferRefresh?: boolean },
+  options?: { deferRefresh?: boolean; writePath?: string },
 ): void {
   advanceEpoch(accountId);
   for (const [id, query] of queries)
@@ -335,6 +350,7 @@ export function invalidatePrivateReads(
             epoch: deviceReadEpoch(accountId),
             prefixes,
             deferRefresh: options?.deferRefresh === true,
+            ...(options?.writePath ? { writePath: options.writePath } : {}),
           },
         },
       ),

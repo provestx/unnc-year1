@@ -317,3 +317,71 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+
+.monitor-next > div {
+  width: 100%;
+}
+.monitor-next .monitor-review-list {
+  display: grid;
+  gap: 12px;
+  list-style: none;
+  padding: 0;
+  margin: 12px 0;
+}
+.monitor-next .monitor-review-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 18px;
+  padding: 16px;
+  border: 1px solid var(--academic-border);
+  border-radius: 10px;
+  background: var(--academic-paper);
+  text-align: left;
+}
+.monitor-next .monitor-review-copy {
+  min-width: 0;
+}
+.monitor-next .monitor-review-copy h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  line-height: 1.65;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.monitor-next .monitor-review-source {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--academic-muted);
+}
+.monitor-next .monitor-review-meta {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--academic-muted);
+}
+.monitor-next .monitor-review-meta > * {
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: var(--academic-ice);
+}
+.monitor-next .monitor-review-start {
+  min-height: 44px;
+  min-width: 104px;
+  padding: 10px 14px;
+  border: 1px solid var(--academic-border);
+  border-radius: 8px;
+  background: var(--academic-primary);
+  color: white;
+}
+@media (max-width: 700px) {
+  .monitor-next .monitor-review-item {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding: 14px;
+  }
+  .monitor-next .monitor-review-start {
+    width: 100%;
+  }
+}

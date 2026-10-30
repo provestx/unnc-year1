@@ -255,6 +255,12 @@ export function CourseMonitor({
               allowedMaterials={materials.map(
                 (m) => m.material.materialVersionId,
               )}
+              materialNames={Object.fromEntries(
+                materials.map((row) => [
+                  row.material.materialVersionId,
+                  row.material.title,
+                ]),
+              )}
               onOpen={onOpenReview}
             />
           )}

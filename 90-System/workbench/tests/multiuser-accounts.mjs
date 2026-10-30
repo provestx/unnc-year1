@@ -103,6 +103,17 @@ function d1(database) {
           return api._run();
         },
         _run() {
+          // D1 batch SELECT returns rows; preserve the atomic fake's real SQL.
+          if (statement.columns().length) {
+            const results = statement.all(...values);
+            return {
+              success: true,
+              results,
+              meta: {
+                changes: Number(database.prepare("SELECT changes() n").get().n),
+              },
+            };
+          }
           const r = statement.run(...values);
           return {
             success: true,
@@ -2375,7 +2386,25 @@ test("same file paths are bound to authenticated owner; PDF GET, HEAD and byte r
     assert.deepEqual(full.bytes, expected);
     assert.notDeepEqual(full.bytes, foreign);
     assert.equal(full.headers.get("Content-Type"), "application/pdf");
-    assert.match(full.headers.get("Cache-Control") || "", /no-store/);
+    assert.equal(
+      full.headers.get("Cache-Control"),
+      "private, no-cache, must-revalidate",
+    );
+    const etag = full.headers.get("ETag");
+    assert.ok(etag);
+    const same = await call(route, {
+      cookie: viewer.cookie,
+      headers: { "If-None-Match": etag },
+    });
+    assert.equal(same.status, 304);
+    assert.equal(same.bytes.length, 0);
+    const other = await call(route, {
+      cookie: (viewer === a ? b : a).cookie,
+      headers: { "If-None-Match": etag },
+    });
+    assert.equal(other.status, 200);
+    assert.deepEqual(other.bytes, foreign);
+    assert.notEqual(other.headers.get("ETag"), etag);
     const head = await call(route, { cookie: viewer.cookie, method: "HEAD" });
     assert.equal(head.status, 200);
     assert.equal(head.bytes.length, 0);
@@ -2571,8 +2600,15 @@ test("every non-adapted API and private route denies users before body reads, DB
   const a = await register("blocked_user"),
     b = await register("foreign_user"),
     before = legacyState();
+  const light = await call("/api/local/tasks/data?userId=" + b.me.account.id, {
+    cookie: a.cookie,
+  });
+  assert.equal(light.status, 200);
+  assert.equal(light.body.account.id, a.me.account.id);
+  assert.deepEqual(light.body.tasks, []);
+  assert.equal(light.body.courses, undefined);
+  assert.equal(light.body.questions, undefined);
   const routes = [
-    "/api/local/tasks/data",
     "/api/local/tasks/status",
     "/api/local/tasks/body?id=" + "a".repeat(32),
     "/api/local/tasks/pull",
@@ -2665,6 +2701,7 @@ test("every non-adapted API and private route denies users before body reads, DB
   for (const method of ["POST", "PUT", "PATCH", "DELETE"])
     for (const route of [
       "/api/local/data",
+      "/api/local/tasks/data",
       "/api/local/file?path=" + encodeURIComponent(ADMIN_FILE),
     ])
       assert.equal(

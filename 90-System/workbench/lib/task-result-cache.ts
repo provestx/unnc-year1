@@ -11,7 +11,12 @@ export function cacheTaskWorkspace(accountId: string, data: Data): void {
   void feedback;
   void recordings;
   void cloudSync;
-  writeDeviceResult(accountId, "tasks:workspace", snapshot);
+  writeDeviceResult(accountId, "tasks:workspace", {
+    ...snapshot,
+    week: typeof snapshot.week === "string" ? snapshot.week : "未登记",
+    project:
+      typeof snapshot.project === "string" ? snapshot.project : "我的课程空间",
+  });
 }
 export function readTaskWorkspace(accountId: string): Data | null {
   const saved = readDeviceResult<Partial<Data>>(accountId, "tasks:workspace");

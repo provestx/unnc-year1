@@ -127,19 +127,26 @@ try {
         exact: true,
       });
       await calendar.waitFor();
-      for (const name of ["任务详情", "复习详情", "练习详情"])
-        assert.ok(
-          await calendar.getByRole("region", { name, exact: true }).isVisible(),
-        );
+      const switcher = calendar.getByRole("group", {
+        name: "日历模块",
+        exact: true,
+      });
+      const show = async (label) =>
+        switcher.getByRole("button", { name: label, exact: true }).click();
+      for (const label of ["任务", "复习", "练习"]) {
+        await show(label);
+        for (const name of ["任务详情", "复习详情", "练习详情"])
+          assert.equal(
+            await calendar
+              .getByRole("region", { name, exact: true })
+              .isVisible(),
+            name === label + "详情",
+          );
+      }
+      await show("任务");
       assert.equal(
         await calendar.locator(".calendar-module-switch").count(),
-        0,
-      );
-      assert.deepEqual(
-        await calendar
-          .locator(".calendar-summary > section")
-          .evaluateAll((es) => es.map((e) => e.getAttribute("aria-label"))),
-        ["任务详情", "复习详情", "练习详情"],
+        1,
       );
       assert.ok(
         await calendar
@@ -164,6 +171,7 @@ try {
         .getByRole("button", { name: new RegExp("^" + today) });
       assert.equal(await day.locator(".calendar-pill").count(), 2);
       assert.equal(await day.locator(".calendar-more").innerText(), "+1 项");
+      await show("复习");
       await calendar
         .getByRole("button", { name: "按建议安排 · " + today, exact: true })
         .click();
@@ -181,6 +189,7 @@ try {
         (await page.evaluate(() => window.schedules)).at(-1).date,
         "2026-11-02",
       );
+      await show("任务");
       await calendar
         .getByText("历史逾期需关注 · 1 项", { exact: true })
         .click();
@@ -200,10 +209,14 @@ try {
       });
       assert.ok(trace.every(Boolean));
       await page.evaluate(() => window.setCoverage("loading"));
+      await show("练习");
       await calendar.getByText("正在读取练习记录…", { exact: true }).waitFor();
+      await show("复习");
       await calendar.getByText("正在读取复习建议…", { exact: true }).waitFor();
       await page.evaluate(() => window.setCoverage("failed"));
+      await show("练习");
       await calendar.getByText("练习记录暂不可用。", { exact: true }).waitFor();
+      await show("任务");
       assert.ok(
         await calendar
           .getByRole("button", { name: /Synthetic today-1/ })
@@ -217,7 +230,7 @@ try {
     false,
   );
   console.log(
-    "PASS unified DDL/review/practice stream, two semantic pills +N, collapsed overdue/undated, actual suggested/custom schedule, failures and scroll at 320/390/1280, reduced motion both modes; synthetic only.",
+    "PASS switchable DDL/review/practice panels with retained date context, two semantic pills +N, collapsed overdue/undated, actual suggested/custom schedule, failures and scroll at 320/390/1280, reduced motion both modes; synthetic only.",
   );
 } finally {
   await browser.close();

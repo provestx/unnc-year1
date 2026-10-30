@@ -86,6 +86,16 @@ function d1(database) {
           return api._run();
         },
         _run() {
+          if (statement.columns().length) {
+            const results = statement.all(...values);
+            return {
+              success: true,
+              results,
+              meta: {
+                changes: Number(database.prepare("SELECT changes() n").get().n),
+              },
+            };
+          }
           const result = statement.run(...values);
           return {
             success: true,

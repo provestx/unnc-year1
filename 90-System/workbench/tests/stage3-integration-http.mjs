@@ -17,9 +17,16 @@ async function json(response, status = 200) {
   assert.equal(response.status, status, body);
   return JSON.parse(body);
 }
-function privateHeaders(response) {
+function privateHeaders(response, pdf = false) {
   assert.match(response.headers.get("Cache-Control"), /private/);
-  assert.match(response.headers.get("Cache-Control"), /no-store/);
+  if (pdf) {
+    assert.equal(response.headers.get("Content-Type"), "application/pdf");
+    assert.equal(
+      response.headers.get("Cache-Control"),
+      "private, no-cache, must-revalidate",
+    );
+    assert.match(response.headers.get("ETag"), /^"[a-f0-9]{64}"$/);
+  } else assert.match(response.headers.get("Cache-Control"), /no-store/);
   assert.match(response.headers.get("Vary"), /Cookie/i);
 }
 async function prepared(f, actor = ALICE) {
@@ -214,7 +221,7 @@ test("actual D1 identity/display and exact upload entitlement preserve owner-iso
     BOB,
     `/materials/original?originalId=${bob.original.originalId}`,
   );
-  privateHeaders(ownOriginal);
+  privateHeaders(ownOriginal, true);
   assert.equal(ownOriginal.status, 200);
   assert.ok((await ownOriginal.arrayBuffer()).byteLength > 0);
 });

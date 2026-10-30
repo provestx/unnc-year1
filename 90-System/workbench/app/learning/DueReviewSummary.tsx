@@ -38,11 +38,13 @@ export function DueReviewSummary({
   accountId,
   csrfToken,
   allowedMaterials,
+  materialNames = {},
   onOpen,
 }: {
   accountId: string;
   csrfToken: string;
   allowedMaterials: readonly string[];
+  materialNames?: Readonly<Record<string, string>>;
   onOpen: (sessionId: string) => void;
 }) {
   const [result, setResult] = useState<
@@ -113,10 +115,32 @@ export function DueReviewSummary({
           <p>正在读取复习安排…</p>
         ) : reviews.length ? (
           <>
-            <ul>
+            <ul className="monitor-review-list">
               {reviews.slice(0, 3).map((item) => (
-                <li key={item.id}>
+                <li key={item.id} className="monitor-review-item">
+                  <div className="monitor-review-copy">
+                    <h3>{item.title}</h3>
+                    <p className="monitor-review-source">
+                      来源：
+                      {materialNames[item.materialVersionId] ??
+                        "来源资料待核对"}
+                    </p>
+                    <div className="monitor-review-meta">
+                      <time dateTime={item.date}>建议 {item.date}</time>
+                      <span>{item.reason}</span>
+                    </div>
+                    {(item.legacyStatus === "previous" ||
+                      item.legacyStatus === "uncertain") && (
+                      <p className="monitor-review-note">
+                        请先在任务中心核对旧安排
+                      </p>
+                    )}
+                  </div>
                   <button
+                    className="monitor-review-start"
+                    type="button"
+                    aria-label={`开始复习：${item.title}`}
+
                     disabled={
                       busy ||
                       item.legacyStatus === "previous" ||
@@ -126,11 +150,7 @@ export function DueReviewSummary({
                       void startReview(item.sessionId, item.answerId)
                     }
                   >
-                    {item.title} · {item.date} · {item.reason}
-                    {item.legacyStatus === "previous" ||
-                    item.legacyStatus === "uncertain"
-                      ? " · 请先在任务中心核对旧安排"
-                      : ""}
+                    开始复习
                   </button>
                 </li>
               ))}

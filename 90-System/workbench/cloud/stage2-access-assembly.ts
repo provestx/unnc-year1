@@ -49,7 +49,7 @@ export function createStage2AccessAssembly(
     legacyRole?: NonNullable<
       Parameters<typeof createIdentityPort>[1]
     >["legacyRole"];
-    readOwnData?: (accountId: string) => Promise<Data>;
+    readOwnData?: (accountId: string, tasksOnly?: boolean) => Promise<Data>;
     legacyBodyMaps?: LegacyBodyMapPort;
     materialBodyReader?: BodyReaderPort;
     intake?: IntakePort;
@@ -109,9 +109,11 @@ export function createStage2AccessAssembly(
   const identity = createIdentityPort(env, { legacyRole: options.legacyRole });
   const load =
     options.readOwnData ??
-    (async (accountId: string) => {
+    (async (accountId: string, tasksOnly = false) => {
       const row = await env.DB.prepare(
-        "SELECT payload FROM user_workbench_snapshots WHERE user_id=?",
+        tasksOnly
+          ? "SELECT json_object('tasks',json_extract(payload,'$.tasks'),'courses',json('[]')) AS payload FROM user_workbench_snapshots WHERE user_id=?"
+          : "SELECT payload FROM user_workbench_snapshots WHERE user_id=?",
       )
         .bind(accountId)
         .first<{ payload: string }>();
@@ -255,11 +257,17 @@ export function createStage2AccessAssembly(
         return handleAdminBodyRequest(request, identity, audit, reader);
       return stage2Request(request, adapters);
     },
-    async projectOwnData(principal: TrustedPrincipal): Promise<Data> {
+    async projectOwnData(
+      principal: TrustedPrincipal,
+      tasksOnly = false,
+    ): Promise<Data> {
       if (env.STAGE2_ACCESS_ENABLED !== "true")
         throw new AccessError("UNAVAILABLE", 503, true);
       const actor = await identity.revalidate(principal);
-      const own = await load(actor.accountId);
+      const loaded = await load(actor.accountId, tasksOnly);
+      const own = tasksOnly
+        ? { ...emptyAccountData(), tasks: loaded.tasks }
+        : loaded;
       await overlaySiteTasks(env, own, await identity.taskScope(actor));
       return own;
     },

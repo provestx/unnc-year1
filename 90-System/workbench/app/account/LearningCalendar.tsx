@@ -2,12 +2,14 @@
 
 import {
   useCallback,
+  useMemo,
   useEffect,
   useRef,
   useState,
   type ReactNode,
 } from "react";
 import { z } from "zod";
+import { createScopedMemoryReadCache } from "@/lib/scoped-memory-read-cache";
 import { useTaskDeadlineMutation } from "@/hooks/use-task-deadline-mutation";
 import { useStartReview } from "@/app/learning/useStartReview";
 import { useArrangeReview } from "@/app/learning/useArrangeReview";
@@ -148,6 +150,8 @@ function OwnedLearningCalendar({
       setRevision((value) => value + 1);
     },
   });
+  const monthReads = useRef(createScopedMemoryReadCache());
+  useEffect(() => () => monthReads.current.clear(), []);
   const actionProvenance = useRef<CalendarProvenance | null>(null);
   const saveTaskDeadline = useTaskDeadlineMutation(
     accountId,
@@ -177,16 +181,39 @@ function OwnedLearningCalendar({
   const [deadlineSnapshot, setDeadlineSnapshot] = useState<
     z.infer<typeof taskDeadlinesSchema>["taskDeadlines"] | null
   >(null);
-  const deadlineBasis = Object.fromEntries(
-    tasks.flatMap((task) => {
-      const id = taskRouteId(task);
-      return id && deadlineSnapshot?.due[id] === task.due
-        ? [[id, deadlineSnapshot.basis[id] ?? "unknown"]]
-        : [];
-    }),
-  ) as Record<string, "source" | "proposed" | "unknown">;
+  const deadlineBasis = useMemo(
+    () =>
+      Object.fromEntries(
+        tasks.flatMap((task) => {
+          const id = taskRouteId(task);
+          return id && deadlineSnapshot?.due[id] === task.due
+            ? [[id, deadlineSnapshot.basis[id] ?? "unknown"]]
+            : [];
+        }),
+      ) as Record<string, "source" | "proposed" | "unknown">,
+    [tasks, deadlineSnapshot],
+  );
   const onRangeChange = useCallback(
     (from: string, to: string) => {
+      const cached = monthReads.current.peek<z.infer<typeof responseSchema>>(
+        `calendar:${from}:${to}`,
+      )?.calendar;
+      const reviews = monthReads.current.peek<
+        z.infer<typeof reviewResponseSchema>
+      >(`review-plan:${from}:${to}`)?.reviewPlan;
+      if (cached) {
+        actionProvenance.current = cached.provenance ?? null;
+        setResult({
+          range: { from, to },
+          value: {
+            activity: cached.activity,
+            provenance: cached.provenance,
+            coverage: cached.coverage,
+            reviews: reviews?.reviews ?? [],
+            reviewCoverage: reviews?.coverage ?? "loading",
+          },
+        });
+      }
       setRange((previous) =>
         previous?.from === from && previous.to === to ? previous : { from, to },
       );
@@ -215,12 +242,13 @@ function OwnedLearningCalendar({
       );
     });
     const params = new URLSearchParams({ from: range.from, to: range.to });
-    const rejectAccess = (response: Response) => {
+    const rejectAccess = (response: Response, signal: AbortSignal) => {
       if (
         !response.ok &&
         [401, 403].includes(response.status) &&
-        !controller.signal.aborted
+        !signal.aborted
       ) {
+        monthReads.current.clear();
         actionProvenance.current = null;
         setResult(null);
         setDeadlineSnapshot(null);
@@ -235,36 +263,50 @@ function OwnedLearningCalendar({
         );
       }
     };
-    const read = async (path: string) => {
-      const response = await fetch(`/api/local/v2/learning/${path}?${params}`, {
-        credentials: "same-origin",
-        cache: "no-store",
-        signal: AbortSignal.any([
-          controller.signal,
-          AbortSignal.timeout(30000),
-        ]),
-      });
-      rejectAccess(response);
-      if (!response.ok) throw Error();
-      return boundedLearningJson(
-        response,
-        path === "calendar" ? CALENDAR_RESPONSE_MAX_BYTES : undefined,
+    const read = <T,>(path: string, parse: (value: unknown) => T) =>
+      monthReads.current.load(
+        `${path}:${range.from}:${range.to}`,
+        async (signal) => {
+          const response = await fetch(
+            `/api/local/v2/learning/${path}?${params}`,
+            {
+              credentials: "same-origin",
+              cache: "no-store",
+              signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+            },
+          );
+          rejectAccess(response, signal);
+          if (!response.ok) throw Error();
+          return parse(
+            await boundedLearningJson(
+              response,
+              path === "calendar" ? CALENDAR_RESPONSE_MAX_BYTES : undefined,
+            ),
+          );
+        },
       );
-    };
-    void read("calendar")
+    void read("calendar", (data) => {
+      const value = responseSchema.parse(data);
+      if (
+        value.calendar.provenance &&
+        value.calendar.provenance.ownerId !== accountId
+      ) {
+        monthReads.current.clear();
+        actionProvenance.current = null;
+        setResult(null);
+        setDeadlineSnapshot(null);
+        controller.abort();
+        setError(true);
+        window.dispatchEvent(new Event("workbench-private-read-mismatch"));
+        throw Error();
+      }
+      if (value.calendar.from !== range.from || value.calendar.to !== range.to)
+        throw Error();
+      return value;
+    })
       .then((data) => {
         if (controller.signal.aborted) return;
-        const value = responseSchema.parse(data).calendar;
-        if (value.provenance && value.provenance.ownerId !== accountId) {
-          actionProvenance.current = null;
-          setResult(null);
-          setDeadlineSnapshot(null);
-          controller.abort();
-          setError(true);
-          window.dispatchEvent(new Event("workbench-private-read-mismatch"));
-          throw Error();
-        }
-        if (value.from !== range.from || value.to !== range.to) throw Error();
+        const value = data.calendar;
         if (!controller.signal.aborted && !calendarWriteBlocked(writeScope)) {
           actionProvenance.current = value.provenance ?? null;
           setResult((current) =>
@@ -295,10 +337,17 @@ function OwnedLearningCalendar({
           );
         }
       });
-    void read("review-plan")
+    void read("review-plan", (data) => {
+      const value = reviewResponseSchema.parse(data);
+      if (
+        value.reviewPlan.from !== range.from ||
+        value.reviewPlan.to !== range.to
+      )
+        throw Error();
+      return value;
+    })
       .then((data) => {
-        const value = reviewResponseSchema.parse(data).reviewPlan;
-        if (value.from !== range.from || value.to !== range.to) throw Error();
+        const value = data.reviewPlan;
         if (!controller.signal.aborted && !calendarWriteBlocked(writeScope))
           setResult((current) =>
             current?.range === range
@@ -326,17 +375,25 @@ function OwnedLearningCalendar({
           );
         }
       });
-    void fetch("/api/local/v2/learning/task-deadlines", {
-      credentials: "same-origin",
-      cache: "no-store",
-      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]),
-    })
-      .then(async (response) => {
-        rejectAccess(response);
-        if (!response.ok) throw Error();
-        return taskDeadlinesSchema.parse(await boundedLearningJson(response))
-          .taskDeadlines;
-      })
+    void monthReads.current
+      .load(
+        "task-deadlines",
+        async (signal) => {
+          const response = await fetch(
+            "/api/local/v2/learning/task-deadlines",
+            {
+              credentials: "same-origin",
+              cache: "no-store",
+              signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+            },
+          );
+          rejectAccess(response, signal);
+          if (!response.ok) throw Error();
+          return taskDeadlinesSchema.parse(await boundedLearningJson(response))
+            .taskDeadlines;
+        },
+        30000,
+      )
       .then((snapshot) => {
         if (!controller.signal.aborted && !calendarWriteBlocked(writeScope))
           setDeadlineSnapshot(snapshot);
@@ -370,7 +427,11 @@ function OwnedLearningCalendar({
     };
     const onWriteStart = (event: Event) => {
       const detail = (
-        event as CustomEvent<{ accountId?: string; prefixes?: string[] }>
+        event as CustomEvent<{
+          accountId?: string;
+          prefixes?: string[];
+          writePath?: string;
+        }>
       ).detail;
       if (detail?.accountId !== accountId) return;
       if (
@@ -384,8 +445,9 @@ function OwnedLearningCalendar({
         return;
       clearTimeout(timer);
       actionProvenance.current = null;
+      monthReads.current.clear();
       readController.current?.abort();
-      setResult(null);
+      if (detail.writePath !== "/api/local/v2/tasks/save") setResult(null);
       setDeadlineSnapshot(null);
       if (calendarWriteBlocked(writeScope)) {
         writeBlockedRef.current = true;
@@ -394,7 +456,11 @@ function OwnedLearningCalendar({
     };
     const onWrite = (event: Event) => {
       const detail = (
-        event as CustomEvent<{ accountId?: string; prefixes?: string[] }>
+        event as CustomEvent<{
+          accountId?: string;
+          prefixes?: string[];
+          writePath?: string;
+        }>
       ).detail;
       if (detail?.accountId && detail.accountId !== accountId) return;
       if (
@@ -407,8 +473,9 @@ function OwnedLearningCalendar({
       )
         return;
       actionProvenance.current = null;
+      monthReads.current.clear();
       readController.current?.abort();
-      setResult(null);
+      if (detail?.writePath !== "/api/local/v2/tasks/save") setResult(null);
       setDeadlineSnapshot(null);
       update();
     };
@@ -425,6 +492,7 @@ function OwnedLearningCalendar({
             (id) => id !== detail.resourceId,
           ),
         };
+      monthReads.current.clear();
       readController.current?.abort();
       setResult(null);
       setDeadlineSnapshot(null);
@@ -433,6 +501,15 @@ function OwnedLearningCalendar({
     const onVisible = () => {
       if (document.visibilityState === "visible") update();
     };
+    const cleared = () => {
+      monthReads.current.clear();
+      actionProvenance.current = null;
+      readController.current?.abort();
+      setResult(null);
+      setDeadlineSnapshot(null);
+      update();
+    };
+    window.addEventListener("workbench-device-cache-cleared", cleared);
     window.addEventListener("workbench-result-removed", removed);
     window.addEventListener("focus", onVisible);
     window.addEventListener("workbench-private-write", onWrite);
@@ -440,6 +517,7 @@ function OwnedLearningCalendar({
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       clearTimeout(timer);
+      window.removeEventListener("workbench-device-cache-cleared", cleared);
       window.removeEventListener("workbench-result-removed", removed);
       window.removeEventListener("focus", onVisible);
       window.removeEventListener("workbench-private-write", onWrite);
@@ -464,28 +542,32 @@ function OwnedLearningCalendar({
       ? result.value
       : null;
   const provenance = loaded?.provenance;
-  const current = loaded
-    ? {
-        ...loaded,
-        activity: provenance
-          ? projectCalendarActivity(loaded.activity, provenance)
-          : {},
-        reviews: provenance
-          ? loaded.reviews.filter(
-              (r) =>
-                provenance.activeSessionIds.includes(r.sessionId) &&
-                provenance.materials.some(
-                  (m) => m.materialVersionId === r.materialVersionId,
-                ),
-            )
-          : [],
-        reviewCoverage: provenance
-          ? loaded.reviewCoverage
-          : loaded.coverage === "unavailable"
-            ? ("unavailable" as const)
-            : ("loading" as const),
-      }
-    : null;
+  const current = useMemo(
+    () =>
+      loaded
+        ? {
+            ...loaded,
+            activity: provenance
+              ? projectCalendarActivity(loaded.activity, provenance)
+              : {},
+            reviews: provenance
+              ? loaded.reviews.filter(
+                  (r) =>
+                    provenance.activeSessionIds.includes(r.sessionId) &&
+                    provenance.materials.some(
+                      (m) => m.materialVersionId === r.materialVersionId,
+                    ),
+                )
+              : [],
+            reviewCoverage: provenance
+              ? loaded.reviewCoverage
+              : loaded.coverage === "unavailable"
+                ? ("unavailable" as const)
+                : ("loading" as const),
+          }
+        : null,
+    [loaded, provenance],
+  );
   return (
     <>
       <TodayCalendar
