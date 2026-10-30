@@ -392,6 +392,12 @@ export function TodayCalendar({
             onTasks={onTasks}
             taskSnapshot={tasks}
             isTaskAvailable={isTaskAvailable}
+            availableTaskIds={tasks
+              .filter(
+                (task) =>
+                  calendarTaskSource(task, calendar?.provenance).visible,
+              )
+              .map(taskRouteId)}
             sourceLabel={(task) =>
               calendarTaskSource(task, calendar?.provenance).label
             }

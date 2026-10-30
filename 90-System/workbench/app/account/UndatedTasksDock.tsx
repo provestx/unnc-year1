@@ -12,6 +12,7 @@ export type UndatedTasksDockProps = {
   taskSnapshot?: Task[];
   sourceLabel?: (task: Task) => string;
   isTaskAvailable?: (task: Task) => boolean;
+  availableTaskIds?: readonly string[];
 };
 export function undatedAgeDays(
   savedAt: string | undefined,
@@ -26,6 +27,26 @@ export function undatedAgeDays(
       86400000,
   );
 }
+function PendingScheduleRetry({
+  task,
+  due,
+  onRetry,
+}: {
+  task: Task;
+  due: string | null;
+  onRetry: (task: Task, due: string | null) => Promise<void>;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        void onRetry(task, due);
+      }}
+    >
+      重试原排期
+    </button>
+  );
+}
 export function UndatedTasksDock({
   tasks,
   today,
@@ -36,6 +57,7 @@ export function UndatedTasksDock({
   taskSnapshot = [],
   sourceLabel,
   isTaskAvailable,
+  availableTaskIds,
 }: UndatedTasksDockProps) {
   const [isOpen, setIsOpen] = useState(false),
     [busy, setBusy] = useState(false),
@@ -75,6 +97,10 @@ export function UndatedTasksDock({
     .slice(0, 10);
   const handleSchedule = async (task: Task, due: string | null) => {
     if (!onScheduleTask || sending.current) return;
+    if (isTaskAvailable && !isTaskAvailable(task)) {
+      setError("任务来源正在核对或已不可用。");
+      return;
+    }
     const id = taskRouteId(task),
       prior = pending[id];
     if (prior && prior.due !== due) {
@@ -227,36 +253,37 @@ export function UndatedTasksDock({
           .map((entry) => (
             <div key={taskRouteId(entry.task)}>
               <span>{entry.task.title}</span>
-              <button
-                type="button"
-                onClick={() => void handleSchedule(entry.task, entry.due)}
-              >
-                重试原排期
-              </button>
+              <PendingScheduleRetry
+                task={entry.task}
+                due={entry.due}
+                onRetry={handleSchedule}
+              />
             </div>
           ))}
-      {toast && (!isTaskAvailable || isTaskAvailable(toast.task)) && (
-        <div className="dock-toast" role="status">
-          <span>
-            已安排《{toast.task.title}》至 {toast.targetDate}
-          </span>
-          <button
-            type="button"
-            className="dock-toast-undo"
-            disabled={busy || changed}
-            onClick={() => {
-              if (!undoWindow.current) {
-                setToast(null);
-                return;
-              }
-              void handleSchedule(toast.task, null);
-            }}
-          >
-            撤销排期
-          </button>
-          {changed && <span>任务已更新，请在任务中心调整。</span>}
-        </div>
-      )}
+      {toast &&
+        (!availableTaskIds ||
+          availableTaskIds.includes(taskRouteId(toast.task))) && (
+          <div className="dock-toast" role="status">
+            <span>
+              已安排《{toast.task.title}》至 {toast.targetDate}
+            </span>
+            <button
+              type="button"
+              className="dock-toast-undo"
+              disabled={busy || changed}
+              onClick={() => {
+                if (!undoWindow.current) {
+                  setToast(null);
+                  return;
+                }
+                void handleSchedule(toast.task, null);
+              }}
+            >
+              撤销排期
+            </button>
+            {changed && <span>任务已更新，请在任务中心调整。</span>}
+          </div>
+        )}
     </div>
   );
 }

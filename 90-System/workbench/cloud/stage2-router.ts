@@ -1,3 +1,4 @@
+import { projectCalendarActivity } from "../lib/learning/calendar-provenance";
 import { materialNameMutationSchema } from "../lib/materials/names";
 import {
   QUEUE_SUMMARY_HEADER,
@@ -442,16 +443,19 @@ async function dispatch(
         url,
         z.object({ from: z.string(), to: z.string() }).strict(),
       );
+      const calendar = await learning.readCalendarActivity(
+        principal,
+        input.from,
+        input.to,
+      );
+      const provenance = await requireAdapter(adapters.calendarProvenance)(
+        principal,
+      );
       return learningJson({
         calendar: {
-          ...(await learning.readCalendarActivity(
-            principal,
-            input.from,
-            input.to,
-          )),
-          provenance: await requireAdapter(adapters.calendarProvenance)(
-            principal,
-          ),
+          ...calendar,
+          activity: projectCalendarActivity(calendar.activity, provenance),
+          provenance,
         },
       });
     }
