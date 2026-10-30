@@ -140,11 +140,11 @@ try {
     tomorrow,
   );
   await page.waitForFunction(
-    (id) =>
-      document.activeElement?.dataset?.taskOpen === id &&
+    (task) =>
+      document.activeElement?.dataset?.taskOpen === task.id &&
       !!document.activeElement?.closest(".today-calendar") &&
-      document.activeElement?.textContent?.includes("复习"),
-    receipt.task.id,
+      document.activeElement?.textContent?.includes(task.title),
+    receipt.task,
   );
   await calendar.locator(`[data-task-open="${receipt.task.id}"]`).click();
   await page.route(
@@ -159,7 +159,7 @@ try {
     new URL(response.url()).pathname.endsWith("/learning/review-plan"),
   );
   await page.getByRole("button", { name: "返回首页", exact: true }).click();
-  const tasksTab = calendar.getByRole("button", { name: "任务", exact: true });
+  const tasksTab = calendar.locator(".calendar-day.is-selected:visible");
   await tasksTab.click();
   await delayedReview;
   await page.evaluate(

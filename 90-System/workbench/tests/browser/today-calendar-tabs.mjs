@@ -292,7 +292,9 @@ try {
   assert.equal(await reviewPanel.isVisible(), true);
 
   if (
-    !(await reviewPanel.locator(".review-load-settings").getAttribute("open"))
+    (await reviewPanel
+      .locator(".review-load-settings")
+      .getAttribute("open")) === null
   )
     await reviewPanel.getByText("每日复习上限", { exact: true }).click();
   await itemInput.waitFor();
@@ -323,7 +325,9 @@ try {
 
   await reviewPanel.getByText("复习建议暂不可用。", { exact: true }).waitFor();
   if (
-    !(await reviewPanel.locator(".review-load-settings").getAttribute("open"))
+    (await reviewPanel
+      .locator(".review-load-settings")
+      .getAttribute("open")) === null
   )
     await reviewPanel.getByText("每日复习上限", { exact: true }).click();
   await itemInput.waitFor();
