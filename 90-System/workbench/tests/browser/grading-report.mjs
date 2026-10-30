@@ -117,7 +117,7 @@ function App(){const [resumeEnabled,setResumeEnabled]=useState(false);window.ena
 <div hidden={route.view==='report'}><button onClick={()=>navigate({view:'history'})}>显示历史</button><RecallAnswerPage session={session} locked={false} pending={false} conflict={false} grading={false} gradeable={false} aiEnabled={false} messages={null} onSave={async()=>undefined} onGrade={()=>{}} onRefresh={()=>{}} onBack={()=>{}} onDraftChange={()=>{}} onViewReport={()=>open(session.sessionId)}/></div>
 {route.view==='history'&&<PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='disabled' presentation='history' onViewReport={open}/>}
 {route.view==='report'&&<div hidden><PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='disabled' presentation='practice' practiceSessionId={session.sessionId} suspended/></div>}
-{route.view==='report'&&<GradingReportPage key={route.rroute} principal={principal} csrfToken='synthetic' sessionId={route.rroute} onBack={backFromReport} onResume={resumeEnabled?()=>window.resumedSession=route.rroute:undefined} onFollowup={basis=>window.selectedFollowup=basis} onMaterial={id=>window.selectedMaterial=id}/>}</ViewReadCacheProvider>}
+{route.view==='report'&&<GradingReportPage key={route.rroute} principal={principal} csrfToken='synthetic' sessionId={route.rroute} onBack={backFromReport} onResume={resumeEnabled?()=>window.resumedSession=route.rroute:undefined} onFollowup={basis=>window.selectedFollowup=basis} onMaterial={id=>window.selectedMaterial=id} onPractice={id=>window.selectedPractice=id}/>}</ViewReadCacheProvider>}
 createRoot(document.getElementById('root')).render(<App/>);
 `,
 );
@@ -274,6 +274,35 @@ const server = http.createServer(async (request, response) => {
         delivery: "possibly_sent",
         failureCode: "UNAVAILABLE",
       };
+    }
+    if (current.startsWith("complete-actions")) {
+      value.answers = questions.map((question, index) => {
+        const answer = structuredClone(answers[index] ?? answers[0]);
+        if (index > 2) answer.answerId = randomUUID();
+        answer.questionId = question.questionId;
+        answer.grade = {
+          ...structuredClone(answers[0].grade),
+          answerId: answer.answerId,
+          questionId: question.questionId,
+          verdict: index === 0 ? "partial" : "correct",
+          errorKind: index === 0 ? "minor" : "none",
+        };
+        return answer;
+      });
+      if (current === "complete-actions-readonly") value.readOnly = true;
+      if (current === "complete-actions-archived") {
+        value.state = "archived";
+        value.archivedAt = date;
+        value.retentionUntil = "2026-10-26T10:00:00.000Z";
+      }
+      if (current === "complete-actions-running")
+        value.job = {
+          operationId: randomUUID(),
+          attemptId: randomUUID(),
+          requestHash: "c".repeat(64),
+          state: "running",
+          answerIds: value.answers.map((answer) => answer.answerId),
+        };
     }
     if (current === "explicit-empty")
       value.answers[1].grade.report = {
@@ -633,6 +662,58 @@ try {
   await page
     .getByRole("button", { name: "从第 1 题开始补练", exact: true })
     .waitFor();
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    behavior = "complete-actions";
+    await page.reload();
+    const actions = page.locator(".report-summary-actions");
+    const targeted = actions.getByRole("button", {
+      name: "从第 1 题开始补练",
+      exact: true,
+    });
+    const nextRound = actions.getByRole("button", {
+      name: "开始新一轮练习",
+      exact: true,
+    });
+    await targeted.waitFor();
+    assert.equal(await nextRound.isVisible(), true);
+    await targeted.click();
+    assert.deepEqual(await page.evaluate(() => window.selectedFollowup), {
+      sessionId,
+      answerId: answers[0].answerId,
+    });
+    await nextRound.click();
+    assert.equal(await page.evaluate(() => window.selectedPractice), material);
+    await actions
+      .getByRole("button", { name: "回看本轮资料", exact: true })
+      .click();
+    assert.equal(await page.evaluate(() => window.selectedMaterial), material);
+    assert.equal(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      true,
+    );
+  }
+  for (const mode of ["readonly", "archived", "running"]) {
+    behavior = "complete-actions-" + mode;
+    await page.reload();
+    await page.waitForLoadState("networkidle");
+    await page
+      .locator("#report-question-0")
+      .getByText("ANSWER_SPECIFIC_FEEDBACK_1", { exact: true })
+      .waitFor();
+    assert.equal(
+      await page
+        .getByRole("button", { name: "开始新一轮练习", exact: true })
+        .count(),
+      0,
+    );
+    assert.equal(
+      await page.getByRole("button", { name: /从第 .* 题开始补练/ }).count(),
+      0,
+    );
+  }
   behavior = "transport-failed";
   await page.goto(origin + "/history");
   const statusEntry = page.getByRole("button", {
@@ -764,7 +845,7 @@ try {
       mutations: 0,
       screenshots: temp,
       checks:
-        "available structured sections; compact summary and conditional unknown fields; snapshot binding; legacy/missing/empty; loading/failure; refresh/back; one read per navigation; cached reopen without skeleton; revoked/foreign isolation; escaped HTML; overview counts/gap links; eligible followup order; completed/stale candidates excluded; failed qualification and material fallback",
+        "available structured sections; compact summary and conditional unknown fields; snapshot binding; legacy/missing/empty; loading/failure; refresh/back; one read per navigation; cached reopen without skeleton; revoked/foreign isolation; escaped HTML; overview counts/gap links; eligible followup order; completed/stale candidates excluded; failed qualification and material fallback; simultaneous qualified followup/next-round/material callbacks at 390/1280; read-only/archive/running guards",
     }),
   );
 } finally {
