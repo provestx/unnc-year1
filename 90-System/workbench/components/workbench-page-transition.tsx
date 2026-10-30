@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import { ViewReadCacheProvider } from "@/hooks/use-retained-state";
+import { useUnderstandingDrafts } from "@/hooks/use-understanding-drafts";
 import type {
   LocationPresentation,
   NavigationTransition,
@@ -99,10 +100,15 @@ export function WorkbenchPageTransition({
   cacheScope = "unavailable",
   cacheAccountId,
   cacheSessionToken,
+  onUnderstandingMemoryProtection,
 }: {
   cacheScope?: string;
   cacheAccountId?: string;
   cacheSessionToken?: string;
+  onUnderstandingMemoryProtection?: (
+    scope: string,
+    contents: Array<{ id: string; content: string }>,
+  ) => void;
   location: WorkbenchLocation;
   children: ReactNode;
 }) {
@@ -125,8 +131,40 @@ export function WorkbenchPageTransition({
         accountId={cacheAccountId}
         sessionToken={cacheSessionToken}
       >
+        {cacheAccountId && onUnderstandingMemoryProtection && (
+          <UnderstandingMemoryGuard
+            accountId={cacheAccountId}
+            scope={cacheScope}
+            report={onUnderstandingMemoryProtection}
+          />
+        )}
         {children}
       </ViewReadCacheProvider>
     </div>
   );
+}
+
+function UnderstandingMemoryGuard({
+  accountId,
+  scope,
+  report,
+}: {
+  accountId: string;
+  scope: string;
+  report: (
+    scope: string,
+    contents: Array<{ id: string; content: string }>,
+  ) => void;
+}) {
+  const drafts = useUnderstandingDrafts(accountId);
+  useEffect(() => {
+    const changed = () => report(scope, drafts.dirtyEntries());
+    drafts.listeners.add(changed);
+    changed();
+    return () => {
+      drafts.listeners.delete(changed);
+      report(scope, []);
+    };
+  }, [drafts, report, scope]);
+  return null;
 }

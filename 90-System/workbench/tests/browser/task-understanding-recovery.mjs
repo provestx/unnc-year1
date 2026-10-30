@@ -69,8 +69,15 @@ test(
       .fill("SYNTHETIC_NEW_TASK");
     await page.getByLabel("截止类型", { exact: true }).selectOption("none");
     await page.getByRole("button", { name: "保存任务", exact: true }).click();
-    await page.locator("[role=dialog]").waitFor({ state: "detached" });
+    await page
+      .getByRole("dialog", { name: "新增任务" })
+      .waitFor({ state: "detached" });
     await page.getByRole("button", { name: "详情", exact: true }).click();
+    await page
+      .getByRole("dialog", { name: "SYNTHETIC_NEW_TASK" })
+      .getByRole("button", { name: "查看正文与来源", exact: true })
+      .click();
+    await page.waitForURL(/\/tasks\/[^/?]+/);
     await page
       .getByRole("heading", { name: "SYNTHETIC_NEW_TASK", exact: true })
       .waitFor();
@@ -89,11 +96,28 @@ test(
       .getByLabel("任务名称", { exact: true })
       .fill("SYNTHETIC_UPDATED_TASK");
     await page.getByRole("button", { name: "保存任务", exact: true }).click();
-    await page.locator("[role=dialog]").waitFor({ state: "detached" });
-    await page.getByRole("button", { name: "完成", exact: true }).click();
+    await page
+      .getByRole("dialog", { name: "编辑任务" })
+      .waitFor({ state: "detached" });
+    const updatedTaskCard = page
+      .locator("article")
+      .filter({ hasText: "SYNTHETIC_UPDATED_TASK" });
+    await updatedTaskCard
+      .getByRole("button", { name: "完成", exact: true })
+      .click();
     await page.getByLabel("任务完成状态", { exact: true }).selectOption("all");
-    await page.getByRole("button", { name: "重新打开", exact: true }).waitFor();
-    await page.getByRole("button", { name: "详情", exact: true }).click();
+    await page.locator("details.task-completed > summary").click();
+    await updatedTaskCard
+      .getByRole("button", { name: "重新打开", exact: true })
+      .waitFor();
+    await updatedTaskCard
+      .getByRole("button", { name: "详情", exact: true })
+      .click();
+    await page
+      .getByRole("dialog", { name: "SYNTHETIC_UPDATED_TASK" })
+      .getByRole("button", { name: "查看正文与来源", exact: true })
+      .click();
+    await page.waitForURL(/\/tasks\/[^/?]+/);
     await page
       .getByRole("heading", { name: "SYNTHETIC_UPDATED_TASK", exact: true })
       .waitFor();
@@ -112,6 +136,11 @@ test(
     const source = await worker.seedLearning(context);
     async function openUnderstanding() {
       await page.goto(worker.url + "/courses");
+      await page
+        .getByRole("button")
+        .filter({ hasText: "Native synthetic Economics" })
+        .first()
+        .click();
       await page.locator(".material-library-scope select").selectOption("all");
       await page
         .getByRole("button")
@@ -137,7 +166,7 @@ test(
     const first = await explain("FIRST_SYNTHETIC_UNDERSTANDING_QUESTION");
     const sendsBefore = modelSends();
     await page
-      .getByRole("button", { name: "提出新的资料问题", exact: true })
+      .getByRole("button", { name: "新建空白问题", exact: true })
       .click();
     await page
       .getByLabel("针对当前资料的问题")
@@ -200,14 +229,20 @@ test(
       0,
       "detail uses the editor's read recovery without unmounting drafts",
     );
-    await page
+    const recordRegion = page.getByRole("region", {
+      name: "我的理解记录",
+      exact: true,
+    });
+    await recordRegion
       .getByLabel("理解检查答案", { exact: true })
       .fill("UNSAVED_UNDERSTANDING_CHECK");
-    await page
+    await recordRegion
       .getByRole("button", { name: "重新读取当前状态", exact: true })
       .click();
     assert.equal(
-      await page.getByLabel("理解检查答案", { exact: true }).inputValue(),
+      await recordRegion
+        .getByLabel("理解检查答案", { exact: true })
+        .inputValue(),
       "UNSAVED_UNDERSTANDING_CHECK",
     );
     assert.equal(
@@ -219,7 +254,7 @@ test(
       true,
       "read recovery keeps document-exit protection",
     );
-    await page.getByLabel("理解检查答案", { exact: true }).fill("");
+    await recordRegion.getByLabel("理解检查答案", { exact: true }).fill("");
     await page
       .getByRole("button", { name: "返回理解记录", exact: true })
       .click();

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { StudyText } from "../../components/StudyText";
 import { Button } from "../../components/ui/button";
 import {
@@ -18,6 +18,8 @@ import type {
   InitialQuestionSet,
   TrustedPrincipal,
 } from "../../lib/stage2-contracts";
+import { useUnderstandingDrafts } from "../../hooks/use-understanding-drafts";
+import { normalizeUnderstandingWhitespace } from "../../lib/learning/understanding";
 import "./material-understanding.css";
 
 type Props = {
@@ -28,6 +30,7 @@ type Props = {
   initialOpen?: boolean;
   embedded?: boolean;
   initialSessionId?: string;
+  recordSelectionVersion?: number;
   onViewRecord?: (sessionId?: string) => void;
   onPrepareQuestions?: () => void;
   mode: "disabled" | "synthetic" | "approved_live";
@@ -37,16 +40,17 @@ type Draft = {
   open: boolean;
   question: string;
   excerpt: string;
-  answer: string;
   questionId: string;
+  sourceSetId?: string;
+  sourceSetRevision?: string;
   sessionId?: string;
+  recordSelectionVersion?: number;
   newQuestion?: boolean;
 };
 const freshDraft = (): Draft => ({
   open: false,
   question: "",
   excerpt: "",
-  answer: "",
   questionId: "",
 });
 class UnderstandingOperation {
@@ -56,6 +60,7 @@ class UnderstandingOperation {
   readonly listeners = new Set<() => void>();
   working = false;
   session: LearningSession | null = null;
+  selectionVersion: number | undefined;
   constructor(accountId: string, csrfToken: string) {
     this.client = createLearningClient({
       accountId,
@@ -77,8 +82,9 @@ class UnderstandingOperation {
     this.working = false;
     this.notify();
   }
-  remember(session: LearningSession | null) {
+  remember(session: LearningSession | null, selectionVersion?: number) {
     this.session = session;
+    this.selectionVersion = selectionVersion;
     this.notify();
   }
 }
@@ -114,6 +120,7 @@ function BoundUnderstanding({
   initialOpen = false,
   embedded = false,
   initialSessionId,
+  recordSelectionVersion,
   onViewRecord,
   onPrepareQuestions,
   mode,
@@ -149,30 +156,124 @@ function BoundUnderstanding({
     () => new UnderstandingOperation(accountId, csrfToken),
     disposeScope,
   );
+  const checkDrafts = useUnderstandingDrafts(accountId);
+  const questionKey = JSON.stringify([
+    "question",
+    materialVersionId,
+    initialSessionId ?? "",
+  ]);
+  useLayoutEffect(() => {
+    const retained = checkDrafts.entries.get(questionKey);
+    if (!initialSessionId && retained && retained.text !== retained.saved) {
+      const [question, excerpt, questionId, sourceSetId, sourceSetRevision] =
+        JSON.parse(retained.text) as [string, string, string, string, string];
+      setDraft((value) => ({
+        ...value,
+        question,
+        excerpt,
+        questionId,
+        sourceSetId,
+        sourceSetRevision,
+        newQuestion: true,
+      }));
+    }
+  }, [checkDrafts, initialSessionId, questionKey, setDraft]);
+  useLayoutEffect(() => {
+    if (initialSessionId && recordSelectionVersion !== undefined)
+      checkDrafts.selections.set(initialSessionId, recordSelectionVersion);
+  }, [checkDrafts, initialSessionId, recordSelectionVersion]);
+  const selectionIsCurrent = () =>
+    !initialSessionId ||
+    recordSelectionVersion === undefined ||
+    checkDrafts.selections.get(initialSessionId) === recordSelectionVersion;
   const [, render] = useState(0);
+  useEffect(() => {
+    const changed = () => render((n) => n + 1);
+    checkDrafts.listeners.add(changed);
+    return () => {
+      checkDrafts.listeners.delete(changed);
+    };
+  }, [checkDrafts]);
   useEffect(() => {
     const changed = () => {
       render((n) => n + 1);
-      if (scope.session) setSession(scope.session);
+      if (
+        scope.session &&
+        (recordSelectionVersion === undefined ||
+          scope.selectionVersion === recordSelectionVersion)
+      )
+        setSession(scope.session);
     };
     scope.listeners.add(changed);
     return () => {
       scope.listeners.delete(changed);
     };
-  }, [scope]);
-  const setField = (patch: Partial<Draft>) =>
+  }, [scope, recordSelectionVersion]);
+  const setField = (patch: Partial<Draft>) => {
+    if (!selectionIsCurrent()) return;
+    if ("question" in patch || "excerpt" in patch || "questionId" in patch) {
+      const questionId =
+        patch.questionId ??
+        (draft.questionId ||
+          initial?.questions.find((q) => q.sourceText?.length)?.questionId ||
+          "");
+      const rebinding = "questionId" in patch || !draft.questionId;
+      const sourceSetId = rebinding
+        ? (initial?.setId ?? "")
+        : (draft.sourceSetId ?? "");
+      const sourceSetRevision = rebinding
+        ? (initial?.revision ?? "")
+        : (draft.sourceSetRevision ?? "");
+      patch = { ...patch, questionId, sourceSetId, sourceSetRevision };
+      checkDrafts.set(
+        questionKey,
+        JSON.stringify([
+          patch.question ?? draft.question,
+          patch.excerpt ?? draft.excerpt,
+          questionId,
+          sourceSetId,
+          sourceSetRevision,
+        ]),
+        JSON.stringify(["", "", questionId, sourceSetId, sourceSetRevision]),
+      );
+    }
     setDraft((value) => ({ ...value, ...patch }));
+  };
   const accept = (value: LearningSession) => {
     if (
       value.mode !== "understanding" ||
-      value.source.selection.materialVersionId !== materialVersionId ||
-      (initialSessionId && value.sessionId !== initialSessionId)
+      value.source.selection.materialVersionId !== materialVersionId
     )
       throw new Error("Source mismatch");
-    scope.remember(value);
+    if (!selectionIsCurrent()) return value;
+    const expectedQuestion =
+      draft.question.trim() || "请解释我选中的这段资料。";
+    if (
+      value.understanding?.question === expectedQuestion &&
+      value.source.selection.setId === draft.sourceSetId &&
+      value.source.selection.setRevision === draft.sourceSetRevision &&
+      value.source.selection.questionIds[0] === draft.questionId &&
+      (value.understanding.excerpt ?? "") ===
+        normalizeUnderstandingWhitespace(draft.excerpt)
+    )
+      checkDrafts.confirm(
+        questionKey,
+        JSON.stringify([
+          draft.question,
+          draft.excerpt,
+          draft.questionId,
+          draft.sourceSetId ?? "",
+          draft.sourceSetRevision ?? "",
+        ]),
+      );
+    scope.remember(value, recordSelectionVersion);
     setPollState("active");
     setSession(value);
-    setField({ sessionId: value.sessionId, newQuestion: false });
+    setField({
+      sessionId: value.sessionId,
+      newQuestion: false,
+      recordSelectionVersion,
+    });
     return value;
   };
   useEffect(() => {
@@ -195,8 +296,20 @@ function BoundUnderstanding({
       setError("");
       setInitialReadState("loading");
       try {
-        if (initialSessionId) {
-          const saved = await readClient.session(initialSessionId);
+        const selectedAnotherRecord =
+          recordSelectionVersion !== undefined &&
+          draft.recordSelectionVersion !== recordSelectionVersion;
+        if (initialSessionId && (!draft.newQuestion || selectedAnotherRecord)) {
+          // The record can lead to a new follow-up session. On remount, resume
+          // the confirmed current session rather than replacing it with the
+          // original history selection.
+          const saved = await readClient.session(
+            selectedAnotherRecord
+              ? initialSessionId
+              : (draft.sessionId ??
+                  scope.session?.sessionId ??
+                  initialSessionId),
+          );
           if (active) {
             accept(saved);
             setInitialReadState("ready");
@@ -279,14 +392,28 @@ function BoundUnderstanding({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft.open, session, pendingJob]);
+  const sourceChanged = Boolean(
+    !session &&
+    initial &&
+    draft.questionId &&
+    (draft.sourceSetId !== initial.setId ||
+      draft.sourceSetRevision !== initial.revision ||
+      !initial.questions.some(
+        (q) => q.questionId === draft.questionId && q.sourceText?.length,
+      )),
+  );
   const sourceQuestion =
     session?.source.questions[0] ??
-    initial?.questions.find((q) => q.questionId === draft.questionId) ??
-    initial?.questions.find((q) => q.sourceText?.length);
+    (sourceChanged
+      ? undefined
+      : draft.questionId
+        ? initial?.questions.find((q) => q.questionId === draft.questionId)
+        : initial?.questions.find((q) => q.sourceText?.length));
   const sourceMissingConfirmed =
     initialReadState === "ready" &&
     !busy &&
     !error &&
+    !sourceChanged &&
     !sourceQuestion?.sourceText?.length;
   const readBlocked = !session && initialReadState !== "ready";
   const showQuestionControls =
@@ -299,22 +426,41 @@ function BoundUnderstanding({
   );
   const explanation = explanationAnswer?.grade?.understanding;
   const latest = session?.answers.at(-1);
-  const checkAnswer =
-    explanationAnswer && latest?.answerId !== explanationAnswer.answerId
-      ? latest
-      : null;
+  // Drafts stay in the account-scoped memory and follow the exact check.
+  const checkKey = JSON.stringify([
+    "check",
+    materialVersionId,
+    session?.sessionId ?? "",
+    session?.source.questions[0]?.questionId ?? "",
+    session?.understanding?.checkPrompt ?? "",
+  ]);
+  const answer = checkDrafts.entries.get(checkKey)?.text ?? "";
+  const followupKey = JSON.stringify([
+    "followup",
+    materialVersionId,
+    session?.sessionId ?? "",
+    session?.source.questions[0]?.questionId ?? "",
+    session?.understanding?.question ?? "",
+  ]);
+  const followup = checkDrafts.entries.get(followupKey)?.text ?? "";
+  const checkAnswers =
+    session?.answers.filter(
+      (answer) => answer.answerId !== explanationAnswer?.answerId,
+    ) ?? [];
+  const [channel, setChannel] = useState<"check" | "followup">("check");
   const protectedInput =
     scope.queue.hasPending ||
     scope.working ||
     (!session && Boolean(draft.question || draft.excerpt)) ||
-    Boolean(draft.answer && draft.answer !== latest?.text);
+    checkDrafts.dirty();
   useEffect(() => {
     onProtectionChange?.(
       protectedInput,
       JSON.stringify([
         draft.question,
         draft.excerpt,
-        draft.answer,
+        answer,
+        followup,
         scope.queue.pendingOperationId,
       ]),
     );
@@ -322,7 +468,8 @@ function BoundUnderstanding({
     protectedInput,
     draft.question,
     draft.excerpt,
-    draft.answer,
+    answer,
+    followup,
     scope.queue.pendingOperationId,
     onProtectionChange,
   ]);
@@ -358,13 +505,16 @@ function BoundUnderstanding({
     current: typeof scope,
     route: LearningRoute,
     input: LearningMutationInput,
+    stillCurrent?: () => boolean,
   ) => {
     const result = await current.queue.perform(
       route,
       input,
       route === "grade" ? { backgroundGrade: true } : undefined,
     );
-    return accept(result.session);
+    return stillCurrent && !stillCurrent()
+      ? result.session
+      : accept(result.session);
   };
   const generate = () =>
     run(async (current) => {
@@ -382,9 +532,12 @@ function BoundUnderstanding({
           },
           understanding: {
             question,
-            ...(draft.excerpt ? { excerpt: draft.excerpt } : {}),
+            ...(draft.excerpt
+              ? { excerpt: normalizeUnderstandingWhitespace(draft.excerpt) }
+              : {}),
           },
         });
+        if (!selectionIsCurrent()) return;
       }
       if (!value.answers.length)
         value = await perform(current, "answer", {
@@ -393,7 +546,54 @@ function BoundUnderstanding({
           questionId: value.source.questions[0].questionId,
           answer: value.understanding!.question,
         });
+      if (!selectionIsCurrent()) return;
       if (value.answers.at(-1)?.grade || value.job?.state === "unknown") return;
+      await perform(current, "grade", {
+        sessionId: value.sessionId,
+        expectedRevision: value.revision,
+      });
+    });
+  const submitFollowup = () =>
+    run(async (current) => {
+      if (!session || !explanation || !followup.trim()) return;
+      const submittedFollowup = checkDrafts.entries.get(followupKey);
+      if (!submittedFollowup) return;
+      const followupIsCurrent = () =>
+        selectionIsCurrent() &&
+        checkDrafts.entries.get(followupKey)?.revision ===
+          submittedFollowup.revision;
+      // A follow-up is a new assisted explanation, never an answer to the check.
+      // Include the previous explanation as untrusted conversational context.
+      const question =
+        `针对上次讲解继续追问：${followup.trim()}\n上次问题摘要：${(session.understanding?.question ?? "").slice(0, 300)}\n上次讲解摘要（仅供上下文）：${explanation.explanation.slice(0, 600)}`.slice(
+          0,
+          2000,
+        );
+      let value = await perform(
+        current,
+        "open",
+        {
+          mode: "understanding",
+          source: session.source.selection,
+          understanding: {
+            question,
+            ...(session.understanding?.excerpt
+              ? { excerpt: session.understanding.excerpt }
+              : {}),
+          },
+        },
+        followupIsCurrent,
+      );
+      if (!followupIsCurrent()) return;
+      if (!checkDrafts.clearIfRevision(followupKey, submittedFollowup.revision))
+        return;
+      value = await perform(current, "answer", {
+        sessionId: value.sessionId,
+        expectedRevision: value.revision,
+        questionId: value.source.questions[0].questionId,
+        answer: value.understanding!.question,
+      });
+      if (!selectionIsCurrent()) return;
       await perform(current, "grade", {
         sessionId: value.sessionId,
         expectedRevision: value.revision,
@@ -401,18 +601,18 @@ function BoundUnderstanding({
     });
   const submitCheck = () =>
     run(async (current) => {
-      if (!session || !draft.answer.trim()) return;
+      if (!session || !answer.trim()) return;
       let value = session;
-      if (
-        value.answers.at(-1)?.text !== draft.answer ||
-        value.answers.at(-1)?.grade
-      )
+      if (value.answers.at(-1)?.text !== answer || value.answers.at(-1)?.grade)
         value = await perform(current, "answer", {
           sessionId: value.sessionId,
           expectedRevision: value.revision,
           questionId: value.source.questions[0].questionId,
-          answer: draft.answer,
+          answer,
         });
+      if (value.answers.at(-1)?.text === answer)
+        checkDrafts.confirm(checkKey, answer);
+      if (!selectionIsCurrent()) return;
       await perform(current, "grade", {
         sessionId: value.sessionId,
         expectedRevision: value.revision,
@@ -425,10 +625,20 @@ function BoundUnderstanding({
           ? await current.queue.recoverConflict()
           : (await current.queue.retry()).session;
         accept(result);
-      } else if (initialSessionId || session || draft.sessionId)
+      } else if (
+        initialSessionId &&
+        recordSelectionVersion !== undefined &&
+        draft.recordSelectionVersion !== recordSelectionVersion
+      ) {
+        accept(await current.client.session(initialSessionId));
+      } else if (
+        session ||
+        draft.sessionId ||
+        (initialSessionId && !draft.newQuestion)
+      )
         accept(
           await current.client.session(
-            initialSessionId ?? session?.sessionId ?? draft.sessionId!,
+            session?.sessionId ?? draft.sessionId ?? initialSessionId!,
           ),
         );
       else {
@@ -462,6 +672,91 @@ function BoundUnderstanding({
           window.clearTimeout(timeout);
         }
       }
+    });
+  const startNewQuestion = (keepSource: boolean) =>
+    run(async (current) => {
+      if (!session) return;
+      const available =
+        initial ?? (await current.client.initial(materialVersionId));
+      if (!selectionIsCurrent()) return;
+      if (!available) {
+        setError("当前资料片段尚未准备好，请先准备资料片段。");
+        return;
+      }
+      setInitial(available);
+      setInitialReadState("ready");
+      const retained = checkDrafts.entries.get(questionKey);
+      if (retained && retained.text !== retained.saved) {
+        const [question, excerpt, questionId, sourceSetId, sourceSetRevision] =
+          JSON.parse(retained.text) as [string, string, string, string, string];
+        scope.remember(null, recordSelectionVersion);
+        setSession(null);
+        setDraft({
+          ...freshDraft(),
+          open: true,
+          newQuestion: true,
+          recordSelectionVersion,
+          question,
+          excerpt,
+          questionId,
+          sourceSetId,
+          sourceSetRevision,
+        });
+        setError("已恢复此记录下未提交的问题草稿，请核对资料片段后继续。");
+        return;
+      }
+      const questionId = keepSource
+        ? session.source.questions[0].questionId
+        : "";
+      const excerpt = keepSource ? (session.understanding?.excerpt ?? "") : "";
+      if (
+        keepSource &&
+        (available.setId !== session.source.selection.setId ||
+          available.revision !== session.source.selection.setRevision ||
+          !available.questions.some(
+            (q) =>
+              q.questionId === questionId &&
+              q.sourceText?.some(
+                (source) =>
+                  !excerpt ||
+                  normalizeUnderstandingWhitespace(source.text).includes(
+                    normalizeUnderstandingWhitespace(excerpt),
+                  ),
+              ),
+          ))
+      ) {
+        setError("当前资料片段已不可用，请新建空白问题并重新选择片段。");
+        return;
+      }
+      scope.remember(null, recordSelectionVersion);
+      setSession(null);
+      setDraft({
+        ...freshDraft(),
+        open: true,
+        newQuestion: true,
+        recordSelectionVersion,
+        questionId,
+        excerpt,
+        sourceSetId: keepSource ? available.setId : "",
+        sourceSetRevision: keepSource ? available.revision : "",
+      });
+      checkDrafts.set(
+        questionKey,
+        JSON.stringify([
+          "",
+          excerpt,
+          questionId,
+          keepSource ? available.setId : "",
+          keepSource ? available.revision : "",
+        ]),
+        JSON.stringify([
+          "",
+          "",
+          questionId,
+          keepSource ? available.setId : "",
+          keepSource ? available.revision : "",
+        ]),
+      );
     });
   return (
     <section className="material-understanding" aria-label="帮我理解当前资料">
@@ -571,16 +866,26 @@ function BoundUnderstanding({
                     setField({ questionId: event.target.value, excerpt: "" })
                   }
                 >
+                  {sourceChanged && (
+                    <option value="" disabled>
+                      资料已变化，请重新选择片段
+                    </option>
+                  )}
                   {initial.questions
                     .filter((q) => q.sourceText?.length)
                     .map((q) => (
                       <option key={q.questionId} value={q.questionId}>
-                        {q.prompt.slice(0, 100)}
+                        {`${q.sourceText![0].unit ?? "page"} ${q.sourceText![0].page}: ${normalizeUnderstandingWhitespace(q.sourceText![0].text).slice(0, 100)}`}
                       </option>
                     ))}
                 </select>
               </label>
             )}
+          {sourceChanged && (
+            <p role="alert">
+              原资料片段或题集已变化，请重新选择片段；问题草稿仍保留。
+            </p>
+          )}
           {!readBlocked && sourceQuestion?.sourceText?.length ? (
             <div aria-label="资料原文">
               <h4>资料原文 · 可核对来源</h4>
@@ -599,13 +904,37 @@ function BoundUnderstanding({
                           : `第 ${text.page} 页`}
                   </strong>
                   <blockquote
+                    onTouchEnd={(event) => {
+                      const target = event.currentTarget;
+                      window.setTimeout(() => {
+                        const selection = window.getSelection();
+                        const selected = normalizeUnderstandingWhitespace(
+                          selection?.toString() ?? "",
+                        );
+                        if (
+                          !session &&
+                          !locked &&
+                          selected &&
+                          normalizeUnderstandingWhitespace(text.text).includes(
+                            selected,
+                          ) &&
+                          target.contains(selection?.anchorNode ?? null) &&
+                          target.contains(selection?.focusNode ?? null)
+                        )
+                          setField({
+                            excerpt: normalizeUnderstandingWhitespace(selected),
+                          });
+                      }, 0);
+                    }}
                     onMouseUp={(event) => {
                       if (session || locked) return;
                       const selection = window.getSelection();
                       const selected = selection?.toString().trim() ?? "";
                       if (
                         selected &&
-                        text.text.includes(selected) &&
+                        normalizeUnderstandingWhitespace(text.text).includes(
+                          normalizeUnderstandingWhitespace(selected),
+                        ) &&
                         event.currentTarget.contains(
                           selection?.anchorNode ?? null,
                         ) &&
@@ -613,7 +942,9 @@ function BoundUnderstanding({
                           selection?.focusNode ?? null,
                         )
                       )
-                        setField({ excerpt: selected });
+                        setField({
+                          excerpt: normalizeUnderstandingWhitespace(selected),
+                        });
                     }}
                   >
                     {text.text}
@@ -700,52 +1031,112 @@ function BoundUnderstanding({
                 <h4>AI 解释</h4>
                 <StudyText>{explanation.explanation}</StudyText>
               </div>
-              <div aria-label="补充例子">
-                <h4>补充例子 · AI 假设情境，非资料原文</h4>
-                <StudyText>{explanation.example}</StudyText>
-              </div>
+              {explanation.example && (
+                <div aria-label="补充例子">
+                  <h4>补充例子 · AI 假设情境，非资料原文</h4>
+                  <StudyText>{explanation.example}</StudyText>
+                </div>
+              )}
               <p className="understanding-muted">
                 资料可确认范围：{explanation.limitation}{" "}
                 请对照上方实际来源核对。
               </p>
-              <label>
-                <strong>理解检查 · 有讲解辅助</strong>
-                <StudyText>
-                  {session?.understanding?.checkPrompt ?? ""}
-                </StudyText>
-                <textarea
-                  aria-label="理解检查答案"
-                  value={draft.answer}
-                  maxLength={8000}
-                  disabled={locked}
-                  onChange={(event) => setField({ answer: event.target.value })}
-                />
-              </label>
-              <Button
-                disabled={
-                  locked ||
-                  mode === "disabled" ||
-                  !draft.answer.trim() ||
-                  !!scope.queue.hasPending
-                }
-                onClick={() => void submitCheck()}
-              >
-                保存并检查我的理解
-              </Button>
-              {checkAnswer && (
+              <div className="understanding-actions" aria-label="选择下一步">
+                <Button
+                  variant={channel === "check" ? "default" : "outline"}
+                  onClick={() => setChannel("check")}
+                >
+                  回答小测
+                </Button>
+                <Button
+                  variant={channel === "followup" ? "default" : "outline"}
+                  onClick={() => setChannel("followup")}
+                >
+                  继续追问
+                </Button>
+              </div>
+              {channel === "followup" ? (
+                <>
+                  <p>
+                    追问将以新讲解记录保存，并携带当前资料片段和本次讲解上下文；会占用一次讲解额度。
+                  </p>
+                  <label>
+                    你的追问
+                    <textarea
+                      aria-label="继续追问"
+                      maxLength={1000}
+                      disabled={locked}
+                      value={followup}
+                      onChange={(event) =>
+                        checkDrafts.set(followupKey, event.target.value, "")
+                      }
+                    />
+                  </label>
+                  <Button
+                    disabled={
+                      locked ||
+                      mode === "disabled" ||
+                      !followup.trim() ||
+                      !!scope.queue.hasPending
+                    }
+                    onClick={() => void submitFollowup()}
+                  >
+                    生成追问讲解
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <label>
+                    <strong>理解检查 · 有讲解辅助</strong>
+                    <StudyText>
+                      {session?.understanding?.checkPrompt ?? ""}
+                    </StudyText>
+                    <textarea
+                      aria-label="理解检查答案"
+                      value={answer}
+                      maxLength={8000}
+                      disabled={locked}
+                      onChange={(event) =>
+                        checkDrafts.set(
+                          checkKey,
+                          event.target.value,
+                          latest?.text ?? "",
+                        )
+                      }
+                    />
+                  </label>
+                  <Button
+                    disabled={
+                      locked ||
+                      mode === "disabled" ||
+                      !answer.trim() ||
+                      !!scope.queue.hasPending
+                    }
+                    onClick={() => void submitCheck()}
+                  >
+                    保存并检查我的理解
+                  </Button>
+                </>
+              )}
+              {checkAnswers.length > 0 && (
                 <div aria-label="辅助检查记录">
                   <h4>辅助检查记录</h4>
-                  <StudyText>{checkAnswer.text}</StudyText>
-                  {checkAnswer.grade && (
-                    <>
-                      <p>
-                        {checkAnswer.grade.verdict === "correct"
-                          ? "本次辅助检查通过；这不代表无提示独立检测通过。"
-                          : "还可以再想一想，补答会另外保留。"}
-                      </p>
-                      <StudyText>{checkAnswer.grade.feedback}</StudyText>
-                    </>
-                  )}
+                  {checkAnswers.map((checkAnswer, index) => (
+                    <div key={checkAnswer.answerId}>
+                      <strong>第 {index + 1} 次回答</strong>
+                      <StudyText>{checkAnswer.text}</StudyText>
+                      {checkAnswer.grade && (
+                        <>
+                          <p>
+                            {checkAnswer.grade.verdict === "correct"
+                              ? "本次辅助检查通过；这不代表无提示独立检测通过。"
+                              : "还可以再想一想，补答会另外保留。"}
+                          </p>
+                          <StudyText>{checkAnswer.grade.feedback}</StudyText>
+                        </>
+                      )}
+                    </div>
+                  ))}
                 </div>
               )}
             </>
@@ -824,25 +1215,22 @@ function BoundUnderstanding({
                   ? "核对／重试同一操作"
                   : "重新读取当前状态"}
               </Button>
-              {session &&
-                !initialSessionId &&
-                !locked &&
-                !scope.queue.hasPending && (
+              {session && !locked && !scope.queue.hasPending && (
+                <>
                   <Button
                     variant="ghost"
-                    onClick={() => {
-                      scope.remember(null);
-                      setSession(null);
-                      setDraft({
-                        ...freshDraft(),
-                        open: true,
-                        newQuestion: true,
-                      });
-                    }}
+                    onClick={() => void startNewQuestion(false)}
                   >
-                    提出新的资料问题
+                    新建空白问题
                   </Button>
-                )}
+                  <Button
+                    variant="ghost"
+                    onClick={() => void startNewQuestion(true)}
+                  >
+                    基于当前资料片段提问
+                  </Button>
+                </>
+              )}
             </div>
           )}
         </div>

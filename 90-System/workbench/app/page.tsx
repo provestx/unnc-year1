@@ -774,6 +774,17 @@ function WorkbenchContent() {
     accountSession?.csrfToken,
     stage2?.mode,
   ]);
+  const understandingMemoryScope = useRef(uploadScopeKey);
+  useLayoutEffect(() => {
+    understandingMemoryScope.current = uploadScopeKey;
+  }, [uploadScopeKey]);
+  const onUnderstandingMemoryProtection = useCallback(
+    (scope: string, contents: Array<{ id: string; content: string }>) => {
+      if (understandingMemoryScope.current !== scope) return;
+      registerProtection("understanding-memory", contents.length > 0, contents);
+    },
+    [registerProtection],
+  );
   const [guideActivity, setGuideActivity] = useState<{
     scope: string;
     active: boolean;
@@ -2002,6 +2013,9 @@ function WorkbenchContent() {
                   cacheScope={uploadScopeKey}
                   cacheAccountId={accountSession?.account.id}
                   cacheSessionToken={accountSession?.csrfToken}
+                  onUnderstandingMemoryProtection={
+                    onUnderstandingMemoryProtection
+                  }
                 >
                   <div
                     className={`page-heading${view === "today" ? " today-heading" : ""}`}
@@ -2654,6 +2668,7 @@ function WorkbenchContent() {
                             csrfToken={accountSession.csrfToken}
                             mode={stage2.mode}
                             presentation="history"
+                            onUnderstandingRecord={openUnderstandingRecord}
                             onContinue={openNativePractice}
                             onViewReport={openGradingReport}
                             onFollowup={openNativeFollowup}

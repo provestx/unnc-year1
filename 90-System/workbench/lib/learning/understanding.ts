@@ -16,11 +16,14 @@ export const understandingContextSchema = understandingRequestSchema
 export type UnderstandingContext = z.infer<typeof understandingContextSchema>;
 export const understandingExplanationSchema = z
   .object({
-    explanation: z.string().trim().min(1).max(1200),
-    example: z.string().trim().min(1).max(800),
+    explanation: z.string().trim().min(1).max(1800),
+    example: z.string().trim().max(800).optional(),
     limitation: z.string().trim().min(1).max(500),
   })
   .strict();
+export const normalizeUnderstandingWhitespace = (value: string) =>
+  value.replace(/\s+/gu, " ").trim();
+
 export function understandingHasExcerpt(
   context: UnderstandingContext,
   questions: readonly { sourceText?: readonly { text: string }[] }[],
@@ -28,7 +31,13 @@ export function understandingHasExcerpt(
   return (
     !context.excerpt ||
     questions.some((q) =>
-      q.sourceText?.some((s) => s.text.includes(context.excerpt!)),
+      q.sourceText?.some(
+        (s) =>
+          s.text.includes(context.excerpt!) ||
+          normalizeUnderstandingWhitespace(s.text).includes(
+            normalizeUnderstandingWhitespace(context.excerpt!),
+          ),
+      ),
     )
   );
 }

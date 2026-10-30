@@ -306,7 +306,12 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     };
     const waitGrade = async (previous) => {
       for (let i = 0; i < 200; i++) {
-        if (gradeOperations.length > previous) return;
+        if (
+          gradeOperations.length > previous &&
+          lastReceipt?.operationId === gradeOperations.at(-1) &&
+          jobs.has(lastReceipt.operationId)
+        )
+          return;
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
       throw Error("no new grade accepted");
@@ -340,7 +345,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     };
     const newQuestion = async () => {
       await page
-        .getByRole("button", { name: "提出新的资料问题", exact: true })
+        .getByRole("button", { name: "新建空白问题", exact: true })
         .click();
       await page.getByLabel("针对当前资料的问题").waitFor();
     };
@@ -543,13 +548,10 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
       (id) => window.__selectUnderstandingRecord(id),
       older.sessionId,
     );
-    await page
-      .getByRole("alert")
-      .filter({ hasText: "资料或讲解记录读取未完成" })
-      .waitFor();
+    await page.getByRole("alert").filter({ hasText: "资料尚未就绪" }).waitFor();
     failSessionReads = 0;
     await page
-      .getByRole("button", { name: "重新读取当前状态", exact: true })
+      .getByRole("button", { name: "重新读取资料", exact: true })
       .click();
     await page
       .getByText("你的问题：Normal async explanation", { exact: true })
