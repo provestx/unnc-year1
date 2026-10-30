@@ -27,6 +27,7 @@ type Props = {
   aiEnabled: boolean;
   withdrawn?: boolean;
   initialShowFeedback?: boolean;
+  allowInitialFocus?: () => boolean;
   onViewReport?: () => void;
   messages: ReactNode;
   operationStatus?: string;
@@ -52,7 +53,7 @@ export function RecallAnswerPage(props: Props) {
     false,
   );
   const overviewHeading = useRef<HTMLHeadingElement>(null);
-  const previouslyEnded = useRef(false);
+  const previouslyEnded = useRef(ended);
   const saved = latestAnswers(session);
   const [drafts, setDrafts] = useState<Record<string, string>>(() =>
     Object.fromEntries(
@@ -171,10 +172,14 @@ export function RecallAnswerPage(props: Props) {
   );
   useEffect(() => {
     propsRef.current.onEndChange?.(ended);
-    if (ended) {
+    if (
+      ended &&
+      (!previouslyEnded.current ||
+        propsRef.current.allowInitialFocus?.() !== false)
+    ) {
       overviewHeading.current?.focus({ preventScroll: true });
       overviewHeading.current?.scrollIntoView({ block: "start" });
-    } else if (previouslyEnded.current) {
+    } else if (!ended && previouslyEnded.current) {
       const next = nextSavedQuestion(session);
       const questionId =
         dirty[0]?.questionId ??
@@ -197,6 +202,7 @@ export function RecallAnswerPage(props: Props) {
     return () => onDraftChange("");
   }, [draftContent, onDraftChange]);
   useEffect(() => {
+    if (propsRef.current.allowInitialFocus?.() === false) return;
     const active = document.activeElement;
     if (
       active instanceof HTMLElement &&

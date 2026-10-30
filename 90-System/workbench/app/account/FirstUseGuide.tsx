@@ -81,6 +81,45 @@ const roundedHole = (
 };
 
 type ScreenRect = { left: number; top: number; width: number; height: number };
+function compactMetrics(element: HTMLElement | null) {
+  if (!element) return { rect: undefined, scale: 1 };
+  let rect = element.getBoundingClientRect();
+  const width = parseFloat(getComputedStyle(element).width);
+  const scale = width > 0 && rect.width > 0 ? rect.width / width : 1;
+  const desired = `min(300px, ${Math.max(0, (innerWidth - 24) / scale)}px)`;
+  if (element.style.width !== desired) {
+    element.style.width = desired;
+    rect = element.getBoundingClientRect();
+  }
+  return { rect, scale };
+}
+type Placement = {
+  key: string;
+  target?: HTMLElement;
+  width: number;
+  height: number;
+  rect: ScreenRect;
+  pending?: { signature: string; since: number };
+};
+// Do not chase moving content: hide until the replacement position settles.
+function placementDelay(
+  position: ScreenRect | undefined,
+  pin: Placement | null,
+) {
+  if (!pin) return 0;
+  const signature = position
+    ? [position.left, position.top, position.width, position.height]
+        .map(Math.round)
+        .join(":")
+    : "";
+  const current = [pin.rect.left, pin.rect.top, pin.rect.width, pin.rect.height]
+    .map(Math.round)
+    .join(":");
+  if (!pin.pending && signature === current) return 0;
+  if (!pin.pending || pin.pending.signature !== signature)
+    pin.pending = { signature, since: performance.now() };
+  return Math.max(0, 250 - (performance.now() - pin.pending.since));
+}
 function restoreCompactFocus(candidates: Array<HTMLElement | null>) {
   const previous = candidates.find((element) => {
     const bounds = element?.getBoundingClientRect();
@@ -105,6 +144,7 @@ function CompactGuide({
   before,
   target,
   rect,
+  scale,
   step,
   heading,
   instruction,
@@ -114,6 +154,7 @@ function CompactGuide({
   before: RefObject<HTMLElement | null>;
   target: RefObject<HTMLElement | null>;
   rect: ScreenRect;
+  scale: number;
   step: number;
   heading: string;
   instruction: string;
@@ -144,10 +185,10 @@ function CompactGuide({
         className="first-practice-context"
         aria-label={`新手引导，第 ${step} 步`}
         style={{
-          top: rect.top,
-          left: rect.left,
-          width: rect.width,
-          height: rect.height,
+          top: rect.top / scale,
+          left: rect.left / scale,
+          width: rect.width / scale,
+          height: rect.height / scale,
         }}
       >
         <div className="first-practice-context-heading">
@@ -173,6 +214,18 @@ const apart = (a: ScreenRect, b: ScreenRect) =>
   a.left >= b.left + b.width ||
   a.top + a.height <= b.top ||
   a.top >= b.top + b.height;
+const guideOnlyMutation = (record: MutationRecord) => {
+  const owned = (node: Node) =>
+    node instanceof Element &&
+    Boolean(
+      node.closest(
+        ".first-use-guide, .first-practice-context-host, .first-practice-context, .first-practice-overlay",
+      ),
+    );
+  if (owned(record.target)) return true;
+  const changed = [...record.addedNodes, ...record.removedNodes];
+  return changed.length > 0 && changed.every(owned);
+};
 const movesGeometry = (name: string) =>
   /^(transform|translate|rotate|scale|top|left|right|bottom|inset|width|height|blocksize|inlinesize|minwidth|maxwidth|minheight|maxheight|minblocksize|maxblocksize|mininlinesize|maxinlinesize|margin|padding|gap|rowgap|columngap|flexbasis|gridtemplate)/i.test(
     name.replaceAll("-", ""),
@@ -201,12 +254,19 @@ function compactPosition(
   r: DOMRect,
   element: HTMLElement,
   measured: DOMRect | undefined,
+  pinned?: ScreenRect,
 ) {
   if (document.getAnimations().some(geometryAnimation)) return undefined;
   if (!measured || !measured.width || !measured.height) return undefined;
   const width = measured.width,
     height = measured.height,
     gap = 16;
+  // Keep contextual hints in the content pane, away from persistent navigation.
+  const pane = document
+    .querySelector<HTMLElement>('[data-slot="sidebar-inset"]')
+    ?.getBoundingClientRect();
+  const leftEdge = Math.max(12, pane?.left ?? 12);
+  const rightEdge = Math.min(innerWidth - 12, pane?.right ?? innerWidth - 12);
   const bounds = Array.from(
     document.querySelectorAll<HTMLElement>(protectedContent),
   )
@@ -221,10 +281,10 @@ function compactPosition(
     .querySelector<HTMLElement>(".first-practice-guide")
     ?.getBoundingClientRect();
   if (guide) bounds.push(guide);
-  const centered = Math.max(12, Math.min(r.left, innerWidth - width - 12));
+  const centered = Math.max(leftEdge, Math.min(r.left, rightEdge - width));
   const scan = Array.from(
     { length: Math.max(0, Math.floor((innerHeight - height - 64) / 8) + 1) },
-    (_, i) => ({ left: 12, top: 16 + i * 8 }),
+    (_, i) => ({ left: leftEdge, top: 16 + i * 8 }),
   ).sort(
     (a, b) =>
       Math.abs(a.top + height / 2 - (r.top + r.height / 2)) -
@@ -233,8 +293,8 @@ function compactPosition(
   const candidates =
     innerWidth <= 600
       ? [
-          { left: 12, top: innerHeight - height - 48 },
-          { left: 12, top: 16 },
+          { left: leftEdge, top: innerHeight - height - 48 },
+          { left: leftEdge, top: 16 },
           { left: centered, top: r.bottom + gap },
           { left: centered, top: r.top - gap - height },
           ...scan,
@@ -250,16 +310,16 @@ function compactPosition(
           },
           { left: centered, top: r.bottom + gap },
           { left: centered, top: r.top - gap - height },
-          { left: 12, top: innerHeight - height - 16 },
+          { left: leftEdge, top: innerHeight - height - 16 },
           ...scan,
         ];
-  return candidates
+  return [...(pinned ? [pinned] : []), ...candidates]
     .map((item) => ({ ...item, width, height }))
     .find(
       (item) =>
-        item.left >= 8 &&
+        item.left >= leftEdge &&
         item.top >= 8 &&
-        item.left + width <= innerWidth - 8 &&
+        item.left + width <= rightEdge &&
         item.top + height <= innerHeight - 8 &&
         apart(item, r) &&
         bounds.every((bound) => apart(item, bound)),
@@ -298,15 +358,19 @@ export function FirstUseGuide({
     card: { top: number; left: number; width: number; height: number };
     viewport: { width: number; height: number };
     compact: boolean;
+    scale: number;
   } | null>(null);
   const [waitingCard, setWaitingCard] = useState<{
     key: string;
     rect: ScreenRect;
+    scale: number;
   } | null>(null);
   const [movingControls, setMovingControls] = useState(false);
   const floatingCard = useRef<HTMLElement>(null);
   const compactCard = useRef<HTMLElement>(null);
   const compactMeasure = useRef<HTMLElement>(null);
+  const pinnedSpot = useRef<Placement | null>(null);
+  const pinnedWait = useRef<Placement | null>(null);
   const beforeCompact = useRef<HTMLElement | null>(null);
   const target = useRef<HTMLElement | null>(null);
   const resumeButton = useRef<HTMLButtonElement>(null);
@@ -1327,6 +1391,7 @@ export function FirstUseGuide({
       return;
     let frame = 0;
     let trackingFrame = 0;
+    let stableTimer = 0;
     const measure = () => {
       const element = target.current;
       if (!element || !visible(element)) {
@@ -1407,6 +1472,7 @@ export function FirstUseGuide({
         card.left >= margin &&
         card.right <= innerWidth - margin &&
         apart(card, r);
+      const metrics = compactMetrics(compactMeasure.current);
       let shownCard = {
         top: card.top,
         left: card.left,
@@ -1418,15 +1484,34 @@ export function FirstUseGuide({
           setSpotlight(null);
           return;
         }
-        const position = compactPosition(
-          r,
-          element,
-          compactMeasure.current?.getBoundingClientRect(),
-        );
+        const previous = pinnedSpot.current;
+        const pinKey = `${step}:${location.view}`;
+        const pin =
+          previous?.key === pinKey &&
+          previous.target === element &&
+          Math.abs(previous.width - innerWidth) < 40 &&
+          Math.abs(previous.height - innerHeight) < 80
+            ? previous
+            : null;
+        const position = compactPosition(r, element, metrics.rect, pin?.rect);
+        const delay = placementDelay(position, pin);
+        if (delay > 0) {
+          clearTimeout(stableTimer);
+          stableTimer = window.setTimeout(schedule, delay + 1);
+          setSpotlight(null);
+          return;
+        }
         if (!position) {
           setSpotlight(null);
           return;
         }
+        pinnedSpot.current = {
+          key: pinKey,
+          target: element,
+          width: innerWidth,
+          height: innerHeight,
+          rect: position,
+        };
         shownCard = position;
       }
       const next = {
@@ -1435,6 +1520,7 @@ export function FirstUseGuide({
         rect: { top: r.top, left: r.left, width: r.width, height: r.height },
         card: shownCard,
         compact: !inline,
+        scale: metrics.scale,
         viewport: { width: innerWidth, height: innerHeight },
       };
       setSpotlight((previous) => {
@@ -1442,6 +1528,7 @@ export function FirstUseGuide({
           previous.target === next.target &&
           previous.key === next.key &&
           previous.compact === next.compact &&
+          previous.scale === next.scale &&
           JSON.stringify(previous.rect) === JSON.stringify(next.rect) &&
           JSON.stringify(previous.card) === JSON.stringify(next.card) &&
           JSON.stringify(previous.viewport) === JSON.stringify(next.viewport)
@@ -1491,7 +1578,9 @@ export function FirstUseGuide({
     if (target.current) observer.observe(target.current);
     if (compactMeasure.current) observer.observe(compactMeasure.current);
     observer.observe(document.body);
-    const layoutObserver = new MutationObserver(schedule);
+    const layoutObserver = new MutationObserver((records) => {
+      if (records.some((record) => !guideOnlyMutation(record))) schedule();
+    });
     layoutObserver.observe(document.body, {
       subtree: true,
       childList: true,
@@ -1514,6 +1603,7 @@ export function FirstUseGuide({
     return () => {
       cancelAnimationFrame(frame);
       cancelAnimationFrame(trackingFrame);
+      clearTimeout(stableTimer);
       observer.disconnect();
       layoutObserver.disconnect();
       window.removeEventListener("resize", schedule);
@@ -1542,6 +1632,8 @@ export function FirstUseGuide({
     heading,
     detail,
     spotlightKey,
+    step,
+    location.view,
   ]);
   const spotlightTarget = shownSpotlight?.target;
   useEffect(() => {
@@ -1564,6 +1656,7 @@ export function FirstUseGuide({
   useEffect(() => {
     if (!showWaitingCard || !waitIntakeId) return;
     let frame = 0;
+    let stableTimer = 0;
     const measure = () => {
       const guide = floatingCard.current?.getBoundingClientRect();
       const focused = document.activeElement;
@@ -1598,27 +1691,49 @@ export function FirstUseGuide({
         setWaitingCard(null);
         return;
       }
-      const rect = compactPosition(
-        r,
-        anchor,
-        compactMeasure.current?.getBoundingClientRect(),
-      );
+      const previous = pinnedWait.current;
+      const pinKey = `${waitIntakeId}:${location.view}`;
+      const pin =
+        previous?.key === pinKey &&
+        Math.abs(previous.width - innerWidth) < 40 &&
+        Math.abs(previous.height - innerHeight) < 80
+          ? previous
+          : null;
+      const metrics = compactMetrics(compactMeasure.current);
+      const rect = compactPosition(r, anchor, metrics.rect, pin?.rect);
+      const delay = placementDelay(rect, pin);
+      if (delay > 0) {
+        clearTimeout(stableTimer);
+        stableTimer = window.setTimeout(schedule, delay + 1);
+        setWaitingCard(null);
+        return;
+      }
       if (!rect) {
         setWaitingCard(null);
         return;
       }
+      pinnedWait.current = {
+        key: pinKey,
+        width: innerWidth,
+        height: innerHeight,
+        rect,
+      };
       setWaitingCard((previous) =>
         previous?.key === waitKey &&
+        previous.scale === metrics.scale &&
         JSON.stringify(previous.rect) === JSON.stringify(rect)
           ? previous
-          : { key: waitKey, rect },
+          : { key: waitKey, rect, scale: metrics.scale },
       );
     };
     const schedule = () => {
       cancelAnimationFrame(frame);
+      clearTimeout(stableTimer);
       frame = requestAnimationFrame(measure);
     };
-    const observer = new MutationObserver(schedule);
+    const observer = new MutationObserver((records) => {
+      if (records.some((record) => !guideOnlyMutation(record))) schedule();
+    });
     const resizeObserver = new ResizeObserver(schedule);
     if (compactMeasure.current) resizeObserver.observe(compactMeasure.current);
     observer.observe(document.body, {
@@ -1639,6 +1754,7 @@ export function FirstUseGuide({
     schedule();
     return () => {
       cancelAnimationFrame(frame);
+      clearTimeout(stableTimer);
       observer.disconnect();
       resizeObserver.disconnect();
       window.removeEventListener("scroll", schedule, true);
@@ -1651,7 +1767,7 @@ export function FirstUseGuide({
       document.removeEventListener("animationcancel", schedule, true);
       window.visualViewport?.removeEventListener("resize", schedule);
     };
-  }, [showWaitingCard, waitKey, waitIntakeId]);
+  }, [showWaitingCard, waitKey, waitIntakeId, location.view]);
   const locate = () => {
     if (waitingForCurrentPage) return;
     // An explicit request to reach the control takes priority over a deferred
@@ -1756,27 +1872,33 @@ export function FirstUseGuide({
   return (
     <>
       {guide}
-      <aside
-        ref={compactMeasure}
-        className="first-practice-context first-practice-context-measure"
-        data-guide-measure
-        aria-hidden="true"
-      >
-        <div className="first-practice-context-heading">
-          <span>一轮练习 · {step}/7</span>
-          <button tabIndex={-1} type="button">
-            跳过
-          </button>
-        </div>
-        <div className="first-practice-context-message">
-          <strong>{showWaitingCard ? "资料处理中" : heading}</strong>
-          <span>
-            {showWaitingCard
-              ? "完成后继续，可先离开页面。"
-              : "请点击亮起的位置"}
-          </span>
-        </div>
-      </aside>
+      {typeof document !== "undefined" &&
+        createPortal(
+          <div className="paper-workbench first-practice-context-host">
+            <aside
+              ref={compactMeasure}
+              className="first-practice-context first-practice-context-measure"
+              data-guide-measure
+              aria-hidden="true"
+            >
+              <div className="first-practice-context-heading">
+                <span>一轮练习 · {step}/7</span>
+                <button tabIndex={-1} type="button">
+                  跳过
+                </button>
+              </div>
+              <div className="first-practice-context-message">
+                <strong>{showWaitingCard ? "资料处理中" : heading}</strong>
+                <span>
+                  {showWaitingCard
+                    ? "完成后继续，可先离开页面。"
+                    : "请点击亮起的位置"}
+                </span>
+              </div>
+            </aside>
+          </div>,
+          document.body,
+        )}
       {showWaitingCard &&
         waitingCard?.key === waitKey &&
         !shownSpotlight &&
@@ -1786,6 +1908,7 @@ export function FirstUseGuide({
             before={beforeCompact}
             target={target}
             rect={waitingCard.rect}
+            scale={waitingCard.scale}
             step={3}
             heading="资料处理中"
             instruction="完成后继续，可先离开页面。"
@@ -1801,6 +1924,7 @@ export function FirstUseGuide({
                 aria-hidden="true"
                 width={shownSpotlight.viewport.width}
                 height={shownSpotlight.viewport.height}
+                style={{ zoom: 1 / shownSpotlight.scale }}
               >
                 <path
                   fill="rgba(31, 39, 34, 0.66)"
@@ -1822,6 +1946,7 @@ export function FirstUseGuide({
                   before={beforeCompact}
                   target={target}
                   rect={shownSpotlight.card}
+                  scale={shownSpotlight.scale}
                   step={step}
                   heading={heading}
                   instruction="请点击亮起的位置"

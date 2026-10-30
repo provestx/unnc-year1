@@ -151,6 +151,23 @@ function BoundFollowupPanel({
   const foregroundRead = useRef<string | null>(null);
   const sessionRef = useRef<LearningSession | null>(null);
   const restorePosition = useRef<number | null>(null);
+  const interactedSinceSessionRead = useRef(false);
+  useLayoutEffect(() => {
+    if (!active) return;
+    const markInteraction = () => {
+      interactedSinceSessionRead.current = true;
+      restorePosition.current = null;
+    };
+    for (const event of ["wheel", "touchstart", "pointerdown", "keydown"])
+      window.addEventListener(event, markInteraction, {
+        capture: true,
+        passive: true,
+      });
+    return () => {
+      for (const event of ["wheel", "touchstart", "pointerdown", "keydown"])
+        window.removeEventListener(event, markInteraction, true);
+    };
+  }, [active]);
   const draftKey = (id: string) => `learning:followup-draft:${accountId}:${id}`;
   const retainDraft = (value: LearningSession, text: string) => {
     try {
@@ -444,7 +461,11 @@ function BoundFollowupPanel({
       return;
     const position = restorePosition.current;
     const frame = requestAnimationFrame(() => {
-      window.scrollTo(0, position);
+      if (
+        !interactedSinceSessionRead.current &&
+        restorePosition.current === position
+      )
+        window.scrollTo(0, position);
       restorePosition.current = null;
     });
     return () => cancelAnimationFrame(frame);
@@ -500,7 +521,10 @@ function BoundFollowupPanel({
             setDraft(cached.text);
             setLocalDraftSaved(true);
             setNotice("已恢复本标签页草稿，请核对后保存到云端。");
-            if (Number.isFinite(cached.scroll))
+            if (
+              Number.isFinite(cached.scroll) &&
+              !interactedSinceSessionRead.current
+            )
               restorePosition.current = Math.max(0, cached.scroll);
           }
         }
@@ -734,6 +758,8 @@ function BoundFollowupPanel({
       (id !== session?.sessionId && !allowReplacement())
     )
       return;
+    interactedSinceSessionRead.current = false;
+    restorePosition.current = null;
     await run(async (scope) => {
       try {
         if (!session) {
@@ -933,6 +959,7 @@ function BoundFollowupPanel({
       !allowReplacement()
     )
       return;
+    interactedSinceSessionRead.current = false;
     void run(async (scope) => {
       const opened = await commit(scope, "open", {
         source: candidate.source,
@@ -972,7 +999,8 @@ function BoundFollowupPanel({
   const questionHeading = useRef<HTMLHeadingElement>(null);
   const preparationHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (immersive) questionHeading.current?.focus({ preventScroll: true });
+    if (immersive && !interactedSinceSessionRead.current)
+      questionHeading.current?.focus({ preventScroll: true });
   }, [immersive, session?.sessionId]);
   const exitPractice = () => {
     if (!session || busy || (draft && !localDraftSaved)) return;
@@ -1214,7 +1242,13 @@ function BoundFollowupPanel({
               这轮追问及待确认操作仍保留，可以先查看其他学习任务，稍后回来核对。
             </p>
           )}
-          <button type="button" onClick={() => setFocusPaused(false)}>
+          <button
+            type="button"
+            onClick={() => {
+              interactedSinceSessionRead.current = false;
+              setFocusPaused(false);
+            }}
+          >
             继续查看本轮追问
           </button>
         </div>

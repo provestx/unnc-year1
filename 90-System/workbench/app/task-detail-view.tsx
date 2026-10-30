@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ArrowLeft, ExternalLink, FileText, RefreshCw } from "lucide-react";
@@ -230,6 +230,23 @@ export function TaskDetailView({
       data.userRole === "user" ? data.account?.id : "legacy:admin";
   const heading = useRef<HTMLHeadingElement | null>(null);
   const focusedDetail = useRef<string | null>(null);
+  const userInteracted = useRef(false);
+  useLayoutEffect(() => {
+    userInteracted.current = false;
+    focusedDetail.current = null;
+    const interactions = ["wheel", "touchstart", "pointerdown", "keydown"];
+    const abandon = () => {
+      userInteracted.current = true;
+      for (const name of interactions)
+        window.removeEventListener(name, abandon, true);
+    };
+    for (const name of interactions)
+      window.addEventListener(name, abandon, { passive: true, capture: true });
+    return () => {
+      for (const name of interactions)
+        window.removeEventListener(name, abandon, true);
+    };
+  }, [taskId]);
   const snapshotTask = data.tasks?.find((task) => taskRouteId(task) === taskId);
   const revisions = [
     snapshotTask?.version,
@@ -285,8 +302,15 @@ export function TaskDetailView({
       window.dispatchEvent(new Event("workbench-auth-expired"));
   }, [error]);
   useEffect(() => {
-    if (!detail || !readyForFocus || focusedDetail.current === taskId) return;
+    if (
+      !detail ||
+      !readyForFocus ||
+      focusedDetail.current === taskId ||
+      userInteracted.current
+    )
+      return;
     const frame = requestAnimationFrame(() => {
+      if (userInteracted.current) return;
       heading.current?.focus({ preventScroll: true });
       if (document.activeElement !== heading.current) return;
       focusedDetail.current = taskId;

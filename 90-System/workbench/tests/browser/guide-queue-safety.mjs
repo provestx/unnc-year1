@@ -33,6 +33,340 @@ after(async () => {
   await browser.close();
   await server.close();
 });
+test("queue hint stays put after a temporary collision clears", async (t) => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+  });
+  t.after(() => context.close());
+  await context.route("**/api/local/v2/learning/history", (r) =>
+    r.fulfill({
+      contentType: "application/json",
+      body: '{"contractVersion":"unnc-stage2-v1","history":[]}',
+    }),
+  );
+  const page = await context.newPage();
+  await page.goto(
+    `http://127.0.0.1:${server.httpServer.address().port}/queue-safety`,
+  );
+  await page.locator('.first-practice-guide[data-guide-step="3"]').waitFor();
+  await page.evaluate(() => window.setQueueFar(true));
+  await page.locator(".processing-item-heading").scrollIntoViewIfNeeded();
+  const hint = page.locator(
+    ".first-practice-context:not([data-guide-measure])",
+  );
+  await hint.waitFor();
+  const initial = await hint.boundingBox();
+  await page.evaluate(({ x, y, width, height }) => {
+    const alert = document.createElement("div");
+    alert.id = "temporary-status";
+    alert.setAttribute("role", "alert");
+    alert.style.cssText = `position:fixed;left:${x}px;top:${y}px;width:${width}px;height:${height}px`;
+    alert.textContent = "处理状态有更新";
+    document.body.append(alert);
+  }, initial);
+  await page.waitForFunction(({ x, y }) => {
+    const r = document
+      .querySelector(".first-practice-context:not([data-guide-measure])")
+      ?.getBoundingClientRect();
+    return r && (Math.abs(r.left - x) > 1 || Math.abs(r.top - y) > 1);
+  }, initial);
+  const moved = await hint.boundingBox();
+  if (process.env.GUIDE_STABILITY_SCREENSHOTS)
+    await page.screenshot({ path: "/tmp/guide-stability-mobile.png" });
+  const samples = await page.evaluate(async ({ x, y, width, height }) => {
+    const result = [];
+    document.querySelector("#temporary-status").remove();
+    const start = performance.now();
+    let sequence = -1;
+    while (performance.now() - start < 800) {
+      await new Promise(requestAnimationFrame);
+      const next = Math.floor((performance.now() - start) / 120);
+      if (sequence !== next) {
+        sequence = next;
+        document.querySelector("#temporary-status")?.remove();
+        if (next % 2) {
+          const alert = document.createElement("div");
+          alert.id = "temporary-status";
+          alert.setAttribute("role", "alert");
+          alert.style.cssText = `position:fixed;left:${x}px;top:${y}px;width:${width}px;height:${height}px`;
+          document.body.append(alert);
+        }
+      }
+      const r = document
+        .querySelector(".first-practice-context:not([data-guide-measure])")
+        ?.getBoundingClientRect();
+      result.push(
+        r ? [Math.round(r.left), Math.round(r.top), Math.round(scrollY)] : null,
+      );
+    }
+    return result;
+  }, initial);
+  const unique = [...new Set(samples.map(JSON.stringify))];
+  console.log(
+    "queue hint samples",
+    JSON.stringify({ initial, moved, unique, count: samples.length }),
+  );
+  assert.equal(unique.length, 1);
+  assert.deepEqual(JSON.parse(unique[0]).slice(0, 2), [
+    Math.round(moved.x),
+    Math.round(moved.y),
+  ]);
+});
+test("queue hint stays in the main pane at the reported desktop size", async (t) => {
+  const context = await browser.newContext({
+    viewport: { width: 1496, height: 600 },
+  });
+  t.after(() => context.close());
+  await context.route("**/api/local/v2/learning/history", (r) =>
+    r.fulfill({
+      contentType: "application/json",
+      body: '{"contractVersion":"unnc-stage2-v1","history":[]}',
+    }),
+  );
+  const page = await context.newPage();
+  await page.goto(
+    `http://127.0.0.1:${server.httpServer.address().port}/queue-safety`,
+  );
+  await page.locator('.first-practice-guide[data-guide-step="3"]').waitFor();
+  await page.evaluate(() => {
+    const pane = document.querySelector("#root");
+    pane.dataset.slot = "sidebar-inset";
+    pane.style.marginLeft = "410px";
+    window.setQueueFar(true);
+  });
+  await page.locator(".processing-item-heading").scrollIntoViewIfNeeded();
+  const hint = page.locator(
+    ".first-practice-context:not([data-guide-measure])",
+  );
+  await hint.waitFor();
+  if (process.env.GUIDE_STABILITY_SCREENSHOTS)
+    await page.screenshot({ path: "/tmp/guide-stability-desktop.png" });
+  const result = await page.evaluate(async () => {
+    const positions = [];
+    const start = performance.now();
+    while (performance.now() - start < 600) {
+      await new Promise(requestAnimationFrame);
+      const r = document
+        .querySelector(".first-practice-context:not([data-guide-measure])")
+        ?.getBoundingClientRect();
+      positions.push(
+        r ? [Math.round(r.left), Math.round(r.top), Math.round(scrollY)] : null,
+      );
+    }
+    return {
+      pane: document
+        .querySelector('[data-slot="sidebar-inset"]')
+        .getBoundingClientRect().left,
+      positions,
+    };
+  });
+  const positions = [...new Set(result.positions.map(JSON.stringify))];
+  console.log(
+    "desktop queue samples",
+    JSON.stringify({
+      pane: result.pane,
+      positions,
+      count: result.positions.length,
+    }),
+  );
+  assert.equal(positions.length, 1);
+  assert.ok(JSON.parse(positions[0])[0] >= result.pane);
+});
+test("alternating collisions do not make the queue hint chase the page", async (t) => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+  });
+  t.after(() => context.close());
+  await context.route("**/api/local/v2/learning/history", (r) =>
+    r.fulfill({
+      contentType: "application/json",
+      body: '{"contractVersion":"unnc-stage2-v1","history":[]}',
+    }),
+  );
+  const page = await context.newPage();
+  await page.goto(
+    `http://127.0.0.1:${server.httpServer.address().port}/queue-safety`,
+  );
+  await page.locator('.first-practice-guide[data-guide-step="3"]').waitFor();
+  await page.evaluate(() => window.setQueueFar(true));
+  await page.locator(".processing-item-heading").scrollIntoViewIfNeeded();
+  const hint = page.locator(
+    ".first-practice-context:not([data-guide-measure])",
+  );
+  await hint.waitFor();
+  const initial = await hint.boundingBox();
+  const samples = await page.evaluate(async ({ x, y, width, height }) => {
+    const positions = [];
+    const start = performance.now();
+    let sequence = -1;
+    while (performance.now() - start < 1100) {
+      await new Promise(requestAnimationFrame);
+      const next = Math.floor((performance.now() - start) / 100);
+      if (next !== sequence) {
+        sequence = next;
+        document.querySelector("#alternating-alert")?.remove();
+        if (next % 2 === 0) {
+          const alert = document.createElement("div");
+          alert.id = "alternating-alert";
+          alert.setAttribute("role", "alert");
+          alert.style.cssText = `position:fixed;left:${x}px;top:${y}px;width:${width}px;height:${height}px`;
+          document.body.append(alert);
+        }
+      }
+      const r = document
+        .querySelector(".first-practice-context:not([data-guide-measure])")
+        ?.getBoundingClientRect();
+      positions.push(r ? [Math.round(r.left), Math.round(r.top)] : null);
+    }
+    document.querySelector("#alternating-alert")?.remove();
+    return positions;
+  }, initial);
+  const positions = [...new Set(samples.filter(Boolean).map(JSON.stringify))];
+  console.log(
+    "alternating queue samples",
+    JSON.stringify({
+      positions,
+      hidden: samples.filter((x) => !x).length,
+      count: samples.length,
+    }),
+  );
+  assert.ok(positions.length <= 1, "no repeated shifts while geometry changes");
+  await hint.waitFor();
+  const final = await hint.boundingBox();
+  assert.ok(final);
+});
+for (const action of ["pause", "navigate"]) {
+  test(`pending queue placement is cancelled on ${action}`, async (t) => {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+    });
+    t.after(() => context.close());
+    await context.route("**/api/local/v2/learning/history", (r) =>
+      r.fulfill({
+        contentType: "application/json",
+        body: '{"contractVersion":"unnc-stage2-v1","history":[]}',
+      }),
+    );
+    const page = await context.newPage();
+    await page.goto(
+      `http://127.0.0.1:${server.httpServer.address().port}/queue-safety`,
+    );
+    await page.locator('.first-practice-guide[data-guide-step="3"]').waitFor();
+    await page.evaluate(() => window.setQueueFar(true));
+    await page.locator(".processing-item-heading").scrollIntoViewIfNeeded();
+    const hint = page.locator(
+      ".first-practice-context:not([data-guide-measure])",
+    );
+    await hint.waitFor();
+    const card = await hint.boundingBox();
+    await page.evaluate(({ x, y, width, height }) => {
+      const alert = document.createElement("div");
+      alert.setAttribute("role", "alert");
+      alert.style.cssText = `position:fixed;left:${x}px;top:${y}px;width:${width}px;height:${height}px`;
+      document.body.append(alert);
+    }, card);
+    await hint.waitFor({ state: "detached" });
+    if (action === "pause")
+      await page
+        .locator(".first-practice-heading button")
+        .evaluate((button) => button.click());
+    else await page.evaluate(() => window.setQueueView("courses"));
+    await page.waitForTimeout(500);
+    assert.equal(await hint.count(), 0);
+    if (action === "pause")
+      assert.equal(await page.locator(".first-practice-guide-idle").count(), 1);
+  });
+}
+for (const width of [320, 390, 1280, 1496]) {
+  test(`long queue names and list updates remain stable at ${width}`, async (t) => {
+    const context = await browser.newContext({
+      viewport: { width, height: width === 1496 ? 600 : 740 },
+    });
+    t.after(() => context.close());
+    await context.route("**/api/local/v2/learning/history", (r) =>
+      r.fulfill({
+        contentType: "application/json",
+        body: '{"contractVersion":"unnc-stage2-v1","history":[]}',
+      }),
+    );
+    const page = await context.newPage();
+    await page.goto(
+      `http://127.0.0.1:${server.httpServer.address().port}/queue-safety`,
+    );
+    await page.locator('.first-practice-guide[data-guide-step="3"]').waitFor();
+    await page.evaluate(() => {
+      document.body.style.zoom = "1.15";
+      window.setQueueFar(true);
+    });
+    await page.locator(".processing-item-heading").scrollIntoViewIfNeeded();
+    const hint = page.locator(
+      ".first-practice-context:not([data-guide-measure])",
+    );
+    await hint.waitFor();
+    const samples = await page.evaluate(async () => {
+      const values = [];
+      const start = performance.now();
+      let previous = -1;
+      while (performance.now() - start < 800) {
+        await new Promise(requestAnimationFrame);
+        const next = Math.floor((performance.now() - start) / 125);
+        if (next !== previous) {
+          previous = next;
+          document.querySelector(".processing-item-heading p").textContent =
+            next % 2
+              ? "非常长的合成文件名称用于检查处理队列布局变化和换行.pdf"
+              : "合成处理状态";
+        }
+        const card = document
+          .querySelector(".first-practice-context:not([data-guide-measure])")
+          ?.getBoundingClientRect();
+        const control = document
+          .querySelector("#cancel-processing")
+          .getBoundingClientRect();
+        values.push({
+          card: card ? [Math.round(card.left), Math.round(card.top)] : null,
+          y: Math.round(scrollY),
+          overlaps: card
+            ? !(
+                card.right <= control.left ||
+                card.left >= control.right ||
+                card.bottom <= control.top ||
+                card.top >= control.bottom
+              )
+            : false,
+        });
+      }
+      return values;
+    });
+    const positions = [
+      ...new Set(
+        samples.filter((x) => x.card).map((x) => JSON.stringify(x.card)),
+      ),
+    ];
+    console.log(
+      "long-name samples",
+      JSON.stringify({
+        width,
+        positions,
+        scroll: [...new Set(samples.map((x) => x.y))],
+        count: samples.length,
+      }),
+    );
+    assert.ok(positions.length <= 1);
+    assert.equal(
+      samples.some((x) => x.overlaps),
+      false,
+    );
+    await hint.waitFor();
+    if (
+      process.env.GUIDE_STABILITY_SCREENSHOTS &&
+      (width === 320 || width === 1496)
+    )
+      await page.screenshot({
+        path: `/tmp/guide-stability-scaled-${width}.png`,
+      });
+  });
+}
 test("a sliver of the original card does not hide queue progress", async (t) => {
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
