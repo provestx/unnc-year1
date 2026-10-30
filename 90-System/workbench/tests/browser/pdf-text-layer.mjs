@@ -116,7 +116,9 @@ try {
         assert.equal(result.text, "Selectable synthetic text");
         assert.ok(result.inside, JSON.stringify({ width, rotate, result }));
         if (!zoom) {
-          const before = await page.locator('canvas[role=img]').evaluate((c) => c.width);
+          const before = await page
+            .locator("canvas[role=img]")
+            .evaluate((c) => c.width);
           await page.getByRole("button", { name: "放大", exact: true }).click();
           await page.waitForFunction(
             (before) =>
