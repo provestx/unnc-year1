@@ -306,7 +306,12 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     };
     const waitGrade = async (previous) => {
       for (let i = 0; i < 200; i++) {
-        if (gradeOperations.length > previous) return;
+        if (
+          gradeOperations.length > previous &&
+          lastReceipt?.operationId === gradeOperations.at(-1) &&
+          jobs.has(lastReceipt.operationId)
+        )
+          return;
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
       throw Error("no new grade accepted");

@@ -41,6 +41,8 @@ type Draft = {
   question: string;
   excerpt: string;
   questionId: string;
+  sourceSetId?: string;
+  sourceSetRevision?: string;
   sessionId?: string;
   recordSelectionVersion?: number;
   newQuestion?: boolean;
@@ -163,16 +165,15 @@ function BoundUnderstanding({
   useLayoutEffect(() => {
     const retained = checkDrafts.entries.get(questionKey);
     if (!initialSessionId && retained && retained.text !== retained.saved) {
-      const [question, excerpt, questionId] = JSON.parse(retained.text) as [
-        string,
-        string,
-        string,
-      ];
+      const [question, excerpt, questionId, sourceSetId, sourceSetRevision] =
+        JSON.parse(retained.text) as [string, string, string, string, string];
       setDraft((value) => ({
         ...value,
         question,
         excerpt,
         questionId,
+        sourceSetId,
+        sourceSetRevision,
         newQuestion: true,
       }));
     }
@@ -211,15 +212,29 @@ function BoundUnderstanding({
   const setField = (patch: Partial<Draft>) => {
     if (!selectionIsCurrent()) return;
     if ("question" in patch || "excerpt" in patch || "questionId" in patch) {
-      const questionId = patch.questionId ?? draft.questionId;
+      const questionId =
+        patch.questionId ??
+        (draft.questionId ||
+          initial?.questions.find((q) => q.sourceText?.length)?.questionId ||
+          "");
+      const rebinding = "questionId" in patch || !draft.questionId;
+      const sourceSetId = rebinding
+        ? (initial?.setId ?? "")
+        : (draft.sourceSetId ?? "");
+      const sourceSetRevision = rebinding
+        ? (initial?.revision ?? "")
+        : (draft.sourceSetRevision ?? "");
+      patch = { ...patch, questionId, sourceSetId, sourceSetRevision };
       checkDrafts.set(
         questionKey,
         JSON.stringify([
           patch.question ?? draft.question,
           patch.excerpt ?? draft.excerpt,
           questionId,
+          sourceSetId,
+          sourceSetRevision,
         ]),
-        JSON.stringify(["", "", questionId]),
+        JSON.stringify(["", "", questionId, sourceSetId, sourceSetRevision]),
       );
     }
     setDraft((value) => ({ ...value, ...patch }));
@@ -235,12 +250,21 @@ function BoundUnderstanding({
       draft.question.trim() || "请解释我选中的这段资料。";
     if (
       value.understanding?.question === expectedQuestion &&
+      value.source.selection.setId === draft.sourceSetId &&
+      value.source.selection.setRevision === draft.sourceSetRevision &&
+      value.source.selection.questionIds[0] === draft.questionId &&
       (value.understanding.excerpt ?? "") ===
         normalizeUnderstandingWhitespace(draft.excerpt)
     )
       checkDrafts.confirm(
         questionKey,
-        JSON.stringify([draft.question, draft.excerpt, draft.questionId]),
+        JSON.stringify([
+          draft.question,
+          draft.excerpt,
+          draft.questionId,
+          draft.sourceSetId ?? "",
+          draft.sourceSetRevision ?? "",
+        ]),
       );
     scope.remember(value, recordSelectionVersion);
     setPollState("active");
@@ -368,14 +392,28 @@ function BoundUnderstanding({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft.open, session, pendingJob]);
+  const sourceChanged = Boolean(
+    !session &&
+    initial &&
+    draft.questionId &&
+    (draft.sourceSetId !== initial.setId ||
+      draft.sourceSetRevision !== initial.revision ||
+      !initial.questions.some(
+        (q) => q.questionId === draft.questionId && q.sourceText?.length,
+      )),
+  );
   const sourceQuestion =
     session?.source.questions[0] ??
-    initial?.questions.find((q) => q.questionId === draft.questionId) ??
-    initial?.questions.find((q) => q.sourceText?.length);
+    (sourceChanged
+      ? undefined
+      : draft.questionId
+        ? initial?.questions.find((q) => q.questionId === draft.questionId)
+        : initial?.questions.find((q) => q.sourceText?.length));
   const sourceMissingConfirmed =
     initialReadState === "ready" &&
     !busy &&
     !error &&
+    !sourceChanged &&
     !sourceQuestion?.sourceText?.length;
   const readBlocked = !session && initialReadState !== "ready";
   const showQuestionControls =
@@ -649,11 +687,8 @@ function BoundUnderstanding({
       setInitialReadState("ready");
       const retained = checkDrafts.entries.get(questionKey);
       if (retained && retained.text !== retained.saved) {
-        const [question, excerpt, questionId] = JSON.parse(retained.text) as [
-          string,
-          string,
-          string,
-        ];
+        const [question, excerpt, questionId, sourceSetId, sourceSetRevision] =
+          JSON.parse(retained.text) as [string, string, string, string, string];
         scope.remember(null, recordSelectionVersion);
         setSession(null);
         setDraft({
@@ -664,6 +699,8 @@ function BoundUnderstanding({
           question,
           excerpt,
           questionId,
+          sourceSetId,
+          sourceSetRevision,
         });
         setError("已恢复此记录下未提交的问题草稿，请核对资料片段后继续。");
         return;
@@ -674,17 +711,19 @@ function BoundUnderstanding({
       const excerpt = keepSource ? (session.understanding?.excerpt ?? "") : "";
       if (
         keepSource &&
-        !available.questions.some(
-          (q) =>
-            q.questionId === questionId &&
-            q.sourceText?.some(
-              (source) =>
-                !excerpt ||
-                normalizeUnderstandingWhitespace(source.text).includes(
-                  normalizeUnderstandingWhitespace(excerpt),
-                ),
-            ),
-        )
+        (available.setId !== session.source.selection.setId ||
+          available.revision !== session.source.selection.setRevision ||
+          !available.questions.some(
+            (q) =>
+              q.questionId === questionId &&
+              q.sourceText?.some(
+                (source) =>
+                  !excerpt ||
+                  normalizeUnderstandingWhitespace(source.text).includes(
+                    normalizeUnderstandingWhitespace(excerpt),
+                  ),
+              ),
+          ))
       ) {
         setError("当前资料片段已不可用，请新建空白问题并重新选择片段。");
         return;
@@ -698,11 +737,25 @@ function BoundUnderstanding({
         recordSelectionVersion,
         questionId,
         excerpt,
+        sourceSetId: keepSource ? available.setId : "",
+        sourceSetRevision: keepSource ? available.revision : "",
       });
       checkDrafts.set(
         questionKey,
-        JSON.stringify(["", excerpt, questionId]),
-        JSON.stringify(["", "", questionId]),
+        JSON.stringify([
+          "",
+          excerpt,
+          questionId,
+          keepSource ? available.setId : "",
+          keepSource ? available.revision : "",
+        ]),
+        JSON.stringify([
+          "",
+          "",
+          questionId,
+          keepSource ? available.setId : "",
+          keepSource ? available.revision : "",
+        ]),
       );
     });
   return (
@@ -813,6 +866,11 @@ function BoundUnderstanding({
                     setField({ questionId: event.target.value, excerpt: "" })
                   }
                 >
+                  {sourceChanged && (
+                    <option value="" disabled>
+                      资料已变化，请重新选择片段
+                    </option>
+                  )}
                   {initial.questions
                     .filter((q) => q.sourceText?.length)
                     .map((q) => (
@@ -823,6 +881,11 @@ function BoundUnderstanding({
                 </select>
               </label>
             )}
+          {sourceChanged && (
+            <p role="alert">
+              原资料片段或题集已变化，请重新选择片段；问题草稿仍保留。
+            </p>
+          )}
           {!readBlocked && sourceQuestion?.sourceText?.length ? (
             <div aria-label="资料原文">
               <h4>资料原文 · 可核对来源</h4>
