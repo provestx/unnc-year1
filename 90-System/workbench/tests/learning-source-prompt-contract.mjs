@@ -69,3 +69,18 @@ test("configured learning prompt specifies exact non-empty source copying withou
   ])
     assert.ok(prompt.includes(retained), retained);
 });
+
+test("grading instructions describe object fields without invalid JSON-shaped examples", () => {
+  for (const text of [
+    '"missingPoints", "allPoints", and "review"',
+    '"options" key is an array',
+    '"afterDays", "localTime", "durationMinutes", and "reason"',
+    '"explanation", "example", and "limitation"',
+  ])
+    assert.ok(prompt.includes(text), text);
+  assert.doesNotMatch(
+    prompt,
+    /\{\s*(?:missingPoints|options|explanation)\s*[,}:]/u,
+  );
+  assert.ok(prompt.includes("one complete valid JSON object"));
+});
