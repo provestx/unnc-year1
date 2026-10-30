@@ -141,7 +141,7 @@ function restoreCompactFocus(candidates: Array<HTMLElement | null>) {
 }
 function CompactGuide({
   cardRef,
-  before,
+  beforeRef,
   target,
   rect,
   scale,
@@ -151,7 +151,7 @@ function CompactGuide({
   onPause,
 }: {
   cardRef: RefObject<HTMLElement | null>;
-  before: RefObject<HTMLElement | null>;
+  beforeRef: RefObject<HTMLElement | null>;
   target: RefObject<HTMLElement | null>;
   rect: ScreenRect;
   scale: number;
@@ -164,9 +164,9 @@ function CompactGuide({
   useLayoutEffect(
     () => () => {
       if (node.current?.contains(document.activeElement))
-        restoreCompactFocus([before.current, target.current]);
+        restoreCompactFocus([beforeRef.current, target.current]);
     },
-    [before, target],
+    [beforeRef, target],
   );
   return (
     <div className="paper-workbench first-practice-context-host">
@@ -180,7 +180,7 @@ function CompactGuide({
             event.relatedTarget instanceof HTMLElement &&
             !event.currentTarget.contains(event.relatedTarget)
           )
-            before.current = event.relatedTarget;
+            beforeRef.current = event.relatedTarget;
         }}
         className="first-practice-context"
         aria-label={`新手引导，第 ${step} 步`}
@@ -390,6 +390,9 @@ export function FirstUseGuide({
     restoreFocus.current = !fromCompact;
     if (fromCompact && keyboard)
       restoreCompactFocus([target.current, beforeCompact.current]);
+    // Re-measure on resume instead of showing an old position for a frame.
+    setSpotlight(null);
+    setWaitingCard(null);
     setChoice((previous) => ({ ...previous, status }));
   };
   useEffect(() => {
@@ -1347,8 +1350,12 @@ export function FirstUseGuide({
       "animationcancel",
     ])
       document.addEventListener(name, end, true);
-    setMovingControls(false);
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) setMovingControls(motions.size > 0);
+    });
     return () => {
+      cancelled = true;
       sweep.disconnect();
       for (const name of ["transitionrun", "animationstart"])
         document.removeEventListener(name, start, true);
@@ -1905,7 +1912,7 @@ export function FirstUseGuide({
         createPortal(
           <CompactGuide
             cardRef={compactCard}
-            before={beforeCompact}
+            beforeRef={beforeCompact}
             target={target}
             rect={waitingCard.rect}
             scale={waitingCard.scale}
@@ -1943,7 +1950,7 @@ export function FirstUseGuide({
               {shownSpotlight.compact && (
                 <CompactGuide
                   cardRef={compactCard}
-                  before={beforeCompact}
+                  beforeRef={beforeCompact}
                   target={target}
                   rect={shownSpotlight.card}
                   scale={shownSpotlight.scale}

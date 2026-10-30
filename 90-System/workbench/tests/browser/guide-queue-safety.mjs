@@ -33,6 +33,171 @@ after(async () => {
   await browser.close();
   await server.close();
 });
+for (const timing of ["after", "during", "started-while-paused"]) {
+  test(`pause and resume ${timing} moving content keeps the hint safe`, async (t) => {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+    });
+    t.after(() => context.close());
+    await context.route("**/api/local/v2/learning/history", (r) =>
+      r.fulfill({
+        contentType: "application/json",
+        body: '{"contractVersion":"unnc-stage2-v1","history":[]}',
+      }),
+    );
+    const page = await context.newPage();
+    const pageErrors = [];
+    page.on("pageerror", (error) => pageErrors.push(error.message));
+    await page.goto(
+      `http://127.0.0.1:${server.httpServer.address().port}/queue-safety`,
+    );
+    await page.locator('.first-practice-guide[data-guide-step="3"]').waitFor();
+    await page.evaluate(() => window.setQueueFar(true));
+    await page.locator(".processing-item-heading").scrollIntoViewIfNeeded();
+    const hint = page.locator(
+      ".first-practice-context:not([data-guide-measure])",
+    );
+    await hint.waitFor();
+    const rect = await hint.boundingBox();
+    const resume = page.getByRole("button", { name: "恢复本轮引导" });
+    if (timing === "started-while-paused") {
+      await page
+        .locator(".first-practice-heading button")
+        .evaluate((button) => button.click());
+      await resume.waitFor();
+    }
+    await page.evaluate(({ x, y }) => {
+      const button = document.createElement("button");
+      button.id = "resume-motion";
+      button.textContent = "其他操作";
+      button.style.cssText = `position:fixed;left:${x}px;top:${y}px;transform:translateX(360px);transition:transform 1100ms linear`;
+      document.body.append(button);
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          button.style.transform = "translateX(0)";
+        }),
+      );
+    }, rect);
+    await page.waitForFunction(() =>
+      document
+        .querySelector("#resume-motion")
+        .getAnimations()
+        .some((a) => a.playState === "running"),
+    );
+    if (timing !== "started-while-paused") {
+      await hint.waitFor({ state: "detached" });
+      await page
+        .locator(".first-practice-heading button")
+        .evaluate((button) => button.click());
+      await resume.waitFor();
+    }
+    if (timing === "after")
+      await page.waitForFunction(
+        () =>
+          !document
+            .querySelector("#resume-motion")
+            .getAnimations()
+            .some((a) => a.playState === "running"),
+      );
+    const immediateHint = await resume.evaluate((button) => {
+      button.click();
+      return Boolean(
+        document.querySelector(
+          ".first-practice-context:not([data-guide-measure])",
+        ),
+      );
+    });
+    assert.equal(immediateHint, false);
+    const samples = await page.evaluate(async () => {
+      const rows = [];
+      const start = performance.now();
+      // The 1100ms transition is followed by the guide's 250ms safety settle.
+      while (performance.now() - start < 1800) {
+        await new Promise(requestAnimationFrame);
+        const card = document
+          .querySelector(".first-practice-context:not([data-guide-measure])")
+          ?.getBoundingClientRect();
+        const button = document
+          .querySelector("#resume-motion")
+          .getBoundingClientRect();
+        rows.push({
+          overlap:
+            !!card &&
+            !(
+              card.right <= button.left ||
+              card.left >= button.right ||
+              card.bottom <= button.top ||
+              card.top >= button.bottom
+            ),
+          visible: !!card,
+          running: document
+            .querySelector("#resume-motion")
+            .getAnimations()
+            .some((a) => a.playState === "running"),
+        });
+      }
+      return rows;
+    });
+    assert.ok(samples.length >= 20, "collect multiple rendered frames");
+    assert.equal(
+      samples.some((row) => row.overlap),
+      false,
+      "hint never blocks the moving operation",
+    );
+    if (timing !== "after") {
+      assert.ok(
+        samples.some((row) => row.running),
+        "capture frames during motion",
+      );
+      assert.equal(
+        samples.some((row) => row.running && row.visible),
+        false,
+        "hint stays hidden during motion",
+      );
+    }
+    assert.ok(
+      samples.some((row) => row.visible),
+      "hint returns after motion settles",
+    );
+    assert.deepEqual(pageErrors, []);
+  });
+}
+test("rapid pause and resume keeps queue guidance and scroll stable", async (t) => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+  });
+  t.after(() => context.close());
+  await context.route("**/api/local/v2/learning/history", (r) =>
+    r.fulfill({
+      contentType: "application/json",
+      body: '{"contractVersion":"unnc-stage2-v1","history":[]}',
+    }),
+  );
+  const page = await context.newPage();
+  await page.goto(
+    `http://127.0.0.1:${server.httpServer.address().port}/queue-safety`,
+  );
+  await page.locator('.first-practice-guide[data-guide-step="3"]').waitFor();
+  await page.evaluate(() => window.setQueueFar(true));
+  await page.locator(".processing-item-heading").scrollIntoViewIfNeeded();
+  const hint = page.locator(
+    ".first-practice-context:not([data-guide-measure])",
+  );
+  await hint.waitFor();
+  const before = await page.evaluate(() => scrollY);
+  for (let i = 0; i < 3; i++) {
+    await page
+      .locator(".first-practice-heading button")
+      .evaluate((button) => button.click());
+    const resume = page.getByRole("button", { name: "恢复本轮引导" });
+    await resume.waitFor();
+    await resume.evaluate((button) => button.click());
+    await page.locator('.first-practice-guide[data-guide-step="3"]').waitFor();
+  }
+  await hint.waitFor();
+  assert.equal(await page.evaluate(() => scrollY), before);
+  assert.match(await hint.innerText(), /资料处理中/);
+});
 test("queue hint stays put after a temporary collision clears", async (t) => {
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
