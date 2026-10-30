@@ -126,7 +126,12 @@ async function login(page, username) {
   await page.getByLabel("用户名", { exact: true }).fill(username);
   await page.getByLabel("密码", { exact: true }).fill(credentials[username]);
   await page.getByRole("button", { name: "进入工作台", exact: true }).click();
-  await page.locator(".page-heading").waitFor();
+  await page
+    .locator(
+      ".page-heading:visible, .today-workspace:visible, .retired-feature-note:visible",
+    )
+    .first()
+    .waitFor();
 }
 async function backendAccount(context, username) {
   // APIRequestContext shares the real browser cookie jar. Never print its token.
@@ -1075,7 +1080,12 @@ try {
         await page
           .getByRole("button", { name: "进入工作台", exact: true })
           .click();
-        await page.locator(".page-heading").waitFor();
+        await page
+          .locator(
+            ".page-heading:visible, .today-workspace:visible, .retired-feature-note:visible",
+          )
+          .first()
+          .waitFor();
         await page.waitForFunction(
           () =>
             !document.documentElement.hasAttribute(
@@ -1374,7 +1384,12 @@ try {
         await page
           .getByRole("button", { name: "进入工作台", exact: true })
           .click();
-        await page.locator(".page-heading").waitFor();
+        await page
+          .locator(
+            ".page-heading:visible, .today-workspace:visible, .retired-feature-note:visible",
+          )
+          .first()
+          .waitFor();
         await page.waitForFunction(
           () =>
             !document.documentElement.hasAttribute(
