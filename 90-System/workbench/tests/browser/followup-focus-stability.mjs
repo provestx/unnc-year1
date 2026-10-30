@@ -95,7 +95,7 @@ const canonical = (value) =>
 const server = http.createServer(async (request, response) => {
   const url = new URL(request.url, "http://local");
   if (url.pathname === "/app.js") {
-    response.setHeader("Content-Type", "text/javascript");
+    response.setHeader("Content-Type", "text/javascript; charset=utf-8");
     return response.end(fs.readFileSync(dir + "/app.js"));
   }
   if (url.pathname.startsWith("/api/")) {
@@ -188,7 +188,7 @@ const server = http.createServer(async (request, response) => {
     if (url.pathname.endsWith("/history")) return send({ history: [] });
     return send({});
   }
-  response.setHeader("Content-Type", "text/html");
+  response.setHeader("Content-Type", "text/html; charset=utf-8");
   response.end(
     '<meta name="viewport" content="width=device-width"><style>body{margin:0} #spacer{height:1200px} #tail{height:1600px}</style><button id="outside" style="position:fixed;top:0" onpointerdown="event.stopPropagation()" onkeydown="event.stopPropagation()">其他操作</button><div id="spacer"></div><main class="paper-workbench" id="root"></main><div id="tail"></div><script src="/app.js"></script>',
   );
@@ -204,6 +204,29 @@ after(async () => {
   await new Promise((r) => server.close(r));
   fs.rmSync(dir, { recursive: true, force: true });
 });
+function seedDrafts({ owner, sid, sid2, origin }) {
+  // Playwright also evaluates init scripts on about:blank, whose opaque origin
+  // does not allow sessionStorage. Seed only the local test server's origin.
+  if (location.origin !== origin) return;
+  sessionStorage.setItem(
+    `learning:followup-draft:${owner}:${sid}`,
+    JSON.stringify({
+      text: "Synthetic unsaved draft",
+      scroll: 150,
+      updatedAt: Date.now(),
+    }),
+  );
+  sessionStorage.setItem(
+    `learning:followup-draft:${owner}:${sid2}`,
+    JSON.stringify({
+      text: "Second synthetic draft",
+      scroll: 350,
+      updatedAt: Date.now(),
+    }),
+  );
+}
+const fixtureOrigin = `http://127.0.0.1:${server.address().port}`;
+const fixtureDrafts = { owner, sid, sid2, origin: fixtureOrigin };
 async function open(t, slow = false, scenario = "") {
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
@@ -213,31 +236,44 @@ async function open(t, slow = false, scenario = "") {
     },
   });
   t.after(() => context.close());
-  await context.addInitScript(
-    ({ owner, sid, sid2 }) => {
-      sessionStorage.setItem(
-        `learning:followup-draft:${owner}:${sid}`,
-        JSON.stringify({
-          text: "Synthetic unsaved draft",
-          scroll: 150,
-          updatedAt: Date.now(),
-        }),
-      );
-      sessionStorage.setItem(
-        `learning:followup-draft:${owner}:${sid2}`,
-        JSON.stringify({
-          text: "Second synthetic draft",
-          scroll: 350,
-          updatedAt: Date.now(),
-        }),
-      );
-    },
-    { owner, sid, sid2 },
-  );
+  await context.addInitScript(seedDrafts, fixtureDrafts);
   const page = await context.newPage();
-  await page.goto(`http://127.0.0.1:${server.address().port}`);
+  await page.goto(fixtureOrigin);
   return page;
 }
+test("draft setup skips opaque pages and seeds the intended HTTP origin", async (t) => {
+  const context = await browser.newContext();
+  t.after(() => context.close());
+  const errors = [];
+  context.on("page", (page) =>
+    page.on("pageerror", (error) => errors.push(error.message)),
+  );
+  await context.addInitScript(seedDrafts, fixtureDrafts);
+  const page = await context.newPage();
+  await page.goto("about:blank");
+  await page.goto(fixtureOrigin);
+  assert.equal(await page.evaluate(() => document.characterSet), "UTF-8");
+  assert.equal(await page.locator("#outside").innerText(), "其他操作");
+  const drafts = await page.evaluate(
+    ({ owner, sid, sid2 }) => [
+      JSON.parse(
+        sessionStorage.getItem(`learning:followup-draft:${owner}:${sid}`),
+      ),
+      JSON.parse(
+        sessionStorage.getItem(`learning:followup-draft:${owner}:${sid2}`),
+      ),
+    ],
+    fixtureDrafts,
+  );
+  assert.deepEqual(
+    drafts.map((draft) => [draft.text, draft.scroll]),
+    [
+      ["Synthetic unsaved draft", 150],
+      ["Second synthetic draft", 350],
+    ],
+  );
+  assert.deepEqual(errors, []);
+});
 test("uncertain save pauses and resumes with the original operation and without stealing later input", async (t) => {
   uncertainPosts.length = 0;
   retryResponseSent = false;
