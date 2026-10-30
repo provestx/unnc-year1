@@ -93,17 +93,27 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     sessionOperations = [];
   let loseGradeResponse = true;
   let holdSessionId = "";
-  let holdOpen = false;
-  let signalOpenHeld, releaseOpen, signalOpenSent;
-  const openHeld = new Promise((resolve) => {
-    signalOpenHeld = resolve;
-  });
-  const openRelease = new Promise((resolve) => {
-    releaseOpen = resolve;
-  });
-  const openSent = new Promise((resolve) => {
-    signalOpenSent = resolve;
-  });
+  let nextOpenGate;
+  const holdNextOpen = () => {
+    let signalHeld, release, signalSent;
+    const held = new Promise((resolve) => {
+      signalHeld = resolve;
+    });
+    const released = new Promise((resolve) => {
+      release = resolve;
+    });
+    const sent = new Promise((resolve) => {
+      signalSent = resolve;
+    });
+    return (nextOpenGate = {
+      held,
+      released,
+      sent,
+      signalHeld,
+      release,
+      signalSent,
+    });
+  };
   let failSessionId = "";
   let allowBeforeFailure = 0;
   let failedReadsRemaining = 0;
@@ -200,14 +210,14 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
       assert.equal(contractVersion, "unnc-stage2-v1");
       const route = url.pathname.split("/").at(-1);
       let receipt;
-      let delayedOpen = false;
+      let delayedOpen;
       if (route === "open") {
         receipt = await f.service.open(f.alice, input);
-        if (holdOpen) {
-          holdOpen = false;
-          delayedOpen = true;
-          signalOpenHeld();
-          await openRelease;
+        if (nextOpenGate) {
+          delayedOpen = nextOpenGate;
+          nextOpenGate = undefined;
+          delayedOpen.signalHeld();
+          await delayedOpen.released;
         }
       } else if (route === "answer") {
         answerOperations.push(structuredClone(input));
@@ -253,7 +263,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
         receipt,
         session: await f.service.readSession(f.alice, receipt.sessionId),
       });
-      if (delayedOpen) signalOpenSent();
+      if (delayedOpen) delayedOpen.signalSent();
       return;
     } catch (error) {
       errors.push(error);
@@ -290,11 +300,20 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   await page.goto(`http://127.0.0.1:${server.address().port}`);
   await page.getByRole("button", { name: "帮我理解", exact: true }).click();
   await page.getByRole("button", { name: "使用这一段" }).waitFor();
-  await page.getByRole("button", { name: "使用这一段" }).click();
   await page
     .getByLabel("针对当前资料的问题")
     .fill("Why must the constant stay fixed?");
   await page.waitForFunction(() => window.understandingProtected === true);
+  await page.waitForFunction(() => window.memoryContents?.length > 0);
+  await page.getByRole("button", { name: "离开资料" }).click();
+  await page.waitForFunction(() => window.memoryContents?.length > 0);
+  await page.getByRole("button", { name: "回到资料" }).click();
+  await page.getByLabel("针对当前资料的问题").waitFor();
+  assert.equal(
+    await page.getByLabel("针对当前资料的问题").inputValue(),
+    "Why must the constant stay fixed?",
+  );
+  await page.getByRole("button", { name: "使用这一段" }).click();
   assert.match(await page.getByLabel("资料原文").innerText(), /第 3 张幻灯片/);
   assert.equal(await page.getByRole("link", { name: "返回原资料" }).count(), 1);
   await page.getByRole("button", { name: "生成合成讲解" }).click();
@@ -360,6 +379,30 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   );
   await page.getByLabel("理解检查答案").fill("Draft for the original check.");
   await page.getByRole("button", { name: "继续追问" }).click();
+  await page.getByLabel("继续追问").fill("Old pending follow-up");
+  const lateMaterialOpen = holdNextOpen();
+  await page.getByRole("button", { name: "生成追问讲解" }).click();
+  await lateMaterialOpen.held;
+  await page.evaluate((id) => {
+    window.recordId = id;
+  }, originalId);
+  await page.getByRole("button", { name: "进入记录" }).click();
+  await page.getByLabel("AI解释", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "继续追问" }).click();
+  await page.getByLabel("继续追问").fill("A newer follow-up draft");
+  lateMaterialOpen.release();
+  await lateMaterialOpen.sent;
+  await page.getByRole("button", { name: "新建空白问题" }).waitFor();
+  assert.equal(
+    await page.getByLabel("继续追问").inputValue(),
+    "A newer follow-up draft",
+  );
+  assert.equal(
+    f.counters.sends,
+    3,
+    "a revised follow-up must not start the stale grade",
+  );
+  await page.getByRole("button", { name: "继续追问" }).click();
   await page.getByLabel("继续追问").fill("Why does this condition matter?");
   await page.getByRole("button", { name: "生成追问讲解" }).click();
   await page
@@ -391,6 +434,19 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   assert.equal(
     answerOperations.at(-1).answer,
     "Answer for the follow-up check.",
+  );
+  await page.evaluate((id) => {
+    window.recordId = id;
+  }, recordId);
+  await page.getByRole("button", { name: "进入记录" }).click();
+  await page.waitForFunction(
+    (id) =>
+      [...document.querySelectorAll("a")].some(
+        (link) =>
+          link.textContent.trim() === "查看这次理解记录" &&
+          new URL(link.href).searchParams.get("hsid") === id,
+      ),
+    recordId,
   );
   await page.evaluate((id) => {
     window.recordId = id;
@@ -452,9 +508,9 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   await page.getByLabel("AI解释", { exact: true }).waitFor();
   await page.getByRole("button", { name: "继续追问" }).click();
   await page.getByLabel("继续追问").fill("What changes in this case?");
-  holdOpen = true;
+  const lateHistoryOpen = holdNextOpen();
   await page.getByRole("button", { name: "生成追问讲解" }).click();
-  await openHeld;
+  await lateHistoryOpen.held;
   await page.evaluate((id) => {
     window.recordId = id;
   }, originalId);
@@ -473,8 +529,8 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
       ),
     recordId,
   );
-  releaseOpen();
-  await openSent;
+  lateHistoryOpen.release();
+  await lateHistoryOpen.sent;
   await page.getByRole("button", { name: "新建空白问题" }).waitFor();
   const afterLateOpen = await page
     .getByRole("link", { name: "查看这次理解记录" })

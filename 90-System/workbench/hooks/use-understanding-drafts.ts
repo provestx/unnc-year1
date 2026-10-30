@@ -25,6 +25,12 @@ export class UnderstandingDrafts {
       this.notify();
     }
   }
+  clearIfRevision(key: string, revision: number): boolean {
+    if (this.disposed || this.entries.get(key)?.revision !== revision)
+      return false;
+    this.set(key, "", "");
+    return true;
+  }
   dirtyEntries() {
     return [...this.entries.entries()]
       .filter(([, { text, saved }]) => Boolean(text && text !== saved))

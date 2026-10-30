@@ -155,6 +155,11 @@ function BoundUnderstanding({
     disposeScope,
   );
   const checkDrafts = useUnderstandingDrafts(accountId);
+  const questionKey = JSON.stringify([
+    "question",
+    materialVersionId,
+    initialSessionId ?? "",
+  ]);
   useLayoutEffect(() => {
     if (initialSessionId && recordSelectionVersion !== undefined)
       checkDrafts.selections.set(initialSessionId, recordSelectionVersion);
@@ -186,8 +191,19 @@ function BoundUnderstanding({
       scope.listeners.delete(changed);
     };
   }, [scope, recordSelectionVersion]);
-  const setField = (patch: Partial<Draft>) =>
-    selectionIsCurrent() && setDraft((value) => ({ ...value, ...patch }));
+  const setField = (patch: Partial<Draft>) => {
+    if (!selectionIsCurrent()) return;
+    if ("question" in patch || "excerpt" in patch)
+      checkDrafts.set(
+        questionKey,
+        JSON.stringify([
+          patch.question ?? draft.question,
+          patch.excerpt ?? draft.excerpt,
+        ]),
+        JSON.stringify(["", ""]),
+      );
+    setDraft((value) => ({ ...value, ...patch }));
+  };
   const accept = (value: LearningSession) => {
     if (
       value.mode !== "understanding" ||
@@ -195,6 +211,17 @@ function BoundUnderstanding({
     )
       throw new Error("Source mismatch");
     if (!selectionIsCurrent()) return value;
+    const expectedQuestion =
+      draft.question.trim() || "请解释我选中的这段资料。";
+    if (
+      value.understanding?.question === expectedQuestion &&
+      (value.understanding.excerpt ?? "") ===
+        normalizeUnderstandingWhitespace(draft.excerpt)
+    )
+      checkDrafts.confirm(
+        questionKey,
+        JSON.stringify([draft.question, draft.excerpt]),
+      );
     scope.remember(value, recordSelectionVersion);
     setPollState("active");
     setSession(value);
@@ -468,6 +495,8 @@ function BoundUnderstanding({
   const submitFollowup = () =>
     run(async (current) => {
       if (!session || !explanation || !followup.trim()) return;
+      const submittedFollowup = checkDrafts.entries.get(followupKey);
+      if (!submittedFollowup) return;
       // A follow-up is a new assisted explanation, never an answer to the check.
       // Include the previous explanation as untrusted conversational context.
       const question =
@@ -486,7 +515,8 @@ function BoundUnderstanding({
         },
       });
       if (!selectionIsCurrent()) return;
-      checkDrafts.set(followupKey, "", "");
+      if (!checkDrafts.clearIfRevision(followupKey, submittedFollowup.revision))
+        return;
       value = await perform(current, "answer", {
         sessionId: value.sessionId,
         expectedRevision: value.revision,
@@ -616,6 +646,11 @@ function BoundUnderstanding({
         questionId,
         excerpt,
       });
+      checkDrafts.set(
+        questionKey,
+        JSON.stringify(["", excerpt]),
+        JSON.stringify(["", ""]),
+      );
     });
   return (
     <section className="material-understanding" aria-label="帮我理解当前资料">

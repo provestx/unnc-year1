@@ -36,6 +36,11 @@ test(
     await worker.login(page, "fixture_student");
     const source = await worker.seedLearning(context);
     await page.goto(worker.url + "/courses");
+    await page
+      .getByRole("button")
+      .filter({ hasText: "Native synthetic Economics" })
+      .first()
+      .click();
     await page.locator(".material-library-scope select").selectOption("all");
     await page
       .getByRole("button")
@@ -61,10 +66,13 @@ test(
     });
     await region.getByLabel("AI解释", { exact: true }).waitFor();
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByLabel("理解检查答案").fill("UNSAVED_LOCAL_SYNTHETIC_CHECK");
+    await region
+      .getByLabel("理解检查答案")
+      .fill("UNSAVED_LOCAL_SYNTHETIC_CHECK");
     const postsBefore = writes.length;
     page.once("dialog", (dialog) => dialog.accept());
-    await page.getByRole("button", { name: "任务中心", exact: true }).click();
+    await page.getByRole("button", { name: "切换导航", exact: true }).click();
+    await page.getByRole("link", { name: "任务中心", exact: true }).click();
     await page.waitForURL(/\/tasks/);
     const guarded = await page.evaluate(() => {
       const event = new Event("beforeunload", { cancelable: true });
