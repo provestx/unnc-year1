@@ -911,6 +911,7 @@ export function ProcessingQueue({
                 <p role="status">当前队列尚未找到本次上传。</p>
                 <Button
                   variant="outline"
+                  data-guide-upload-status={currentIntakeId}
                   onClick={(event) =>
                     openReview(currentIntakeId, event.currentTarget, true, true)
                   }
@@ -966,6 +967,7 @@ export function ProcessingQueue({
             </label>
             <Button
               variant="outline"
+              data-first-practice="queue-refresh"
               disabled={busy}
               onClick={() => void refresh()}
             >
@@ -1147,11 +1149,7 @@ export function ProcessingQueue({
                                     type="button"
                                     variant="outline"
                                     aria-haspopup="dialog"
-                                    data-guide-review-open={
-                                      item.state === "needs_review"
-                                        ? item.intakeId
-                                        : undefined
-                                    }
+                                    data-guide-review-open={item.intakeId}
                                     aria-expanded={
                                       reviewOpen && review === item.intakeId
                                     }
@@ -1600,6 +1598,7 @@ function ArchivedPracticeButton({
   const state = read?.materialId === materialId ? read.state : "unknown";
   return (
     <Button
+      data-first-practice="archived-practice"
       data-question-readiness={state}
       disabled={!materialId}
       onClick={() => materialId && onPractice(materialId)}

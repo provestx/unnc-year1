@@ -1387,6 +1387,12 @@ function WorkspaceSession({
                 <input
                   type="search"
                   aria-label="搜索练习课件"
+                  data-first-practice={
+                    searchTerms.length > 0 &&
+                    matchingPracticeMaterials.length === 0
+                      ? "adjust-material-search"
+                      : undefined
+                  }
                   value={practiceSearch}
                   onChange={(event) => setPracticeSearch(event.target.value)}
                   placeholder="输入课件名称或文件名"
@@ -1437,6 +1443,7 @@ function WorkspaceSession({
             )}
           <div className="flex flex-wrap gap-2">
             <Button
+              data-first-practice="choose-course-material"
               onClick={() =>
                 onCourseMaterials?.(resolvedPracticeCourse ?? undefined)
               }

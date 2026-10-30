@@ -44,6 +44,7 @@ export function BackgroundUploadList({
             {entry.intakeId && onOpen && (
               <Button
                 variant="outline"
+                data-guide-local-action
                 onClick={(event) =>
                   onOpen(entry.intakeId!, event.currentTarget)
                 }
@@ -56,6 +57,7 @@ export function BackgroundUploadList({
                 {entry.hasFile ? (
                   <Button
                     variant="outline"
+                    data-guide-local-action
                     onClick={() => background.retry(entry.localId)}
                   >
                     重试本次上传
@@ -65,6 +67,7 @@ export function BackgroundUploadList({
                     重新选择原文件
                     <input
                       type="file"
+                      data-guide-local-action
                       accept=".pdf,.pptx,.docx,.png,.jpg,.jpeg"
                       onChange={(event) => {
                         const file = event.target.files?.[0];

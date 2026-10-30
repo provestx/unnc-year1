@@ -105,6 +105,12 @@ try {
       await guide
         .getByRole("button", { name: "定位当前操作", exact: true })
         .click();
+      await page.waitForFunction(
+        () =>
+          document.querySelector(
+            '[data-first-practice="session-read-retry"]',
+          ) === document.activeElement,
+      );
       assert.equal(
         await retry.evaluate((el) => el === document.activeElement),
         true,

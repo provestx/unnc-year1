@@ -63,6 +63,8 @@ export function useGuideLocator(scope: string) {
           document.removeEventListener(event, cancel, true);
         window.removeEventListener("popstate", cancel);
         window.removeEventListener("pagehide", cancel);
+        window.removeEventListener("resize", cancel);
+        window.removeEventListener("scroll", cancel, true);
       };
       cleanup.current = dispose;
       for (const event of ["pointerdown", "keydown", "wheel", "touchstart"])
@@ -105,6 +107,13 @@ export function useGuideLocator(scope: string) {
             ? below
             : rect.top - cue.offsetHeight - 6;
         cue.style.top = `${Math.max(8, cueTop)}px`;
+        // A short-lived cue must never stay at an old position after layout
+        // or viewport movement. The user can locate the control again.
+        window.addEventListener("resize", cancel, { once: true });
+        window.addEventListener("scroll", cancel, {
+          capture: true,
+          once: true,
+        });
         timer = window.setTimeout(cancel, 2200);
       };
       const rect = target.getBoundingClientRect();

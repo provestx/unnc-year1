@@ -15,6 +15,7 @@ declare global {
       trace: object[];
       far: (value: boolean) => void;
       mode: (value: string) => void;
+      advance: () => void;
       replace: () => void;
       shown: (value: boolean) => void;
       rerender: () => void;
@@ -78,6 +79,13 @@ function Fixture() {
         trace,
         far: setFar,
         mode: setMode,
+        advance: () =>
+          publish(account, "library", {
+            ready: true,
+            error: false,
+            courses: [{ courseId: course, code: "SYN", name: "合成课程" }],
+            materials: [],
+          }),
         replace: () => setReplacement((n) => n + 1),
         shown: setShown,
         rerender: () => setVersion((n) => n + 1),
@@ -115,6 +123,7 @@ function Fixture() {
       {mode === "dialog" ? (
         <dialog
           open
+          className="practice-upload-card"
           style={{
             position: "fixed",
             inset: "80px auto auto 18px",

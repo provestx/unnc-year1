@@ -581,6 +581,7 @@ export function GradingReportPage({
                 <p>{error}</p>
                 <button
                   type="button"
+                  data-first-practice="report-read-retry"
                   onClick={() => {
                     setState("loading");
                     setRetry((n) => n + 1);
