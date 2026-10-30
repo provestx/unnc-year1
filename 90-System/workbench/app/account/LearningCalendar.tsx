@@ -119,6 +119,37 @@ export function LearningCalendar({
       setRevision((value) => value + 1);
     },
   });
+  const handleTaskSchedule = useCallback(
+    async (task: Task, newDue: string | null) => {
+      try {
+        const opId = crypto.randomUUID();
+        const response = await fetch("/api/local/tasks/save", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Workbench-CSRF": csrfToken,
+          },
+          body: JSON.stringify({
+            opId,
+            kind: "update",
+            pageId: task.pageId,
+            baseVersion: task.version,
+            patch: { due: newDue },
+          }),
+        });
+        if (response.ok) {
+          onTasksChanged();
+          setRevision((value) => value + 1);
+          return true;
+        }
+      } catch {
+        // handled
+      }
+      return false;
+    },
+    [csrfToken, onTasksChanged],
+  );
   const [range, setRange] = useState<Range | null>(null);
   const [revision, setRevision] = useState(0);
   const writeScope = JSON.stringify([accountId, csrfToken]);
@@ -384,6 +415,7 @@ export function LearningCalendar({
         deadlineBasis={deadlineBasis}
         onSchedule={(review, date) => void arrange(review, date)}
         scheduleBusy={scheduleBusy}
+        onScheduleTask={handleTaskSchedule}
         settings={
           <ReviewLoadSettings
             accountId={accountId}

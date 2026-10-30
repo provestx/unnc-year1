@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { taskDuePresentation } from "@/lib/task-due-time.mjs";
 import { taskRouteId } from "@/lib/workbench-state.mjs";
 import type { Task } from "@/lib/workbench-types";
+import { UndatedTasksDock } from "./UndatedTasksDock";
 import "./today-calendar.css";
 
 type DayActivity = {
@@ -76,6 +77,7 @@ export function TodayCalendar({
   onViewChange,
   onPractice,
   onTasks,
+  onScheduleTask,
 }: {
   today: string;
   tasks: Task[];
@@ -92,6 +94,10 @@ export function TodayCalendar({
   onViewChange?: (view: CalendarView) => void;
   onPractice?: () => void;
   onTasks?: () => void;
+  onScheduleTask?: (
+    task: Task,
+    newDue: string | null,
+  ) => Promise<boolean | void> | void;
 }) {
   const [selected, setSelectedState] = useState(initialView?.selected ?? today);
   const [mobileMonth, setMobileMonth] = useState(false);
@@ -150,10 +156,9 @@ export function TodayCalendar({
           return !!due && due.date < today;
         })
       : [];
-  const undated =
-    selected === today
-      ? pending.filter((task) => !taskDuePresentation(task.due))
-      : [];
+  const allUndated = pending.filter(
+    (task) => !taskDuePresentation(task.due) && !task.reviewLink,
+  );
   const activity = calendar?.activity[selected];
   const activityDetails = activity
     ? ([
@@ -314,22 +319,31 @@ export function TodayCalendar({
               {taskList(carried)}
             </>
           )}
-          {dated.length ? taskList(dated) : <p>当天没有待办截止任务。</p>}
-          {undated.length > 0 && (
-            <>
-              <h5>未安排日期</h5>
-              {taskList(undated)}
-            </>
+          {dated.length ? (
+            taskList(dated)
+          ) : (
+            <p className="calendar-empty-day">当天没有待办截止任务。</p>
           )}
-          {!dated.length && !carried.length && !undated.length && onTasks && (
-            <button
-              className="calendar-secondary"
-              type="button"
-              onClick={onTasks}
-            >
-              查看任务中心
-            </button>
-          )}
+          <UndatedTasksDock
+            tasks={allUndated}
+            today={today}
+            selected={selected}
+            onTask={onTask}
+            onScheduleTask={onScheduleTask}
+            onTasks={onTasks}
+          />
+          {!dated.length &&
+            !carried.length &&
+            allUndated.length === 0 &&
+            onTasks && (
+              <button
+                className="calendar-secondary"
+                type="button"
+                onClick={onTasks}
+              >
+                查看任务中心
+              </button>
+            )}
         </section>
         <section hidden={module !== "practice"} aria-label="练习详情">
           <h4>练习</h4>
