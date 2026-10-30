@@ -34,6 +34,8 @@ const {
   readModelResponse,
   modelResponseContent,
   modelOutputDiagnostic,
+  sanitizeModelJsonEscapes,
+  extractModelJson,
 } = await import(pathToFileURL(bundle));
 const network = denyNetwork();
 after(() => {
@@ -138,9 +140,68 @@ for (const [name, wrap] of [
       assert.throws(() => parseStrictModelJson(raw), unsafe);
   });
 
+test("one complete grading object may be extracted from prose or a single fence", () => {
+  for (const raw of [
+    "Here is the result:\n" + gradeJson,
+    gradeJson + "\nDone.",
+    "Result:\n```json\n" + gradeJson + "\n```\nDone.",
+  ])
+    assert.deepEqual(parseGradeModelJson(raw), JSON.parse(gradeJson));
+  const tricky = JSON.stringify({
+    schemaVersion: "unnc-private-grade-v1",
+    items: [
+      { feedback: "braces } ] { [ and ``` inside", value: { nested: [1] } },
+    ],
+  });
+  assert.deepEqual(
+    parseGradeModelJson("Result: " + tricky + " done"),
+    JSON.parse(tricky),
+  );
+  assert.throws(() => extractModelJson("First: {} Second: {}"), unsafe);
+  assert.throws(
+    () => extractModelJson("Before [comment] " + gradeJson),
+    unsafe,
+  );
+  assert.throws(
+    () => extractModelJson("```json\n" + gradeJson + "\n```\n```json\n{}\n```"),
+    unsafe,
+  );
+});
+
+test("LaTeX sanitization changes only unambiguous illegal escapes inside strings", () => {
+  const safe = JSON.stringify({
+    text: 'literal \\alpha, escaped "quote", \n\t, 🙂, ```',
+  });
+  assert.equal(sanitizeModelJsonEscapes(safe), safe);
+  const broken = '{"text":"equation $\\alpha + \\sigma$"}';
+  assert.deepEqual(parseGradeModelJson(broken), {
+    text: "equation $\\alpha + \\sigma$",
+  });
+  for (const raw of [
+    '{"text":"\\frac"}',
+    '{"text":"\\beta"}',
+    '{"text":"\\n"}',
+    '{"text":"\\u0041"}',
+    '{"text":"\\\\alpha"}',
+  ])
+    assert.equal(sanitizeModelJsonEscapes(raw), raw);
+  for (const count of [1, 2, 3, 4]) {
+    const raw = '{"text":"' + "\\".repeat(count) + 'alpha"}';
+    const normalized = sanitizeModelJsonEscapes(raw);
+    const expectedSlashes = count + (count % 2);
+    assert.equal(
+      normalized,
+      '{"text":"' + "\\".repeat(expectedSlashes) + 'alpha"}',
+    );
+    assert.deepEqual(parseGradeModelJson(raw), {
+      text: "\\".repeat(expectedSlashes / 2) + "alpha",
+    });
+  }
+  assert.throws(() => parseGradeModelJson('{"text":"\\unknown"}'), unsafe);
+  assert.throws(() => parseGradeModelJson('{"text":"\\alpha'), unsafe);
+});
+
 for (const [name, raw] of [
-  ["leading prose", "Here is the result:\n" + gradeJson],
-  ["trailing prose", gradeJson + "\nDone."],
   ["two objects", gradeJson + "\n" + gradeJson],
   [
     "two fences",

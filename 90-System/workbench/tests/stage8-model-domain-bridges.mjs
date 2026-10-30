@@ -651,6 +651,35 @@ test("learning condition metadata is accepted and excluded from the actual model
   assert.equal(Object.hasOwn(f.bodies[0].answers[0], "condition"), false);
   assert.deepEqual(f.bodies[0].answers, f.learning.answers);
 });
+test("model output without source hashes receives only verified question sources and replays without a second send", async (t) => {
+  const f = await fixture(t);
+  let sends = 0;
+  const pair = f.bridge({
+    execution: {
+      ...f.options().execution,
+      transport: async (body) => {
+        sends++;
+        const request = JSON.parse(
+          JSON.parse(JSON.parse(body).messages[1].content).source,
+        );
+        const output = grade(request);
+        for (const item of output.items) delete item.sources;
+        return envelope(output);
+      },
+    },
+  });
+  const result = await pair.learningModel.grade(
+    f.learning,
+    undefined,
+    async () => {},
+  );
+  assert.deepEqual(result, grade(f.learning));
+  assert.deepEqual(
+    await pair.learningModel.grade(f.learning, undefined, async () => {}),
+    result,
+  );
+  assert.equal(sends, 1);
+});
 test("valid long answers exceeding the domain envelope persist failed/not_sent and permit an explicit new attempt", async (t) => {
   const f = await fixture(t);
   const local = await learningServiceFixture(t);
@@ -999,16 +1028,15 @@ test("strict invalid output stays private while reported usage settles without d
       domain === "draft"
         ? pair.draftProvider.classify(f.intake)
         : pair.learningModel.grade(f.learning, undefined, async () => {});
-    await assert.rejects(invoke(), (error) => {
-      assert.equal(
-        error.code,
-        domain === "grade" ? "UNSAFE_OUTPUT" : "UNAVAILABLE",
-      );
-      assert.equal(error.outcome, domain === "grade" ? "reported" : undefined);
-      return true;
-    });
-    // An old failed record never acquires a new settlement credential on replay.
-    await assert.rejects(invoke(), rejects("UNAVAILABLE"));
+    if (domain === "draft") {
+      await assert.rejects(invoke(), rejects("UNSAFE_OUTPUT"));
+      await assert.rejects(invoke(), rejects("UNSAFE_OUTPUT"));
+    } else {
+      const result = await invoke();
+      assert.equal(result.items.length, 0);
+      assert.equal(result.failures.length, 1);
+      assert.deepEqual(await invoke(), result);
+    }
     assert.equal(sends, 1);
     assert.equal((await f.pool()).reservations[0].state, "consumed");
     const row = await f.db
@@ -1016,7 +1044,9 @@ test("strict invalid output stays private while reported usage settles without d
         "SELECT payload FROM workbench_snapshot WHERE id LIKE '%execution.%'",
       )
       .first();
-    assert.equal(JSON.parse(row.payload).receipt, undefined);
+    const receipt = JSON.parse(row.payload).receipt;
+    if (domain === "draft") assert.equal(receipt, undefined);
+    else assert.equal(receipt.output.items.length, 0);
   }
 });
 test("pre-aborted signal and late authorizeExecution failure do not send or leak a grade", async (t) => {
@@ -1316,7 +1346,7 @@ test("native visual intake rejects substituted image bytes before transport and 
     });
     await assert.rejects(
       pair.draftProvider.classify(input),
-      rejects(invalid === "hash" ? "INVALID_INPUT" : "UNAVAILABLE"),
+      rejects(invalid === "hash" ? "INVALID_INPUT" : "UNSAFE_OUTPUT"),
     );
     assert.equal(sends, invalid === "hash" ? 0 : 1);
   }

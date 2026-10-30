@@ -1,6 +1,7 @@
-// Explicitly approved test-only scope. Remove after this diagnostic window.
+// Historical-only identity binding for backup and restore of prior records.
+// No production capture or subscription is enabled by this metadata.
 export const SYNTHETIC_CAPTURE = Object.freeze({
-  enabled: true,
+  enabled: false,
   ownerId: "1d85b241-3c48-4282-88e8-83e24fa950e0",
   sessionId: "164f3565-e46e-486a-be9e-781660b16ac6",
   previousOperationId: "5cc45f80-c03e-45f4-9f63-f099bf2c84f8",
@@ -39,30 +40,3 @@ export const SYNTHETIC_CAPTURE = Object.freeze({
     "Opportunity cost is the value of the next best alternative that is forgone.",
   expiresAt: Date.parse("2026-10-30T15:00:00Z"),
 });
-
-export function syntheticCaptureActive(
-  enabled = false,
-  now = Date.now(),
-): boolean {
-  return enabled && now < SYNTHETIC_CAPTURE.expiresAt;
-}
-
-// undefined = another session; null = approved test window/count exhausted.
-export function syntheticCaptureOperation(
-  route: string,
-  sessionId: unknown,
-  previous: string | null | undefined,
-  now = Date.now(),
-): string | null | undefined {
-  if (route !== "grade" || sessionId !== SYNTHETIC_CAPTURE.sessionId)
-    return undefined;
-  if (!syntheticCaptureActive(SYNTHETIC_CAPTURE.enabled, now)) return null;
-  if (previous === SYNTHETIC_CAPTURE.previousOperationId)
-    return SYNTHETIC_CAPTURE.operationIds[0];
-  const index = SYNTHETIC_CAPTURE.operationIds.findIndex(
-    (id) => id === previous,
-  );
-  return index >= 0
-    ? (SYNTHETIC_CAPTURE.operationIds[index + 1] ?? null)
-    : null;
-}

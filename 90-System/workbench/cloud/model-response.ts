@@ -133,11 +133,103 @@ export function parseStrictModelJson(
   return parsed as Record<string, unknown>;
 }
 
-// Grading content can arrive wrapped in a Markdown JSON fence. Remove only a
-// complete, unambiguous presentation wrapper; do not search prose for objects,
-// choose between candidates, repair missing values or complete truncated JSON.
-// The raw byte bound and the duplicate-key/depth/number checks remain mandatory.
-// Provider envelopes, intake and durable execution records still use strict JSON.
+// Preserve every legal JSON escape. Only unambiguous, recognized LaTeX command
+// names beginning with an otherwise illegal JSON escape are normalized.
+export function sanitizeModelJsonEscapes(raw: string): string {
+  const commands =
+    /^(?:alpha|gamma|delta|epsilon|lambda|mu|pi|sigma|omega|sum|int|infty|cdot|cdots|cos|sin|log|lim|Gamma|Delta|Sigma|Omega|Phi|Psi|LaTeX)(?![A-Za-z])/u;
+  let out = "",
+    inString = false;
+  for (let i = 0; i < raw.length; i++) {
+    const char = raw[i];
+    if (!inString) {
+      out += char;
+      if (char === '"') inString = true;
+      continue;
+    }
+    if (char === '"') {
+      inString = false;
+      out += char;
+      continue;
+    }
+    if (char !== "\\") {
+      out += char;
+      continue;
+    }
+    const next = raw[i + 1];
+    if (next !== undefined && '"\\/bfnrtu'.includes(next)) {
+      out += char + next;
+      i++;
+    } else if (next !== undefined && commands.test(raw.slice(i + 1, i + 33))) {
+      out += "\\\\";
+    } else {
+      out += char;
+    }
+  }
+  return out;
+}
+
+// Select only one fully balanced top-level JSON candidate. Strings and escaped
+// quotes do not affect nesting; conflicting blocks are never silently chosen.
+export function extractModelJson(raw: string): string {
+  let text = raw.trim();
+  const fences = [...text.matchAll(/^[\t ]*```([A-Za-z]*)[\t ]*\r?$/gmu)];
+  if (fences.length) {
+    insist(
+      fences.length === 2 &&
+        /^(?:|json)$/iu.test(fences[0][1]) &&
+        fences[1][1] === "",
+      "json_structure",
+    );
+    const before = text.slice(0, fences[0].index);
+    const after = text.slice(fences[1].index! + fences[1][0].length);
+    insist(!/[{}\[\]`]/u.test(before + after), "json_structure");
+    text = text
+      .slice(fences[0].index! + fences[0][0].length, fences[1].index)
+      .trim();
+    insist(text.length > 0, "json_empty");
+  }
+  // Preserve the existing narrowly reviewed missing-item-brace repair path.
+  if (text.startsWith("{") && text.endsWith("}")) return text;
+  const candidates: string[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const initial = text[i];
+    insist(text.slice(i, i + 3) !== "```", "json_structure");
+    insist(initial !== "}" && initial !== "]", "json_structure");
+    if (initial !== "{" && initial !== "[") continue;
+    const start = i,
+      stack = [initial];
+    let quoted = false,
+      escaped = false;
+    for (i++; i < text.length && stack.length; i++) {
+      const c = text[i];
+      if (quoted) {
+        if (escaped) escaped = false;
+        else if (c === "\\") escaped = true;
+        else if (c === '"') quoted = false;
+      } else if (c === '"') quoted = true;
+      else if (c === "{" || c === "[") stack.push(c);
+      else if (c === "}" || c === "]") {
+        const open = stack.pop();
+        insist(
+          (open === "{" && c === "}") || (open === "[" && c === "]"),
+          "json_structure",
+        );
+      }
+    }
+    if (stack.length && start === 0 && candidates.length === 0) return text;
+    insist(!stack.length && !quoted && !escaped, "json_structure");
+    candidates.push(text.slice(start, i));
+    i--;
+    insist(candidates.length === 1, "json_structure");
+  }
+  if (!candidates.length) return text;
+  insist(candidates.length === 1, "json_structure");
+  return candidates[0];
+}
+
+// Provider envelopes, intake and durable records still use strict JSON. Only
+// grading receives bounded wrapper and unambiguous escape normalization.
 export function parseGradeModelJson(
   raw: string,
   maxBytes = 128_000,
@@ -146,8 +238,7 @@ export function parseGradeModelJson(
   insist(new TextEncoder().encode(raw).byteLength <= maxBytes, "json_size");
   const content = raw.trim();
   insist(content.length > 0, "json_empty");
-  const fenced = /^```(?:json)?[\t ]*\r?\n([\s\S]*?)\r?\n```$/iu.exec(content);
-  const json = fenced ? fenced[1].trim() : content;
+  const json = sanitizeModelJsonEscapes(extractModelJson(content));
   try {
     return parseStrictModelJson(json, maxBytes, true);
   } catch (originalError) {
