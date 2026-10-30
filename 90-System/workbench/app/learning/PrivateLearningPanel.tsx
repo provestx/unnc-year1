@@ -688,6 +688,7 @@ function BoundPrivateLearningPanel({
               route === "grade" && session?.mode !== "drill"
                 ? {
                     backgroundGrade: true,
+                    previousGradeOperationId: session?.job?.operationId ?? null,
                     onAccepted: (receipt) => {
                       if (
                         !scope.controller.signal.aborted &&

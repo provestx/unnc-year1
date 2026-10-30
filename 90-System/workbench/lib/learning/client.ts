@@ -620,6 +620,7 @@ export class LearningMutationQueue {
     options?: {
       backgroundGrade?: boolean;
       onAccepted?: (receipt: Receipt) => void;
+      previousGradeOperationId?: string | null;
     },
   ) {
     if (options?.backgroundGrade && route !== "grade")
@@ -632,16 +633,19 @@ export class LearningMutationQueue {
         : route === "answer"
           ? saveSchema
           : mutationSchema;
+    const syntheticOperation = syntheticCaptureOperation(
+      route,
+      "sessionId" in input ? input.sessionId : null,
+      options?.previousGradeOperationId,
+    );
+    if (syntheticOperation === null)
+      throw new LearningClientError("INVALID_INPUT");
     this.pending = {
       route,
       ...options,
       payload: schema.parse({
         ...structuredClone(input),
-        operationId:
-          syntheticCaptureOperation(
-            route,
-            "sessionId" in input ? input.sessionId : null,
-          ) ?? crypto.randomUUID(),
+        operationId: syntheticOperation ?? crypto.randomUUID(),
       }),
     };
     return this.retry();

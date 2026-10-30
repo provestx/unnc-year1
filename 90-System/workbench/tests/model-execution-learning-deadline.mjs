@@ -24,6 +24,7 @@ await build({
     contents: `export * from "./cloud/model-request-proof.ts";
       export {createSyntheticModelExecutor} from "./cloud/model-execution.ts";
       export {FiniteBudgetGuard,APPROVED_PLATFORM_AI_LIMITS} from "./cloud/intake/budget.ts";
+      export {SYNTHETIC_CAPTURE} from "./lib/learning/synthetic-capture-scope.ts";
       export {strictGradeValidator} from "./lib/learning/validation.ts";
       export * from "./cloud/learning/timing.ts";`,
   },
@@ -62,12 +63,15 @@ async function fixture(
     finish,
     timeoutMs = 150,
     preflightMs = 1000,
+    captureTarget = false,
   } = {},
 ) {
   const logs = [];
   t.mock.method(console, "error", (line) => logs.push(JSON.parse(line)));
-  const created = Date.now();
-  let clock;
+  const created = captureTarget
+    ? api.SYNTHETIC_CAPTURE.expiresAt - 1000
+    : Date.now();
+  let clock = captureTarget ? created : undefined;
   const now = () => clock ?? Date.now();
   const saved = new Map();
   const store = {
@@ -81,7 +85,9 @@ async function fixture(
       return true;
     },
   };
-  const accountId = crypto.randomUUID();
+  const accountId = captureTarget
+    ? api.SYNTHETIC_CAPTURE.ownerId
+    : crypto.randomUUID();
   const raw = {
     actor: {
       kind: "account",
@@ -109,6 +115,40 @@ async function fixture(
       originalSha256: "c".repeat(64),
     },
   };
+  if (captureTarget) {
+    const scope = api.SYNTHETIC_CAPTURE;
+    raw.resource.id = scope.sessionId;
+    raw.operationId = scope.operationIds[0];
+    raw.maxOutputTokens = 8192;
+    raw.source.text = JSON.stringify({
+      domain: "unnc-learning-model-v1",
+      sessionId: raw.resource.id,
+      operationId: raw.operationId,
+      source: {
+        fingerprint: scope.sourceFingerprint,
+        selection: {
+          materialVersionId: scope.materialId,
+          questionIds: [scope.questionId],
+        },
+        questions: [
+          {
+            questionId: scope.questionId,
+            prompt: scope.prompt,
+            sourceText: [
+              { text: scope.sourceText, excerptHash: scope.excerptHash },
+            ],
+          },
+        ],
+      },
+      answers: [
+        {
+          answerId: crypto.randomUUID(),
+          questionId: scope.questionId,
+          text: scope.answer,
+        },
+      ],
+    });
+  }
   const expiresAt = new Date(created + 600000).toISOString();
   const authority = api.createSyntheticModelProofAuthority(
     {
@@ -135,7 +175,7 @@ async function fixture(
         noOtherChargesInSupportedScope: true,
         evidenceSha256: "b".repeat(64),
       },
-      maxOutputTokens: 64,
+      maxOutputTokens: captureTarget ? 8192 : 64,
     },
     [{ id: "learning", purpose: raw.purpose, text: "SYNTHETIC: return JSON." }],
   );
@@ -160,7 +200,7 @@ async function fixture(
       maxCalls: 10,
       perCallCostMicros: 1000000,
       maxInputBytes: 256000,
-      maxOutputTokens: 64,
+      maxOutputTokens: captureTarget ? 8192 : 64,
     },
   });
   const approve = guard.approveResourceRequest.bind(guard);
@@ -232,6 +272,13 @@ async function fixture(
         ?.reservations[0];
     },
     logs,
+    get diagnosticCapture() {
+      return (
+        JSON.parse(
+          saved.get(`execution.${accountId}.${raw.operationId}`) ?? "null",
+        )?.syntheticCapture ?? null
+      );
+    },
   };
 }
 
@@ -280,6 +327,46 @@ const syntheticSettlement = async () => ({
   currency: "CNY",
   chargedCostMicros: 2016,
   settlementRef: "synthetic-settlement",
+});
+
+test("executor persists only matching synthetic JSON failures and never resends them", async (t) => {
+  const logged = [];
+  t.mock.method(console, "log", (line) => logged.push(line));
+  const invalid = '{"synthetic":1';
+  const f = await fixture(t, {
+    captureTarget: true,
+    timeoutMs: 5000,
+    settlement: syntheticSettlement,
+    transport: async (_body, _signal, beforeSend) => {
+      beforeSend();
+      return jsonResponse(invalid);
+    },
+  });
+  await assert.rejects(f.execute(), { code: "UNSAFE_OUTPUT" });
+  assert.equal(f.record.failureDiagnostic.reason, "json_expected_separator");
+  assert.equal(f.diagnosticCapture.content, invalid);
+  assert.equal(f.diagnosticCapture.reason, "json_expected_separator");
+  assert.equal(logged.length, 1);
+  await assert.rejects(f.execute(), { code: "UNAVAILABLE" });
+  assert.equal(f.sends, 1);
+  assert.equal(logged.length, 1);
+});
+
+test("executor does not capture successful synthetic responses", async (t) => {
+  const logged = [];
+  t.mock.method(console, "log", (line) => logged.push(line));
+  const f = await fixture(t, {
+    captureTarget: true,
+    timeoutMs: 5000,
+    settlement: syntheticSettlement,
+    transport: async (_body, _signal, beforeSend) => {
+      beforeSend();
+      return jsonResponse('{"synthetic":true}');
+    },
+  });
+  assert.deepEqual((await f.execute()).output, { synthetic: true });
+  assert.equal(f.diagnosticCapture, null);
+  assert.deepEqual(logged, []);
 });
 
 for (const [name, wrap] of [
