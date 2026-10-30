@@ -2,6 +2,11 @@ import { IntakeError } from "./intake/errors";
 
 const reasons = [
   "json_structure",
+  "json_expected_key",
+  "json_expected_colon",
+  "json_expected_separator",
+  "json_invalid_token",
+  "json_invalid_string",
   "json_empty",
   "json_unexpected_end",
   "json_invalid_escape",
