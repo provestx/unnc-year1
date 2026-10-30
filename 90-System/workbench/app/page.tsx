@@ -2654,6 +2654,7 @@ function WorkbenchContent() {
                             csrfToken={accountSession.csrfToken}
                             mode={stage2.mode}
                             presentation="history"
+                            onUnderstandingRecord={openUnderstandingRecord}
                             onContinue={openNativePractice}
                             onViewReport={openGradingReport}
                             onFollowup={openNativeFollowup}

@@ -47,6 +47,7 @@ test("current-material understanding preserves drafts and exact pending operatio
   ];
   const f = await setup(t, {
     send: async (request) => {
+      modelRequests.push(structuredClone(request));
       const output = syntheticGrade(request),
         item = output.items[0];
       item.nextPrompt = "What must stay fixed?";
@@ -69,7 +70,7 @@ import {createRoot} from 'react-dom/client';
 import {MaterialUnderstanding} from ${JSON.stringify(path.join(app, "app/materials/MaterialUnderstanding.tsx"))};
 import {ViewReadCacheProvider} from ${JSON.stringify(path.join(app, "hooks/use-retained-state.tsx"))};
 const props={principal:${JSON.stringify(f.alice)},csrfToken:'synthetic-csrf',materialVersionId:'${materialId}',originalId:'${randomUUID()}',mode:'synthetic',onProtectionChange:(value)=>window.understandingProtected=value};
-function App(){const[active,setActive]=useState(true);return <ViewReadCacheProvider scope='synthetic' accountId='${aliceId}'><button onClick={()=>setActive(a=>!a)}>{active?'离开资料':'回到资料'}</button>{active&&<MaterialUnderstanding {...props}/>}</ViewReadCacheProvider>;}
+function App(){const[active,setActive]=useState(true);const[record,setRecord]=useState('');return <ViewReadCacheProvider scope='synthetic' accountId='${aliceId}'><button onClick={()=>setActive(a=>!a)}>{active?'离开资料':'回到资料'}</button><button onClick={()=>setRecord(window.recordId)}>进入记录</button>{active&&<MaterialUnderstanding {...props} initialSessionId={record||undefined} initialOpen={Boolean(record)}/>}</ViewReadCacheProvider>;}
 createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMode>);`,
   );
   await build({
@@ -84,7 +85,8 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     define: { "process.env.NODE_ENV": '"development"' },
   });
   const errors = [],
-    gradeOperations = [];
+    gradeOperations = [],
+    modelRequests = [];
   let loseGradeResponse = true;
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://local");
@@ -247,7 +249,52 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   assert.equal(f.counters.sends, 2);
   assert.equal((await f.service.readHistory(f.alice)).length, 0);
   assert.equal((await f.repository.monitoringSessions(aliceId, 100)).length, 0);
-  await page.getByRole("button", { name: "提出新的资料问题" }).click();
+  await page.getByLabel("理解检查答案").fill("A second attempt.");
+  await page.getByRole("button", { name: "保存并检查我的理解" }).click();
+  await page.getByText("第 2 次回答", { exact: true }).waitFor();
+  assert.match(
+    await page.getByLabel("辅助检查记录").innerText(),
+    /The constant stays fixed/,
+  );
+  assert.match(
+    await page.getByLabel("辅助检查记录").innerText(),
+    /A second attempt/,
+  );
+  await page.getByRole("button", { name: "继续追问" }).click();
+  await page.getByLabel("继续追问").fill("Why does this condition matter?");
+  await page.getByRole("button", { name: "生成追问讲解" }).click();
+  await page
+    .getByText(/针对上次讲解继续追问：Why does this condition matter/)
+    .waitFor();
+  await page.getByLabel("AI解释", { exact: true }).waitFor();
+  assert.equal(modelRequests.at(-1).understanding.checkPrompt, undefined);
+  assert.match(
+    modelRequests.at(-1).understanding.question,
+    /Why does this condition matter/,
+  );
+  assert.equal(f.counters.sends, 4);
+  const recordUrl = await page
+    .getByRole("link", { name: "查看这次理解记录" })
+    .getAttribute("href");
+  const recordId = new URL(recordUrl, "http://local").searchParams.get("hsid");
+  await page.evaluate((id) => {
+    window.recordId = id;
+  }, recordId);
+  await page.getByRole("button", { name: "进入记录" }).click();
+  await page.getByLabel("AI解释", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "继续追问" }).click();
+  await page.getByLabel("继续追问").fill("What changes in this case?");
+  await page.getByRole("button", { name: "生成追问讲解" }).click();
+  await page
+    .getByText(/针对上次讲解继续追问：What changes in this case/)
+    .waitFor();
+  await page.getByRole("button", { name: "离开资料" }).click();
+  await page.getByRole("button", { name: "回到资料" }).click();
+  await page
+    .getByText(/针对上次讲解继续追问：What changes in this case/)
+    .waitFor();
+  assert.equal(f.counters.sends, 5);
+  await page.getByRole("button", { name: "新建空白问题" }).click();
   await page
     .getByLabel("针对当前资料的问题")
     .fill("Keep this new draft after navigation.");

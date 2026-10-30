@@ -105,3 +105,14 @@
   color: var(--muted-foreground);
   font-size: 14px;
 }
+
+.understanding-content,
+.understanding-content label,
+.understanding-content select,
+.understanding-content textarea {
+  min-width: 0;
+  box-sizing: border-box;
+}
+.understanding-content {
+  overflow-wrap: anywhere;
+}
