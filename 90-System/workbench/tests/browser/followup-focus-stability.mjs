@@ -5,6 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import http from "node:http";
+import { createHash, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 const app = path.resolve(import.meta.dirname, "../.."),
   require = createRequire(app + "/package.json");
@@ -81,7 +82,17 @@ await build({
   define: { "process.env.NODE_ENV": '"production"' },
   loader: { ".css": "css" },
 });
-const server = http.createServer((request, response) => {
+const uncertainPosts = [];
+let retryResponseSent = false;
+const canonical = (value) =>
+  JSON.stringify(value, function (_key, item) {
+    return item && !Array.isArray(item) && typeof item === "object"
+      ? Object.fromEntries(
+          Object.entries(item).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+        )
+      : item;
+  });
+const server = http.createServer(async (request, response) => {
   const url = new URL(request.url, "http://local");
   if (url.pathname === "/app.js") {
     response.setHeader("Content-Type", "text/javascript");
@@ -91,6 +102,54 @@ const server = http.createServer((request, response) => {
     response.setHeader("Content-Type", "application/json");
     const send = (x) =>
       response.end(JSON.stringify({ contractVersion: "unnc-stage2-v1", ...x }));
+    if (
+      request.method === "POST" &&
+      request.headers["x-test-scenario"] === "uncertain-save"
+    ) {
+      const parts = [];
+      for await (const part of request) parts.push(part);
+      const body = JSON.parse(Buffer.concat(parts).toString());
+      delete body.contractVersion;
+      uncertainPosts.push({ route: url.pathname.split("/").at(-1), body });
+      if (uncertainPosts.length === 1) {
+        response.statusCode = 503;
+        return send({
+          error: {
+            code: "UNAVAILABLE",
+            retryable: true,
+            requestId: randomUUID(),
+          },
+        });
+      }
+      const saved = {
+        ...session,
+        revision: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        answers: [
+          {
+            answerId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            questionId: "Q1",
+            text: body.answer,
+            savedAt: "2026-10-28T10:00:00.000Z",
+            grade: null,
+          },
+        ],
+      };
+      return setTimeout(() => {
+        retryResponseSent = true;
+        send({
+          session: saved,
+          receipt: {
+            status: "saved",
+            operationId: body.operationId,
+            requestHash: createHash("sha256")
+              .update(canonical(body))
+              .digest("hex"),
+            sessionId: sid,
+            revision: saved.revision,
+          },
+        });
+      }, 1200);
+    }
     if (url.pathname.endsWith("/session")) {
       const isParent = url.searchParams.get("sessionId") === parent;
       const delay = isParent
@@ -145,10 +204,13 @@ after(async () => {
   await new Promise((r) => server.close(r));
   fs.rmSync(dir, { recursive: true, force: true });
 });
-async function open(t, slow = false) {
+async function open(t, slow = false, scenario = "") {
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
-    extraHTTPHeaders: slow ? { "x-slow-session": "yes" } : {},
+    extraHTTPHeaders: {
+      ...(slow ? { "x-slow-session": "yes" } : {}),
+      ...(scenario ? { "x-test-scenario": scenario } : {}),
+    },
   });
   t.after(() => context.close());
   await context.addInitScript(
@@ -176,6 +238,93 @@ async function open(t, slow = false) {
   await page.goto(`http://127.0.0.1:${server.address().port}`);
   return page;
 }
+test("uncertain save pauses and resumes with the original operation and without stealing later input", async (t) => {
+  uncertainPosts.length = 0;
+  retryResponseSent = false;
+  const page = await open(t, false, "uncertain-save");
+  const input = page.getByRole("textbox", { name: "我的作答" });
+  await input.waitFor();
+  const draft = "合成追问答案：先说明条件，再解释原因。";
+  await input.fill(draft);
+  await page.getByRole("button", { name: "提交并检查", exact: true }).click();
+  const retry = page.getByRole("button", {
+    name: "确认上次保存结果",
+    exact: true,
+  });
+  await retry.waitFor();
+  assert.equal(await input.inputValue(), draft);
+  assert.equal(uncertainPosts.length, 1);
+  assert.equal(uncertainPosts[0].route, "answer");
+  await page.getByRole("button", { name: "返回追问准备", exact: true }).click();
+  assert.equal(await input.inputValue(), draft);
+  await page
+    .getByRole("button", { name: "继续查看本轮追问", exact: true })
+    .click();
+  await page.waitForFunction(
+    () =>
+      document.activeElement?.tagName === "H2" &&
+      document.activeElement.textContent?.includes("当前小问题"),
+  );
+  assert.equal(await input.inputValue(), draft);
+  await retry.click();
+  await page.evaluate(() => {
+    const editor = document.createElement("textarea");
+    editor.id = "independent-editor";
+    editor.style.cssText = "position:fixed;top:0;right:0";
+    document.body.append(editor);
+    editor.focus({ preventScroll: true });
+  });
+  await page.locator("#independent-editor").fill("合成的其他输入");
+  const beforeWheel = await page.evaluate(() => scrollY);
+  await page.mouse.wheel(0, -300);
+  await page.waitForFunction(
+    (previous) => scrollY < previous - 10,
+    beforeWheel,
+  );
+  const before = await page.evaluate(() => ({
+    y: scrollY,
+    active: document.activeElement.id,
+  }));
+  assert.equal(uncertainPosts.length, 2, "original operation has been retried");
+  assert.equal(
+    retryResponseSent,
+    false,
+    "retry remains pending while the user scrolls and types",
+  );
+  await retry.waitFor({ state: "detached" });
+  await page.waitForTimeout(200);
+  assert.deepEqual(
+    await page.evaluate(() => ({
+      y: scrollY,
+      active: document.activeElement.id,
+    })),
+    before,
+  );
+  assert.equal(
+    await page.locator("#independent-editor").inputValue(),
+    "合成的其他输入",
+  );
+  assert.equal(uncertainPosts.length, 2);
+  assert.deepEqual(uncertainPosts[1], uncertainPosts[0]);
+  assert.equal(await page.getByText(draft, { exact: true }).count(), 1);
+  assert.equal(
+    uncertainPosts.some((post) => post.route === "grade"),
+    false,
+  );
+  console.log(
+    "uncertain save evidence",
+    JSON.stringify({
+      operationId: uncertainPosts[0].body.operationId,
+      posts: uncertainPosts.map((post) => post.route),
+      beforeWheel,
+      before,
+      after: await page.evaluate(() => ({
+        y: scrollY,
+        active: document.activeElement.id,
+      })),
+    }),
+  );
+});
 test("switching courses isolates pending position recovery", async (t) => {
   const page = await open(t);
   await page.getByLabel("我的作答").waitFor();
