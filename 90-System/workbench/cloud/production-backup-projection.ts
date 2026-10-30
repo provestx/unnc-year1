@@ -920,7 +920,7 @@ export function createApplicationBackupProjection(
                 responseFormat: z.literal("json_object"),
                 thinking: z.literal("enabled"),
                 reasoningEffort: z.literal("low"),
-                maxTokens: z.literal(8192),
+                maxTokens: z.union([z.literal(6144), z.literal(8192)]),
                 finishReason: z.literal("stop"),
                 content: z.string().max(32768),
               })

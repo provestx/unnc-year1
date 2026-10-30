@@ -1,5 +1,8 @@
 import type { Answer, LearningSession } from "./domain";
 
+// One user-initiated operation grades at most this many saved responses.
+export const GRADE_BATCH_LIMIT = 4;
+
 export function answerIsDontKnow(answer?: Pick<Answer, "kind"> | null) {
   return answer?.kind === "dont_know";
 }

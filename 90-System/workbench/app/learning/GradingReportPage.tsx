@@ -467,6 +467,7 @@ export function GradingReportPage({
           批改报告
         </h2>
         <p>逐题回看原题、提交时的回答和已保存的批改结果。</p>
+        <p>题目来源由系统按原资料绑定，不代表模型逐句引用了该资料。</p>
         {report &&
           (report.state === "active" ||
             archive?.phase === "failed" ||

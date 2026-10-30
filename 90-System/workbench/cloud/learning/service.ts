@@ -42,7 +42,10 @@ import {
 } from "./model";
 import { resolveLearningSource, learningSourceFingerprint } from "./source";
 import { DailyUsageError } from "../intake/daily-usage";
-import { allQuestionsAnswered } from "../../lib/learning/completion";
+import {
+  allQuestionsAnswered,
+  GRADE_BATCH_LIMIT,
+} from "../../lib/learning/completion";
 import { reviewPreferencesInput } from "../../lib/learning/review-preferences";
 import type { Task } from "../../lib/workbench-types";
 
@@ -1882,17 +1885,19 @@ export class PrivateLearningService {
       (old.job && ["queued", "running", "validated"].includes(old.job.state))
     )
       throw new LearningError("REVISION_CONFLICT", 409);
-    const latest = old.source.questions.flatMap((q) => {
-      const answer = old.answers
-        .filter((a) => a.questionId === q.questionId)
-        .at(-1);
-      return answer &&
-        answer.kind !== "dont_know" &&
-        answer.text.trim() &&
-        !answer.grade
-        ? [answer]
-        : [];
-    });
+    const latest = old.source.questions
+      .flatMap((q) => {
+        const answer = old.answers
+          .filter((a) => a.questionId === q.questionId)
+          .at(-1);
+        return answer &&
+          answer.kind !== "dont_know" &&
+          answer.text.trim() &&
+          !answer.grade
+          ? [answer]
+          : [];
+      })
+      .slice(0, GRADE_BATCH_LIMIT);
     if (!latest.length) throw new LearningError("INVALID_INPUT");
     if (old.job?.delivery === "possibly_sent")
       throw new LearningError("GRADE_UNCERTAIN", 409);

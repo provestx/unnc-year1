@@ -38,7 +38,7 @@ export function captureSyntheticGrade(
         "json_object" ||
       (input.wire.thinking as { type?: unknown })?.type !== "enabled" ||
       input.wire.reasoning_effort !== "low" ||
-      input.wire.max_tokens !== 8192 ||
+      (input.wire.max_tokens !== 6144 && input.wire.max_tokens !== 8192) ||
       !Array.isArray(input.wire.messages) ||
       typeof input.wire.messages[1]?.content !== "string" ||
       typeof input.content !== "string" ||
@@ -84,7 +84,7 @@ export function captureSyntheticGrade(
       responseFormat: "json_object" as const,
       thinking: "enabled" as const,
       reasoningEffort: "low" as const,
-      maxTokens: 8192 as const,
+      maxTokens: input.wire.max_tokens as 6144 | 8192,
       finishReason: "stop" as const,
       content: input.content,
     };

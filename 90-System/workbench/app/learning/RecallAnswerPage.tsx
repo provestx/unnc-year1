@@ -5,7 +5,11 @@ import { useRetainedState } from "../../hooks/use-retained-state";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { LearningSession } from "../../lib/learning/domain";
 import type { FollowupBasis } from "../../lib/learning/followup-context";
-import { latestAnswers } from "../../lib/learning/completion";
+import {
+  latestAnswers,
+  gradableAnswers,
+  GRADE_BATCH_LIMIT,
+} from "../../lib/learning/completion";
 import {
   answerEditorText as editorText,
   nextAnswerSave,
@@ -595,6 +599,12 @@ export function RecallAnswerPage(props: Props) {
           </p>
         ) : null}
         <p>可以分批保存。有文字作答的题可主动批改；空题和“不会”会单独保留。</p>
+        {gradableAnswers(session).length > GRADE_BATCH_LIMIT && (
+          <p>
+            每次批改最多 {GRADE_BATCH_LIMIT}{" "}
+            题；其余答案会保留，完成后可继续批改。
+          </p>
+        )}
       </header>
       <div className="recall-view-switch" aria-label="作答视图">
         <button

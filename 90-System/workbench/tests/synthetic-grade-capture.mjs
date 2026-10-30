@@ -128,6 +128,13 @@ test("default disabled, expiry and twenty-operation bound", () => {
     undefined,
   );
 });
+test("capture accepts only the previous or planned token limit", () => {
+  const x = input();
+  x.wire.max_tokens = 6144;
+  assert.equal(capture(x).maxTokens, 6144);
+  x.wire.max_tokens = 4096;
+  assert.equal(capture(x), null);
+});
 test("rejects mismatched account, session, operation, source and answer", () => {
   for (const mutate of [
     (x) => {

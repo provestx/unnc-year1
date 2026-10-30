@@ -26,6 +26,8 @@ import {
   type ValidatedGrade,
 } from "../lib/learning/domain";
 import { strictGradeValidator } from "../lib/learning/validation";
+import { bindGradeSources } from "./learning/source-binding";
+import { gradeOutputTokens } from "./learning/grading-plan";
 import { learningModelHash, LearningModelFailure } from "./learning/model";
 import {
   assertLearningSourceText,
@@ -324,7 +326,10 @@ function bridge(
           : context.resolved.image || context.resolved.images
             ? validateVisualDraft(output, context.input)
             : draftValidator.validate(output, context.input);
-      const strict = await strictGradeValidator.validate(output, context.input);
+      const strict = await strictGradeValidator.validate(
+        bindGradeSources(output, context.input),
+        context.input,
+      );
       const semantic = await options.learningValidator.validate(
         strict,
         context.input,
@@ -605,7 +610,10 @@ function bridge(
             attemptId: input.attemptId,
             resource: { kind: "learning_session", id: input.sessionId },
             templateId: options.templates.learning,
-            maxOutputTokens: options.outputTokens.learning,
+            maxOutputTokens: gradeOutputTokens(
+              input.answers.length,
+              options.outputTokens.learning,
+            ),
             source: {
               kind: "text",
               text,

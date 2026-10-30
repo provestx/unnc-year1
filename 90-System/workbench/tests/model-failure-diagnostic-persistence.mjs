@@ -108,13 +108,13 @@ async function fixture(t, runtime, mode) {
               mode === "empty"
                 ? ""
                 : mode === "invalid_escape"
-                  ? '{"a":"' + privateText + '\\alpha"}'
+                  ? '{"a":"' + privateText + '\\zeta"}'
                   : mode === "missing_colon"
                     ? '{"' + privateText + '" 1}'
                     : mode === "unexpected_end"
                       ? '{"a":"' + privateText
                       : mode === "trailing"
-                        ? '{"a":"' + privateText + '"} trailing'
+                        ? '{"a":"' + privateText + '"}{"other":1}'
                         : JSON.stringify({
                             schemaVersion: "unnc-private-grade-v1",
                             items: privateText,
