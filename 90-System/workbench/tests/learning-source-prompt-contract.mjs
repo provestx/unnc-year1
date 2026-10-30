@@ -36,20 +36,15 @@ function visit(node) {
 }
 visit(tree);
 
-test("configured learning prompt specifies exact non-empty source copying without concrete source examples", () => {
+test("configured learning prompt delegates source binding to the server", () => {
   assert.equal(typeof prompt, "string");
   for (const contract of [
     "match answer.questionId",
     "source.questions entry",
-    "entire sources array unchanged",
-    "non-empty array of source-reference objects",
-    "page integer",
-    "excerptHash string",
-    "unit value",
-    "whether unit is absent",
+    "server binds the original question references",
     "preserve its answerId and questionId exactly",
-    "copy the matching question’s complete sources array unchanged before writing verdict",
-    "Sources are mandatory even when the answer is correct",
+    "Do not output sources or sourceOrigin",
+    "Never claim this proves you consulted a particular passage",
     "close the review object, report object, item object, items array and outer object in order",
   ])
     assert.ok(prompt.includes(contract), contract);

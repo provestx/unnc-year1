@@ -25,7 +25,6 @@ import {
   type FollowupCandidate,
 } from "./domain";
 import { canonical, requestHash } from "../intake/primitives";
-import { syntheticCaptureOperation } from "./synthetic-capture-scope";
 import {
   boundedLearningJson,
   LEARNING_DEFAULT_RESPONSE_MAX_BYTES,
@@ -620,7 +619,6 @@ export class LearningMutationQueue {
     options?: {
       backgroundGrade?: boolean;
       onAccepted?: (receipt: Receipt) => void;
-      previousGradeOperationId?: string | null;
     },
   ) {
     if (options?.backgroundGrade && route !== "grade")
@@ -633,19 +631,12 @@ export class LearningMutationQueue {
         : route === "answer"
           ? saveSchema
           : mutationSchema;
-    const syntheticOperation = syntheticCaptureOperation(
-      route,
-      "sessionId" in input ? input.sessionId : null,
-      options?.previousGradeOperationId,
-    );
-    if (syntheticOperation === null)
-      throw new LearningClientError("INVALID_INPUT");
     this.pending = {
       route,
       ...options,
       payload: schema.parse({
         ...structuredClone(input),
-        operationId: syntheticOperation ?? crypto.randomUUID(),
+        operationId: crypto.randomUUID(),
       }),
     };
     return this.retry();

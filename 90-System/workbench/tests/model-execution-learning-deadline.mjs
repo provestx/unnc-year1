@@ -26,6 +26,8 @@ await build({
       export {FiniteBudgetGuard,APPROVED_PLATFORM_AI_LIMITS} from "./cloud/intake/budget.ts";
       export {SYNTHETIC_CAPTURE} from "./lib/learning/synthetic-capture-scope.ts";
       export {strictGradeValidator} from "./lib/learning/validation.ts";
+      export {bindGradeSources} from "./cloud/learning/source-binding.ts";
+      export {gradeOutputTokens} from "./cloud/learning/grading-plan.ts";
       export * from "./cloud/learning/timing.ts";`,
   },
   outfile,
@@ -279,6 +281,11 @@ async function fixture(
         )?.syntheticCapture ?? null
       );
     },
+    seedHistoricalCapture(capture) {
+      const key = `execution.${accountId}.${raw.operationId}`;
+      const record = JSON.parse(saved.get(key));
+      saved.set(key, JSON.stringify({ ...record, syntheticCapture: capture }));
+    },
   };
 }
 
@@ -315,6 +322,63 @@ const gradingOutput = () => ({
     },
   ],
 });
+
+test("output budget is bounded by question count and preserves older queued jobs", () => {
+  assert.equal(api.gradeOutputTokens(1, 8192), 6144);
+  assert.equal(api.gradeOutputTokens(2, 8192), 8192);
+  assert.equal(api.gradeOutputTokens(4, 8192), 8192);
+  assert.equal(api.gradeOutputTokens(20, 8192), 8192);
+  assert.equal(api.gradeOutputTokens(1, 2048), 2048);
+  for (const bad of [0, 21, -1, 1.5])
+    assert.throws(() => api.gradeOutputTokens(bad, 8192));
+});
+
+test("server source binding fills only the matching question without trusting conflicts or claimed provenance", async () => {
+  const omitted = gradingOutput();
+  delete omitted.items[0].sources;
+  const serverBound = await api.strictGradeValidator.validate(
+    api.bindGradeSources(omitted, gradingContext),
+    gradingContext,
+  );
+  assert.equal(serverBound.items.length, 1);
+  assert.equal(Object.hasOwn(serverBound.items[0], "sourceOrigin"), false);
+  assert.deepEqual(
+    serverBound.items[0].sources,
+    gradingContext.source.questions[0].sources,
+  );
+  assert.equal(Object.hasOwn(omitted.items[0], "sources"), false);
+  const supplied = await api.strictGradeValidator.validate(
+    api.bindGradeSources(gradingOutput(), gradingContext),
+    gradingContext,
+  );
+  assert.equal(Object.hasOwn(supplied.items[0], "sourceOrigin"), false);
+  for (const mutate of [
+    (o) => {
+      o.items[0].sources = [{ page: 2, excerptHash: "b".repeat(64) }];
+    },
+    (o) => {
+      o.items[0].answerId = "22222222-2222-4222-8222-222222222222";
+    },
+    (o) => {
+      o.items[0].questionId = "OTHER";
+    },
+    (o) => {
+      o.items[0].sourceOrigin = "server_bound";
+    },
+    (o) => {
+      o.items.push(structuredClone(o.items[0]));
+    },
+  ]) {
+    const output = gradingOutput();
+    mutate(output);
+    const checked = await api.strictGradeValidator.validate(
+      api.bindGradeSources(output, gradingContext),
+      gradingContext,
+    );
+    assert.equal(checked.items.length, 0);
+    assert.equal(checked.failures.length, 1);
+  }
+});
 const jsonResponse = (content) =>
   Response.json({
     model: "deepseek-flash",
@@ -329,7 +393,7 @@ const syntheticSettlement = async () => ({
   settlementRef: "synthetic-settlement",
 });
 
-test("executor persists only matching synthetic JSON failures and never resends them", async (t) => {
+test("closed synthetic capture never logs new content and historical records remain intact", async (t) => {
   const logged = [];
   t.mock.method(console, "log", (line) => logged.push(line));
   const invalid = '{"synthetic":1';
@@ -344,12 +408,14 @@ test("executor persists only matching synthetic JSON failures and never resends 
   });
   await assert.rejects(f.execute(), { code: "UNSAFE_OUTPUT" });
   assert.equal(f.record.failureDiagnostic.reason, "json_expected_separator");
-  assert.equal(f.diagnosticCapture.content, invalid);
-  assert.equal(f.diagnosticCapture.reason, "json_expected_separator");
-  assert.equal(logged.length, 1);
+  assert.equal(f.diagnosticCapture, null);
+  assert.deepEqual(logged, []);
+  const historical = { version: 1, content: "SYNTHETIC_HISTORICAL_CAPTURE" };
+  f.seedHistoricalCapture(historical);
   await assert.rejects(f.execute(), { code: "UNAVAILABLE" });
   assert.equal(f.sends, 1);
-  assert.equal(logged.length, 1);
+  assert.deepEqual(f.diagnosticCapture, historical);
+  assert.deepEqual(logged, []);
 });
 
 test("executor does not capture successful synthetic responses", async (t) => {

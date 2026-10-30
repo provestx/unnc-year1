@@ -1381,6 +1381,18 @@ test("backup accepts only bounded synthetic diagnostic captures", async (t) => {
   const p = projection({ legacyAssets: assetCoverage().port });
   const jobs = await projectTable(p, image, "workbench_snapshot");
   assert.ok(jobs.some((job) => decode(job.payloadBytes).row.id === row.id));
+  const planned = clone(image);
+  const plannedRow = table(planned, "workbench_snapshot").rows.find(
+    (r) => r.id === row.id,
+  );
+  const plannedPayload = JSON.parse(plannedRow.payload);
+  plannedPayload.syntheticCapture.maxTokens = 6144;
+  plannedRow.payload = canonical(plannedPayload);
+  assert.ok(
+    (await projectTable(p, planned, "workbench_snapshot")).some(
+      (job) => decode(job.payloadBytes).row.id === row.id,
+    ),
+  );
   for (const change of [
     (r) => {
       r.id = `stage2-budget:execution.${id()}.${s.operationIds[0]}`;
@@ -1402,6 +1414,9 @@ test("backup accepts only bounded synthetic diagnostic captures", async (t) => {
     },
     (r, p) => {
       p.syntheticCapture.unexpected = "extra";
+    },
+    (r, p) => {
+      p.syntheticCapture.maxTokens = 4096;
     },
   ]) {
     const bad = clone(image);
