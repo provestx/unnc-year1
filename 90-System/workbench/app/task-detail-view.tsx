@@ -1,5 +1,11 @@
 "use client";
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ArrowLeft, ExternalLink, FileText, RefreshCw } from "lucide-react";
@@ -219,11 +225,15 @@ export function TaskDetailView({
   data,
   onBack,
   readyForFocus = true,
+  csrfToken,
+  onChanged,
 }: {
   taskId: string;
   data: Data;
   onBack: () => boolean;
   readyForFocus?: boolean;
+  csrfToken?: string;
+  onChanged?: () => void;
 }) {
   const preview = data.userRole === "preview",
     expectedOwner =
@@ -231,6 +241,11 @@ export function TaskDetailView({
   const heading = useRef<HTMLHeadingElement | null>(null);
   const focusedDetail = useRef<string | null>(null);
   const userInteracted = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [completedOverride, setCompletedOverride] = useState<boolean | null>(
+    null,
+  );
+  const [mutateError, setMutateError] = useState("");
   useLayoutEffect(() => {
     userInteracted.current = false;
     focusedDetail.current = null;
@@ -342,6 +357,42 @@ export function TaskDetailView({
     href = safeLink(detail?.source.url),
     blocks = detail?.body.blocks || [],
     partial = detail?.body.state === "partial" || hasUnsupported(blocks);
+  const isCompleted =
+    completedOverride !== null ? completedOverride : (task?.completed ?? false);
+
+  async function handleToggleComplete() {
+    if (!task || busy || preview || !task.version) return;
+    setBusy(true);
+    setMutateError("");
+    const next = !isCompleted;
+    try {
+      const res = await fetch("/api/local/tasks/save", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(csrfToken ? { "x-csrf-token": csrfToken } : {}),
+        },
+        body: JSON.stringify({
+          kind: "update",
+          pageId: taskId,
+          baseVersion: task.version,
+          patch: { completed: next },
+          opId: crypto.randomUUID(),
+        }),
+      });
+      const result = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        throw new Error(result?.error || "操作失败，请重试");
+      }
+      setCompletedOverride(next);
+      read.refresh();
+      onChanged?.();
+    } catch (e) {
+      setMutateError(e instanceof Error ? e.message : "状态更新失败");
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <div className="task-detail-view">
       <div className="task-detail-back">
@@ -407,13 +458,31 @@ export function TaskDetailView({
                   {task.title}
                 </h1>
               </div>
-              <span
-                className={
-                  "task-detail-status" + (task.completed ? " completed" : "")
-                }
-              >
-                {task.completed ? "已完成" : "未完成"}
-              </span>
+              <div className="task-detail-status-group">
+                <span
+                  className={
+                    "task-detail-status" + (isCompleted ? " completed" : "")
+                  }
+                >
+                  {isCompleted ? "已完成" : "未完成"}
+                </span>
+                {!preview && task.version && (
+                  <Button
+                    variant={isCompleted ? "outline" : "default"}
+                    size="sm"
+                    className="task-detail-toggle-btn"
+                    disabled={busy}
+                    onClick={handleToggleComplete}
+                  >
+                    {busy ? "正在保存…" : isCompleted ? "重新打开" : "标记完成"}
+                  </Button>
+                )}
+                {mutateError && (
+                  <p className="task-detail-mutate-error" role="alert">
+                    {mutateError}
+                  </p>
+                )}
+              </div>
             </header>
             <dl className="task-detail-properties">
               <div>

@@ -643,46 +643,50 @@ export function GradingReportPage({
                     >
                       继续本轮作答
                     </button>
-                  ) : followup && onFollowup ? (
+                  ) : (
+                    <>
+                      {followup && onFollowup && (
+                        <button
+                          className="report-action-primary"
+                          type="button"
+                          onClick={() =>
+                            onFollowup({
+                              sessionId: report.sessionId,
+                              answerId: followup.answer!.answerId,
+                            })
+                          }
+                        >
+                          从第 {followup.index + 1} 题开始补练
+                        </button>
+                      )}
+                      {canStartNextRound && (
+                        <button
+                          className={
+                            followup && onFollowup
+                              ? undefined
+                              : "report-action-primary"
+                          }
+                          type="button"
+                          onClick={() => onPractice!(report.materialVersionId!)}
+                        >
+                          开始新一轮练习
+                        </button>
+                      )}
+                    </>
+                  )}
+                  {report.materialVersionId && onMaterial && (
                     <button
-                      className="report-action-primary"
                       type="button"
-                      onClick={() =>
-                        onFollowup({
-                          sessionId: report.sessionId,
-                          answerId: followup.answer!.answerId,
-                        })
+                      className={
+                        !canContinueCurrent && !followup && !canStartNextRound
+                          ? "report-action-primary"
+                          : undefined
                       }
-                    >
-                      从第 {followup.index + 1} 题开始补练
-                    </button>
-                  ) : canStartNextRound ? (
-                    <button
-                      className="report-action-primary"
-                      type="button"
-                      onClick={() => onPractice!(report.materialVersionId!)}
-                    >
-                      开始新一轮练习
-                    </button>
-                  ) : report.materialVersionId && onMaterial ? (
-                    <button
-                      className="report-action-primary"
-                      type="button"
                       onClick={() => onMaterial(report.materialVersionId!)}
                     >
                       回看本轮资料
                     </button>
-                  ) : null}
-                  {(canContinueCurrent || followup || canStartNextRound) &&
-                    report.materialVersionId &&
-                    onMaterial && (
-                      <button
-                        type="button"
-                        onClick={() => onMaterial(report.materialVersionId!)}
-                      >
-                        回看本轮资料
-                      </button>
-                    )}
+                  )}
                   {followupAvailable &&
                     followupRead?.revision !== report.revision && (
                       <p role="status">

@@ -568,3 +568,38 @@
 .dock-toast-undo:hover {
   color: #93c5fd;
 }
+.calendar-task-item {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px;
+}
+.calendar-task-item > button[data-task-open] {
+  flex: 1;
+  min-width: 0;
+}
+.calendar-task-check-circle {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid #94a3b8;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: transparent;
+  padding: 0;
+  transition: all 0.15s ease;
+}
+.calendar-task-check-circle:hover {
+  border-color: #10b981;
+  background: #ecfdf5;
+  color: #10b981;
+}
+.calendar-task-check-circle.is-busy {
+  opacity: 0.5;
+  cursor: wait;
+}

@@ -78,6 +78,7 @@ export function TodayCalendar({
   onPractice,
   onTasks,
   onScheduleTask,
+  onToggleComplete,
 }: {
   today: string;
   tasks: Task[];
@@ -98,10 +99,12 @@ export function TodayCalendar({
     task: Task,
     newDue: string | null,
   ) => Promise<boolean | void> | void;
+  onToggleComplete?: (task: Task) => Promise<boolean | void> | void;
 }) {
   const [selected, setSelectedState] = useState(initialView?.selected ?? today);
   const [mobileMonth, setMobileMonth] = useState(false);
   const [desktopWeek, setDesktopWeek] = useState(false);
+  const [busyCompleteId, setBusyCompleteId] = useState<string | null>(null);
   const [module, setModuleState] = useState<CalendarView["module"]>(
     initialView?.module ?? "tasks",
   );
@@ -197,24 +200,54 @@ export function TodayCalendar({
         </button>
       );
     });
+  const handleComplete = async (task: Task) => {
+    if (!onToggleComplete || busyCompleteId) return;
+    const id = taskRouteId(task);
+    setBusyCompleteId(id);
+    try {
+      await onToggleComplete(task);
+    } finally {
+      setBusyCompleteId(null);
+    }
+  };
+
   const taskList = (rows: Task[]) => (
     <ul className="calendar-items">
-      {rows.map((task, i) => (
-        <li key={task.pageId || task.id || i}>
-          <button
-            type="button"
-            data-task-open={taskRouteId(task)}
-            onClick={() => onTask(task)}
-          >
-            {task.title}
-            <span>
-              {taskDuePresentation(task.due)?.display ?? "未安排日期"}
-              {task.due &&
-                ` · ${deadlineBasis[taskRouteId(task)] === "source" ? "资料截止" : deadlineBasis[taskRouteId(task)] === "proposed" ? "建议日期" : "截止依据未知"}`}
-            </span>
-          </button>
-        </li>
-      ))}
+      {rows.map((task, i) => {
+        const id = taskRouteId(task);
+        const isBusy = busyCompleteId === id;
+        return (
+          <li key={task.pageId || task.id || i} className="calendar-task-item">
+            {onToggleComplete && (
+              <button
+                type="button"
+                className={`calendar-task-check-circle${isBusy ? " is-busy" : ""}`}
+                title="点击标记完成"
+                aria-label={`标记完成：${task.title}`}
+                disabled={isBusy}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleComplete(task);
+                }}
+              >
+                {isBusy ? "…" : "✓"}
+              </button>
+            )}
+            <button
+              type="button"
+              data-task-open={id}
+              onClick={() => onTask(task)}
+            >
+              {task.title}
+              <span>
+                {taskDuePresentation(task.due)?.display ?? "未安排日期"}
+                {task.due &&
+                  ` · ${deadlineBasis[id] === "source" ? "资料截止" : deadlineBasis[id] === "proposed" ? "建议日期" : "截止依据未知"}`}
+              </span>
+            </button>
+          </li>
+        );
+      })}
     </ul>
   );
   return (

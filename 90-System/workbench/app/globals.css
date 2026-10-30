@@ -1348,6 +1348,11 @@ html[data-workbench-session-hidden]
   flex-wrap: wrap;
   font-size: 14px;
 }
+.pdf-keyboard-hint {
+  font-size: 12px;
+  color: #64748b;
+  margin-left: auto;
+}
 .pdf-pages {
   position: relative;
   overflow: auto;
@@ -2281,11 +2286,29 @@ a.task-open-main:hover h4,
   font-size: 13px;
   padding: 5px 12px;
   border-radius: 18px;
-  margin-top: 8px;
 }
 .task-detail-status.completed {
   background: #edf1f4;
   color: #64777b;
+}
+.task-detail-status-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.task-detail-toggle-btn {
+  height: 28px;
+  padding: 0 12px;
+  font-size: 13px;
+  border-radius: 6px;
+}
+.task-detail-mutate-error {
+  width: 100%;
+  color: #b91c1c;
+  font-size: 12px;
+  margin-top: 4px;
 }
 .task-detail-properties {
   display: grid;

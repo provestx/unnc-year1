@@ -89,6 +89,35 @@ export function PdfReader({
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
+    if (!doc) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const active = document.activeElement;
+      if (
+        active instanceof HTMLElement &&
+        active.matches('input, textarea, select, [contenteditable="true"]')
+      ) {
+        return;
+      }
+      if (e.key === "ArrowLeft" || e.key === "PageUp") {
+        if (shownPage > 1 && !loading) {
+          e.preventDefault();
+          onPageChange(shownPage - 1);
+        }
+      } else if (
+        e.key === "ArrowRight" ||
+        e.key === "PageDown" ||
+        e.key === " "
+      ) {
+        if (shownPage < doc.numPages && !loading) {
+          e.preventDefault();
+          onPageChange(shownPage + 1);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [doc, shownPage, loading, onPageChange]);
+  useEffect(() => {
     let active = true,
       task: PDFDocumentLoadingTask | undefined;
     const controller = new AbortController();
@@ -209,6 +238,7 @@ export function PdfReader({
           variant="outline"
           disabled={!doc || shownPage === 1 || loading}
           onClick={() => onPageChange(shownPage - 1)}
+          title="上一页 (快捷键: ← 或 PageUp)"
         >
           上一页
         </Button>
@@ -220,6 +250,7 @@ export function PdfReader({
           variant="outline"
           disabled={!doc || shownPage === doc.numPages || loading}
           onClick={() => onPageChange(shownPage + 1)}
+          title="下一页 (快捷键: →、Space 或 PageDown)"
         >
           下一页
         </Button>
@@ -264,6 +295,7 @@ export function PdfReader({
         >
           放大
         </Button>
+        <span className="pdf-keyboard-hint">快捷键：← / → 翻页</span>
       </div>
       {jumpError && (
         <p role="alert" className="danger">

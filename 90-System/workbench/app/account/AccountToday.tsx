@@ -1,6 +1,6 @@
 "use client";
 
-import { useId } from "react";
+import { useId, useState, useRef, useEffect } from "react";
 import { ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { taskDuePresentation } from "@/lib/task-due-time.mjs";
@@ -13,6 +13,7 @@ export type AccountTodayProps = {
   data: Data;
   onTask: (task: Task) => void;
   onTasks: () => void;
+  onToggleComplete?: (task: Task) => Promise<boolean | void> | void;
   continuation?: ReactNode;
   calendar?: ReactNode;
 };
@@ -21,10 +22,52 @@ export function AccountToday({
   data,
   onTask,
   onTasks,
+  onToggleComplete,
   continuation,
   calendar,
 }: AccountTodayProps) {
   const id = useId();
+  const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: string; task: Task } | null>(
+    null,
+  );
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+    };
+  }, []);
+
+  const handleToggleComplete = async (task: Task) => {
+    if (!onToggleComplete || busyTaskId) return;
+    const routeId = taskRouteId(task);
+    setBusyTaskId(routeId);
+    try {
+      await onToggleComplete(task);
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+      setToast({ message: `已完成 “${task.title}”`, task });
+      toastTimer.current = setTimeout(() => {
+        setToast(null);
+      }, 6000);
+    } finally {
+      setBusyTaskId(null);
+    }
+  };
+
+  const handleUndo = async () => {
+    if (!toast || !onToggleComplete || busyTaskId) return;
+    const task = toast.task;
+    setToast(null);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    setBusyTaskId(taskRouteId(task));
+    try {
+      await onToggleComplete(task);
+    } finally {
+      setBusyTaskId(null);
+    }
+  };
+
   const readAt = taskDuePresentation(data.readAt);
   const pending = data.tasks
     .filter((task) => !task.completed && !task.archived)
@@ -102,21 +145,47 @@ export function AccountToday({
                       const { task, due } = item;
                       const course = taskCourseLabel(task, data.courses);
                       const taskId = taskPublicId(task);
+                      const routeId = taskRouteId(task);
+                      const isBusy = busyTaskId === routeId;
                       return (
-                        <li key={task.pageId || task.id || index}>
-                          <button
-                            type="button"
-                            className="today-task-open"
-                            data-task-open={taskRouteId(task)}
-                            onClick={() => onTask(task)}
-                            aria-label={`查看任务：${task.title}`}
-                          >
+                        <li
+                          key={task.pageId || task.id || index}
+                          className="today-task-row"
+                        >
+                          {onToggleComplete ? (
+                            <button
+                              type="button"
+                              className={`today-task-check-circle${isBusy ? " is-busy" : ""}`}
+                              title="点击标记完成"
+                              aria-label={`标记完成：${task.title}`}
+                              disabled={isBusy}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleToggleComplete(task);
+                              }}
+                            >
+                              <span
+                                className="today-task-check-mark"
+                                aria-hidden="true"
+                              >
+                                {isBusy ? "…" : "✓"}
+                              </span>
+                            </button>
+                          ) : (
                             <span
                               className="today-task-number"
                               aria-hidden="true"
                             >
                               {String(index + 1).padStart(2, "0")}
                             </span>
+                          )}
+                          <button
+                            type="button"
+                            className="today-task-open"
+                            data-task-open={routeId}
+                            onClick={() => onTask(task)}
+                            aria-label={`查看任务：${task.title}`}
+                          >
                             <span className="today-task-copy">
                               <strong>{task.title}</strong>
                               <span className="today-task-meta">
@@ -154,6 +223,7 @@ export function AccountToday({
                     })}
                   </ul>
                 );
+                const limit = group.label === "今日" ? 5 : 3;
                 return (
                   <section
                     key={group.label}
@@ -165,14 +235,15 @@ export function AccountToday({
                     </h3>
                     {group.items.length ? (
                       <>
-                        {renderItems(group.items.slice(0, 2))}
-                        {group.items.length > 2 && (
-                          <details>
+                        {renderItems(group.items.slice(0, limit))}
+                        {group.items.length > limit && (
+                          <details className="today-task-disclosure">
                             <summary>
-                              展开其余 {group.items.length - 2} 项{group.label}
+                              展开其余 {group.items.length - limit} 项
+                              {group.label}
                               任务
                             </summary>
-                            {renderItems(group.items.slice(2))}
+                            {renderItems(group.items.slice(limit))}
                           </details>
                         )}
                       </>
@@ -189,6 +260,18 @@ export function AccountToday({
           </p>
         )}
       </section>
+      {toast && (
+        <aside className="today-task-toast" role="status" aria-live="polite">
+          <span>{toast.message}</span>
+          <button
+            type="button"
+            className="today-task-toast-undo"
+            onClick={handleUndo}
+          >
+            撤销
+          </button>
+        </aside>
+      )}
     </section>
   );
 }

@@ -427,8 +427,19 @@ export function RecallAnswerPage(props: Props) {
               {hasGrades || session.job ? "查看本轮批改状态" : "查看本轮结果"}
             </button>
           )}
-          {!dirty.length && !locked && (
-            <button type="button" onClick={props.onBack}>
+          {!locked && (
+            <button
+              type="button"
+              onClick={() => {
+                if (dirty.length) {
+                  const confirmed = window.confirm(
+                    "当前作答草稿尚未同步完成。如果现在离开，未确认的修改可能会丢失，是否确认返回？",
+                  );
+                  if (!confirmed) return;
+                }
+                props.onBack();
+              }}
+            >
               返回回忆练习
             </button>
           )}
@@ -452,10 +463,32 @@ export function RecallAnswerPage(props: Props) {
           <button
             type="button"
             className="recall-back-button"
-            disabled={locked || Boolean(draftContent)}
-            onClick={props.onBack}
+            disabled={locked}
+            onClick={() => {
+              if (Boolean(draftContent)) {
+                const confirmed = window.confirm(
+                  "当前作答草稿尚未同步完成。如果现在离开，未确认的修改可能会丢失，是否确认返回？",
+                );
+                if (!confirmed) return;
+              }
+              props.onBack();
+            }}
+            title={
+              Boolean(draftContent)
+                ? "有未同步的草稿，点击将提示确认"
+                : "返回回忆练习"
+            }
           >
             返回回忆练习
+            {Boolean(draftContent) && (
+              <span
+                className="recall-dirty-indicator"
+                aria-hidden="true"
+                title="有未同步草稿"
+              >
+                *
+              </span>
+            )}
           </button>
           <button
             type="button"

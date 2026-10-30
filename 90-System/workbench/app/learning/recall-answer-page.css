@@ -88,6 +88,12 @@
   text-align: left;
 }
 
+.recall-dirty-indicator {
+  margin-left: 4px;
+  color: #f59e0b;
+  font-weight: 700;
+}
+
 .recall-session-actions,
 .recall-overview-actions {
   display: flex;

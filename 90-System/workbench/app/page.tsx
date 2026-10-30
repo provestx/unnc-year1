@@ -1129,6 +1129,35 @@ function WorkbenchContent() {
     }
   }, [isAccountPreview, login, refresh]);
 
+  const handleTaskComplete = useCallback(
+    async (task: Task) => {
+      if (!task.version || !accountSession?.csrfToken) return false;
+      const next = !task.completed;
+      try {
+        const res = await fetch("/api/local/tasks/save", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-csrf-token": accountSession.csrfToken,
+          },
+          body: JSON.stringify({
+            kind: "update",
+            pageId: taskRouteId(task),
+            baseVersion: task.version,
+            patch: { completed: next },
+            opId: crypto.randomUUID(),
+          }),
+        });
+        if (res.ok) {
+          await refreshTasks();
+          return true;
+        }
+      } catch {}
+      return false;
+    },
+    [accountSession?.csrfToken, refreshTasks],
+  );
+
   const reviewTaskRefreshScope = useRef("");
   const reviewTaskGeneration = useRef(0);
   const reviewTaskRetryGeneration = useRef(-1);
@@ -1356,7 +1385,7 @@ function WorkbenchContent() {
       if (silentRetry) clearTimeout(silentRetry);
       silentRetry = null;
       lastSessionValidation.current = Date.now();
-      if (!silent) {
+      if (!silent && !confirmedSession.current) {
         concealSession();
         setSessionValidationPending(true);
       }
@@ -2246,6 +2275,7 @@ function WorkbenchContent() {
                       }
                       onTask={openTask}
                       onTasks={() => navigate({ view: "tasks" })}
+                      onToggleComplete={handleTaskComplete}
                     />
                   )}{" "}
                   {view === "today" && !isAccountPreview && (
@@ -2281,6 +2311,8 @@ function WorkbenchContent() {
                       }
                       taskId={location.troute}
                       onBack={backToTaskSource}
+                      csrfToken={accountSession?.csrfToken}
+                      onChanged={() => void refreshTasks()}
                     />
                   )}{" "}
                   {view === "tasks" &&
