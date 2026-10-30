@@ -253,6 +253,7 @@ function fixture(factory = privateFactory, drill = false) {
     mode: "approved_live",
   };
   const draftStorage = new Map();
+  const archiveReconciliations = [];
   const context = {
     accountId: ids.owner,
     csrfToken: "synthetic-refresh-token",
@@ -297,6 +298,18 @@ function fixture(factory = privateFactory, drill = false) {
     window: { scrollY: 0, setTimeout, clearTimeout },
     scopeRef: { current: scope },
     inProgress: { current: false },
+    interactedSincePracticeRequest: { current: false },
+    reviewTaskPending: { current: false },
+    interactedSinceSessionRead: { current: false },
+    archives: {
+      completed: () => new Map(),
+      acceptHistory: (rows, started) => {
+        assert.ok(started instanceof Map);
+        assert.ok(Array.isArray(rows));
+        archiveReconciliations.push(rows);
+      },
+    },
+    archiveReconciliations,
     practiceEnded: { current: false },
     visiblePractice: { current: true },
     suspended: false,
@@ -402,7 +415,9 @@ async function releaseReadback(f) {
 test("restoring a round publishes confirmed read state, deduplicates clicks and performs no mutation", async () => {
   const f = fixture();
   f.context.answer = "";
+  f.context.interactedSincePracticeRequest.current = true;
   const work = f.operations.restoreHistory(ids.session);
+  assert.equal(f.context.interactedSincePracticeRequest.current, false);
   assert.deepEqual(f.context.sessionRead, {
     sessionId: ids.session,
     state: "loading",
@@ -603,6 +618,11 @@ test("late old history cannot replace newer mutation state or errors", async () 
   f.call("history", 1).resolve();
   await tick();
   assert.equal(f.context.history[0].revision, f.context.session.revision);
+  assert.equal(f.context.archiveReconciliations.length, 1);
+  assert.equal(
+    f.context.archiveReconciliations[0][0].revision,
+    f.context.session.revision,
+  );
 });
 test("background failure is informational and cannot discard an independently edited draft", async () => {
   const f = fixture();
