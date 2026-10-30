@@ -1401,8 +1401,9 @@ try {
         });
         // Freeze the autosave debounce before invalidating identity. No real
         // answer or model write is allowed to escape the gate in this case.
-        await page.clock.install();
-        await page.clock.pauseAt(new Date());
+        const debounceClock = new Date();
+        await page.clock.install({ time: debounceClock });
+        await page.clock.pauseAt(new Date(debounceClock.getTime() + 1000));
         await answer.fill("SYNTHETIC_UNSAVED_ACCOUNT_ANSWER");
         await answer.focus();
         await answer.evaluate((input, owner) => {
@@ -1479,6 +1480,7 @@ try {
           "one blocked autosave retains exactly one original operation id",
         );
         const originalInput = {
+          contractVersion: "unnc-stage2-v1",
           operationId: queuedIds[0],
           sessionId: initialSession.sessionId,
           expectedRevision: initialSession.revision,
@@ -1493,16 +1495,23 @@ try {
           true,
           "pending original operation remains protected",
         );
-        const savedResponse = page.waitForResponse(
-          (response) =>
-            new URL(response.url()).pathname ===
-              "/api/local/v2/learning/answer" &&
-            response.request().method() === "POST",
-        );
         await panel
-          .getByRole("button", { name: "确认上次保存结果", exact: true })
+          .getByRole("button", { name: "保存与恢复", exact: true })
           .click();
-        const savedHttp = await savedResponse;
+        const confirmSave = page.getByRole("button", {
+          name: "确认上次保存结果",
+          exact: true,
+        });
+        await confirmSave.waitFor();
+        const [savedHttp] = await Promise.all([
+          page.waitForResponse(
+            (response) =>
+              new URL(response.url()).pathname ===
+                "/api/local/v2/learning/answer" &&
+              response.request().method() === "POST",
+          ),
+          confirmSave.click(),
+        ]);
         assert.deepEqual(
           savedHttp.request().postDataJSON(),
           originalInput,
@@ -1515,6 +1524,7 @@ try {
         await answer.waitFor({ state: "visible" });
         await page.waitForFunction(() => !window.__originalAnswer.disabled);
         await sameMountedAnswer(page);
+        await page.keyboard.press("Escape");
         await answer.focus();
         await sameMountedAnswer(page, { focused: true });
         assert.deepEqual(unsafe, [
