@@ -25,6 +25,7 @@ import {
   type FollowupCandidate,
 } from "./domain";
 import { canonical, requestHash } from "../intake/primitives";
+import { syntheticCaptureOperation } from "./synthetic-capture-scope";
 import {
   boundedLearningJson,
   LEARNING_DEFAULT_RESPONSE_MAX_BYTES,
@@ -636,7 +637,11 @@ export class LearningMutationQueue {
       ...options,
       payload: schema.parse({
         ...structuredClone(input),
-        operationId: crypto.randomUUID(),
+        operationId:
+          syntheticCaptureOperation(
+            route,
+            "sessionId" in input ? input.sessionId : null,
+          ) ?? crypto.randomUUID(),
       }),
     };
     return this.retry();
