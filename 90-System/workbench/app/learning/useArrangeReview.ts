@@ -4,7 +4,11 @@ import { boundedLearningJson } from "../../lib/learning/response-capacity";
 import { confirmedSiteTask } from "../../lib/site-task-save";
 import type { ReviewItem } from "../account/TodayCalendar";
 
-async function operationId(accountId: string, item: ReviewItem, date: string) {
+async function operationId(
+  accountId: string,
+  item: Pick<ReviewItem, "sessionId" | "answerId">,
+  date: string,
+) {
   const bytes = new Uint8Array(
     await crypto.subtle.digest(
       "SHA-256",
@@ -33,7 +37,10 @@ export function useArrangeReview({
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   useEffect(() => () => request.current?.abort(), [accountId]);
-  async function arrange(item: ReviewItem, date: string) {
+  async function arrange(
+    item: Pick<ReviewItem, "sessionId" | "answerId">,
+    date: string,
+  ) {
     if (request.current) return;
     const controller = new AbortController();
     request.current = controller;

@@ -378,3 +378,24 @@
   color: var(--muted-foreground);
   overflow-wrap: anywhere;
 }
+
+.report-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 0;
+}
+.report-filter button {
+  padding: 8px 12px;
+  border: 1px solid var(--border, #ddd);
+  border-radius: 8px;
+}
+.report-filter button[aria-pressed="true"] {
+  background: var(--accent, #e7edf8);
+  font-weight: 600;
+}
+.report-followup-slot {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+}

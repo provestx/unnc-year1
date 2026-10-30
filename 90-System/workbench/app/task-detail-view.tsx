@@ -1,4 +1,6 @@
 "use client";
+import { TaskCompletion } from "./account/TaskCompletion";
+import type { TrustedPrincipal } from "@/lib/stage2-contracts";
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -219,7 +221,13 @@ export function TaskDetailView({
   data,
   onBack,
   readyForFocus = true,
+  principal,
+  csrfToken,
+  onChanged,
 }: {
+  principal?: TrustedPrincipal | null;
+  csrfToken?: string;
+  onChanged?: () => void;
   taskId: string;
   data: Data;
   onBack: () => boolean;
@@ -349,7 +357,7 @@ export function TaskDetailView({
           <ArrowLeft size={15} />
           {backLabel}
         </Button>
-        <span>任务详情 · 只读</span>
+        <span>任务详情</span>
       </div>
       {preview ? (
         <section className="task-detail-state" role="status">
@@ -389,6 +397,16 @@ export function TaskDetailView({
         task &&
         detail && (
           <>
+            <TaskCompletion
+              key={task.version}
+              task={task}
+              principal={principal}
+              csrfToken={csrfToken}
+              onSaved={() => {
+                read.refresh();
+                onChanged?.();
+              }}
+            />
             {read.loading && <p role="status">正在更新任务详情…</p>}
             {Boolean(read.error) && (
               <p role="status">

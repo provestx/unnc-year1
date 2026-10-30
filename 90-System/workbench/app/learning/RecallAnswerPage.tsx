@@ -55,15 +55,19 @@ export function RecallAnswerPage(props: Props) {
   const overviewHeading = useRef<HTMLHeadingElement>(null);
   const previouslyEnded = useRef(ended);
   const saved = latestAnswers(session);
-  const [drafts, setDrafts] = useState<Record<string, string>>(() =>
-    Object.fromEntries(
-      session.source.questions.map((question) => [
-        question.questionId,
-        editorText(saved.get(question.questionId)?.text),
-      ]),
-    ),
+  const [drafts, setDrafts] = useRetainedState<Record<string, string>>(
+    `ui:recall-drafts:${session.sessionId}`,
+    () =>
+      Object.fromEntries(
+        session.source.questions.map((question) => [
+          question.questionId,
+          editorText(saved.get(question.questionId)?.text),
+        ]),
+      ),
   );
-  const [kinds, setKinds] = useState<Record<string, "text" | "dont_know">>(() =>
+  const [kinds, setKinds] = useRetainedState<
+    Record<string, "text" | "dont_know">
+  >(`ui:recall-kinds:${session.sessionId}`, () =>
     Object.fromEntries(
       session.source.questions.map((question) => [
         question.questionId,
@@ -73,9 +77,9 @@ export function RecallAnswerPage(props: Props) {
       ]),
     ),
   );
-  const [conditions, setConditions] = useState<
+  const [conditions, setConditions] = useRetainedState<
     Record<string, "unknown" | "independent" | "hinted">
-  >(() =>
+  >(`ui:recall-conditions:${session.sessionId}`, () =>
     Object.fromEntries(
       session.source.questions.map(({ questionId }) => [
         questionId,
@@ -83,7 +87,23 @@ export function RecallAnswerPage(props: Props) {
       ]),
     ),
   );
-  const editedQuestions = useRef(new Set<string>());
+  const editedQuestions = useRef(
+    new Set(
+      session.source.questions
+        .filter(
+          ({ questionId }) =>
+            editorText(drafts[questionId]) !==
+              editorText(saved.get(questionId)?.text) ||
+            kinds[questionId] !==
+              (saved.get(questionId)?.kind === "dont_know"
+                ? "dont_know"
+                : "text") ||
+            conditions[questionId] !==
+              (saved.get(questionId)?.condition ?? "unknown"),
+        )
+        .map(({ questionId }) => questionId),
+    ),
+  );
   const editedAt = useRef(new Map<string, number>());
   useEffect(() => {
     const confirmedAnswers = latestAnswers(session);
@@ -365,6 +385,7 @@ export function RecallAnswerPage(props: Props) {
               : saved.size === 0
                 ? "尚未作答"
                 : "作答已自动保存并确认";
+  const backToPractice = () => props.onBack();
   const endPractice = () => {
     // End only the visible answering period. Keep this component and its exact
     // revision-bound save queue alive, including an already dispatched write.
@@ -407,6 +428,25 @@ export function RecallAnswerPage(props: Props) {
             (props.pending && !props.gradeOperationId),
           )}
         />
+        <details className="recall-ended-answers" open>
+          <summary>查看本轮题目与作答</summary>
+          {session.source.questions.map((question, index) => (
+            <section key={question.questionId}>
+              <h3>第 {index + 1} 题</h3>
+              <p>
+                <StudyText>{question.prompt}</StudyText>
+              </p>
+              <p>
+                <strong>我的回答：</strong>{" "}
+                <StudyText>
+                  {kinds[question.questionId] === "dont_know"
+                    ? "不会"
+                    : drafts[question.questionId]?.trim() || "未作答"}
+                </StudyText>
+              </p>
+            </section>
+          ))}
+        </details>
         <div className="recall-overview-actions">
           <button
             type="button"
@@ -452,8 +492,7 @@ export function RecallAnswerPage(props: Props) {
           <button
             type="button"
             className="recall-back-button"
-            disabled={locked || Boolean(draftContent)}
-            onClick={props.onBack}
+            onClick={backToPractice}
           >
             返回回忆练习
           </button>
@@ -494,6 +533,37 @@ export function RecallAnswerPage(props: Props) {
         </PracticeSaveFeedback>
         <p>可以分批保存。有文字作答的题可主动批改；空题和“不会”会单独保留。</p>
       </header>
+      <aside className="recall-floating-actions" aria-label="作答操作">
+        <span role="status">
+          已写 {completed} / {session.source.questions.length} 题 · {saveStatus}
+        </span>
+        <button
+          type="button"
+          data-first-practice="grade"
+          className="recall-grade-button"
+          disabled={Boolean(
+            blocked || dirty.length || !props.gradeable || !props.aiEnabled,
+          )}
+          onClick={props.onGrade}
+        >
+          {grading ? "AI 批改中…" : "开始 AI 批改"}
+        </button>
+        <span>
+          {props.conflict
+            ? "请先核对练习记录。"
+            : props.pending
+              ? "正在确认上次操作。"
+              : dirty.length || saving
+                ? "保存确认后可批改。"
+                : !props.aiEnabled
+                  ? "AI 批改当前不可用。"
+                  : !props.gradeable
+                    ? "请先保存可批改的作答。"
+                    : blocked
+                      ? "请先完成当前操作。"
+                      : ""}
+        </span>
+      </aside>
       {!props.withdrawn && (
         <nav className="recall-question-nav" aria-label="本轮题号导航">
           <h3>题号导航</h3>
@@ -787,19 +857,6 @@ export function RecallAnswerPage(props: Props) {
             onClick={retryAutoSave}
           >
             重试保存本轮作答
-          </button>
-        )}
-        {(grading || (completed > 0 && (!allGraded || dirty.length > 0))) && (
-          <button
-            type="button"
-            data-first-practice="grade"
-            className="recall-grade-button"
-            disabled={Boolean(
-              blocked || dirty.length || !props.gradeable || !props.aiEnabled,
-            )}
-            onClick={props.onGrade}
-          >
-            {grading ? "AI 批改中…" : "开始 AI 批改"}
           </button>
         )}
         {(grading ||

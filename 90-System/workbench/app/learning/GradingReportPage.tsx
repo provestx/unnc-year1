@@ -197,6 +197,7 @@ export function GradingReportPage({
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [overviewQuestion, setOverviewQuestion] = useState<string | null>(null);
+  const [needsReviewOnly, setNeedsReviewOnly] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const reportMounted = useRef(false);
   useEffect(() => {
@@ -745,6 +746,22 @@ export function GradingReportPage({
               {!report.questions.length && (
                 <p role="status">这份记录中没有可展示的题目。</p>
               )}
+              <div className="report-filter" aria-label="筛选题目">
+                <button
+                  type="button"
+                  aria-pressed={!needsReviewOnly}
+                  onClick={() => setNeedsReviewOnly(false)}
+                >
+                  全部题目
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={needsReviewOnly}
+                  onClick={() => setNeedsReviewOnly(true)}
+                >
+                  需复习或未完成
+                </button>
+              </div>
               {report.questions.map((question, index) => {
                 const selectedAnswer =
                   answerId && overviewQuestion !== question.questionId
@@ -758,6 +775,13 @@ export function GradingReportPage({
                     ? undefined
                     : answerId,
                 );
+                if (
+                  needsReviewOnly &&
+                  answer?.grade?.verdict === "correct" &&
+                  answer.grade.report?.missingPoints?.length === 0 &&
+                  answer.answerId !== answerId
+                )
+                  return null;
                 const earlier = question.answers.filter(
                   (item) => item !== answer && item.grade,
                 );
@@ -815,22 +839,26 @@ export function GradingReportPage({
                       answer={answer}
                       gradingIncomplete={failedFor(answer)}
                     />
-                    {onFollowup &&
-                      answer &&
-                      canStartFollowup(question, answer) && (
-                        <button
-                          className="report-action-primary report-question-followup"
-                          type="button"
-                          onClick={() =>
-                            onFollowup({
-                              sessionId: report.sessionId,
-                              answerId: answer.answerId,
-                            })
-                          }
-                        >
-                          针对这题精细追问
-                        </button>
-                      )}
+                    {onFollowup && answer && (
+                      <div className="report-followup-slot">
+                        {canStartFollowup(question, answer) ? (
+                          <button
+                            className="report-action-primary report-question-followup"
+                            type="button"
+                            onClick={() =>
+                              onFollowup({
+                                sessionId: report.sessionId,
+                                answerId: answer.answerId,
+                              })
+                            }
+                          >
+                            针对这题精细追问
+                          </button>
+                        ) : followupRead?.revision !== report.revision ? (
+                          <span role="status">正在核对追问资格…</span>
+                        ) : null}
+                      </div>
+                    )}
                     {answer &&
                       report.mode === "recall" &&
                       !report.readOnly &&
@@ -842,6 +870,7 @@ export function GradingReportPage({
                           sessionId={report.sessionId}
                           answer={answer}
                           csrfToken={csrfToken}
+                          accountId={accountId}
                           tasks={tasks}
                           onScheduled={onScheduled}
                           onTasks={onTasks}

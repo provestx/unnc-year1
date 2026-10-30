@@ -151,7 +151,7 @@ type WorkspaceProps = {
   onFollowup?: (basis: FollowupBasis) => void;
   onFollowupBack?: () => void;
   followupBackLabel?: string;
-  onPracticeSessionClose?: () => void;
+  onPracticeSessionClose?: () => boolean | void;
   onViewReport?: (sessionId: string, operationId?: string) => void;
   reportOpen?: boolean;
   active?: boolean;

@@ -1,5 +1,7 @@
 "use client";
 
+import { TaskCompletion } from "./TaskCompletion";
+import type { TrustedPrincipal } from "@/lib/stage2-contracts";
 import { useId } from "react";
 import { ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -11,6 +13,9 @@ import type { ReactNode } from "react";
 
 export type AccountTodayProps = {
   data: Data;
+  principal?: TrustedPrincipal | null;
+  csrfToken?: string;
+  onChanged?: () => void;
   onTask: (task: Task) => void;
   onTasks: () => void;
   continuation?: ReactNode;
@@ -19,6 +24,9 @@ export type AccountTodayProps = {
 
 export function AccountToday({
   data,
+  principal,
+  csrfToken,
+  onChanged,
   onTask,
   onTasks,
   continuation,
@@ -82,9 +90,7 @@ export function AccountToday({
         <header className="today-section-heading">
           <div>
             <h2 id={`${id}-tasks`}>学习任务</h2>
-            <p>
-              {pending.length ? "按截止时间排列，展开可查看其余任务。" : ""}
-            </p>
+            <p>{pending.length ? "按截止时间排列。" : ""}</p>
           </div>
           <Button variant="ghost" className="today-all-tasks" onClick={onTasks}>
             全部任务
@@ -96,7 +102,7 @@ export function AccountToday({
             {groups
               .filter((group) => group.items.length > 0)
               .map((group) => {
-                const renderItems = (items: typeof pending) => (
+                const renderItems = (items: typeof pending, start = 0) => (
                   <ul className="today-task-list">
                     {items.map((item, index) => {
                       const { task, due } = item;
@@ -115,7 +121,7 @@ export function AccountToday({
                               className="today-task-number"
                               aria-hidden="true"
                             >
-                              {String(index + 1).padStart(2, "0")}
+                              {String(start + index + 1).padStart(2, "0")}
                             </span>
                             <span className="today-task-copy">
                               <strong>{task.title}</strong>
@@ -149,6 +155,12 @@ export function AccountToday({
                               aria-hidden="true"
                             />
                           </button>
+                          <TaskCompletion
+                            task={task}
+                            principal={principal}
+                            csrfToken={csrfToken}
+                            onSaved={() => onChanged?.()}
+                          />
                         </li>
                       );
                     })}
@@ -165,14 +177,18 @@ export function AccountToday({
                     </h3>
                     {group.items.length ? (
                       <>
-                        {renderItems(group.items.slice(0, 2))}
-                        {group.items.length > 2 && (
+                        {renderItems(
+                          group.label === "之后"
+                            ? group.items.slice(0, 2)
+                            : group.items,
+                        )}
+                        {group.label === "之后" && group.items.length > 2 && (
                           <details>
                             <summary>
                               展开其余 {group.items.length - 2} 项{group.label}
                               任务
                             </summary>
-                            {renderItems(group.items.slice(2))}
+                            {renderItems(group.items.slice(2), 2)}
                           </details>
                         )}
                       </>

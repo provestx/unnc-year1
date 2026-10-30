@@ -4,6 +4,7 @@ import type {
   PDFDocumentProxy,
   PDFDocumentLoadingTask,
   RenderTask,
+  TextLayer,
 } from "pdfjs-dist";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -57,6 +58,8 @@ export function PdfReader({
   onPageChange: (page: number, replace?: boolean) => void;
   expectedOwner?: string;
 }) {
+  const textLayer = useRef<HTMLDivElement>(null);
+  const pageSurface = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null),
     container = useRef<HTMLDivElement>(null);
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null),
@@ -136,11 +139,13 @@ export function PdfReader({
   useEffect(() => {
     if (!doc) return;
     let active = true,
-      task: RenderTask | undefined;
+      task: RenderTask | undefined,
+      layer: TextLayer | undefined;
     const controller = new AbortController();
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoading(true);
     setError("");
+    textLayer.current?.replaceChildren();
     void (async () => {
       try {
         const p = await doc.getPage(shownPage);
@@ -163,7 +168,24 @@ export function PdfReader({
         });
         await task.promise;
         const content = await p.getTextContent();
+        const { TextLayer } = await import("pdfjs-dist");
+        if (!active || !textLayer.current || !pageSurface.current) return;
+        const target = document.createElement("div");
+        target.className = "pdf-text-layer";
+        target.style.setProperty(
+          "--total-scale-factor",
+          String(viewport.scale * viewport.userUnit),
+        );
+        layer = new TextLayer({
+          textContentSource: content,
+          container: target,
+          viewport,
+        });
+        await layer.render();
         if (active) {
+          pageSurface.current.style.width = `${viewport.width}px`;
+          pageSurface.current.style.height = `${viewport.height}px`;
+          textLayer.current.replaceChildren(target);
           setText(
             content.items.map((i) => ("str" in i ? i.str : "")).join(" "),
           );
@@ -190,6 +212,7 @@ export function PdfReader({
       active = false;
       controller.abort();
       task?.cancel();
+      layer?.cancel();
     };
   }, [doc, shownPage, zoom, width, expectedOwner]);
   function go() {
@@ -277,11 +300,14 @@ export function PdfReader({
       )}
       <div className="pdf-pages" ref={container}>
         {loading && <p className="pdf-loading">正在显示课件…</p>}
-        <canvas
-          ref={canvas}
-          role="img"
-          aria-label={`${name} 第 ${shownPage} 页`}
-        />
+        <div className="pdf-page-surface" ref={pageSurface}>
+          <canvas
+            ref={canvas}
+            role="img"
+            aria-label={`${name} 第 ${shownPage} 页`}
+          />
+          <div ref={textLayer} aria-hidden="true" />
+        </div>
         <p className="sr-only">{text}</p>
       </div>
     </div>

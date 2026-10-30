@@ -81,8 +81,8 @@ export function TaskDeadlineEditor({
         截止时间
         <input
           type="time"
-          step="0.001"
-          value={fields.time}
+          step="60"
+          value={fields.time.slice(0, 5)}
           disabled={disabled}
           onChange={(event) => update({ time: event.target.value })}
         />
@@ -101,7 +101,10 @@ export function TaskDeadlineEditor({
               {!deadlineOffsets.includes(fields.offset) && (
                 <option value={fields.offset}>UTC{fields.offset}</option>
               )}
-              {deadlineOffsets.map((offset) => (
+              {[
+                "+08:00",
+                ...deadlineOffsets.filter((offset) => offset !== "+08:00"),
+              ].map((offset) => (
                 <option key={offset} value={offset}>
                   UTC{offset}
                 </option>
@@ -109,9 +112,7 @@ export function TaskDeadlineEditor({
             </select>
           </label>
 
-          <p className="intake-help">
-            固定 UTC 偏移；有夏令时的地区请选择截止当天适用的偏移。
-          </p>
+          <p className="intake-help">如有夏令时，请选择截止当天的偏移。</p>
         </details>
       ) : (
         <label>
@@ -125,7 +126,10 @@ export function TaskDeadlineEditor({
             {!deadlineOffsets.includes(fields.offset) && (
               <option value={fields.offset}>UTC{fields.offset}</option>
             )}
-            {deadlineOffsets.map((offset) => (
+            {[
+              "+08:00",
+              ...deadlineOffsets.filter((offset) => offset !== "+08:00"),
+            ].map((offset) => (
               <option key={offset} value={offset}>
                 UTC{offset}
               </option>
@@ -144,9 +148,7 @@ export function TaskDeadlineEditor({
         {deadline.basis === "proposed" &&
           !deadlineValue(fields) &&
           "请补全有效的日期与时间后保存。"}
-        {!disabled &&
-          !compact &&
-          "时区使用固定 UTC 偏移；有夏令时的地区请选择截止当天适用的偏移。"}
+        {!disabled && !compact && "如有夏令时，请选择截止当天的偏移。"}
       </p>
     </>
   );
