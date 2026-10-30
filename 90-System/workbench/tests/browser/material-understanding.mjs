@@ -47,6 +47,7 @@ test("current-material understanding preserves drafts and exact pending operatio
   ];
   const f = await setup(t, {
     send: async (request) => {
+      modelRequests.push(structuredClone(request));
       const output = syntheticGrade(request),
         item = output.items[0];
       item.nextPrompt = "What must stay fixed?";
@@ -84,7 +85,8 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     define: { "process.env.NODE_ENV": '"development"' },
   });
   const errors = [],
-    gradeOperations = [];
+    gradeOperations = [],
+    modelRequests = [];
   let loseGradeResponse = true;
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://local");
@@ -247,7 +249,31 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   assert.equal(f.counters.sends, 2);
   assert.equal((await f.service.readHistory(f.alice)).length, 0);
   assert.equal((await f.repository.monitoringSessions(aliceId, 100)).length, 0);
-  await page.getByRole("button", { name: "提出新的资料问题" }).click();
+  await page.getByLabel("理解检查答案").fill("A second attempt.");
+  await page.getByRole("button", { name: "保存并检查我的理解" }).click();
+  await page.getByText("第 2 次回答", { exact: true }).waitFor();
+  assert.match(
+    await page.getByLabel("辅助检查记录").innerText(),
+    /The constant stays fixed/,
+  );
+  assert.match(
+    await page.getByLabel("辅助检查记录").innerText(),
+    /A second attempt/,
+  );
+  await page.getByRole("button", { name: "继续追问" }).click();
+  await page.getByLabel("继续追问").fill("Why does this condition matter?");
+  await page.getByRole("button", { name: "生成追问讲解" }).click();
+  await page
+    .getByText(/针对上次讲解继续追问：Why does this condition matter/)
+    .waitFor();
+  await page.getByLabel("AI解释", { exact: true }).waitFor();
+  assert.equal(modelRequests.at(-1).understanding.checkPrompt, undefined);
+  assert.match(
+    modelRequests.at(-1).understanding.question,
+    /Why does this condition matter/,
+  );
+  assert.equal(f.counters.sends, 4);
+  await page.getByRole("button", { name: "新建空白问题" }).click();
   await page
     .getByLabel("针对当前资料的问题")
     .fill("Keep this new draft after navigation.");

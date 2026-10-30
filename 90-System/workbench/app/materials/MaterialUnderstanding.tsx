@@ -464,7 +464,11 @@ function BoundUnderstanding({
           ? await current.queue.recoverConflict()
           : (await current.queue.retry()).session;
         accept(result);
-      } else if (initialSessionId || session || draft.sessionId)
+      } else if (
+        session ||
+        draft.sessionId ||
+        (initialSessionId && !draft.newQuestion)
+      )
         accept(
           await current.client.session(
             session?.sessionId ?? draft.sessionId ?? initialSessionId!,
@@ -501,6 +505,48 @@ function BoundUnderstanding({
           window.clearTimeout(timeout);
         }
       }
+    });
+  const startNewQuestion = (keepSource: boolean) =>
+    run(async (current) => {
+      if (!session) return;
+      const available =
+        initial ?? (await current.client.initial(materialVersionId));
+      if (!available) {
+        setError("当前资料片段尚未准备好，请先准备资料片段。");
+        return;
+      }
+      setInitial(available);
+      setInitialReadState("ready");
+      const questionId = keepSource
+        ? session.source.questions[0].questionId
+        : "";
+      const excerpt = keepSource ? (session.understanding?.excerpt ?? "") : "";
+      if (
+        keepSource &&
+        !available.questions.some(
+          (q) =>
+            q.questionId === questionId &&
+            q.sourceText?.some(
+              (source) =>
+                !excerpt ||
+                normalizeUnderstandingWhitespace(source.text).includes(
+                  normalizeUnderstandingWhitespace(excerpt),
+                ),
+            ),
+        )
+      ) {
+        setError("当前资料片段已不可用，请新建空白问题并重新选择片段。");
+        return;
+      }
+      scope.remember(null);
+      setSession(null);
+      setDraft({
+        ...freshDraft(),
+        open: true,
+        newQuestion: true,
+        questionId,
+        excerpt,
+      });
     });
   return (
     <section className="material-understanding" aria-label="帮我理解当前资料">
@@ -945,48 +991,22 @@ function BoundUnderstanding({
                   ? "核对／重试同一操作"
                   : "重新读取当前状态"}
               </Button>
-              {session &&
-                !initialSessionId &&
-                !locked &&
-                !scope.queue.hasPending && (
+              {session && !locked && !scope.queue.hasPending && (
+                <>
                   <Button
                     variant="ghost"
-                    onClick={() => {
-                      scope.remember(null);
-                      setSession(null);
-                      setDraft({
-                        ...freshDraft(),
-                        open: true,
-                        newQuestion: true,
-                      });
-                    }}
+                    onClick={() => void startNewQuestion(false)}
                   >
                     新建空白问题
                   </Button>
-                )}
-              {session &&
-                !initialSessionId &&
-                !locked &&
-                !scope.queue.hasPending && (
                   <Button
                     variant="ghost"
-                    onClick={() => {
-                      const questionId = session.source.questions[0].questionId;
-                      const excerpt = session.understanding?.excerpt ?? "";
-                      scope.remember(null);
-                      setSession(null);
-                      setDraft({
-                        ...freshDraft(),
-                        open: true,
-                        newQuestion: true,
-                        questionId,
-                        excerpt,
-                      });
-                    }}
+                    onClick={() => void startNewQuestion(true)}
                   >
                     基于当前资料片段提问
                   </Button>
-                )}
+                </>
+              )}
             </div>
           )}
         </div>
