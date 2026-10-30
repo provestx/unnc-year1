@@ -52,6 +52,11 @@ export function RecallAnswerPage(props: Props) {
     `ui:recall-ended:${session.sessionId}`,
     false,
   );
+  const [focusMode, setFocusMode] = useState(false);
+  const [focusedQuestion, setFocusedQuestion] = useState(
+    session.source.questions[Math.max(0, nextSavedQuestion(session))]
+      ?.questionId ?? "",
+  );
   const floatingActions = useRef<HTMLElement>(null);
   useEffect(() => {
     const bar = floatingActions.current;
@@ -179,7 +184,21 @@ export function RecallAnswerPage(props: Props) {
     });
   }, [session, kinds, conditions]);
   const [saveFailed, setSaveFailed] = useState(
-    Boolean(restored?.ids.length && restored.revision !== session.revision),
+    Boolean(
+      restored?.ids.length &&
+      restored.revision !== session.revision &&
+      restored.ids.some(
+        (questionId) =>
+          editorText(restored.drafts[questionId]) !==
+            editorText(saved.get(questionId)?.text) ||
+          restored.kinds[questionId] !==
+            (saved.get(questionId)?.kind === "dont_know"
+              ? "dont_know"
+              : "text") ||
+          restored.conditions[questionId] !==
+            (saved.get(questionId)?.condition ?? "unknown"),
+      ),
+    ),
   );
   const [savingQuestion, setSavingQuestion] = useState("");
   const [lastSaveQuestion, setLastSaveQuestion] = useState("");
@@ -215,11 +234,13 @@ export function RecallAnswerPage(props: Props) {
       const questionId =
         dirty[0]?.questionId ??
         session.source.questions[Math.max(0, next)]?.questionId;
-      const heading = document.getElementById(
-        `recall-question-${session.sessionId}-${questionId}`,
-      );
-      heading?.focus({ preventScroll: true });
-      heading?.scrollIntoView({ block: "start" });
+      requestAnimationFrame(() => {
+        const heading = document.getElementById(
+          `recall-question-${session.sessionId}-${questionId}`,
+        );
+        heading?.focus({ preventScroll: true });
+        heading?.scrollIntoView({ block: "start" });
+      });
     }
     previouslyEnded.current = ended;
     // Only an explicit end/resume changes presentation or moves focus.
@@ -320,9 +341,15 @@ export function RecallAnswerPage(props: Props) {
   const questionHeadingId = (questionId: string) =>
     `recall-question-${session.sessionId}-${questionId}`;
   const jumpToQuestion = (questionId: string) => {
-    const heading = document.getElementById(questionHeadingId(questionId));
-    heading?.focus({ preventScroll: true });
-    heading?.scrollIntoView({ block: "start" });
+    setFocusedQuestion(questionId);
+    const focusQuestion = () => {
+      const heading = document.getElementById(questionHeadingId(questionId));
+      heading?.focus({ preventScroll: true });
+      heading?.scrollIntoView({ block: "start" });
+    };
+    if (focusMode && focusedQuestion !== questionId)
+      requestAnimationFrame(focusQuestion);
+    else focusQuestion();
   };
   const completed = session.source.questions.filter(
     (question) =>
@@ -476,6 +503,11 @@ export function RecallAnswerPage(props: Props) {
             type="button"
             data-first-practice="resume-practice"
             onClick={() => {
+              const next = nextSavedQuestion(session);
+              const questionId =
+                dirty[0]?.questionId ??
+                session.source.questions[Math.max(0, next)]?.questionId;
+              if (questionId) setFocusedQuestion(questionId);
               props.onEndChange?.(false);
               setEnded(false);
             }}
@@ -564,41 +596,63 @@ export function RecallAnswerPage(props: Props) {
         ) : null}
         <p>可以分批保存。有文字作答的题可主动批改；空题和“不会”会单独保留。</p>
       </header>
-      <aside
-        ref={floatingActions}
-        className="recall-floating-actions"
-        aria-label="作答操作"
-      >
-        <span role="status">
-          已写 {completed} / {session.source.questions.length} 题 · {saveStatus}
-        </span>
+      <div className="recall-view-switch" aria-label="作答视图">
         <button
           type="button"
-          data-first-practice="grade"
-          className="recall-grade-button"
-          disabled={Boolean(
-            blocked || dirty.length || !props.gradeable || !props.aiEnabled,
-          )}
-          onClick={props.onGrade}
+          aria-pressed={!focusMode}
+          onClick={() => setFocusMode(false)}
         >
-          {grading ? "AI 批改中…" : "开始 AI 批改"}
+          全景滚动
         </button>
-        <span>
-          {props.conflict
-            ? "请先核对练习记录。"
-            : props.pending
-              ? "正在确认上次操作。"
-              : dirty.length || saving
-                ? "保存确认后可批改。"
-                : !props.aiEnabled
-                  ? "AI 批改当前不可用。"
-                  : !props.gradeable
-                    ? "请先保存可批改的作答。"
-                    : blocked
-                      ? "请先完成当前操作。"
-                      : ""}
-        </span>
-      </aside>
+        <button
+          type="button"
+          aria-pressed={focusMode}
+          onClick={() => {
+            setFocusMode(true);
+            jumpToQuestion(focusedQuestion);
+          }}
+        >
+          单题聚焦
+        </button>
+        {focusMode && (
+          <>
+            <button
+              type="button"
+              disabled={
+                session.source.questions[0]?.questionId === focusedQuestion
+              }
+              onClick={() => {
+                const index = session.source.questions.findIndex(
+                  (q) => q.questionId === focusedQuestion,
+                );
+                if (index > 0)
+                  jumpToQuestion(
+                    session.source.questions[index - 1].questionId,
+                  );
+              }}
+            >
+              上一题
+            </button>
+            <button
+              type="button"
+              disabled={
+                session.source.questions.at(-1)?.questionId === focusedQuestion
+              }
+              onClick={() => {
+                const index = session.source.questions.findIndex(
+                  (q) => q.questionId === focusedQuestion,
+                );
+                if (index < session.source.questions.length - 1)
+                  jumpToQuestion(
+                    session.source.questions[index + 1].questionId,
+                  );
+              }}
+            >
+              下一题
+            </button>
+          </>
+        )}
+      </div>
       {!props.withdrawn && (
         <nav className="recall-question-nav" aria-label="本轮题号导航">
           <h3>题号导航</h3>
@@ -644,7 +698,10 @@ export function RecallAnswerPage(props: Props) {
         <article
           className="recall-question"
           key={question.questionId}
-          hidden={props.withdrawn}
+          hidden={
+            props.withdrawn ||
+            (focusMode && focusedQuestion !== question.questionId)
+          }
         >
           <h3
             className="recall-question-number"
@@ -854,6 +911,41 @@ export function RecallAnswerPage(props: Props) {
           </span>
         </article>
       ))}
+      <aside
+        ref={floatingActions}
+        className="recall-floating-actions"
+        aria-label="作答操作"
+      >
+        <span role="status">
+          已写 {completed} / {session.source.questions.length} 题 · {saveStatus}
+        </span>
+        <button
+          type="button"
+          data-first-practice="grade"
+          className="recall-grade-button"
+          disabled={Boolean(
+            blocked || dirty.length || !props.gradeable || !props.aiEnabled,
+          )}
+          onClick={props.onGrade}
+        >
+          {grading ? "AI 批改中…" : "开始 AI 批改"}
+        </button>
+        <span>
+          {props.conflict
+            ? "请先核对练习记录。"
+            : props.pending
+              ? "正在确认上次操作。"
+              : dirty.length || saving
+                ? "保存确认后可批改。"
+                : !props.aiEnabled
+                  ? "AI 批改当前不可用。"
+                  : !props.gradeable
+                    ? "请先保存可批改的作答。"
+                    : blocked
+                      ? "请先完成当前操作。"
+                      : ""}
+        </span>
+      </aside>
       <footer className="recall-answer-next">
         <h3 id={`recall-next-${session.sessionId}`} tabIndex={-1}>
           本轮下一步

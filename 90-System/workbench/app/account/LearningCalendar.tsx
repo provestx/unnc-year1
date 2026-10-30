@@ -1,6 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { z } from "zod";
 import { useStartReview } from "@/app/learning/useStartReview";
 import { useArrangeReview } from "@/app/learning/useArrangeReview";
@@ -89,6 +95,7 @@ export function LearningCalendar({
   onViewChange,
   onPractice,
   onTasks,
+  taskActions,
 }: {
   today: string;
   tasks: Task[];
@@ -101,6 +108,7 @@ export function LearningCalendar({
   onViewChange?: (view: CalendarView) => void;
   onPractice?: () => void;
   onTasks?: () => void;
+  taskActions?: (task: Task) => ReactNode;
 }) {
   const {
     startReview,
@@ -369,6 +377,7 @@ export function LearningCalendar({
   return (
     <>
       <TodayCalendar
+        taskActions={taskActions}
         today={today}
         initialView={initialView}
         onViewChange={onViewChange}

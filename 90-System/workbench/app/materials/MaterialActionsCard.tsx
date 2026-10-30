@@ -72,7 +72,7 @@ export function MaterialActionsCard({
   ) => void;
 }) {
   const [readingPage, setReadingPage] = useState(1);
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const entry = useRef<HTMLElement | null>(null);
   const [detail, setDetail] = useState<"history" | "understanding" | null>(
@@ -134,11 +134,9 @@ export function MaterialActionsCard({
   };
   useLayoutEffect(() => {
     entry.current = document.activeElement as HTMLElement | null;
-    const element = dialog.current;
-    element?.showModal();
+
     heading.current?.focus({ preventScroll: true });
     return () => {
-      element?.close();
       if (entry.current?.isConnected)
         entry.current.focus({ preventScroll: true });
     };
@@ -202,7 +200,7 @@ export function MaterialActionsCard({
       ? "当前练习入口不可用"
       : "已选定此资料";
   return (
-    <dialog
+    <aside
       ref={dialog}
       className="material-actions-card"
       data-reading={
@@ -212,20 +210,13 @@ export function MaterialActionsCard({
         undefined
       }
       aria-labelledby="material-actions-title"
-      onCancel={(event) => {
-        event.preventDefault();
-        close();
-      }}
-      onClick={(event) => {
-        if (event.target === dialog.current) {
-          const bounds = dialog.current.getBoundingClientRect();
-          if (
-            event.clientX < bounds.left ||
-            event.clientX > bounds.right ||
-            event.clientY < bounds.top ||
-            event.clientY > bounds.bottom
-          )
-            close();
+      role="dialog"
+      aria-modal="false"
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          close();
         }
       }}
     >
@@ -475,6 +466,6 @@ export function MaterialActionsCard({
           onProtectionChange={protectHistory}
         />
       )}
-    </dialog>
+    </aside>
   );
 }

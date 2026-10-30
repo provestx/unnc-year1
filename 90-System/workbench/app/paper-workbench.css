@@ -6,24 +6,24 @@
   --font-study-serif:
     ui-serif, "Songti SC", "STSong", "SimSun", "Noto Serif CJK SC", Georgia,
     "Times New Roman", serif;
-  --background: #f7f5ef;
-  --foreground: #273138;
+  --background: var(--academic-paper);
+  --foreground: var(--academic-ink);
   --card: #ffffff;
-  --card-foreground: #273138;
-  --primary: #30529c;
+  --card-foreground: var(--academic-ink);
+  --primary: var(--academic-primary);
   --primary-foreground: #ffffff;
   --secondary: #ecebe4;
   --secondary-foreground: #364752;
   --muted: #efeee8;
   --muted-foreground: #5b6975;
-  --accent: #e7edf8;
-  --accent-foreground: #2e519d;
-  --border: #e3e1d9;
+  --accent: var(--academic-ice);
+  --accent-foreground: var(--academic-primary);
+  --border: var(--academic-border);
   --input: #d8d8d2;
-  --ring: #4166b0;
-  --sidebar: #efeee6;
+  --ring: var(--academic-ring);
+  --sidebar: var(--academic-paper);
   --sidebar-foreground: #273138;
-  --sidebar-primary: #30529c;
+  --sidebar-primary: var(--academic-primary);
   --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: #e6ecf8;
   --sidebar-accent-foreground: #2e519d;

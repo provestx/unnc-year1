@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "./design-tokens.css";
 @import "../vendor/shadcn-tailwind-4.13.0.css";
 
 @utility scrollbar-thin {
@@ -25,34 +26,34 @@
     "Noto Sans SC", Arial, "Cambria Math", "STIX Two Math", "Noto Sans Math",
     "Segoe UI Symbol", "Noto Sans Symbols 2", sans-serif;
   view-transition-name: none;
-  --background: #f4f6f5;
-  --foreground: #182c30;
+  --background: var(--academic-paper);
+  --foreground: var(--academic-ink);
   --card: #ffffff;
-  --card-foreground: #182c30;
+  --card-foreground: var(--academic-ink);
   --popover: #ffffff;
-  --popover-foreground: #182c30;
-  --primary: #173f38;
+  --popover-foreground: var(--academic-ink);
+  --primary: var(--academic-primary);
   --primary-foreground: #ffffff;
   --secondary: #edf1f4;
   --secondary-foreground: #243f43;
   --muted: #edf1f4;
   --muted-foreground: #62747a;
-  --accent: #e7eeeb;
-  --accent-foreground: #173f38;
+  --accent: var(--academic-ice);
+  --accent-foreground: var(--academic-primary);
   --destructive: #bd343f;
   --border: #dfe5e9;
   --input: #d8e0e5;
-  --ring: #49766e;
-  --chart-1: #173f38;
+  --ring: var(--academic-ring);
+  --chart-1: var(--academic-primary);
   --chart-2: #bbda69;
   --chart-3: #dd9846;
   --chart-4: #7097a4;
   --chart-5: #b55760;
   --radius: 0.75rem;
-  --sidebar: #143a34;
+  --sidebar: var(--academic-primary);
   --sidebar-foreground: #eaf1ef;
-  --sidebar-primary: #d3f083;
-  --sidebar-primary-foreground: #143a34;
+  --sidebar-primary: #ffffff;
+  --sidebar-primary-foreground: var(--academic-primary);
   --sidebar-accent: #31544c;
   --sidebar-accent-foreground: #ffffff;
   --sidebar-border: #32554e;

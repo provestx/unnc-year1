@@ -530,3 +530,30 @@
     max-height: 35vh;
   }
 }
+
+.material-actions-card {
+  inset: 12px 12px 12px auto;
+  margin: 0;
+  max-height: calc(100dvh - 24px);
+  border-radius: 14px;
+  box-shadow: var(--shadow-floating, 0 10px 32px #17233d22);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .material-actions-card {
+    animation: companion-enter 160ms ease-out;
+  }
+  @keyframes companion-enter {
+    from {
+      opacity: 0.6;
+      transform: translateX(12px);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+}
+
+.material-actions-card {
+  z-index: 100;
+}

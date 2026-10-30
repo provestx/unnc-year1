@@ -440,7 +440,7 @@
 
 .recall-floating-actions {
   position: sticky;
-  top: 8px;
+  bottom: 0;
   z-index: 4;
   display: flex;
   align-items: center;
@@ -462,4 +462,15 @@
   .recall-answer-page:has(textarea:focus) .recall-floating-actions {
     position: static;
   }
+}
+
+.recall-view-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 12px;
+}
+.recall-view-switch [aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--primary);
 }

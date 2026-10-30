@@ -54,6 +54,7 @@ import { HomeUploadChooser } from "./home-upload-chooser";
 import { ReviewTaskStart } from "./learning/ReviewTaskStart";
 import { ReviewLinkedTaskStart } from "./learning/ReviewLinkedTaskStart";
 import { CourseMonitor } from "./learning/CourseMonitor";
+import { TaskCompletion } from "./account/TaskCompletion";
 import { AccountToday } from "./account/AccountToday";
 import { LearningCalendar } from "./account/LearningCalendar";
 import type { CalendarView } from "./account/TodayCalendar";
@@ -2206,6 +2207,15 @@ function WorkbenchContent() {
                         accountSession?.csrfToken &&
                         learningOpen ? (
                           <LearningCalendar
+                            taskActions={(task) => (
+                              <TaskCompletion
+                                checkbox
+                                task={task}
+                                principal={stage2.principal}
+                                csrfToken={accountSession.csrfToken}
+                                onSaved={() => void refreshTasks()}
+                              />
+                            )}
                             key={uploadScopeKey}
                             today={data.today}
                             tasks={data.tasks}

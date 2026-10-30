@@ -835,10 +835,24 @@ export function GradingReportPage({
                           : "本题之后还有保存记录；以下展示所选回答及其对应反馈。"}
                       </p>
                     )}
-                    <GradingAnswerFeedback
-                      answer={answer}
-                      gradingIncomplete={failedFor(answer)}
-                    />
+                    <details
+                      className="report-feedback-details"
+                      open={
+                        answer?.grade?.verdict !== "correct" ||
+                        answer.grade.report?.missingPoints?.length !== 0
+                      }
+                    >
+                      <summary>
+                        {answer?.grade?.verdict === "correct" &&
+                        answer.grade.report?.missingPoints?.length === 0
+                          ? "已掌握 · 展开作答与解析"
+                          : "作答与反馈"}
+                      </summary>
+                      <GradingAnswerFeedback
+                        answer={answer}
+                        gradingIncomplete={failedFor(answer)}
+                      />
+                    </details>
                     {onFollowup && answer && (
                       <div className="report-followup-slot">
                         {canStartFollowup(question, answer) ? (

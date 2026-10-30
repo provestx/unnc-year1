@@ -55,10 +55,10 @@
   color: inherit;
 }
 .calendar-day:hover {
-  background: #edf2ef;
+  background: var(--accent, #f0f5ff);
 }
 .calendar-day.is-selected {
-  background: #234c3c;
+  background: var(--primary, #1e3a8a);
   color: white;
 }
 .calendar-day.is-outside {
@@ -79,7 +79,7 @@
 }
 .calendar-summary-heading p {
   margin: 0 0 4px;
-  color: #68796e;
+  color: var(--muted-foreground, #5b6975);
   font-size: 12px;
   font-weight: 600;
 }
@@ -112,10 +112,10 @@
 .calendar-module-switch button[aria-pressed="true"] {
   background: #fff;
   box-shadow: 0 1px 4px #193d2920;
-  color: #234c3c;
+  color: var(--primary, #1e3a8a);
 }
 .paper-workbench .today-calendar :is(button, summary, input):focus-visible {
-  outline: 2px solid #397454 !important;
+  outline: 2px solid var(--ring, #4166b0) !important;
   outline-offset: 2px !important;
 }
 .calendar-summary section {
@@ -131,7 +131,7 @@
 }
 .calendar-summary p {
   margin: 6px 0;
-  color: #5d6c63;
+  color: var(--muted-foreground, #5b6975);
   font-size: 14px;
 }
 .calendar-summary .calendar-note {
@@ -148,7 +148,7 @@
   min-width: 0;
   padding: 10px;
   border-radius: 10px;
-  background: #f3f6f3;
+  background: var(--accent, #f0f5ff);
 }
 .calendar-activity > .calendar-activity-main {
   grid-column: 1 / -1;
@@ -156,10 +156,10 @@
   align-items: center;
   justify-content: space-between;
   padding: 13px 14px;
-  background: #eaf3eb;
+  background: var(--accent, #f0f5ff);
 }
 .calendar-activity .calendar-activity-main dt {
-  color: #355946;
+  color: var(--primary, #1e3a8a);
   font-size: 14px;
   font-weight: 600;
 }
@@ -168,12 +168,12 @@
   font-size: 25px;
 }
 .calendar-activity dt {
-  color: #607168;
+  color: var(--muted-foreground, #5b6975);
   font-size: 12px;
 }
 .calendar-activity dd {
   margin: 4px 0 0;
-  color: #234c3c;
+  color: var(--primary, #1e3a8a);
   font-size: 20px;
   font-weight: 700;
   line-height: 1.2;
@@ -184,7 +184,7 @@
   font-weight: 400;
 }
 .calendar-activity-details summary {
-  color: #355946;
+  color: var(--primary, #1e3a8a);
   font-weight: 600;
 }
 .calendar-activity-details dl {
@@ -195,7 +195,7 @@
   justify-content: space-between;
   gap: 12px;
   margin: 5px 0;
-  color: #607168;
+  color: var(--muted-foreground, #5b6975);
 }
 .calendar-activity-details dd {
   margin: 0;
@@ -203,7 +203,7 @@
 .calendar-summary .calendar-status {
   padding: 12px;
   border-radius: 9px;
-  background: #f3f6f3;
+  background: var(--accent, #f0f5ff);
 }
 .calendar-items {
   list-style: none;
@@ -222,7 +222,7 @@
 .calendar-items button span {
   display: block;
   font-size: 13px;
-  color: #66776c;
+  color: var(--muted-foreground, #5b6975);
   margin-top: 4px;
 }
 .calendar-summary details {
@@ -237,7 +237,7 @@
   gap: 8px;
   margin-top: 18px;
   padding-top: 14px;
-  border-top: 1px solid #e3e9e5;
+  border-top: 1px solid var(--border, #e2e8f0);
 }
 .calendar-controls > details {
   margin: 0;
@@ -251,7 +251,7 @@
   border: 1px solid #dce7df;
   border-radius: 9px;
   background: #fff;
-  color: #355946;
+  color: var(--primary, #1e3a8a);
   font-weight: 600;
   list-style: none;
 }
@@ -291,8 +291,8 @@
   padding: 7px 12px;
   border: 1px solid #b7cbbb;
   border-radius: 8px;
-  background: #edf4ee;
-  color: #234c3c;
+  background: var(--accent, #f0f5ff);
+  color: var(--primary, #1e3a8a);
   cursor: pointer;
   font-weight: 600;
 }
@@ -328,7 +328,7 @@
   border: 0;
   border-radius: 8px;
   padding: 9px 15px;
-  background: #234c3c;
+  background: var(--primary, #1e3a8a);
   color: white;
   cursor: pointer;
   font-weight: 600;
@@ -340,7 +340,7 @@
   border: 1px solid #b7cbbb;
   border-radius: 8px;
   background: #fff;
-  color: #234c3c;
+  color: var(--primary, #1e3a8a);
   cursor: pointer;
   font-weight: 600;
 }
@@ -370,4 +370,133 @@
 }
 .calendar-summary details input {
   max-width: 100%;
+}
+
+.calendar-day {
+  min-width: 0;
+  min-height: 94px;
+  padding: 5px 3px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  text-align: left;
+  border: 1px solid var(--border, #e2e8f0);
+}
+.calendar-day > span:first-child {
+  align-self: flex-start;
+  font-size: 13px;
+  padding: 1px 4px;
+}
+.calendar-pills {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.calendar-pill {
+  display: block;
+  min-width: 0;
+  padding: 2px 3px;
+  border-radius: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  line-height: 1.4;
+}
+.calendar-pill-ddl {
+  color: var(--status-ddl, #be2444);
+  background: var(--status-ddl-bg, #fff1f2);
+}
+.calendar-pill-review {
+  color: var(--status-review, #08734f);
+  background: var(--status-review-bg, #ecfdf5);
+}
+.calendar-pill-practice {
+  color: var(--status-practice, #2851a3);
+  background: var(--status-practice-bg, #f0f5ff);
+}
+.calendar-more {
+  padding-inline: 3px;
+  font-size: 10px;
+}
+.calendar-summary section {
+  min-height: 0;
+  margin-block: 16px;
+  padding-block: 14px;
+  border-top: 1px solid var(--border, #e2e8f0);
+}
+.calendar-carried,
+.calendar-undated {
+  padding: 10px;
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 8px;
+}
+.calendar-items .task-completion button {
+  min-height: 44px;
+  width: auto;
+  padding: 6px 10px;
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 8px;
+  color: var(--primary, #1e3a8a);
+}
+.calendar-items .calendar-schedule-primary {
+  padding: 8px 12px;
+  min-height: 44px;
+  border-radius: 8px;
+  color: white;
+  background: var(--primary, #1e3a8a);
+}
+@media (max-width: 700px) {
+  .calendar-day {
+    min-height: 94px;
+  }
+  .calendar-pill {
+    font-size: 9px;
+  }
+}
+
+.task-completion-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 8px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.task-completion-check input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--primary);
+}
+.task-completion-check:has(input:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.calendar-task-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.calendar-task-row > button {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.calendar-task-row .task-completion {
+  flex: 0 0 auto;
+}
+.calendar-task-row .task-completion-check span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.calendar-task-row .task-completion-check {
+  min-width: 44px;
+  justify-content: center;
 }

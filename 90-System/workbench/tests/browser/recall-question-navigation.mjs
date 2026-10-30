@@ -223,6 +223,13 @@ try {
     assert.equal(await page.evaluate(() => window.gradeCalls), 0);
   }
   for (const page of pages) {
+    await page.getByRole("button", { name: "单题聚焦", exact: true }).click();
+    assert.equal(await page.locator(".recall-question:visible").count(), 1);
+    assert.equal(await page.locator(".recall-question").count(), 20);
+    await page.getByRole("button", { name: "下一题", exact: true }).click();
+    assert.equal(await page.locator(".recall-question:visible").count(), 1);
+    await page.getByRole("button", { name: "全景滚动", exact: true }).click();
+    assert.equal(await page.locator(".recall-question:visible").count(), 20);
     const trace = await page.evaluate(async () => {
       const positions = [];
       for (let i = 0; i <= 8; i++) {

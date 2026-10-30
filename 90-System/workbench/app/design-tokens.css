@@ -1,0 +1,21 @@
+/* Shared academic palette; these are product design choices, not certified brand values. */
+:root {
+  --academic-primary: #1e3a8a;
+  --academic-primary-hover: #172554;
+  --academic-interactive: #2851a3;
+  --academic-paper: #fcfbfa;
+  --academic-ink: #17233d;
+  --academic-muted: #5b6975;
+  --academic-ice: #f0f5ff;
+  --academic-border: #e2e8f0;
+  --academic-ring: #4166b0;
+  --status-ddl: #be2444;
+  --status-ddl-bg: #fff1f2;
+  --status-review: #08734f;
+  --status-review-bg: #ecfdf5;
+  --status-practice: #2851a3;
+  --status-practice-bg: #f0f5ff;
+  --measure-reading: 68ch;
+  --shadow-paper: 0 1px 3px #17233d0d;
+  --shadow-floating: 0 12px 32px #17233d22;
+}

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { Task } from "@/lib/workbench-types";
 import { taskRouteId } from "@/lib/workbench-state.mjs";
 import { confirmedSiteTask, type TaskSaveInput } from "@/lib/site-task-save";
@@ -10,12 +10,15 @@ export function TaskCompletion({
   principal,
   csrfToken,
   onSaved,
+  checkbox = false,
 }: {
   task: Task;
+  checkbox?: boolean;
   principal?: TrustedPrincipal | null;
   csrfToken?: string;
   onSaved: () => void;
 }) {
+  const controlId = useId();
   const [busy, setBusy] = useState(false),
     [message, setMessage] = useState("");
   const [unconfirmed, setUnconfirmed] = useState(false);
@@ -105,24 +108,57 @@ export function TaskCompletion({
   if (!allowed) return null;
   return (
     <div className="task-completion">
-      <button
-        type="button"
-        disabled={busy || !!(settled && settled.base === task.version)}
-        onClick={() => void save()}
-      >
-        {busy
-          ? "正在保存…"
-          : conflict && conflictVersion === task.version
-            ? "读取最新任务"
-            : settled && settled.base === task.version
-              ? "已保存，正在更新…"
-              : unconfirmed
-                ? "重试确认"
+      {checkbox ? (
+        <label className="task-completion-check" htmlFor={controlId}>
+          <input
+            id={controlId}
+            aria-label={`${task.completed ? "重新打开任务" : "完成任务"}：${task.title}`}
+            type="checkbox"
+            checked={
+              settled && settled.base === task.version
+                ? settled.task.completed
                 : task.completed
-                  ? "重新打开"
-                  : "标记完成"}
-      </button>
+            }
+            disabled={busy || !!(settled && settled.base === task.version)}
+            onChange={() => void save()}
+          />
+          <span>
+            {busy
+              ? "正在保存…"
+              : conflict && conflictVersion === task.version
+                ? "读取最新任务"
+                : unconfirmed
+                  ? "重试确认"
+                  : task.completed
+                    ? "已完成"
+                    : "完成任务"}
+          </span>
+        </label>
+      ) : (
+        <button
+          type="button"
+          disabled={busy || !!(settled && settled.base === task.version)}
+          onClick={() => void save()}
+        >
+          {busy
+            ? "正在保存…"
+            : conflict && conflictVersion === task.version
+              ? "读取最新任务"
+              : settled && settled.base === task.version
+                ? "已保存，正在更新…"
+                : unconfirmed
+                  ? "重试确认"
+                  : task.completed
+                    ? "重新打开"
+                    : "标记完成"}
+        </button>
+      )}
       {message && <p role="status">{message}</p>}
+      {settled && settled.base === task.version && (
+        <button type="button" onClick={onSaved}>
+          刷新任务列表
+        </button>
+      )}
     </div>
   );
 }
