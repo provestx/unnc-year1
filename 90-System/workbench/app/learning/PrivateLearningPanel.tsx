@@ -84,6 +84,7 @@ type Props = {
   onProtectionChange?: (value: boolean, content?: string) => void;
   onPrepareQuestions?: () => void;
   onMaterial?: (materialVersionId: string) => void;
+  onUnderstandingRecord?: (sessionId: string) => void;
 };
 type LearningScope = {
   controller: AbortController;
@@ -137,6 +138,7 @@ function BoundPrivateLearningPanel({
   onProtectionChange,
   onPrepareQuestions,
   onMaterial,
+  onUnderstandingRecord,
 }: Props & { accountId: string }) {
   const archives = usePracticeArchive(accountId, csrfToken);
   const operationIdentity = ownerIdentity ?? materialVersionId;
@@ -891,8 +893,12 @@ function BoundPrivateLearningPanel({
       }).session(sessionId);
       if (scope.controller.signal.aborted) return;
       if (value.mode === "understanding") {
-        setSessionRead({ sessionId, state: "unavailable" });
-        setError("这份记录属于理解辅助，请从对应资料的“帮我理解”入口继续。");
+        if (onUnderstandingRecord) onUnderstandingRecord(sessionId);
+        else
+          window.location.assign(
+            "/history?hmode=understanding&hsid=" +
+              encodeURIComponent(sessionId),
+          );
         return;
       }
       if (!fromCard && presentation !== "history" && value.mode === "drill") {

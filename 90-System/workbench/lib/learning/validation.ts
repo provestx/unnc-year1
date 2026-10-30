@@ -162,7 +162,9 @@ const exactGradeValidator: LearningGradeValidatorPort = {
           reject("grade_guided_context", "items");
         if (
           item.understanding &&
-          Object.values(item.understanding).some(unsafe)
+          Object.values(item.understanding).some(
+            (value) => value !== undefined && unsafe(value),
+          )
         )
           reject("forbidden_text", "items.[].feedback");
         if (explaining) {

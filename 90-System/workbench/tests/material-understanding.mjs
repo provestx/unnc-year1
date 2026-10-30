@@ -326,3 +326,98 @@ test("assisted records cannot crowd independent history out of its bounded list"
   );
   assert.equal(f.counters.sends, 0);
 });
+
+test("cross-line selections tolerate whitespace but reject different source text", async (t) => {
+  const f = await fixture(t);
+  const set = source();
+  set.questions[0].sourceText[0].text =
+    "Synthetic source: doubling\r\n  the input\t doubles the output.";
+  const revisedHash = createHash("sha256")
+    .update(set.questions[0].sourceText[0].text)
+    .digest("hex");
+  set.questions[0].sources[0].excerptHash = revisedHash;
+  set.questions[0].sourceText[0].excerptHash = revisedHash;
+  f.source(set, aliceId);
+  const admitted = await f.service.open(f.alice, {
+    operationId: op(),
+    mode: "understanding",
+    source: one,
+    understanding: { question: "Why?", excerpt: "doubling the input doubles" },
+  });
+  assert.equal(
+    (await f.service.readSession(f.alice, admitted.sessionId)).understanding
+      .excerpt,
+    "doubling the input doubles",
+  );
+  await rejects(
+    f.service.open(f.alice, {
+      operationId: op(),
+      mode: "understanding",
+      source: one,
+      understanding: { question: "Why?", excerpt: "doubling the output" },
+    }),
+    "SOURCE_UNAVAILABLE",
+  );
+});
+
+test("a follow-up opens a new explanation and is never graded as a check answer", async (t) => {
+  const f = await fixture(t);
+  const first = await grade(f, await prepare(f));
+  const followup = "Why does that condition matter?";
+  const next = await f.service.open(f.alice, {
+    operationId: op(),
+    mode: "understanding",
+    source: one,
+    understanding: { question: followup, excerpt: help.excerpt },
+  });
+  const saved = await f.service.saveAnswer(f.alice, {
+    ...mutation(next),
+    questionId,
+    answer: followup,
+  });
+  const explained = await grade(f, saved);
+  assert.notEqual(explained.sessionId, first.sessionId);
+  assert.equal(f.requests[1].understanding.checkPrompt, undefined);
+  assert.equal(explained.answers[0].text, followup);
+  assert.ok(explained.answers[0].grade.understanding);
+  assert.equal(
+    (await f.service.readSession(f.alice, first.sessionId)).answers.length,
+    1,
+  );
+});
+
+test("explanations allow longer derivations and an omitted example", async (t) => {
+  const f = await fixture(t, {
+    send: async (request) => {
+      const result = output(request);
+      result.items[0].understanding.explanation = "x".repeat(1800);
+      delete result.items[0].understanding.example;
+      return { output: result, usage: { inputTokens: 10, outputTokens: 20 } };
+    },
+  });
+  const result = await grade(f, await prepare(f));
+  assert.equal(result.answers[0].grade.understanding.explanation.length, 1800);
+  assert.equal(result.answers[0].grade.understanding.example, undefined);
+});
+
+test("multiple assisted answers remain available in order with their feedback", async (t) => {
+  const f = await fixture(t);
+  const first = await grade(f, await prepare(f));
+  const oneAnswer = await f.service.saveAnswer(f.alice, {
+    ...mutation(first),
+    questionId,
+    answer: "First attempt",
+  });
+  const checked = await grade(f, oneAnswer);
+  const twoAnswer = await f.service.saveAnswer(f.alice, {
+    ...mutation(checked),
+    questionId,
+    answer: "Second attempt",
+  });
+  const final = await grade(f, twoAnswer);
+  assert.deepEqual(
+    final.answers.slice(1).map((a) => a.text),
+    ["First attempt", "Second attempt"],
+  );
+  assert.ok(final.answers.slice(1).every((a) => a.grade?.feedback));
+});
