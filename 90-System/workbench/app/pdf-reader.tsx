@@ -1,5 +1,11 @@
 "use client";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
 import type {
   PDFDocumentProxy,
   PDFDocumentLoadingTask,
@@ -215,6 +221,42 @@ export function PdfReader({
       layer?.cancel();
     };
   }, [doc, shownPage, zoom, width, expectedOwner]);
+  function handleReadingKey(event: KeyboardEvent<HTMLDivElement>) {
+    if (
+      event.defaultPrevented ||
+      event.nativeEvent.isComposing ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      !doc ||
+      loading ||
+      !(event.target instanceof Element)
+    )
+      return;
+    // Only the focused reading region owns these keys. Preserve native input,
+    // button, link and inherited contenteditable keyboard behavior.
+    const target = event.target;
+    if (
+      (target instanceof HTMLElement && target.isContentEditable) ||
+      target.closest(
+        'input, textarea, select, button, a[href], summary, [role="button"], [role="textbox"], [role="combobox"], [role="slider"]',
+      )
+    )
+      return;
+    const delta =
+      event.key === "ArrowLeft" || event.key === "PageUp"
+        ? -1
+        : event.key === "ArrowRight" ||
+            event.key === "PageDown" ||
+            event.key === " "
+          ? 1
+          : 0;
+    const next = shownPage + delta;
+    if (!delta || next < 1 || next > doc.numPages) return;
+    event.preventDefault();
+    onPageChange(next);
+  }
   function go() {
     const value = Number(jump);
     if (!doc || !Number.isInteger(value) || value < 1 || value > doc.numPages) {
@@ -232,6 +274,7 @@ export function PdfReader({
           variant="outline"
           disabled={!doc || shownPage === 1 || loading}
           onClick={() => onPageChange(shownPage - 1)}
+          title="上一页（阅读区快捷键：← 或 PageUp）"
         >
           上一页
         </Button>
@@ -243,6 +286,7 @@ export function PdfReader({
           variant="outline"
           disabled={!doc || shownPage === doc.numPages || loading}
           onClick={() => onPageChange(shownPage + 1)}
+          title="下一页（阅读区快捷键：→、PageDown 或空格）"
         >
           下一页
         </Button>
@@ -287,6 +331,9 @@ export function PdfReader({
         >
           放大
         </Button>
+        <span className="pdf-keyboard-hint">
+          聚焦阅读区后：← / →、PageUp / PageDown 或空格翻页
+        </span>
       </div>
       {jumpError && (
         <p role="alert" className="danger">
@@ -298,7 +345,14 @@ export function PdfReader({
           课件读取失败，请用下方入口打开原文件。
         </p>
       )}
-      <div className="pdf-pages" ref={container}>
+      <div
+        className="pdf-pages"
+        ref={container}
+        role="region"
+        aria-label={`${name} 阅读区`}
+        tabIndex={0}
+        onKeyDown={handleReadingKey}
+      >
         {loading && <p className="pdf-loading">正在显示课件…</p>}
         <div className="pdf-page-surface" ref={pageSurface}>
           <canvas

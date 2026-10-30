@@ -14,7 +14,7 @@ const { chromium } = req("playwright");
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pdf-layer-"));
 await build({
   stdin: {
-    contents: `import {useState} from 'react';import{createRoot}from'react-dom/client';import{PdfReader}from'./app/pdf-reader';function App(){const[p,setP]=useState(1);return <PdfReader url={'/fixture.pdf'+location.search} name='Synthetic' page={p} onPageChange={setP}/>};createRoot(document.querySelector('#root')).render(<App/>);`,
+    contents: `import {useState} from 'react';import{createRoot}from'react-dom/client';import{PdfReader}from'./app/pdf-reader';function App(){const[p,setP]=useState(1),[q,setQ]=useState(1);const change=(reader,n)=>{(window.pdfChanges??=[]).push({reader,page:n});(reader===1?setP:setQ)(n)};return <><button id='outside'>Outside action</button><input aria-label='Outside input'/><div contentEditable suppressContentEditableWarning><span>Outside editable</span></div><PdfReader url={'/fixture.pdf'+location.search} name='Synthetic' page={p} onPageChange={n=>change(1,n)}/>{location.search.includes('dual')&&<PdfReader url={'/fixture.pdf'+location.search} name='Second' page={q} onPageChange={n=>change(2,n)}/>}</>};createRoot(document.querySelector('#root')).render(<App/>);`,
     resolveDir: root,
     loader: "tsx",
   },
@@ -24,13 +24,25 @@ await build({
   jsx: "automatic",
   alias: { "@": root },
 });
-function pdf(rotation) {
-  const stream = "BT /F1 24 Tf 40 400 Td (Selectable synthetic text) Tj ET";
+function pdf(rotation, count = 1) {
+  const fontId = count * 2 + 3;
+  const streams = Array.from(
+    { length: count },
+    (_, i) =>
+      `BT /F1 24 Tf 40 400 Td (${count === 1 ? "Selectable synthetic text" : "Selectable synthetic page " + (i + 1)}) Tj ET`,
+  );
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 500] /Rotate ${rotation} /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>`,
-    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    `<< /Type /Pages /Kids [${Array.from({ length: count }, (_, i) => `${i + 3} 0 R`).join(" ")}] /Count ${count} >>`,
+    ...Array.from(
+      { length: count },
+      (_, i) =>
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 500] /Rotate ${rotation} /Resources << /Font << /F1 ${fontId} 0 R >> >> /Contents ${count + 3 + i} 0 R >>`,
+    ),
+    ...streams.map(
+      (stream) =>
+        `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    ),
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
   ];
   let out = "%PDF-1.4\n";
@@ -40,11 +52,14 @@ function pdf(rotation) {
     out += `${i + 1} 0 obj\n${obj}\nendobj\n`;
   });
   const start = out.length;
-  out += `xref\n0 6\n0000000000 65535 f \n`;
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
   offsets
     .slice(1)
     .forEach((o) => (out += `${String(o).padStart(10, "0")} 00000 n \n`));
-  return out + `trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${start}\n%%EOF`;
+  return (
+    out +
+    `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${start}\n%%EOF`
+  );
 }
 const css = fs
   .readFileSync(root + "/app/globals.css", "utf8")
@@ -65,7 +80,12 @@ const server = http.createServer((request, response) => {
   }
   if (u.pathname === "/fixture.pdf") {
     response.setHeader("Content-Type", "application/pdf");
-    return response.end(pdf(Number(u.searchParams.get("rotate") || 0)));
+    return response.end(
+      pdf(
+        Number(u.searchParams.get("rotate") || 0),
+        Number(u.searchParams.get("count") || 1),
+      ),
+    );
   }
   response.setHeader("Content-Type", "text/html");
   response.end(
@@ -132,6 +152,117 @@ try {
       assert.deepEqual(errors, []);
       await page.close();
     }
+  for (const width of [390, 1280]) {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(origin + "/?count=3&dual=1");
+    const first = page.getByRole("region", {
+      name: "Synthetic 阅读区",
+      exact: true,
+    });
+    const second = page.getByRole("region", {
+      name: "Second 阅读区",
+      exact: true,
+    });
+    const workspace = first.locator("..");
+    await page.waitForFunction(
+      () =>
+        document.querySelectorAll(".pdf-text-layer span").length === 2 &&
+        !document.querySelector(".pdf-loading"),
+    );
+    const changes = () => page.evaluate(() => window.pdfChanges ?? []);
+    const at = async (region, n) => {
+      await region
+        .getByRole("img", { name: new RegExp("第 " + n + " 页$") })
+        .waitFor();
+      await region
+        .locator(".pdf-text-layer span")
+        .filter({ hasText: "Selectable synthetic page " + n })
+        .waitFor();
+      await page.waitForFunction(() => !document.querySelector(".pdf-loading"));
+    };
+    await page.locator("#outside").focus();
+    for (const key of ["ArrowRight", "PageDown", "Space"])
+      await page.keyboard.press(key);
+    await page.getByLabel("Outside input").fill("retain outside input");
+    await page.keyboard.press("ArrowRight");
+    await page.locator("[contenteditable] span").focus();
+    await page.keyboard.press("Space");
+    assert.deepEqual(await changes(), []);
+    await workspace.getByLabel("跳转页码").focus();
+    await page.keyboard.press("ArrowRight");
+    assert.deepEqual(await changes(), []);
+    // Space on a native toolbar button must activate that button exactly once.
+    await workspace
+      .getByRole("button", { name: "下一页", exact: true })
+      .focus();
+    await page.keyboard.press("Space");
+    await at(first, 2);
+    assert.deepEqual(await changes(), [{ reader: 1, page: 2 }]);
+    await first.focus();
+    await page.keyboard.press("ArrowLeft");
+    await at(first, 1);
+    const before = await changes();
+    for (const key of [
+      "ArrowLeft",
+      "PageUp",
+      "Control+ArrowRight",
+      "Alt+ArrowRight",
+      "Meta+ArrowRight",
+      "Shift+Space",
+    ])
+      await page.keyboard.press(key);
+    assert.deepEqual(await changes(), before);
+    await first.evaluate((region) => {
+      const editable = document.createElement("div");
+      editable.contentEditable = "true";
+      editable.innerHTML = "<span>Editable inside reader</span>";
+      region.append(editable);
+      editable.focus();
+    });
+    await page.keyboard.press("Space");
+    assert.deepEqual(await changes(), before);
+    await first.evaluate((region) => {
+      const button = document.createElement("button");
+      button.innerHTML = "<span>Native reader control</span>";
+      button.onclick = () =>
+        (window.readerButtonClicks = (window.readerButtonClicks ?? 0) + 1);
+      region.append(button);
+      button.focus();
+    });
+    await page.keyboard.press("Space");
+    assert.equal(await page.evaluate(() => window.readerButtonClicks), 1);
+    assert.deepEqual(await changes(), before);
+    await first.focus();
+    for (const [key, n] of [
+      ["ArrowRight", 2],
+      ["PageDown", 3],
+      ["PageUp", 2],
+      ["ArrowLeft", 1],
+      ["Space", 2],
+    ]) {
+      await page.keyboard.press(key);
+
+      await at(first, n);
+    }
+    await page.keyboard.press("PageDown");
+    await at(first, 3);
+    const atEnd = await changes();
+    for (const key of ["ArrowRight", "PageDown", "Space"])
+      await page.keyboard.press(key);
+    assert.deepEqual(await changes(), atEnd);
+    await second.focus();
+    await page.keyboard.press("Space");
+    await at(second, 2);
+    await at(first, 3);
+    assert.deepEqual((await changes()).at(-1), { reader: 2, page: 2 });
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+  console.log(
+    "PASS focused-reader keyboard pages, bounds, modifiers, inputs/contenteditable and native button Space; two-reader isolation at 390/1280px.",
+  );
   console.log(
     "PASS PDF selection and text alignment at 390/1280px, rotations 0/90/180/270, before/after zoom; loopback only.",
   );
