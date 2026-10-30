@@ -29,6 +29,7 @@ await build({
       'export * from "./cloud/production-backup-adapters.ts";',
       'export * from "./cloud/production-backup-projection.ts";',
       'export * from "./cloud/learning/model-ledger.ts";',
+      'export { SYNTHETIC_CAPTURE } from "./lib/learning/synthetic-capture-scope.ts";',
     ].join("\n"),
     resolveDir: app,
     loader: "ts",
@@ -1339,6 +1340,79 @@ test("budget reservations and account or legacy execution snapshots preserve unc
     assert.equal(payload.table, "workbench_snapshot");
   }
   assert.equal((await p.inspectCoverage(image)).jobs, 9);
+});
+
+test("backup accepts only bounded synthetic diagnostic captures", async (t) => {
+  const f = fixture(t),
+    s = api.SYNTHETIC_CAPTURE;
+  const image = f.snapshot();
+  const capture = {
+    version: 1,
+    sessionId: s.sessionId,
+    operationId: s.operationIds[0],
+    sourceFingerprint: s.sourceFingerprint,
+    reason: "json_expected_separator",
+    model: "deepseek-flash",
+    responseFormat: "json_object",
+    thinking: "enabled",
+    reasoningEffort: "low",
+    maxTokens: 8192,
+    finishReason: "stop",
+    content: '{"synthetic":1',
+  };
+  const payload = {
+    requestHash: "a".repeat(64),
+    actorHash: "b".repeat(64),
+    attemptId: id(),
+    state: "unknown",
+    result: { billing: "reported" },
+    failurePhase: "response_validation",
+    failureDiagnostic: {
+      validationStage: "inner_json",
+      reason: capture.reason,
+    },
+    syntheticCapture: capture,
+  };
+  const row = {
+    id: `stage2-budget:execution.${s.ownerId}.${s.operationIds[0]}`,
+    payload: canonical(payload),
+  };
+  table(image, "workbench_snapshot").rows.push(row);
+  const p = projection({ legacyAssets: assetCoverage().port });
+  const jobs = await projectTable(p, image, "workbench_snapshot");
+  assert.ok(jobs.some((job) => decode(job.payloadBytes).row.id === row.id));
+  for (const change of [
+    (r) => {
+      r.id = `stage2-budget:execution.${id()}.${s.operationIds[0]}`;
+    },
+    (r) => {
+      r.id = `stage2-budget:execution.${s.ownerId}.${id()}`;
+    },
+    (r, p) => {
+      p.syntheticCapture.sessionId = id();
+    },
+    (r, p) => {
+      p.syntheticCapture.sourceFingerprint = "0".repeat(64);
+    },
+    (r, p) => {
+      p.syntheticCapture.content = "界".repeat(11000);
+    },
+    (r, p) => {
+      p.result.billing = "unknown";
+    },
+    (r, p) => {
+      p.syntheticCapture.unexpected = "extra";
+    },
+  ]) {
+    const bad = clone(image);
+    const changed = table(bad, "workbench_snapshot").rows.find(
+      (r) => r.id === row.id,
+    );
+    const value = JSON.parse(changed.payload);
+    change(changed, value);
+    changed.payload = canonical(value);
+    await reject(projectTable(p, bad, "workbench_snapshot"));
+  }
 });
 
 test("pending original artifacts require a captured-object hash resolver bound to the complete source row", async (t) => {

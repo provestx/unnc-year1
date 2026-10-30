@@ -29,6 +29,7 @@ import {
 import { materialNameReceiptSchema } from "../lib/materials/names";
 import { reviewPreferencesSchema } from "../lib/learning/review-preferences";
 import { uuid, sha256, modelJobSchema } from "../lib/stage2-contracts";
+import { SYNTHETIC_CAPTURE } from "../lib/learning/synthetic-capture-scope";
 
 export type ApplicationSchemaProfile =
   | "stage8-6264621"
@@ -904,6 +905,44 @@ export function createApplicationBackupProjection(
             id,
           );
         if (execution) {
+          const syntheticCapture = p.syntheticCapture;
+          if (syntheticCapture !== undefined) {
+            const parsedCapture = z
+              .object({
+                version: z.literal(1),
+                sessionId: z.literal(SYNTHETIC_CAPTURE.sessionId),
+                operationId: uuid,
+                sourceFingerprint: z.literal(
+                  SYNTHETIC_CAPTURE.sourceFingerprint,
+                ),
+                reason: z.string().regex(/^json_[a-z_]{1,40}$/),
+                model: z.literal("deepseek-flash"),
+                responseFormat: z.literal("json_object"),
+                thinking: z.literal("enabled"),
+                reasoningEffort: z.literal("low"),
+                maxTokens: z.literal(8192),
+                finishReason: z.literal("stop"),
+                content: z.string().max(32768),
+              })
+              .strict()
+              .safeParse(syntheticCapture);
+            if (
+              !parsedCapture.success ||
+              execution[1] !== SYNTHETIC_CAPTURE.ownerId ||
+              !SYNTHETIC_CAPTURE.operationIds.includes(execution[2]) ||
+              parsedCapture.data.operationId !== execution[2] ||
+              new TextEncoder().encode(parsedCapture.data.content).byteLength >
+                32768 ||
+              p.state !== "unknown" ||
+              p.failurePhase !== "response_validation" ||
+              object(p.failureDiagnostic).validationStage !== "inner_json" ||
+              object(p.failureDiagnostic).reason !==
+                parsedCapture.data.reason ||
+              object(p.result).billing !== "reported" ||
+              p.receipt !== undefined
+            )
+              fail();
+          }
           if (
             !uuid.safeParse(execution[2]).success ||
             (execution[1] && !uuid.safeParse(execution[1]).success) ||
@@ -928,6 +967,9 @@ export function createApplicationBackupProjection(
                   "start",
                   "result",
                   "receipt",
+                  ...(syntheticCapture !== undefined
+                    ? ["failurePhase", "failureDiagnostic", "syntheticCapture"]
+                    : []),
                 ].includes(k),
             )
           )

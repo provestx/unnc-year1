@@ -123,6 +123,7 @@ type RecordState = {
   failurePhase?: ExecutionPhase;
   // Optional private metadata only; never an execution or settlement proof.
   failureDiagnostic?: FailureDiagnostic;
+  syntheticCapture?: NonNullable<ReturnType<typeof captureSyntheticGrade>>;
 };
 export type ModelExecutionOptions = {
   store: ModelExecutionStore;
@@ -751,6 +752,7 @@ function executor(
       let preflightPhase: RecordState["failurePhase"] = "send_authorization";
       let validationStage: ValidationStage | undefined;
       let failureDiagnostic: FailureDiagnostic | undefined;
+      let syntheticCapture: RecordState["syntheticCapture"];
       const preflightSignal =
         learningPreflightSignal ?? executionSignal(timeout, control?.signal);
       let signal = preflightSignal;
@@ -883,19 +885,33 @@ function executor(
         usageSettled = true;
         validationStage = "envelope";
         const content = modelResponseContent(envelope, "deepseek-flash");
-        captureSyntheticGrade(
-          {
-            actor: state.actor,
-            purpose: state.purpose,
-            resource: state.resource,
-            operationId: state.operationId,
-            wire,
-            content,
-          },
-          { enabled: SYNTHETIC_CAPTURE.enabled, now: now() },
-        );
         validationStage = "inner_json";
-        const decoded = parseContent(content);
+        let decoded: Record<string, unknown>;
+        try {
+          decoded = parseContent(content);
+        } catch (error) {
+          const diagnostic = modelOutputDiagnostic(error);
+          if (
+            diagnostic?.reason.startsWith("json_") &&
+            state.actor.kind === "account" &&
+            state.actor.accountId === SYNTHETIC_CAPTURE.ownerId
+          ) {
+            syntheticCapture =
+              captureSyntheticGrade(
+                {
+                  actor: state.actor,
+                  purpose: state.purpose,
+                  resource: state.resource,
+                  operationId: state.operationId,
+                  wire,
+                  content,
+                  reason: diagnostic.reason,
+                },
+                { enabled: SYNTHETIC_CAPTURE.enabled, now: now() },
+              ) ?? undefined;
+          }
+          throw error;
+        }
         validationStage = "business";
         const output = await options.validateOutput(decoded, request);
         validationStage = "output_bound";
@@ -1016,6 +1032,7 @@ function executor(
           ? {
               failurePhase: preflightPhase,
               ...(failureDiagnostic ? { failureDiagnostic } : {}),
+              ...(syntheticCapture ? { syntheticCapture } : {}),
             }
           : {}),
         ...(receipt ? { receipt } : {}),
@@ -1028,6 +1045,18 @@ function executor(
       const captured = JSON.stringify(entry);
       try {
         await persistExecution(raw, captured);
+        if (syntheticCapture) {
+          try {
+            console.log(
+              JSON.stringify({
+                step: "synthetic_grade_capture_6e88a82f",
+                ...syntheticCapture,
+              }),
+            );
+          } catch {
+            // The durable record remains available; never change settlement.
+          }
+        }
         if (!receipt)
           await observed("ledger_finish", () => ledger.finish(result));
       } catch (error) {

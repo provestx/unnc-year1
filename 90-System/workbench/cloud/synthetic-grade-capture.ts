@@ -3,10 +3,8 @@ import {
   syntheticCaptureActive,
 } from "../lib/learning/synthetic-capture-scope";
 
-// This is not a route or a general logging facility. Only a specifically
-// prepared, synthetic request may emit one bounded model content record.
-// The executor's existing operation CAS prevents the same operation from
-// dispatching twice, including across Worker instances.
+// Server-only. Only a specific approved synthetic session and one of twenty
+// approved operations may retain a bounded failed response. No route is added.
 export function captureSyntheticGrade(
   input: {
     actor: { kind: string; accountId?: string | null };
@@ -22,13 +20,10 @@ export function captureSyntheticGrade(
       max_tokens?: unknown;
     };
     content: string;
+    reason: string;
   },
-  options: {
-    enabled?: boolean;
-    now?: number;
-    log?: (line: string) => void;
-  } = {},
-): boolean {
+  options: { enabled?: boolean; now?: number } = {},
+) {
   try {
     if (
       !syntheticCaptureActive(options.enabled === true, options.now) ||
@@ -37,20 +32,26 @@ export function captureSyntheticGrade(
       input.purpose !== "private_learning_grade" ||
       input.resource.kind !== "learning_session" ||
       input.resource.id !== scope.sessionId ||
-      input.operationId !== scope.operationId ||
+      !scope.operationIds.includes(input.operationId) ||
       input.wire.model !== "deepseek-flash" ||
+      (input.wire.response_format as { type?: unknown })?.type !==
+        "json_object" ||
+      (input.wire.thinking as { type?: unknown })?.type !== "enabled" ||
+      input.wire.reasoning_effort !== "low" ||
+      input.wire.max_tokens !== 8192 ||
       !Array.isArray(input.wire.messages) ||
       typeof input.wire.messages[1]?.content !== "string" ||
       typeof input.content !== "string" ||
-      new TextEncoder().encode(input.content).byteLength > 32768
+      new TextEncoder().encode(input.content).byteLength > 32768 ||
+      !/^json_[a-z_]{1,40}$/.test(input.reason)
     )
-      return false;
+      return null;
     const wrapper = JSON.parse(input.wire.messages[1].content);
     const request = JSON.parse(wrapper.source);
     if (
       request.domain !== "unnc-learning-model-v1" ||
       request.sessionId !== scope.sessionId ||
-      request.operationId !== scope.operationId ||
+      request.operationId !== input.operationId ||
       request.source?.fingerprint !== scope.sourceFingerprint ||
       request.source?.selection?.materialVersionId !== scope.materialId ||
       !Array.isArray(request.source?.selection?.questionIds) ||
@@ -69,27 +70,25 @@ export function captureSyntheticGrade(
         scope.excerptHash ||
       !Array.isArray(request.answers) ||
       request.answers.length !== 1 ||
-      request.answers[0]?.answerId !== scope.answerId ||
       request.answers[0]?.questionId !== scope.questionId ||
       request.answers[0]?.text !== scope.answer
     )
-      return false;
-    (options.log ?? console.log)(
-      JSON.stringify({
-        step: "synthetic_grade_capture_6e88a82f",
-        operationId: scope.operationId,
-        model: input.wire.model,
-        responseFormat: input.wire.response_format,
-        thinking: input.wire.thinking,
-        reasoningEffort: input.wire.reasoning_effort,
-        maxTokens: input.wire.max_tokens,
-        finishReason: "stop",
-        content: input.content,
-      }),
-    );
-    return true;
+      return null;
+    return {
+      version: 1 as const,
+      sessionId: scope.sessionId,
+      operationId: input.operationId,
+      sourceFingerprint: scope.sourceFingerprint,
+      reason: input.reason,
+      model: "deepseek-flash" as const,
+      responseFormat: "json_object" as const,
+      thinking: "enabled" as const,
+      reasoningEffort: "low" as const,
+      maxTokens: 8192 as const,
+      finishReason: "stop" as const,
+      content: input.content,
+    };
   } catch {
-    // Diagnostics must never expose an exception or change grading behavior.
-    return false;
+    return null;
   }
 }
