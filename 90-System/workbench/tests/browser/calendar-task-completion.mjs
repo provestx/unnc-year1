@@ -17,7 +17,8 @@ const errors = [],
   results = [];
 page.on("pageerror", (e) => errors.push(e.message));
 let release = () => {},
-  failed = true;
+  failed = true,
+  closing = false;
 try {
   await f.login(page, "provest");
   const today = (
@@ -48,35 +49,46 @@ try {
     const arrival = new Promise((resolve) => (arrive = resolve)),
       gate = new Promise((resolve) => (release = resolve));
     const intercept = async (route) => {
-      const input = route.request().postDataJSON();
-      calls.push(input);
-      assert.equal(
-        route.request().headers()["x-workbench-csrf"]?.length > 0,
-        true,
-      );
-      if (mode === "failure" && calls.length === 1) {
+      try {
+        const input = route.request().postDataJSON();
+        calls.push(input);
+        assert.equal(
+          route.request().headers()["x-workbench-csrf"]?.length > 0,
+          true,
+        );
+        if (mode === "failure" && calls.length === 1) {
+          await route.fulfill({
+            status: 503,
+            json: { error: "synthetic unavailable" },
+          });
+          return;
+        }
+        const response = await route.fetch(),
+          body = await response.json();
+        assert.equal(response.status(), 200);
+        assert.equal(body.operationId, input.opId);
+        assert.equal(body.task.completed, true);
+        if (mode === "held" && calls.length === 1) {
+          arrive();
+          await gate;
+        }
         await route.fulfill({
-          status: 503,
-          json: { error: "synthetic unavailable" },
+          response,
+          json:
+            mode === "receipt" && calls.length === 1
+              ? { ...body, operationId: randomUUID() }
+              : body,
         });
-        return;
-      }
-      const response = await route.fetch(),
-        body = await response.json();
-      assert.equal(response.status(), 200);
-      assert.equal(body.operationId, input.opId);
-      assert.equal(body.task.completed, true);
-      if (mode === "held" && calls.length === 1) {
+      } catch (error) {
+        if (!closing)
+          console.error(
+            "INTERCEPT_FAILURE",
+            mode,
+            error.message.split("\n")[0],
+          );
         arrive();
-        await gate;
+        await route.abort().catch(() => {});
       }
-      await route.fulfill({
-        response,
-        json:
-          mode === "receipt" && calls.length === 1
-            ? { ...body, operationId: randomUUID() }
-            : body,
-      });
     };
     await page.route("**/api/local/v2/tasks/save", intercept);
     assert.equal(
@@ -92,6 +104,11 @@ try {
     if (mode === "held") {
       await box.click();
       await arrival;
+      console.log("CHECKBOX_PENDING", mode, {
+        disabled: await box.isDisabled(),
+        checked: await box.isChecked(),
+        calls: calls.length,
+      });
       assert.equal(await box.isDisabled(), true);
       assert.equal(await box.isChecked(), false);
       await box.locator("..").click();
@@ -146,8 +163,13 @@ try {
     JSON.stringify(results),
   );
   failed = false;
+} catch (error) {
+  console.error("CHECKBOX_ASSERTION", error.message);
+  throw error;
 } finally {
+  closing = true;
   release();
+  await page.unrouteAll({ behavior: "ignoreErrors" });
   await browser.close();
   await f.close({ failed });
 }

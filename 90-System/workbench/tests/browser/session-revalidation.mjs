@@ -683,6 +683,9 @@ try {
         };
         try {
           await login(page, "alice_demo");
+          // This is the cold-start privacy negative; the warm-cache fast path
+          // is tested separately after both identity checks succeed.
+          await page.evaluate(() => localStorage.clear());
           auth = await heldAuth(page);
           await page.route("**/api/local/data", dataHandler);
           await page.goto(origin + "/courses?course=MATH");

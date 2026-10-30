@@ -1477,12 +1477,16 @@ function WorkbenchContent() {
         unavailable();
       }, 15000);
       try {
-        const accessRead = fetch("/api/local/v2/me", {
-          cache: "no-store",
-          credentials: "same-origin",
-          signal: controller.signal,
-        });
-        void accessRead.catch(() => {});
+        // Only first-entry identity checks run in parallel, behind the privacy
+        // gate. Confirmed-session rechecks keep their existing auth-first path.
+        const accessRead = !confirmedSession.current
+          ? fetch("/api/local/v2/me", {
+              cache: "no-store",
+              credentials: "same-origin",
+              signal: controller.signal,
+            })
+          : null;
+        void accessRead?.catch(() => {});
         const response = await fetch("/auth/me", {
           cache: "no-store",
           credentials: "same-origin",
@@ -1528,7 +1532,12 @@ function WorkbenchContent() {
           }
           let access: Stage2Access | null = null;
           if (session.account.role === "user") {
-            const accessResponse = await accessRead;
+            const accessResponse = await (accessRead ??
+              fetch("/api/local/v2/me", {
+                cache: "no-store",
+                credentials: "same-origin",
+                signal: controller.signal,
+              }));
             if (pausedForMaintenance(accessResponse)) return;
             access = await readStage2Access(accessResponse, session.account.id);
             if (!current() || controller.signal.aborted || sessionEnded.current)
