@@ -1,15 +1,15 @@
 .native-followup {
   /* The immersive portal uses the same paper tokens as the workbench. */
-  --background: #f7f5ef;
-  --foreground: #273138;
+  --background: var(--academic-paper);
+  --foreground: var(--academic-ink);
   --card: #fff;
-  --primary: #30529c;
+  --primary: var(--academic-primary);
   --secondary: #ecebe4;
-  --accent: #e7edf8;
+  --accent: var(--academic-ice);
   --muted-foreground: #5b6975;
-  --border: #e3e1d9;
+  --border: var(--academic-border);
   --input: #d8d8d2;
-  --ring: #4166b0;
+  --ring: var(--academic-ring);
   --destructive: #bd343f;
   min-width: 0;
   padding: clamp(14px, 3vw, 24px);

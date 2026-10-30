@@ -410,16 +410,7 @@ export interface LearningRepository {
     from: string,
     to: string,
   ): Promise<
-    Record<
-      string,
-      {
-        answered: number;
-        dontKnow: number;
-        pending: number;
-        guidedAnswered: number;
-        guidedPending: number;
-      }
-    >
+    Record<string, import("./calendar-provenance").CalendarActivityDay>
   >;
   answerSession?(
     ownerId: string,

@@ -559,31 +559,41 @@ export class D1LearningRepository implements LearningRepository {
     }
     const activity: Record<
       string,
-      {
-        answered: number;
-        dontKnow: number;
-        pending: number;
-        guidedAnswered: number;
-        guidedPending: number;
-      }
+      import("../../lib/learning/calendar-provenance").CalendarActivityDay
     > = {};
     for (const row of perQuestion.values()) {
-      const day = (activity[row.day] ??= {
+      const zero = () => ({
         answered: 0,
         dontKnow: 0,
         pending: 0,
         guidedAnswered: 0,
         guidedPending: 0,
       });
-      if (row.category === "guided") {
-        if (row.kind === "text") {
-          day.guidedAnswered++;
-          if (row.pending) day.guidedPending++;
+      const day = (activity[row.day] ??= { ...zero(), sources: [] });
+      let source = day.sources!.find(
+        (s) =>
+          s.materialVersionId === row.materialVersionId &&
+          s.sessionId === row.sessionId,
+      );
+      if (!source) {
+        source = {
+          ...zero(),
+          materialVersionId: row.materialVersionId,
+          sessionId: row.sessionId,
+        };
+        day.sources!.push(source);
+      }
+      for (const target of [day, source]) {
+        if (row.category === "guided") {
+          if (row.kind === "text") {
+            target.guidedAnswered++;
+            if (row.pending) target.guidedPending++;
+          }
+        } else if (row.kind === "dont_know") target.dontKnow++;
+        else {
+          target.answered++;
+          if (row.pending) target.pending++;
         }
-      } else if (row.kind === "dont_know") day.dontKnow++;
-      else {
-        day.answered++;
-        if (row.pending) day.pending++;
       }
     }
     return activity;

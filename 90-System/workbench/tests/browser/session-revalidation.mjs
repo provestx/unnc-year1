@@ -6,10 +6,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import net from "node:net";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { readCurrentVersion } from "../../build/version-plugin.mjs";
 import { taskRouteId } from "../../lib/workbench-state.mjs";
-import { testWorker } from "./fixture.mjs";
+import { startNativeFixture } from "./native-fixture.mjs";
 
 const app = path.resolve(import.meta.dirname, "../..");
 for (const name of ["dist/server/index.js", "dist/server/wrangler.json"])
@@ -65,7 +65,14 @@ const secrets = [],
   onlyCase = process.env.SESSION_REVALIDATION_CASE;
 assert.ok(
   !onlyCase ||
-    ["late-task", "initial-loading", "maintenance"].includes(onlyCase),
+    [
+      "late-task",
+      "initial-loading",
+      "maintenance",
+      "remaining",
+      "bfcache",
+      "shell-tail",
+    ].includes(onlyCase),
   "Unknown targeted test case",
 );
 function safe(value) {
@@ -126,7 +133,12 @@ async function login(page, username) {
   await page.getByLabel("用户名", { exact: true }).fill(username);
   await page.getByLabel("密码", { exact: true }).fill(credentials[username]);
   await page.getByRole("button", { name: "进入工作台", exact: true }).click();
-  await page.locator(".page-heading").waitFor();
+  await page
+    .locator(
+      ".page-heading:visible, .today-workspace:visible, .retired-feature-note:visible",
+    )
+    .first()
+    .waitFor();
 }
 async function backendAccount(context, username) {
   // APIRequestContext shares the real browser cookie jar. Never print its token.
@@ -424,7 +436,15 @@ async function recovered(
   await backendAccount(context, username);
 }
 async function check(name, run, id) {
-  if (onlyCase && onlyCase !== id) return;
+  if (
+    onlyCase &&
+    (onlyCase === "remaining"
+      ? !["bfcache", "timeout", "logout", "maintenance"].includes(id)
+      : onlyCase === "shell-tail"
+        ? !["timeout", "logout", "maintenance"].includes(id)
+        : onlyCase !== id)
+  )
+    return;
   await run();
   checks.push(name);
   console.log("PASS " + name);
@@ -534,7 +554,7 @@ async function sameMountedAnswer(page, { focused = false } = {}) {
       const input = window.__originalAnswer;
       return {
         connected: input?.isConnected === true,
-        sameInput: document.querySelector(".answer-input") === input,
+        sameInput: document.getElementById(input.id) === input,
         value: input?.value,
         sameOwner:
           document.querySelector("[data-session-owner]")?.dataset
@@ -545,7 +565,7 @@ async function sameMountedAnswer(page, { focused = false } = {}) {
     {
       connected: true,
       sameInput: true,
-      value: "SYNTHETIC_UNSAVED_ADMIN_ANSWER",
+      value: "SYNTHETIC_UNSAVED_ACCOUNT_ANSWER",
       sameOwner: true,
       unchangedUrl: true,
     },
@@ -556,11 +576,14 @@ async function sameMountedAnswer(page, { focused = false } = {}) {
       () => document.activeElement === window.__originalAnswer,
     );
     assert.deepEqual(
-      await page.getByLabel("我的回答").evaluate((input) => ({
-        start: input.selectionStart,
-        end: input.selectionEnd,
-        direction: input.selectionDirection,
-      })),
+      await page.evaluate(() => {
+        const input = window.__originalAnswer;
+        return {
+          start: input.selectionStart,
+          end: input.selectionEnd,
+          direction: input.selectionDirection,
+        };
+      }),
       { start: 2, end: 9, direction: "forward" },
     );
   }
@@ -572,14 +595,14 @@ async function blockedWrites(page) {
     // route. These probes contain no session data and cannot invoke a model.
     const probes = [
       () =>
-        fetch("/api/local/sessions", {
+        fetch("/api/local/v2/learning/answer", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: "{}",
         }),
       () =>
         fetch(
-          new Request(new URL("/api/local/sessions/grade", location.href), {
+          new Request(new URL("/api/local/v2/learning/grade", location.href), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: "{}",
@@ -796,7 +819,7 @@ try {
           await page.waitForFunction(
             () => !document.getElementById("workbench-session-validation"),
           );
-          assert.equal(await page.locator(".page-heading").isVisible(), true);
+          assert.equal(await page.locator("#course-library").isVisible(), true);
           cases.push({
             viewport: "375px touch/mobile",
             firstResponse: first,
@@ -962,9 +985,12 @@ try {
     },
   );
   await check(
-    "可信会话失效后挂起登录导航：旧 admin 任务 POST 迟到 503 不能回填已清空私有数据或解除遮盖",
+    "可信会话失效后挂起登录导航：注册用户任务 POST 迟到 503 不能回填已清空私有数据或解除遮盖",
     async () => {
-      const worker = await testWorker(),
+      const worker = await startNativeFixture({
+          usernames: ["provest"],
+          ownerUsername: "provest",
+        }),
         context = await browser.newContext({
           viewport: { width: 1280, height: 900 },
         });
@@ -1007,7 +1033,7 @@ try {
           clearTimeout(timer);
         }
       };
-      const taskRoute = /\/api\/local\/tasks\/save$/,
+      const taskRoute = /\/api\/local\/v2\/tasks\/save$/,
         heldPost = async (route) => {
           if (route.request().method() !== "POST") return route.continue();
           try {
@@ -1063,19 +1089,26 @@ try {
             status: 401,
             json: { error: "Synthetic trusted session expiry" },
           });
-      secrets.push("synthetic-admin-only");
+      secrets.push(worker.users.provest.password);
       page.setDefaultTimeout(20000);
       page.on("pageerror", (error) => pageErrors.push(safe(error.message)));
       try {
-        await page.goto(worker.url + "/auth/login");
-        await page.getByLabel("用户名", { exact: true }).fill("admin");
-        await page
-          .getByLabel("密码", { exact: true })
-          .fill("synthetic-admin-only");
-        await page
-          .getByRole("button", { name: "进入工作台", exact: true })
-          .click();
-        await page.locator(".page-heading").waitFor();
+        await worker.login(page, "provest");
+        const taskData = await context.request.get(
+          worker.url + "/api/local/data",
+        );
+        assert.equal(taskData.status(), 200);
+        const taskToday = (await taskData.json()).today;
+        const created = await worker.api(context, "/api/local/v2/tasks/save", {
+          opId: crypto.randomUUID(),
+          kind: "create",
+          patch: {
+            title: "第5天合成截止任务",
+            due: taskToday,
+          },
+        });
+        assert.equal(created.status(), 200);
+        await page.goto(worker.url + "/");
         await page.waitForFunction(
           () =>
             !document.documentElement.hasAttribute(
@@ -1087,14 +1120,21 @@ try {
         const auth = await context.request.get(worker.url + "/auth/me"),
           account = (await auth.json()).account;
         assert.equal(auth.status(), 200);
-        assert.equal(account?.role, "admin");
+        assert.equal(account?.role, "user");
+        await page
+          .getByRole("checkbox", {
+            name: "完成任务：第5天合成截止任务",
+            exact: true,
+          })
+          .first()
+          .waitFor();
         assert.match(
           await page.locator("body").innerText(),
           /第5天合成截止任务/,
         );
         const checkbox = page
           .getByRole("checkbox", {
-            name: "标记完成：第5天合成截止任务",
+            name: "完成任务：第5天合成截止任务",
             exact: true,
           })
           .first();
@@ -1159,7 +1199,7 @@ try {
         const probe = () =>
           oldEvaluate(`(() => ({
           sameOldDocument: window.__sessionExitDocument === document,
-          privateTaskAndCourseNodes: document.querySelectorAll('.task-row,.course-card').length,
+          privateTaskAndCourseNodes: document.querySelectorAll('.task-row,.calendar-task-row,.course-card').length,
           previousOwnerNodes: [...document.querySelectorAll('[data-session-owner]')].filter(node => node.dataset.sessionOwner === ${JSON.stringify(account.id)}).length,
           identityGate: document.documentElement.hasAttribute('data-workbench-revalidating'),
           visiblePrivateNodes: [...document.querySelectorAll(${JSON.stringify(privateSelectors)})].filter(node => getComputedStyle(node).visibility !== 'hidden' && getComputedStyle(node).display !== 'none' && node.getClientRects().length > 0).length,
@@ -1176,7 +1216,7 @@ try {
         assert.equal(original.status, 200);
         assert.equal(original.saved, true);
         assert.equal(original.matchingOperation, true);
-        assert.equal(original.path, "/api/local/tasks/save");
+        assert.equal(original.path, "/api/local/v2/tasks/save");
         assert.deepEqual(unsafe, [{ path: original.path, method: "POST" }]);
         await page.route("**/auth/login", heldNavigation);
         await page.route("**/auth/me", expired);
@@ -1188,7 +1228,7 @@ try {
         // RAF can stop during a pending document navigation. Keep this exact
         // old document inspectable and use a bounded timer to observe updates.
         const trace = {
-          role: "synthetic admin",
+          role: "synthetic registered user",
           originalTaskHttpPath: original.path,
           actualIsolatedWorkerWriteStatus: original.status,
           actualIsolatedWorkerSaved: original.saved,
@@ -1209,7 +1249,7 @@ try {
           window.__latePrivateReentries = [];
           const observe = () => {
             if (
-              document.querySelector(".task-row,.course-card") ||
+              document.querySelector(".task-row,.calendar-task-row,.course-card") ||
               /第5天合成截止任务|Synthetic calculus/.test(
                 document.body.textContent,
               )
@@ -1310,102 +1350,47 @@ try {
     "late-task",
   );
   await check(
-    "合成 admin 显式 bfcache 503 复核遮盖未存作答：900ms 防抖和模型 POST 无网络，同账号重试保留草稿、焦点与选区",
+    "注册用户 bfcache 503 保留作答与选区，未知会话期间阻止两个fetch重载和批改POST，恢复不自动重放",
     async () => {
-      const worker = await testWorker(),
+      const worker = await startNativeFixture({
+          usernames: ["provest"],
+          ownerUsername: "provest",
+        }),
         context = await browser.newContext({
           viewport: { width: 1280, height: 900 },
-        });
-      assert.notEqual(new URL(worker.url).port, "5173");
-      await context.addInitScript(() => {
-        globalThis.BroadcastChannel = undefined;
-        // Count the real cloud-sync one-second interval callbacks. The
-        // assertions below wait for parent rerenders, rather than sleeping.
-        const original = window.setInterval;
-        window.__cloudSyncTicks = 0;
-        window.setInterval = (callback, delay, ...args) =>
-          original(
-            typeof callback === "function" && delay === 1000
-              ? function (...values) {
-                  window.__cloudSyncTicks++;
-                  return Reflect.apply(callback, this, values);
-                }
-              : callback,
-            delay,
-            ...args,
-          );
-      });
-      const page = await context.newPage(),
-        unsafe = [];
-      let held,
-        complete = false;
-      secrets.push("synthetic-admin-only");
-      page.setDefaultTimeout(20000);
+        }),
+        page = await context.newPage();
+      const unsafe = [];
+      let complete = false;
       page.on("pageerror", (error) => pageErrors.push(safe(error.message)));
       try {
-        const firedAt = new Date().toISOString(),
-          seeded = spawnSync(
-            process.execPath,
-            [
-              path.join(app, "node_modules/wrangler/bin/wrangler.js"),
-              "d1",
-              "execute",
-              "DB",
-              "--local",
-              "--config",
-              path.join(worker.temp, "wrangler.json"),
-              "--persist-to",
-              path.join(worker.temp, "state"),
-              "--command",
-              `INSERT INTO cloud_sync(id,fired_at,session_url,finished_at) VALUES('routine','${firedAt}',NULL,NULL)`,
-            ],
-            { cwd: worker.temp, env, encoding: "utf8" },
-          );
-        assert.equal(
-          seeded.status,
-          0,
-          "Disposable synthetic cloud-sync seed failed: " + seeded.stderr,
+        const session = await worker.login(page, "provest"),
+          source = await worker.seedLearning(context);
+        const openedResponse = page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname ===
+              "/api/local/v2/learning/open" &&
+            response.request().method() === "POST",
         );
-        await page.goto(worker.url + "/auth/login");
-        await page.getByLabel("用户名", { exact: true }).fill("admin");
-        await page
-          .getByLabel("密码", { exact: true })
-          .fill("synthetic-admin-only");
-        await page
-          .getByRole("button", { name: "进入工作台", exact: true })
-          .click();
-        await page.locator(".page-heading").waitFor();
-        await page.waitForFunction(
-          () =>
-            !document.documentElement.hasAttribute(
-              "data-workbench-revalidating",
-            ) &&
-            !!document.querySelector("[data-session-owner]")?.dataset
-              .sessionOwner,
-        );
-        const sessionResponse = await context.request.get(
-            worker.url + "/auth/me",
-          ),
-          session = await sessionResponse.json();
-        assert.equal(sessionResponse.status(), 200);
-        assert.equal(session.account?.role, "admin");
-        const runningResponse = await context.request.get(
-            worker.url + "/api/local/data",
-          ),
-          runningData = await runningResponse.json();
-        assert.equal(runningResponse.status(), 200);
-        assert.equal(runningData.cloudSync?.firedAt, firedAt);
-        assert.equal(runningData.cloudSync?.finishedAt, null);
+        const panel = await worker.openLearning(page, source);
+        const initialSession = (await (await openedResponse).json()).session;
         await suppressTabEvents(page);
-        await page
-          .getByRole("link", { name: "回忆练习", exact: true })
-          .first()
-          .click();
-        await page
-          .getByRole("button", { name: "开始回忆练习", exact: true })
-          .click();
-        const answer = page.getByLabel("我的回答");
-        await answer.waitFor();
+        const answer = panel.getByLabel("第 1 题作答", { exact: true });
+        const fault = (route) =>
+          route.fulfill({
+            status: 503,
+            json: { error: "Synthetic session verification unavailable" },
+          });
+        await page.route("**/auth/me", fault);
+        await page.evaluate(() => {
+          const generate = crypto.randomUUID.bind(crypto);
+          window.__queuedOperationIds = [];
+          crypto.randomUUID = () => {
+            const id = generate();
+            window.__queuedOperationIds.push(id);
+            return id;
+          };
+        });
         page.on("request", (request) => {
           const pathname = new URL(request.url()).pathname;
           if (
@@ -1414,7 +1399,12 @@ try {
           )
             unsafe.push({ path: pathname, method: request.method() });
         });
-        await answer.fill("SYNTHETIC_UNSAVED_ADMIN_ANSWER");
+        // Freeze the autosave debounce before invalidating identity. No real
+        // answer or model write is allowed to escape the gate in this case.
+        const debounceClock = new Date();
+        await page.clock.install({ time: debounceClock });
+        await page.clock.pauseAt(new Date(debounceClock.getTime() + 1000));
+        await answer.fill("SYNTHETIC_UNSAVED_ACCOUNT_ANSWER");
         await answer.focus();
         await answer.evaluate((input, owner) => {
           input.setSelectionRange(2, 9, "forward");
@@ -1422,48 +1412,39 @@ try {
           window.__originalAnswerOwner = owner;
           window.__originalAnswerUrl = location.href;
         }, session.account.id);
-        const fault = (route) =>
-          route.fulfill({
-            status: 503,
-            json: { error: "Synthetic session verification unavailable" },
-          });
-        await page.route("**/auth/me", fault);
         await trigger(page, "pageshow");
         await cleared(page);
         await sameMountedAnswer(page);
-        await page.waitForFunction(
-          () =>
-            document
-              .querySelector(".save-status")
-              ?.textContent?.includes("保存失败"),
-          undefined,
-          { timeout: 4000 },
-        );
+        assert.equal(await answer.isVisible(), false);
+        await page.clock.runFor(1000);
         await blockedWrites(page);
         assert.deepEqual(unsafe, []);
         for (const control of [
-          page.getByRole("button", {
-            name: "重新检查会话",
-            exact: true,
-          }),
+          page.getByRole("button", { name: "重新检查会话", exact: true }),
           page.getByRole("link", { name: "重新登录", exact: true }),
         ]) {
           await control.focus();
-          const start = await page.evaluate(() => window.__cloudSyncTicks);
-          await page.waitForFunction(
-            (before) => window.__cloudSyncTicks >= before + 2,
-            start,
-            { timeout: 4000 },
-          );
+          for (let i = 0; i < 2; i++)
+            await page.evaluate(
+              (accountId) =>
+                window.dispatchEvent(
+                  new CustomEvent("workbench-private-write", {
+                    detail: { accountId, prefixes: ["tasks:"] },
+                  }),
+                ),
+              session.account.id,
+            );
+          await page.clock.runFor(1000);
           assert.equal(
             await control.evaluate(
               (element) => document.activeElement === element,
             ),
             true,
-            "Live cloud-sync rerenders must retain focus on recovery controls",
+            "read-model refreshes must retain recovery control focus",
           );
         }
         await page.unroute("**/auth/me", fault);
+        await page.clock.resume();
         const verified = page.waitForResponse(
           (response) =>
             new URL(response.url()).pathname === "/auth/me" &&
@@ -1473,7 +1454,7 @@ try {
           .getByRole("button", { name: "重新检查会话", exact: true })
           .click();
         assert.equal(
-          (await (await verified).json()).account?.id,
+          (await (await verified).json()).account.id,
           session.account.id,
         );
         await page.waitForFunction(
@@ -1482,41 +1463,118 @@ try {
               "data-workbench-revalidating",
             ),
         );
-        await sameMountedAnswer(page, { focused: true });
+
+        await sameMountedAnswer(page);
         assert.equal(await answer.isVisible(), true);
         assert.deepEqual(
           unsafe,
           [],
-          "Recovery must not automatically replay paused writes",
+          "confirmed identity alone must not replay a blocked queued save",
         );
+        const queuedIds = await page.evaluate(
+          () => window.__queuedOperationIds,
+        );
+        assert.equal(
+          queuedIds.length,
+          1,
+          "one blocked autosave retains exactly one original operation id",
+        );
+        const originalInput = {
+          contractVersion: "unnc-stage2-v1",
+          operationId: queuedIds[0],
+          sessionId: initialSession.sessionId,
+          expectedRevision: initialSession.revision,
+          questionId: initialSession.source.questions[0].questionId,
+          answer: "SYNTHETIC_UNSAVED_ACCOUNT_ANSWER",
+          answerKind: "text",
+          condition: "unknown",
+          draft: true,
+        };
+        assert.equal(
+          await answer.isDisabled(),
+          true,
+          "pending original operation remains protected",
+        );
+        await panel
+          .getByRole("button", { name: "保存与恢复", exact: true })
+          .click();
+        const confirmSave = page.getByRole("button", {
+          name: "确认上次保存结果",
+          exact: true,
+        });
+        await confirmSave.waitFor();
+        const [savedHttp] = await Promise.all([
+          page.waitForResponse(
+            (response) =>
+              new URL(response.url()).pathname ===
+                "/api/local/v2/learning/answer" &&
+              response.request().method() === "POST",
+          ),
+          confirmSave.click(),
+        ]);
+        assert.deepEqual(
+          savedHttp.request().postDataJSON(),
+          originalInput,
+          "explicit confirmation must reuse the complete original operation",
+        );
+        assert.equal(savedHttp.status(), 200);
+        const saved = await savedHttp.json();
+        assert.equal(saved.receipt.operationId, originalInput.operationId);
+        assert.equal(saved.receipt.sessionId, originalInput.sessionId);
+        await answer.waitFor({ state: "visible" });
+        await page.waitForFunction(() => !window.__originalAnswer.disabled);
+        await sameMountedAnswer(page);
+        await page.keyboard.press("Escape");
+        await answer.focus();
+        await sameMountedAnswer(page, { focused: true });
+        assert.deepEqual(unsafe, [
+          { path: "/api/local/v2/learning/answer", method: "POST" },
+        ]);
+        // A separate clean editor has no unresolved save. Its focus can return
+        // automatically after the identity portal releases without user focus
+        // being moved to another visible control.
+        await page.route("**/auth/me", fault);
+        await trigger(page, "pageshow");
+        await cleared(page);
+        await sameMountedAnswer(page);
+        await page.unroute("**/auth/me", fault);
+        const cleanVerified = page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname === "/auth/me" &&
+            response.status() === 200,
+        );
+        await page
+          .getByRole("button", { name: "重新检查会话", exact: true })
+          .click();
+        assert.equal(
+          (await (await cleanVerified).json()).account.id,
+          session.account.id,
+        );
+        await sameMountedAnswer(page, { focused: true });
+        assert.deepEqual(unsafe, [
+          { path: "/api/local/v2/learning/answer", method: "POST" },
+        ]);
         cases.push({
-          role: "synthetic admin",
-          faults: ["page.route HTTP 503"],
-          actualDebounceSaveReachedGuard: true,
+          role: "synthetic registered user",
+          faults: ["bfcache HTTP 503"],
           unsafeRequestsWhileUnconfirmed: 0,
           fetchInitAndRequestOverloadsBlocked: true,
           modelPostBlockedBeforeNetwork: true,
           sameMountedEditor: true,
           originalOwnerBindingRetained: true,
-          unsubmittedAnswerRetained: true,
           focusAndSelectionRestored: true,
-          runningCloudSyncVerifiedByActualD1: true,
-          recoveryControlsRetainFocusAcrossSyncTicks: true,
+          recoveryControlsRetainFocusAcrossReadRefresh: true,
           resumedWritesReplayed: false,
+          explicitOriginalOperationConfirmationPosts: 1,
+          automaticFocusRestoredForCleanEditor: true,
         });
         complete = true;
       } finally {
-        try {
-          if (held) await held.close();
-        } finally {
-          try {
-            await context.close();
-          } finally {
-            await worker.close({ failed: !complete });
-          }
-        }
+        await context.close();
+        await worker.close({ failed: !complete });
       }
     },
+    "bfcache",
   );
   await check(
     "60 秒节流静默复核保留 PDF portal 与输入：超时不遮罩，单次新复核确认异号才清空",
@@ -1626,40 +1684,45 @@ try {
         }
       }
     },
+    "timeout",
   );
-  await check("跨标签退出立即清空旧账号，不等待 60 秒复核", async () => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
-    try {
-      await login(page, "alice_demo");
-      await backendAccount(context, "alice_demo");
-      let authRequests = 0;
-      page.on("request", (request) => {
-        if (new URL(request.url()).pathname === "/auth/me") authRequests++;
-      });
-      const other = await context.newPage();
-      await other.goto(origin);
-      await other.locator(".account-topbar").waitFor();
-      await other
-        .locator(".account-topbar")
-        .getByRole("button", { name: "退出", exact: true })
-        .click();
-      await page.waitForURL((url) => url.pathname === "/auth/login");
-      assert.equal(await page.locator(privateSelectors).count(), 0);
-      assert.equal(
-        authRequests,
-        0,
-        "Broadcast notification must bypass focus throttling",
-      );
-      cases.push({
-        broadcastLogout: true,
-        immediatePrivateClear: true,
-        focusChecksNeeded: 0,
-      });
-    } finally {
-      await context.close();
-    }
-  });
+  await check(
+    "跨标签退出立即清空旧账号，不等待 60 秒复核",
+    async () => {
+      const context = await browser.newContext();
+      const page = await context.newPage();
+      try {
+        await login(page, "alice_demo");
+        await backendAccount(context, "alice_demo");
+        let authRequests = 0;
+        page.on("request", (request) => {
+          if (new URL(request.url()).pathname === "/auth/me") authRequests++;
+        });
+        const other = await context.newPage();
+        await other.goto(origin);
+        await other.locator(".account-topbar").waitFor();
+        await other
+          .locator(".account-topbar")
+          .getByRole("button", { name: "退出", exact: true })
+          .click();
+        await page.waitForURL((url) => url.pathname === "/auth/login");
+        assert.equal(await page.locator(privateSelectors).count(), 0);
+        assert.equal(
+          authRequests,
+          0,
+          "Broadcast notification must bypass focus throttling",
+        );
+        cases.push({
+          broadcastLogout: true,
+          immediatePrivateClear: true,
+          focusChecksNeeded: 0,
+        });
+      } finally {
+        await context.close();
+      }
+    },
+    "logout",
+  );
   await check(
     "维护 503 显示预计恢复时间并保留 PDF 草稿，恢复后沿用原输入",
     async () => {
@@ -1788,7 +1851,14 @@ try {
       {
         version: readCurrentVersion(),
         passed: checks.length,
-        total: onlyCase ? 1 : 9,
+        total:
+          onlyCase === "remaining"
+            ? 4
+            : onlyCase === "shell-tail"
+              ? 3
+              : onlyCase
+                ? 1
+                : 9,
         ...(onlyCase ? { targetedCase: onlyCase } : {}),
         failed,
         checks,

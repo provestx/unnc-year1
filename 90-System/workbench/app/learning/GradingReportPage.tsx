@@ -11,6 +11,7 @@ import {
   canUsePrivateLearning,
   createLearningClient,
   LearningClientError,
+  LearningIdentityMismatchError,
 } from "../../lib/learning/client";
 import {
   registerResultQuery,
@@ -197,6 +198,7 @@ export function GradingReportPage({
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [overviewQuestion, setOverviewQuestion] = useState<string | null>(null);
+  const [needsReviewOnly, setNeedsReviewOnly] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const reportMounted = useRef(false);
   useEffect(() => {
@@ -220,29 +222,17 @@ export function GradingReportPage({
       accountId,
       key,
       async () => {
-        try {
-          const completed = archives.completed();
-          const current = await createLearningClient({
-            accountId,
-            csrfToken,
-            signal: AbortSignal.timeout(30000),
-          }).session(sessionId);
-          if (!controller.signal.aborted)
-            archives.acceptHistory([current], completed);
-          return gradingReport(current);
-        } catch (failure) {
-          if (
-            failure instanceof LearningClientError &&
-            [
-              "AUTH_REQUIRED",
-              "FORBIDDEN",
-              "NOT_FOUND",
-              "SOURCE_UNAVAILABLE",
-            ].includes(failure.code)
-          )
-            removeResourceResults(accountId, sessionId);
-          throw failure;
-        }
+        // Definitive rejection is handled after this read settles; invalidating
+        // here would supersede this same read and retry a denial.
+        const completed = archives.completed();
+        const current = await createLearningClient({
+          accountId,
+          csrfToken,
+          signal: AbortSignal.timeout(30000),
+        }).session(sessionId);
+        if (!controller.signal.aborted)
+          archives.acceptHistory([current], completed);
+        return gradingReport(current);
       },
       (value) => {
         setLoaded(value);
@@ -265,14 +255,18 @@ export function GradingReportPage({
         .catch((failure) => {
           if (controller.signal.aborted) return;
           if (
-            failure instanceof LearningClientError &&
-            [
-              "AUTH_REQUIRED",
-              "FORBIDDEN",
-              "NOT_FOUND",
-              "SOURCE_UNAVAILABLE",
-            ].includes(failure.code)
+            failure instanceof LearningIdentityMismatchError ||
+            (failure instanceof LearningClientError &&
+              [
+                "AUTH_REQUIRED",
+                "FORBIDDEN",
+                "NOT_FOUND",
+                "SOURCE_UNAVAILABLE",
+              ].includes(failure.code))
           ) {
+            removeResourceResults(accountId, sessionId);
+            if (archives.items.get(sessionId)?.phase === "complete")
+              archives.forget(sessionId);
             setLoaded(null);
             setReports((previous) =>
               Object.fromEntries(
@@ -683,30 +677,34 @@ export function GradingReportPage({
                         回看本轮资料
                       </button>
                     )}
-                  {followupAvailable &&
-                    followupRead?.revision !== report.revision && (
-                      <p role="status">
-                        <InlinePending>正在核对可用补练…</InlinePending>
-                      </p>
-                    )}
-                  {followupAvailable &&
-                    followupRead?.revision === report.revision &&
-                    followupRead.state === "failed" && (
-                      <div>
-                        <p role="status">
-                          补练资格尚未确认，报告与其他操作仍可使用。
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setFollowupRead(null);
-                            setFollowupRetry((value) => value + 1);
-                          }}
-                        >
-                          重新核对补练资格
-                        </button>
-                      </div>
-                    )}
+                  {followupAvailable && (
+                    <div className="report-followup-status">
+                      {followupAvailable &&
+                        followupRead?.revision !== report.revision && (
+                          <p role="status">
+                            <InlinePending>正在核对可用补练…</InlinePending>
+                          </p>
+                        )}
+                      {followupAvailable &&
+                        followupRead?.revision === report.revision &&
+                        followupRead.state === "failed" && (
+                          <div>
+                            <p role="status">
+                              补练资格尚未确认，报告与其他操作仍可使用。
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setFollowupRead(null);
+                                setFollowupRetry((value) => value + 1);
+                              }}
+                            >
+                              重新核对补练资格
+                            </button>
+                          </div>
+                        )}
+                    </div>
+                  )}
                 </div>
               )}
             {!progress.active &&
@@ -745,6 +743,22 @@ export function GradingReportPage({
               {!report.questions.length && (
                 <p role="status">这份记录中没有可展示的题目。</p>
               )}
+              <div className="report-filter" aria-label="筛选题目">
+                <button
+                  type="button"
+                  aria-pressed={!needsReviewOnly}
+                  onClick={() => setNeedsReviewOnly(false)}
+                >
+                  全部题目
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={needsReviewOnly}
+                  onClick={() => setNeedsReviewOnly(true)}
+                >
+                  需复习或未完成
+                </button>
+              </div>
               {report.questions.map((question, index) => {
                 const selectedAnswer =
                   answerId && overviewQuestion !== question.questionId
@@ -758,6 +772,13 @@ export function GradingReportPage({
                     ? undefined
                     : answerId,
                 );
+                if (
+                  needsReviewOnly &&
+                  answer?.grade?.verdict === "correct" &&
+                  answer.grade.report?.missingPoints?.length === 0 &&
+                  answer.answerId !== answerId
+                )
+                  return null;
                 const earlier = question.answers.filter(
                   (item) => item !== answer && item.grade,
                 );
@@ -811,26 +832,44 @@ export function GradingReportPage({
                           : "本题之后还有保存记录；以下展示所选回答及其对应反馈。"}
                       </p>
                     )}
-                    <GradingAnswerFeedback
-                      answer={answer}
-                      gradingIncomplete={failedFor(answer)}
-                    />
-                    {onFollowup &&
-                      answer &&
-                      canStartFollowup(question, answer) && (
-                        <button
-                          className="report-action-primary report-question-followup"
-                          type="button"
-                          onClick={() =>
-                            onFollowup({
-                              sessionId: report.sessionId,
-                              answerId: answer.answerId,
-                            })
-                          }
-                        >
-                          针对这题精细追问
-                        </button>
-                      )}
+                    <details
+                      className="report-feedback-details"
+                      open={
+                        answer?.grade?.verdict !== "correct" ||
+                        answer.grade.report?.missingPoints?.length !== 0
+                      }
+                    >
+                      <summary>
+                        {answer?.grade?.verdict === "correct" &&
+                        answer.grade.report?.missingPoints?.length === 0
+                          ? "已掌握 · 展开作答与解析"
+                          : "作答与反馈"}
+                      </summary>
+                      <GradingAnswerFeedback
+                        answer={answer}
+                        gradingIncomplete={failedFor(answer)}
+                      />
+                    </details>
+                    {onFollowup && answer && (
+                      <div className="report-followup-slot">
+                        {canStartFollowup(question, answer) ? (
+                          <button
+                            className="report-action-primary report-question-followup"
+                            type="button"
+                            onClick={() =>
+                              onFollowup({
+                                sessionId: report.sessionId,
+                                answerId: answer.answerId,
+                              })
+                            }
+                          >
+                            针对这题精细追问
+                          </button>
+                        ) : followupRead?.revision !== report.revision ? (
+                          <span role="status">正在核对追问资格…</span>
+                        ) : null}
+                      </div>
+                    )}
                     {answer &&
                       report.mode === "recall" &&
                       !report.readOnly &&
@@ -842,6 +881,7 @@ export function GradingReportPage({
                           sessionId={report.sessionId}
                           answer={answer}
                           csrfToken={csrfToken}
+                          accountId={accountId}
                           tasks={tasks}
                           onScheduled={onScheduled}
                           onTasks={onTasks}

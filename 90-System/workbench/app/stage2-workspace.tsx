@@ -151,7 +151,7 @@ type WorkspaceProps = {
   onFollowup?: (basis: FollowupBasis) => void;
   onFollowupBack?: () => void;
   followupBackLabel?: string;
-  onPracticeSessionClose?: () => void;
+  onPracticeSessionClose?: () => boolean | void;
   onViewReport?: (sessionId: string, operationId?: string) => void;
   reportOpen?: boolean;
   active?: boolean;
@@ -1794,7 +1794,7 @@ function WorkspaceSession({
                           variant="ghost"
                           onClick={() => void withdrawals.retry(entry.id)}
                         >
-                          重试读取
+                          确认上次删除
                         </Button>
                       )}
                       {entry.phase === "failed" && (

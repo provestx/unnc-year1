@@ -1,11 +1,13 @@
 .study-text {
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  word-break: normal;
+  hyphens: auto;
 }
 .study-math {
   display: inline-block;
   max-width: 100%;
-  vertical-align: middle;
+  vertical-align: baseline;
   overflow-x: auto;
   overflow-y: hidden;
   padding-block: 0.25em;
@@ -19,7 +21,7 @@
 }
 .study-math:focus-visible,
 .markdown-reader .katex-display:focus-visible {
-  outline: 2px solid #527661;
+  outline: 2px solid var(--ring, #4166b0);
   outline-offset: 2px;
 }
 .study-math .katex {
@@ -59,4 +61,12 @@
 .study-text .katex .cjk_fallback,
 .markdown-reader .katex .cjk_fallback {
   font-family: KaTeX_Main, var(--font-study-sans, sans-serif);
+}
+
+.study-math,
+.study-math .katex,
+.study-math-fallback,
+.study-text code {
+  hyphens: none;
+  word-break: normal;
 }

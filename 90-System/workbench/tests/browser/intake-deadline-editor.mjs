@@ -82,6 +82,7 @@ test("partial controls survive editor remount, original evidence basis can be re
     await page.goto(origin);
     await page.getByLabel("截止时间", { exact: true }).fill("");
     await page.getByLabel("截止日期", { exact: true }).fill("2026-12-31");
+    await page.locator(".intake-deadline-zone > summary").click();
     await page
       .getByLabel("截止时区（UTC 偏移）", { exact: true })
       .selectOption("+05:45");
@@ -118,6 +119,7 @@ test("partial controls survive editor remount, original evidence basis can be re
       await page.getByLabel("截止日期", { exact: true }).inputValue(),
       "2026-10-20",
     );
+    await page.locator(".intake-deadline-zone > summary").click();
     await page
       .getByLabel("截止时区（UTC 偏移）", { exact: true })
       .selectOption("+01:00");
@@ -134,5 +136,38 @@ test("partial controls survive editor remount, original evidence basis can be re
     assert.deepEqual(errors, []);
   } finally {
     await context.close();
+  }
+});
+
+test("minute controls preserve existing seconds and offset until the time is edited", async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  try {
+    await page.goto(origin);
+    await page.evaluate(() => window.__mount(false));
+    await page
+      .getByLabel("截止时间", { exact: true })
+      .waitFor({ state: "detached" });
+    await page.evaluate(() => {
+      window.__deadline = {
+        basis: "proposed",
+        value: "2026-10-20T18:12:59.125+05:45",
+      };
+      window.__mount(true);
+    });
+    const input = page.getByLabel("截止时间", { exact: true });
+    assert.equal(await input.inputValue(), "18:12");
+    assert.equal(await input.getAttribute("step"), "60");
+    await page.getByLabel("截止日期", { exact: true }).fill("2026-10-21");
+    assert.equal(
+      await page.evaluate(() => window.__deadline.value),
+      "2026-10-21T18:12:59.125+05:45",
+    );
+    await input.fill("18:13");
+    assert.equal(
+      await page.evaluate(() => window.__deadline.value),
+      "2026-10-21T18:13:00+05:45",
+    );
+  } finally {
+    await page.close();
   }
 });

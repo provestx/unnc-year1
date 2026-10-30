@@ -1397,7 +1397,7 @@ function OwnedIntakePanel({
         {backgroundConfirmation?.phase === "unknown" && (
           <div className="intake-notice" role="status">
             <p>
-              资料当前已入库，但本页无法核对上次保存的匹配回执；这不代表那次保存与所选待办已获确认。以下只读查看当前资料。
+              资料已入库，但上次保存及关联任务的结果仍待核对。以下可先查看当前资料。
             </p>
             <button
               type="button"
@@ -2166,21 +2166,20 @@ function OwnedIntakePanel({
 
           {pending && (
             <p className="intake-notice">
-              本次保存结果尚未确认。编辑已暂时锁定；确认上次结果会复用相同操作编号和内容，不创建新的保存。
-              {status.state === "committed" &&
-                "服务端显示已入库，仍需核对本次回执。"}
+              本次保存尚未确认。编辑已保留，请先核对上次结果。
+              {status.state === "committed" && "资料已入库，本次保存仍需核对。"}
             </p>
           )}
           {pendingOperation && (
             <p className="intake-notice">
               {foregroundChain.current?.pending
-                ? "本次处理结果尚未确认，正在读取进度；不会自动重发或退额。请保留本页。"
-                : "本次处理尚无有效回执。核对上次结果会复用原操作编号，不创建新的操作；核对完成后再上传其他资料。"}
+                ? "正在核对处理进度，请保留本页。"
+                : "本次处理尚未确认。请先核对结果，再上传其他资料。"}
             </p>
           )}
           {session.hasConflict && (
             <div className="intake-notice">
-              <p>请先读取最新状态，核对后再用保留的编辑重新确认。</p>
+              <p>请读取最新状态，再确认保留的编辑。</p>
               <button
                 type="button"
                 disabled={
@@ -2231,7 +2230,7 @@ function OwnedIntakePanel({
           )}
           {status.state === "committed" && !session.receipt && !pending && (
             <p className="intake-help">
-              当前上传已入库。此状态记录不替代其他操作的确认回执。
+              当前上传已入库；其他待处理操作仍需分别确认。
             </p>
           )}
           {canStartNew && (

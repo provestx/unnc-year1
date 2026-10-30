@@ -1,3 +1,4 @@
+import { readCalendarProvenance } from "./learning/calendar-provenance";
 import { MaterialNameService } from "./materials/names";
 import { acceptedLearningPrincipal } from "./learning/background-authority";
 import { createCourseCreation } from "./materials/course-creation";
@@ -387,6 +388,20 @@ export function createStage2Modules(
                 source?.availability.initialQuestions ?? "unavailable",
             }
           : null;
+      }),
+    calendarProvenance: (actor) =>
+      safe(async () => {
+        const fresh = await ports.identity.revalidate(actor);
+        if (fresh.kind !== "account" || fresh.dataOwner !== fresh.accountId)
+          throw new AccessError("FORBIDDEN");
+        if (!privateSource.library) throw new IntakeError("UNAVAILABLE", 503);
+        const projection = await readCalendarProvenance(
+          db,
+          fresh.accountId,
+          (ids) => privateSource.library!(fresh, ids),
+        );
+        await ports.identity.revalidate(actor);
+        return projection;
       }),
     materialLibrary: (actor) =>
       safe(async () => {

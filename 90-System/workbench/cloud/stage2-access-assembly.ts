@@ -60,6 +60,7 @@ export function createStage2AccessAssembly(
     ) => Promise<import("../lib/stage2-contracts").ConfirmationReceipt>;
     materials?: MaterialPort;
     learning?: PrivateLearningService;
+    calendarProvenance?: Stage2Adapters["calendarProvenance"];
     materialLibrary?: (
       principal: TrustedPrincipal,
     ) => Promise<readonly OwnedMaterial[]>;
@@ -87,6 +88,7 @@ export function createStage2AccessAssembly(
       materials?: MaterialPort;
       learning?: PrivateLearningService;
       learningBackground?: boolean;
+      calendarProvenance?: Stage2Adapters["calendarProvenance"];
       materialLibrary?: (
         principal: TrustedPrincipal,
       ) => Promise<readonly OwnedMaterial[]>;
@@ -231,6 +233,8 @@ export function createStage2AccessAssembly(
     createCourse: options.createCourse ?? modules?.createCourse,
     learning: options.learning ?? modules?.learning,
     learningBackground: modules?.learningBackground,
+    calendarProvenance:
+      options.calendarProvenance ?? modules?.calendarProvenance,
     materialLibrary: options.materialLibrary ?? modules?.materialLibrary,
     materialPreview: options.materialPreview ?? modules?.materialPreview,
   };

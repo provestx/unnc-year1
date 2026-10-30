@@ -52,24 +52,56 @@ export function RecallAnswerPage(props: Props) {
     `ui:recall-ended:${session.sessionId}`,
     false,
   );
+  const [focusMode, setFocusMode] = useState(false);
+  const [focusedQuestion, setFocusedQuestion] = useState(
+    session.source.questions[Math.max(0, nextSavedQuestion(session))]
+      ?.questionId ?? "",
+  );
+  const floatingActions = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const bar = floatingActions.current;
+    if (!bar) return;
+    const observer = new ResizeObserver(() =>
+      bar
+        .closest<HTMLElement>(".recall-answer-page")
+        ?.style.setProperty(
+          "--recall-action-height",
+          `${bar.getBoundingClientRect().height}px`,
+        ),
+    );
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, [ended]);
   const overviewHeading = useRef<HTMLHeadingElement>(null);
   const previouslyEnded = useRef(ended);
   const saved = latestAnswers(session);
+  const [retainedDraft, retainDraft] = useRetainedState<{
+    revision: string;
+    drafts: Record<string, string>;
+    kinds: Record<string, "text" | "dont_know">;
+    conditions: Record<string, "unknown" | "independent" | "hinted">;
+    ids: string[];
+  } | null>(`recall-draft:${session.sessionId}`, null);
+  const restored = retainedDraft;
   const [drafts, setDrafts] = useState<Record<string, string>>(() =>
     Object.fromEntries(
-      session.source.questions.map((question) => [
-        question.questionId,
-        editorText(saved.get(question.questionId)?.text),
+      session.source.questions.map(({ questionId }) => [
+        questionId,
+        restored?.ids.includes(questionId)
+          ? restored.drafts[questionId]
+          : editorText(saved.get(questionId)?.text),
       ]),
     ),
   );
   const [kinds, setKinds] = useState<Record<string, "text" | "dont_know">>(() =>
     Object.fromEntries(
-      session.source.questions.map((question) => [
-        question.questionId,
-        saved.get(question.questionId)?.kind === "dont_know"
-          ? "dont_know"
-          : "text",
+      session.source.questions.map(({ questionId }) => [
+        questionId,
+        restored?.ids.includes(questionId)
+          ? restored.kinds[questionId]
+          : saved.get(questionId)?.kind === "dont_know"
+            ? "dont_know"
+            : "text",
       ]),
     ),
   );
@@ -79,11 +111,13 @@ export function RecallAnswerPage(props: Props) {
     Object.fromEntries(
       session.source.questions.map(({ questionId }) => [
         questionId,
-        saved.get(questionId)?.condition ?? "unknown",
+        restored?.ids.includes(questionId)
+          ? restored.conditions[questionId]
+          : (saved.get(questionId)?.condition ?? "unknown"),
       ]),
     ),
   );
-  const editedQuestions = useRef(new Set<string>());
+  const editedQuestions = useRef(new Set(restored?.ids ?? []));
   const editedAt = useRef(new Map<string, number>());
   useEffect(() => {
     const confirmedAnswers = latestAnswers(session);
@@ -149,7 +183,23 @@ export function RecallAnswerPage(props: Props) {
       return changed ? next : current;
     });
   }, [session, kinds, conditions]);
-  const [saveFailed, setSaveFailed] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(
+    Boolean(
+      restored?.ids.length &&
+      restored.revision !== session.revision &&
+      restored.ids.some(
+        (questionId) =>
+          editorText(restored.drafts[questionId]) !==
+            editorText(saved.get(questionId)?.text) ||
+          restored.kinds[questionId] !==
+            (saved.get(questionId)?.kind === "dont_know"
+              ? "dont_know"
+              : "text") ||
+          restored.conditions[questionId] !==
+            (saved.get(questionId)?.condition ?? "unknown"),
+      ),
+    ),
+  );
   const [savingQuestion, setSavingQuestion] = useState("");
   const [lastSaveQuestion, setLastSaveQuestion] = useState("");
   const saving = Boolean(savingQuestion);
@@ -184,11 +234,13 @@ export function RecallAnswerPage(props: Props) {
       const questionId =
         dirty[0]?.questionId ??
         session.source.questions[Math.max(0, next)]?.questionId;
-      const heading = document.getElementById(
-        `recall-question-${session.sessionId}-${questionId}`,
-      );
-      heading?.focus({ preventScroll: true });
-      heading?.scrollIntoView({ block: "start" });
+      requestAnimationFrame(() => {
+        const heading = document.getElementById(
+          `recall-question-${session.sessionId}-${questionId}`,
+        );
+        heading?.focus({ preventScroll: true });
+        heading?.scrollIntoView({ block: "start" });
+      });
     }
     previouslyEnded.current = ended;
     // Only an explicit end/resume changes presentation or moves focus.
@@ -289,9 +341,15 @@ export function RecallAnswerPage(props: Props) {
   const questionHeadingId = (questionId: string) =>
     `recall-question-${session.sessionId}-${questionId}`;
   const jumpToQuestion = (questionId: string) => {
-    const heading = document.getElementById(questionHeadingId(questionId));
-    heading?.focus({ preventScroll: true });
-    heading?.scrollIntoView({ block: "start" });
+    setFocusedQuestion(questionId);
+    const focusQuestion = () => {
+      const heading = document.getElementById(questionHeadingId(questionId));
+      heading?.focus({ preventScroll: true });
+      heading?.scrollIntoView({ block: "start" });
+    };
+    if (focusMode && focusedQuestion !== questionId)
+      requestAnimationFrame(focusQuestion);
+    else focusQuestion();
   };
   const completed = session.source.questions.filter(
     (question) =>
@@ -365,6 +423,20 @@ export function RecallAnswerPage(props: Props) {
               : saved.size === 0
                 ? "尚未作答"
                 : "作答已自动保存并确认";
+  const backToPractice = () => {
+    retainDraft(
+      dirty.length
+        ? {
+            revision: session.revision,
+            drafts,
+            kinds,
+            conditions,
+            ids: dirty.map((q) => q.questionId),
+          }
+        : null,
+    );
+    props.onBack();
+  };
   const endPractice = () => {
     // End only the visible answering period. Keep this component and its exact
     // revision-bound save queue alive, including an already dispatched write.
@@ -407,11 +479,35 @@ export function RecallAnswerPage(props: Props) {
             (props.pending && !props.gradeOperationId),
           )}
         />
+        <details className="recall-ended-answers" open>
+          <summary>查看本轮题目与作答</summary>
+          {session.source.questions.map((question, index) => (
+            <section key={question.questionId}>
+              <h3>第 {index + 1} 题</h3>
+              <p>
+                <StudyText>{question.prompt}</StudyText>
+              </p>
+              <p>
+                <strong>我的回答：</strong>{" "}
+                <StudyText>
+                  {kinds[question.questionId] === "dont_know"
+                    ? "不会"
+                    : drafts[question.questionId]?.trim() || "未作答"}
+                </StudyText>
+              </p>
+            </section>
+          ))}
+        </details>
         <div className="recall-overview-actions">
           <button
             type="button"
             data-first-practice="resume-practice"
             onClick={() => {
+              const next = nextSavedQuestion(session);
+              const questionId =
+                dirty[0]?.questionId ??
+                session.source.questions[Math.max(0, next)]?.questionId;
+              if (questionId) setFocusedQuestion(questionId);
               props.onEndChange?.(false);
               setEnded(false);
             }}
@@ -452,8 +548,7 @@ export function RecallAnswerPage(props: Props) {
           <button
             type="button"
             className="recall-back-button"
-            disabled={locked || Boolean(draftContent)}
-            onClick={props.onBack}
+            onClick={backToPractice}
           >
             返回回忆练习
           </button>
@@ -492,8 +587,72 @@ export function RecallAnswerPage(props: Props) {
             </button>
           )}
         </PracticeSaveFeedback>
+        {restored?.ids.length &&
+        restored.revision !== session.revision &&
+        saveFailed ? (
+          <p role="status">
+            练习记录已更新。保留的草稿尚未重新保存，请核对后再选择重试保存。
+          </p>
+        ) : null}
         <p>可以分批保存。有文字作答的题可主动批改；空题和“不会”会单独保留。</p>
       </header>
+      <div className="recall-view-switch" aria-label="作答视图">
+        <button
+          type="button"
+          aria-pressed={!focusMode}
+          onClick={() => setFocusMode(false)}
+        >
+          全景滚动
+        </button>
+        <button
+          type="button"
+          aria-pressed={focusMode}
+          onClick={() => {
+            setFocusMode(true);
+            jumpToQuestion(focusedQuestion);
+          }}
+        >
+          单题聚焦
+        </button>
+        {focusMode && (
+          <>
+            <button
+              type="button"
+              disabled={
+                session.source.questions[0]?.questionId === focusedQuestion
+              }
+              onClick={() => {
+                const index = session.source.questions.findIndex(
+                  (q) => q.questionId === focusedQuestion,
+                );
+                if (index > 0)
+                  jumpToQuestion(
+                    session.source.questions[index - 1].questionId,
+                  );
+              }}
+            >
+              上一题
+            </button>
+            <button
+              type="button"
+              disabled={
+                session.source.questions.at(-1)?.questionId === focusedQuestion
+              }
+              onClick={() => {
+                const index = session.source.questions.findIndex(
+                  (q) => q.questionId === focusedQuestion,
+                );
+                if (index < session.source.questions.length - 1)
+                  jumpToQuestion(
+                    session.source.questions[index + 1].questionId,
+                  );
+              }}
+            >
+              下一题
+            </button>
+          </>
+        )}
+      </div>
       {!props.withdrawn && (
         <nav className="recall-question-nav" aria-label="本轮题号导航">
           <h3>题号导航</h3>
@@ -539,7 +698,10 @@ export function RecallAnswerPage(props: Props) {
         <article
           className="recall-question"
           key={question.questionId}
-          hidden={props.withdrawn}
+          hidden={
+            props.withdrawn ||
+            (focusMode && focusedQuestion !== question.questionId)
+          }
         >
           <h3
             className="recall-question-number"
@@ -749,6 +911,41 @@ export function RecallAnswerPage(props: Props) {
           </span>
         </article>
       ))}
+      <aside
+        ref={floatingActions}
+        className="recall-floating-actions"
+        aria-label="作答操作"
+      >
+        <span role="status">
+          已写 {completed} / {session.source.questions.length} 题 · {saveStatus}
+        </span>
+        <button
+          type="button"
+          data-first-practice="grade"
+          className="recall-grade-button"
+          disabled={Boolean(
+            blocked || dirty.length || !props.gradeable || !props.aiEnabled,
+          )}
+          onClick={props.onGrade}
+        >
+          {grading ? "AI 批改中…" : "开始 AI 批改"}
+        </button>
+        <span>
+          {props.conflict
+            ? "请先核对练习记录。"
+            : props.pending
+              ? "正在确认上次操作。"
+              : dirty.length || saving
+                ? "保存确认后可批改。"
+                : !props.aiEnabled
+                  ? "AI 批改当前不可用。"
+                  : !props.gradeable
+                    ? "请先保存可批改的作答。"
+                    : blocked
+                      ? "请先完成当前操作。"
+                      : ""}
+        </span>
+      </aside>
       <footer className="recall-answer-next">
         <h3 id={`recall-next-${session.sessionId}`} tabIndex={-1}>
           本轮下一步
@@ -787,19 +984,6 @@ export function RecallAnswerPage(props: Props) {
             onClick={retryAutoSave}
           >
             重试保存本轮作答
-          </button>
-        )}
-        {(grading || (completed > 0 && (!allGraded || dirty.length > 0))) && (
-          <button
-            type="button"
-            data-first-practice="grade"
-            className="recall-grade-button"
-            disabled={Boolean(
-              blocked || dirty.length || !props.gradeable || !props.aiEnabled,
-            )}
-            onClick={props.onGrade}
-          >
-            {grading ? "AI 批改中…" : "开始 AI 批改"}
           </button>
         )}
         {(grading ||

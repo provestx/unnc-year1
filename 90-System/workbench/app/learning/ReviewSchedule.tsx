@@ -9,6 +9,7 @@ import {
   locationDefaults,
   locationHref,
 } from "../../lib/workbench-state.mjs";
+import { useArrangeReview } from "./useArrangeReview";
 import { boundedLearningJson } from "../../lib/learning/response-capacity";
 
 const itemSchema = z.discriminatedUnion("state", [
@@ -65,10 +66,13 @@ export function ReviewSchedule({
   tasks = [],
   onTasks,
   onTask,
+  onScheduled,
+  accountId,
 }: {
   sessionId: string;
   answer: Answer;
   csrfToken: string;
+  accountId: string;
   tasks?: Task[];
   onScheduled?: () => void;
   onTasks?: () => void;
@@ -77,6 +81,19 @@ export function ReviewSchedule({
   const [result, setResult] = useState<ReviewResult | null>(null);
   const [state, setState] = useState<"loading" | "failed" | "ready">("loading");
   const [revision, setRevision] = useState(0);
+  const {
+    arrange,
+    busy,
+    error: arrangeError,
+  } = useArrangeReview({
+    accountId,
+    csrfToken,
+    onSaved: () => {
+      setState("loading");
+      setRevision((v) => v + 1);
+      onScheduled?.();
+    },
+  });
   useEffect(() => {
     let active = true;
     void readResults(sessionId, csrfToken)
@@ -179,9 +196,24 @@ export function ReviewSchedule({
             </a>
           )}
           {!result.scheduled && (
-            <a href={locationHref({ ...locationDefaults, view: "today" })}>
-              在今天页查看复习
-            </a>
+            <>
+              <button
+                type="button"
+                disabled={busy || state !== "ready"}
+                onClick={() =>
+                  void arrange(
+                    { sessionId, answerId: answer.answerId },
+                    result.date,
+                  )
+                }
+              >
+                {busy ? "正在安排…" : "按建议安排复习"}
+              </button>
+              {arrangeError && <p role="alert">{arrangeError}</p>}
+              <a href={locationHref({ ...locationDefaults, view: "today" })}>
+                在今天页查看复习
+              </a>
+            </>
           )}
         </>
       ) : result?.state === "pending" ? (

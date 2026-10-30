@@ -1,3 +1,4 @@
+import { projectCalendarActivity } from "../lib/learning/calendar-provenance";
 import { materialNameMutationSchema } from "../lib/materials/names";
 import {
   QUEUE_SUMMARY_HEADER,
@@ -63,6 +64,11 @@ import {
 // Integration-owned assembly only. Not imported by handler.ts or worker.ts.
 // No default identity, model, storage, audit, or mock implementation is supplied.
 export type Stage2Adapters = {
+  calendarProvenance?: (
+    principal: TrustedPrincipal,
+  ) => Promise<
+    import("../lib/learning/calendar-provenance").CalendarProvenance
+  >;
   identity: IdentityPort;
   mutationGuard: (
     request: Request,
@@ -437,12 +443,20 @@ async function dispatch(
         url,
         z.object({ from: z.string(), to: z.string() }).strict(),
       );
+      const calendar = await learning.readCalendarActivity(
+        principal,
+        input.from,
+        input.to,
+      );
+      const provenance = await requireAdapter(adapters.calendarProvenance)(
+        principal,
+      );
       return learningJson({
-        calendar: await learning.readCalendarActivity(
-          principal,
-          input.from,
-          input.to,
-        ),
+        calendar: {
+          ...calendar,
+          activity: projectCalendarActivity(calendar.activity, provenance),
+          provenance,
+        },
       });
     }
     if (path.endsWith("/review-plan")) {

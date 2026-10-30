@@ -54,6 +54,7 @@ import { HomeUploadChooser } from "./home-upload-chooser";
 import { ReviewTaskStart } from "./learning/ReviewTaskStart";
 import { ReviewLinkedTaskStart } from "./learning/ReviewLinkedTaskStart";
 import { CourseMonitor } from "./learning/CourseMonitor";
+import { TaskCompletion } from "./account/TaskCompletion";
 import { AccountToday } from "./account/AccountToday";
 import { LearningCalendar } from "./account/LearningCalendar";
 import type { CalendarView } from "./account/TodayCalendar";
@@ -2197,12 +2198,24 @@ function WorkbenchContent() {
                     )}
                   {view === "today" && isAccountPreview && (
                     <AccountToday
+                      principal={stage2?.principal}
+                      csrfToken={accountSession?.csrfToken}
+                      onChanged={() => void refreshTasks()}
                       data={data}
                       calendar={
                         stage2?.principal.kind === "account" &&
                         accountSession?.csrfToken &&
                         learningOpen ? (
                           <LearningCalendar
+                            taskActions={(task) => (
+                              <TaskCompletion
+                                checkbox
+                                task={task}
+                                principal={stage2.principal}
+                                csrfToken={accountSession.csrfToken}
+                                onSaved={() => void refreshTasks()}
+                              />
+                            )}
                             key={uploadScopeKey}
                             today={data.today}
                             tasks={data.tasks}
@@ -2275,6 +2288,9 @@ function WorkbenchContent() {
                   )}
                   {view === "tasks" && location.troute && (
                     <TaskDetailView
+                      principal={stage2?.principal}
+                      csrfToken={accountSession?.csrfToken}
+                      onChanged={() => void refreshTasks()}
                       data={data}
                       readyForFocus={
                         !sessionValidationPending && !sessionUnconfirmed
@@ -2518,14 +2534,15 @@ function WorkbenchContent() {
                           );
                         }}
                         onPracticeSessionClose={() => {
-                          navigate({
+                          const moved = navigate({
                             psid: "",
                             mid: "",
                             pbsid: "",
                             pbaid: "",
                             pbinvalid: false,
                           });
-                          setNativeLearningTarget(null);
+                          if (moved) setNativeLearningTarget(null);
+                          return moved;
                         }}
                         practiceMaterialVersionId={location.mid || undefined}
                         practiceCourseId={location.pcourse}

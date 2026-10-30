@@ -1,18 +1,22 @@
 "use client";
 
+import {
+  UndatedTasksDock,
+  type UndatedTasksDockProps,
+} from "./UndatedTasksDock";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { taskDuePresentation } from "@/lib/task-due-time.mjs";
 import { taskRouteId } from "@/lib/workbench-state.mjs";
+import {
+  calendarTaskSource,
+  projectCalendarActivity,
+  type CalendarProvenance,
+  type CalendarActivityDay,
+} from "@/lib/learning/calendar-provenance";
 import type { Task } from "@/lib/workbench-types";
 import "./today-calendar.css";
 
-type DayActivity = {
-  answered: number;
-  dontKnow: number;
-  pending: number;
-  guidedAnswered: number;
-  guidedPending: number;
-};
+type DayActivity = CalendarActivityDay;
 export type ReviewItem = {
   id: string;
   title: string;
@@ -31,6 +35,7 @@ export type ReviewItem = {
   answerId: string;
 };
 export type CalendarData = {
+  provenance?: CalendarProvenance;
   activity: Record<string, DayActivity>;
   coverage: "complete" | "partial" | "unavailable" | "loading";
   reviews: ReviewItem[];
@@ -76,6 +81,9 @@ export function TodayCalendar({
   onViewChange,
   onPractice,
   onTasks,
+  taskActions,
+  onScheduleTask,
+  isTaskAvailable,
 }: {
   today: string;
   tasks: Task[];
@@ -92,20 +100,16 @@ export function TodayCalendar({
   onViewChange?: (view: CalendarView) => void;
   onPractice?: () => void;
   onTasks?: () => void;
+  taskActions?: (task: Task) => ReactNode;
+  onScheduleTask?: UndatedTasksDockProps["onScheduleTask"];
+  isTaskAvailable?: (task: Task) => boolean;
 }) {
   const [selected, setSelectedState] = useState(initialView?.selected ?? today);
   const [mobileMonth, setMobileMonth] = useState(false);
   const [desktopWeek, setDesktopWeek] = useState(false);
-  const [module, setModuleState] = useState<CalendarView["module"]>(
-    initialView?.module ?? "tasks",
-  );
   const setSelected = (day: string) => {
     setSelectedState(day);
-    onViewChange?.({ selected: day, module });
-  };
-  const setModule = (next: CalendarView["module"]) => {
-    setModuleState(next);
-    onViewChange?.({ selected, module: next });
+    onViewChange?.({ selected: day, module: "tasks" });
   };
   const [scheduleDates, setScheduleDates] = useState<Record<string, string>>(
     {},
@@ -133,28 +137,57 @@ export function TodayCalendar({
     date.setUTCMonth(date.getUTCMonth() + delta);
     setSelected(stamp(date));
   };
+  const activityByDay = calendar?.provenance
+    ? projectCalendarActivity(calendar.activity, calendar.provenance)
+    : {};
+  const eligibleReviews = calendar?.provenance
+    ? calendar.reviews.filter(
+        (item) =>
+          calendar.provenance!.activeSessionIds.includes(item.sessionId) &&
+          calendar.provenance!.materials.some(
+            (material) => material.materialVersionId === item.materialVersionId,
+          ),
+      )
+    : [];
   const pending = tasks
-    .filter((task) => !task.archived && !task.completed)
+    .filter(
+      (task) =>
+        !task.archived &&
+        !task.completed &&
+        calendarTaskSource(task, calendar?.provenance).visible,
+    )
     .sort((a, b) =>
       (taskDuePresentation(a.due)?.sortKey ?? "\uffff").localeCompare(
         taskDuePresentation(b.due)?.sortKey ?? "\uffff",
       ),
     );
   const dated = pending.filter(
-    (task) => taskDuePresentation(task.due)?.date === selected,
+    (task) =>
+      !task.reviewLink && taskDuePresentation(task.due)?.date === selected,
+  );
+  const reviewTasks = pending.filter(
+    (task) =>
+      task.reviewLink && taskDuePresentation(task.due)?.date === selected,
   );
   const carried =
     selected === today
       ? pending.filter((task) => {
           const due = taskDuePresentation(task.due);
-          return !!due && due.date < today;
+          return !task.reviewLink && !!due && due.date < today;
+        })
+      : [];
+  const earlierReviews =
+    selected === today
+      ? pending.filter((task) => {
+          const due = taskDuePresentation(task.due);
+          return !!task.reviewLink && !!due && due.date < today;
         })
       : [];
   const undated =
     selected === today
       ? pending.filter((task) => !taskDuePresentation(task.due))
       : [];
-  const activity = calendar?.activity[selected];
+  const activity = activityByDay[selected];
   const activityDetails = activity
     ? ([
         ["最新标记不会", activity.dontKnow],
@@ -163,45 +196,90 @@ export function TodayCalendar({
         ["补练待反馈", activity.guidedPending],
       ] as const)
     : [];
-  const reviews =
-    calendar?.reviews.filter((item) => item.date === selected) ?? [];
+  const reviews = eligibleReviews.filter((item) => item.date === selected);
   const firstReview = reviews.find(
     (item) =>
       item.legacyStatus !== "previous" && item.legacyStatus !== "uncertain",
   );
   const renderDays = (days: string[]) =>
     days.map((day) => {
-      const count = pending.filter(
+      const dayTasks = pending.filter(
         (task) => taskDuePresentation(task.due)?.date === day,
-      ).length;
+      );
+      const dayReviews = eligibleReviews.filter((r) => r.date === day);
+      const dayActivity = activityByDay[day];
+      const deadlines = dayTasks.filter((task) => !task.reviewLink);
+      const reviewCount =
+        dayReviews.length +
+        dayTasks.filter(
+          (task) =>
+            task.reviewLink &&
+            !dayReviews.some((r) => r.taskId === taskRouteId(task)),
+        ).length;
+      const nextTime = deadlines
+        .map((task) => taskDuePresentation(task.due)?.time)
+        .find(Boolean);
+      const pills = [
+        ...(deadlines.length
+          ? [
+              {
+                kind: "ddl",
+                text: `DDL ${deadlines.length} 项${nextTime ? ` · ${nextTime}` : ""}`,
+              },
+            ]
+          : []),
+        ...(reviewCount
+          ? [{ kind: "review", text: `复习 ${reviewCount} 项` }]
+          : []),
+        ...(dayActivity && dayActivity.answered + dayActivity.guidedAnswered > 0
+          ? [
+              {
+                kind: "practice",
+                text: `已练 ${dayActivity.answered + dayActivity.guidedAnswered} 题`,
+              },
+            ]
+          : []),
+      ];
+      const count = dayTasks.length;
       return (
         <button
           key={day}
           type="button"
           className={`calendar-day${day === selected ? " is-selected" : ""}${day.slice(0, 7) !== month.slice(0, 7) ? " is-outside" : ""}`}
           aria-pressed={day === selected}
-          aria-label={`${day}${day === today ? " 今天" : ""}${count ? `，${count} 项任务` : ""}`}
+          aria-label={`${day}${day === today ? " 今天" : ""}${count ? `，${count} 项任务` : ""}${dayReviews.length ? `，${dayReviews.length} 项复习` : ""}${dayActivity ? `，已练 ${dayActivity.answered + dayActivity.guidedAnswered} 题` : ""}`}
           onClick={() => setSelected(day)}
         >
           <span>{Number(day.slice(8))}</span>
-          {(count > 0 ||
-            calendar?.activity[day] ||
-            calendar?.reviews.some((r) => r.date === day)) && (
-            <span className="calendar-dot" aria-hidden="true" />
-          )}
+          <span className="calendar-pills" aria-hidden="true">
+            {pills.slice(0, 2).map((pill, index) => (
+              <span
+                key={index}
+                className={`calendar-pill calendar-pill-${pill.kind}`}
+                title={pill.text}
+              >
+                {pill.text}
+              </span>
+            ))}
+            {pills.length > 2 && (
+              <span className="calendar-more">+{pills.length - 2} 项</span>
+            )}
+          </span>
         </button>
       );
     });
   const taskList = (rows: Task[]) => (
     <ul className="calendar-items">
       {rows.map((task, i) => (
-        <li key={task.pageId || task.id || i}>
+        <li className="calendar-task-row" key={task.pageId || task.id || i}>
+          {taskActions?.(task)}
           <button
             type="button"
             data-task-open={taskRouteId(task)}
             onClick={() => onTask(task)}
           >
             {task.title}
+            <span>{calendarTaskSource(task, calendar?.provenance).label}</span>
             <span>
               {taskDuePresentation(task.due)?.display ?? "未安排日期"}
               {task.due &&
@@ -283,44 +361,47 @@ export function TodayCalendar({
             </p>
           )}
         </div>
-        <div className="calendar-module-switch" aria-label="安排模块">
-          {(
-            [
-              ["tasks", "任务"],
-              ["practice", "练习"],
-              ["review", "建议复习"],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              aria-pressed={module === key}
-              onClick={() => setModule(key)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <section hidden={module !== "tasks"} aria-label="任务详情">
+        <section aria-label="任务详情">
           <h4>任务</h4>
           {selected < today && (
             <p className="calendar-note">
               历史状态可能不完整；仅显示当前未完成任务。
             </p>
           )}
+          {dated.length ? (
+            taskList(dated)
+          ) : (
+            <p>
+              {calendar?.provenance
+                ? "当天没有待办截止任务。"
+                : "正在核对任务来源…"}
+            </p>
+          )}
           {carried.length > 0 && (
-            <>
-              <h5>逾期未完成</h5>
+            <details className="calendar-carried">
+              <summary>历史逾期需关注 · {carried.length} 项</summary>
               {taskList(carried)}
-            </>
+            </details>
           )}
-          {dated.length ? taskList(dated) : <p>当天没有待办截止任务。</p>}
-          {undated.length > 0 && (
-            <>
-              <h5>未安排日期</h5>
-              {taskList(undated)}
-            </>
-          )}
+          <UndatedTasksDock
+            tasks={undated}
+            today={today}
+            selected={selected}
+            onTask={onTask}
+            onScheduleTask={onScheduleTask}
+            onTasks={onTasks}
+            taskSnapshot={tasks}
+            isTaskAvailable={isTaskAvailable}
+            availableTaskIds={tasks
+              .filter(
+                (task) =>
+                  calendarTaskSource(task, calendar?.provenance).visible,
+              )
+              .map(taskRouteId)}
+            sourceLabel={(task) =>
+              calendarTaskSource(task, calendar?.provenance).label
+            }
+          />
           {!dated.length && !carried.length && !undated.length && onTasks && (
             <button
               className="calendar-secondary"
@@ -331,71 +412,15 @@ export function TodayCalendar({
             </button>
           )}
         </section>
-        <section hidden={module !== "practice"} aria-label="练习详情">
-          <h4>练习</h4>
-          {!calendar || calendar.coverage === "loading" ? (
-            <p role="status">正在读取练习记录…</p>
-          ) : calendar.coverage === "unavailable" ? (
-            <p>练习记录暂不可用。</p>
-          ) : selected > today ? (
-            <p>尚未发生。</p>
-          ) : activity ? (
-            <>
-              <dl className="calendar-activity">
-                <div className="calendar-activity-main">
-                  <dt>回忆作答</dt>
-                  <dd>
-                    {activity.answered}
-                    <small>题</small>
-                  </dd>
-                </div>
-                {activityDetails
-                  .filter(([, count]) => count > 0)
-                  .map(([label, count]) => (
-                    <div key={label}>
-                      <dt>{label}</dt>
-                      <dd>
-                        {count}
-                        <small>题</small>
-                      </dd>
-                    </div>
-                  ))}
-              </dl>
-              {calendar.coverage === "partial" && (
-                <p className="calendar-note">
-                  记录不完整，仅显示可核实的记录。
-                </p>
-              )}
-              <details className="calendar-activity-details">
-                <summary>查看统计说明</summary>
-                <dl>
-                  {activityDetails.map(([label, count]) => (
-                    <div key={label}>
-                      <dt>{label}</dt>
-                      <dd>{count} 题</dd>
-                    </div>
-                  ))}
-                </dl>
-                <p>理解问答未计入练习数。</p>
-              </details>
-            </>
-          ) : calendar.coverage === "partial" ? (
-            <p>当天记录暂不完整。</p>
-          ) : (
-            <p>当天没有保存作答。</p>
+        <section aria-label="复习详情">
+          <h4>复习</h4>
+          {reviewTasks.length > 0 && taskList(reviewTasks)}
+          {earlierReviews.length > 0 && (
+            <details>
+              <summary>较早的复习任务 · {earlierReviews.length} 项</summary>
+              {taskList(earlierReviews)}
+            </details>
           )}
-          {onPractice && (
-            <button
-              className="calendar-secondary"
-              type="button"
-              onClick={onPractice}
-            >
-              进入回忆练习
-            </button>
-          )}
-        </section>
-        <section hidden={module !== "review"} aria-label="复习详情">
-          <h4>建议复习</h4>
           {!calendar || calendar.reviewCoverage === "loading" ? (
             <p className="calendar-status" role="status">
               正在读取复习建议…
@@ -425,6 +450,12 @@ export function TodayCalendar({
                       onClick={() => onReview(item)}
                     >
                       <strong>{item.title}</strong>
+                      <span>
+                        来源：
+                        {calendar?.provenance?.materials.find(
+                          (m) => m.materialVersionId === item.materialVersionId,
+                        )?.title ?? "来源待确认"}
+                      </span>
                       <span>
                         {item.reason}
                         {item.deferred
@@ -460,56 +491,50 @@ export function TodayCalendar({
                         )}
                       </div>
                     ) : item.scheduled ? (
-                      tasks.find(
-                        (task) => taskRouteId(task) === item.taskId,
-                      ) ? (
-                        <button
-                          type="button"
-                          data-task-open={item.taskId}
-                          onClick={() =>
-                            onTask(
-                              tasks.find(
-                                (task) => taskRouteId(task) === item.taskId,
-                              )!,
-                            )
-                          }
-                        >
-                          在任务中心查看
-                        </button>
-                      ) : (
-                        <p>已加入任务中心</p>
-                      )
+                      <p>已加入任务中心</p>
                     ) : (
                       onSchedule && (
-                        <details>
-                          <summary>加入任务中心</summary>
-                          <label>
-                            安排日期{" "}
-                            <input
-                              type="date"
-                              value={scheduleDates[item.id] ?? item.date}
-                              disabled={scheduleBusy}
-                              onChange={(event) =>
-                                setScheduleDates((current) => ({
-                                  ...current,
-                                  [item.id]: event.target.value,
-                                }))
-                              }
-                            />
-                          </label>{" "}
+                        <div className="calendar-scheduling">
                           <button
                             type="button"
+                            className="calendar-schedule-primary"
                             disabled={scheduleBusy}
-                            onClick={() =>
-                              onSchedule(
-                                item,
-                                scheduleDates[item.id] ?? item.date,
-                              )
-                            }
+                            onClick={() => onSchedule(item, item.date)}
                           >
-                            保存安排
+                            {scheduleBusy
+                              ? "正在安排…"
+                              : `按建议安排 · ${item.date}`}
                           </button>
-                        </details>
+                          <details>
+                            <summary>调整日期</summary>
+                            <label>
+                              安排日期{" "}
+                              <input
+                                type="date"
+                                value={scheduleDates[item.id] ?? item.date}
+                                disabled={scheduleBusy}
+                                onChange={(event) =>
+                                  setScheduleDates((current) => ({
+                                    ...current,
+                                    [item.id]: event.target.value,
+                                  }))
+                                }
+                              />
+                            </label>{" "}
+                            <button
+                              type="button"
+                              disabled={scheduleBusy}
+                              onClick={() =>
+                                onSchedule(
+                                  item,
+                                  scheduleDates[item.id] ?? item.date,
+                                )
+                              }
+                            >
+                              保存安排
+                            </button>
+                          </details>
+                        </div>
                       )
                     )}
                   </li>
@@ -535,6 +560,89 @@ export function TodayCalendar({
               </p>
             </details>
           </div>
+        </section>
+        <section aria-label="练习详情">
+          <h4>练习</h4>
+          {!calendar || calendar.coverage === "loading" ? (
+            <p role="status">正在读取练习记录…</p>
+          ) : calendar.coverage === "unavailable" ? (
+            <p>练习记录暂不可用。</p>
+          ) : selected > today ? (
+            <p>尚未发生。</p>
+          ) : activity ? (
+            <>
+              <dl className="calendar-activity">
+                <div className="calendar-activity-main">
+                  <dt>回忆作答</dt>
+                  <dd>
+                    {activity.answered}
+                    <small>题</small>
+                  </dd>
+                </div>
+                {activityDetails
+                  .filter(([, count]) => count > 0)
+                  .map(([label, count]) => (
+                    <div key={label}>
+                      <dt>{label}</dt>
+                      <dd>
+                        {count}
+                        <small>题</small>
+                      </dd>
+                    </div>
+                  ))}
+              </dl>
+              {calendar.coverage === "partial" && (
+                <p className="calendar-note">
+                  记录不完整，仅显示可核实的记录。
+                </p>
+              )}
+              {activity.sources?.length ? (
+                <ul className="calendar-activity-sources">
+                  {activity.sources.map((source) => (
+                    <li key={`${source.materialVersionId}:${source.sessionId}`}>
+                      <strong>
+                        {calendar?.provenance?.materials.find(
+                          (m) =>
+                            m.materialVersionId === source.materialVersionId,
+                        )?.title ?? "来源待确认"}
+                      </strong>
+                      <span>
+                        回忆 {source.answered} 题 · 不会 {source.dontKnow} 题 ·
+                        补练 {source.guidedAnswered} 题
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="calendar-note">来源信息尚未提供。</p>
+              )}
+              <details className="calendar-activity-details">
+                <summary>查看统计说明</summary>
+                <dl>
+                  {activityDetails.map(([label, count]) => (
+                    <div key={label}>
+                      <dt>{label}</dt>
+                      <dd>{count} 题</dd>
+                    </div>
+                  ))}
+                </dl>
+                <p>理解问答未计入练习数。</p>
+              </details>
+            </>
+          ) : calendar.coverage === "partial" ? (
+            <p>当天记录暂不完整。</p>
+          ) : (
+            <p>当天没有保存作答。</p>
+          )}
+          {onPractice && (
+            <button
+              className="calendar-secondary"
+              type="button"
+              onClick={onPractice}
+            >
+              进入回忆练习
+            </button>
+          )}
         </section>
       </div>
     </section>

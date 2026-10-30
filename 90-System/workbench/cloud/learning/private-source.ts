@@ -546,8 +546,18 @@ export function createD1PrivateLearningSource(
     // Listing reveals only display metadata. It checks persisted ownership,
     // receipt and lifecycle links without claiming the original bytes exist.
     // Opening/initial questions/model execution still use the full load above.
-    async library(principal: TrustedPrincipal): Promise<OwnedMaterial[]> {
+    async library(
+      principal: TrustedPrincipal,
+      versionIds?: readonly string[],
+    ): Promise<OwnedMaterial[]> {
       const ownerId = account(principal, "own:learning:read");
+      if (
+        versionIds &&
+        (versionIds.length > 10000 ||
+          versionIds.some((id) => !uuid.safeParse(id).success))
+      )
+        throw denied();
+      if (versionIds?.length === 0) return [];
       try {
         const rows = await db
           .prepare(
@@ -570,12 +580,18 @@ export function createD1PrivateLearningSource(
         LEFT JOIN material_display_names n ON n.owner_id=r.owner_id AND n.version_id=r.version_id
         LEFT JOIN material_lifecycle l ON l.owner_id=r.owner_id AND l.version_id=r.version_id
         WHERE r.owner_id=? AND r.version_id IS NOT NULL AND r.committed_at IS NOT NULL AND r.revoked_at IS NULL
+        AND (?=0 OR r.version_id IN (SELECT value FROM json_each(?)))
         AND NOT EXISTS(SELECT 1 FROM material_upload_receipts other WHERE other.owner_id=r.owner_id AND other.version_id=r.version_id
           AND other.committed_at IS NOT NULL AND other.revoked_at IS NULL
           AND (other.committed_at<r.committed_at OR (other.committed_at=r.committed_at AND other.receipt_id<r.receipt_id)))
-        ORDER BY r.committed_at DESC,r.receipt_id LIMIT 1000`,
+        ORDER BY r.committed_at DESC,r.receipt_id LIMIT ?`,
           )
-          .bind(ownerId)
+          .bind(
+            ownerId,
+            versionIds ? 1 : 0,
+            JSON.stringify(versionIds ?? []),
+            versionIds ? versionIds.length + 1 : 1000,
+          )
           .all<Record<string, unknown>>();
         if (!rows.success) throw denied();
         const result: OwnedMaterial[] = [];

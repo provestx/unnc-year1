@@ -47,7 +47,6 @@ export function restoreSessionFocus(
       active = document.activeElement;
     if (
       !target.isConnected ||
-      target.matches(":disabled") ||
       target.closest("[hidden]") ||
       active === target ||
       (active instanceof HTMLElement &&
@@ -58,7 +57,9 @@ export function restoreSessionFocus(
       finish();
       return;
     }
-    if (!visible(target)) return;
+    // Identity confirmation can precede the owner-scoped write capability
+    // refresh. Wait for the same mounted editor to become enabled.
+    if (target.matches(":disabled") || !visible(target)) return;
     target.focus({ preventScroll: true });
     if (document.activeElement !== target) return;
     if (
@@ -95,6 +96,7 @@ export function restoreSessionFocus(
       "class",
       "style",
       "data-state",
+      "disabled",
     ],
   });
   document.addEventListener("focusin", schedule);

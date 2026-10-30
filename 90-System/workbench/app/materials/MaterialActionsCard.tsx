@@ -1,4 +1,5 @@
 "use client";
+import { PdfReader } from "../pdf-reader";
 import { MaterialNameEditor } from "./MaterialNameEditor";
 
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
@@ -70,7 +71,8 @@ export function MaterialActionsCard({
     contents: Array<{ id: string; content: string }>,
   ) => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const [readingPage, setReadingPage] = useState(1);
+  const dialog = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const entry = useRef<HTMLElement | null>(null);
   const [detail, setDetail] = useState<"history" | "understanding" | null>(
@@ -132,11 +134,9 @@ export function MaterialActionsCard({
   };
   useLayoutEffect(() => {
     entry.current = document.activeElement as HTMLElement | null;
-    const element = dialog.current;
-    element?.showModal();
+
     heading.current?.focus({ preventScroll: true });
     return () => {
-      element?.close();
       if (entry.current?.isConnected)
         entry.current.focus({ preventScroll: true });
     };
@@ -200,24 +200,23 @@ export function MaterialActionsCard({
       ? "当前练习入口不可用"
       : "已选定此资料";
   return (
-    <dialog
+    <aside
       ref={dialog}
       className="material-actions-card"
+      data-reading={
+        (detail === "understanding" &&
+          !!material.originalId &&
+          /\.pdf$/i.test(material.filename)) ||
+        undefined
+      }
       aria-labelledby="material-actions-title"
-      onCancel={(event) => {
-        event.preventDefault();
-        close();
-      }}
-      onClick={(event) => {
-        if (event.target === dialog.current) {
-          const bounds = dialog.current.getBoundingClientRect();
-          if (
-            event.clientX < bounds.left ||
-            event.clientX > bounds.right ||
-            event.clientY < bounds.top ||
-            event.clientY > bounds.bottom
-          )
-            close();
+      role="dialog"
+      aria-modal="false"
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          close();
         }
       }}
     >
@@ -413,17 +412,36 @@ export function MaterialActionsCard({
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
       {detail === "understanding" && (
-        <div hidden={withdrawn}>
-          <MaterialUnderstanding
-            initialOpen
-            principal={principal}
-            csrfToken={csrfToken}
-            materialVersionId={material.materialVersionId}
-            originalId={material.originalId ?? undefined}
-            mode={mode}
-            onViewRecord={onUnderstandingRecord}
-            onProtectionChange={protectUnderstanding}
-          />
+        <div hidden={withdrawn} className="material-understanding-workspace">
+          {material.originalId && /\.pdf$/i.test(material.filename) && (
+            <section
+              className="material-understanding-reader"
+              aria-label="对照课件"
+            >
+              <PdfReader
+                url={
+                  "/api/local/v2/materials/original?originalId=" +
+                  encodeURIComponent(material.originalId)
+                }
+                name={displayName}
+                page={readingPage}
+                onPageChange={setReadingPage}
+                expectedOwner={principal.accountId ?? undefined}
+              />
+            </section>
+          )}
+          <div className="material-understanding-conversation">
+            <MaterialUnderstanding
+              initialOpen
+              principal={principal}
+              csrfToken={csrfToken}
+              materialVersionId={material.materialVersionId}
+              originalId={material.originalId ?? undefined}
+              mode={mode}
+              onViewRecord={onUnderstandingRecord}
+              onProtectionChange={protectUnderstanding}
+            />
+          </div>
         </div>
       )}
       {detail === "history" && (
@@ -448,6 +466,6 @@ export function MaterialActionsCard({
           onProtectionChange={protectHistory}
         />
       )}
-    </dialog>
+    </aside>
   );
 }

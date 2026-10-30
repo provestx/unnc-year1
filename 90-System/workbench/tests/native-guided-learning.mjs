@@ -505,7 +505,8 @@ test("ambiguous guided delivery persists unknown across service restart and neve
 
 test("daily activity counts saved guided practice separately and deduplicates edits", async (t) => {
   const f = await fixture(t);
-  const { candidate } = await formalBasis(f);
+  const basis = await formalBasis(f);
+  const { candidate } = basis;
   const opened = await openGuided(f, candidate);
   let saved = await f.service.saveAnswer(f.alice, {
     ...mutation(opened.session),
@@ -521,6 +522,26 @@ test("daily activity counts saved guided practice separately and deduplicates ed
     pending: 0,
     guidedAnswered: 1,
     guidedPending: 1,
+    sources: [
+      {
+        materialVersionId: selection.materialVersionId,
+        sessionId: opened.session.sessionId,
+        answered: 0,
+        dontKnow: 0,
+        pending: 0,
+        guidedAnswered: 1,
+        guidedPending: 1,
+      },
+      {
+        materialVersionId: selection.materialVersionId,
+        sessionId: basis.session.sessionId,
+        answered: 1,
+        dontKnow: 0,
+        pending: 0,
+        guidedAnswered: 0,
+        guidedPending: 0,
+      },
+    ],
   });
   const first = await gradeSaved(f, saved);
   day = (

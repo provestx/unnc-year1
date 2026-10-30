@@ -79,7 +79,7 @@ type Props = {
   onFollowup?: (basis: FollowupBasis) => void;
   onSessionOpen?: (sessionId: string) => void;
   onSessionReady?: (sessionId: string, materialVersionId: string) => void;
-  onSessionClose?: () => void;
+  onSessionClose?: () => boolean | void;
   onReviewTaskChanged?: () => void;
   onProtectionChange?: (value: boolean, content?: string) => void;
   onPrepareQuestions?: () => void;
@@ -1202,8 +1202,8 @@ function BoundPrivateLearningPanel({
         }}
         onRefresh={() => void restoreHistory(session.sessionId)}
         onBack={() => {
+          if (onSessionClose?.() === false) return;
           setFocused(false);
-          onSessionClose?.();
         }}
         messages={
           <>

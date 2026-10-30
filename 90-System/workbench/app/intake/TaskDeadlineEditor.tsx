@@ -81,39 +81,14 @@ export function TaskDeadlineEditor({
         截止时间
         <input
           type="time"
-          step="0.001"
-          value={fields.time}
+          step="60"
+          value={fields.time.slice(0, 5)}
           disabled={disabled}
           onChange={(event) => update({ time: event.target.value })}
         />
       </label>
-      {compact ? (
-        <details className="intake-review-info intake-wide intake-deadline-zone">
-          <summary>时区：UTC{fields.offset}</summary>
-          <label>
-            截止时区（UTC 偏移）
-            <select
-              aria-label="截止时区（UTC 偏移）"
-              value={fields.offset}
-              disabled={disabled}
-              onChange={(event) => update({ offset: event.target.value })}
-            >
-              {!deadlineOffsets.includes(fields.offset) && (
-                <option value={fields.offset}>UTC{fields.offset}</option>
-              )}
-              {deadlineOffsets.map((offset) => (
-                <option key={offset} value={offset}>
-                  UTC{offset}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <p className="intake-help">
-            固定 UTC 偏移；有夏令时的地区请选择截止当天适用的偏移。
-          </p>
-        </details>
-      ) : (
+      <details className="intake-review-info intake-wide intake-deadline-zone">
+        <summary>时区：UTC{fields.offset}</summary>
         <label>
           截止时区（UTC 偏移）
           <select
@@ -125,14 +100,19 @@ export function TaskDeadlineEditor({
             {!deadlineOffsets.includes(fields.offset) && (
               <option value={fields.offset}>UTC{fields.offset}</option>
             )}
-            {deadlineOffsets.map((offset) => (
+            {[
+              "+08:00",
+              ...deadlineOffsets.filter((offset) => offset !== "+08:00"),
+            ].map((offset) => (
               <option key={offset} value={offset}>
                 UTC{offset}
               </option>
             ))}
           </select>
         </label>
-      )}
+
+        <p className="intake-help">如有夏令时，请选择截止当天的偏移。</p>
+      </details>
       <p className="intake-help intake-wide" role="status">
         {changed
           ? `依据已变更：${basisLabels[original.basis]} → ${basisLabels[deadline.basis]}。`
@@ -144,9 +124,7 @@ export function TaskDeadlineEditor({
         {deadline.basis === "proposed" &&
           !deadlineValue(fields) &&
           "请补全有效的日期与时间后保存。"}
-        {!disabled &&
-          !compact &&
-          "时区使用固定 UTC 偏移；有夏令时的地区请选择截止当天适用的偏移。"}
+        {!disabled && !compact && "如有夏令时，请选择截止当天的偏移。"}
       </p>
     </>
   );

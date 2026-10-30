@@ -361,12 +361,12 @@ try {
     await page
       .locator(".report-question")
       .nth(2)
-      .getByText("尚无批改反馈，暂不能判断回答是否正确。", { exact: true })
+      .getByText("尚无有效批改反馈。", { exact: true })
       .waitFor();
     await page
       .locator(".report-question")
       .nth(3)
-      .getByText("这道题没有已保存的回答。", { exact: true })
+      .getByText("未作答", { exact: true })
       .waitFor();
     assert.equal(
       await page
@@ -455,6 +455,7 @@ try {
   await page.getByRole("button", { name: "返回练习记录", exact: true }).click();
   await page.waitForURL(origin + "/history");
   behavior = "forbidden";
+  const beforeDenial = reads();
   await page.getByRole("button", { name: "查看批改报告", exact: true }).click();
   await page
     .getByText("这份报告暂不可访问，请核对登录账号和练习状态。", {
@@ -466,6 +467,26 @@ try {
     0,
     "revoked access clears cached report body",
   );
+  assert.equal(
+    reads(),
+    beforeDenial + 1,
+    "a definitive 403 is not retried as a superseded read",
+  );
+  assert.equal(
+    await page
+      .locator(".report-question, .report-question-followup, .review-schedule")
+      .count(),
+    0,
+    "revocation removes prompts, follow-up and scheduling actions",
+  );
+  assert.equal(
+    await page
+      .locator(".grading-report-page")
+      .getByText("ORIGINAL_QUESTION_1", { exact: true })
+      .count(),
+    0,
+  );
+
   behavior = "foreign";
   await page.reload();
   await page
@@ -477,10 +498,7 @@ try {
   );
   behavior = "empty";
   await page.reload();
-  await page
-    .getByText("这道题没有已保存的回答。", { exact: true })
-    .first()
-    .waitFor();
+  await page.getByText("未作答", { exact: true }).first().waitFor();
   assert.equal(await page.getByText("正确", { exact: true }).count(), 0);
   for (const [next, message] of [
     ["running", "后台正在检查你的回答，完成后会直接显示在此页。"],
@@ -490,14 +508,54 @@ try {
   ]) {
     behavior = next;
     await page.reload();
+    if (next === "explicit-empty")
+      await page
+        .locator(".report-question")
+        .nth(1)
+        .getByText("已掌握 · 展开作答与解析", { exact: true })
+        .click();
     await page.getByText(message, { exact: true }).waitFor();
+    assert.equal(
+      (await page.locator(".report-summary-count").textContent())
+        .replace(/\s+/g, " ")
+        .trim(),
+      "已批改 2 / 4 题 · 未作答 1 题 · 待批改 1 题",
+      `${next} preserves known graded feedback and separates blank from pending answers`,
+    );
+    assert.equal(
+      await page.locator(".report-status").getAttribute("data-report-phase"),
+      {
+        running: "running",
+        "job-failed": "failed",
+        unknown: "uncertain",
+        "explicit-empty": "incomplete",
+      }[next],
+      `${next} keeps its actual job state instead of classifying every ungraded question as failed`,
+    );
   }
   behavior = "success";
   await page.reload();
-  await page
-    .locator(".report-summary-count")
-    .filter({ hasText: "已批改 2 / 4 题 · 待确认 2 题" })
-    .waitFor();
+  const summary = page.locator(".report-summary-count");
+  await summary.waitFor();
+  const summaryText = (await summary.textContent()).replace(/\s+/g, " ").trim();
+  assert.equal(summaryText, "已批改 2 / 4 题 · 未作答 1 题 · 待批改 1 题");
+  assert.doesNotMatch(
+    summaryText,
+    /批改未完成|不会/,
+    "blank and pending answers are not failed or marked don't-know",
+  );
+  console.log(
+    "GRADING_COUNTS " +
+      JSON.stringify({
+        graded: 2,
+        total: 4,
+        unanswered: 1,
+        pending: 1,
+        failed: 0,
+        dontKnow: 0,
+        summaryText,
+      }),
+  );
   await page
     .getByText(
       "部分反馈未提供独立的遗漏或完整要点；这里只展示已保存内容，缺失不代表没有遗漏。",
@@ -591,6 +649,17 @@ try {
   await page.waitForURL(origin + reportPath);
   const navigationMs = Math.round(performance.now() - start);
   await page.getByText("本次批改未获得结果", { exact: true }).waitFor();
+  assert.equal(
+    (await page.locator(".report-summary-count").textContent())
+      .replace(/\s+/g, " ")
+      .trim(),
+    "已批改 0 / 4 题 · 未作答 1 题 · 待批改 3 题",
+    "unknown transport outcome retains three original written answers and one blank, without claiming successful or per-question failed grades",
+  );
+  assert.equal(
+    await page.locator(".report-status").getAttribute("data-report-phase"),
+    "uncertain",
+  );
   gate = null;
   assert.equal(
     reads(),

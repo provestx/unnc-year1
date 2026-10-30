@@ -284,6 +284,16 @@ export function useMaterialWithdrawals({
       if (!entry) return;
       const tx = transaction(entry);
       if (tx.running) return;
+      // Only an explicit retry may replay the exact retained operation. Mount
+      // and background reconciliation remain read-only.
+      if (tx.queue.hasPending) {
+        try {
+          await run(entry, tx);
+        } catch {
+          /* run retains the original uncertain operation. */
+        }
+        return;
+      }
       tx.running = true;
       put({ ...entry, phase: "sending", message: "正在读取删除结果…" });
       try {
