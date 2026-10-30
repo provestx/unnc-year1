@@ -51,6 +51,69 @@ async function ready(width = 390, reducedMotion = "no-preference") {
   await page.waitForTimeout(250);
   return { ctx, page };
 }
+test("resuming while content moves does not flash a stale spotlight", async (t) => {
+  const { ctx, page } = await ready();
+  t.after(() => ctx.close());
+  await page.evaluate(() => window.guideLocate.far(true));
+  await page.locator("#target-0").scrollIntoViewIfNeeded();
+  const hint = page.locator(
+    ".first-practice-context:not([data-guide-measure])",
+  );
+  await hint.waitFor();
+  const rect = await hint.boundingBox();
+  await page
+    .locator(".first-practice-heading button")
+    .evaluate((button) => button.click());
+  const resume = page.getByRole("button", { name: "恢复本轮引导" });
+  await resume.waitFor();
+  await page.evaluate(({ x, y }) => {
+    const button = document.createElement("button");
+    button.id = "paused-motion";
+    button.textContent = "其他操作";
+    button.style.cssText = `position:fixed;left:${x}px;top:${y}px;transform:translateX(360px);transition:transform 1100ms linear`;
+    document.body.append(button);
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        button.style.transform = "translateX(0)";
+      }),
+    );
+  }, rect);
+  await page.waitForFunction(() =>
+    document
+      .querySelector("#paused-motion")
+      .getAnimations()
+      .some((a) => a.playState === "running"),
+  );
+  await resume.evaluate((button) => button.click());
+  const samples = await page.evaluate(async () => {
+    const rows = [];
+    const start = performance.now();
+    while (performance.now() - start < 1800) {
+      await new Promise(requestAnimationFrame);
+      rows.push({
+        running: document
+          .querySelector("#paused-motion")
+          .getAnimations()
+          .some((a) => a.playState === "running"),
+        spotlight: !!document.querySelector(".first-practice-spotlight"),
+      });
+    }
+    return rows;
+  });
+  assert.ok(samples.length >= 20, "collect multiple rendered frames");
+  assert.ok(
+    samples.some((row) => row.running),
+    "capture frames during motion",
+  );
+  assert.equal(
+    samples.some((row) => row.running && row.spotlight),
+    false,
+  );
+  assert.ok(
+    samples.some((row) => row.spotlight),
+    "spotlight returns when motion settles",
+  );
+});
 for (const width of [320, 390, 1280, 1496]) {
   test(`upload step stays stable during asynchronous page updates at ${width}`, async (t) => {
     const { ctx, page } = await ready(width);
