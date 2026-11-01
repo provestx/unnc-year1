@@ -32,6 +32,8 @@ import {
   hasNativeAccountPolicy,
   type Identity,
 } from "./accounts";
+import { localEmailMock, localEmailPreviewEnabled } from "./local-email-mock";
+import { hasEmailInvitationSchema } from "./email-sender";
 import {
   findOwnTask,
   readOwnTaskDetail,
@@ -59,6 +61,18 @@ export type CloudEnv = GraderEnv & {
   ACCOUNTS_ENABLED?: string;
   REGISTRATION_PASSWORD_HASH?: string;
   ACCOUNT_PREVIEW?: string;
+  EMAIL_VERIFICATION_PREVIEW?: string;
+  EMAIL_CODE_SECRET?: string;
+  EMAIL_VERIFICATION_ENABLED?: string;
+  EMAIL_FROM?: string;
+  EMAIL?: {
+    send(message: {
+      from: string;
+      to: string;
+      subject: string;
+      text: string;
+    }): Promise<unknown>;
+  };
   ACCOUNT_PREVIEW_HTTP_ORIGIN?: string;
   LOGIN_PASSWORD_HASH?: string;
   PREVIEW_PASSWORD_HASH?: string;
@@ -543,6 +557,8 @@ export async function cloudRequest(
   env: CloudEnv,
   waitUntil?: (work: Promise<unknown>) => void,
 ): Promise<Response | null> {
+  if (localEmailPreviewEnabled(env) && !localEmailMock(env, request))
+    return accountJson({ error: "功能不可用" }, 404);
   try {
     if (!hasReleaseMaintenance(env.DB))
       return await cloudRequestInMaintenanceEpoch(request, env, waitUntil);
@@ -615,6 +631,17 @@ async function cloudRequestInMaintenanceEpoch(
   waitUntil?: (work: Promise<unknown>) => void,
 ): Promise<Response | null> {
   const url = new URL(request.url);
+  if (
+    url.pathname.startsWith("/api/local/v2/") &&
+    (await hasEmailInvitationSchema(env.DB))
+  ) {
+    const guarded = await accountAuth(request, env, {
+      legacyRole: sessionRole,
+      destination: loginDestination,
+      waitUntil,
+    });
+    if (guarded.response) return guarded.response;
+  }
   if (url.pathname.startsWith("/api/local/v2/"))
     return stage2PublicRequest(request, env, waitUntil);
   let identity: Identity | undefined;
@@ -622,6 +649,7 @@ async function cloudRequestInMaintenanceEpoch(
     const result = await accountAuth(request, env, {
       legacyRole: sessionRole,
       destination: loginDestination,
+      waitUntil,
     });
     if (result.response) return result.response;
     identity = result.identity;

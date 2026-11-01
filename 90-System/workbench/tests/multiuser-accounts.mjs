@@ -884,7 +884,10 @@ test("production mode has a required masked beta gate, secure Host cookies and n
       assert.match(email, /type="email"/);
       assert.match(email, /\brequired\b/);
       assert.match(f.page.text, /pattern="\[A-Za-z0-9_\]\{5,15\}"/);
-      assert.match(f.page.text, /用户名不区分大小写/);
+      assert.match(
+        f.page.text,
+        /id="usernameHint">5–15 位字母、数字或下划线，不区分大小写<\/p>/,
+      );
       assert.match(f.page.text, /id="passwordHint">至少 8 个字符<\/p>/);
       assert.doesNotMatch(f.page.text, /可用一句话/);
       assert.ok(

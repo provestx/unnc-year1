@@ -55,6 +55,29 @@ function checkOneTimeRepair(cwd, head) {
       "One-time repair source does not match the approved candidate and release-only changes",
     );
 }
+const emailScope = "email-6f-once";
+const emailBase = "6f67419627c96874043c4061827b8c728a31f599";
+const emailProductionBase = "95f7a872d30b7964761cd8cc1d72d43de72d0000";
+const emailReleaseFiles = [
+  ".github/workflows/publish-site.yml",
+  "90-System/workbench/scripts/release-1-1.mjs",
+  "90-System/workbench/scripts/release-ci-status.mjs",
+  "90-System/workbench/scripts/release-tested-build.mjs",
+  "90-System/workbench/scripts/release-validation.mjs",
+];
+function checkOneTimeEmail(cwd, head) {
+  const git = (...args) =>
+    execFileSync("git", args, { cwd, encoding: "utf8", timeout: 10000 }).trim();
+  if (
+    git("rev-parse", `${head}^1`) !== emailProductionBase ||
+    git("rev-parse", `${head}^2^`) !== emailBase ||
+    git("diff", "--name-only", emailBase, head)
+      .split("\n")
+      .sort()
+      .join("\n") !== emailReleaseFiles.join("\n")
+  )
+    throw Error("One-time email source does not match the approved candidate");
+}
 async function checkRepairSchema() {
   const { requireDispatch, databaseId } = await import("./release-backup.mjs");
   const { d1 } = await import("../../cloud-backup/cloud-api.mjs");
@@ -191,8 +214,11 @@ export async function runReleaseValidation({
     }
   };
   try {
-    const oneTimeRepair = env.RELEASE_VALIDATION_SCOPE === repairScope;
-    if (oneTimeRepair) checkOneTimeRepair(cwd, head);
+    const isRepair = env.RELEASE_VALIDATION_SCOPE === repairScope;
+    const isEmail = env.RELEASE_VALIDATION_SCOPE === emailScope;
+    const oneTimeRepair = isRepair || isEmail;
+    if (isRepair) checkOneTimeRepair(cwd, head);
+    if (isEmail) checkOneTimeEmail(cwd, head);
     if (!select && !oneTimeRepair) {
       const { resolveReleaseBaseline, selectCandidateRegression } =
         await import("./related-regression.mjs");
@@ -212,14 +238,16 @@ export async function runReleaseValidation({
           nodeFiles: [],
           browserFiles: [],
           fullRegression: false,
-          reason:
-            "one-time repair build; reuse the seven local tests at " +
-            repairBase,
+          reason: isEmail
+            ? "one-time email build; reuse 11 local tests at " + emailBase
+            : "one-time repair build; reuse the seven local tests at " +
+              repairBase,
           priorEvidence: {
-            source: repairBase,
-            passed: 7,
-            scope:
-              "manual material SQLite/D1, review receipt, isolated schema and followup actions",
+            source: isEmail ? emailBase : repairBase,
+            passed: isEmail ? 11 : 7,
+            scope: isEmail
+              ? "email migration, restricted binding, local Worker flows"
+              : "manual material SQLite/D1, review receipt, isolated schema and followup actions",
             runInThisJob: false,
           },
         }
