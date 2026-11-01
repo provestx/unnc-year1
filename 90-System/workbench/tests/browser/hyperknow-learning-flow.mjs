@@ -66,7 +66,7 @@ async function shot(name) {
 try {
   await fixture.login(page, "provest");
   await page
-    .getByText("还没有可继续的已保存练习。", { exact: false })
+    .getByRole("heading", { name: "从课程资料开始", exact: true })
     .waitFor();
   await page.locator(".nav-item").filter({ hasText: "课程与资料" }).click();
   await page.waitForURL(/\/courses/);
@@ -77,11 +77,33 @@ try {
   );
   const source = await fixture.seedLearning(context);
   assert.equal(source.initial.questions.length, 6);
+  await page.goto(fixture.url + "/practice/recall");
+  const practiceRoot = page.getByRole("region", {
+    name: "回忆练习首页",
+    exact: true,
+  });
+  await practiceRoot
+    .getByRole("button", { name: "选择课程资料", exact: true })
+    .waitFor();
+  const materialChoice = practiceRoot.getByRole("combobox", {
+    name: "练习课件",
+    exact: true,
+  });
+  await materialChoice.selectOption(source.materialVersionId);
+  await page.waitForURL(
+    (url) => url.searchParams.get("mid") === source.materialVersionId,
+  );
   await page.goto(
     fixture.url + "/practice/recall?mid=" + source.materialVersionId,
   );
   await page.getByRole("button", { name: "快速 3 题", exact: true }).waitFor();
   const picker = page.locator(".learning-question-picker");
+  await page.getByText(/北京时间.*剩余.*题；练习费用余额/).waitFor();
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll(".learning-question-picker input:checked")
+        .length === 3,
+  );
   assert.equal(await picker.locator("input:checked").count(), 3);
   const checkedIndices = () =>
     picker
@@ -113,7 +135,7 @@ try {
     true,
   );
   await picker.locator("input[type=checkbox]").nth(5).check();
-  await picker.getByText(/本轮实际 1 题/).waitFor();
+  await picker.getByText(/本轮 1 题/).waitFor();
   // Create an older long session via the real endpoint, then start a new short session in the UI.
   const long = await api("learning/open", {
     operationId: randomUUID(),
@@ -144,11 +166,26 @@ try {
   assert.notEqual(shortId, old.sessionId);
   const grade = page.getByRole("button", { name: "开始 AI 批改", exact: true });
   for (let index = 1; index <= 3; index++) {
-    assert.equal(await grade.isDisabled(), true);
+    assert.equal(await grade.isDisabled(), index === 1);
+    const savedResponse = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === "/api/local/v2/learning/answer" &&
+        response.request().method() === "POST",
+    );
     await page
       .getByRole("textbox", { name: `第 ${index} 题作答`, exact: true })
       .fill(`Synthetic complete answer ${index}.`);
-    await page.getByText("作答已自动保存并确认", { exact: false }).waitFor();
+    assert.equal((await savedResponse).status(), 200);
+    await page.getByText("作答已自动保存并确认", { exact: true }).waitFor();
+    const current = (await api("learning/session?sessionId=" + shortId))
+      .session;
+    assert.equal(
+      current.answers.find(
+        (answer) =>
+          answer.questionId === current.source.questions[index - 1].questionId,
+      )?.text,
+      `Synthetic complete answer ${index}.`,
+    );
     if (index === 1) {
       await page.reload();
       await page
@@ -167,12 +204,7 @@ try {
   await shot("short-answers-mobile");
   await grade.click();
   await page.locator("[data-report-phase=complete]").waitFor();
-  await page
-    .getByRole("heading", {
-      name: "本轮已批改 3 题 · 待确认 0 题",
-      exact: true,
-    })
-    .waitFor();
+  await page.getByText("已批改 3 / 3 题", { exact: false }).waitFor();
   await page
     .getByRole("button", { name: "回看本轮资料", exact: true })
     .waitFor();
@@ -196,6 +228,12 @@ try {
   await card
     .getByRole("button", { name: "查看批改报告", exact: true })
     .waitFor();
+  if (
+    !(await card
+      .getByRole("combobox", { name: "改选本次学习", exact: true })
+      .isVisible())
+  )
+    await card.locator("summary").filter({ hasText: "改选本次学习" }).click();
   await card.getByText(/按你的改选/).waitFor();
   await chooseSaved(old.sessionId);
   await card.getByRole("button", { name: "继续作答", exact: true }).click();
@@ -211,16 +249,26 @@ try {
   checks.push(
     "homepage prioritizes saved unfinished session and allows switching/resuming exact history",
   );
+  const fixtureToday = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+  const shiftDay = (days) => {
+    const date = new Date(`${fixtureToday}T00:00:00Z`);
+    date.setUTCDate(date.getUTCDate() + days);
+    return date.toISOString().slice(0, 10);
+  };
   await page.route("**/api/local/data", async (route) => {
     const response = await route.fetch(),
       data = await response.json();
-    data.today = "2026-10-24";
-    data.readAt = "2026-10-24T01:00:00.000Z";
+    data.today = fixtureToday;
     data.tasks = Array.from({ length: 8 }, (_, i) => ({
       pageId: randomUUID(),
       id: "SYN" + i,
       title: "SYNTHETIC_TASK_" + i,
-      due: i < 5 ? "2026-10-01" : i === 5 ? "2026-10-24" : "2026-10-26",
+      due: i < 5 ? shiftDay(-3) : i === 5 ? fixtureToday : shiftDay(2),
       completed: false,
       archived: false,
       courses: [],
@@ -229,18 +277,26 @@ try {
     await route.fulfill({ response, json: data });
   });
   await home();
+  await page.getByText("5 项逾期 · 1 项当前未完成", { exact: true }).waitFor();
+  await page.getByRole("button", { name: /^SYNTHETIC_TASK_5/ }).waitFor();
+  await page.locator("summary").filter({ hasText: "历史逾期需关注" }).click();
+  for (let i = 0; i < 6; i++)
+    await page
+      .getByRole("button", { name: new RegExp(`^SYNTHETIC_TASK_${i}`) })
+      .waitFor();
+  const expandMonth = page.getByRole("button", {
+    name: "展开月历",
+    exact: true,
+  });
+  if (await expandMonth.isVisible()) await expandMonth.click();
   await page
-    .getByRole("heading", { name: "逾期 · 5 项", exact: true })
-    .waitFor();
-  await page
-    .getByRole("heading", { name: "今日 · 1 项", exact: true })
-    .waitFor();
-  await page
-    .getByRole("heading", { name: "之后 · 2 项", exact: true })
-    .waitFor();
-  await page.getByText("SYNTHETIC_TASK_5", { exact: true }).waitFor();
-  await page.getByText("展开其余 3 项逾期任务", { exact: true }).click();
-  assert.equal(await page.locator(".today-task-open").count(), 8);
+    .getByRole("button", { name: new RegExp(`^${shiftDay(2)}`) })
+    .first()
+    .click();
+  for (let i = 6; i < 8; i++)
+    await page
+      .getByRole("button", { name: new RegExp(`^SYNTHETIC_TASK_${i}`) })
+      .waitFor();
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     await shot("home-groups-" + width);
@@ -293,21 +349,22 @@ try {
       assisted.receipt.sessionId,
   );
   await page
-    .getByText("这份记录属于理解辅助，请从对应资料的“帮我理解”入口继续。", {
-      exact: true,
-    })
+    .getByRole("region", { name: "我的理解记录", exact: true })
     .waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("hmode"), "understanding");
+  assert.equal(
+    new URL(page.url()).searchParams.get("hsid"),
+    assisted.receipt.sessionId,
+  );
   assert.equal(
     await page
       .getByRole("textbox", { name: "第 1 题作答", exact: true })
       .count(),
     0,
   );
-  await page.goto(fixture.url + "/courses?ctab=materials");
-  await page.getByLabel("资料课程范围").selectOption("all");
-  await page
-    .getByRole("button", { name: source.filename, exact: true })
-    .click();
+  await page.goto(
+    fixture.url + "/courses?ctab=materials&mid=" + source.materialVersionId,
+  );
   const materialCard = page.getByRole("dialog", {
     name: source.filename,
     exact: true,
@@ -321,7 +378,7 @@ try {
     .waitFor();
   await shot("integrated-understanding-material-card");
   checks.push(
-    "understanding omitted from ordinary continuation; recall deep link rejected; course modal exposes actual source-scoped understanding entry",
+    "understanding omitted from ordinary continuation; recall deep link opens its exact understanding record; course modal exposes source-scoped understanding entry",
   );
   assert.deepEqual(errors, []);
   assert.deepEqual(external, []);

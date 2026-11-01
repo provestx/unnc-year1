@@ -29,11 +29,15 @@ const errors = [],
 const page = await context.newPage();
 page.setDefaultTimeout(20000);
 page.on("pageerror", (error) => errors.push(error.message));
-await context.route("**/*", (route) => {
-  if (new URL(route.request().url()).origin === fixture.url)
-    return route.continue();
-  external.push(route.request().url());
-  return route.abort();
+await context.route("**/*", async (route) => {
+  try {
+    if (new URL(route.request().url()).origin === fixture.url)
+      return await route.continue();
+    external.push(route.request().url());
+    return await route.abort();
+  } catch (error) {
+    if (!String(error).includes("Route is already handled")) throw error;
+  }
 });
 async function api(route, body) {
   const response = await fixture.api(context, "/api/local/v2/" + route, body);
@@ -64,7 +68,7 @@ async function shot(name) {
 try {
   await fixture.login(page, "provest");
   await page
-    .getByText("还没有可继续的已保存练习。", { exact: false })
+    .getByRole("heading", { name: "从课程资料开始", exact: true })
     .waitFor();
   checks.push("empty homepage uses course action without invented progress");
   const source = await fixture.seedLearning(context);
@@ -131,7 +135,10 @@ try {
   await page
     .getByRole("textbox", { name: "第 2 题作答", exact: true })
     .fill("Synthetic saved answer for question two.");
-  await page.getByText("作答已自动保存并确认", { exact: false }).waitFor();
+  await page
+    .getByRole("region", { name: "回忆练习作答页" })
+    .getByText("作答已自动保存并确认", { exact: true })
+    .waitFor();
   // Only these transient phase reads are frozen. Never enqueue/replay a job.
   current = await api("learning/session?sessionId=" + opened.receipt.sessionId);
   for (const state of ["queued", "running", "unknown"]) {
@@ -150,7 +157,12 @@ try {
       // the declared transient job state is synthetic; no job is submitted.
       const response = await route.fetch();
       assert.equal(response.status(), 200);
-      await route.fulfill({ response, json: snapshot });
+      try {
+        await route.fulfill({ response, json: snapshot });
+      } catch (error) {
+        // Navigation may cancel the request while its authenticated read is in flight.
+        if (!String(error).includes("Route is already handled")) throw error;
+      }
     });
     await home();
     assert.equal(
@@ -230,9 +242,12 @@ try {
     source.materialVersionId,
   );
   const monitorRead = await api("learning/monitor");
-  const evidenceRow = monitorRead.monitor.materials.find(
-    (m) => m.materialVersionId === source.materialVersionId,
-  ).evidence[0];
+  const evidenceRow = monitorRead.monitor.materials
+    .find((m) => m.materialVersionId === source.materialVersionId)
+    .evidence.find(
+      (row) => row.questionId === source.initial.questions[0].questionId,
+    );
+  assert.ok(evidenceRow);
   assert.equal(evidenceRow.state, "graded");
   assert.equal(evidenceRow.sessionId, current.session.sessionId);
   await evidencePanel
@@ -302,12 +317,23 @@ try {
   const courseId = mine.materials.find(
     (item) => item.materialVersionId === source.materialVersionId,
   ).courseId;
-  await upload
-    .getByRole("combobox", { name: "课程", exact: true })
-    .selectOption(courseId);
-  await upload.getByRole("checkbox", { name: /同时生成练习题/ }).check();
+  const courseSelect = upload.getByRole("combobox", {
+    name: "课程",
+    exact: true,
+  });
+  if (!(await courseSelect.isVisible()))
+    await upload.getByRole("button", { name: "更换课程", exact: true }).click();
+  await courseSelect.selectOption(courseId);
+  const generateQuestions = upload.getByRole("checkbox", {
+    name: /同时生成练习题/,
+  });
+  if (!(await generateQuestions.isChecked())) await generateQuestions.check();
   await upload
     .getByRole("button", { name: "上传并加入队列", exact: true })
+    .click();
+  await upload.getByText("上传已接收", { exact: true }).waitFor();
+  await upload
+    .getByRole("button", { name: "进入处理队列页面", exact: true })
     .click();
   await page.locator(".processing-queue").waitFor();
   assert.equal(new URL(page.url()).pathname, "/processing");
@@ -315,7 +341,7 @@ try {
   assert.match(intakeId, /^[a-f0-9-]{36}$/);
   const item = page.locator(".processing-item").filter({ hasText: "当前上传" });
   await item
-    .getByRole("button", { name: "开始这份资料的练习", exact: true })
+    .getByRole("button", { name: "选择题目开始练习", exact: true })
     .waitFor({ timeout: 45000 });
   await page
     .getByRole("combobox", { name: "查看状态", exact: true })
@@ -326,7 +352,7 @@ try {
   const archived = queue.items.find((entry) => entry.intakeId === intakeId);
   assert.ok(archived.materialVersionId);
   await item
-    .getByRole("button", { name: "开始这份资料的练习", exact: true })
+    .getByRole("button", { name: "选择题目开始练习", exact: true })
     .click();
   assert.equal(
     new URL(page.url()).searchParams.get("mid"),
@@ -348,6 +374,13 @@ try {
     .getByRole("heading", { name: source.filename, exact: true })
     .waitFor();
   await page.getByRole("button", { name: "关闭资料操作", exact: true }).click();
+  assert.equal(new URL(page.url()).searchParams.has("mid"), false);
+  await page.goto(
+    fixture.url +
+      "/courses?course=" +
+      encodeURIComponent(courseId) +
+      "&ctab=materials",
+  );
   await page
     .getByRole("button", { name: "synthetic-flow-upload.docx", exact: true })
     .click();
@@ -437,6 +470,10 @@ try {
   await page.route("**/api/local/v2/learning/answer", concurrentAnswer);
   await firstEditor.fill("Synthetic unsaved first answer to preserve");
   await page
+    .getByText("本轮操作尚未确认，打开详情恢复。", { exact: true })
+    .waitFor();
+  await page.getByText("保存与恢复", { exact: true }).click();
+  await page
     .getByRole("button", { name: "刷新当前练习并保留作答", exact: true })
     .click();
   await page
@@ -449,7 +486,10 @@ try {
     "Synthetic unsaved first answer to preserve",
   );
   await page.getByRole("button", { name: "重试自动保存", exact: true }).click();
-  await page.getByText("作答已自动保存并确认", { exact: false }).waitFor();
+  await page
+    .getByRole("region", { name: "回忆练习作答页" })
+    .getByText("作答已自动保存并确认", { exact: true })
+    .waitFor();
   conflictSession = (
     await api("learning/session?sessionId=" + conflictSessionId)
   ).session;
@@ -481,7 +521,10 @@ try {
   // The Worker commits an answer while its response is held back. Clearing
   // the editor before that response arrives must schedule a second save.
   await firstEditor.fill("");
-  await page.getByText("作答已自动保存并确认", { exact: false }).waitFor();
+  await page
+    .getByRole("region", { name: "回忆练习作答页" })
+    .getByText("作答已自动保存并确认", { exact: true })
+    .waitFor();
   let releaseReply, committed;
   const replyGate = new Promise((resolve) => {
     releaseReply = resolve;
@@ -504,7 +547,10 @@ try {
   await committedGate;
   await firstEditor.fill("");
   releaseReply();
-  await page.getByText("作答已自动保存并确认", { exact: false }).waitFor();
+  await page
+    .getByRole("region", { name: "回忆练习作答页" })
+    .getByText("作答已自动保存并确认", { exact: true })
+    .waitFor();
   await page.unroute("**/api/local/v2/learning/answer", holdAnswerReply);
   conflictSession = (
     await api("learning/session?sessionId=" + conflictSessionId)
@@ -538,6 +584,10 @@ try {
   };
   await page.route("**/api/local/v2/learning/answer", loseSaveReplies);
   await firstEditor.fill("Synthetic answer after repeated lost replies");
+  await page
+    .getByText("本轮操作尚未确认，打开详情恢复。", { exact: true })
+    .waitFor();
+  await page.getByText("保存与恢复", { exact: true }).click();
   const confirmSave = page.getByRole("button", {
     name: "确认上次保存结果",
     exact: true,
@@ -558,7 +608,10 @@ try {
       );
     }
   }
-  await page.getByText("作答已自动保存并确认", { exact: false }).waitFor();
+  await page
+    .getByRole("region", { name: "回忆练习作答页" })
+    .getByText("作答已自动保存并确认", { exact: true })
+    .waitFor();
   await page.unroute("**/api/local/v2/learning/answer", loseSaveReplies);
   assert.equal(retryBodies.length, 3);
   assert.equal(new Set(retryBodies).size, 1);
@@ -592,7 +645,7 @@ try {
   const peerPage = await peer.newPage();
   await fixture.login(peerPage, "flow_peer");
   await peerPage
-    .getByText("还没有可继续的已保存练习。", { exact: false })
+    .getByRole("heading", { name: "从课程资料开始", exact: true })
     .waitFor();
   assert.equal(
     await peerPage

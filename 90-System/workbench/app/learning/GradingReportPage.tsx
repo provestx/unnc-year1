@@ -149,6 +149,7 @@ export function GradingReportPage({
   onMaterial,
   onPractice,
   onToday,
+  onReturnReviewSource,
 }: {
   principal: TrustedPrincipal;
   csrfToken: string;
@@ -161,6 +162,7 @@ export function GradingReportPage({
   onTasks?: () => void;
   onTask?: (task: Task) => void;
   onBack: () => void;
+  onReturnReviewSource?: { label: string; onReturn: () => void };
   backLabel?: string;
   onDeleted?: () => void;
   onResume?: () => void;
@@ -471,6 +473,11 @@ export function GradingReportPage({
         <button className="report-back" type="button" onClick={onBack}>
           {backLabel}
         </button>
+        {onReturnReviewSource && (
+          <button type="button" onClick={onReturnReviewSource.onReturn}>
+            {onReturnReviewSource.label}
+          </button>
+        )}
         <h2 ref={heading} tabIndex={-1}>
           批改报告
         </h2>

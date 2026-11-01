@@ -4,7 +4,14 @@ import {
   UndatedTasksDock,
   type UndatedTasksDockProps,
 } from "./UndatedTasksDock";
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { taskDuePresentation } from "@/lib/task-due-time.mjs";
 import { taskRouteId } from "@/lib/workbench-state.mjs";
 import {
@@ -171,6 +178,27 @@ export function TodayCalendar({
   const [editingReviewTaskId, setEditingReviewTaskId] = useState<string | null>(
     null,
   );
+  const previousToday = useRef(today);
+  useEffect(() => {
+    const previous = previousToday.current;
+    previousToday.current = today;
+    if (
+      previous === today ||
+      selected !== previous ||
+      editingReviewTaskId ||
+      Object.keys(scheduleDates).length
+    )
+      return;
+    setSelectedState(today);
+    onViewChange?.({ selected: today, module });
+  }, [
+    today,
+    selected,
+    editingReviewTaskId,
+    scheduleDates,
+    module,
+    onViewChange,
+  ]);
   const month = monthStart(selected);
   const monthDays = useMemo(() => {
     const first = weekStart(month);

@@ -179,6 +179,23 @@ function OwnedLearningCalendar({
     range: Range;
     value: CalendarData;
   } | null>(null);
+  const lastToday = useRef(today);
+  useEffect(() => {
+    if (lastToday.current === today) return;
+    monthReads.current.clear();
+    actionProvenance.current = null;
+    readController.current?.abort();
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active) return;
+      lastToday.current = today;
+      setResult(null);
+      setRevision((value) => value + 1);
+    });
+    return () => {
+      active = false;
+    };
+  }, [today]);
   const [error, setError] = useState(false);
   const [deadlineSnapshot, setDeadlineSnapshot] = useState<
     z.infer<typeof taskDeadlinesSchema>["taskDeadlines"] | null

@@ -106,14 +106,21 @@ try {
   const second = await enter();
   assert.equal(second.sessionId, first.sessionId);
   assert.equal(second.operationId, first.operationId);
-  await page.goBack();
+  await page
+    .getByLabel("第 1 题作答", { exact: true })
+    .fill("Synthetic review answer");
+  await page.getByText("作答已自动保存并确认", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "开始 AI 批改", exact: true }).click();
+  await page.locator("[data-report-phase=complete]").waitFor();
+  await page.reload();
+  await page.getByRole("button", { name: "返回原任务", exact: true }).click();
   await page
     .getByRole("heading", { name: arrange.task.title, exact: true })
     .waitFor();
   assert.deepEqual(external, []);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS real Worker: task detail -> exact review -> back -> same review session -> back",
+    "PASS real Worker: task detail -> exact review -> same session -> report after reload -> original task",
   );
 } finally {
   await context.close();
