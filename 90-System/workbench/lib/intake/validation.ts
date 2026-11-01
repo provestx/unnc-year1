@@ -269,7 +269,8 @@ function validateContents(
           ? item.excerpt
           : null
         : match(item.excerpt);
-      if (literal === null || literal.length > 500)
+      const excerptLimit = path === "recallQuestions.[].sources" ? 2000 : 500;
+      if (literal === null || literal.length > excerptLimit)
         fail(code, "evidence_excerpt", at("excerpt"));
       safeText(literal, code);
       item.excerpt = literal;

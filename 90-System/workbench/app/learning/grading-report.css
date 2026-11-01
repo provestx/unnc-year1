@@ -119,6 +119,11 @@
   border-radius: 4px 10px 10px 4px;
   background: var(--card, #fff);
 }
+.grading-report-page .report-status {
+  display: block;
+  height: auto;
+  min-height: 0;
+}
 .report-status h3 {
   margin-bottom: 6px;
 }
@@ -401,6 +406,8 @@
 }
 
 .report-followup-status {
-  min-height: 112px;
   width: 100%;
+}
+.report-followup-status:empty {
+  display: none;
 }

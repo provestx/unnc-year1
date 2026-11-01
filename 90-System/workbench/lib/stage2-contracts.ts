@@ -495,6 +495,11 @@ export const sourceEvidence = z
     unit: sourceUnitSchema.optional(), // Legacy missing unit means PDF page only.
   })
   .strict();
+// Recall excerpts can be longer while classification and task evidence retain
+// their original limit. Downstream sourceText permits up to 4000 characters.
+export const recallSourceEvidence = sourceEvidence.extend({
+  excerpt: z.string().min(1).max(2000),
+});
 export const classificationSchema = z
   .object({
     courseId: uuid.nullable(),
@@ -591,7 +596,7 @@ export const aiDraftSchema = z
         z
           .object({
             prompt: z.string().min(1).max(2000),
-            sources: z.array(sourceEvidence).min(1).max(4),
+            sources: z.array(recallSourceEvidence).min(1).max(4),
           })
           .strict(),
       )
