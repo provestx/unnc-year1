@@ -43,6 +43,8 @@ export async function serializeRetained({
   configPath = "dist/server/wrangler.json",
   run,
   validation = false,
+  addEmailBinding = false,
+  emailRecipient,
 }) {
   if (!/^[a-f0-9]{40}$/.test(sha ?? "")) throw new Error("Missing release SHA");
   const input = JSON.parse(fs.readFileSync(configPath, "utf8"));
@@ -132,7 +134,10 @@ export async function serializeRetained({
       )
     )
       throw new Error("Required existing production bindings are missing");
-    metadata.bindings = bindingDeclarations(active.version.resources.bindings);
+    metadata.bindings = bindingDeclarations(active.version.resources.bindings, {
+      addEmailBinding,
+      emailRecipient,
+    });
     metadata.keep_bindings = [
       "plain_text",
       "json",
@@ -195,8 +200,17 @@ export async function uploadRetained({
   onUploaded = async () => {},
   onUploadStarted = async () => {},
   onUploadRejected = async () => {},
+  addEmailBinding = false,
+  emailRecipient,
 }) {
-  const multipart = await serializeRetained({ active, sha, configPath, run });
+  const multipart = await serializeRetained({
+    active,
+    sha,
+    configPath,
+    run,
+    addEmailBinding,
+    emailRecipient,
+  });
   await onUploadStarted();
   let result;
   try {
@@ -223,7 +237,12 @@ export async function uploadRetained({
     sourceSha: sha,
   });
   const candidate = await readUploadedCandidate(result.id, { read, wait });
-  if (!candidateConfiguration(active.version, candidate).valid)
+  if (
+    !candidateConfiguration(active.version, candidate, {
+      addEmailBinding,
+      emailRecipient,
+    }).valid
+  )
     throw new Error("Uploaded candidate configuration did not read back");
   return result.id;
 }

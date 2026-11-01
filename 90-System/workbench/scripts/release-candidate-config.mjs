@@ -30,16 +30,69 @@ export const requiredFlags = (version) =>
       ];
     }),
   );
-export const bindingDeclarations = (structure) => [
-  ...structure
-    .filter(({ name }) => !Object.hasOwn(releaseVariables, name))
-    .map(({ name }) => ({ name, type: "inherit" })),
-  ...Object.entries(releaseVariables).map(([name, text]) => ({
-    name,
-    type: "plain_text",
-    text,
-  })),
-];
+const emailSender = "noreply@unncstudy.online";
+export function bindingDeclarations(
+  structure,
+  { addEmailBinding = false, emailRecipient } = {},
+) {
+  const declarations = [
+    ...structure
+      .filter(({ name }) => !Object.hasOwn(releaseVariables, name))
+      .map(({ name }) => ({ name, type: "inherit" })),
+    ...Object.entries(releaseVariables).map(([name, text]) => ({
+      name,
+      type: "plain_text",
+      text,
+    })),
+  ];
+  if (addEmailBinding) {
+    if (
+      typeof emailRecipient !== "string" ||
+      emailRecipient.length > 254 ||
+      !/^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(
+        emailRecipient,
+      )
+    )
+      throw new Error("A specific email test recipient is required");
+    const email = structure.find((row) => row.name === "EMAIL");
+    const from = structure.find((row) => row.name === "EMAIL_FROM");
+    const enabled = structure.find(
+      (row) => row.name === "EMAIL_VERIFICATION_ENABLED",
+    );
+    if (
+      !email &&
+      enabled &&
+      (enabled.type !== "plain_text" || enabled.text !== "false")
+    )
+      throw new Error("Disable email verification before adding its binding");
+    if (
+      email &&
+      (email.type !== "send_email" ||
+        canonical(email.allowed_sender_addresses) !==
+          canonical([emailSender]) ||
+        canonical(email.allowed_destination_addresses) !==
+          canonical([emailRecipient]) ||
+        email.destination_address)
+    )
+      throw new Error("Existing EMAIL binding conflicts");
+    if (from && (from.type !== "plain_text" || from.text !== emailSender))
+      throw new Error("Existing EMAIL_FROM conflicts");
+    if (!email)
+      declarations.push({
+        name: "EMAIL",
+        type: "send_email",
+        allowed_sender_addresses: [emailSender],
+        allowed_destination_addresses: [emailRecipient],
+      });
+    if (!from)
+      declarations.push({
+        name: "EMAIL_FROM",
+        type: "plain_text",
+        text: emailSender,
+      });
+  }
+  return declarations;
+}
 function resourceValues(version) {
   const fields = {
     d1: ["database_id", "id"],
@@ -60,7 +113,11 @@ function resourceValues(version) {
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 }
-export function candidateConfiguration(before, candidate) {
+export function candidateConfiguration(
+  before,
+  candidate,
+  { addEmailBinding = false, emailRecipient } = {},
+) {
   const inherited = (version) =>
     bindingStructure(version).filter(
       ({ name }) => !Object.hasOwn(releaseVariables, name),
@@ -76,11 +133,76 @@ export function candidateConfiguration(before, candidate) {
     new Set(version.resources.bindings.map(({ name }) => name)).size ===
     version.resources.bindings.length;
   const flags = requiredFlags(candidate);
+  if (addEmailBinding)
+    bindingDeclarations(before.resources.bindings, {
+      addEmailBinding,
+      emailRecipient,
+    });
+  const addedEmailNames = new Set(
+    addEmailBinding
+      ? ["EMAIL", "EMAIL_FROM"].filter(
+          (name) => !before.resources.bindings.some((row) => row.name === name),
+        )
+      : [],
+  );
+  const email = candidate.resources.bindings.find(
+    (row) => row.name === "EMAIL",
+  );
+  const from = candidate.resources.bindings.find(
+    (row) => row.name === "EMAIL_FROM",
+  );
+  const emailCorrect =
+    !addEmailBinding ||
+    (email?.type === "send_email" &&
+      canonical(email.allowed_sender_addresses) === canonical([emailSender]) &&
+      canonical(email.allowed_destination_addresses) ===
+        canonical([emailRecipient]) &&
+      !email.destination_address &&
+      from?.type === "plain_text" &&
+      from.text === emailSender);
+  const emailFields = (version) => {
+    const entries = version.resources.bindings;
+    const row = (name) => entries.find((item) => item.name === name);
+    const mail = row("EMAIL"),
+      fromValue = row("EMAIL_FROM"),
+      enabled = row("EMAIL_VERIFICATION_ENABLED");
+    return {
+      ...(!addedEmailNames.has("EMAIL") && {
+        email: mail && {
+          type: mail.type,
+          allowed_sender_addresses: mail.allowed_sender_addresses,
+          allowed_destination_addresses: mail.allowed_destination_addresses,
+          destination_address: mail.destination_address,
+        },
+      }),
+      ...(!addedEmailNames.has("EMAIL_FROM") && {
+        from: fromValue && { type: fromValue.type, text: fromValue.text },
+      }),
+      enabled: enabled && { type: enabled.type, text: enabled.text },
+    };
+  };
+  const observableEmailFlags = (version) =>
+    version.resources.bindings
+      .filter((row) =>
+        ["EMAIL_FROM", "EMAIL_VERIFICATION_ENABLED"].includes(row.name),
+      )
+      .every(
+        (row) => row.type === "plain_text" && typeof row.text === "string",
+      );
+  const inheritedEmailUnchanged =
+    observableEmailFlags(before) &&
+    observableEmailFlags(candidate) &&
+    canonical(emailFields(before)) === canonical(emailFields(candidate));
   const result = {
     bindingNamesAndTypesPreserved:
       unique(before) &&
       unique(candidate) &&
-      canonical(inherited(before)) === canonical(inherited(candidate)),
+      canonical(inherited(before)) ===
+        canonical(
+          inherited(candidate).filter((row) => !addedEmailNames.has(row.name)),
+        ) &&
+      emailCorrect &&
+      inheritedEmailUnchanged,
     intentionalAdded: bindingStructure(candidate).filter(
       ({ name }) =>
         Object.hasOwn(releaseVariables, name) &&

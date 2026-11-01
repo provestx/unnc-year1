@@ -1173,3 +1173,66 @@ test("PR52 preserves the complete maintenance setting on success and failure wit
       );
     }
 });
+
+test("email opt-in serializes only the approved sender and synthetic test recipient", async (t) => {
+  const { active, configPath } = retainedUploadFixture(t);
+  const recipient = "person@synthetic.invalid";
+  const email = {
+    name: "EMAIL",
+    type: "send_email",
+    allowed_sender_addresses: ["noreply@unncstudy.online"],
+    allowed_destination_addresses: [recipient],
+  };
+  const from = {
+    name: "EMAIL_FROM",
+    type: "plain_text",
+    text: "noreply@unncstudy.online",
+  };
+  let posted = 0;
+  const id = await uploadRetained({
+    active,
+    sha,
+    configPath,
+    addEmailBinding: true,
+    emailRecipient: recipient,
+    log: () => {},
+    read: async (_route, init) => {
+      if (init) {
+        posted++;
+        const form = await new Response(init.body, {
+          headers: { "Content-Type": init.headers["Content-Type"] },
+        }).formData();
+        const metadata = JSON.parse(form.get("metadata"));
+        assert.deepEqual(
+          metadata.bindings.find((b) => b.name === "EMAIL"),
+          email,
+        );
+        assert.deepEqual(
+          metadata.bindings.find((b) => b.name === "EMAIL_FROM"),
+          from,
+        );
+        return { id: candidateId };
+      }
+      return {
+        resources: {
+          bindings: [
+            ...active.version.resources.bindings.map((row) =>
+              Object.hasOwn(releaseVariables, row.name)
+                ? {
+                    name: row.name,
+                    type: "plain_text",
+                    text: releaseVariables[row.name],
+                  }
+                : row,
+            ),
+            email,
+            from,
+          ],
+          script_runtime: { assets: { run_worker_first: true } },
+        },
+      };
+    },
+  });
+  assert.equal(id, candidateId);
+  assert.equal(posted, 1);
+});
