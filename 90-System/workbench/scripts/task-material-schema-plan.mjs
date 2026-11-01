@@ -3,6 +3,14 @@
 import fs from "node:fs";
 import { createHash } from "node:crypto";
 
+export const REVIEW_PREFERENCES_MIGRATION = Object.freeze({
+  id: "0014",
+  dependsOn: "0013",
+  path: "cloud/migrations/0014-review-preferences.sql",
+  sha256: "7261d6af8aa25cfc797cbca3a2f8b2ce5f111d866fd18d13a0d8e14b311234a9",
+  backupProfile: "review-0014-v1",
+});
+
 export const TASK_MATERIAL_MIGRATION = Object.freeze({
   id: "0015",
   dependsOn: "0014",
@@ -26,4 +34,21 @@ export function taskMaterialSchemaPlan(
   )
     throw Error("Task material migration SQL hash drift");
   return { ...TASK_MATERIAL_MIGRATION, sql };
+}
+
+// A fixed local proposal only. Neither step is registered with an executor.
+// Existing 0005 and 0013 approval contracts must never be reinterpreted.
+export function reviewTaskSuccessorPlans(
+  readSql = (step) =>
+    fs.readFileSync(new URL("../" + step.path, import.meta.url), "utf8"),
+) {
+  return [REVIEW_PREFERENCES_MIGRATION, TASK_MATERIAL_MIGRATION].map((step) => {
+    const sql = readSql(step);
+    if (
+      typeof sql !== "string" ||
+      createHash("sha256").update(sql).digest("hex") !== step.sha256
+    )
+      throw Error(`Review task migration ${step.id} SQL hash drift`);
+    return Object.freeze({ ...step, sql });
+  });
 }
