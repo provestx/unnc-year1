@@ -57,31 +57,38 @@ function checkOneTimeRepair(cwd, head) {
 }
 const emailScope = "email-6f-once";
 const emailBase = "6f67419627c96874043c4061827b8c728a31f599";
-const emailProductionBase = "509865af8563d5ee140a9a0d66210054ff623400";
+const emailProductionBase = "756709fa421fa953c6ed754719bbde0f6b4dffb6";
+const emailIntegratedCandidate = "f3c3c709a5ef5f31bbcff9fca385967049c2fd17";
+const emailSchemaFix = "f25c329beb32ccd4968a370559455f66d74d0eb7";
 const emailOriginalMerge = "509865af8563d5ee140a9a0d66210054ff623400";
-const emailEnvFixFiles = [
-  ".github/workflows/publish-site.yml",
+const emailPinFiles = [
   "90-System/workbench/scripts/release-ci-status.mjs",
   "90-System/workbench/scripts/release-validation.mjs",
 ];
 const emailReleaseFiles = [
   ".github/workflows/publish-site.yml",
+  "90-System/workbench/app/account/status-view.tsx",
+  "90-System/workbench/app/learning/PrivateLearningPanel.tsx",
   "90-System/workbench/scripts/release-1-1.mjs",
   "90-System/workbench/scripts/release-ci-status.mjs",
   "90-System/workbench/scripts/release-tested-build.mjs",
   "90-System/workbench/scripts/release-validation.mjs",
+  "90-System/workbench/scripts/review-task-migration-ledger.mjs",
 ];
 function checkOneTimeEmail(cwd, head) {
   const git = (...args) =>
     execFileSync("git", args, { cwd, encoding: "utf8", timeout: 10000 }).trim();
   if (
     git("rev-parse", `${head}^1`) !== emailProductionBase ||
-    git("rev-parse", `${head}^2^`) !== emailOriginalMerge ||
+    git("rev-parse", `${head}^2^`) !== emailIntegratedCandidate ||
+    git("rev-parse", `${emailIntegratedCandidate}^`) !== emailSchemaFix ||
+    git("rev-parse", `${emailSchemaFix}^`) !== emailProductionBase ||
+    git("rev-parse", `${emailProductionBase}^1`) !== emailOriginalMerge ||
     git("rev-parse", `${emailOriginalMerge}^2^`) !== emailBase ||
-    git("diff", "--name-only", emailOriginalMerge, head)
+    git("diff", "--name-only", emailIntegratedCandidate, head)
       .split("\n")
       .sort()
-      .join("\n") !== emailEnvFixFiles.join("\n") ||
+      .join("\n") !== emailPinFiles.join("\n") ||
     git("diff", "--name-only", emailBase, head)
       .split("\n")
       .sort()
