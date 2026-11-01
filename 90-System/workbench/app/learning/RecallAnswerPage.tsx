@@ -1,6 +1,8 @@
 "use client";
 import { useFirstPracticeEvidence } from "../account/first-practice-state";
 import { StudyText } from "../../components/StudyText";
+import { StudyMarkdown } from "../../components/StudyMarkdown";
+import { QuestionSourceViewer } from "./QuestionSourceViewer";
 import { useRetainedState } from "../../hooks/use-retained-state";
 import {
   memo,
@@ -26,7 +28,13 @@ const AnswerPreview = memo(function AnswerPreview({ text }: { text: string }) {
   const deferredText = useDeferredValue(text);
   return (
     <div className="recall-answer-preview">
-      <StudyText>{deferredText || "输入内容后可在这里预览公式。"}</StudyText>
+      <div className="markdown-reader">
+        <StudyMarkdown
+          components={{ img: ({ alt }) => <span>{alt || "图片"}</span> }}
+        >
+          {deferredText || "输入内容后可在这里预览文字和公式。"}
+        </StudyMarkdown>
+      </div>
     </div>
   );
 });
@@ -217,6 +225,14 @@ export function RecallAnswerPage(props: Props) {
     ),
   );
   const [savingQuestion, setSavingQuestion] = useState("");
+  const [sourceRequest, setSourceRequest] = useState<{
+    questionId: string;
+    page: number;
+  } | null>(null);
+  const [sourceViewer, setSourceViewer] = useState<{
+    questionId: string;
+    page: number;
+  } | null>(null);
   const [lastSaveQuestion, setLastSaveQuestion] = useState("");
   const saving = Boolean(savingQuestion);
   const [retry, setRetry] = useState(0);
@@ -236,6 +252,22 @@ export function RecallAnswerPage(props: Props) {
   const dirty = session.source.questions.filter(
     (question) => !matchesSaved(question.questionId),
   );
+  const sourceConfirmed = Boolean(
+    sourceRequest &&
+    !saving &&
+    !props.pending &&
+    !props.conflict &&
+    !locked &&
+    saved.get(sourceRequest.questionId)?.condition === "hinted" &&
+    matchesSaved(sourceRequest.questionId),
+  );
+  useEffect(() => {
+    if (!sourceRequest || !sourceConfirmed) return;
+    // Opening follows the asynchronous server confirmation, never the click.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSourceViewer(sourceRequest);
+    setSourceRequest(null);
+  }, [sourceRequest, sourceConfirmed]);
   useEffect(() => {
     propsRef.current.onEndChange?.(ended);
     if (
@@ -750,6 +782,50 @@ export function RecallAnswerPage(props: Props) {
               )
               .join("、")}
           </p>
+          {[
+            ...new Set(
+              question.sources
+                .filter((source) => source.unit === "page" || !source.unit)
+                .map((source) => source.page),
+            ),
+          ].map((page) => (
+            <button
+              key={page}
+              id={`recall-source-${question.questionId}-${page}`}
+              type="button"
+              disabled={Boolean(
+                blocked ||
+                props.pending ||
+                kinds[question.questionId] === "dont_know" ||
+                sourceRequest,
+              )}
+              onClick={() => {
+                editedQuestions.current.add(question.questionId);
+                editedAt.current.set(question.questionId, -Infinity);
+                setSaveFailed(false);
+                setConditions((current) => ({
+                  ...current,
+                  [question.questionId]: "hinted",
+                }));
+                setSourceRequest({
+                  questionId: question.questionId,
+                  page,
+                });
+              }}
+            >
+              参考原资料第 {page} 页
+            </button>
+          ))}
+          {sourceRequest?.questionId === question.questionId && (
+            <p role="status">
+              {saveFailed || props.conflict || props.pending
+                ? "参考状态尚未确认，请先处理保存状态。"
+                : "正在保存参考状态，确认后打开原资料…"}{" "}
+              <button type="button" onClick={() => setSourceRequest(null)}>
+                取消打开
+              </button>
+            </p>
+          )}
           <div className="recall-answer-field-heading" aria-hidden="true">
             <span>你的回答</span>
             <small>先用自己的话回答</small>
@@ -942,6 +1018,15 @@ export function RecallAnswerPage(props: Props) {
           </span>
         </article>
       ))}
+      {sourceViewer && !props.withdrawn && !session.readOnly && (
+        <QuestionSourceViewer
+          materialVersionId={session.source.selection.materialVersionId}
+          page={sourceViewer.page}
+          ownerId={session.ownerId}
+          returnFocusId={`recall-source-${sourceViewer.questionId}-${sourceViewer.page}`}
+          onClose={() => setSourceViewer(null)}
+        />
+      )}
       <aside
         ref={floatingActions}
         className="recall-floating-actions"

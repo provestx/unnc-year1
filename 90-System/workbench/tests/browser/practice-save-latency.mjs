@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { setup, selection, op } from "../stage3-learning-fixture.mjs";
+import { textPdf } from "../fixtures/stage2-dataset.mjs";
 
 const app = path.resolve(import.meta.dirname, "../..");
 const require = createRequire(path.join(app, "package.json"));
@@ -45,7 +46,7 @@ test(`practice save latency and recovery (${phase})`, async (t) => {
           const [session,setSession]=useState(window.initial),[busy,setBusy]=useState(false),[pending,setPending]=useState(false);
           const current=useRef(session);current.current=session;
           const onDraftChange=useCallback(value=>{window.dirty=value;},[]);
-          const save=async (questionId,text)=>{setBusy(true);try{const result=await queue.perform('answer',{sessionId:current.current.sessionId,expectedRevision:current.current.revision,questionId,answer:text,draft:true});setSession(result.session);return result.session;}catch{setPending(queue.hasPending);}finally{setBusy(false);}};
+          const save=async (questionId,text,answerKind,condition)=>{setBusy(true);try{const result=await queue.perform('answer',{sessionId:current.current.sessionId,expectedRevision:current.current.revision,questionId,answer:text,answerKind,condition,draft:true});setSession(result.session);return result.session;}catch{setPending(queue.hasPending);}finally{setBusy(false);}};
           return <><button onClick={async()=>{const result=await queue.retry();setSession(result.session);setPending(false);}}>Confirm original operation</button><RecallAnswerPage session={session} locked={busy||pending} pending={pending} conflict={false} grading={false} aiEnabled={true} gradeable={allQuestionsAnswered(session)} messages={null} onSave={save} onGrade={()=>window.gradeAt=performance.now()} onBack={()=>window.backAt=performance.now()} onRefresh={()=>{}} onDraftChange={onDraftChange}/></>;
         }
         createRoot(document.getElementById('root')).render(<Harness/>);`,
@@ -281,6 +282,81 @@ test(`practice save latency and recovery (${phase})`, async (t) => {
       );
       const samples = await page.evaluate(() => window.samples);
       assert.equal(samples.at(-1).operationId, samples.at(-2).operationId);
+      const originalId = op();
+      await page.route("**/api/local/v2/materials/preview?**", (route) =>
+        route.fulfill({
+          json: {
+            contractVersion: "unnc-stage2-v1",
+            materialVersionId: selection.materialVersionId,
+            personalOriginal: {
+              materialVersionId: selection.materialVersionId,
+              receiptId: op(),
+              originalId,
+            },
+          },
+        }),
+      );
+      await page.route("**/api/local/v2/materials/original?**", (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/pdf",
+          body: Buffer.from(textPdf()),
+        }),
+      );
+      await page.route("**/pdf.worker.min.mjs", (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "text/javascript",
+          body: fs.readFileSync(
+            path.join(app, "node_modules/pdfjs-dist/build/pdf.worker.min.mjs"),
+          ),
+        }),
+      );
+      dropReply = true;
+      const sourceButton = page.getByRole("button", {
+        name: "参考原资料第 1 页",
+        exact: true,
+      });
+      await sourceButton.click();
+      await page.waitForFunction(() =>
+        document.querySelector('[data-unconfirmed="true"]'),
+      );
+      assert.equal(
+        await page.getByRole("dialog", { name: "查看题目来源" }).count(),
+        0,
+      );
+      assert.equal(
+        await fields.first().inputValue(),
+        "Retained synthetic answer",
+      );
+      await page
+        .getByRole("button", { name: "Confirm original operation" })
+        .click();
+      const dialog = page.getByRole("dialog", { name: "查看题目来源" });
+      await dialog.getByRole("img", { name: "原资料 第 1 页" }).waitFor();
+      const sourceSession = await f.service.readSession(
+        f.alice,
+        session.sessionId,
+      );
+      assert.equal(
+        sourceSession.answers.findLast((a) => a.questionId === "SYN-Q1")
+          .condition,
+        "hinted",
+      );
+      await dialog.getByRole("button", { name: "关闭并返回题目" }).click();
+      await page.waitForFunction(
+        () => document.activeElement?.textContent === "参考原资料第 1 页",
+      );
+      assert.equal(
+        await fields.first().inputValue(),
+        "Retained synthetic answer",
+      );
+      assert.equal(
+        await sourceButton.evaluate(
+          (button) => document.activeElement === button,
+        ),
+        true,
+      );
       assert.deepEqual(errors, []);
       await page.close();
     }

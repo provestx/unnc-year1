@@ -359,6 +359,21 @@ for (const route of [
           });
         }
       }
+      if (route === "recall") {
+        const sample =
+          "**重点** ![外部图片](https://example.invalid/picture.png)";
+        await page.locator("textarea").fill(sample);
+        await page.locator(".recall-answer-preview strong").waitFor();
+        assert.equal(
+          await page.locator(".recall-answer-preview strong").textContent(),
+          "重点",
+        );
+        assert.equal(
+          await page.locator(".recall-answer-preview img").count(),
+          0,
+        );
+        assert.equal(await page.locator("textarea").inputValue(), sample);
+      }
       const fontFaces = await page.evaluate(() =>
         [...document.fonts]
           .filter((face) => face.family.startsWith("KaTeX"))

@@ -189,6 +189,7 @@ export function PdfReader({
     const controller = new AbortController();
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setDoc(null);
+    setSearchResult(null);
     setError("");
     setLoading(true);
     void (async () => {
@@ -454,6 +455,7 @@ export function PdfReader({
             onClick={() => {
               setSearchQuery("");
               setSearchInput("");
+              setSearchResult(null);
             }}
           >
             取消搜索
