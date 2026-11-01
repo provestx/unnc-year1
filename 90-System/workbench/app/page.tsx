@@ -152,6 +152,7 @@ type AccountSession = {
   };
   csrfToken: string;
   accountPreview: boolean;
+  verifiedEmail?: string | null;
   emailMockAvailable?: boolean;
   emailInvitesAvailable?: boolean;
 };
@@ -239,6 +240,7 @@ function WorkbenchContent() {
     [stage2Confirmation, setStage2Confirmation] = useState<Stage2Access | null>(
       null,
     );
+  const emailReturnPending = useRef(false);
   const protection = useRef(false),
     leavePrompts = useRef(new LeavePromptCoordinator()),
     protections = useRef<Record<string, boolean>>({}),
@@ -1439,6 +1441,10 @@ function WorkbenchContent() {
       if (sessionEnded.current) return;
       const message = event.data as { type?: unknown; id?: unknown } | null;
       if (!message || typeof message !== "object") return;
+      if (message.type === "email-verified") {
+        window.dispatchEvent(new Event("workbench-email-verified"));
+        return;
+      }
       // Notifications can only discard a session. They never authorize an account.
       if (
         message.type === "session-ended" ||
@@ -1687,16 +1693,20 @@ function WorkbenchContent() {
       if (
         document.visibilityState === "visible" &&
         !validationController &&
-        Date.now() - lastSessionValidation.current >=
-          SESSION_RECHECK_INTERVAL_MS
-      )
+        (emailReturnPending.current ||
+          Date.now() - lastSessionValidation.current >= SESSION_RECHECK_INTERVAL_MS)
+      ) {
+        emailReturnPending.current = false;
         void validate(confirmedSession.current);
+      }
     };
     void validate();
     const onReadMismatch = () => {
       concealSession();
       if (!validationController) void validate();
     };
+    const onEmailVerified = () => void validate(true);
+    window.addEventListener("workbench-email-verified", onEmailVerified);
     window.addEventListener("workbench-private-read-mismatch", onReadMismatch);
     window.addEventListener("workbench-auth-expired", login);
     window.addEventListener("pageshow", onPageShow);
@@ -1713,6 +1723,7 @@ function WorkbenchContent() {
       validationFocus.current = null;
       if (retrySessionValidation.current === retry)
         retrySessionValidation.current = null;
+      window.removeEventListener("workbench-email-verified", onEmailVerified);
       window.removeEventListener(
         "workbench-private-read-mismatch",
         onReadMismatch,
@@ -2003,13 +2014,13 @@ function WorkbenchContent() {
                   <a href="/auth/accounts">密码重置</a>
                 </Button>
               )}
-              {accountSession?.emailMockAvailable && (
+              {accountSession?.emailMockAvailable && !accountSession.verifiedEmail && (
                 <Button
                   className="account-logout min-h-11"
                   variant="ghost"
                   asChild
                 >
-                  <a href="/auth/email-binding">验证邮箱</a>
+                  <a href="/auth/email-binding" target="_blank" rel="noopener noreferrer" onClick={() => { emailReturnPending.current = true; }}>验证邮箱</a>
                 </Button>
               )}
               {accountSession?.emailInvitesAvailable && (
@@ -3047,6 +3058,14 @@ function WorkbenchContent() {
                         onCourses={() => navigate({ view: "courses" })}
                       />
                     )}{" "}
+                  {view === "sync" && accountSession?.verifiedEmail && (
+                    <section aria-label="已验证邮箱">
+                      <p>已验证邮箱：{accountSession.verifiedEmail}</p>
+                      {accountSession.emailMockAvailable && (
+                        <a href="/auth/email-binding" target="_blank" rel="noopener noreferrer" onClick={() => { emailReturnPending.current = true; }}>更改邮箱</a>
+                      )}
+                    </section>
+                  )}
                   {view === "sync" && (
                     <AccountStatusView
                       key={stage2ScopeKey}
