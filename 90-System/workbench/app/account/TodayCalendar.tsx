@@ -47,6 +47,44 @@ export type CalendarView = {
   module: "tasks" | "practice" | "review";
 };
 
+function PendingReviewConfirmation({
+  item,
+  onConfirm,
+}: {
+  item: { taskId: string; title: string; due: string | null };
+  onConfirm: (id: string) => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false),
+    [message, setMessage] = useState("");
+  return (
+    <li>
+      <span>
+        {item.title} · 原排期 {item.due ?? "无截止日期"}
+      </span>{" "}
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          setMessage("");
+          void onConfirm(item.taskId)
+            .then(
+              () => setMessage("已确认原排期，任务当前状态以最新记录为准。"),
+              (error) =>
+                setMessage(
+                  error instanceof Error ? error.message : "暂未确认，请重试。",
+                ),
+            )
+            .finally(() => setBusy(false));
+        }}
+      >
+        确认之前的排期
+      </button>
+      {message && <p role="status">{message}</p>}
+    </li>
+  );
+}
+
 function ReviewTaskReschedule({
   task,
   onSchedule,
@@ -76,7 +114,12 @@ function ReviewTaskReschedule({
           setMessage("");
           void onSchedule(task, date || null)
             .then(
-              () => setMessage("复习日期已保存。"),
+              (saved) =>
+                setMessage(
+                  saved.due === (date || null)
+                    ? "复习日期已保存。"
+                    : "已确认原排期，任务当前状态以最新记录为准。",
+                ),
               (error) =>
                 setMessage(
                   error instanceof Error
@@ -133,6 +176,9 @@ export function TodayCalendar({
   onScheduleTask,
   isTaskAvailable,
   reviewTarget,
+  pendingReviews = [],
+  onConfirmPendingReview,
+  pendingReviewNotice,
 }: {
   today: string;
   tasks: Task[];
@@ -153,6 +199,9 @@ export function TodayCalendar({
   onScheduleTask?: UndatedTasksDockProps["onScheduleTask"];
   isTaskAvailable?: (task: Task) => boolean;
   reviewTarget?: { date: string; sessionId: string; answerId: string };
+  pendingReviews?: Array<{ taskId: string; title: string; due: string | null }>;
+  onConfirmPendingReview?: (taskId: string) => Promise<void>;
+  pendingReviewNotice?: string;
 }) {
   const moduleId = useId();
   const [module, setModuleState] = useState<CalendarView["module"]>(
@@ -594,6 +643,22 @@ export function TodayCalendar({
           hidden={module !== "review"}
         >
           <h4>复习</h4>
+          {pendingReviewNotice && <p role="status">{pendingReviewNotice}</p>}
+          {pendingReviews.length > 0 && onConfirmPendingReview && (
+            <section aria-label="待确认的复习排期">
+              <h5>待确认的复习排期</h5>
+              <p>原操作可能已经保存；请先核对，任务后续状态不会被改回。</p>
+              <ul>
+                {pendingReviews.map((item) => (
+                  <PendingReviewConfirmation
+                    key={item.taskId}
+                    item={item}
+                    onConfirm={onConfirmPendingReview}
+                  />
+                ))}
+              </ul>
+            </section>
+          )}
           {editingReviewTask && onScheduleTask && (
             <section aria-label="调整复习日期">
               <h5>调整复习日期：{editingReviewTask.title}</h5>

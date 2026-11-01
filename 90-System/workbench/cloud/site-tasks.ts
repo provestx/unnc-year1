@@ -35,7 +35,12 @@ export type SiteState = {
   legacyPending: number;
   updatedAt: string | null;
 };
-type SaveResult = { saved: true; task: SiteTask; operationId: string };
+type SaveResult = {
+  saved: true;
+  task: SiteTask;
+  operationId: string;
+  committedTask?: SiteTask;
+};
 type Receipt = SaveResult & {
   version: 1;
   ownerId: string;
@@ -183,7 +188,12 @@ async function receipt(
         (task) => taskKey(task) === taskKey(value.task),
       );
   if (!task) throw new SiteTaskUnavailable("网站任务与保存回执不一致，请重试");
-  return { saved: true, task, operationId: value.operationId };
+  return {
+    saved: true,
+    task,
+    operationId: value.operationId,
+    committedTask: value.task,
+  };
 }
 async function legacyRows<T>(env: SiteEnv, sql: string): Promise<T[]> {
   try {
@@ -779,7 +789,12 @@ export async function readReviewTaskReceipt(
       !sameReviewCycle(latest.reviewLink, parsed.data)
     )
       throw new SiteTaskUnavailable("复习任务与保存回执不一致，请重试");
-    return { saved: true, task: latest, operationId: opId };
+    return {
+      saved: true,
+      task: latest,
+      operationId: opId,
+      committedTask: original.task,
+    };
   } catch (error) {
     available(error);
   }

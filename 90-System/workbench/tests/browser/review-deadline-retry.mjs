@@ -18,8 +18,10 @@ await build({
     loader: "tsx",
     contents: `
 import React,{useState} from 'react';import{createRoot}from'react-dom/client';
-import{useTaskDeadlineMutation}from'./hooks/use-task-deadline-mutation';import{ViewReadCacheProvider}from'./hooks/use-retained-state';
-function App(){const [task,setTask]=useState({id:'site_11111111-1111-4111-8111-111111111111',pageId:'site_11111111-1111-4111-8111-111111111111',version:'v1',title:'synthetic review',completed:false,archived:false,reviewLink:{sessionId:'synthetic'}});const [notice,setNotice]=useState('');const [visible,setVisible]=useState(true);const save=useTaskDeadlineMutation('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','synthetic-csrf',()=>{});window.refreshTask=()=>setTask(t=>({...t,version:'v2'}));window.show=()=>setVisible(true);return <><button onClick={()=>setVisible(false)}>取消</button>{visible&&<><button onClick={()=>void save(task,'2026-12-13',true).then(()=>setNotice('saved'),e=>setNotice(e.message))}>保存日期</button><button onClick={()=>void save(task,'2026-12-14',true).then(()=>setNotice('saved'),e=>setNotice(e.message))}>其他日期</button></>}<p role="status">{notice}</p></>};createRoot(document.getElementById('root')).render(<ViewReadCacheProvider scope='synthetic' accountId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' sessionToken='synthetic-csrf'><App/></ViewReadCacheProvider>);`,
+import{useTaskDeadlineMutation}from'./hooks/use-task-deadline-mutation';import{ViewReadCacheProvider}from'./hooks/use-retained-state';import{TodayCalendar}from'./app/account/TodayCalendar';
+function App(){const [task,setTask]=useState({id:'site_11111111-1111-4111-8111-111111111111',pageId:'site_11111111-1111-4111-8111-111111111111',version:'v1',title:'synthetic review',completed:false,archived:false,reviewLink:{sessionId:'synthetic'}});const [notice,setNotice]=useState('');const [visible,setVisible]=useState(true);const save=useTaskDeadlineMutation('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','synthetic-csrf',()=>{});window.refreshTask=(change={})=>setTask(t=>({...t,version:'v2',...change}));window.show=()=>setVisible(true);return <><button onClick={()=>setVisible(false)}>取消</button>{visible&&<><button onClick={()=>void save(task,'2026-12-13',true).then(value=>(window.lastSaved=value,setNotice('saved')),e=>(window.failCount=(window.failCount||0)+1,setNotice(e.message)))}>保存日期</button><button onClick={()=>void save(task,'2026-12-14',true).then(value=>(window.lastSaved=value,setNotice('saved')),e=>(window.failCount=(window.failCount||0)+1,setNotice(e.message)))}>其他日期</button></>}<p role="status">{notice}</p></>};
+function CalendarApp(){const [task,setTask]=useState({id:'site_11111111-1111-4111-8111-111111111111',pageId:'site_11111111-1111-4111-8111-111111111111',version:'v1',title:'synthetic review',due:null,completed:false,archived:false,reviewLink:{sessionId:'synthetic',materialVersionId:'material'}});const [,bump]=useState(0);const [notice,setNotice]=useState('');const save=useTaskDeadlineMutation('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','synthetic-csrf',()=>{});window.finishTask=(change)=>setTask(t=>({...t,version:'v3',due:'2026-12-31',...change}));const schedule=async(t,d)=>{try{return await save(t,d,true)}finally{bump(x=>x+1)}};const confirm=async(id)=>{try{window.lastSaved=await save.retryReview(id);setNotice('已确认原排期，任务当前状态以最新记录为准。')}finally{bump(x=>x+1)}};return <TodayCalendar today='2026-11-01' tasks={[task]} calendar={{activity:{},coverage:'partial',reviewCoverage:'partial',reviews:[],provenance:{materials:[{materialVersionId:'material',title:'synthetic'}],activeSessionIds:['synthetic'],taskSources:[]}}} initialView={{selected:'2026-11-01',module:'review'}} onTask={()=>{}} onReview={()=>{}} onScheduleTask={schedule} pendingReviews={save.pendingReviews()} onConfirmPendingReview={confirm} pendingReviewNotice={notice}/>};
+createRoot(document.getElementById('root')).render(<ViewReadCacheProvider scope='synthetic' accountId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' sessionToken='synthetic-csrf'>{location.search ? <CalendarApp/> : <App/>}</ViewReadCacheProvider>);`,
   },
   outfile: path.join(dir, "app.js"),
   bundle: true,
@@ -27,10 +29,13 @@ function App(){const [task,setTask]=useState({id:'site_11111111-1111-4111-8111-1
   jsx: "automatic",
   alias: { "@": root },
   nodePaths: [path.join(root, "node_modules")],
+  loader: { ".css": "empty" },
 });
 const calls = [];
 let first;
 let rejectFirst = false;
+let terminal = null;
+let forgedProof = false;
 const server = http.createServer(async (req, res) => {
   if (req.url === "/app.js") {
     res.setHeader("Content-Type", "text/javascript");
@@ -65,20 +70,26 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(409);
       return res.end("{}");
     }
+    const committedTask = {
+      id: body.pageId,
+      pageId: body.pageId,
+      title: "synthetic review",
+      version: "v2",
+      savedAt: "2026-11-01T00:00:00.000Z",
+      due: body.patch.due,
+      completed: false,
+      archived: false,
+    };
     return res.end(
       JSON.stringify({
         saved: true,
         operationId: body.opId,
-        task: {
-          id: body.pageId,
-          pageId: body.pageId,
-          title: "synthetic review",
-          version: "v2",
-          savedAt: "2026-11-01T00:00:00.000Z",
-          due: body.patch.due,
-          completed: false,
-          archived: false,
-        },
+        task: terminal
+          ? { ...committedTask, ...terminal, version: "v3", due: "2026-12-31" }
+          : committedTask,
+        committedTask: forgedProof
+          ? { ...committedTask, due: "2026-01-01" }
+          : committedTask,
       }),
     );
   }
@@ -133,6 +144,76 @@ try {
   await denied.getByText("saved", { exact: true }).waitFor();
   assert.deepEqual(calls[2], calls[1]);
   await denied.close();
+  for (const change of [{ completed: true }, { archived: true }]) {
+    calls.length = 0;
+    first = undefined;
+    terminal = change;
+    const changed = await browser.newPage();
+    changed.setDefaultTimeout(5000);
+    await changed.goto(`http://127.0.0.1:${server.address().port}`);
+    await changed.getByRole("button", { name: "保存日期" }).click();
+    await changed.getByText("排期结果尚未确认，请重试原操作。").waitFor();
+    await changed.evaluate((value) => window.refreshTask(value), change);
+    await changed.getByRole("button", { name: "保存日期" }).click();
+    await changed.getByText("saved", { exact: true }).waitFor();
+    assert.deepEqual(calls[1], calls[0]);
+    assert.equal(
+      await changed.evaluate(() => window.lastSaved.due),
+      "2026-12-31",
+    );
+    assert.equal(
+      await changed.evaluate(
+        (key) => window.lastSaved[key],
+        Object.keys(change)[0],
+      ),
+      true,
+    );
+    await changed.close();
+  }
+  for (const change of [{ completed: true }, { archived: true }]) {
+    calls.length = 0;
+    first = undefined;
+    terminal = change;
+    const ui = await browser.newPage();
+    ui.setDefaultTimeout(5000);
+    await ui.goto(`http://127.0.0.1:${server.address().port}/?calendar=1`);
+    await ui.getByRole("button", { name: "调整复习日期", exact: true }).click();
+    const edit = ui.getByRole("region", { name: "调整复习日期" });
+    await edit.getByLabel("复习日期").fill("2026-12-13");
+    await edit.getByRole("button", { name: "保存日期" }).click();
+    await ui.getByRole("region", { name: "待确认的复习排期" }).waitFor();
+    await ui.evaluate((value) => window.finishTask(value), change);
+    await ui.getByRole("button", { name: "确认之前的排期" }).click();
+    await ui
+      .getByText("已确认原排期，任务当前状态以最新记录为准。", { exact: true })
+      .waitFor();
+    assert.deepEqual(calls[1], calls[0]);
+    assert.equal(await ui.evaluate(() => window.lastSaved.due), "2026-12-31");
+    assert.equal(
+      await ui.evaluate((key) => window.lastSaved[key], Object.keys(change)[0]),
+      true,
+    );
+    await ui.close();
+  }
+  calls.length = 0;
+  first = undefined;
+  terminal = null;
+  forgedProof = false;
+  const invalid = await browser.newPage();
+  invalid.setDefaultTimeout(5000);
+  await invalid.goto(`http://127.0.0.1:${server.address().port}`);
+  await invalid.getByRole("button", { name: "保存日期" }).click();
+  await invalid.getByText("排期结果尚未确认，请重试原操作。").waitFor();
+  forgedProof = true;
+  await invalid.getByRole("button", { name: "保存日期" }).click();
+  await invalid.waitForFunction(() => window.failCount === 2);
+  assert.equal(await invalid.getByText("saved", { exact: true }).count(), 0);
+  assert.equal(calls.length, 2);
+  forgedProof = false;
+  await invalid.getByRole("button", { name: "保存日期" }).click();
+  await invalid.getByText("saved", { exact: true }).waitFor();
+  assert.deepEqual(calls[2], calls[0]);
+  await invalid.close();
   console.log(
     "PASS lost response, refreshed version, rejected different date, cancel, exact retry",
   );

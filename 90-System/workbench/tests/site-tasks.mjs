@@ -548,8 +548,41 @@ test("complete and reopen persist; replaying an old completion cannot overwrite 
     false,
     "replay response must reflect latest persisted state",
   );
+  assert.equal(replay.body.committedTask.completed, true);
   assert.equal((await readTask(legacyId)).completed, false);
   assert.equal(externalCalls, 0);
+});
+
+test("replaying a saved date proves the original write while preserving later completion or archive", async () => {
+  for (const state of [{ completed: true }, { archived: true }]) {
+    const old = await readTask(legacyId);
+    const original = updateOperation(
+      old,
+      { due: "2026-11-01" },
+      { pageId: legacyId },
+    );
+    const saved = await save(original);
+    assertSaved(saved, original);
+    const later = updateOperation(
+      saved.body.task,
+      { ...state, due: "2026-11-05" },
+      { pageId: legacyId },
+    );
+    const changed = await save(later);
+    assertSaved(changed, later);
+    const replay = await save(original);
+    assertSaved(replay, original);
+    assert.equal(replay.body.committedTask.due, "2026-11-01");
+    assert.equal(replay.body.task.due, "2026-11-05");
+    assert.equal(replay.body.task[Object.keys(state)[0]], true);
+    assert.equal((await readTask(legacyId))[Object.keys(state)[0]], true);
+    const reset = updateOperation(
+      replay.body.task,
+      { completed: false, archived: false },
+      { pageId: legacyId },
+    );
+    assertSaved(await save(reset), reset);
+  }
 });
 
 test("the same operation UUID retries one create and rejects changed contents", async () => {

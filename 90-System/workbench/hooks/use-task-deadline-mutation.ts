@@ -9,6 +9,10 @@ import type { Task } from "../lib/workbench-types";
 class TaskDeadlineQueue {
   private controller = new AbortController();
   private pending = new Map<string, TaskSaveInput>();
+  private reviewPending = new Map<
+    string,
+    { taskId: string; title: string; due: string | null }
+  >();
   private running = new Set<string>();
   constructor(private csrfToken: string) {}
   dispose() {
@@ -23,6 +27,12 @@ class TaskDeadlineQueue {
       throw Error("账号状态已变化，请重新打开任务。");
     const id = taskRouteId(task);
     if (this.running.has(id)) throw Error("正在确认上次排期，请稍候。");
+    const prior = this.pending.get(id);
+    if (prior) {
+      if (prior.patch.due !== due)
+        throw Error("上次排期尚未确认，请先重试原操作。");
+      return this.send(id, prior, this.reviewPending.has(id));
+    }
     if (
       (task.reviewLink && !allowReview) ||
       task.archived ||
@@ -43,16 +53,32 @@ class TaskDeadlineQueue {
       baseVersion: task.version,
       patch: { due },
     };
-    const prior = this.pending.get(id);
-    // The receipt retry must retain its original baseVersion even if a fresh
-    // task snapshot now reflects the unconfirmed write or a later edit.
-    if (prior && prior.patch.due !== due)
-      throw Error("上次排期尚未确认，请先重试原操作。");
-    const input = prior ?? {
+    const input = {
       ...request,
       opId: crypto.randomUUID(),
     };
     this.pending.set(id, input);
+    if (allowReview && task.reviewLink)
+      this.reviewPending.set(id, { taskId: id, title: task.title, due });
+    return this.send(id, input, false);
+  }
+  pendingReviews() {
+    return [...this.reviewPending.values()].map((row) => ({ ...row }));
+  }
+  async retryReview(id: string): Promise<Task> {
+    if (this.controller.signal.aborted)
+      throw Error("账号状态已变化，请重新打开任务。");
+    if (this.running.has(id)) throw Error("正在确认上次排期，请稍候。");
+    const input = this.pending.get(id);
+    if (!input || !this.reviewPending.has(id))
+      throw Error("没有待确认的复习排期。");
+    return this.send(id, input, true);
+  }
+  private async send(
+    id: string,
+    input: TaskSaveInput,
+    acceptLaterTask: boolean,
+  ): Promise<Task> {
     this.running.add(id);
     try {
       const response = await fetch("/api/local/v2/tasks/save", {
@@ -104,6 +130,7 @@ class TaskDeadlineQueue {
         statuses[denial.data.error.code].includes(response.status)
       ) {
         this.pending.delete(id);
+        this.reviewPending.delete(id);
         throw Object.assign(
           Error(
             response.status === 409
@@ -113,10 +140,13 @@ class TaskDeadlineQueue {
           { definite: true },
         );
       }
-      const saved = confirmedSiteTask(response.status, body, input);
+      const saved = confirmedSiteTask(response.status, body, input, {
+        acceptLaterTask,
+      });
       if (!saved) throw Error("排期结果尚未确认，请重试原操作。");
       if (this.controller.signal.aborted) throw Error("账号状态已变化。");
       this.pending.delete(id);
+      this.reviewPending.delete(id);
       return saved;
     } catch (error) {
       if (error && typeof error === "object" && "definite" in error)
@@ -137,7 +167,11 @@ export function useTaskDeadlineMutation(
     () => new TaskDeadlineQueue(csrfToken),
     (q) => q.dispose(),
   );
-  return async (task: Task, due: string | null, allowReview = false) => {
+  const mutate = async (
+    task: Task,
+    due: string | null,
+    allowReview = false,
+  ) => {
     try {
       const saved = await queue.save(task, due, allowReview);
       onChanged();
@@ -148,4 +182,18 @@ export function useTaskDeadlineMutation(
       throw error;
     }
   };
+  return Object.assign(mutate, {
+    pendingReviews: () => queue.pendingReviews(),
+    retryReview: async (id: string) => {
+      try {
+        const saved = await queue.retryReview(id);
+        onChanged();
+        return saved;
+      } catch (error) {
+        if (error && typeof error === "object" && "definite" in error)
+          onChanged();
+        throw error;
+      }
+    },
+  });
 }

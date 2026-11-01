@@ -30,6 +30,8 @@ import { materialNameReceiptSchema } from "../lib/materials/names";
 import { reviewPreferencesSchema } from "../lib/learning/review-preferences";
 import { uuid, sha256, modelJobSchema } from "../lib/stage2-contracts";
 import { SYNTHETIC_CAPTURE } from "../lib/learning/synthetic-capture-scope";
+import { taskKey } from "./task-details";
+import type { Task } from "../lib/workbench-types";
 
 export type ApplicationSchemaProfile =
   | "stage8-6264621"
@@ -2875,12 +2877,16 @@ function checkTaskMaterialRows(snapshot: D1ApplicationSnapshot) {
     )
       continue;
     const receipt = object(json(row.payload));
+    const normalizedTaskId = taskKey({
+      id: receipt.taskId,
+      pageId: receipt.taskId,
+    } as Task);
     if (
       !owners.has(receipt.ownerId as Row[string]) ||
       !rows("task_manual_material_links").some(
         (link) =>
           link.owner_id === receipt.ownerId &&
-          link.task_id === receipt.taskId &&
+          link.task_id === normalizedTaskId &&
           link.material_version_id === receipt.materialVersionId,
       )
     )
