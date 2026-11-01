@@ -3,7 +3,11 @@
 import { timingSafeEqual } from "node:crypto";
 
 const encoder = new TextEncoder();
-const purposes = new Set(["bind-email", "reset-password"]);
+const purposes = new Set([
+  "bind-email",
+  "reset-password",
+  "invite-registration",
+]);
 const digits = 1_000_000;
 const unbiasedLimit = Math.floor(0x100000000 / digits) * digits;
 const uuidPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
