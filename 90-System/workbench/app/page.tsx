@@ -52,8 +52,6 @@ import {
 } from "../components/workbench-navigation";
 import { HomeUploadChooser } from "./home-upload-chooser";
 import { ReviewTaskStart } from "./learning/ReviewTaskStart";
-import { ReviewLinkedTaskStart } from "./learning/ReviewLinkedTaskStart";
-import { ReviewTaskRecords } from "./learning/ReviewTaskRecords";
 import { CourseMonitor } from "./learning/CourseMonitor";
 import { TaskCompletion } from "./account/TaskCompletion";
 import { AccountToday } from "./account/AccountToday";
@@ -2523,70 +2521,10 @@ function WorkbenchContent() {
                       }
                       taskId={location.troute}
                       onBack={backToTaskSource}
+                      onOpenReview={(sessionId) => openNativePractice(sessionId, "recall", undefined, true)}
+                      onReviewCalendar={() => navigate({ view: "today" })}
                     />
                   )}{" "}
-                  {view === "tasks" &&
-                    location.troute &&
-                    stage2?.principal.kind === "account" &&
-                    accountSession?.csrfToken &&
-                    data.tasks.some(
-                      (task) =>
-                        taskRouteId(task) === location.troute &&
-                        task.reviewLink &&
-                        task.completed,
-                    ) &&
-                    (() => {
-                      const task = data.tasks.find(
-                        (item) =>
-                          taskRouteId(item) === location.troute &&
-                          item.reviewLink &&
-                          item.completed,
-                      )!;
-                      return (
-                        <ReviewTaskRecords
-                          key={uploadScopeKey + location.troute}
-                          sessionId={task.reviewLink!.sessionId}
-                          answerId={task.reviewLink!.answerId}
-                        />
-                      );
-                    })()}
-                  {view === "tasks" &&
-                    location.troute &&
-                    stage2?.principal.kind === "account" &&
-                    accountSession?.csrfToken &&
-                    data.tasks.find(
-                      (task) =>
-                        taskRouteId(task) === location.troute &&
-                        task.reviewLink &&
-                        !task.completed &&
-                        !task.archived,
-                    ) &&
-                    (() => {
-                      const task = data.tasks.find(
-                        (item) =>
-                          taskRouteId(item) === location.troute &&
-                          item.reviewLink &&
-                          !item.completed &&
-                          !item.archived,
-                      )!;
-                      return (
-                        <ReviewLinkedTaskStart
-                          key={uploadScopeKey + location.troute}
-                          accountId={stage2.principal.accountId}
-                          csrfToken={accountSession.csrfToken}
-                          sessionId={task.reviewLink!.sessionId}
-                          answerId={task.reviewLink!.answerId}
-                          onOpen={(sessionId) =>
-                            openNativePractice(
-                              sessionId,
-                              "recall",
-                              undefined,
-                              true,
-                            )
-                          }
-                        />
-                      );
-                    })()}
                   {view === "tasks" &&
                     location.troute &&
                     stage2?.principal.kind === "account" &&

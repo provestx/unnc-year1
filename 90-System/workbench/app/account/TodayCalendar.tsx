@@ -547,7 +547,7 @@ export function TodayCalendar({
   const activityDetails = activity
     ? ([
         ["最新标记不会", activity.dontKnow],
-        ["待反馈", activity.pending],
+        ["当前待反馈", activity.pending],
         ["提示补练", activity.guidedAnswered],
         ["补练待反馈", activity.guidedPending],
       ] as const)
@@ -619,21 +619,21 @@ export function TodayCalendar({
     <ul className="calendar-items">
       {rows.map((task, i) => {
         const due = dueByTask.get(taskRouteId(task));
+        const source = calendarTaskSource(task, provenance, sourceIndex);
+        const reviewTitle = `复测 · ${source.label.replace(/^来源：/, "")}`;
         return (
-          <li className="calendar-task-row" key={task.pageId || task.id || i}>
+          <li className={`calendar-task-row${task.reviewLink ? " calendar-review-task" : ""}`} key={task.pageId || task.id || i}>
             {taskActions?.(task)}
             <button
               type="button"
               data-task-open={taskRouteId(task)}
               onClick={() => onTask(task)}
             >
-              {task.title}
+              {task.reviewLink ? <strong className="calendar-review-title" title={reviewTitle}>{reviewTitle}</strong> : task.title}
+              {!task.reviewLink && <span>{source.label}</span>}
               <span>
-                {calendarTaskSource(task, provenance, sourceIndex).label}
-              </span>
-              <span>
-                {due?.display ?? "未安排日期"}
-                {task.due &&
+                {task.reviewLink ? `复习日期：${due?.display ?? "未安排"}` : (due?.display ?? "未安排日期")}
+                {!task.reviewLink && task.due &&
                   ` · ${deadlineBasis[taskRouteId(task)] === "source" ? "资料截止" : deadlineBasis[taskRouteId(task)] === "proposed" ? "建议日期" : "截止依据未知"}`}
               </span>
             </button>
@@ -642,7 +642,7 @@ export function TodayCalendar({
                 type="button"
                 onClick={() => setEditingReviewTaskId(taskRouteId(task))}
               >
-                调整复习日期
+                调整日期
               </button>
             )}
           </li>
@@ -1064,13 +1064,11 @@ export function TodayCalendar({
             <p role="status">正在读取练习记录…</p>
           ) : calendar.coverage === "unavailable" ? (
             <p>练习记录暂不可用。</p>
-          ) : selected > today ? (
-            <p>尚未发生。</p>
           ) : activity ? (
             <>
               <dl className="calendar-activity">
                 <div className="calendar-activity-main">
-                  <dt>回忆作答</dt>
+                  <dt>已保存回忆作答</dt>
                   <dd>
                     {activity.answered}
                     <small>题</small>
@@ -1123,13 +1121,13 @@ export function TodayCalendar({
                     </div>
                   ))}
                 </dl>
-                <p>理解问答未计入练习数。</p>
+                <p>按作答保存时的北京时间归入日期；同一资料和题目当天取最新保存，待反馈按当前状态显示。理解问答未计入练习数。</p>
               </details>
             </>
           ) : calendar.coverage === "partial" ? (
             <p>当天记录暂不完整。</p>
           ) : (
-            <p>当天没有保存作答。</p>
+            <p>该日期暂无练习记录。</p>
           )}
           {onPractice && (
             <button
