@@ -43,7 +43,8 @@ export type ApplicationSchemaProfile =
   | "email-0016-v1"
   | "invite-0017-v1"
   | "tutorial-0018-v1"
-  | "registration-0019-v1";
+  | "registration-0019-v1"
+  | "scoped-email-0020-v1";
 
 // Frozen local schema authority only. Actual resources/keys/ASSETS and closed
 // epoch authority must be supplied independently by the production integrator.
@@ -467,6 +468,7 @@ export function createApplicationBackupProjection(
       "invite-0017-v1",
       "tutorial-0018-v1",
       "registration-0019-v1",
+      "scoped-email-0020-v1",
     ].includes(options?.schemaProfile) ||
     !options.limits ||
     Object.values(options.limits).some(
@@ -499,49 +501,53 @@ export function createApplicationBackupProjection(
   const limits = { ...options.limits };
   const schemaProfile = options.schemaProfile;
   const profileColumns =
-    schemaProfile === "registration-0019-v1"
-      ? registrationColumns
-      : schemaProfile === "tutorial-0018-v1"
-        ? tutorialColumns
-        : schemaProfile === "invite-0017-v1"
-          ? inviteColumns
-          : schemaProfile === "email-0016-v1"
-            ? emailColumns
-            : schemaProfile === "task-material-0015-v1"
-              ? taskMaterialColumns
-              : schemaProfile === "review-0014-v1"
-                ? reviewColumns
-                : schemaProfile === "personal-0013-v1"
-                  ? personalColumns
-                  : schemaProfile === "daily-0012-v1"
-                    ? dailyColumns
-                    : schemaProfile === "stage8-6264621"
-                      ? frozenColumns
-                      : Object.fromEntries(
-                          legacyTableNames.map((n) => [n, frozenColumns[n]]),
-                        );
+    schemaProfile === "scoped-email-0020-v1"
+      ? scopedEmailColumns
+      : schemaProfile === "registration-0019-v1"
+        ? registrationColumns
+        : schemaProfile === "tutorial-0018-v1"
+          ? tutorialColumns
+          : schemaProfile === "invite-0017-v1"
+            ? inviteColumns
+            : schemaProfile === "email-0016-v1"
+              ? emailColumns
+              : schemaProfile === "task-material-0015-v1"
+                ? taskMaterialColumns
+                : schemaProfile === "review-0014-v1"
+                  ? reviewColumns
+                  : schemaProfile === "personal-0013-v1"
+                    ? personalColumns
+                    : schemaProfile === "daily-0012-v1"
+                      ? dailyColumns
+                      : schemaProfile === "stage8-6264621"
+                        ? frozenColumns
+                        : Object.fromEntries(
+                            legacyTableNames.map((n) => [n, frozenColumns[n]]),
+                          );
   const profileSchema =
-    schemaProfile === "registration-0019-v1"
-      ? registrationSchema
-      : schemaProfile === "tutorial-0018-v1"
-        ? tutorialSchema
-        : schemaProfile === "invite-0017-v1"
-          ? inviteSchema
-          : schemaProfile === "email-0016-v1"
-            ? emailSchema
-            : schemaProfile === "task-material-0015-v1"
-              ? taskMaterialSchema
-              : schemaProfile === "review-0014-v1"
-                ? reviewSchema
-                : schemaProfile === "personal-0013-v1"
-                  ? personalSchema
-                  : schemaProfile === "daily-0012-v1"
-                    ? dailySchema
-                    : schemaProfile === "stage8-6264621"
-                      ? frozenSchema
-                      : Object.fromEntries(
-                          legacySchemaNames.map((n) => [n, frozenSchema[n]]),
-                        );
+    schemaProfile === "scoped-email-0020-v1"
+      ? scopedEmailSchema
+      : schemaProfile === "registration-0019-v1"
+        ? registrationSchema
+        : schemaProfile === "tutorial-0018-v1"
+          ? tutorialSchema
+          : schemaProfile === "invite-0017-v1"
+            ? inviteSchema
+            : schemaProfile === "email-0016-v1"
+              ? emailSchema
+              : schemaProfile === "task-material-0015-v1"
+                ? taskMaterialSchema
+                : schemaProfile === "review-0014-v1"
+                  ? reviewSchema
+                  : schemaProfile === "personal-0013-v1"
+                    ? personalSchema
+                    : schemaProfile === "daily-0012-v1"
+                      ? dailySchema
+                      : schemaProfile === "stage8-6264621"
+                        ? frozenSchema
+                        : Object.fromEntries(
+                            legacySchemaNames.map((n) => [n, frozenSchema[n]]),
+                          );
   const profileJobTables = jobTables.filter((n) =>
     Object.hasOwn(profileColumns, n),
   );
@@ -693,7 +699,8 @@ export function createApplicationBackupProjection(
       const knownProduction0015 =
         (schemaProfile === "invite-0017-v1" ||
           schemaProfile === "tutorial-0018-v1" ||
-          schemaProfile === "registration-0019-v1") &&
+          schemaProfile === "registration-0019-v1" ||
+          schemaProfile === "scoped-email-0020-v1") &&
         item.name === "task_manual_material_links" &&
         sqlHash ===
           "74e10bab512de1766a516f6fb4a155bb2649761d909c7fcbbcf1f10b8a347e62";
@@ -998,6 +1005,7 @@ export function createApplicationBackupProjection(
               "invite-0017-v1",
               "tutorial-0018-v1",
               "registration-0019-v1",
+              "scoped-email-0020-v1",
             ].includes(schemaProfile) ||
             !exactKeys(p, [
               "version",
@@ -1723,6 +1731,7 @@ export function createApplicationBackupProjection(
         "invite-0017-v1",
         "tutorial-0018-v1",
         "registration-0019-v1",
+        "scoped-email-0020-v1",
       ].includes(schemaProfile)
     )
       checkPersonalRows(snapshot);
@@ -1734,6 +1743,7 @@ export function createApplicationBackupProjection(
         "invite-0017-v1",
         "tutorial-0018-v1",
         "registration-0019-v1",
+        "scoped-email-0020-v1",
       ].includes(schemaProfile)
     )
       checkReviewRows(snapshot);
@@ -1744,6 +1754,7 @@ export function createApplicationBackupProjection(
         "invite-0017-v1",
         "tutorial-0018-v1",
         "registration-0019-v1",
+        "scoped-email-0020-v1",
       ].includes(schemaProfile)
     )
       checkTaskMaterialRows(snapshot);
@@ -1753,22 +1764,32 @@ export function createApplicationBackupProjection(
         "invite-0017-v1",
         "tutorial-0018-v1",
         "registration-0019-v1",
+        "scoped-email-0020-v1",
       ].includes(schemaProfile)
     )
       checkEmailRows(snapshot);
     if (
-      ["invite-0017-v1", "tutorial-0018-v1", "registration-0019-v1"].includes(
-        schemaProfile,
-      )
+      [
+        "invite-0017-v1",
+        "tutorial-0018-v1",
+        "registration-0019-v1",
+        "scoped-email-0020-v1",
+      ].includes(schemaProfile)
     )
       checkInviteVerificationRows(snapshot);
     if (
       schemaProfile === "tutorial-0018-v1" ||
-      schemaProfile === "registration-0019-v1"
+      schemaProfile === "registration-0019-v1" ||
+      schemaProfile === "scoped-email-0020-v1"
     )
       checkTutorialCompletionRows(snapshot);
-    if (schemaProfile === "registration-0019-v1")
+    if (
+      schemaProfile === "registration-0019-v1" ||
+      schemaProfile === "scoped-email-0020-v1"
+    )
       checkRegistrationRows(snapshot);
+    if (schemaProfile === "scoped-email-0020-v1")
+      checkScopedEmailRows(snapshot);
     const refs = new Map<string, BackupObjectReference>(),
       assetKeys = new Set<string>();
     let jobs = 0;
@@ -3227,6 +3248,81 @@ function checkRegistrationRows(snapshot: D1ApplicationSnapshot) {
       fail();
     emails.add(email);
   }
+}
+const scopedEmailColumns: typeof frozenColumns = {
+  ...registrationColumns,
+  trusted_shared_email_accounts: ["user_id", "slot"],
+};
+const scopedEmailSchema: typeof frozenSchema = {
+  ...registrationSchema,
+  trusted_shared_email_accounts: {
+    type: "table",
+    tableName: "trusted_shared_email_accounts",
+    sha256: "a274c59cf65731c71d34ab7f16e5407d3ac3a6ca3aab9e09752c7b2913e3dd27",
+  },
+  verified_account_emails: {
+    type: "table",
+    tableName: "verified_account_emails",
+    sha256: "ec307f76bfbf4b385beddf78c2177928e55aa3e0e7ab9e52b7ab8832888292d0",
+  },
+  verified_email_unique_other: {
+    type: "index",
+    tableName: "verified_account_emails",
+    sha256: "8328155e5871f0e80b26c2c335345c976108e9e93a2ed17beabdde3abf316a11",
+  },
+  verified_email_shared_insert: {
+    type: "trigger",
+    tableName: "verified_account_emails",
+    sha256: "08aa050ff94251ce745ec8e235591a475f012a8489e01b1e2557493506902d53",
+  },
+  verified_email_shared_update: {
+    type: "trigger",
+    tableName: "verified_account_emails",
+    sha256: "ef262c38799c5260307055091d541268ea03284c5d40bf6e59a927f6d765dfac",
+  },
+  trusted_shared_email_no_insert: {
+    type: "trigger",
+    tableName: "trusted_shared_email_accounts",
+    sha256: "6aff4c32e2d1f7058487987eb46faf5f32a8d3ec1f55b0f5939ebfa64bea3c1b",
+  },
+  trusted_shared_email_no_update: {
+    type: "trigger",
+    tableName: "trusted_shared_email_accounts",
+    sha256: "d42473192d2043484ae8415d32750b332f74dd2a23f479392a02b5a1e2efc6ff",
+  },
+};
+function checkScopedEmailRows(snapshot: D1ApplicationSnapshot) {
+  const rows = (name: string) =>
+    snapshot.tables.find((table) => table.name === name)!.rows;
+  const shared = rows("trusted_shared_email_accounts");
+  if (
+    shared.length > 2 ||
+    new Set(shared.map((r) => r.user_id)).size !== shared.length ||
+    new Set(shared.map((r) => r.slot)).size !== shared.length ||
+    shared.some(
+      (r) =>
+        !["provest", "provestx"].includes(String(r.slot)) ||
+        !uuid.safeParse(r.user_id).success ||
+        !rows("auth_users").some((u) => u.id === r.user_id),
+    )
+  )
+    fail();
+  const seen = new Map<string, unknown[]>();
+  for (const row of rows("verified_account_emails")) {
+    if (typeof row.email !== "string") fail();
+    const email = row.email.toLowerCase(),
+      prior = seen.get(email) ?? [];
+    prior.push(row.user_id);
+    seen.set(email, prior);
+  }
+  for (const [email, ids] of seen)
+    if (
+      ids.length > 1 &&
+      (email !== "hmyzx13@nottingham.edu.cn" ||
+        ids.length !== 2 ||
+        ids.some((id) => !shared.some((r) => r.user_id === id)))
+    )
+      fail();
 }
 function checkTutorialCompletionRows(snapshot: D1ApplicationSnapshot) {
   const rows = (name: string) =>

@@ -41,6 +41,7 @@ on:
           - "0017"
           - "0018"
           - "0019"
+          - "0020"
         default: "0016"
         required: false
       add_email_binding:
@@ -163,7 +164,7 @@ jobs:
           path: ${{ runner.temp }}/email-migration-backup/
           if-no-files-found: error
           retention-days: 7
-      - name: Apply selected fixed migration under existing closed maintenance and lease
+      - name: Apply selected fixed migration with its required guards and lease
         if: inputs.release_kind == 'email-migration'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
