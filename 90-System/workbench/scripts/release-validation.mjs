@@ -55,6 +55,17 @@ function checkOneTimeRepair(cwd, head) {
       "One-time repair source does not match the approved candidate and release-only changes",
     );
 }
+const combinedScope = "openai-email-once";
+const combinedBase = "20dd14e3cc57bca431a0a903948965e82bceb104";
+function checkCombined(cwd, head) {
+  const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  const files = [".github/workflows/publish-site.yml", "90-System/workbench/scripts/release-1-1.mjs", "90-System/workbench/scripts/release-candidate-config.mjs", "90-System/workbench/scripts/release-ci-status.mjs", "90-System/workbench/scripts/release-openai-records.mjs", "90-System/workbench/scripts/release-tested-build.mjs", "90-System/workbench/scripts/release-validation.mjs"].sort().join("\n");
+  if (git("diff", "--name-only", combinedBase, head).split("\n").sort().join("\n") !== files ||
+      git("rev-parse", `${head}^1`) !== "5237c79965e5a71a61df3cffe7394fad17ce3124" ||
+      git("rev-parse", `${head}^2^`) !== combinedBase ||
+      git("rev-parse", `${combinedBase}^2`) !== "6dc4a76441154feb0b23392b0dbdb55c3dc4ea72")
+    throw Error("Combined release source does not match the authorized integration");
+}
 const emailScope = "email-6f-once";
 const emailBase = "6f67419627c96874043c4061827b8c728a31f599";
 const emailProductionBase = "649225a0c1384bdfe5838eb1562fa3b91ad275fe";
@@ -251,7 +262,9 @@ export async function runReleaseValidation({
   try {
     const isRepair = env.RELEASE_VALIDATION_SCOPE === repairScope;
     const isEmail = env.RELEASE_VALIDATION_SCOPE === emailScope;
-    const oneTimeRepair = isRepair || isEmail;
+    const isCombined = env.RELEASE_VALIDATION_SCOPE === combinedScope;
+    const oneTimeRepair = isRepair || isEmail || isCombined;
+    if (isCombined) checkCombined(cwd, head);
     if (isRepair) checkOneTimeRepair(cwd, head);
     if (isEmail) checkOneTimeEmail(cwd, head);
     if (!select && !oneTimeRepair) {
@@ -273,14 +286,14 @@ export async function runReleaseValidation({
           nodeFiles: [],
           browserFiles: [],
           fullRegression: false,
-          reason: isEmail
+          reason: isCombined ? "one-time combined build; no new tests; previous evidence applies only to its original sources" : isEmail
             ? "one-time email build; reuse 11 local tests at " + emailBase
             : "one-time repair build; reuse the seven local tests at " +
               repairBase,
           priorEvidence: {
-            source: isEmail ? emailBase : repairBase,
-            passed: isEmail ? 11 : 7,
-            scope: isEmail
+            source: isCombined ? "6f67419627c96874043c4061827b8c728a31f599" : isEmail ? emailBase : repairBase,
+            passed: isCombined || isEmail ? 11 : 7,
+            scope: isCombined ? "prior email tests only; API integration and release wiring not tested in this run" : isEmail
               ? "email migration, restricted binding, local Worker flows"
               : "manual material SQLite/D1, review receipt, isolated schema and followup actions",
             runInThisJob: false,

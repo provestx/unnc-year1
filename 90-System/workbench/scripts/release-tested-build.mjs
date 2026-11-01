@@ -30,7 +30,7 @@ export function verifyTestedBuild({
       Number(runAttempt) <= 0 ||
       Number(record.runId) !== Number(runId) ||
       Number(record.runAttempt) !== Number(runAttempt) ||
-      !["targeted-main", "repair-9faf-once", "email-6f-once"].includes(
+      !["targeted-main", "repair-9faf-once", "email-6f-once", "openai-email-once"].includes(
         record.validationScope,
       ) ||
       record.validationScope !==
