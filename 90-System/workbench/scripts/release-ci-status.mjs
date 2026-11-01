@@ -151,6 +151,22 @@ async function verifiedRunBuild(options, continuation) {
   const identity = await verifiedMergedMainSource(options);
   const sha = identity.mainSha;
   const get = githubRead(options);
+  const scope = process.env.RELEASE_VALIDATION_SCOPE || "targeted-main";
+  if (!["targeted-main", "repair-9faf-once"].includes(scope))
+    throw new Error("Invalid release scope");
+  if (scope === "repair-9faf-once") {
+    const head = await get(`git/commits/${identity.prHeadSha}`);
+    const merged = await get(`git/commits/${sha}`);
+    if (
+      identity.pullRequest !== 227 ||
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "9fafc4cbb6fad1edd779849ef7db8323af0d42d3" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "6ead2129a32a80995a7e2804f7fe88e10c24490a" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
+      throw new Error("One-time repair merge identity mismatch");
+  }
   const workflow = await get("actions/workflows/publish-site.yml");
   const run = await get(`actions/runs/${runId}`);
   if (
@@ -237,7 +253,7 @@ async function verifiedRunBuild(options, continuation) {
     runAttempt,
     artifactId: artifact.id,
     artifactName,
-    validationScope: "targeted-main",
+    validationScope: scope,
     fullRegression: false,
   };
 }

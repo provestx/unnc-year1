@@ -9,6 +9,7 @@ on:
         type: choice
         options:
           - code
+          - repair-9faf-once
           - personal-preflight
         default: code
         required: true
@@ -65,7 +66,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   validate_build:
-    if: github.ref == 'refs/heads/main' && inputs.release_kind == 'code'
+    if: github.ref == 'refs/heads/main' && (inputs.release_kind == 'code' || inputs.release_kind == 'repair-9faf-once')
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     concurrency:
@@ -85,7 +86,7 @@ jobs:
       SHARP_IGNORE_GLOBAL_LIBVIPS: "1"
       REGRESSION_EVIDENCE_DIR: outputs/targeted
       EXPECTED_SOURCE_SHA: ${{ inputs.expected_sha }}
-      RELEASE_VALIDATION_SCOPE: targeted-main
+      RELEASE_VALIDATION_SCOPE: ${{ inputs.release_kind == 'repair-9faf-once' && 'repair-9faf-once' || 'targeted-main' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -98,7 +99,7 @@ jobs:
           cache-dependency-path: 90-System/workbench/package-lock.json
       - name: Reject wrong checkout before installation
         run: node scripts/release-validation.mjs check-source
-      - name: Validate and seal original build
+      - name: Validate the selected scope and seal original build
         env:
           STUDY_ROOT: ${{ runner.temp }}/unnc-release-${{ github.run_id }}-${{ github.run_attempt }}
         run: node scripts/release-validation.mjs validate
@@ -124,7 +125,7 @@ jobs:
           retention-days: 7
   publish:
     needs: validate_build
-    if: github.ref == 'refs/heads/main' && inputs.release_kind == 'code'
+    if: github.ref == 'refs/heads/main' && (inputs.release_kind == 'code' || inputs.release_kind == 'repair-9faf-once')
     concurrency:
       group: publish-site
       cancel-in-progress: false
@@ -137,6 +138,7 @@ jobs:
       RELEASE_VALIDATION_RUN_ID: ${{ github.run_id }}
       RELEASE_VALIDATION_RUN_ATTEMPT: ${{ github.run_attempt }}
       RELEASE_REOPEN_AFTER_VERIFICATION: ${{ inputs.reopen_after_verification && 'true' || 'false' }}
+      RELEASE_VALIDATION_SCOPE: ${{ inputs.release_kind == 'repair-9faf-once' && 'repair-9faf-once' || 'targeted-main' }}
     defaults:
       run:
         working-directory: 90-System/workbench
@@ -189,6 +191,11 @@ jobs:
           path: ${{ runner.temp }}/release-backup/
           if-no-files-found: error
           retention-days: 7
+      - name: Verify the already-created 0015 table for this repair only
+        if: inputs.release_kind == 'repair-9faf-once'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/release-validation.mjs check-repair-schema
       # No new DDL in the ordinary code release. Production uses workbench_migration_journal;
       # never replay the historical migration directory into the existing DB.
       - name: Apply the selected maintenance policy, retain assets and select version

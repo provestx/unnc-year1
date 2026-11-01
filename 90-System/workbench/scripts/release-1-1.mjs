@@ -337,7 +337,13 @@ export async function publishRelease({
             prHeadSha: promotion?.prHeadSha,
             ...validation,
           }
-        : { testedSourceSha: sha }),
+        : process.env.RELEASE_VALIDATION_SCOPE === "repair-9faf-once"
+          ? {
+              buildSourceSha: sha,
+              priorTestSourceSha: "9fafc4cbb6fad1edd779849ef7db8323af0d42d3",
+              testsRunInRelease: false,
+            }
+          : { testedSourceSha: sha }),
       promotedMainSha: mainSha,
       sourceTree: tree,
       maintenance:
@@ -492,7 +498,9 @@ if (
         process.env.GITHUB_STEP_SUMMARY,
         unvalidated
           ? `1.1 已发布但未经验证，等待 owner 验收：本次构建 main ${result.buildSourceSha}，PR head ${result.prHeadSha}，tree ${result.sourceTree}；validationScope=unvalidated，testsRun=false，fullRegression=false；未运行 GitHub CI 或学术/AI smoke；${preserveMaintenance ? "完整维护设置只读核对，未改动；真实样本另行验证。" : "维护全程开启。验收后由 owner 本人开放网站。"}\n`
-          : `1.1 已发布：受测 source ${result.commit}，提升 main ${result.promotedMainSha}；版本、页面及接口只读冒烟通过；维护状态 ${result.maintenance}。未登录账号，未运行学术流程或 AI，未创建/注销账号。\n`,
+          : process.env.RELEASE_VALIDATION_SCOPE === "repair-9faf-once"
+            ? `1.1 已发布：本次构建 main ${result.commit}；复用 9fafc4c 的 7 项本地测试，发布脚本未运行新的测试；版本、页面及接口只读冒烟通过；维护状态 ${result.maintenance}。未登录账号，未运行学术流程或 AI。\n`
+            : `1.1 已发布：受测 source ${result.commit}，提升 main ${result.promotedMainSha}；版本、页面及接口只读冒烟通过；维护状态 ${result.maintenance}。未登录账号，未运行学术流程或 AI，未创建/注销账号。\n`,
       );
       console.log(JSON.stringify(result));
     }
