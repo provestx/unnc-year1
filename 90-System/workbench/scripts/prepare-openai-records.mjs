@@ -21,7 +21,9 @@ if (
 )
   throw Error("A clean committed checkout is required");
 const checkedAt = "2026-11-01T08:41:12.000Z";
-const expiresAt = "2026-11-02T00:00:00.000Z";
+// Operational freshness limit, not a promise from OpenAI about price changes.
+// Refresh this versioned snapshot when prices change or before its 90-day end.
+const expiresAt = "2027-01-30T08:41:12.000Z";
 if (Date.now() < Date.parse(checkedAt) || Date.now() >= Date.parse(expiresAt))
   throw Error(
     "Price snapshot expired; update the facts before generating records",
