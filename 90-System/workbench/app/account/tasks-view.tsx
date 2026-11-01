@@ -26,6 +26,7 @@ export function AccountTasksView({ principal, csrfToken, ...props }: Props) {
       return undefined;
     return {
       accountId: account.accountId,
+      csrfToken,
       capabilities: account.capabilities,
       saveTask: (
         input: Parameters<

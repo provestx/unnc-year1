@@ -7,6 +7,7 @@ import path from "node:path";
 import http from "node:http";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
+import { textPdf } from "../fixtures/stage2-dataset.mjs";
 const app = path.resolve(import.meta.dirname, "../.."),
   temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-report-browser-"));
 const require = createRequire(path.join(app, "package.json"));
@@ -356,6 +357,53 @@ try {
       .waitFor();
     assert.equal(reads(), before + 1);
     const first = page.locator(".report-question").first();
+    if (width === 390) {
+      const originalId = randomUUID();
+      await page.route("**/api/local/v2/materials/preview?**", (route) =>
+        route.fulfill({
+          json: {
+            contractVersion: "unnc-stage2-v1",
+            materialVersionId: material,
+            personalOriginal: {
+              materialVersionId: material,
+              receiptId: randomUUID(),
+              originalId,
+            },
+          },
+        }),
+      );
+      await page.route("**/api/local/v2/materials/original?**", (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/pdf",
+          body: Buffer.from(textPdf()),
+        }),
+      );
+      await page.route("**/pdf.worker.min.mjs", (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "text/javascript",
+          body: fs.readFileSync(
+            path.join(app, "node_modules/pdfjs-dist/build/pdf.worker.min.mjs"),
+          ),
+        }),
+      );
+      const source = first.getByRole("button", {
+        name: "查看原资料第 1 页",
+        exact: true,
+      });
+      await source.click();
+      const dialog = page.getByRole("dialog", { name: "查看题目来源" });
+      await dialog.getByRole("img", { name: "原资料 第 1 页" }).waitFor();
+      await dialog.getByRole("button", { name: "关闭并返回题目" }).click();
+      await page.waitForFunction(
+        () => document.activeElement?.textContent === "查看原资料第 1 页",
+      );
+      assert.equal(
+        await source.evaluate((button) => document.activeElement === button),
+        true,
+      );
+    }
     for (const heading of [
       "原题",
       "本人的回答",

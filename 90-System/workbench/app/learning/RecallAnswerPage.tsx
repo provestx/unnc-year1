@@ -1,8 +1,17 @@
 "use client";
 import { useFirstPracticeEvidence } from "../account/first-practice-state";
 import { StudyText } from "../../components/StudyText";
+import { StudyMarkdown } from "../../components/StudyMarkdown";
+import { QuestionSourceViewer } from "./QuestionSourceViewer";
 import { useRetainedState } from "../../hooks/use-retained-state";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  memo,
+  useDeferredValue,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import type { LearningSession } from "../../lib/learning/domain";
 import type { FollowupBasis } from "../../lib/learning/followup-context";
 import { latestAnswers } from "../../lib/learning/completion";
@@ -14,6 +23,21 @@ import { nextSavedQuestion } from "../../lib/learning/continuation";
 import { LearningProgressStatus } from "./LearningProgressStatus";
 import { PracticeSaveFeedback } from "./PracticeSaveFeedback";
 import "./recall-answer-page.css";
+
+const AnswerPreview = memo(function AnswerPreview({ text }: { text: string }) {
+  const deferredText = useDeferredValue(text);
+  return (
+    <div className="recall-answer-preview">
+      <div className="markdown-reader">
+        <StudyMarkdown
+          components={{ img: ({ alt }) => <span>{alt || "图片"}</span> }}
+        >
+          {deferredText || "输入内容后可在这里预览文字和公式。"}
+        </StudyMarkdown>
+      </div>
+    </div>
+  );
+});
 
 type Props = {
   session: LearningSession;
@@ -201,6 +225,14 @@ export function RecallAnswerPage(props: Props) {
     ),
   );
   const [savingQuestion, setSavingQuestion] = useState("");
+  const [sourceRequest, setSourceRequest] = useState<{
+    questionId: string;
+    page: number;
+  } | null>(null);
+  const [sourceViewer, setSourceViewer] = useState<{
+    questionId: string;
+    page: number;
+  } | null>(null);
   const [lastSaveQuestion, setLastSaveQuestion] = useState("");
   const saving = Boolean(savingQuestion);
   const [retry, setRetry] = useState(0);
@@ -220,6 +252,22 @@ export function RecallAnswerPage(props: Props) {
   const dirty = session.source.questions.filter(
     (question) => !matchesSaved(question.questionId),
   );
+  const sourceConfirmed = Boolean(
+    sourceRequest &&
+    !saving &&
+    !props.pending &&
+    !props.conflict &&
+    !locked &&
+    saved.get(sourceRequest.questionId)?.condition === "hinted" &&
+    matchesSaved(sourceRequest.questionId),
+  );
+  useEffect(() => {
+    if (!sourceRequest || !sourceConfirmed) return;
+    // Opening follows the asynchronous server confirmation, never the click.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSourceViewer(sourceRequest);
+    setSourceRequest(null);
+  }, [sourceRequest, sourceConfirmed]);
   useEffect(() => {
     propsRef.current.onEndChange?.(ended);
     if (
@@ -734,6 +782,50 @@ export function RecallAnswerPage(props: Props) {
               )
               .join("、")}
           </p>
+          {[
+            ...new Set(
+              question.sources
+                .filter((source) => source.unit === "page" || !source.unit)
+                .map((source) => source.page),
+            ),
+          ].map((page) => (
+            <button
+              key={page}
+              id={`recall-source-${question.questionId}-${page}`}
+              type="button"
+              disabled={Boolean(
+                blocked ||
+                props.pending ||
+                kinds[question.questionId] === "dont_know" ||
+                sourceRequest,
+              )}
+              onClick={() => {
+                editedQuestions.current.add(question.questionId);
+                editedAt.current.set(question.questionId, -Infinity);
+                setSaveFailed(false);
+                setConditions((current) => ({
+                  ...current,
+                  [question.questionId]: "hinted",
+                }));
+                setSourceRequest({
+                  questionId: question.questionId,
+                  page,
+                });
+              }}
+            >
+              参考原资料第 {page} 页
+            </button>
+          ))}
+          {sourceRequest?.questionId === question.questionId && (
+            <p role="status">
+              {saveFailed || props.conflict || props.pending
+                ? "参考状态尚未确认，请先处理保存状态。"
+                : "正在保存参考状态，确认后打开原资料…"}{" "}
+              <button type="button" onClick={() => setSourceRequest(null)}>
+                取消打开
+              </button>
+            </p>
+          )}
           <div className="recall-answer-field-heading" aria-hidden="true">
             <span>你的回答</span>
             <small>先用自己的话回答</small>
@@ -791,6 +883,12 @@ export function RecallAnswerPage(props: Props) {
               setRetry((value) => value + 1);
             }}
           />
+          {kinds[question.questionId] !== "dont_know" && (
+            <details>
+              <summary>预览文字和公式</summary>
+              <AnswerPreview text={drafts[question.questionId] ?? ""} />
+            </details>
+          )}
           <div className="recall-response-choice">
             <button
               type="button"
@@ -837,52 +935,61 @@ export function RecallAnswerPage(props: Props) {
                 : "可以写答案，或明确选择不会。"}
             </span>
           </div>
-          <label className="recall-condition">
-            本次是否参考了提示或资料？
-            <select
-              aria-label={`第 ${index + 1} 题作答条件`}
-              value={conditions[question.questionId] ?? "unknown"}
-              disabled={Boolean(
-                blocked ||
-                props.pending ||
-                kinds[question.questionId] === "dont_know" ||
-                Boolean(saved.get(question.questionId)?.grade),
-              )}
-              onChange={(event) => {
-                editedQuestions.current.add(question.questionId);
-                editedAt.current.set(question.questionId, -Infinity);
-                setSaveFailed(false);
-                const value = event.target.value as
-                  "unknown" | "independent" | "hinted";
-                setConditions((current) => ({
-                  ...current,
-                  [question.questionId]: value,
-                }));
-              }}
-            >
-              <option
-                value="unknown"
-                disabled={session.answers.some(
-                  (a) =>
-                    a.questionId === question.questionId &&
-                    (a.grade || a.condition === "hinted"),
+          <details className="recall-condition">
+            <summary>
+              {conditions[question.questionId] === "hinted"
+                ? "已标记参考提示或资料"
+                : conditions[question.questionId] === "independent"
+                  ? "已标记没有参考"
+                  : "标记作答时是否参考资料（可选）"}
+            </summary>
+            <label>
+              本次是否参考了提示或资料？
+              <select
+                aria-label={`第 ${index + 1} 题作答条件`}
+                value={conditions[question.questionId] ?? "unknown"}
+                disabled={Boolean(
+                  blocked ||
+                  props.pending ||
+                  kinds[question.questionId] === "dont_know" ||
+                  Boolean(saved.get(question.questionId)?.grade),
                 )}
+                onChange={(event) => {
+                  editedQuestions.current.add(question.questionId);
+                  editedAt.current.set(question.questionId, -Infinity);
+                  setSaveFailed(false);
+                  const value = event.target.value as
+                    "unknown" | "independent" | "hinted";
+                  setConditions((current) => ({
+                    ...current,
+                    [question.questionId]: value,
+                  }));
+                }}
               >
-                未标记
-              </option>
-              <option
-                value="independent"
-                disabled={session.answers.some(
-                  (a) =>
-                    a.questionId === question.questionId &&
-                    (a.grade || a.condition === "hinted"),
-                )}
-              >
-                没有参考
-              </option>
-              <option value="hinted">参考了提示或资料</option>
-            </select>
-          </label>
+                <option
+                  value="unknown"
+                  disabled={session.answers.some(
+                    (a) =>
+                      a.questionId === question.questionId &&
+                      (a.grade || a.condition === "hinted"),
+                  )}
+                >
+                  未标记
+                </option>
+                <option
+                  value="independent"
+                  disabled={session.answers.some(
+                    (a) =>
+                      a.questionId === question.questionId &&
+                      (a.grade || a.condition === "hinted"),
+                  )}
+                >
+                  没有参考
+                </option>
+                <option value="hinted">参考了提示或资料</option>
+              </select>
+            </label>
+          </details>
           <span
             className="recall-question-save-state"
             data-confirmed={
@@ -911,6 +1018,15 @@ export function RecallAnswerPage(props: Props) {
           </span>
         </article>
       ))}
+      {sourceViewer && !props.withdrawn && !session.readOnly && (
+        <QuestionSourceViewer
+          materialVersionId={session.source.selection.materialVersionId}
+          page={sourceViewer.page}
+          ownerId={session.ownerId}
+          returnFocusId={`recall-source-${sourceViewer.questionId}-${sourceViewer.page}`}
+          onClose={() => setSourceViewer(null)}
+        />
+      )}
       <aside
         ref={floatingActions}
         className="recall-floating-actions"

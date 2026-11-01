@@ -26,7 +26,9 @@ const table = (db, name) =>
     .get(name);
 const catalogAt0013 = (rows) =>
   rows.filter(
-    (row) => !row.name.startsWith("private_learning_review_preference"),
+    (row) =>
+      !row.name.startsWith("private_learning_review_preference") &&
+      row.name !== "task_manual_material_links",
   );
 test("0014 adds only preference tables and immutable receipt triggers without changing existing data", () => {
   const db = new DatabaseSync(":memory:");
@@ -128,6 +130,7 @@ test("current disposable schema matches the application's pinned complete contra
       "release_maintenance",
       "private_learning_review_preferences",
       "private_learning_review_preference_ops",
+      "task_manual_material_links",
     ])
       assert.ok(table(db, name), name);
     assert.throws(
@@ -139,6 +142,24 @@ test("current disposable schema matches the application's pinned complete contra
           .run(),
       /FOREIGN KEY/,
     );
+  } finally {
+    db.close();
+  }
+});
+test("before-0015 retains the previous schema while current creates the manual links table", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    const before = createTestSchema({ profile: "before-0015" });
+    assert.equal(before.version, "0014");
+    assert.equal(
+      before.files.some((name) => name.startsWith("0015-")),
+      false,
+    );
+    db.exec(before.sql);
+    assert.equal(table(db, "task_manual_material_links"), undefined);
+    db.exec(stage3SchemaPlan("0015-task-manual-material.sql").sql);
+    assert.ok(table(db, "task_manual_material_links"));
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
   } finally {
     db.close();
   }

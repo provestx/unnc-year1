@@ -154,7 +154,7 @@ function App(){
     <div hidden={view!=='recall'}><RecallAnswerPage session={parent} initialShowFeedback locked={false} pending={false} conflict={false} gradeable={false} grading={false} aiEnabled messages={null} onSave={async()=>parent} onGrade={()=>{}} onRefresh={()=>{}} onBack={()=>{}} onDraftChange={()=>{}} onFollowup={target} onViewReport={()=>report(parent.sessionId)}/></div>
     {view==='history'&&<PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='synthetic' presentation='history' onFollowup={target} onViewReport={report}/>}
     {view==='report'&&<GradingReportPage principal={principal} csrfToken='synthetic' sessionId={route.rroute} answerId={route.raid||undefined} onBack={()=>setView('history')} onFollowup={target}/>}
-    <NativeFollowupPanel principal={principal} csrfToken='synthetic' mode='synthetic' active={view==='drill'} practiceSessionId={route.psid||undefined} onBack={()=>setView('report')} backLabel='返回批改报告'
+    <NativeFollowupPanel principal={principal} csrfToken='synthetic' mode='synthetic' active={view==='drill'} practiceSessionId={route.psid||undefined} onBack={()=>report(parent.sessionId)} backLabel='返回批改报告'
       followupBasis={route.pbsid&&route.pbaid?{sessionId:route.pbsid,answerId:route.pbaid}:undefined} invalidFollowupTarget={route.pbinvalid}
       onSessionOpen={id=>{window.__opened=id;update({...route,view:'practice',mode:'drill',psid:id,pbsid:'',pbaid:'',pbinvalid:false});}}
       onSessionClose={()=>update({...route,psid:'',pbsid:'',pbaid:'',pbinvalid:false})} onProtectionChange={(value)=>window.__protected=value}/>
@@ -428,6 +428,11 @@ const server = http.createServer(async (request, response) => {
       savedAt: date,
       grade: null,
     });
+    state.session.revision = randomUUID();
+  } else if (route === "archive") {
+    state.session.state = "archived";
+    state.session.archivedAt = date;
+    state.session.retentionUntil = "2026-11-16T04:00:00.000Z";
     state.session.revision = randomUUID();
   } else if (route === "grade") {
     state.session.job = {
@@ -1130,6 +1135,122 @@ for (const entry of ["feedback", "history"])
       await f.context.close();
     }
   });
+test("active followup can return directly to its report while preserving a local draft", async () => {
+  const scenario = "direct-return-draft",
+    f = await open(scenario);
+  const { page } = f;
+  try {
+    await start(page).click();
+    const input = page.getByRole("textbox", { name: "我的作答", exact: true });
+    await input.fill("SYNTHETIC_DIRECT_RETURN_DRAFT");
+    await page
+      .getByText("草稿已保留在本标签页，尚未保存到云端。", { exact: true })
+      .waitFor();
+    const exit = page
+      .locator(".followup-focus-header")
+      .getByRole("button", { name: "返回批改报告", exact: true });
+    assert.equal(await exit.isEnabled(), true);
+    assert.equal(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      true,
+    );
+    await exit.click();
+    await page
+      .getByRole("heading", { name: "批改报告", exact: true })
+      .waitFor();
+    assert.equal(posts(scenario, "answer").length, 0);
+    assert.equal(posts(scenario, "grade").length, 0);
+    assert.ok(
+      await page.evaluate(() =>
+        Object.values(sessionStorage).some((value) =>
+          value.includes("SYNTHETIC_DIRECT_RETURN_DRAFT"),
+        ),
+      ),
+    );
+    assert.deepEqual(f.errors, []);
+  } finally {
+    await f.context.close();
+  }
+});
+test("followup help and finish are visible and describe the submitted text", async () => {
+  const scenario = "presentation-success",
+    f = await open(scenario);
+  const { page } = f;
+  try {
+    await start(page).click();
+    await page
+      .getByRole("textbox", { name: "我的作答", exact: true })
+      .waitFor();
+    const help = page.getByRole("button", {
+      name: "提交“不会”并检查",
+      exact: true,
+    });
+    assert.equal(await help.isVisible(), true);
+    assert.equal(
+      await page
+        .getByRole("button", { name: "保存并提前结束", exact: true })
+        .isVisible(),
+      true,
+    );
+    await page
+      .getByText(
+        "“提交不会并检查”会将“不会”作为本轮文字作答保存并请求 AI 检查；反馈内容以实际结果为准。",
+        { exact: true },
+      )
+      .waitFor();
+    await page
+      .getByText("尚未取得剩余额度；作答仍可保存，检查时会核对额度。", {
+        exact: true,
+      })
+      .waitFor();
+    assert.equal(posts(scenario, "answer").length, 0);
+    assert.equal(posts(scenario, "grade").length, 0);
+    await help.click();
+    await page
+      .getByText(
+        "已经说明需要考虑放弃的选择。还需要进一步明确：机会成本对应其中价值最高的替代选择。",
+        { exact: true },
+      )
+      .waitFor();
+    assert.equal(posts(scenario, "answer").length, 1);
+    assert.equal(posts(scenario, "answer")[0].body.answer, "不会");
+    assert.equal(posts(scenario, "grade").length, 1);
+    assert.deepEqual(f.errors, []);
+  } finally {
+    await f.context.close();
+  }
+});
+test("visible finish saves the draft and ends without checking", async () => {
+  const scenario = "visible-finish",
+    f = await open(scenario);
+  const { page } = f;
+  try {
+    await start(page).click();
+    await page
+      .getByRole("textbox", { name: "我的作答", exact: true })
+      .fill("SYNTHETIC_FINISH_DRAFT");
+    await page
+      .getByRole("button", { name: "保存并提前结束", exact: true })
+      .click();
+    await page
+      .getByText("此追问已结束，可在保留期内恢复。", { exact: true })
+      .waitFor();
+    assert.deepEqual(
+      posts(scenario).map((post) => post.route),
+      ["open", "answer", "archive"],
+    );
+    assert.equal(
+      posts(scenario, "answer")[0].body.answer,
+      "SYNTHETIC_FINISH_DRAFT",
+    );
+    assert.equal(posts(scenario, "grade").length, 0);
+    assert.deepEqual(f.errors, []);
+  } finally {
+    await f.context.close();
+  }
+});
 test("valid deep link and refresh only GET context; missing/readonly/foreign references never fall back to list candidate", async () => {
   for (const scenario of ["deep", "missing", "readonly", "foreign"]) {
     const f = await open(
@@ -1584,7 +1705,7 @@ test("a stalled followup read releases the page after the actual read deadline, 
     await input.fill("SYNTHETIC_RETAINED_DURING_READ");
     state = states.get(scenario);
     state.holdRead = true;
-    await page.getByText("暂时不会或稍后继续", { exact: true }).click();
+    await page.getByText("其他操作", { exact: true }).click();
     const started = new Promise((resolve) => {
       state.readStarted = resolve;
     });
@@ -1814,9 +1935,9 @@ test("polished flow retains a tab draft/position, distinguishes queued work from
     await page.locator('[data-followup-step="2"]').waitFor();
     assert.equal(
       await page
-        .getByRole("button", { name: "不会，保存并看要点", exact: true })
-        .isVisible(),
-      false,
+        .getByRole("button", { name: "提交“不会”并检查", exact: true })
+        .isDisabled(),
+      true,
     );
     assert.equal(
       await page.locator(".followup-context details").getAttribute("open"),
@@ -1886,9 +2007,18 @@ test("polished flow retains a tab draft/position, distinguishes queued work from
     await page.locator('[data-followup-step="4"]').waitFor();
     assert.equal(posts("polish", "answer").length, 2);
     assert.equal(posts("polish", "grade").length, 2);
+    const returnToReport = page.getByRole("button", {
+      name: "返回批改报告",
+      exact: true,
+    });
+    assert.equal(await returnToReport.isVisible(), true);
     await capture("followup-04-feedback-mobile");
     await page.setViewportSize({ width: 1280, height: 900 });
     await capture("followup-05-feedback-desktop");
+    await returnToReport.click();
+    await page
+      .getByRole("heading", { name: "批改报告", exact: true })
+      .waitFor();
     assert.ok(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,

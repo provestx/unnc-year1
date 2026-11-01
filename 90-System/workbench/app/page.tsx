@@ -53,6 +53,7 @@ import {
 import { HomeUploadChooser } from "./home-upload-chooser";
 import { ReviewTaskStart } from "./learning/ReviewTaskStart";
 import { ReviewLinkedTaskStart } from "./learning/ReviewLinkedTaskStart";
+import { ReviewTaskRecords } from "./learning/ReviewTaskRecords";
 import { CourseMonitor } from "./learning/CourseMonitor";
 import { TaskCompletion } from "./account/TaskCompletion";
 import { AccountToday } from "./account/AccountToday";
@@ -195,6 +196,7 @@ function WorkbenchContent() {
   const [maintenanceBlocked, setMaintenanceBlocked] = useState(false);
   const [calendarView, setCalendarView] = useState<{
     scope: string;
+    target: string;
     view: CalendarView;
   } | null>(null);
   const [courseCatalogRevision, setCourseCatalogRevision] = useState(0);
@@ -711,6 +713,7 @@ function WorkbenchContent() {
     backToTaskSource,
     backFromReport,
     backFromFollowup,
+    backToReviewSource,
   } = useWorkbenchLocation(protectedInput, confirmNavigation, presentLocation);
   const sourceBackLabel = (key: string, fallback: string) => {
     const item =
@@ -952,20 +955,26 @@ function WorkbenchContent() {
     sessionId?: string,
     mode: RecallMode = "recall",
     materialVersionId?: string,
+    reviewStart = false,
   ) {
     if (
-      !navigate({
-        view: "practice",
-        mode,
-        ...(location.view === "courses" && location.course
-          ? { pcourse: location.course }
-          : {}),
-        psid: sessionId || "",
-        mid: materialVersionId || "",
-        pbsid: "",
-        pbaid: "",
-        pbinvalid: false,
-      })
+      !navigate(
+        {
+          view: "practice",
+          mode,
+          ...(location.view === "courses" && location.course
+            ? { pcourse: location.course }
+            : {}),
+          psid: sessionId || "",
+          mid: materialVersionId || "",
+          pbsid: "",
+          pbaid: "",
+          pbinvalid: false,
+        },
+        false,
+        true,
+        reviewStart ? "review-start" : undefined,
+      )
     )
       return;
     setNativeLearningTarget((previous) => ({
@@ -1187,6 +1196,55 @@ function WorkbenchContent() {
       clearTimeout(timeout);
     }
   }, [login]);
+
+  // The server remains the authority for the date. The local clock only
+  // triggers a fresh read when Beijing's day appears to have changed.
+  useEffect(() => {
+    if (!data?.today || !accountSession) return;
+    let running = false;
+    let active = true;
+    const check = () => {
+      if (!active || running || document.visibilityState !== "visible") return;
+      const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Shanghai",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).formatToParts(new Date());
+      const value = (type: string) =>
+        parts.find((part) => part.type === type)?.value;
+      const currentDay = `${value("year")}-${value("month")}-${value("day")}`;
+      if (currentDay === data.today) return;
+      const session = confirmedAccountSession.current;
+      if (
+        !session ||
+        writeCoordinator.blocks(
+          JSON.stringify([session.account.id, session.csrfToken]),
+          "tasks:",
+        )
+      )
+        return;
+      running = true;
+      void refreshTasks().finally(() => {
+        running = false;
+      });
+    };
+    const timer = window.setInterval(check, 60_000);
+    const offset = (Date.now() + 8 * 60 * 60_000) % 86_400_000;
+    const midnightTimer = window.setTimeout(check, 86_400_000 - offset + 100);
+    window.addEventListener("focus", check);
+    window.addEventListener("pageshow", check);
+    document.addEventListener("visibilitychange", check);
+    check();
+    return () => {
+      active = false;
+      clearInterval(timer);
+      clearTimeout(midnightTimer);
+      window.removeEventListener("focus", check);
+      window.removeEventListener("pageshow", check);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [data?.today, accountSession, refreshTasks]);
 
   const reviewTaskRefreshScope = useRef("");
   const reviewTaskGeneration = useRef(0);
@@ -2285,7 +2343,12 @@ function WorkbenchContent() {
                         }
                         onHistory={openHistory}
                         onOpenReview={(sessionId) =>
-                          openNativePractice(sessionId, "recall")
+                          openNativePractice(
+                            sessionId,
+                            "recall",
+                            undefined,
+                            true,
+                          )
                         }
                       />
                     )}
@@ -2309,19 +2372,53 @@ function WorkbenchContent() {
                                 onSaved={() => void refreshTasks()}
                               />
                             )}
-                            key={uploadScopeKey}
+                            key={
+                              uploadScopeKey +
+                              location.crdate +
+                              location.crsid +
+                              location.craid
+                            }
                             today={data.today}
                             tasks={data.tasks}
                             accountId={stage2.principal.accountId}
                             csrfToken={accountSession.csrfToken}
                             initialView={
-                              calendarView?.scope === uploadScopeKey
+                              calendarView?.scope === uploadScopeKey &&
+                              calendarView.target ===
+                                [
+                                  location.crdate,
+                                  location.crsid,
+                                  location.craid,
+                                ].join(":")
                                 ? calendarView.view
+                                : location.crdate &&
+                                    location.crsid &&
+                                    location.craid
+                                  ? {
+                                      selected: location.crdate,
+                                      module: "review",
+                                    }
+                                  : undefined
+                            }
+                            reviewTarget={
+                              location.crdate &&
+                              location.crsid &&
+                              location.craid
+                                ? {
+                                    date: location.crdate,
+                                    sessionId: location.crsid,
+                                    answerId: location.craid,
+                                  }
                                 : undefined
                             }
                             onViewChange={(value) =>
                               setCalendarView({
                                 scope: uploadScopeKey,
+                                target: [
+                                  location.crdate,
+                                  location.crsid,
+                                  location.craid,
+                                ].join(":"),
                                 view: value,
                               })
                             }
@@ -2332,7 +2429,12 @@ function WorkbenchContent() {
                             onTask={(task) => openTask(task, true)}
                             onTasksChanged={() => void refreshTasks()}
                             onOpen={(sessionId) =>
-                              openNativePractice(sessionId, "recall")
+                              openNativePractice(
+                                sessionId,
+                                "recall",
+                                undefined,
+                                true,
+                              )
                             }
                           />
                         ) : undefined
@@ -2396,6 +2498,31 @@ function WorkbenchContent() {
                     location.troute &&
                     stage2?.principal.kind === "account" &&
                     accountSession?.csrfToken &&
+                    data.tasks.some(
+                      (task) =>
+                        taskRouteId(task) === location.troute &&
+                        task.reviewLink &&
+                        task.completed,
+                    ) &&
+                    (() => {
+                      const task = data.tasks.find(
+                        (item) =>
+                          taskRouteId(item) === location.troute &&
+                          item.reviewLink &&
+                          item.completed,
+                      )!;
+                      return (
+                        <ReviewTaskRecords
+                          key={uploadScopeKey + location.troute}
+                          sessionId={task.reviewLink!.sessionId}
+                          answerId={task.reviewLink!.answerId}
+                        />
+                      );
+                    })()}
+                  {view === "tasks" &&
+                    location.troute &&
+                    stage2?.principal.kind === "account" &&
+                    accountSession?.csrfToken &&
                     data.tasks.find(
                       (task) =>
                         taskRouteId(task) === location.troute &&
@@ -2419,7 +2546,12 @@ function WorkbenchContent() {
                           sessionId={task.reviewLink!.sessionId}
                           answerId={task.reviewLink!.answerId}
                           onOpen={(sessionId) =>
-                            openNativePractice(sessionId, "recall")
+                            openNativePractice(
+                              sessionId,
+                              "recall",
+                              undefined,
+                              true,
+                            )
                           }
                         />
                       );
@@ -2445,7 +2577,12 @@ function WorkbenchContent() {
                           navigate({ view: "history", hroute: "" })
                         }
                         onOpen={(sessionId) =>
-                          openNativePractice(sessionId, "recall")
+                          openNativePractice(
+                            sessionId,
+                            "recall",
+                            undefined,
+                            true,
+                          )
                         }
                       />
                     )}
@@ -2696,6 +2833,14 @@ function WorkbenchContent() {
                   {view === "report" && stage2 && accountSession?.csrfToken && (
                     <GradingReportPage
                       tasks={data.tasks}
+                      onToday={(target) =>
+                        navigate({
+                          view: "today",
+                          crdate: target.date,
+                          crsid: target.sessionId,
+                          craid: target.answerId,
+                        })
+                      }
                       onScheduled={() => void refreshTasks()}
                       onTasks={() => navigate({ view: "tasks" })}
                       onTask={openTask}
@@ -2714,6 +2859,29 @@ function WorkbenchContent() {
                         navigate({ view: "monitor", mid, course: "" })
                       }
                       onBack={backFromReport}
+                      onReturnReviewSource={(() => {
+                        if (typeof window === "undefined") return undefined;
+                        const source =
+                          window.history.state?.workbenchReviewSource;
+                        return source?.sessionId === location.rroute &&
+                          ["today", "tasks", "monitor"].includes(
+                            source.location?.view,
+                          ) &&
+                          Number.isSafeInteger(source.index) &&
+                          source.index >= 0 &&
+                          source.index < window.history.state?.workbenchIndex
+                          ? {
+                              label: (
+                                {
+                                  today: "返回今天",
+                                  tasks: "返回原任务",
+                                  monitor: "返回掌握情况",
+                                } as Record<string, string>
+                              )[source.location.view],
+                              onReturn: backToReviewSource,
+                            }
+                          : undefined;
+                      })()}
                       backLabel={sourceBackLabel(
                         "workbenchReportSource",
                         "返回练习记录",

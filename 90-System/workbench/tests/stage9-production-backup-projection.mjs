@@ -14,6 +14,7 @@ import { sqliteD1 } from "./stage2-intake-storage-helper.mjs";
 import { personalReleaseFixture } from "./fixtures/personal-release.mjs";
 import { personalMaterialsSchemaPlan } from "../scripts/personal-materials-schema-plan.mjs";
 import { reviewedMigrationSteps } from "../scripts/production-migration-ledger.mjs";
+import { taskMaterialSchemaPlan } from "../scripts/task-material-schema-plan.mjs";
 
 const app = path.resolve(import.meta.dirname, "..");
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-stage9-projection-"));
@@ -28,6 +29,8 @@ await build({
       'export * from "./cloud/production-backup.ts";',
       'export * from "./cloud/production-backup-adapters.ts";',
       'export * from "./cloud/production-backup-projection.ts";',
+      'export {linkSiteTaskMaterial} from "./cloud/site-tasks.ts";',
+      'export {readOwnTaskDetail} from "./cloud/task-details.ts";',
       'export * from "./cloud/learning/model-ledger.ts";',
       'export { SYNTHETIC_CAPTURE } from "./lib/learning/synthetic-capture-scope.ts";',
     ].join("\n"),
@@ -69,6 +72,16 @@ const projection = (options = {}) =>
     limits,
     ...options,
   });
+
+test("0015 local proposal is hash pinned and cannot replace older approval", () => {
+  const plan = taskMaterialSchemaPlan();
+  assert.equal(plan.dependsOn, "0014");
+  assert.equal(plan.backupProfile, "task-material-0015-v1");
+  assert.throws(
+    () => taskMaterialSchemaPlan(() => plan.sql + " -- drift"),
+    /hash drift/,
+  );
+});
 
 // Retain the existing SQLite D1 helper, adding D1's optional first(column)
 // projection so the concrete backup adapter counts real rows correctly.
@@ -466,18 +479,24 @@ function fixture(
       .definitions)
       f.sql.exec(d.sql);
   }
-  if (["personal-0013-v1", "review-0014-v1"].includes(profile)) {
+  if (
+    ["personal-0013-v1", "review-0014-v1", "task-material-0015-v1"].includes(
+      profile,
+    )
+  ) {
     f.sql.exec("BEGIN");
     f.sql.exec(personalMaterialsSchemaPlan().sql);
     f.sql.exec("COMMIT");
   }
-  if (profile === "review-0014-v1")
+  if (["review-0014-v1", "task-material-0015-v1"].includes(profile))
     f.sql.exec(
       fs.readFileSync(
         path.join(app, "cloud/migrations/0014-review-preferences.sql"),
         "utf8",
       ),
     );
+  if (profile === "task-material-0015-v1")
+    f.sql.exec(taskMaterialSchemaPlan().sql);
   const ids = Object.fromEntries(
     [
       "owner",
@@ -1718,6 +1737,7 @@ for (const profile of [
   "daily-0012-v1",
   "personal-0013-v1",
   "review-0014-v1",
+  "task-material-0015-v1",
 ])
   test(`${profile}: actual R2 and independent target restore through persisted protected artifact`, async (t) => {
     const f = fixture(t, { work: true, assets: true, profile }),
@@ -1758,7 +1778,11 @@ for (const profile of [
         )
         .run(id(), "2026-10-25", "account:" + f.ids.owner, "d".repeat(64));
     }
-    if (["personal-0013-v1", "review-0014-v1"].includes(profile)) {
+    if (
+      ["personal-0013-v1", "review-0014-v1", "task-material-0015-v1"].includes(
+        profile,
+      )
+    ) {
       seedPersonalName(f);
       const version = {
           ...f.sql.prepare("SELECT * FROM material_versions").get(),
@@ -1783,7 +1807,7 @@ for (const profile of [
       assert.equal(new Set(versions.map((v) => v.server_hash)).size, 1);
       assert.equal(new Set(versions.map((v) => v.version_id)).size, 2);
     }
-    if (profile === "review-0014-v1") {
+    if (["review-0014-v1", "task-material-0015-v1"].includes(profile)) {
       const revision = id(),
         operationId = id(),
         requestHash = hash(bytes("restore preference"));
@@ -1804,6 +1828,192 @@ for (const profile of [
         )
         .run(f.ids.owner, operationId, requestHash, canonical(receipt));
     }
+    if (profile === "task-material-0015-v1") {
+      const otherOwner = id(),
+        operationId = id();
+      f.otherOwner = otherOwner;
+      f.otherTaskVersion = "site:" + id();
+      f.manualTaskId = id().toUpperCase();
+      f.manualInput = {
+        kind: "link-material",
+        opId: operationId,
+        pageId: f.manualTaskId,
+        baseVersion: "site:" + id(),
+        materialVersionId: f.ids.version,
+      };
+      f.sql
+        .prepare(
+          "INSERT INTO auth_users(id,username,password_hash,role,created_at,student_email) VALUES(?,?,'SYNTHETIC_HASH_ONLY','user',1,NULL)",
+        )
+        .run(otherOwner, "Synthetic_B");
+      for (const [owner, taskId] of [
+        [f.ids.owner, f.manualTaskId],
+        [otherOwner, "site_other"],
+      ])
+        f.sql.prepare("INSERT INTO workbench_snapshot VALUES(?,?)").run(
+          `site-tasks:${owner}`,
+          canonical({
+            version: 1,
+            ownerId: owner,
+            tasks: [
+              {
+                id: taskId,
+                pageId: taskId,
+                title: "Synthetic task",
+                completed: false,
+                version:
+                  owner === otherOwner
+                    ? f.otherTaskVersion
+                    : f.manualInput.baseVersion,
+              },
+            ],
+            legacyPending: 0,
+            updatedAt: time,
+          }),
+        );
+      const intake = f.sql
+        .prepare("SELECT payload FROM material_intakes WHERE intake_id=?")
+        .get(f.ids.intake);
+      const intakePayload = JSON.parse(intake.payload);
+      intakePayload.status.state = "committed";
+      f.sql
+        .prepare(
+          "UPDATE material_intakes SET state='committed',payload=? WHERE intake_id=?",
+        )
+        .run(canonical(intakePayload), f.ids.intake);
+      await api.linkSiteTaskMaterial(
+        { DB: f.db },
+        { tasks: [], courses: [] },
+        f.manualInput,
+        { ownerId: f.ids.owner, source: "provided" },
+        [{ sql: "SELECT 1", bindings: [] }],
+      );
+      assert.equal(
+        f.sql.prepare("SELECT task_id FROM task_manual_material_links").get()
+          .task_id,
+        f.manualTaskId.replaceAll("-", "").toLowerCase(),
+      );
+      const otherIntake = id(),
+        otherOriginal = id(),
+        otherReceipt = id();
+      f.otherVersionId = id();
+      f.otherOriginalKey = `original/${otherOwner}/${otherOriginal}`;
+      f.otherCleanKey = `clean/${f.otherVersionId}/synthetic-v1/1/${hash(f.cleanBytes)}`;
+      const otherVersion = {
+        ...f.sql
+          .prepare("SELECT * FROM material_versions WHERE version_id=?")
+          .get(f.ids.version),
+      };
+      const otherVersionPayload = JSON.parse(otherVersion.payload);
+      otherVersion.version_id = f.otherVersionId;
+      otherVersion.material_id = id();
+      otherVersionPayload.version.materialVersionId = f.otherVersionId;
+      otherVersionPayload.version.materialId = otherVersion.material_id;
+      otherVersionPayload.manifest.materialVersionId = f.otherVersionId;
+      otherVersionPayload.manifest.pages[0].cleanRef = f.otherCleanKey;
+      otherVersion.payload = canonical(otherVersionPayload);
+      insertRow(f.sql, "material_versions", otherVersion);
+      const otherPayload = structuredClone(intakePayload);
+      otherPayload.ownerId = otherOwner;
+      otherPayload.status.intakeId = otherIntake;
+      const otherStatus = otherPayload.status;
+      f.sql
+        .prepare("INSERT INTO material_intakes VALUES(?,?,?,?,?,?,?,NULL)")
+        .run(
+          otherIntake,
+          otherOwner,
+          "committed",
+          otherStatus.revision,
+          otherStatus.attempt,
+          otherStatus.retentionUntil,
+          canonical(otherPayload),
+        );
+      f.sql.prepare("INSERT INTO material_originals VALUES(?,?,?,?,?)").run(
+        otherOriginal,
+        otherOwner,
+        otherIntake,
+        "synthetic-original-v1",
+        canonical({
+          original: {
+            originalId: otherOriginal,
+            ownerId: otherOwner,
+            serverSha256: hash(f.originalBytes),
+            privateStorageKey: f.otherOriginalKey,
+          },
+          intakeId: otherIntake,
+          revision: "synthetic-original-v1",
+        }),
+      );
+      f.sql
+        .prepare("INSERT INTO material_upload_receipts VALUES(?,?,?,?,?,?,?,?)")
+        .run(
+          otherReceipt,
+          otherOwner,
+          otherIntake,
+          otherOriginal,
+          f.otherVersionId,
+          time,
+          null,
+          canonical({
+            receiptId: otherReceipt,
+            accountId: otherOwner,
+            intakeId: otherIntake,
+            originalId: otherOriginal,
+            materialVersionId: f.otherVersionId,
+            committedAt: time,
+            revokedAt: null,
+          }),
+        );
+      f.otherManualInput = {
+        kind: "link-material",
+        opId: id(),
+        pageId: "site_other",
+        baseVersion: f.otherTaskVersion,
+        materialVersionId: f.otherVersionId,
+      };
+      await api.linkSiteTaskMaterial(
+        { DB: f.db },
+        { tasks: [], courses: [] },
+        f.otherManualInput,
+        { ownerId: otherOwner, source: "provided" },
+        [{ sql: "SELECT 1", bindings: [] }],
+      );
+      const image = f.snapshot();
+      const p = projection({
+        schemaProfile: profile,
+        legacyAssets: assetCoverage().port,
+      });
+      assert.equal((await p.inspectCoverage(image)).complete, true);
+      await reject(
+        projection({ schemaProfile: "review-0014-v1" }).inspectCoverage(image),
+      );
+      const wrongOwner = clone(image);
+      table(wrongOwner, "task_manual_material_links").rows.find(
+        (row) => row.owner_id === f.ids.owner,
+      ).owner_id = otherOwner;
+      await reject(p.inspectCoverage(wrongOwner));
+      const forgedReceipt = clone(image);
+      table(forgedReceipt, "workbench_snapshot").rows.find((row) =>
+        row.id.startsWith("site-task-material-op:"),
+      ).payload = canonical({
+        version: 1,
+        ownerId: f.ids.owner,
+        operationId,
+        requestHash: hash(bytes(f.manualInput)),
+        saved: true,
+        taskId: "site_other",
+        materialVersionId: f.ids.version,
+      });
+      await reject(p.inspectCoverage(forgedReceipt));
+      const unknown = clone(image);
+      unknown.schema.push({
+        type: "table",
+        name: "unknown_synthetic",
+        tableName: "unknown_synthetic",
+        sql: "CREATE TABLE unknown_synthetic(id TEXT)",
+      });
+      await reject(p.inspectCoverage(unknown));
+    }
     const originals = await mf.getR2Bucket("ORIGINALS"),
       clean = await mf.getR2Bucket("CLEAN"),
       targetBucket = await mf.getR2Bucket("TARGET");
@@ -1815,9 +2025,13 @@ for (const profile of [
       customMetadata: { audience: "private", fixture: "synthetic-only" },
     };
     await originals.put(f.originalKey, f.originalBytes, privateMetadata);
+    if (f.otherOriginalKey)
+      await originals.put(f.otherOriginalKey, f.originalBytes, privateMetadata);
     await clean.put(f.cleanKey, f.cleanBytes, privateMetadata);
     if (f.extraCleanKey)
       await clean.put(f.extraCleanKey, f.cleanBytes, privateMetadata);
+    if (f.otherCleanKey)
+      await clean.put(f.otherCleanKey, f.cleanBytes, privateMetadata);
     const unreferencedKey = "original/synthetic/unreferenced";
     const unreferencedBytes = new Uint8Array([99, 0, 255]);
     await originals.put(unreferencedKey, unreferencedBytes, privateMetadata);
@@ -2067,7 +2281,10 @@ for (const profile of [
     assert.equal(summary.protectedArtifactPersisted, true);
     assert.equal(summary.actualIndependentReadback, true);
     assert.equal(summary.grantsProductionAdmission, false);
-    assert.equal(summary.objectCount, f.extraCleanKey ? 4 : 3);
+    assert.equal(
+      summary.objectCount,
+      profile === "task-material-0015-v1" ? 6 : f.extraCleanKey ? 4 : 3,
+    );
     assert.equal(summary.jobCount, 9);
     assert.equal(counts.seals, 1);
     assert.ok(counts.opens >= 2);
@@ -2249,6 +2466,85 @@ for (const profile of [
       { run: (mutation) => mutation() },
     );
     assert.deepEqual(snapshot(reopened.sql), f.snapshot());
+    if (profile === "task-material-0015-v1") {
+      const scope = { ownerId: f.ids.owner, source: "provided" };
+      const replay = () =>
+        api.linkSiteTaskMaterial(
+          { DB: reopened.db },
+          { tasks: [], courses: [] },
+          f.manualInput,
+          scope,
+          [{ sql: "SELECT 1", bindings: [] }],
+        );
+      const [first, repeated] = await Promise.all([replay(), replay()]);
+      assert.deepEqual(first, repeated);
+      assert.equal(first.materialVersionId, f.ids.version);
+      const replayOther = () =>
+        api.linkSiteTaskMaterial(
+          { DB: reopened.db },
+          { tasks: [], courses: [] },
+          f.otherManualInput,
+          { ownerId: f.otherOwner, source: "provided" },
+          [{ sql: "SELECT 1", bindings: [] }],
+        );
+      const [otherFirst, otherRepeated] = await Promise.all([
+        replayOther(),
+        replayOther(),
+      ]);
+      assert.deepEqual(otherFirst, otherRepeated);
+      assert.equal(otherFirst.materialVersionId, f.otherVersionId);
+      const taskA = JSON.parse(
+        reopened.sql
+          .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+          .get(`site-tasks:${f.ids.owner}`).payload,
+      ).tasks[0];
+      const taskB = JSON.parse(
+        reopened.sql
+          .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+          .get(`site-tasks:${f.otherOwner}`).payload,
+      ).tasks[0];
+      assert.equal(
+        (await api.readOwnTaskDetail(reopened.db, f.otherOwner, taskA, null))
+          .source.materials.length,
+        0,
+      );
+      assert.equal(
+        (await api.readOwnTaskDetail(reopened.db, f.ids.owner, taskB, null))
+          .source.materials.length,
+        0,
+      );
+      await assert.rejects(
+        api.linkSiteTaskMaterial(
+          { DB: reopened.db },
+          { tasks: [], courses: [] },
+          {
+            ...f.manualInput,
+            opId: id(),
+            pageId: "site_other",
+            baseVersion: f.otherTaskVersion,
+          },
+          { ownerId: f.otherOwner, source: "provided" },
+          [{ sql: "SELECT 1", bindings: [] }],
+        ),
+        /资料不存在或不可用/,
+      );
+      await assert.rejects(
+        api.linkSiteTaskMaterial(
+          { DB: reopened.db },
+          { tasks: [], courses: [] },
+          { ...f.manualInput, opId: id(), materialVersionId: f.otherVersionId },
+          { ownerId: f.ids.owner, source: "provided" },
+          [{ sql: "SELECT 1", bindings: [] }],
+        ),
+        /资料不存在或不可用/,
+      );
+      assert.equal(
+        reopened.sql
+          .prepare("SELECT count(*) AS n FROM task_manual_material_links")
+          .get().n,
+        2,
+      );
+    }
     const reopenedBucket = await mf.getR2Bucket("REOPENED");
     for (const store of [layout.originals, layout.clean]) {
       assert.equal(store.state, "present");

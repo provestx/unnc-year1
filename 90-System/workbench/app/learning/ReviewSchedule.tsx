@@ -61,6 +61,7 @@ function readResults(sessionId: string, csrfToken: string) {
 // Every answer in a report shares one read of the server's review projection.
 export function ReviewSchedule({
   sessionId,
+  materialVersionId,
   answer,
   csrfToken,
   tasks = [],
@@ -68,8 +69,10 @@ export function ReviewSchedule({
   onTask,
   onScheduled,
   accountId,
+  onToday,
 }: {
   sessionId: string;
+  materialVersionId: string;
   answer: Answer;
   csrfToken: string;
   accountId: string;
@@ -77,12 +80,20 @@ export function ReviewSchedule({
   onScheduled?: () => void;
   onTasks?: () => void;
   onTask?: (task: Task) => void;
+  onToday?: (target: {
+    date: string;
+    sessionId: string;
+    answerId: string;
+  }) => void;
 }) {
   const [result, setResult] = useState<ReviewResult | null>(null);
   const [state, setState] = useState<"loading" | "failed" | "ready">("loading");
   const [revision, setRevision] = useState(0);
+  const [selectedDate, setSelectedDate] = useState("");
   const {
     arrange,
+    retry: retryArrangement,
+    pending: pendingArrangement,
     busy,
     error: arrangeError,
   } = useArrangeReview({
@@ -148,6 +159,19 @@ export function ReviewSchedule({
       aria-busy={state === "loading"}
     >
       <h3>复习建议</h3>
+      {pendingArrangement && (
+        <p>
+          有尚未确认的复习安排（{pendingArrangement.payload.date}）。{" "}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void retryArrangement()}
+          >
+            核对原复习安排
+          </button>
+        </p>
+      )}
+      {arrangeError && <p role="alert">{arrangeError}</p>}
       {state === "loading" ? (
         <p role="status">正在读取复习建议…</p>
       ) : state === "failed" ? (
@@ -171,7 +195,9 @@ export function ReviewSchedule({
               : `下次建议复习：${result.date}`}
             {result.scheduled && result.deferReason === "overdue"
               ? ` · 已结转至 ${result.date}`
-              : ""}{" "}
+              : !result.scheduled && result.deferReason === "capacity"
+                ? " · 因每日复习容量顺延，建议日期可能随情况变化"
+                : ""}{" "}
             · {result.reason}
           </p>
           {taskHref && (
@@ -199,18 +225,78 @@ export function ReviewSchedule({
             <>
               <button
                 type="button"
-                disabled={busy || state !== "ready"}
+                disabled={
+                  busy || Boolean(pendingArrangement) || state !== "ready"
+                }
                 onClick={() =>
                   void arrange(
-                    { sessionId, answerId: answer.answerId },
+                    {
+                      id: answer.questionId,
+                      materialVersionId,
+                      sessionId,
+                      answerId: answer.answerId,
+                    },
                     result.date,
                   )
                 }
               >
                 {busy ? "正在安排…" : "按建议安排复习"}
               </button>
-              {arrangeError && <p role="alert">{arrangeError}</p>}
-              <a href={locationHref({ ...locationDefaults, view: "today" })}>
+              <details>
+                <summary>选择其他日期</summary>
+                <label>
+                  复习日期
+                  <input
+                    type="date"
+                    value={selectedDate || result.date}
+                    onChange={(event) => setSelectedDate(event.target.value)}
+                    disabled={busy || Boolean(pendingArrangement)}
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={busy || Boolean(pendingArrangement)}
+                  onClick={() =>
+                    void arrange(
+                      {
+                        id: answer.questionId,
+                        materialVersionId,
+                        sessionId,
+                        answerId: answer.answerId,
+                      },
+                      selectedDate || result.date,
+                    )
+                  }
+                >
+                  保存安排
+                </button>
+              </details>
+              <a
+                href={locationHref({
+                  ...locationDefaults,
+                  view: "today",
+                  crdate: result.date,
+                  crsid: sessionId,
+                  craid: answer.answerId,
+                })}
+                onClick={(event) => {
+                  if (
+                    onToday &&
+                    event.button === 0 &&
+                    !event.metaKey &&
+                    !event.ctrlKey &&
+                    !event.shiftKey &&
+                    !event.altKey
+                  ) {
+                    event.preventDefault();
+                    onToday({
+                      date: result.date,
+                      sessionId,
+                      answerId: answer.answerId,
+                    });
+                  }
+                }}
+              >
                 在今天页查看复习
               </a>
             </>

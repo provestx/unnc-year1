@@ -729,9 +729,8 @@ try {
   await dontKnow
     .getByRole("button", { name: "开始一个小问题", exact: true })
     .click();
-  await dontKnow.getByText("暂时不会或稍后继续", { exact: true }).click();
   await dontKnow
-    .getByRole("button", { name: "不会，保存并看要点", exact: true })
+    .getByRole("button", { name: "提交“不会”并检查", exact: true })
     .click();
   await dontKnow
     .getByText(

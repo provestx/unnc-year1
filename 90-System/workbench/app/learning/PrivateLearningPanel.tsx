@@ -58,6 +58,7 @@ import { learningHistoryStatusLabels } from "../../lib/learning/history-status";
 import { confirmPracticeArchive, usePracticeArchive } from "./practice-archive";
 import { invalidatePrivateReads } from "../../lib/device-result-cache";
 import { privateWriteCoordinator } from "../../lib/private-write-coordinator";
+import { quickQuestionSelection } from "../../lib/learning/quick-question-selection";
 
 type Props = {
   principal: TrustedPrincipal;
@@ -246,6 +247,8 @@ function BoundPrivateLearningPanel({
   const [initialRetry, setInitialRetry] = useState(0);
   const [initial, setInitial] = useState<InitialQuestionSet | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
+  const selectionSource = useRef("");
+  const quickRound = useRef(0);
   const customQuestions = useRef<HTMLDivElement>(null);
   const [session, setSession] = useState<LearningSession | null>(null);
   const [sessionRead, setSessionRead] = useState<{
@@ -292,6 +295,11 @@ function BoundPrivateLearningPanel({
   const [resumeReadFailed, setResumeReadFailed] = useState("");
   const [resumeRetry, setResumeRetry] = useState(0);
   const [remaining, setRemaining] = useState<PracticeRemaining | null>(null);
+  const [remainingReadAt, setRemainingReadAt] = useState<string | null>(null);
+  const recordRemaining = (value: PracticeRemaining | null) => {
+    setRemaining(value);
+    setRemainingReadAt(value ? new Date().toISOString() : null);
+  };
   const temporaryQuota = useTemporaryLearningQuota(
     remaining?.temporaryUnlimitedUntil,
   );
@@ -326,7 +334,9 @@ function BoundPrivateLearningPanel({
       accountId,
       csrfToken,
       signal,
-      onRemaining: setRemaining,
+      onRemaining: (value) => {
+        if (!signal.aborted) recordRemaining(value);
+      },
     });
     const scope = {
       controller,
@@ -403,9 +413,18 @@ function BoundPrivateLearningPanel({
             setError((previous) =>
               previous === "当前课件的验证初始题尚不可用。" ? "" : previous,
             );
-          setSelected(
-            value?.questions.slice(0, 3).map((q) => q.questionId) ?? [],
-          );
+          const ids = value?.questions.map((q) => q.questionId) ?? [];
+          const identity = JSON.stringify([
+            value?.materialVersionId,
+            value?.setId,
+            value?.revision,
+            ids,
+          ]);
+          if (selectionSource.current !== identity) {
+            selectionSource.current = identity;
+            quickRound.current = 0;
+            setSelected(quickQuestionSelection(ids, 3));
+          }
         }
       })
       .catch(() => {
@@ -889,7 +908,9 @@ function BoundPrivateLearningPanel({
           scope.controller.signal,
           AbortSignal.timeout(15000),
         ]),
-        onRemaining: setRemaining,
+        onRemaining: (value) => {
+          if (!scope.controller.signal.aborted) recordRemaining(value);
+        },
       }).session(sessionId);
       if (scope.controller.signal.aborted) return;
       if (value.mode === "understanding") {
@@ -1295,6 +1316,44 @@ function BoundPrivateLearningPanel({
             ? "选择本轮题目"
             : "我的练习"}
       </h3>
+      {!historyOnly && initial?.questions.length && (
+        <div className="learning-quota" role="status">
+          {remaining && remainingReadAt ? (
+            <p>
+              截至{" "}
+              {new Date(remainingReadAt).toLocaleString("zh-CN", {
+                timeZone: "Asia/Shanghai",
+              })}
+              ，{remaining.day}（北京时间）剩余 {remaining.questions}{" "}
+              题；练习费用余额 ¥
+              {(remaining.practiceCostMicros / 1_000_000).toFixed(2)}，全站当日
+              ¥{(remaining.dailyCostMicros / 1_000_000).toFixed(2)}，当月 ¥
+              {(
+                (remaining.monthlyCostMicros ?? remaining.totalCostMicros) /
+                1_000_000
+              ).toFixed(2)}
+              。
+              {historyState === "failed" ? "最新读取失败，显示上次结果。" : ""}
+            </p>
+          ) : (
+            <p>额度暂未读取，请刷新练习记录后核对。</p>
+          )}
+          {temporaryQuota && <p>{temporaryQuota}</p>}
+          <p>
+            题额按北京时间每日重置，费用额度按日及月重置。额度可能变化，批改时再次核对；作答仍可保存。
+          </p>
+          <button
+            type="button"
+            disabled={historyState === "loading"}
+            onClick={() => {
+              const scope = scopeRef.current;
+              if (scope) void refreshHistory(scope);
+            }}
+          >
+            刷新额度
+          </button>
+        </div>
+      )}
       <details className="learning-secondary-details">
         <summary>{historyOnly ? "记录说明" : "保存、批改与额度"}</summary>
         <p>
@@ -1391,11 +1450,16 @@ function BoundPrivateLearningPanel({
               <button
                 key={count}
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  quickRound.current += 1;
                   setSelected(
-                    initial.questions.slice(0, count).map((q) => q.questionId),
-                  )
-                }
+                    quickQuestionSelection(
+                      initial.questions.map((q) => q.questionId),
+                      count,
+                      quickRound.current,
+                    ),
+                  );
+                }}
               >
                 {label}
               </button>
@@ -1410,6 +1474,7 @@ function BoundPrivateLearningPanel({
               自选题目
             </button>
           </div>
+          <p>快捷选择均匀覆盖题集；再次点击可选择另一组。也可手动调整。</p>
           <p role="status" className="learning-picker-status">
             本轮 {selected.length} 题 · 可用 {initial.questions.length} 题
           </p>

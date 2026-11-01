@@ -331,3 +331,57 @@ test("blank saved input is not described as feedback pending", async (t) => {
     "no_plan",
   );
 });
+
+test("archived review sessions suppress only their own cycle until restored", async (t) => {
+  const f = await setup(t);
+  const saveUnknown = async (actor, previous) => {
+    const session = await f.service.readSession(actor, previous.sessionId);
+    const saved = await f.service.saveAnswer(actor, {
+      ...mutation(session),
+      questionId: "SYN-Q1",
+      answer: "",
+      answerKind: "dont_know",
+      draft: true,
+    });
+    const current = await f.service.readSession(actor, saved.sessionId);
+    return {
+      sessionId: current.sessionId,
+      answerId: current.answers.at(-1).answerId,
+    };
+  };
+  const basis = await saveUnknown(f.alice, await answered(f));
+  const bobBasis = await saveUnknown(f.bob, await answered(f, f.bob));
+  const plan = (actor) =>
+    f.service.readReviewPlan(actor, "2026-10-13", "2026-10-31");
+  const original = (await plan(f.alice)).reviews;
+  assert.equal(original.length, 1);
+  assert.equal(original[0].answerId, basis.answerId);
+  const open = {
+    operationId: reviewId(f.alice.accountId, basis),
+    source: await f.service.reviewTarget(
+      f.alice,
+      basis.sessionId,
+      basis.answerId,
+    ),
+    mode: "recall",
+    reviewBasis: basis,
+  };
+  const opened = await f.service.open(f.alice, open);
+  const archived = await f.service.archive(f.alice, mutation(opened));
+  assert.equal((await plan(f.alice)).reviews.length, 0);
+  assert.equal((await plan(f.bob)).reviews[0].answerId, bobBasis.answerId);
+  const restored = await f.service.restore(f.alice, mutation(archived));
+  assert.deepEqual((await plan(f.alice)).reviews, original);
+  assert.equal(
+    (await f.service.open(f.alice, open)).sessionId,
+    opened.sessionId,
+  );
+  await f.service.archive(f.alice, mutation(restored));
+  const newer = await saveUnknown(
+    f.alice,
+    await f.service.readSession(f.alice, basis.sessionId),
+  );
+  const next = (await plan(f.alice)).reviews;
+  assert.equal(next.length, 1);
+  assert.equal(next[0].answerId, newer.answerId);
+});

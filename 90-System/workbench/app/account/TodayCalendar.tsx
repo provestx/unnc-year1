@@ -4,7 +4,14 @@ import {
   UndatedTasksDock,
   type UndatedTasksDockProps,
 } from "./UndatedTasksDock";
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { taskDuePresentation } from "@/lib/task-due-time.mjs";
 import { taskRouteId } from "@/lib/workbench-state.mjs";
 import {
@@ -36,6 +43,7 @@ export type ReviewItem = {
   answerId: string;
 };
 export type CalendarData = {
+  range?: { from: string; to: string };
   provenance?: CalendarProvenance;
   activity: Record<string, DayActivity>;
   coverage: "complete" | "partial" | "unavailable" | "loading";
@@ -45,7 +53,122 @@ export type CalendarData = {
 export type CalendarView = {
   selected: string;
   module: "tasks" | "practice" | "review";
+  followToday?: boolean;
 };
+
+function PendingReviewConfirmation({
+  item,
+  onConfirm,
+}: {
+  item: { taskId: string; title: string; due: string | null };
+  onConfirm: (id: string) => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false),
+    [message, setMessage] = useState("");
+  return (
+    <li>
+      <span>
+        {item.title} · 原排期 {item.due ?? "无截止日期"}
+      </span>{" "}
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          setMessage("");
+          void onConfirm(item.taskId)
+            .then(
+              () => setMessage("已确认原排期，任务当前状态以最新记录为准。"),
+              (error) =>
+                setMessage(
+                  error instanceof Error ? error.message : "暂未确认，请重试。",
+                ),
+            )
+            .finally(() => setBusy(false));
+        }}
+      >
+        确认之前的排期
+      </button>
+      {message && <p role="status">{message}</p>}
+    </li>
+  );
+}
+
+function ReviewTaskReschedule({
+  task,
+  onSchedule,
+  available,
+  onBlockChange,
+}: {
+  task: Task;
+  onSchedule: (task: Task, due: string | null) => Promise<Task>;
+  available: boolean;
+  onBlockChange: (blocked: boolean) => void;
+}) {
+  const initialDate = taskDuePresentation(task.due)?.date ?? "";
+  const [date, setDate] = useState(initialDate);
+  const [confirmedDate, setConfirmedDate] = useState(initialDate);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  return (
+    <div>
+      <label>
+        复习日期{" "}
+        <input
+          type="date"
+          value={date}
+          onChange={(event) => {
+            setDate(event.target.value);
+            onBlockChange(event.target.value !== confirmedDate);
+          }}
+          disabled={busy}
+        />
+      </label>
+      <button
+        type="button"
+        disabled={busy || !available}
+        onClick={() => {
+          setBusy(true);
+          onBlockChange(true);
+          setMessage("");
+          void onSchedule(task, date || null)
+            .then(
+              (saved) => {
+                if (!mounted.current) return;
+                const confirmed = taskDuePresentation(saved.due)?.date ?? "";
+                setDate(confirmed);
+                setConfirmedDate(confirmed);
+                onBlockChange(false);
+                setMessage(
+                  saved.due === (date || null)
+                    ? "复习日期已保存。"
+                    : "已确认原排期，任务当前状态以最新记录为准。",
+                );
+              },
+              (error) =>
+                setMessage(
+                  error instanceof Error
+                    ? error.message
+                    : "日期未确认，请重试。",
+                ),
+            )
+            .finally(() => setBusy(false));
+        }}
+      >
+        保存日期
+      </button>
+      {!available && <p role="status">任务来源未确认，请稍候或刷新。</p>}
+      {message && <p role="status">{message}</p>}
+    </div>
+  );
+}
 
 function dateOf(day: string) {
   return new Date(`${day}T00:00:00Z`);
@@ -77,6 +200,7 @@ export function TodayCalendar({
   settings,
   onSchedule,
   scheduleBusy = false,
+  arrangePending,
   deadlineBasis = {},
   initialView,
   onViewChange,
@@ -85,6 +209,10 @@ export function TodayCalendar({
   taskActions,
   onScheduleTask,
   isTaskAvailable,
+  reviewTarget,
+  pendingReviews = [],
+  onConfirmPendingReview,
+  pendingReviewNotice,
 }: {
   today: string;
   tasks: Task[];
@@ -94,7 +222,11 @@ export function TodayCalendar({
   onRangeChange?: (from: string, to: string) => void;
   reviewBusy?: boolean;
   settings?: ReactNode;
-  onSchedule?: (review: ReviewItem, date: string) => void;
+  onSchedule?: (
+    review: ReviewItem,
+    date: string,
+  ) => Promise<boolean | "saved" | "not-sent" | "rejected" | "unknown">;
+  arrangePending?: boolean;
   scheduleBusy?: boolean;
   deadlineBasis?: Record<string, "source" | "proposed" | "unknown">;
   initialView?: CalendarView;
@@ -104,21 +236,85 @@ export function TodayCalendar({
   taskActions?: (task: Task) => ReactNode;
   onScheduleTask?: UndatedTasksDockProps["onScheduleTask"];
   isTaskAvailable?: (task: Task) => boolean;
+  reviewTarget?: { date: string; sessionId: string; answerId: string };
+  pendingReviews?: Array<{ taskId: string; title: string; due: string | null }>;
+  onConfirmPendingReview?: (taskId: string) => Promise<void>;
+  pendingReviewNotice?: string;
 }) {
   const moduleId = useId();
   const [module, setModuleState] = useState<CalendarView["module"]>(
     initialView?.module ?? "tasks",
   );
   const [selected, setSelectedState] = useState(initialView?.selected ?? today);
+  const [followToday, setFollowToday] = useState(
+    initialView?.followToday ?? !initialView?.selected,
+  );
   const [mobileMonth, setMobileMonth] = useState(false);
   const [desktopWeek, setDesktopWeek] = useState(false);
-  const setSelected = (day: string) => {
+  const setSelected = (day: string, follow = false) => {
     setSelectedState(day);
-    onViewChange?.({ selected: day, module });
+    setFollowToday(follow);
+    onViewChange?.({ selected: day, module, followToday: follow });
   };
-  const [scheduleDates, setScheduleDates] = useState<Record<string, string>>(
-    {},
+  const [scheduleDates, setScheduleDates] = useState<
+    Record<
+      string,
+      {
+        date: string;
+        originalDate: string;
+        status: "editing" | "pending" | "unknown";
+      }
+    >
+  >({});
+  const scheduleInFlight = useRef(false);
+  useEffect(() => {
+    if (arrangePending !== false) return;
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active) return;
+      setScheduleDates((current) => {
+        const entries = Object.entries(current).filter(
+          ([, draft]) => draft.status !== "unknown",
+        );
+        return entries.length === Object.keys(current).length
+          ? current
+          : Object.fromEntries(entries);
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [arrangePending]);
+  const [editingReviewTaskId, setEditingReviewTaskId] = useState<string | null>(
+    null,
   );
+  const [taskDraftBlocking, setTaskDraftBlocking] = useState(false);
+  useEffect(() => {
+    if (
+      selected === today ||
+      !followToday ||
+      taskDraftBlocking ||
+      Object.keys(scheduleDates).length
+    )
+      return;
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active) return;
+      setSelectedState(today);
+      onViewChange?.({ selected: today, module, followToday: true });
+    });
+    return () => {
+      active = false;
+    };
+  }, [
+    today,
+    selected,
+    taskDraftBlocking,
+    scheduleDates,
+    module,
+    onViewChange,
+    followToday,
+  ]);
   const month = monthStart(selected);
   const monthDays = useMemo(() => {
     const first = weekStart(month);
@@ -165,6 +361,71 @@ export function TodayCalendar({
         : [],
     [provenance, calendar, sourceIndex],
   );
+  // Only discard an unsubmitted edit when a complete projection for its
+  // month proves that the suggestion no longer exists. Unknown operations
+  // retain their date so the original request can still be reconciled.
+  useEffect(() => {
+    if (calendar?.reviewCoverage !== "complete" || !calendar.range) return;
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active) return;
+      setScheduleDates((current) => {
+        const next = { ...current };
+        let changed = false;
+        for (const [id, draft] of Object.entries(current)) {
+          if (
+            draft.status === "editing" &&
+            draft.originalDate >= calendar.range!.from &&
+            draft.originalDate <= calendar.range!.to &&
+            !calendar.reviews.some((item) => item.id === id)
+          ) {
+            delete next[id];
+            changed = true;
+          }
+        }
+        return changed ? next : current;
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [calendar, selected]);
+  const schedule = async (item: ReviewItem, date: string) => {
+    if (!onSchedule || scheduleInFlight.current || arrangePending) return;
+    const parsed = new Date(`${date}T00:00:00Z`);
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+      !Number.isFinite(+parsed) ||
+      parsed.toISOString().slice(0, 10) !== date
+    )
+      return;
+    scheduleInFlight.current = true;
+    setScheduleDates((current) => ({
+      ...current,
+      [item.id]: { date, originalDate: item.date, status: "pending" },
+    }));
+    let saved: boolean | "saved" | "not-sent" | "rejected" | "unknown" = false;
+    try {
+      saved = await onSchedule(item, date);
+    } catch {
+      // An unconfirmed result retains the original date for reconciliation.
+    } finally {
+      scheduleInFlight.current = false;
+    }
+    setScheduleDates((current) => {
+      if (
+        current[item.id]?.date !== date ||
+        current[item.id]?.status !== "pending"
+      )
+        return current;
+      const next = { ...current };
+      if (saved === true || saved === "saved") delete next[item.id];
+      else if (saved === "not-sent" || saved === "rejected")
+        next[item.id] = { ...current[item.id], status: "editing" };
+      else next[item.id] = { ...current[item.id], status: "unknown" };
+      return next;
+    });
+  };
   const pendingItems = useMemo(
     () =>
       tasks
@@ -187,6 +448,7 @@ export function TodayCalendar({
     carriedTasks,
     earlierReviewTasks,
     allUndated,
+    undatedReviewTasks,
   } = useMemo(() => {
     type Bucket = {
       tasks: Task[];
@@ -214,10 +476,11 @@ export function TodayCalendar({
     };
     const carriedTasks: Task[] = [],
       earlierReviewTasks: Task[] = [],
-      allUndated: Task[] = [];
+      allUndated: Task[] = [],
+      undatedReviewTasks: Task[] = [];
     for (const { task, due } of pendingItems) {
       if (!due) {
-        if (!task.reviewLink) allUndated.push(task);
+        (task.reviewLink ? undatedReviewTasks : allUndated).push(task);
         continue;
       }
       const day = bucket(due.date);
@@ -230,8 +493,12 @@ export function TodayCalendar({
       if (due.date < today)
         (task.reviewLink ? earlierReviewTasks : carriedTasks).push(task);
     }
+    const pendingTaskIds = new Set(
+      pendingItems.map(({ task }) => taskRouteId(task)),
+    );
     for (const review of eligibleReviews)
-      bucket(review.date).reviews.push(review);
+      if (!review.taskId || !pendingTaskIds.has(review.taskId))
+        bucket(review.date).reviews.push(review);
     for (const day of days.values()) {
       const scheduled = new Set(day.reviews.map((review) => review.taskId));
       day.reviewCount =
@@ -245,10 +512,20 @@ export function TodayCalendar({
       carriedTasks,
       earlierReviewTasks,
       allUndated,
+      undatedReviewTasks,
     };
   }, [pendingItems, eligibleReviews, today]);
   const dated = dayBuckets.get(selected)?.deadlines ?? [];
   const reviewTasks = dayBuckets.get(selected)?.reviewTasks ?? [];
+  const editingReviewTask = editingReviewTaskId
+    ? tasks.find(
+        (task) =>
+          taskRouteId(task) === editingReviewTaskId &&
+          task.reviewLink &&
+          !task.completed &&
+          !task.archived,
+      )
+    : undefined;
   const carried = selected === today ? carriedTasks : [];
   const earlierReviews = selected === today ? earlierReviewTasks : [];
   const undated = selected === today ? allUndated : [];
@@ -360,6 +637,14 @@ export function TodayCalendar({
                   ` · ${deadlineBasis[taskRouteId(task)] === "source" ? "资料截止" : deadlineBasis[taskRouteId(task)] === "proposed" ? "建议日期" : "截止依据未知"}`}
               </span>
             </button>
+            {task.reviewLink && onScheduleTask && (
+              <button
+                type="button"
+                onClick={() => setEditingReviewTaskId(taskRouteId(task))}
+              >
+                调整复习日期
+              </button>
+            )}
           </li>
         );
       })}
@@ -370,7 +655,7 @@ export function TodayCalendar({
       <div className="calendar-grid-panel">
         <header className="calendar-heading">
           <h2>学习日历</h2>
-          <button type="button" onClick={() => setSelected(today)}>
+          <button type="button" onClick={() => setSelected(today, true)}>
             回到今天
           </button>
         </header>
@@ -445,7 +730,7 @@ export function TodayCalendar({
             [
               ["tasks", "任务"],
               ["review", "复习"],
-              ["practice", "练习"],
+              ["practice", "练习记录"],
             ] as const
           ).map(([key, label]) => (
             <button
@@ -455,7 +740,7 @@ export function TodayCalendar({
               aria-controls={`${moduleId}-${key}`}
               onClick={() => {
                 setModuleState(key);
-                onViewChange?.({ selected, module: key });
+                onViewChange?.({ selected, module: key, followToday });
               }}
             >
               {label}
@@ -518,12 +803,74 @@ export function TodayCalendar({
           hidden={module !== "review"}
         >
           <h4>复习</h4>
+          {pendingReviewNotice && <p role="status">{pendingReviewNotice}</p>}
+          {pendingReviews.length > 0 && onConfirmPendingReview && (
+            <section aria-label="待确认的复习排期">
+              <h5>待确认的复习排期</h5>
+              <p>原操作可能已经保存；请先核对，任务后续状态不会被改回。</p>
+              <ul>
+                {pendingReviews.map((item) => (
+                  <PendingReviewConfirmation
+                    key={item.taskId}
+                    item={item}
+                    onConfirm={onConfirmPendingReview}
+                  />
+                ))}
+              </ul>
+            </section>
+          )}
+          {editingReviewTask && onScheduleTask && (
+            <section aria-label="调整复习日期">
+              <h5>调整复习日期：{editingReviewTask.title}</h5>
+              <ReviewTaskReschedule
+                key={editingReviewTaskId}
+                task={editingReviewTask}
+                onSchedule={onScheduleTask}
+                available={isTaskAvailable?.(editingReviewTask) ?? true}
+                onBlockChange={setTaskDraftBlocking}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingReviewTaskId(null);
+                  setTaskDraftBlocking(false);
+                }}
+              >
+                关闭日期调整
+              </button>
+            </section>
+          )}
+          {calendar &&
+            reviewTarget &&
+            selected === reviewTarget.date &&
+            calendar?.reviewCoverage !== "loading" &&
+            calendar?.reviewCoverage !== "unavailable" &&
+            !reviews.some(
+              (item) =>
+                item.sessionId === reviewTarget.sessionId &&
+                item.answerId === reviewTarget.answerId,
+            ) && (
+              <p role="status">
+                这条复习建议已变化或暂不可用，请核对最新安排。
+              </p>
+            )}
           {reviewTasks.length > 0 && taskList(reviewTasks)}
+          {selected === today && undatedReviewTasks.length > 0 && (
+            <section aria-label="无截止复习任务">
+              <h5>无截止日期的复习任务</h5>
+              {taskList(undatedReviewTasks)}
+            </section>
+          )}
           {earlierReviews.length > 0 && (
             <details>
               <summary>较早的复习任务 · {earlierReviews.length} 项</summary>
               {taskList(earlierReviews)}
             </details>
+          )}
+          {selected < today && (
+            <p>
+              复习建议按当前状态计算，历史日期没有保存当时的建议快照；已有任务安排仍按实际日期显示。
+            </p>
           )}
           {!calendar || calendar.reviewCoverage === "loading" ? (
             <p className="calendar-status" role="status">
@@ -543,7 +890,15 @@ export function TodayCalendar({
               </button>
               <ul className="calendar-items">
                 {reviews.map((item) => (
-                  <li key={item.id}>
+                  <li
+                    key={item.id}
+                    data-review-target={
+                      reviewTarget?.sessionId === item.sessionId &&
+                      reviewTarget?.answerId === item.answerId
+                        ? "true"
+                        : undefined
+                    }
+                  >
                     <button
                       type="button"
                       disabled={
@@ -553,6 +908,10 @@ export function TodayCalendar({
                       }
                       onClick={() => onReview(item)}
                     >
+                      {reviewTarget?.sessionId === item.sessionId &&
+                        reviewTarget?.answerId === item.answerId && (
+                          <span>目标复习</span>
+                        )}
                       <strong>{item.title}</strong>
                       <span>
                         来源：
@@ -572,8 +931,8 @@ export function TodayCalendar({
                       <div>
                         <p>
                           {item.legacyStatus === "previous"
-                            ? "有一项早期复习安排，请先核对。"
-                            : "可能存在旧复习安排，请先核对。"}
+                            ? "有一项早期复习安排，请查看旧任务并决定是否完成或归档；处理后刷新复习建议。"
+                            : "可能存在旧复习安排，请查看旧任务核对来源；无法确认时可到任务中心检查记录。"}
                         </p>
                         {tasks.find(
                           (task) => taskRouteId(task) === item.legacyTaskId,
@@ -593,6 +952,11 @@ export function TodayCalendar({
                             查看旧任务
                           </button>
                         )}
+                        {onTasks && (
+                          <button type="button" onClick={onTasks}>
+                            查看任务中心
+                          </button>
+                        )}
                       </div>
                     ) : item.scheduled ? (
                       <p>已加入任务中心</p>
@@ -602,36 +966,61 @@ export function TodayCalendar({
                           <button
                             type="button"
                             className="calendar-schedule-primary"
-                            disabled={scheduleBusy}
-                            onClick={() => onSchedule(item, item.date)}
+                            disabled={
+                              scheduleBusy ||
+                              arrangePending ||
+                              scheduleDates[item.id]?.status === "unknown"
+                            }
+                            onClick={() => void schedule(item, item.date)}
                           >
                             {scheduleBusy
                               ? "正在安排…"
                               : `按建议安排 · ${item.date}`}
                           </button>
-                          <details>
+                          <details
+                            onToggle={(event) => {
+                              if (event.currentTarget.open) return;
+                              setScheduleDates((current) => {
+                                if (current[item.id]?.status !== "editing")
+                                  return current;
+                                const next = { ...current };
+                                delete next[item.id];
+                                return next;
+                              });
+                            }}
+                          >
                             <summary>调整日期</summary>
                             <label>
                               安排日期{" "}
                               <input
                                 type="date"
-                                value={scheduleDates[item.id] ?? item.date}
-                                disabled={scheduleBusy}
+                                value={
+                                  scheduleDates[item.id]?.date ?? item.date
+                                }
+                                disabled={
+                                  scheduleBusy ||
+                                  arrangePending ||
+                                  scheduleDates[item.id]?.status === "unknown"
+                                }
                                 onChange={(event) =>
                                   setScheduleDates((current) => ({
                                     ...current,
-                                    [item.id]: event.target.value,
+                                    [item.id]: {
+                                      date: event.target.value,
+                                      originalDate: item.date,
+                                      status: "editing",
+                                    },
                                   }))
                                 }
                               />
                             </label>{" "}
                             <button
                               type="button"
-                              disabled={scheduleBusy}
+                              disabled={scheduleBusy || arrangePending}
                               onClick={() =>
-                                onSchedule(
+                                void schedule(
                                   item,
-                                  scheduleDates[item.id] ?? item.date,
+                                  scheduleDates[item.id]?.date ?? item.date,
                                 )
                               }
                             >

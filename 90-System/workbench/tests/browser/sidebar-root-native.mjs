@@ -217,8 +217,24 @@ try {
       await page.goForward();
       await root.waitFor();
       assert.equal(new URL(page.url()).search, "");
+      const answerResponse = page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname.endsWith("/learning/answer") &&
+          response.request().postDataJSON().operationId ===
+            originalSave.operationId,
+      );
+      const answerFinished = page.waitForEvent(
+        "requestfinished",
+        (request) =>
+          request.method() === "POST" &&
+          new URL(request.url()).pathname.endsWith("/learning/answer") &&
+          request.postDataJSON().operationId === originalSave.operationId,
+      );
       hold = false;
       release();
+      assert.equal((await answerResponse).status(), 200);
+      await answerFinished;
       const until = Date.now() + 15000;
       let saved;
       while (Date.now() < until) {
@@ -241,6 +257,12 @@ try {
       await page
         .getByRole("textbox", { name: "第 1 题作答", exact: true })
         .waitFor();
+      await page.getByText("作答已自动保存并确认", { exact: true }).waitFor();
+      assert.deepEqual(
+        answerAborts,
+        [],
+        "root and immediate resume retain the original request until confirmed",
+      );
       assert.equal(new URL(page.url()).searchParams.get("psid"), sid);
       assert.equal(
         new URL(page.url()).searchParams.get("mid"),
@@ -271,22 +293,21 @@ try {
       await page
         .getByRole("button", { name: source.filename, exact: true })
         .click();
-      await page.locator("dialog.material-actions-card[open]").waitFor();
+      await page.locator("aside.material-actions-card[role=dialog]").waitFor();
       assert.equal(
         new URL(page.url()).searchParams.get("mid"),
         source.materialVersionId,
       );
-      // A native modal intentionally makes the sidebar inert. Use its real
-      // Escape close before activating the sidebar; never force a hidden click.
+      // Close the material action panel through its Escape handler before navigating.
       await page.keyboard.press("Escape");
       await page
-        .locator("dialog.material-actions-card[open]")
+        .locator("aside.material-actions-card[role=dialog]")
         .waitFor({ state: "detached" });
       await page.waitForURL((url) => !url.searchParams.has("mid"));
       await go("课程与资料");
       await page.locator(".course-grid").waitFor();
       await page
-        .locator("dialog.material-actions-card[open]")
+        .locator("aside.material-actions-card[role=dialog]")
         .waitFor({ state: "detached" });
       assert.equal(new URL(page.url()).search, "");
       await shot("same-module-clears-card");
@@ -296,13 +317,13 @@ try {
       );
       assert.equal(new URL(page.url()).searchParams.has("mid"), false);
       assert.equal(
-        await page.locator("dialog.material-actions-card[open]").count(),
+        await page.locator("aside.material-actions-card[role=dialog]").count(),
         0,
       );
       await page.goForward();
       await page.locator(".course-grid").waitFor();
       await page
-        .locator("dialog.material-actions-card[open]")
+        .locator("aside.material-actions-card[role=dialog]")
         .waitFor({ state: "detached" });
       assert.equal(new URL(page.url()).search, "");
       assert.equal(

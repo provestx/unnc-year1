@@ -381,6 +381,7 @@ export interface LearningRepository {
     now: string,
   ): Promise<import("./review-preferences").ReviewPreferenceReceipt>;
   reviewWatermark?(ownerId: string): Promise<number>;
+  archivedReviewOperationIds?(ownerId: string): Promise<readonly string[]>;
   legacyReviewReceiptHash?(
     ownerId: string,
     answerId: string,

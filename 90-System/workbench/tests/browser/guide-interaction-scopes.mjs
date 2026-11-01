@@ -51,6 +51,42 @@ async function ready(width = 390, reducedMotion = "no-preference") {
   await page.waitForTimeout(250);
   return { ctx, page };
 }
+test("rotation and visual viewport changes keep the guided target clickable", async (t) => {
+  const { ctx, page } = await ready(390);
+  t.after(() => ctx.close());
+  for (const size of [
+    { width: 844, height: 390 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(size);
+    await page.locator("#target-0").scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => {
+      const el = document.querySelector("#target-0"),
+        r = el.getBoundingClientRect();
+      return el.contains(
+        document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2),
+      );
+    });
+    await page.locator("#target-0").click();
+  }
+  await page.evaluate(() => {
+    Object.defineProperty(window.visualViewport, "height", {
+      configurable: true,
+      value: 400,
+    });
+    window.visualViewport.dispatchEvent(new Event("resize"));
+  });
+  await page.locator("#target-0").scrollIntoViewIfNeeded();
+  await page.locator("#target-0").click();
+  assert.equal(
+    await page.evaluate(
+      () =>
+        window.guideLocate.trace.filter((item) => item.kind === "target-click")
+          .length,
+    ),
+    3,
+  );
+});
 test("resuming while content moves does not flash a stale spotlight", async (t) => {
   const { ctx, page } = await ready();
   t.after(() => ctx.close());

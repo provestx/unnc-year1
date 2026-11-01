@@ -369,7 +369,9 @@ test(
       return route.continue();
     });
     await input.fill("B1_KEEP_UNCONFIRMED_INPUT");
-    await page.getByText("本轮操作尚未确认，打开详情恢复。", { exact: true }).waitFor();
+    await page
+      .getByText("本轮操作尚未确认，打开详情恢复。", { exact: true })
+      .waitFor();
     await page.getByText("保存与恢复", { exact: true }).click();
     await page
       .getByRole("button", { name: "确认上次保存结果", exact: true })

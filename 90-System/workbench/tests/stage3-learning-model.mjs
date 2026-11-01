@@ -658,7 +658,48 @@ const unsafeChanges = [
   ],
 ];
 
-test("strict shape, IDs, source provenance, text size and safe content reject model output before platform validation", async (t) => {
+// Root-envelope errors reject the response. An independently invalid recall
+// item is represented only as a failure for its original answer; no untrusted
+// ID, content, or provenance may be returned as accepted feedback.
+function assertIsolated(result, h, name) {
+  const expected =
+    name === "duplicate answer"
+      ? [
+          [0, "duplicate"],
+          [1, "missing"],
+        ]
+      : name === "omitted answer"
+        ? [[1, "missing"]]
+        : [
+            [
+              0,
+              name === "extra answer"
+                ? "duplicate"
+                : [
+                      "unknown answer",
+                      "wrong question pairing",
+                      "unknown question",
+                      "mutated binding",
+                    ].includes(name)
+                  ? "mismatch"
+                  : "invalid",
+            ],
+          ];
+  assert.deepEqual(
+    result.failures,
+    expected.map(([i, reason]) => ({
+      answerId: h.request.answers[i].answerId,
+      questionId: h.request.answers[i].questionId,
+      reason,
+    })),
+  );
+  assert.deepEqual(
+    result.items,
+    h.grade.items.filter((_, i) => !expected.some(([failed]) => failed === i)),
+  );
+}
+
+test("strict shape rejects malformed envelopes and isolates invalid feedback before platform validation", async (t) => {
   for (const [name, change] of unsafeChanges)
     await t.test(name, async () => {
       const request = await requestFixture();
@@ -670,8 +711,15 @@ test("strict shape, IDs, source provenance, text size and safe content reject mo
           usage: { inputTokens: 80, outputTokens: 32 },
         }),
       });
-      await assert.rejects(h.run(), codeIs("UNSAFE_OUTPUT"));
-      assert.equal(h.calls.validate.length, 0);
+      if (["unknown schema", "extra owner authority"].includes(name)) {
+        await assert.rejects(h.run(), codeIs("UNSAFE_OUTPUT"));
+        assert.equal(h.calls.validate.length, 0);
+      } else {
+        const result = await h.run();
+        assertIsolated(result, h, name);
+        assert.equal(h.calls.validate.length, 1);
+        assert.deepEqual(h.calls.validate[0], result);
+      }
       assert.equal(h.calls.send.length, 1);
       assertSettlement(h, "reported", { inputTokens: 80, outputTokens: 32 });
     });
@@ -686,10 +734,29 @@ test("platform validator cannot introduce authority, alternate IDs or changed pr
           return output;
         },
       });
-      await assert.rejects(h.run(), codeIs("UNSAFE_OUTPUT"));
+      if (["unknown schema", "extra owner authority"].includes(name))
+        await assert.rejects(h.run(), codeIs("UNSAFE_OUTPUT"));
+      else assertIsolated(await h.run(), h, name);
       assert.equal(h.calls.validate.length, 1);
+      assert.deepEqual(h.calls.validate[0], h.grade);
       assertSettlement(h, "reported", { inputTokens: 80, outputTokens: 32 });
     });
+});
+
+test("an unrelated extra answer never enters accepted feedback", async () => {
+  const h = await harness({
+    validate: async (output) => {
+      output.items.push({
+        ...clone(output.items[0]),
+        answerId: id(99),
+        questionId: "UNKNOWN",
+      });
+      return output;
+    },
+  });
+  assert.deepEqual(await h.run(), h.grade);
+  assert.equal(h.calls.validate.length, 1);
+  assertSettlement(h, "reported", { inputTokens: 80, outputTokens: 32 });
 });
 
 test("missing usage plus unsafe output or validator rejection keeps outcome unknown", async () => {
@@ -731,9 +798,9 @@ test("transport payload mutation cannot change the caller or accepted answer/sou
     },
   });
   const before = clone(h.request);
-  await assert.rejects(h.run(), codeIs("UNSAFE_OUTPUT"));
+  assertIsolated(await h.run(), h, "mutated binding");
   assert.deepEqual(h.request, before);
-  assert.equal(h.calls.validate.length, 0);
+  assert.equal(h.calls.validate.length, 1);
 });
 
 test("validator context mutation cannot redefine the trusted answer or provenance for final revalidation", async () => {
@@ -747,7 +814,7 @@ test("validator context mutation cannot redefine the trusted answer or provenanc
     },
   });
   const before = clone(h.request);
-  await assert.rejects(h.run(), codeIs("UNSAFE_OUTPUT"));
+  assertIsolated(await h.run(), h, "mutated binding");
   assert.deepEqual(h.request, before);
   assert.equal(h.calls.validate.length, 1);
   assertSettlement(h, "reported", { inputTokens: 80, outputTokens: 32 });

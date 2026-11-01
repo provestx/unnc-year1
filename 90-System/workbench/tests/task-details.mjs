@@ -1745,6 +1745,7 @@ test("task source links use only the current owner's committed upload receipts a
       materialVersionId: version,
       courseId: course,
       filename: "owned.pdf",
+      originalId: version,
       pages: [2, 4],
       unavailable: false,
     },
@@ -1759,6 +1760,11 @@ test("task source links use only the current owner's committed upload receipts a
     (await call(undefined, { cookie: A.cookie })).body.source.materials[0]
       .unavailable,
     true,
+  );
+  assert.equal(
+    (await call(undefined, { cookie: A.cookie })).body.source.materials[0]
+      .originalId,
+    undefined,
   );
   sql.exec("DROP TABLE material_originals");
   assert.equal(

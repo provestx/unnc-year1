@@ -7,7 +7,65 @@ import {
   answered,
   mutation,
   materialId,
+  selection,
 } from "./stage3-learning-fixture.mjs";
+
+test("a saved active draft can be resumed after opening another explicit round", async (t) => {
+  const f = await setup(t);
+  const saved = await answered(f);
+  const original = await f.service.readSession(f.alice, saved.sessionId);
+  const request = {
+    operationId: crypto.randomUUID(),
+    source: { ...selection, questionIds: ["SYN-Q1"] },
+  };
+  const next = await f.service.open(f.alice, request);
+  assert.notEqual(next.sessionId, saved.sessionId);
+  assert.deepEqual(await f.service.open(f.alice, request), next);
+  const restored = await f.service.readSession(f.alice, saved.sessionId);
+  assert.equal(restored.state, "active");
+  assert.deepEqual(restored.answers, original.answers);
+});
+
+test("ordinary deadline tasks do not consume review capacity", async (t) => {
+  const f = await setup(t);
+  const saved = await answered(f);
+  const before = await f.service.readSession(f.alice, saved.sessionId);
+  await f.service.saveAnswer(f.alice, {
+    ...mutation(before),
+    questionId: "SYN-Q1",
+    answer: "",
+    answerKind: "dont_know",
+    draft: true,
+  });
+  const plan = () =>
+    f.service.readReviewPlan(f.alice, "2026-10-13", "2026-10-31");
+  const expected = await plan();
+  assert.equal(expected.reviews.length, 1);
+  const due = expected.reviews[0].date;
+  const scope = { ownerId: f.alice.accountId, source: "provided" };
+  for (let i = 0; i < 12; i++) {
+    await code.saveSiteTask(
+      { DB: f.DB },
+      { tasks: [], courses: [] },
+      {
+        opId: crypto.randomUUID(),
+        kind: "create",
+        patch: {
+          title: `Synthetic deadline ${i}`,
+          type: "作业",
+          due,
+          courseIds: [],
+          optional: false,
+          completed: false,
+        },
+      },
+      scope,
+    );
+  }
+  const after = await plan();
+  assert.equal(after.reviews[0].date, due);
+  assert.equal(after.reviews[0].deferReason, expected.reviews[0].deferReason);
+});
 
 test("arranging a review shares date and completion with tasks and recovers its receipt", async (t) => {
   const f = await setup(t),
@@ -120,6 +178,28 @@ test("arranging a review shares date and completion with tasks and recovers its 
   assert.equal(overduePlan.reviews[0].date, "2026-10-13");
   assert.equal(overduePlan.reviews[0].scheduledDate, "2026-10-12");
   assert.equal(overduePlan.reviews[0].deferReason, "overdue");
+  const undated = await code.saveSiteTask(
+    env,
+    data,
+    {
+      opId: crypto.randomUUID(),
+      kind: "update",
+      pageId: overdue.task.id,
+      baseVersion: overdue.task.version,
+      patch: { due: null },
+    },
+    scope(f.alice),
+  );
+  assert.equal(
+    (await f.service.readReviewPlan(f.alice, "2026-10-13", "2026-10-31"))
+      .reviews.length,
+    0,
+  );
+  assert.deepEqual(
+    (await f.service.reviewTarget(f.alice, session.sessionId, answerId))
+      .questionIds,
+    ["SYN-Q1"],
+  );
   const completed = await code.saveSiteTask(
     env,
     data,
@@ -127,7 +207,7 @@ test("arranging a review shares date and completion with tasks and recovers its 
       opId: crypto.randomUUID(),
       kind: "update",
       pageId: edited.task.id,
-      baseVersion: overdue.task.version,
+      baseVersion: undated.task.version,
       patch: { completed: true },
     },
     scope(f.alice),
@@ -141,6 +221,31 @@ test("arranging a review shares date and completion with tasks and recovers its 
   assert.equal(replay.status, 200, await replay.clone().text());
   assert.equal((await replay.json()).task.completed, true);
   assert.equal(completed.task.completed, true);
+  assert.deepEqual(
+    await f.service.readReviewAttempt(f.alice, session.sessionId, answerId),
+    { sessionId: null },
+  );
+  // Completing a task suppresses only its original basis, not later evidence.
+  const independent = await answered(f);
+  const laterSession = await f.service.readSession(
+    f.alice,
+    independent.sessionId,
+  );
+  const laterSave = await f.service.saveAnswer(f.alice, {
+    ...mutation(laterSession),
+    questionId: "SYN-Q1",
+    answer: "",
+    answerKind: "dont_know",
+    draft: true,
+  });
+  const later = await f.service.readSession(f.alice, laterSave.sessionId);
+  const nextPlan = await f.service.readReviewPlan(
+    f.alice,
+    "2026-10-13",
+    "2026-10-31",
+  );
+  assert.equal(nextPlan.reviews[0].answerId, later.answers.at(-1).answerId);
+  assert.equal(nextPlan.reviews[0].scheduled, false);
   const bad = await code.stage2Request(
     new Request(
       "https://synthetic.invalid/api/local/v2/learning/arrange-review",

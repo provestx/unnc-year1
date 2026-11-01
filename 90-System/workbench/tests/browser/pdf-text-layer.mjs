@@ -14,7 +14,7 @@ const { chromium } = req("playwright");
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pdf-layer-"));
 await build({
   stdin: {
-    contents: `import {useState} from 'react';import{createRoot}from'react-dom/client';import{PdfReader}from'./app/pdf-reader';function App(){const[p,setP]=useState(1),[q,setQ]=useState(1);const change=(reader,n)=>{(window.pdfChanges??=[]).push({reader,page:n});(reader===1?setP:setQ)(n)};return <><button id='outside'>Outside action</button><input aria-label='Outside input'/><div contentEditable suppressContentEditableWarning><span>Outside editable</span></div><PdfReader url={'/fixture.pdf'+location.search} name='Synthetic' page={p} onPageChange={n=>change(1,n)}/>{location.search.includes('dual')&&<PdfReader url={'/fixture.pdf'+location.search} name='Second' page={q} onPageChange={n=>change(2,n)}/>}</>};createRoot(document.querySelector('#root')).render(<App/>);`,
+    contents: `import {useState} from 'react';import{createRoot}from'react-dom/client';import{PdfReader}from'./app/pdf-reader';function App(){const[p,setP]=useState(1),[q,setQ]=useState(1),[url,setUrl]=useState('/fixture.pdf'+location.search);window.changePdf=setUrl;const change=(reader,n)=>{(window.pdfChanges??=[]).push({reader,page:n});(reader===1?setP:setQ)(n)};return <><button id='outside'>Outside action</button><input aria-label='Outside input'/><div contentEditable suppressContentEditableWarning><span>Outside editable</span></div><PdfReader url={url} name='Synthetic' page={p} onPageChange={n=>change(1,n)}/>{location.search.includes('dual')&&<PdfReader url={'/fixture.pdf'+location.search} name='Second' page={q} onPageChange={n=>change(2,n)}/>}</>};createRoot(document.querySelector('#root')).render(<App/>);`,
     resolveDir: root,
     loader: "tsx",
   },
@@ -24,7 +24,7 @@ await build({
   jsx: "automatic",
   alias: { "@": root },
 });
-function pdf(rotation, count = 1) {
+function pdf(rotation, count = 1, brokenSecond = false) {
   const fontId = count * 2 + 3;
   const streams = Array.from(
     { length: count },
@@ -33,7 +33,7 @@ function pdf(rotation, count = 1) {
   );
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
-    `<< /Type /Pages /Kids [${Array.from({ length: count }, (_, i) => `${i + 3} 0 R`).join(" ")}] /Count ${count} >>`,
+    `<< /Type /Pages /Kids [${Array.from({ length: count }, (_, i) => `${brokenSecond && i === 1 ? 9999 : i + 3} 0 R`).join(" ")}] /Count ${count} >>`,
     ...Array.from(
       { length: count },
       (_, i) =>
@@ -84,6 +84,7 @@ const server = http.createServer((request, response) => {
       pdf(
         Number(u.searchParams.get("rotate") || 0),
         Number(u.searchParams.get("count") || 1),
+        u.searchParams.has("broken"),
       ),
     );
   }
@@ -182,6 +183,28 @@ try {
         .waitFor();
       await page.waitForFunction(() => !document.querySelector(".pdf-loading"));
     };
+    await workspace.getByLabel("搜索课件文字").fill("synthetic page 3");
+    await workspace.getByRole("button", { name: "搜索", exact: true }).click();
+    await workspace
+      .getByText("搜索完成，找到 1 个页面。", { exact: false })
+      .waitFor();
+    await workspace
+      .getByRole("button", { name: "第 3 页", exact: true })
+      .click();
+    await at(first, 3);
+    await workspace.getByRole("button", { name: "取消搜索" }).click();
+    assert.equal(
+      await workspace
+        .getByRole("button", { name: "第 3 页", exact: true })
+        .count(),
+      0,
+    );
+    await workspace.getByLabel("跳转页码").fill("1");
+    await workspace.getByRole("button", { name: "跳转", exact: true }).click();
+    await at(first, 1);
+    await page.evaluate(() => {
+      window.pdfChanges = [];
+    });
     await page.locator("#outside").focus();
     for (const key of ["ArrowRight", "PageDown", "Space"])
       await page.keyboard.press(key);
@@ -260,6 +283,76 @@ try {
     assert.deepEqual(errors, []);
     await page.close();
   }
+  {
+    const page = await browser.newPage();
+    await page.route("**/auth/me", (route) => route.fulfill({ status: 401 }));
+    await page.goto(origin + "/?count=3&broken=1");
+    await page.getByRole("img", { name: "Synthetic 第 1 页" }).waitFor();
+    await page.evaluate(() =>
+      window.addEventListener(
+        "workbench-auth-expired",
+        () => (window.expired = true),
+      ),
+    );
+    await page.getByLabel("搜索课件文字").fill("synthetic");
+    await page.getByRole("button", { name: "搜索", exact: true }).click();
+    await page.waitForFunction(() => window.expired === true, null, {
+      timeout: 15000,
+    });
+    await page.close();
+  }
+  {
+    const page = await browser.newPage();
+    await page.goto(origin + "/?count=501");
+    await page.getByRole("img", { name: "Synthetic 第 1 页" }).waitFor();
+    await page.getByLabel("搜索课件文字").fill("page 501");
+    await page.getByRole("button", { name: "搜索", exact: true }).click();
+    await page
+      .getByText("已检查前 500 页，后续页面未搜索。", { exact: false })
+      .waitFor({ timeout: 30000 });
+    assert.equal(
+      await page
+        .getByRole("button", { name: "第 501 页", exact: true })
+        .count(),
+      0,
+    );
+    await page.getByRole("button", { name: "搜索", exact: true }).click();
+    await page.getByRole("button", { name: "取消搜索" }).click();
+    await page.waitForTimeout(300);
+    assert.equal(
+      await page
+        .getByText("已检查前 500 页，后续页面未搜索。", { exact: false })
+        .count(),
+      0,
+    );
+    await page.getByLabel("搜索课件文字").fill("page 2");
+    await page.getByRole("button", { name: "搜索", exact: true }).click();
+    await page.evaluate(() => window.changePdf("/fixture.pdf?count=3"));
+    await page
+      .getByText("搜索完成，找到 1 个页面。", { exact: false })
+      .waitFor({ timeout: 30000 });
+    await page.getByRole("button", { name: "第 2 页", exact: true }).waitFor();
+    await page.waitForTimeout(500);
+    assert.equal(
+      await page.getByRole("button", { name: "第 20 页", exact: true }).count(),
+      0,
+    );
+    await page.evaluate(() =>
+      window.addEventListener(
+        "workbench-auth-expired",
+        () => (window.expired = true),
+      ),
+    );
+    await page.route("**/fixture.pdf?denied=1", (route) =>
+      route.fulfill({ status: 401 }),
+    );
+    await page.evaluate(() => window.changePdf("/fixture.pdf?denied=1"));
+    await page.waitForFunction(() => window.expired === true);
+    await page.close();
+  }
+  console.log(
+    "PASS bounded search, cancellation, document switch and expired access.",
+  );
   console.log(
     "PASS focused-reader keyboard pages, bounds, modifiers, inputs/contenteditable and native button Space; two-reader isolation at 390/1280px.",
   );

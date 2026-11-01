@@ -1,4 +1,6 @@
 "use client";
+import { TaskMaterialLink } from "./task-material-link";
+import { TaskPracticeSource } from "./task-practice-source";
 import { TaskCompletion } from "./account/TaskCompletion";
 import type { TrustedPrincipal } from "@/lib/stage2-contracts";
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
@@ -470,6 +472,31 @@ export function TaskDetailView({
               <h2>任务摘要</h2>
               <p>{task.next || "尚无任务摘要。"}</p>
             </section>
+            {principal?.kind === "account" && csrfToken && task.version && (
+              <TaskMaterialLink
+                key={taskId + task.version}
+                accountId={principal.accountId}
+                csrfToken={csrfToken}
+                taskId={taskId}
+                version={task.version}
+                onSaved={() => read.refresh()}
+              />
+            )}
+            {detail.source.state === "unavailable" ||
+            detail.source.materials?.length ||
+            (!task.reviewLink && /^\s*practice\s*[:：]/i.test(task.title)) ? (
+              <section
+                className="task-detail-summary"
+                aria-label="练习与关联资料"
+              >
+                <h2>练习与关联资料</h2>
+                <TaskPracticeSource
+                  title={task.title}
+                  source={detail.source}
+                  hasReview={Boolean(task.reviewLink)}
+                />
+              </section>
+            ) : null}
             <section className="task-detail-content" aria-label="原始任务正文">
               <div className="task-detail-section-heading">
                 <h2>任务正文</h2>

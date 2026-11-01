@@ -22,8 +22,10 @@ export type TaskDetailResponse = {
     url: string | null;
     materials?: Array<{
       materialVersionId: string;
-      courseId: string;
+      courseId: string | null;
       filename: string;
+      originalId?: string;
+      origin?: "selected";
       pages: number[];
       unavailable: boolean;
     }>;

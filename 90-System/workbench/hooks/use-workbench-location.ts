@@ -19,7 +19,7 @@ export type WorkbenchLocation = typeof locationDefaults;
 export type NavigationTransition = {
   from: WorkbenchLocation;
   to: WorkbenchLocation;
-  intent?: "module-root";
+  intent?: "module-root" | "review-start";
 };
 type HistorySource = {
   location: WorkbenchLocation;
@@ -305,7 +305,7 @@ export function useWorkbenchLocation(
       patch: Partial<WorkbenchLocation>,
       replace = false,
       check = true,
-      intent?: "module-root",
+      intent?: "module-root" | "review-start",
     ) => {
       if (restoring.current !== null) return false;
       const next = readLocation(
@@ -381,6 +381,26 @@ export function useWorkbenchLocation(
             ? window.history.state?.workbenchFollowupSource
             : { location: previous, scrollY, index: index.current }
           : undefined;
+      const priorReview = window.history.state?.workbenchReviewSource as
+        (HistorySource & { sessionId: string }) | undefined;
+      const reviewSource =
+        intent === "review-start" &&
+        next.view === "practice" &&
+        next.psid &&
+        ["today", "tasks", "monitor"].includes(previous.view)
+          ? {
+              location: previous,
+              scrollY,
+              index: index.current,
+              sessionId: next.psid,
+            }
+          : priorReview &&
+              ((next.view === "practice" &&
+                next.psid === priorReview.sessionId) ||
+                (next.view === "report" &&
+                  next.rroute === priorReview.sessionId))
+            ? priorReview
+            : undefined;
       window.history.replaceState(
         {
           ...window.history.state,
@@ -433,12 +453,21 @@ export function useWorkbenchLocation(
           workbenchTaskSource: taskSource,
           workbenchReportSource: reportSource,
           workbenchFollowupSource: followupSource,
+          workbenchReviewSource: reviewSource,
           workbenchFollowupParentSession:
             next.view === "practice" && next.mode === "drill"
               ? next.pbsid ||
                 (previous.view === "practice" && previous.mode === "drill"
                   ? previous.pbsid ||
                     window.history.state?.workbenchFollowupParentSession
+                  : "")
+              : "",
+          workbenchFollowupParentAnswer:
+            next.view === "practice" && next.mode === "drill"
+              ? next.pbaid ||
+                (previous.view === "practice" && previous.mode === "drill"
+                  ? previous.pbaid ||
+                    window.history.state?.workbenchFollowupParentAnswer
                   : "")
               : "",
           workbenchTaskFocusId: undefined,
@@ -532,12 +561,40 @@ export function useWorkbenchLocation(
       current.current.pbsid ||
       window.history.state?.workbenchFollowupParentSession;
     return basis
-      ? navigate({ ...locationDefaults, view: "report", rroute: basis }, true)
+      ? navigate(
+          {
+            ...locationDefaults,
+            view: "report",
+            rroute: basis,
+            raid:
+              current.current.pbaid ||
+              window.history.state?.workbenchFollowupParentAnswer ||
+              "",
+          },
+          true,
+        )
       : navigate(
           { ...locationDefaults, view: "practice", mode: "recall" },
           true,
         );
   }, [navigate]);
+  const backToReviewSource = useCallback(() => {
+    const source = window.history.state?.workbenchReviewSource as
+      (HistorySource & { sessionId: string }) | undefined;
+    if (
+      restoring.current !== null ||
+      !source ||
+      current.current.view !== "report" ||
+      current.current.rroute !== source.sessionId ||
+      !["today", "tasks", "monitor"].includes(source.location?.view) ||
+      !Number.isSafeInteger(source.index) ||
+      source.index < 0 ||
+      source.index >= index.current
+    )
+      return false;
+    window.history.go(source.index - index.current);
+    return true;
+  }, []);
   return {
     location,
     navigate,
@@ -546,5 +603,6 @@ export function useWorkbenchLocation(
     backToTaskSource,
     backFromReport,
     backFromFollowup,
+    backToReviewSource,
   };
 }

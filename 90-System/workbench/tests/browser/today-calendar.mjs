@@ -23,7 +23,7 @@ const page = await context.newPage();
 const errors = [];
 page.on("pageerror", (error) => errors.push(error.message));
 try {
-  await fixture.login(page, "provest");
+  const session = await fixture.login(page, "provest");
   const source = await fixture.seedLearning(context);
   const practice = await fixture.openLearning(page, source);
   const firstWrite = page.waitForResponse(
@@ -47,6 +47,7 @@ try {
   await page.goto(fixture.url + "/");
   const calendar = page.getByRole("region", { name: "学习日历" });
   await calendar.waitFor();
+  await calendar.getByRole("button", { name: "练习记录", exact: true }).click();
   await calendar
     .getByRole("region", { name: "练习详情" })
     .getByText("回忆作答", { exact: true })
@@ -85,6 +86,7 @@ try {
       .locator(".calendar-month")
       .getByRole("button", { name: new RegExp("^" + tomorrow) })
       .click();
+    await calendar.getByRole("button", { name: "复习", exact: true }).click();
     await calendar
       .getByText("上次标记了不会", { exact: false })
       .first()
@@ -121,13 +123,18 @@ try {
     .first()
     .click();
   const arranged = await arrangedResponse;
-  assert.equal(arranged.status(), 200, await arranged.text());
+  assert.equal(arranged.status(), 200);
   const receipt = await arranged.json();
   await calendar.locator(`[data-task-open="${receipt.task.id}"]`).waitFor();
   await calendar.locator(`[data-task-open="${receipt.task.id}"]`).click();
+  let firstIntercepted;
+  const firstRequest = new Promise((resolve) => {
+    firstIntercepted = resolve;
+  });
   await page.route(
     "**/api/local/v2/learning/review-plan?*",
     async (route) => {
+      firstIntercepted(route.request());
       await new Promise((resolve) => setTimeout(resolve, 800));
       await route.continue();
     },
@@ -146,6 +153,7 @@ try {
       document.activeElement?.textContent?.includes(task.title),
     receipt.task,
   );
+  assert.ok(await (await firstRequest).response());
   await calendar.locator(`[data-task-open="${receipt.task.id}"]`).click();
   await page.route(
     "**/api/local/v2/learning/review-plan?*",
@@ -202,68 +210,432 @@ try {
   assert.equal(item.date, movedDay);
   assert.equal(item.scheduled, true);
   assert.equal(edited.task.due, movedDay);
-  await calendar.locator(`[data-task-open="${receipt.task.id}"]`).click();
-  const taskStart = page.getByRole("button", { name: "开始复习", exact: true });
-  await taskStart.waitFor();
-  await taskStart.click();
-  const retryPractice = page.getByRole("region", { name: "回忆练习作答页" });
-  await retryPractice.waitFor();
-  const autoComplete = page.waitForResponse(
-    (response) =>
-      new URL(response.url()).pathname === "/api/local/v2/learning/answer" &&
-      response.request().method() === "POST",
+  const undatedResponse = await fixture.api(
+    context,
+    "/api/local/v2/tasks/save",
+    {
+      opId: crypto.randomUUID(),
+      kind: "update",
+      pageId: receipt.task.id,
+      baseVersion: edited.task.version,
+      patch: { due: null },
+    },
   );
-  await retryPractice
-    .getByRole("button", { name: "第 1 题选择不会", exact: true })
-    .click();
-  assert.equal((await autoComplete).status(), 200);
-  const snapshotResponse = await context.request.get(
-    fixture.url + "/api/local/data",
+  assert.equal(undatedResponse.status(), 200);
+  const undatedTask = (await undatedResponse.json()).task;
+  assert.equal(undatedTask.due, null);
+  const refreshTrigger = await fixture.api(
+    context,
+    "/api/local/v2/tasks/save",
+    {
+      opId: crypto.randomUUID(),
+      kind: "create",
+      patch: { title: "Synthetic refresh trigger", due: today },
+    },
   );
-  assert.equal(snapshotResponse.status(), 200);
-  const snapshot = await snapshotResponse.json();
-  assert.equal(
-    snapshot.tasks.find((task) => task.id === receipt.task.id)?.completed,
-    true,
-  );
+  assert.equal(refreshTrigger.status(), 200);
+  await page.goto(fixture.url + "/");
+  await calendar.waitFor();
+  await calendar.getByRole("button", { name: "复习", exact: true }).click();
+  const undatedReview = calendar.getByRole("region", {
+    name: "无截止复习任务",
+  });
+  await undatedReview
+    .locator(`[data-task-open="${receipt.task.id}"]`)
+    .waitFor();
+  await undatedReview.locator(`[data-task-open="${receipt.task.id}"]`).click();
+  await page.getByRole("button", { name: "开始复习", exact: true }).click();
+  await page.getByRole("region", { name: "回忆练习作答页" }).waitFor();
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.getByRole("link", { name: "今天", exact: true }).first().click();
   await calendar.waitFor();
-  assert.equal(
-    await calendar.locator(".calendar-summary h3").innerText(),
-    tomorrow,
-  );
-  assert.equal(
-    await calendar
-      .getByRole("region", { name: "复习详情", exact: true })
-      .isVisible(),
-    true,
-  );
-  await page.locator(".calendar-summary").waitFor();
-  await page.waitForFunction(
-    (title) =>
-      !document.querySelector(".calendar-summary")?.textContent.includes(title),
-    receipt.task.title,
-  );
+  await undatedReview
+    .locator(`[data-task-open="${receipt.task.id}"]`)
+    .waitFor();
+  await undatedReview
+    .getByRole("button", { name: "调整复习日期", exact: true })
+    .click();
+  const editor = calendar.getByRole("region", {
+    name: "调整复习日期",
+    exact: true,
+  });
+  await editor.getByLabel("复习日期").fill(movedDay);
 
-  const afterComplete = await (
-    await fixture.api(context, "/api/local/v2/learning/review-plan?" + query)
+  // Another real tab commits a different date after this editor read its base version.
+  const otherPage = await context.newPage();
+  await otherPage.goto(fixture.url + "/");
+  const concurrent = await otherPage.evaluate(
+    async ({ csrf, task }) => {
+      const response = await fetch("/api/local/v2/tasks/save", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Workbench-CSRF": csrf,
+        },
+        body: JSON.stringify({
+          opId: crypto.randomUUID(),
+          kind: "update",
+          pageId: task.id,
+          baseVersion: task.version,
+          patch: { due: task.due },
+        }),
+      });
+      return { status: response.status, body: await response.json() };
+    },
+    {
+      csrf: session.csrfToken,
+      task: { id: undatedTask.id, version: undatedTask.version, due: today },
+    },
+  );
+  assert.equal(concurrent.status, 200);
+  const conflict = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/local/v2/tasks/save" &&
+      response.request().method() === "POST",
+  );
+  await editor.getByRole("button", { name: "保存日期" }).click();
+  assert.equal((await conflict).status(), 409);
+  await editor
+    .getByText("任务已更新，请刷新列表后再安排。", { exact: true })
+    .waitFor();
+  assert.equal(await editor.getByLabel("复习日期").inputValue(), movedDay);
+  const afterConflict = await (
+    await context.request.get(fixture.url + "/api/local/data")
   ).json();
   assert.equal(
-    afterComplete.reviewPlan.reviews.some(
-      (row) => row.taskId === receipt.task.id,
-    ),
-    false,
+    afterConflict.tasks.find((task) => task.id === receipt.task.id).due,
+    today,
   );
-  assert.deepEqual(errors, []);
-  console.log(
-    JSON.stringify({
-      status: "PASS",
-      widths: [1280, 390, 320],
-      source: "synthetic local worker",
-      out,
-    }),
+  await calendar
+    .getByRole("region", { name: "复习详情" })
+    .locator(`[data-task-open="${receipt.task.id}"]`)
+    .waitFor();
+
+  const dispatched = [];
+  await page.route(
+    "**/api/local/v2/tasks/save",
+    async (route) => {
+      dispatched.push(route.request().postDataJSON());
+      const response = await route.fetch();
+      assert.equal(response.status(), 200);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await route.abort("failed");
+    },
+    { times: 1 },
   );
+  const captureRetry = (request) => {
+    if (
+      new URL(request.url()).pathname === "/api/local/v2/tasks/save" &&
+      request.method() === "POST"
+    )
+      dispatched.push(request.postDataJSON());
+  };
+  // Capture the retry separately; the first intercepted request is recorded above.
+  await editor.getByRole("button", { name: "保存日期" }).click();
+  assert.equal(
+    await editor.getByRole("button", { name: "保存日期" }).isDisabled(),
+    true,
+    await editor.innerText(),
+  );
+  await editor
+    .getByRole("button", { name: "保存日期" })
+    .evaluate((button) => button.click());
+  await editor
+    .getByText("排期结果尚未确认，请重试原操作。", { exact: true })
+    .waitFor();
+  const terminalState = process.env.SYNTHETIC_TERMINAL_STATE;
+  if (terminalState) {
+    assert.ok(["completed", "archived"].includes(terminalState));
+    const current = (
+      await (await context.request.get(fixture.url + "/api/local/data")).json()
+    ).tasks.find((task) => task.id === receipt.task.id);
+    const later = await otherPage.evaluate(
+      async ({ csrf, current, terminalState, tomorrow }) => {
+        const response = await fetch("/api/local/v2/tasks/save", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Workbench-CSRF": csrf,
+          },
+          body: JSON.stringify({
+            opId: crypto.randomUUID(),
+            kind: "update",
+            pageId: current.id,
+            baseVersion: current.version,
+            patch: { [terminalState]: true, due: tomorrow },
+          }),
+        });
+        return { status: response.status, body: await response.json() };
+      },
+      { csrf: session.csrfToken, current, terminalState, tomorrow },
+    );
+    assert.equal(later.status, 200);
+  }
+  // The write committed, but the response was lost. Refresh the actual app
+  // task list via an independent task completion before retrying the receipt.
+  await calendar.getByRole("button", { name: "任务", exact: true }).click();
+  const trigger = calendar.getByRole("checkbox", {
+    name: "完成任务：Synthetic refresh trigger",
+  });
+  await trigger.waitFor();
+  const triggerSaved = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/local/v2/tasks/save" &&
+      response.request().method() === "POST",
+  );
+  await trigger.click();
+  assert.equal((await triggerSaved).status(), 200);
+  await calendar.getByRole("button", { name: "复习", exact: true }).click();
+  await calendar
+    .getByRole("region", { name: "复习详情" })
+    .locator(`[data-task-open="${receipt.task.id}"]`)
+    .waitFor({ state: "detached" });
+  if (terminalState) {
+    const pending = calendar.getByRole("region", { name: "待确认的复习排期" });
+    await pending.getByRole("button", { name: "确认之前的排期" }).waitFor();
+    await page.reload();
+    await calendar.waitFor();
+    await calendar.getByRole("button", { name: "复习", exact: true }).click();
+    await pending.getByRole("button", { name: "确认之前的排期" }).waitFor();
+    if (process.env.SYNTHETIC_RETRY_FORBIDDEN === "1") {
+      await page.route(
+        "**/api/local/v2/tasks/save",
+        async (route) => {
+          await route.fulfill({
+            status: 403,
+            contentType: "application/json",
+            body: JSON.stringify({
+              contractVersion: "unnc-stage2-v1",
+              error: {
+                code: "FORBIDDEN",
+                retryable: false,
+                requestId: "11111111-1111-4111-8111-111111111111",
+              },
+            }),
+          });
+        },
+        { times: 1 },
+      );
+      await pending.getByRole("button", { name: "确认之前的排期" }).click();
+      await pending.getByText(/重新登录.*核对/).waitFor();
+      await page.reload();
+      await calendar.waitFor();
+      await calendar.getByRole("button", { name: "复习", exact: true }).click();
+      await pending.getByRole("button", { name: "确认之前的排期" }).waitFor();
+    }
+    page.on("request", captureRetry);
+    const retry = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === "/api/local/v2/tasks/save" &&
+        response.request().method() === "POST",
+    );
+    await pending.getByRole("button", { name: "确认之前的排期" }).click();
+    const result = await retry;
+    assert.equal(result.status(), 200);
+    const replay = await result.json();
+    assert.equal(replay.committedTask.due, movedDay);
+    assert.equal(replay.task.due, tomorrow);
+    assert.equal(replay.task[terminalState], true);
+    await calendar
+      .getByText("已确认原排期，任务当前状态以最新记录为准。", { exact: true })
+      .waitFor();
+    page.off("request", captureRetry);
+    assert.deepEqual(dispatched[1], dispatched[0]);
+    const latest = (
+      await (await context.request.get(fixture.url + "/api/local/data")).json()
+    ).tasks.find((task) => task.id === receipt.task.id);
+    assert.equal(latest[terminalState], true);
+    assert.equal(latest.due, tomorrow);
+    assert.deepEqual(errors, []);
+    console.log(
+      JSON.stringify({
+        status: "PASS",
+        terminalState,
+        source: "synthetic local worker",
+      }),
+    );
+  } else {
+    assert.equal(
+      (
+        await (
+          await context.request.get(fixture.url + "/api/local/data")
+        ).json()
+      ).tasks.find((task) => task.id === receipt.task.id).due,
+      movedDay,
+    );
+    await editor.getByLabel("复习日期").fill(tomorrow);
+    await editor.getByRole("button", { name: "保存日期" }).click();
+    await editor
+      .getByText("上次排期尚未确认，请先重试原操作。", { exact: true })
+      .waitFor();
+    await editor.getByLabel("复习日期").fill(movedDay);
+    page.on("request", captureRetry);
+    const reschedule = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === "/api/local/v2/tasks/save" &&
+        response.request().method() === "POST",
+    );
+    await editor.getByRole("button", { name: "保存日期" }).click();
+    const rescheduled = await reschedule;
+    page.off("request", captureRetry);
+    assert.equal(rescheduled.status(), 200);
+    assert.equal((await rescheduled.json()).task.id, receipt.task.id);
+    assert.equal(dispatched.length, 2);
+    assert.deepEqual(dispatched[1], dispatched[0]);
+    const finalSnapshot = await (
+      await context.request.get(fixture.url + "/api/local/data")
+    ).json();
+    assert.equal(
+      finalSnapshot.tasks.filter(
+        (task) =>
+          task.reviewLink?.answerId === receipt.task.reviewLink.answerId,
+      ).length,
+      1,
+    );
+    assert.equal(
+      finalSnapshot.tasks.find((task) => task.id === receipt.task.id).due,
+      movedDay,
+    );
+    await otherPage.close();
+    const movedButton = calendar
+      .locator(".calendar-month")
+      .getByRole("button", { name: new RegExp("^" + movedDay) });
+    if (!(await calendar.locator(".calendar-month").isVisible()))
+      await calendar.getByRole("button", { name: "展开月历" }).click();
+    if (!(await movedButton.count()))
+      await calendar.getByRole("button", { name: "下个月" }).click();
+    await movedButton.click();
+    await calendar.locator(`[data-task-open="${receipt.task.id}"]`).waitFor();
+    await calendar.locator(`[data-task-open="${receipt.task.id}"]`).click();
+    const taskStart = page.getByRole("button", {
+      name: "开始复习",
+      exact: true,
+    });
+    await taskStart.waitFor();
+    await taskStart.click();
+    const retryPractice = page.getByRole("region", { name: "回忆练习作答页" });
+    await retryPractice.waitFor();
+    const autoComplete = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === "/api/local/v2/learning/answer" &&
+        response.request().method() === "POST",
+    );
+    await retryPractice
+      .getByRole("button", { name: "第 1 题选择不会", exact: true })
+      .click();
+    assert.equal((await autoComplete).status(), 200);
+    const snapshotResponse = await context.request.get(
+      fixture.url + "/api/local/data",
+    );
+    assert.equal(snapshotResponse.status(), 200);
+    const snapshot = await snapshotResponse.json();
+    assert.equal(
+      snapshot.tasks.find((task) => task.id === receipt.task.id)?.completed,
+      true,
+    );
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.getByRole("link", { name: "今天", exact: true }).first().click();
+    await calendar.waitFor();
+    assert.equal(
+      await calendar.locator(".calendar-summary h3").innerText(),
+      movedDay,
+    );
+    assert.equal(
+      await calendar
+        .getByRole("region", { name: "复习详情", exact: true })
+        .isVisible(),
+      true,
+    );
+    await page.locator(".calendar-summary").waitFor();
+    await page.waitForFunction(
+      (title) =>
+        !document
+          .querySelector(".calendar-summary")
+          ?.textContent.includes(title),
+      receipt.task.title,
+    );
+
+    const afterComplete = await (
+      await fixture.api(context, "/api/local/v2/learning/review-plan?" + query)
+    ).json();
+    assert.equal(
+      afterComplete.reviewPlan.reviews.some(
+        (row) => row.taskId === receipt.task.id,
+      ),
+      false,
+    );
+    await page.goto(fixture.url + "/tasks/" + receipt.task.id);
+    const records = page.getByRole("region", { name: "复习记录" });
+    await records
+      .getByRole("link", { name: "查看安排依据的原答与报告" })
+      .waitFor();
+    const attemptRecord = records.getByRole("link", {
+      name: "查看本次复习的原答与报告",
+    });
+    await attemptRecord.waitFor();
+    await attemptRecord.click();
+    await page.waitForURL(/\/practice\/reports\//);
+    const toReview = page
+      .getByRole("link", { name: "在今天页查看复习" })
+      .first();
+    await toReview.waitFor();
+    await page.evaluate(() => {
+      window.__syntheticNavigationMarker = "same-document";
+    });
+    await toReview.click();
+    await calendar.waitFor();
+    await calendar.locator('[data-review-target="true"]').waitFor();
+    assert.equal(
+      await page.evaluate(() => window.__syntheticNavigationMarker),
+      "same-document",
+    );
+    const targetUrl = page.url();
+    await page.goBack();
+    await page.waitForURL(/\/practice\/reports\//);
+    await page.goForward();
+    await page.waitForURL(targetUrl);
+    await calendar.locator('[data-review-target="true"]').waitFor();
+    await page.goBack();
+    await page.waitForURL(/\/practice\/reports\//);
+    const schedule = page.getByRole("region", { name: "复习安排" }).first();
+    await schedule.getByText("选择其他日期", { exact: true }).click();
+    await schedule.getByLabel("复习日期").fill(movedDay);
+    const fromReport = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname ===
+          "/api/local/v2/learning/arrange-review" &&
+        response.request().method() === "POST",
+    );
+    await schedule
+      .getByRole("button", { name: "保存安排", exact: true })
+      .click();
+    const reportReceipt = await fromReport;
+    assert.equal(reportReceipt.status(), 200);
+    const reportTask = (await reportReceipt.json()).task;
+    assert.equal(reportTask.due, movedDay);
+    await schedule
+      .getByText(`已安排复习：${movedDay}`, { exact: false })
+      .waitFor();
+    const finalPlan = await (
+      await fixture.api(context, "/api/local/v2/learning/review-plan?" + query)
+    ).json();
+    assert.equal(
+      finalPlan.reviewPlan.reviews.find((row) => row.taskId === reportTask.id)
+        ?.date,
+      movedDay,
+    );
+    assert.deepEqual(errors, []);
+    console.log(
+      JSON.stringify({
+        status: "PASS",
+        widths: [1280, 390, 320],
+        source: "synthetic local worker",
+        out,
+      }),
+    );
+  }
 } finally {
   await context.close();
   await browser.close();

@@ -217,6 +217,48 @@ async function scenario(name, run) {
 }
 
 try {
+  for (const view of ["today", "tasks", "monitor"]) {
+    await scenario(
+      `review returns to exact ${view} source after reload`,
+      async ({ page, settle }) => {
+        const sid = "11111111-1111-4111-8111-111111111111";
+        await page.evaluate(
+          (view) =>
+            window.nav.navigate({
+              view,
+              ...(view === "tasks"
+                ? { troute: "site_22222222-2222-4222-8222-222222222222" }
+                : {}),
+              ...(view === "monitor" ? { course: "SYN" } : {}),
+            }),
+          view,
+        );
+        const source = (await settle()).location;
+        await page.evaluate(
+          (sid) =>
+            window.nav.navigate(
+              { view: "practice", mode: "recall", psid: sid },
+              false,
+              true,
+              "review-start",
+            ),
+          sid,
+        );
+        await settle();
+        await page.evaluate(
+          (sid) => window.nav.navigate({ view: "report", rroute: sid }),
+          sid,
+        );
+        await settle();
+        await page.reload();
+        await page.waitForFunction(
+          () => window.nav?.location.view === "report",
+        );
+        await page.evaluate(() => window.nav.backToReviewSource());
+        assert.deepEqual((await settle()).location, source);
+      },
+    );
+  }
   await scenario(
     "followup return from deep link uses its original report",
     async ({ page, settle }) => {
@@ -239,6 +281,7 @@ try {
       const state = await settle();
       assert.equal(state.location.view, "report");
       assert.equal(state.location.rroute, sid);
+      assert.equal(state.location.raid, aid);
       assert.equal(state.state.workbenchReportSource, undefined);
       await page.evaluate(() => window.nav.backFromReport());
       const parent = await settle();
@@ -605,7 +648,19 @@ try {
       const before = await snapshot();
       accept(false);
       await click("courses");
-      assert.deepEqual(await snapshot(), before);
+      const rejected = await snapshot();
+      assert.equal(rejected.state.workbenchScrollRestoreCancelled, true);
+      assert.deepEqual(
+        {
+          ...rejected,
+          state: {
+            ...rejected.state,
+            workbenchScrollRestoreCancelled:
+              before.state.workbenchScrollRestoreCancelled,
+          },
+        },
+        before,
+      );
       assert.equal(await page.evaluate(() => window.lastNavigation), false);
       assert.equal(dialogs.length, 1);
       const after = await click("courses");
@@ -633,7 +688,19 @@ try {
       accept(false);
       await click("courses");
       assert.equal(await page.evaluate(() => window.lastNavigation), false);
-      assert.deepEqual(await snapshot(), before);
+      const rejected = await snapshot();
+      assert.equal(rejected.state.workbenchScrollRestoreCancelled, true);
+      assert.deepEqual(
+        {
+          ...rejected,
+          state: {
+            ...rejected.state,
+            workbenchScrollRestoreCancelled:
+              before.state.workbenchScrollRestoreCancelled,
+          },
+        },
+        before,
+      );
       assert.equal(dialogs.length, 1);
       await click("save-cycle");
       await click("request-cycle");
@@ -644,7 +711,7 @@ try {
       await page.locator("#same").focus();
       await page.evaluate(() => dispatchEvent(new Event("focus")));
       await click("same");
-      assert.deepEqual(await snapshot(), before);
+      assert.deepEqual(await snapshot(), rejected);
       const after = await click("courses");
       assert.equal(await page.evaluate(() => window.lastNavigation), true);
       assert.equal(after.location.view, "courses");
@@ -662,7 +729,19 @@ try {
       const changed = await snapshot();
       await click("tasks");
       assert.equal(await page.evaluate(() => window.lastNavigation), false);
-      assert.deepEqual(await snapshot(), changed);
+      const changedRejected = await snapshot();
+      assert.equal(changedRejected.state.workbenchScrollRestoreCancelled, true);
+      assert.deepEqual(
+        {
+          ...changedRejected,
+          state: {
+            ...changedRejected.state,
+            workbenchScrollRestoreCancelled:
+              changed.state.workbenchScrollRestoreCancelled,
+          },
+        },
+        changed,
+      );
       assert.equal(dialogs.length, 2);
       const continued = await click("tasks");
       assert.equal(await page.evaluate(() => window.lastNavigation), true);
@@ -676,7 +755,22 @@ try {
       const reverted = await snapshot();
       await click("history");
       assert.equal(await page.evaluate(() => window.lastNavigation), false);
-      assert.deepEqual(await snapshot(), reverted);
+      const revertedRejected = await snapshot();
+      assert.equal(
+        revertedRejected.state.workbenchScrollRestoreCancelled,
+        true,
+      );
+      assert.deepEqual(
+        {
+          ...revertedRejected,
+          state: {
+            ...revertedRejected.state,
+            workbenchScrollRestoreCancelled:
+              reverted.state.workbenchScrollRestoreCancelled,
+          },
+        },
+        reverted,
+      );
       assert.equal(dialogs.length, 3);
     },
   );

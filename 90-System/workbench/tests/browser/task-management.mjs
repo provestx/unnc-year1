@@ -8,6 +8,7 @@ import { build } from "esbuild";
 import postcss from "postcss";
 import tailwind from "@tailwindcss/postcss";
 import { chromium } from "playwright";
+import { createHash } from "node:crypto";
 const app = path.resolve(import.meta.dirname, "../..");
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "task-management-"));
 const evidence = process.env.TASK_EVIDENCE_DIR;
@@ -60,6 +61,31 @@ const errors = [],
   requests = [],
   calls = [],
   checks = [];
+const reviewReads = [];
+const reviewOpens = [];
+let allowReview = false;
+const reviewSource = {
+  materialVersionId: "44444444-4444-4444-8444-444444444444",
+  setId: "55555555-5555-4555-8555-555555555555",
+  setRevision: "v1",
+  questionIds: ["Q1"],
+};
+const reviewOpened = "66666666-6666-4666-8666-666666666666";
+const reviewRevision = "77777777-7777-4777-8777-777777777777";
+const canonical = (v) =>
+  JSON.stringify(
+    (function sorted(x) {
+      return Array.isArray(x)
+        ? x.map(sorted)
+        : x && typeof x === "object"
+          ? Object.fromEntries(
+              Object.entries(x)
+                .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+                .map(([k, value]) => [k, sorted(value)]),
+            )
+          : x;
+    })(v),
+  );
 try {
   await build({
     stdin: {
@@ -134,6 +160,61 @@ try {
       requests.push(url.origin);
       return route.abort();
     }
+    if (url.pathname === "/api/local/v2/learning/review-target") {
+      reviewReads.push({
+        sessionId: url.searchParams.get("sessionId"),
+        answerId: url.searchParams.get("answerId"),
+      });
+      return route.fulfill(
+        allowReview
+          ? { status: 200, json: { source: reviewSource } }
+          : { status: 403, json: { error: "denied" } },
+      );
+    }
+    if (url.pathname === "/api/local/v2/learning/open") {
+      const input = route.request().postDataJSON();
+      reviewOpens.push(input);
+      const { contractVersion, ...payload } = input;
+      return route.fulfill({
+        status: 200,
+        json: {
+          contractVersion,
+          receipt: {
+            status: "saved",
+            operationId: input.operationId,
+            requestHash: createHash("sha256")
+              .update(canonical(payload))
+              .digest("hex"),
+            sessionId: reviewOpened,
+            revision: reviewRevision,
+          },
+          session: {
+            ownerId: accountId,
+            sessionId: reviewOpened,
+            revision: reviewRevision,
+            mode: "recall",
+            source: {
+              selection: reviewSource,
+              fingerprint: "a".repeat(64),
+              questions: [
+                {
+                  questionId: "Q1",
+                  prompt: "Synthetic question",
+                  sources: [{ page: 1, excerptHash: "b".repeat(64) }],
+                },
+              ],
+            },
+            answers: [],
+            job: null,
+            state: "active",
+            createdAt: "2026-10-29T00:00:00.000Z",
+            updatedAt: "2026-10-29T00:00:00.000Z",
+            archivedAt: null,
+            retentionUntil: null,
+          },
+        },
+      });
+    }
     if (url.pathname === "/api/local/tasks/detail") {
       const task =
         sourceOverrides[url.searchParams.get("id")] ??
@@ -153,6 +234,7 @@ try {
                       materialVersionId: secondCourse,
                       courseId,
                       filename: "synthetic.pdf",
+                      originalId: accountId,
                       pages: [2, 4],
                       unavailable: false,
                     },
@@ -567,6 +649,12 @@ try {
     .waitFor();
   assert.equal(
     await dialog
+      .getByRole("link", { name: "打开原资料：synthetic.pdf" })
+      .getAttribute("href"),
+    `/api/local/v2/materials/original?originalId=${accountId}#page=2`,
+  );
+  assert.equal(
+    await dialog
       .getByRole("textbox", { name: "任务备注", exact: true })
       .inputValue(),
     "复习第2页，再核对定义。\n保留第二行",
@@ -727,6 +815,70 @@ try {
   assert.equal(new Set(doneSeen).size, 25);
   checks.push(
     "29 项待办在两种视图跨页不重不漏、筛选重置页码、25 项完成记录独立分页",
+  );
+
+  const reviewSession = "11111111-1111-4111-8111-111111111111";
+  const reviewAnswer = "22222222-2222-4222-8222-222222222222";
+  await reset([
+    task("linked", null, false, {
+      reviewLink: {
+        version: 1,
+        materialVersionId: accountId,
+        setId: courseId,
+        setRevision: "v1",
+        questionId: "Q1",
+        sessionId: reviewSession,
+        answerId: reviewAnswer,
+      },
+    }),
+  ]);
+  await card("linked")
+    .getByRole("button", { name: "详情", exact: true })
+    .click();
+  await page.getByRole("button", { name: "开始复习", exact: true }).click();
+  await page.getByRole("alert").filter({ hasText: "复习暂未开启" }).waitFor();
+  assert.deepEqual(reviewReads, [
+    { sessionId: reviewSession, answerId: reviewAnswer },
+  ]);
+  allowReview = true;
+  await page.getByRole("button", { name: "开始复习", exact: true }).click();
+  await page.waitForFunction(
+    (id) =>
+      window.controls.location.psid === id &&
+      window.controls.location.view === "practice",
+    reviewOpened,
+  );
+  await page.evaluate(
+    (tasks) => window.controls.replace(tasks),
+    [
+      task("linked", null, false, {
+        reviewLink: {
+          version: 1,
+          materialVersionId: accountId,
+          setId: courseId,
+          setRevision: "v1",
+          questionId: "Q1",
+          sessionId: reviewSession,
+          answerId: reviewAnswer,
+        },
+      }),
+    ],
+  );
+  await card("linked")
+    .getByRole("button", { name: "详情", exact: true })
+    .click();
+  await page.getByRole("button", { name: "开始复习", exact: true }).click();
+  await page.waitForFunction(
+    (id) =>
+      window.controls.location.psid === id &&
+      window.controls.location.view === "practice",
+    reviewOpened,
+  );
+  assert.equal(reviewOpens.length, 2);
+  assert.deepEqual(reviewOpens[0], reviewOpens[1]);
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  checks.push(
+    "精确复习关联的卡片入口使用原会话及答案，拒绝访问提示且重复开启复用会话",
   );
 
   await page.setViewportSize({ width: 390, height: 844 });

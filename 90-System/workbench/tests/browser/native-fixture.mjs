@@ -17,6 +17,7 @@ export async function startNativeFixture({
   reviewSuggestions = false,
   gradeFault = "none",
   emptyAccounts = [],
+  manualTaskLinks = false,
 } = {}) {
   assert.ok(
     ["none", "second-feedback-bounds"].includes(gradeFault),
@@ -48,6 +49,17 @@ export async function startNativeFixture({
       config.vars.SYNTHETIC_REVIEW_SUGGESTIONS = String(reviewSuggestions);
       if (gradeFault !== "none") config.vars.SYNTHETIC_GRADE_FAULT = gradeFault;
       let seed = "";
+      if (manualTaskLinks)
+        seed +=
+          "\n" +
+          fs.readFileSync(
+            path.join(
+              import.meta.dirname,
+              "../../cloud/migrations/0015-task-manual-material.sql",
+            ),
+            "utf8",
+          ) +
+          "\n";
       for (const [username, user] of Object.entries(users)) {
         const salt = crypto.randomBytes(16),
           hash =

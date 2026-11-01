@@ -119,6 +119,7 @@ function OwnedLearningCalendar({
   onPractice,
   onTasks,
   taskActions,
+  reviewTarget,
 }: {
   today: string;
   tasks: Task[];
@@ -132,6 +133,7 @@ function OwnedLearningCalendar({
   onPractice?: () => void;
   onTasks?: () => void;
   taskActions?: (task: Task) => ReactNode;
+  reviewTarget?: { date: string; sessionId: string; answerId: string };
 }) {
   const {
     startReview,
@@ -140,6 +142,8 @@ function OwnedLearningCalendar({
   } = useStartReview({ accountId, csrfToken, onOpen });
   const {
     arrange,
+    retry: retryArrangement,
+    pending: pendingArrangement,
     busy: scheduleBusy,
     error: scheduleError,
   } = useArrangeReview({
@@ -158,12 +162,31 @@ function OwnedLearningCalendar({
     csrfToken,
     onTasksChanged,
   );
+  const [, refreshPendingReviews] = useState(0);
+  const [pendingReviewNotice, setPendingReviewNotice] = useState("");
   const isTaskAvailable = (task: Task) =>
     calendarTaskSource(task, actionProvenance.current ?? undefined).visible;
   const handleTaskSchedule = async (task: Task, due: string | null) => {
     if (!isTaskAvailable(task))
       throw Error("任务来源正在核对或已不可用，请刷新后再安排。");
-    return saveTaskDeadline(task, due);
+    try {
+      return await saveTaskDeadline(task, due, Boolean(task.reviewLink));
+    } finally {
+      refreshPendingReviews((revision) => revision + 1);
+    }
+  };
+  const confirmPendingReview = async (taskId: string) => {
+    try {
+      await saveTaskDeadline.retryReview(taskId);
+      setPendingReviewNotice("已确认原排期，任务当前状态以最新记录为准。");
+    } catch (error) {
+      setPendingReviewNotice(
+        error instanceof Error ? error.message : "暂未确认，请重试。",
+      );
+      throw error;
+    } finally {
+      refreshPendingReviews((revision) => revision + 1);
+    }
   };
   const [range, setRange] = useState<Range | null>(null);
   const [revision, setRevision] = useState(0);
@@ -177,6 +200,23 @@ function OwnedLearningCalendar({
     range: Range;
     value: CalendarData;
   } | null>(null);
+  const lastToday = useRef(today);
+  useEffect(() => {
+    if (lastToday.current === today) return;
+    monthReads.current.clear();
+    actionProvenance.current = null;
+    readController.current?.abort();
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active) return;
+      lastToday.current = today;
+      setResult(null);
+      setRevision((value) => value + 1);
+    });
+    return () => {
+      active = false;
+    };
+  }, [today]);
   const [error, setError] = useState(false);
   const [deadlineSnapshot, setDeadlineSnapshot] = useState<
     z.infer<typeof taskDeadlinesSchema>["taskDeadlines"] | null
@@ -499,7 +539,11 @@ function OwnedLearningCalendar({
       update();
     };
     const onVisible = () => {
-      if (document.visibilityState === "visible") update();
+      if (document.visibilityState === "visible") {
+        monthReads.current.clear();
+        readController.current?.abort();
+        update();
+      }
     };
     const cleared = () => {
       monthReads.current.clear();
@@ -547,6 +591,7 @@ function OwnedLearningCalendar({
       loaded
         ? {
             ...loaded,
+            range: range!,
             activity: provenance
               ? projectCalendarActivity(loaded.activity, provenance)
               : {},
@@ -566,7 +611,7 @@ function OwnedLearningCalendar({
                 : ("loading" as const),
           }
         : null,
-    [loaded, provenance],
+    [loaded, provenance, range],
   );
   return (
     <>
@@ -583,11 +628,18 @@ function OwnedLearningCalendar({
         onReview={(review: ReviewItem) =>
           void startReview(review.sessionId, review.answerId)
         }
+        reviewTarget={reviewTarget}
         reviewBusy={busy}
         deadlineBasis={deadlineBasis}
-        onSchedule={(review, date) => void arrange(review, date)}
+        onSchedule={(review, date) => arrange(review, date)}
         scheduleBusy={scheduleBusy}
+        arrangePending={Boolean(pendingArrangement)}
         onScheduleTask={handleTaskSchedule}
+        pendingReviews={saveTaskDeadline.pendingReviews()}
+        onConfirmPendingReview={confirmPendingReview}
+        pendingReviewNotice={
+          saveTaskDeadline.storageWarning() || pendingReviewNotice
+        }
         isTaskAvailable={isTaskAvailable}
         settings={
           <ReviewLoadSettings
@@ -599,6 +651,26 @@ function OwnedLearningCalendar({
         onRangeChange={onRangeChange}
       />
       {startError && <p role="alert">{startError}</p>}
+      {pendingArrangement && (
+        <section aria-label="待确认的复习安排">
+          <p>
+            原安排 {pendingArrangement.payload.date}{" "}
+            尚未确认；核对原操作后才能安排新的复习。任务当前状态以最新记录为准。
+          </p>
+          <button
+            type="button"
+            disabled={scheduleBusy}
+            onClick={() => void retryArrangement()}
+          >
+            核对原复习安排
+          </button>
+          {onTasks && (
+            <button type="button" onClick={onTasks}>
+              查看任务中心
+            </button>
+          )}
+        </section>
+      )}
       {scheduleError && <p role="alert">{scheduleError}</p>}
       {error && (
         <p role="alert">

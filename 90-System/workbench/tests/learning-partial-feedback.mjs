@@ -114,6 +114,12 @@ test("guided invalid feedback remains strict rather than becoming partial recall
     state: "answering",
   };
   const value = syntheticGrade(request);
+  value.items[0].keyPoints = ["Synthetic grounded point"];
+  assert.equal(
+    (await code.strictGradeValidator.validate(value, request)).items.length,
+    1,
+  );
+  value.items[0].sources[0].page = 99;
   await rejects(
     code.strictGradeValidator.validate(value, request),
     "UNSAFE_OUTPUT",

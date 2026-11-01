@@ -1,8 +1,30 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { z } from "zod";
 import { boundedLearningJson } from "../../lib/learning/response-capacity";
+import { CONTRACT_VERSION, uuid } from "../../lib/stage2-contracts";
 import { confirmedSiteTask } from "../../lib/site-task-save";
 import type { ReviewItem } from "../account/TodayCalendar";
+
+const pendingSchema = z
+  .object({
+    itemId: z.string().min(1).max(512),
+    materialVersionId: z.string().min(1).max(512),
+    payload: z
+      .object({
+        contractVersion: z.literal(CONTRACT_VERSION),
+        operationId: uuid,
+        sessionId: uuid,
+        answerId: uuid,
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      })
+      .strict(),
+  })
+  .strict();
+type Pending = z.infer<typeof pendingSchema>;
+// Report rows and the calendar may mount separate hooks in the same document.
+const inFlightAccounts = new Set<string>();
+export type ArrangeResult = "saved" | "not-sent" | "rejected" | "unknown";
 
 async function operationId(
   accountId: string,
@@ -24,6 +46,11 @@ async function operationId(
     .join("");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
+function validDate(date: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const parsed = new Date(`${date}T00:00:00Z`);
+  return Number.isFinite(+parsed) && parsed.toISOString().slice(0, 10) === date;
+}
 export function useArrangeReview({
   accountId,
   csrfToken,
@@ -36,19 +63,121 @@ export function useArrangeReview({
   const request = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  useEffect(() => () => request.current?.abort(), [accountId]);
-  async function arrange(
-    item: Pick<ReviewItem, "sessionId" | "answerId">,
-    date: string,
-  ) {
-    if (request.current) return;
+  const [pendingState, setPendingState] = useState<{
+    owner: string;
+    row: Pending | null;
+  }>({ owner: accountId, row: null });
+  const pendingRef = useRef<Pending | null>(null);
+  const storageFailed = useRef(false);
+  const key = `review-arrange-pending:v1:${accountId}`;
+  const loaded = useRef(false);
+  const scope = useRef(accountId);
+  function load(force = false) {
+    if (scope.current !== accountId) {
+      request.current?.abort();
+      request.current = null;
+      scope.current = accountId;
+      loaded.current = false;
+      pendingRef.current = null;
+      storageFailed.current = false;
+      setBusy(false);
+      setError("");
+    }
+    if (loaded.current && !force) return;
+    loaded.current = true;
+    try {
+      const raw = sessionStorage.getItem(key);
+      if (raw !== null) {
+        const row = pendingSchema.parse(JSON.parse(raw));
+        if (!validDate(row.payload.date)) throw Error();
+        pendingRef.current = row;
+        setPendingState({ owner: accountId, row });
+      } else {
+        pendingRef.current = null;
+        setPendingState({ owner: accountId, row: null });
+      }
+    } catch {
+      storageFailed.current = true;
+      setError(
+        "待确认安排的本地记录不可读取，请勿重复安排，先核对浏览器存储。",
+      );
+    }
+  }
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) load(true);
+    });
+    const refresh = () => load(true);
+    window.addEventListener("workbench-arrange-pending", refresh);
+    return () => {
+      active = false;
+      window.removeEventListener("workbench-arrange-pending", refresh);
+      request.current?.abort();
+    };
+  }, [accountId]); // eslint-disable-line react-hooks/exhaustive-deps
+  function persist(row: Pending | null, expected?: Pending) {
+    try {
+      if (row) sessionStorage.setItem(key, JSON.stringify(row));
+      else if (
+        !expected ||
+        sessionStorage.getItem(key) === JSON.stringify(expected)
+      )
+        sessionStorage.removeItem(key);
+      else {
+        load(true);
+        return true;
+      }
+      pendingRef.current = row;
+      setPendingState({ owner: accountId, row });
+      window.dispatchEvent(new Event("workbench-arrange-pending"));
+      return true;
+    } catch {
+      storageFailed.current = true;
+      setError("无法保存待确认安排，请检查浏览器存储后再试。");
+      return false;
+    }
+  }
+  async function send(row: Pending, retry: boolean): Promise<ArrangeResult> {
+    if (request.current || inFlightAccounts.has(accountId)) return "not-sent";
+    inFlightAccounts.add(accountId);
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);
     setError("");
+    let sent = false;
     try {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw Error();
-      const opId = await operationId(accountId, item, date);
+      {
+        const identity = await fetch("/api/local/v2/me", {
+          credentials: "same-origin",
+          cache: "no-store",
+          signal: AbortSignal.any([
+            controller.signal,
+            AbortSignal.timeout(25000),
+          ]),
+        });
+        const body = await boundedLearningJson(identity);
+        const verified = z
+          .object({
+            contractVersion: z.literal(CONTRACT_VERSION),
+            kind: z.literal("account"),
+            accountId: uuid,
+            dataOwner: uuid,
+          })
+          .passthrough()
+          .safeParse(body);
+        if (
+          !identity.ok ||
+          !verified.success ||
+          verified.data.accountId !== accountId ||
+          verified.data.dataOwner !== accountId
+        ) {
+          if (identity.status === 401)
+            window.dispatchEvent(new Event("workbench-auth-expired"));
+          throw Error("请重新登录原账号后核对原安排。");
+        }
+      }
+      sent = true;
       const response = await fetch("/api/local/v2/learning/arrange-review", {
         method: "POST",
         credentials: "same-origin",
@@ -56,40 +185,167 @@ export function useArrangeReview({
           "Content-Type": "application/json",
           "X-Workbench-CSRF": csrfToken,
         },
-        body: JSON.stringify({
-          contractVersion: "unnc-stage2-v1",
-          operationId: opId,
-          sessionId: item.sessionId,
-          answerId: item.answerId,
-          date,
-        }),
+        body: JSON.stringify(row.payload),
         signal: AbortSignal.any([
           controller.signal,
           AbortSignal.timeout(30000),
         ]),
       });
       const value = await boundedLearningJson(response);
-      const task = confirmedSiteTask(response.status, value, {
-        opId,
-        kind: "create",
-        patch: {},
-      });
+      const denial = z
+        .object({
+          contractVersion: z.literal(CONTRACT_VERSION),
+          error: z
+            .object({
+              code: z.enum([
+                "AUTH_REQUIRED",
+                "FORBIDDEN",
+                "INVALID_INPUT",
+                "REVISION_CONFLICT",
+                "IDEMPOTENCY_CONFLICT",
+                "NOT_FOUND",
+              ]),
+              retryable: z.literal(false),
+              requestId: uuid,
+            })
+            .strict(),
+        })
+        .strict()
+        .safeParse(value);
+      const statuses: Record<string, number[]> = {
+        AUTH_REQUIRED: [401],
+        FORBIDDEN: [403],
+        INVALID_INPUT: [400, 422],
+        REVISION_CONFLICT: [409],
+        IDEMPOTENCY_CONFLICT: [409],
+        NOT_FOUND: [404],
+      };
+      if (
+        !retry &&
+        denial.success &&
+        statuses[denial.data.error.code].includes(response.status)
+      ) {
+        if (response.status === 401)
+          window.dispatchEvent(new Event("workbench-auth-expired"));
+        if (!persist(null, row)) return "unknown";
+        setError("此次安排未保存，请核对资料和日期后重试。");
+        return "rejected";
+      }
+      if (response.status === 401)
+        window.dispatchEvent(new Event("workbench-auth-expired"));
+      const task = confirmedSiteTask(
+        response.status,
+        value,
+        { opId: row.payload.operationId, kind: "create", patch: {} },
+        { acceptLaterTask: true },
+      );
+      const committed =
+        (value as { committedTask?: typeof task } | null)?.committedTask ??
+        task;
       if (
         !task ||
-        task.reviewLink?.sessionId !== item.sessionId ||
-        task.reviewLink?.answerId !== item.answerId
+        !committed ||
+        committed.reviewLink?.sessionId !== row.payload.sessionId ||
+        committed.reviewLink?.answerId !== row.payload.answerId ||
+        committed.due !== row.payload.date ||
+        committed.reviewLink?.materialVersionId !== row.materialVersionId
       )
         throw Error();
-      if (!controller.signal.aborted) onSaved();
+      if (controller.signal.aborted || !persist(null, row)) return "unknown";
+      try {
+        onSaved();
+      } catch {
+        setError("安排已确认，请刷新任务列表查看最新状态。");
+      }
+      return "saved";
     } catch {
+      if (!retry && !sent && !controller.signal.aborted && persist(null, row)) {
+        setError("未发送安排，请登录当前账号后重试。");
+        return "not-sent";
+      }
       if (!controller.signal.aborted)
-        setError("尚未确认安排，请重试同一日期，或在任务中心核对。");
+        setError(
+          retry && !sent
+            ? "请重新登录原账号后核对原安排。"
+            : "尚未确认安排，请核对原操作或在任务中心查看。",
+        );
+      return "unknown";
     } finally {
+      inFlightAccounts.delete(accountId);
       if (request.current === controller) {
         request.current = null;
         if (!controller.signal.aborted) setBusy(false);
       }
     }
   }
-  return { arrange, busy, error };
+  async function arrange(
+    item: Pick<
+      ReviewItem,
+      "id" | "materialVersionId" | "sessionId" | "answerId"
+    >,
+    date: string,
+  ): Promise<ArrangeResult> {
+    load();
+    if (!validDate(date)) {
+      setError("请选择有效日期。");
+      return "not-sent";
+    }
+    if (request.current || pendingRef.current || storageFailed.current) {
+      setError("请先核对上次待确认安排。");
+      return "not-sent";
+    }
+    // Lock before hashing so rapid clicks cannot start a second operation.
+    const lock = new AbortController();
+    request.current = lock;
+    let opId: string;
+    try {
+      opId = await operationId(accountId, item, date);
+    } catch {
+      request.current = null;
+      setError("无法准备安排，请重试。");
+      return "not-sent";
+    }
+    if (lock.signal.aborted) {
+      request.current = null;
+      return "not-sent";
+    }
+    const row: Pending = {
+      itemId: item.id,
+      materialVersionId: item.materialVersionId,
+      payload: {
+        contractVersion: CONTRACT_VERSION,
+        operationId: opId,
+        sessionId: item.sessionId,
+        answerId: item.answerId,
+        date,
+      },
+    };
+    // Another mounted entry point may have prepared an operation while the digest ran.
+    load(true);
+    const valid = pendingSchema.safeParse(row);
+    if (
+      !valid.success ||
+      pendingRef.current ||
+      storageFailed.current ||
+      !persist(row)
+    ) {
+      request.current = null;
+      return "not-sent";
+    }
+    request.current = null;
+    return send(row, false);
+  }
+  const retry = async () => {
+    load();
+    return pendingRef.current
+      ? send(pendingRef.current, true)
+      : ("not-sent" as ArrangeResult);
+  };
+  return {
+    arrange,
+    retry,
+    pending: pendingState.owner === accountId ? pendingState.row : null,
+    busy,
+    error,
+  };
 }

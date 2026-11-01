@@ -212,9 +212,15 @@ export class PrivateLearningService {
     const preferences = await this.readReviewPreferences(principal);
     if (!this.deps.reviewTasks) throw new LearningError("UNAVAILABLE", 503);
     const taskSnapshot = await this.deps.reviewTasks(principal);
-    if (!this.deps.repository.reviewEvidence)
+    if (
+      !this.deps.repository.reviewEvidence ||
+      !this.deps.repository.archivedReviewOperationIds
+    )
       throw new LearningError("UNAVAILABLE", 503);
     const evidence = await this.deps.repository.reviewEvidence(ownerId);
+    const archivedReviewIds = new Set(
+      await this.deps.repository.archivedReviewOperationIds(ownerId),
+    );
     const groups = new Map<string, (typeof evidence)[number][]>();
     for (const row of evidence) {
       const key = JSON.stringify([
@@ -306,6 +312,16 @@ export class PrivateLearningService {
           if (!projected) continue;
           const target = refs.get(projected.evidenceId);
           if (!target) throw new LearningError("UNAVAILABLE", 503);
+          if (
+            archivedReviewIds.has(
+              await reviewOperationId(
+                ownerId,
+                target.sessionId,
+                target.answerId,
+              ),
+            )
+          )
+            continue;
           candidates.push({
             id: key,
             title: titles.get(projected.evidenceId)!,
@@ -458,7 +474,16 @@ export class PrivateLearningService {
       if (task) {
         if (task.archived || task.completed) continue;
         const due = taskDuePresentation(task.due);
-        if (!due) continue; // The task remains visible in the undated task list.
+        if (!due) {
+          // Keep an undated task out of calendar projections, but allow the
+          // internal exact-basis resolver to start that existing task.
+          if (!internal) continue;
+          item.taskId = task.id ?? task.pageId;
+          if (!item.taskId) throw new LearningError("UNAVAILABLE", 503);
+          item.scheduled = true;
+          activeCandidates.push(item);
+          continue;
+        }
         item.date = due.date < today ? today : due.date;
         item.scheduledDate = due.date;
         item.deferred = due.date < today;
@@ -1335,6 +1360,35 @@ export class PrivateLearningService {
       throw new LearningError("REVISION_CONFLICT", 409);
     await this.actor(principal);
     return { source: resolved.source, sessionId: session.sessionId };
+  }
+  async readReviewAttempt(
+    principal: TrustedPrincipal,
+    sessionId: string,
+    answerId: string,
+  ) {
+    const ownerId = await this.actor(principal);
+    const basis = await this.readSession(principal, parse(uuid, sessionId));
+    parse(uuid, answerId);
+    if (!basis.answers.some((answer) => answer.answerId === answerId))
+      throw new LearningError("NOT_FOUND", 404);
+    const operationId = await reviewOperationId(ownerId, sessionId, answerId);
+    const receipt = await this.deps.repository.operation(
+      ownerId,
+      "open",
+      operationId,
+    );
+    if (!receipt) {
+      await this.actor(principal);
+      return { sessionId: null };
+    }
+    const attempt = await this.readSession(principal, receipt.sessionId);
+    if (
+      attempt.reviewBasis?.sessionId !== sessionId ||
+      attempt.reviewBasis.answerId !== answerId
+    )
+      throw new LearningError("UNAVAILABLE", 503);
+    await this.actor(principal);
+    return { sessionId: attempt.sessionId };
   }
   async reviewTarget(
     principal: TrustedPrincipal,

@@ -78,7 +78,7 @@ await build({
   stdin: {
     resolveDir: root,
     loader: "tsx",
-    contents: `import{createRoot}from'react-dom/client';import{useState}from'react';import{TodayCalendar}from'./app/account/TodayCalendar';import './app/design-tokens.css';window.schedules=[];window.opens=[];window.changes=[];function App(){const[state,setState]=useState('ready');window.setCoverage=setState;return <TodayCalendar today='${today}' tasks={${JSON.stringify(tasks)}} calendar={state==='loading'?null:state==='failed'?{...${JSON.stringify(data)},coverage:'unavailable',reviewCoverage:'unavailable',reviews:[],activity:{}}:${JSON.stringify(data)}} onTask={t=>window.opens.push(t.id)} onReview={r=>window.opens.push(r.id)} onViewChange={v=>window.changes.push(v)} onSchedule={(r,d)=>window.schedules.push({id:r.id,date:d})}/>};createRoot(document.querySelector('#root')).render(<App/>);`,
+    contents: `import{createRoot}from'react-dom/client';import{useState}from'react';import{TodayCalendar}from'./app/account/TodayCalendar';import './app/design-tokens.css';window.schedules=[];window.opens=[];window.changes=[];function App(){const[state,setState]=useState('ready');window.setCoverage=setState;return <TodayCalendar today='${today}' tasks={${JSON.stringify(tasks)}} calendar={state==='loading'?null:state==='failed'?{...${JSON.stringify(data)},coverage:'unavailable',reviewCoverage:'unavailable',reviews:[],activity:{}}:${JSON.stringify(data)}} onTask={t=>window.opens.push(t.id)} onReview={r=>window.opens.push(r.id)} onViewChange={v=>window.changes.push(v)} onSchedule={async(r,d)=>(window.schedules.push({id:r.id,date:d}),true)}/>};createRoot(document.querySelector('#root')).render(<App/>);`,
   },
   bundle: true,
   platform: "browser",
@@ -133,14 +133,14 @@ try {
       });
       const show = async (label) =>
         switcher.getByRole("button", { name: label, exact: true }).click();
-      for (const label of ["任务", "复习", "练习"]) {
+      for (const label of ["任务", "复习", "练习记录"]) {
         await show(label);
         for (const name of ["任务详情", "复习详情", "练习详情"])
           assert.equal(
             await calendar
               .getByRole("region", { name, exact: true })
               .isVisible(),
-            name === label + "详情",
+            name === (label === "练习记录" ? "练习详情" : label + "详情"),
           );
       }
       await show("任务");
@@ -209,12 +209,12 @@ try {
       });
       assert.ok(trace.every(Boolean));
       await page.evaluate(() => window.setCoverage("loading"));
-      await show("练习");
+      await show("练习记录");
       await calendar.getByText("正在读取练习记录…", { exact: true }).waitFor();
       await show("复习");
       await calendar.getByText("正在读取复习建议…", { exact: true }).waitFor();
       await page.evaluate(() => window.setCoverage("failed"));
-      await show("练习");
+      await show("练习记录");
       await calendar.getByText("练习记录暂不可用。", { exact: true }).waitFor();
       await show("任务");
       assert.ok(

@@ -508,6 +508,19 @@ async function dispatch(
         ),
       });
     }
+    if (path.endsWith("/review-attempt")) {
+      const input = query(
+        url,
+        z.object({ sessionId: uuid, answerId: uuid }).strict(),
+      );
+      return learningJson(
+        await learning.readReviewAttempt(
+          principal,
+          input.sessionId,
+          input.answerId,
+        ),
+      );
+    }
     if (path.endsWith("/review-task")) {
       const input = query(url, z.object({ answerId: uuid }).strict());
       return learningJson(

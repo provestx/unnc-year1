@@ -14,7 +14,7 @@ for (const runtime of ["SQLite", "D1"]) {
   test(`${runtime}: retained undetermined task deadline can save alongside material without inventing a date`, async (t) => {
     const api = await stage2Api(t, {
       additionalExports:
-        'export {createIntakeClient,IntakeSession} from "./lib/intake/client.ts";',
+        'export {createIntakeClient,IntakeSession} from "./lib/intake/client.ts"; export {readOwnTaskDetail} from "./cloud/task-details.ts";',
     });
     let modelCalls = 0;
     const f = await runtimeFixture(t, {
@@ -93,6 +93,25 @@ for (const runtime of ["SQLite", "D1"]) {
       (task) => task.id === receipt.taskIds[0],
     );
     assert.equal(saved.due, null);
+    const detail = await api.readOwnTaskDetail(f.DB, ALICE, saved, null);
+    assert.equal(detail.source.state, "ready");
+    assert.equal(detail.source.materials.length, 1);
+    assert.equal(
+      detail.source.materials[0].materialVersionId,
+      receipt.materialVersionId,
+    );
+    const uploadReceipt = await f.DB.prepare(
+      "SELECT original_id FROM material_upload_receipts WHERE owner_id=? AND version_id=? AND revoked_at IS NULL",
+    )
+      .bind(ALICE, receipt.materialVersionId)
+      .first();
+    assert.equal(
+      detail.source.materials[0].originalId,
+      uploadReceipt.original_id,
+    );
+    assert.deepEqual(detail.source.materials[0].pages, [
+      ...new Set(input.tasks[0].evidence.map((source) => source.page)),
+    ]);
     assert.equal(
       posts.length,
       1,
