@@ -215,6 +215,12 @@ export async function migrateEmailForward(
       value.exitCode <= 255
     )
       d.exitCode = value.exitCode;
+    if (
+      Number.isInteger(value.httpStatus) &&
+      value.httpStatus >= 400 &&
+      value.httpStatus <= 599
+    )
+      d.httpStatus = value.httpStatus;
     return d;
   };
   let batchError;

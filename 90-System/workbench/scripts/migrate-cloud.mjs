@@ -101,9 +101,13 @@ function safeMigrationDiagnostic(error, phase = "wrangler") {
           : "",
     )
     .join("\n");
-  const provider = text.match(
-    /(?:\"code\"\s*:\s*|\bcode\s*[:=]\s*)(7[5-9]\d{2})\b/i,
-  )?.[1];
+  const provider =
+    text.match(/(?:\"code\"\s*:\s*|\bcode\s*[:=]\s*)(7[5-9]\d{2})\b/i)?.[1] ??
+    (Array.isArray(error?.serviceCodes)
+      ? error.serviceCodes
+          .map(String)
+          .find((value) => /^7[5-9]\d{2}$/.test(value))
+      : undefined);
   const sqlite =
     text.match(
       /\b(SQLITE_(?:ERROR|CONSTRAINT(?:_(?:FOREIGNKEY|UNIQUE|PRIMARYKEY|NOTNULL|CHECK))?|BUSY|LOCKED|TOOBIG|RANGE|AUTH|IOERR|CORRUPT|FULL|READONLY|INTERRUPT|MISMATCH))\b/,
@@ -126,6 +130,11 @@ function safeMigrationDiagnostic(error, phase = "wrangler") {
     ...(sqlite ? { sqliteCode: sqlite } : {}),
     ...(status ? { processCode: status } : {}),
     ...(exit !== undefined ? { exitCode: exit } : {}),
+    ...(Number.isInteger(error?.httpStatus) &&
+    error.httpStatus >= 400 &&
+    error.httpStatus <= 599
+      ? { httpStatus: error.httpStatus }
+      : {}),
   };
 }
 function migrationDiagnosticError(diagnostic) {
@@ -223,6 +232,7 @@ export function createReviewedD1JsonRequest({
   production = false,
   send,
   maxBodyBytes = 16 * 1024 * 1024,
+  diagnostics = false,
 } = {}) {
   const selected = validateMigrationTarget(target, production);
   if (
@@ -322,11 +332,13 @@ export function createReviewedD1JsonRequest({
           .then(resolve, reject);
       });
       return { ok: true, json: async () => value };
-    } catch {
-      // Never retain the underlying message/cause: it can contain SQL or auth.
-      const error = new Error(
-        "Reviewed D1 JSON delivery outcome unknown; migration closed",
-      );
+    } catch (cause) {
+      // Only allowlisted codes may survive; delivery remains unknown.
+      const error = diagnostics
+        ? migrationDiagnosticError(safeMigrationDiagnostic(cause, "d1-json"))
+        : new Error(
+            "Reviewed D1 JSON delivery outcome unknown; migration closed",
+          );
       error.code = "UNNC_D1_JSON_OUTCOME_UNKNOWN";
       throw error;
     } finally {

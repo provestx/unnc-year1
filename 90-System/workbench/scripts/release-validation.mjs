@@ -57,8 +57,10 @@ function checkOneTimeRepair(cwd, head) {
 }
 const emailScope = "email-6f-once";
 const emailBase = "6f67419627c96874043c4061827b8c728a31f599";
-const emailProductionBase = "ca66814ddc84cccb4a4316eb597f716b8f477bcb";
-const emailIntegratedCandidate = "49fb0662c713b435ca96a51f3c626e8ce713ffe8";
+const emailProductionBase = "649225a0c1384bdfe5838eb1562fa3b91ad275fe";
+const emailIntegratedCandidate = "3b9c65789d2028cee7222faabc0c391c603331ac";
+const emailDiagnosticsCandidate = "49fb0662c713b435ca96a51f3c626e8ce713ffe8";
+const emailPriorProductionBase = "ca66814ddc84cccb4a4316eb597f716b8f477bcb";
 const emailPriorCandidate = "f3c3c709a5ef5f31bbcff9fca385967049c2fd17";
 const emailEnvFixMerge = "756709fa421fa953c6ed754719bbde0f6b4dffb6";
 const emailSchemaFix = "f25c329beb32ccd4968a370559455f66d74d0eb7";
@@ -74,6 +76,7 @@ const emailReleaseFiles = [
   "90-System/workbench/scripts/email-forward-migration.mjs",
   "90-System/workbench/scripts/email-migration-workflow.mjs",
   "90-System/workbench/scripts/migrate-cloud.mjs",
+  "90-System/workbench/scripts/personal-release-workflow.mjs",
   "90-System/workbench/scripts/release-1-1.mjs",
   "90-System/workbench/scripts/release-ci-status.mjs",
   "90-System/workbench/scripts/release-tested-build.mjs",
@@ -87,8 +90,14 @@ function checkOneTimeEmail(cwd, head) {
     git("rev-parse", `${head}^1`) !== emailProductionBase ||
     git("rev-parse", `${head}^2^`) !== emailIntegratedCandidate ||
     git("rev-parse", `${emailIntegratedCandidate}^`) !== emailProductionBase ||
-    git("rev-parse", `${emailProductionBase}^1`) !== emailEnvFixMerge ||
-    git("rev-parse", `${emailProductionBase}^2^`) !== emailPriorCandidate ||
+    git("rev-parse", `${emailProductionBase}^1`) !== emailPriorProductionBase ||
+    git("rev-parse", `${emailProductionBase}^2^`) !==
+      emailDiagnosticsCandidate ||
+    git("rev-parse", `${emailDiagnosticsCandidate}^`) !==
+      emailPriorProductionBase ||
+    git("rev-parse", `${emailPriorProductionBase}^1`) !== emailEnvFixMerge ||
+    git("rev-parse", `${emailPriorProductionBase}^2^`) !==
+      emailPriorCandidate ||
     git("rev-parse", `${emailPriorCandidate}^`) !== emailSchemaFix ||
     git("rev-parse", `${emailSchemaFix}^`) !== emailEnvFixMerge ||
     git("rev-parse", `${emailEnvFixMerge}^1`) !== emailOriginalMerge ||

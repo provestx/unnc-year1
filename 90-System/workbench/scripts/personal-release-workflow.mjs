@@ -41,12 +41,16 @@ const selection = {
   },
 };
 // Existing credential helper and the original production DB only. No restore writes.
-export async function personalDatabase(read = cloudflare) {
+export async function personalDatabase(
+  read = cloudflare,
+  { diagnostics = false } = {},
+) {
   const base = `https://api.cloudflare.com/client/v4/accounts/${target.accountId}`;
   const endpoint = `${base}/d1/database/${target.databaseId}`;
   const request = createReviewedD1JsonRequest({
     target: selection,
     production: true,
+    diagnostics,
     send: async (url, init) => {
       if (![endpoint, endpoint + "/query"].includes(url))
         throw Error("PERSONAL_TARGET_MISMATCH");
@@ -58,6 +62,7 @@ export async function personalDatabase(read = cloudflare) {
     target: selection,
     production: true,
     request,
+    diagnostics,
   });
 }
 export async function exportedSnapshot(file) {
