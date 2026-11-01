@@ -18,6 +18,7 @@ on:
           - email-migration
           - trust-existing-email-once
           - inspect-shared-email-once
+          - trust-saliii-email-once
         default: code
         required: true
       expected_sha:
@@ -117,7 +118,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node scripts/shared-verified-email-inspect.mjs
   email-migration:
-    if: github.ref == 'refs/heads/main' && (inputs.release_kind == 'email-migration' || inputs.release_kind == 'trust-existing-email-once')
+    if: github.ref == 'refs/heads/main' && (inputs.release_kind == 'email-migration' || inputs.release_kind == 'trust-existing-email-once' || inputs.release_kind == 'trust-saliii-email-once')
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     concurrency:
@@ -172,6 +173,11 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node scripts/trust-existing-email-once.mjs
+      - name: Trust saliii existing registered email once
+        if: inputs.release_kind == 'trust-saliii-email-once'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/trust-saliii-email-once.mjs
       - name: Release own study lease
         if: always() && steps.lease.outcome == 'success'
         env:
