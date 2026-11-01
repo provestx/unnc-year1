@@ -36,7 +36,8 @@ export type ApplicationSchemaProfile =
   | "legacy-0005-6264621"
   | "daily-0012-v1"
   | "personal-0013-v1"
-  | "review-0014-v1";
+  | "review-0014-v1"
+  | "task-material-0015-v1";
 
 // Frozen local schema authority only. Actual resources/keys/ASSETS and closed
 // epoch authority must be supplied independently by the production integrator.
@@ -408,6 +409,7 @@ export function createApplicationBackupProjection(
       "daily-0012-v1",
       "personal-0013-v1",
       "review-0014-v1",
+      "task-material-0015-v1",
     ].includes(options?.schemaProfile) ||
     !options.limits ||
     Object.values(options.limits).some(
@@ -440,29 +442,33 @@ export function createApplicationBackupProjection(
   const limits = { ...options.limits };
   const schemaProfile = options.schemaProfile;
   const profileColumns =
-    schemaProfile === "review-0014-v1"
-      ? reviewColumns
-      : schemaProfile === "personal-0013-v1"
-        ? personalColumns
-        : schemaProfile === "daily-0012-v1"
-          ? dailyColumns
-          : schemaProfile === "stage8-6264621"
-            ? frozenColumns
-            : Object.fromEntries(
-                legacyTableNames.map((n) => [n, frozenColumns[n]]),
-              );
+    schemaProfile === "task-material-0015-v1"
+      ? taskMaterialColumns
+      : schemaProfile === "review-0014-v1"
+        ? reviewColumns
+        : schemaProfile === "personal-0013-v1"
+          ? personalColumns
+          : schemaProfile === "daily-0012-v1"
+            ? dailyColumns
+            : schemaProfile === "stage8-6264621"
+              ? frozenColumns
+              : Object.fromEntries(
+                  legacyTableNames.map((n) => [n, frozenColumns[n]]),
+                );
   const profileSchema =
-    schemaProfile === "review-0014-v1"
-      ? reviewSchema
-      : schemaProfile === "personal-0013-v1"
-        ? personalSchema
-        : schemaProfile === "daily-0012-v1"
-          ? dailySchema
-          : schemaProfile === "stage8-6264621"
-            ? frozenSchema
-            : Object.fromEntries(
-                legacySchemaNames.map((n) => [n, frozenSchema[n]]),
-              );
+    schemaProfile === "task-material-0015-v1"
+      ? taskMaterialSchema
+      : schemaProfile === "review-0014-v1"
+        ? reviewSchema
+        : schemaProfile === "personal-0013-v1"
+          ? personalSchema
+          : schemaProfile === "daily-0012-v1"
+            ? dailySchema
+            : schemaProfile === "stage8-6264621"
+              ? frozenSchema
+              : Object.fromEntries(
+                  legacySchemaNames.map((n) => [n, frozenSchema[n]]),
+                );
   const profileJobTables = jobTables.filter((n) =>
     Object.hasOwn(profileColumns, n),
   );
@@ -1581,9 +1587,16 @@ export function createApplicationBackupProjection(
   ): Promise<ApplicationBackupCoverage> {
     const snapshot = structuredClone(raw),
       rows = await checkSnapshot(snapshot);
-    if (["personal-0013-v1", "review-0014-v1"].includes(schemaProfile))
+    if (
+      ["personal-0013-v1", "review-0014-v1", "task-material-0015-v1"].includes(
+        schemaProfile,
+      )
+    )
       checkPersonalRows(snapshot);
-    if (schemaProfile === "review-0014-v1") checkReviewRows(snapshot);
+    if (["review-0014-v1", "task-material-0015-v1"].includes(schemaProfile))
+      checkReviewRows(snapshot);
+    if (schemaProfile === "task-material-0015-v1")
+      checkTaskMaterialRows(snapshot);
     const refs = new Map<string, BackupObjectReference>(),
       assetKeys = new Set<string>();
     let jobs = 0;
@@ -2780,6 +2793,53 @@ const reviewSchema: typeof frozenSchema = {
     sha256: "908626848dd4e31a6021cdaf7af9824581c77934fcd645c2fb9412ef81dea0e4",
   },
 };
+
+// Keep earlier profiles frozen: this profile accepts exactly the 0015 schema.
+const taskMaterialColumns: typeof frozenColumns = {
+  ...reviewColumns,
+  task_manual_material_links: [
+    "owner_id",
+    "task_id",
+    "material_version_id",
+    "created_at",
+  ],
+};
+const taskMaterialSchema: typeof frozenSchema = {
+  ...reviewSchema,
+  task_manual_material_links: {
+    type: "table",
+    tableName: "task_manual_material_links",
+    sha256: "6f0895379942e4b6ddddb775ad18d24e5b9e8de0b9a46f09902c997ce8e44e11",
+  },
+};
+
+function checkTaskMaterialRows(snapshot: D1ApplicationSnapshot) {
+  const rows = (name: string) =>
+    snapshot.tables.find((t) => t.name === name)!.rows;
+  const owners = new Set(rows("auth_users").map((row) => row.id));
+  const versions = new Set(
+    rows("material_versions").map((row) => row.version_id),
+  );
+  const receipts = rows("material_upload_receipts");
+  for (const row of rows("task_manual_material_links")) {
+    if (
+      !owners.has(row.owner_id) ||
+      !versions.has(row.material_version_id) ||
+      !uuid.safeParse(row.owner_id).success ||
+      !uuid.safeParse(row.material_version_id).success ||
+      !z.string().min(1).max(200).safeParse(row.task_id).success ||
+      !z.string().datetime({ offset: true }).safeParse(row.created_at)
+        .success ||
+      !receipts.some(
+        (receipt) =>
+          receipt.owner_id === row.owner_id &&
+          receipt.version_id === row.material_version_id &&
+          receipt.committed_at !== null,
+      )
+    )
+      fail();
+  }
+}
 
 function checkReviewRows(snapshot: D1ApplicationSnapshot) {
   const rows = (name: string) =>

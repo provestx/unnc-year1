@@ -147,6 +147,7 @@ export function GradingReportPage({
   onTask,
   onMaterial,
   onPractice,
+  onToday,
 }: {
   principal: TrustedPrincipal;
   csrfToken: string;
@@ -165,6 +166,11 @@ export function GradingReportPage({
   onFollowup?: (basis: FollowupBasis) => void;
   onMaterial?: (materialVersionId: string) => void;
   onPractice?: (materialVersionId: string) => void;
+  onToday?: (target: {
+    date: string;
+    sessionId: string;
+    answerId: string;
+  }) => void;
 }) {
   const [reports, setReports] = useRetainedState<GradingReportCache>(
     GRADING_REPORT_CACHE_KEY,
@@ -890,6 +896,7 @@ export function GradingReportPage({
                           onScheduled={onScheduled}
                           onTasks={onTasks}
                           onTask={onTask}
+                          onToday={onToday}
                         />
                       )}
                     {earlier.length > 0 && (

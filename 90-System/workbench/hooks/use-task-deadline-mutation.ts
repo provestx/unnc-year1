@@ -14,13 +14,17 @@ class TaskDeadlineQueue {
   dispose() {
     this.controller.abort();
   }
-  async save(task: Task, due: string | null): Promise<Task> {
+  async save(
+    task: Task,
+    due: string | null,
+    allowReview = false,
+  ): Promise<Task> {
     if (this.controller.signal.aborted)
       throw Error("账号状态已变化，请重新打开任务。");
     const id = taskRouteId(task);
     if (this.running.has(id)) throw Error("正在确认上次排期，请稍候。");
     if (
-      task.reviewLink ||
+      (task.reviewLink && !allowReview) ||
       task.archived ||
       task.completed ||
       !task.version ||
@@ -130,9 +134,9 @@ export function useTaskDeadlineMutation(
     () => new TaskDeadlineQueue(csrfToken),
     (q) => q.dispose(),
   );
-  return async (task: Task, due: string | null) => {
+  return async (task: Task, due: string | null, allowReview = false) => {
     try {
-      const saved = await queue.save(task, due);
+      const saved = await queue.save(task, due, allowReview);
       onChanged();
       return saved;
     } catch (error) {

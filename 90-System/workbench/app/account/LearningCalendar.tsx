@@ -119,6 +119,7 @@ function OwnedLearningCalendar({
   onPractice,
   onTasks,
   taskActions,
+  reviewTarget,
 }: {
   today: string;
   tasks: Task[];
@@ -132,6 +133,7 @@ function OwnedLearningCalendar({
   onPractice?: () => void;
   onTasks?: () => void;
   taskActions?: (task: Task) => ReactNode;
+  reviewTarget?: { date: string; sessionId: string; answerId: string };
 }) {
   const {
     startReview,
@@ -163,7 +165,7 @@ function OwnedLearningCalendar({
   const handleTaskSchedule = async (task: Task, due: string | null) => {
     if (!isTaskAvailable(task))
       throw Error("任务来源正在核对或已不可用，请刷新后再安排。");
-    return saveTaskDeadline(task, due);
+    return saveTaskDeadline(task, due, Boolean(task.reviewLink));
   };
   const [range, setRange] = useState<Range | null>(null);
   const [revision, setRevision] = useState(0);
@@ -587,6 +589,7 @@ function OwnedLearningCalendar({
         onReview={(review: ReviewItem) =>
           void startReview(review.sessionId, review.answerId)
         }
+        reviewTarget={reviewTarget}
         reviewBusy={busy}
         deadlineBasis={deadlineBasis}
         onSchedule={(review, date) => void arrange(review, date)}

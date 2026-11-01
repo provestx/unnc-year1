@@ -17,6 +17,32 @@ import {
   convergeSessionReview,
 } from "../lib/workbench-state.mjs";
 
+test("review target survives link and history restoration without answer contents", () => {
+  const crsid = "44444444-4444-4444-8444-444444444444";
+  const craid = "55555555-5555-4555-8555-555555555555";
+  const target = {
+    ...locationDefaults,
+    view: "today",
+    crdate: "2026-11-02",
+    crsid,
+    craid,
+  };
+  const href = locationHref(target);
+  const url = new URL(href, "https://synthetic.invalid");
+  assert.deepEqual(readLocation(url.search, url.pathname), target);
+  assert.deepEqual(
+    restoreLocation(url.search, url.pathname, {
+      ...locationDefaults,
+      view: "report",
+    }),
+    target,
+  );
+  assert.equal(
+    readLocation("?crdate=2026-02-30&crsid=bad&craid=bad").crdate,
+    "",
+  );
+});
+
 test("explicit module roots reset all public and inactive navigation context", () => {
   for (const view of [
     "today",

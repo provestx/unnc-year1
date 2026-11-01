@@ -10,6 +10,9 @@ export const locationDefaults = {
   mid: "",
   intake: "",
   rroute: "",
+  crdate: "",
+  crsid: "",
+  craid: "",
   rop: "",
   raid: "",
   pbsid: "",
@@ -228,6 +231,14 @@ export function readLocation(search, pathname = "") {
   if (p.get("htab") === "questions") state.htab = "questions";
   for (const key of ["hfrom", "hto"])
     if (dateValue(p.get(key))) state[key] = p.get(key);
+  if (dateValue(p.get("crdate"))) state.crdate = p.get("crdate");
+  for (const key of ["crsid", "craid"])
+    if (
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+        p.get(key) || "",
+      )
+    )
+      state[key] = p.get(key);
   for (const key of ["hsid", "hquestion"])
     if (/^[A-Za-z0-9_-]{1,120}$/.test(p.get(key) || ""))
       state[key] = p.get(key);
@@ -264,7 +275,7 @@ const taskLocationKeys = [
 ];
 const pageLocationKeys = {
   monitor: ["course", "mid"],
-  today: [],
+  today: ["crdate", "crsid", "craid"],
   sync: [],
   tasks: ["troute", ...taskLocationKeys],
   courses: [

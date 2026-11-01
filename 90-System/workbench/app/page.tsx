@@ -53,6 +53,7 @@ import {
 import { HomeUploadChooser } from "./home-upload-chooser";
 import { ReviewTaskStart } from "./learning/ReviewTaskStart";
 import { ReviewLinkedTaskStart } from "./learning/ReviewLinkedTaskStart";
+import { ReviewTaskRecords } from "./learning/ReviewTaskRecords";
 import { CourseMonitor } from "./learning/CourseMonitor";
 import { TaskCompletion } from "./account/TaskCompletion";
 import { AccountToday } from "./account/AccountToday";
@@ -195,6 +196,7 @@ function WorkbenchContent() {
   const [maintenanceBlocked, setMaintenanceBlocked] = useState(false);
   const [calendarView, setCalendarView] = useState<{
     scope: string;
+    target: string;
     view: CalendarView;
   } | null>(null);
   const [courseCatalogRevision, setCourseCatalogRevision] = useState(0);
@@ -2309,19 +2311,53 @@ function WorkbenchContent() {
                                 onSaved={() => void refreshTasks()}
                               />
                             )}
-                            key={uploadScopeKey}
+                            key={
+                              uploadScopeKey +
+                              location.crdate +
+                              location.crsid +
+                              location.craid
+                            }
                             today={data.today}
                             tasks={data.tasks}
                             accountId={stage2.principal.accountId}
                             csrfToken={accountSession.csrfToken}
                             initialView={
-                              calendarView?.scope === uploadScopeKey
+                              calendarView?.scope === uploadScopeKey &&
+                              calendarView.target ===
+                                [
+                                  location.crdate,
+                                  location.crsid,
+                                  location.craid,
+                                ].join(":")
                                 ? calendarView.view
+                                : location.crdate &&
+                                    location.crsid &&
+                                    location.craid
+                                  ? {
+                                      selected: location.crdate,
+                                      module: "review",
+                                    }
+                                  : undefined
+                            }
+                            reviewTarget={
+                              location.crdate &&
+                              location.crsid &&
+                              location.craid
+                                ? {
+                                    date: location.crdate,
+                                    sessionId: location.crsid,
+                                    answerId: location.craid,
+                                  }
                                 : undefined
                             }
                             onViewChange={(value) =>
                               setCalendarView({
                                 scope: uploadScopeKey,
+                                target: [
+                                  location.crdate,
+                                  location.crsid,
+                                  location.craid,
+                                ].join(":"),
                                 view: value,
                               })
                             }
@@ -2392,6 +2428,31 @@ function WorkbenchContent() {
                       onBack={backToTaskSource}
                     />
                   )}{" "}
+                  {view === "tasks" &&
+                    location.troute &&
+                    stage2?.principal.kind === "account" &&
+                    accountSession?.csrfToken &&
+                    data.tasks.some(
+                      (task) =>
+                        taskRouteId(task) === location.troute &&
+                        task.reviewLink &&
+                        task.completed,
+                    ) &&
+                    (() => {
+                      const task = data.tasks.find(
+                        (item) =>
+                          taskRouteId(item) === location.troute &&
+                          item.reviewLink &&
+                          item.completed,
+                      )!;
+                      return (
+                        <ReviewTaskRecords
+                          key={uploadScopeKey + location.troute}
+                          sessionId={task.reviewLink!.sessionId}
+                          answerId={task.reviewLink!.answerId}
+                        />
+                      );
+                    })()}
                   {view === "tasks" &&
                     location.troute &&
                     stage2?.principal.kind === "account" &&
@@ -2696,6 +2757,14 @@ function WorkbenchContent() {
                   {view === "report" && stage2 && accountSession?.csrfToken && (
                     <GradingReportPage
                       tasks={data.tasks}
+                      onToday={(target) =>
+                        navigate({
+                          view: "today",
+                          crdate: target.date,
+                          crsid: target.sessionId,
+                          craid: target.answerId,
+                        })
+                      }
                       onScheduled={() => void refreshTasks()}
                       onTasks={() => navigate({ view: "tasks" })}
                       onTask={openTask}

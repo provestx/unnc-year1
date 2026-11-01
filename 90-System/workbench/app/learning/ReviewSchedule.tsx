@@ -68,6 +68,7 @@ export function ReviewSchedule({
   onTask,
   onScheduled,
   accountId,
+  onToday,
 }: {
   sessionId: string;
   answer: Answer;
@@ -77,10 +78,16 @@ export function ReviewSchedule({
   onScheduled?: () => void;
   onTasks?: () => void;
   onTask?: (task: Task) => void;
+  onToday?: (target: {
+    date: string;
+    sessionId: string;
+    answerId: string;
+  }) => void;
 }) {
   const [result, setResult] = useState<ReviewResult | null>(null);
   const [state, setState] = useState<"loading" | "failed" | "ready">("loading");
   const [revision, setRevision] = useState(0);
+  const [selectedDate, setSelectedDate] = useState("");
   const {
     arrange,
     busy,
@@ -209,8 +216,57 @@ export function ReviewSchedule({
               >
                 {busy ? "正在安排…" : "按建议安排复习"}
               </button>
+              <details>
+                <summary>选择其他日期</summary>
+                <label>
+                  复习日期
+                  <input
+                    type="date"
+                    value={selectedDate || result.date}
+                    onChange={(event) => setSelectedDate(event.target.value)}
+                    disabled={busy}
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void arrange(
+                      { sessionId, answerId: answer.answerId },
+                      selectedDate || result.date,
+                    )
+                  }
+                >
+                  保存安排
+                </button>
+              </details>
               {arrangeError && <p role="alert">{arrangeError}</p>}
-              <a href={locationHref({ ...locationDefaults, view: "today" })}>
+              <a
+                href={locationHref({
+                  ...locationDefaults,
+                  view: "today",
+                  crdate: result.date,
+                  crsid: sessionId,
+                  craid: answer.answerId,
+                })}
+                onClick={(event) => {
+                  if (
+                    onToday &&
+                    event.button === 0 &&
+                    !event.metaKey &&
+                    !event.ctrlKey &&
+                    !event.shiftKey &&
+                    !event.altKey
+                  ) {
+                    event.preventDefault();
+                    onToday({
+                      date: result.date,
+                      sessionId,
+                      answerId: answer.answerId,
+                    });
+                  }
+                }}
+              >
                 在今天页查看复习
               </a>
             </>

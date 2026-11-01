@@ -91,6 +91,29 @@ test("explicit dont-know atomically completes only its linked task and replays r
   const next = await x.f.service.readSession(x.f.alice, receipt.sessionId);
   assert.equal(next.answers.at(-1).kind, "dont_know");
 });
+test("review attempt lookup is owner scoped and verifies the exact basis", async (t) => {
+  const x = await fixture(t);
+  assert.deepEqual(
+    await x.f.service.readReviewAttempt(
+      x.f.alice,
+      x.basis.sessionId,
+      x.basis.answerId,
+    ),
+    { sessionId: x.session.sessionId },
+  );
+  await assert.rejects(
+    x.f.service.readReviewAttempt(x.f.bob, x.basis.sessionId, x.basis.answerId),
+    (e) => e.code === "NOT_FOUND",
+  );
+  await assert.rejects(
+    x.f.service.readReviewAttempt(
+      x.f.alice,
+      x.basis.sessionId,
+      crypto.randomUUID(),
+    ),
+    (e) => e.code === "NOT_FOUND",
+  );
+});
 test("text autosave does not complete; queued grade commits task and original answer together", async (t) => {
   const x = await fixture(t);
   const saved = await x.f.service.saveAnswer(x.f.alice, {

@@ -14,6 +14,7 @@ import { sqliteD1 } from "./stage2-intake-storage-helper.mjs";
 import { personalReleaseFixture } from "./fixtures/personal-release.mjs";
 import { personalMaterialsSchemaPlan } from "../scripts/personal-materials-schema-plan.mjs";
 import { reviewedMigrationSteps } from "../scripts/production-migration-ledger.mjs";
+import { taskMaterialSchemaPlan } from "../scripts/task-material-schema-plan.mjs";
 
 const app = path.resolve(import.meta.dirname, "..");
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-stage9-projection-"));
@@ -69,6 +70,16 @@ const projection = (options = {}) =>
     limits,
     ...options,
   });
+
+test("0015 local proposal is hash pinned and cannot replace older approval", () => {
+  const plan = taskMaterialSchemaPlan();
+  assert.equal(plan.dependsOn, "0014");
+  assert.equal(plan.backupProfile, "task-material-0015-v1");
+  assert.throws(
+    () => taskMaterialSchemaPlan(() => plan.sql + " -- drift"),
+    /hash drift/,
+  );
+});
 
 // Retain the existing SQLite D1 helper, adding D1's optional first(column)
 // projection so the concrete backup adapter counts real rows correctly.
@@ -466,18 +477,24 @@ function fixture(
       .definitions)
       f.sql.exec(d.sql);
   }
-  if (["personal-0013-v1", "review-0014-v1"].includes(profile)) {
+  if (
+    ["personal-0013-v1", "review-0014-v1", "task-material-0015-v1"].includes(
+      profile,
+    )
+  ) {
     f.sql.exec("BEGIN");
     f.sql.exec(personalMaterialsSchemaPlan().sql);
     f.sql.exec("COMMIT");
   }
-  if (profile === "review-0014-v1")
+  if (["review-0014-v1", "task-material-0015-v1"].includes(profile))
     f.sql.exec(
       fs.readFileSync(
         path.join(app, "cloud/migrations/0014-review-preferences.sql"),
         "utf8",
       ),
     );
+  if (profile === "task-material-0015-v1")
+    f.sql.exec(taskMaterialSchemaPlan().sql);
   const ids = Object.fromEntries(
     [
       "owner",
@@ -1718,6 +1735,7 @@ for (const profile of [
   "daily-0012-v1",
   "personal-0013-v1",
   "review-0014-v1",
+  "task-material-0015-v1",
 ])
   test(`${profile}: actual R2 and independent target restore through persisted protected artifact`, async (t) => {
     const f = fixture(t, { work: true, assets: true, profile }),
@@ -1758,7 +1776,11 @@ for (const profile of [
         )
         .run(id(), "2026-10-25", "account:" + f.ids.owner, "d".repeat(64));
     }
-    if (["personal-0013-v1", "review-0014-v1"].includes(profile)) {
+    if (
+      ["personal-0013-v1", "review-0014-v1", "task-material-0015-v1"].includes(
+        profile,
+      )
+    ) {
       seedPersonalName(f);
       const version = {
           ...f.sql.prepare("SELECT * FROM material_versions").get(),
@@ -1783,7 +1805,7 @@ for (const profile of [
       assert.equal(new Set(versions.map((v) => v.server_hash)).size, 1);
       assert.equal(new Set(versions.map((v) => v.version_id)).size, 2);
     }
-    if (profile === "review-0014-v1") {
+    if (["review-0014-v1", "task-material-0015-v1"].includes(profile)) {
       const revision = id(),
         operationId = id(),
         requestHash = hash(bytes("restore preference"));
@@ -1803,6 +1825,31 @@ for (const profile of [
           "INSERT INTO private_learning_review_preference_ops VALUES(?,?,?,?)",
         )
         .run(f.ids.owner, operationId, requestHash, canonical(receipt));
+    }
+    if (profile === "task-material-0015-v1") {
+      f.sql
+        .prepare("INSERT INTO task_manual_material_links VALUES(?,?,?,?)")
+        .run(f.ids.owner, "site_synthetic", f.ids.version, time);
+      const image = f.snapshot();
+      const p = projection({
+        schemaProfile: profile,
+        legacyAssets: assetCoverage().port,
+      });
+      assert.equal((await p.inspectCoverage(image)).complete, true);
+      await reject(
+        projection({ schemaProfile: "review-0014-v1" }).inspectCoverage(image),
+      );
+      const wrongOwner = clone(image);
+      table(wrongOwner, "task_manual_material_links").rows[0].owner_id = id();
+      await reject(p.inspectCoverage(wrongOwner));
+      const unknown = clone(image);
+      unknown.schema.push({
+        type: "table",
+        name: "unknown_synthetic",
+        tableName: "unknown_synthetic",
+        sql: "CREATE TABLE unknown_synthetic(id TEXT)",
+      });
+      await reject(p.inspectCoverage(unknown));
     }
     const originals = await mf.getR2Bucket("ORIGINALS"),
       clean = await mf.getR2Bucket("CLEAN"),
