@@ -414,13 +414,32 @@ export function FirstUseGuide({
       controller.abort();
       setHistoryState("failed");
     }, 12000);
-    createLearningClient({ accountId, csrfToken, signal: controller.signal })
-      .history()
-      .then((history) => {
+    Promise.all([
+      createLearningClient({
+        accountId,
+        csrfToken,
+        signal: controller.signal,
+      }).history(),
+      fetch("/api/local/v2/learning/tutorial-completion", {
+        credentials: "same-origin",
+        cache: "no-store",
+        signal: controller.signal,
+      }).then(async (response) => {
+        if (!response.ok) throw new Error("completion unavailable");
+        const value = (await response.json()) as {
+          contractVersion?: unknown;
+          complete?: unknown;
+        };
+        if (
+          value?.contractVersion !== "unnc-stage2-v1" ||
+          typeof value.complete !== "boolean"
+        )
+          throw new Error("invalid completion");
+        return value.complete as boolean;
+      }),
+    ])
+      .then(([history, completed]) => {
         if (controller.signal.aborted) return;
-        const completed = history.some(
-          (entry) => entry.summary?.status === "graded",
-        );
         setHistoryComplete(completed);
         setHistoryState(history.length ? "experienced" : "empty");
         if (completed) {
@@ -1028,14 +1047,15 @@ export function FirstUseGuide({
   useEffect(() => {
     activeChange.current = onActiveChange;
   }, [onActiveChange]);
-  const guideActive = active && !finished && historyState !== "loading";
+  const guideActive =
+    active && !finished && ["empty", "experienced"].includes(historyState);
   useEffect(() => {
     activeChange.current?.(guideActive);
   }, [guideActive, accountId]);
   useEffect(() => () => activeChange.current?.(false), []);
   useEffect(() => {
-    if (!complete || choice?.status === "done") return;
-    const next: Choice = { ...choice, status: "done" };
+    if (!complete || !choice || choice.status === "done" || !sessionId) return;
+    const next: Choice = { ...choice, sessionId, status: "done" };
     // Only the confirmed current report completes the guide. Persist before a
     // later route/read can replace that evidence; answer text is never stored.
     try {
@@ -1048,7 +1068,63 @@ export function FirstUseGuide({
     return () => {
       current = false;
     };
-  }, [complete, choice, key]);
+  }, [complete, choice, key, sessionId]);
+  useEffect(() => {
+    if (
+      historyState === "loading" ||
+      historyComplete ||
+      choice?.status !== "done" ||
+      !choice.sessionId
+    )
+      return;
+    const controller = new AbortController();
+    let timer = 0;
+    const sync = () =>
+      void fetch("/api/local/v2/learning/tutorial-completion", {
+        method: "POST",
+        credentials: "same-origin",
+        signal: controller.signal,
+        headers: {
+          "Content-Type": "application/json",
+          "X-Workbench-CSRF": csrfToken,
+        },
+        body: JSON.stringify({
+          contractVersion: "unnc-stage2-v1",
+          sessionId: choice.sessionId,
+        }),
+      })
+        .then(async (response) => {
+          if (!response.ok) throw new Error("completion sync failed");
+          const value = (await response.json()) as {
+            contractVersion?: unknown;
+            complete?: unknown;
+          };
+          if (
+            !controller.signal.aborted &&
+            value?.contractVersion === "unnc-stage2-v1" &&
+            value.complete === true
+          )
+            setHistoryComplete(true);
+          else if (!controller.signal.aborted)
+            throw new Error("invalid completion response");
+        })
+        .catch(() => {
+          if (!controller.signal.aborted)
+            timer = window.setTimeout(sync, 10000);
+        });
+    sync();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [
+    accountId,
+    csrfToken,
+    choice?.status,
+    choice?.sessionId,
+    historyState,
+    historyComplete,
+  ]);
   // Keep one presentation scope while prerequisites first become known. A
   // deliberate change of an established source starts a separate journey.
   const attentionMaterial =
@@ -1819,7 +1895,39 @@ export function FirstUseGuide({
     if (details) details.open = true;
     locateControl(element);
   };
-  if (finished || historyState === "loading") return null;
+  if (historyState === "loading" || historyComplete) return null;
+  if (choice?.status === "done" && !historyComplete)
+    return (
+      <section
+        className="first-use-guide first-practice-guide-idle"
+        role="status"
+      >
+        <span>
+          {choice.sessionId
+            ? "引导已完成，正在同步账号状态。"
+            : "本机引导已完成，但缺少可核验的练习记录，无法同步到其他设备。"}
+        </span>
+      </section>
+    );
+  if (finished) return null;
+  if (historyState === "failed")
+    return (
+      <section
+        className="first-use-guide first-practice-guide-idle"
+        aria-label="新手练习引导"
+      >
+        <span>暂时无法核对引导状态</span>
+        <button
+          type="button"
+          onClick={() => {
+            setHistoryState("loading");
+            setRetry((value) => value + 1);
+          }}
+        >
+          重新核对引导状态
+        </button>
+      </section>
+    );
   if (!active)
     return (
       <section
