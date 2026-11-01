@@ -81,6 +81,20 @@ const exactGradeValidator: LearningGradeValidatorPort = {
           report.review = null;
       }
     }
+    // Incompleteness markers are produced only by ordinary-recall projection.
+    // Preserve the stricter guided and understanding output contract.
+    if ((request.guided || request.understanding) && value && typeof value === "object" &&
+        Array.isArray((value as { items?: unknown }).items)) {
+      for (const candidate of (value as { items: unknown[] }).items) {
+        if (!candidate || typeof candidate !== "object") continue;
+        const item = candidate as Record<string, unknown>;
+        const report = item.report;
+        if (Object.hasOwn(item, "keyPointsIncomplete") ||
+            (report && typeof report === "object" &&
+              (Object.hasOwn(report, "missingPointsIncomplete") || Object.hasOwn(report, "allPointsIncomplete"))))
+          reject("grade_guided_context", "items");
+      }
+    }
     const parsed = gradeSchema.safeParse(value);
     if (!parsed.success) {
       const issue = parsed.error.issues[0];

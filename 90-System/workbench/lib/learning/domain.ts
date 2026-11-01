@@ -189,11 +189,14 @@ export const gradeSchema = z
               .min(1)
               .max(3)
               .optional(),
+            keyPointsIncomplete: z.boolean().optional(),
             // Optional for stored v1 reports. null means evidence was insufficient;
             // [] explicitly records that no omissions were found.
             report: z
               .object({
                 review: reviewPlanSchema.nullable().optional(),
+                missingPointsIncomplete: z.boolean().optional(),
+                allPointsIncomplete: z.boolean().optional(),
                 missingPoints: z
                   .array(z.string().trim().min(1).max(300))
                   .max(12)
