@@ -1,0 +1,73 @@
+// Cryptographic primitives only. This module is not an HTTP endpoint and does
+// not send mail, grant authority, or persist a challenge.
+import { timingSafeEqual } from "node:crypto";
+
+const encoder = new TextEncoder();
+const purposes = new Set(["bind-email", "reset-password"]);
+const digits = 1_000_000;
+const unbiasedLimit = Math.floor(0x100000000 / digits) * digits;
+const uuidPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+
+export function createEmailCode() {
+  // Rejection sampling avoids modulo bias. The cleartext is passed only to the
+  // eventual mail adapter; callers must never log or persist it.
+  const value = new Uint32Array(1);
+  do crypto.getRandomValues(value);
+  while (value[0] >= unbiasedLimit);
+  return String(value[0] % digits).padStart(6, "0");
+}
+
+function message({ challengeId, userId, emailRevision, purpose, code }) {
+  if (
+    typeof challengeId !== "string" ||
+    !uuidPattern.test(challengeId) ||
+    typeof userId !== "string" ||
+    !uuidPattern.test(userId) ||
+    typeof emailRevision !== "string" ||
+    !uuidPattern.test(emailRevision) ||
+    !purposes.has(purpose) ||
+    typeof code !== "string" ||
+    !/^\d{6}$/.test(code)
+  )
+    throw new TypeError("Invalid email challenge");
+  // A versioned structured encoding avoids ambiguities and separates uses.
+  return encoder.encode(
+    JSON.stringify([
+      "unnc-email-code-v1",
+      challengeId,
+      userId,
+      emailRevision,
+      purpose,
+      code,
+    ]),
+  );
+}
+
+export async function emailCodeDigest(secret, challenge) {
+  if (typeof secret !== "string" || encoder.encode(secret).length < 32)
+    throw new TypeError("Email verification unavailable");
+  const payload = message(challenge);
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  return Buffer.from(await crypto.subtle.sign("HMAC", key, payload)).toString(
+    "hex",
+  );
+}
+
+export async function matchesEmailCode(secret, challenge, expectedDigest) {
+  if (
+    typeof expectedDigest !== "string" ||
+    !/^[a-f0-9]{64}$/.test(expectedDigest)
+  )
+    return false;
+  const actual = await emailCodeDigest(secret, challenge);
+  return timingSafeEqual(
+    Buffer.from(actual, "hex"),
+    Buffer.from(expectedDigest, "hex"),
+  );
+}
