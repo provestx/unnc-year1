@@ -185,7 +185,6 @@ async function run(options: InternalOptions) {
   return Object.freeze({
     calls: results.length,
     results,
-    maxCostUsd: "0.031152",
   });
 }
 

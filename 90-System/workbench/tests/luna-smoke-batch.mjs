@@ -117,7 +117,7 @@ test("exactly three fixed complete requests, explicit no-cache, and one-shot dur
   const result = await api.runSyntheticLunaSmoke(options);
   assert.equal(calls, 3);
   assert.equal(result.calls, 3);
-  assert.equal(result.maxCostUsd, "0.031152");
+  assert.equal("maxCostUsd" in result, false);
   assert.equal(fs.existsSync(file), true);
   await assert.rejects(() => api.runSyntheticLunaSmoke(options));
   assert.equal(calls, 3);
