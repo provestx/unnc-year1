@@ -14,7 +14,7 @@ export async function setReleaseMaintenance(query, enabled) {
   const payload = JSON.stringify({
     enabled,
     message: enabled && gradeFix
-      ? "正在修复练习引用和批改反馈，已保存的答案与资料保留。"
+      ? "正在更新新手引导与复习界面，已保存的答案与资料保留。"
       : typeof previous.message === "string"
         ? previous.message
         : "正在更新，请稍后重试。你的草稿仍保留在当前页面。",

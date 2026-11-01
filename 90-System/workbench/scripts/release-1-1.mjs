@@ -363,7 +363,7 @@ export async function publishRelease({
             ...validation,
           }
         : process.env.RELEASE_VALIDATION_SCOPE === "grade-fix-once"
-          ? { buildSourceSha: sha, testsRunInRelease: false, gradingFixTestedInRelease: false }
+          ? { buildSourceSha: sha, testsRunInRelease: false, integrationTestedInRelease: false }
           : process.env.RELEASE_VALIDATION_SCOPE === "invite-openai-once"
           ? { buildSourceSha: sha, testsRunInRelease: false, invitationChangesTestedInRelease: false }
           : process.env.RELEASE_VALIDATION_SCOPE === "openai-email-once"
@@ -536,7 +536,7 @@ if (
         unvalidated
           ? `1.1 已发布但未经验证，等待 owner 验收：本次构建 main ${result.buildSourceSha}，PR head ${result.prHeadSha}，tree ${result.sourceTree}；validationScope=unvalidated，testsRun=false，fullRegression=false；未运行 GitHub CI 或学术/AI smoke；${preserveMaintenance ? "完整维护设置只读核对，未改动；真实样本另行验证。" : "维护全程开启。验收后由 owner 本人开放网站。"}\n`
           : process.env.RELEASE_VALIDATION_SCOPE === "grade-fix-once"
-            ? `Grading fix ${result.commit}; no tests run in release; prior evidence remains scoped to original sources; maintenance ${result.maintenance}. No AI or email sent.\n`
+            ? `Tutorial and review update ${result.commit}; no tests run in release; prior evidence remains scoped to original sources; maintenance ${result.maintenance}. No AI or email sent.\n`
             : process.env.RELEASE_VALIDATION_SCOPE === "invite-openai-once"
             ? `Invitation release ${result.commit}; no tests run in release; earlier evidence remains scoped to original sources; maintenance ${result.maintenance}. No email or AI sent.\n`
             : process.env.RELEASE_VALIDATION_SCOPE === "openai-email-once"
