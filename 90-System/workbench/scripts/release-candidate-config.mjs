@@ -1,5 +1,5 @@
 // Configuration checks disclose names, types and booleans only, never values.
-const invitationRelease = process.env.RELEASE_VALIDATION_SCOPE === "invite-openai-once";
+const invitationRelease = ["invite-openai-once", "grade-fix-once"].includes(process.env.RELEASE_VALIDATION_SCOPE);
 const openAIRelease = process.env.RELEASE_VALIDATION_SCOPE === "openai-email-once" || invitationRelease;
 const sourceRevision = process.env.RELEASE_SOURCE_SHA;
 if (openAIRelease && !/^[a-f0-9]{40}$/.test(sourceRevision ?? ""))

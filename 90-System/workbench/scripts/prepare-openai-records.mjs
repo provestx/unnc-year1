@@ -64,7 +64,7 @@ try {
   await rm(temp, { recursive: true, force: true });
 }
 
-const invitationRelease = process.env.RELEASE_VALIDATION_SCOPE === "invite-openai-once";
+const invitationRelease = ["invite-openai-once", "grade-fix-once"].includes(process.env.RELEASE_VALIDATION_SCOPE);
 const approvalId = invitationRelease ? `openai-luna-usd-20261101-${sourceRevision}` : "openai-luna-usd-20261101";
 const boundDocument = {
   model: "gpt-6-luna",
