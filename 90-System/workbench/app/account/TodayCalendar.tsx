@@ -619,21 +619,21 @@ export function TodayCalendar({
     <ul className="calendar-items">
       {rows.map((task, i) => {
         const due = dueByTask.get(taskRouteId(task));
+        const source = calendarTaskSource(task, provenance, sourceIndex);
+        const reviewTitle = `复测 · ${source.label.replace(/^来源：/, "")}`;
         return (
-          <li className="calendar-task-row" key={task.pageId || task.id || i}>
+          <li className={`calendar-task-row${task.reviewLink ? " calendar-review-task" : ""}`} key={task.pageId || task.id || i}>
             {taskActions?.(task)}
             <button
               type="button"
               data-task-open={taskRouteId(task)}
               onClick={() => onTask(task)}
             >
-              {task.title}
+              {task.reviewLink ? <strong className="calendar-review-title" title={reviewTitle}>{reviewTitle}</strong> : task.title}
+              {!task.reviewLink && <span>{source.label}</span>}
               <span>
-                {calendarTaskSource(task, provenance, sourceIndex).label}
-              </span>
-              <span>
-                {due?.display ?? "未安排日期"}
-                {task.due &&
+                {task.reviewLink ? `复习日期：${due?.display ?? "未安排"}` : (due?.display ?? "未安排日期")}
+                {!task.reviewLink && task.due &&
                   ` · ${deadlineBasis[taskRouteId(task)] === "source" ? "资料截止" : deadlineBasis[taskRouteId(task)] === "proposed" ? "建议日期" : "截止依据未知"}`}
               </span>
             </button>
@@ -642,7 +642,7 @@ export function TodayCalendar({
                 type="button"
                 onClick={() => setEditingReviewTaskId(taskRouteId(task))}
               >
-                调整复习日期
+                调整日期
               </button>
             )}
           </li>

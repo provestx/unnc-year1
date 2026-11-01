@@ -1,7 +1,13 @@
 "use client";
+import { z } from "zod";
+import { ownedMaterialSchema } from "@/lib/materials/display";
+import { boundedLearningJson } from "@/lib/learning/response-capacity";
 import { TaskMaterialLink } from "./task-material-link";
 import { TaskPracticeSource } from "./task-practice-source";
 import { TaskCompletion } from "./account/TaskCompletion";
+import { ReviewTaskContext } from "./learning/ReviewTaskContext";
+import { ReviewLinkedTaskStart } from "./learning/ReviewLinkedTaskStart";
+import { ReviewTaskRecords } from "./learning/ReviewTaskRecords";
 import type { TrustedPrincipal } from "@/lib/stage2-contracts";
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
@@ -226,10 +232,14 @@ export function TaskDetailView({
   principal,
   csrfToken,
   onChanged,
+  onOpenReview,
+  onReviewCalendar,
 }: {
   principal?: TrustedPrincipal | null;
   csrfToken?: string;
   onChanged?: () => void;
+  onOpenReview?: (sessionId: string) => void;
+  onReviewCalendar?: () => void;
   taskId: string;
   data: Data;
   onBack: () => boolean;
@@ -305,6 +315,19 @@ export function TaskDetailView({
     },
   );
   const detail = read.value;
+  const reviewMaterialId = detail?.task.reviewLink?.materialVersionId;
+  const reviewMaterials = useMemoryRead(
+    `review:materials:${expectedOwner}:${reviewMaterialId ?? "none"}`,
+    async (signal) => {
+      const response = await fetch("/api/local/v2/materials/mine", {
+        credentials: "same-origin", cache: "no-store", signal,
+        headers: { "X-Workbench-Material-Course": "1", "X-Workbench-Material-Details": "1" },
+      });
+      if (!response.ok) throw new Error("资料暂时无法读取");
+      return z.object({ contractVersion: z.literal("unnc-stage2-v1"), materials: ownedMaterialSchema.array().max(1000) }).strict().parse(await boundedLearningJson(response));
+    },
+    { enabled: Boolean(reviewMaterialId && principal?.kind === "account" && principal.accountId === expectedOwner), timeoutMs: 15000, discardOnError: () => true },
+  );
   const error = read.error instanceof Error ? read.error : undefined;
   const loading = !preview && !detail && !error;
   useEffect(() => {
@@ -349,6 +372,9 @@ export function TaskDetailView({
     coursePending = ["unresolved", "unmapped"].includes(
       task?.courseMapping || "",
     ),
+    reviewMaterial = task?.reviewLink && detail?.source.materials?.find((item) => item.materialVersionId === task.reviewLink?.materialVersionId),
+    ownedReviewMaterial = reviewMaterials.value?.materials.find((item) => item.materialVersionId === reviewMaterialId),
+    reviewTitle = `复测 · ${ownedReviewMaterial?.displayName ?? ownedReviewMaterial?.filename ?? reviewMaterial?.filename ?? "资料名称暂不可用"}`,
     href = safeLink(detail?.source.url),
     blocks = detail?.body.blocks || [],
     partial = detail?.body.state === "partial" || hasUnsupported(blocks);
@@ -359,7 +385,7 @@ export function TaskDetailView({
           <ArrowLeft size={15} />
           {backLabel}
         </Button>
-        <span>任务详情</span>
+        <span>{task?.reviewLink ? "复习详情" : "任务详情"}</span>
       </div>
       {preview ? (
         <section className="task-detail-state" role="status">
@@ -421,10 +447,10 @@ export function TaskDetailView({
             <header className="task-detail-heading">
               <div>
                 <span className="eyebrow">
-                  {taskPublicId(task) || "任务详情"} · {task.type || "事务"}
+                  {task.reviewLink ? "复习" : `${taskPublicId(task) || "任务详情"} · ${task.type || "事务"}`}
                 </span>
                 <h1 tabIndex={-1} ref={heading}>
-                  {task.title}
+                  {task.reviewLink ? <span title={reviewTitle}>{reviewTitle}</span> : task.title}
                 </h1>
               </div>
               <span
@@ -435,6 +461,25 @@ export function TaskDetailView({
                 {task.completed ? "已完成" : "未完成"}
               </span>
             </header>
+            {task.reviewLink ? (
+              <>
+                <dl className="task-detail-properties review-task-properties">
+                  <div><dt>复习日期</dt><dd>{task.due ? task.due + (task.due.length === 10 ? " · 全天" : "") : "尚未安排"}</dd></div>
+                  <div><dt>关联课程</dt><dd>{taskCourseLabel(task, data.courses)}{coursePending && <small>部分课程名称尚未导入</small>}</dd></div>
+                </dl>
+                {principal?.kind === "account" && csrfToken ? (
+                  <>
+                    <ReviewTaskContext key={`${task.reviewLink.sessionId}:${task.reviewLink.answerId}`} task={task} accountId={principal.accountId} csrfToken={csrfToken} />
+                    {!task.completed && !task.archived && onOpenReview && <ReviewLinkedTaskStart accountId={principal.accountId} csrfToken={csrfToken} sessionId={task.reviewLink.sessionId} answerId={task.reviewLink.answerId} onOpen={onOpenReview} />}
+                    {task.completed && <ReviewTaskRecords sessionId={task.reviewLink.sessionId} answerId={task.reviewLink.answerId} />}
+                  </>
+                ) : <p role="status">登录后可查看复习题目和原作答。</p>}
+                <section className="task-detail-summary" aria-label="关联资料"><h2>关联资料</h2>
+                  {ownedReviewMaterial && !ownedReviewMaterial.originalId && !ownedReviewMaterial.courseId ? <p>{ownedReviewMaterial.displayName ?? ownedReviewMaterial.filename} · 资料入口暂不可用</p> : ownedReviewMaterial ? <TaskPracticeSource title={task.title} source={{...detail.source, state: "ready", materials: [{ materialVersionId: ownedReviewMaterial.materialVersionId, courseId: ownedReviewMaterial.courseId ?? null, filename: ownedReviewMaterial.displayName ?? ownedReviewMaterial.filename, originalId: ownedReviewMaterial.originalId, pages: [], unavailable: false }]}} hasReview /> : reviewMaterial ? <TaskPracticeSource title={task.title} source={{...detail.source, materials: [reviewMaterial]}} hasReview /> : <p>关联资料暂时无法确认。</p>}
+                </section>
+                {onReviewCalendar && !task.archived && <button type="button" onClick={() => { if (sourceView === "today") onBack(); else onReviewCalendar(); }}>在日历调整日期</button>}
+              </>
+            ) : <>
             <dl className="task-detail-properties">
               <div>
                 <dt>截止时间</dt>
@@ -582,6 +627,7 @@ export function TaskDetailView({
                 </div>
               </dl>
             </footer>
+            </>}
           </>
         )
       )}
