@@ -14,7 +14,12 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
   "esbuild",
 );
 await build({
-  entryPoints: [path.join(app, "cloud/openai-luna-offline.ts")],
+  stdin: {
+    contents:
+      'export * from "./cloud/openai-luna-offline.ts"; export * from "./cloud/model-request-proof.ts";',
+    resolveDir: app,
+    loader: "ts",
+  },
   outfile: path.join(temp, "module.mjs"),
   bundle: true,
   platform: "node",
@@ -91,4 +96,92 @@ test("usage preserves unknown and validates separate cache write accounting", ()
   const absent = body();
   delete absent.usage.prompt_tokens_details;
   assert.equal(api.lunaUsage(absent).cacheReadTokens, null);
+});
+
+test("synthetic quote uses conservative cache-write and long-context rates", () => {
+  const quote = api.quoteLunaSynthetic({
+    inputUpperTokens: 1_000_000,
+    outputUpperTokens: 1000,
+    syntheticCnyMicrosPerUsd: 7_000_000,
+  });
+  assert.equal(quote.syntheticOnly, true);
+  assert.equal(quote.costMicros, 3_505_250);
+  assert.throws(() =>
+    api.quoteLunaSynthetic({
+      inputUpperTokens: 1,
+      outputUpperTokens: 1,
+      syntheticCnyMicrosPerUsd: 0,
+    }),
+  );
+});
+
+test("synthetic request proof binds provider, model and price revision", async () => {
+  const now = Date.parse("2026-11-01T12:00:00Z");
+  const facts = {
+    evidenceRef: "synthetic",
+    modelVersion: "synthetic",
+    priceVersion: "synthetic-v1",
+    checkedAt: "2026-11-01T00:00:00Z",
+    expiresAt: "2026-11-02T00:00:00Z",
+    purposes: ["intake_draft"],
+    bound: {
+      kind: "hosted_complete_input",
+      inputTokens: 1000,
+      completeAcceptedBillableInput: true,
+      evidenceSha256: "a".repeat(64),
+    },
+    settlement: {
+      currency: "CNY",
+      peakUncachedInputMicrosPerMillion: 2500000,
+      peakOutputMicrosPerMillion: 5000000,
+      outputIncludesReasoning: true,
+      roundingQuantumMicros: 1,
+      minimumChargeMicros: 0,
+      fixedRequestChargeMicros: 0,
+      noOtherChargesInSupportedScope: true,
+      evidenceSha256: "b".repeat(64),
+    },
+    maxOutputTokens: 64,
+  };
+  const templates = [
+    { id: "intake-v1", purpose: "intake_draft", text: "synthetic" },
+  ];
+  const accountId = crypto.randomUUID();
+  const input = {
+    actor: {
+      kind: "account",
+      accountId,
+      dataOwner: accountId,
+      username: "SyntheticUser",
+      role: "user",
+      capabilities: ["own:uploads:write"],
+      grantRevision: "fixture",
+    },
+    operationId: crypto.randomUUID(),
+    attemptId: crypto.randomUUID(),
+    resource: { kind: "intake", id: crypto.randomUUID() },
+    purpose: "intake_draft",
+    source: { kind: "text", text: "synthetic", originalSha256: "a".repeat(64) },
+    templateId: "intake-v1",
+    maxOutputTokens: 32,
+  };
+  const prep = async (evidence) =>
+    api.prepareModelRequest(
+      api.createSyntheticModelProofAuthority(evidence, templates),
+      input,
+      now,
+    );
+  const a = await prep({ ...facts, provider: "openai" });
+  const b = await prep({
+    ...facts,
+    provider: "openai",
+    priceVersion: "synthetic-v2",
+  });
+  const c = await prep(facts);
+  assert.notEqual(a.requestHash, b.requestHash);
+  assert.notEqual(a.requestHash, c.requestHash);
+  const wire = JSON.parse(api.requirePreparedModelRequest(a).body);
+  assert.equal(wire.model, "gpt-6-luna");
+  assert.equal(wire.max_completion_tokens, 32);
+  assert.equal(api.quoteModelRequest(a, now).inputUpperTokens, 1000);
 });

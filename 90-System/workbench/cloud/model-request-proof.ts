@@ -6,6 +6,7 @@ import type { ModelUsage } from "../lib/workbench-types";
 import { resolveVerifiedOcrSource } from "./model-execution";
 import { validateTextModelRequest } from "./production-deepseek";
 import { deepSeekThinkingParameters } from "./model-thinking";
+import { LUNA_MODEL } from "./openai-luna-offline";
 import {
   DEEPSEEK_REQUEST_LIMITS,
   deepSeekImageUpperTokens,
@@ -20,6 +21,8 @@ import { DEEPSEEK_CNY_CATALOGUE } from "./pricing-offline/catalogue.mjs";
 
 export type ModelPurpose = "intake_draft" | "private_learning_grade" | "ocr";
 export type ModelRequestEvidence = {
+  // Synthetic-only until a reviewed production evidence root exists.
+  provider?: "openai";
   evidenceRef: string;
   modelVersion: string;
   priceVersion: string;
@@ -166,6 +169,7 @@ const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const purpose = z.enum(["intake_draft", "private_learning_grade", "ocr"]);
 const evidenceSchema = z
   .object({
+    provider: z.literal("openai").optional(),
     evidenceRef: z.string().regex(/^[a-z0-9_.:-]{1,120}$/i),
     modelVersion: z.string().min(1).max(120),
     priceVersion: z.string().min(1).max(120),
@@ -292,7 +296,8 @@ export function createReviewedModelProofAuthority(
   root?: ReviewedModelEvidenceRoot,
 ): ModelProofAuthority {
   const state = root && reviewedRoots.get(root);
-  if (!state || state.realm !== "reviewed") return fail();
+  if (!state || state.realm !== "reviewed" || state.evidence.provider)
+    return fail();
   const token = Object.freeze({}) as ModelProofAuthority;
   authorities.set(token, state);
   return token;
@@ -716,21 +721,34 @@ export async function prepareModelRequest(
     );
     if (!grouped && sourceSha256 !== originalSha256) fail("INVALID_INPUT");
   }
+  const isOpenAI = state.evidence.provider === "openai";
+  // OpenAI image bounds have not been established by the synthetic text encoder.
+  if (isOpenAI && Array.isArray(content)) return fail();
   const body = JSON.stringify({
-    model: "deepseek-flash",
+    model: isOpenAI ? LUNA_MODEL : "deepseek-flash",
     messages: [
       { role: "system", content: template!.text },
       { role: "user", content },
     ],
-    ...deepSeekThinkingParameters(
-      input.purpose === "intake_draft"
-        ? template!.id === INTAKE_RECALL_ONLY_TEMPLATE_ID
-          ? "recall_questions"
-          : "intake_recognition"
-        : input.purpose,
-    ),
+    ...(isOpenAI
+      ? {
+          reasoning_effort:
+            input.purpose === "intake_draft" &&
+            template!.id !== INTAKE_RECALL_ONLY_TEMPLATE_ID
+              ? "none"
+              : "low",
+        }
+      : deepSeekThinkingParameters(
+          input.purpose === "intake_draft"
+            ? template!.id === INTAKE_RECALL_ONLY_TEMPLATE_ID
+              ? "recall_questions"
+              : "intake_recognition"
+            : input.purpose,
+        )),
     response_format: { type: "json_object" },
-    max_tokens: input.maxOutputTokens,
+    ...(isOpenAI
+      ? { max_completion_tokens: input.maxOutputTokens, store: false }
+      : { max_tokens: input.maxOutputTokens }),
     stream: false,
   });
   const inputBytes = encoder.encode(body).length;
@@ -758,6 +776,13 @@ export async function prepareModelRequest(
     templateId: template!.id,
     templateSha256: await bytesHash(encoder.encode(template!.text)),
     maxOutputTokens: input.maxOutputTokens,
+    ...(isOpenAI
+      ? {
+          provider: "openai",
+          model: LUNA_MODEL,
+          priceVersion: state.evidence.priceVersion,
+        }
+      : {}),
   });
   const prepared = Object.freeze({
     requestHash: bindingHash,

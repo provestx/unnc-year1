@@ -462,6 +462,9 @@ function executor(
       const state = requirePreparedModelRequest(request);
       // Realm lives in the opaque authority, never in a caller-controlled field.
       if (state.authority.realm !== realm) return disabled();
+      // Luna proofs are currently offline-only: the existing budget, ledger and
+      // receipt chain is DeepSeek-specific and must never mislabel a Luna call.
+      if (state.authority.evidence.provider === "openai") return disabled();
       const timeout =
         state.resource.kind === "intake" ? intakeTimeout : defaultTimeout;
       const separateLearningPreflight =

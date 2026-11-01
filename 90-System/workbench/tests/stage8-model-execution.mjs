@@ -309,6 +309,21 @@ async function fixture(t, runtime = "SQLite") {
 }
 const execute = (runner, r) => runner.execute(r.prepared, r.quote, r.permit);
 
+test("offline Luna proof cannot enter the DeepSeek budget or transport", async (t) => {
+  const f = await fixture(t);
+  const a = api.createSyntheticModelProofAuthority(
+    { ...evidence(), provider: "openai" },
+    templates,
+  );
+  const r = await f.prepare(input(), a);
+  await assert.rejects(
+    () => execute(f.executor(), r),
+    rejected("MODEL_DISABLED"),
+  );
+  assert.equal(f.sends(), 0);
+  assert.equal(await f.store.read("platform-ai-budget"), null);
+});
+
 test("trusted operation selects thinking before hashing: only intake recognition disables it", async () => {
   const a = api.createSyntheticModelProofAuthority(evidence(), [
     ...templates,

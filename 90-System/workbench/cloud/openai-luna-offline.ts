@@ -16,6 +16,40 @@ export const LUNA_PUBLIC_PRICE = Object.freeze({
   longContextThreshold: 272_000,
 });
 
+// A synthetic calculation for tests, never a reviewed CNY quote or dispatch
+// permit. Worst-case cache-write and long-context rates avoid assuming hits.
+export function quoteLunaSynthetic(input: {
+  inputUpperTokens: number;
+  outputUpperTokens: number;
+  syntheticCnyMicrosPerUsd: number;
+}) {
+  if (
+    !Number.isSafeInteger(input.inputUpperTokens) ||
+    input.inputUpperTokens < 1 ||
+    !Number.isSafeInteger(input.outputUpperTokens) ||
+    input.outputUpperTokens < 1 ||
+    input.outputUpperTokens > 8192 ||
+    !Number.isSafeInteger(input.syntheticCnyMicrosPerUsd) ||
+    input.syntheticCnyMicrosPerUsd < 1
+  )
+    throw new IntakeError("INVALID_INPUT", 400);
+  const numerator =
+    (BigInt(input.inputUpperTokens) *
+      BigInt(LUNA_PUBLIC_PRICE.cacheWrite12h * 2) +
+      BigInt(input.outputUpperTokens) *
+        BigInt((LUNA_PUBLIC_PRICE.output * 3) / 2)) *
+    BigInt(input.syntheticCnyMicrosPerUsd);
+  const denominator = BigInt(1_000_000) * BigInt(1_000_000);
+  const amount = (numerator + denominator - BigInt(1)) / denominator;
+  if (amount > BigInt(Number.MAX_SAFE_INTEGER))
+    throw new IntakeError("INVALID_INPUT", 400);
+  return Object.freeze({
+    syntheticOnly: true as const,
+    currency: "CNY" as const,
+    costMicros: Number(amount),
+  });
+}
+
 const invalid = (): never => {
   throw new IntakeError("UNSAFE_OUTPUT", 422);
 };
