@@ -173,6 +173,107 @@ function verifyPredecessor(entries, baseCatalog, resourceId) {
     closed("0013 receipt mismatch");
 }
 
+// Verify the committed 0013 -> 0015 lineage without reading learning data.
+// The fixed 0013 profile, every immutable journal definition and both exact
+// successor schemas must match. Receipt digests bind each row to its prefix.
+export async function verifyCompletedReviewTaskPredecessor(
+  db,
+  { catalog, entries } = {},
+) {
+  if (
+    !Array.isArray(catalog) ||
+    !Array.isArray(entries) ||
+    entries.length !== 10
+  )
+    closed("completed predecessor required");
+  for (const definition of reviewedMigrationJournalDefinitions()) {
+    const found = catalog.find((row) => row.name === definition.name);
+    if (
+      !found ||
+      found.type !== definition.type ||
+      normalize(found.sql) !== normalize(definition.sql)
+    )
+      closed("journal schema drift");
+  }
+  const steps = fixedDefinitions();
+  const names = new Set(
+    steps.flatMap((step) => step.definitions.map((d) => d.name)),
+  );
+  const base = catalog.filter((row) => !names.has(row.name));
+  verifyPredecessor(entries.slice(0, 8), base, personalMigrationDatabaseId);
+  const marker = await db
+    .prepare("SELECT count(*) n FROM material_personal_schema WHERE version=1")
+    .first();
+  if (marker?.n !== 1) closed("0013 marker missing");
+  let expected = base;
+  for (const [i, step] of steps.entries()) {
+    const before = migrationSchemaHash(expected);
+    for (const definition of step.definitions) {
+      if (base.some((row) => row.name === definition.name))
+        closed("schema collision");
+      const found = catalog.find((row) => row.name === definition.name);
+      if (
+        !found ||
+        found.type !== definition.type ||
+        normalize(found.sql) !== normalize(definition.sql)
+      )
+        closed("successor schema drift");
+    }
+    expected = [...expected, ...step.definitions];
+    const after = migrationSchemaHash(expected),
+      row = entries[8 + i];
+    let receipt;
+    try {
+      receipt = JSON.parse(row.receipt);
+    } catch {
+      closed("successor receipt");
+    }
+    const predecessorDigest = migrationDigest(entries.slice(0, 8 + i));
+    const expectedOperation = migrationDigest({
+      contractHash: row.approval_hash,
+      migration: step.id,
+      predecessorDigest,
+    });
+    if (
+      row.migration_id !== step.id ||
+      row.sql_hash !== step.sha256 ||
+      !hash(row.approval_hash) ||
+      !hash(row.operation_hash) ||
+      row.before_schema_hash !== before ||
+      row.after_schema_hash !== after ||
+      row.operation_hash !== expectedOperation ||
+      !symbol(row.closed_revision) ||
+      !exact(receipt, [
+        "migrationId",
+        "sqlHash",
+        "contractHash",
+        "operationHash",
+        "beforeSchemaHash",
+        "afterSchemaHash",
+        "predecessorDigest",
+        "initialDataHash",
+        "resourceId",
+        "sourceRevision",
+        "runId",
+      ]) ||
+      receipt.migrationId !== step.id ||
+      receipt.sqlHash !== step.sha256 ||
+      receipt.contractHash !== row.approval_hash ||
+      receipt.operationHash !== row.operation_hash ||
+      receipt.beforeSchemaHash !== before ||
+      receipt.afterSchemaHash !== after ||
+      receipt.predecessorDigest !== predecessorDigest ||
+      !hash(receipt.initialDataHash) ||
+      receipt.resourceId !== personalMigrationDatabaseId ||
+      !commit(receipt.sourceRevision) ||
+      receipt.runId !== row.closed_revision
+    )
+      closed("successor receipt mismatch");
+  }
+  if (migrationSchemaHash(expected) !== migrationSchemaHash(catalog))
+    closed("unreviewed schema profile");
+}
+
 // Root evidence must bind an independently checked local recovery replay and the
 // exact predecessor snapshot. It cannot be derived from an old 0013 approval.
 export function createReviewTaskMigrationRunner({

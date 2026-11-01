@@ -8,6 +8,7 @@ import {
   migrationSchemaHash,
 } from "./production-migration-ledger.mjs";
 import { TASK_MATERIAL_MIGRATION } from "./task-material-schema-plan.mjs";
+import { verifyCompletedReviewTaskPredecessor } from "./review-task-migration-ledger.mjs";
 const fail = () => {
   throw Error("Email migration unavailable or unconfirmed");
 };
@@ -69,11 +70,21 @@ export async function migrateEmailForward(
   const catalog = await migrationCatalog(db),
     actual = migrationSchemaHash(catalog),
     done = entries.results.find((row) => row.migration_id === "0016");
+  const priorCatalog = done
+    ? catalog.filter(
+        (row) => !definitions.some((item) => item.name === row.name),
+      )
+    : catalog;
+  await verifyCompletedReviewTaskPredecessor(db, {
+    catalog: priorCatalog,
+    entries: entries.results.filter((row) => row.migration_id !== "0016"),
+  });
   if (done) {
     if (
       done.sql_hash !== plan.sha256 ||
       done.before_schema_hash !== prev.after_schema_hash ||
-      done.after_schema_hash !== actual
+      done.after_schema_hash !== actual ||
+      migrationSchemaHash([...priorCatalog, ...definitions]) !== actual
     )
       fail();
     return {
@@ -126,10 +137,40 @@ export async function migrateEmailForward(
     "EXISTS(SELECT 1 FROM workbench_migration_journal WHERE migration_id='0015' AND sql_hash=? AND after_schema_hash=?) AND NOT EXISTS(SELECT 1 FROM workbench_migration_journal WHERE migration_id>='0016')",
     [TASK_MATERIAL_MIGRATION.sha256, actual],
   );
+  // The verified journal must still be identical in the transaction. Its
+  // immutable triggers prevent changes to existing rows, but do not by
+  // themselves prevent inserting a different new migration ID.
+  const journalColumns = [
+    "migration_id",
+    "sql_hash",
+    "approval_hash",
+    "operation_hash",
+    "before_schema_hash",
+    "after_schema_hash",
+    "closed_revision",
+    "receipt",
+  ];
+  const sameJournal = [
+    guard(db, "(SELECT COUNT(*) FROM workbench_migration_journal)=?", [
+      entries.results.length,
+    ]),
+    ...entries.results.map((row) =>
+      guard(
+        db,
+        `EXISTS(SELECT 1 FROM workbench_migration_journal WHERE ${journalColumns.map((name) => `${name} IS ?`).join(" AND ")})`,
+        journalColumns.map((name) => row[name]),
+      ),
+    ),
+  ];
   const operations = [
     fence(),
     pre,
     ...sameCatalog,
+    ...sameJournal,
+    guard(
+      db,
+      "(SELECT count(*) FROM material_personal_schema WHERE version=1)=1",
+    ),
     ...statements.map((sql) => db.prepare(sql)),
     guard(db, "NOT EXISTS(SELECT 1 FROM pragma_foreign_key_check)"),
     db

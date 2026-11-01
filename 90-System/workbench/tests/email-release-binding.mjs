@@ -93,3 +93,53 @@ test("restricted sender binding is opt-in and existing bindings are not overwrit
     }),
   );
 });
+
+test("default inherited email binding preserves addresses and enable flag exactly", () => {
+  const before = [
+    { name: "DB", type: "d1", id: "synthetic-db", database_id: "synthetic-db" },
+    ...flags,
+    email,
+    from,
+    { name: "EMAIL_VERIFICATION_ENABLED", type: "plain_text", text: "false" },
+  ];
+  assert.equal(
+    candidateConfiguration(version(before), version(structuredClone(before)))
+      .valid,
+    true,
+  );
+  const redacted = before.map((row) =>
+    row.name === "EMAIL_VERIFICATION_ENABLED"
+      ? { name: row.name, type: "secret_text" }
+      : row,
+  );
+  assert.equal(
+    candidateConfiguration(version(redacted), version(redacted)).valid,
+    false,
+  );
+  for (const changed of [
+    before.map((row) =>
+      row.name === "EMAIL"
+        ? { ...row, allowed_destination_addresses: ["other@synthetic.invalid"] }
+        : row,
+    ),
+    before.map((row) =>
+      row.name === "EMAIL"
+        ? { ...row, allowed_sender_addresses: ["other@unncstudy.online"] }
+        : row,
+    ),
+    before.map((row) =>
+      row.name === "EMAIL_FROM"
+        ? { ...row, text: "other@unncstudy.online" }
+        : row,
+    ),
+    before.map((row) =>
+      row.name === "EMAIL_VERIFICATION_ENABLED"
+        ? { ...row, text: "true" }
+        : row,
+    ),
+  ])
+    assert.equal(
+      candidateConfiguration(version(before), version(changed)).valid,
+      false,
+    );
+});

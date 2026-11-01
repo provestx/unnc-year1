@@ -160,6 +160,39 @@ export function candidateConfiguration(
       !email.destination_address &&
       from?.type === "plain_text" &&
       from.text === emailSender);
+  const emailFields = (version) => {
+    const entries = version.resources.bindings;
+    const row = (name) => entries.find((item) => item.name === name);
+    const mail = row("EMAIL"),
+      fromValue = row("EMAIL_FROM"),
+      enabled = row("EMAIL_VERIFICATION_ENABLED");
+    return {
+      ...(!addedEmailNames.has("EMAIL") && {
+        email: mail && {
+          type: mail.type,
+          allowed_sender_addresses: mail.allowed_sender_addresses,
+          allowed_destination_addresses: mail.allowed_destination_addresses,
+          destination_address: mail.destination_address,
+        },
+      }),
+      ...(!addedEmailNames.has("EMAIL_FROM") && {
+        from: fromValue && { type: fromValue.type, text: fromValue.text },
+      }),
+      enabled: enabled && { type: enabled.type, text: enabled.text },
+    };
+  };
+  const observableEmailFlags = (version) =>
+    version.resources.bindings
+      .filter((row) =>
+        ["EMAIL_FROM", "EMAIL_VERIFICATION_ENABLED"].includes(row.name),
+      )
+      .every(
+        (row) => row.type === "plain_text" && typeof row.text === "string",
+      );
+  const inheritedEmailUnchanged =
+    observableEmailFlags(before) &&
+    observableEmailFlags(candidate) &&
+    canonical(emailFields(before)) === canonical(emailFields(candidate));
   const result = {
     bindingNamesAndTypesPreserved:
       unique(before) &&
@@ -168,7 +201,8 @@ export function candidateConfiguration(
         canonical(
           inherited(candidate).filter((row) => !addedEmailNames.has(row.name)),
         ) &&
-      emailCorrect,
+      emailCorrect &&
+      inheritedEmailUnchanged,
     intentionalAdded: bindingStructure(candidate).filter(
       ({ name }) =>
         Object.hasOwn(releaseVariables, name) &&
