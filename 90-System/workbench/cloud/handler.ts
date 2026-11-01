@@ -1,4 +1,5 @@
 import { revalidatedPrivatePdf } from "./private-file-cache";
+import { adminStatistics } from "./admin-statistics";
 import {
   projectSnapshot,
   projectReview,
@@ -642,6 +643,8 @@ async function cloudRequestInMaintenanceEpoch(
     });
     if (guarded.response) return guarded.response;
   }
+  if (url.pathname === "/api/local/v2/admin/statistics")
+    return adminStatistics(request, env);
   if (url.pathname.startsWith("/api/local/v2/"))
     return stage2PublicRequest(request, env, waitUntil);
   let identity: Identity | undefined;
