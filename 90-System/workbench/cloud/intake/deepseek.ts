@@ -110,7 +110,7 @@ export interface DraftAttemptLedger {
 export type LiveApproval = {
   approved: true;
   // Monetary approval alone never permits network. XTS is synthetic only.
-  currency: "CNY" | "XTS";
+  currency: "CNY" | "USD" | "XTS";
   approvalId: string;
   // The guard must reserve this finite budget outside the adapter first.
   reservedCostMicros: number;
@@ -122,6 +122,8 @@ export type ApprovalRequest = {
   budgetStage?: "acceptance" | "standard";
   intakeId: string;
   model: typeof DEEPSEEK_MODEL | "gpt-6-luna";
+  budgetCurrency?: "USD";
+  quoteCostMicros?: number;
   priceRevision?: string;
   fxRevision?: string;
   fxCnyMicrosPerUsdUpper?: number;

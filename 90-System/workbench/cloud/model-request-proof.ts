@@ -51,7 +51,7 @@ export type ModelRequestEvidence = {
         countUpperTokens: (body: Uint8Array, purpose: ModelPurpose) => number;
       };
   settlement: {
-    currency: "CNY";
+    currency: "CNY" | "USD";
     peakUncachedInputMicrosPerMillion: number;
     peakOutputMicrosPerMillion: number;
     outputIncludesReasoning: true;
@@ -225,7 +225,7 @@ const evidenceSchema = z
     ]),
     settlement: z
       .object({
-        currency: z.literal("CNY"),
+        currency: z.enum(["CNY", "USD"]),
         peakUncachedInputMicrosPerMillion: positive,
         peakOutputMicrosPerMillion: positive,
         outputIncludesReasoning: z.literal(true),
@@ -346,6 +346,24 @@ export function reviewedLunaPricing(
   )
     return fail();
   const s = state.evidence.settlement;
+  if (s.currency === "USD") {
+    if (
+      s.fxRevision ||
+      s.fxCnyMicrosPerUsdUpper ||
+      s.peakUncachedInputMicrosPerMillion < 1_100_000 ||
+      s.peakOutputMicrosPerMillion < 1_650_000
+    )
+      return fail();
+    return Object.freeze({
+      currency: "USD" as const,
+      priceRevision: state.evidence.priceVersion,
+      peakUncachedInputMicrosPerMillion: s.peakUncachedInputMicrosPerMillion,
+      peakOutputMicrosPerMillion: s.peakOutputMicrosPerMillion,
+      roundingQuantumMicros: s.roundingQuantumMicros,
+      minimumChargeMicros: s.minimumChargeMicros,
+      fixedRequestChargeMicros: s.fixedRequestChargeMicros,
+    });
+  }
   if (!s.fxRevision || !s.fxCnyMicrosPerUsdUpper) return fail();
   const fx = BigInt(s.fxCnyMicrosPerUsdUpper);
   const ceil = (n: bigint) => (n + BigInt(999_999)) / BigInt(1_000_000);

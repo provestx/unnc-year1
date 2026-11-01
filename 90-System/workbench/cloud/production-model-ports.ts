@@ -28,6 +28,7 @@ import {
   FiniteBudgetGuard,
   RuntimePlatformBudgetGuard,
   RUNTIME_PLATFORM_BUDGET_POLICY,
+  RUNTIME_USD_BUDGET_POLICY,
   type FiniteBudgetPolicy,
   type ResourceApprovalRequest,
 } from "./intake/budget";
@@ -136,7 +137,10 @@ export function createConfiguredProductionModelDomainPorts(
     configured: !review,
     managedTemplates: true,
     ...(review ?? {}),
-    policy: RUNTIME_PLATFORM_BUDGET_POLICY,
+    policy:
+      env.MODEL_PROVIDER === "openai"
+        ? RUNTIME_USD_BUDGET_POLICY
+        : RUNTIME_PLATFORM_BUDGET_POLICY,
     budgetStage: "standard",
     // Multi-answer grading includes reasoning and per-question reports. Run it
     // in the durable background job with the same bounded provider window as
@@ -255,10 +259,12 @@ export async function createProductionModelDomainPorts(
   const policy = options.policy;
   if (
     policy.approvalId !== APPROVED_PLATFORM_AI_LIMITS.approvalId ||
-    policy.currency !== "CNY" ||
+    !["CNY", "USD"].includes(policy.currency) ||
     policy.model !== "deepseek-flash" ||
     policy.maxDailyCostMicros !==
-      APPROVED_PLATFORM_AI_LIMITS.maxDailyCostMicros ||
+      (policy.currency === "USD"
+        ? 5_000_000
+        : APPROVED_PLATFORM_AI_LIMITS.maxDailyCostMicros) ||
     policy.maxTotalCostMicros !==
       APPROVED_PLATFORM_AI_LIMITS.maxTotalCostMicros ||
     policy.maxAcceptanceCostMicros !==
@@ -335,6 +341,12 @@ export async function createProductionModelDomainPorts(
     env.MODEL_PROVIDER === "openai" && !options.syntheticLuna
       ? reviewedLunaPricing(authority)
       : null;
+  if (
+    options.managedTemplates &&
+    env.MODEL_PROVIDER === "openai" &&
+    (policy.currency !== "USD" || lunaPricing?.currency !== "USD")
+  )
+    return disabled();
   const db = env.DB;
   const store = new D1BudgetStateStore(db);
   const intake = new IntakeRepository(db, { materialLifecycle: true });
@@ -900,7 +912,7 @@ export async function createProductionModelDomainPorts(
               const charge = reviewedLunaUsageCost(usage, lunaPricing);
               return charge !== null && charge <= upperCostMicros
                 ? {
-                    currency: "CNY" as const,
+                    currency: lunaPricing.currency ?? "CNY",
                     chargedCostMicros: charge,
                     settlementRef: `usage.${captureHash}`,
                   }

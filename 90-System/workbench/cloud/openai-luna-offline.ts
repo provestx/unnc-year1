@@ -50,8 +50,9 @@ export function quoteLunaUsdUpper(input: {
 
 export type ReviewedLunaPricing = Readonly<{
   priceRevision: string;
-  fxRevision: string;
-  fxCnyMicrosPerUsdUpper: number;
+  currency?: "USD";
+  fxRevision?: string;
+  fxCnyMicrosPerUsdUpper?: number;
   peakUncachedInputMicrosPerMillion: number;
   peakOutputMicrosPerMillion: number;
   roundingQuantumMicros: number;

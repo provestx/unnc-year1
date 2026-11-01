@@ -151,7 +151,7 @@ export type ModelExecutionOptions = {
     providerRequestId: string | null;
     upperCostMicros: number;
   }) => Promise<{
-    currency: "CNY";
+    currency: "CNY" | "USD";
     chargedCostMicros: number;
     settlementRef: string;
   } | null>;
@@ -466,12 +466,21 @@ function executor(
       const isOpenAI = state.authority.evidence.provider === "openai";
       if (isOpenAI && realm === "reviewed") {
         const s = state.authority.evidence.settlement;
-        if (!s.fxRevision || !s.fxCnyMicrosPerUsdUpper) return disabled();
+        if (
+          s.currency === "CNY" &&
+          (!s.fxRevision || !s.fxCnyMicrosPerUsdUpper)
+        )
+          return disabled();
         options.guard.assertReviewedLunaPricing({
           priceRevision: state.authority.evidence.priceVersion,
-          fxRevision: s.fxRevision,
-          fxCnyMicrosPerUsdUpper: s.fxCnyMicrosPerUsdUpper,
-          peakUncachedInputMicrosPerMillion: s.peakUncachedInputMicrosPerMillion,
+          ...(s.currency === "USD"
+            ? { currency: "USD" as const }
+            : {
+                fxRevision: s.fxRevision,
+                fxCnyMicrosPerUsdUpper: s.fxCnyMicrosPerUsdUpper,
+              }),
+          peakUncachedInputMicrosPerMillion:
+            s.peakUncachedInputMicrosPerMillion,
           peakOutputMicrosPerMillion: s.peakOutputMicrosPerMillion,
           roundingQuantumMicros: s.roundingQuantumMicros,
           minimumChargeMicros: s.minimumChargeMicros,
@@ -692,6 +701,12 @@ function executor(
         budgetStage: options.budgetStage ?? "acceptance",
         model,
         ...priceBinding,
+        ...(state.authority.evidence.settlement.currency === "USD"
+          ? {
+              budgetCurrency: "USD" as const,
+              quoteCostMicros: quote.costMicros,
+            }
+          : {}),
         inputBytes: request.inputBytes,
         maxOutputTokens: request.maxOutputTokens,
       };
@@ -718,7 +733,7 @@ function executor(
             );
       if (
         !approval ||
-        approval.currency !== "CNY" ||
+        approval.currency !== state.authority.evidence.settlement.currency ||
         approval.approvalId !== APPROVED_PLATFORM_AI_LIMITS.approvalId ||
         approval.reservedCostMicros < quote.costMicros
       )
@@ -927,7 +942,7 @@ function executor(
         );
         if (
           !settled ||
-          settled.currency !== "CNY" ||
+          settled.currency !== state.authority.evidence.settlement.currency ||
           !Number.isSafeInteger(settled.chargedCostMicros) ||
           settled.chargedCostMicros < 0 ||
           settled.chargedCostMicros > quote.costMicros ||

@@ -77,7 +77,7 @@ const checkActive = (signal?: AbortSignal) => {
 const policySchema = z
   .object({
     approvalId: z.string().regex(/^[a-z0-9_.:-]{1,120}$/i),
-    currency: z.enum(["CNY", "XTS"]),
+    currency: z.enum(["CNY", "USD", "XTS"]),
     model: z.literal(DEEPSEEK_MODEL),
     intakeIds: z.array(uuid).max(1000),
     resourceScopes: z.array(resourceScope).min(1).max(1000).optional(),
@@ -103,6 +103,8 @@ const requestSchema = z
     operationId: uuid.optional(),
     budgetStage: z.enum(["acceptance", "standard"]).default("standard"),
     model: z.enum([DEEPSEEK_MODEL, "gpt-6-luna"]),
+    budgetCurrency: z.literal("USD").optional(),
+    quoteCostMicros: positive.optional(),
     priceRevision: z
       .string()
       .regex(/^[a-z0-9_.:-]{1,120}$/i)
@@ -345,7 +347,7 @@ export class FiniteBudgetGuard {
     if (
       (options.runtime && !options.dailyUsage) ||
       (options.dailyUsage &&
-        (this.policy?.currency !== "CNY" ||
+        (!["CNY", "USD"].includes(this.policy?.currency ?? "") ||
           d1Stores.get(options.store!) !== options.dailyUsage.ledger.database))
     )
       throw new IntakeError("MODEL_DISABLED", 503);
@@ -402,8 +404,16 @@ export class FiniteBudgetGuard {
   }
   assertReviewedLunaPricing(expected: ReviewedLunaPricing): void {
     const actual = this.options.reviewedLunaPricing;
-    if (!actual || Object.keys(expected).some((key) => actual[key as keyof ReviewedLunaPricing] !== expected[key as keyof ReviewedLunaPricing]) ||
-        Object.keys(actual).length !== Object.keys(expected).length) throw new IntakeError("MODEL_DISABLED", 503);
+    if (
+      !actual ||
+      Object.keys(expected).some(
+        (key) =>
+          actual[key as keyof ReviewedLunaPricing] !==
+          expected[key as keyof ReviewedLunaPricing],
+      ) ||
+      Object.keys(actual).length !== Object.keys(expected).length
+    )
+      throw new IntakeError("MODEL_DISABLED", 503);
   }
   private dailyCost(state: BudgetState, now: string) {
     const day = budgetDay(now);
@@ -530,7 +540,10 @@ export class FiniteBudgetGuard {
       attemptId: input.attemptId,
       requestHash: digest,
       purpose: input.resource ? "practice" : "upload",
-      reservedCostMicros: this.policy!.perCallCostMicros,
+      reservedCostMicros:
+        input.budgetCurrency === "USD"
+          ? input.quoteCostMicros!
+          : this.policy!.perCallCostMicros,
       budgetBinding: encodeBudgetBinding(
         input,
         this.options.runtime ? undefined : (await this.policyHash)!,
@@ -596,6 +609,14 @@ export class FiniteBudgetGuard {
       !policy ||
       !this.options.store ||
       !parsed.success ||
+      (parsed.success &&
+        (this.policy.currency === "USD"
+          ? parsed.data.model !== "gpt-6-luna" ||
+            parsed.data.budgetCurrency !== "USD" ||
+            !parsed.data.quoteCostMicros ||
+            parsed.data.quoteCostMicros > 5_000_000
+          : parsed.data.budgetCurrency !== undefined ||
+            parsed.data.quoteCostMicros !== undefined)) ||
       (parsed.success &&
         (parsed.data.model === "gpt-6-luna"
           ? !(
@@ -764,7 +785,10 @@ export class FiniteBudgetGuard {
         throw new IntakeError("UNAVAILABLE", 503);
       reservation.state =
         input.billing === "reported" ? "consumed" : input.billing;
-      if (input.billing === "reported" && this.policy!.currency === "CNY") {
+      if (
+        input.billing === "reported" &&
+        ["CNY", "USD"].includes(this.policy!.currency)
+      ) {
         const u = input.usage;
         const cost =
           this.options.reviewedLunaPricing && input.provider === "openai"
@@ -941,6 +965,12 @@ export const RUNTIME_PLATFORM_BUDGET_POLICY: FiniteBudgetPolicy = Object.freeze(
     maxOutputTokens: DEEPSEEK_REQUEST_LIMITS.outputTokens,
   },
 );
+export const RUNTIME_USD_BUDGET_POLICY: FiniteBudgetPolicy = Object.freeze({
+  ...RUNTIME_PLATFORM_BUDGET_POLICY,
+  currency: "USD",
+  maxDailyCostMicros: 5_000_000,
+  maxTotalCostMicros: 100_000_000,
+});
 type GuardOptions = NonNullable<
   ConstructorParameters<typeof FiniteBudgetGuard>[0]
 >;
@@ -957,10 +987,13 @@ export class RuntimePlatformBudgetGuard extends FiniteBudgetGuard {
         ...RUNTIME_PLATFORM_BUDGET_POLICY,
         ...options.policy,
         approvalId: RUNTIME_PLATFORM_BUDGET_POLICY.approvalId,
-        currency: "CNY",
+        currency: options.policy?.currency === "USD" ? "USD" : "CNY",
         expiresAt: RUNTIME_PLATFORM_BUDGET_POLICY.expiresAt,
         maxCalls: RUNTIME_PLATFORM_BUDGET_POLICY.maxCalls,
-        maxDailyCostMicros: RUNTIME_PLATFORM_BUDGET_POLICY.maxDailyCostMicros,
+        maxDailyCostMicros:
+          options.policy?.currency === "USD"
+            ? RUNTIME_USD_BUDGET_POLICY.maxDailyCostMicros
+            : RUNTIME_PLATFORM_BUDGET_POLICY.maxDailyCostMicros,
         maxTotalCostMicros: RUNTIME_PLATFORM_BUDGET_POLICY.maxTotalCostMicros,
         maxAcceptanceCostMicros:
           RUNTIME_PLATFORM_BUDGET_POLICY.maxAcceptanceCostMicros,
