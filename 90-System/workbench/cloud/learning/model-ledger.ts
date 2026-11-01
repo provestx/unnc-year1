@@ -38,6 +38,11 @@ const startSchema = z
       .string()
       .regex(/^[a-z0-9_.:-]{1,120}$/i)
       .optional(),
+    fxRevision: z
+      .string()
+      .regex(/^[a-z0-9_.:-]{1,120}$/i)
+      .optional(),
+    fxCnyMicrosPerUsdUpper: positive.optional(),
     startedAt: z.string().datetime({ offset: true }),
     approvalId: z.literal("platform-ai-budget"),
     reservedCostMicros: positive,
@@ -46,8 +51,14 @@ const startSchema = z
   .strict();
 function providerMatches(v: z.infer<typeof startSchema>): boolean {
   return v.provider === "deepseek"
-    ? v.model === "deepseek-flash" && v.priceRevision === undefined
-    : v.model === "gpt-6-luna" && v.priceRevision !== undefined;
+    ? v.model === "deepseek-flash" &&
+        v.priceRevision === undefined &&
+        v.fxRevision === undefined &&
+        v.fxCnyMicrosPerUsdUpper === undefined
+    : v.model === "gpt-6-luna" &&
+        v.priceRevision !== undefined &&
+        (v.fxRevision === undefined) ===
+          (v.fxCnyMicrosPerUsdUpper === undefined);
 }
 const usageSchema = z
   .object({

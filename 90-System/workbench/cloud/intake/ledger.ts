@@ -31,6 +31,11 @@ const startSchema = z
       .string()
       .regex(/^[a-z0-9_.:-]{1,120}$/i)
       .optional(),
+    fxRevision: z
+      .string()
+      .regex(/^[a-z0-9_.:-]{1,120}$/i)
+      .optional(),
+    fxCnyMicrosPerUsdUpper: z.number().int().positive().safe().optional(),
     startedAt: z.string().datetime({ offset: true }),
     approvalId: z.string().regex(/^[a-z0-9_.:-]{1,120}$/i),
     reservedCostMicros: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
@@ -39,8 +44,13 @@ const startSchema = z
   .strict();
 const providerMatches = (v: z.infer<typeof startSchema>) =>
   v.provider === "deepseek"
-    ? v.model === "deepseek-flash" && v.priceRevision === undefined
-    : v.model === "gpt-6-luna" && v.priceRevision !== undefined;
+    ? v.model === "deepseek-flash" &&
+      v.priceRevision === undefined &&
+      v.fxRevision === undefined &&
+      v.fxCnyMicrosPerUsdUpper === undefined
+    : v.model === "gpt-6-luna" &&
+      v.priceRevision !== undefined &&
+      (v.fxRevision === undefined) === (v.fxCnyMicrosPerUsdUpper === undefined);
 const resultSchema = startSchema
   .extend({
     finishedAt: z.string().datetime({ offset: true }),
@@ -139,6 +149,8 @@ export class D1DraftAttemptLedger implements DraftAttemptLedger {
         p.provider !== input.provider ||
         p.model !== input.model ||
         p.priceRevision !== input.priceRevision ||
+        p.fxRevision !== input.fxRevision ||
+        p.fxCnyMicrosPerUsdUpper !== input.fxCnyMicrosPerUsdUpper ||
         p.startedAt !== input.startedAt ||
         p.approvalId !== input.approvalId ||
         p.reservedCostMicros !== input.reservedCostMicros ||

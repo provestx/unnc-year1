@@ -7,6 +7,7 @@ import { resolveVerifiedOcrSource } from "./model-execution";
 import { validateTextModelRequest } from "./production-deepseek";
 import { deepSeekThinkingParameters } from "./model-thinking";
 import { LUNA_MODEL } from "./openai-luna-offline";
+import type { ReviewedLunaPricing } from "./openai-luna-offline";
 import {
   DEEPSEEK_REQUEST_LIMITS,
   deepSeekImageUpperTokens,
@@ -52,6 +53,8 @@ export type ModelRequestEvidence = {
     fixedRequestChargeMicros: number;
     noOtherChargesInSupportedScope: true;
     evidenceSha256: string;
+    fxRevision?: string;
+    fxCnyMicrosPerUsdUpper?: number;
   };
   maxOutputTokens: number;
 };
@@ -214,6 +217,11 @@ const evidenceSchema = z
         fixedRequestChargeMicros: count,
         noOtherChargesInSupportedScope: z.literal(true),
         evidenceSha256: hash,
+        fxRevision: z
+          .string()
+          .regex(/^[a-z0-9_.:-]{1,120}$/i)
+          .optional(),
+        fxCnyMicrosPerUsdUpper: positive.optional(),
       })
       .strict(),
     maxOutputTokens: positive.max(8192),
@@ -303,11 +311,43 @@ export function createReviewedModelProofAuthority(
   root?: ReviewedModelEvidenceRoot,
 ): ModelProofAuthority {
   const state = root && reviewedRoots.get(root);
-  if (!state || state.realm !== "reviewed" || state.evidence.provider)
-    return fail();
+  if (!state || state.realm !== "reviewed") return fail();
   const token = Object.freeze({}) as ModelProofAuthority;
   authorities.set(token, state);
   return token;
+}
+
+export function reviewedLunaPricing(
+  authority: ModelProofAuthority,
+): ReviewedLunaPricing {
+  const state = authorities.get(authority);
+  if (
+    !state ||
+    state.realm !== "reviewed" ||
+    state.evidence.provider !== "openai" ||
+    state.evidence.modelVersion !== LUNA_MODEL
+  )
+    return fail();
+  const s = state.evidence.settlement;
+  if (!s.fxRevision || !s.fxCnyMicrosPerUsdUpper) return fail();
+  const fx = BigInt(s.fxCnyMicrosPerUsdUpper);
+  const ceil = (n: bigint) => (n + BigInt(999_999)) / BigInt(1_000_000);
+  // Max published text cache write (12h), long-context rates, global Standard.
+  if (
+    BigInt(s.peakUncachedInputMicrosPerMillion) < ceil(BigInt(500_000) * fx) ||
+    BigInt(s.peakOutputMicrosPerMillion) < ceil(BigInt(750_000) * fx)
+  )
+    return fail();
+  return Object.freeze({
+    priceRevision: state.evidence.priceVersion,
+    fxRevision: s.fxRevision,
+    fxCnyMicrosPerUsdUpper: s.fxCnyMicrosPerUsdUpper,
+    peakUncachedInputMicrosPerMillion: s.peakUncachedInputMicrosPerMillion,
+    peakOutputMicrosPerMillion: s.peakOutputMicrosPerMillion,
+    roundingQuantumMicros: s.roundingQuantumMicros,
+    minimumChargeMicros: s.minimumChargeMicros,
+    fixedRequestChargeMicros: s.fixedRequestChargeMicros,
+  });
 }
 
 // Code configuration supplies monetary bounds, not release permission. Request
@@ -788,6 +828,7 @@ export async function prepareModelRequest(
           provider: "openai",
           model: LUNA_MODEL,
           priceVersion: state.evidence.priceVersion,
+          settlement: state.evidence.settlement,
         }
       : {}),
   });

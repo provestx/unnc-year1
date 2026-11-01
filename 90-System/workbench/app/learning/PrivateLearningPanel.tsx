@@ -1,4 +1,5 @@
 "use client";
+import { ModelProviderName } from "../../components/model-provider-name";
 import { useFirstPracticeEvidence } from "../account/first-practice-state";
 import { reconcileRead } from "../../lib/read-reconciliation";
 import { StudyText } from "../../components/StudyText";
@@ -1362,7 +1363,8 @@ function BoundPrivateLearningPanel({
             : "作答和批改结果保存到本人网站账号。"}
         </p>
         <p>
-          上传内容会交给 DeepSeek 识别；内测期间管理员可以查看你的作答，用于改进
+          上传内容、题目和作答会按操作交给 <ModelProviderName />{" "}
+          识别、出题或批改；管理员可按审计规则查看。
         </p>
         {!historyOnly && (
           <>

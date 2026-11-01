@@ -518,6 +518,21 @@ async function register(username = "alice_test", options = {}) {
 }
 const tokenFrom = (cookie) => cookie.replace(/^__Host-workbench=v2\./, "");
 
+test("provider notice follows selected model provider without exposing configuration", async () => {
+  const env = { ...baseEnv, MODEL_PROVIDER: "openai" };
+  const visitor = await call("/", { env });
+  assert.match(visitor.text, /交给 OpenAI 用于识别、出题和检查/);
+  const page = await form("/auth/register", env);
+  assert.match(page.page.text, /交由 OpenAI 用于识别、出题和检查/);
+  const user = await register("luna_notice", { env });
+  assert.equal(user.me.modelProvider, "OpenAI");
+  const defaultMe = await call("/auth/me", {
+    cookie: user.cookie,
+    env: baseEnv,
+  });
+  assert.equal(defaultMe.body.modelProvider, "DeepSeek");
+});
+
 test("visitor demo never creates account state or exposes private deep links or APIs", async () => {
   const before = sql.prepare("SELECT * FROM auth_form_tokens").all();
   const page = await call("/");

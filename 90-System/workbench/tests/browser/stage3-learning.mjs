@@ -106,10 +106,7 @@ async function open(t) {
   await panel.waitFor();
   await panel.getByText("暂无练习记录。", { exact: true }).waitFor();
   await panel
-    .getByText(
-      "上传内容会交给 DeepSeek 识别；内测期间管理员可以查看你的作答，用于改进",
-      { exact: true },
-    )
+    .getByText(/上传内容、题目和作答会按操作交给.*识别、出题或批改/)
     .waitFor();
   await panel
     .getByText("作答、评分和掌握情况保存到本人网站账号。", { exact: true })

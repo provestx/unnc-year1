@@ -55,6 +55,8 @@ import {
   quoteReviewedLegacyWire,
   createConfiguredModelEvidenceRoot,
   createSyntheticModelProofAuthority,
+  modelProofProvider,
+  reviewedLunaPricing,
   type ModelRequestEvidence,
   type ModelEvidenceReadRoot,
   type ModelTemplate,
@@ -73,7 +75,11 @@ import { R2PrivateStorage } from "./intake/adapters";
 import { inspectDocument } from "../lib/intake/parsing";
 import { bindReviewedLegacyCompletion } from "./model-egress";
 import { bytesHash } from "../lib/intake/primitives";
-import { quoteLunaSynthetic } from "./openai-luna-offline";
+import {
+  quoteLunaSynthetic,
+  reviewedLunaUsageCost,
+} from "./openai-luna-offline";
+import { createProductionOpenAITransport } from "./production-openai";
 
 type SettlementInput = Parameters<
   NonNullable<ModelExecutionOptions["verifySettlement"]>
@@ -83,6 +89,7 @@ export type ProductionModelSettlementReader = (
 ) => Promise<unknown>;
 export type ProductionModelDomainOptions = {
   configured?: boolean;
+  managedTemplates?: boolean;
   approvalId?: string;
   sourceRevision?: string;
   root?: ModelEvidenceReadRoot;
@@ -117,10 +124,18 @@ export type ProductionModelDomainOptions = {
 export function createConfiguredProductionModelDomainPorts(
   env: Parameters<typeof createProductionModelDomainPorts>[0],
   ports: Pick<ProductionModelDomainOptions, "identity" | "materials">,
+  review?: {
+    approvalId: string;
+    sourceRevision: string;
+    root: ModelEvidenceReadRoot;
+    fetch?: typeof fetch;
+  },
 ) {
   return createProductionModelDomainPorts(env, {
     ...ports,
-    configured: true,
+    configured: !review,
+    managedTemplates: true,
+    ...(review ?? {}),
     policy: RUNTIME_PLATFORM_BUDGET_POLICY,
     budgetStage: "standard",
     // Multi-answer grading includes reasoning and per-question reports. Run it
@@ -198,6 +213,7 @@ export async function createProductionModelDomainPorts(
   env: {
     DB: D1Database;
     GRADER_API_KEY?: string;
+    OPENAI_API_KEY?: string;
     MODEL_PROVIDER?: string;
     MATERIAL_ORIGINALS?: R2Bucket;
   },
@@ -206,8 +222,7 @@ export async function createProductionModelDomainPorts(
   if (
     !env?.DB ||
     (env.MODEL_PROVIDER !== undefined &&
-      env.MODEL_PROVIDER !== "deepseek" &&
-      !(env.MODEL_PROVIDER === "openai" && supplied?.syntheticLuna)) ||
+      !["deepseek", "openai"].includes(env.MODEL_PROVIDER)) ||
     !supplied ||
     typeof supplied.identity !== "function" ||
     typeof supplied.materials !== "function"
@@ -264,7 +279,7 @@ export async function createProductionModelDomainPorts(
         }),
       })
       .safeParse(await options.root.read(options.approvalId!));
-    if (record.success)
+    if (record.success && env.MODEL_PROVIDER !== "openai")
       encoder = {
         evidenceSha256: record.data.evidence.bound.evidenceSha256,
         // ByteLevel BPE text tokens <= UTF-8 bytes; 256 per message is inferred
@@ -311,6 +326,15 @@ export async function createProductionModelDomainPorts(
         options.templates,
       )
     : createReviewedModelProofAuthority(await reviewedRoot());
+  if (modelProofProvider(authority) !== (env.MODEL_PROVIDER ?? "deepseek"))
+    return disabled();
+  // A live Luna path requires the independent reviewed evidence root. The
+  // default configured DeepSeek root is never treated as OpenAI approval.
+  if (env.MODEL_PROVIDER === "openai" && options.configured) return disabled();
+  const lunaPricing =
+    env.MODEL_PROVIDER === "openai" && !options.syntheticLuna
+      ? reviewedLunaPricing(authority)
+      : null;
   const db = env.DB;
   const store = new D1BudgetStateStore(db);
   const intake = new IntakeRepository(db, { materialLifecycle: true });
@@ -707,9 +731,10 @@ export async function createProductionModelDomainPorts(
     resourceScopes?: FiniteBudgetPolicy["resourceScopes"],
   ) => ({
     policy: { ...policy, intakeIds, resourceScopes },
-    runtime: Boolean(options.configured),
+    runtime: Boolean(options.configured || options.managedTemplates),
     store,
     dailyUsage,
+    ...(lunaPricing ? { reviewedLunaPricing: lunaPricing } : {}),
     ...(options.syntheticLuna
       ? {
           syntheticLunaPricing: {
@@ -721,9 +746,10 @@ export async function createProductionModelDomainPorts(
       : {}),
     now: () => new Date(now()),
   });
-  const BudgetGuard = options.configured
-    ? RuntimePlatformBudgetGuard
-    : FiniteBudgetGuard;
+  const BudgetGuard =
+    options.configured || options.managedTemplates
+      ? RuntimePlatformBudgetGuard
+      : FiniteBudgetGuard;
   class JobScopedBudgetGuard extends FiniteBudgetGuard {
     approveRequest = async (input: ApprovalRequest) => {
       const domain = input.attemptId && intakeRequests.get(input.attemptId);
@@ -820,7 +846,7 @@ export async function createProductionModelDomainPorts(
       (t) =>
         t.purpose === purpose &&
         !(
-          options.configured &&
+          (options.configured || options.managedTemplates) &&
           [
             INTAKE_NO_EXERCISES_TEMPLATE_ID,
             INTAKE_RECALL_ONLY_TEMPLATE_ID,
@@ -843,7 +869,9 @@ export async function createProductionModelDomainPorts(
       learningLedger,
       transport:
         options.syntheticLuna?.transport ??
-        createProductionDeepSeekTransport(env, { fetch: options.fetch }),
+        (lunaPricing
+          ? createProductionOpenAITransport(env, { fetch: options.fetch })
+          : createProductionDeepSeekTransport(env, { fetch: options.fetch })),
       verifySettlement: options.syntheticLuna
         ? async ({ usage, upperCostMicros, captureHash }) => {
             if (
@@ -867,7 +895,18 @@ export async function createProductionModelDomainPorts(
                 }
               : null;
           }
-        : createProductionModelSettlementVerifier(),
+        : lunaPricing
+          ? async ({ usage, upperCostMicros, captureHash }) => {
+              const charge = reviewedLunaUsageCost(usage, lunaPricing);
+              return charge !== null && charge <= upperCostMicros
+                ? {
+                    currency: "CNY" as const,
+                    chargedCostMicros: charge,
+                    settlementRef: `usage.${captureHash}`,
+                  }
+                : null;
+            }
+          : createProductionModelSettlementVerifier(),
       now,
       timeoutMs: options.timeoutMs,
       intakeTimeoutMs: options.intakeTimeoutMs,
@@ -908,7 +947,7 @@ export async function createProductionModelDomainPorts(
     learningValidator: strictGradeValidator,
     templates: {
       intake: template("intake_draft"),
-      ...(options.configured
+      ...(options.configured || options.managedTemplates
         ? {
             intakeNoExercises: INTAKE_NO_EXERCISES_TEMPLATE_ID,
             intakeRecall: INTAKE_RECALL_ONLY_TEMPLATE_ID,
@@ -920,7 +959,7 @@ export async function createProductionModelDomainPorts(
     maxDomainBytes: options.maxDomainBytes ?? 256000,
     permitTtlMs: options.permitTtlMs ?? 120000,
   });
-  if (!options.syntheticLuna)
+  if (!options.syntheticLuna && !lunaPricing)
     bindReviewedLegacyCompletion(env, pair, async (body, usage) => {
       if (
         !options.configured &&

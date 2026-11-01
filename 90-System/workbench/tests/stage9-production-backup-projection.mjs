@@ -1295,6 +1295,8 @@ test("backup preserves Luna provider and price identity in uncertain model recor
     provider: "openai",
     model: "gpt-6-luna",
     priceRevision: "synthetic-fx-v1",
+    fxRevision: "synthetic-fx-v1",
+    fxCnyMicrosPerUsdUpper: 7_000_000,
   });
   material.payload = canonical(m);
   const learning = table(image, "private_learning_model_calls").rows[0];
@@ -1303,11 +1305,15 @@ test("backup preserves Luna provider and price identity in uncertain model recor
     provider: "openai",
     model: "gpt-6-luna",
     priceRevision: "synthetic-fx-v1",
+    fxRevision: "synthetic-fx-v1",
+    fxCnyMicrosPerUsdUpper: 7_000_000,
   });
   Object.assign(l.result, {
     provider: "openai",
     model: "gpt-6-luna",
     priceRevision: "synthetic-fx-v1",
+    fxRevision: "synthetic-fx-v1",
+    fxCnyMicrosPerUsdUpper: 7_000_000,
   });
   l.resultHash = hash(bytes(l.result));
   learning.payload = canonical(l);

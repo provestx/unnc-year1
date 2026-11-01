@@ -50,6 +50,8 @@ export type DraftAttemptStart = {
   provider: "deepseek" | "openai";
   model: typeof DEEPSEEK_MODEL | "gpt-6-luna";
   priceRevision?: string;
+  fxRevision?: string;
+  fxCnyMicrosPerUsdUpper?: number;
   startedAt: string;
   approvalId: string;
   reservedCostMicros: number;
@@ -121,6 +123,8 @@ export type ApprovalRequest = {
   intakeId: string;
   model: typeof DEEPSEEK_MODEL | "gpt-6-luna";
   priceRevision?: string;
+  fxRevision?: string;
+  fxCnyMicrosPerUsdUpper?: number;
   inputBytes: number;
   maxOutputTokens: number;
 };

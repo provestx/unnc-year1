@@ -658,6 +658,78 @@ test("Luna synthetic initial questions preserve literal source evidence", async 
   assert.equal(calls, 1);
 });
 
+test("Luna synthetic guided follow-up uses the saved question and answer", async (t) => {
+  const f = await fixture(t);
+  const e = clone(evidence);
+  e.settlement.peakUncachedInputMicrosPerMillion = 5_000_000;
+  e.settlement.peakOutputMicrosPerMillion = 6_000_000;
+  const authority = api.createSyntheticModelProofAuthority(
+    { ...e, provider: "openai" },
+    templates,
+  );
+  const learning = clone(f.learning);
+  learning.guided = {
+    basis: { sessionId: crypto.randomUUID(), answerId: crypto.randomUUID() },
+    questionId: learning.answers[0].questionId,
+    prompt: "Which synthetic concept?",
+    state: "answering",
+  };
+  learning.requestHash = await api.learningModelHash(learning);
+  const opts = f.options();
+  let calls = 0;
+  const pair = f.bridge({
+    authority,
+    execution: {
+      ...opts.execution,
+      guard: f.guard(f.store, {
+        priceRevision: e.priceVersion,
+        syntheticCnyMicrosPerUsd: 7_000_000,
+      }),
+      transport: async (body) => {
+        calls++;
+        const sent = JSON.parse(
+          JSON.parse(JSON.parse(body).messages[1].content).source,
+        );
+        assert.equal(sent.guided.prompt, "Which synthetic concept?");
+        const output = grade(sent);
+        output.items[0].keyPoints = ["Synthetic concept"];
+        output.items[0].nextPrompt = "Which condition applies?";
+        return Response.json({
+          model: "gpt-6-luna",
+          choices: [
+            {
+              index: 0,
+              finish_reason: "stop",
+              message: {
+                role: "assistant",
+                content: JSON.stringify(output),
+                refusal: null,
+              },
+            },
+          ],
+          usage: {
+            prompt_tokens: 1000,
+            completion_tokens: 10,
+            total_tokens: 1010,
+          },
+        });
+      },
+      verifySettlement: async () => ({
+        currency: "CNY",
+        chargedCostMicros: 3553,
+        settlementRef: "synthetic-luna",
+      }),
+    },
+  });
+  const output = await pair.learningModel.grade(
+    learning,
+    undefined,
+    async () => {},
+  );
+  assert.equal(output.items[0].questionId, learning.guided.questionId);
+  assert.equal(calls, 1);
+});
+
 test("authenticated pair/executor binding rejects production synthetic, mixed or cloned ports and caller mode", async (t) => {
   const f = await fixture(t),
     options = f.options(),

@@ -18,7 +18,11 @@ import {
   type DraftAttemptStart,
   type LiveApproval,
 } from "./deepseek";
-import { quoteLunaSynthetic } from "../openai-luna-offline";
+import {
+  quoteLunaSynthetic,
+  reviewedLunaUsageCost,
+  type ReviewedLunaPricing,
+} from "../openai-luna-offline";
 
 const positive = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 const resourceScope = z
@@ -103,6 +107,11 @@ const requestSchema = z
       .string()
       .regex(/^[a-z0-9_.:-]{1,120}$/i)
       .optional(),
+    fxRevision: z
+      .string()
+      .regex(/^[a-z0-9_.:-]{1,120}$/i)
+      .optional(),
+    fxCnyMicrosPerUsdUpper: positive.optional(),
     inputBytes: positive.max(DEEPSEEK_REQUEST_LIMITS.requestBytes),
     maxOutputTokens: positive.max(DEEPSEEK_REQUEST_LIMITS.outputTokens),
   })
@@ -311,6 +320,7 @@ export class FiniteBudgetGuard {
         priceRevision: string;
         syntheticCnyMicrosPerUsd: number;
       };
+      reviewedLunaPricing?: ReviewedLunaPricing;
     } = {},
   ) {
     options = Object.freeze({
@@ -319,6 +329,13 @@ export class FiniteBudgetGuard {
         ? {
             syntheticLunaPricing: Object.freeze({
               ...options.syntheticLunaPricing,
+            }),
+          }
+        : {}),
+      ...(options.reviewedLunaPricing
+        ? {
+            reviewedLunaPricing: Object.freeze({
+              ...options.reviewedLunaPricing,
             }),
           }
         : {}),
@@ -382,6 +399,11 @@ export class FiniteBudgetGuard {
   }
   private now() {
     return (this.options.now?.() ?? new Date()).toISOString();
+  }
+  assertReviewedLunaPricing(expected: ReviewedLunaPricing): void {
+    const actual = this.options.reviewedLunaPricing;
+    if (!actual || Object.keys(expected).some((key) => actual[key as keyof ReviewedLunaPricing] !== expected[key as keyof ReviewedLunaPricing]) ||
+        Object.keys(actual).length !== Object.keys(expected).length) throw new IntakeError("MODEL_DISABLED", 503);
   }
   private dailyCost(state: BudgetState, now: string) {
     const day = budgetDay(now);
@@ -576,11 +598,23 @@ export class FiniteBudgetGuard {
       !parsed.success ||
       (parsed.success &&
         (parsed.data.model === "gpt-6-luna"
-          ? !this.options.syntheticLunaPricing ||
+          ? !(
+              this.options.reviewedLunaPricing ||
+              (!this.options.runtime && this.options.syntheticLunaPricing)
+            ) ||
             parsed.data.priceRevision !==
-              this.options.syntheticLunaPricing.priceRevision ||
-            this.options.runtime
-          : parsed.data.priceRevision !== undefined)) ||
+              (
+                this.options.reviewedLunaPricing ??
+                this.options.syntheticLunaPricing
+              )?.priceRevision ||
+            (this.options.reviewedLunaPricing &&
+              (parsed.data.fxRevision !==
+                this.options.reviewedLunaPricing.fxRevision ||
+                parsed.data.fxCnyMicrosPerUsdUpper !==
+                  this.options.reviewedLunaPricing.fxCnyMicrosPerUsdUpper))
+          : parsed.data.priceRevision !== undefined ||
+            parsed.data.fxRevision !== undefined ||
+            parsed.data.fxCnyMicrosPerUsdUpper !== undefined)) ||
       (!this.options.runtime &&
         Date.parse(policy.expiresAt) <= Date.parse(now)) ||
       !validResource(parsed.data) ||
@@ -690,11 +724,15 @@ export class FiniteBudgetGuard {
       reservation.reservedCostMicros !== input.reservedCostMicros ||
       reservation.model !== input.model ||
       reservation.priceRevision !== input.priceRevision ||
+      reservation.fxRevision !== input.fxRevision ||
+      reservation.fxCnyMicrosPerUsdUpper !== input.fxCnyMicrosPerUsdUpper ||
       (input.model === DEEPSEEK_MODEL
         ? input.provider !== "deepseek"
         : input.provider !== "openai" ||
-          !this.options.syntheticLunaPricing ||
-          this.options.runtime)
+          !(
+            this.options.reviewedLunaPricing ||
+            (!this.options.runtime && this.options.syntheticLunaPricing)
+          ))
     )
       throw new IntakeError("UNAVAILABLE", 503);
     return reservation;
@@ -729,38 +767,41 @@ export class FiniteBudgetGuard {
       if (input.billing === "reported" && this.policy!.currency === "CNY") {
         const u = input.usage;
         const cost =
-          input.provider === "openai" &&
-          input.model === "gpt-6-luna" &&
-          this.options.syntheticLunaPricing &&
-          u?.provider === "openai" &&
-          u.model === "gpt-6-luna" &&
-          u.promptTokens !== null &&
-          u.completionTokens !== null &&
-          u.totalTokens !== null &&
-          Number.isSafeInteger(u.promptTokens + u.completionTokens) &&
-          u.totalTokens === u.promptTokens + u.completionTokens &&
-          (u.reasoningTokens === null ||
-            (Number.isSafeInteger(u.reasoningTokens) &&
-              u.reasoningTokens >= 0 &&
-              u.reasoningTokens <= u.completionTokens)) &&
-          (u.cacheHitTokens === null ||
-            (Number.isSafeInteger(u.cacheHitTokens) &&
-              u.cacheHitTokens >= 0 &&
-              u.cacheHitTokens <= u.promptTokens)) &&
-          (u.cacheWriteTokens == null ||
-            (Number.isSafeInteger(u.cacheWriteTokens) &&
-              u.cacheWriteTokens >= 0 &&
-              u.cacheWriteTokens <= u.promptTokens &&
-              (u.cacheHitTokens === null ||
-                u.cacheWriteTokens + u.cacheHitTokens <= u.promptTokens))) &&
-          u.cacheMissTokens === null
-            ? quoteLunaSynthetic({
-                inputUpperTokens: Math.max(1, u.promptTokens),
-                outputUpperTokens: Math.max(1, u.completionTokens),
-                syntheticCnyMicrosPerUsd:
-                  this.options.syntheticLunaPricing.syntheticCnyMicrosPerUsd,
-              }).costMicros
-            : deepSeekUsageCostMicros(input.usage);
+          this.options.reviewedLunaPricing && input.provider === "openai"
+            ? reviewedLunaUsageCost(u, this.options.reviewedLunaPricing)
+            : input.provider === "openai" &&
+                input.model === "gpt-6-luna" &&
+                this.options.syntheticLunaPricing &&
+                u?.provider === "openai" &&
+                u.model === "gpt-6-luna" &&
+                u.promptTokens !== null &&
+                u.completionTokens !== null &&
+                u.totalTokens !== null &&
+                Number.isSafeInteger(u.promptTokens + u.completionTokens) &&
+                u.totalTokens === u.promptTokens + u.completionTokens &&
+                (u.reasoningTokens === null ||
+                  (Number.isSafeInteger(u.reasoningTokens) &&
+                    u.reasoningTokens >= 0 &&
+                    u.reasoningTokens <= u.completionTokens)) &&
+                (u.cacheHitTokens === null ||
+                  (Number.isSafeInteger(u.cacheHitTokens) &&
+                    u.cacheHitTokens >= 0 &&
+                    u.cacheHitTokens <= u.promptTokens)) &&
+                (u.cacheWriteTokens == null ||
+                  (Number.isSafeInteger(u.cacheWriteTokens) &&
+                    u.cacheWriteTokens >= 0 &&
+                    u.cacheWriteTokens <= u.promptTokens &&
+                    (u.cacheHitTokens === null ||
+                      u.cacheWriteTokens + u.cacheHitTokens <=
+                        u.promptTokens))) &&
+                u.cacheMissTokens === null
+              ? quoteLunaSynthetic({
+                  inputUpperTokens: Math.max(1, u.promptTokens),
+                  outputUpperTokens: Math.max(1, u.completionTokens),
+                  syntheticCnyMicrosPerUsd:
+                    this.options.syntheticLunaPricing.syntheticCnyMicrosPerUsd,
+                }).costMicros
+              : deepSeekUsageCostMicros(input.usage);
         if (cost === null || cost > reservation.reservedCostMicros)
           throw new IntakeError("UNAVAILABLE", 503);
         reservation.chargedCostMicros = cost;

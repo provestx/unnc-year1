@@ -463,17 +463,36 @@ function executor(
       const state = requirePreparedModelRequest(request);
       // Realm lives in the opaque authority, never in a caller-controlled field.
       if (state.authority.realm !== realm) return disabled();
-      // Luna proofs are currently offline-only: the existing budget, ledger and
-      // receipt chain is DeepSeek-specific and must never mislabel a Luna call.
-      if (
-        state.authority.evidence.provider === "openai" &&
-        realm !== "synthetic"
-      )
-        return disabled();
       const isOpenAI = state.authority.evidence.provider === "openai";
+      if (isOpenAI && realm === "reviewed") {
+        const s = state.authority.evidence.settlement;
+        if (!s.fxRevision || !s.fxCnyMicrosPerUsdUpper) return disabled();
+        options.guard.assertReviewedLunaPricing({
+          priceRevision: state.authority.evidence.priceVersion,
+          fxRevision: s.fxRevision,
+          fxCnyMicrosPerUsdUpper: s.fxCnyMicrosPerUsdUpper,
+          peakUncachedInputMicrosPerMillion: s.peakUncachedInputMicrosPerMillion,
+          peakOutputMicrosPerMillion: s.peakOutputMicrosPerMillion,
+          roundingQuantumMicros: s.roundingQuantumMicros,
+          minimumChargeMicros: s.minimumChargeMicros,
+          fixedRequestChargeMicros: s.fixedRequestChargeMicros,
+        });
+      }
       const model = isOpenAI
         ? ("gpt-6-luna" as const)
         : ("deepseek-flash" as const);
+      const priceBinding = isOpenAI
+        ? {
+            priceRevision: state.authority.evidence.priceVersion,
+            ...(state.authority.evidence.settlement.fxRevision
+              ? {
+                  fxRevision: state.authority.evidence.settlement.fxRevision,
+                  fxCnyMicrosPerUsdUpper:
+                    state.authority.evidence.settlement.fxCnyMicrosPerUsdUpper,
+                }
+              : {}),
+          }
+        : {};
       const contentOf = (value: Record<string, unknown>) =>
         isOpenAI
           ? lunaResponseContent(value)
@@ -672,9 +691,7 @@ function executor(
         operationId: state.operationId,
         budgetStage: options.budgetStage ?? "acceptance",
         model,
-        ...(isOpenAI
-          ? { priceRevision: state.authority.evidence.priceVersion }
-          : {}),
+        ...priceBinding,
         inputBytes: request.inputBytes,
         maxOutputTokens: request.maxOutputTokens,
       };
@@ -711,9 +728,7 @@ function executor(
         operationId: state.operationId,
         provider: isOpenAI ? "openai" : "deepseek",
         model,
-        ...(isOpenAI
-          ? { priceRevision: state.authority.evidence.priceVersion }
-          : {}),
+        ...priceBinding,
         approvalId: approval.approvalId,
         reservedCostMicros: approval.reservedCostMicros,
         startedAt: new Date(now()).toISOString(),

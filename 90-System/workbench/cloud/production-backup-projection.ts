@@ -269,6 +269,11 @@ const budgetReservationSchema = z
       .string()
       .regex(/^[a-z0-9_.:-]{1,120}$/i)
       .optional(),
+    fxRevision: z
+      .string()
+      .regex(/^[a-z0-9_.:-]{1,120}$/i)
+      .optional(),
+    fxCnyMicrosPerUsdUpper: safeCount.positive().optional(),
     inputBytes: safeCount.positive(),
     maxOutputTokens: safeCount.positive(),
     requestHash: sha256,
@@ -282,8 +287,12 @@ const budgetReservationSchema = z
   .strict()
   .refine((r) =>
     r.model === "deepseek-flash"
-      ? r.priceRevision === undefined
-      : r.priceRevision !== undefined,
+      ? r.priceRevision === undefined &&
+        r.fxRevision === undefined &&
+        r.fxCnyMicrosPerUsdUpper === undefined
+      : r.priceRevision !== undefined &&
+        (r.fxRevision === undefined) ===
+          (r.fxCnyMicrosPerUsdUpper === undefined),
   );
 const budgetStateSchema = z
   .object({
@@ -347,6 +356,11 @@ const materialStartSchema = z
       .string()
       .regex(/^[a-z0-9_.:-]{1,120}$/i)
       .optional(),
+    fxRevision: z
+      .string()
+      .regex(/^[a-z0-9_.:-]{1,120}$/i)
+      .optional(),
+    fxCnyMicrosPerUsdUpper: safeCount.positive().optional(),
     startedAt: z.string().datetime({ offset: true }),
     approvalId: z.string().regex(/^[a-z0-9_.:-]{1,120}$/i),
     reservedCostMicros: safeCount.positive(),
@@ -382,10 +396,15 @@ const learningResultSchema = learningStartSchema.extend(resultFields).strict();
 function validModelIdentity(v: Record<string, unknown>) {
   const valid =
     v.provider === "deepseek"
-      ? v.model === "deepseek-flash" && v.priceRevision === undefined
+      ? v.model === "deepseek-flash" &&
+        v.priceRevision === undefined &&
+        v.fxRevision === undefined &&
+        v.fxCnyMicrosPerUsdUpper === undefined
       : v.provider === "openai" &&
         v.model === "gpt-6-luna" &&
-        typeof v.priceRevision === "string";
+        typeof v.priceRevision === "string" &&
+        (v.fxRevision === undefined) ===
+          (v.fxCnyMicrosPerUsdUpper === undefined);
   if (!valid) return false;
   // Existing DeepSeek backups accepted custom usage observations.
   if (v.provider === "deepseek") return true;

@@ -2,6 +2,7 @@
 // registration and does not authorize dispatch or currency conversion.
 import { IntakeError } from "../lib/intake/errors";
 import { parseStrictModelJson } from "./model-response";
+import type { ModelUsage } from "../lib/workbench-types";
 
 export const LUNA_MODEL = "gpt-6-luna" as const;
 export const LUNA_PUBLIC_PRICE = Object.freeze({
@@ -15,6 +16,83 @@ export const LUNA_PUBLIC_PRICE = Object.freeze({
   output: 500_000,
   longContextThreshold: 272_000,
 });
+
+export type ReviewedLunaPricing = Readonly<{
+  priceRevision: string;
+  fxRevision: string;
+  fxCnyMicrosPerUsdUpper: number;
+  peakUncachedInputMicrosPerMillion: number;
+  peakOutputMicrosPerMillion: number;
+  roundingQuantumMicros: number;
+  minimumChargeMicros: number;
+  fixedRequestChargeMicros: number;
+}>;
+
+// The independent reviewed evidence must cover CNY conversion, cache writes,
+// output reasoning and all supported request charges. No cache discount is
+// assumed, even when the provider reports a hit.
+export function reviewedLunaUsageCost(
+  usage: ModelUsage | null,
+  p: ReviewedLunaPricing,
+): number | null {
+  if (
+    !usage ||
+    usage.provider !== "openai" ||
+    usage.model !== LUNA_MODEL ||
+    !Number.isSafeInteger(usage.promptTokens) ||
+    usage.promptTokens === null ||
+    usage.promptTokens < 0 ||
+    !Number.isSafeInteger(usage.completionTokens) ||
+    usage.completionTokens === null ||
+    usage.completionTokens < 0 ||
+    usage.totalTokens !== usage.promptTokens + usage.completionTokens ||
+    !Number.isSafeInteger(usage.totalTokens) ||
+    (usage.cacheHitTokens !== null &&
+      (!Number.isSafeInteger(usage.cacheHitTokens) ||
+        usage.cacheHitTokens < 0 ||
+        usage.cacheHitTokens > usage.promptTokens)) ||
+    (usage.cacheWriteTokens != null &&
+      (!Number.isSafeInteger(usage.cacheWriteTokens) ||
+        usage.cacheWriteTokens < 0 ||
+        usage.cacheWriteTokens > usage.promptTokens ||
+        (usage.cacheHitTokens !== null &&
+          usage.cacheWriteTokens + usage.cacheHitTokens >
+            usage.promptTokens))) ||
+    usage.cacheMissTokens !== null ||
+    (usage.reasoningTokens !== null &&
+      (!Number.isSafeInteger(usage.reasoningTokens) ||
+        usage.reasoningTokens < 0 ||
+        usage.reasoningTokens > usage.completionTokens))
+  )
+    return null;
+  const values = [
+    p.peakUncachedInputMicrosPerMillion,
+    p.peakOutputMicrosPerMillion,
+    p.roundingQuantumMicros,
+    p.minimumChargeMicros,
+    p.fixedRequestChargeMicros,
+  ];
+  if (
+    values.some((n) => !Number.isSafeInteger(n) || n < 0) ||
+    !p.peakUncachedInputMicrosPerMillion ||
+    !p.peakOutputMicrosPerMillion ||
+    !p.roundingQuantumMicros
+  )
+    return null;
+  const numerator =
+    BigInt(usage.promptTokens) * BigInt(p.peakUncachedInputMicrosPerMillion) +
+    BigInt(usage.completionTokens) * BigInt(p.peakOutputMicrosPerMillion);
+  const charge =
+    (numerator + BigInt(999_999)) / BigInt(1_000_000) +
+    BigInt(p.fixedRequestChargeMicros);
+  const q = BigInt(p.roundingQuantumMicros);
+  const rounded = ((charge + q - BigInt(1)) / q) * q;
+  const amount =
+    rounded > BigInt(p.minimumChargeMicros)
+      ? rounded
+      : BigInt(p.minimumChargeMicros);
+  return amount <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(amount) : null;
+}
 
 // A synthetic calculation for tests, never a reviewed CNY quote or dispatch
 // permit. Worst-case cache-write and long-context rates avoid assuming hits.

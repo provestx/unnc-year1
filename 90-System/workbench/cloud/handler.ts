@@ -47,6 +47,7 @@ import {
   siteMaintenanceResponse,
 } from "./access/site-maintenance";
 import { ReleaseMaintenanceError } from "../lib/access/release-maintenance";
+import { modelProviderName } from "../lib/model-provider";
 import {
   assertMaintenanceOpen,
   hasReleaseMaintenance,
@@ -55,6 +56,7 @@ import {
 } from "./access/release-maintenance";
 export type CloudEnv = GraderEnv & {
   DB: D1Database;
+  MODEL_PROVIDER?: string;
   ASSETS: Fetcher;
   ACCOUNTS_ENABLED?: string;
   REGISTRATION_PASSWORD_HASH?: string;
@@ -815,6 +817,7 @@ async function cloudRequestInMaintenanceEpoch(
         legacy: true,
       }),
       accountPreview: false,
+      modelProvider: modelProviderName(env.MODEL_PROVIDER),
     });
   }
   if (url.pathname === "/auth/logout" && request.method === "POST")

@@ -356,6 +356,161 @@ test("explicit OpenAI configuration remains disabled until reviewed pricing is w
   assert.equal(keyReads, 0);
   assert.equal(f.sends(), 0);
 });
+test("reviewed Luna root uses injected transport and independently settled CNY evidence", async (t) => {
+  const f = await setup(t);
+  const review = await f.options.root.read(f.options.approvalId);
+  review.evidence.provider = "openai";
+  review.evidence.modelVersion = "gpt-6-luna";
+  review.evidence.priceVersion = "synthetic-price-fx-v1";
+  review.evidence.settlement.peakUncachedInputMicrosPerMillion = 5_000_000;
+  review.evidence.settlement.peakOutputMicrosPerMillion = 6_000_000;
+  review.evidence.settlement.fxRevision = "synthetic-fx-v1";
+  review.evidence.settlement.fxCnyMicrosPerUsdUpper = 7_000_000;
+  review.evidenceDigest = await f.api.requestHash(review.evidence);
+  const root = {
+    read: async () => structuredClone(review),
+    readEvidence: async (kind, digest) => ({
+      kind,
+      digest,
+      approvalId: review.approvalId,
+      sourceRevision: review.sourceRevision,
+      evidenceDigest: review.evidenceDigest,
+    }),
+  };
+  let sends = 0;
+  const env = {
+    DB: f.DB,
+    MODEL_PROVIDER: "openai",
+    OPENAI_API_KEY: "SYNTHETIC_ONLY",
+  };
+  const originalSettlement = structuredClone(review.evidence.settlement);
+  for (const mutate of [
+    (s) => {
+      delete s.fxRevision;
+    },
+    (s) => {
+      s.peakUncachedInputMicrosPerMillion = 1;
+    },
+  ]) {
+    review.evidence.settlement = structuredClone(originalSettlement);
+    mutate(review.evidence.settlement);
+    review.evidenceDigest = await f.api.requestHash(review.evidence);
+    await assert.rejects(
+      () => f.api.createProductionModelDomainPorts(env, { ...f.options, root }),
+      (error) => error.code === "MODEL_DISABLED",
+    );
+  }
+  review.evidence.settlement = originalSettlement;
+  review.evidenceDigest = await f.api.requestHash(review.evidence);
+  const pair = await f.api.createProductionModelDomainPorts(env, {
+    ...f.options,
+    root,
+    fetch: async (url, init) => {
+      sends++;
+      assert.equal(url, "https://api.openai.com/v1/chat/completions");
+      const wire = JSON.parse(init.body);
+      assert.equal(wire.model, "gpt-6-luna");
+      const input = JSON.parse(JSON.parse(wire.messages[1].content).source);
+      return Response.json({
+        model: "gpt-6-luna",
+        choices: [
+          {
+            index: 0,
+            finish_reason: "stop",
+            message: {
+              role: "assistant",
+              content: JSON.stringify(draft(input)),
+              refusal: null,
+            },
+          },
+        ],
+        usage: {
+          prompt_tokens: 1000,
+          completion_tokens: 10,
+          total_tokens: 1010,
+        },
+      });
+    },
+  });
+  f.api.assertModelDomainPorts(pair, "reviewed");
+  const input = await f.input();
+  const output = await pair.draftProvider.classify(input);
+  assert.equal(output.tasks[0].title, "Review the synthetic source");
+  assert.deepEqual(await pair.draftProvider.classify(input), output);
+  assert.equal(sends, 1);
+  const pool = await f.pool();
+  assert.equal(pool.reservations[0].priceRevision, "synthetic-price-fx-v1");
+  assert.equal(pool.reservations[0].fxRevision, "synthetic-fx-v1");
+  assert.equal(pool.reservations[0].fxCnyMicrosPerUsdUpper, 7_000_000);
+  assert.equal(pool.reservations[0].chargedCostMicros, 25_000);
+  const missingKeyPair = await f.api.createProductionModelDomainPorts(
+    { DB: f.DB, MODEL_PROVIDER: "openai" },
+    {
+      ...f.options,
+      root,
+      fetch: async () => {
+        throw Error("MUST_NOT_SEND");
+      },
+    },
+  );
+  const missingKeyInput = await f.input("SYNTHETIC missing key source.");
+  await assert.rejects(() =>
+    missingKeyPair.draftProvider.classify(missingKeyInput),
+  );
+  assert.equal(sends, 1);
+  const services = {
+    identity: f.options.identity,
+    materials: f.options.materials,
+  };
+  const defaultManaged = await f.api.createConfiguredProductionModelDomainPorts(
+    f.env,
+    services,
+  );
+  const binding = await f.api.modelDomainPortsBinding(defaultManaged);
+  review.templates = binding.facts.authority.templates;
+  review.evidence.maxOutputTokens = 8192;
+  review.evidenceDigest = await f.api.requestHash(review.evidence);
+  const managed = await f.api.createConfiguredProductionModelDomainPorts(
+    env,
+    services,
+    {
+      approvalId: review.approvalId,
+      sourceRevision: review.sourceRevision,
+      root,
+      fetch: async (_url, init) => {
+        sends++;
+        const request = JSON.parse(
+          JSON.parse(JSON.parse(init.body).messages[1].content).source,
+        );
+        return Response.json({
+          model: "gpt-6-luna",
+          choices: [
+            {
+              index: 0,
+              finish_reason: "stop",
+              message: {
+                role: "assistant",
+                content: JSON.stringify(draft(request)),
+                refusal: null,
+              },
+            },
+          ],
+          usage: {
+            prompt_tokens: 1000,
+            completion_tokens: 10,
+            total_tokens: 1010,
+          },
+        });
+      },
+    },
+  );
+  const managedInput = await f.input("SYNTHETIC managed root source.");
+  assert.equal(
+    (await managed.draftProvider.classify(managedInput)).tasks[0].title,
+    "Review the synthetic source",
+  );
+  assert.equal(sends, 2);
+});
 test("D1: response usage settles draft HTTP, native ledger and two upload scopes in the same pool without account receipts; replay sends once", async (t) => {
   const f = await setup(t);
   assert.equal(f.pair.draftProvider.mode, "approved_live");
@@ -1248,11 +1403,11 @@ test("D1: valid response usage settles before output rejection and cannot repeat
     const input = await f.input();
     await assert.rejects(
       f.pair.draftProvider.classify(input),
-      (e) => e.code === "UNAVAILABLE",
+      (e) => e.code === "UNSAFE_OUTPUT",
     );
     await assert.rejects(
       f.pair.draftProvider.classify(input),
-      (e) => e.code === "UNAVAILABLE",
+      (e) => e.code === "UNSAFE_OUTPUT",
     );
     assert.equal(f.sends(), 1);
     const pool = await f.pool();
@@ -1267,7 +1422,7 @@ test("D1: valid response usage settles before output rejection and cannot repeat
     assert.equal(result.billing, "reported");
     assert.equal(result.usage.totalTokens, 1010);
     assert.equal(result.outcome, "failed");
-    assert.equal(result.code, "UNAVAILABLE");
+    assert.equal(result.code, "UNSAFE_OUTPUT");
     assert.ok(!JSON.stringify(result).includes("PRIVATE"));
   }
 });

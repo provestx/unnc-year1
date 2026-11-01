@@ -121,6 +121,7 @@ export async function ensureConfiguredProductionRuntime(
     MATERIAL_ORIGINALS?: R2Bucket;
     MATERIAL_CLEAN?: R2Bucket;
     GRADER_API_KEY?: string;
+    OPENAI_API_KEY?: string;
   },
 ): Promise<Stage2Runtime | undefined> {
   if (!isolatedAccountMode(env) && env.DB) configureNativeAccountPolicy(env.DB);
@@ -142,16 +143,38 @@ export async function ensureConfiguredProductionRuntime(
     bindSiteMaintenance(env.DB);
     bindAccountLifecycle(env.DB, []);
     let services: ProductionModelServices | undefined;
-    const models = await createConfiguredProductionModelDomainPorts(env, {
-      identity: () => {
-        if (!services) throw closed();
-        return services.identity;
+    const openAIReview =
+      env.MODEL_PROVIDER === "openai"
+        ? await (async () => {
+            if (
+              !env.OPENAI_MODEL_REVIEW_ID ||
+              !env.OPENAI_REVIEW_SOURCE_REVISION
+            )
+              throw closed();
+            const { createProductionReviewReaders } =
+              await import("./production-bootstrap");
+            return {
+              approvalId: env.OPENAI_MODEL_REVIEW_ID,
+              sourceRevision: env.OPENAI_REVIEW_SOURCE_REVISION,
+              root: createProductionReviewReaders(env.MATERIAL_ORIGINALS!)
+                .model,
+            };
+          })()
+        : undefined;
+    const models = await createConfiguredProductionModelDomainPorts(
+      env,
+      {
+        identity: () => {
+          if (!services) throw closed();
+          return services.identity;
+        },
+        materials: () => {
+          if (!services) throw closed();
+          return services.materials;
+        },
       },
-      materials: () => {
-        if (!services) throw closed();
-        return services.materials;
-      },
-    });
+      openAIReview,
+    );
     const originals = new R2PrivateStorage(env.MATERIAL_ORIGINALS!);
     const clean = new R2PrivateStorage(env.MATERIAL_CLEAN!);
     const privateLearningSource = createD1PrivateLearningSource(
