@@ -10,6 +10,7 @@ on:
         options:
           - code
           - repair-9faf-once
+          - email-6f-once
           - personal-preflight
           - email-migration
         default: code
@@ -127,7 +128,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node ../cloud-backup/lease.mjs release
   validate_build:
-    if: github.ref == 'refs/heads/main' && (inputs.release_kind == 'code' || inputs.release_kind == 'repair-9faf-once')
+    if: github.ref == 'refs/heads/main' && (inputs.release_kind == 'code' || inputs.release_kind == 'repair-9faf-once' || inputs.release_kind == 'email-6f-once')
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     concurrency:
@@ -147,7 +148,7 @@ jobs:
       SHARP_IGNORE_GLOBAL_LIBVIPS: "1"
       REGRESSION_EVIDENCE_DIR: outputs/targeted
       EXPECTED_SOURCE_SHA: ${{ inputs.expected_sha }}
-      RELEASE_VALIDATION_SCOPE: ${{ inputs.release_kind == 'repair-9faf-once' && 'repair-9faf-once' || 'targeted-main' }}
+      RELEASE_VALIDATION_SCOPE: ${{ inputs.release_kind == 'repair-9faf-once' && 'repair-9faf-once' || inputs.release_kind == 'email-6f-once' && 'email-6f-once' || 'targeted-main' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -186,7 +187,7 @@ jobs:
           retention-days: 7
   publish:
     needs: validate_build
-    if: github.ref == 'refs/heads/main' && (inputs.release_kind == 'code' || inputs.release_kind == 'repair-9faf-once')
+    if: github.ref == 'refs/heads/main' && (inputs.release_kind == 'code' || inputs.release_kind == 'repair-9faf-once' || inputs.release_kind == 'email-6f-once')
     concurrency:
       group: publish-site
       cancel-in-progress: false
@@ -199,7 +200,7 @@ jobs:
       RELEASE_VALIDATION_RUN_ID: ${{ github.run_id }}
       RELEASE_VALIDATION_RUN_ATTEMPT: ${{ github.run_attempt }}
       RELEASE_REOPEN_AFTER_VERIFICATION: ${{ inputs.reopen_after_verification && 'true' || 'false' }}
-      RELEASE_VALIDATION_SCOPE: ${{ inputs.release_kind == 'repair-9faf-once' && 'repair-9faf-once' || 'targeted-main' }}
+      RELEASE_VALIDATION_SCOPE: ${{ inputs.release_kind == 'repair-9faf-once' && 'repair-9faf-once' || inputs.release_kind == 'email-6f-once' && 'email-6f-once' || 'targeted-main' }}
       RELEASE_ADD_EMAIL_BINDING: ${{ inputs.add_email_binding && 'true' || 'false' }}
       RELEASE_EMAIL_TEST_RECIPIENT: ${{ inputs.email_test_recipient }}
     defaults:

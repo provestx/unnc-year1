@@ -152,7 +152,7 @@ async function verifiedRunBuild(options, continuation) {
   const sha = identity.mainSha;
   const get = githubRead(options);
   const scope = process.env.RELEASE_VALIDATION_SCOPE || "targeted-main";
-  if (!["targeted-main", "repair-9faf-once"].includes(scope))
+  if (!["targeted-main", "repair-9faf-once", "email-6f-once"].includes(scope))
     throw new Error("Invalid release scope");
   if (scope === "repair-9faf-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);
@@ -166,6 +166,18 @@ async function verifiedRunBuild(options, continuation) {
       merged.parents[1]?.sha !== identity.prHeadSha
     )
       throw new Error("One-time repair merge identity mismatch");
+  }
+  if (scope === "email-6f-once") {
+    const head = await get(`git/commits/${identity.prHeadSha}`);
+    const merged = await get(`git/commits/${sha}`);
+    if (
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "6f67419627c96874043c4061827b8c728a31f599" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "95f7a872d30b7964761cd8cc1d72d43de72d0000" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
+      throw new Error("One-time email merge identity mismatch");
   }
   const workflow = await get("actions/workflows/publish-site.yml");
   const run = await get(`actions/runs/${runId}`);
