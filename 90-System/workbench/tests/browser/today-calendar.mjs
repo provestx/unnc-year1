@@ -224,6 +224,16 @@ try {
   assert.equal(undatedResponse.status(), 200);
   const undatedTask = (await undatedResponse.json()).task;
   assert.equal(undatedTask.due, null);
+  const refreshTrigger = await fixture.api(
+    context,
+    "/api/local/v2/tasks/save",
+    {
+      opId: crypto.randomUUID(),
+      kind: "create",
+      patch: { title: "Synthetic refresh trigger", due: today },
+    },
+  );
+  assert.equal(refreshTrigger.status(), 200);
   await page.goto(fixture.url + "/");
   await calendar.waitFor();
   await calendar.getByRole("button", { name: "复习", exact: true }).click();
@@ -326,6 +336,7 @@ try {
   assert.equal(
     await editor.getByRole("button", { name: "保存日期" }).isDisabled(),
     true,
+    await editor.innerText(),
   );
   await editor
     .getByRole("button", { name: "保存日期" })
@@ -333,6 +344,37 @@ try {
   await editor
     .getByText("排期结果尚未确认，请重试原操作。", { exact: true })
     .waitFor();
+  // The write committed, but the response was lost. Refresh the actual app
+  // task list via an independent task completion before retrying the receipt.
+  await calendar.getByRole("button", { name: "任务", exact: true }).click();
+  const trigger = calendar.getByRole("checkbox", {
+    name: "完成任务：Synthetic refresh trigger",
+  });
+  await trigger.waitFor();
+  const triggerSaved = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/local/v2/tasks/save" &&
+      response.request().method() === "POST",
+  );
+  await trigger.click();
+  assert.equal((await triggerSaved).status(), 200);
+  await calendar.getByRole("button", { name: "复习", exact: true }).click();
+  await calendar
+    .getByRole("region", { name: "复习详情" })
+    .locator(`[data-task-open="${receipt.task.id}"]`)
+    .waitFor({ state: "detached" });
+  assert.equal(
+    (
+      await (await context.request.get(fixture.url + "/api/local/data")).json()
+    ).tasks.find((task) => task.id === receipt.task.id).due,
+    movedDay,
+  );
+  await editor.getByLabel("复习日期").fill(tomorrow);
+  await editor.getByRole("button", { name: "保存日期" }).click();
+  await editor
+    .getByText("上次排期尚未确认，请先重试原操作。", { exact: true })
+    .waitFor();
+  await editor.getByLabel("复习日期").fill(movedDay);
   page.on("request", captureRetry);
   const reschedule = page.waitForResponse(
     (response) =>

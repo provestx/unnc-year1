@@ -1,0 +1,143 @@
+// Browser and local HTTP only. No real account or remote requests.
+import assert from "node:assert/strict";
+import http from "node:http";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createRequire } from "node:module";
+const root = path.resolve(import.meta.dirname, "../..");
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "review-deadline-retry-"));
+const require = createRequire(path.join(root, "package.json"));
+const { build } = createRequire(require.resolve("wrangler/package.json"))(
+  "esbuild",
+);
+const { chromium } = require("playwright");
+await build({
+  stdin: {
+    resolveDir: root,
+    loader: "tsx",
+    contents: `
+import React,{useState} from 'react';import{createRoot}from'react-dom/client';
+import{useTaskDeadlineMutation}from'./hooks/use-task-deadline-mutation';import{ViewReadCacheProvider}from'./hooks/use-retained-state';
+function App(){const [task,setTask]=useState({id:'site_11111111-1111-4111-8111-111111111111',pageId:'site_11111111-1111-4111-8111-111111111111',version:'v1',title:'synthetic review',completed:false,archived:false,reviewLink:{sessionId:'synthetic'}});const [notice,setNotice]=useState('');const [visible,setVisible]=useState(true);const save=useTaskDeadlineMutation('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','synthetic-csrf',()=>{});window.refreshTask=()=>setTask(t=>({...t,version:'v2'}));window.show=()=>setVisible(true);return <><button onClick={()=>setVisible(false)}>取消</button>{visible&&<><button onClick={()=>void save(task,'2026-12-13',true).then(()=>setNotice('saved'),e=>setNotice(e.message))}>保存日期</button><button onClick={()=>void save(task,'2026-12-14',true).then(()=>setNotice('saved'),e=>setNotice(e.message))}>其他日期</button></>}<p role="status">{notice}</p></>};createRoot(document.getElementById('root')).render(<ViewReadCacheProvider scope='synthetic' accountId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' sessionToken='synthetic-csrf'><App/></ViewReadCacheProvider>);`,
+  },
+  outfile: path.join(dir, "app.js"),
+  bundle: true,
+  platform: "browser",
+  jsx: "automatic",
+  alias: { "@": root },
+  nodePaths: [path.join(root, "node_modules")],
+});
+const calls = [];
+let first;
+let rejectFirst = false;
+const server = http.createServer(async (req, res) => {
+  if (req.url === "/app.js") {
+    res.setHeader("Content-Type", "text/javascript");
+    return res.end(fs.readFileSync(path.join(dir, "app.js")));
+  }
+  if (req.url === "/api/local/v2/tasks/save") {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = JSON.parse(Buffer.concat(chunks));
+    calls.push(body);
+    res.setHeader("Content-Type", "application/json");
+    if (rejectFirst) {
+      rejectFirst = false;
+      res.writeHead(409);
+      return res.end(
+        JSON.stringify({
+          contractVersion: "unnc-stage2-v1",
+          error: {
+            code: "REVISION_CONFLICT",
+            retryable: false,
+            requestId: "11111111-1111-4111-8111-111111111111",
+          },
+        }),
+      );
+    }
+    if (!first) {
+      first = body;
+      res.writeHead(503);
+      return res.end("{}");
+    }
+    if (JSON.stringify(body) !== JSON.stringify(first)) {
+      res.writeHead(409);
+      return res.end("{}");
+    }
+    return res.end(
+      JSON.stringify({
+        saved: true,
+        operationId: body.opId,
+        task: {
+          id: body.pageId,
+          pageId: body.pageId,
+          title: "synthetic review",
+          version: "v2",
+          savedAt: "2026-11-01T00:00:00.000Z",
+          due: body.patch.due,
+          completed: false,
+          archived: false,
+        },
+      }),
+    );
+  }
+  res.end('<div id="root"></div><script src="/app.js"></script>');
+});
+await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+const browser = await chromium.launch({
+  executablePath: "/usr/bin/chromium",
+  headless: true,
+  args: ["--no-sandbox"],
+});
+try {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  await page.goto(`http://127.0.0.1:${server.address().port}`);
+  await page.getByRole("button", { name: "保存日期" }).click();
+  await page.getByText("排期结果尚未确认，请重试原操作。").waitFor();
+  await page.evaluate(() => window.refreshTask());
+  await page.getByRole("button", { name: "其他日期" }).click();
+  await page.getByText("上次排期尚未确认，请先重试原操作。").waitFor();
+  assert.equal(calls.length, 1);
+  await page.getByRole("button", { name: "取消" }).click();
+  await page.evaluate(() => window.show());
+  await page.getByRole("button", { name: "保存日期" }).click();
+  await page.getByText("saved", { exact: true }).waitFor();
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1], calls[0]);
+  await page.close();
+  calls.length = 0;
+  first = undefined;
+  rejectFirst = true;
+  const denied = await browser.newPage();
+  denied.setDefaultTimeout(5000);
+  await denied.goto(`http://127.0.0.1:${server.address().port}`);
+  await denied.getByRole("button", { name: "保存日期" }).click();
+  await denied
+    .getByText("任务已更新，请刷新列表后再安排。", { exact: true })
+    .waitFor();
+  await denied.evaluate(() => window.refreshTask());
+  await denied.getByRole("button", { name: "其他日期" }).evaluate((button) => {
+    button.click();
+    button.click();
+  });
+  await denied
+    .getByText("排期结果尚未确认，请重试原操作。", { exact: true })
+    .waitFor();
+  assert.equal(calls.length, 2);
+  assert.notEqual(calls[1].opId, calls[0].opId);
+  assert.equal(calls[1].baseVersion, "v2");
+  assert.equal(calls[1].patch.due, "2026-12-14");
+  await denied.getByRole("button", { name: "其他日期" }).click();
+  await denied.getByText("saved", { exact: true }).waitFor();
+  assert.deepEqual(calls[2], calls[1]);
+  await denied.close();
+  console.log(
+    "PASS lost response, refreshed version, rejected different date, cancel, exact retry",
+  );
+} finally {
+  await browser.close();
+  server.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+}

@@ -29,6 +29,7 @@ await build({
       'export * from "./cloud/production-backup.ts";',
       'export * from "./cloud/production-backup-adapters.ts";',
       'export * from "./cloud/production-backup-projection.ts";',
+      'export {linkSiteTaskMaterial} from "./cloud/site-tasks.ts";',
       'export * from "./cloud/learning/model-ledger.ts";',
       'export { SYNTHETIC_CAPTURE } from "./lib/learning/synthetic-capture-scope.ts";',
     ].join("\n"),
@@ -1827,9 +1828,62 @@ for (const profile of [
         .run(f.ids.owner, operationId, requestHash, canonical(receipt));
     }
     if (profile === "task-material-0015-v1") {
+      const otherOwner = id(),
+        operationId = id();
+      f.otherOwner = otherOwner;
+      f.otherTaskVersion = "site:" + id();
+      f.manualInput = {
+        kind: "link-material",
+        opId: operationId,
+        pageId: "site_synthetic",
+        baseVersion: "site:" + id(),
+        materialVersionId: f.ids.version,
+      };
+      f.sql
+        .prepare(
+          "INSERT INTO auth_users(id,username,password_hash,role,created_at,student_email) VALUES(?,?,'SYNTHETIC_HASH_ONLY','user',1,NULL)",
+        )
+        .run(otherOwner, "Synthetic_B");
+      for (const [owner, taskId] of [
+        [f.ids.owner, "site_synthetic"],
+        [otherOwner, "site_other"],
+      ])
+        f.sql.prepare("INSERT INTO workbench_snapshot VALUES(?,?)").run(
+          `site-tasks:${owner}`,
+          canonical({
+            version: 1,
+            ownerId: owner,
+            tasks: [
+              {
+                id: taskId,
+                pageId: taskId,
+                title: "Synthetic task",
+                  completed: false,
+                version:
+                  owner === otherOwner
+                    ? f.otherTaskVersion
+                    : f.manualInput.baseVersion,
+              },
+            ],
+            legacyPending: 0,
+            updatedAt: time,
+          }),
+        );
       f.sql
         .prepare("INSERT INTO task_manual_material_links VALUES(?,?,?,?)")
         .run(f.ids.owner, "site_synthetic", f.ids.version, time);
+      f.sql.prepare("INSERT INTO workbench_snapshot VALUES(?,?)").run(
+        `site-task-material-op:${f.ids.owner}:${operationId}`,
+        canonical({
+          version: 1,
+          ownerId: f.ids.owner,
+          operationId,
+          requestHash: hash(bytes(f.manualInput)),
+          saved: true,
+          taskId: "site_synthetic",
+          materialVersionId: f.ids.version,
+        }),
+      );
       const image = f.snapshot();
       const p = projection({
         schemaProfile: profile,
@@ -1840,8 +1894,22 @@ for (const profile of [
         projection({ schemaProfile: "review-0014-v1" }).inspectCoverage(image),
       );
       const wrongOwner = clone(image);
-      table(wrongOwner, "task_manual_material_links").rows[0].owner_id = id();
+      table(wrongOwner, "task_manual_material_links").rows[0].owner_id =
+        otherOwner;
       await reject(p.inspectCoverage(wrongOwner));
+      const forgedReceipt = clone(image);
+      table(forgedReceipt, "workbench_snapshot").rows.find((row) =>
+        row.id.startsWith("site-task-material-op:"),
+      ).payload = canonical({
+        version: 1,
+        ownerId: f.ids.owner,
+        operationId,
+        requestHash: hash(bytes(f.manualInput)),
+        saved: true,
+        taskId: "site_other",
+        materialVersionId: f.ids.version,
+      });
+      await reject(p.inspectCoverage(forgedReceipt));
       const unknown = clone(image);
       unknown.schema.push({
         type: "table",
@@ -2296,6 +2364,41 @@ for (const profile of [
       { run: (mutation) => mutation() },
     );
     assert.deepEqual(snapshot(reopened.sql), f.snapshot());
+    if (profile === "task-material-0015-v1") {
+      const scope = { ownerId: f.ids.owner, source: "provided" };
+      const replay = () =>
+        api.linkSiteTaskMaterial(
+          { DB: reopened.db },
+          { tasks: [], courses: [] },
+          f.manualInput,
+          scope,
+          [{ sql: "SELECT 1", bindings: [] }],
+        );
+      const [first, repeated] = await Promise.all([replay(), replay()]);
+      assert.deepEqual(first, repeated);
+      assert.equal(first.materialVersionId, f.ids.version);
+      await assert.rejects(
+        api.linkSiteTaskMaterial(
+          { DB: reopened.db },
+          { tasks: [], courses: [] },
+          {
+            ...f.manualInput,
+            opId: id(),
+            pageId: "site_other",
+            baseVersion: f.otherTaskVersion,
+          },
+          { ownerId: f.otherOwner, source: "provided" },
+          [{ sql: "SELECT 1", bindings: [] }],
+        ),
+        /资料不存在或不可用/,
+      );
+      assert.equal(
+        reopened.sql
+          .prepare("SELECT count(*) AS n FROM task_manual_material_links")
+          .get().n,
+        1,
+      );
+    }
     const reopenedBucket = await mf.getR2Bucket("REOPENED");
     for (const store of [layout.originals, layout.clean]) {
       assert.equal(store.state, "present");

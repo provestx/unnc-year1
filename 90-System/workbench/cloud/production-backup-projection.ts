@@ -906,6 +906,35 @@ export function createApplicationBackupProjection(
           object(p.task);
           break;
         }
+        if (id.startsWith("site-task-material-op:")) {
+          if (
+            schemaProfile !== "task-material-0015-v1" ||
+            !exactKeys(p, [
+              "version",
+              "ownerId",
+              "operationId",
+              "requestHash",
+              "saved",
+              "taskId",
+              "materialVersionId",
+            ]) ||
+            p.version !== 1 ||
+            p.saved !== true ||
+            !uuid.safeParse(p.ownerId).success ||
+            !uuid.safeParse(p.operationId).success ||
+            !uuid.safeParse(p.materialVersionId).success ||
+            !sha256.safeParse(p.requestHash).success ||
+            !z
+              .string()
+              .min(1)
+              .max(120)
+              .regex(/^[A-Za-z0-9_-]+$/)
+              .safeParse(p.taskId).success ||
+            id !== `site-task-material-op:${p.ownerId}:${p.operationId}`
+          )
+            fail();
+          break;
+        }
         const execution =
           /^stage2-budget:execution\.([a-f0-9-]{36}|)\.([a-f0-9-]{36})$/.exec(
             id,
@@ -2835,6 +2864,24 @@ function checkTaskMaterialRows(snapshot: D1ApplicationSnapshot) {
           receipt.owner_id === row.owner_id &&
           receipt.version_id === row.material_version_id &&
           receipt.committed_at !== null,
+      )
+    )
+      fail();
+  }
+  for (const row of rows("workbench_snapshot")) {
+    if (
+      typeof row.id !== "string" ||
+      !row.id.startsWith("site-task-material-op:")
+    )
+      continue;
+    const receipt = object(json(row.payload));
+    if (
+      !owners.has(receipt.ownerId as Row[string]) ||
+      !rows("task_manual_material_links").some(
+        (link) =>
+          link.owner_id === receipt.ownerId &&
+          link.task_id === receipt.taskId &&
+          link.material_version_id === receipt.materialVersionId,
       )
     )
       fail();

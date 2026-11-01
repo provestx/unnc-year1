@@ -43,13 +43,12 @@ class TaskDeadlineQueue {
       baseVersion: task.version,
       patch: { due },
     };
-    if (
-      this.pending.has(id) &&
-      JSON.stringify({ ...this.pending.get(id), opId: undefined }) !==
-        JSON.stringify({ ...request, opId: undefined })
-    )
+    const prior = this.pending.get(id);
+    // The receipt retry must retain its original baseVersion even if a fresh
+    // task snapshot now reflects the unconfirmed write or a later edit.
+    if (prior && prior.patch.due !== due)
       throw Error("上次排期尚未确认，请先重试原操作。");
-    const input = this.pending.get(id) ?? {
+    const input = prior ?? {
       ...request,
       opId: crypto.randomUUID(),
     };
