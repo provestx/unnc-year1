@@ -222,6 +222,12 @@ export function createReviewTaskMigrationRunner({
       [lease.owner, lease.expiresAt],
     );
   };
+  const baseStepCount = (anchor) =>
+    anchor.schemaVersion === "unnc-review-task-successor-confirmation-v1"
+      ? 2
+      : anchor.schemaVersion === "unnc-review-task-successor-continuation-v1"
+        ? 1
+        : 0;
   async function authority() {
     if (databaseIdentity.database !== db)
       closed("database identity binding changed");
@@ -231,6 +237,8 @@ export function createReviewTaskMigrationRunner({
     const raw = await approvalRoot.read(approvalId);
     const continuation =
       raw?.schemaVersion === "unnc-review-task-successor-continuation-v1";
+    const confirmation =
+      raw?.schemaVersion === "unnc-review-task-successor-confirmation-v1";
     if (
       !exact(raw, [
         "schemaVersion",
@@ -243,9 +251,10 @@ export function createReviewTaskMigrationRunner({
         "initialDataSnapshot",
         "predecessorJournalDigest",
         "profiles",
-        ...(continuation ? ["priorApproval"] : []),
+        ...(continuation || confirmation ? ["priorApproval"] : []),
       ]) ||
       (!continuation &&
+        !confirmation &&
         raw.schemaVersion !== "unnc-review-task-successor-v1") ||
       raw.approvalId !== approvalId ||
       raw.resourceId !== resourceId ||
@@ -261,40 +270,63 @@ export function createReviewTaskMigrationRunner({
       !Array.isArray(raw.profiles)
     )
       closed("missing, expired or mismatched successor approval");
-    if (continuation) {
+    if (continuation || confirmation) {
+      const validatePrior = (prior, allowContinuation) => {
+        const previousContinuation =
+          prior?.schemaVersion === "unnc-review-task-successor-continuation-v1";
+        if (
+          !exact(prior, [
+            "schemaVersion",
+            "approvalId",
+            "resourceId",
+            "sourceRevision",
+            "lease",
+            "expiresAt",
+            "recovery",
+            "initialDataSnapshot",
+            "predecessorJournalDigest",
+            "profiles",
+            ...(previousContinuation ? ["priorApproval"] : []),
+          ]) ||
+          (prior.schemaVersion !== "unnc-review-task-successor-v1" &&
+            !(allowContinuation && previousContinuation)) ||
+          !symbol(prior.approvalId) ||
+          prior.resourceId !== resourceId ||
+          prior.sourceRevision !== sourceRevision ||
+          !exact(prior.lease, ["owner", "runId", "expiresAt"]) ||
+          !symbol(prior.lease.owner) ||
+          !symbol(prior.lease.runId) ||
+          !Number.isSafeInteger(prior.lease.expiresAt) ||
+          !Number.isSafeInteger(prior.expiresAt) ||
+          prior.expiresAt > prior.lease.expiresAt ||
+          !personalMigrationRecoverySchema.safeParse(prior.recovery).success ||
+          prior.recovery.snapshotHash !== prior.recovery.replayedSnapshotHash ||
+          migrationDigest(prior.initialDataSnapshot) !==
+            prior.recovery.snapshotHash ||
+          prior.predecessorJournalDigest !== raw.predecessorJournalDigest ||
+          !same(prior.profiles, raw.profiles)
+        )
+          closed("invalid prior successor approval");
+        if (previousContinuation) {
+          validatePrior(prior.priorApproval, false);
+          preserve(
+            prior.priorApproval.initialDataSnapshot,
+            prior.initialDataSnapshot,
+            1,
+            true,
+          );
+        }
+      };
       const prior = raw.priorApproval;
-      if (
-        !exact(prior, [
-          "schemaVersion",
-          "approvalId",
-          "resourceId",
-          "sourceRevision",
-          "lease",
-          "expiresAt",
-          "recovery",
-          "initialDataSnapshot",
-          "predecessorJournalDigest",
-          "profiles",
-        ]) ||
-        prior.schemaVersion !== "unnc-review-task-successor-v1" ||
-        !symbol(prior.approvalId) ||
-        prior.resourceId !== resourceId ||
-        prior.sourceRevision !== sourceRevision ||
-        !exact(prior.lease, ["owner", "runId", "expiresAt"]) ||
-        !symbol(prior.lease.owner) ||
-        !symbol(prior.lease.runId) ||
-        !Number.isSafeInteger(prior.lease.expiresAt) ||
-        !Number.isSafeInteger(prior.expiresAt) ||
-        prior.expiresAt > prior.lease.expiresAt ||
-        !personalMigrationRecoverySchema.safeParse(prior.recovery).success ||
-        prior.recovery.snapshotHash !== prior.recovery.replayedSnapshotHash ||
-        migrationDigest(prior.initialDataSnapshot) !==
-          prior.recovery.snapshotHash ||
-        prior.predecessorJournalDigest !== raw.predecessorJournalDigest ||
-        !same(prior.profiles, raw.profiles)
-      )
-        closed("invalid prior successor approval");
-      preserve(prior.initialDataSnapshot, raw.initialDataSnapshot, 1, true);
+      validatePrior(prior, confirmation);
+      const priorBase = baseStepCount(prior);
+      preserve(
+        prior.initialDataSnapshot,
+        raw.initialDataSnapshot,
+        baseStepCount(raw) - priorBase,
+        true,
+        priorBase,
+      );
     }
     const current = migrationDigest(raw);
     if (anchorHash && anchorHash !== current) closed("approval changed");
@@ -324,8 +356,8 @@ export function createReviewTaskMigrationRunner({
       closed("journal sequence");
     const entries = read.results,
       count = entries.length - 8;
-    if (anchor.priorApproval && count < 1)
-      closed("continuation requires committed 0014");
+    if (count < baseStepCount(anchor))
+      closed("approval requires committed predecessor steps");
     const names = new Set(
       steps.flatMap((step) => step.definitions.map((d) => d.name)),
     );
@@ -385,8 +417,15 @@ export function createReviewTaskMigrationRunner({
         step = steps[i],
         profile = profiles[i];
       const predecessorDigest = migrationDigest(entries.slice(0, 8 + i));
-      const stepAnchor =
-        i === 0 && anchor.priorApproval ? anchor.priorApproval : anchor;
+      let stepAnchor = anchor;
+      if (anchor.schemaVersion === "unnc-review-task-successor-confirmation-v1")
+        stepAnchor = anchor.priorApproval;
+      if (
+        i === 0 &&
+        stepAnchor.schemaVersion ===
+          "unnc-review-task-successor-continuation-v1"
+      )
+        stepAnchor = stepAnchor.priorApproval;
       const stepContractHash = migrationDigest(stepAnchor);
       const receipt = {
         migrationId: step.id,
@@ -521,9 +560,9 @@ export function createReviewTaskMigrationRunner({
     preserve(
       anchor.initialDataSnapshot,
       await migrationDataSnapshot(db),
-      current.count - (anchor.priorApproval ? 1 : 0),
+      current.count - baseStepCount(anchor),
       false,
-      anchor.priorApproval ? 1 : 0,
+      baseStepCount(anchor),
     );
     return {
       complete: current.count === 2,
@@ -535,25 +574,36 @@ export function createReviewTaskMigrationRunner({
     let anchor = await authority(),
       current = await state(anchor);
     if (current.count === 2) {
-      const checked = await db.batch([gate()]);
-      if (
-        !Array.isArray(checked) ||
-        checked.length !== 1 ||
-        checked[0].success !== true
-      )
-        closed("lease fence rejected");
+      const snapshot = await migrationDataSnapshot(db);
       preserve(
         anchor.initialDataSnapshot,
-        await migrationDataSnapshot(db),
-        current.count - (anchor.priorApproval ? 1 : 0),
+        snapshot,
+        2 - baseStepCount(anchor),
         false,
-        anchor.priorApproval ? 1 : 0,
+        baseStepCount(anchor),
       );
+      const captured = await captureRows(snapshot);
+      if (!same(await migrationDataSnapshot(db), snapshot))
+        closed("prestate changed during capture");
+      const checks = [
+        gate(),
+        catalogFence(current.catalog, current.entries),
+        ...captured.map((row) => force(row.sql, [row.value])),
+        force("SELECT NOT EXISTS(SELECT 1 FROM pragma_foreign_key_check)"),
+        gate(),
+      ];
+      const checked = await db.batch(checks);
+      if (
+        !Array.isArray(checked) ||
+        checked.length !== checks.length ||
+        checked.some((row) => row.success !== true)
+      )
+        closed("lease fence rejected");
       await authority();
     }
     while (current.count < 2) {
       const before = await migrationDataSnapshot(db);
-      const baseCount = anchor.priorApproval ? 1 : 0;
+      const baseCount = baseStepCount(anchor);
       preserve(
         anchor.initialDataSnapshot,
         before,
@@ -664,9 +714,9 @@ export function createReviewTaskMigrationRunner({
       preserve(
         anchor.initialDataSnapshot,
         await migrationDataSnapshot(db),
-        confirmed.count - (anchor.priorApproval ? 1 : 0),
+        confirmed.count - baseStepCount(anchor),
         false,
-        anchor.priorApproval ? 1 : 0,
+        baseStepCount(anchor),
       );
       current = confirmed;
     }

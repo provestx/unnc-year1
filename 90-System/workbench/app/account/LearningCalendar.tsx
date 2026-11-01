@@ -177,6 +177,11 @@ function OwnedLearningCalendar({
     try {
       await saveTaskDeadline.retryReview(taskId);
       setPendingReviewNotice("已确认原排期，任务当前状态以最新记录为准。");
+    } catch (error) {
+      setPendingReviewNotice(
+        error instanceof Error ? error.message : "暂未确认，请重试。",
+      );
+      throw error;
     } finally {
       refreshPendingReviews((revision) => revision + 1);
     }

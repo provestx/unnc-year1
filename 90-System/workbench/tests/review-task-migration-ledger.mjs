@@ -308,7 +308,8 @@ for (const runtime of ["SQLite", "D1"])
     };
     await assert.rejects(f.runner().apply(), /stop before 0015/);
     const previous = structuredClone(f.approval);
-    f.options.now = () => previous.expiresAt + 1;
+    let clock = previous.expiresAt + 1;
+    f.options.now = () => clock;
     await assert.rejects(f.runner().apply(), /expired/);
     const lease = {
       owner: "publish-654321-1",
@@ -373,17 +374,231 @@ for (const runtime of ["SQLite", "D1"])
         )
       ) {
         lost = true;
+        clock = continuation.expiresAt + 1;
         throw Error("synthetic 0015 response lost after commit");
       }
       return result;
+    };
+    await assert.rejects(f.runner().apply(), /expired/);
+    assert.equal(step0014Writes, 1);
+    assert.equal(lost, true);
+    await assert.rejects(f.runner().apply(), /expired/);
+    const finalLease = {
+      owner: "publish-999999-1",
+      runId: "999999-1",
+      expiresAt: lease.expiresAt + 600000,
+    };
+    await f.db
+      .prepare(
+        "UPDATE study_writer_lease SET owner=?,expires_at=? WHERE id='study'",
+      )
+      .bind(finalLease.owner, finalLease.expiresAt)
+      .run();
+    const finalSnapshot = await migrationDataSnapshot(f.db);
+    const finalHash = migrationDigest(finalSnapshot);
+    const confirm = {
+      ...continuation,
+      schemaVersion: "unnc-review-task-successor-confirmation-v1",
+      approvalId: "synthetic-confirm-final",
+      lease: finalLease,
+      expiresAt: finalLease.expiresAt - 1,
+      initialDataSnapshot: finalSnapshot,
+      recovery: {
+        ...continuation.recovery,
+        snapshotHash: finalHash,
+        replayedSnapshotHash: finalHash,
+      },
+      priorApproval: structuredClone(continuation),
+    };
+    Object.assign(f.options, {
+      lease: finalLease,
+      approvalId: confirm.approvalId,
+      approvalRoot: { read: async () => structuredClone(confirm) },
+    });
+    let writes = 0;
+    f.hooks.batch = async (statements, db) => {
+      if (
+        statements.some((s) =>
+          /^(CREATE|INSERT INTO workbench_migration_journal)/i.test(
+            s.query || "",
+          ),
+        )
+      )
+        writes++;
+      return db.batch(statements);
     };
     assert.deepEqual(
       (await f.runner().apply()).receipts.map((row) => row.migrationId),
       ["0014", "0015"],
     );
-    assert.equal(step0014Writes, 1);
-    assert.equal(lost, true);
-    assert.equal((await f.runner().apply()).complete, true);
+    assert.equal(writes, 0);
+  });
+
+test("new confirmation authorizes readback only when final response and original approval are lost", async (t) => {
+  const f = await fixture(t);
+  let clock = Date.now();
+  f.options.now = () => clock;
+  f.hooks.batch = async (statements, db) => {
+    const result = await db.batch(statements);
+    if (
+      statements.some((s) =>
+        s.query?.startsWith(
+          "CREATE TABLE IF NOT EXISTS task_manual_material_links",
+        ),
+      )
+    ) {
+      clock = f.approval.expiresAt + 1;
+      throw Error("final response lost");
+    }
+    return result;
+  };
+  await assert.rejects(f.runner().apply(), /expired/);
+  assert.equal(
+    (
+      await f.db
+        .prepare("SELECT count(*) n FROM workbench_migration_journal")
+        .first()
+    ).n,
+    10,
+  );
+  const previous = structuredClone(f.approval);
+  const lease = {
+    owner: "publish-777777-1",
+    runId: "777777-1",
+    expiresAt: previous.lease.expiresAt + 600000,
+  };
+  await f.db
+    .prepare(
+      "UPDATE study_writer_lease SET owner=?,expires_at=? WHERE id='study'",
+    )
+    .bind(lease.owner, lease.expiresAt)
+    .run();
+  const snapshot = await migrationDataSnapshot(f.db);
+  const snapshotHash = migrationDigest(snapshot);
+  const confirmation = {
+    ...previous,
+    schemaVersion: "unnc-review-task-successor-confirmation-v1",
+    approvalId: "synthetic-confirmation",
+    lease,
+    expiresAt: lease.expiresAt - 1,
+    recovery: {
+      ...previous.recovery,
+      snapshotHash,
+      replayedSnapshotHash: snapshotHash,
+    },
+    initialDataSnapshot: snapshot,
+    priorApproval: previous,
+  };
+  Object.assign(f.options, {
+    lease,
+    approvalId: confirmation.approvalId,
+    approvalRoot: { read: async () => structuredClone(confirmation) },
+  });
+  let migrationWrites = 0;
+  f.hooks.batch = async (statements, db) => {
+    if (
+      statements.some((s) =>
+        /^(CREATE|INSERT INTO workbench_migration_journal)/i.test(
+          s.query || "",
+        ),
+      )
+    )
+      migrationWrites++;
+    return db.batch(statements);
+  };
+  assert.equal((await f.runner().apply()).complete, true);
+  assert.equal(migrationWrites, 0);
+  await f.db
+    .prepare("UPDATE auth_users SET username='tampered' WHERE id=?")
+    .bind(f.syntheticOwners[0])
+    .run();
+  await assert.rejects(f.runner().apply(), /original data changed/);
+  await f.db
+    .prepare("UPDATE auth_users SET username='synthetic-0' WHERE id=?")
+    .bind(f.syntheticOwners[0])
+    .run();
+  const trigger = await f.db
+    .prepare(
+      "SELECT sql FROM sqlite_schema WHERE name='workbench_migration_journal_update_immutable'",
+    )
+    .first();
+  await f.db
+    .prepare("DROP TRIGGER workbench_migration_journal_update_immutable")
+    .run();
+  await f.db
+    .prepare(
+      "UPDATE workbench_migration_journal SET sql_hash=? WHERE migration_id='0015'",
+    )
+    .bind("a".repeat(64))
+    .run();
+  await f.db.prepare(trigger.sql).run();
+  await assert.rejects(f.runner().apply(), /successor receipt mismatch/);
+  assert.equal(migrationWrites, 0);
+});
+
+for (const completed of [0, 1])
+  test(`confirmation rejects when only ${completed} successor steps committed`, async (t) => {
+    const f = await fixture(t);
+    if (completed === 1) {
+      f.hooks.batch = async (statements, db) => {
+        if (
+          statements.some((s) =>
+            s.query?.startsWith(
+              "CREATE TABLE IF NOT EXISTS task_manual_material_links",
+            ),
+          )
+        )
+          throw Error("stop before final");
+        return db.batch(statements);
+      };
+      await assert.rejects(f.runner().apply(), /stop before final/);
+    }
+    const previous = structuredClone(f.approval);
+    const lease = {
+      owner: "publish-888888-1",
+      runId: "888888-1",
+      expiresAt: previous.lease.expiresAt + 600000,
+    };
+    await f.db
+      .prepare(
+        "UPDATE study_writer_lease SET owner=?,expires_at=? WHERE id='study'",
+      )
+      .bind(lease.owner, lease.expiresAt)
+      .run();
+    const snapshot = await migrationDataSnapshot(f.db);
+    const snapshotHash = migrationDigest(snapshot);
+    const confirmation = {
+      ...previous,
+      schemaVersion: "unnc-review-task-successor-confirmation-v1",
+      approvalId: "synthetic-confirm-incomplete",
+      lease,
+      expiresAt: lease.expiresAt - 1,
+      recovery: {
+        ...previous.recovery,
+        snapshotHash,
+        replayedSnapshotHash: snapshotHash,
+      },
+      initialDataSnapshot: snapshot,
+      priorApproval: previous,
+    };
+    Object.assign(f.options, {
+      lease,
+      approvalId: confirmation.approvalId,
+      approvalRoot: { read: async () => structuredClone(confirmation) },
+    });
+    f.hooks.batch = null;
+    await assert.rejects(
+      f.runner().apply(),
+      /journal preservation|committed predecessor/,
+    );
+    assert.equal(
+      (
+        await f.db
+          .prepare("SELECT count(*) n FROM workbench_migration_journal")
+          .first()
+      ).n,
+      8 + completed,
+    );
   });
 
 test("concurrent data change and approval mutation fail closed without applying a step", async (t) => {

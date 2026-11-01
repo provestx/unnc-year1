@@ -399,6 +399,32 @@ try {
     await calendar.waitFor();
     await calendar.getByRole("button", { name: "复习", exact: true }).click();
     await pending.getByRole("button", { name: "确认之前的排期" }).waitFor();
+    if (process.env.SYNTHETIC_RETRY_FORBIDDEN === "1") {
+      await page.route(
+        "**/api/local/v2/tasks/save",
+        async (route) => {
+          await route.fulfill({
+            status: 403,
+            contentType: "application/json",
+            body: JSON.stringify({
+              contractVersion: "unnc-stage2-v1",
+              error: {
+                code: "FORBIDDEN",
+                retryable: false,
+                requestId: "11111111-1111-4111-8111-111111111111",
+              },
+            }),
+          });
+        },
+        { times: 1 },
+      );
+      await pending.getByRole("button", { name: "确认之前的排期" }).click();
+      await pending.getByText(/重新登录.*核对/).waitFor();
+      await page.reload();
+      await calendar.waitFor();
+      await calendar.getByRole("button", { name: "复习", exact: true }).click();
+      await pending.getByRole("button", { name: "确认之前的排期" }).waitFor();
+    }
     page.on("request", captureRetry);
     const retry = page.waitForResponse(
       (response) =>

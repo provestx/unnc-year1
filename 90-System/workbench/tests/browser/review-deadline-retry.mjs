@@ -20,7 +20,7 @@ await build({
 import React,{useState} from 'react';import{createRoot}from'react-dom/client';
 import{useTaskDeadlineMutation}from'./hooks/use-task-deadline-mutation';import{ViewReadCacheProvider}from'./hooks/use-retained-state';import{TodayCalendar}from'./app/account/TodayCalendar';
 function App(){const [task,setTask]=useState({id:'site_11111111-1111-4111-8111-111111111111',pageId:'site_11111111-1111-4111-8111-111111111111',version:'v1',title:'synthetic review',completed:false,archived:false,reviewLink:{sessionId:'synthetic'}});const [notice,setNotice]=useState('');const [visible,setVisible]=useState(true);const save=useTaskDeadlineMutation('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','synthetic-csrf',()=>{});window.refreshTask=(change={})=>setTask(t=>({...t,version:'v2',...change}));window.show=()=>setVisible(true);return <><button onClick={()=>setVisible(false)}>取消</button>{visible&&<><button onClick={()=>void save(task,'2026-12-13',true).then(value=>(window.lastSaved=value,setNotice('saved')),e=>(window.failCount=(window.failCount||0)+1,setNotice(e.message)))}>保存日期</button><button onClick={()=>void save(task,'2026-12-14',true).then(value=>(window.lastSaved=value,setNotice('saved')),e=>(window.failCount=(window.failCount||0)+1,setNotice(e.message)))}>其他日期</button></>}<p role="status">{notice}</p></>};
-function CalendarApp(){const account=location.search.includes('other')?'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb':'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';const [task,setTask]=useState({id:'site_11111111-1111-4111-8111-111111111111',pageId:'site_11111111-1111-4111-8111-111111111111',version:'v1',title:'synthetic review',due:null,completed:false,archived:false,reviewLink:{sessionId:'synthetic',materialVersionId:'material'}});const [,bump]=useState(0);const [notice,setNotice]=useState('');const save=useTaskDeadlineMutation(account,'synthetic-csrf',()=>{});window.finishTask=(change)=>setTask(t=>({...t,version:'v3',due:'2026-12-31',...change}));const schedule=async(t,d)=>{try{return await save(t,d,true)}finally{bump(x=>x+1)}};const confirm=async(id)=>{try{window.lastSaved=await save.retryReview(id);setNotice('已确认原排期，任务当前状态以最新记录为准。')}finally{bump(x=>x+1)}};return <TodayCalendar today='2026-11-01' tasks={[task]} calendar={{activity:{},coverage:'partial',reviewCoverage:'partial',reviews:[],provenance:{materials:[{materialVersionId:'material',title:'synthetic'}],activeSessionIds:['synthetic'],taskSources:[]}}} initialView={{selected:'2026-11-01',module:'review'}} onTask={()=>{}} onReview={()=>{}} onScheduleTask={schedule} pendingReviews={save.pendingReviews()} onConfirmPendingReview={confirm} pendingReviewNotice={save.storageWarning()||notice}/>};
+function CalendarApp(){const [available,setAvailable]=useState(true);window.setAvailable=setAvailable;const account=location.search.includes('other')?'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb':'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';const [task,setTask]=useState({id:'site_11111111-1111-4111-8111-111111111111',pageId:'site_11111111-1111-4111-8111-111111111111',version:'v1',title:'synthetic review',due:null,completed:false,archived:false,reviewLink:{sessionId:'synthetic',materialVersionId:'material'}});const [,bump]=useState(0);const [notice,setNotice]=useState('');const save=useTaskDeadlineMutation(account,'synthetic-csrf',()=>{});window.finishTask=(change)=>setTask(t=>({...t,version:'v3',due:'2026-12-31',...change}));const schedule=async(t,d)=>{try{return await save(t,d,true)}finally{bump(x=>x+1)}};const confirm=async(id)=>{try{window.lastSaved=await save.retryReview(id);setNotice('已确认原排期，任务当前状态以最新记录为准。')}catch(e){setNotice(e.message);throw e}finally{bump(x=>x+1)}};return <TodayCalendar today='2026-11-01' tasks={[task]} calendar={{activity:{},coverage:'partial',reviewCoverage:'partial',reviews:[],provenance:{materials:[{materialVersionId:'material',title:'synthetic'}],activeSessionIds:['synthetic'],taskSources:[]}}} initialView={{selected:'2026-11-01',module:'review'}} onTask={()=>{}} onReview={()=>{}} onScheduleTask={schedule} isTaskAvailable={()=>available} pendingReviews={save.pendingReviews()} onConfirmPendingReview={confirm} pendingReviewNotice={save.storageWarning()||notice}/>};
 createRoot(document.getElementById('root')).render(<ViewReadCacheProvider scope='synthetic' accountId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' sessionToken='synthetic-csrf'>{location.search ? <CalendarApp/> : <App/>}</ViewReadCacheProvider>);`,
   },
   outfile: path.join(dir, "app.js"),
@@ -34,9 +34,29 @@ createRoot(document.getElementById('root')).render(<ViewReadCacheProvider scope=
 const calls = [];
 let first;
 let rejectFirst = false;
+let denyNext = 0;
+let meAccount = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+let denyMe = 0;
 let terminal = null;
 let forgedProof = false;
 const server = http.createServer(async (req, res) => {
+  if (req.url === "/api/local/v2/me") {
+    res.setHeader("Content-Type", "application/json");
+    if (denyMe) {
+      const status = denyMe;
+      denyMe = 0;
+      res.writeHead(status);
+      return res.end("{}");
+    }
+    return res.end(
+      JSON.stringify({
+        contractVersion: "unnc-stage2-v1",
+        kind: "account",
+        accountId: meAccount,
+        dataOwner: meAccount,
+      }),
+    );
+  }
   if (req.url === "/app.js") {
     res.setHeader("Content-Type", "text/javascript");
     return res.end(fs.readFileSync(path.join(dir, "app.js")));
@@ -47,6 +67,27 @@ const server = http.createServer(async (req, res) => {
     const body = JSON.parse(Buffer.concat(chunks));
     calls.push(body);
     res.setHeader("Content-Type", "application/json");
+    if (denyNext) {
+      const status = denyNext;
+      denyNext = 0;
+      res.writeHead(status);
+      return res.end(
+        JSON.stringify({
+          contractVersion: "unnc-stage2-v1",
+          error: {
+            code: {
+              401: "AUTH_REQUIRED",
+              403: "FORBIDDEN",
+              404: "NOT_FOUND",
+              409: "IDEMPOTENCY_CONFLICT",
+              422: "INVALID_INPUT",
+            }[status],
+            retryable: false,
+            requestId: "11111111-1111-4111-8111-111111111111",
+          },
+        }),
+      );
+    }
     if (rejectFirst) {
       rejectFirst = false;
       res.writeHead(409);
@@ -118,6 +159,178 @@ try {
   assert.equal(calls.length, 2);
   assert.deepEqual(calls[1], calls[0]);
   await page.close();
+  calls.length = 0;
+  first = undefined;
+  const sourceCheck = await browser.newPage();
+  await sourceCheck.goto(
+    `http://127.0.0.1:${server.address().port}/?calendar=1`,
+  );
+  await sourceCheck
+    .getByRole("button", { name: "调整复习日期", exact: true })
+    .click();
+  const sourceEdit = sourceCheck.getByRole("region", { name: "调整复习日期" });
+  await sourceEdit.getByLabel("复习日期", { exact: true }).fill("2026-12-13");
+  await sourceCheck.evaluate(() => window.setAvailable(false));
+  await sourceEdit.getByText("任务来源未确认，请稍候或刷新。").waitFor();
+  assert.equal(
+    await sourceEdit.getByRole("button", { name: "保存日期" }).isDisabled(),
+    true,
+  );
+  assert.equal(
+    await sourceEdit.getByLabel("复习日期", { exact: true }).inputValue(),
+    "2026-12-13",
+  );
+  assert.equal(calls.length, 0);
+  await sourceCheck.evaluate(() => window.setAvailable(true));
+  await sourceEdit.getByRole("button", { name: "保存日期" }).click();
+  await sourceCheck.getByRole("region", { name: "待确认的复习排期" }).waitFor();
+  assert.equal(calls.length, 1);
+  await sourceCheck.close();
+  for (const status of [401, 403]) {
+    calls.length = 0;
+    first = undefined;
+    const auth = await browser.newPage();
+    auth.setDefaultTimeout(5000);
+    await auth.goto(`http://127.0.0.1:${server.address().port}/?calendar=1`);
+    await auth
+      .getByRole("button", { name: "调整复习日期", exact: true })
+      .click();
+    const edit = auth.getByRole("region", { name: "调整复习日期" });
+    await edit.getByLabel("复习日期", { exact: true }).fill("2026-12-13");
+    await edit.getByRole("button", { name: "保存日期" }).click();
+    await auth.getByRole("region", { name: "待确认的复习排期" }).waitFor();
+    denyMe = status;
+    await auth.getByRole("button", { name: "确认之前的排期" }).click();
+    await auth
+      .getByText(/重新登录.*核对/)
+      .first()
+      .waitFor();
+    assert.equal(calls.length, 1);
+    denyNext = status;
+    const deniedPost = auth.waitForResponse(
+      (r) =>
+        r.url().endsWith("/api/local/v2/tasks/save") &&
+        r.request().method() === "POST",
+    );
+    await auth.getByRole("button", { name: "确认之前的排期" }).click();
+    assert.equal((await deniedPost).status(), status);
+    await auth
+      .getByText(/重新登录.*核对/)
+      .first()
+      .waitFor();
+    assert.equal(calls.length, 2);
+    assert.deepEqual(calls[1], calls[0]);
+    meAccount = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const wrongIdentity = auth.waitForResponse((r) =>
+      r.url().endsWith("/api/local/v2/me"),
+    );
+    await auth.getByRole("button", { name: "确认之前的排期" }).click();
+    await wrongIdentity;
+    await auth
+      .getByText(/重新登录.*核对/)
+      .first()
+      .waitFor();
+    assert.equal(calls.length, 2);
+    meAccount = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    await auth.goto(
+      `http://127.0.0.1:${server.address().port}/?calendar=other`,
+    );
+    assert.equal(
+      await auth.getByRole("button", { name: "确认之前的排期" }).count(),
+      0,
+    );
+    assert.equal(calls.length, 2);
+    await auth.goto(`http://127.0.0.1:${server.address().port}/?calendar=1`);
+    await auth.getByRole("button", { name: "确认之前的排期" }).click();
+    await auth
+      .getByText("已确认原排期，任务当前状态以最新记录为准。", { exact: true })
+      .waitFor();
+    assert.deepEqual(calls[2], calls[0]);
+    await auth.close();
+  }
+  for (const status of [404, 409, 422]) {
+    calls.length = 0;
+    first = undefined;
+    const pending = await browser.newPage();
+    await pending.goto(`http://127.0.0.1:${server.address().port}/?calendar=1`);
+    await pending
+      .getByRole("button", { name: "调整复习日期", exact: true })
+      .click();
+    const edit = pending.getByRole("region", { name: "调整复习日期" });
+    await edit.getByLabel("复习日期", { exact: true }).fill("2026-12-13");
+    await edit.getByRole("button", { name: "保存日期" }).click();
+    await pending.getByRole("region", { name: "待确认的复习排期" }).waitFor();
+    denyNext = status;
+    await pending.getByRole("button", { name: "确认之前的排期" }).click();
+    await pending
+      .getByText(/原排期结果尚未确认，请核对账号和任务/)
+      .first()
+      .waitFor();
+    await pending.reload();
+    await pending.getByRole("button", { name: "确认之前的排期" }).click();
+    await pending
+      .getByText("已确认原排期，任务当前状态以最新记录为准。", { exact: true })
+      .waitFor();
+    assert.deepEqual(calls[2], calls[0]);
+    await pending.close();
+  }
+  calls.length = 0;
+  first = undefined;
+  const conflictAfterUnknown = await browser.newPage();
+  await conflictAfterUnknown.goto(
+    `http://127.0.0.1:${server.address().port}/?calendar=1`,
+  );
+  await conflictAfterUnknown
+    .getByRole("button", { name: "调整复习日期", exact: true })
+    .click();
+  const conflictEdit = conflictAfterUnknown.getByRole("region", {
+    name: "调整复习日期",
+  });
+  await conflictEdit.getByLabel("复习日期", { exact: true }).fill("2026-12-13");
+  await conflictEdit.getByRole("button", { name: "保存日期" }).click();
+  await conflictAfterUnknown
+    .getByRole("region", { name: "待确认的复习排期" })
+    .waitFor();
+  // This case models an unknown transport failure before the first write.
+  first = undefined;
+  rejectFirst = true;
+  await conflictAfterUnknown
+    .getByRole("button", { name: "确认之前的排期" })
+    .click();
+  await conflictAfterUnknown
+    .getByText("任务已更新，请刷新列表后再安排。")
+    .first()
+    .waitFor();
+  assert.equal(
+    await conflictAfterUnknown
+      .getByRole("region", { name: "待确认的复习排期" })
+      .count(),
+    0,
+  );
+  await conflictEdit.getByLabel("复习日期", { exact: true }).fill("2026-12-14");
+  await conflictEdit.getByRole("button", { name: "保存日期" }).click();
+  await conflictAfterUnknown
+    .getByRole("region", { name: "待确认的复习排期" })
+    .waitFor();
+  assert.notEqual(calls[2].opId, calls[0].opId);
+  await conflictAfterUnknown.close();
+  for (const status of [401, 403]) {
+    calls.length = 0;
+    first = undefined;
+    const initial = await browser.newPage();
+    await initial.goto(`http://127.0.0.1:${server.address().port}`);
+    denyNext = status;
+    await initial.getByRole("button", { name: "保存日期" }).click();
+    await initial
+      .getByText("此次排期未保存，请核对任务状态。", { exact: true })
+      .waitFor();
+    await initial.getByRole("button", { name: "其他日期" }).click();
+    await initial
+      .getByText("排期结果尚未确认，请重试原操作。", { exact: true })
+      .waitFor();
+    assert.notEqual(calls[1].opId, calls[0].opId);
+    await initial.close();
+  }
   calls.length = 0;
   first = undefined;
   rejectFirst = true;

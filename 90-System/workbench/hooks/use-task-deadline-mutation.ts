@@ -15,12 +15,14 @@ class TaskDeadlineQueue {
     { taskId: string; title: string; due: string | null }
   >();
   private running = new Set<string>();
+  // A restored request may have been sent before the page closed.
+  private uncertain = new Set<string>();
   private loaded = false;
   private storageError = "";
   private readonly storageKey: string;
   constructor(
     private csrfToken: string,
-    accountId: string,
+    private accountId: string,
   ) {
     this.storageKey = `review-deadline-pending:v1:${accountId}`;
   }
@@ -63,6 +65,7 @@ class TaskDeadlineQueue {
         throw Error("invalid pending operation");
       for (const row of rows) {
         this.pending.set(row.taskId, row.input);
+        this.uncertain.add(row.taskId);
         this.reviewPending.set(row.taskId, {
           taskId: row.taskId,
           title: "复习任务",
@@ -164,7 +167,41 @@ class TaskDeadlineQueue {
     acceptLaterTask: boolean,
   ): Promise<Task> {
     this.running.add(id);
+    const wasUncertain = this.uncertain.has(id);
     try {
+      if (wasUncertain && this.reviewPending.has(id)) {
+        const identity = await fetch("/api/local/v2/me", {
+          credentials: "same-origin",
+          cache: "no-store",
+          signal: AbortSignal.any([
+            this.controller.signal,
+            AbortSignal.timeout(25000),
+          ]),
+        });
+        const body = await boundedLearningJson(identity);
+        const verified = z
+          .object({
+            contractVersion: z.literal(CONTRACT_VERSION),
+            kind: z.literal("account"),
+            accountId: uuid,
+            dataOwner: uuid,
+          })
+          .passthrough()
+          .safeParse(body);
+        if (
+          !identity.ok ||
+          !verified.success ||
+          verified.data.accountId !== this.accountId ||
+          verified.data.dataOwner !== this.accountId
+        ) {
+          if (identity.status === 401)
+            window.dispatchEvent(new Event("workbench-auth-expired"));
+          throw Object.assign(
+            Error("原排期结果尚未确认，请重新登录同一账号后核对。"),
+            { pending: true },
+          );
+        }
+      }
       const response = await fetch("/api/local/v2/tasks/save", {
         method: "POST",
         credentials: "same-origin",
@@ -178,8 +215,6 @@ class TaskDeadlineQueue {
           AbortSignal.timeout(25000),
         ]),
       });
-      if (response.status === 401)
-        window.dispatchEvent(new Event("workbench-auth-expired"));
       const body = await boundedLearningJson(response);
       const denial = z
         .object({
@@ -213,10 +248,25 @@ class TaskDeadlineQueue {
         denial.success &&
         statuses[denial.data.error.code].includes(response.status)
       ) {
+        if (wasUncertain && denial.data.error.code !== "REVISION_CONFLICT") {
+          if (response.status === 401)
+            window.dispatchEvent(new Event("workbench-auth-expired"));
+          throw Object.assign(
+            Error(
+              response.status === 401 || response.status === 403
+                ? "原排期结果尚未确认，请重新登录同一账号后核对。"
+                : "原排期结果尚未确认，请核对账号和任务后重试原操作。",
+            ),
+            { pending: true },
+          );
+        }
         const wasReview = this.reviewPending.has(id);
         this.pending.delete(id);
         this.reviewPending.delete(id);
+        this.uncertain.delete(id);
         if (wasReview) this.persist();
+        if (response.status === 401)
+          window.dispatchEvent(new Event("workbench-auth-expired"));
         throw Object.assign(
           Error(
             response.status === 409
@@ -226,6 +276,8 @@ class TaskDeadlineQueue {
           { definite: true },
         );
       }
+      if (response.status === 401)
+        window.dispatchEvent(new Event("workbench-auth-expired"));
       const saved = confirmedSiteTask(response.status, body, input, {
         acceptLaterTask,
       });
@@ -234,11 +286,14 @@ class TaskDeadlineQueue {
       const wasReview = this.reviewPending.has(id);
       this.pending.delete(id);
       this.reviewPending.delete(id);
+      this.uncertain.delete(id);
       if (wasReview) this.persist();
       return saved;
     } catch (error) {
       if (error && typeof error === "object" && "definite" in error)
         throw error;
+      this.uncertain.add(id);
+      if (error && typeof error === "object" && "pending" in error) throw error;
       throw Error("排期结果尚未确认，请重试原操作。");
     } finally {
       this.running.delete(id);

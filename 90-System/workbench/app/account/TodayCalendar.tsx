@@ -88,9 +88,11 @@ function PendingReviewConfirmation({
 function ReviewTaskReschedule({
   task,
   onSchedule,
+  available,
 }: {
   task: Task;
   onSchedule: (task: Task, due: string | null) => Promise<Task>;
+  available: boolean;
 }) {
   const [date, setDate] = useState(taskDuePresentation(task.due)?.date ?? "");
   const [busy, setBusy] = useState(false);
@@ -108,7 +110,7 @@ function ReviewTaskReschedule({
       </label>
       <button
         type="button"
-        disabled={busy}
+        disabled={busy || !available}
         onClick={() => {
           setBusy(true);
           setMessage("");
@@ -132,6 +134,7 @@ function ReviewTaskReschedule({
       >
         保存日期
       </button>
+      {!available && <p role="status">任务来源未确认，请稍候或刷新。</p>}
       {message && <p role="status">{message}</p>}
     </div>
   );
@@ -666,6 +669,7 @@ export function TodayCalendar({
                 key={editingReviewTaskId}
                 task={editingReviewTask}
                 onSchedule={onScheduleTask}
+                available={isTaskAvailable?.(editingReviewTask) ?? true}
               />
               <button
                 type="button"
