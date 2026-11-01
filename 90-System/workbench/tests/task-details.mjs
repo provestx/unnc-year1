@@ -1761,6 +1761,11 @@ test("task source links use only the current owner's committed upload receipts a
       .unavailable,
     true,
   );
+  assert.equal(
+    (await call(undefined, { cookie: A.cookie })).body.source.materials[0]
+      .originalId,
+    undefined,
+  );
   sql.exec("DROP TABLE material_originals");
   assert.equal(
     (await call(undefined, { cookie: A.cookie })).body.source.state,
