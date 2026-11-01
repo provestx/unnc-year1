@@ -771,9 +771,17 @@ async function resetPage(env: AccountEnv, request: Request) {
   return response;
 }
 // Availability is controlled by server configuration, never HTTP input.
-function emailPage(body: string) {
+function emailPage(body: string, preserveIssueInput = false, notifyVerified = false) {
+  const nonce = preserveIssueInput || notifyVerified ? randomToken() : "";
+  const script = preserveIssueInput
+    ? `<script nonce="${nonce}">(()=>{const form=document.querySelector('form'),status=document.querySelector('[role=status]');let busy=false,uncertain=false;form.addEventListener('submit',async e=>{if(e.submitter?.value!=='issue')return;e.preventDefault();if(busy)return;busy=true;try{if(uncertain&&form.action.endsWith('/auth/email-recovery')){const fresh=await fetch(form.action,{credentials:'same-origin'}),doc=new DOMParser().parseFromString(await fresh.text(),'text/html'),csrf=doc.querySelector('[name=csrfToken]');if(!fresh.ok||!csrf)throw new Error();form.elements.csrfToken.value=csrf.value;}uncertain=false;const data=new URLSearchParams(new FormData(form));data.set('action','issue');const response=await fetch(form.action,{method:'POST',body:data,credentials:'same-origin'}),doc=new DOMParser().parseFromString(await response.text(),'text/html'),message=doc.querySelector('[role=status]'),csrf=doc.querySelector('[name=csrfToken]');if(csrf)form.elements.csrfToken.value=csrf.value;if(!response.ok||!message){uncertain=true;status.textContent='请求未完成或结果未确认，请先检查邮箱，稍后再试。';}else status.textContent=message.textContent;}catch{uncertain=true;status.textContent='网络异常，发送结果未确认，请先检查邮箱，稍后再试。';}finally{busy=false;}});})();</script>`
+    : "";
+  const notification = notifyVerified
+    ? `<script nonce="${nonce}">try{const channel=new BroadcastChannel('unnc-workbench-session-v1');channel.postMessage({type:'email-verified'});channel.close()}catch{}</script>`
+    : "";
   const response = resetHtml(
-    `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>邮箱验证</title><style>${authPageStyles}</style><main>${body}</main></html>`,
+    `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>邮箱验证</title><style>${authPageStyles}</style><main>${body}</main>${script}${notification}</html>`,
+    nonce,
   );
   // A native HTML form needs its same-origin Origin header for CSRF checks.
   // These forms never place codes or credentials in URLs.
@@ -809,18 +817,18 @@ async function recoveryPage(
     <label>验证码<input name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label>
     <label>新密码<input type="password" name="password" autocomplete="new-password" maxlength="128"></label>
     <label>确认新密码<input type="password" name="confirmPassword" autocomplete="new-password" maxlength="128"></label>
-    <button name="action" value="redeem">设置新密码</button></form><a href="/auth/login">返回登录</a>`);
+    <button name="action" value="redeem">设置新密码</button></form><a href="/auth/login">返回登录</a>`, true);
   response.headers.set("Set-Cookie", formCookie(env, request, token));
   return response;
 }
-function bindingPage(identity: Identity, token: string, message = "") {
+function bindingPage(identity: Identity, token: string, message = "", email = "", verified = false) {
   return emailPage(`<h1>验证邮箱</h1><p role="status">${escape(message)}</p>
     <form method="post" action="/auth/email-binding"><input type="hidden" name="csrfToken" value="${token}">
-    <label>邮箱<input type="email" name="email" maxlength="254"></label>
+    <label>邮箱<input type="email" name="email" maxlength="254" value="${escape(email)}"></label>
     <label>当前密码<input type="password" name="password" autocomplete="current-password" maxlength="128"></label>
     <button name="action" value="issue">请求验证码</button>
     <label>验证码<input name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label>
-    <button name="action" value="confirm">验证邮箱</button></form><a href="/">返回工作台</a>`);
+    <button name="action" value="confirm">验证邮箱</button></form><a href="/">返回工作台</a>`, true, verified);
 }
 // Invitation verification is completed before the registration form exists.
 // Tokens remain in POST bodies/URL fragments, never in query strings or logs.
@@ -992,11 +1000,11 @@ async function localBindingRequest(
   if (!equalToken(form.get("csrfToken") || "", token))
     throw new AuthError("页面已过期，请重新操作", 403);
   const action = form.get("action"),
+    email = (form.get("email") || "").trim(),
     sessionHash = await tokenHash(identity.token);
   try {
     await reserve(env, request, "email-bind", identity.id);
     if (action === "issue") {
-      const email = (form.get("email") || "").trim();
       if (!validStudentEmail(email)) throw new AuthError("邮箱格式无效");
       const pendingInvite = await env.DB.prepare(
         `SELECT i.email FROM registration_email_invites i WHERE i.claimed_by=? AND i.verified_at IS NULL`,
@@ -1029,6 +1037,7 @@ async function localBindingRequest(
           : result.state === "unknown"
             ? "发送结果未确认，请稍后检查邮件或重试。"
             : "请求已提交，请查看邮件。收到验证码后输入验证。",
+        email.slice(0, 254),
       );
     }
     if (action === "confirm") {
@@ -1051,11 +1060,11 @@ async function localBindingRequest(
         code: form.get("code") || "",
         secret: mock.secret,
       });
-      return bindingPage(identity, token, "邮箱已验证。");
+      return bindingPage(identity, token, "邮箱已验证。", "", true);
     }
     throw new AuthError("请求格式无效");
   } catch {
-    return bindingPage(identity, token, "验证未完成，请核对信息或稍后重试。");
+    return bindingPage(identity, token, "验证未完成，请核对信息或稍后重试。", email.slice(0, 254));
   }
 }
 async function localInviteRequest(
@@ -1718,6 +1727,11 @@ export async function accountAuth(
                 csrfToken: await csrfToken(identity),
                 accountPreview: identity.role === "user",
                 modelProvider: modelProviderName(env.MODEL_PROVIDER),
+                verifiedEmail: await env.DB.prepare(
+                  "SELECT email FROM verified_account_emails WHERE user_id=?",
+                ).bind(identity.id).first<{ email: string }>()
+                  .then((row) => row?.email ?? null)
+                  .catch(() => undefined),
                 emailMockAvailable: !!emailSender(env, request),
                 emailInvitesAvailable:
                   !!emailSender(env, request) &&

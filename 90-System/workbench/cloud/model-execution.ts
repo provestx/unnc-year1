@@ -7,6 +7,7 @@ import {
 } from "../lib/intake/errors";
 import { reportedModelUsage } from "../lib/model-usage.mjs";
 import { lunaResponseContent, lunaUsage } from "./openai-luna-offline";
+import { unparsedGradeOutput } from "../lib/learning/raw-model-format";
 import {
   parseStrictModelJson,
   parseGradeModelJson,
@@ -585,10 +586,15 @@ function executor(
           )
             return uncertain();
         });
-      const parseContent = (content: string) =>
-        state.purpose === "private_learning_grade"
-          ? parseGradeModelJson(content)
-          : parseStrictModelJson(content);
+      const parseContent = (content: string) => {
+        if (state.purpose !== "private_learning_grade") return parseStrictModelJson(content);
+        try {
+          return parseGradeModelJson(content);
+        } catch {
+          // No answer mapping or verdict can be inferred from malformed JSON.
+          return unparsedGradeOutput(content);
+        }
+      };
       const registerReceipt = async (
         receipt: ModelExecutionReceipt,
         signal = executionSignal(timeout, control?.signal),
@@ -961,7 +967,8 @@ function executor(
           !output ||
           typeof output !== "object" ||
           Array.isArray(output) ||
-          JSON.stringify(output).length > 48000
+          JSON.stringify(output).length >
+            (state.purpose === "private_learning_grade" ? 64000 : 48000)
         )
           unsafeModelOutput("output_bound");
         receipt = {
