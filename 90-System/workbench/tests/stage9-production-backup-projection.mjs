@@ -15,6 +15,7 @@ import { personalReleaseFixture } from "./fixtures/personal-release.mjs";
 import { personalMaterialsSchemaPlan } from "../scripts/personal-materials-schema-plan.mjs";
 import { reviewedMigrationSteps } from "../scripts/production-migration-ledger.mjs";
 import { taskMaterialSchemaPlan } from "../scripts/task-material-schema-plan.mjs";
+import { emailVerificationSchemaPlan } from "../scripts/email-verification-schema-plan.mjs";
 
 const app = path.resolve(import.meta.dirname, "..");
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-stage9-projection-"));
@@ -829,6 +830,16 @@ function seedWork(f, ids) {
       }),
     );
 }
+
+test("0016 is refused by the 0015 backup profile until its restore policy is implemented", async (t) => {
+  const f = fixture(t, { profile: "task-material-0015-v1" });
+  f.sql.exec(emailVerificationSchemaPlan().sql);
+  await reject(
+    projection({ schemaProfile: "task-material-0015-v1" }).inspectCoverage(
+      f.snapshot(),
+    ),
+  );
+});
 
 test("real frozen SQLite schema is inspectable but absent ASSETS cannot authorize the reference projector", async (t) => {
   const f = fixture(t),

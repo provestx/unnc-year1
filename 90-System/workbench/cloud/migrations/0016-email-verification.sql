@@ -6,6 +6,28 @@ CREATE TABLE verified_account_emails (
  revision TEXT NOT NULL UNIQUE,
  verified_at INTEGER NOT NULL
 );
+CREATE TABLE registration_email_invites (
+ id TEXT PRIMARY KEY,
+ token_hash TEXT NOT NULL UNIQUE,
+ email TEXT NOT NULL COLLATE NOCASE,
+ created_by TEXT NOT NULL REFERENCES auth_users(id),
+ created_at INTEGER NOT NULL,
+ expires_at INTEGER NOT NULL,
+ revoked_at INTEGER,
+ revocation_id TEXT,
+ claimed_by TEXT UNIQUE,
+ claimed_at INTEGER,
+ verified_at INTEGER,
+ CHECK(expires_at>created_at),
+ CHECK((claimed_by IS NULL AND claimed_at IS NULL) OR (claimed_by IS NOT NULL AND claimed_at IS NOT NULL))
+);
+CREATE TABLE registration_email_invite_events (
+ id TEXT PRIMARY KEY,
+ invite_id TEXT NOT NULL REFERENCES registration_email_invites(id),
+ actor_id TEXT,
+ action TEXT NOT NULL CHECK(action IN ('issued','revoked','claimed')),
+ created_at INTEGER NOT NULL
+);
 CREATE TABLE email_verification_challenges (
  id TEXT PRIMARY KEY,
  user_id TEXT NOT NULL REFERENCES auth_users(id) ON DELETE CASCADE,
@@ -22,6 +44,12 @@ CREATE TABLE email_verification_challenges (
  UNIQUE(user_id,purpose),
  CHECK(expires_at>created_at AND expires_at<=created_at+600000)
 );
+CREATE TRIGGER registration_invite_events_immutable_update BEFORE UPDATE ON registration_email_invite_events BEGIN
+ SELECT RAISE(ABORT,'invite audit immutable');
+END;
+CREATE TRIGGER registration_invite_events_immutable_delete BEFORE DELETE ON registration_email_invite_events BEGIN
+ SELECT RAISE(ABORT,'invite audit immutable');
+END;
 -- A previously issued code must not revive after credentials or privilege
 -- change, including a later demotion back to an ordinary user.
 CREATE TRIGGER email_codes_password_changed AFTER UPDATE OF password_hash ON auth_users

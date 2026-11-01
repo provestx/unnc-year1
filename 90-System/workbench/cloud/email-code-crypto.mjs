@@ -43,10 +43,9 @@ function message({ challengeId, userId, emailRevision, purpose, code }) {
   );
 }
 
-export async function emailCodeDigest(secret, challenge) {
+async function keyedDigest(secret, payload) {
   if (typeof secret !== "string" || encoder.encode(secret).length < 32)
     throw new TypeError("Email verification unavailable");
-  const payload = message(challenge);
   const key = await crypto.subtle.importKey(
     "raw",
     encoder.encode(secret),
@@ -56,6 +55,17 @@ export async function emailCodeDigest(secret, challenge) {
   );
   return Buffer.from(await crypto.subtle.sign("HMAC", key, payload)).toString(
     "hex",
+  );
+}
+export async function emailCodeDigest(secret, challenge) {
+  return keyedDigest(secret, message(challenge));
+}
+export async function registrationInviteDigest(secret, token) {
+  if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token))
+    throw new TypeError("Invalid invitation");
+  return keyedDigest(
+    secret,
+    encoder.encode(JSON.stringify(["unnc-registration-invite-v1", token])),
   );
 }
 

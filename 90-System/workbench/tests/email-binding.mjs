@@ -14,7 +14,7 @@ const key = "synthetic-fixture-only-key-not-for-deployment";
 const userId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const sessionHash = "a".repeat(64);
 const password = "synthetic password only";
-const now = 1780000000000;
+const now = Date.now();
 
 async function fixture() {
   const sql = new DatabaseSync(":memory:");
@@ -342,4 +342,131 @@ test("protected owner and other accounts cannot be reset using a verified email"
     { ok: true },
   );
   assert.equal(sends, 0);
+});
+
+test("five wrong guesses exhaust the challenge even when the correct code is later supplied", async () => {
+  const { DB, sql } = await fixture();
+  let code;
+  await startEmailBinding(DB, {
+    userId,
+    sessionHash,
+    email: "test@synthetic.invalid",
+    password,
+    secret: key,
+    now,
+    send: async (message) => {
+      code = message.code;
+    },
+  });
+  const wrong = code === "999999" ? "888888" : "999999";
+  for (let i = 0; i < 5; i++)
+    await assert.rejects(
+      confirmEmailBinding(DB, {
+        userId,
+        sessionHash,
+        code: wrong,
+        secret: key,
+        now,
+      }),
+    );
+  await assert.rejects(
+    confirmEmailBinding(DB, { userId, sessionHash, code, secret: key, now }),
+  );
+  assert.equal(
+    sql.prepare("SELECT attempts FROM email_verification_challenges").get()
+      .attempts,
+    5,
+  );
+  assert.equal(
+    sql.prepare("SELECT count(*) n FROM verified_account_emails").get().n,
+    0,
+  );
+});
+
+test("binding expiry is rechecked at the actual transaction boundary", async () => {
+  const { DB, sql } = await fixture();
+  let code;
+  await startEmailBinding(DB, {
+    userId,
+    sessionHash,
+    email: "edge@synthetic.invalid",
+    password,
+    secret: key,
+    now,
+    send: async (message) => {
+      code = message.code;
+    },
+  });
+  const batch = DB.batch;
+  DB.batch = async (statements) => {
+    const ended = Date.now() - 1;
+    sql
+      .prepare(
+        "UPDATE email_verification_challenges SET expires_at=? WHERE user_id=?",
+      )
+      .run(ended, userId);
+    return batch(statements);
+  };
+  await assert.rejects(
+    confirmEmailBinding(DB, { userId, sessionHash, code, secret: key, now }),
+  );
+  assert.equal(
+    sql.prepare("SELECT count(*) n FROM verified_account_emails").get().n,
+    0,
+  );
+});
+
+test("reset expiry is rechecked after password hashing and immediately at commit", async () => {
+  const { DB, sql } = await fixture();
+  let code;
+  sql
+    .prepare("INSERT INTO verified_account_emails VALUES(?,?,?,?)")
+    .run(
+      userId,
+      "old@synthetic.invalid",
+      "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      now,
+    );
+  const input = {
+    username: "student",
+    email: "old@synthetic.invalid",
+    secret: key,
+    now,
+    send: async (message) => {
+      code = message.code;
+    },
+  };
+  await issueEmailReset(DB, input);
+  const original = sql
+    .prepare("SELECT password_hash FROM auth_users WHERE id=?")
+    .get(userId).password_hash;
+  const batch = DB.batch;
+  DB.batch = async (statements) => {
+    const ended = Date.now() - 1;
+    sql
+      .prepare(
+        "UPDATE email_verification_challenges SET expires_at=? WHERE user_id=?",
+      )
+      .run(ended, userId);
+    return batch(statements);
+  };
+  await assert.rejects(
+    redeemEmailReset(DB, {
+      ...input,
+      code,
+      password: "synthetic replacement",
+      confirmPassword: "synthetic replacement",
+    }),
+  );
+  assert.equal(
+    sql.prepare("SELECT password_hash FROM auth_users WHERE id=?").get(userId)
+      .password_hash,
+    original,
+  );
+  assert.equal(
+    sql
+      .prepare("SELECT count(*) n FROM auth_sessions WHERE user_id=?")
+      .get(userId).n,
+    1,
+  );
 });

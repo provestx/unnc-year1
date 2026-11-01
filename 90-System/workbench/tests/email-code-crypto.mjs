@@ -4,6 +4,7 @@ import {
   createEmailCode,
   emailCodeDigest,
   matchesEmailCode,
+  registrationInviteDigest,
 } from "../cloud/email-code-crypto.mjs";
 
 const secret = "synthetic-fixture-only-key-not-for-deployment";
@@ -17,6 +18,20 @@ const challenge = {
 
 test("generated codes have six digits", () => {
   for (let i = 0; i < 100; i++) assert.match(createEmailCode(), /^\d{6}$/);
+});
+
+test("invite digests are keyed and stop matching after key rotation", async () => {
+  const token = "a".repeat(64);
+  const one = await registrationInviteDigest(secret, token);
+  assert.match(one, /^[a-f0-9]{64}$/);
+  assert.notEqual(
+    one,
+    await registrationInviteDigest(
+      "synthetic-replacement-key-for-fixtures-only",
+      token,
+    ),
+  );
+  await assert.rejects(registrationInviteDigest("", token));
 });
 
 test("HMAC separates challenge, account, email revision, purpose and code", async () => {

@@ -17,6 +17,7 @@ import {
   emailCodeDigest,
   matchesEmailCode,
 } from "./email-code-crypto.mjs";
+import { EmailDefinitelyNotSent } from "./email-delivery-errors.mjs";
 
 export const RESET_TTL = 15 * 60 * 1000;
 // The single list of accounts that reset links and admin resets must never
@@ -235,7 +236,9 @@ async function checkedAuditBatch(
       throw unavailable();
     throw new PasswordResetError();
   }
-  if (Number(results[mutationIndex]?.meta?.changes) !== 1)
+  // The guarded mutation targets a unique user or token. D1 counts rows
+  // deleted by the code-invalidation trigger as well as the target update.
+  if (!(Number(results[mutationIndex]?.meta?.changes) >= 1))
     throw new PasswordResetError();
   if (Number(results[successIndex]?.meta?.changes) !== 1) throw unavailable();
 }
@@ -562,8 +565,19 @@ async function createEmailReset(DB, { username, email, secret, send, now }) {
   if (result.results.length === 1) {
     try {
       await send({ email: user.email, code, purpose: "reset-password" });
-    } catch {
-      /* Unknown; do not resend automatically. */
+    } catch (error) {
+      if (error instanceof EmailDefinitelyNotSent) {
+        try {
+          await DB.prepare(
+            "DELETE FROM email_verification_challenges WHERE id=? AND user_id=?",
+          )
+            .bind(id, user.id)
+            .run();
+        } catch {
+          /* Unknown delete outcome; do not retry. */
+        }
+      }
+      /* Other outcomes are unknown; do not resend automatically. */
     }
   }
   return { ok: true };
@@ -622,7 +636,7 @@ async function consumeEmailReset(
   const consumedAt = clock(now),
     previous = passwordGuard(row, row.password_hash);
   const ticket = {
-    sql: `EXISTS(SELECT 1 FROM email_verification_challenges c JOIN verified_account_emails e ON e.user_id=c.user_id AND e.revision=c.email_revision AND e.email=c.email COLLATE NOCASE WHERE c.id=? AND c.user_id=? AND c.purpose='reset-password' AND c.code_digest=? AND c.created_at<=? AND c.expires_at>? AND c.attempts<=5)`,
+    sql: `EXISTS(SELECT 1 FROM email_verification_challenges c JOIN verified_account_emails e ON e.user_id=c.user_id AND e.revision=c.email_revision AND e.email=c.email COLLATE NOCASE WHERE c.id=? AND c.user_id=? AND c.purpose='reset-password' AND c.code_digest=? AND c.created_at<=? AND c.expires_at>MAX(?,(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))) AND c.attempts<=5)`,
     bindings: [
       row.challenge_id,
       row.id,
