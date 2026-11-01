@@ -2,7 +2,7 @@ import { storedRecallModeSchema } from "./legacy-mode";
 import type { Answer, LearningSession } from "./domain";
 import { gradeSchema, gradeFailureSchema, type ValidatedGrade } from "./domain";
 import { z } from "zod";
-import { uuid } from "../stage2-contracts";
+import { uuid, sourceUnitSchema } from "../stage2-contracts";
 
 // Uses the identity-bound ViewReadCache. The shared device-cache implementation
 // can persist this one versioned read model; no source pages or credentials.
@@ -22,7 +22,12 @@ export type GradingReport = {
   failureCode?: string;
   jobState: NonNullable<LearningSession["job"]>["state"] | null;
   failures?: ValidatedGrade["failures"];
-  questions: { questionId: string; prompt: string; answers: Answer[] }[];
+  questions: {
+    questionId: string;
+    prompt: string;
+    sources?: { page: number; unit?: z.infer<typeof sourceUnitSchema> }[];
+    answers: Answer[];
+  }[];
 };
 export type GradingReportCache = Record<string, GradingReport>;
 const reportSchema = z
@@ -60,6 +65,18 @@ const reportSchema = z
           .object({
             questionId: z.string().min(1).max(120),
             prompt: z.string().min(1).max(4000),
+            sources: z
+              .array(
+                z
+                  .object({
+                    page: z.number().int().min(1).max(2000),
+                    unit: sourceUnitSchema.optional(),
+                  })
+                  .strict(),
+              )
+              .min(1)
+              .max(20)
+              .optional(),
             answers: z
               .array(
                 z
@@ -167,6 +184,10 @@ export function gradingReport(session: LearningSession): GradingReport {
       questionId: question.questionId,
       // Guided sessions snapshot the actual question separately from its basis.
       prompt: session.guided?.prompt || question.prompt,
+      sources: question.sources.map(({ page, unit }) => ({
+        page,
+        ...(unit ? { unit } : {}),
+      })),
       answers: session.answers.filter(
         (answer) => answer.questionId === question.questionId,
       ),

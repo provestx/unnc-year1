@@ -340,7 +340,7 @@ export function CourseMonitor({
           )}
           {(result.historyLimited || result.materialsLimited) && (
             <p className="monitor-unavailable" role="status">
-              读取已达上限；未显示的记录不能视为不存在。
+              这里只显示部分记录，其他记录的情况暂不清楚。
             </p>
           )}
           {!materials.length && (

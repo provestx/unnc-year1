@@ -3,6 +3,7 @@ import { useFirstPracticeEvidence } from "../account/first-practice-state";
 import { ReviewSchedule } from "./ReviewSchedule";
 import type { Task } from "../../lib/workbench-types";
 import { StudyText } from "../../components/StudyText";
+import { QuestionSourceViewer } from "./QuestionSourceViewer";
 import { InlinePending } from "../../components/inline-pending";
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -177,6 +178,7 @@ export function GradingReportPage({
     {},
   );
   const accountId = principal.kind === "account" ? principal.accountId : "";
+  const [sourcePage, setSourcePage] = useState<number | null>(null);
   const archives = usePracticeArchive(accountId, csrfToken);
   const archive = archives.items.get(sessionId);
   const eligible =
@@ -834,6 +836,43 @@ export function GradingReportPage({
                       <p>
                         <StudyText>{question.prompt}</StudyText>
                       </p>
+                      <p>
+                        {question.sources?.length
+                          ? `题目来源：${question.sources.map(({ page, unit }) => (unit === "document" ? `文档单位 ${page}（非页码）` : unit === "image" ? `第 ${page} 张图片` : unit === "slide" ? `第 ${page} 张幻灯片` : unit === "page" ? `第 ${page} 页` : `来源位置 ${page}`)).join("、")}`
+                          : "题目来源位置未记录。"}
+                      </p>
+                      {report.materialVersionId && onMaterial && (
+                        <button
+                          type="button"
+                          onClick={() => onMaterial(report.materialVersionId!)}
+                        >
+                          打开原资料查看来源
+                        </button>
+                      )}
+                      {report.materialVersionId &&
+                        [
+                          ...new Set(
+                            question.sources
+                              ?.filter(
+                                (source) =>
+                                  source.unit === "page" || !source.unit,
+                              )
+                              .map((source) => source.page),
+                          ),
+                        ].map((page) => (
+                          <button
+                            key={page}
+                            type="button"
+                            onClick={() => setSourcePage(page)}
+                          >
+                            查看原资料第 {page} 页
+                          </button>
+                        ))}
+                      {answer?.kind === "dont_know" && (
+                        <p>
+                          可以先查看原资料，再返回练习继续作答；本题尚未批改。
+                        </p>
+                      )}
                     </section>
                     {newer && (
                       <p className="report-unavailable">
@@ -994,6 +1033,15 @@ export function GradingReportPage({
             <p role="status">暂无可展示的报告内容。</p>
           ) : null}
         </>
+      )}
+      {sourcePage !== null && report?.materialVersionId && (
+        <QuestionSourceViewer
+          key={`${report.materialVersionId}:${sourcePage}`}
+          materialVersionId={report.materialVersionId}
+          page={sourcePage}
+          ownerId={accountId}
+          onClose={() => setSourcePage(null)}
+        />
       )}
     </section>
   );

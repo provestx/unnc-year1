@@ -75,7 +75,93 @@ export function PdfReader({
     [text, setText] = useState(""),
     [jump, setJump] = useState(String(page)),
     [jumpError, setJumpError] = useState(""),
+    [searchInput, setSearchInput] = useState(""),
+    [searchQuery, setSearchQuery] = useState(""),
+    [searchAttempt, setSearchAttempt] = useState(0),
+    [searchResult, setSearchResult] = useState<{
+      doc: PDFDocumentProxy;
+      query: string;
+      attempt: number;
+      pages: number[];
+      scanned: number;
+      done: boolean;
+      limited: boolean;
+      failed?: boolean;
+    } | null>(null),
     [width, setWidth] = useState(800);
+  useEffect(() => {
+    if (!doc || !searchQuery) return;
+    let active = true;
+    const controller = new AbortController();
+    const pages: number[] = [];
+    void (async () => {
+      let scanned = 0;
+      try {
+        // Keep long documents bounded; users can still navigate any page.
+        for (
+          let n = 1;
+          n <= Math.min(doc.numPages, 500) && pages.length < 100;
+          n++
+        ) {
+          const pdfPage = await doc.getPage(n);
+          const content = await pdfPage.getTextContent();
+          if (!active) return;
+          const pageText = content.items
+            .map((item) => ("str" in item ? item.str : ""))
+            .join(" ")
+            .toLocaleLowerCase();
+          if (pageText.includes(searchQuery.toLocaleLowerCase())) pages.push(n);
+          scanned = n;
+          if (n % 10 === 0)
+            setSearchResult({
+              doc,
+              query: searchQuery,
+              attempt: searchAttempt,
+              pages: [...pages],
+              scanned,
+              done: false,
+              limited: false,
+            });
+        }
+        if (active)
+          setSearchResult({
+            doc,
+            query: searchQuery,
+            attempt: searchAttempt,
+            pages,
+            scanned,
+            done: true,
+            limited: scanned < doc.numPages,
+          });
+      } catch (error) {
+        const expired = await authenticationExpired(
+          error,
+          expectedOwner,
+          controller.signal,
+        );
+        if (!active) return;
+        if (expired) {
+          window.dispatchEvent(new Event("workbench-auth-expired"));
+          return;
+        }
+        if (active)
+          setSearchResult({
+            doc,
+            query: searchQuery,
+            attempt: searchAttempt,
+            pages,
+            scanned,
+            done: true,
+            limited: false,
+            failed: true,
+          });
+      }
+    })();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [doc, searchQuery, searchAttempt, expectedOwner]);
   const shownPage = clampPage(page, doc?.numPages || page);
   const replacePage = useEffectEvent((value: number) =>
     onPageChange(value, true),
@@ -103,6 +189,7 @@ export function PdfReader({
     const controller = new AbortController();
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setDoc(null);
+    setSearchResult(null);
     setError("");
     setLoading(true);
     void (async () => {
@@ -335,6 +422,75 @@ export function PdfReader({
           聚焦阅读区后：← / →、PageUp / PageDown 或空格翻页
         </span>
       </div>
+      <form
+        className="pdf-search"
+        onSubmit={(event) => {
+          event.preventDefault();
+          setSearchQuery(searchInput.trim().slice(0, 200));
+          setSearchAttempt((value) => value + 1);
+        }}
+      >
+        <label>
+          搜索课件文字{" "}
+          <Input
+            value={searchInput}
+            maxLength={200}
+            onChange={(event) => setSearchInput(event.target.value)}
+            disabled={!doc}
+          />
+        </label>
+        <Button
+          type="submit"
+          size="sm"
+          variant="outline"
+          disabled={!doc || !searchInput.trim()}
+        >
+          搜索
+        </Button>
+        {searchQuery && (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setSearchQuery("");
+              setSearchInput("");
+              setSearchResult(null);
+            }}
+          >
+            取消搜索
+          </Button>
+        )}
+      </form>
+      {searchQuery &&
+        doc &&
+        (searchResult?.doc !== doc ||
+        searchResult.query !== searchQuery ||
+        searchResult.attempt !== searchAttempt ? (
+          <p role="status">正在搜索…</p>
+        ) : (
+          <div aria-live="polite">
+            <p>
+              {searchResult.failed
+                ? "搜索未完成，请重试。"
+                : searchResult.done
+                  ? `搜索完成，找到 ${searchResult.pages.length} 个页面。${searchResult.limited ? `已检查前 ${searchResult.scanned} 页，后续页面未搜索。` : ""}`
+                  : `正在搜索，已检查 ${searchResult.scanned} 页。`}{" "}
+              扫描图片中没有文字层时无法搜索。
+            </p>
+            {searchResult.pages.map((resultPage) => (
+              <Button
+                key={resultPage}
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => onPageChange(resultPage)}
+              >
+                第 {resultPage} 页
+              </Button>
+            ))}
+          </div>
+        ))}
       {jumpError && (
         <p role="alert" className="danger">
           {jumpError}
