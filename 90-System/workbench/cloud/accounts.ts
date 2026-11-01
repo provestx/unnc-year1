@@ -771,13 +771,16 @@ async function resetPage(env: AccountEnv, request: Request) {
   return response;
 }
 // Availability is controlled by server configuration, never HTTP input.
-function emailPage(body: string, preserveIssueInput = false) {
-  const nonce = preserveIssueInput ? randomToken() : "";
+function emailPage(body: string, preserveIssueInput = false, notifyVerified = false) {
+  const nonce = preserveIssueInput || notifyVerified ? randomToken() : "";
   const script = preserveIssueInput
     ? `<script nonce="${nonce}">(()=>{const form=document.querySelector('form'),status=document.querySelector('[role=status]');let busy=false,uncertain=false;form.addEventListener('submit',async e=>{if(e.submitter?.value!=='issue')return;e.preventDefault();if(busy)return;busy=true;try{if(uncertain&&form.action.endsWith('/auth/email-recovery')){const fresh=await fetch(form.action,{credentials:'same-origin'}),doc=new DOMParser().parseFromString(await fresh.text(),'text/html'),csrf=doc.querySelector('[name=csrfToken]');if(!fresh.ok||!csrf)throw new Error();form.elements.csrfToken.value=csrf.value;}uncertain=false;const data=new URLSearchParams(new FormData(form));data.set('action','issue');const response=await fetch(form.action,{method:'POST',body:data,credentials:'same-origin'}),doc=new DOMParser().parseFromString(await response.text(),'text/html'),message=doc.querySelector('[role=status]'),csrf=doc.querySelector('[name=csrfToken]');if(csrf)form.elements.csrfToken.value=csrf.value;if(!response.ok||!message){uncertain=true;status.textContent='请求未完成或结果未确认，请先检查邮箱，稍后再试。';}else status.textContent=message.textContent;}catch{uncertain=true;status.textContent='网络异常，发送结果未确认，请先检查邮箱，稍后再试。';}finally{busy=false;}});})();</script>`
     : "";
+  const notification = notifyVerified
+    ? `<script nonce="${nonce}">try{const channel=new BroadcastChannel('unnc-workbench-session-v1');channel.postMessage({type:'email-verified'});channel.close()}catch{}</script>`
+    : "";
   const response = resetHtml(
-    `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>邮箱验证</title><style>${authPageStyles}</style><main>${body}</main>${script}</html>`,
+    `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>邮箱验证</title><style>${authPageStyles}</style><main>${body}</main>${script}${notification}</html>`,
     nonce,
   );
   // A native HTML form needs its same-origin Origin header for CSRF checks.
@@ -818,14 +821,14 @@ async function recoveryPage(
   response.headers.set("Set-Cookie", formCookie(env, request, token));
   return response;
 }
-function bindingPage(identity: Identity, token: string, message = "", email = "") {
+function bindingPage(identity: Identity, token: string, message = "", email = "", verified = false) {
   return emailPage(`<h1>验证邮箱</h1><p role="status">${escape(message)}</p>
     <form method="post" action="/auth/email-binding"><input type="hidden" name="csrfToken" value="${token}">
     <label>邮箱<input type="email" name="email" maxlength="254" value="${escape(email)}"></label>
     <label>当前密码<input type="password" name="password" autocomplete="current-password" maxlength="128"></label>
     <button name="action" value="issue">请求验证码</button>
     <label>验证码<input name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label>
-    <button name="action" value="confirm">验证邮箱</button></form><a href="/">返回工作台</a>`, true);
+    <button name="action" value="confirm">验证邮箱</button></form><a href="/">返回工作台</a>`, true, verified);
 }
 // Invitation verification is completed before the registration form exists.
 // Tokens remain in POST bodies/URL fragments, never in query strings or logs.
@@ -1057,7 +1060,7 @@ async function localBindingRequest(
         code: form.get("code") || "",
         secret: mock.secret,
       });
-      return bindingPage(identity, token, "邮箱已验证。");
+      return bindingPage(identity, token, "邮箱已验证。", "", true);
     }
     throw new AuthError("请求格式无效");
   } catch {
@@ -1724,6 +1727,11 @@ export async function accountAuth(
                 csrfToken: await csrfToken(identity),
                 accountPreview: identity.role === "user",
                 modelProvider: modelProviderName(env.MODEL_PROVIDER),
+                verifiedEmail: await env.DB.prepare(
+                  "SELECT email FROM verified_account_emails WHERE user_id=?",
+                ).bind(identity.id).first<{ email: string }>()
+                  .then((row) => row?.email ?? null)
+                  .catch(() => undefined),
                 emailMockAvailable: !!emailSender(env, request),
                 emailInvitesAvailable:
                   !!emailSender(env, request) &&
