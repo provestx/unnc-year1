@@ -7,13 +7,18 @@ export async function setReleaseMaintenance(query, enabled) {
   const previous = before.results?.[0]?.payload
     ? JSON.parse(before.results[0].payload)
     : {};
+  const gradeFix = process.env.RELEASE_VALIDATION_SCOPE === "grade-fix-once";
+  const eta = process.env.RELEASE_MAINTENANCE_ETA?.trim();
+  if (enabled && gradeFix && (!eta || eta.length > 100))
+    throw new Error("An estimated restoration time is required for this maintenance");
   const payload = JSON.stringify({
     enabled,
-    message:
-      typeof previous.message === "string"
+    message: enabled && gradeFix
+      ? "正在修复练习引用和批改反馈，已保存的答案与资料保留。"
+      : typeof previous.message === "string"
         ? previous.message
         : "正在更新，请稍后重试。你的草稿仍保留在当前页面。",
-    estimatedRestoreAt: previous.estimatedRestoreAt || "稍后",
+    estimatedRestoreAt: enabled && gradeFix ? eta : previous.estimatedRestoreAt || "稍后",
     retryAfter: previous.retryAfter ?? 60,
   });
   await query(
