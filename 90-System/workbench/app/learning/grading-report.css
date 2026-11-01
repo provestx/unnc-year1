@@ -401,6 +401,8 @@
 }
 
 .report-followup-status {
-  min-height: 112px;
   width: 100%;
+}
+.report-followup-status:empty {
+  display: none;
 }
