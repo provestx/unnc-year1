@@ -6,7 +6,7 @@ import { accountId, requireDispatch } from "./release-backup.mjs";
 import { readActiveVersion } from "./release-retained-upload.mjs";
 
 requireDispatch();
-if (process.env.RELEASE_VALIDATION_SCOPE !== "openai-email-once" ||
+if (!["openai-email-once", "invite-openai-once"].includes(process.env.RELEASE_VALIDATION_SCOPE) ||
     process.env.RELEASE_ADD_EMAIL_BINDING !== "true" ||
     process.env.RELEASE_EMAIL_TEST_RECIPIENT !== "provestx@gmail.com")
   throw Error("Incorrect combined release inputs");
@@ -32,12 +32,12 @@ if (typeof bucket !== "string" || !/^[a-z0-9][a-z0-9-]{1,62}$/.test(bucket))
 const destination = resolve(process.env.OPENAI_RECORDS_PATH || "");
 if (!process.env.OPENAI_RECORDS_PATH) throw Error("Missing temporary record directory");
 const output = JSON.parse(execFileSync(process.execPath, ["scripts/prepare-openai-records.mjs", destination], { encoding: "utf8" }));
-if (output.sourceRevision !== sha || output.approvalId !== "openai-luna-usd-20261101" || !Array.isArray(output.files) || output.files.length !== 3)
+if (output.sourceRevision !== sha || output.approvalId !== (process.env.RELEASE_VALIDATION_SCOPE === "invite-openai-once" ? `openai-luna-usd-20261101-${sha}` : "openai-luna-usd-20261101") || !Array.isArray(output.files) || output.files.length !== 3)
   throw Error("Generated record identity mismatch");
 const token = process.env.CLOUDFLARE_API_TOKEN;
 if (!token) throw Error("Missing workflow credential");
 for (const name of output.files) {
-  if (!/^release-reviews\/(?:model\/openai-luna-usd-20261101\.json|evidence\/(?:input_bound|settlement)\/[a-f0-9]{64}\.json)$/.test(name))
+  if (!/^release-reviews\/(?:model\/openai-luna-usd-20261101(?:-[a-f0-9]{40})?\.json|evidence\/(?:input_bound|settlement)\/[a-f0-9]{64}\.json)$/.test(name))
     throw Error("Unexpected record key");
   const bytes = await readFile(join(destination, name));
   const url = `https://api.cloudflare.com/client/v4/accounts/${accountId}/r2/buckets/${encodeURIComponent(bucket)}/objects/${name.split("/").map(encodeURIComponent).join("/")}`;

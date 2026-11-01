@@ -200,11 +200,11 @@ export async function publishRelease({
   try {
     await assertLease();
     active = await readActive();
-    if (["email-6f-once", "openai-email-once"].includes(process.env.RELEASE_VALIDATION_SCOPE)) {
+    if (["email-6f-once", "openai-email-once", "invite-openai-once"].includes(process.env.RELEASE_VALIDATION_SCOPE)) {
       const enabled = active.version.resources.bindings.find(
         (row) => row.name === "EMAIL_VERIFICATION_ENABLED",
       );
-      if (process.env.RELEASE_VALIDATION_SCOPE === "openai-email-once" &&
+      if (["openai-email-once", "invite-openai-once"].includes(process.env.RELEASE_VALIDATION_SCOPE) &&
           !["OPENAI_API_KEY", "EMAIL_CODE_SECRET"].every(name =>
             active.version.resources.bindings.some(row => row.name === name && row.type === "secret_text")))
         throw new Error("Both approved secrets must already exist on the active version");
@@ -359,7 +359,9 @@ export async function publishRelease({
             prHeadSha: promotion?.prHeadSha,
             ...validation,
           }
-        : process.env.RELEASE_VALIDATION_SCOPE === "openai-email-once"
+        : process.env.RELEASE_VALIDATION_SCOPE === "invite-openai-once"
+          ? { buildSourceSha: sha, testsRunInRelease: false, invitationChangesTestedInRelease: false }
+          : process.env.RELEASE_VALIDATION_SCOPE === "openai-email-once"
           ? { buildSourceSha: sha, testsRunInRelease: false, priorEmailTestSourceSha: "6f67419627c96874043c4061827b8c728a31f599", combinedChangesTestedInRelease: false }
           : process.env.RELEASE_VALIDATION_SCOPE === "email-6f-once"
           ? {
@@ -528,7 +530,9 @@ if (
         process.env.GITHUB_STEP_SUMMARY,
         unvalidated
           ? `1.1 已发布但未经验证，等待 owner 验收：本次构建 main ${result.buildSourceSha}，PR head ${result.prHeadSha}，tree ${result.sourceTree}；validationScope=unvalidated，testsRun=false，fullRegression=false；未运行 GitHub CI 或学术/AI smoke；${preserveMaintenance ? "完整维护设置只读核对，未改动；真实样本另行验证。" : "维护全程开启。验收后由 owner 本人开放网站。"}\n`
-          : process.env.RELEASE_VALIDATION_SCOPE === "openai-email-once"
+          : process.env.RELEASE_VALIDATION_SCOPE === "invite-openai-once"
+            ? `Invitation release ${result.commit}; no tests run in release; earlier evidence remains scoped to original sources; maintenance ${result.maintenance}. No email or AI sent.\n`
+            : process.env.RELEASE_VALIDATION_SCOPE === "openai-email-once"
             ? `Combined release ${result.commit}; no tests run in release; prior evidence remains scoped to its original sources; maintenance ${result.maintenance}. No email or AI sent.\n`
             : process.env.RELEASE_VALIDATION_SCOPE === "email-6f-once"
             ? `1.1 已发布：本次构建 main ${result.commit}；复用 6f674196 的 11 项本地测试，发布脚本未运行新测试；维护状态 ${result.maintenance}。验证码入口保持关闭，未发送邮件。\n`

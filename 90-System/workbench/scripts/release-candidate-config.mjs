@@ -1,5 +1,6 @@
 // Configuration checks disclose names, types and booleans only, never values.
-const openAIRelease = process.env.RELEASE_VALIDATION_SCOPE === "openai-email-once";
+const invitationRelease = process.env.RELEASE_VALIDATION_SCOPE === "invite-openai-once";
+const openAIRelease = process.env.RELEASE_VALIDATION_SCOPE === "openai-email-once" || invitationRelease;
 const sourceRevision = process.env.RELEASE_SOURCE_SHA;
 if (openAIRelease && !/^[a-f0-9]{40}$/.test(sourceRevision ?? ""))
   throw new Error("OpenAI release requires a confirmed source revision");
@@ -9,7 +10,7 @@ export const releaseVariables = Object.freeze({
   STAGE2_MAINTENANCE_ENABLED: "false",
   ...(openAIRelease ? {
     MODEL_PROVIDER: "openai",
-    OPENAI_MODEL_REVIEW_ID: "openai-luna-usd-20261101",
+    OPENAI_MODEL_REVIEW_ID: invitationRelease ? `openai-luna-usd-20261101-${sourceRevision}` : "openai-luna-usd-20261101",
     OPENAI_REVIEW_SOURCE_REVISION: sourceRevision,
     EMAIL_VERIFICATION_ENABLED: "false",
   } : {}),
