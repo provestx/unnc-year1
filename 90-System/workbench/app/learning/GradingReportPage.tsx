@@ -43,9 +43,11 @@ const verdict = { correct: "正确", partial: "部分正确", incorrect: "需要
 export function GradingAnswerFeedback({
   answer,
   gradingIncomplete = false,
+  failureRaw,
 }: {
   answer?: Answer;
   gradingIncomplete?: boolean;
+  failureRaw?: { formatRaw?: string; formatTruncated?: boolean };
 }) {
   const dontKnow = answer?.kind === "dont_know";
   const unanswered = !dontKnow && !answer?.text.trim();
@@ -89,6 +91,21 @@ export function GradingAnswerFeedback({
           </p>
         )}
       </section>
+      {(failureRaw?.formatRaw || grade?.formatIssues?.length) ? (
+        <section className="report-section report-raw-format">
+          <h4>格式异常，原始内容</h4>
+          <div>
+            <p>以下是本次模型返回的内容，并非已确认的成绩或要点。</p>
+            {failureRaw?.formatRaw && <><pre>{failureRaw.formatRaw}</pre>{failureRaw.formatTruncated && <p>内容过长，已截断显示。</p>}</>}
+            {grade?.formatIssues?.map((issue, index) => (
+              <div key={index}>
+                <p>{issue.field}</p><pre>{issue.raw}</pre>
+                {issue.truncated && <p>内容过长，已截断显示。</p>}
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
       {grade && (
         <section className="report-section report-missing">
           <h4>遗漏要点</h4>
@@ -752,6 +769,14 @@ export function GradingReportPage({
                 </button>
               )}
           </section>
+          {report?.formatUnmatched && (
+            <section className="report-question report-raw-format">
+              <h3>格式异常，原始内容</h3>
+              <p>以下内容无法可靠对应到某一道题，不作为成绩。</p>
+              <pre>{report.formatUnmatched.raw}</pre>
+              {report.formatUnmatched.truncated && <p>内容过长，已截断显示。</p>}
+            </section>
+          )}
           {report ? (
             <>
               {answerId &&
@@ -907,6 +932,7 @@ export function GradingReportPage({
                       <GradingAnswerFeedback
                         answer={answer}
                         gradingIncomplete={failedFor(answer)}
+                        failureRaw={report.failures?.find((item) => item.answerId === answer?.answerId && item.questionId === answer?.questionId)}
                       />
                     </details>
                     {onFollowup && answer && (
