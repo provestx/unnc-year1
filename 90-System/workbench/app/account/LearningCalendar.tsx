@@ -160,12 +160,31 @@ function OwnedLearningCalendar({
     csrfToken,
     onTasksChanged,
   );
+  const [, refreshPendingReviews] = useState(0);
+  const [pendingReviewNotice, setPendingReviewNotice] = useState("");
   const isTaskAvailable = (task: Task) =>
     calendarTaskSource(task, actionProvenance.current ?? undefined).visible;
   const handleTaskSchedule = async (task: Task, due: string | null) => {
     if (!isTaskAvailable(task))
       throw Error("任务来源正在核对或已不可用，请刷新后再安排。");
-    return saveTaskDeadline(task, due, Boolean(task.reviewLink));
+    try {
+      return await saveTaskDeadline(task, due, Boolean(task.reviewLink));
+    } finally {
+      refreshPendingReviews((revision) => revision + 1);
+    }
+  };
+  const confirmPendingReview = async (taskId: string) => {
+    try {
+      await saveTaskDeadline.retryReview(taskId);
+      setPendingReviewNotice("已确认原排期，任务当前状态以最新记录为准。");
+    } catch (error) {
+      setPendingReviewNotice(
+        error instanceof Error ? error.message : "暂未确认，请重试。",
+      );
+      throw error;
+    } finally {
+      refreshPendingReviews((revision) => revision + 1);
+    }
   };
   const [range, setRange] = useState<Range | null>(null);
   const [revision, setRevision] = useState(0);
@@ -612,6 +631,11 @@ function OwnedLearningCalendar({
         onSchedule={(review, date) => void arrange(review, date)}
         scheduleBusy={scheduleBusy}
         onScheduleTask={handleTaskSchedule}
+        pendingReviews={saveTaskDeadline.pendingReviews()}
+        onConfirmPendingReview={confirmPendingReview}
+        pendingReviewNotice={
+          saveTaskDeadline.storageWarning() || pendingReviewNotice
+        }
         isTaskAvailable={isTaskAvailable}
         settings={
           <ReviewLoadSettings
