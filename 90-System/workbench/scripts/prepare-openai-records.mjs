@@ -20,7 +20,7 @@ if (
   git("status", "--porcelain", "--untracked-files=all")
 )
   throw Error("A clean committed checkout is required");
-const checkedAt = "2026-11-01T00:00:00.000Z";
+const checkedAt = "2026-11-01T08:41:12.000Z";
 const expiresAt = "2026-11-02T00:00:00.000Z";
 if (Date.now() < Date.parse(checkedAt) || Date.now() >= Date.parse(expiresAt))
   throw Error(
