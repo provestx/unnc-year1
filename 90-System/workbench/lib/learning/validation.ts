@@ -349,6 +349,26 @@ export const strictGradeValidator: LearningGradeValidatorPort = {
     const formatUnmatched = unmatched.length && parsed.data.formatUnmatched
       ? rawModelFormat({ extra: parsed.data.formatUnmatched.raw, unmatched })
       : unmatched.length ? rawModelFormat(unmatched) : parsed.data.formatUnmatched;
+    // Bound raw diagnostics per result; the visible marker prevents silent loss.
+    let rawRemaining = 4000;
+    const cap = (raw: string, truncated: boolean) => {
+      if (raw.length <= rawRemaining) {
+        rawRemaining -= raw.length;
+        return { raw, truncated };
+      }
+      const kept = rawRemaining ? raw.slice(0, rawRemaining) : "[本轮原始内容达到上限]";
+      rawRemaining = 0;
+      return { raw: kept, truncated: true };
+    };
+    for (const item of items)
+      for (const issue of item.formatIssues ?? []) Object.assign(issue, cap(issue.raw, issue.truncated));
+    for (const failure of failures) {
+      if (failure.formatRaw === undefined) continue;
+      const bounded = cap(failure.formatRaw, !!failure.formatTruncated);
+      failure.formatRaw = bounded.raw;
+      failure.formatTruncated = bounded.truncated;
+    }
+    if (formatUnmatched) Object.assign(formatUnmatched, cap(formatUnmatched.raw, formatUnmatched.truncated));
     return {
       schemaVersion: "unnc-private-grade-v1",
       items,

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { rawModelFormat } from "../../lib/learning/raw-model-format";
+import { rawModelFormat, unparsedGradeDiagnostic } from "../../lib/learning/raw-model-format";
 import type { LearningModelRequest } from "./ports";
 
 const point = z.string().trim().min(1).max(300);
@@ -37,7 +37,7 @@ export function bindGradeSources(
   const extraRoot = Object.fromEntries(Object.entries(root).filter(([key]) => !["schemaVersion", "items", "failures", "formatUnmatched"].includes(key)));
   return {
     ...root,
-    formatUnmatched: Object.keys(extraRoot).length ? rawModelFormat(extraRoot) : undefined,
+    formatUnmatched: unparsedGradeDiagnostic(value) ?? (Object.keys(extraRoot).length ? rawModelFormat(extraRoot) : undefined),
     items: root.items.map((entry: unknown) => {
       if (!entry || typeof entry !== "object" || Array.isArray(entry))
         return entry;
