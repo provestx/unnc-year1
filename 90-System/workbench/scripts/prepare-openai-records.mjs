@@ -64,13 +64,14 @@ try {
   await rm(temp, { recursive: true, force: true });
 }
 
-const approvalId = "openai-luna-usd-20261101";
+const invitationRelease = process.env.RELEASE_VALIDATION_SCOPE === "invite-openai-once";
+const approvalId = invitationRelease ? `openai-luna-usd-20261101-${sourceRevision}` : "openai-luna-usd-20261101";
 const boundDocument = {
   model: "gpt-6-luna",
   inputUpperTokens: 1050000,
   includesTextAndImages: true,
   rationale:
-    "The entire documented context window is counted as input, with output counted separately.",
+    "The entire documented context window is counted as input, with output counted separately." + (invitationRelease ? ` Source revision: ${sourceRevision}.` : ""),
   sources: [
     "https://developers.openai.com/api/docs/models/gpt-6-luna",
     "https://developers.openai.com/api/docs/guides/images-vision",
@@ -84,7 +85,7 @@ const priceDocument = {
   inputUsdMicrosPerMillion: 1100000,
   outputUsdMicrosPerMillion: 1650000,
   rationale:
-    "Conservative long-context rates include Fast, regional premium and 12h cache write; no tools or other billed features are requested. Taxes are outside this model budget.",
+    "Conservative long-context rates include Fast, regional premium and 12h cache write; no tools or other billed features are requested. Taxes are outside this model budget." + (invitationRelease ? ` Source revision: ${sourceRevision}.` : ""),
   sources: [
     "https://developers.openai.com/api/docs/models/gpt-6-luna",
     "https://developers.openai.com/api/docs/pricing",

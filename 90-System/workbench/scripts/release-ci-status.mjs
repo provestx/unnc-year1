@@ -152,7 +152,7 @@ async function verifiedRunBuild(options, continuation) {
   const sha = identity.mainSha;
   const get = githubRead(options);
   const scope = process.env.RELEASE_VALIDATION_SCOPE || "targeted-main";
-  if (!["targeted-main", "repair-9faf-once", "email-6f-once", "openai-email-once"].includes(scope))
+  if (!["targeted-main", "repair-9faf-once", "email-6f-once", "openai-email-once", "invite-openai-once"].includes(scope))
     throw new Error("Invalid release scope");
   if (scope === "repair-9faf-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);
@@ -166,6 +166,13 @@ async function verifiedRunBuild(options, continuation) {
       merged.parents[1]?.sha !== identity.prHeadSha
     )
       throw new Error("One-time repair merge identity mismatch");
+  }
+  if (scope === "invite-openai-once") {
+    const head = await get(`git/commits/${identity.prHeadSha}`);
+    const merged = await get(`git/commits/${sha}`);
+    if (head.parents?.length !== 1 || head.parents[0]?.sha !== "201442f2ab0d5b64be4910d11be69a1ba1443038" ||
+        merged.parents?.length !== 2 || merged.parents[0]?.sha !== "f51c96397aaf17e77054af72da749360b68acf95" ||
+        merged.parents[1]?.sha !== identity.prHeadSha) throw new Error("Invitation merge identity mismatch");
   }
   if (scope === "openai-email-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);
