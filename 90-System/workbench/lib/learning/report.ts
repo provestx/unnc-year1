@@ -22,6 +22,7 @@ export type GradingReport = {
   failureCode?: string;
   jobState: NonNullable<LearningSession["job"]>["state"] | null;
   failures?: ValidatedGrade["failures"];
+  formatUnmatched?: ValidatedGrade["formatUnmatched"];
   questions: {
     questionId: string;
     prompt: string;
@@ -44,6 +45,7 @@ const reportSchema = z
     jobDelivery: z.enum(["not_sent", "possibly_sent", "returned"]).optional(),
     jobAnswerIds: z.array(uuid).min(1).max(20).optional(),
     failures: z.array(gradeFailureSchema).min(1).max(20).optional(),
+    formatUnmatched: z.object({ raw: z.string().max(4000), truncated: z.boolean() }).strict().optional(),
     failureCode: z
       .string()
       .regex(/^[A-Z_]{1,40}$/)
@@ -169,6 +171,7 @@ export function gradingReport(session: LearningSession): GradingReport {
       ? {
           jobOperationId: session.job.operationId,
           jobAnswerIds: [...session.job.answerIds],
+          ...(session.job.validatedGrade?.formatUnmatched ? { formatUnmatched: session.job.validatedGrade.formatUnmatched } : {}),
           ...(session.job.validatedGrade?.failures?.length
             ? { failures: session.job.validatedGrade.failures }
             : {}),
