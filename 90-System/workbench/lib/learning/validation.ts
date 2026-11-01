@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { uuid } from "../stage2-contracts";
 import { reviewPlanSchema } from "./review";
-import { gradeSchema, LearningError, type ValidatedGrade } from "./domain";
+import { gradeSchema, gradeFailureSchema, LearningError, type ValidatedGrade } from "./domain";
 import { canonical } from "../intake/primitives";
+import { rawModelFormat } from "./raw-model-format";
 import { understandingHasExcerpt } from "./understanding";
 import {
   registerModelOutputDiagnostic,
@@ -85,11 +86,12 @@ const exactGradeValidator: LearningGradeValidatorPort = {
     // Preserve the stricter guided and understanding output contract.
     if ((request.guided || request.understanding) && value && typeof value === "object" &&
         Array.isArray((value as { items?: unknown }).items)) {
+      if (Object.hasOwn(value, "formatUnmatched")) reject("grade_guided_context", "items");
       for (const candidate of (value as { items: unknown[] }).items) {
         if (!candidate || typeof candidate !== "object") continue;
         const item = candidate as Record<string, unknown>;
         const report = item.report;
-        if (Object.hasOwn(item, "keyPointsIncomplete") ||
+        if (Object.hasOwn(item, "keyPointsIncomplete") || Object.hasOwn(item, "formatIssues") ||
             (report && typeof report === "object" &&
               (Object.hasOwn(report, "missingPointsIncomplete") || Object.hasOwn(report, "allPointsIncomplete"))))
           reject("grade_guided_context", "items");
@@ -223,18 +225,8 @@ const partialEnvelope = z
   .object({
     schemaVersion: z.literal("unnc-private-grade-v1"),
     items: z.array(z.unknown()).max(40),
-    failures: z
-      .array(
-        z
-          .object({
-            answerId: uuid,
-            questionId: z.string().min(1).max(120),
-            reason: z.enum(["invalid", "missing", "duplicate", "mismatch"]),
-          })
-          .strict(),
-      )
-      .max(20)
-      .optional(),
+    failures: z.array(gradeFailureSchema).max(20).optional(),
+    formatUnmatched: z.object({ raw: z.string().max(4000), truncated: z.boolean() }).strict().optional(),
   })
   // Discard unused top-level explanations; retain strict item validation.
   .strip();
@@ -247,13 +239,6 @@ export const strictGradeValidator: LearningGradeValidatorPort = {
     if (request.guided || request.understanding)
       return exactGradeValidator.validate(value, request);
     bounded(value);
-    const parsed = partialEnvelope.safeParse(value);
-    if (!parsed.success)
-      unsafeModelSchema(
-        "business_schema",
-        parsed.error.issues,
-        new LearningError("UNSAFE_OUTPUT", 422),
-      );
     if (
       !request.answers.length ||
       request.answers.length > 20 ||
@@ -266,6 +251,20 @@ export const strictGradeValidator: LearningGradeValidatorPort = {
         request.answers.length
     )
       reject("grade_answer_binding", "items");
+    const parsed = partialEnvelope.safeParse(value);
+    if (!parsed.success) {
+      // A malformed outer business shape has no trustworthy item mapping.
+      // Retain only model business fields as a session-level diagnostic.
+      const raw = value && typeof value === "object" && !Array.isArray(value)
+        ? Object.fromEntries(Object.entries(value).filter(([key]) => ["schemaVersion", "items"].includes(key)))
+        : value;
+      return {
+        schemaVersion: "unnc-private-grade-v1",
+        items: [],
+        failures: request.answers.map(({ answerId, questionId }) => ({ answerId, questionId, reason: "missing" as const })),
+        formatUnmatched: rawModelFormat(raw),
+      };
+    }
     const items: ValidatedGrade["items"] = [];
     const failures: NonNullable<ValidatedGrade["failures"]> = [];
     for (const answer of request.answers) {
@@ -277,6 +276,7 @@ export const strictGradeValidator: LearningGradeValidatorPort = {
       );
       let reason:
         NonNullable<ValidatedGrade["failures"]>[number]["reason"] | undefined;
+      let rawFailure: { raw: string; truncated: boolean } | undefined;
       if (matches.length > 1) reason = "duplicate";
       else if (!matches.length) {
         const previous = parsed.data.failures?.filter(
@@ -284,6 +284,8 @@ export const strictGradeValidator: LearningGradeValidatorPort = {
             failure.answerId === answer.answerId &&
             failure.questionId === answer.questionId,
         );
+        if (previous?.length === 1 && previous[0].formatRaw !== undefined)
+          rawFailure = { raw: previous[0].formatRaw, truncated: !!previous[0].formatTruncated };
         const mismatched = parsed.data.items.some(
           (item) =>
             item &&
@@ -315,6 +317,10 @@ export const strictGradeValidator: LearningGradeValidatorPort = {
             )
               throw error;
             reason = "invalid";
+            const fields: Record<string, unknown> = {};
+            for (const key of ["verdict", "errorKind", "feedback", "nextPrompt", "report", "keyPoints", "formatIssues"])
+              if (Object.hasOwn(candidate, key)) fields[key] = (candidate as Record<string, unknown>)[key];
+            rawFailure = rawModelFormat(fields);
           }
         }
       }
@@ -323,12 +329,31 @@ export const strictGradeValidator: LearningGradeValidatorPort = {
           answerId: answer.answerId,
           questionId: answer.questionId,
           reason,
+          ...(rawFailure ? { formatRaw: rawFailure.raw, formatTruncated: rawFailure.truncated } : {}),
         });
     }
+    // Unmatched or duplicated model items are session-level diagnostics only;
+    // never assign them to a different answer. Keep only business fields.
+    const unmatched = parsed.data.items.filter((entry) => {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) return true;
+      const item = entry as Record<string, unknown>;
+      return request.answers.filter((a) => a.answerId === item.answerId && a.questionId === item.questionId).length !== 1 ||
+        parsed.data.items.filter((other) => other && typeof other === "object" && (other as Record<string, unknown>).answerId === item.answerId).length !== 1;
+    }).map((entry) => {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) return entry;
+      const item = entry as Record<string, unknown>, selected: Record<string, unknown> = {};
+      for (const key of ["answerId", "questionId", "verdict", "errorKind", "feedback", "nextPrompt", "report", "keyPoints"])
+        if (Object.hasOwn(item, key)) selected[key] = item[key];
+      return selected;
+    });
+    const formatUnmatched = unmatched.length && parsed.data.formatUnmatched
+      ? rawModelFormat({ extra: parsed.data.formatUnmatched.raw, unmatched })
+      : unmatched.length ? rawModelFormat(unmatched) : parsed.data.formatUnmatched;
     return {
       schemaVersion: "unnc-private-grade-v1",
       items,
       ...(failures.length ? { failures } : {}),
+      ...(formatUnmatched ? { formatUnmatched } : {}),
     };
   },
 };

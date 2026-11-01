@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { rawModelFormat } from "../../lib/learning/raw-model-format";
 import type { LearningModelRequest } from "./ports";
 
 const point = z.string().trim().min(1).max(300);
@@ -33,8 +34,10 @@ export function bindGradeSources(
   if (!value || typeof value !== "object" || Array.isArray(value)) return value;
   const root = value as Record<string, unknown>;
   if (!Array.isArray(root.items)) return value;
+  const extraRoot = Object.fromEntries(Object.entries(root).filter(([key]) => !["schemaVersion", "items", "failures", "formatUnmatched"].includes(key)));
   return {
     ...root,
+    formatUnmatched: Object.keys(extraRoot).length ? rawModelFormat(extraRoot) : undefined,
     items: root.items.map((entry: unknown) => {
       if (!entry || typeof entry !== "object" || Array.isArray(entry))
         return entry;
@@ -62,13 +65,19 @@ export function bindGradeSources(
         if (Object.hasOwn(item, key)) projected[key] = item[key];
       // Some ordinary feedback supplies supplementary points. Preserve only
       // the valid list and never treat it as complete or as inferred omissions.
+      const formatIssues: Array<{ field: string; raw: string; truncated: boolean }> = [];
+      const extraItem = Object.fromEntries(Object.entries(item).filter(([key]) => !["answerId", "questionId", "verdict", "errorKind", "feedback", "nextPrompt", "report", "keyPoints"].includes(key)));
+      if (Object.keys(extraItem).length) formatIssues.push({ field: "other", ...rawModelFormat(extraItem) });
       const keyPoints = normalizePoints(item.keyPoints, 3, false);
+      if (keyPoints.incomplete) formatIssues.push({ field: "keyPoints", ...rawModelFormat(item.keyPoints) });
       if (keyPoints.value?.length) projected.keyPoints = keyPoints.value;
       if (keyPoints.incomplete) projected.keyPointsIncomplete = true;
       if (item.report && typeof item.report === "object" && !Array.isArray(item.report)) {
         const report = item.report as Record<string, unknown>;
         const missing = normalizePoints(report.missingPoints, 12, true);
         const all = normalizePoints(report.allPoints, 12, false);
+        if (missing.incomplete) formatIssues.push({ field: "missingPoints", ...rawModelFormat(report.missingPoints) });
+        if (all.incomplete) formatIssues.push({ field: "allPoints", ...rawModelFormat(report.allPoints) });
         projected.report = {
           missingPoints: missing.value,
           allPoints: all.value,
@@ -77,6 +86,7 @@ export function bindGradeSources(
           ...(Object.hasOwn(report, "review") ? { review: report.review } : {}),
         };
       } else if (item.report != null) {
+        formatIssues.push({ field: "report", ...rawModelFormat(item.report) });
         projected.report = {
           missingPoints: null,
           allPoints: null,
@@ -84,6 +94,7 @@ export function bindGradeSources(
           allPointsIncomplete: true,
         };
       }
+      if (formatIssues.length) projected.formatIssues = formatIssues;
       projected.sources = structuredClone(questions[0].sources);
       return projected;
     }),
