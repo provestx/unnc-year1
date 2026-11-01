@@ -185,8 +185,7 @@ const exactGradeValidator: LearningGradeValidatorPort = {
       if (request.guided && !item.keyPoints?.length)
         reject("grade_guided_keypoints", "items.[].keyPoints");
       ids.add(item.answerId);
-      if (!request.guided) delete item.keyPoints;
-      else delete item.report;
+      if (request.guided) delete item.report;
       // Seeing the key points after saying "I don't know" is guided practice,
       // never a passed check. The original response remains stored unchanged.
       if (

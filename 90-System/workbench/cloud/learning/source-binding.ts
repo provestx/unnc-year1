@@ -41,6 +41,10 @@ export function bindGradeSources(
       const projected: Record<string, unknown> = {};
       for (const key of ["answerId", "questionId", "verdict", "errorKind", "feedback", "nextPrompt"])
         if (Object.hasOwn(item, key)) projected[key] = item[key];
+      // Some ordinary feedback supplies supplementary points. Preserve only
+      // the valid list and never treat it as complete or as inferred omissions.
+      const keyPoints = z.array(z.string().min(1).max(300)).min(1).max(3).safeParse(item.keyPoints);
+      if (keyPoints.success) projected.keyPoints = keyPoints.data;
       if (item.report && typeof item.report === "object" && !Array.isArray(item.report)) {
         const report = item.report as Record<string, unknown>;
         // A single string is an unambiguous one-point list. Normalize each
