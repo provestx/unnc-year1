@@ -1679,6 +1679,15 @@ function BoundFollowupPanel({
               ) : (
                 <p>当前没有其他可用追问。</p>
               )}
+              {contextSessionId && contextAnswerId && onBack && (
+                <button
+                  type="button"
+                  disabled={busy || Boolean(draft && !localDraftSaved)}
+                  onClick={onBack}
+                >
+                  {backLabel}
+                </button>
+              )}
             </div>
           )}
         </div>

@@ -154,7 +154,7 @@ function App(){
     <div hidden={view!=='recall'}><RecallAnswerPage session={parent} initialShowFeedback locked={false} pending={false} conflict={false} gradeable={false} grading={false} aiEnabled messages={null} onSave={async()=>parent} onGrade={()=>{}} onRefresh={()=>{}} onBack={()=>{}} onDraftChange={()=>{}} onFollowup={target} onViewReport={()=>report(parent.sessionId)}/></div>
     {view==='history'&&<PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='synthetic' presentation='history' onFollowup={target} onViewReport={report}/>}
     {view==='report'&&<GradingReportPage principal={principal} csrfToken='synthetic' sessionId={route.rroute} answerId={route.raid||undefined} onBack={()=>setView('history')} onFollowup={target}/>}
-    <NativeFollowupPanel principal={principal} csrfToken='synthetic' mode='synthetic' active={view==='drill'} practiceSessionId={route.psid||undefined} onBack={()=>setView('report')} backLabel='返回批改报告'
+    <NativeFollowupPanel principal={principal} csrfToken='synthetic' mode='synthetic' active={view==='drill'} practiceSessionId={route.psid||undefined} onBack={()=>report(parent.sessionId)} backLabel='返回批改报告'
       followupBasis={route.pbsid&&route.pbaid?{sessionId:route.pbsid,answerId:route.pbaid}:undefined} invalidFollowupTarget={route.pbinvalid}
       onSessionOpen={id=>{window.__opened=id;update({...route,view:'practice',mode:'drill',psid:id,pbsid:'',pbaid:'',pbinvalid:false});}}
       onSessionClose={()=>update({...route,psid:'',pbsid:'',pbaid:'',pbinvalid:false})} onProtectionChange={(value)=>window.__protected=value}/>
@@ -1886,9 +1886,18 @@ test("polished flow retains a tab draft/position, distinguishes queued work from
     await page.locator('[data-followup-step="4"]').waitFor();
     assert.equal(posts("polish", "answer").length, 2);
     assert.equal(posts("polish", "grade").length, 2);
+    const returnToReport = page.getByRole("button", {
+      name: "返回批改报告",
+      exact: true,
+    });
+    assert.equal(await returnToReport.isVisible(), true);
     await capture("followup-04-feedback-mobile");
     await page.setViewportSize({ width: 1280, height: 900 });
     await capture("followup-05-feedback-desktop");
+    await returnToReport.click();
+    await page
+      .getByRole("heading", { name: "批改报告", exact: true })
+      .waitFor();
     assert.ok(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,

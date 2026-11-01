@@ -521,7 +521,7 @@ export function TodayCalendar({
             [
               ["tasks", "任务"],
               ["review", "复习"],
-              ["practice", "练习"],
+              ["practice", "练习记录"],
             ] as const
           ).map(([key, label]) => (
             <button
@@ -636,6 +636,11 @@ export function TodayCalendar({
               <summary>较早的复习任务 · {earlierReviews.length} 项</summary>
               {taskList(earlierReviews)}
             </details>
+          )}
+          {selected < today && (
+            <p>
+              复习建议按当前状态计算，历史日期没有保存当时的建议快照；已有任务安排仍按实际日期显示。
+            </p>
           )}
           {!calendar || calendar.reviewCoverage === "loading" ? (
             <p className="calendar-status" role="status">

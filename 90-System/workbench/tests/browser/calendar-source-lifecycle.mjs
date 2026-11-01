@@ -263,7 +263,7 @@ try {
         .count(),
       0,
     );
-    await show("练习");
+    await show("练习记录");
     assert.match(
       await calendar.locator(".calendar-activity-main").innerText(),
       /5/,
@@ -315,7 +315,7 @@ try {
         .count(),
       0,
     );
-    await show("练习");
+    await show("练习记录");
     assert.match(
       await calendar.locator(".calendar-activity-main").innerText(),
       /3/,

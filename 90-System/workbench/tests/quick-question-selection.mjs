@@ -7,6 +7,12 @@ test("spreads a quick selection over the whole ordered set", () => {
   assert.deepEqual(select(ids, 3), ["q1", "q5", "q9"]);
   assert.deepEqual(select(ids, 5), ["q1", "q3", "q5", "q8", "q10"]);
   assert.deepEqual(select(ids, 3), select(ids, 3));
+  assert.notDeepEqual(select(ids, 3, 1), select(ids, 3));
+  assert.deepEqual(select(ids, 3, ids.length), select(ids, 3));
+  assert.deepEqual(
+    new Set(ids.flatMap((_, round) => select(ids, 3, round))),
+    new Set(ids),
+  );
 });
 
 test("handles short, empty and duplicate sets without duplicate questions", () => {

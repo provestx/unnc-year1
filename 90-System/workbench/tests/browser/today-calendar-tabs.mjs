@@ -164,13 +164,13 @@ try {
       await switches.getByRole("button", { name: label, exact: true }).click();
   };
   const visible = async (key) => {
-    await show({ tasks: "任务", practice: "练习", review: "复习" }[key]);
+    await show({ tasks: "任务", practice: "练习记录", review: "复习" }[key]);
     return { tasks: taskPanel, practice: practicePanel, review: reviewPanel }[
       key
     ];
   };
   assert.equal(await taskPanel.isVisible(), await active("任务"));
-  assert.equal(await practicePanel.isVisible(), await active("练习"));
+  assert.equal(await practicePanel.isVisible(), await active("练习记录"));
   assert.equal(await reviewPanel.isVisible(), await active("复习"));
   assert.equal(await taskPanel.isVisible(), await active("任务"));
   await (await visible("tasks")).getByText("正在核对任务来源…").waitFor();
@@ -196,7 +196,7 @@ try {
       Boolean(document.activeElement?.closest(".calendar-items")) &&
       document.activeElement?.textContent?.includes("合成今日任务"),
   );
-  assert.equal(await practicePanel.isVisible(), await active("练习"));
+  assert.equal(await practicePanel.isVisible(), await active("练习记录"));
 
   await (await visible("review")).getByText("正在读取复习建议…").waitFor();
   mode = "loaded";
@@ -226,7 +226,7 @@ try {
     const scrollBeforeSwitch = await page.evaluate(() => scrollY);
     await page.keyboard.press("Space");
     assert.equal(await taskPanel.isVisible(), await active("任务"));
-    assert.equal(await practicePanel.isVisible(), await active("练习"));
+    assert.equal(await practicePanel.isVisible(), await active("练习记录"));
     assert.equal(await reviewPanel.isVisible(), await active("复习"));
     assert.equal(
       await practice.evaluate((el) => document.activeElement === el),
@@ -240,9 +240,9 @@ try {
       Math.abs((await page.evaluate(() => scrollY)) - scrollBeforeSwitch) <= 2,
       `panel switch moved scroll at ${width}`,
     );
-    assert.equal(await practicePanel.isVisible(), await active("练习"));
+    assert.equal(await practicePanel.isVisible(), await active("练习记录"));
     assert.equal(await reviewPanel.isVisible(), await active("复习"));
-    await show("练习");
+    await show("练习记录");
     assert.match(
       await calendar.locator(".calendar-activity").innerText(),
       /回忆作答\s*2\s*题/,
@@ -345,7 +345,7 @@ try {
     .getByRole("button", { name: new RegExp("^" + otherDay) })
     .click();
   assert.equal(await taskPanel.isVisible(), await active("任务"));
-  assert.equal(await practicePanel.isVisible(), await active("练习"));
+  assert.equal(await practicePanel.isVisible(), await active("练习记录"));
   assert.equal(await reviewPanel.isVisible(), await active("复习"));
   assert.equal(
     await calendar.locator(".calendar-summary h3").innerText(),
@@ -380,7 +380,7 @@ try {
     otherDay,
   );
   assert.equal(await taskPanel.isVisible(), await active("任务"));
-  assert.equal(await practicePanel.isVisible(), await active("练习"));
+  assert.equal(await practicePanel.isVisible(), await active("练习记录"));
   assert.equal(await reviewPanel.isVisible(), await active("复习"));
 
   if (
@@ -415,7 +415,7 @@ try {
     otherDay,
   );
   assert.equal(await taskPanel.isVisible(), await active("任务"));
-  assert.equal(await practicePanel.isVisible(), await active("练习"));
+  assert.equal(await practicePanel.isVisible(), await active("练习记录"));
   assert.equal(await reviewPanel.isVisible(), await active("复习"));
   mode = "failure";
   await page.reload();

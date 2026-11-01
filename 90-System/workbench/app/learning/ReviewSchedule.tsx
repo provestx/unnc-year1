@@ -178,7 +178,9 @@ export function ReviewSchedule({
               : `下次建议复习：${result.date}`}
             {result.scheduled && result.deferReason === "overdue"
               ? ` · 已结转至 ${result.date}`
-              : ""}{" "}
+              : !result.scheduled && result.deferReason === "capacity"
+                ? " · 因每日复习容量顺延，建议日期可能随情况变化"
+                : ""}{" "}
             · {result.reason}
           </p>
           {taskHref && (

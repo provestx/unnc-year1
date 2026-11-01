@@ -24,7 +24,7 @@ await build({
   jsx: "automatic",
   alias: { "@": root },
 });
-function pdf(rotation, count = 1) {
+function pdf(rotation, count = 1, brokenSecond = false) {
   const fontId = count * 2 + 3;
   const streams = Array.from(
     { length: count },
@@ -33,7 +33,7 @@ function pdf(rotation, count = 1) {
   );
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
-    `<< /Type /Pages /Kids [${Array.from({ length: count }, (_, i) => `${i + 3} 0 R`).join(" ")}] /Count ${count} >>`,
+    `<< /Type /Pages /Kids [${Array.from({ length: count }, (_, i) => `${brokenSecond && i === 1 ? 9999 : i + 3} 0 R`).join(" ")}] /Count ${count} >>`,
     ...Array.from(
       { length: count },
       (_, i) =>
@@ -84,6 +84,7 @@ const server = http.createServer((request, response) => {
       pdf(
         Number(u.searchParams.get("rotate") || 0),
         Number(u.searchParams.get("count") || 1),
+        u.searchParams.has("broken"),
       ),
     );
   }
@@ -280,6 +281,24 @@ try {
     await at(first, 3);
     assert.deepEqual((await changes()).at(-1), { reader: 2, page: 2 });
     assert.deepEqual(errors, []);
+    await page.close();
+  }
+  {
+    const page = await browser.newPage();
+    await page.route("**/auth/me", (route) => route.fulfill({ status: 401 }));
+    await page.goto(origin + "/?count=3&broken=1");
+    await page.getByRole("img", { name: "Synthetic 第 1 页" }).waitFor();
+    await page.evaluate(() =>
+      window.addEventListener(
+        "workbench-auth-expired",
+        () => (window.expired = true),
+      ),
+    );
+    await page.getByLabel("搜索课件文字").fill("synthetic");
+    await page.getByRole("button", { name: "搜索", exact: true }).click();
+    await page.waitForFunction(() => window.expired === true, null, {
+      timeout: 15000,
+    });
     await page.close();
   }
   {

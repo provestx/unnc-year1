@@ -280,6 +280,9 @@ export function CourseMonitor({
                   <span>待反馈</span>
                 </div>
               </div>
+              <p>
+                “需复习”是当前范围的累计题目；日历按日期显示复习建议，两者统计范围不同。
+              </p>
               {next && (
                 <aside className="monitor-next" aria-label="下一步">
                   <div>

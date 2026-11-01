@@ -441,6 +441,14 @@ export function useWorkbenchLocation(
                     window.history.state?.workbenchFollowupParentSession
                   : "")
               : "",
+          workbenchFollowupParentAnswer:
+            next.view === "practice" && next.mode === "drill"
+              ? next.pbaid ||
+                (previous.view === "practice" && previous.mode === "drill"
+                  ? previous.pbaid ||
+                    window.history.state?.workbenchFollowupParentAnswer
+                  : "")
+              : "",
           workbenchTaskFocusId: undefined,
           workbenchScrollY: nextScroll,
           workbenchScrollRestoreCancelled: false,
@@ -532,7 +540,18 @@ export function useWorkbenchLocation(
       current.current.pbsid ||
       window.history.state?.workbenchFollowupParentSession;
     return basis
-      ? navigate({ ...locationDefaults, view: "report", rroute: basis }, true)
+      ? navigate(
+          {
+            ...locationDefaults,
+            view: "report",
+            rroute: basis,
+            raid:
+              current.current.pbaid ||
+              window.history.state?.workbenchFollowupParentAnswer ||
+              "",
+          },
+          true,
+        )
       : navigate(
           { ...locationDefaults, view: "practice", mode: "recall" },
           true,

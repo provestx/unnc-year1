@@ -83,6 +83,21 @@ try {
   await page.getByRole("button", { name: "快速 3 题", exact: true }).waitFor();
   const picker = page.locator(".learning-question-picker");
   assert.equal(await picker.locator("input:checked").count(), 3);
+  const checkedIndices = () =>
+    picker
+      .locator("input[type=checkbox]")
+      .evaluateAll((nodes) =>
+        nodes.flatMap((node, index) => (node.checked ? [index] : [])),
+      );
+  assert.deepEqual(await checkedIndices(), [0, 2, 4]);
+  await page.getByRole("button", { name: "快速 3 题", exact: true }).click();
+  assert.deepEqual(await checkedIndices(), [1, 3, 5]);
+  await picker.locator("input[type=checkbox]").nth(0).check();
+  await page.getByRole("button", { name: "刷新额度", exact: true }).click();
+  await page
+    .getByRole("button", { name: "刷新额度", exact: true })
+    .waitFor({ state: "visible" });
+  assert.deepEqual(await checkedIndices(), [0, 1, 3, 5]);
   await page.getByRole("button", { name: "标准 5 题", exact: true }).click();
   assert.equal(await picker.locator("input:checked").count(), 5);
   await page

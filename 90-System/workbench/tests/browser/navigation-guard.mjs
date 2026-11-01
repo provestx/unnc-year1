@@ -239,6 +239,7 @@ try {
       const state = await settle();
       assert.equal(state.location.view, "report");
       assert.equal(state.location.rroute, sid);
+      assert.equal(state.location.raid, aid);
       assert.equal(state.state.workbenchReportSource, undefined);
       await page.evaluate(() => window.nav.backFromReport());
       const parent = await settle();
