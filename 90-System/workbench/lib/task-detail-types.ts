@@ -24,6 +24,7 @@ export type TaskDetailResponse = {
       materialVersionId: string;
       courseId: string;
       filename: string;
+      originalId?: string;
       pages: number[];
       unavailable: boolean;
     }>;

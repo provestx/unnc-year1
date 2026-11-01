@@ -1745,6 +1745,7 @@ test("task source links use only the current owner's committed upload receipts a
       materialVersionId: version,
       courseId: course,
       filename: "owned.pdf",
+      originalId: version,
       pages: [2, 4],
       unavailable: false,
     },

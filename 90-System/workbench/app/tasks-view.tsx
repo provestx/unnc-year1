@@ -9,6 +9,8 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import type { TaskDetailResponse } from "@/lib/task-detail-types";
+import { TaskPracticeSource } from "./task-practice-source";
+import { ReviewLinkedTaskStart } from "./learning/ReviewLinkedTaskStart";
 import type { Data, Task } from "@/lib/workbench-types";
 import { taskCourseLabel } from "@/lib/task-course-label";
 import { equal } from "@/lib/tasks.mjs";
@@ -32,6 +34,7 @@ import { ListPagination } from "./list-pagination";
 import type { Capability } from "../lib/stage2-contracts";
 export type Stage2TaskAccess = {
   accountId: string;
+  csrfToken?: string;
   capabilities: readonly Capability[];
   saveTask: (input: TaskSaveInput, signal: AbortSignal) => Promise<Response>;
 };
@@ -1337,58 +1340,22 @@ export function TasksView({
                   <p role="status">来源暂时无法读取。</p>
                 ) : (
                   <>
-                    {quickSource.source?.materials?.map((source) => (
-                      <div
-                        className="task-source-item"
-                        key={source.materialVersionId}
-                      >
-                        {source.unavailable ? (
-                          <span>{source.filename} · 来源不可用</span>
-                        ) : (
-                          <a
-                            href={locationHref({
-                              ...locationDefaults,
+                    {quickSource.source && (
+                      <TaskPracticeSource
+                        title={quickTask.title}
+                        source={quickSource.source}
+                        hasReview={Boolean(quickTask.reviewLink)}
+                        onMaterial={(materialVersionId, courseId) => {
+                          if (closeQuick())
+                            navigate({
                               view: "courses",
-                              course: source.courseId,
-                              mid: source.materialVersionId,
+                              course: courseId,
+                              mid: materialVersionId,
                               ctab: "materials",
-                            })}
-                            onClick={(event) => {
-                              if (
-                                !event.metaKey &&
-                                !event.ctrlKey &&
-                                !event.shiftKey &&
-                                !event.altKey
-                              ) {
-                                event.preventDefault();
-                                if (closeQuick())
-                                  navigate({
-                                    view: "courses",
-                                    course: source.courseId,
-                                    mid: source.materialVersionId,
-                                    ctab: "materials",
-                                  });
-                              }
-                            }}
-                          >
-                            {source.filename}
-                          </a>
-                        )}
-                        {source.pages.length > 0 && (
-                          <small>
-                            {source.pages
-                              .map((page) =>
-                                /\.pdf$/i.test(source.filename)
-                                  ? `第 ${page} 页`
-                                  : /\.pptx?$/i.test(source.filename)
-                                    ? `第 ${page} 张幻灯片`
-                                    : `位置 ${page}`,
-                              )
-                              .join("、")}
-                          </small>
-                        )}
-                      </div>
-                    ))}
+                            });
+                        }}
+                      />
+                    )}
                     {quickSource.source?.url &&
                       /^https:\/\//i.test(quickSource.source.url) && (
                         <a
@@ -1400,12 +1367,36 @@ export function TasksView({
                         </a>
                       )}
                     {!quickSource.source?.url &&
-                      !quickSource.source?.materials?.length && (
+                      !quickSource.source?.materials?.length &&
+                      !/^\s*practice\s*[:：]/i.test(quickTask.title) && (
                         <p>未关联来源</p>
                       )}
                   </>
                 )}
               </section>
+              {quickTask.reviewLink &&
+                !quickTask.completed &&
+                !quickTask.archived &&
+                stage2Access?.csrfToken && (
+                  <ReviewLinkedTaskStart
+                    accountId={stage2Access.accountId}
+                    csrfToken={stage2Access.csrfToken}
+                    sessionId={quickTask.reviewLink.sessionId}
+                    answerId={quickTask.reviewLink.answerId}
+                    onOpen={(sessionId) => {
+                      if (closeQuick())
+                        navigate({
+                          view: "practice",
+                          mode: "recall",
+                          psid: sessionId,
+                          mid: "",
+                          pbsid: "",
+                          pbaid: "",
+                          pbinvalid: false,
+                        });
+                    }}
+                  />
+                )}
               <div className="task-card-actions">
                 <Button
                   onClick={() => {

@@ -265,7 +265,7 @@ async function taskMaterials(
       .prepare(
         `SELECT DISTINCT l.material_version_id,l.evidence_json,
       json_extract(v.payload,'$.version.courseId') course_id,
-      json_extract(i.payload,'$.filename') filename,r.revoked_at
+      json_extract(i.payload,'$.filename') filename,r.revoked_at,r.original_id
       FROM material_task_links l
       JOIN material_upload_receipts r ON r.owner_id=l.owner_id AND r.version_id=l.material_version_id AND r.committed_at IS NOT NULL
       JOIN material_intakes i ON i.intake_id=r.intake_id AND i.owner_id=r.owner_id AND i.state='committed'
@@ -280,6 +280,7 @@ async function taskMaterials(
         course_id: string;
         filename: string;
         revoked_at: string | null;
+        original_id: string;
       }>();
     if (!result.success) throw new Error("SOURCE_READ_FAILED");
     const validId =
@@ -290,6 +291,7 @@ async function taskMaterials(
       if (
         !validId.test(row.material_version_id) ||
         !validId.test(row.course_id) ||
+        !validId.test(row.original_id) ||
         typeof row.evidence_json !== "string" ||
         row.evidence_json.length > 64000
       )
@@ -319,6 +321,7 @@ async function taskMaterials(
         materialVersionId: row.material_version_id,
         courseId: row.course_id,
         filename: text(row.filename).slice(0, 200) || "关联课件",
+        ...(row.revoked_at === null ? { originalId: row.original_id } : {}),
         pages,
         unavailable: row.revoked_at !== null,
       });
