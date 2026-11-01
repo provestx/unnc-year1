@@ -395,6 +395,10 @@ try {
   if (terminalState) {
     const pending = calendar.getByRole("region", { name: "待确认的复习排期" });
     await pending.getByRole("button", { name: "确认之前的排期" }).waitFor();
+    await page.reload();
+    await calendar.waitFor();
+    await calendar.getByRole("button", { name: "复习", exact: true }).click();
+    await pending.getByRole("button", { name: "确认之前的排期" }).waitFor();
     page.on("request", captureRetry);
     const retry = page.waitForResponse(
       (response) =>

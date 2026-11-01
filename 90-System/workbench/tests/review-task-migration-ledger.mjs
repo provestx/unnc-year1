@@ -285,6 +285,107 @@ test("second-step rejection preserves the first receipt and resumes only the unf
   );
 });
 
+for (const runtime of ["SQLite", "D1"])
+  test(`${runtime}: expired approval requires separately authorized continuation after lease renewal`, async (t) => {
+    const f = await fixture(t, runtime);
+    let step0014Writes = 0;
+    f.hooks.batch = async (statements, db) => {
+      if (
+        statements.some((s) =>
+          s.query?.startsWith(
+            "CREATE TABLE IF NOT EXISTS task_manual_material_links",
+          ),
+        )
+      )
+        throw Error("stop before 0015");
+      if (
+        statements.some((s) =>
+          s.query?.startsWith("INSERT INTO workbench_migration_journal VALUES"),
+        )
+      )
+        step0014Writes++;
+      return db.batch(statements);
+    };
+    await assert.rejects(f.runner().apply(), /stop before 0015/);
+    const previous = structuredClone(f.approval);
+    f.options.now = () => previous.expiresAt + 1;
+    await assert.rejects(f.runner().apply(), /expired/);
+    const lease = {
+      owner: "publish-654321-1",
+      runId: "654321-1",
+      expiresAt: previous.lease.expiresAt + 600000,
+    };
+    await f.db
+      .prepare(
+        "UPDATE study_writer_lease SET owner=?,expires_at=? WHERE id='study'",
+      )
+      .bind(lease.owner, lease.expiresAt)
+      .run();
+    const snapshot = await migrationDataSnapshot(f.db);
+    const snapshotHash = migrationDigest(snapshot);
+    const continuation = {
+      ...previous,
+      schemaVersion: "unnc-review-task-successor-continuation-v1",
+      approvalId: "synthetic-continuation",
+      lease,
+      expiresAt: lease.expiresAt - 1,
+      recovery: {
+        ...previous.recovery,
+        snapshotHash,
+        replayedSnapshotHash: snapshotHash,
+      },
+      initialDataSnapshot: snapshot,
+      priorApproval: structuredClone(previous),
+    };
+    f.options.lease = lease;
+    f.options.approvalId = continuation.approvalId;
+    f.options.approvalRoot = {
+      read: async () => structuredClone(continuation),
+    };
+    const changedPrior = continuation.priorApproval.sourceRevision;
+    continuation.priorApproval.sourceRevision = "a".repeat(40);
+    await assert.rejects(f.runner().apply(), /prior successor approval/);
+    continuation.priorApproval.sourceRevision = changedPrior;
+    continuation.priorApproval.approvalId = "forged-old-approval";
+    await assert.rejects(f.runner().apply(), /successor receipt mismatch/);
+    continuation.priorApproval.approvalId = previous.approvalId;
+    await f.db
+      .prepare("UPDATE auth_users SET username='tampered' WHERE id=?")
+      .bind(f.syntheticOwners[0])
+      .run();
+    await assert.rejects(
+      f.runner().apply(),
+      /original data changed|prestate changed/,
+    );
+    await f.db
+      .prepare("UPDATE auth_users SET username='synthetic-0' WHERE id=?")
+      .bind(f.syntheticOwners[0])
+      .run();
+    let lost = false;
+    f.hooks.batch = async (statements, db) => {
+      const result = await db.batch(statements);
+      if (
+        !lost &&
+        statements.some((s) =>
+          s.query?.startsWith(
+            "CREATE TABLE IF NOT EXISTS task_manual_material_links",
+          ),
+        )
+      ) {
+        lost = true;
+        throw Error("synthetic 0015 response lost after commit");
+      }
+      return result;
+    };
+    assert.deepEqual(
+      (await f.runner().apply()).receipts.map((row) => row.migrationId),
+      ["0014", "0015"],
+    );
+    assert.equal(step0014Writes, 1);
+    assert.equal(lost, true);
+    assert.equal((await f.runner().apply()).complete, true);
+  });
+
 test("concurrent data change and approval mutation fail closed without applying a step", async (t) => {
   const f = await fixture(t);
   f.hooks.batch = async (statements, db) => {

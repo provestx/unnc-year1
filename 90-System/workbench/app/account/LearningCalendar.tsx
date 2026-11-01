@@ -611,7 +611,9 @@ function OwnedLearningCalendar({
         onScheduleTask={handleTaskSchedule}
         pendingReviews={saveTaskDeadline.pendingReviews()}
         onConfirmPendingReview={confirmPendingReview}
-        pendingReviewNotice={pendingReviewNotice}
+        pendingReviewNotice={
+          saveTaskDeadline.storageWarning() || pendingReviewNotice
+        }
         isTaskAvailable={isTaskAvailable}
         settings={
           <ReviewLoadSettings

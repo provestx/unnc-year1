@@ -1,5 +1,6 @@
 "use client";
 import { z } from "zod";
+import { useEffect, useState } from "react";
 import { CONTRACT_VERSION, uuid } from "../lib/stage2-contracts";
 import { boundedLearningJson } from "../lib/learning/response-capacity";
 import { useRetainedOperation } from "./use-retained-state";
@@ -14,7 +15,82 @@ class TaskDeadlineQueue {
     { taskId: string; title: string; due: string | null }
   >();
   private running = new Set<string>();
-  constructor(private csrfToken: string) {}
+  private loaded = false;
+  private storageError = "";
+  private readonly storageKey: string;
+  constructor(
+    private csrfToken: string,
+    accountId: string,
+  ) {
+    this.storageKey = `review-deadline-pending:v1:${accountId}`;
+  }
+  load() {
+    if (this.loaded || typeof window === "undefined") return;
+    this.loaded = true;
+    try {
+      const raw = window.sessionStorage.getItem(this.storageKey);
+      if (raw === null) return;
+      const schema = z
+        .array(
+          z
+            .object({
+              taskId: z.string().min(1).max(256),
+              input: z
+                .object({
+                  kind: z.literal("update"),
+                  pageId: z.string().min(1).max(256),
+                  baseVersion: z.string().min(1).max(512),
+                  patch: z
+                    .object({
+                      due: z
+                        .string()
+                        .regex(/^\d{4}-\d{2}-\d{2}$/)
+                        .nullable(),
+                    })
+                    .strict(),
+                  opId: uuid,
+                })
+                .strict(),
+            })
+            .strict(),
+        )
+        .max(100);
+      const rows = schema.parse(JSON.parse(raw));
+      if (
+        new Set(rows.map((row) => row.taskId)).size !== rows.length ||
+        rows.some((row) => row.taskId !== row.input.pageId)
+      )
+        throw Error("invalid pending operation");
+      for (const row of rows) {
+        this.pending.set(row.taskId, row.input);
+        this.reviewPending.set(row.taskId, {
+          taskId: row.taskId,
+          title: "复习任务",
+          due: row.input.patch.due,
+        });
+      }
+    } catch {
+      this.storageError =
+        "待确认排期的本地记录不可读取，请勿重复安排；请在原页面核对或恢复浏览器存储。";
+    }
+  }
+  private persist() {
+    try {
+      const rows = [...this.reviewPending.keys()].map((taskId) => ({
+        taskId,
+        input: this.pending.get(taskId),
+      }));
+      window.sessionStorage.setItem(this.storageKey, JSON.stringify(rows));
+      return true;
+    } catch {
+      this.storageError =
+        "无法保存待确认排期，请保持此页面打开并核对浏览器存储。";
+      return false;
+    }
+  }
+  storageWarning() {
+    return this.storageError;
+  }
   dispose() {
     this.controller.abort();
   }
@@ -23,6 +99,7 @@ class TaskDeadlineQueue {
     due: string | null,
     allowReview = false,
   ): Promise<Task> {
+    this.load();
     if (this.controller.signal.aborted)
       throw Error("账号状态已变化，请重新打开任务。");
     const id = taskRouteId(task);
@@ -33,6 +110,7 @@ class TaskDeadlineQueue {
         throw Error("上次排期尚未确认，请先重试原操作。");
       return this.send(id, prior, this.reviewPending.has(id));
     }
+    if (allowReview && this.storageError) throw Error(this.storageError);
     if (
       (task.reviewLink && !allowReview) ||
       task.archived ||
@@ -60,12 +138,18 @@ class TaskDeadlineQueue {
     this.pending.set(id, input);
     if (allowReview && task.reviewLink)
       this.reviewPending.set(id, { taskId: id, title: task.title, due });
+    if (this.reviewPending.has(id) && !this.persist()) {
+      this.pending.delete(id);
+      this.reviewPending.delete(id);
+      throw Error(this.storageError);
+    }
     return this.send(id, input, false);
   }
   pendingReviews() {
     return [...this.reviewPending.values()].map((row) => ({ ...row }));
   }
   async retryReview(id: string): Promise<Task> {
+    this.load();
     if (this.controller.signal.aborted)
       throw Error("账号状态已变化，请重新打开任务。");
     if (this.running.has(id)) throw Error("正在确认上次排期，请稍候。");
@@ -129,8 +213,10 @@ class TaskDeadlineQueue {
         denial.success &&
         statuses[denial.data.error.code].includes(response.status)
       ) {
+        const wasReview = this.reviewPending.has(id);
         this.pending.delete(id);
         this.reviewPending.delete(id);
+        if (wasReview) this.persist();
         throw Object.assign(
           Error(
             response.status === 409
@@ -145,8 +231,10 @@ class TaskDeadlineQueue {
       });
       if (!saved) throw Error("排期结果尚未确认，请重试原操作。");
       if (this.controller.signal.aborted) throw Error("账号状态已变化。");
+      const wasReview = this.reviewPending.has(id);
       this.pending.delete(id);
       this.reviewPending.delete(id);
+      if (wasReview) this.persist();
       return saved;
     } catch (error) {
       if (error && typeof error === "object" && "definite" in error)
@@ -164,9 +252,20 @@ export function useTaskDeadlineMutation(
 ) {
   const queue = useRetainedOperation(
     `tasks:deadline-mutation:${accountId}:${csrfToken}`,
-    () => new TaskDeadlineQueue(csrfToken),
+    () => new TaskDeadlineQueue(csrfToken, accountId),
     (q) => q.dispose(),
   );
+  const [, updateLoaded] = useState(0);
+  useEffect(() => {
+    queue.load();
+    let live = true;
+    queueMicrotask(() => {
+      if (live) updateLoaded((value) => value + 1);
+    });
+    return () => {
+      live = false;
+    };
+  }, [queue]);
   const mutate = async (
     task: Task,
     due: string | null,
@@ -184,6 +283,7 @@ export function useTaskDeadlineMutation(
   };
   return Object.assign(mutate, {
     pendingReviews: () => queue.pendingReviews(),
+    storageWarning: () => queue.storageWarning(),
     retryReview: async (id: string) => {
       try {
         const saved = await queue.retryReview(id);
