@@ -117,16 +117,14 @@ try {
       .evaluate((el) => getComputedStyle(el).fontSize);
     if (phase === "after") assert.equal(enterCreated, 1);
     await page.goto(origin + "/upload");
-    await page
-      .locator("input[type=file]")
-      .setInputFiles({
-        name: "synthetic-economics-week3.png",
-        mimeType: "image/png",
-        buffer: Buffer.from(
-          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
-          "base64",
-        ),
-      });
+    await page.locator("input[type=file]").setInputFiles({
+      name: "synthetic-economics-week3.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        "base64",
+      ),
+    });
     await page
       .getByLabel("课程", { exact: true })
       .selectOption("22222222-2222-4222-8222-222222222222");
