@@ -126,7 +126,7 @@ export function ContinueLearning({
             )}
           </p>
           <p className="today-saved-date">
-            此练习最近更新 ·{" "}
+            最近保存 ·{" "}
             {new Date(result.session.updatedAt).toLocaleString("zh-CN", {
               timeZone: "Asia/Shanghai",
               hour12: false,

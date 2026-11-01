@@ -84,10 +84,9 @@ export function AccountToday({
       {calendar}
       <section
         className="today-surface today-current-learning"
-        aria-label="继续学习"
+        aria-label="本次学习"
       >
-        <h2>继续学习</h2>
-        <p>以下练习与日历所选日期无关。</p>
+        <h2>本次学习</h2>
         {continuation || (
           <div className="today-continuation">
             <p role="status">正在确认练习权限，暂时无法读取进度。</p>

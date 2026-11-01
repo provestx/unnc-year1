@@ -547,7 +547,7 @@ export function TodayCalendar({
   const activityDetails = activity
     ? ([
         ["最新标记不会", activity.dontKnow],
-        ["当前待反馈", activity.pending],
+        ["待反馈", activity.pending],
         ["提示补练", activity.guidedAnswered],
         ["补练待反馈", activity.guidedPending],
       ] as const)
@@ -1064,11 +1064,13 @@ export function TodayCalendar({
             <p role="status">正在读取练习记录…</p>
           ) : calendar.coverage === "unavailable" ? (
             <p>练习记录暂不可用。</p>
+          ) : selected > today ? (
+            <p>尚未发生。</p>
           ) : activity ? (
             <>
               <dl className="calendar-activity">
                 <div className="calendar-activity-main">
-                  <dt>已保存回忆作答</dt>
+                  <dt>回忆作答</dt>
                   <dd>
                     {activity.answered}
                     <small>题</small>
@@ -1121,13 +1123,13 @@ export function TodayCalendar({
                     </div>
                   ))}
                 </dl>
-                <p>按作答保存时的北京时间归入日期；同一资料和题目当天取最新保存，待反馈按当前状态显示。理解问答未计入练习数。</p>
+                <p>理解问答未计入练习数。</p>
               </details>
             </>
           ) : calendar.coverage === "partial" ? (
             <p>当天记录暂不完整。</p>
           ) : (
-            <p>该日期暂无练习记录。</p>
+            <p>当天没有保存作答。</p>
           )}
           {onPractice && (
             <button
