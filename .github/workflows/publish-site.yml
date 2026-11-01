@@ -90,7 +90,6 @@ jobs:
       UNNC_LEASE_OWNER: email-migration-${{ github.run_id }}-${{ github.run_attempt }}
       EXPECTED_RELEASE_SHA: ${{ inputs.expected_sha }}
       CLOUDFLARE_ACCOUNT_ID: b47e61f0f5f8d4c78c85f941a07ffa50
-      RELEASE_BACKUP_DIR: ${{ runner.temp }}/email-migration-backup
     steps:
       - uses: actions/checkout@v4
         with:
@@ -102,6 +101,10 @@ jobs:
         run: |
           test "$GITHUB_SHA" = "$EXPECTED_RELEASE_SHA"
           npm ci --ignore-scripts --workspaces=false --include=dev --include=optional --no-audit --no-fund
+      - name: Resolve email migration backup directory
+        env:
+          EMAIL_MIGRATION_BACKUP_PATH: ${{ runner.temp }}/email-migration-backup
+        run: echo "RELEASE_BACKUP_DIR=$EMAIL_MIGRATION_BACKUP_PATH" >> "$GITHUB_ENV"
       - name: Acquire study lease
         id: lease
         env:

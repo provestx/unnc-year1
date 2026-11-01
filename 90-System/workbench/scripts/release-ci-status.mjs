@@ -172,9 +172,9 @@ async function verifiedRunBuild(options, continuation) {
     const merged = await get(`git/commits/${sha}`);
     if (
       head.parents?.length !== 1 ||
-      head.parents[0]?.sha !== "6f67419627c96874043c4061827b8c728a31f599" ||
+      head.parents[0]?.sha !== "509865af8563d5ee140a9a0d66210054ff623400" ||
       merged.parents?.length !== 2 ||
-      merged.parents[0]?.sha !== "95f7a872d30b7964761cd8cc1d72d43de72d0000" ||
+      merged.parents[0]?.sha !== "509865af8563d5ee140a9a0d66210054ff623400" ||
       merged.parents[1]?.sha !== identity.prHeadSha
     )
       throw new Error("One-time email merge identity mismatch");

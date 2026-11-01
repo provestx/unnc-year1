@@ -57,7 +57,13 @@ function checkOneTimeRepair(cwd, head) {
 }
 const emailScope = "email-6f-once";
 const emailBase = "6f67419627c96874043c4061827b8c728a31f599";
-const emailProductionBase = "95f7a872d30b7964761cd8cc1d72d43de72d0000";
+const emailProductionBase = "509865af8563d5ee140a9a0d66210054ff623400";
+const emailOriginalMerge = "509865af8563d5ee140a9a0d66210054ff623400";
+const emailEnvFixFiles = [
+  ".github/workflows/publish-site.yml",
+  "90-System/workbench/scripts/release-ci-status.mjs",
+  "90-System/workbench/scripts/release-validation.mjs",
+];
 const emailReleaseFiles = [
   ".github/workflows/publish-site.yml",
   "90-System/workbench/scripts/release-1-1.mjs",
@@ -70,7 +76,12 @@ function checkOneTimeEmail(cwd, head) {
     execFileSync("git", args, { cwd, encoding: "utf8", timeout: 10000 }).trim();
   if (
     git("rev-parse", `${head}^1`) !== emailProductionBase ||
-    git("rev-parse", `${head}^2^`) !== emailBase ||
+    git("rev-parse", `${head}^2^`) !== emailOriginalMerge ||
+    git("rev-parse", `${emailOriginalMerge}^2^`) !== emailBase ||
+    git("diff", "--name-only", emailOriginalMerge, head)
+      .split("\n")
+      .sort()
+      .join("\n") !== emailEnvFixFiles.join("\n") ||
     git("diff", "--name-only", emailBase, head)
       .split("\n")
       .sort()
