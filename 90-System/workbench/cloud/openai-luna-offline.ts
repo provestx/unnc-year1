@@ -89,7 +89,7 @@ export function prepareLunaTextRequest(input: {
 }
 
 // Strict business validation and authorization remain the caller's responsibility.
-export function parseLunaResponse(body: unknown) {
+export function lunaResponseContent(body: unknown) {
   if (
     !record(body) ||
     body.model !== LUNA_MODEL ||
@@ -114,7 +114,11 @@ export function parseLunaResponse(body: unknown) {
     new TextEncoder().encode(message.content).length > 48_000
   )
     return invalid();
-  return parseStrictModelJson(message.content, 48_000);
+  return message.content;
+}
+
+export function parseLunaResponse(body: unknown) {
+  return parseStrictModelJson(lunaResponseContent(body), 48_000);
 }
 
 // Missing or contradictory provider usage remains unknown; no invented zero.

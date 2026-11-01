@@ -16,7 +16,7 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
 await build({
   stdin: {
     contents:
-      'export * from "./cloud/openai-luna-offline.ts"; export * from "./cloud/model-request-proof.ts";',
+      'export * from "./cloud/openai-luna-offline.ts"; export * from "./cloud/model-request-proof.ts"; export * from "./cloud/production-openai.ts";',
     resolveDir: app,
     loader: "ts",
   },
@@ -42,6 +42,47 @@ const body = () => ({
     prompt_tokens_details: { cached_tokens: 30, cache_write_tokens: 40 },
     completion_tokens_details: { reasoning_tokens: 5 },
   },
+});
+
+test("OpenAI transport fails closed without configured secret and only calls injected fetch", async () => {
+  const request = JSON.stringify(
+    api.prepareLunaTextRequest({
+      system: "fixture",
+      user: JSON.stringify({
+        source: "fixture",
+        originalSha256: "a".repeat(64),
+        upstreamOcrCaptureSha256: null,
+      }),
+      maxOutputTokens: 40,
+      effort: "none",
+    }),
+  );
+  let sends = 0,
+    before = 0;
+  const fetch = async (url, init) => {
+    sends++;
+    assert.equal(url, "https://api.openai.com/v1/chat/completions");
+    assert.equal(init.redirect, "manual");
+    return Response.json(body());
+  };
+  const missing = api.createProductionOpenAITransport({}, { fetch });
+  await assert.rejects(() =>
+    missing(request, new AbortController().signal, () => before++),
+  );
+  assert.equal(sends, 0);
+  assert.equal(before, 0);
+  const transport = api.createProductionOpenAITransport(
+    { OPENAI_API_KEY: "SYNTHETIC_ONLY" },
+    { fetch },
+  );
+  const result = await transport(
+    request,
+    new AbortController().signal,
+    () => before++,
+  );
+  assert.equal(result.status, 200);
+  assert.equal(sends, 1);
+  assert.equal(before, 1);
 });
 
 test("offline request has explicit model, bounded output and no persistence", () => {

@@ -1286,6 +1286,42 @@ test("complete material calls with flat unknown billing and real v1 private work
   assert.equal(JSON.parse(materialRow.payload).billing, "unknown");
 });
 
+test("backup preserves Luna provider and price identity in uncertain model records", async (t) => {
+  const f = fixture(t, { work: true });
+  const image = f.snapshot();
+  const material = table(image, "material_model_calls").rows[0];
+  const m = JSON.parse(material.payload);
+  Object.assign(m, {
+    provider: "openai",
+    model: "gpt-6-luna",
+    priceRevision: "synthetic-fx-v1",
+  });
+  material.payload = canonical(m);
+  const learning = table(image, "private_learning_model_calls").rows[0];
+  const l = JSON.parse(learning.payload);
+  Object.assign(l.start, {
+    provider: "openai",
+    model: "gpt-6-luna",
+    priceRevision: "synthetic-fx-v1",
+  });
+  Object.assign(l.result, {
+    provider: "openai",
+    model: "gpt-6-luna",
+    priceRevision: "synthetic-fx-v1",
+  });
+  l.resultHash = hash(bytes(l.result));
+  learning.payload = canonical(l);
+  const p = projection({ legacyAssets: assetCoverage().port });
+  for (const name of ["material_model_calls", "private_learning_model_calls"]) {
+    const jobs = await projectTable(p, image, name);
+    assert.equal(jobs[0].state, "in-flight");
+  }
+  l.result.model = "deepseek-flash";
+  l.resultHash = hash(bytes(l.result));
+  learning.payload = canonical(l);
+  await reject(projectTable(p, image, "private_learning_model_calls"));
+});
+
 test("actual reviewed learning ledger v1 writes project to exact pending and uncertain durable rows", async (t) => {
   const f = fixture(t, { work: true });
   const original = f.sql

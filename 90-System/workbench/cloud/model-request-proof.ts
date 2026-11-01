@@ -127,6 +127,13 @@ export function assertModelProofAuthority(
   if (authorities.get(authority)?.realm !== realm)
     throw new IntakeError("MODEL_DISABLED", 503);
 }
+export function modelProofProvider(
+  authority: ModelProofAuthority,
+): "deepseek" | "openai" {
+  const state = authorities.get(authority);
+  if (!state) return fail();
+  return state.evidence.provider === "openai" ? "openai" : "deepseek";
+}
 export async function modelProofAuthorityBinding(
   authority: ModelProofAuthority,
 ) {

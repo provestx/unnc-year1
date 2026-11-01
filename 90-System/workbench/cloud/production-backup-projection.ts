@@ -264,7 +264,11 @@ const budgetReservationSchema = z
     sourceFingerprint: sha256.optional(),
     operationId: uuid.optional(),
     budgetStage: z.enum(["acceptance", "standard"]),
-    model: z.literal("deepseek-flash"),
+    model: z.enum(["deepseek-flash", "gpt-6-luna"]),
+    priceRevision: z
+      .string()
+      .regex(/^[a-z0-9_.:-]{1,120}$/i)
+      .optional(),
     inputBytes: safeCount.positive(),
     maxOutputTokens: safeCount.positive(),
     requestHash: sha256,
@@ -275,7 +279,12 @@ const budgetReservationSchema = z
     state: z.enum(["reserved", "unknown", "consumed", "not_sent"]),
     resultHash: sha256.nullable(),
   })
-  .strict();
+  .strict()
+  .refine((r) =>
+    r.model === "deepseek-flash"
+      ? r.priceRevision === undefined
+      : r.priceRevision !== undefined,
+  );
 const budgetStateSchema = z
   .object({
     schemaVersion: z.literal("platform-ai-budget-v2"),
@@ -317,13 +326,14 @@ const assetManifestSchema = z
 
 const ledgerUsageSchema = z
   .object({
-    provider: z.enum(["deepseek", "custom"]),
+    provider: z.enum(["deepseek", "openai", "custom"]),
     model: z.string().max(100).nullable(),
     promptTokens: safeCount.nullable(),
     completionTokens: safeCount.nullable(),
     totalTokens: safeCount.nullable(),
     cacheHitTokens: safeCount.nullable(),
     cacheMissTokens: safeCount.nullable(),
+    cacheWriteTokens: safeCount.nullable().optional(),
     reasoningTokens: safeCount.nullable(),
   })
   .strict();
@@ -331,8 +341,12 @@ const materialStartSchema = z
   .object({
     attemptId: uuid,
     intakeId: uuid,
-    provider: z.literal("deepseek"),
-    model: z.literal("deepseek-flash"),
+    provider: z.enum(["deepseek", "openai"]),
+    model: z.enum(["deepseek-flash", "gpt-6-luna"]),
+    priceRevision: z
+      .string()
+      .regex(/^[a-z0-9_.:-]{1,120}$/i)
+      .optional(),
     startedAt: z.string().datetime({ offset: true }),
     approvalId: z.string().regex(/^[a-z0-9_.:-]{1,120}$/i),
     reservedCostMicros: safeCount.positive(),
@@ -365,6 +379,20 @@ const resultFields = {
 };
 const materialResultSchema = materialStartSchema.extend(resultFields).strict();
 const learningResultSchema = learningStartSchema.extend(resultFields).strict();
+function validModelIdentity(v: Record<string, unknown>) {
+  const valid =
+    v.provider === "deepseek"
+      ? v.model === "deepseek-flash" && v.priceRevision === undefined
+      : v.provider === "openai" &&
+        v.model === "gpt-6-luna" &&
+        typeof v.priceRevision === "string";
+  if (!valid) return false;
+  // Existing DeepSeek backups accepted custom usage observations.
+  if (v.provider === "deepseek") return true;
+  if (v.usage == null) return true;
+  const usage = object(v.usage);
+  return usage.provider === v.provider && usage.model === v.model;
+}
 const captureSchema = z
   .object({
     requestHash: sha256,
@@ -1032,7 +1060,9 @@ export function createApplicationBackupProjection(
                   ? materialResultSchema
                   : learningResultSchema
               ).safeParse(result).success ||
-              result.billing !== "reported"
+              result.billing !== "reported" ||
+              !validModelIdentity(start) ||
+              !validModelIdentity(result)
             )
               fail();
             for (const key of Object.keys(start))
@@ -1157,7 +1187,8 @@ export function createApplicationBackupProjection(
             row.state === "complete"
               ? materialResultSchema
               : materialStartSchema
-          ).safeParse(p).success
+          ).safeParse(p).success ||
+          !validModelIdentity(p)
         )
           fail();
         if (!["pending", "complete", "unknown"].includes(string(row.state)))
@@ -1230,6 +1261,7 @@ export function createApplicationBackupProjection(
           resource = object(start.resource);
         if (
           !learningStartSchema.safeParse(start).success ||
+          !validModelIdentity(start) ||
           p.version !== 1 ||
           resource.kind !== "learning_session" ||
           Object.keys(p).some(
@@ -1253,7 +1285,11 @@ export function createApplicationBackupProjection(
           fail();
         if (p.result !== undefined) {
           const result = object(p.result);
-          if (!learningResultSchema.safeParse(result).success) fail();
+          if (
+            !learningResultSchema.safeParse(result).success ||
+            !validModelIdentity(result)
+          )
+            fail();
           for (const key of Object.keys(start)) match(result[key], start[key]);
           if (
             (row.state === "unknown") !== (result.billing === "unknown") ||

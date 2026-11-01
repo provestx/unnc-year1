@@ -18,6 +18,7 @@ import {
   type DraftAttemptStart,
   type LiveApproval,
 } from "./deepseek";
+import { quoteLunaSynthetic } from "../openai-luna-offline";
 
 const positive = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 const resourceScope = z
@@ -97,7 +98,11 @@ const requestSchema = z
     sourceFingerprint: sha256.optional(),
     operationId: uuid.optional(),
     budgetStage: z.enum(["acceptance", "standard"]).default("standard"),
-    model: z.literal(DEEPSEEK_MODEL),
+    model: z.enum([DEEPSEEK_MODEL, "gpt-6-luna"]),
+    priceRevision: z
+      .string()
+      .regex(/^[a-z0-9_.:-]{1,120}$/i)
+      .optional(),
     inputBytes: positive.max(DEEPSEEK_REQUEST_LIMITS.requestBytes),
     maxOutputTokens: positive.max(DEEPSEEK_REQUEST_LIMITS.outputTokens),
   })
@@ -301,9 +306,23 @@ export class FiniteBudgetGuard {
           signal?: AbortSignal,
         ) => Promise<{ principalKey: string; questions: number }>;
       };
+      // Strictly synthetic: production construction has no such configuration.
+      syntheticLunaPricing?: {
+        priceRevision: string;
+        syntheticCnyMicrosPerUsd: number;
+      };
     } = {},
   ) {
-    options = Object.freeze({ ...options });
+    options = Object.freeze({
+      ...options,
+      ...(options.syntheticLunaPricing
+        ? {
+            syntheticLunaPricing: Object.freeze({
+              ...options.syntheticLunaPricing,
+            }),
+          }
+        : {}),
+    });
     this.options = options;
     this.policy = options.policy ? policySchema.parse(options.policy) : null;
     if (
@@ -555,6 +574,13 @@ export class FiniteBudgetGuard {
       !policy ||
       !this.options.store ||
       !parsed.success ||
+      (parsed.success &&
+        (parsed.data.model === "gpt-6-luna"
+          ? !this.options.syntheticLunaPricing ||
+            parsed.data.priceRevision !==
+              this.options.syntheticLunaPricing.priceRevision ||
+            this.options.runtime
+          : parsed.data.priceRevision !== undefined)) ||
       (!this.options.runtime &&
         Date.parse(policy.expiresAt) <= Date.parse(now)) ||
       !validResource(parsed.data) ||
@@ -662,8 +688,13 @@ export class FiniteBudgetGuard {
       reservation.sourceFingerprint !== input.sourceFingerprint ||
       reservation.operationId !== input.operationId ||
       reservation.reservedCostMicros !== input.reservedCostMicros ||
-      input.provider !== "deepseek" ||
-      input.model !== DEEPSEEK_MODEL
+      reservation.model !== input.model ||
+      reservation.priceRevision !== input.priceRevision ||
+      (input.model === DEEPSEEK_MODEL
+        ? input.provider !== "deepseek"
+        : input.provider !== "openai" ||
+          !this.options.syntheticLunaPricing ||
+          this.options.runtime)
     )
       throw new IntakeError("UNAVAILABLE", 503);
     return reservation;
@@ -696,7 +727,40 @@ export class FiniteBudgetGuard {
       reservation.state =
         input.billing === "reported" ? "consumed" : input.billing;
       if (input.billing === "reported" && this.policy!.currency === "CNY") {
-        const cost = deepSeekUsageCostMicros(input.usage);
+        const u = input.usage;
+        const cost =
+          input.provider === "openai" &&
+          input.model === "gpt-6-luna" &&
+          this.options.syntheticLunaPricing &&
+          u?.provider === "openai" &&
+          u.model === "gpt-6-luna" &&
+          u.promptTokens !== null &&
+          u.completionTokens !== null &&
+          u.totalTokens !== null &&
+          Number.isSafeInteger(u.promptTokens + u.completionTokens) &&
+          u.totalTokens === u.promptTokens + u.completionTokens &&
+          (u.reasoningTokens === null ||
+            (Number.isSafeInteger(u.reasoningTokens) &&
+              u.reasoningTokens >= 0 &&
+              u.reasoningTokens <= u.completionTokens)) &&
+          (u.cacheHitTokens === null ||
+            (Number.isSafeInteger(u.cacheHitTokens) &&
+              u.cacheHitTokens >= 0 &&
+              u.cacheHitTokens <= u.promptTokens)) &&
+          (u.cacheWriteTokens == null ||
+            (Number.isSafeInteger(u.cacheWriteTokens) &&
+              u.cacheWriteTokens >= 0 &&
+              u.cacheWriteTokens <= u.promptTokens &&
+              (u.cacheHitTokens === null ||
+                u.cacheWriteTokens + u.cacheHitTokens <= u.promptTokens))) &&
+          u.cacheMissTokens === null
+            ? quoteLunaSynthetic({
+                inputUpperTokens: Math.max(1, u.promptTokens),
+                outputUpperTokens: Math.max(1, u.completionTokens),
+                syntheticCnyMicrosPerUsd:
+                  this.options.syntheticLunaPricing.syntheticCnyMicrosPerUsd,
+              }).costMicros
+            : deepSeekUsageCostMicros(input.usage);
         if (cost === null || cost > reservation.reservedCostMicros)
           throw new IntakeError("UNAVAILABLE", 503);
         reservation.chargedCostMicros = cost;

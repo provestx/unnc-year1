@@ -319,9 +319,10 @@ async function fixture(t, runtime = "SQLite") {
   };
   const { timeZone, ...limits } = api.APPROVED_PLATFORM_AI_LIMITS;
   assert.equal(timeZone, "Asia/Shanghai");
-  function guard(override = store) {
+  function guard(override = store, syntheticLunaPricing) {
     return new api.FiniteBudgetGuard({
       store: override,
+      syntheticLunaPricing,
       now: () => new Date(epoch),
       policy: {
         ...limits,
@@ -409,6 +410,253 @@ async function fixture(t, runtime = "SQLite") {
     },
   };
 }
+
+test("Luna synthetic domain bridge validates intake and recall with provider-aware budget", async (t) => {
+  const f = await fixture(t);
+  const e = clone(evidence);
+  e.settlement.peakUncachedInputMicrosPerMillion = 5_000_000;
+  e.settlement.peakOutputMicrosPerMillion = 6_000_000;
+  const authority = api.createSyntheticModelProofAuthority(
+    { ...e, provider: "openai" },
+    templates,
+  );
+  const opts = f.options();
+  let calls = 0;
+  const pair = f.bridge({
+    authority,
+    execution: {
+      ...opts.execution,
+      guard: f.guard(f.store, {
+        priceRevision: e.priceVersion,
+        syntheticCnyMicrosPerUsd: 7_000_000,
+      }),
+      transport: async (body) => {
+        const wire = JSON.parse(body);
+        assert.equal(wire.model, "gpt-6-luna");
+        calls++;
+        const domain = JSON.parse(JSON.parse(wire.messages[1].content).source);
+        const output =
+          domain.domain === "unnc-intake-model-v1"
+            ? draft(domain)
+            : grade(domain);
+        return Response.json({
+          model: "gpt-6-luna",
+          choices: [
+            {
+              index: 0,
+              finish_reason: "stop",
+              message: {
+                role: "assistant",
+                content: JSON.stringify(output),
+                refusal: null,
+              },
+            },
+          ],
+          usage: {
+            prompt_tokens: 1000,
+            completion_tokens: 10,
+            total_tokens: 1010,
+          },
+        });
+      },
+      verifySettlement: async () => ({
+        currency: "CNY",
+        chargedCostMicros: 3553,
+        settlementRef: "synthetic-luna",
+      }),
+    },
+  });
+  assert.equal(pair.draftProvider.provider, "openai");
+  assert.equal(
+    (await pair.draftProvider.classify(f.intake)).classification.title,
+    "Synthetic lecture",
+  );
+  assert.equal(
+    (await pair.learningModel.grade(f.learning, undefined, async () => {}))
+      .items[0].verdict,
+    "correct",
+  );
+  assert.equal(calls, 2);
+});
+
+test("Luna missing usage holds the reservation and retry never sends again", async (t) => {
+  const f = await fixture(t);
+  const e = clone(evidence);
+  e.settlement.peakUncachedInputMicrosPerMillion = 5_000_000;
+  const authority = api.createSyntheticModelProofAuthority(
+    { ...e, provider: "openai" },
+    templates,
+  );
+  const opts = f.options();
+  let calls = 0;
+  const pair = f.bridge({
+    authority,
+    execution: {
+      ...opts.execution,
+      guard: f.guard(f.store, {
+        priceRevision: e.priceVersion,
+        syntheticCnyMicrosPerUsd: 7_000_000,
+      }),
+      transport: async () => {
+        calls++;
+        return Response.json({
+          model: "gpt-6-luna",
+          choices: [
+            {
+              index: 0,
+              finish_reason: "stop",
+              message: { role: "assistant", content: "{}", refusal: null },
+            },
+          ],
+        });
+      },
+    },
+  });
+  await assert.rejects(() => pair.draftProvider.classify(f.intake));
+  await assert.rejects(() => pair.draftProvider.classify(f.intake));
+  assert.equal(calls, 1);
+  const pool = await f.pool();
+  assert.equal(pool.reservations[0].state, "unknown");
+  assert.equal(pool.reservations[0].reservedCostMicros, 1_000_000);
+});
+
+for (const failure of ["refusal", "length", "bad-json"]) {
+  test(`Luna ${failure} settles reported usage but never resends`, async (t) => {
+    const f = await fixture(t);
+    const e = clone(evidence);
+    e.settlement.peakUncachedInputMicrosPerMillion = 5_000_000;
+    e.settlement.peakOutputMicrosPerMillion = 6_000_000;
+    const authority = api.createSyntheticModelProofAuthority(
+      { ...e, provider: "openai" },
+      templates,
+    );
+    const opts = f.options();
+    let calls = 0;
+    const pair = f.bridge({
+      authority,
+      execution: {
+        ...opts.execution,
+        guard: f.guard(f.store, {
+          priceRevision: e.priceVersion,
+          syntheticCnyMicrosPerUsd: 7_000_000,
+        }),
+        transport: async () => {
+          calls++;
+          return Response.json({
+            model: "gpt-6-luna",
+            choices: [
+              {
+                index: 0,
+                finish_reason: failure === "length" ? "length" : "stop",
+                message: {
+                  role: "assistant",
+                  content: failure === "bad-json" ? '{"a":1,"a":2}' : "{}",
+                  refusal: failure === "refusal" ? "refused" : null,
+                },
+              },
+            ],
+            usage: {
+              prompt_tokens: 1000,
+              completion_tokens: 10,
+              total_tokens: 1010,
+            },
+          });
+        },
+        verifySettlement: async () => ({
+          currency: "CNY",
+          chargedCostMicros: 3553,
+          settlementRef: "synthetic-luna",
+        }),
+      },
+    });
+    await assert.rejects(() => pair.draftProvider.classify(f.intake));
+    await assert.rejects(() => pair.draftProvider.classify(f.intake));
+    assert.equal(calls, 1);
+    assert.equal((await f.pool()).reservations[0].state, "consumed");
+  });
+}
+
+test("Luna synthetic initial questions preserve literal source evidence", async (t) => {
+  const f = await fixture(t);
+  const e = clone(evidence);
+  e.settlement.peakUncachedInputMicrosPerMillion = 5_000_000;
+  e.settlement.peakOutputMicrosPerMillion = 6_000_000;
+  const questionTemplate = {
+    id: "synthetic-luna-questions",
+    purpose: "intake_draft",
+    text: "SYNTHETIC questions",
+  };
+  const authority = api.createSyntheticModelProofAuthority(
+    { ...e, provider: "openai" },
+    [...templates, questionTemplate],
+  );
+  const opts = f.options();
+  const source = f.intake.extractedPages[0];
+  const expected = {
+    schemaVersion: "unnc-stage2-v1",
+    recallQuestions: [
+      {
+        prompt: "What is the synthetic concept?",
+        sources: [
+          {
+            page: source.page,
+            excerpt: source.text,
+            ...(source.unit ? { unit: source.unit } : {}),
+          },
+        ],
+      },
+    ],
+  };
+  let calls = 0;
+  const pair = f.bridge({
+    authority,
+    templates: { ...opts.templates, intakeRecall: questionTemplate.id },
+    resolveIntake: async () => ({
+      ...f.resolved,
+      committedQuestionGeneration: true,
+    }),
+    execution: {
+      ...opts.execution,
+      guard: f.guard(f.store, {
+        priceRevision: e.priceVersion,
+        syntheticCnyMicrosPerUsd: 7_000_000,
+      }),
+      transport: async () => {
+        calls++;
+        return Response.json({
+          model: "gpt-6-luna",
+          choices: [
+            {
+              index: 0,
+              finish_reason: "stop",
+              message: {
+                role: "assistant",
+                content: JSON.stringify(expected),
+                refusal: null,
+              },
+            },
+          ],
+          usage: {
+            prompt_tokens: 1000,
+            completion_tokens: 10,
+            total_tokens: 1010,
+          },
+        });
+      },
+      verifySettlement: async () => ({
+        currency: "CNY",
+        chargedCostMicros: 3553,
+        settlementRef: "synthetic-luna",
+      }),
+    },
+  });
+  const output = await pair.draftProvider.classify({
+    ...f.intake,
+    generationIntent: "recall_questions",
+  });
+  assert.equal(output.recallQuestions[0].sources[0].excerpt, source.text);
+  assert.equal(calls, 1);
+});
 
 test("authenticated pair/executor binding rejects production synthetic, mixed or cloned ports and caller mode", async (t) => {
   const f = await fixture(t),

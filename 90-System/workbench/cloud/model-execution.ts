@@ -6,6 +6,7 @@ import {
   ModelNotSentError,
 } from "../lib/intake/errors";
 import { reportedModelUsage } from "../lib/model-usage.mjs";
+import { lunaResponseContent, lunaUsage } from "./openai-luna-offline";
 import {
   parseStrictModelJson,
   parseGradeModelJson,
@@ -464,7 +465,19 @@ function executor(
       if (state.authority.realm !== realm) return disabled();
       // Luna proofs are currently offline-only: the existing budget, ledger and
       // receipt chain is DeepSeek-specific and must never mislabel a Luna call.
-      if (state.authority.evidence.provider === "openai") return disabled();
+      if (
+        state.authority.evidence.provider === "openai" &&
+        realm !== "synthetic"
+      )
+        return disabled();
+      const isOpenAI = state.authority.evidence.provider === "openai";
+      const model = isOpenAI
+        ? ("gpt-6-luna" as const)
+        : ("deepseek-flash" as const);
+      const contentOf = (value: Record<string, unknown>) =>
+        isOpenAI
+          ? lunaResponseContent(value)
+          : modelResponseContent(value, model);
       const timeout =
         state.resource.kind === "intake" ? intakeTimeout : defaultTimeout;
       const separateLearningPreflight =
@@ -567,7 +580,7 @@ function executor(
           return uncertain();
         const raw = parseStrictModelJson(receipt.capture.rawResponse, 256000);
         const output = await options.validateOutput(
-          parseContent(modelResponseContent(raw, "deepseek-flash")),
+          parseContent(contentOf(raw)),
           request,
         );
         if ((await requestHash(output)) !== receipt.capture.outputSha256)
@@ -658,7 +671,10 @@ function executor(
         attemptId: state.attemptId,
         operationId: state.operationId,
         budgetStage: options.budgetStage ?? "acceptance",
-        model: "deepseek-flash" as const,
+        model,
+        ...(isOpenAI
+          ? { priceRevision: state.authority.evidence.priceVersion }
+          : {}),
         inputBytes: request.inputBytes,
         maxOutputTokens: request.maxOutputTokens,
       };
@@ -693,8 +709,11 @@ function executor(
       const start: Start = {
         attemptId: state.attemptId,
         operationId: state.operationId,
-        provider: "deepseek",
-        model: "deepseek-flash",
+        provider: isOpenAI ? "openai" : "deepseek",
+        model,
+        ...(isOpenAI
+          ? { priceRevision: state.authority.evidence.priceVersion }
+          : {}),
         approvalId: approval.approvalId,
         reservedCostMicros: approval.reservedCostMicros,
         startedAt: new Date(now()).toISOString(),
@@ -830,8 +849,24 @@ function executor(
         const rawText = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
         const envelope = parseStrictModelJson(rawText, 256000);
         validationStage = "usage";
-        usage = reportedModelUsage(envelope);
+        if (isOpenAI) {
+          const observed = lunaUsage(envelope);
+          usage = observed
+            ? {
+                provider: "openai",
+                model: observed.model,
+                promptTokens: observed.promptTokens,
+                completionTokens: observed.completionTokens,
+                totalTokens: observed.totalTokens,
+                cacheHitTokens: observed.cacheReadTokens,
+                cacheMissTokens: null,
+                cacheWriteTokens: observed.cacheWriteTokens,
+                reasoningTokens: observed.reasoningTokens,
+              }
+            : null;
+        } else usage = reportedModelUsage(envelope);
         if (
+          usage &&
           hasImages &&
           usage.promptTokens !== null &&
           usage.promptTokens > quote.inputUpperTokens
@@ -847,6 +882,7 @@ function executor(
             }),
           );
         if (
+          !usage ||
           usage.promptTokens === null ||
           usage.completionTokens === null ||
           usage.totalTokens === null ||
@@ -885,7 +921,7 @@ function executor(
           return uncertain();
         usageSettled = true;
         validationStage = "envelope";
-        const content = modelResponseContent(envelope, "deepseek-flash");
+        const content = contentOf(envelope);
         validationStage = "inner_json";
         const decoded = parseContent(content);
         validationStage = "business";
@@ -906,13 +942,17 @@ function executor(
           capture: {
             requestHash: request.requestHash,
             requestBodySha256: request.bodySha256,
-            requestParameters: {
-              model: wire.model,
-              thinkingType: wire.thinking.type,
-              ...(wire.reasoning_effort !== undefined
-                ? { reasoningEffort: wire.reasoning_effort }
-                : {}),
-            },
+            ...(!isOpenAI
+              ? {
+                  requestParameters: {
+                    model: wire.model,
+                    thinkingType: wire.thinking.type,
+                    ...(wire.reasoning_effort !== undefined
+                      ? { reasoningEffort: wire.reasoning_effort }
+                      : {}),
+                  },
+                }
+              : {}),
             sourceSha256: request.sourceSha256,
             originalSha256: request.originalSha256,
             responseSha256,

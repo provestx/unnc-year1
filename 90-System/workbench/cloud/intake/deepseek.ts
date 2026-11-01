@@ -47,8 +47,9 @@ export function deepSeekImageUpperTokens(images: number): number {
 export type DraftAttemptStart = {
   attemptId: string;
   intakeId: string;
-  provider: "deepseek";
-  model: typeof DEEPSEEK_MODEL;
+  provider: "deepseek" | "openai";
+  model: typeof DEEPSEEK_MODEL | "gpt-6-luna";
+  priceRevision?: string;
   startedAt: string;
   approvalId: string;
   reservedCostMicros: number;
@@ -118,7 +119,8 @@ export type ApprovalRequest = {
   operationId?: string;
   budgetStage?: "acceptance" | "standard";
   intakeId: string;
-  model: typeof DEEPSEEK_MODEL;
+  model: typeof DEEPSEEK_MODEL | "gpt-6-luna";
+  priceRevision?: string;
   inputBytes: number;
   maxOutputTokens: number;
 };

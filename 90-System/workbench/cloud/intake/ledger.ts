@@ -10,13 +10,14 @@ import type {
 const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).nullable();
 const usage = z
   .object({
-    provider: z.enum(["deepseek", "custom"]),
+    provider: z.enum(["deepseek", "openai", "custom"]),
     model: z.string().max(100).nullable(),
     promptTokens: count,
     completionTokens: count,
     totalTokens: count,
     cacheHitTokens: count,
     cacheMissTokens: count,
+    cacheWriteTokens: count.optional(),
     reasoningTokens: count,
   })
   .strict();
@@ -24,14 +25,22 @@ const startSchema = z
   .object({
     attemptId: uuid,
     intakeId: uuid,
-    provider: z.literal("deepseek"),
-    model: z.literal("deepseek-flash"),
+    provider: z.enum(["deepseek", "openai"]),
+    model: z.enum(["deepseek-flash", "gpt-6-luna"]),
+    priceRevision: z
+      .string()
+      .regex(/^[a-z0-9_.:-]{1,120}$/i)
+      .optional(),
     startedAt: z.string().datetime({ offset: true }),
     approvalId: z.string().regex(/^[a-z0-9_.:-]{1,120}$/i),
     reservedCostMicros: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
     operationId: uuid.optional(),
   })
   .strict();
+const providerMatches = (v: z.infer<typeof startSchema>) =>
+  v.provider === "deepseek"
+    ? v.model === "deepseek-flash" && v.priceRevision === undefined
+    : v.model === "gpt-6-luna" && v.priceRevision !== undefined;
 const resultSchema = startSchema
   .extend({
     finishedAt: z.string().datetime({ offset: true }),
@@ -79,7 +88,8 @@ export class D1DraftAttemptLedger implements DraftAttemptLedger {
   }
   async begin(raw: DraftAttemptStart): Promise<void> {
     const parsed = startSchema.safeParse(raw);
-    if (!parsed.success) throw new IntakeError("UNAVAILABLE", 503);
+    if (!parsed.success || !providerMatches(parsed.data))
+      throw new IntakeError("UNAVAILABLE", 503);
     const input = parsed.data;
     try {
       const r = await this.db
@@ -106,7 +116,15 @@ export class D1DraftAttemptLedger implements DraftAttemptLedger {
   }
   async finish(raw: DraftAttemptResult): Promise<void> {
     const parsed = resultSchema.safeParse(raw);
-    if (!parsed.success) throw new IntakeError("UNAVAILABLE", 503);
+    if (
+      !parsed.success ||
+      !providerMatches(parsed.data) ||
+      (parsed.data.provider === "openai" &&
+        parsed.data.usage &&
+        (parsed.data.usage.provider !== parsed.data.provider ||
+          parsed.data.usage.model !== parsed.data.model))
+    )
+      throw new IntakeError("UNAVAILABLE", 503);
     const input = parsed.data;
     try {
       const previous = await this.db
@@ -120,6 +138,7 @@ export class D1DraftAttemptLedger implements DraftAttemptLedger {
       if (
         p.provider !== input.provider ||
         p.model !== input.model ||
+        p.priceRevision !== input.priceRevision ||
         p.startedAt !== input.startedAt ||
         p.approvalId !== input.approvalId ||
         p.reservedCostMicros !== input.reservedCostMicros ||
@@ -168,6 +187,7 @@ export class D1DraftAttemptLedger implements DraftAttemptLedger {
       const parsed = startSchema.safeParse(JSON.parse(row.payload));
       if (
         !parsed.success ||
+        !providerMatches(parsed.data) ||
         parsed.data.attemptId !== row.attempt_id ||
         parsed.data.intakeId !== row.intake_id
       )
