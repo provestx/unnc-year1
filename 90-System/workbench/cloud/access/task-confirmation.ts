@@ -12,6 +12,7 @@ import {
   readSiteTaskState,
   readReviewTaskReceipt,
   saveSiteTask,
+  linkSiteTaskMaterial,
   SiteTaskInputError,
   SiteTaskConflict,
   type SiteTaskSaveOptions,
@@ -134,7 +135,7 @@ export function createTaskConfirmationPort(
     input: Record<string, unknown>,
     data?: Data,
     saveOptions?: SiteTaskSaveOptions,
-  ): ReturnType<typeof saveSiteTask>;
+  ): Promise<unknown>;
   read(
     principal: TrustedPrincipal,
   ): Promise<{ state: SiteState; payload: string | null }>;
@@ -682,6 +683,17 @@ export function createTaskConfirmationPort(
     async save(principal, input, data, saveOptions) {
       const actor = await identity.revalidate(principal, "own:tasks:write");
       try {
+        if (input.kind === "link-material") {
+          const result = await linkSiteTaskMaterial(
+            env,
+            data || (await load(actor.accountId)),
+            input,
+            { ownerId: actor.accountId, source: "provided" },
+            await identity.transactionChecks(principal),
+          );
+          await identity.revalidate(principal, "own:tasks:write");
+          return result;
+        }
         return await saveSiteTask(
           env,
           data || (await load(actor.accountId)),

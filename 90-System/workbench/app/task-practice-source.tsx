@@ -36,7 +36,13 @@ export function TaskPracticeSource({
   return (
     <div>
       {materials.map((material) => (
-        <div className="task-source-item" key={material.materialVersionId}>
+        <div
+          className="task-source-item"
+          key={
+            (material.origin ?? "extracted") + ":" + material.materialVersionId
+          }
+        >
+          {material.origin === "selected" && <small>本人选择的练习资料</small>}
           {material.unavailable ? (
             <span>{material.filename} · 来源不可用</span>
           ) : (
@@ -56,35 +62,37 @@ export function TaskPracticeSource({
                   打开原资料：{material.filename}
                 </a>
               )}{" "}
-              <a
-                href={locationHref({
-                  ...locationDefaults,
-                  view: "courses",
-                  course: material.courseId,
-                  mid: material.materialVersionId,
-                  ctab: "materials",
-                })}
-                onClick={
-                  onMaterial
-                    ? (event) => {
-                        if (
-                          !event.metaKey &&
-                          !event.ctrlKey &&
-                          !event.shiftKey &&
-                          !event.altKey
-                        ) {
-                          event.preventDefault();
-                          onMaterial(
-                            material.materialVersionId,
-                            material.courseId,
-                          );
+              {material.courseId && (
+                <a
+                  href={locationHref({
+                    ...locationDefaults,
+                    view: "courses",
+                    course: material.courseId,
+                    mid: material.materialVersionId,
+                    ctab: "materials",
+                  })}
+                  onClick={
+                    onMaterial
+                      ? (event) => {
+                          if (
+                            !event.metaKey &&
+                            !event.ctrlKey &&
+                            !event.shiftKey &&
+                            !event.altKey
+                          ) {
+                            event.preventDefault();
+                            onMaterial(
+                              material.materialVersionId,
+                              material.courseId!,
+                            );
+                          }
                         }
-                      }
-                    : undefined
-                }
-              >
-                {material.filename}
-              </a>
+                      : undefined
+                  }
+                >
+                  {material.filename}
+                </a>
+              )}
               {material.pages.length > 0 && (
                 <small>
                   出处：

@@ -1,4 +1,5 @@
 "use client";
+import { TaskMaterialLink } from "./task-material-link";
 import { TaskPracticeSource } from "./task-practice-source";
 import { TaskCompletion } from "./account/TaskCompletion";
 import type { TrustedPrincipal } from "@/lib/stage2-contracts";
@@ -471,6 +472,16 @@ export function TaskDetailView({
               <h2>任务摘要</h2>
               <p>{task.next || "尚无任务摘要。"}</p>
             </section>
+            {principal?.kind === "account" && csrfToken && task.version && (
+              <TaskMaterialLink
+                key={taskId + task.version}
+                accountId={principal.accountId}
+                csrfToken={csrfToken}
+                taskId={taskId}
+                version={task.version}
+                onSaved={() => read.refresh()}
+              />
+            )}
             {detail.source.state === "unavailable" ||
             detail.source.materials?.length ||
             (!task.reviewLink && /^\s*practice\s*[:：]/i.test(task.title)) ? (

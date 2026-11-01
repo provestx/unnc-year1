@@ -47,6 +47,7 @@ try {
   await page.goto(fixture.url + "/");
   const calendar = page.getByRole("region", { name: "学习日历" });
   await calendar.waitFor();
+  await calendar.getByRole("button", { name: "练习", exact: true }).click();
   await calendar
     .getByRole("region", { name: "练习详情" })
     .getByText("回忆作答", { exact: true })
@@ -85,6 +86,7 @@ try {
       .locator(".calendar-month")
       .getByRole("button", { name: new RegExp("^" + tomorrow) })
       .click();
+    await calendar.getByRole("button", { name: "复习", exact: true }).click();
     await calendar
       .getByText("上次标记了不会", { exact: false })
       .first()
@@ -121,7 +123,7 @@ try {
     .first()
     .click();
   const arranged = await arrangedResponse;
-  assert.equal(arranged.status(), 200, await arranged.text());
+  assert.equal(arranged.status(), 200);
   const receipt = await arranged.json();
   await calendar.locator(`[data-task-open="${receipt.task.id}"]`).waitFor();
   await calendar.locator(`[data-task-open="${receipt.task.id}"]`).click();

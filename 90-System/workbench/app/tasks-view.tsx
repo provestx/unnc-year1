@@ -9,6 +9,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import type { TaskDetailResponse } from "@/lib/task-detail-types";
+import { TaskMaterialLink } from "./task-material-link";
 import { TaskPracticeSource } from "./task-practice-source";
 import { ReviewLinkedTaskStart } from "./learning/ReviewLinkedTaskStart";
 import type { Data, Task } from "@/lib/workbench-types";
@@ -1374,6 +1375,19 @@ export function TasksView({
                   </>
                 )}
               </section>
+              {stage2Access?.csrfToken && quickTask.version && quickTaskId && (
+                <TaskMaterialLink
+                  key={quickTaskId + quickTask.version}
+                  accountId={stage2Access.accountId}
+                  csrfToken={stage2Access.csrfToken}
+                  taskId={quickTaskId}
+                  version={quickTask.version}
+                  onSaved={() => {
+                    setQuickSource({ id: quickTaskId });
+                    setSourceRetry((v) => v + 1);
+                  }}
+                />
+              )}
               {quickTask.reviewLink &&
                 !quickTask.completed &&
                 !quickTask.archived &&

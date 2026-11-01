@@ -341,6 +341,64 @@ async function taskMaterials(
   }
 }
 
+async function manualTaskMaterials(
+  db: D1Database,
+  ownerId: string,
+  key: string,
+): Promise<Pick<TaskDetailResponse["source"], "materials" | "state">> {
+  if (ownerId === "legacy:admin") return { materials: [], state: "ready" };
+  try {
+    const result = await db
+      .prepare(
+        `SELECT l.material_version_id, json_extract(v.payload,'$.version.courseId') AS course_id, json_extract(i.payload,'$.filename') AS filename, r.revoked_at, r.original_id FROM task_manual_material_links l JOIN material_upload_receipts r ON r.owner_id=l.owner_id AND r.version_id=l.material_version_id AND r.committed_at IS NOT NULL JOIN material_intakes i ON i.intake_id=r.intake_id AND i.owner_id=r.owner_id AND i.state='committed' JOIN material_originals o ON o.original_id=r.original_id AND o.owner_id=r.owner_id AND o.intake_id=r.intake_id JOIN material_versions v ON v.version_id=l.material_version_id WHERE l.owner_id=? AND l.task_id=? ORDER BY l.material_version_id,r.revoked_at IS NOT NULL LIMIT 20`,
+      )
+      .bind(ownerId, key)
+      .all<{
+        material_version_id: string;
+        course_id: string | null;
+        filename: string;
+        revoked_at: string | null;
+        original_id: string;
+      }>();
+    if (!result.success) throw Error("SOURCE_READ_FAILED");
+    const validId =
+      /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+    const materials: NonNullable<TaskDetailResponse["source"]["materials"]> =
+      [];
+    for (const item of result.results) {
+      if (
+        !validId.test(item.material_version_id) ||
+        !validId.test(item.original_id) ||
+        (item.course_id !== null && !validId.test(item.course_id))
+      )
+        throw Error("SOURCE_INVALID");
+      if (
+        materials.some((m) => m.materialVersionId === item.material_version_id)
+      )
+        continue;
+      materials.push({
+        materialVersionId: item.material_version_id,
+        courseId: item.course_id,
+        filename: text(item.filename).slice(0, 200) || "关联课件",
+        pages: [],
+        unavailable: item.revoked_at !== null,
+        origin: "selected",
+        ...(item.revoked_at === null ? { originalId: item.original_id } : {}),
+      });
+    }
+    return { materials, state: "ready" };
+  } catch (error) {
+    return {
+      materials: [],
+      state: /no such table:\s*(?:main\.)?task_manual_material_links\b/i.test(
+        String(error),
+      )
+        ? "ready"
+        : "unavailable",
+    };
+  }
+}
+
 export async function readOwnTaskDetail(
   db: D1Database,
   ownerId: string,
@@ -374,12 +432,21 @@ export async function readOwnTaskDetail(
           "网站暂未保存正文。以下摘要来自已有任务记录，不能代替完整正文。",
         ],
       };
+  const extracted = await taskMaterials(db, ownerId, key);
+  const selected = await manualTaskMaterials(db, ownerId, key);
   return {
     ownerId,
     task: { ...task, notion: safeTaskLink(task.notion) || "" },
     source: {
       url: safeTaskLink(task.notion),
-      ...(await taskMaterials(db, ownerId, key)),
+      materials: [
+        ...(extracted.materials ?? []),
+        ...(selected.materials ?? []),
+      ],
+      state:
+        extracted.state === "unavailable" || selected.state === "unavailable"
+          ? "unavailable"
+          : "ready",
       snapshotReadAt:
         timestamp(task.attributesReadAt) || timestamp(snapshotReadAt),
       bodyReadAt: row ? timestamp(row.read_at) : null,
