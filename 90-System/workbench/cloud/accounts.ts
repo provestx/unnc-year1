@@ -36,7 +36,6 @@ import {
 } from "./password-reset.mjs";
 import { startEmailBinding, confirmEmailBinding } from "./email-binding.mjs";
 import { emailSender, hasEmailInvitationSchema } from "./email-sender";
-import { oneTimeModelNotice } from "./one-time-model-notice";
 import { registrationInviteDigest } from "./email-code-crypto.mjs";
 import {
   issueRegistrationVerification,
@@ -1858,8 +1857,6 @@ export async function accountAuth(
               }),
         };
     }
-    if (path === "/auth/model-change-notice")
-      return { response: await oneTimeModelNotice(request, env, identity) };
     if (path === "/auth/email-invites")
       return { response: await localInviteRequest(env, request, identity) };
     if (path === "/auth/email-binding")
