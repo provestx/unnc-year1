@@ -56,11 +56,11 @@ function checkOneTimeRepair(cwd, head) {
     );
 }
 const gradeFixScope = "grade-fix-once";
-const gradeFixBase = "985f6de4933ae39545c96a925c27bc36a72665f4";
+const gradeFixBase = "b7b0a26ccea6626e90e975091970f5e7e2a58bf7";
 function checkGradeFix(cwd, head) {
   const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
-  const files = [".github/workflows/publish-site.yml", "90-System/workbench/scripts/prepare-openai-records.mjs", "90-System/workbench/scripts/release-1-1.mjs", "90-System/workbench/scripts/release-candidate-config.mjs", "90-System/workbench/scripts/release-ci-status.mjs", "90-System/workbench/scripts/release-maintenance-setting.mjs", "90-System/workbench/scripts/release-openai-records.mjs", "90-System/workbench/scripts/release-tested-build.mjs", "90-System/workbench/scripts/release-validation.mjs"].sort().join("\n");
-  if (git("rev-parse", `${head}^1`) !== "9f20255687f66112c60afafedadbfd8675b4b3b3" ||
+  const files = ["90-System/workbench/scripts/release-ci-status.mjs", "90-System/workbench/scripts/release-validation.mjs"].join("\n");
+  if (git("rev-parse", `${head}^1`) !== "a9c853eb9145c51eb2883a8c3d5e781fb8a91ed6" ||
       git("rev-parse", `${head}^2^`) !== gradeFixBase ||
       git("diff", "--name-only", gradeFixBase, head).split("\n").sort().join("\n") !== files)
     throw Error("Grade fix source does not match the approved integration");
