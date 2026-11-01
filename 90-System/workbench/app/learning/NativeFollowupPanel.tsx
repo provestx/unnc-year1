@@ -1,4 +1,5 @@
 "use client";
+import { ModelProviderName } from "../../components/model-provider-name";
 import { reconcileRead } from "../../lib/read-reconciliation";
 import { StudyText } from "../../components/StudyText";
 import {
@@ -1072,7 +1073,7 @@ function BoundFollowupPanel({
         <summary>检查方式与隐私说明</summary>
         <p>
           追问保留原答与补答。点击检查会将已保存的作答交给
-          DeepSeek；内测期间管理员可以查看你的作答，用于改进。
+          <ModelProviderName /> 检查；管理员可按审计规则查看你的作答。
         </p>
         <p>
           {principal.kind !== "account" ||

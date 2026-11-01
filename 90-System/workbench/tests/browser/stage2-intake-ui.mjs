@@ -675,6 +675,40 @@ async function assertPrivateStorage(page) {
 }
 
 test(
+  "upload notice names the selected OpenAI provider",
+  { timeout: 15000 },
+  async () => {
+    const { context, page, external, errors } = await open("upload-text");
+    try {
+      await page.route("**/auth/me", (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ modelProvider: "OpenAI" }),
+        }),
+      );
+      await page.reload();
+      await page
+        .getByText(
+          "上传内容会交给 OpenAI 识别并生成题目；管理员可按审计规则查看正文。",
+          { exact: true },
+        )
+        .waitFor();
+      await page
+        .getByText(
+          "选择 OpenAI 时，图片和扫描版 PDF 暂不支持 AI 识别，原件仍会保留。",
+          { exact: true },
+        )
+        .waitFor();
+      assert.deepEqual(external, []);
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  },
+);
+
+test(
   "a failed automatic draft can be manually archived after entering a title",
   { timeout: 15000 },
   async () => {

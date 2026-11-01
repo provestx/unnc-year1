@@ -41,7 +41,7 @@ async function bucketSnapshot(bucket) {
 const apiFor = (t) =>
   stage2Api(t, {
     additionalExports:
-      'export * from "./cloud/access/site-maintenance.ts";export * from "./cloud/production-assembly.ts";export * from "./cloud/production-deepseek.ts";export * from "./cloud/model-request-proof.ts";export {hasNativeAccountPolicy} from "./cloud/accounts.ts";export {sessionRole} from "./cloud/handler.ts";',
+      'export * from "./cloud/access/site-maintenance.ts";export * from "./cloud/production-assembly.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/production-deepseek.ts";export * from "./cloud/model-request-proof.ts";export {hasNativeAccountPolicy} from "./cloud/accounts.ts";export {sessionRole} from "./cloud/handler.ts";',
   });
 const setting = (enabled) => ({
   enabled,
@@ -281,6 +281,160 @@ test("configured production runtime constructs without reading any R2 release re
   assert.deepEqual(
     await f.DB.prepare("SELECT * FROM release_maintenance").first(),
     retainedMaintenance,
+  );
+});
+
+test("configured OpenAI runtime without reviewed price binding fails closed before secret access", async (t) => {
+  const api = await apiFor(t);
+  const f = await runtimeFixture(t, {
+    api,
+    runtime: "D1",
+    enabled: false,
+    r2Buckets,
+  });
+  await learningSchema(f);
+  let keyReads = 0;
+  Object.assign(f.env, {
+    ACCOUNT_PREVIEW: undefined,
+    ACCOUNT_PREVIEW_HTTP_ORIGIN: undefined,
+    STAGE2_ACCESS_ENABLED: "true",
+    MATERIAL_ORIGINALS: f.r2.MATERIAL_ORIGINALS,
+    MATERIAL_CLEAN: f.r2.MATERIAL_CLEAN,
+    MODEL_PROVIDER: "openai",
+  });
+  Object.defineProperty(f.env, "OPENAI_API_KEY", {
+    get() {
+      keyReads++;
+      throw Error("MUST_NOT_READ");
+    },
+  });
+  await assert.rejects(() => api.ensureConfiguredProductionRuntime(f.env));
+  assert.equal(keyReads, 0);
+});
+
+test("configured OpenAI runtime reads reviewed fixture evidence and never reads the secret at startup", async (t) => {
+  const api = await apiFor(t);
+  const f = await runtimeFixture(t, {
+    api,
+    runtime: "D1",
+    enabled: false,
+    r2Buckets,
+  });
+  await learningSchema(f);
+  Object.assign(f.env, {
+    ACCOUNT_PREVIEW: undefined,
+    ACCOUNT_PREVIEW_HTTP_ORIGIN: undefined,
+    STAGE2_ACCESS_ENABLED: "true",
+    MATERIAL_ORIGINALS: f.r2.MATERIAL_ORIGINALS,
+    MATERIAL_CLEAN: f.r2.MATERIAL_CLEAN,
+  });
+  const services = {
+    identity: () => {
+      throw Error("NOT_USED");
+    },
+    materials: () => {
+      throw Error("NOT_USED");
+    },
+  };
+  const defaultPorts = await api.createConfiguredProductionModelDomainPorts(
+    f.env,
+    services,
+  );
+  const binding = await api.modelDomainPortsBinding(defaultPorts);
+  const approvalId = "synthetic-luna-review",
+    sourceRevision = "b".repeat(40);
+  const boundDocument = { fixture: "input-bound" },
+    priceDocument = { fixture: "price-and-fx" };
+  const boundSha = await api.releaseDigest(
+    api.releaseCanonicalJson(boundDocument),
+  );
+  const priceSha = await api.releaseDigest(
+    api.releaseCanonicalJson(priceDocument),
+  );
+  const evidence = {
+    provider: "openai",
+    evidenceRef: "synthetic-only",
+    modelVersion: "gpt-6-luna",
+    priceVersion: "synthetic-price-fx-v1",
+    checkedAt: new Date(Date.now() - 60_000).toISOString(),
+    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+    purposes: ["intake_draft", "private_learning_grade"],
+    bound: {
+      kind: "hosted_complete_input",
+      inputTokens: 10_000,
+      completeAcceptedBillableInput: true,
+      evidenceSha256: boundSha,
+    },
+    settlement: {
+      currency: "CNY",
+      peakUncachedInputMicrosPerMillion: 5_000_000,
+      peakOutputMicrosPerMillion: 6_000_000,
+      outputIncludesReasoning: true,
+      roundingQuantumMicros: 1,
+      minimumChargeMicros: 0,
+      fixedRequestChargeMicros: 0,
+      noOtherChargesInSupportedScope: true,
+      evidenceSha256: priceSha,
+      fxRevision: "synthetic-fx-v1",
+      fxCnyMicrosPerUsdUpper: 7_000_000,
+    },
+    maxOutputTokens: 8192,
+  };
+  const evidenceDigest = await api.requestHash(evidence);
+  const review = {
+    schemaVersion: "unnc-reviewed-model-evidence-v1",
+    approvalId,
+    sourceRevision,
+    evidenceDigest,
+    evidence,
+    templates: binding.facts.authority.templates,
+  };
+  const put = (key, value) =>
+    f.r2.MATERIAL_ORIGINALS.put(key, JSON.stringify(value));
+  await put(`release-reviews/model/${approvalId}.json`, review);
+  for (const [kind, sha, document] of [
+    ["input_bound", boundSha, boundDocument],
+    ["settlement", priceSha, priceDocument],
+  ])
+    await put(`release-reviews/evidence/${kind}/${sha}.json`, {
+      binding: { approvalId, sourceRevision, evidenceDigest },
+      evidence: document,
+    });
+  let keyReads = 0;
+  Object.assign(f.env, {
+    MODEL_PROVIDER: "openai",
+    OPENAI_MODEL_REVIEW_ID: approvalId,
+    OPENAI_REVIEW_SOURCE_REVISION: sourceRevision,
+  });
+  let reviewReads = 0;
+  f.env.MATERIAL_ORIGINALS = observeBucket(f.r2.MATERIAL_ORIGINALS, (name) => {
+    if (name === "get") reviewReads++;
+  });
+  Object.defineProperty(f.env, "OPENAI_API_KEY", {
+    get() {
+      keyReads++;
+      throw Error("MUST_NOT_READ");
+    },
+  });
+  await assert.rejects(() => api.ensureConfiguredProductionRuntime(f.env));
+  await assert.rejects(() =>
+    api.ensureConfiguredProductionRuntime(f.env, "c".repeat(40)),
+  );
+  assert.equal(keyReads, 0);
+  assert.equal(reviewReads, 0);
+  const runtime = await api.ensureConfiguredProductionRuntime(
+    f.env,
+    sourceRevision,
+  );
+  assert.ok(runtime);
+  assert.equal(keyReads, 0);
+  assert.ok(reviewReads > 0);
+  await assert.rejects(() =>
+    api.ensureConfiguredProductionRuntime(f.env, "c".repeat(40)),
+  );
+  f.env.MODEL_PROVIDER = "deepseek";
+  await assert.rejects(() =>
+    api.ensureConfiguredProductionRuntime(f.env, sourceRevision),
   );
 });
 

@@ -6,6 +6,8 @@ import type { ModelUsage } from "../lib/workbench-types";
 import { resolveVerifiedOcrSource } from "./model-execution";
 import { validateTextModelRequest } from "./production-deepseek";
 import { deepSeekThinkingParameters } from "./model-thinking";
+import { LUNA_MODEL } from "./openai-luna-offline";
+import type { ReviewedLunaPricing } from "./openai-luna-offline";
 import {
   DEEPSEEK_REQUEST_LIMITS,
   deepSeekImageUpperTokens,
@@ -20,6 +22,8 @@ import { DEEPSEEK_CNY_CATALOGUE } from "./pricing-offline/catalogue.mjs";
 
 export type ModelPurpose = "intake_draft" | "private_learning_grade" | "ocr";
 export type ModelRequestEvidence = {
+  // Synthetic-only until a reviewed production evidence root exists.
+  provider?: "openai";
   evidenceRef: string;
   modelVersion: string;
   priceVersion: string;
@@ -32,6 +36,13 @@ export type ModelRequestEvidence = {
         inputTokens: number;
         completeAcceptedBillableInput: true;
         evidenceSha256: string;
+        imageCoverage?: {
+          model: "gpt-6-luna";
+          detail: "auto";
+          maxImages: 8;
+          maxTotalImageBytes: 8388608;
+          includesImageTokens: true;
+        };
       }
     | {
         kind: "complete_encoder";
@@ -40,7 +51,7 @@ export type ModelRequestEvidence = {
         countUpperTokens: (body: Uint8Array, purpose: ModelPurpose) => number;
       };
   settlement: {
-    currency: "CNY";
+    currency: "CNY" | "USD";
     peakUncachedInputMicrosPerMillion: number;
     peakOutputMicrosPerMillion: number;
     outputIncludesReasoning: true;
@@ -49,6 +60,8 @@ export type ModelRequestEvidence = {
     fixedRequestChargeMicros: number;
     noOtherChargesInSupportedScope: true;
     evidenceSha256: string;
+    fxRevision?: string;
+    fxCnyMicrosPerUsdUpper?: number;
   };
   maxOutputTokens: number;
 };
@@ -124,6 +137,13 @@ export function assertModelProofAuthority(
   if (authorities.get(authority)?.realm !== realm)
     throw new IntakeError("MODEL_DISABLED", 503);
 }
+export function modelProofProvider(
+  authority: ModelProofAuthority,
+): "deepseek" | "openai" {
+  const state = authorities.get(authority);
+  if (!state) return fail();
+  return state.evidence.provider === "openai" ? "openai" : "deepseek";
+}
 export async function modelProofAuthorityBinding(
   authority: ModelProofAuthority,
 ) {
@@ -164,8 +184,22 @@ const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const positive = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const purpose = z.enum(["intake_draft", "private_learning_grade", "ocr"]);
+// OpenAI documents this total context limit, including image, text and output
+// tokens. Counting the entire window as input and output again is conservative.
+const LUNA_CONTEXT_INPUT_UPPER = 1_050_000;
+const LUNA_CONTEXT_BOUND_PROFILE = "openai-luna-context-1050000-2026-11-01";
+const openAIImageCoverage = z
+  .object({
+    model: z.literal("gpt-6-luna"),
+    detail: z.literal("auto"),
+    maxImages: z.literal(8),
+    maxTotalImageBytes: z.literal(8388608),
+    includesImageTokens: z.literal(true),
+  })
+  .strict();
 const evidenceSchema = z
   .object({
+    provider: z.literal("openai").optional(),
     evidenceRef: z.string().regex(/^[a-z0-9_.:-]{1,120}$/i),
     modelVersion: z.string().min(1).max(120),
     priceVersion: z.string().min(1).max(120),
@@ -179,6 +213,7 @@ const evidenceSchema = z
           inputTokens: positive,
           completeAcceptedBillableInput: z.literal(true),
           evidenceSha256: hash,
+          imageCoverage: openAIImageCoverage.optional(),
         })
         .strict(),
       z
@@ -194,7 +229,7 @@ const evidenceSchema = z
     ]),
     settlement: z
       .object({
-        currency: z.literal("CNY"),
+        currency: z.enum(["CNY", "USD"]),
         peakUncachedInputMicrosPerMillion: positive,
         peakOutputMicrosPerMillion: positive,
         outputIncludesReasoning: z.literal(true),
@@ -203,6 +238,11 @@ const evidenceSchema = z
         fixedRequestChargeMicros: count,
         noOtherChargesInSupportedScope: z.literal(true),
         evidenceSha256: hash,
+        fxRevision: z
+          .string()
+          .regex(/^[a-z0-9_.:-]{1,120}$/i)
+          .optional(),
+        fxCnyMicrosPerUsdUpper: positive.optional(),
       })
       .strict(),
     maxOutputTokens: positive.max(8192),
@@ -298,6 +338,57 @@ export function createReviewedModelProofAuthority(
   return token;
 }
 
+export function reviewedLunaPricing(
+  authority: ModelProofAuthority,
+): ReviewedLunaPricing {
+  const state = authorities.get(authority);
+  if (
+    !state ||
+    state.realm !== "reviewed" ||
+    state.evidence.provider !== "openai" ||
+    state.evidence.modelVersion !== LUNA_MODEL
+  )
+    return fail();
+  const s = state.evidence.settlement;
+  if (s.currency === "USD") {
+    if (
+      s.fxRevision ||
+      s.fxCnyMicrosPerUsdUpper ||
+      s.peakUncachedInputMicrosPerMillion < 1_100_000 ||
+      s.peakOutputMicrosPerMillion < 1_650_000
+    )
+      return fail();
+    return Object.freeze({
+      currency: "USD" as const,
+      priceRevision: state.evidence.priceVersion,
+      peakUncachedInputMicrosPerMillion: s.peakUncachedInputMicrosPerMillion,
+      peakOutputMicrosPerMillion: s.peakOutputMicrosPerMillion,
+      roundingQuantumMicros: s.roundingQuantumMicros,
+      minimumChargeMicros: s.minimumChargeMicros,
+      fixedRequestChargeMicros: s.fixedRequestChargeMicros,
+    });
+  }
+  if (!s.fxRevision || !s.fxCnyMicrosPerUsdUpper) return fail();
+  const fx = BigInt(s.fxCnyMicrosPerUsdUpper);
+  const ceil = (n: bigint) => (n + BigInt(999_999)) / BigInt(1_000_000);
+  // Max published text cache write (12h), long-context rates, global Standard.
+  if (
+    BigInt(s.peakUncachedInputMicrosPerMillion) < ceil(BigInt(500_000) * fx) ||
+    BigInt(s.peakOutputMicrosPerMillion) < ceil(BigInt(750_000) * fx)
+  )
+    return fail();
+  return Object.freeze({
+    priceRevision: state.evidence.priceVersion,
+    fxRevision: s.fxRevision,
+    fxCnyMicrosPerUsdUpper: s.fxCnyMicrosPerUsdUpper,
+    peakUncachedInputMicrosPerMillion: s.peakUncachedInputMicrosPerMillion,
+    peakOutputMicrosPerMillion: s.peakOutputMicrosPerMillion,
+    roundingQuantumMicros: s.roundingQuantumMicros,
+    minimumChargeMicros: s.minimumChargeMicros,
+    fixedRequestChargeMicros: s.fixedRequestChargeMicros,
+  });
+}
+
 // Code configuration supplies monetary bounds, not release permission. Request
 // identity, source, whole-round budget and pre-send proofs still apply unchanged.
 export async function createConfiguredModelEvidenceRoot(
@@ -386,6 +477,7 @@ const reviewedEvidenceSchema = evidenceSchema.omit({ bound: true }).extend({
         inputTokens: positive,
         completeAcceptedBillableInput: z.literal(true),
         evidenceSha256: hash,
+        imageCoverage: openAIImageCoverage.optional(),
       })
       .strict(),
     z
@@ -538,6 +630,7 @@ export async function revalidatePreparedModelAuthority(
 }
 export type ModelRequestInput = {
   domainBinding?: { requestHash: string; sourceFingerprint: string };
+  disablePromptCache?: true;
   actor: TrustedPrincipal;
   purpose: ModelPurpose;
   operationId: string;
@@ -579,10 +672,15 @@ export async function prepareModelRequest(
   fresh(state, now);
   if (
     Object.keys(input)
-      .filter((key) => key !== "domainBinding")
+      .filter((key) => key !== "domainBinding" && key !== "disablePromptCache")
       .sort()
       .join(",") !==
     "actor,attemptId,maxOutputTokens,operationId,purpose,resource,source,templateId"
+  )
+    fail("INVALID_INPUT");
+  if (
+    input.disablePromptCache !== undefined &&
+    (input.disablePromptCache !== true || state.evidence.provider !== "openai")
   )
     fail("INVALID_INPUT");
   exact(id, input.operationId);
@@ -716,21 +814,48 @@ export async function prepareModelRequest(
     );
     if (!grouped && sourceSha256 !== originalSha256) fail("INVALID_INPUT");
   }
+  const isOpenAI = state.evidence.provider === "openai";
+  // USD uses the documented whole-context bound below. Legacy CNY still
+  // requires its own explicit complete-image evidence.
+  if (
+    isOpenAI &&
+    Array.isArray(content) &&
+    state.evidence.settlement.currency !== "USD" &&
+    (state.evidence.bound.kind !== "hosted_complete_input" ||
+      !state.evidence.bound.imageCoverage)
+  )
+    return fail();
   const body = JSON.stringify({
-    model: "deepseek-flash",
+    model: isOpenAI ? LUNA_MODEL : "deepseek-flash",
     messages: [
       { role: "system", content: template!.text },
       { role: "user", content },
     ],
-    ...deepSeekThinkingParameters(
-      input.purpose === "intake_draft"
-        ? template!.id === INTAKE_RECALL_ONLY_TEMPLATE_ID
-          ? "recall_questions"
-          : "intake_recognition"
-        : input.purpose,
-    ),
+    ...(isOpenAI
+      ? {
+          reasoning_effort:
+            input.purpose === "intake_draft" &&
+            template!.id !== INTAKE_RECALL_ONLY_TEMPLATE_ID
+              ? "none"
+              : "low",
+        }
+      : deepSeekThinkingParameters(
+          input.purpose === "intake_draft"
+            ? template!.id === INTAKE_RECALL_ONLY_TEMPLATE_ID
+              ? "recall_questions"
+              : "intake_recognition"
+            : input.purpose,
+        )),
     response_format: { type: "json_object" },
-    max_tokens: input.maxOutputTokens,
+    ...(isOpenAI
+      ? {
+          max_completion_tokens: input.maxOutputTokens,
+          store: false,
+          ...(input.disablePromptCache
+            ? { prompt_cache_options: { mode: "explicit" } }
+            : {}),
+        }
+      : { max_tokens: input.maxOutputTokens }),
     stream: false,
   });
   const inputBytes = encoder.encode(body).length;
@@ -758,6 +883,17 @@ export async function prepareModelRequest(
     templateId: template!.id,
     templateSha256: await bytesHash(encoder.encode(template!.text)),
     maxOutputTokens: input.maxOutputTokens,
+    ...(isOpenAI
+      ? {
+          provider: "openai",
+          model: LUNA_MODEL,
+          priceVersion: state.evidence.priceVersion,
+          settlement: state.evidence.settlement,
+          ...(state.evidence.settlement.currency === "USD"
+            ? { boundProfile: LUNA_CONTEXT_BOUND_PROFILE }
+            : {}),
+        }
+      : {}),
   });
   const prepared = Object.freeze({
     requestHash: bindingHash,
@@ -826,10 +962,12 @@ export function quoteModelRequest(
       )
     : encoder.encode(state.body);
   const inputTokens =
-    evidence.bound.kind === "hosted_complete_input"
-      ? evidence.bound.inputTokens
-      : evidence.bound.countUpperTokens(countBody, state.purpose) +
-        deepSeekImageUpperTokens(imageCount);
+    evidence.provider === "openai" && evidence.settlement.currency === "USD"
+      ? LUNA_CONTEXT_INPUT_UPPER
+      : evidence.bound.kind === "hosted_complete_input"
+        ? evidence.bound.inputTokens
+        : evidence.bound.countUpperTokens(countBody, state.purpose) +
+          deepSeekImageUpperTokens(imageCount);
   exact(positive, inputTokens);
   const costMicros = quoteTokenCost(
     evidence,

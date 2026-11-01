@@ -962,7 +962,7 @@ export interface AdminAuditPort {
   ): Promise<Response>;
 }
 export interface DraftProviderPort {
-  readonly provider: "deepseek";
+  readonly provider: "deepseek" | "openai";
   readonly mode: "disabled" | "synthetic" | "approved_live";
   classify(input: {
     intakeId: string;

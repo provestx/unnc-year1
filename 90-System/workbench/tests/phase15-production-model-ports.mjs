@@ -270,6 +270,247 @@ async function setup(
     },
   };
 }
+test("D1 production root synthetic Luna intake uses real authorization, budget and ledger", async (t) => {
+  const f = await setup(t);
+  const record = await f.options.root.read(f.options.approvalId);
+  const facts = {
+    ...record.evidence,
+    provider: "openai",
+    settlement: {
+      ...record.evidence.settlement,
+      peakUncachedInputMicrosPerMillion: 5_000_000,
+      peakOutputMicrosPerMillion: 6_000_000,
+    },
+  };
+  let calls = 0;
+  const pair = await f.api.createProductionModelDomainPorts(
+    { DB: f.DB, MODEL_PROVIDER: "openai" },
+    {
+      ...f.options,
+      syntheticLuna: {
+        evidence: facts,
+        fxRevision: "synthetic-fx-v1",
+        syntheticCnyMicrosPerUsd: 7_000_000,
+        transport: async (body) => {
+          calls++;
+          const wire = JSON.parse(body);
+          assert.equal(wire.model, "gpt-6-luna");
+          const input = JSON.parse(JSON.parse(wire.messages[1].content).source);
+          return Response.json({
+            model: "gpt-6-luna",
+            choices: [
+              {
+                index: 0,
+                finish_reason: "stop",
+                message: {
+                  role: "assistant",
+                  content: JSON.stringify(draft(input)),
+                  refusal: null,
+                },
+              },
+            ],
+            usage: {
+              prompt_tokens: 1000,
+              completion_tokens: 10,
+              total_tokens: 1010,
+            },
+          });
+        },
+      },
+    },
+  );
+  assert.throws(() => f.api.assertModelDomainPorts(pair, "reviewed"));
+  const input = await f.input();
+  const result = await pair.draftProvider.classify(input);
+  assert.equal(result.tasks[0].title, "Review the synthetic source");
+  assert.deepEqual(await pair.draftProvider.classify(input), result);
+  assert.equal(calls, 1);
+  assert.equal(f.keyReads(), 0);
+  const row = await f.DB.prepare(
+    "SELECT state,payload FROM material_model_calls WHERE intake_id=?",
+  )
+    .bind(input.intakeId)
+    .first();
+  assert.equal(row.state, "complete");
+  assert.equal(JSON.parse(row.payload).provider, "openai");
+  assert.match(
+    JSON.parse(row.payload).priceRevision,
+    /^synthetic\.[a-f0-9]{64}$/,
+  );
+});
+test("explicit OpenAI configuration remains disabled until reviewed pricing is wired", async (t) => {
+  const f = await setup(t);
+  let keyReads = 0;
+  const env = {
+    DB: f.DB,
+    MODEL_PROVIDER: "openai",
+    get OPENAI_API_KEY() {
+      keyReads++;
+      throw Error("MUST_NOT_READ");
+    },
+  };
+  await assert.rejects(
+    () => f.api.createProductionModelDomainPorts(env, f.options),
+    (e) => e.code === "MODEL_DISABLED",
+  );
+  assert.equal(keyReads, 0);
+  assert.equal(f.sends(), 0);
+});
+test("reviewed Luna root uses injected transport and independently settled CNY evidence", async (t) => {
+  const f = await setup(t);
+  const review = await f.options.root.read(f.options.approvalId);
+  review.evidence.provider = "openai";
+  review.evidence.modelVersion = "gpt-6-luna";
+  review.evidence.priceVersion = "synthetic-price-fx-v1";
+  review.evidence.settlement.peakUncachedInputMicrosPerMillion = 5_000_000;
+  review.evidence.settlement.peakOutputMicrosPerMillion = 6_000_000;
+  review.evidence.settlement.fxRevision = "synthetic-fx-v1";
+  review.evidence.settlement.fxCnyMicrosPerUsdUpper = 7_000_000;
+  review.evidenceDigest = await f.api.requestHash(review.evidence);
+  const root = {
+    read: async () => structuredClone(review),
+    readEvidence: async (kind, digest) => ({
+      kind,
+      digest,
+      approvalId: review.approvalId,
+      sourceRevision: review.sourceRevision,
+      evidenceDigest: review.evidenceDigest,
+    }),
+  };
+  let sends = 0;
+  const env = {
+    DB: f.DB,
+    MODEL_PROVIDER: "openai",
+    OPENAI_API_KEY: "SYNTHETIC_ONLY",
+  };
+  const originalSettlement = structuredClone(review.evidence.settlement);
+  for (const mutate of [
+    (s) => {
+      delete s.fxRevision;
+    },
+    (s) => {
+      s.peakUncachedInputMicrosPerMillion = 1;
+    },
+  ]) {
+    review.evidence.settlement = structuredClone(originalSettlement);
+    mutate(review.evidence.settlement);
+    review.evidenceDigest = await f.api.requestHash(review.evidence);
+    await assert.rejects(
+      () => f.api.createProductionModelDomainPorts(env, { ...f.options, root }),
+      (error) => error.code === "MODEL_DISABLED",
+    );
+  }
+  review.evidence.settlement = originalSettlement;
+  review.evidenceDigest = await f.api.requestHash(review.evidence);
+  const pair = await f.api.createProductionModelDomainPorts(env, {
+    ...f.options,
+    root,
+    fetch: async (url, init) => {
+      sends++;
+      assert.equal(url, "https://api.openai.com/v1/chat/completions");
+      const wire = JSON.parse(init.body);
+      assert.equal(wire.model, "gpt-6-luna");
+      const input = JSON.parse(JSON.parse(wire.messages[1].content).source);
+      return Response.json({
+        model: "gpt-6-luna",
+        choices: [
+          {
+            index: 0,
+            finish_reason: "stop",
+            message: {
+              role: "assistant",
+              content: JSON.stringify(draft(input)),
+              refusal: null,
+            },
+          },
+        ],
+        usage: {
+          prompt_tokens: 1000,
+          completion_tokens: 10,
+          total_tokens: 1010,
+        },
+      });
+    },
+  });
+  f.api.assertModelDomainPorts(pair, "reviewed");
+  const input = await f.input();
+  const output = await pair.draftProvider.classify(input);
+  assert.equal(output.tasks[0].title, "Review the synthetic source");
+  assert.deepEqual(await pair.draftProvider.classify(input), output);
+  assert.equal(sends, 1);
+  const pool = await f.pool();
+  assert.equal(pool.reservations[0].priceRevision, "synthetic-price-fx-v1");
+  assert.equal(pool.reservations[0].fxRevision, "synthetic-fx-v1");
+  assert.equal(pool.reservations[0].fxCnyMicrosPerUsdUpper, 7_000_000);
+  assert.equal(pool.reservations[0].chargedCostMicros, 25_000);
+  const missingKeyPair = await f.api.createProductionModelDomainPorts(
+    { DB: f.DB, MODEL_PROVIDER: "openai" },
+    {
+      ...f.options,
+      root,
+      fetch: async () => {
+        throw Error("MUST_NOT_SEND");
+      },
+    },
+  );
+  const missingKeyInput = await f.input("SYNTHETIC missing key source.");
+  await assert.rejects(() =>
+    missingKeyPair.draftProvider.classify(missingKeyInput),
+  );
+  assert.equal(sends, 1);
+  const services = {
+    identity: f.options.identity,
+    materials: f.options.materials,
+  };
+  const defaultManaged = await f.api.createConfiguredProductionModelDomainPorts(
+    f.env,
+    services,
+  );
+  const binding = await f.api.modelDomainPortsBinding(defaultManaged);
+  review.templates = binding.facts.authority.templates;
+  review.evidence.maxOutputTokens = 8192;
+  review.evidenceDigest = await f.api.requestHash(review.evidence);
+  const managed = await f.api.createConfiguredProductionModelDomainPorts(
+    env,
+    services,
+    {
+      approvalId: review.approvalId,
+      sourceRevision: review.sourceRevision,
+      root,
+      fetch: async (_url, init) => {
+        sends++;
+        const request = JSON.parse(
+          JSON.parse(JSON.parse(init.body).messages[1].content).source,
+        );
+        return Response.json({
+          model: "gpt-6-luna",
+          choices: [
+            {
+              index: 0,
+              finish_reason: "stop",
+              message: {
+                role: "assistant",
+                content: JSON.stringify(draft(request)),
+                refusal: null,
+              },
+            },
+          ],
+          usage: {
+            prompt_tokens: 1000,
+            completion_tokens: 10,
+            total_tokens: 1010,
+          },
+        });
+      },
+    },
+  );
+  const managedInput = await f.input("SYNTHETIC managed root source.");
+  assert.equal(
+    (await managed.draftProvider.classify(managedInput)).tasks[0].title,
+    "Review the synthetic source",
+  );
+  assert.equal(sends, 2);
+});
 test("D1: response usage settles draft HTTP, native ledger and two upload scopes in the same pool without account receipts; replay sends once", async (t) => {
   const f = await setup(t);
   assert.equal(f.pair.draftProvider.mode, "approved_live");
@@ -1162,11 +1403,11 @@ test("D1: valid response usage settles before output rejection and cannot repeat
     const input = await f.input();
     await assert.rejects(
       f.pair.draftProvider.classify(input),
-      (e) => e.code === "UNAVAILABLE",
+      (e) => e.code === "UNSAFE_OUTPUT",
     );
     await assert.rejects(
       f.pair.draftProvider.classify(input),
-      (e) => e.code === "UNAVAILABLE",
+      (e) => e.code === "UNSAFE_OUTPUT",
     );
     assert.equal(f.sends(), 1);
     const pool = await f.pool();
@@ -1181,7 +1422,7 @@ test("D1: valid response usage settles before output rejection and cannot repeat
     assert.equal(result.billing, "reported");
     assert.equal(result.usage.totalTokens, 1010);
     assert.equal(result.outcome, "failed");
-    assert.equal(result.code, "UNAVAILABLE");
+    assert.equal(result.code, "UNSAFE_OUTPUT");
     assert.ok(!JSON.stringify(result).includes("PRIVATE"));
   }
 });
@@ -1300,13 +1541,15 @@ test("approved CNY ceilings cannot increase; bounded valid response usage settle
   assert.equal(f.sends(), 0);
 });
 
-for (const [assisted, background] of [
+for (const [assisted, background, luna] of [
   [false, false],
   [false, true],
   [true, false],
   [true, true],
+  [false, false, true],
+  [true, false, true],
 ])
-  test(`D1: ${background ? "accepted background" : "foreground"} native account ${assisted ? "understanding" : "recall"} grades its own real job once; forged actors, altered answers and withdrawn sources refuse before dispatch`, async (t) => {
+  test(`D1: ${luna ? "synthetic Luna " : ""}${background ? "accepted background" : "foreground"} native account ${assisted ? "understanding" : "recall"} grades its own real job once; forged actors, altered answers and withdrawn sources refuse before dispatch`, async (t) => {
     const f = await setup(t);
     const h = await stage3Fixture(t, {
       api: f.api,
@@ -1441,10 +1684,38 @@ for (const [assisted, background] of [
         });
       },
     };
+    if (luna) {
+      const reviewed = await options.root.read(options.approvalId);
+      const facts = {
+        ...reviewed.evidence,
+        provider: "openai",
+        settlement: {
+          ...reviewed.evidence.settlement,
+          peakUncachedInputMicrosPerMillion: 5_000_000,
+          peakOutputMicrosPerMillion: 6_000_000,
+        },
+      };
+      const syntheticResponse = options.fetch;
+      options.syntheticLuna = {
+        evidence: facts,
+        fxRevision: "synthetic-fx-v1",
+        syntheticCnyMicrosPerUsd: 7_000_000,
+        transport: async (body) => {
+          const value = await (
+            await syntheticResponse("unused", { body })
+          ).json();
+          value.model = "gpt-6-luna";
+          value.choices[0].index = 0;
+          value.choices[0].message.refusal = null;
+          return Response.json(value);
+        },
+      };
+    }
     await seedReviewedPool({ ...h, api: f.api }, options);
     const pair = await f.api.createProductionModelDomainPorts(
       {
         DB: h.DB,
+        MODEL_PROVIDER: luna ? "openai" : undefined,
         get GRADER_API_KEY() {
           keyReads++;
           return "SYNTHETIC_ONLY";
@@ -1574,7 +1845,7 @@ for (const [assisted, background] of [
     assert.equal(session.job.state, "complete");
     assert.deepEqual(await service.requestGrade(actor, gradeInput), queued);
     await service.executeGrade(actor, queued.sessionId, queued.operationId);
-    assert.equal(keyReads, 1);
+    assert.equal(keyReads, luna ? 0 : 1);
     assert.equal(sends, 1);
     const remaining = await new f.api.D1DailyUsage(h.DB).remaining(
       `native:${ALICE}`,
@@ -1601,7 +1872,7 @@ for (const [assisted, background] of [
       (e) => ["AUTH_REQUIRED", "FORBIDDEN"].includes(e.code),
     );
     assert.equal(sends, 1);
-    assert.equal(keyReads, 1);
+    assert.equal(keyReads, luna ? 0 : 1);
   });
 
 for (const boundary of [

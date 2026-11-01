@@ -1,4 +1,5 @@
 "use client";
+import { ModelProviderName } from "../../components/model-provider-name";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { StudyText } from "../../components/StudyText";
 import { Button } from "../../components/ui/button";
@@ -837,7 +838,8 @@ function BoundUnderstanding({
               </p>
               <p className="understanding-muted">
                 内容会交给
-                DeepSeek；管理员可按审计规则查看。讲解和答案检查各占用一次现有练习额度。
+                <ModelProviderName />{" "}
+                用于讲解和检查；管理员可按审计规则查看。讲解和答案检查各占用一次现有练习额度。
               </p>
             </details>
           )}

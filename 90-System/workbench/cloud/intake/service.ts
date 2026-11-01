@@ -1496,7 +1496,7 @@ export class IntakeService implements IntakePort {
       if (regenerate && !workingSource)
         throw new IntakeError("SOURCE_UNAVAILABLE", 403);
       if (
-        this.options.provider.provider !== "deepseek" ||
+        !["deepseek", "openai"].includes(this.options.provider.provider) ||
         this.options.provider.mode === "disabled"
       )
         throw new IntakeError("MODEL_DISABLED", 503);

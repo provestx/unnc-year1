@@ -3,6 +3,11 @@ export const releaseVariables = Object.freeze({
   ACCOUNTS_ENABLED: "true",
   STAGE2_ACCESS_ENABLED: "true",
   STAGE2_MAINTENANCE_ENABLED: "false",
+  ...(process.env.RELEASE_VALIDATION_SCOPE === "openai-email-once" ? {
+    MODEL_PROVIDER: "openai",
+    OPENAI_MODEL_REVIEW_ID: "openai-luna-usd-20261101",
+    EMAIL_VERIFICATION_ENABLED: "false",
+  } : {}),
 });
 const canonical = (value) =>
   JSON.stringify(value, (_key, item) =>
@@ -178,7 +183,7 @@ export function candidateConfiguration(
       ...(!addedEmailNames.has("EMAIL_FROM") && {
         from: fromValue && { type: fromValue.type, text: fromValue.text },
       }),
-      enabled: enabled && { type: enabled.type, text: enabled.text },
+      ...(!Object.hasOwn(releaseVariables, "EMAIL_VERIFICATION_ENABLED") && { enabled: enabled && { type: enabled.type, text: enabled.text } }),
     };
   };
   const observableEmailFlags = (version) =>
