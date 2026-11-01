@@ -7,6 +7,7 @@ CREATE TABLE registration_email_challenges (
  issued_at INTEGER NOT NULL,
  expires_at INTEGER NOT NULL,
  attempts INTEGER NOT NULL DEFAULT 0 CHECK(attempts BETWEEN 0 AND 5),
+ claimed_user TEXT,
  proof_digest TEXT,
  proof_expires_at INTEGER,
  CHECK(expires_at>issued_at AND expires_at<=issued_at+600000),
