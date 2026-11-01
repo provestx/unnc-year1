@@ -184,6 +184,10 @@ const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const positive = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const purpose = z.enum(["intake_draft", "private_learning_grade", "ocr"]);
+// OpenAI documents this total context limit, including image, text and output
+// tokens. Counting the entire window as input and output again is conservative.
+const LUNA_CONTEXT_INPUT_UPPER = 1_050_000;
+const LUNA_CONTEXT_BOUND_PROFILE = "openai-luna-context-1050000-2026-11-01";
 const openAIImageCoverage = z
   .object({
     model: z.literal("gpt-6-luna"),
@@ -811,11 +815,12 @@ export async function prepareModelRequest(
     if (!grouped && sourceSha256 !== originalSha256) fail("INVALID_INPUT");
   }
   const isOpenAI = state.evidence.provider === "openai";
-  // A reviewed complete-input bound must explicitly cover all supported
-  // images, including their billable tokens. Text-only evidence is insufficient.
+  // USD uses the documented whole-context bound below. Legacy CNY still
+  // requires its own explicit complete-image evidence.
   if (
     isOpenAI &&
     Array.isArray(content) &&
+    state.evidence.settlement.currency !== "USD" &&
     (state.evidence.bound.kind !== "hosted_complete_input" ||
       !state.evidence.bound.imageCoverage)
   )
@@ -884,6 +889,9 @@ export async function prepareModelRequest(
           model: LUNA_MODEL,
           priceVersion: state.evidence.priceVersion,
           settlement: state.evidence.settlement,
+          ...(state.evidence.settlement.currency === "USD"
+            ? { boundProfile: LUNA_CONTEXT_BOUND_PROFILE }
+            : {}),
         }
       : {}),
   });
@@ -954,10 +962,12 @@ export function quoteModelRequest(
       )
     : encoder.encode(state.body);
   const inputTokens =
-    evidence.bound.kind === "hosted_complete_input"
-      ? evidence.bound.inputTokens
-      : evidence.bound.countUpperTokens(countBody, state.purpose) +
-        deepSeekImageUpperTokens(imageCount);
+    evidence.provider === "openai" && evidence.settlement.currency === "USD"
+      ? LUNA_CONTEXT_INPUT_UPPER
+      : evidence.bound.kind === "hosted_complete_input"
+        ? evidence.bound.inputTokens
+        : evidence.bound.countUpperTokens(countBody, state.purpose) +
+          deepSeekImageUpperTokens(imageCount);
   exact(positive, inputTokens);
   const costMicros = quoteTokenCost(
     evidence,
