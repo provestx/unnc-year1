@@ -8,16 +8,42 @@ import {
 } from "../lib/intake/errors";
 import { parseStrictModelJson } from "./model-response";
 import type { ModelExecutionOptions } from "./model-execution";
+import { DEEPSEEK_REQUEST_LIMITS } from "./intake/deepseek";
 
 const endpoint = "https://api.openai.com/v1/chat/completions";
-const maxBytes = 256_000;
+const maxBytes = DEEPSEEK_REQUEST_LIMITS.requestBytes;
+const maxResponseBytes = 256_000;
 const text = z.string().min(1);
+const imagePart = z
+  .object({
+    type: z.literal("image_url"),
+    image_url: z
+      .object({
+        url: z
+          .string()
+          .regex(/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/),
+      })
+      .strict(),
+  })
+  .strict();
+const textPart = z.object({ type: z.literal("text"), text }).strict();
 const request = z
   .object({
     model: z.literal("gpt-6-luna"),
     messages: z.tuple([
       z.object({ role: z.literal("system"), content: text }).strict(),
-      z.object({ role: z.literal("user"), content: text }).strict(),
+      z
+        .object({
+          role: z.literal("user"),
+          content: z.union([
+            text,
+            z
+              .array(z.union([textPart, imagePart]))
+              .min(1)
+              .max(9),
+          ]),
+        })
+        .strict(),
     ]),
     reasoning_effort: z.enum(["none", "low"]),
     response_format: z.object({ type: z.literal("json_object") }).strict(),
@@ -58,7 +84,46 @@ export function createProductionOpenAITransport(
       )
         throw new Error();
       const parsed = request.parse(parseStrictModelJson(body, maxBytes));
-      source.parse(parseStrictModelJson(parsed.messages[1].content, maxBytes));
+      const content = parsed.messages[1].content;
+      if (typeof content === "string") {
+        source.parse(
+          parseStrictModelJson(content, DEEPSEEK_REQUEST_LIMITS.inputBytes),
+        );
+      } else {
+        const first = content[0];
+        const images = first.type === "text" ? content.slice(1) : content;
+        if (first.type === "text")
+          source.parse(
+            parseStrictModelJson(
+              first.text,
+              DEEPSEEK_REQUEST_LIMITS.inputBytes,
+            ),
+          );
+        if (
+          !images.length ||
+          images.length > DEEPSEEK_REQUEST_LIMITS.images ||
+          images.some((p) => p.type !== "image_url")
+        )
+          throw new Error();
+        let totalBytes = 0;
+        for (const part of images) {
+          if (part.type !== "image_url") throw new Error();
+          const [prefix, data] = part.image_url.url.split(",");
+          if (data.length % 4 !== 0) throw new Error();
+          totalBytes +=
+            (data.length / 4) * 3 -
+            (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0);
+          if (totalBytes > DEEPSEEK_REQUEST_LIMITS.imageBytes)
+            throw new Error();
+          const head = atob(data.slice(0, 32));
+          if (
+            prefix === "data:image/png;base64"
+              ? !head.startsWith("\x89PNG\r\n\x1a\n")
+              : !head.startsWith("\xff\xd8\xff")
+          )
+            throw new Error();
+        }
+      }
     } catch {
       throw new ModelNotSentError("INVALID_INPUT", 400);
     }
@@ -108,7 +173,7 @@ export function createProductionOpenAITransport(
           (response.url !== "" && response.url !== endpoint) ||
           !response.body ||
           (length !== null &&
-            (!/^\d+$/.test(length) || Number(length) > maxBytes))
+            (!/^\d+$/.test(length) || Number(length) > maxResponseBytes))
         ) {
           void response.body?.cancel().catch(() => undefined);
           throw unavailable();

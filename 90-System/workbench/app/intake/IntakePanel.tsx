@@ -1645,7 +1645,8 @@ function OwnedIntakePanel({
             识别并生成题目；管理员可按审计规则查看正文。
           </p>
           <p className="intake-help">
-            选择 OpenAI 时，图片和扫描版 PDF 暂不支持 AI 识别，原件仍会保留。
+            选择 OpenAI 时，图片和扫描版 PDF
+            的识别可能因配置暂不可用，原件仍会保留。
           </p>
         </form>
       )}

@@ -36,6 +36,13 @@ export type ModelRequestEvidence = {
         inputTokens: number;
         completeAcceptedBillableInput: true;
         evidenceSha256: string;
+        imageCoverage?: {
+          model: "gpt-6-luna";
+          detail: "auto";
+          maxImages: 8;
+          maxTotalImageBytes: 8388608;
+          includesImageTokens: true;
+        };
       }
     | {
         kind: "complete_encoder";
@@ -177,6 +184,15 @@ const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const positive = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const purpose = z.enum(["intake_draft", "private_learning_grade", "ocr"]);
+const openAIImageCoverage = z
+  .object({
+    model: z.literal("gpt-6-luna"),
+    detail: z.literal("auto"),
+    maxImages: z.literal(8),
+    maxTotalImageBytes: z.literal(8388608),
+    includesImageTokens: z.literal(true),
+  })
+  .strict();
 const evidenceSchema = z
   .object({
     provider: z.literal("openai").optional(),
@@ -193,6 +209,7 @@ const evidenceSchema = z
           inputTokens: positive,
           completeAcceptedBillableInput: z.literal(true),
           evidenceSha256: hash,
+          imageCoverage: openAIImageCoverage.optional(),
         })
         .strict(),
       z
@@ -438,6 +455,7 @@ const reviewedEvidenceSchema = evidenceSchema.omit({ bound: true }).extend({
         inputTokens: positive,
         completeAcceptedBillableInput: z.literal(true),
         evidenceSha256: hash,
+        imageCoverage: openAIImageCoverage.optional(),
       })
       .strict(),
     z
@@ -775,8 +793,15 @@ export async function prepareModelRequest(
     if (!grouped && sourceSha256 !== originalSha256) fail("INVALID_INPUT");
   }
   const isOpenAI = state.evidence.provider === "openai";
-  // OpenAI image bounds have not been established by the synthetic text encoder.
-  if (isOpenAI && Array.isArray(content)) return fail();
+  // A reviewed complete-input bound must explicitly cover all supported
+  // images, including their billable tokens. Text-only evidence is insufficient.
+  if (
+    isOpenAI &&
+    Array.isArray(content) &&
+    (state.evidence.bound.kind !== "hosted_complete_input" ||
+      !state.evidence.bound.imageCoverage)
+  )
+    return fail();
   const body = JSON.stringify({
     model: isOpenAI ? LUNA_MODEL : "deepseek-flash",
     messages: [
