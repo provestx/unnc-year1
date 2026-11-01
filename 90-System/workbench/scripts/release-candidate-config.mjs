@@ -1,5 +1,6 @@
 // Configuration checks disclose names, types and booleans only, never values.
-const invitationRelease = process.env.RELEASE_VALIDATION_SCOPE === "invite-openai-once";
+const publicEmailRelease = process.env.RELEASE_VALIDATION_SCOPE === "grade-fix-once";
+const invitationRelease = ["invite-openai-once", "grade-fix-once"].includes(process.env.RELEASE_VALIDATION_SCOPE);
 const openAIRelease = process.env.RELEASE_VALIDATION_SCOPE === "openai-email-once" || invitationRelease;
 const sourceRevision = process.env.RELEASE_SOURCE_SHA;
 if (openAIRelease && !/^[a-f0-9]{40}$/.test(sourceRevision ?? ""))
@@ -12,7 +13,7 @@ export const releaseVariables = Object.freeze({
     MODEL_PROVIDER: "openai",
     OPENAI_MODEL_REVIEW_ID: invitationRelease ? `openai-luna-usd-20261101-${sourceRevision}` : "openai-luna-usd-20261101",
     OPENAI_REVIEW_SOURCE_REVISION: sourceRevision,
-    EMAIL_VERIFICATION_ENABLED: "false",
+    EMAIL_VERIFICATION_ENABLED: publicEmailRelease ? "true" : "false",
   } : {}),
 });
 const canonical = (value) =>
@@ -48,7 +49,7 @@ export function bindingDeclarations(
 ) {
   const declarations = [
     ...structure
-      .filter(({ name }) => !Object.hasOwn(releaseVariables, name))
+      .filter(({ name }) => !Object.hasOwn(releaseVariables, name) && !(publicEmailRelease && name === "EMAIL"))
       .map(({ name }) => ({ name, type: "inherit" })),
     ...Object.entries(releaseVariables).map(([name, text]) => ({
       name,
@@ -58,11 +59,11 @@ export function bindingDeclarations(
   ];
   if (addEmailBinding) {
     if (
-      typeof emailRecipient !== "string" ||
+      !publicEmailRelease && (typeof emailRecipient !== "string" ||
       emailRecipient.length > 254 ||
       !/^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(
         emailRecipient,
-      )
+      ))
     )
       throw new Error("A specific email test recipient is required");
     const email = structure.find((row) => row.name === "EMAIL");
@@ -71,7 +72,7 @@ export function bindingDeclarations(
       (row) => row.name === "EMAIL_VERIFICATION_ENABLED",
     );
     if (
-      !email &&
+      !publicEmailRelease && !email &&
       enabled &&
       (enabled.type !== "plain_text" || enabled.text !== "false")
     )
@@ -81,19 +82,19 @@ export function bindingDeclarations(
       (email.type !== "send_email" ||
         canonical(email.allowed_sender_addresses) !==
           canonical([emailSender]) ||
-        canonical(email.allowed_destination_addresses) !==
-          canonical([emailRecipient]) ||
-        email.destination_address)
+        (!publicEmailRelease && canonical(email.allowed_destination_addresses) !==
+          canonical([emailRecipient])) ||
+        (!publicEmailRelease && email.destination_address))
     )
       throw new Error("Existing EMAIL binding conflicts");
     if (from && (from.type !== "plain_text" || from.text !== emailSender))
       throw new Error("Existing EMAIL_FROM conflicts");
-    if (!email)
+    if (!email || publicEmailRelease)
       declarations.push({
         name: "EMAIL",
         type: "send_email",
         allowed_sender_addresses: [emailSender],
-        allowed_destination_addresses: [emailRecipient],
+        ...(!publicEmailRelease && { allowed_destination_addresses: [emailRecipient] }),
       });
     if (!from)
       declarations.push({
@@ -166,8 +167,9 @@ export function candidateConfiguration(
     !addEmailBinding ||
     (email?.type === "send_email" &&
       canonical(email.allowed_sender_addresses) === canonical([emailSender]) &&
-      canonical(email.allowed_destination_addresses) ===
-        canonical([emailRecipient]) &&
+      (publicEmailRelease
+        ? (!email.allowed_destination_addresses || email.allowed_destination_addresses.length === 0)
+        : canonical(email.allowed_destination_addresses) === canonical([emailRecipient])) &&
       !email.destination_address &&
       from?.type === "plain_text" &&
       from.text === emailSender);
@@ -178,7 +180,7 @@ export function candidateConfiguration(
       fromValue = row("EMAIL_FROM"),
       enabled = row("EMAIL_VERIFICATION_ENABLED");
     return {
-      ...(!addedEmailNames.has("EMAIL") && {
+      ...(!publicEmailRelease && !addedEmailNames.has("EMAIL") && {
         email: mail && {
           type: mail.type,
           allowed_sender_addresses: mail.allowed_sender_addresses,

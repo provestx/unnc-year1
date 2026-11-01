@@ -6,9 +6,10 @@ import { accountId, requireDispatch } from "./release-backup.mjs";
 import { readActiveVersion } from "./release-retained-upload.mjs";
 
 requireDispatch();
-if (!["openai-email-once", "invite-openai-once"].includes(process.env.RELEASE_VALIDATION_SCOPE) ||
+if (!["openai-email-once", "invite-openai-once", "grade-fix-once"].includes(process.env.RELEASE_VALIDATION_SCOPE) ||
     process.env.RELEASE_ADD_EMAIL_BINDING !== "true" ||
-    process.env.RELEASE_EMAIL_TEST_RECIPIENT !== "provestx@gmail.com")
+    (process.env.RELEASE_VALIDATION_SCOPE !== "grade-fix-once" &&
+     process.env.RELEASE_EMAIL_TEST_RECIPIENT !== "provestx@gmail.com"))
   throw Error("Incorrect combined release inputs");
 const sha = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 if (!/^[a-f0-9]{40}$/.test(sha) || sha !== process.env.EXPECTED_RELEASE_SHA || sha !== process.env.GITHUB_SHA)
@@ -24,7 +25,8 @@ const bindings = version.resources.bindings;
 if (!["OPENAI_API_KEY", "EMAIL_CODE_SECRET"].every(name => bindings.some(row => row.name === name && row.type === "secret_text")))
   throw Error("Both approved secrets must exist before record upload");
 const enabled = bindings.find(row => row.name === "EMAIL_VERIFICATION_ENABLED");
-if (enabled && (enabled.type !== "plain_text" || enabled.text !== "false"))
+if (enabled && (enabled.type !== "plain_text" ||
+    (process.env.RELEASE_VALIDATION_SCOPE === "grade-fix-once" ? !["true", "false"].includes(enabled.text) : enabled.text !== "false")))
   throw Error("Email verification must remain disabled");
 const bucket = bindings.find(row => row.name === "MATERIAL_ORIGINALS" && row.type === "r2_bucket")?.bucket_name;
 if (typeof bucket !== "string" || !/^[a-z0-9][a-z0-9-]{1,62}$/.test(bucket))
@@ -32,7 +34,7 @@ if (typeof bucket !== "string" || !/^[a-z0-9][a-z0-9-]{1,62}$/.test(bucket))
 const destination = resolve(process.env.OPENAI_RECORDS_PATH || "");
 if (!process.env.OPENAI_RECORDS_PATH) throw Error("Missing temporary record directory");
 const output = JSON.parse(execFileSync(process.execPath, ["scripts/prepare-openai-records.mjs", destination], { encoding: "utf8" }));
-if (output.sourceRevision !== sha || output.approvalId !== (process.env.RELEASE_VALIDATION_SCOPE === "invite-openai-once" ? `openai-luna-usd-20261101-${sha}` : "openai-luna-usd-20261101") || !Array.isArray(output.files) || output.files.length !== 3)
+if (output.sourceRevision !== sha || output.approvalId !== (["invite-openai-once", "grade-fix-once"].includes(process.env.RELEASE_VALIDATION_SCOPE) ? `openai-luna-usd-20261101-${sha}` : "openai-luna-usd-20261101") || !Array.isArray(output.files) || output.files.length !== 3)
   throw Error("Generated record identity mismatch");
 const token = process.env.CLOUDFLARE_API_TOKEN;
 if (!token) throw Error("Missing workflow credential");

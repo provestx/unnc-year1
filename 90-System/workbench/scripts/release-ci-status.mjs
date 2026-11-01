@@ -152,7 +152,7 @@ async function verifiedRunBuild(options, continuation) {
   const sha = identity.mainSha;
   const get = githubRead(options);
   const scope = process.env.RELEASE_VALIDATION_SCOPE || "targeted-main";
-  if (!["targeted-main", "repair-9faf-once", "email-6f-once", "openai-email-once", "invite-openai-once"].includes(scope))
+  if (!["targeted-main", "repair-9faf-once", "email-6f-once", "openai-email-once", "invite-openai-once", "grade-fix-once"].includes(scope))
     throw new Error("Invalid release scope");
   if (scope === "repair-9faf-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);
@@ -166,6 +166,13 @@ async function verifiedRunBuild(options, continuation) {
       merged.parents[1]?.sha !== identity.prHeadSha
     )
       throw new Error("One-time repair merge identity mismatch");
+  }
+  if (scope === "grade-fix-once") {
+    const head = await get(`git/commits/${identity.prHeadSha}`);
+    const merged = await get(`git/commits/${sha}`);
+    if (head.parents?.length !== 1 || head.parents[0]?.sha !== "c5f3f88e1a05a8ecd1fff99434a4dd50dd206d71" ||
+        merged.parents?.length !== 2 || merged.parents[0]?.sha !== "9f20255687f66112c60afafedadbfd8675b4b3b3" ||
+        merged.parents[1]?.sha !== identity.prHeadSha) throw new Error("Grade fix merge identity mismatch");
   }
   if (scope === "invite-openai-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);

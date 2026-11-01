@@ -55,6 +55,16 @@ function checkOneTimeRepair(cwd, head) {
       "One-time repair source does not match the approved candidate and release-only changes",
     );
 }
+const gradeFixScope = "grade-fix-once";
+const gradeFixBase = "c5f3f88e1a05a8ecd1fff99434a4dd50dd206d71";
+function checkGradeFix(cwd, head) {
+  const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  const files = [".github/workflows/publish-site.yml", "90-System/workbench/scripts/prepare-openai-records.mjs", "90-System/workbench/scripts/release-1-1.mjs", "90-System/workbench/scripts/release-candidate-config.mjs", "90-System/workbench/scripts/release-ci-status.mjs", "90-System/workbench/scripts/release-maintenance-setting.mjs", "90-System/workbench/scripts/release-openai-records.mjs", "90-System/workbench/scripts/release-tested-build.mjs", "90-System/workbench/scripts/release-validation.mjs"].sort().join("\n");
+  if (git("rev-parse", `${head}^1`) !== "9f20255687f66112c60afafedadbfd8675b4b3b3" ||
+      git("rev-parse", `${head}^2^`) !== gradeFixBase ||
+      git("diff", "--name-only", gradeFixBase, head).split("\n").sort().join("\n") !== files)
+    throw Error("Grade fix source does not match the approved integration");
+}
 const invitationScope = "invite-openai-once";
 const invitationBase = "201442f2ab0d5b64be4910d11be69a1ba1443038";
 function checkInvitation(cwd, head) {
@@ -274,7 +284,9 @@ export async function runReleaseValidation({
     const isEmail = env.RELEASE_VALIDATION_SCOPE === emailScope;
     const isCombined = env.RELEASE_VALIDATION_SCOPE === combinedScope;
     const isInvitation = env.RELEASE_VALIDATION_SCOPE === invitationScope;
-    const oneTimeRepair = isRepair || isEmail || isCombined || isInvitation;
+    const isGradeFix = env.RELEASE_VALIDATION_SCOPE === gradeFixScope;
+    const oneTimeRepair = isRepair || isEmail || isCombined || isInvitation || isGradeFix;
+    if (isGradeFix) checkGradeFix(cwd, head);
     if (isInvitation) checkInvitation(cwd, head);
     if (isCombined) checkCombined(cwd, head);
     if (isRepair) checkOneTimeRepair(cwd, head);
@@ -298,14 +310,14 @@ export async function runReleaseValidation({
           nodeFiles: [],
           browserFiles: [],
           fullRegression: false,
-          reason: isInvitation ? "one-time invitation build; no new tests; prior evidence remains scoped to original sources" : isCombined ? "one-time combined build; no new tests; previous evidence applies only to its original sources" : isEmail
+          reason: isGradeFix ? "one-time grading fix build; no new tests; prior evidence remains scoped to its original sources" : isInvitation ? "one-time invitation build; no new tests; prior evidence remains scoped to original sources" : isCombined ? "one-time combined build; no new tests; previous evidence applies only to its original sources" : isEmail
             ? "one-time email build; reuse 11 local tests at " + emailBase
             : "one-time repair build; reuse the seven local tests at " +
               repairBase,
           priorEvidence: {
-            source: isInvitation || isCombined ? "6f67419627c96874043c4061827b8c728a31f599" : isEmail ? emailBase : repairBase,
-            passed: isInvitation || isCombined || isEmail ? 11 : 7,
-            scope: isInvitation ? "prior email tests only; invitation integration and release wiring not tested in this run" : isCombined ? "prior email tests only; API integration and release wiring not tested in this run" : isEmail
+            source: isGradeFix || isInvitation || isCombined ? "6f67419627c96874043c4061827b8c728a31f599" : isEmail ? emailBase : repairBase,
+            passed: isGradeFix || isInvitation || isCombined || isEmail ? 11 : 7,
+            scope: isGradeFix ? "prior email tests only; grading fix and release wiring not tested in this run" : isInvitation ? "prior email tests only; invitation integration and release wiring not tested in this run" : isCombined ? "prior email tests only; API integration and release wiring not tested in this run" : isEmail
               ? "email migration, restricted binding, local Worker flows"
               : "manual material SQLite/D1, review receipt, isolated schema and followup actions",
             runInThisJob: false,
