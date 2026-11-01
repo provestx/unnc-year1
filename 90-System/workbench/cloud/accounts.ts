@@ -36,7 +36,6 @@ import {
 } from "./password-reset.mjs";
 import { startEmailBinding, confirmEmailBinding } from "./email-binding.mjs";
 import { emailSender, hasEmailInvitationSchema } from "./email-sender";
-import { oneTimeModelNotice } from "./one-time-model-notice";
 import { registrationInviteDigest } from "./email-code-crypto.mjs";
 import {
   issueRegistrationVerification,
@@ -277,7 +276,7 @@ function sameOrigin(request: Request) {
     (!site || site === "same-origin" || site === "none")
   );
 }
-export function equalToken(a: string, b: string) {
+function equalToken(a: string, b: string) {
   return (
     /^[a-f0-9]{64}$/.test(a) &&
     /^[a-f0-9]{64}$/.test(b) &&
@@ -372,7 +371,7 @@ async function legacyPasswordMatches(
         : undefined;
   return !!expected && equalToken(await tokenHash(password), expected);
 }
-export async function formBody(request: Request) {
+async function formBody(request: Request) {
   if (
     request.headers
       .get("Content-Type")
@@ -1858,8 +1857,6 @@ export async function accountAuth(
               }),
         };
     }
-    if (path === "/auth/model-change-notice")
-      return { response: await oneTimeModelNotice(request, env, identity) };
     if (path === "/auth/email-invites")
       return { response: await localInviteRequest(env, request, identity) };
     if (path === "/auth/email-binding")
