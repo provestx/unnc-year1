@@ -161,6 +161,69 @@ export async function migrateEmailForward(
       ),
     fence(),
   ];
+  const phases = [
+    "lease-before",
+    "predecessor-guard",
+    ...sameCatalog.map(() => "schema-guard"),
+    ...sameJournal.map(() => "journal-guard"),
+    "personal-marker-guard",
+    ...definitions.map((definition) => `ddl:${definition.name}`),
+    "foreign-key-guard",
+    "journal-insert",
+    "lease-after",
+  ];
+  // Only known, fixed-format metadata can cross into logs.
+  const safeDiagnostic = (error, fallbackPhase) => {
+    const value = error?.migrationDiagnostic;
+    const d = {
+      phase: fallbackPhase,
+      statement: "unknown",
+      outcome: "unknown",
+    };
+    if (!value || typeof value !== "object") return d;
+    if (
+      Number.isInteger(value.statementIndex) &&
+      value.statementIndex >= 0 &&
+      value.statementIndex < phases.length &&
+      fallbackPhase === "migration-batch"
+    )
+      d.statement = phases[value.statementIndex];
+    if (
+      typeof value.providerCode === "string" &&
+      /^7[5-9]\d{2}$/.test(value.providerCode)
+    )
+      d.providerCode = value.providerCode;
+    if (
+      typeof value.sqliteCode === "string" &&
+      /^(?:SQLITE_(?:ERROR|CONSTRAINT(?:_(?:FOREIGNKEY|UNIQUE|PRIMARYKEY|NOTNULL|CHECK))?|BUSY|LOCKED|TOOBIG|RANGE|AUTH|IOERR|CORRUPT|FULL|READONLY|INTERRUPT|MISMATCH)|D1_ERROR)$/.test(
+        value.sqliteCode,
+      )
+    )
+      d.sqliteCode = value.sqliteCode;
+    if (
+      [
+        "ETIMEDOUT",
+        "ENOENT",
+        "E2BIG",
+        "ERR_CHILD_PROCESS_STDIO_MAXBUFFER",
+      ].includes(value.processCode)
+    )
+      d.processCode = value.processCode;
+    if (
+      Number.isInteger(value.exitCode) &&
+      value.exitCode >= 0 &&
+      value.exitCode <= 255
+    )
+      d.exitCode = value.exitCode;
+    if (
+      Number.isInteger(value.httpStatus) &&
+      value.httpStatus >= 400 &&
+      value.httpStatus <= 599
+    )
+      d.httpStatus = value.httpStatus;
+    return d;
+  };
+  let batchError;
   try {
     const results = await db.batch(operations);
     if (
@@ -169,22 +232,57 @@ export async function migrateEmailForward(
       results.some((r) => r.success !== true)
     )
       fail();
-  } catch {
-    /* Read back; an uncertain response must never trigger replay. */
+  } catch (error) {
+    // Keep only safe codes until readback establishes whether it committed.
+    batchError = safeDiagnostic(error, "migration-batch");
   }
-  const confirmed = await db
-    .prepare(
-      "SELECT * FROM workbench_migration_journal WHERE migration_id='0016'",
-    )
-    .first();
+  let confirmed;
+  try {
+    confirmed = await db
+      .prepare(
+        "SELECT * FROM workbench_migration_journal WHERE migration_id='0016'",
+      )
+      .first();
+  } catch (error) {
+    throw Error(
+      "Email migration unconfirmed: " +
+        JSON.stringify({
+          readback: safeDiagnostic(error, "receipt-read"),
+          ...(batchError ? { batch: batchError } : {}),
+        }),
+    );
+  }
+  let actualAfter;
+  if (confirmed) {
+    try {
+      actualAfter = migrationSchemaHash(await migrationCatalog(db));
+    } catch (error) {
+      throw Error(
+        "Email migration unconfirmed: " +
+          JSON.stringify({
+            readback: safeDiagnostic(error, "schema-read"),
+            ...(batchError ? { batch: batchError } : {}),
+          }),
+      );
+    }
+  }
   if (
     !confirmed ||
     confirmed.sql_hash !== plan.sha256 ||
     confirmed.operation_hash !== op ||
     confirmed.before_schema_hash !== actual ||
     confirmed.after_schema_hash !== afterHash ||
-    migrationSchemaHash(await migrationCatalog(db)) !== afterHash
+    actualAfter !== afterHash
   )
-    fail();
+    throw Error(
+      "Email migration unconfirmed: " +
+        JSON.stringify(
+          batchError ?? {
+            phase: "receipt-or-schema-verification",
+            statement: "unknown",
+            outcome: "unknown",
+          },
+        ),
+    );
   return { state: "confirmed", migration: "0016", sqlHash: plan.sha256 };
 }

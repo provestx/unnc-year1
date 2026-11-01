@@ -89,11 +89,67 @@ export function migrationCommand(batch) {
     })
     .join("\n");
 }
+// Only fixed provider/SQLite codes are retained. Never return the command,
+// raw stderr, SQL, row values, URL, token or provider message.
+function safeMigrationDiagnostic(error, phase = "wrangler") {
+  const text = [error?.stderr, error?.stdout]
+    .map((value) =>
+      Buffer.isBuffer(value)
+        ? value.toString("utf8")
+        : typeof value === "string"
+          ? value
+          : "",
+    )
+    .join("\n");
+  const provider =
+    text.match(/(?:\"code\"\s*:\s*|\bcode\s*[:=]\s*)(7[5-9]\d{2})\b/i)?.[1] ??
+    (Array.isArray(error?.serviceCodes)
+      ? error.serviceCodes
+          .map(String)
+          .find((value) => /^7[5-9]\d{2}$/.test(value))
+      : undefined);
+  const sqlite =
+    text.match(
+      /\b(SQLITE_(?:ERROR|CONSTRAINT(?:_(?:FOREIGNKEY|UNIQUE|PRIMARYKEY|NOTNULL|CHECK))?|BUSY|LOCKED|TOOBIG|RANGE|AUTH|IOERR|CORRUPT|FULL|READONLY|INTERRUPT|MISMATCH))\b/,
+    )?.[1] ?? (text.includes("D1_ERROR") ? "D1_ERROR" : undefined);
+  const status = [
+    "ETIMEDOUT",
+    "ENOENT",
+    "E2BIG",
+    "ERR_CHILD_PROCESS_STDIO_MAXBUFFER",
+  ].includes(error?.code)
+    ? error.code
+    : undefined;
+  const exit =
+    Number.isInteger(error?.code) && error.code >= 0 && error.code <= 255
+      ? error.code
+      : undefined;
+  return {
+    phase,
+    ...(provider ? { providerCode: provider } : {}),
+    ...(sqlite ? { sqliteCode: sqlite } : {}),
+    ...(status ? { processCode: status } : {}),
+    ...(exit !== undefined ? { exitCode: exit } : {}),
+    ...(Number.isInteger(error?.httpStatus) &&
+    error.httpStatus >= 400 &&
+    error.httpStatus <= 599
+      ? { httpStatus: error.httpStatus }
+      : {}),
+  };
+}
+function migrationDiagnosticError(diagnostic) {
+  const error = new Error(
+    "D1 migration unavailable; safe diagnostic: " + JSON.stringify(diagnostic),
+  );
+  error.migrationDiagnostic = diagnostic;
+  return error;
+}
 // Wrangler owns authentication; each command gets a private, fixed target config.
 export function createWranglerMigrationRequest({
   target,
   production = false,
   execute = promisify(execFile),
+  diagnostics = false,
 } = {}) {
   const selected = validateMigrationTarget(target, production);
   const configuration = JSON.stringify(target.configuration);
@@ -153,7 +209,14 @@ export function createWranglerMigrationRequest({
           result,
         }),
       };
-    } catch {
+    } catch (error) {
+      if (diagnostics)
+        throw migrationDiagnosticError(
+          safeMigrationDiagnostic(
+            error,
+            options.method === "POST" ? "wrangler-query" : "wrangler-info",
+          ),
+        );
       restoreClosed();
     } finally {
       fs.rmSync(directory, { recursive: true, force: true });
@@ -169,6 +232,7 @@ export function createReviewedD1JsonRequest({
   production = false,
   send,
   maxBodyBytes = 16 * 1024 * 1024,
+  diagnostics = false,
 } = {}) {
   const selected = validateMigrationTarget(target, production);
   if (
@@ -268,11 +332,13 @@ export function createReviewedD1JsonRequest({
           .then(resolve, reject);
       });
       return { ok: true, json: async () => value };
-    } catch {
-      // Never retain the underlying message/cause: it can contain SQL or auth.
-      const error = new Error(
-        "Reviewed D1 JSON delivery outcome unknown; migration closed",
-      );
+    } catch (cause) {
+      // Only allowlisted codes may survive; delivery remains unknown.
+      const error = diagnostics
+        ? migrationDiagnosticError(safeMigrationDiagnostic(cause, "d1-json"))
+        : new Error(
+            "Reviewed D1 JSON delivery outcome unknown; migration closed",
+          );
       error.code = "UNNC_D1_JSON_OUTCOME_UNKNOWN";
       throw error;
     } finally {
@@ -378,6 +444,7 @@ export async function createReviewedMigrationDatabase({
   target,
   request,
   production = false,
+  diagnostics = false,
 } = {}) {
   const selected = validateMigrationTarget(target, production);
   if (typeof request !== "function") restoreClosed();
@@ -413,8 +480,26 @@ export async function createReviewedMigrationDatabase({
       !Array.isArray(result) ||
       result.length !== batch.length ||
       result.some((row) => row?.success !== true || !Array.isArray(row.results))
-    )
+    ) {
+      if (diagnostics) {
+        const failedIndex =
+          Array.isArray(result) && result.length === batch.length
+            ? result.findIndex((row) => row?.success !== true)
+            : -1;
+        const failed = failedIndex >= 0 ? result[failedIndex] : undefined;
+        const safe = safeMigrationDiagnostic(
+          { stderr: typeof failed?.error === "string" ? failed.error : "" },
+          "d1-batch-result",
+        );
+        throw migrationDiagnosticError({
+          ...safe,
+          ...(failedIndex >= 0 && failedIndex < batch.length
+            ? { statementIndex: failedIndex }
+            : {}),
+        });
+      }
       restoreClosed();
+    }
     return result;
   };
   const prepare = (sql, params = []) => {
