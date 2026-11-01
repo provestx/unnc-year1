@@ -7,6 +7,7 @@ const purposes = new Set([
   "bind-email",
   "reset-password",
   "invite-registration",
+  "ordinary-registration",
 ]);
 const digits = 1_000_000;
 const unbiasedLimit = Math.floor(0x100000000 / digits) * digits;
