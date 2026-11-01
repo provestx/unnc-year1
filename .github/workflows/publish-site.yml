@@ -10,6 +10,7 @@ on:
         options:
           - code
           - personal-preflight
+          - email-migration
         default: code
         required: true
       expected_sha:
@@ -23,6 +24,15 @@ on:
           - environment-metadata
           - schema-diagnostic
         default: environment-metadata
+        required: false
+      add_email_binding:
+        description: "Add restricted noreply email binding (requires separate authorization)"
+        type: boolean
+        default: false
+        required: false
+      email_test_recipient:
+        description: "Single authorized test recipient for restricted email binding"
+        type: string
         required: false
       reopen_after_verification:
         description: "Close maintenance only after exact version and read-only smoke pass"
@@ -64,6 +74,57 @@ jobs:
           path: ${{ runner.temp }}/personal-preflight.json
           if-no-files-found: error
           retention-days: 7
+  email-migration:
+    if: github.ref == 'refs/heads/main' && inputs.release_kind == 'email-migration'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    concurrency:
+      group: publish-site
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: 90-System/workbench
+    env:
+      UNNC_LEASE_OWNER: email-migration-${{ github.run_id }}-${{ github.run_attempt }}
+      EXPECTED_RELEASE_SHA: ${{ inputs.expected_sha }}
+      CLOUDFLARE_ACCOUNT_ID: b47e61f0f5f8d4c78c85f941a07ffa50
+      RELEASE_BACKUP_DIR: ${{ runner.temp }}/email-migration-backup
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check selected revision and install locked tools
+        run: |
+          test "$GITHUB_SHA" = "$EXPECTED_RELEASE_SHA"
+          npm ci --ignore-scripts --workspaces=false --include=dev --include=optional --no-audit --no-fund
+      - name: Acquire study lease
+        id: lease
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node ../cloud-backup/lease.mjs acquire
+      - name: Capture backup before migration
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/release-backup.mjs
+      - name: Save private recovery artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: email-migration-backup-${{ github.run_id }}
+          path: ${{ runner.temp }}/email-migration-backup/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Apply fixed 0016 under existing closed maintenance and lease
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/email-migration-workflow.mjs
+      - name: Release own study lease
+        if: always() && steps.lease.outcome == 'success'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node ../cloud-backup/lease.mjs release
   validate_build:
     if: github.ref == 'refs/heads/main' && inputs.release_kind == 'code'
     runs-on: ubuntu-24.04
@@ -137,6 +198,8 @@ jobs:
       RELEASE_VALIDATION_RUN_ID: ${{ github.run_id }}
       RELEASE_VALIDATION_RUN_ATTEMPT: ${{ github.run_attempt }}
       RELEASE_REOPEN_AFTER_VERIFICATION: ${{ inputs.reopen_after_verification && 'true' || 'false' }}
+      RELEASE_ADD_EMAIL_BINDING: ${{ inputs.add_email_binding && 'true' || 'false' }}
+      RELEASE_EMAIL_TEST_RECIPIENT: ${{ inputs.email_test_recipient }}
     defaults:
       run:
         working-directory: 90-System/workbench

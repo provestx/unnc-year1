@@ -216,7 +216,10 @@ export async function publishRelease({
       if (
         savedCandidate.annotations?.["workers/message"] !==
           `UNNC Study 1.1 ${sha}` ||
-        !candidateConfiguration(active.version, savedCandidate).valid
+        !candidateConfiguration(active.version, savedCandidate, {
+          addEmailBinding: process.env.RELEASE_ADD_EMAIL_BINDING === "true",
+          emailRecipient: process.env.RELEASE_EMAIL_TEST_RECIPIENT,
+        }).valid
       )
         throw new Error("Saved candidate configuration or source changed");
       candidate = resumeCandidate;
@@ -243,6 +246,8 @@ export async function publishRelease({
       candidate = await upload({
         active,
         sha,
+        addEmailBinding: process.env.RELEASE_ADD_EMAIL_BINDING === "true",
+        emailRecipient: process.env.RELEASE_EMAIL_TEST_RECIPIENT,
         onUploadStarted: () => checkpoint({ phase: "upload-started" }),
         onUploadRejected: () => checkpoint({ phase: "migration-confirmed" }),
         onUploaded: async (id) => {

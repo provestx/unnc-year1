@@ -1,0 +1,95 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  bindingDeclarations,
+  candidateConfiguration,
+} from "../scripts/release-candidate-config.mjs";
+const recipient = "test@synthetic.invalid";
+const email = {
+    name: "EMAIL",
+    type: "send_email",
+    allowed_sender_addresses: ["noreply@unncstudy.online"],
+    allowed_destination_addresses: [recipient],
+  },
+  from = {
+    name: "EMAIL_FROM",
+    type: "plain_text",
+    text: "noreply@unncstudy.online",
+  };
+const flags = [
+  { name: "ACCOUNTS_ENABLED", type: "plain_text", text: "true" },
+  { name: "STAGE2_ACCESS_ENABLED", type: "plain_text", text: "true" },
+  { name: "STAGE2_MAINTENANCE_ENABLED", type: "plain_text", text: "false" },
+];
+const version = (bindings) => ({
+  resources: {
+    bindings,
+    script_runtime: { assets: { run_worker_first: true } },
+  },
+});
+test("restricted sender binding is opt-in and existing bindings are not overwritten", () => {
+  const old = [
+    { name: "DB", type: "d1", id: "synthetic-db", database_id: "synthetic-db" },
+    ...flags,
+  ];
+  assert.equal(
+    bindingDeclarations(old).some((x) => x.name === "EMAIL"),
+    false,
+  );
+  const result = bindingDeclarations(old, {
+    addEmailBinding: true,
+    emailRecipient: recipient,
+  });
+  assert.deepEqual(
+    result.find((x) => x.name === "EMAIL"),
+    email,
+  );
+  assert.deepEqual(
+    result.find((x) => x.name === "EMAIL_FROM"),
+    from,
+  );
+  assert.equal(
+    candidateConfiguration(version(old), version([...old, email, from]), {
+      addEmailBinding: true,
+      emailRecipient: recipient,
+    }).valid,
+    true,
+  );
+  assert.equal(
+    candidateConfiguration(
+      version(old),
+      version([
+        ...old,
+        { ...email, allowed_sender_addresses: ["other@unncstudy.online"] },
+        from,
+      ]),
+      { addEmailBinding: true, emailRecipient: recipient },
+    ).valid,
+    false,
+  );
+  assert.throws(() =>
+    bindingDeclarations(
+      [
+        ...old,
+        {
+          name: "EMAIL_VERIFICATION_ENABLED",
+          type: "plain_text",
+          text: "true",
+        },
+      ],
+      { addEmailBinding: true, emailRecipient: recipient },
+    ),
+  );
+  assert.throws(() =>
+    bindingDeclarations([...old, { name: "EMAIL", type: "service" }], {
+      addEmailBinding: true,
+      emailRecipient: recipient,
+    }),
+  );
+  assert.throws(() =>
+    bindingDeclarations([...old, { ...from, text: "other@unncstudy.online" }], {
+      addEmailBinding: true,
+      emailRecipient: recipient,
+    }),
+  );
+});
