@@ -182,6 +182,28 @@ try {
         .waitFor();
       await page.waitForFunction(() => !document.querySelector(".pdf-loading"));
     };
+    await workspace.getByLabel("搜索课件文字").fill("synthetic page 3");
+    await workspace.getByRole("button", { name: "搜索", exact: true }).click();
+    await workspace
+      .getByText("搜索完成，找到 1 个页面。", { exact: false })
+      .waitFor();
+    await workspace
+      .getByRole("button", { name: "第 3 页", exact: true })
+      .click();
+    await at(first, 3);
+    await workspace.getByRole("button", { name: "取消搜索" }).click();
+    assert.equal(
+      await workspace
+        .getByRole("button", { name: "第 3 页", exact: true })
+        .count(),
+      0,
+    );
+    await workspace.getByLabel("跳转页码").fill("1");
+    await workspace.getByRole("button", { name: "跳转", exact: true }).click();
+    await at(first, 1);
+    await page.evaluate(() => {
+      window.pdfChanges = [];
+    });
     await page.locator("#outside").focus();
     for (const key of ["ArrowRight", "PageDown", "Space"])
       await page.keyboard.press(key);

@@ -834,6 +834,24 @@ export function GradingReportPage({
                       <p>
                         <StudyText>{question.prompt}</StudyText>
                       </p>
+                      <p>
+                        {question.sources?.length
+                          ? `题目来源：${question.sources.map(({ page, unit }) => (unit === "document" ? `文档单位 ${page}（非页码）` : unit === "image" ? `第 ${page} 张图片` : unit === "slide" ? `第 ${page} 张幻灯片` : unit === "page" ? `第 ${page} 页` : `来源位置 ${page}`)).join("、")}`
+                          : "题目来源位置未记录。"}
+                      </p>
+                      {report.materialVersionId && onMaterial && (
+                        <button
+                          type="button"
+                          onClick={() => onMaterial(report.materialVersionId!)}
+                        >
+                          打开原资料查看来源
+                        </button>
+                      )}
+                      {answer?.kind === "dont_know" && (
+                        <p>
+                          可以先查看原资料，再返回练习继续作答；本题尚未批改。
+                        </p>
+                      )}
                     </section>
                     {newer && (
                       <p className="report-unavailable">

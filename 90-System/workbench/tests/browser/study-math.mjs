@@ -257,10 +257,18 @@ for (const route of [
     });
     try {
       await page.goto(origin + "/" + route);
-      if (route === "recall")
+      if (route === "recall") {
         await page
           .getByRole("region", { name: "回忆练习作答页", exact: true })
           .waitFor();
+        await page.getByText("预览文字和公式", { exact: true }).click();
+        await page.locator(".recall-answer-preview .katex").first().waitFor();
+        assert.equal(await page.locator("textarea").inputValue(), answer);
+        assert.equal(
+          await page.locator(".recall-answer-preview img").count(),
+          0,
+        );
+      }
       if (route === "preview") {
         const original = page.getByRole("link", {
           name: "我的私人原件",

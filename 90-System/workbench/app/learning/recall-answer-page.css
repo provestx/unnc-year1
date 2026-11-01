@@ -156,13 +156,16 @@
 }
 
 .recall-condition {
+  margin: 10px 0;
+  color: var(--muted-foreground, #61707c);
+  font-size: 12px;
+}
+
+.recall-condition label {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 10px 0;
-  color: var(--muted-foreground, #61707c);
-  font-size: 12px;
 }
 
 .recall-condition select {

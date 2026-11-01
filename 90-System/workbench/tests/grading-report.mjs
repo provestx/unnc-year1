@@ -126,6 +126,23 @@ test("legacy grades remain readable and missing feedback stays missing; cache re
   const session = await f.service.readSession(f.alice, receipt.sessionId);
   assert.equal(session.answers[0].grade.report, undefined);
   const report = gradingReport(session);
+  assert.deepEqual(
+    report.questions[0].sources,
+    session.source.questions[0].sources.map(({ page, unit }) => ({
+      page,
+      ...(unit ? { unit } : {}),
+    })),
+  );
+  const oldReport = structuredClone(report);
+  for (const question of oldReport.questions) delete question.sources;
+  assert.deepEqual(
+    cachedGradingReport(
+      { [oldReport.sessionId]: oldReport },
+      oldReport.ownerId,
+      oldReport.sessionId,
+    ),
+    oldReport,
+  );
   assert.equal(reportedAnswer(report.questions[0]).grade.report, undefined);
   assert.equal(reportedAnswer({ answers: [] }), undefined);
   assert.equal(

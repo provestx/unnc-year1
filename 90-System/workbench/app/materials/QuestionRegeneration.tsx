@@ -200,7 +200,7 @@ function BoundQuestionRegeneration(props: Props) {
             if (controller.signal.aborted) throw failure;
             setPending(true);
             setMessage(
-              "发送等待已结束，正在只读核对同一次生成；不会再次发送。",
+              "等待时间已结束，正在查看这次生成的结果，不会重复发送。",
             );
             try {
               return await reconcileQuestionGeneration(input);
@@ -227,7 +227,7 @@ function BoundQuestionRegeneration(props: Props) {
         setMessage(
           (failures[status.failure?.code ?? ""] ??
             "本次没有生成可用的回忆题，已保存资料和待办保留。") +
-            "本次操作已保留，仅可核对状态，不会重新发送。",
+            "这次操作已保留，请查看结果；不会重复发送。",
         );
       } else {
         setPending(true);

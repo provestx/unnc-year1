@@ -243,8 +243,9 @@ test(`practice save latency and recovery (${phase})`, async (t) => {
       await fields.nth(0).fill("");
       await page.waitForFunction(
         () =>
-          document.querySelector(".recall-question-save-state")?.textContent ===
-            "已确认保存" && document.querySelector("textarea").value === "",
+          document.querySelector(".recall-question-save-state")?.dataset
+            .confirmed === "true" &&
+          document.querySelector("textarea").value === "",
       );
       assert.equal(await fields.nth(0).inputValue(), "");
       assert.equal(await grade.isDisabled(), true);
@@ -268,7 +269,7 @@ test(`practice save latency and recovery (${phase})`, async (t) => {
         await page
           .getByRole("button", { name: "返回回忆练习", exact: true })
           .isDisabled(),
-        true,
+        false,
       );
       await page
         .getByRole("button", { name: "Confirm original operation" })
