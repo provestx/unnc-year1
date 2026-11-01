@@ -56,11 +56,11 @@ function checkOneTimeRepair(cwd, head) {
     );
 }
 const gradeFixScope = "grade-fix-once";
-const gradeFixBase = "6542c3ce3151ce467279045e80da2562ca07b99e";
+const gradeFixBase = "efd381938f5d9b5c6c91b75607bc1fb972721725";
 function checkGradeFix(cwd, head) {
   const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
   const files = ["90-System/workbench/scripts/release-ci-status.mjs", "90-System/workbench/scripts/release-validation.mjs"].join("\n");
-  if (git("rev-parse", `${head}^1`) !== "d368235d1db8fa30d2c78ed9ad317293786f7fff" ||
+  if (git("rev-parse", `${head}^1`) !== "b4805835ad166dc31cb7b46aa129f0d6d111b14f" ||
       git("rev-parse", `${head}^2^`) !== gradeFixBase ||
       git("diff", "--name-only", gradeFixBase, head).split("\n").sort().join("\n") !== files)
     throw Error("Grade fix source does not match the approved integration");
