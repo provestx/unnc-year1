@@ -418,6 +418,30 @@ async function dispatch(
         ),
       });
     }
+    if (path.endsWith("/tutorial-completion")) {
+      if (request.method === "GET") {
+        query(url, z.object({}).strict());
+        return json({
+          contractVersion: CONTRACT_VERSION,
+          complete: await learning.readTutorialCompletion(principal),
+        });
+      }
+      const input = z
+        .object({
+          contractVersion: z.literal(CONTRACT_VERSION),
+          sessionId: uuid,
+        })
+        .strict()
+        .safeParse(await readJson(request));
+      if (!input.success) throw new Stage2BoundaryError("INVALID_INPUT");
+      return json({
+        contractVersion: CONTRACT_VERSION,
+        complete: await learning.saveTutorialCompletion(
+          principal,
+          input.data.sessionId,
+        ),
+      });
+    }
     if (path.endsWith("/review-preferences")) {
       if (request.method === "GET") {
         query(url, z.object({}).strict());

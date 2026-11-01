@@ -43,6 +43,7 @@ import {
 import { resolveLearningSource, learningSourceFingerprint } from "./source";
 import { DailyUsageError } from "../intake/daily-usage";
 import { allQuestionsAnswered } from "../../lib/learning/completion";
+import { learningHistoryStatus } from "../../lib/learning/history-status";
 import { reviewPreferencesInput } from "../../lib/learning/review-preferences";
 import type { Task } from "../../lib/workbench-types";
 
@@ -150,6 +151,39 @@ export class PrivateLearningService {
       basis,
       due: dueById,
     };
+  }
+  async readTutorialCompletion(principal: TrustedPrincipal) {
+    const ownerId = await this.actor(principal);
+    account(principal, "own:learning:read");
+    if (!this.deps.repository.tutorialComplete)
+      throw new LearningError("UNAVAILABLE", 503);
+    const complete = await this.deps.repository.tutorialComplete(ownerId);
+    await this.actor(principal);
+    return complete;
+  }
+  async saveTutorialCompletion(principal: TrustedPrincipal, sessionId: string) {
+    const ownerId = await this.actor(principal);
+    account(principal, "own:learning:write");
+    const repo = this.deps.repository;
+    if (!repo.tutorialComplete || !repo.completeTutorial)
+      throw new LearningError("UNAVAILABLE", 503);
+    if (await repo.tutorialComplete(ownerId)) return true;
+    const session = await this.owned(principal, parse(uuid, sessionId));
+    if (
+      learningHistoryStatus(session) !== "graded" ||
+      session.mode === "understanding"
+    )
+      throw new LearningError("INVALID_INPUT", 422);
+    const checks = await this.deps.commitGuard.checks(principal, null);
+    await repo.completeTutorial(
+      ownerId,
+      session.sessionId,
+      session.revision,
+      checks,
+      this.now(),
+    );
+    await this.actor(principal);
+    return true;
   }
   async readReviewPreferences(principal: TrustedPrincipal) {
     const ownerId = await this.actor(principal);

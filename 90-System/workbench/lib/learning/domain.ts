@@ -192,11 +192,24 @@ export const gradeSchema = z
               .max(3)
               .optional(),
             keyPointsIncomplete: z.boolean().optional(),
-            formatIssues: z.array(z.object({
-              field: z.enum(["keyPoints", "missingPoints", "allPoints", "report", "other"]),
-              raw: z.string().max(4000),
-              truncated: z.boolean(),
-            }).strict()).max(5).optional(),
+            formatIssues: z
+              .array(
+                z
+                  .object({
+                    field: z.enum([
+                      "keyPoints",
+                      "missingPoints",
+                      "allPoints",
+                      "report",
+                      "other",
+                    ]),
+                    raw: z.string().max(4000),
+                    truncated: z.boolean(),
+                  })
+                  .strict(),
+              )
+              .max(5)
+              .optional(),
             // Optional for stored v1 reports. null means evidence was insufficient;
             // [] explicitly records that no omissions were found.
             report: z
@@ -241,7 +254,10 @@ export const gradeSchema = z
       .min(0)
       .max(20),
     failures: z.array(gradeFailureSchema).min(1).max(20).optional(),
-    formatUnmatched: z.object({ raw: z.string().max(4000), truncated: z.boolean() }).strict().optional(),
+    formatUnmatched: z
+      .object({ raw: z.string().max(4000), truncated: z.boolean() })
+      .strict()
+      .optional(),
   })
   .strict();
 export type ValidatedGrade = z.infer<typeof gradeSchema>;
@@ -374,6 +390,14 @@ export type LearningHistorySnapshot = {
   hasFeedback: boolean;
 };
 export interface LearningRepository {
+  tutorialComplete?(ownerId: string): Promise<boolean>;
+  completeTutorial?(
+    ownerId: string,
+    sessionId: string,
+    revision: string,
+    checks: readonly SqlCheck[],
+    now: string,
+  ): Promise<void>;
   taskDeadlineEvidence?(
     ownerId: string,
     taskIds: readonly string[],

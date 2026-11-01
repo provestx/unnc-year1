@@ -265,6 +265,68 @@ export class D1LearningRepository implements LearningRepository {
       limited: result.results.length > 5000,
     };
   }
+  async tutorialComplete(ownerId: string) {
+    owner(ownerId);
+    return Boolean(
+      await this.db
+        .prepare(
+          "SELECT 1 AS complete FROM private_learning_tutorial_completion WHERE owner_id=?",
+        )
+        .bind(ownerId)
+        .first(),
+    );
+  }
+  async completeTutorial(
+    ownerId: string,
+    sessionId: string,
+    revision: string,
+    checks: readonly SqlCheck[],
+    now: string,
+  ) {
+    owner(ownerId);
+    if (
+      !uuid.safeParse(sessionId).success ||
+      !uuid.safeParse(revision).success ||
+      !checks.length
+    )
+      throw unavailable();
+    const guards = checks.map((check) => {
+      if (
+        !check ||
+        typeof check.sql !== "string" ||
+        !/^\s*SELECT\b/i.test(check.sql) ||
+        check.sql.length > 20000 ||
+        /;|--|\/\*|\*\//.test(check.sql) ||
+        !Array.isArray(check.bindings) ||
+        check.bindings.some(
+          (v) =>
+            v !== null &&
+            typeof v !== "string" &&
+            (typeof v !== "number" || !Number.isFinite(v)),
+        )
+      )
+        throw unavailable();
+      return this.db
+        .prepare(
+          `SELECT CASE WHEN (SELECT * FROM (${check.sql}))=1 THEN 1 ELSE json('tutorial-authority-conflict') END`,
+        )
+        .bind(...check.bindings);
+    });
+    const results = await this.db.batch([
+      ...guards,
+      this.db
+        .prepare(
+          "SELECT CASE WHEN EXISTS(SELECT 1 FROM private_learning_sessions WHERE owner_id=? AND session_id=? AND revision=?) THEN 1 ELSE json('tutorial-revision-conflict') END",
+        )
+        .bind(ownerId, sessionId, revision),
+      this.db
+        .prepare(
+          "INSERT INTO private_learning_tutorial_completion(owner_id,session_id,completed_at) VALUES(?,?,?) ON CONFLICT(owner_id) DO NOTHING",
+        )
+        .bind(ownerId, sessionId, now),
+    ]);
+    if (!results.every((result) => result.success)) throw unavailable();
+  }
   readReviewPreferences(ownerId: string) {
     return new ReviewPreferenceStore(this.db).read(ownerId);
   }

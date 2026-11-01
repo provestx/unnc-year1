@@ -269,6 +269,7 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
     "task-deadlines",
     "review-plan",
     "review-preferences",
+    "tutorial-completion",
   ].map((name) => ({
     method: "GET" as const,
     path: "/api/local/v2/learning/" + name,
@@ -276,6 +277,13 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
     capability: "own:learning:read" as const,
     scope: "self" as const,
   })),
+  {
+    method: "POST",
+    path: "/api/local/v2/learning/tutorial-completion",
+    module: "B",
+    capability: "own:learning:write",
+    scope: "self",
+  },
   {
     method: "POST",
     path: "/api/local/v2/learning/review-preferences",
