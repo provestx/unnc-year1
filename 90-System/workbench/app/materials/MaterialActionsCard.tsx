@@ -74,6 +74,7 @@ export function MaterialActionsCard({
   const [readingPage, setReadingPage] = useState(1);
   const dialog = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const understandingHeading = useRef<HTMLHeadingElement>(null);
   const entry = useRef<HTMLElement | null>(null);
   const [detail, setDetail] = useState<"history" | "understanding" | null>(
     null,
@@ -141,6 +142,12 @@ export function MaterialActionsCard({
         entry.current.focus({ preventScroll: true });
     };
   }, []);
+  useLayoutEffect(() => {
+    if (detail === "understanding") {
+      dialog.current?.scrollTo({ top: 0 });
+      understandingHeading.current?.focus({ preventScroll: true });
+    }
+  }, [detail]);
   const canLeaveDetail = () =>
     !nameLocked &&
     (!protectedSlots.current.size ||
@@ -203,6 +210,7 @@ export function MaterialActionsCard({
     <aside
       ref={dialog}
       className="material-actions-card"
+      data-understanding={detail === "understanding" || undefined}
       data-reading={
         (detail === "understanding" &&
           !!material.originalId &&
@@ -250,7 +258,7 @@ export function MaterialActionsCard({
           onChanged();
         }}
       />
-      <p>{courseName ?? "课程归属尚未确认"}</p>
+      <p className="material-course-name">{courseName ?? "课程归属尚未确认"}</p>
       <p className="material-upload-time">
         上传时间：
         {material.uploadedAt ? (
@@ -413,6 +421,19 @@ export function MaterialActionsCard({
       {notice && <p role="status">{notice}</p>}
       {detail === "understanding" && (
         <div hidden={withdrawn} className="material-understanding-workspace">
+          <div className="material-understanding-heading">
+            <Button
+              variant="ghost"
+              onClick={() => {
+                if (canLeaveDetail()) setDetail(null);
+              }}
+            >
+              返回资料操作
+            </Button>
+            <h3 ref={understandingHeading} tabIndex={-1}>
+              理解当前资料
+            </h3>
+          </div>
           {material.originalId && /\.pdf$/i.test(material.filename) && (
             <section
               className="material-understanding-reader"
@@ -433,6 +454,7 @@ export function MaterialActionsCard({
           <div className="material-understanding-conversation">
             <MaterialUnderstanding
               initialOpen
+              embedded
               principal={principal}
               csrfToken={csrfToken}
               materialVersionId={material.materialVersionId}
