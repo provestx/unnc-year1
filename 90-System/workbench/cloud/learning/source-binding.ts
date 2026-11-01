@@ -1,8 +1,27 @@
 import { z } from "zod";
 import type { LearningModelRequest } from "./ports";
 
-const points = z.array(z.string().trim().min(1).max(300)).max(12).nullable();
-const allPoints = z.array(z.string().trim().min(1).max(300)).min(1).max(12).nullable();
+const point = z.string().trim().min(1).max(300);
+// Keep each valid point; an invalid or truncated entry remains visibly unknown.
+function normalizePoints(value: unknown, limit: number, allowEmpty: boolean) {
+  if (value == null) return { value: null, incomplete: false };
+  const entries = Array.isArray(value) ? value : [value];
+  let incomplete = entries.length > limit || (!allowEmpty && entries.length === 0);
+  const retained: string[] = [];
+  for (const entry of entries.slice(0, limit)) {
+    let candidate = entry;
+    if (entry && typeof entry === "object" && !Array.isArray(entry)) {
+      const object = entry as Record<string, unknown>;
+      const variants = [object.text, object.point].filter((v) => typeof v === "string");
+      candidate = variants.length && variants.every((v) => v === variants[0]) ? variants[0] : undefined;
+      if (Object.keys(object).some((key) => key !== "text" && key !== "point")) incomplete = true;
+    }
+    const parsed = point.safeParse(candidate);
+    if (parsed.success) retained.push(parsed.data);
+    else incomplete = true;
+  }
+  return { value: retained.length || (allowEmpty && !incomplete) ? retained : null, incomplete };
+}
 
 // Called only with the current, authorized and source-fingerprint-verified
 // request. Stored references identify the original question's source and do
@@ -43,20 +62,26 @@ export function bindGradeSources(
         if (Object.hasOwn(item, key)) projected[key] = item[key];
       // Some ordinary feedback supplies supplementary points. Preserve only
       // the valid list and never treat it as complete or as inferred omissions.
-      const keyPoints = z.array(z.string().min(1).max(300)).min(1).max(3).safeParse(item.keyPoints);
-      if (keyPoints.success) projected.keyPoints = keyPoints.data;
+      const keyPoints = normalizePoints(item.keyPoints, 3, false);
+      if (keyPoints.value?.length) projected.keyPoints = keyPoints.value;
+      if (keyPoints.incomplete) projected.keyPointsIncomplete = true;
       if (item.report && typeof item.report === "object" && !Array.isArray(item.report)) {
         const report = item.report as Record<string, unknown>;
-        // A single string is an unambiguous one-point list. Normalize each
-        // field independently; do not invent missing points or truncate data.
-        const asList = (value: unknown) =>
-          typeof value === "string" ? [value] : value;
-        const missing = points.safeParse(asList(report.missingPoints));
-        const all = allPoints.safeParse(asList(report.allPoints));
+        const missing = normalizePoints(report.missingPoints, 12, true);
+        const all = normalizePoints(report.allPoints, 12, false);
         projected.report = {
-          missingPoints: missing.success ? missing.data : null,
-          allPoints: all.success ? all.data : null,
+          missingPoints: missing.value,
+          allPoints: all.value,
+          ...(missing.incomplete ? { missingPointsIncomplete: true } : {}),
+          ...(all.incomplete ? { allPointsIncomplete: true } : {}),
           ...(Object.hasOwn(report, "review") ? { review: report.review } : {}),
+        };
+      } else if (item.report != null) {
+        projected.report = {
+          missingPoints: null,
+          allPoints: null,
+          missingPointsIncomplete: true,
+          allPointsIncomplete: true,
         };
       }
       projected.sources = structuredClone(questions[0].sources);

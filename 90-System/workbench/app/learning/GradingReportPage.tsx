@@ -93,7 +93,7 @@ export function GradingAnswerFeedback({
         <section className="report-section report-missing">
           <h4>遗漏要点</h4>
           {grade.report?.missingPoints == null ? (
-            <p className="report-unavailable">本次反馈未提供可用的遗漏要点。</p>
+            <p className="report-unavailable">{grade.report?.missingPointsIncomplete ? "部分遗漏要点格式无法读取。" : "本次反馈未提供可用的遗漏要点。"}</p>
           ) : grade.report.missingPoints.length ? (
             <ul>
               {grade.report.missingPoints.map((point, i) => (
@@ -103,11 +103,12 @@ export function GradingAnswerFeedback({
           ) : (
             <p>本次批改明确记录：未发现遗漏要点。</p>
           )}
+          {grade.report?.missingPointsIncomplete && grade.report.missingPoints?.length ? <p>部分遗漏要点格式无法读取，以上内容不一定完整。</p> : null}
         </section>
       )}
       {grade && (
         <section className="report-section report-points">
-          <h4>这道题的完整要点</h4>
+          <h4>{grade.report?.allPointsIncomplete ? "这道题可读取的要点" : "这道题的完整要点"}</h4>
           {grade.report?.allPoints?.length ? (
             <ul>
               {grade.report.allPoints.map((point, i) => (
@@ -124,8 +125,9 @@ export function GradingAnswerFeedback({
               </ul>
             </>
           ) : (
-            <p className="report-unavailable">本次反馈未提供可用的完整要点。</p>
+            <p className="report-unavailable">{grade.report?.allPointsIncomplete || grade.keyPointsIncomplete ? "部分要点格式无法读取。" : "本次反馈未提供可用的完整要点。"}</p>
           )}
+          {(grade.report?.allPointsIncomplete && grade.report.allPoints?.length) || (grade.keyPointsIncomplete && grade.keyPoints?.length) ? <p>部分要点格式无法读取，以上内容不一定完整。</p> : null}
         </section>
       )}
     </>
