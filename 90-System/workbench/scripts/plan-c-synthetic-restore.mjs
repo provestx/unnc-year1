@@ -155,17 +155,17 @@ const tableNames = (schema) =>
     .filter((s) => s.type === "table")
     .map((s) => s.name)
     .sort();
-function baselineSchema() {
+function baselineSchema(profile = "email-0016-v1") {
   const db = new DatabaseSync(":memory:");
   try {
     db.exec(createTestSchema().sql);
-    db.exec(emailVerificationSchemaPlan().sql);
+    if (profile === "email-0016-v1") db.exec(emailVerificationSchemaPlan().sql);
     return schemaOf(db);
   } finally {
     db.close();
   }
 }
-function checkSynthetic(db) {
+function checkSynthetic(db, profile = "email-0016-v1") {
   try {
     if (!(db instanceof DatabaseSync)) return fail("SOURCE_UNAVAILABLE");
     const attached = db.prepare("PRAGMA database_list").all();
@@ -175,7 +175,7 @@ function checkSynthetic(db) {
     )
       return fail("NON_SYNTHETIC_SOURCE");
     const schema = schemaOf(db);
-    if (canonical(schema) !== canonical(baselineSchema()))
+    if (canonical(schema) !== canonical(baselineSchema(profile)))
       return fail("SCHEMA_MISMATCH");
     if (db.prepare("PRAGMA foreign_key_check").all().length)
       return fail("SOURCE_INCONSISTENT");
@@ -190,11 +190,13 @@ function checkSynthetic(db) {
       )
     )
       return fail("NON_SYNTHETIC_SOURCE");
-    for (const table of [
-      "verified_account_emails",
-      "registration_email_invites",
-      "email_verification_challenges",
-    ])
+    for (const table of profile === "email-0016-v1"
+      ? [
+          "verified_account_emails",
+          "registration_email_invites",
+          "email_verification_challenges",
+        ]
+      : [])
       if (
         allRows(db, table).some(
           (r) => !String(r.email).endsWith("@synthetic.invalid"),
@@ -207,8 +209,8 @@ function checkSynthetic(db) {
     return fail("SOURCE_UNAVAILABLE");
   }
 }
-function capture(db) {
-  const schema = checkSynthetic(db),
+function capture(db, profile = "email-0016-v1") {
+  const schema = checkSynthetic(db, profile),
     names = tableNames(schema),
     tables = {},
     columns = {};
@@ -218,6 +220,14 @@ function capture(db) {
     ...learningTables,
     "workbench_snapshot",
   ]);
+  if (profile === "task-material-0015-v1")
+    for (const name of [
+      "verified_account_emails",
+      "registration_email_invites",
+      "registration_email_invite_events",
+      "email_verification_challenges",
+    ])
+      expected.delete(name);
   if (
     names.length !== expected.size ||
     names.some((name) => !expected.has(name))
@@ -232,53 +242,56 @@ function capture(db) {
   }
   return { schema, tables, columns };
 }
-let projectionPromise;
-async function localProjection() {
-  if (!projectionPromise)
-    projectionPromise = (async () => {
-      const app = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
-      const require = createRequire(path.join(app, "package.json"));
-      const { build } = createRequire(require.resolve("wrangler/package.json"))(
-        "esbuild",
-      );
-      const directory = mkdtempSync(
-          path.join(tmpdir(), "synthetic-plan-c-projection-"),
-        ),
-        outfile = path.join(directory, "projection.mjs");
-      try {
-        await build({
-          stdin: {
-            contents:
-              'export {createApplicationBackupProjection} from "./cloud/production-backup-projection.ts";',
-            resolveDir: app,
-            loader: "ts",
-          },
-          outfile,
-          bundle: true,
-          platform: "node",
-          format: "esm",
-          logLevel: "silent",
-        });
-        const loadedProjection = await import(pathToFileURL(outfile).href);
-        return loadedProjection.createApplicationBackupProjection({
-          schemaProfile: "email-0016-v1",
-          limits: {
-            maxRows: 100000,
-            maxBytes: 100000000,
-            maxJobs: 10000,
-            maxNodes: 100000,
-            maxAssetEntries: 10000,
-          },
-        });
-      } finally {
-        rmSync(directory, { recursive: true, force: true });
-      }
-    })();
-  return projectionPromise;
+const projectionPromises = new Map();
+async function localProjection(profile) {
+  if (!projectionPromises.has(profile))
+    projectionPromises.set(
+      profile,
+      (async () => {
+        const app = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
+        const require = createRequire(path.join(app, "package.json"));
+        const { build } = createRequire(
+          require.resolve("wrangler/package.json"),
+        )("esbuild");
+        const directory = mkdtempSync(
+            path.join(tmpdir(), "synthetic-plan-c-projection-"),
+          ),
+          outfile = path.join(directory, "projection.mjs");
+        try {
+          await build({
+            stdin: {
+              contents:
+                'export {createApplicationBackupProjection} from "./cloud/production-backup-projection.ts";',
+              resolveDir: app,
+              loader: "ts",
+            },
+            outfile,
+            bundle: true,
+            platform: "node",
+            format: "esm",
+            logLevel: "silent",
+          });
+          const loadedProjection = await import(pathToFileURL(outfile).href);
+          return loadedProjection.createApplicationBackupProjection({
+            schemaProfile: profile,
+            limits: {
+              maxRows: 100000,
+              maxBytes: 100000000,
+              maxJobs: 10000,
+              maxNodes: 100000,
+              maxAssetEntries: 10000,
+            },
+          });
+        } finally {
+          rmSync(directory, { recursive: true, force: true });
+        }
+      })(),
+    );
+  return projectionPromises.get(profile);
 }
-async function verifyProjectedSnapshot(snapshot) {
+async function verifyProjectedSnapshot(snapshot, profile = "email-0016-v1") {
   try {
-    const projection = await localProjection();
+    const projection = await localProjection(profile);
     const inspected = await projection.inspectRecoveryReferences({
       schema: snapshot.schema,
       tables: tableNames(snapshot.schema).map((name) => ({
@@ -290,7 +303,7 @@ async function verifyProjectedSnapshot(snapshot) {
     });
     const { coverage } = inspected;
     if (
-      coverage.schemaProfile !== "email-0016-v1" ||
+      coverage.schemaProfile !== profile ||
       coverage.grantsProductionAdmission !== false
     )
       return fail("PROJECTION_INCONSISTENT");
@@ -381,9 +394,11 @@ function mergeAssets(proof, backupInspection, currentInspection) {
 // This proof is deliberately restricted to the current process and synthetic
 // in-memory sources. It is not a proof of a production resource's freshness.
 export function sealSyntheticPlanCSource(db, kind) {
-  if (!["backup", "current-identity"].includes(kind))
+  if (!["backup", "backup-0015", "current-identity"].includes(kind))
     return fail("INVALID_SOURCE_KIND");
-  const snapshot = capture(db),
+  const profile =
+    kind === "backup-0015" ? "task-material-0015-v1" : "email-0016-v1";
+  const snapshot = capture(db, profile),
     proof = Object.freeze({});
   const changeSerial = db.prepare("SELECT total_changes() AS n").get().n;
   const schemaVersion = db
@@ -392,6 +407,7 @@ export function sealSyntheticPlanCSource(db, kind) {
   proofs.set(proof, {
     db,
     kind,
+    profile,
     digest: digest(snapshot),
     changeSerial,
     schemaVersion,
@@ -402,18 +418,20 @@ function readProof(proof, kind) {
   const entry = proofs.get(proof);
   if (!entry || entry.kind !== kind)
     return fail(
-      kind === "backup" ? "BACKUP_PROOF_REQUIRED" : "IDENTITY_PROOF_REQUIRED",
+      kind.startsWith("backup")
+        ? "BACKUP_PROOF_REQUIRED"
+        : "IDENTITY_PROOF_REQUIRED",
     );
   let snapshot;
   try {
-    snapshot = capture(entry.db);
+    snapshot = capture(entry.db, entry.profile);
   } catch (error) {
     if (
       error instanceof SyntheticPlanCError &&
       error.code === "SOURCE_UNAVAILABLE"
     )
       return fail(
-        kind === "backup"
+        kind.startsWith("backup")
           ? "BACKUP_SOURCE_UNAVAILABLE"
           : "IDENTITY_SOURCE_UNAVAILABLE",
       );
@@ -595,13 +613,36 @@ export async function rehearseSyntheticPlanC({
     identityEntry = proofs.get(currentIdentityProof);
   if (backupEntry && identityEntry && backupEntry.db === identityEntry.db)
     return fail("SOURCE_ALIAS");
-  const backup = readProof(backupProof, "backup"),
+  const backupKind =
+    backupEntry?.kind === "backup-0015" ? "backup-0015" : "backup";
+  const originalBackup = readProof(backupProof, backupKind),
     current = readProof(currentIdentityProof, "current-identity");
+  // Validate the original old schema before applying only the fixed migration to
+  // an inaccessible in-memory copy. Old identity is never selected for output.
+  const originalInspection = await verifyProjectedSnapshot(
+    originalBackup,
+    backupEntry.profile,
+  );
+  let backup = originalBackup;
+  if (backupKind === "backup-0015") {
+    const isolated = new DatabaseSync(":memory:");
+    try {
+      isolated.deserialize(backupEntry.db.serialize());
+      isolated.exec("PRAGMA foreign_keys=ON");
+      isolated.exec(emailVerificationSchemaPlan().sql);
+      backup = capture(isolated);
+    } finally {
+      isolated.close();
+    }
+  }
   verifyOwnerMapping(backup, current);
   verifyAppendOnly(backup, current);
   verifyNoPendingWork(backup);
   verifyNoPendingWork(current);
-  const backupInspection = await verifyProjectedSnapshot(backup);
+  const backupInspection =
+    backupKind === "backup-0015"
+      ? await verifyProjectedSnapshot(backup)
+      : originalInspection;
   const currentInspection = await verifyProjectedSnapshot(current);
   const assets = mergeAssets(assetProof, backupInspection, currentInspection);
   const selected = {};
@@ -660,7 +701,7 @@ export async function rehearseSyntheticPlanC({
     )
       return fail("ASSET_COVERAGE_REQUIRED");
     if (beforeCommit) beforeCommit();
-    readProof(backupProof, "backup");
+    readProof(backupProof, backupKind);
     readProof(currentIdentityProof, "current-identity");
     target.exec("COMMIT");
     return {
@@ -669,7 +710,13 @@ export async function rehearseSyntheticPlanC({
       receipt: {
         format: "synthetic-plan-c-v1",
         operationId,
-        backupDigest: digest(backup),
+        backupDigest: digest(originalBackup),
+        normalizedBackupDigest: digest(backup),
+        backupSchema: backupEntry.profile,
+        migrationDigest:
+          backupKind === "backup-0015"
+            ? byteHash(Buffer.from(emailVerificationSchemaPlan().sql))
+            : null,
         identityDigest: digest(current),
         resultDigest: digest(capture(target)),
         state: "isolated",

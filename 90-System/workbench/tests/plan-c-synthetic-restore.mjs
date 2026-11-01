@@ -20,14 +20,14 @@ const now = Date.now(),
   oldPassword = "Synthetic previous password!",
   newPassword = "Synthetic current password!";
 
-async function fixture() {
+async function fixture({ backup0015 = false } = {}) {
   const oldHash = await hashPassword(oldPassword),
     newHash = await hashPassword(newPassword);
   function build(current) {
     const db = new DatabaseSync(":memory:");
     db.exec("PRAGMA foreign_keys=ON");
     db.exec(createTestSchema().sql);
-    db.exec(emailVerificationSchemaPlan().sql);
+    if (current || !backup0015) db.exec(emailVerificationSchemaPlan().sql);
     for (const [id, name] of [
       [A, "fixture_alice"],
       [B, "fixture_bob"],
@@ -51,12 +51,13 @@ async function fixture() {
       );
     }
     db.prepare("INSERT INTO platform_owner VALUES(1,?,'owner-fixture')").run(A);
-    db.prepare("INSERT INTO verified_account_emails VALUES(?,?,?,?)").run(
-      A,
-      current ? "new@synthetic.invalid" : "old@synthetic.invalid",
-      current ? revisionNew : revisionOld,
-      1,
-    );
+    if (current || !backup0015)
+      db.prepare("INSERT INTO verified_account_emails VALUES(?,?,?,?)").run(
+        A,
+        current ? "new@synthetic.invalid" : "old@synthetic.invalid",
+        current ? revisionNew : revisionOld,
+        1,
+      );
     db.prepare(
       "INSERT INTO account_capability_grants(user_id,capability,revision,revoked_at) VALUES(?,?,?,?)",
     ).run(
@@ -65,40 +66,42 @@ async function fixture() {
       "grant-fixture",
       current ? "2026-01-01T00:00:00.000Z" : null,
     );
-    db.prepare(
-      "INSERT INTO registration_email_invites(id,token_hash,email,created_by,created_at,expires_at,revoked_at,revocation_id) VALUES(?,?,?,?,?,?,?,?)",
-    ).run(
-      invite,
-      "a".repeat(64),
-      "invite@synthetic.invalid",
-      A,
-      1,
-      now + 100000,
-      current ? now - 1 : null,
-      current ? revisionNew : null,
-    );
-    db.prepare(
-      "INSERT INTO registration_email_invite_events VALUES(?,?,?,'issued',?)",
-    ).run(event, invite, A, 1);
-    if (current)
+    if (current || !backup0015) {
       db.prepare(
-        "INSERT INTO registration_email_invite_events VALUES(?,?,?,'revoked',?)",
-      ).run(revisionOld, invite, A, now - 1);
-    if (current) {
-      const pending = "22222222-2222-4222-8222-222222222222";
-      db.prepare(
-        "INSERT INTO registration_email_invites(id,token_hash,email,created_by,created_at,expires_at) VALUES(?,?,?,?,?,?)",
+        "INSERT INTO registration_email_invites(id,token_hash,email,created_by,created_at,expires_at,revoked_at,revocation_id) VALUES(?,?,?,?,?,?,?,?)",
       ).run(
-        pending,
-        "f".repeat(64),
-        "pending@synthetic.invalid",
+        invite,
+        "a".repeat(64),
+        "invite@synthetic.invalid",
         A,
         1,
         now + 100000,
+        current ? now - 1 : null,
+        current ? revisionNew : null,
       );
       db.prepare(
         "INSERT INTO registration_email_invite_events VALUES(?,?,?,'issued',?)",
-      ).run("33333333-3333-4333-8333-333333333333", pending, A, 1);
+      ).run(event, invite, A, 1);
+      if (current)
+        db.prepare(
+          "INSERT INTO registration_email_invite_events VALUES(?,?,?,'revoked',?)",
+        ).run(revisionOld, invite, A, now - 1);
+      if (current) {
+        const pending = "22222222-2222-4222-8222-222222222222";
+        db.prepare(
+          "INSERT INTO registration_email_invites(id,token_hash,email,created_by,created_at,expires_at) VALUES(?,?,?,?,?,?)",
+        ).run(
+          pending,
+          "f".repeat(64),
+          "pending@synthetic.invalid",
+          A,
+          1,
+          now + 100000,
+        );
+        db.prepare(
+          "INSERT INTO registration_email_invite_events VALUES(?,?,?,'issued',?)",
+        ).run("33333333-3333-4333-8333-333333333333", pending, A, 1);
+      }
     }
     db.prepare("INSERT INTO auth_sessions VALUES(?,?,'user',?,?,?)").run(
       (current ? "b" : "c").repeat(64),
@@ -549,6 +552,77 @@ test("an identity change reverted to its old bytes still invalidates the synthet
         .prepare("SELECT password_hash FROM auth_users WHERE id=?")
         .get(A).password_hash,
       f.newHash,
+    );
+  } finally {
+    f.backup.close();
+    f.current.close();
+  }
+});
+
+test("0015 backup is strictly converted in isolation and never supplies identity", async () => {
+  const f = await fixture({ backup0015: true });
+  try {
+    const backupProof = sealSyntheticPlanCSource(f.backup, "backup-0015");
+    const currentIdentityProof = sealSyntheticPlanCSource(
+      f.current,
+      "current-identity",
+    );
+    const { target, receipt } = await rehearseSyntheticPlanC({
+      backupProof,
+      currentIdentityProof,
+      now,
+    });
+    try {
+      assert.equal(receipt.backupSchema, "task-material-0015-v1");
+      assert.match(receipt.migrationDigest, /^[0-9a-f]{64}$/);
+      assert.equal(receipt.grantsProductionAdmission, false);
+      assert.equal(
+        target.prepare("SELECT password_hash FROM auth_users WHERE id=?").get(A)
+          .password_hash,
+        f.newHash,
+      );
+      assert.equal(
+        target
+          .prepare("SELECT email FROM verified_account_emails WHERE user_id=?")
+          .get(A).email,
+        "new@synthetic.invalid",
+      );
+      assert.equal(
+        JSON.parse(
+          target
+            .prepare(
+              "SELECT payload FROM user_workbench_snapshots WHERE user_id=?",
+            )
+            .get(B).payload,
+        ).score,
+        7,
+      );
+      assert.equal(
+        target.prepare("SELECT count(*) AS n FROM auth_sessions").get().n,
+        0,
+      );
+      assert.ok(
+        target
+          .prepare(
+            "SELECT revoked_at FROM registration_email_invites WHERE id=?",
+          )
+          .get(invite).revoked_at,
+      );
+      assert.equal(
+        f.backup
+          .prepare(
+            "SELECT count(*) AS n FROM sqlite_master WHERE name='verified_account_emails'",
+          )
+          .get().n,
+        0,
+      );
+    } finally {
+      target.close();
+    }
+    f.backup.exec("CREATE TABLE unknown_old_schema(id TEXT)");
+    assert.throws(
+      () => sealSyntheticPlanCSource(f.backup, "backup-0015"),
+      code("SCHEMA_MISMATCH"),
     );
   } finally {
     f.backup.close();
