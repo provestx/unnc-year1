@@ -223,7 +223,8 @@ const partialEnvelope = z
       .max(20)
       .optional(),
   })
-  .strict();
+  // Discard unused top-level explanations; retain strict item validation.
+  .strip();
 
 // Ordinary recall can keep independently verified feedback. A bad item never
 // becomes a verdict and can never be reassigned to another original answer.
