@@ -89,15 +89,15 @@ export function GradingAnswerFeedback({
           </p>
         )}
       </section>
-      {grade?.report?.missingPoints && (
+      {grade && (
         <section className="report-section report-missing">
           <h4>遗漏要点</h4>
-          {grade.report.missingPoints.length ? (
+          {grade.report?.missingPoints == null ? (
+            <p className="report-unavailable">本次反馈未提供可用的遗漏要点。</p>
+          ) : grade.report.missingPoints.length ? (
             <ul>
               {grade.report.missingPoints.map((point, i) => (
-                <li key={i}>
-                  <StudyText>{point}</StudyText>
-                </li>
+                <li key={i}><StudyText>{point}</StudyText></li>
               ))}
             </ul>
           ) : (
@@ -105,26 +105,27 @@ export function GradingAnswerFeedback({
           )}
         </section>
       )}
-      {Boolean(
-        grade?.report?.allPoints?.length || grade?.keyPoints?.length,
-      ) && (
+      {grade && (
         <section className="report-section report-points">
-          <h4>
-            {grade?.report?.allPoints?.length ? "这道题的完整要点" : "补充要点"}
-          </h4>
-          {!grade?.report?.allPoints?.length && (
-            <p>以下为旧反馈保存的部分要点，完整性未确认：</p>
+          <h4>这道题的完整要点</h4>
+          {grade.report?.allPoints?.length ? (
+            <ul>
+              {grade.report.allPoints.map((point, i) => (
+                <li key={i}><StudyText>{point}</StudyText></li>
+              ))}
+            </ul>
+          ) : grade.keyPoints?.length ? (
+            <>
+              <p>以下为旧反馈保存的部分要点，完整性未确认：</p>
+              <ul>
+                {grade.keyPoints.map((point, i) => (
+                  <li key={i}><StudyText>{point}</StudyText></li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p className="report-unavailable">本次反馈未提供可用的完整要点。</p>
           )}
-          <ul>
-            {(grade?.report?.allPoints?.length
-              ? grade.report.allPoints
-              : grade?.keyPoints
-            )?.map((point, i) => (
-              <li key={i}>
-                <StudyText>{point}</StudyText>
-              </li>
-            ))}
-          </ul>
         </section>
       )}
     </>

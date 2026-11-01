@@ -43,8 +43,12 @@ export function bindGradeSources(
         if (Object.hasOwn(item, key)) projected[key] = item[key];
       if (item.report && typeof item.report === "object" && !Array.isArray(item.report)) {
         const report = item.report as Record<string, unknown>;
-        const missing = points.safeParse(report.missingPoints);
-        const all = allPoints.safeParse(report.allPoints);
+        // A single string is an unambiguous one-point list. Normalize each
+        // field independently; do not invent missing points or truncate data.
+        const asList = (value: unknown) =>
+          typeof value === "string" ? [value] : value;
+        const missing = points.safeParse(asList(report.missingPoints));
+        const all = allPoints.safeParse(asList(report.allPoints));
         projected.report = {
           missingPoints: missing.success ? missing.data : null,
           allPoints: all.success ? all.data : null,
