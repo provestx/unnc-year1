@@ -1615,6 +1615,19 @@ for (const scenario of ["facts-expired-draft", "facts-expired-draft-compact"])
       await page
         .getByText("暂存已结束，请重新上传。", { exact: true })
         .waitFor();
+      const refresh = page.getByRole("button", {
+        name: "读取最新状态",
+        exact: true,
+      });
+      assert.equal(await refresh.isVisible(), true);
+      await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            response.url().includes("/api/local/v2/intake/status") &&
+            response.request().method() === "GET",
+        ),
+        refresh.click(),
+      ]);
       const label = scenario.endsWith("compact")
         ? "确认归档"
         : "确认保存资料与所选待办";

@@ -1918,6 +1918,7 @@ function OwnedIntakePanel({
               )}
             {(!compactReview ||
               recoveryOnly ||
+              confirmedExpired ||
               pollFailure ||
               session.hasConflict ||
               status.failure ||
@@ -1938,6 +1939,7 @@ function OwnedIntakePanel({
                 <summary>识别与保存详情</summary>
                 {savedStatusDetails}
                 {!recoveryOnly &&
+                  !confirmedExpired &&
                   !pollFailure &&
                   !session.hasConflict &&
                   !status.failure &&
