@@ -7,7 +7,65 @@ import {
   answered,
   mutation,
   materialId,
+  selection,
 } from "./stage3-learning-fixture.mjs";
+
+test("a saved active draft can be resumed after opening another explicit round", async (t) => {
+  const f = await setup(t);
+  const saved = await answered(f);
+  const original = await f.service.readSession(f.alice, saved.sessionId);
+  const request = {
+    operationId: crypto.randomUUID(),
+    source: { ...selection, questionIds: ["SYN-Q1"] },
+  };
+  const next = await f.service.open(f.alice, request);
+  assert.notEqual(next.sessionId, saved.sessionId);
+  assert.deepEqual(await f.service.open(f.alice, request), next);
+  const restored = await f.service.readSession(f.alice, saved.sessionId);
+  assert.equal(restored.state, "active");
+  assert.deepEqual(restored.answers, original.answers);
+});
+
+test("ordinary deadline tasks do not consume review capacity", async (t) => {
+  const f = await setup(t);
+  const saved = await answered(f);
+  const before = await f.service.readSession(f.alice, saved.sessionId);
+  await f.service.saveAnswer(f.alice, {
+    ...mutation(before),
+    questionId: "SYN-Q1",
+    answer: "",
+    answerKind: "dont_know",
+    draft: true,
+  });
+  const plan = () =>
+    f.service.readReviewPlan(f.alice, "2026-10-13", "2026-10-31");
+  const expected = await plan();
+  assert.equal(expected.reviews.length, 1);
+  const due = expected.reviews[0].date;
+  const scope = { ownerId: f.alice.accountId, source: "provided" };
+  for (let i = 0; i < 12; i++) {
+    await code.saveSiteTask(
+      { DB: f.DB },
+      { tasks: [], courses: [] },
+      {
+        opId: crypto.randomUUID(),
+        kind: "create",
+        patch: {
+          title: `Synthetic deadline ${i}`,
+          type: "作业",
+          due,
+          courseIds: [],
+          optional: false,
+          completed: false,
+        },
+      },
+      scope,
+    );
+  }
+  const after = await plan();
+  assert.equal(after.reviews[0].date, due);
+  assert.equal(after.reviews[0].deferReason, expected.reviews[0].deferReason);
+});
 
 test("arranging a review shares date and completion with tasks and recovers its receipt", async (t) => {
   const f = await setup(t),
