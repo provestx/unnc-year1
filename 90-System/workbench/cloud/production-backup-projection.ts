@@ -42,7 +42,8 @@ export type ApplicationSchemaProfile =
   | "task-material-0015-v1"
   | "email-0016-v1"
   | "invite-0017-v1"
-  | "tutorial-0018-v1";
+  | "tutorial-0018-v1"
+  | "registration-0019-v1";
 
 // Frozen local schema authority only. Actual resources/keys/ASSETS and closed
 // epoch authority must be supplied independently by the production integrator.
@@ -465,6 +466,7 @@ export function createApplicationBackupProjection(
       "email-0016-v1",
       "invite-0017-v1",
       "tutorial-0018-v1",
+      "registration-0019-v1",
     ].includes(options?.schemaProfile) ||
     !options.limits ||
     Object.values(options.limits).some(
@@ -497,45 +499,49 @@ export function createApplicationBackupProjection(
   const limits = { ...options.limits };
   const schemaProfile = options.schemaProfile;
   const profileColumns =
-    schemaProfile === "tutorial-0018-v1"
-      ? tutorialColumns
-      : schemaProfile === "invite-0017-v1"
-        ? inviteColumns
-        : schemaProfile === "email-0016-v1"
-          ? emailColumns
-          : schemaProfile === "task-material-0015-v1"
-            ? taskMaterialColumns
-            : schemaProfile === "review-0014-v1"
-              ? reviewColumns
-              : schemaProfile === "personal-0013-v1"
-                ? personalColumns
-                : schemaProfile === "daily-0012-v1"
-                  ? dailyColumns
-                  : schemaProfile === "stage8-6264621"
-                    ? frozenColumns
-                    : Object.fromEntries(
-                        legacyTableNames.map((n) => [n, frozenColumns[n]]),
-                      );
+    schemaProfile === "registration-0019-v1"
+      ? registrationColumns
+      : schemaProfile === "tutorial-0018-v1"
+        ? tutorialColumns
+        : schemaProfile === "invite-0017-v1"
+          ? inviteColumns
+          : schemaProfile === "email-0016-v1"
+            ? emailColumns
+            : schemaProfile === "task-material-0015-v1"
+              ? taskMaterialColumns
+              : schemaProfile === "review-0014-v1"
+                ? reviewColumns
+                : schemaProfile === "personal-0013-v1"
+                  ? personalColumns
+                  : schemaProfile === "daily-0012-v1"
+                    ? dailyColumns
+                    : schemaProfile === "stage8-6264621"
+                      ? frozenColumns
+                      : Object.fromEntries(
+                          legacyTableNames.map((n) => [n, frozenColumns[n]]),
+                        );
   const profileSchema =
-    schemaProfile === "tutorial-0018-v1"
-      ? tutorialSchema
-      : schemaProfile === "invite-0017-v1"
-        ? inviteSchema
-        : schemaProfile === "email-0016-v1"
-          ? emailSchema
-          : schemaProfile === "task-material-0015-v1"
-            ? taskMaterialSchema
-            : schemaProfile === "review-0014-v1"
-              ? reviewSchema
-              : schemaProfile === "personal-0013-v1"
-                ? personalSchema
-                : schemaProfile === "daily-0012-v1"
-                  ? dailySchema
-                  : schemaProfile === "stage8-6264621"
-                    ? frozenSchema
-                    : Object.fromEntries(
-                        legacySchemaNames.map((n) => [n, frozenSchema[n]]),
-                      );
+    schemaProfile === "registration-0019-v1"
+      ? registrationSchema
+      : schemaProfile === "tutorial-0018-v1"
+        ? tutorialSchema
+        : schemaProfile === "invite-0017-v1"
+          ? inviteSchema
+          : schemaProfile === "email-0016-v1"
+            ? emailSchema
+            : schemaProfile === "task-material-0015-v1"
+              ? taskMaterialSchema
+              : schemaProfile === "review-0014-v1"
+                ? reviewSchema
+                : schemaProfile === "personal-0013-v1"
+                  ? personalSchema
+                  : schemaProfile === "daily-0012-v1"
+                    ? dailySchema
+                    : schemaProfile === "stage8-6264621"
+                      ? frozenSchema
+                      : Object.fromEntries(
+                          legacySchemaNames.map((n) => [n, frozenSchema[n]]),
+                        );
   const profileJobTables = jobTables.filter((n) =>
     Object.hasOwn(profileColumns, n),
   );
@@ -686,7 +692,8 @@ export function createApplicationBackupProjection(
       // separately pinned; no general SQL or identifier normalization applies.
       const knownProduction0015 =
         (schemaProfile === "invite-0017-v1" ||
-          schemaProfile === "tutorial-0018-v1") &&
+          schemaProfile === "tutorial-0018-v1" ||
+          schemaProfile === "registration-0019-v1") &&
         item.name === "task_manual_material_links" &&
         sqlHash ===
           "74e10bab512de1766a516f6fb4a155bb2649761d909c7fcbbcf1f10b8a347e62";
@@ -990,6 +997,7 @@ export function createApplicationBackupProjection(
               "email-0016-v1",
               "invite-0017-v1",
               "tutorial-0018-v1",
+              "registration-0019-v1",
             ].includes(schemaProfile) ||
             !exactKeys(p, [
               "version",
@@ -1714,6 +1722,7 @@ export function createApplicationBackupProjection(
         "email-0016-v1",
         "invite-0017-v1",
         "tutorial-0018-v1",
+        "registration-0019-v1",
       ].includes(schemaProfile)
     )
       checkPersonalRows(snapshot);
@@ -1724,6 +1733,7 @@ export function createApplicationBackupProjection(
         "email-0016-v1",
         "invite-0017-v1",
         "tutorial-0018-v1",
+        "registration-0019-v1",
       ].includes(schemaProfile)
     )
       checkReviewRows(snapshot);
@@ -1733,19 +1743,32 @@ export function createApplicationBackupProjection(
         "email-0016-v1",
         "invite-0017-v1",
         "tutorial-0018-v1",
+        "registration-0019-v1",
       ].includes(schemaProfile)
     )
       checkTaskMaterialRows(snapshot);
     if (
-      ["email-0016-v1", "invite-0017-v1", "tutorial-0018-v1"].includes(
+      [
+        "email-0016-v1",
+        "invite-0017-v1",
+        "tutorial-0018-v1",
+        "registration-0019-v1",
+      ].includes(schemaProfile)
+    )
+      checkEmailRows(snapshot);
+    if (
+      ["invite-0017-v1", "tutorial-0018-v1", "registration-0019-v1"].includes(
         schemaProfile,
       )
     )
-      checkEmailRows(snapshot);
-    if (["invite-0017-v1", "tutorial-0018-v1"].includes(schemaProfile))
       checkInviteVerificationRows(snapshot);
-    if (schemaProfile === "tutorial-0018-v1")
+    if (
+      schemaProfile === "tutorial-0018-v1" ||
+      schemaProfile === "registration-0019-v1"
+    )
       checkTutorialCompletionRows(snapshot);
+    if (schemaProfile === "registration-0019-v1")
+      checkRegistrationRows(snapshot);
     const refs = new Map<string, BackupObjectReference>(),
       assetKeys = new Set<string>();
     let jobs = 0;
@@ -3152,6 +3175,59 @@ const tutorialSchema: typeof frozenSchema = {
     sha256: "3d09edd7ae01ba8e619fffc8e95dc7b0ebfe3891c691552e1f33b9a3b069e6a2",
   },
 };
+const registrationColumns: typeof frozenColumns = {
+  ...tutorialColumns,
+  registration_email_challenges: [
+    "id",
+    "email",
+    "challenge_id",
+    "code_digest",
+    "issued_at",
+    "expires_at",
+    "attempts",
+    "claimed_user",
+    "proof_digest",
+    "proof_expires_at",
+  ],
+};
+const registrationSchema: typeof frozenSchema = {
+  ...tutorialSchema,
+  registration_email_challenges: {
+    type: "table",
+    tableName: "registration_email_challenges",
+    sha256: "4696360ed0912aee92a6f1968c8fd07cb89efd2ce26a52f25271f3d5ce2a9db2",
+  },
+};
+function checkRegistrationRows(snapshot: D1ApplicationSnapshot) {
+  const rows = snapshot.tables.find(
+    (table) => table.name === "registration_email_challenges",
+  )!.rows;
+  const emails = new Set<string>();
+  for (const row of rows) {
+    const email = typeof row.email === "string" ? row.email.toLowerCase() : "";
+    if (
+      !uuid.safeParse(row.id).success ||
+      !uuid.safeParse(row.challenge_id).success ||
+      !sha256.safeParse(row.code_digest).success ||
+      !/^[^\s@]+@nottingham\.edu\.cn$/.test(email) ||
+      emails.has(email) ||
+      !Number.isSafeInteger(row.issued_at) ||
+      !Number.isSafeInteger(row.expires_at) ||
+      Number(row.expires_at) <= Number(row.issued_at) ||
+      Number(row.expires_at) > Number(row.issued_at) + 600000 ||
+      !Number.isInteger(row.attempts) ||
+      Number(row.attempts) < 0 ||
+      Number(row.attempts) > 5 ||
+      row.claimed_user !== null ||
+      (row.proof_digest === null
+        ? row.proof_expires_at !== null
+        : !sha256.safeParse(row.proof_digest).success ||
+          !Number.isSafeInteger(row.proof_expires_at))
+    )
+      fail();
+    emails.add(email);
+  }
+}
 function checkTutorialCompletionRows(snapshot: D1ApplicationSnapshot) {
   const rows = (name: string) =>
     snapshot.tables.find((t) => t.name === name)!.rows;

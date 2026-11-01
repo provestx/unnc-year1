@@ -4,6 +4,7 @@ import { personalDatabase } from "./personal-release-workflow.mjs";
 import { migrateEmailForward } from "./email-forward-migration.mjs";
 import { migrateTutorialCompletionForward } from "./tutorial-completion-forward-migration.mjs";
 import { migrateInvitationForward } from "./invitation-forward-migration.mjs";
+import { migrateRegistrationEmailForward } from "./registration-email-forward-migration.mjs";
 requireDispatch();
 const sourceRevision = process.env.EXPECTED_RELEASE_SHA;
 if (
@@ -16,14 +17,16 @@ if (
 // keeps the complete fenced batch in the HTTP body, avoiding argv size limits.
 const db = await personalDatabase(undefined, { diagnostics: true });
 const step = process.env.EMAIL_MIGRATION_STEP || "0016";
-if (!["0016", "0017", "0018"].includes(step))
+if (!["0016", "0017", "0018", "0019"].includes(step))
   throw Error("Unknown email migration step");
 const migrate =
-  step === "0018"
-    ? migrateTutorialCompletionForward
-    : step === "0017"
-      ? migrateInvitationForward
-      : migrateEmailForward;
+  step === "0019"
+    ? migrateRegistrationEmailForward
+    : step === "0018"
+      ? migrateTutorialCompletionForward
+      : step === "0017"
+        ? migrateInvitationForward
+        : migrateEmailForward;
 const result = await migrate(db, {
   sourceRevision,
   leaseOwner: process.env.UNNC_LEASE_OWNER,

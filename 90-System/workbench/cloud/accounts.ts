@@ -38,6 +38,10 @@ import { startEmailBinding, confirmEmailBinding } from "./email-binding.mjs";
 import { emailSender, hasEmailInvitationSchema } from "./email-sender";
 import { registrationInviteDigest } from "./email-code-crypto.mjs";
 import {
+  issueRegistrationVerification,
+  confirmRegistrationVerification,
+} from "./registration-email-verification.mjs";
+import {
   issueInviteVerification,
   confirmInviteVerification,
 } from "./invite-verification.mjs";
@@ -431,6 +435,7 @@ async function authPage(
   register: boolean,
   destination: string,
   invitation?: { token: string; proof: string; email: string },
+  ordinary?: { proof: string; email: string },
 ) {
   await reserve(env, request, "form");
   const token = randomToken(),
@@ -450,7 +455,7 @@ async function authPage(
   // Renew prelogin proof only on a manual login attempt. An expired challenge
   // may be renewed without credentials; an uncertain POST is never replayed.
   return new Response(
-    `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${register ? "注册" : "登录"} · UNNC 学习工作台</title><style>${authPageStyles}</style></head><body><header class="site-header">UNNC 学习工作台</header><main><h1>${register ? "创建账号" : "登录"}</h1>${register ? `<p>内测注册。上传内容、题目和作答会按操作交由 ${modelProviderName(env.MODEL_PROVIDER) ?? "未确认的 AI 服务商"} 用于识别、出题和检查；管理员可按审计规则查看。</p>` : ""}${isolatedAccountMode(env) ? '<p class="notice">未发布的隔离预览</p>' : ""}<form method="post" action="${escape(authHref(register ? "/auth/register" : "/auth/login", destination))}"><input type="hidden" name="csrfToken" value="${token}"><input type="hidden" name="returnTo" value="${escape(destination)}"><label for="username">用户名</label><input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" ${register ? 'aria-describedby="usernameHint"' : ""} required ${register ? 'minlength="5" pattern="[A-Za-z0-9_]{5,15}"' : 'maxlength="32"'}>${register ? '<p class="hint" id="usernameHint">5–15 位字母、数字或下划线，不区分大小写</p>' : ""}${register ? '<label for="studentEmail">学校邮箱</label><input id="studentEmail" name="studentEmail" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" aria-describedby="studentEmailHint" ${invitation ? `value="${escape(invitation.email)}" readonly` : ""} required><p class="hint" id="studentEmailHint">请使用 @nottingham.edu.cn 邮箱；持指定邮箱邀请可使用其他邮箱。</p>' : ""}<label for="password">密码</label><input id="password" name="password" type="password" autocomplete="${register ? "new-password" : "current-password"}" ${register ? 'aria-describedby="passwordHint"' : ""} required ${register ? 'minlength="8"' : 'maxlength="256"'}>${register ? '<p class="hint" id="passwordHint">至少 8 个字符</p><label for="confirmPassword">确认密码</label><input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" required>' : ""}${register && invitation ? `<input type="hidden" name="registrationInvite" value="${escape(invitation.token)}"><input type="hidden" name="invitationProof" value="${escape(invitation.proof)}"><p>指定邮箱已验证，请设置账号和密码。</p>` : ""}${register ? '<label for="registrationPassword">内测注册密码</label><input id="registrationPassword" name="registrationPassword" type="password" autocomplete="off" required>' : ""}<button>${register ? "创建账号并进入" : "进入工作台"}</button><p id="formStatus" role="status" aria-live="polite"></p></form><footer><a href="${escape(authHref(register ? "/auth/login" : "/auth/register", destination))}">${register ? "已有账号？登录" : "创建内测账号"}</a>${!register ? '<a href="/auth/email-recovery">忘记密码</a>' : ""}</footer></main><script nonce="${pageNonce}">(()=>{const form=document.querySelector('form'),button=form.querySelector('button'),status=document.getElementById('formStatus');let submitted=false,needsFreshForm=false;const label=button.textContent;const restore=message=>{submitted=false;form.removeAttribute('aria-busy');button.disabled=false;button.textContent=label;status.textContent=message;};const refreshChallenge=async()=>{const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);try{const fresh=await fetch(form.action,{credentials:'same-origin',cache:'no-store',headers:{Accept:'text/html'},signal:controller.signal}),page=new DOMParser().parseFromString(await fresh.text(),'text/html'),token=page.querySelector('input[name=csrfToken]')?.value;if(!fresh.ok||!/^[a-f0-9]{64}$/.test(token||''))throw Error();form.elements.namedItem('csrfToken').value=token;needsFreshForm=false;}finally{clearTimeout(timer);}};const send=async attempt=>{if(${register ? "needsFreshForm" : "needsFreshForm||attempt===0"}){try{await refreshChallenge();}catch{restore('服务暂时不可用，填写内容仍保留，请稍后再点一次重试。');return;}}let response;try{response=await fetch(form.action,{method:'POST',body:new URLSearchParams(new FormData(form)),headers:{Accept:'text/html'},credentials:'same-origin'});}catch{${register ? "HTMLFormElement.prototype.submit.call(form);" : "needsFreshForm=true;restore('登录结果未确认，填写内容仍保留；请检查网络后再点一次登录。');"}return;}if(${register ? "false" : "true"}&&response.status===403&&response.headers.get('X-Workbench-Form-Expired')==='1'){needsFreshForm=true;try{await refreshChallenge();restore('登录验证已更新，填写内容仍保留，请再点一次登录。');}catch{restore('暂时无法更新登录验证，填写内容仍保留，请检查网络后再点一次登录。');}return;}if(response.status===503&&response.headers.get('X-Workbench-Maintenance')==='1'){restore('网站正在维护，填写内容仍保留，请稍后再试。');return;}if(response.headers.get('X-Workbench-Busy')==='1'){if(attempt<3){status.textContent='登录人数较多，正在排队重试（'+(attempt+1)+'/3）…';await new Promise(resolve=>setTimeout(resolve,1500*(attempt+1)));return send(attempt+1);}restore('登录人数较多，请稍后再点一次。');return;}if(response.status===503){needsFreshForm=true;restore('服务暂时不可用，填写内容仍保留，请稍后再点一次重试。');return;}if(response.redirected){window.location.replace(response.url);return;}const page=new DOMParser().parseFromString(await response.text(),'text/html');document.replaceChild(document.adoptNode(page.documentElement),document.documentElement);};${registrationValidation}form.addEventListener('submit',event=>{${register ? "validateFields();if(fields.some(input=>input.dataset.composing)||!form.checkValidity()){event.preventDefault();form.reportValidity();return;}" : ""}if(submitted){event.preventDefault();return;}submitted=true;form.setAttribute('aria-busy','true');button.disabled=true;button.textContent='${register ? "正在创建账号…" : "正在登录…"}';status.textContent='正在验证，请稍候。';if(window.fetch&&window.DOMParser){event.preventDefault();send(0);}});window.addEventListener('pageshow',event=>{if(event.persisted)window.location.reload();});})();</script></body></html>`,
+    `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${register ? "注册" : "登录"} · UNNC 学习工作台</title><style>${authPageStyles}</style></head><body><header class="site-header">UNNC 学习工作台</header><main><h1>${register ? "创建账号" : "登录"}</h1>${register ? `<p>内测注册。上传内容、题目和作答会按操作交由 ${modelProviderName(env.MODEL_PROVIDER) ?? "未确认的 AI 服务商"} 用于识别、出题和检查；管理员可按审计规则查看。</p>` : ""}${isolatedAccountMode(env) ? '<p class="notice">未发布的隔离预览</p>' : ""}<form method="post" action="${escape(authHref(register ? "/auth/register" : "/auth/login", destination))}"><input type="hidden" name="csrfToken" value="${token}"><input type="hidden" name="returnTo" value="${escape(destination)}"><label for="username">用户名</label><input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" ${register ? 'aria-describedby="usernameHint"' : ""} required ${register ? 'minlength="5" pattern="[A-Za-z0-9_]{5,15}"' : 'maxlength="32"'}>${register ? '<p class="hint" id="usernameHint">5–15 位字母、数字或下划线，不区分大小写</p>' : ""}${register ? `<label for="studentEmail">学校邮箱</label><input id="studentEmail" name="studentEmail" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" aria-describedby="studentEmailHint" ${invitation || ordinary ? `value="${escape((invitation || ordinary)!.email)}" readonly` : ""} required><p class="hint" id="studentEmailHint">请使用 @nottingham.edu.cn 邮箱；持指定邮箱邀请可使用其他邮箱。</p>` : ""}<label for="password">密码</label><input id="password" name="password" type="password" autocomplete="${register ? "new-password" : "current-password"}" ${register ? 'aria-describedby="passwordHint"' : ""} required ${register ? 'minlength="8"' : 'maxlength="256"'}>${register ? '<p class="hint" id="passwordHint">至少 8 个字符</p><label for="confirmPassword">确认密码</label><input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" required>' : ""}${register && ordinary ? `<input type="hidden" name="ordinaryProof" value="${escape(ordinary.proof)}"><p>邮箱已验证，请设置账号和密码。</p>` : ""}${register && invitation ? `<input type="hidden" name="registrationInvite" value="${escape(invitation.token)}"><input type="hidden" name="invitationProof" value="${escape(invitation.proof)}"><p>指定邮箱已验证，请设置账号和密码。</p>` : ""}${register ? '<label for="registrationPassword">内测注册密码</label><input id="registrationPassword" name="registrationPassword" type="password" autocomplete="off" required>' : ""}<button>${register ? "创建账号并进入" : "进入工作台"}</button><p id="formStatus" role="status" aria-live="polite"></p></form><footer><a href="${escape(authHref(register ? "/auth/login" : "/auth/register", destination))}">${register ? "已有账号？登录" : "创建内测账号"}</a>${!register ? '<a href="/auth/email-recovery">忘记密码</a>' : ""}</footer></main><script nonce="${pageNonce}">(()=>{const form=document.querySelector('form'),button=form.querySelector('button'),status=document.getElementById('formStatus');let submitted=false,needsFreshForm=false;const label=button.textContent;const restore=message=>{submitted=false;form.removeAttribute('aria-busy');button.disabled=false;button.textContent=label;status.textContent=message;};const refreshChallenge=async()=>{const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);try{const fresh=await fetch(form.action,{credentials:'same-origin',cache:'no-store',headers:{Accept:'text/html'},signal:controller.signal}),page=new DOMParser().parseFromString(await fresh.text(),'text/html'),token=page.querySelector('input[name=csrfToken]')?.value;if(!fresh.ok||!/^[a-f0-9]{64}$/.test(token||''))throw Error();form.elements.namedItem('csrfToken').value=token;needsFreshForm=false;}finally{clearTimeout(timer);}};const send=async attempt=>{if(${register ? "needsFreshForm" : "needsFreshForm||attempt===0"}){try{await refreshChallenge();}catch{restore('服务暂时不可用，填写内容仍保留，请稍后再点一次重试。');return;}}let response;try{response=await fetch(form.action,{method:'POST',body:new URLSearchParams(new FormData(form)),headers:{Accept:'text/html'},credentials:'same-origin'});}catch{${register ? "needsFreshForm=true;restore('注册结果未确认，请先尝试登录；如仍无法登录，请重新验证邮箱后再试。');" : "needsFreshForm=true;restore('登录结果未确认，填写内容仍保留；请检查网络后再点一次登录。');"}return;}if(${register ? "false" : "true"}&&response.status===403&&response.headers.get('X-Workbench-Form-Expired')==='1'){needsFreshForm=true;try{await refreshChallenge();restore('登录验证已更新，填写内容仍保留，请再点一次登录。');}catch{restore('暂时无法更新登录验证，填写内容仍保留，请检查网络后再点一次登录。');}return;}if(response.status===503&&response.headers.get('X-Workbench-Maintenance')==='1'){restore('网站正在维护，填写内容仍保留，请稍后再试。');return;}if(response.headers.get('X-Workbench-Busy')==='1'){if(attempt<3){status.textContent='登录人数较多，正在排队重试（'+(attempt+1)+'/3）…';await new Promise(resolve=>setTimeout(resolve,1500*(attempt+1)));return send(attempt+1);}restore('登录人数较多，请稍后再点一次。');return;}if(response.status===503){needsFreshForm=true;restore('服务暂时不可用，填写内容仍保留，请稍后再点一次重试。');return;}if(response.redirected){window.location.replace(response.url);return;}const page=new DOMParser().parseFromString(await response.text(),'text/html');document.replaceChild(document.adoptNode(page.documentElement),document.documentElement);};${registrationValidation}form.addEventListener('submit',event=>{${register ? "validateFields();if(fields.some(input=>input.dataset.composing)||!form.checkValidity()){event.preventDefault();form.reportValidity();return;}" : ""}if(submitted){event.preventDefault();return;}submitted=true;form.setAttribute('aria-busy','true');button.disabled=true;button.textContent='${register ? "正在创建账号…" : "正在登录…"}';status.textContent='正在验证，请稍候。';if(window.fetch&&window.DOMParser){event.preventDefault();send(0);}});window.addEventListener('pageshow',event=>{if(event.persisted)window.location.reload();});})();</script></body></html>`,
     {
       headers: {
         "Content-Type": "text/html;charset=utf-8",
@@ -771,10 +776,14 @@ async function resetPage(env: AccountEnv, request: Request) {
   return response;
 }
 // Availability is controlled by server configuration, never HTTP input.
-function emailPage(body: string, preserveIssueInput = false, notifyVerified = false) {
+function emailPage(
+  body: string,
+  preserveIssueInput = false,
+  notifyVerified = false,
+) {
   const nonce = preserveIssueInput || notifyVerified ? randomToken() : "";
   const script = preserveIssueInput
-    ? `<script nonce="${nonce}">(()=>{const form=document.querySelector('form'),status=document.querySelector('[role=status]');let busy=false,uncertain=false;form.addEventListener('submit',async e=>{if(e.submitter?.value!=='issue')return;e.preventDefault();if(busy)return;busy=true;try{if(uncertain&&form.action.endsWith('/auth/email-recovery')){const fresh=await fetch(form.action,{credentials:'same-origin'}),doc=new DOMParser().parseFromString(await fresh.text(),'text/html'),csrf=doc.querySelector('[name=csrfToken]');if(!fresh.ok||!csrf)throw new Error();form.elements.csrfToken.value=csrf.value;}uncertain=false;const data=new URLSearchParams(new FormData(form));data.set('action','issue');const response=await fetch(form.action,{method:'POST',body:data,credentials:'same-origin'}),doc=new DOMParser().parseFromString(await response.text(),'text/html'),message=doc.querySelector('[role=status]'),csrf=doc.querySelector('[name=csrfToken]');if(csrf)form.elements.csrfToken.value=csrf.value;if(!response.ok||!message){uncertain=true;status.textContent='请求未完成或结果未确认，请先检查邮箱，稍后再试。';}else status.textContent=message.textContent;}catch{uncertain=true;status.textContent='网络异常，发送结果未确认，请先检查邮箱，稍后再试。';}finally{busy=false;}});})();</script>`
+    ? `<script nonce="${nonce}">(()=>{const form=document.querySelector('form'),status=document.querySelector('[role=status]');let busy=false,uncertain=false;form.addEventListener('submit',async e=>{if(e.submitter?.value!=='issue')return;e.preventDefault();if(busy)return;busy=true;try{if(uncertain&&(form.action.endsWith('/auth/email-recovery')||form.action.endsWith('/auth/registration-verification'))){const fresh=await fetch(form.action,{credentials:'same-origin'}),doc=new DOMParser().parseFromString(await fresh.text(),'text/html'),csrf=doc.querySelector('[name=csrfToken]');if(!fresh.ok||!csrf)throw new Error();form.elements.csrfToken.value=csrf.value;}uncertain=false;const data=new URLSearchParams(new FormData(form));data.set('action','issue');const response=await fetch(form.action,{method:'POST',body:data,credentials:'same-origin'}),doc=new DOMParser().parseFromString(await response.text(),'text/html'),message=doc.querySelector('[role=status]'),csrf=doc.querySelector('[name=csrfToken]');if(csrf)form.elements.csrfToken.value=csrf.value;if(!response.ok||!message){uncertain=true;status.textContent='请求未完成或结果未确认，请先检查邮箱，稍后再试。';}else status.textContent=message.textContent;}catch{uncertain=true;status.textContent='网络异常，发送结果未确认，请先检查邮箱，稍后再试。';}finally{busy=false;}});})();</script>`
     : "";
   const notification = notifyVerified
     ? `<script nonce="${nonce}">try{const channel=new BroadcastChannel('unnc-workbench-session-v1');channel.postMessage({type:'email-verified'});channel.close()}catch{}</script>`
@@ -808,8 +817,8 @@ async function recoveryPage(
   ]);
   if (result.some((item) => item.success !== true))
     throw new AuthError("服务暂不可用", 503);
-  const response =
-    emailPage(`<h1>找回密码</h1><p role="status">${escape(message)}</p>
+  const response = emailPage(
+    `<h1>找回密码</h1><p role="status">${escape(message)}</p>
     <form method="post" action="/auth/email-recovery"><input type="hidden" name="csrfToken" value="${token}">
     <label>用户名<input name="username" maxlength="32" value="${escape(username)}" required></label>
     <label>已验证邮箱<input type="email" name="email" maxlength="254" value="${escape(email)}" required></label>
@@ -817,18 +826,30 @@ async function recoveryPage(
     <label>验证码<input name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label>
     <label>新密码<input type="password" name="password" autocomplete="new-password" maxlength="128"></label>
     <label>确认新密码<input type="password" name="confirmPassword" autocomplete="new-password" maxlength="128"></label>
-    <button name="action" value="redeem">设置新密码</button></form><a href="/auth/login">返回登录</a>`, true);
+    <button name="action" value="redeem">设置新密码</button></form><a href="/auth/login">返回登录</a>`,
+    true,
+  );
   response.headers.set("Set-Cookie", formCookie(env, request, token));
   return response;
 }
-function bindingPage(identity: Identity, token: string, message = "", email = "", verified = false) {
-  return emailPage(`<h1>验证邮箱</h1><p role="status">${escape(message)}</p>
+function bindingPage(
+  identity: Identity,
+  token: string,
+  message = "",
+  email = "",
+  verified = false,
+) {
+  return emailPage(
+    `<h1>验证邮箱</h1><p role="status">${escape(message)}</p>
     <form method="post" action="/auth/email-binding"><input type="hidden" name="csrfToken" value="${token}">
     <label>邮箱<input type="email" name="email" maxlength="254" value="${escape(email)}"></label>
     <label>当前密码<input type="password" name="password" autocomplete="current-password" maxlength="128"></label>
     <button name="action" value="issue">请求验证码</button>
     <label>验证码<input name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label>
-    <button name="action" value="confirm">验证邮箱</button></form><a href="/">返回工作台</a>`, true, verified);
+    <button name="action" value="confirm">验证邮箱</button></form><a href="/">返回工作台</a>`,
+    true,
+    verified,
+  );
 }
 // Invitation verification is completed before the registration form exists.
 // Tokens remain in POST bodies/URL fragments, never in query strings or logs.
@@ -911,6 +932,107 @@ async function invitationRequest(env: AccountEnv, request: Request) {
     );
   }
 }
+async function registrationVerificationPage(
+  env: AccountEnv,
+  request: Request,
+  message = "",
+  email = "",
+) {
+  await reserve(env, request, "form");
+  const token = randomToken(),
+    now = Date.now();
+  const results = await env.DB.batch([
+    env.DB.prepare("DELETE FROM auth_form_tokens WHERE expires_at<=?").bind(
+      now,
+    ),
+    env.DB.prepare(
+      "INSERT INTO auth_form_tokens(token_hash,expires_at) VALUES(?,?)",
+    ).bind(await tokenHash(token), now + FORM_TTL),
+  ]);
+  if (results.some((result) => result.success !== true))
+    throw new AuthError("服务暂时不可用", 503);
+  const response = emailPage(
+    `<h1>验证学校邮箱</h1><p role="status">${escape(message)}</p><form method="post" action="/auth/registration-verification"><input type="hidden" name="csrfToken" value="${token}"><label>学校邮箱<input type="email" name="email" value="${escape(email)}" maxlength="254" required></label><button name="action" value="issue">请求验证码</button><label>验证码<input name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label><button name="action" value="verify">验证后设置密码</button></form><a href="/auth/login">返回登录</a>`,
+    true,
+  );
+  response.headers.set("Set-Cookie", formCookie(env, request, token));
+  return response;
+}
+async function registrationVerificationRequest(
+  env: AccountEnv,
+  request: Request,
+) {
+  const sender = emailSender(env, request);
+  if (!sender)
+    return emailPage(
+      '<h1>注册暂不可用</h1><p>邮箱验证暂未开放，请稍后重试。</p><a href="/auth/login">返回登录</a>',
+    );
+  if (request.method === "GET")
+    return registrationVerificationPage(env, request);
+  if (request.method !== "POST")
+    return accountJson({ error: "请求方法不允许" }, 405);
+  await mutationOrigin(request);
+  const form = await formBody(request);
+  await consumeForm(env, request, form);
+  const email = (form.get("email") || "").trim();
+  if (
+    !validStudentEmail(email) ||
+    email.split("@")[1].toLowerCase() !== "nottingham.edu.cn"
+  )
+    return registrationVerificationPage(
+      env,
+      request,
+      "请填写 @nottingham.edu.cn 学校邮箱。",
+      email.slice(0, 254),
+    );
+  try {
+    if (form.get("action") === "issue") {
+      await reserve(
+        env,
+        request,
+        "email-issue",
+        `email:${email.toLowerCase()}`,
+      );
+      const result = await issueRegistrationVerification(env.DB, {
+        ...sender,
+        email,
+      });
+      return registrationVerificationPage(
+        env,
+        request,
+        result.state === "unknown"
+          ? "发送结果未确认，请先检查邮箱。"
+          : "请求已提交，请检查邮箱。",
+        email,
+      );
+    }
+    if (form.get("action") === "verify") {
+      await reserve(
+        env,
+        request,
+        "email-guess",
+        `email:${email.toLowerCase()}`,
+      );
+      const result = await confirmRegistrationVerification(env.DB, {
+        secret: sender.secret,
+        email,
+        code: form.get("code") || "",
+      });
+      return authPage(env, request, true, "/", undefined, {
+        email,
+        proof: result.proof,
+      });
+    }
+    throw new AuthError("请求格式无效");
+  } catch {
+    return registrationVerificationPage(
+      env,
+      request,
+      "验证未完成，请核对信息或稍后重试。",
+      email,
+    );
+  }
+}
 async function localRecoveryRequest(
   env: AccountEnv,
   request: Request,
@@ -922,7 +1044,10 @@ async function localRecoveryRequest(
       return emailPage(
         '<h1>找回密码</h1><p>邮箱找回暂时不可用，请联系管理员协助核验身份并恢复账号。</p><a href="/auth/login">返回登录</a>',
       );
-    return accountJson({ error: "邮箱找回暂时不可用，请联系管理员协助核验身份" }, 503);
+    return accountJson(
+      { error: "邮箱找回暂时不可用，请联系管理员协助核验身份" },
+      503,
+    );
   }
   if (request.method === "GET") return recoveryPage(env, request);
   if (request.method !== "POST")
@@ -1064,7 +1189,12 @@ async function localBindingRequest(
     }
     throw new AuthError("请求格式无效");
   } catch {
-    return bindingPage(identity, token, "验证未完成，请核对信息或稍后重试。", email.slice(0, 254));
+    return bindingPage(
+      identity,
+      token,
+      "验证未完成，请核对信息或稍后重试。",
+      email.slice(0, 254),
+    );
   }
 }
 async function localInviteRequest(
@@ -1306,6 +1436,8 @@ export async function accountAuth(
       await assertMaintenanceOpen(env.DB);
     if (path === "/auth/email-recovery")
       return { response: await localRecoveryRequest(env, request, helpers) };
+    if (path === "/auth/registration-verification")
+      return { response: await registrationVerificationRequest(env, request) };
     if (path === "/auth/invitation")
       return { response: await invitationRequest(env, request) };
     if (path === "/auth/reset" || path === "/auth/reset/success") {
@@ -1360,6 +1492,10 @@ export async function accountAuth(
         url.searchParams.get("returnTo"),
         url.origin,
       );
+      if (request.method === "GET" && path.endsWith("register"))
+        return {
+          response: await registrationVerificationRequest(env, request),
+        };
       if (request.method === "GET")
         return {
           response: await authPage(
@@ -1492,6 +1628,13 @@ export async function accountAuth(
             throw new AuthError(
               "注册须使用 @nottingham.edu.cn 邮箱，其他邮箱需要指定邀请",
             );
+          const ordinaryProof = (form.get("ordinaryProof") || "").trim();
+          if (
+            !invite &&
+            (!registrationMock || !/^[a-f0-9]{64}$/.test(ordinaryProof))
+          )
+            throw new AuthError("请先验证学校邮箱");
+          if (invite && ordinaryProof) throw new AuthError("注册验证无效");
           const invitationProof = (form.get("invitationProof") || "").trim();
           if (
             invite &&
@@ -1568,6 +1711,30 @@ export async function accountAuth(
                 AND EXISTS(SELECT 1 FROM verified_account_emails WHERE user_id=? AND revision=?)
                 THEN 1 ELSE json('invite-claim-conflict') END`,
               ).bind(eventId, id, id, revision),
+            );
+          }
+          if (!invite) {
+            const proofDigest = await registrationInviteDigest(
+                registrationMock!.secret,
+                ordinaryProof,
+              ),
+              revision = crypto.randomUUID(),
+              now = Date.now();
+            const dbNow =
+              "(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
+            create.push(
+              env.DB.prepare(
+                `UPDATE registration_email_challenges SET claimed_user=? WHERE email=? COLLATE NOCASE AND claimed_user IS NULL AND proof_digest=? AND proof_expires_at>MAX(?,${dbNow})`,
+              ).bind(id, studentEmail, proofDigest, now),
+              env.DB.prepare(
+                `INSERT INTO verified_account_emails(user_id,email,revision,verified_at) SELECT ?,email,?,? FROM registration_email_challenges WHERE claimed_user=? AND proof_digest=?`,
+              ).bind(id, revision, now, id, proofDigest),
+              env.DB.prepare(
+                `SELECT CASE WHEN EXISTS(SELECT 1 FROM verified_account_emails WHERE user_id=? AND revision=?) THEN 1 ELSE json('registration-verification-conflict') END`,
+              ).bind(id, revision),
+              env.DB.prepare(
+                `DELETE FROM registration_email_challenges WHERE claimed_user=? AND proof_digest=?`,
+              ).bind(id, proofDigest),
             );
           }
           if (env.STAGE2_ACCESS_ENABLED === "true")
@@ -1729,7 +1896,9 @@ export async function accountAuth(
                 modelProvider: modelProviderName(env.MODEL_PROVIDER),
                 verifiedEmail: await env.DB.prepare(
                   "SELECT email FROM verified_account_emails WHERE user_id=?",
-                ).bind(identity.id).first<{ email: string }>()
+                )
+                  .bind(identity.id)
+                  .first<{ email: string }>()
                   .then((row) => row?.email ?? null)
                   .catch(() => undefined),
                 emailMockAvailable: !!emailSender(env, request),
