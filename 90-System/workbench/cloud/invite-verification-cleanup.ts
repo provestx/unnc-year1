@@ -1,6 +1,23 @@
 // Expired, pre-registration verification material only. Invitation records,
 // claimed state, users and audit events are never deleted or modified.
 export async function cleanupExpiredInviteVerification(db: D1Database) {
+  const registration = await db
+    .prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='registration_email_challenges'",
+    )
+    .first<{ present: number }>();
+  if (registration) {
+    const cleared = await db
+      .prepare(
+        `DELETE FROM registration_email_challenges
+      WHERE expires_at<=CAST(unixepoch('subsec')*1000 AS INTEGER)
+      AND (proof_expires_at IS NULL OR proof_expires_at<=CAST(unixepoch('subsec')*1000 AS INTEGER))`,
+      )
+      .run();
+    if (cleared.success !== true)
+      throw Error("Registration cleanup unavailable");
+  }
+
   const columns = await db
     .prepare(
       `SELECT name FROM pragma_table_info('registration_email_invites') WHERE name IN ('verification_challenge_id','verification_code_digest','verification_issued_at','verification_expires_at','verification_attempts','verification_proof_digest','verification_proof_expires_at')`,
