@@ -113,6 +113,7 @@ const closed = () =>
   new Error("Reviewed production wiring unavailable; admission closed");
 
 const configuredRuntimes = new WeakSet<AccountEnv>();
+const configuredProviders = new WeakMap<AccountEnv, string>();
 const configuredInstalling = new WeakMap<AccountEnv, Promise<Stage2Runtime>>();
 // 1.1 production wiring uses deployed configuration and existing D1 identity
 // records. Historical review loaders remain offline compatibility code only.
@@ -123,6 +124,7 @@ export async function ensureConfiguredProductionRuntime(
     GRADER_API_KEY?: string;
     OPENAI_API_KEY?: string;
   },
+  buildCommit?: string | null,
 ): Promise<Stage2Runtime | undefined> {
   if (!isolatedAccountMode(env) && env.DB) configureNativeAccountPolicy(env.DB);
   if (isolatedAccountMode(env) || env.STAGE2_ACCESS_ENABLED !== "true")
@@ -135,10 +137,30 @@ export async function ensureConfiguredProductionRuntime(
     env.MATERIAL_ORIGINALS === env.MATERIAL_CLEAN
   )
     throw new Error("Production bindings unavailable");
+  if (
+    env.MODEL_PROVIDER === "openai" &&
+    (!buildCommit ||
+      !/^[a-f0-9]{40}$/.test(buildCommit) ||
+      env.OPENAI_REVIEW_SOURCE_REVISION !== buildCommit)
+  )
+    throw closed();
+  const selectedProvider = env.MODEL_PROVIDER ?? "deepseek";
   const existing = stage2Runtime(env);
-  if (existing) return existing;
+  if (existing) {
+    const installedProvider = configuredProviders.get(env);
+    if (
+      (installedProvider && installedProvider !== selectedProvider) ||
+      (selectedProvider === "openai" && installedProvider !== "openai")
+    )
+      throw closed();
+    return existing;
+  }
   const pending = configuredInstalling.get(env);
-  if (pending) return pending;
+  if (pending) {
+    const runtime = await pending;
+    if (configuredProviders.get(env) !== selectedProvider) throw closed();
+    return runtime;
+  }
   const install = (async () => {
     bindSiteMaintenance(env.DB);
     bindAccountLifecycle(env.DB, []);
@@ -190,6 +212,7 @@ export async function ensureConfiguredProductionRuntime(
           : (() => {
               throw closed();
             })();
+    if ((env.MODEL_PROVIDER ?? "deepseek") !== selectedProvider) throw closed();
     const runtime = createStage2Runtime(env, {
       configuredProduction: true,
       requestDrivenIntake: true,
@@ -230,6 +253,7 @@ export async function ensureConfiguredProductionRuntime(
         return modules;
       },
     });
+    configuredProviders.set(env, selectedProvider);
     configuredRuntimes.add(env);
     modelServices.set(env, services!);
     return runtime;

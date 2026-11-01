@@ -161,6 +161,7 @@ export function prepareLunaTextRequest(input: {
     reasoning_effort: input.effort,
     response_format: { type: "json_object" },
     max_completion_tokens: input.maxOutputTokens,
+    prompt_cache_options: { mode: "explicit" },
     stream: false,
     store: false,
   } as const;

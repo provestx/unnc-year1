@@ -22,6 +22,10 @@ const request = z
     reasoning_effort: z.enum(["none", "low"]),
     response_format: z.object({ type: z.literal("json_object") }).strict(),
     max_completion_tokens: z.number().int().min(1).max(8192),
+    prompt_cache_options: z
+      .object({ mode: z.literal("explicit") })
+      .strict()
+      .optional(),
     stream: z.literal(false),
     store: z.literal(false),
   })

@@ -406,15 +406,36 @@ test("configured OpenAI runtime reads reviewed fixture evidence and never reads 
     OPENAI_MODEL_REVIEW_ID: approvalId,
     OPENAI_REVIEW_SOURCE_REVISION: sourceRevision,
   });
+  let reviewReads = 0;
+  f.env.MATERIAL_ORIGINALS = observeBucket(f.r2.MATERIAL_ORIGINALS, (name) => {
+    if (name === "get") reviewReads++;
+  });
   Object.defineProperty(f.env, "OPENAI_API_KEY", {
     get() {
       keyReads++;
       throw Error("MUST_NOT_READ");
     },
   });
-  const runtime = await api.ensureConfiguredProductionRuntime(f.env);
+  await assert.rejects(() => api.ensureConfiguredProductionRuntime(f.env));
+  await assert.rejects(() =>
+    api.ensureConfiguredProductionRuntime(f.env, "c".repeat(40)),
+  );
+  assert.equal(keyReads, 0);
+  assert.equal(reviewReads, 0);
+  const runtime = await api.ensureConfiguredProductionRuntime(
+    f.env,
+    sourceRevision,
+  );
   assert.ok(runtime);
   assert.equal(keyReads, 0);
+  assert.ok(reviewReads > 0);
+  await assert.rejects(() =>
+    api.ensureConfiguredProductionRuntime(f.env, "c".repeat(40)),
+  );
+  f.env.MODEL_PROVIDER = "deepseek";
+  await assert.rejects(() =>
+    api.ensureConfiguredProductionRuntime(f.env, sourceRevision),
+  );
 });
 
 test("the actual provider boundary rechecks send permission inside its queued dispatch", async (t) => {

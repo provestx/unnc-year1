@@ -44,6 +44,10 @@ async function bundle(t, native = false) {
             path: "runtime",
             namespace: "fixture",
           }));
+          b.onResolve({ filter: /^virtual:workbench-version$/ }, () => ({
+            path: "version",
+            namespace: "fixture",
+          }));
           b.onResolve({ filter: /^cloudflare:workers$/ }, () =>
             native
               ? { path: "cloudflare:workers", external: true }
@@ -53,11 +57,13 @@ async function bundle(t, native = false) {
             { filter: /.*/, namespace: "fixture" },
             ({ path: name }) => ({
               contents:
-                name === "base"
-                  ? "export class DurableObject {constructor(ctx,env){this.ctx=ctx;this.env=env;}}"
-                  : name === "assembly"
-                    ? 'export async function ensureConfiguredProductionRuntime(env){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind("assembly", "").run();}'
-                    : 'export async function reconcileScheduledStage2(env,cron){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind("automatic",cron).run();} export async function reconcileAcceptedLearning(env){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind("learning", "").run();}',
+                name === "version"
+                  ? 'export const appCommit = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";'
+                  : name === "base"
+                    ? "export class DurableObject {constructor(ctx,env){this.ctx=ctx;this.env=env;}}"
+                    : name === "assembly"
+                      ? 'export async function ensureConfiguredProductionRuntime(env){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind("assembly", "").run();}'
+                      : 'export async function reconcileScheduledStage2(env,cron){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind("automatic",cron).run();} export async function reconcileAcceptedLearning(env){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind("learning", "").run();}',
             }),
           );
         },

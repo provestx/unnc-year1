@@ -590,6 +590,7 @@ export async function revalidatePreparedModelAuthority(
 }
 export type ModelRequestInput = {
   domainBinding?: { requestHash: string; sourceFingerprint: string };
+  disablePromptCache?: true;
   actor: TrustedPrincipal;
   purpose: ModelPurpose;
   operationId: string;
@@ -631,10 +632,15 @@ export async function prepareModelRequest(
   fresh(state, now);
   if (
     Object.keys(input)
-      .filter((key) => key !== "domainBinding")
+      .filter((key) => key !== "domainBinding" && key !== "disablePromptCache")
       .sort()
       .join(",") !==
     "actor,attemptId,maxOutputTokens,operationId,purpose,resource,source,templateId"
+  )
+    fail("INVALID_INPUT");
+  if (
+    input.disablePromptCache !== undefined &&
+    (input.disablePromptCache !== true || state.evidence.provider !== "openai")
   )
     fail("INVALID_INPUT");
   exact(id, input.operationId);
@@ -794,7 +800,13 @@ export async function prepareModelRequest(
         )),
     response_format: { type: "json_object" },
     ...(isOpenAI
-      ? { max_completion_tokens: input.maxOutputTokens, store: false }
+      ? {
+          max_completion_tokens: input.maxOutputTokens,
+          store: false,
+          ...(input.disablePromptCache
+            ? { prompt_cache_options: { mode: "explicit" } }
+            : {}),
+        }
       : { max_tokens: input.maxOutputTokens }),
     stream: false,
   });
