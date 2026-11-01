@@ -232,7 +232,7 @@ async function fixture(t, runtime = "SQLite") {
     requests.push(raw);
     return { raw, prepared, quote, permit };
   }
-  function guard(customStore = store) {
+  function guard(customStore = store, syntheticLunaPricing) {
     const { timeZone, ...limits } = api.APPROVED_PLATFORM_AI_LIMITS;
     assert.equal(timeZone, "Asia/Shanghai");
     return new api.FiniteBudgetGuard({
@@ -256,6 +256,7 @@ async function fixture(t, runtime = "SQLite") {
         maxOutputTokens: 64,
       },
       store: customStore,
+      syntheticLunaPricing,
       now: () => new Date(clock),
     });
   }
@@ -308,6 +309,165 @@ async function fixture(t, runtime = "SQLite") {
   };
 }
 const execute = (runner, r) => runner.execute(r.prepared, r.quote, r.permit);
+
+test("offline Luna proof cannot enter the DeepSeek budget or transport", async (t) => {
+  const f = await fixture(t);
+  const a = api.createSyntheticModelProofAuthority(
+    { ...evidence(), provider: "openai" },
+    templates,
+  );
+  const r = await f.prepare(input(), a);
+  await assert.rejects(
+    () => execute(f.executor(), r),
+    rejected("MODEL_DISABLED"),
+  );
+  assert.equal(f.sends(), 0);
+  assert.equal(await f.store.read("platform-ai-budget"), null);
+});
+
+test("synthetic Luna budget binds provider and price version and settles usage", async (t) => {
+  const f = await fixture(t);
+  const a = api.createSyntheticModelProofAuthority(
+    { ...evidence(), provider: "openai" },
+    templates,
+  );
+  const r = await f.prepare(input(), a);
+  const revision = "synthetic-price";
+  const req = {
+    attemptId: r.raw.attemptId,
+    operationId: r.raw.operationId,
+    intakeId: r.raw.resource.id,
+    budgetStage: "standard",
+    model: "gpt-6-luna",
+    priceRevision: revision,
+    inputBytes: r.prepared.inputBytes,
+    maxOutputTokens: r.prepared.maxOutputTokens,
+  };
+  assert.equal(await f.guard().approveRequest(req), null);
+  const guard = f.guard(f.store, {
+    priceRevision: revision,
+    syntheticCnyMicrosPerUsd: 7_000_000,
+  });
+  const approval = await guard.approveRequest(req);
+  assert.ok(approval);
+  const start = {
+    attemptId: req.attemptId,
+    operationId: req.operationId,
+    intakeId: req.intakeId,
+    provider: "openai",
+    model: req.model,
+    priceRevision: revision,
+    startedAt: new Date(f.clock()).toISOString(),
+    approvalId: approval.approvalId,
+    reservedCostMicros: approval.reservedCostMicros,
+  };
+  const ledger = guard.wrapLedger({
+    begin: async () => {},
+    finish: async () => {},
+  });
+  await assert.rejects(() => ledger.begin({ ...start, provider: "deepseek" }));
+  await ledger.begin(start);
+  await ledger.beforeSend(start);
+  await ledger.finish({
+    ...start,
+    finishedAt: start.startedAt,
+    durationMs: 0,
+    outcome: "succeeded",
+    code: null,
+    billing: "reported",
+    providerRequestId: null,
+    usage: {
+      provider: "openai",
+      model: req.model,
+      promptTokens: 100,
+      completionTokens: 20,
+      totalTokens: 120,
+      cacheHitTokens: null,
+      cacheMissTokens: null,
+      reasoningTokens: null,
+    },
+  });
+  const pool = await f.pool();
+  assert.equal(pool.reservations[0].state, "consumed");
+  assert.equal(pool.reservations[0].priceRevision, revision);
+  assert.equal(pool.reservations[0].chargedCostMicros, 455);
+});
+
+test("synthetic Luna intake executes through real proof, budget, ledger and receipt", async (t) => {
+  const f = await fixture(t);
+  const e = evidence();
+  e.settlement.peakUncachedInputMicrosPerMillion = 5_000_000;
+  e.settlement.peakOutputMicrosPerMillion = 6_000_000;
+  const a = api.createSyntheticModelProofAuthority(
+    { ...e, provider: "openai" },
+    templates,
+  );
+  const r = await f.prepare(input(), a);
+  const guard = f.guard(f.store, {
+    priceRevision: e.priceVersion,
+    syntheticCnyMicrosPerUsd: 7_000_000,
+  });
+  let sends = 0;
+  const runner = f.executor({
+    guard,
+    transport: async (body) => {
+      assert.equal(JSON.parse(body).model, "gpt-6-luna");
+      sends++;
+      return new Response(
+        JSON.stringify({
+          model: "gpt-6-luna",
+          choices: [
+            {
+              index: 0,
+              finish_reason: "stop",
+              message: {
+                role: "assistant",
+                content: JSON.stringify({ text: "Synthetic verified output." }),
+                refusal: null,
+              },
+            },
+          ],
+          usage: {
+            prompt_tokens: 1000,
+            completion_tokens: 2,
+            total_tokens: 1002,
+            prompt_tokens_details: {
+              cached_tokens: 100,
+              cache_write_tokens: 200,
+            },
+          },
+        }),
+      );
+    },
+    verifySettlement: async () => ({
+      currency: "CNY",
+      chargedCostMicros: 3511,
+      settlementRef: "synthetic-luna",
+    }),
+  });
+  const receipt = await execute(runner, r);
+  assert.equal(receipt.output.text, "Synthetic verified output.");
+  assert.equal(
+    (await execute(runner, r)).capture.requestHash,
+    receipt.capture.requestHash,
+  );
+  assert.equal(sends, 1);
+  const row = await f.db
+    .prepare("SELECT payload FROM material_model_calls WHERE attempt_id=?")
+    .bind(r.raw.attemptId)
+    .first();
+  const saved = JSON.parse(row.payload);
+  assert.equal(saved.provider, "openai");
+  assert.equal(saved.priceRevision, e.priceVersion);
+  assert.equal(saved.billing, "reported");
+  assert.equal(saved.usage.cacheHitTokens, 100);
+  assert.equal(saved.usage.cacheWriteTokens, 200);
+  const other = await api.prepareModelRequest(authority(), r.raw, f.clock());
+  const otherQuote = api.quoteModelRequest(other, f.clock());
+  const otherPermit = api.issueModelExecutionPermit(otherQuote, new Date(f.clock() + 60_000).toISOString(), f.clock());
+  await assert.rejects(() => runner.execute(other, otherQuote, otherPermit), rejected("IDEMPOTENCY_CONFLICT"));
+  assert.equal(sends, 1);
+});
 
 test("trusted operation selects thinking before hashing: only intake recognition disables it", async () => {
   const a = api.createSyntheticModelProofAuthority(evidence(), [

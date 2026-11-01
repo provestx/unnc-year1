@@ -75,6 +75,11 @@ type Row = Omit<DailyUsageRequest, "requestHash" | "budgetBinding"> & {
 const held =
   "CASE WHEN state IN ('reserved','sent','unknown') THEN reserved_cost_micros ELSE 0 END";
 const spent = "CASE WHEN state='settled' THEN charged_cost_micros ELSE 0 END";
+// Old records have no currency tag and always retain their original CNY value.
+const cnyBucket =
+  "COALESCE(json_extract(budget_binding,'$.request.budgetCurrency'),'CNY')='CNY'";
+const usdBucket =
+  "json_extract(budget_binding,'$.request.budgetCurrency')='USD'";
 const activeQuestions =
   "CASE WHEN state IN ('reserved','sent','unknown','settled') THEN questions ELSE 0 END";
 const marker = "__legacy_budget_import__";
@@ -279,7 +284,7 @@ export class D1DailyUsage {
     const totals = await this.statement(
       // All four totals concern this Beijing month. Keep the exact CASE
       // predicates, but use the existing day index to exclude older history.
-      `SELECT COALESCE(SUM(CASE WHEN principal_key=? AND day=? THEN ${activeQuestions} ELSE 0 END),0) q,COALESCE(SUM(CASE WHEN purpose='practice' AND day=? THEN ${held}+${spent} ELSE 0 END),0) p,COALESCE(SUM(CASE WHEN day=? THEN ${held}+${spent} ELSE 0 END),0) d,COALESCE(SUM(CASE WHEN substr(day,1,7)=? THEN ${held}+${spent} ELSE 0 END),0) t FROM ai_daily_usage WHERE day>=? AND day<date(?,'+1 month')`,
+      `SELECT COALESCE(SUM(CASE WHEN principal_key=? AND day=? THEN ${activeQuestions} ELSE 0 END),0) q,COALESCE(SUM(CASE WHEN purpose='practice' AND day=? AND ${cnyBucket} THEN ${held}+${spent} ELSE 0 END),0) p,COALESCE(SUM(CASE WHEN day=? AND ${cnyBucket} THEN ${held}+${spent} ELSE 0 END),0) d,COALESCE(SUM(CASE WHEN substr(day,1,7)=? AND ${cnyBucket} THEN ${held}+${spent} ELSE 0 END),0) t FROM ai_daily_usage WHERE day>=? AND day<date(?,'+1 month')`,
       principalKey,
       day,
       day,
@@ -456,34 +461,60 @@ export class D1DailyUsage {
       return this.receipt(previous, true, undefined, includeRemaining);
     const day = this.day(),
       hash = await requestHash(request);
-    const admission = `((?=0 OR (SELECT COALESCE(SUM(${activeQuestions}),0) FROM ai_daily_usage WHERE principal_key=? AND day=?) + ? <=100) AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE substr(day,1,7)=?)+?<=? AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE day=?)+?<=? AND (?='upload' OR ((SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE purpose='practice' AND day=?)+?<=7000000 AND 100000000-(SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE substr(day,1,7)=?)>=3000000+?)) OR (?=1 AND ${TEMPORARY_QUOTA_SQL})) AND (? IS NULL OR (SELECT COUNT(*) FROM ai_daily_usage WHERE budget_binding IS NOT NULL AND state NOT IN ('prepared','imported'))<?) AND (? IS NULL OR ?<>'acceptance' OR (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE json_extract(budget_binding,'$.request.budgetStage')='acceptance')+?<=?)`;
-    const values = [
-      request.questions,
-      request.principalKey,
-      day,
-      request.questions,
-      day.slice(0, 7),
-      request.reservedCostMicros,
-      Math.min(100_000_000, policy?.maxTotalCostMicros ?? 100_000_000),
-      day,
-      request.reservedCostMicros,
-      Math.min(10_000_000, policy?.maxDailyCostMicros ?? 10_000_000),
-      request.purpose,
-      day,
-      request.reservedCostMicros,
-      day.slice(0, 7),
-      request.reservedCostMicros,
-      Number(this.temporaryActive()),
-      policy?.maxCalls ?? null,
-      policy?.maxCalls ?? null,
-      policy?.maxAcceptanceCostMicros ?? null,
-      request.budgetBinding
-        ? parseBudgetRequest(JSON.parse(request.budgetBinding).request)
-            .budgetStage
-        : "standard",
-      request.reservedCostMicros,
-      policy?.maxAcceptanceCostMicros ?? null,
-    ];
+    let isUsd = false;
+    if (request.budgetBinding) {
+      const binding = parseBudgetRequest(
+        JSON.parse(request.budgetBinding).request,
+      );
+      isUsd = binding.budgetCurrency === "USD";
+      if (
+        isUsd &&
+        (binding.model !== "gpt-6-luna" ||
+          binding.quoteCostMicros !== request.reservedCostMicros)
+      )
+        throw new DailyUsageError("INVALID_INPUT", 400);
+    }
+    const admission = isUsd
+      ? `(?=0 OR (SELECT COALESCE(SUM(${activeQuestions}),0) FROM ai_daily_usage WHERE principal_key=? AND day=?)+?<=100) AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE ${usdBucket} AND (substr(day,1,7)=? OR state IN ('reserved','sent','unknown')))+?<=100000000 AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE ${usdBucket} AND (day=? OR state IN ('reserved','sent','unknown')))+?<=5000000`
+      : `((?=0 OR (SELECT COALESCE(SUM(${activeQuestions}),0) FROM ai_daily_usage WHERE principal_key=? AND day=?) + ? <=100) AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE ${cnyBucket} AND substr(day,1,7)=?)+?<=? AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE ${cnyBucket} AND day=?)+?<=? AND (?='upload' OR ((SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE ${cnyBucket} AND purpose='practice' AND day=?)+?<=7000000 AND 100000000-(SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE ${cnyBucket} AND substr(day,1,7)=?)>=3000000+?)) OR (?=1 AND ${TEMPORARY_QUOTA_SQL})) AND (? IS NULL OR (SELECT COUNT(*) FROM ai_daily_usage WHERE budget_binding IS NOT NULL AND state NOT IN ('prepared','imported'))<?) AND (? IS NULL OR ?<>'acceptance' OR (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE ${cnyBucket} AND json_extract(budget_binding,'$.request.budgetStage')='acceptance')+?<=?)`;
+    const values = isUsd
+      ? [
+          request.questions,
+          request.principalKey,
+          day,
+          request.questions,
+          day.slice(0, 7),
+          request.reservedCostMicros,
+          day,
+          request.reservedCostMicros,
+        ]
+      : [
+          request.questions,
+          request.principalKey,
+          day,
+          request.questions,
+          day.slice(0, 7),
+          request.reservedCostMicros,
+          Math.min(100_000_000, policy?.maxTotalCostMicros ?? 100_000_000),
+          day,
+          request.reservedCostMicros,
+          Math.min(10_000_000, policy?.maxDailyCostMicros ?? 10_000_000),
+          request.purpose,
+          day,
+          request.reservedCostMicros,
+          day.slice(0, 7),
+          request.reservedCostMicros,
+          Number(this.temporaryActive()),
+          policy?.maxCalls ?? null,
+          policy?.maxCalls ?? null,
+          policy?.maxAcceptanceCostMicros ?? null,
+          request.budgetBinding
+            ? parseBudgetRequest(JSON.parse(request.budgetBinding).request)
+                .budgetStage
+            : "standard",
+          request.reservedCostMicros,
+          policy?.maxAcceptanceCostMicros ?? null,
+        ];
     const update = this.statement(
       `UPDATE ai_daily_usage SET state='reserved',day=?,reserved_at=?,sent_at=NULL,settled_at=NULL,result_hash=NULL,charged_cost_micros=NULL WHERE attempt_id=? AND state IN ('prepared','not_sent') AND sent_at IS NULL AND request_hash=? AND ${admission}`,
       day,

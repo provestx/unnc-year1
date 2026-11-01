@@ -32,23 +32,44 @@ const startSchema = z
     ownerId: uuid,
     payloadHash: sha256,
     sourceFingerprint: sha256,
-    provider: z.literal("deepseek"),
-    model: z.literal("deepseek-flash"),
+    provider: z.enum(["deepseek", "openai"]),
+    model: z.enum(["deepseek-flash", "gpt-6-luna"]),
+    priceRevision: z
+      .string()
+      .regex(/^[a-z0-9_.:-]{1,120}$/i)
+      .optional(),
+    fxRevision: z
+      .string()
+      .regex(/^[a-z0-9_.:-]{1,120}$/i)
+      .optional(),
+    fxCnyMicrosPerUsdUpper: positive.optional(),
     startedAt: z.string().datetime({ offset: true }),
     approvalId: z.literal("platform-ai-budget"),
     reservedCostMicros: positive,
     operationId: uuid,
   })
   .strict();
+function providerMatches(v: z.infer<typeof startSchema>): boolean {
+  return v.provider === "deepseek"
+    ? v.model === "deepseek-flash" &&
+        v.priceRevision === undefined &&
+        v.fxRevision === undefined &&
+        v.fxCnyMicrosPerUsdUpper === undefined
+    : v.model === "gpt-6-luna" &&
+        v.priceRevision !== undefined &&
+        (v.fxRevision === undefined) ===
+          (v.fxCnyMicrosPerUsdUpper === undefined);
+}
 const usageSchema = z
   .object({
-    provider: z.literal("deepseek"),
-    model: z.literal("deepseek-flash"),
+    provider: z.enum(["deepseek", "openai"]),
+    model: z.enum(["deepseek-flash", "gpt-6-luna"]),
     promptTokens: count,
     completionTokens: count.max(8192),
     totalTokens: count,
     cacheHitTokens: count.nullable(),
     cacheMissTokens: count.nullable(),
+    cacheWriteTokens: count.nullable().optional(),
     reasoningTokens: count.nullable(),
   })
   .strict()
@@ -59,6 +80,10 @@ const usageSchema = z
       (u.reasoningTokens === null || u.reasoningTokens <= u.completionTokens) &&
       (u.cacheHitTokens === null || u.cacheHitTokens <= u.promptTokens) &&
       (u.cacheMissTokens === null || u.cacheMissTokens <= u.promptTokens) &&
+      (u.cacheWriteTokens == null || u.cacheWriteTokens <= u.promptTokens) &&
+      (u.cacheWriteTokens == null ||
+        u.cacheHitTokens === null ||
+        u.cacheWriteTokens + u.cacheHitTokens <= u.promptTokens) &&
       (u.cacheHitTokens === null ||
         u.cacheMissTokens === null ||
         (Number.isSafeInteger(u.cacheHitTokens + u.cacheMissTokens) &&
@@ -98,6 +123,9 @@ const resultSchema = startSchema
       Date.parse(r.finishedAt) >= Date.parse(r.startedAt) &&
       r.durationMs === Date.parse(r.finishedAt) - Date.parse(r.startedAt) &&
       (r.outcome === "succeeded") === (r.code === null) &&
+      providerMatches(r) &&
+      (!r.usage ||
+        (r.usage.provider === r.provider && r.usage.model === r.model)) &&
       (r.billing === "reported") === (r.usage !== null) &&
       (r.billing !== "not_sent" ||
         (r.providerRequestId === null &&
@@ -113,7 +141,11 @@ const recordSchema = z
     resultHash: sha256.optional(),
   })
   .strict()
-  .refine((r) => (r.result === undefined) === (r.resultHash === undefined));
+  .refine(
+    (r) =>
+      (r.result === undefined) === (r.resultHash === undefined) &&
+      providerMatches(r.start),
+  );
 type Stored = z.infer<typeof recordSchema>;
 type Row = {
   attempt_id: string;
@@ -333,6 +365,7 @@ export function createReviewedLearningModelLedger(
     async begin(raw: PlatformBudgetAttemptStart) {
       const start = parse(startSchema, raw),
         previous = await read(start.attemptId);
+      if (!providerMatches(start)) return fail();
       if (previous) {
         sameStart(previous.record, start);
         if (previous.row.state !== "pending") return fail("MODEL_DISABLED");

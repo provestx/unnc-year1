@@ -18,6 +18,11 @@ import {
   type DraftAttemptStart,
   type LiveApproval,
 } from "./deepseek";
+import {
+  quoteLunaSynthetic,
+  reviewedLunaUsageCost,
+  type ReviewedLunaPricing,
+} from "../openai-luna-offline";
 
 const positive = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 const resourceScope = z
@@ -72,7 +77,7 @@ const checkActive = (signal?: AbortSignal) => {
 const policySchema = z
   .object({
     approvalId: z.string().regex(/^[a-z0-9_.:-]{1,120}$/i),
-    currency: z.enum(["CNY", "XTS"]),
+    currency: z.enum(["CNY", "USD", "XTS"]),
     model: z.literal(DEEPSEEK_MODEL),
     intakeIds: z.array(uuid).max(1000),
     resourceScopes: z.array(resourceScope).min(1).max(1000).optional(),
@@ -97,7 +102,18 @@ const requestSchema = z
     sourceFingerprint: sha256.optional(),
     operationId: uuid.optional(),
     budgetStage: z.enum(["acceptance", "standard"]).default("standard"),
-    model: z.literal(DEEPSEEK_MODEL),
+    model: z.enum([DEEPSEEK_MODEL, "gpt-6-luna"]),
+    budgetCurrency: z.literal("USD").optional(),
+    quoteCostMicros: positive.optional(),
+    priceRevision: z
+      .string()
+      .regex(/^[a-z0-9_.:-]{1,120}$/i)
+      .optional(),
+    fxRevision: z
+      .string()
+      .regex(/^[a-z0-9_.:-]{1,120}$/i)
+      .optional(),
+    fxCnyMicrosPerUsdUpper: positive.optional(),
     inputBytes: positive.max(DEEPSEEK_REQUEST_LIMITS.requestBytes),
     maxOutputTokens: positive.max(DEEPSEEK_REQUEST_LIMITS.outputTokens),
   })
@@ -301,15 +317,37 @@ export class FiniteBudgetGuard {
           signal?: AbortSignal,
         ) => Promise<{ principalKey: string; questions: number }>;
       };
+      // Strictly synthetic: production construction has no such configuration.
+      syntheticLunaPricing?: {
+        priceRevision: string;
+        syntheticCnyMicrosPerUsd: number;
+      };
+      reviewedLunaPricing?: ReviewedLunaPricing;
     } = {},
   ) {
-    options = Object.freeze({ ...options });
+    options = Object.freeze({
+      ...options,
+      ...(options.syntheticLunaPricing
+        ? {
+            syntheticLunaPricing: Object.freeze({
+              ...options.syntheticLunaPricing,
+            }),
+          }
+        : {}),
+      ...(options.reviewedLunaPricing
+        ? {
+            reviewedLunaPricing: Object.freeze({
+              ...options.reviewedLunaPricing,
+            }),
+          }
+        : {}),
+    });
     this.options = options;
     this.policy = options.policy ? policySchema.parse(options.policy) : null;
     if (
       (options.runtime && !options.dailyUsage) ||
       (options.dailyUsage &&
-        (this.policy?.currency !== "CNY" ||
+        (!["CNY", "USD"].includes(this.policy?.currency ?? "") ||
           d1Stores.get(options.store!) !== options.dailyUsage.ledger.database))
     )
       throw new IntakeError("MODEL_DISABLED", 503);
@@ -363,6 +401,19 @@ export class FiniteBudgetGuard {
   }
   private now() {
     return (this.options.now?.() ?? new Date()).toISOString();
+  }
+  assertReviewedLunaPricing(expected: ReviewedLunaPricing): void {
+    const actual = this.options.reviewedLunaPricing;
+    if (
+      !actual ||
+      Object.keys(expected).some(
+        (key) =>
+          actual[key as keyof ReviewedLunaPricing] !==
+          expected[key as keyof ReviewedLunaPricing],
+      ) ||
+      Object.keys(actual).length !== Object.keys(expected).length
+    )
+      throw new IntakeError("MODEL_DISABLED", 503);
   }
   private dailyCost(state: BudgetState, now: string) {
     const day = budgetDay(now);
@@ -489,7 +540,10 @@ export class FiniteBudgetGuard {
       attemptId: input.attemptId,
       requestHash: digest,
       purpose: input.resource ? "practice" : "upload",
-      reservedCostMicros: this.policy!.perCallCostMicros,
+      reservedCostMicros:
+        input.budgetCurrency === "USD"
+          ? input.quoteCostMicros!
+          : this.policy!.perCallCostMicros,
       budgetBinding: encodeBudgetBinding(
         input,
         this.options.runtime ? undefined : (await this.policyHash)!,
@@ -555,6 +609,33 @@ export class FiniteBudgetGuard {
       !policy ||
       !this.options.store ||
       !parsed.success ||
+      (parsed.success &&
+        (this.policy.currency === "USD"
+          ? parsed.data.model !== "gpt-6-luna" ||
+            parsed.data.budgetCurrency !== "USD" ||
+            !parsed.data.quoteCostMicros ||
+            parsed.data.quoteCostMicros > 5_000_000
+          : parsed.data.budgetCurrency !== undefined ||
+            parsed.data.quoteCostMicros !== undefined)) ||
+      (parsed.success &&
+        (parsed.data.model === "gpt-6-luna"
+          ? !(
+              this.options.reviewedLunaPricing ||
+              (!this.options.runtime && this.options.syntheticLunaPricing)
+            ) ||
+            parsed.data.priceRevision !==
+              (
+                this.options.reviewedLunaPricing ??
+                this.options.syntheticLunaPricing
+              )?.priceRevision ||
+            (this.options.reviewedLunaPricing &&
+              (parsed.data.fxRevision !==
+                this.options.reviewedLunaPricing.fxRevision ||
+                parsed.data.fxCnyMicrosPerUsdUpper !==
+                  this.options.reviewedLunaPricing.fxCnyMicrosPerUsdUpper))
+          : parsed.data.priceRevision !== undefined ||
+            parsed.data.fxRevision !== undefined ||
+            parsed.data.fxCnyMicrosPerUsdUpper !== undefined)) ||
       (!this.options.runtime &&
         Date.parse(policy.expiresAt) <= Date.parse(now)) ||
       !validResource(parsed.data) ||
@@ -662,8 +743,17 @@ export class FiniteBudgetGuard {
       reservation.sourceFingerprint !== input.sourceFingerprint ||
       reservation.operationId !== input.operationId ||
       reservation.reservedCostMicros !== input.reservedCostMicros ||
-      input.provider !== "deepseek" ||
-      input.model !== DEEPSEEK_MODEL
+      reservation.model !== input.model ||
+      reservation.priceRevision !== input.priceRevision ||
+      reservation.fxRevision !== input.fxRevision ||
+      reservation.fxCnyMicrosPerUsdUpper !== input.fxCnyMicrosPerUsdUpper ||
+      (input.model === DEEPSEEK_MODEL
+        ? input.provider !== "deepseek"
+        : input.provider !== "openai" ||
+          !(
+            this.options.reviewedLunaPricing ||
+            (!this.options.runtime && this.options.syntheticLunaPricing)
+          ))
     )
       throw new IntakeError("UNAVAILABLE", 503);
     return reservation;
@@ -695,8 +785,47 @@ export class FiniteBudgetGuard {
         throw new IntakeError("UNAVAILABLE", 503);
       reservation.state =
         input.billing === "reported" ? "consumed" : input.billing;
-      if (input.billing === "reported" && this.policy!.currency === "CNY") {
-        const cost = deepSeekUsageCostMicros(input.usage);
+      if (
+        input.billing === "reported" &&
+        ["CNY", "USD"].includes(this.policy!.currency)
+      ) {
+        const u = input.usage;
+        const cost =
+          this.options.reviewedLunaPricing && input.provider === "openai"
+            ? reviewedLunaUsageCost(u, this.options.reviewedLunaPricing)
+            : input.provider === "openai" &&
+                input.model === "gpt-6-luna" &&
+                this.options.syntheticLunaPricing &&
+                u?.provider === "openai" &&
+                u.model === "gpt-6-luna" &&
+                u.promptTokens !== null &&
+                u.completionTokens !== null &&
+                u.totalTokens !== null &&
+                Number.isSafeInteger(u.promptTokens + u.completionTokens) &&
+                u.totalTokens === u.promptTokens + u.completionTokens &&
+                (u.reasoningTokens === null ||
+                  (Number.isSafeInteger(u.reasoningTokens) &&
+                    u.reasoningTokens >= 0 &&
+                    u.reasoningTokens <= u.completionTokens)) &&
+                (u.cacheHitTokens === null ||
+                  (Number.isSafeInteger(u.cacheHitTokens) &&
+                    u.cacheHitTokens >= 0 &&
+                    u.cacheHitTokens <= u.promptTokens)) &&
+                (u.cacheWriteTokens == null ||
+                  (Number.isSafeInteger(u.cacheWriteTokens) &&
+                    u.cacheWriteTokens >= 0 &&
+                    u.cacheWriteTokens <= u.promptTokens &&
+                    (u.cacheHitTokens === null ||
+                      u.cacheWriteTokens + u.cacheHitTokens <=
+                        u.promptTokens))) &&
+                u.cacheMissTokens === null
+              ? quoteLunaSynthetic({
+                  inputUpperTokens: Math.max(1, u.promptTokens),
+                  outputUpperTokens: Math.max(1, u.completionTokens),
+                  syntheticCnyMicrosPerUsd:
+                    this.options.syntheticLunaPricing.syntheticCnyMicrosPerUsd,
+                }).costMicros
+              : deepSeekUsageCostMicros(input.usage);
         if (cost === null || cost > reservation.reservedCostMicros)
           throw new IntakeError("UNAVAILABLE", 503);
         reservation.chargedCostMicros = cost;
@@ -836,6 +965,12 @@ export const RUNTIME_PLATFORM_BUDGET_POLICY: FiniteBudgetPolicy = Object.freeze(
     maxOutputTokens: DEEPSEEK_REQUEST_LIMITS.outputTokens,
   },
 );
+export const RUNTIME_USD_BUDGET_POLICY: FiniteBudgetPolicy = Object.freeze({
+  ...RUNTIME_PLATFORM_BUDGET_POLICY,
+  currency: "USD",
+  maxDailyCostMicros: 5_000_000,
+  maxTotalCostMicros: 100_000_000,
+});
 type GuardOptions = NonNullable<
   ConstructorParameters<typeof FiniteBudgetGuard>[0]
 >;
@@ -852,10 +987,13 @@ export class RuntimePlatformBudgetGuard extends FiniteBudgetGuard {
         ...RUNTIME_PLATFORM_BUDGET_POLICY,
         ...options.policy,
         approvalId: RUNTIME_PLATFORM_BUDGET_POLICY.approvalId,
-        currency: "CNY",
+        currency: options.policy?.currency === "USD" ? "USD" : "CNY",
         expiresAt: RUNTIME_PLATFORM_BUDGET_POLICY.expiresAt,
         maxCalls: RUNTIME_PLATFORM_BUDGET_POLICY.maxCalls,
-        maxDailyCostMicros: RUNTIME_PLATFORM_BUDGET_POLICY.maxDailyCostMicros,
+        maxDailyCostMicros:
+          options.policy?.currency === "USD"
+            ? RUNTIME_USD_BUDGET_POLICY.maxDailyCostMicros
+            : RUNTIME_PLATFORM_BUDGET_POLICY.maxDailyCostMicros,
         maxTotalCostMicros: RUNTIME_PLATFORM_BUDGET_POLICY.maxTotalCostMicros,
         maxAcceptanceCostMicros:
           RUNTIME_PLATFORM_BUDGET_POLICY.maxAcceptanceCostMicros,

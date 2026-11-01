@@ -94,6 +94,28 @@ export function readBuildCommit({
   return commit;
 }
 
+// A checkout SHA cannot identify the compiled sources if the worktree has
+// additional changes. Never attach that SHA to a production build.
+export function assertCleanBuildCheckout(cwd = path.resolve(__dirname, "..")) {
+  let status;
+  try {
+    status = execFileSync(
+      "git",
+      ["status", "--porcelain", "--untracked-files=all"],
+      {
+        cwd,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: 5000,
+      },
+    );
+  } catch {
+    throw new Error("无法验证构建工作区，停止生产构建。");
+  }
+  if (status.trim())
+    throw new Error("构建工作区存在未提交变更，停止生产构建。");
+}
+
 export default function versionPlugin() {
   const virtualId = "virtual:workbench-version";
   const resolvedVirtualId = "\0" + virtualId;
@@ -105,6 +127,7 @@ export default function versionPlugin() {
       // Validate before Vite starts either the client or Worker build, and
       // keep both outputs tied to the same checkout for this build.
       commit = readBuildCommit({ required: config.command === "build" });
+      if (config.command === "build") assertCleanBuildCheckout();
     },
     resolveId(id) {
       if (id === virtualId) {

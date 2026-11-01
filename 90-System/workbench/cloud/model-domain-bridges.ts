@@ -41,6 +41,7 @@ import type {
 } from "./learning/ports";
 import {
   assertModelProofAuthority,
+  modelProofProvider,
   modelProofAuthorityBinding,
   prepareModelRequest,
   quoteModelRequest,
@@ -350,7 +351,7 @@ function bridge(
     return executor.execute(prepared, quote, permit, { signal });
   };
   const draftProvider: DraftProviderPort = Object.freeze({
-    provider: "deepseek" as const,
+    provider: modelProofProvider(options.authority),
     mode:
       realm === "reviewed"
         ? ("approved_live" as const)

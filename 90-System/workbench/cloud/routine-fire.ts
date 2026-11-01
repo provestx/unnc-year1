@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { appCommit } from "virtual:workbench-version";
 import type { CloudEnv } from "./handler";
 import { AUTOMATIC_UPLOAD_WAKEUP } from "./intake/automatic-wakeup";
 import { LEARNING_GRADE_WAKEUP } from "./learning/background-wakeup";
@@ -40,12 +41,12 @@ export class RoutineFire extends DurableObject<CloudEnv> {
   }
   async alarm(): Promise<void> {
     if (this.isLearningScheduler()) {
-      await ensureConfiguredProductionRuntime(this.env);
+      await ensureConfiguredProductionRuntime(this.env, appCommit);
       await reconcileAcceptedLearning(this.env);
       return;
     }
     if (!this.isUploadScheduler()) return;
-    await ensureConfiguredProductionRuntime(this.env);
+    await ensureConfiguredProductionRuntime(this.env, appCommit);
     // Same maintenance, account/course/source checks, global D1 runner lease,
     // atomic budget and sent/UNKNOWN guards as the unchanged minute fallback.
     await reconcileScheduledStage2(this.env, "* * * * *", "automatic_upload");

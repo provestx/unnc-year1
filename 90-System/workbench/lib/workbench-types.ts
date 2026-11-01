@@ -90,13 +90,14 @@ export type Task = {
   legacyPending?: boolean;
 };
 export type ModelUsage = {
-  provider: "deepseek" | "custom";
+  provider: "deepseek" | "openai" | "custom";
   model: string | null;
   promptTokens: number | null;
   completionTokens: number | null;
   totalTokens: number | null;
   cacheHitTokens: number | null;
   cacheMissTokens: number | null;
+  cacheWriteTokens?: number | null;
   reasoningTokens: number | null;
 };
 export type DrillAttempt = {

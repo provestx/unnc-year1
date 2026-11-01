@@ -37,7 +37,7 @@ export default {
     try {
       if (env?.DB) bindSiteMaintenance(env.DB);
       const runtime = env
-        ? await ensureConfiguredProductionRuntime(env)
+        ? await ensureConfiguredProductionRuntime(env, appCommit)
         : undefined;
       erasureRuntimeReady =
         Boolean(runtime) &&
@@ -65,7 +65,7 @@ export default {
   async queue(batch: MessageBatch<unknown>, env: CloudEnv) {
     try {
       if (env?.DB) bindSiteMaintenance(env.DB);
-      await ensureConfiguredProductionRuntime(env);
+      await ensureConfiguredProductionRuntime(env, appCommit);
     } catch {
       // A failed assembly leaves no published runtime. The consumer retries
       // valid references and acknowledges only malformed messages.
@@ -114,7 +114,7 @@ export default {
     }
     try {
       if (env?.DB) bindSiteMaintenance(env.DB);
-      await ensureConfiguredProductionRuntime(env);
+      await ensureConfiguredProductionRuntime(env, appCommit);
     } catch (error) {
       // Preserve existing cloud authentication when a module is unavailable.
       logIntakeFailure("assembly", error);
