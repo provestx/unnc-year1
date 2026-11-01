@@ -292,6 +292,20 @@ export async function verifyExistingReviewTaskSchema(
     )
       closed("journal schema drift");
   }
+  // SQLite preserves whitespace immediately inside the outer table
+  // parentheses. Only this known 0015 definition admits that difference;
+  // all tokens, expressions, string literals and other objects remain exact.
+  const normalizeExisting = (name, sql) => {
+    const value = normalize(sql);
+    return name === "task_manual_material_links"
+      ? value
+          .replace(
+            /^CREATE TABLE task_manual_material_links \(\s*/,
+            "CREATE TABLE task_manual_material_links (",
+          )
+          .replace(/\s*\)$/, ")")
+      : value;
+  };
   const steps = fixedDefinitions();
   const names = new Set(
     steps.flatMap((step) => step.definitions.map((d) => d.name)),
@@ -317,11 +331,20 @@ export async function verifyExistingReviewTaskSchema(
       if (
         !found ||
         found.type !== definition.type ||
-        normalize(found.sql) !== normalize(definition.sql)
+        normalizeExisting(definition.name, found.sql) !==
+          normalizeExisting(definition.name, definition.sql)
       )
         closed("successor schema drift");
     }
-    expected = [...expected, ...step.definitions];
+    // Hash the actual SQL after validating it against the fixed definitions.
+    // This preserves real catalog/journal hashes without changing the global
+    // hashing rules or inventing historical records.
+    expected = [
+      ...expected,
+      ...step.definitions.map((definition) =>
+        catalog.find((row) => row.name === definition.name),
+      ),
+    ];
     const after = migrationSchemaHash(expected),
       row = entries.find((item) => item.migration_id === step.id);
     if (row) {
