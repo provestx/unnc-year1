@@ -43,6 +43,7 @@ export type ReviewItem = {
   answerId: string;
 };
 export type CalendarData = {
+  range?: { from: string; to: string };
   provenance?: CalendarProvenance;
   activity: Record<string, DayActivity>;
   coverage: "complete" | "partial" | "unavailable" | "loading";
@@ -52,6 +53,7 @@ export type CalendarData = {
 export type CalendarView = {
   selected: string;
   module: "tasks" | "practice" | "review";
+  followToday?: boolean;
 };
 
 function PendingReviewConfirmation({
@@ -96,12 +98,23 @@ function ReviewTaskReschedule({
   task,
   onSchedule,
   available,
+  onBlockChange,
 }: {
   task: Task;
   onSchedule: (task: Task, due: string | null) => Promise<Task>;
   available: boolean;
+  onBlockChange: (blocked: boolean) => void;
 }) {
-  const [date, setDate] = useState(taskDuePresentation(task.due)?.date ?? "");
+  const initialDate = taskDuePresentation(task.due)?.date ?? "";
+  const [date, setDate] = useState(initialDate);
+  const [confirmedDate, setConfirmedDate] = useState(initialDate);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   return (
@@ -111,7 +124,10 @@ function ReviewTaskReschedule({
         <input
           type="date"
           value={date}
-          onChange={(event) => setDate(event.target.value)}
+          onChange={(event) => {
+            setDate(event.target.value);
+            onBlockChange(event.target.value !== confirmedDate);
+          }}
           disabled={busy}
         />
       </label>
@@ -120,15 +136,22 @@ function ReviewTaskReschedule({
         disabled={busy || !available}
         onClick={() => {
           setBusy(true);
+          onBlockChange(true);
           setMessage("");
           void onSchedule(task, date || null)
             .then(
-              (saved) =>
+              (saved) => {
+                if (!mounted.current) return;
+                const confirmed = taskDuePresentation(saved.due)?.date ?? "";
+                setDate(confirmed);
+                setConfirmedDate(confirmed);
+                onBlockChange(false);
                 setMessage(
                   saved.due === (date || null)
                     ? "复习日期已保存。"
                     : "已确认原排期，任务当前状态以最新记录为准。",
-                ),
+                );
+              },
               (error) =>
                 setMessage(
                   error instanceof Error
@@ -198,7 +221,7 @@ export function TodayCalendar({
   onRangeChange?: (from: string, to: string) => void;
   reviewBusy?: boolean;
   settings?: ReactNode;
-  onSchedule?: (review: ReviewItem, date: string) => void;
+  onSchedule?: (review: ReviewItem, date: string) => Promise<boolean>;
   scheduleBusy?: boolean;
   deadlineBasis?: Record<string, "source" | "proposed" | "unknown">;
   initialView?: CalendarView;
@@ -218,38 +241,56 @@ export function TodayCalendar({
     initialView?.module ?? "tasks",
   );
   const [selected, setSelectedState] = useState(initialView?.selected ?? today);
+  const [followToday, setFollowToday] = useState(
+    initialView?.followToday ?? !initialView?.selected,
+  );
   const [mobileMonth, setMobileMonth] = useState(false);
   const [desktopWeek, setDesktopWeek] = useState(false);
-  const setSelected = (day: string) => {
+  const setSelected = (day: string, follow = false) => {
     setSelectedState(day);
-    onViewChange?.({ selected: day, module });
+    setFollowToday(follow);
+    onViewChange?.({ selected: day, module, followToday: follow });
   };
-  const [scheduleDates, setScheduleDates] = useState<Record<string, string>>(
-    {},
-  );
+  const [scheduleDates, setScheduleDates] = useState<
+    Record<
+      string,
+      {
+        date: string;
+        originalDate: string;
+        status: "editing" | "pending" | "unknown";
+      }
+    >
+  >({});
+  const scheduleInFlight = useRef(false);
   const [editingReviewTaskId, setEditingReviewTaskId] = useState<string | null>(
     null,
   );
-  const previousToday = useRef(today);
+  const [taskDraftBlocking, setTaskDraftBlocking] = useState(false);
   useEffect(() => {
-    const previous = previousToday.current;
-    previousToday.current = today;
     if (
-      previous === today ||
-      selected !== previous ||
-      editingReviewTaskId ||
+      selected === today ||
+      !followToday ||
+      taskDraftBlocking ||
       Object.keys(scheduleDates).length
     )
       return;
-    setSelectedState(today);
-    onViewChange?.({ selected: today, module });
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active) return;
+      setSelectedState(today);
+      onViewChange?.({ selected: today, module, followToday: true });
+    });
+    return () => {
+      active = false;
+    };
   }, [
     today,
     selected,
-    editingReviewTaskId,
+    taskDraftBlocking,
     scheduleDates,
     module,
     onViewChange,
+    followToday,
   ]);
   const month = monthStart(selected);
   const monthDays = useMemo(() => {
@@ -297,6 +338,62 @@ export function TodayCalendar({
         : [],
     [provenance, calendar, sourceIndex],
   );
+  // Only discard an unsubmitted edit when a complete projection for its
+  // month proves that the suggestion no longer exists. Unknown operations
+  // retain their date so the original request can still be reconciled.
+  useEffect(() => {
+    if (calendar?.reviewCoverage !== "complete" || !calendar.range) return;
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active) return;
+      setScheduleDates((current) => {
+        const next = { ...current };
+        let changed = false;
+        for (const [id, draft] of Object.entries(current)) {
+          if (
+            draft.status === "editing" &&
+            draft.originalDate >= calendar.range!.from &&
+            draft.originalDate <= calendar.range!.to &&
+            !calendar.reviews.some((item) => item.id === id)
+          ) {
+            delete next[id];
+            changed = true;
+          }
+        }
+        return changed ? next : current;
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [calendar, selected]);
+  const schedule = async (item: ReviewItem, date: string) => {
+    if (!onSchedule || scheduleInFlight.current) return;
+    scheduleInFlight.current = true;
+    setScheduleDates((current) => ({
+      ...current,
+      [item.id]: { date, originalDate: item.date, status: "pending" },
+    }));
+    let saved = false;
+    try {
+      saved = await onSchedule(item, date);
+    } catch {
+      // An unconfirmed result retains the original date for reconciliation.
+    } finally {
+      scheduleInFlight.current = false;
+    }
+    setScheduleDates((current) => {
+      if (
+        current[item.id]?.date !== date ||
+        current[item.id]?.status !== "pending"
+      )
+        return current;
+      const next = { ...current };
+      if (saved) delete next[item.id];
+      else next[item.id] = { ...current[item.id], status: "unknown" };
+      return next;
+    });
+  };
   const pendingItems = useMemo(
     () =>
       tasks
@@ -526,7 +623,7 @@ export function TodayCalendar({
       <div className="calendar-grid-panel">
         <header className="calendar-heading">
           <h2>学习日历</h2>
-          <button type="button" onClick={() => setSelected(today)}>
+          <button type="button" onClick={() => setSelected(today, true)}>
             回到今天
           </button>
         </header>
@@ -611,7 +708,7 @@ export function TodayCalendar({
               aria-controls={`${moduleId}-${key}`}
               onClick={() => {
                 setModuleState(key);
-                onViewChange?.({ selected, module: key });
+                onViewChange?.({ selected, module: key, followToday });
               }}
             >
               {label}
@@ -698,10 +795,14 @@ export function TodayCalendar({
                 task={editingReviewTask}
                 onSchedule={onScheduleTask}
                 available={isTaskAvailable?.(editingReviewTask) ?? true}
+                onBlockChange={setTaskDraftBlocking}
               />
               <button
                 type="button"
-                onClick={() => setEditingReviewTaskId(null)}
+                onClick={() => {
+                  setEditingReviewTaskId(null);
+                  setTaskDraftBlocking(false);
+                }}
               >
                 关闭日期调整
               </button>
@@ -833,25 +934,48 @@ export function TodayCalendar({
                           <button
                             type="button"
                             className="calendar-schedule-primary"
-                            disabled={scheduleBusy}
-                            onClick={() => onSchedule(item, item.date)}
+                            disabled={
+                              scheduleBusy ||
+                              scheduleDates[item.id]?.status === "unknown"
+                            }
+                            onClick={() => void schedule(item, item.date)}
                           >
                             {scheduleBusy
                               ? "正在安排…"
                               : `按建议安排 · ${item.date}`}
                           </button>
-                          <details>
+                          <details
+                            onToggle={(event) => {
+                              if (event.currentTarget.open) return;
+                              setScheduleDates((current) => {
+                                if (current[item.id]?.status !== "editing")
+                                  return current;
+                                const next = { ...current };
+                                delete next[item.id];
+                                return next;
+                              });
+                            }}
+                          >
                             <summary>调整日期</summary>
                             <label>
                               安排日期{" "}
                               <input
                                 type="date"
-                                value={scheduleDates[item.id] ?? item.date}
-                                disabled={scheduleBusy}
+                                value={
+                                  scheduleDates[item.id]?.date ?? item.date
+                                }
+                                disabled={
+                                  scheduleBusy ||
+                                  scheduleDates[item.id]?.status === "unknown"
+                                }
                                 onChange={(event) =>
                                   setScheduleDates((current) => ({
                                     ...current,
-                                    [item.id]: event.target.value,
+                                    [item.id]: {
+                                      date: event.target.value,
+                                      originalDate: item.date,
+                                      status: "editing",
+                                    },
                                   }))
                                 }
                               />
@@ -860,9 +984,9 @@ export function TodayCalendar({
                               type="button"
                               disabled={scheduleBusy}
                               onClick={() =>
-                                onSchedule(
+                                void schedule(
                                   item,
-                                  scheduleDates[item.id] ?? item.date,
+                                  scheduleDates[item.id]?.date ?? item.date,
                                 )
                               }
                             >

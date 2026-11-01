@@ -41,7 +41,7 @@ export function useArrangeReview({
     item: Pick<ReviewItem, "sessionId" | "answerId">,
     date: string,
   ) {
-    if (request.current) return;
+    if (request.current) return false;
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);
@@ -81,9 +81,11 @@ export function useArrangeReview({
       )
         throw Error();
       if (!controller.signal.aborted) onSaved();
+      return !controller.signal.aborted;
     } catch {
       if (!controller.signal.aborted)
         setError("尚未确认安排，请重试同一日期，或在任务中心核对。");
+      return false;
     } finally {
       if (request.current === controller) {
         request.current = null;

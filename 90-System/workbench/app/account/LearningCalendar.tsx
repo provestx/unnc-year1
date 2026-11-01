@@ -589,6 +589,7 @@ function OwnedLearningCalendar({
       loaded
         ? {
             ...loaded,
+            range: range!,
             activity: provenance
               ? projectCalendarActivity(loaded.activity, provenance)
               : {},
@@ -608,7 +609,7 @@ function OwnedLearningCalendar({
                 : ("loading" as const),
           }
         : null,
-    [loaded, provenance],
+    [loaded, provenance, range],
   );
   return (
     <>
@@ -628,7 +629,7 @@ function OwnedLearningCalendar({
         reviewTarget={reviewTarget}
         reviewBusy={busy}
         deadlineBasis={deadlineBasis}
-        onSchedule={(review, date) => void arrange(review, date)}
+        onSchedule={(review, date) => arrange(review, date)}
         scheduleBusy={scheduleBusy}
         onScheduleTask={handleTaskSchedule}
         pendingReviews={saveTaskDeadline.pendingReviews()}
