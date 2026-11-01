@@ -172,16 +172,6 @@ export function AccountStatusView({
             <p>
               批改前会核对本轮题数和费用，已保存的作答保留。题额按自然日重置。
             </p>
-            {remaining && (
-              <p>
-                今日剩余 ¥{(remaining.dailyCostMicros / 1_000_000).toFixed(2)} ·
-                本月剩余 ¥
-                {(
-                  (remaining.monthlyCostMicros ?? remaining.totalCostMicros) /
-                  1_000_000
-                ).toFixed(2)}
-              </p>
-            )}
           </details>
         </>
       )}
