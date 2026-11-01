@@ -40,7 +40,8 @@ export type ApplicationSchemaProfile =
   | "personal-0013-v1"
   | "review-0014-v1"
   | "task-material-0015-v1"
-  | "email-0016-v1";
+  | "email-0016-v1"
+  | "invite-0017-v1";
 
 // Frozen local schema authority only. Actual resources/keys/ASSETS and closed
 // epoch authority must be supplied independently by the production integrator.
@@ -461,6 +462,7 @@ export function createApplicationBackupProjection(
       "review-0014-v1",
       "task-material-0015-v1",
       "email-0016-v1",
+      "invite-0017-v1",
     ].includes(options?.schemaProfile) ||
     !options.limits ||
     Object.values(options.limits).some(
@@ -493,37 +495,41 @@ export function createApplicationBackupProjection(
   const limits = { ...options.limits };
   const schemaProfile = options.schemaProfile;
   const profileColumns =
-    schemaProfile === "email-0016-v1"
-      ? emailColumns
-      : schemaProfile === "task-material-0015-v1"
-        ? taskMaterialColumns
-        : schemaProfile === "review-0014-v1"
-          ? reviewColumns
-          : schemaProfile === "personal-0013-v1"
-            ? personalColumns
-            : schemaProfile === "daily-0012-v1"
-              ? dailyColumns
-              : schemaProfile === "stage8-6264621"
-                ? frozenColumns
-                : Object.fromEntries(
-                    legacyTableNames.map((n) => [n, frozenColumns[n]]),
-                  );
+    schemaProfile === "invite-0017-v1"
+      ? inviteColumns
+      : schemaProfile === "email-0016-v1"
+        ? emailColumns
+        : schemaProfile === "task-material-0015-v1"
+          ? taskMaterialColumns
+          : schemaProfile === "review-0014-v1"
+            ? reviewColumns
+            : schemaProfile === "personal-0013-v1"
+              ? personalColumns
+              : schemaProfile === "daily-0012-v1"
+                ? dailyColumns
+                : schemaProfile === "stage8-6264621"
+                  ? frozenColumns
+                  : Object.fromEntries(
+                      legacyTableNames.map((n) => [n, frozenColumns[n]]),
+                    );
   const profileSchema =
-    schemaProfile === "email-0016-v1"
-      ? emailSchema
-      : schemaProfile === "task-material-0015-v1"
-        ? taskMaterialSchema
-        : schemaProfile === "review-0014-v1"
-          ? reviewSchema
-          : schemaProfile === "personal-0013-v1"
-            ? personalSchema
-            : schemaProfile === "daily-0012-v1"
-              ? dailySchema
-              : schemaProfile === "stage8-6264621"
-                ? frozenSchema
-                : Object.fromEntries(
-                    legacySchemaNames.map((n) => [n, frozenSchema[n]]),
-                  );
+    schemaProfile === "invite-0017-v1"
+      ? inviteSchema
+      : schemaProfile === "email-0016-v1"
+        ? emailSchema
+        : schemaProfile === "task-material-0015-v1"
+          ? taskMaterialSchema
+          : schemaProfile === "review-0014-v1"
+            ? reviewSchema
+            : schemaProfile === "personal-0013-v1"
+              ? personalSchema
+              : schemaProfile === "daily-0012-v1"
+                ? dailySchema
+                : schemaProfile === "stage8-6264621"
+                  ? frozenSchema
+                  : Object.fromEntries(
+                      legacySchemaNames.map((n) => [n, frozenSchema[n]]),
+                    );
   const profileJobTables = jobTables.filter((n) =>
     Object.hasOwn(profileColumns, n),
   );
@@ -667,12 +673,21 @@ export function createApplicationBackupProjection(
     for (const item of snapshot.schema) {
       const expected =
         profileSchema[item.name] ?? optionalJournalSchema[item.name];
+      const sqlHash = await digest(
+        new TextEncoder().encode(normalizedSql(item.sql)),
+      );
+      // 0015 was installed with this exact SQLite catalog spelling. It is
+      // separately pinned; no general SQL or identifier normalization applies.
+      const knownProduction0015 =
+        schemaProfile === "invite-0017-v1" &&
+        item.name === "task_manual_material_links" &&
+        sqlHash ===
+          "74e10bab512de1766a516f6fb4a155bb2649761d909c7fcbbcf1f10b8a347e62";
       if (
         !expected ||
         expected.type !== item.type ||
         expected.tableName !== item.tableName ||
-        (await digest(new TextEncoder().encode(normalizedSql(item.sql)))) !==
-          expected.sha256
+        (sqlHash !== expected.sha256 && !knownProduction0015)
       )
         fail();
     }
@@ -963,9 +978,11 @@ export function createApplicationBackupProjection(
         }
         if (id.startsWith("site-task-material-op:")) {
           if (
-            !["task-material-0015-v1", "email-0016-v1"].includes(
-              schemaProfile,
-            ) ||
+            ![
+              "task-material-0015-v1",
+              "email-0016-v1",
+              "invite-0017-v1",
+            ].includes(schemaProfile) ||
             !exactKeys(p, [
               "version",
               "ownerId",
@@ -1687,18 +1704,29 @@ export function createApplicationBackupProjection(
         "review-0014-v1",
         "task-material-0015-v1",
         "email-0016-v1",
+        "invite-0017-v1",
       ].includes(schemaProfile)
     )
       checkPersonalRows(snapshot);
     if (
-      ["review-0014-v1", "task-material-0015-v1", "email-0016-v1"].includes(
+      [
+        "review-0014-v1",
+        "task-material-0015-v1",
+        "email-0016-v1",
+        "invite-0017-v1",
+      ].includes(schemaProfile)
+    )
+      checkReviewRows(snapshot);
+    if (
+      ["task-material-0015-v1", "email-0016-v1", "invite-0017-v1"].includes(
         schemaProfile,
       )
     )
-      checkReviewRows(snapshot);
-    if (["task-material-0015-v1", "email-0016-v1"].includes(schemaProfile))
       checkTaskMaterialRows(snapshot);
-    if (schemaProfile === "email-0016-v1") checkEmailRows(snapshot);
+    if (["email-0016-v1", "invite-0017-v1"].includes(schemaProfile))
+      checkEmailRows(snapshot);
+    if (schemaProfile === "invite-0017-v1")
+      checkInviteVerificationRows(snapshot);
     const refs = new Map<string, BackupObjectReference>(),
       assetKeys = new Set<string>();
     let jobs = 0;
@@ -3066,6 +3094,78 @@ const emailSchema: typeof frozenSchema = {
     sha256: "c4c7b57a83db3dc7a06abbb08c3a30202b0d98facff07ab7f6807f632e3b25bc",
   },
 };
+
+// Fixed successor; previous profiles stay immutable.
+const inviteColumns: typeof frozenColumns = {
+  ...emailColumns,
+  registration_email_invites: [
+    ...emailColumns.registration_email_invites,
+    "verification_challenge_id",
+    "verification_code_digest",
+    "verification_issued_at",
+    "verification_expires_at",
+    "verification_attempts",
+    "verification_proof_digest",
+    "verification_proof_expires_at",
+  ],
+};
+const inviteSchema: typeof frozenSchema = {
+  ...emailSchema,
+  registration_email_invites: {
+    type: "table",
+    tableName: "registration_email_invites",
+    sha256: "566d7b445dfeda022d17397fe9408677ae61aedb2479e50fc63c3251a7988072",
+  },
+};
+function checkInviteVerificationRows(snapshot: D1ApplicationSnapshot) {
+  const rows = snapshot.tables.find(
+    (t) => t.name === "registration_email_invites",
+  )!.rows;
+  const timestamp = (v: unknown) => Number.isSafeInteger(v) && Number(v) >= 0;
+  for (const row of rows) {
+    const challenge = row.verification_challenge_id !== null;
+    const proof = row.verification_proof_digest !== null;
+    if (
+      !Number.isInteger(row.verification_attempts) ||
+      Number(row.verification_attempts) < 0 ||
+      Number(row.verification_attempts) > 5 ||
+      (row.verification_issued_at !== null &&
+        !timestamp(row.verification_issued_at)) ||
+      challenge !== (row.verification_code_digest !== null) ||
+      challenge !== (row.verification_expires_at !== null) ||
+      proof !== (row.verification_proof_expires_at !== null) ||
+      (challenge && proof)
+    )
+      fail();
+    if (
+      challenge &&
+      (!uuid.safeParse(row.verification_challenge_id).success ||
+        !sha256.safeParse(row.verification_code_digest).success ||
+        !timestamp(row.verification_issued_at) ||
+        !timestamp(row.verification_expires_at) ||
+        Number(row.verification_expires_at) <=
+          Number(row.verification_issued_at) ||
+        Number(row.verification_expires_at) >
+          Number(row.verification_issued_at) + 600000 ||
+        Number(row.verification_expires_at) > Number(row.expires_at) ||
+        row.claimed_by !== null)
+    )
+      fail();
+    if (
+      proof &&
+      (!sha256.safeParse(row.verification_proof_digest).success ||
+        !timestamp(row.verification_issued_at) ||
+        !timestamp(row.verification_proof_expires_at) ||
+        Number(row.verification_proof_expires_at) <=
+          Number(row.verification_issued_at) ||
+        Number(row.verification_proof_expires_at) >
+          Number(row.verification_issued_at) + 1200000 ||
+        Number(row.verification_proof_expires_at) > Number(row.expires_at) ||
+        row.claimed_by !== null)
+    )
+      fail();
+  }
+}
 
 function checkEmailRows(snapshot: D1ApplicationSnapshot) {
   const rows = (name: string) =>

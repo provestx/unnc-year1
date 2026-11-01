@@ -28,6 +28,14 @@ on:
           - schema-diagnostic
         default: environment-metadata
         required: false
+      email_migration_step:
+        description: "Fixed additive email migration step"
+        type: choice
+        options:
+          - "0016"
+          - "0017"
+        default: "0016"
+        required: false
       add_email_binding:
         description: "Add restricted noreply email binding (requires separate authorization)"
         type: boolean
@@ -88,6 +96,7 @@ jobs:
       run:
         working-directory: 90-System/workbench
     env:
+      EMAIL_MIGRATION_STEP: ${{ inputs.email_migration_step || '0016' }}
       UNNC_LEASE_OWNER: email-migration-${{ github.run_id }}-${{ github.run_attempt }}
       EXPECTED_RELEASE_SHA: ${{ inputs.expected_sha }}
       CLOUDFLARE_ACCOUNT_ID: b47e61f0f5f8d4c78c85f941a07ffa50
@@ -122,7 +131,7 @@ jobs:
           path: ${{ runner.temp }}/email-migration-backup/
           if-no-files-found: error
           retention-days: 7
-      - name: Apply fixed 0016 under existing closed maintenance and lease
+      - name: Apply selected fixed email migration under existing closed maintenance and lease
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node scripts/email-migration-workflow.mjs

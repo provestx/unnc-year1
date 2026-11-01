@@ -18,6 +18,7 @@ import {
 import { logIntakeFailure } from "../lib/intake/errors";
 import { ReleaseMaintenanceError } from "../lib/access/release-maintenance";
 import { runFixedErasure } from "./learning/fixed-erasure";
+import { cleanupExpiredInviteVerification } from "./invite-verification-cleanup";
 function versioned(response: Response) {
   const headers = new Headers(response.headers);
   headers.set("X-Workbench-Version", appVersion);
@@ -33,6 +34,13 @@ export default {
   async scheduled(_event: ScheduledController, env: CloudEnv) {
     // Website tasks are saved directly in D1. Existing cron configuration
     // must not reintroduce external task reads or writes.
+    if (env?.DB) {
+      try {
+        await cleanupExpiredInviteVerification(env.DB);
+      } catch {
+        console.warn("INVITATION_CLEANUP_NOT_CONFIRMED");
+      }
+    }
     let erasureRuntimeReady = false;
     try {
       if (env?.DB) bindSiteMaintenance(env.DB);
