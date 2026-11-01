@@ -231,6 +231,25 @@ try {
         .click();
     await show("复习");
     await calendar.getByRole("button", { name: /ACTIVE_QUESTION/ }).waitFor();
+    // A different tab can archive or restore while an older read is in flight.
+    held = true;
+    const staleArrival = new Promise((r) => (arrive = r));
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await staleArrival;
+    const active = reviews.shift();
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page.waitForFunction(
+      () => !document.body.textContent.includes("ACTIVE_QUESTION"),
+    );
+    release();
+    await page.waitForTimeout(200);
+    assert.equal(
+      await calendar.getByRole("button", { name: /ACTIVE_QUESTION/ }).count(),
+      0,
+    );
+    reviews.unshift(active);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await calendar.getByRole("button", { name: /ACTIVE_QUESTION/ }).waitFor();
     await show("任务");
     assert.match(await calendar.innerText(), /手动添加 · 无关联资料/);
     assert.match(await calendar.innerText(), /SOURCE_ONE/);

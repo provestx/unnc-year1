@@ -499,7 +499,11 @@ function OwnedLearningCalendar({
       update();
     };
     const onVisible = () => {
-      if (document.visibilityState === "visible") update();
+      if (document.visibilityState === "visible") {
+        monthReads.current.clear();
+        readController.current?.abort();
+        update();
+      }
     };
     const cleared = () => {
       monthReads.current.clear();
