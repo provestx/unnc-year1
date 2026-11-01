@@ -170,8 +170,8 @@ async function verifiedRunBuild(options, continuation) {
   if (scope === "grade-fix-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);
     const merged = await get(`git/commits/${sha}`);
-    if (head.parents?.length !== 1 || head.parents[0]?.sha !== "0bcbc2eee5b1105e0b16bd43f7a7065bec9994d9" ||
-        merged.parents?.length !== 2 || merged.parents[0]?.sha !== "ab27571fe4514d33a6fde7669e9e6032bf6a343d" ||
+    if (head.parents?.length !== 1 || head.parents[0]?.sha !== "04b897375a7c71e5d150f4d862da27b82551687e" ||
+        merged.parents?.length !== 2 || merged.parents[0]?.sha !== "66d28dd3be4bf56a89f13df2f39e891b54eb7e9a" ||
         merged.parents[1]?.sha !== identity.prHeadSha) throw new Error("Grade fix merge identity mismatch");
   }
   if (scope === "invite-openai-once") {
