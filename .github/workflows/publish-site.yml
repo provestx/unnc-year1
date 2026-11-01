@@ -16,6 +16,7 @@ on:
           - grade-fix-once
           - personal-preflight
           - email-migration
+          - trust-existing-email-once
         default: code
         required: true
       expected_sha:
@@ -94,7 +95,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   email-migration:
-    if: github.ref == 'refs/heads/main' && inputs.release_kind == 'email-migration'
+    if: github.ref == 'refs/heads/main' && (inputs.release_kind == 'email-migration' || inputs.release_kind == 'trust-existing-email-once')
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     concurrency:
@@ -140,9 +141,15 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Apply selected fixed migration under existing closed maintenance and lease
+        if: inputs.release_kind == 'email-migration'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node scripts/email-migration-workflow.mjs
+      - name: Freeze and trust eligible existing registered emails once
+        if: inputs.release_kind == 'trust-existing-email-once'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/trust-existing-email-once.mjs
       - name: Release own study lease
         if: always() && steps.lease.outcome == 'success'
         env:
