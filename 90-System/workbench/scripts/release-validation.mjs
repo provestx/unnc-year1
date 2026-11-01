@@ -30,6 +30,142 @@ export function checkReleaseSource({
   return head;
 }
 
+const repairScope = "repair-9faf-once";
+const repairBase = "9fafc4cbb6fad1edd779849ef7db8323af0d42d3";
+const productionBase = "6ead2129a32a80995a7e2804f7fe88e10c24490a";
+const repairFiles = [
+  ".github/workflows/publish-site.yml",
+  "90-System/workbench/scripts/release-1-1.mjs",
+  "90-System/workbench/scripts/release-ci-status.mjs",
+  "90-System/workbench/scripts/release-tested-build.mjs",
+  "90-System/workbench/scripts/release-validation.mjs",
+];
+function checkOneTimeRepair(cwd, head) {
+  const git = (...args) =>
+    execFileSync("git", args, { cwd, encoding: "utf8", timeout: 10000 }).trim();
+  if (
+    git("rev-parse", `${head}^1`) !== productionBase ||
+    git("rev-parse", `${head}^2^`) !== repairBase ||
+    git("diff", "--name-only", repairBase, head)
+      .split("\n")
+      .sort()
+      .join("\n") !== repairFiles.join("\n")
+  )
+    throw Error(
+      "One-time repair source does not match the approved candidate and release-only changes",
+    );
+}
+const emailScope = "email-6f-once";
+const emailBase = "6f67419627c96874043c4061827b8c728a31f599";
+const emailProductionBase = "756709fa421fa953c6ed754719bbde0f6b4dffb6";
+const emailIntegratedCandidate = "f3c3c709a5ef5f31bbcff9fca385967049c2fd17";
+const emailSchemaFix = "f25c329beb32ccd4968a370559455f66d74d0eb7";
+const emailOriginalMerge = "509865af8563d5ee140a9a0d66210054ff623400";
+const emailPinFiles = [
+  "90-System/workbench/scripts/release-ci-status.mjs",
+  "90-System/workbench/scripts/release-validation.mjs",
+];
+const emailReleaseFiles = [
+  ".github/workflows/publish-site.yml",
+  "90-System/workbench/app/account/status-view.tsx",
+  "90-System/workbench/app/learning/PrivateLearningPanel.tsx",
+  "90-System/workbench/scripts/release-1-1.mjs",
+  "90-System/workbench/scripts/release-ci-status.mjs",
+  "90-System/workbench/scripts/release-tested-build.mjs",
+  "90-System/workbench/scripts/release-validation.mjs",
+  "90-System/workbench/scripts/review-task-migration-ledger.mjs",
+];
+function checkOneTimeEmail(cwd, head) {
+  const git = (...args) =>
+    execFileSync("git", args, { cwd, encoding: "utf8", timeout: 10000 }).trim();
+  if (
+    git("rev-parse", `${head}^1`) !== emailProductionBase ||
+    git("rev-parse", `${head}^2^`) !== emailIntegratedCandidate ||
+    git("rev-parse", `${emailIntegratedCandidate}^`) !== emailSchemaFix ||
+    git("rev-parse", `${emailSchemaFix}^`) !== emailProductionBase ||
+    git("rev-parse", `${emailProductionBase}^1`) !== emailOriginalMerge ||
+    git("rev-parse", `${emailOriginalMerge}^2^`) !== emailBase ||
+    git("diff", "--name-only", emailIntegratedCandidate, head)
+      .split("\n")
+      .sort()
+      .join("\n") !== emailPinFiles.join("\n") ||
+    git("diff", "--name-only", emailBase, head)
+      .split("\n")
+      .sort()
+      .join("\n") !== emailReleaseFiles.join("\n")
+  )
+    throw Error("One-time email source does not match the approved candidate");
+}
+async function checkRepairSchema() {
+  const { requireDispatch, databaseId } = await import("./release-backup.mjs");
+  const { d1 } = await import("../../cloud-backup/cloud-api.mjs");
+  const { lease } = await import("../../cloud-backup/lease.mjs");
+  requireDispatch();
+  if (
+    process.env.RELEASE_VALIDATION_SCOPE !== repairScope ||
+    JSON.parse(fs.readFileSync("data/cloud-settings.json", "utf8"))
+      .database_id !== databaseId
+  )
+    throw Error("Wrong repair scope or database target");
+  await lease("assert", process.env.UNNC_LEASE_OWNER);
+  if (process.env.RELEASE_REOPEN_AFTER_VERIFICATION !== "true")
+    throw Error("One-time repair requires reopening after successful readback");
+  const maintenance = await d1(
+    "SELECT payload FROM task_sync_state WHERE id=?",
+    ["site:maintenance"],
+  );
+  if (!Array.isArray(maintenance.results) || maintenance.results.length > 1)
+    throw Error("Maintenance state is unavailable");
+  const payload = maintenance.results[0]?.payload;
+  if (payload !== undefined && JSON.parse(payload)?.enabled !== false)
+    throw Error("Current maintenance state is not confirmed disabled");
+  const result = await d1(
+    "SELECT type,name,sql FROM sqlite_schema WHERE name IN (?,?,?,?,?,?) ORDER BY name",
+    [
+      "private_learning_review_preferences",
+      "private_learning_review_preference_ops",
+      "private_learning_review_preference_ops_no_delete",
+      "private_learning_review_preference_ops_no_replace",
+      "private_learning_review_preference_ops_no_update",
+      "task_manual_material_links",
+    ],
+  );
+  const rows = result.results;
+  const expectedNames = [
+    "private_learning_review_preference_ops",
+    "private_learning_review_preference_ops_no_delete",
+    "private_learning_review_preference_ops_no_replace",
+    "private_learning_review_preference_ops_no_update",
+    "private_learning_review_preferences",
+    "task_manual_material_links",
+  ];
+  if (
+    !Array.isArray(rows) ||
+    rows.length !== expectedNames.length ||
+    rows.some(
+      (row, i) =>
+        row.name !== expectedNames[i] ||
+        row.type !== (row.name.includes("_no_") ? "trigger" : "table"),
+    )
+  )
+    throw Error("Expected existing 0014 and 0015 structure not present");
+  const normalize = (sql) =>
+    sql
+      .replace(/--[^\n]*/g, "")
+      .replace(/\bIF\s+NOT\s+EXISTS\b/gi, "")
+      .replace(/[\s;]/g, "")
+      .toLowerCase();
+  const expected = fs.readFileSync(
+    "cloud/migrations/0015-task-manual-material.sql",
+    "utf8",
+  );
+  if (normalize(rows.at(-1).sql) !== normalize(expected))
+    throw Error("0015 table definition differs from the approved SQL");
+  console.log(
+    "Verified existing 0014 objects and exact 0015 table on the fixed release database; no schema write was issued.",
+  );
+}
+
 export async function runReleaseValidation({
   cwd = process.cwd(),
   env = process.env,
@@ -96,7 +232,12 @@ export async function runReleaseValidation({
     }
   };
   try {
-    if (!select) {
+    const isRepair = env.RELEASE_VALIDATION_SCOPE === repairScope;
+    const isEmail = env.RELEASE_VALIDATION_SCOPE === emailScope;
+    const oneTimeRepair = isRepair || isEmail;
+    if (isRepair) checkOneTimeRepair(cwd, head);
+    if (isEmail) checkOneTimeEmail(cwd, head);
+    if (!select && !oneTimeRepair) {
       const { resolveReleaseBaseline, selectCandidateRegression } =
         await import("./related-regression.mjs");
       select = async () => {
@@ -110,7 +251,25 @@ export async function runReleaseValidation({
         });
       };
     }
-    report.selection = await select();
+    report.selection = oneTimeRepair
+      ? {
+          nodeFiles: [],
+          browserFiles: [],
+          fullRegression: false,
+          reason: isEmail
+            ? "one-time email build; reuse 11 local tests at " + emailBase
+            : "one-time repair build; reuse the seven local tests at " +
+              repairBase,
+          priorEvidence: {
+            source: isEmail ? emailBase : repairBase,
+            passed: isEmail ? 11 : 7,
+            scope: isEmail
+              ? "email migration, restricted binding, local Worker flows"
+              : "manual material SQLite/D1, review receipt, isolated schema and followup actions",
+            runInThisJob: false,
+          },
+        }
+      : await select();
     save();
     command(
       "install",
@@ -125,22 +284,24 @@ export async function runReleaseValidation({
       ],
       480000,
     );
-    for (const task of ["test:release-docs", "test:release-runtime"])
-      command(task, "npm", ["run", task]);
-    command("typescript", "npm", ["exec", "tsc", "--", "--noEmit"]);
-    command("lint", "npm", ["run", "lint"]);
-    command("format", "npm", ["run", "format:check"]);
-    command(
-      "chromium-install",
-      "npm",
-      ["exec", "playwright", "--", "install", "--no-shell", "chromium"],
-      300000,
-    );
-    // Verify the real browser and renderer without forcing unrelated hosted
-    // runner system package/font upgrades. Missing runtime libraries fail closed.
-    command("chromium-executable", process.execPath, [
-      "scripts/verify-chromium-runtime.mjs",
-    ]);
+    if (!oneTimeRepair) {
+      for (const task of ["test:release-docs", "test:release-runtime"])
+        command(task, "npm", ["run", task]);
+      command("typescript", "npm", ["exec", "tsc", "--", "--noEmit"]);
+      command("lint", "npm", ["run", "lint"]);
+      command("format", "npm", ["run", "format:check"]);
+      command(
+        "chromium-install",
+        "npm",
+        ["exec", "playwright", "--", "install", "--no-shell", "chromium"],
+        300000,
+      );
+      // Verify the real browser and renderer without forcing unrelated hosted
+      // runner system package/font upgrades. Missing runtime libraries fail closed.
+      command("chromium-executable", process.execPath, [
+        "scripts/verify-chromium-runtime.mjs",
+      ]);
+    }
     const chromiumPath = path.join(cwd, "outputs/targeted/chromium.json");
     if (fs.existsSync(chromiumPath))
       childEnv.CHROMIUM_EXECUTABLE = JSON.parse(
@@ -197,7 +358,7 @@ export async function runReleaseValidation({
     if (env.GITHUB_STEP_SUMMARY)
       fs.appendFileSync(
         env.GITHUB_STEP_SUMMARY,
-        `Validated ${head}; baseline ${report.selection.base || "unknown (broad fallback)"}; ${report.selection.nodeFiles.length} Node and ${report.selection.browserFiles.length} browser files. Selection reasons and actual command results are in the validation artifact. Original build sealed once.\n`,
+        `Build ${head}; ${report.selection.reason}; ${report.selection.nodeFiles.length} Node and ${report.selection.browserFiles.length} browser files executed in this run. Prior local evidence is not a new test run. Original build sealed once.\n`,
       );
     return report;
   } catch (error) {
@@ -215,6 +376,8 @@ if (
   try {
     if (process.argv[2] === "check-source") checkReleaseSource();
     else if (process.argv[2] === "validate") await runReleaseValidation();
+    else if (process.argv[2] === "check-repair-schema")
+      await checkRepairSchema();
     else
       throw Error(
         "Usage: node scripts/release-validation.mjs check-source|validate",

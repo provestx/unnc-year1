@@ -15,6 +15,12 @@ import { personalReleaseFixture } from "./fixtures/personal-release.mjs";
 import { personalMaterialsSchemaPlan } from "../scripts/personal-materials-schema-plan.mjs";
 import { reviewedMigrationSteps } from "../scripts/production-migration-ledger.mjs";
 import { taskMaterialSchemaPlan } from "../scripts/task-material-schema-plan.mjs";
+import { emailVerificationSchemaPlan } from "../scripts/email-verification-schema-plan.mjs";
+import {
+  sealSyntheticPlanCSource,
+  sealSyntheticPlanCAssets,
+  rehearseSyntheticPlanC,
+} from "../scripts/plan-c-synthetic-restore.mjs";
 
 const app = path.resolve(import.meta.dirname, "..");
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-stage9-projection-"));
@@ -480,23 +486,32 @@ function fixture(
       f.sql.exec(d.sql);
   }
   if (
-    ["personal-0013-v1", "review-0014-v1", "task-material-0015-v1"].includes(
-      profile,
-    )
+    [
+      "personal-0013-v1",
+      "review-0014-v1",
+      "task-material-0015-v1",
+      "email-0016-v1",
+    ].includes(profile)
   ) {
     f.sql.exec("BEGIN");
     f.sql.exec(personalMaterialsSchemaPlan().sql);
     f.sql.exec("COMMIT");
   }
-  if (["review-0014-v1", "task-material-0015-v1"].includes(profile))
+  if (
+    ["review-0014-v1", "task-material-0015-v1", "email-0016-v1"].includes(
+      profile,
+    )
+  )
     f.sql.exec(
       fs.readFileSync(
         path.join(app, "cloud/migrations/0014-review-preferences.sql"),
         "utf8",
       ),
     );
-  if (profile === "task-material-0015-v1")
+  if (["task-material-0015-v1", "email-0016-v1"].includes(profile))
     f.sql.exec(taskMaterialSchemaPlan().sql);
+  if (profile === "email-0016-v1")
+    f.sql.exec(emailVerificationSchemaPlan().sql);
   const ids = Object.fromEntries(
     [
       "owner",
@@ -829,6 +844,341 @@ function seedWork(f, ids) {
       }),
     );
 }
+
+test("0015 backup profile refuses the newer 0016 schema", async (t) => {
+  const f = fixture(t, { profile: "task-material-0015-v1" });
+  f.sql.exec(emailVerificationSchemaPlan().sql);
+  await reject(
+    projection({ schemaProfile: "task-material-0015-v1" }).inspectCoverage(
+      f.snapshot(),
+    ),
+  );
+});
+
+test("0016 capture retains identity evidence and strictly rejects unknown schema and orphan records", async (t) => {
+  const f = fixture(t, { profile: "email-0016-v1" }),
+    invite = id(),
+    revision = id();
+  f.sql
+    .prepare("INSERT INTO verified_account_emails VALUES(?,?,?,?)")
+    .run(f.ids.owner, "fixture@synthetic.invalid", revision, 1);
+  f.sql
+    .prepare(
+      "INSERT INTO registration_email_invites(id,token_hash,email,created_by,created_at,expires_at) VALUES(?,?,?,?,?,?)",
+    )
+    .run(
+      invite,
+      "a".repeat(64),
+      "guest@synthetic.invalid",
+      f.ids.owner,
+      1,
+      1000,
+    );
+  f.sql
+    .prepare(
+      "INSERT INTO registration_email_invite_events VALUES(?,?,?,'issued',?)",
+    )
+    .run(id(), invite, f.ids.owner, 1);
+  f.sql
+    .prepare(
+      "INSERT INTO email_verification_challenges(id,user_id,purpose,email,email_revision,session_hash,code_digest,created_at,expires_at) VALUES(?,?,'bind-email',?,?,?,?,?,?)",
+    )
+    .run(
+      id(),
+      f.ids.owner,
+      "fixture@synthetic.invalid",
+      id(),
+      "b".repeat(64),
+      "c".repeat(64),
+      1,
+      1000,
+    );
+  const p = projection({ schemaProfile: "email-0016-v1" });
+  const captured = f.snapshot(),
+    coverage = await p.inspectCoverage(captured);
+  assert.equal(coverage.schemaProfile, "email-0016-v1");
+  assert.equal(coverage.grantsProductionAdmission, false);
+  assert.equal(table(captured, "verified_account_emails").rows.length, 1);
+  assert.equal(table(captured, "email_verification_challenges").rows.length, 1);
+  const wrong = clone(captured);
+  table(wrong, "registration_email_invite_events").rows[0].invite_id = id();
+  await reject(p.inspectCoverage(wrong));
+  const missingRevocation = clone(captured);
+  table(missingRevocation, "registration_email_invites").rows[0].revoked_at =
+    20;
+  table(missingRevocation, "registration_email_invites").rows[0].revocation_id =
+    id();
+  await reject(p.inspectCoverage(missingRevocation));
+  f.sql.exec("CREATE TABLE synthetic_unknown_0016(id TEXT)");
+  await reject(p.inspectCoverage(f.snapshot()));
+});
+
+test("plan C synthetic target remains valid under the exact 0016 application projection", async (t) => {
+  const f = fixture(t, { profile: "email-0016-v1" });
+  f.sql
+    .prepare("UPDATE auth_users SET username='fixture_alice' WHERE id=?")
+    .run(f.ids.owner);
+  f.sql
+    .prepare("INSERT INTO verified_account_emails VALUES(?,?,?,?)")
+    .run(f.ids.owner, "old@synthetic.invalid", id(), 1);
+  const current = new DatabaseSync(":memory:");
+  current.deserialize(f.sql.serialize());
+  current.exec("PRAGMA foreign_keys=ON");
+  t.after(() => current.close());
+  current
+    .prepare(
+      "UPDATE auth_users SET password_hash='SYNTHETIC_CURRENT' WHERE id=?",
+    )
+    .run(f.ids.owner);
+  current
+    .prepare(
+      "UPDATE verified_account_emails SET email=?,revision=? WHERE user_id=?",
+    )
+    .run("current@synthetic.invalid", id(), f.ids.owner);
+  const backupProof = sealSyntheticPlanCSource(f.sql, "backup"),
+    currentIdentityProof = sealSyntheticPlanCSource(
+      current,
+      "current-identity",
+    );
+  const { target, receipt } = await rehearseSyntheticPlanC({
+    backupProof,
+    currentIdentityProof,
+  });
+  try {
+    const coverage = await projection({
+      schemaProfile: "email-0016-v1",
+    }).inspectCoverage(snapshot(target));
+    assert.equal(coverage.schemaProfile, "email-0016-v1");
+    assert.equal(coverage.grantsProductionAdmission, false);
+    assert.equal(receipt.grantsProductionAdmission, false);
+    assert.equal(
+      target.prepare("SELECT email FROM verified_account_emails").get().email,
+      "current@synthetic.invalid",
+    );
+  } finally {
+    target.close();
+  }
+});
+
+test("plan C refuses material object references without independently verified asset recovery", async (t) => {
+  const f = fixture(t, { profile: "email-0016-v1", materials: true });
+  f.sql
+    .prepare("UPDATE auth_users SET username='fixture_alice' WHERE id=?")
+    .run(f.ids.owner);
+  const current = new DatabaseSync(":memory:");
+  current.deserialize(f.sql.serialize());
+  current.exec("PRAGMA foreign_keys=ON");
+  t.after(() => current.close());
+  const backupProof = sealSyntheticPlanCSource(f.sql, "backup"),
+    currentIdentityProof = sealSyntheticPlanCSource(
+      current,
+      "current-identity",
+    );
+  await assert.rejects(
+    () => rehearseSyntheticPlanC({ backupProof, currentIdentityProof }),
+    (error) => error.code === "ASSET_COVERAGE_REQUIRED",
+  );
+  assert.equal(
+    f.sql.prepare("SELECT count(*) n FROM material_originals").get().n,
+    1,
+  );
+});
+
+test("plan C local R2 copy preserves both owners' data and verifies referenced bytes", async (t) => {
+  const f = fixture(t, {
+      profile: "email-0016-v1",
+      materials: true,
+      assets: true,
+    }),
+    bob = id();
+  f.sql
+    .prepare("UPDATE auth_users SET username='fixture_alice' WHERE id=?")
+    .run(f.ids.owner);
+  f.sql
+    .prepare(
+      "INSERT INTO auth_users(id,username,password_hash,role,created_at) VALUES(?,?,?,'user',1)",
+    )
+    .run(bob, "fixture_bob", "SYNTHETIC_OLD");
+  for (const [account, name] of [
+    [f.ids.owner, "alice"],
+    [bob, "bob"],
+  ])
+    f.sql
+      .prepare("INSERT INTO user_workbench_snapshots VALUES(?,?)")
+      .run(
+        account,
+        canonical({ syntheticOwner: name, answer: "backed-up", score: 7 }),
+      );
+  f.sql
+    .prepare("INSERT INTO user_files VALUES(?,?,?,?)")
+    .run(
+      bob,
+      "synthetic-bob.txt",
+      Buffer.from("synthetic bob content").toString("base64"),
+      "text/plain",
+    );
+  const current = new DatabaseSync(":memory:");
+  current.deserialize(f.sql.serialize());
+  current.exec("PRAGMA foreign_keys=ON");
+  t.after(() => current.close());
+  current
+    .prepare("UPDATE auth_users SET password_hash='SYNTHETIC_CURRENT'")
+    .run();
+  current
+    .prepare("UPDATE user_workbench_snapshots SET payload=? WHERE user_id=?")
+    .run(
+      canonical({ syntheticOwner: "bob", answer: "current", score: 9 }),
+      bob,
+    );
+  const serial = id(),
+    mf = new Miniflare({
+      modules: true,
+      script: "export default {fetch(){return new Response('synthetic-only')}}",
+      compatibilityDate: "2026-05-15",
+      host: "127.0.0.1",
+      port: 0,
+      inspectorPort: 0,
+      cf: false,
+      log: new NoOpLog(),
+      r2Buckets: {
+        ORIGINALS: `plan-c-original-${serial}`,
+        CLEAN: `plan-c-clean-${serial}`,
+        LEGACY: `plan-c-legacy-${serial}`,
+        TARGET_ORIGINALS: `plan-c-target-original-${serial}`,
+        TARGET_CLEAN: `plan-c-target-clean-${serial}`,
+        TARGET_LEGACY: `plan-c-target-legacy-${serial}`,
+      },
+      outboundService: () => {
+        throw Error("external access forbidden");
+      },
+    });
+  t.after(() => mf.dispose());
+  const originals = await mf.getR2Bucket("ORIGINALS"),
+    clean = await mf.getR2Bucket("CLEAN"),
+    legacy = await mf.getR2Bucket("LEGACY");
+  await originals.put(f.originalKey, f.originalBytes);
+  await clean.put(f.cleanKey, f.cleanBytes);
+  for (const [key, value] of assetSource) await legacy.put(key, value);
+  const read = async (bucket, key) =>
+    new Uint8Array(await (await bucket.get(key)).arrayBuffer());
+  const source = {
+    originals: new Map([[f.originalKey, await read(originals, f.originalKey)]]),
+    clean: new Map([[f.cleanKey, await read(clean, f.cleanKey)]]),
+    legacy: new Map(),
+  };
+  for (const key of assetSource.keys())
+    source.legacy.set(key, await read(legacy, key));
+  const backupProof = sealSyntheticPlanCSource(f.sql, "backup"),
+    currentIdentityProof = sealSyntheticPlanCSource(
+      current,
+      "current-identity",
+    );
+  const missing = sealSyntheticPlanCAssets({
+    backup: { ...source, originals: new Map() },
+    current: source,
+  });
+  await assert.rejects(
+    () =>
+      rehearseSyntheticPlanC({
+        backupProof,
+        currentIdentityProof,
+        assetProof: missing,
+      }),
+    (error) => error.code === "ASSET_SOURCE_MISSING",
+  );
+  const corrupt = sealSyntheticPlanCAssets({
+    backup: {
+      ...source,
+      originals: new Map([[f.originalKey, new Uint8Array([0])]]),
+    },
+    current: source,
+  });
+  await assert.rejects(
+    () =>
+      rehearseSyntheticPlanC({
+        backupProof,
+        currentIdentityProof,
+        assetProof: corrupt,
+      }),
+    (error) => error.code === "ASSET_HASH_MISMATCH",
+  );
+  const conflictLegacy = new Map(source.legacy);
+  conflictLegacy.set(spareAssetKey, new Uint8Array([42]));
+  const conflict = sealSyntheticPlanCAssets({
+    backup: source,
+    current: { ...source, legacy: conflictLegacy },
+  });
+  await assert.rejects(
+    () =>
+      rehearseSyntheticPlanC({
+        backupProof,
+        currentIdentityProof,
+        assetProof: conflict,
+      }),
+    (error) => error.code === "ASSET_SOURCE_CONFLICT",
+  );
+  const assetProof = sealSyntheticPlanCAssets({
+    backup: source,
+    current: source,
+  });
+  const { target, assets, receipt } = await rehearseSyntheticPlanC({
+    backupProof,
+    currentIdentityProof,
+    assetProof,
+  });
+  try {
+    assert.equal(receipt.assetCoverage, "synthetic-memory-readback");
+    assert.equal(receipt.grantsProductionAdmission, false);
+    for (const [account, name] of [
+      [f.ids.owner, "alice"],
+      [bob, "bob"],
+    ]) {
+      const row = target
+          .prepare(
+            "SELECT payload FROM user_workbench_snapshots WHERE user_id=?",
+          )
+          .get(account),
+        payload = JSON.parse(row.payload);
+      assert.equal(payload.syntheticOwner, name);
+      assert.equal(payload.answer, "backed-up");
+      assert.equal(payload.score, 7);
+      assert.equal(
+        target
+          .prepare("SELECT password_hash FROM auth_users WHERE id=?")
+          .get(account).password_hash,
+        "SYNTHETIC_CURRENT",
+      );
+    }
+    assert.equal(
+      Buffer.from(
+        target
+          .prepare("SELECT content_base64 FROM user_files WHERE user_id=?")
+          .get(bob).content_base64,
+        "base64",
+      ).toString(),
+      "synthetic bob content",
+    );
+    const targets = {
+      originals: await mf.getR2Bucket("TARGET_ORIGINALS"),
+      clean: await mf.getR2Bucket("TARGET_CLEAN"),
+      legacy: await mf.getR2Bucket("TARGET_LEGACY"),
+    };
+    const first = [...assets.originals.entries()][0];
+    await targets.originals.put(first[0], first[1]);
+    // A simulated interrupted copy is still isolated; replay copies the same
+    // bytes and verifies readback before an external integrator could proceed.
+    assert.equal(receipt.state, "isolated");
+    assert.equal(receipt.grantsProductionAdmission, false);
+    for (const [store, entries] of Object.entries(assets))
+      for (const [key, value] of entries) {
+        await targets[store].put(key, value);
+        assert.equal(hash(await read(targets[store], key)), hash(value));
+      }
+    assert.ok(await targets.legacy.get(spareAssetKey));
+  } finally {
+    target.close();
+  }
+});
 
 test("real frozen SQLite schema is inspectable but absent ASSETS cannot authorize the reference projector", async (t) => {
   const f = fixture(t),
@@ -1780,6 +2130,7 @@ for (const profile of [
   "personal-0013-v1",
   "review-0014-v1",
   "task-material-0015-v1",
+  "email-0016-v1",
 ])
   test(`${profile}: actual R2 and independent target restore through persisted protected artifact`, async (t) => {
     const f = fixture(t, { work: true, assets: true, profile }),
@@ -1812,6 +2163,43 @@ for (const profile of [
       await mf.dispose();
       assert.equal(counts.outbound, 0);
     });
+    if (profile === "email-0016-v1") {
+      const invite = id();
+      f.sql
+        .prepare("INSERT INTO verified_account_emails VALUES(?,?,?,?)")
+        .run(f.ids.owner, "fixture@synthetic.invalid", id(), 1);
+      f.sql
+        .prepare(
+          "INSERT INTO registration_email_invites(id,token_hash,email,created_by,created_at,expires_at) VALUES(?,?,?,?,?,?)",
+        )
+        .run(
+          invite,
+          "a".repeat(64),
+          "guest@synthetic.invalid",
+          f.ids.owner,
+          1,
+          1000,
+        );
+      f.sql
+        .prepare(
+          "INSERT INTO registration_email_invite_events VALUES(?,?,?,'issued',?)",
+        )
+        .run(id(), invite, f.ids.owner, 1);
+      f.sql
+        .prepare(
+          "INSERT INTO email_verification_challenges(id,user_id,purpose,email,email_revision,session_hash,code_digest,created_at,expires_at) VALUES(?,?,'bind-email',?,?,?,?,?,?)",
+        )
+        .run(
+          id(),
+          f.ids.owner,
+          "fixture@synthetic.invalid",
+          id(),
+          "b".repeat(64),
+          "c".repeat(64),
+          1,
+          1000,
+        );
+    }
     let artifactAad;
     if (profile !== "stage8-6264621") {
       f.sql
@@ -1821,9 +2209,12 @@ for (const profile of [
         .run(id(), "2026-10-25", "account:" + f.ids.owner, "d".repeat(64));
     }
     if (
-      ["personal-0013-v1", "review-0014-v1", "task-material-0015-v1"].includes(
-        profile,
-      )
+      [
+        "personal-0013-v1",
+        "review-0014-v1",
+        "task-material-0015-v1",
+        "email-0016-v1",
+      ].includes(profile)
     ) {
       seedPersonalName(f);
       const version = {
@@ -1849,7 +2240,11 @@ for (const profile of [
       assert.equal(new Set(versions.map((v) => v.server_hash)).size, 1);
       assert.equal(new Set(versions.map((v) => v.version_id)).size, 2);
     }
-    if (["review-0014-v1", "task-material-0015-v1"].includes(profile)) {
+    if (
+      ["review-0014-v1", "task-material-0015-v1", "email-0016-v1"].includes(
+        profile,
+      )
+    ) {
       const revision = id(),
         operationId = id(),
         requestHash = hash(bytes("restore preference"));
@@ -1870,7 +2265,7 @@ for (const profile of [
         )
         .run(f.ids.owner, operationId, requestHash, canonical(receipt));
     }
-    if (profile === "task-material-0015-v1") {
+    if (["task-material-0015-v1", "email-0016-v1"].includes(profile)) {
       const otherOwner = id(),
         operationId = id();
       f.otherOwner = otherOwner;
@@ -2325,7 +2720,11 @@ for (const profile of [
     assert.equal(summary.grantsProductionAdmission, false);
     assert.equal(
       summary.objectCount,
-      profile === "task-material-0015-v1" ? 6 : f.extraCleanKey ? 4 : 3,
+      ["task-material-0015-v1", "email-0016-v1"].includes(profile)
+        ? 6
+        : f.extraCleanKey
+          ? 4
+          : 3,
     );
     assert.equal(summary.jobCount, 9);
     assert.equal(counts.seals, 1);
@@ -2508,7 +2907,7 @@ for (const profile of [
       { run: (mutation) => mutation() },
     );
     assert.deepEqual(snapshot(reopened.sql), f.snapshot());
-    if (profile === "task-material-0015-v1") {
+    if (["task-material-0015-v1", "email-0016-v1"].includes(profile)) {
       const scope = { ownerId: f.ids.owner, source: "provided" };
       const replay = () =>
         api.linkSiteTaskMaterial(

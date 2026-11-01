@@ -1325,15 +1325,7 @@ function BoundPrivateLearningPanel({
               {new Date(remainingReadAt).toLocaleString("zh-CN", {
                 timeZone: "Asia/Shanghai",
               })}
-              ，{remaining.day}（北京时间）剩余 {remaining.questions}{" "}
-              题；练习费用余额 ¥
-              {(remaining.practiceCostMicros / 1_000_000).toFixed(2)}，全站当日
-              ¥{(remaining.dailyCostMicros / 1_000_000).toFixed(2)}，当月 ¥
-              {(
-                (remaining.monthlyCostMicros ?? remaining.totalCostMicros) /
-                1_000_000
-              ).toFixed(2)}
-              。
+              ，{remaining.day}（北京时间）剩余 {remaining.questions} 题。
               {historyState === "failed" ? "最新读取失败，显示上次结果。" : ""}
             </p>
           ) : (
@@ -1341,7 +1333,7 @@ function BoundPrivateLearningPanel({
           )}
           {temporaryQuota && <p>{temporaryQuota}</p>}
           <p>
-            题额按北京时间每日重置，费用额度按日及月重置。额度可能变化，批改时再次核对；作答仍可保存。
+            题额按北京时间每日重置。额度可能变化，批改时再次核对；作答仍可保存。
           </p>
           <button
             type="button"

@@ -12,6 +12,12 @@ import {
   auditInsert,
   auditRowMatches,
 } from "./access/audit-events.mjs";
+import {
+  createEmailCode,
+  emailCodeDigest,
+  matchesEmailCode,
+} from "./email-code-crypto.mjs";
+import { EmailDefinitelyNotSent } from "./email-delivery-errors.mjs";
 
 export const RESET_TTL = 15 * 60 * 1000;
 // The single list of accounts that reset links and admin resets must never
@@ -230,7 +236,9 @@ async function checkedAuditBatch(
       throw unavailable();
     throw new PasswordResetError();
   }
-  if (Number(results[mutationIndex]?.meta?.changes) !== 1)
+  // The guarded mutation targets a unique user or token. D1 counts rows
+  // deleted by the code-invalidation trigger as well as the target update.
+  if (!(Number(results[mutationIndex]?.meta?.changes) >= 1))
     throw new PasswordResetError();
   if (Number(results[successIndex]?.meta?.changes) !== 1) throw unavailable();
 }
@@ -494,6 +502,190 @@ async function consumeResetLink(
   await readAudit(DB, [approved, succeeded]);
   return { ok: true };
 }
+
+// Candidate service only. HTTP caller must enforce CSRF, anti-enumeration and
+// independent IP/account/email limits. Never pass client-controlled authority.
+async function createEmailReset(DB, { username, email, secret, send, now }) {
+  const at = clock(now);
+  if (
+    typeof username !== "string" ||
+    username.length > 32 ||
+    typeof email !== "string" ||
+    email.length > 254 ||
+    typeof send !== "function"
+  )
+    throw new PasswordResetError();
+  // Validate key even for a nonexistent account so a missing configuration is
+  // an availability error independent of account existence.
+  const probe = {
+    challengeId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    userId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    emailRevision: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+    purpose: "reset-password",
+    code: "000000",
+  };
+  await emailCodeDigest(secret, probe);
+  const user = await DB.prepare(
+    `SELECT u.id,u.username,u.password_hash,e.email,e.revision FROM auth_users u
+    JOIN verified_account_emails e ON e.user_id=u.id WHERE u.username=? COLLATE NOCASE AND e.email=? COLLATE NOCASE AND ${allowedUser("u")}`,
+  )
+    .bind(username, email.trim())
+    .first();
+  if (!user) return { ok: true };
+  const id = crypto.randomUUID(),
+    code = createEmailCode();
+  const digest = await emailCodeDigest(secret, {
+    challengeId: id,
+    userId: user.id,
+    emailRevision: user.revision,
+    purpose: "reset-password",
+    code,
+  });
+  const result = await DB.prepare(
+    `INSERT INTO email_verification_challenges
+    (id,user_id,purpose,email,email_revision,password_snapshot,code_digest,created_at,expires_at)
+    SELECT ?,u.id,'reset-password',e.email,e.revision,u.password_hash,?,?,? FROM auth_users u JOIN verified_account_emails e ON e.user_id=u.id
+    WHERE u.id=? AND u.password_hash=? AND e.revision=? AND ${allowedUser("u")}
+    ON CONFLICT(user_id,purpose) DO UPDATE SET id=excluded.id,email=excluded.email,email_revision=excluded.email_revision,
+      previous_revision=NULL,session_hash=NULL,password_snapshot=excluded.password_snapshot,code_digest=excluded.code_digest,created_at=excluded.created_at,expires_at=excluded.expires_at,attempts=0
+    WHERE email_verification_challenges.created_at<=excluded.created_at-60000 RETURNING id`,
+  )
+    .bind(
+      id,
+      digest,
+      at,
+      at + 600000,
+      user.id,
+      user.password_hash,
+      user.revision,
+    )
+    .all();
+  if (result.success !== true || !Array.isArray(result.results))
+    throw unavailable();
+  if (result.results.length === 1) {
+    try {
+      await send({ email: user.email, code, purpose: "reset-password" });
+    } catch (error) {
+      if (error instanceof EmailDefinitelyNotSent) {
+        try {
+          await DB.prepare(
+            "DELETE FROM email_verification_challenges WHERE id=? AND user_id=?",
+          )
+            .bind(id, user.id)
+            .run();
+        } catch {
+          /* Unknown delete outcome; do not retry. */
+        }
+      }
+      /* Other outcomes are unknown; do not resend automatically. */
+    }
+  }
+  return { ok: true };
+}
+
+async function consumeEmailReset(
+  DB,
+  { username, email, code, password, confirmPassword, secret, now },
+  reservation,
+  operation,
+) {
+  passwords(password, confirmPassword);
+  const at = clock(now);
+  operation.databaseEntered = true;
+  await ensureSchema(DB);
+  const row = await DB.prepare(
+    `SELECT u.id,u.username,u.password_hash,c.id challenge_id,c.code_digest,c.email_revision
+    FROM auth_users u JOIN verified_account_emails e ON e.user_id=u.id JOIN email_verification_challenges c
+    ON c.user_id=u.id AND c.purpose='reset-password' AND c.email_revision=e.revision AND c.email=e.email COLLATE NOCASE
+    WHERE u.username=? COLLATE NOCASE AND e.email=? COLLATE NOCASE AND c.password_snapshot=u.password_hash AND c.created_at<=? AND c.expires_at>? AND c.attempts<5 AND ${allowedUser("u")}`,
+  )
+    .bind(username, email, at, at)
+    .first();
+  if (!row) throw new PasswordResetError();
+  operation.user = row;
+  const attempt = await DB.prepare(
+    `UPDATE email_verification_challenges SET attempts=attempts+1 WHERE id=? AND expires_at>? AND attempts<5 RETURNING id`,
+  )
+    .bind(row.challenge_id, at)
+    .all();
+  if (
+    attempt.success !== true ||
+    attempt.results?.length !== 1 ||
+    !(await matchesEmailCode(
+      secret,
+      {
+        challengeId: row.challenge_id,
+        userId: row.id,
+        emailRevision: row.email_revision,
+        purpose: "reset-password",
+        code,
+      },
+      row.code_digest,
+    ))
+  )
+    throw new PasswordResetError();
+  const approved = auditEvent(operation, "approved"),
+    succeeded = auditEvent(operation, "succeeded"),
+    approval = auditGate(approved);
+  const newHash = await replacement(
+    password,
+    confirmPassword,
+    row.password_hash,
+    reservation,
+  );
+  const consumedAt = clock(now),
+    previous = passwordGuard(row, row.password_hash);
+  const ticket = {
+    sql: `EXISTS(SELECT 1 FROM email_verification_challenges c JOIN verified_account_emails e ON e.user_id=c.user_id AND e.revision=c.email_revision AND e.email=c.email COLLATE NOCASE WHERE c.id=? AND c.user_id=? AND c.purpose='reset-password' AND c.code_digest=? AND c.created_at<=? AND c.expires_at>MAX(?,(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))) AND c.attempts<=5)`,
+    bindings: [
+      row.challenge_id,
+      row.id,
+      row.code_digest,
+      consumedAt,
+      consumedAt,
+    ],
+  };
+  const eligible = {
+    sql: `${previous.sql} AND ${ticket.sql}`,
+    bindings: [...previous.bindings, ...ticket.bindings],
+  };
+  const results = await DB.batch([
+    conditionalAudit(DB, approved, eligible.sql, eligible.bindings),
+    DB.prepare(
+      `UPDATE auth_users SET password_hash=? WHERE id=? AND username=? COLLATE BINARY AND password_hash=? AND ${allowedUser()} AND ${ticket.sql} AND ${approval.sql}`,
+    ).bind(
+      newHash,
+      row.id,
+      row.username,
+      row.password_hash,
+      ...ticket.bindings,
+      ...approval.bindings,
+    ),
+    ...revokeStatements(DB, row, newHash),
+    DB.prepare(
+      `DELETE FROM email_verification_challenges WHERE user_id=? AND EXISTS(SELECT 1 FROM auth_users WHERE id=? AND password_hash=?)`,
+    ).bind(row.id, row.id, newHash),
+    conditionalAudit(
+      DB,
+      succeeded,
+      passwordGuard(row, newHash).sql,
+      passwordGuard(row, newHash).bindings,
+    ),
+    completionAssertion(
+      DB,
+      row,
+      "password_hash=?",
+      [newHash],
+      approved,
+      succeeded,
+      "EXISTS(SELECT 1 FROM auth_sessions WHERE user_id=?) OR EXISTS(SELECT 1 FROM auth_password_reset_tokens WHERE user_id=?) OR EXISTS(SELECT 1 FROM email_verification_challenges WHERE user_id=?)",
+      [row.id, row.id, row.id],
+    ),
+  ]);
+  await checkedAuditBatch(DB, results, eligible, 1, 5);
+  await readAudit(DB, [approved, succeeded]);
+  return { ok: true };
+}
 // SQL drivers can include statement text in exceptions. Only safe, controlled
 // messages cross this boundary; callers must never log raw credential inputs.
 async function safeOperation(operation, onFailure) {
@@ -517,6 +709,18 @@ async function safeOperation(operation, onFailure) {
 }
 export const listResetAccounts = (DB, context) =>
   safeOperation(() => listAccounts(DB, context));
+export const issueEmailReset = (DB, input) =>
+  safeOperation(() => createEmailReset(DB, input));
+export const redeemEmailReset = (DB, input, reservation) => {
+  const operation = auditOperation(undefined, "RESET_EMAIL_REDEEM");
+  return safeOperation(
+    () =>
+      resetSlot(reservation, (slot) =>
+        consumeEmailReset(DB, input, slot, operation),
+      ),
+    (error) => failedAudit(DB, operation, error),
+  );
+};
 async function resetSlot(reservation, operation) {
   if (reservation) return operation(reservation);
   // New reset credentials always use the current one-unit format. Hold the

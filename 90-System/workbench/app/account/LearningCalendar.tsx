@@ -142,6 +142,8 @@ function OwnedLearningCalendar({
   } = useStartReview({ accountId, csrfToken, onOpen });
   const {
     arrange,
+    retry: retryArrangement,
+    pending: pendingArrangement,
     busy: scheduleBusy,
     error: scheduleError,
   } = useArrangeReview({
@@ -631,6 +633,7 @@ function OwnedLearningCalendar({
         deadlineBasis={deadlineBasis}
         onSchedule={(review, date) => arrange(review, date)}
         scheduleBusy={scheduleBusy}
+        arrangePending={Boolean(pendingArrangement)}
         onScheduleTask={handleTaskSchedule}
         pendingReviews={saveTaskDeadline.pendingReviews()}
         onConfirmPendingReview={confirmPendingReview}
@@ -648,6 +651,26 @@ function OwnedLearningCalendar({
         onRangeChange={onRangeChange}
       />
       {startError && <p role="alert">{startError}</p>}
+      {pendingArrangement && (
+        <section aria-label="待确认的复习安排">
+          <p>
+            原安排 {pendingArrangement.payload.date}{" "}
+            尚未确认；核对原操作后才能安排新的复习。任务当前状态以最新记录为准。
+          </p>
+          <button
+            type="button"
+            disabled={scheduleBusy}
+            onClick={() => void retryArrangement()}
+          >
+            核对原复习安排
+          </button>
+          {onTasks && (
+            <button type="button" onClick={onTasks}>
+              查看任务中心
+            </button>
+          )}
+        </section>
+      )}
       {scheduleError && <p role="alert">{scheduleError}</p>}
       {error && (
         <p role="alert">

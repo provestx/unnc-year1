@@ -61,6 +61,7 @@ function readResults(sessionId: string, csrfToken: string) {
 // Every answer in a report shares one read of the server's review projection.
 export function ReviewSchedule({
   sessionId,
+  materialVersionId,
   answer,
   csrfToken,
   tasks = [],
@@ -71,6 +72,7 @@ export function ReviewSchedule({
   onToday,
 }: {
   sessionId: string;
+  materialVersionId: string;
   answer: Answer;
   csrfToken: string;
   accountId: string;
@@ -90,6 +92,8 @@ export function ReviewSchedule({
   const [selectedDate, setSelectedDate] = useState("");
   const {
     arrange,
+    retry: retryArrangement,
+    pending: pendingArrangement,
     busy,
     error: arrangeError,
   } = useArrangeReview({
@@ -155,6 +159,19 @@ export function ReviewSchedule({
       aria-busy={state === "loading"}
     >
       <h3>复习建议</h3>
+      {pendingArrangement && (
+        <p>
+          有尚未确认的复习安排（{pendingArrangement.payload.date}）。{" "}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void retryArrangement()}
+          >
+            核对原复习安排
+          </button>
+        </p>
+      )}
+      {arrangeError && <p role="alert">{arrangeError}</p>}
       {state === "loading" ? (
         <p role="status">正在读取复习建议…</p>
       ) : state === "failed" ? (
@@ -208,10 +225,17 @@ export function ReviewSchedule({
             <>
               <button
                 type="button"
-                disabled={busy || state !== "ready"}
+                disabled={
+                  busy || Boolean(pendingArrangement) || state !== "ready"
+                }
                 onClick={() =>
                   void arrange(
-                    { sessionId, answerId: answer.answerId },
+                    {
+                      id: answer.questionId,
+                      materialVersionId,
+                      sessionId,
+                      answerId: answer.answerId,
+                    },
                     result.date,
                   )
                 }
@@ -226,15 +250,20 @@ export function ReviewSchedule({
                     type="date"
                     value={selectedDate || result.date}
                     onChange={(event) => setSelectedDate(event.target.value)}
-                    disabled={busy}
+                    disabled={busy || Boolean(pendingArrangement)}
                   />
                 </label>
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || Boolean(pendingArrangement)}
                   onClick={() =>
                     void arrange(
-                      { sessionId, answerId: answer.answerId },
+                      {
+                        id: answer.questionId,
+                        materialVersionId,
+                        sessionId,
+                        answerId: answer.answerId,
+                      },
                       selectedDate || result.date,
                     )
                   }
@@ -242,7 +271,6 @@ export function ReviewSchedule({
                   保存安排
                 </button>
               </details>
-              {arrangeError && <p role="alert">{arrangeError}</p>}
               <a
                 href={locationHref({
                   ...locationDefaults,

@@ -1085,12 +1085,6 @@ function BoundFollowupPanel({
                 ? "AI 检查尚未启用；可以保存草稿，启用后继续。"
                 : "AI 检查已启用，仅在你点击检查后发送。"}
         </p>
-        {remaining && (
-          <p className="learning-quota">
-            {temporaryQuota ||
-              `${remaining.day} 剩余 ${remaining.questions}/100 题。`}
-          </p>
-        )}
       </details>
     </div>
   );
@@ -1203,6 +1197,18 @@ function BoundFollowupPanel({
           >
             返回追问准备
           </button>
+          {session?.guided?.state !== "passed" &&
+            contextSessionId &&
+            contextAnswerId &&
+            onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                disabled={busy || pending || Boolean(draft && !localDraftSaved)}
+              >
+                {backLabel}
+              </button>
+            )}
           <span data-followup-step={step}>
             精细追问 ·{" "}
             {step === 4 ? "已完成" : step === 3 ? "看反馈" : "独立作答"}
@@ -1566,6 +1572,12 @@ function BoundFollowupPanel({
               />
             </label>
           )}
+          <p className="learning-quota" role="status">
+            {remaining
+              ? temporaryQuota ||
+                `${remaining.day}（北京时间）上次读取剩余 ${remaining.questions}/100 题。额度可能变化，检查时会再次核对。`
+              : "尚未取得剩余额度；作答仍可保存，检查时会核对额度。"}
+          </p>
           <div className="followup-actions" aria-label="本轮主要操作">
             {session.guided.state !== "passed" && (
               <>
@@ -1603,25 +1615,42 @@ function BoundFollowupPanel({
               读取已有批改结果
             </button>
           )}
+          <div className="followup-actions" aria-label="暂时不会或结束追问">
+            {session.guided.state !== "passed" && (
+              <button
+                type="button"
+                disabled={
+                  locked || !writable || !canGrade(session) || !!draft.trim()
+                }
+                onClick={() => submit(true, "不会")}
+              >
+                提交“不会”并检查
+              </button>
+            )}
+            {session.state !== "archived" && (
+              <button
+                type="button"
+                disabled={
+                  locked ||
+                  session.readOnly ||
+                  grading(session) ||
+                  uncertain(session)
+                }
+                onClick={finish}
+              >
+                保存并提前结束
+              </button>
+            )}
+          </div>
+          {session.guided.state !== "passed" && (
+            <p>
+              “提交不会并检查”会将“不会”作为本轮文字作答保存并请求 AI
+              检查；反馈内容以实际结果为准。
+            </p>
+          )}
           <details className="followup-secondary">
-            <summary>暂时不会或稍后继续</summary>
+            <summary>其他操作</summary>
             <div className="followup-actions">
-              {session.guided.state !== "passed" && (
-                <>
-                  <button
-                    type="button"
-                    disabled={
-                      locked ||
-                      !writable ||
-                      !canGrade(session) ||
-                      !!draft.trim()
-                    }
-                    onClick={() => submit(true, "不会")}
-                  >
-                    不会，保存并看要点
-                  </button>
-                </>
-              )}
               {!(grading(session) || uncertain(session)) && (
                 <button
                   type="button"
@@ -1647,20 +1676,7 @@ function BoundFollowupPanel({
                 >
                   恢复此追问
                 </button>
-              ) : (
-                <button
-                  type="button"
-                  disabled={
-                    locked ||
-                    session.readOnly ||
-                    grading(session) ||
-                    uncertain(session)
-                  }
-                  onClick={finish}
-                >
-                  保存并提前结束
-                </button>
-              )}
+              ) : null}
             </div>
           </details>
           {session.guided.state === "passed" && (

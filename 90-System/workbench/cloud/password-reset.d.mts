@@ -1,5 +1,32 @@
 import type { KdfReservation } from "./account-crypto.mjs";
 export const RESET_TTL: number;
+export function issueEmailReset(
+  DB: D1Database,
+  input: {
+    username: string;
+    email: string;
+    secret: string;
+    send: (message: {
+      email: string;
+      code: string;
+      purpose: string;
+    }) => Promise<void>;
+    now?: number;
+  },
+): Promise<{ ok: true }>;
+export function redeemEmailReset(
+  DB: D1Database,
+  input: {
+    username: string;
+    email: string;
+    code: string;
+    password: string;
+    confirmPassword: string;
+    secret: string;
+    now?: number;
+  },
+  reservation?: KdfReservation,
+): Promise<{ ok: true }>;
 export const PROTECTED_RESET_USERNAMES: readonly string[];
 export class PasswordResetError extends Error {
   status: number;

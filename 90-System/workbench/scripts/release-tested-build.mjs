@@ -30,7 +30,11 @@ export function verifyTestedBuild({
       Number(runAttempt) <= 0 ||
       Number(record.runId) !== Number(runId) ||
       Number(record.runAttempt) !== Number(runAttempt) ||
-      record.validationScope !== "targeted-main" ||
+      !["targeted-main", "repair-9faf-once", "email-6f-once"].includes(
+        record.validationScope,
+      ) ||
+      record.validationScope !==
+        (process.env.RELEASE_VALIDATION_SCOPE || "targeted-main") ||
       typeof record.fullRegression !== "boolean"
     )
       throw new Error(

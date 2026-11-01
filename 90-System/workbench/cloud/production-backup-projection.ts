@@ -39,7 +39,8 @@ export type ApplicationSchemaProfile =
   | "daily-0012-v1"
   | "personal-0013-v1"
   | "review-0014-v1"
-  | "task-material-0015-v1";
+  | "task-material-0015-v1"
+  | "email-0016-v1";
 
 // Frozen local schema authority only. Actual resources/keys/ASSETS and closed
 // epoch authority must be supplied independently by the production integrator.
@@ -459,6 +460,7 @@ export function createApplicationBackupProjection(
       "personal-0013-v1",
       "review-0014-v1",
       "task-material-0015-v1",
+      "email-0016-v1",
     ].includes(options?.schemaProfile) ||
     !options.limits ||
     Object.values(options.limits).some(
@@ -491,33 +493,37 @@ export function createApplicationBackupProjection(
   const limits = { ...options.limits };
   const schemaProfile = options.schemaProfile;
   const profileColumns =
-    schemaProfile === "task-material-0015-v1"
-      ? taskMaterialColumns
-      : schemaProfile === "review-0014-v1"
-        ? reviewColumns
-        : schemaProfile === "personal-0013-v1"
-          ? personalColumns
-          : schemaProfile === "daily-0012-v1"
-            ? dailyColumns
-            : schemaProfile === "stage8-6264621"
-              ? frozenColumns
-              : Object.fromEntries(
-                  legacyTableNames.map((n) => [n, frozenColumns[n]]),
-                );
+    schemaProfile === "email-0016-v1"
+      ? emailColumns
+      : schemaProfile === "task-material-0015-v1"
+        ? taskMaterialColumns
+        : schemaProfile === "review-0014-v1"
+          ? reviewColumns
+          : schemaProfile === "personal-0013-v1"
+            ? personalColumns
+            : schemaProfile === "daily-0012-v1"
+              ? dailyColumns
+              : schemaProfile === "stage8-6264621"
+                ? frozenColumns
+                : Object.fromEntries(
+                    legacyTableNames.map((n) => [n, frozenColumns[n]]),
+                  );
   const profileSchema =
-    schemaProfile === "task-material-0015-v1"
-      ? taskMaterialSchema
-      : schemaProfile === "review-0014-v1"
-        ? reviewSchema
-        : schemaProfile === "personal-0013-v1"
-          ? personalSchema
-          : schemaProfile === "daily-0012-v1"
-            ? dailySchema
-            : schemaProfile === "stage8-6264621"
-              ? frozenSchema
-              : Object.fromEntries(
-                  legacySchemaNames.map((n) => [n, frozenSchema[n]]),
-                );
+    schemaProfile === "email-0016-v1"
+      ? emailSchema
+      : schemaProfile === "task-material-0015-v1"
+        ? taskMaterialSchema
+        : schemaProfile === "review-0014-v1"
+          ? reviewSchema
+          : schemaProfile === "personal-0013-v1"
+            ? personalSchema
+            : schemaProfile === "daily-0012-v1"
+              ? dailySchema
+              : schemaProfile === "stage8-6264621"
+                ? frozenSchema
+                : Object.fromEntries(
+                    legacySchemaNames.map((n) => [n, frozenSchema[n]]),
+                  );
   const profileJobTables = jobTables.filter((n) =>
     Object.hasOwn(profileColumns, n),
   );
@@ -957,7 +963,9 @@ export function createApplicationBackupProjection(
         }
         if (id.startsWith("site-task-material-op:")) {
           if (
-            schemaProfile !== "task-material-0015-v1" ||
+            !["task-material-0015-v1", "email-0016-v1"].includes(
+              schemaProfile,
+            ) ||
             !exactKeys(p, [
               "version",
               "ownerId",
@@ -1674,15 +1682,23 @@ export function createApplicationBackupProjection(
     const snapshot = structuredClone(raw),
       rows = await checkSnapshot(snapshot);
     if (
-      ["personal-0013-v1", "review-0014-v1", "task-material-0015-v1"].includes(
+      [
+        "personal-0013-v1",
+        "review-0014-v1",
+        "task-material-0015-v1",
+        "email-0016-v1",
+      ].includes(schemaProfile)
+    )
+      checkPersonalRows(snapshot);
+    if (
+      ["review-0014-v1", "task-material-0015-v1", "email-0016-v1"].includes(
         schemaProfile,
       )
     )
-      checkPersonalRows(snapshot);
-    if (["review-0014-v1", "task-material-0015-v1"].includes(schemaProfile))
       checkReviewRows(snapshot);
-    if (schemaProfile === "task-material-0015-v1")
+    if (["task-material-0015-v1", "email-0016-v1"].includes(schemaProfile))
       checkTaskMaterialRows(snapshot);
+    if (schemaProfile === "email-0016-v1") checkEmailRows(snapshot);
     const refs = new Map<string, BackupObjectReference>(),
       assetKeys = new Set<string>();
     let jobs = 0;
@@ -1726,6 +1742,33 @@ export function createApplicationBackupProjection(
           jobs.push(...(await projectJobs(table.name, row)).map((j) => j.id));
       }
     return { objectReferences: [...objects.values()], jobReferences: jobs };
+  }
+  // Diagnostic only: describes references but neither verifies object bytes
+  // nor grants backup, restore or production admission.
+  async function inspectRecoveryReferences(raw: D1ApplicationSnapshot) {
+    const copy = structuredClone(raw),
+      coverage = await inspectCoverage(copy);
+    const objects = new Map<string, BackupObjectReference>(),
+      legacy = new Set<string>();
+    for (const table of copy.tables)
+      for (const row of table.rows) {
+        const projected = await references(table.name, row);
+        for (const ref of projected.refs) {
+          const key = `${ref.store}\0${ref.key}`,
+            existing = objects.get(key);
+          if (existing && existing.sha256 !== ref.sha256) fail();
+          objects.set(key, ref);
+        }
+        for (const key of projected.assetKeys) legacy.add(key);
+      }
+    return {
+      coverage,
+      objectReferences: [...objects.values()].sort((a, b) =>
+        `${a.store}\0${a.key}`.localeCompare(`${b.store}\0${b.key}`),
+      ),
+      legacyAssetKeys: [...legacy].sort(),
+      grantsProductionAdmission: false as const,
+    };
   }
   function createDurableJobsPort(config: {
     db: D1Database;
@@ -1790,6 +1833,7 @@ export function createApplicationBackupProjection(
   }
   return Object.freeze({
     referenceProjector,
+    inspectRecoveryReferences,
     jobProjector,
     createDurableJobsPort,
     inspectCoverage,
@@ -2898,6 +2942,233 @@ const taskMaterialSchema: typeof frozenSchema = {
     sha256: "6f0895379942e4b6ddddb775ad18d24e5b9e8de0b9a46f09902c997ce8e44e11",
   },
 };
+
+// Separate, exact 0016 capture profile. It does not authorize a restore or
+// make the old snapshot an identity authority.
+const emailColumns: typeof frozenColumns = {
+  ...taskMaterialColumns,
+  verified_account_emails: ["user_id", "email", "revision", "verified_at"],
+  registration_email_invites: [
+    "id",
+    "token_hash",
+    "email",
+    "created_by",
+    "created_at",
+    "expires_at",
+    "revoked_at",
+    "revocation_id",
+    "claimed_by",
+    "claimed_at",
+    "verified_at",
+  ],
+  registration_email_invite_events: [
+    "id",
+    "invite_id",
+    "actor_id",
+    "action",
+    "created_at",
+  ],
+  email_verification_challenges: [
+    "id",
+    "user_id",
+    "purpose",
+    "email",
+    "email_revision",
+    "previous_revision",
+    "session_hash",
+    "password_snapshot",
+    "code_digest",
+    "created_at",
+    "expires_at",
+    "attempts",
+  ],
+};
+const emailSchema: typeof frozenSchema = {
+  ...taskMaterialSchema,
+  verified_account_emails: {
+    type: "table",
+    tableName: "verified_account_emails",
+    sha256: "f6c617641a41b949dfbc7816f19568375ddd232f16a63c029d10de3d5b2bb9a0",
+  },
+  registration_email_invites: {
+    type: "table",
+    tableName: "registration_email_invites",
+    sha256: "fd6f6bd5a615fc4bbd47e6cfd9f045563d59585c5dbfaa2a5930eedff833ce1c",
+  },
+  registration_email_invite_events: {
+    type: "table",
+    tableName: "registration_email_invite_events",
+    sha256: "c4fed26d22150fc95f88e83f44bb6f63227ef2d2e653149454c3319e9599bc15",
+  },
+  email_verification_challenges: {
+    type: "table",
+    tableName: "email_verification_challenges",
+    sha256: "7090829b0666829e0aa07b2a042e15005bad85de4527808d52774c5f1ac0d2dc",
+  },
+  registration_invite_events_immutable_delete: {
+    type: "trigger",
+    tableName: "registration_email_invite_events",
+    sha256: "735b059b2b1dd0f194041049ebe60cd5e8c64d06b15eb459cb54bda8b8c88863",
+  },
+  registration_invite_events_immutable_update: {
+    type: "trigger",
+    tableName: "registration_email_invite_events",
+    sha256: "bc8131fbd548885fc50270f54d2bee5542e843de7198d4313fa54397cb24a149",
+  },
+  email_codes_password_changed: {
+    type: "trigger",
+    tableName: "auth_users",
+    sha256: "928265b4632b02d545f0bbb0dbc278dc69e625422e6a5591287a2a3ded338b51",
+  },
+  email_codes_grant_delete: {
+    type: "trigger",
+    tableName: "account_capability_grants",
+    sha256: "2565529a26e4c02b8f77f7477b82e342fa222eac2f880d42d1e2d8c9ed856f28",
+  },
+  email_codes_grant_insert: {
+    type: "trigger",
+    tableName: "account_capability_grants",
+    sha256: "e24394affaac3e4fadf274939293c7a2ba28c090611e051db86e7b6d5ad062c6",
+  },
+  email_codes_grant_update: {
+    type: "trigger",
+    tableName: "account_capability_grants",
+    sha256: "f92f576d8d28ce75860987260099fc2ce7df265c94ca02e294a83fa2a5acef2f",
+  },
+  email_codes_legacy_delete: {
+    type: "trigger",
+    tableName: "account_legacy_owner_map",
+    sha256: "d7f0f408e0bf0e77327777bcd550af3c73ebac75665ed9463bf58bd26fa358a0",
+  },
+  email_codes_legacy_insert: {
+    type: "trigger",
+    tableName: "account_legacy_owner_map",
+    sha256: "37747f59ae110d36b01445f43383e845a6c608da3ba62aaec79b1ffcb10b46b8",
+  },
+  email_codes_legacy_update: {
+    type: "trigger",
+    tableName: "account_legacy_owner_map",
+    sha256: "e5c4b3c5c6a726ad41d9302ed33159e18f13dc4fa17b59d040f8067828f79e6d",
+  },
+  email_codes_owner_delete: {
+    type: "trigger",
+    tableName: "platform_owner",
+    sha256: "436f1bc382d1a3640077eba835e7dc902dacc8f3861ac034f5d4895cc5fd7a34",
+  },
+  email_codes_owner_insert: {
+    type: "trigger",
+    tableName: "platform_owner",
+    sha256: "b376256fd331ca808a5584d61f7d82579ff1b37a73eb14f7dc6441f22af4ee74",
+  },
+  email_codes_owner_update: {
+    type: "trigger",
+    tableName: "platform_owner",
+    sha256: "c4c7b57a83db3dc7a06abbb08c3a30202b0d98facff07ab7f6807f632e3b25bc",
+  },
+};
+
+function checkEmailRows(snapshot: D1ApplicationSnapshot) {
+  const rows = (name: string) =>
+    snapshot.tables.find((t) => t.name === name)!.rows;
+  const users = new Set(rows("auth_users").map((r) => r.id));
+  const account = (v: unknown) =>
+    uuid.safeParse(v).success && users.has(v as Row[string]);
+  const timestamp = (v: unknown) => Number.isSafeInteger(v) && Number(v) >= 0;
+  const email = (v: unknown) =>
+    typeof v === "string" &&
+    v.length > 2 &&
+    v.length <= 254 &&
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+  const nullableTime = (v: unknown) => v === null || timestamp(v);
+  for (const r of rows("verified_account_emails"))
+    if (
+      !account(r.user_id) ||
+      !email(r.email) ||
+      !uuid.safeParse(r.revision).success ||
+      !timestamp(r.verified_at)
+    )
+      fail();
+  const invites = rows("registration_email_invites"),
+    inviteIds = new Set(invites.map((r) => r.id));
+  for (const r of invites)
+    if (
+      !uuid.safeParse(r.id).success ||
+      !sha256.safeParse(r.token_hash).success ||
+      !email(r.email) ||
+      !account(r.created_by) ||
+      !timestamp(r.created_at) ||
+      !timestamp(r.expires_at) ||
+      Number(r.expires_at) <= Number(r.created_at) ||
+      !nullableTime(r.revoked_at) ||
+      !nullableTime(r.claimed_at) ||
+      !nullableTime(r.verified_at) ||
+      (r.revoked_at === null) !== (r.revocation_id === null) ||
+      (r.revocation_id !== null && !uuid.safeParse(r.revocation_id).success) ||
+      (r.claimed_by === null) !== (r.claimed_at === null) ||
+      (r.claimed_by !== null && !account(r.claimed_by)) ||
+      (r.verified_at !== null && r.claimed_by === null)
+    )
+      fail();
+  const inviteEvents = rows("registration_email_invite_events");
+  for (const r of inviteEvents)
+    if (
+      !uuid.safeParse(r.id).success ||
+      !inviteIds.has(r.invite_id) ||
+      (r.actor_id !== null && !account(r.actor_id)) ||
+      !["issued", "revoked", "claimed"].includes(String(r.action)) ||
+      !timestamp(r.created_at)
+    )
+      fail();
+  for (const invite of invites) {
+    const events = inviteEvents.filter(
+      (event) => event.invite_id === invite.id,
+    );
+    const issued = events.filter((event) => event.action === "issued"),
+      claimed = events.filter((event) => event.action === "claimed"),
+      revoked = events.filter((event) => event.action === "revoked");
+    if (
+      issued.length !== 1 ||
+      issued[0].actor_id !== invite.created_by ||
+      claimed.length !== (invite.claimed_by === null ? 0 : 1) ||
+      (claimed.length === 1 && claimed[0].actor_id !== invite.claimed_by) ||
+      revoked.length !== (invite.revoked_at === null ? 0 : 1)
+    )
+      fail();
+  }
+  for (const r of rows("email_verification_challenges")) {
+    if (
+      !uuid.safeParse(r.id).success ||
+      !account(r.user_id) ||
+      !email(r.email) ||
+      !uuid.safeParse(r.email_revision).success ||
+      !sha256.safeParse(r.code_digest).success ||
+      !timestamp(r.created_at) ||
+      !timestamp(r.expires_at) ||
+      Number(r.expires_at) <= Number(r.created_at) ||
+      Number(r.expires_at) > Number(r.created_at) + 600000 ||
+      !Number.isInteger(r.attempts) ||
+      Number(r.attempts) < 0 ||
+      Number(r.attempts) > 5
+    )
+      fail();
+    if (r.purpose === "bind-email") {
+      if (
+        !sha256.safeParse(r.session_hash).success ||
+        (r.previous_revision !== null &&
+          !uuid.safeParse(r.previous_revision).success)
+      )
+        fail();
+    } else if (r.purpose === "reset-password") {
+      if (
+        r.session_hash !== null ||
+        r.previous_revision !== null ||
+        typeof r.password_snapshot !== "string" ||
+        !r.password_snapshot
+      )
+        fail();
+    } else fail();
+  }
+}
 
 function checkTaskMaterialRows(snapshot: D1ApplicationSnapshot) {
   const rows = (name: string) =>
