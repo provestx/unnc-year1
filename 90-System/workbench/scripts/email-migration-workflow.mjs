@@ -26,11 +26,16 @@ const target = {
     ],
   },
 };
-const request = createWranglerMigrationRequest({ target, production: true });
+const request = createWranglerMigrationRequest({
+  target,
+  production: true,
+  diagnostics: true,
+});
 const db = await createReviewedMigrationDatabase({
   target,
   request,
   production: true,
+  diagnostics: true,
 });
 const result = await migrateEmailForward(db, {
   sourceRevision,
