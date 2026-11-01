@@ -17,6 +17,37 @@ export const LUNA_PUBLIC_PRICE = Object.freeze({
   longContextThreshold: 272_000,
 });
 
+// Offline USD estimate only. It does not authorize dispatch, change the CNY
+// ledger or replace the reviewed complete-input bound. The caller must prove
+// that inputUpperTokens covers text, images and framing for the actual request.
+export function quoteLunaUsdUpper(input: {
+  inputUpperTokens: number;
+  outputUpperTokens: number;
+}) {
+  if (
+    !Number.isSafeInteger(input.inputUpperTokens) ||
+    input.inputUpperTokens < 1 ||
+    !Number.isSafeInteger(input.outputUpperTokens) ||
+    input.outputUpperTokens < 1 ||
+    input.outputUpperTokens > 8192
+  )
+    throw new IntakeError("INVALID_INPUT", 400);
+  // Worst published 12h cache write, long-context, Fast, regional premium.
+  // Rates are USD micros per million tokens; include no assumed cache hit.
+  const numerator =
+    BigInt(input.inputUpperTokens) * BigInt(1_100_000) +
+    BigInt(input.outputUpperTokens) * BigInt(1_650_000);
+  const amount = (numerator + BigInt(999_999)) / BigInt(1_000_000);
+  if (amount > BigInt(Number.MAX_SAFE_INTEGER))
+    throw new IntakeError("INVALID_INPUT", 400);
+  return Object.freeze({
+    currency: "USD" as const,
+    costMicros: Number(amount),
+    priceVersion: LUNA_PUBLIC_PRICE.version,
+    offlineOnly: true as const,
+  });
+}
+
 export type ReviewedLunaPricing = Readonly<{
   priceRevision: string;
   fxRevision: string;
