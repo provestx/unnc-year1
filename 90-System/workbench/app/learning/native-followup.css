@@ -320,6 +320,7 @@ body:has(> [data-followup-focus="true"])
 }
 .followup-focus-page .followup-focus-header {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 16px;
