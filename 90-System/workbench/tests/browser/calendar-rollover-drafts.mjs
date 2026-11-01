@@ -221,3 +221,16 @@ test("rapid repeated saves issue one request and clear after its receipt", async
   );
   assert.deepEqual(await page.evaluate(() => window.calls), ["2026-11-05"]);
 });
+test("empty date sends nothing and remains editable", async (t) => {
+  const page = await ready(t);
+  await page.getByText("调整日期", { exact: true }).click();
+  const date = page.getByLabel("安排日期", { exact: true });
+  await date.fill("");
+  await page.getByRole("button", { name: "保存安排", exact: true }).click();
+  assert.deepEqual(await page.evaluate(() => window.calls), []);
+  assert.equal(await date.isDisabled(), false);
+  await date.fill("2026-11-05");
+  await page.getByRole("button", { name: "保存安排", exact: true }).click();
+  await page.waitForFunction(() => window.calls.length === 1);
+  assert.deepEqual(await page.evaluate(() => window.calls), ["2026-11-05"]);
+});

@@ -47,7 +47,7 @@ try {
   await page.goto(fixture.url + "/");
   const calendar = page.getByRole("region", { name: "学习日历" });
   await calendar.waitFor();
-  await calendar.getByRole("button", { name: "练习", exact: true }).click();
+  await calendar.getByRole("button", { name: "练习记录", exact: true }).click();
   await calendar
     .getByRole("region", { name: "练习详情" })
     .getByText("回忆作答", { exact: true })

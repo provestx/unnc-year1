@@ -200,6 +200,7 @@ export function TodayCalendar({
   settings,
   onSchedule,
   scheduleBusy = false,
+  arrangePending,
   deadlineBasis = {},
   initialView,
   onViewChange,
@@ -221,7 +222,11 @@ export function TodayCalendar({
   onRangeChange?: (from: string, to: string) => void;
   reviewBusy?: boolean;
   settings?: ReactNode;
-  onSchedule?: (review: ReviewItem, date: string) => Promise<boolean>;
+  onSchedule?: (
+    review: ReviewItem,
+    date: string,
+  ) => Promise<boolean | "saved" | "not-sent" | "rejected" | "unknown">;
+  arrangePending?: boolean;
   scheduleBusy?: boolean;
   deadlineBasis?: Record<string, "source" | "proposed" | "unknown">;
   initialView?: CalendarView;
@@ -262,6 +267,24 @@ export function TodayCalendar({
     >
   >({});
   const scheduleInFlight = useRef(false);
+  useEffect(() => {
+    if (arrangePending !== false) return;
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active) return;
+      setScheduleDates((current) => {
+        const entries = Object.entries(current).filter(
+          ([, draft]) => draft.status !== "unknown",
+        );
+        return entries.length === Object.keys(current).length
+          ? current
+          : Object.fromEntries(entries);
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [arrangePending]);
   const [editingReviewTaskId, setEditingReviewTaskId] = useState<string | null>(
     null,
   );
@@ -368,13 +391,20 @@ export function TodayCalendar({
     };
   }, [calendar, selected]);
   const schedule = async (item: ReviewItem, date: string) => {
-    if (!onSchedule || scheduleInFlight.current) return;
+    if (!onSchedule || scheduleInFlight.current || arrangePending) return;
+    const parsed = new Date(`${date}T00:00:00Z`);
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+      !Number.isFinite(+parsed) ||
+      parsed.toISOString().slice(0, 10) !== date
+    )
+      return;
     scheduleInFlight.current = true;
     setScheduleDates((current) => ({
       ...current,
       [item.id]: { date, originalDate: item.date, status: "pending" },
     }));
-    let saved = false;
+    let saved: boolean | "saved" | "not-sent" | "rejected" | "unknown" = false;
     try {
       saved = await onSchedule(item, date);
     } catch {
@@ -389,7 +419,9 @@ export function TodayCalendar({
       )
         return current;
       const next = { ...current };
-      if (saved) delete next[item.id];
+      if (saved === true || saved === "saved") delete next[item.id];
+      else if (saved === "not-sent" || saved === "rejected")
+        next[item.id] = { ...current[item.id], status: "editing" };
       else next[item.id] = { ...current[item.id], status: "unknown" };
       return next;
     });
@@ -936,6 +968,7 @@ export function TodayCalendar({
                             className="calendar-schedule-primary"
                             disabled={
                               scheduleBusy ||
+                              arrangePending ||
                               scheduleDates[item.id]?.status === "unknown"
                             }
                             onClick={() => void schedule(item, item.date)}
@@ -966,6 +999,7 @@ export function TodayCalendar({
                                 }
                                 disabled={
                                   scheduleBusy ||
+                                  arrangePending ||
                                   scheduleDates[item.id]?.status === "unknown"
                                 }
                                 onChange={(event) =>
@@ -982,7 +1016,7 @@ export function TodayCalendar({
                             </label>{" "}
                             <button
                               type="button"
-                              disabled={scheduleBusy}
+                              disabled={scheduleBusy || arrangePending}
                               onClick={() =>
                                 void schedule(
                                   item,

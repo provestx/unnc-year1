@@ -935,6 +935,7 @@ export function GradingReportPage({
                         <ReviewSchedule
                           key={answer.answerId}
                           sessionId={report.sessionId}
+                          materialVersionId={report.materialVersionId ?? ""}
                           answer={answer}
                           csrfToken={csrfToken}
                           accountId={accountId}
