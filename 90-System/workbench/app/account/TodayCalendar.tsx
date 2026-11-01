@@ -58,8 +58,7 @@ function ReviewTaskReschedule({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   return (
-    <details>
-      <summary>调整复习日期</summary>
+    <div>
       <label>
         复习日期{" "}
         <input
@@ -91,7 +90,7 @@ function ReviewTaskReschedule({
         保存日期
       </button>
       {message && <p role="status">{message}</p>}
-    </details>
+    </div>
   );
 }
 
@@ -168,6 +167,9 @@ export function TodayCalendar({
   };
   const [scheduleDates, setScheduleDates] = useState<Record<string, string>>(
     {},
+  );
+  const [editingReviewTaskId, setEditingReviewTaskId] = useState<string | null>(
+    null,
   );
   const month = monthStart(selected);
   const monthDays = useMemo(() => {
@@ -306,6 +308,15 @@ export function TodayCalendar({
   }, [pendingItems, eligibleReviews, today]);
   const dated = dayBuckets.get(selected)?.deadlines ?? [];
   const reviewTasks = dayBuckets.get(selected)?.reviewTasks ?? [];
+  const editingReviewTask = editingReviewTaskId
+    ? tasks.find(
+        (task) =>
+          taskRouteId(task) === editingReviewTaskId &&
+          task.reviewLink &&
+          !task.completed &&
+          !task.archived,
+      )
+    : undefined;
   const carried = selected === today ? carriedTasks : [];
   const earlierReviews = selected === today ? earlierReviewTasks : [];
   const undated = selected === today ? allUndated : [];
@@ -418,11 +429,12 @@ export function TodayCalendar({
               </span>
             </button>
             {task.reviewLink && onScheduleTask && (
-              <ReviewTaskReschedule
-                key={taskRouteId(task)}
-                task={task}
-                onSchedule={onScheduleTask}
-              />
+              <button
+                type="button"
+                onClick={() => setEditingReviewTaskId(taskRouteId(task))}
+              >
+                调整复习日期
+              </button>
             )}
           </li>
         );
@@ -582,6 +594,22 @@ export function TodayCalendar({
           hidden={module !== "review"}
         >
           <h4>复习</h4>
+          {editingReviewTask && onScheduleTask && (
+            <section aria-label="调整复习日期">
+              <h5>调整复习日期：{editingReviewTask.title}</h5>
+              <ReviewTaskReschedule
+                key={editingReviewTaskId}
+                task={editingReviewTask}
+                onSchedule={onScheduleTask}
+              />
+              <button
+                type="button"
+                onClick={() => setEditingReviewTaskId(null)}
+              >
+                关闭日期调整
+              </button>
+            </section>
+          )}
           {calendar &&
             reviewTarget &&
             selected === reviewTarget.date &&

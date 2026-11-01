@@ -23,7 +23,7 @@ const page = await context.newPage();
 const errors = [];
 page.on("pageerror", (error) => errors.push(error.message));
 try {
-  await fixture.login(page, "provest");
+  const session = await fixture.login(page, "provest");
   const source = await fixture.seedLearning(context);
   const practice = await fixture.openLearning(page, source);
   const firstWrite = page.waitForResponse(
@@ -222,7 +222,8 @@ try {
     },
   );
   assert.equal(undatedResponse.status(), 200);
-  assert.equal((await undatedResponse.json()).task.due, null);
+  const undatedTask = (await undatedResponse.json()).task;
+  assert.equal(undatedTask.due, null);
   await page.goto(fixture.url + "/");
   await calendar.waitFor();
   await calendar.getByRole("button", { name: "复习", exact: true }).click();
@@ -241,17 +242,124 @@ try {
   await undatedReview
     .locator(`[data-task-open="${receipt.task.id}"]`)
     .waitFor();
-  await undatedReview.getByText("调整复习日期", { exact: true }).click();
-  await undatedReview.getByLabel("复习日期").fill(movedDay);
+  await undatedReview
+    .getByRole("button", { name: "调整复习日期", exact: true })
+    .click();
+  const editor = calendar.getByRole("region", {
+    name: "调整复习日期",
+    exact: true,
+  });
+  await editor.getByLabel("复习日期").fill(movedDay);
+
+  // Another real tab commits a different date after this editor read its base version.
+  const otherPage = await context.newPage();
+  await otherPage.goto(fixture.url + "/");
+  const concurrent = await otherPage.evaluate(
+    async ({ csrf, task }) => {
+      const response = await fetch("/api/local/v2/tasks/save", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Workbench-CSRF": csrf,
+        },
+        body: JSON.stringify({
+          opId: crypto.randomUUID(),
+          kind: "update",
+          pageId: task.id,
+          baseVersion: task.version,
+          patch: { due: task.due },
+        }),
+      });
+      return { status: response.status, body: await response.json() };
+    },
+    {
+      csrf: session.csrfToken,
+      task: { id: undatedTask.id, version: undatedTask.version, due: today },
+    },
+  );
+  assert.equal(concurrent.status, 200);
+  const conflict = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/local/v2/tasks/save" &&
+      response.request().method() === "POST",
+  );
+  await editor.getByRole("button", { name: "保存日期" }).click();
+  assert.equal((await conflict).status(), 409);
+  await editor
+    .getByText("任务已更新，请刷新列表后再安排。", { exact: true })
+    .waitFor();
+  assert.equal(await editor.getByLabel("复习日期").inputValue(), movedDay);
+  const afterConflict = await (
+    await context.request.get(fixture.url + "/api/local/data")
+  ).json();
+  assert.equal(
+    afterConflict.tasks.find((task) => task.id === receipt.task.id).due,
+    today,
+  );
+  await calendar
+    .getByRole("region", { name: "复习详情" })
+    .locator(`[data-task-open="${receipt.task.id}"]`)
+    .waitFor();
+
+  const dispatched = [];
+  await page.route(
+    "**/api/local/v2/tasks/save",
+    async (route) => {
+      dispatched.push(route.request().postDataJSON());
+      const response = await route.fetch();
+      assert.equal(response.status(), 200);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await route.abort("failed");
+    },
+    { times: 1 },
+  );
+  const captureRetry = (request) => {
+    if (
+      new URL(request.url()).pathname === "/api/local/v2/tasks/save" &&
+      request.method() === "POST"
+    )
+      dispatched.push(request.postDataJSON());
+  };
+  // Capture the retry separately; the first intercepted request is recorded above.
+  await editor.getByRole("button", { name: "保存日期" }).click();
+  assert.equal(
+    await editor.getByRole("button", { name: "保存日期" }).isDisabled(),
+    true,
+  );
+  await editor
+    .getByRole("button", { name: "保存日期" })
+    .evaluate((button) => button.click());
+  await editor
+    .getByText("排期结果尚未确认，请重试原操作。", { exact: true })
+    .waitFor();
+  page.on("request", captureRetry);
   const reschedule = page.waitForResponse(
     (response) =>
       new URL(response.url()).pathname === "/api/local/v2/tasks/save" &&
       response.request().method() === "POST",
   );
-  await undatedReview.getByRole("button", { name: "保存日期" }).click();
+  await editor.getByRole("button", { name: "保存日期" }).click();
   const rescheduled = await reschedule;
+  page.off("request", captureRetry);
   assert.equal(rescheduled.status(), 200);
   assert.equal((await rescheduled.json()).task.id, receipt.task.id);
+  assert.equal(dispatched.length, 2);
+  assert.deepEqual(dispatched[1], dispatched[0]);
+  const finalSnapshot = await (
+    await context.request.get(fixture.url + "/api/local/data")
+  ).json();
+  assert.equal(
+    finalSnapshot.tasks.filter(
+      (task) => task.reviewLink?.answerId === receipt.task.reviewLink.answerId,
+    ).length,
+    1,
+  );
+  assert.equal(
+    finalSnapshot.tasks.find((task) => task.id === receipt.task.id).due,
+    movedDay,
+  );
+  await otherPage.close();
   const movedButton = calendar
     .locator(".calendar-month")
     .getByRole("button", { name: new RegExp("^" + movedDay) });

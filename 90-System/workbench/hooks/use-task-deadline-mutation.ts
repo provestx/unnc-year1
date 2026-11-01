@@ -119,6 +119,10 @@ class TaskDeadlineQueue {
       if (this.controller.signal.aborted) throw Error("账号状态已变化。");
       this.pending.delete(id);
       return saved;
+    } catch (error) {
+      if (error && typeof error === "object" && "definite" in error)
+        throw error;
+      throw Error("排期结果尚未确认，请重试原操作。");
     } finally {
       this.running.delete(id);
     }
