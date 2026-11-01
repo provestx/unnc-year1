@@ -5,8 +5,14 @@ import {
   stage2VariableAdditions,
 } from "./reviewed-resource-binding-delta.mjs";
 // Points the built wrangler.json at the personal Worker, D1 and domain.
-export function patchConfig({ approve1_0Bindings = false } = {}) {
-  if (typeof approve1_0Bindings !== "boolean")
+export function patchConfig({
+  approve1_0Bindings = false,
+  approveEmailBinding = false,
+} = {}) {
+  if (
+    typeof approve1_0Bindings !== "boolean" ||
+    typeof approveEmailBinding !== "boolean"
+  )
     throw new Error("Explicit 1.0 binding opt-in required");
   const config = JSON.parse(
     fs.readFileSync("dist/server/wrangler.json", "utf8"),
@@ -49,6 +55,30 @@ export function patchConfig({ approve1_0Bindings = false } = {}) {
         throw new Error("1.0 variable conflicts with existing configuration");
       config.vars[row.name] = row.text;
     }
+  }
+  if (approveEmailBinding) {
+    const binding = {
+      name: "EMAIL",
+      allowed_sender_addresses: ["noreply@unncstudy.online"],
+    };
+    const existing = config.send_email ?? [];
+    if (
+      !Array.isArray(existing) ||
+      existing.some(
+        (item) =>
+          item.name === "EMAIL" &&
+          JSON.stringify(item) !== JSON.stringify(binding),
+      )
+    )
+      throw new Error("Email binding conflicts with existing configuration");
+    if (!existing.some((item) => item.name === "EMAIL")) existing.push(binding);
+    config.send_email = existing;
+    if (
+      config.vars.EMAIL_FROM &&
+      config.vars.EMAIL_FROM !== "noreply@unncstudy.online"
+    )
+      throw new Error("Email sender conflicts with existing configuration");
+    config.vars.EMAIL_FROM = "noreply@unncstudy.online";
   }
   delete config.vars.ACCOUNT_PREVIEW;
   delete config.vars.ACCOUNT_PREVIEW_HTTP_ORIGIN;

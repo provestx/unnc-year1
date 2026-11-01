@@ -152,6 +152,8 @@ type AccountSession = {
   };
   csrfToken: string;
   accountPreview: boolean;
+  emailMockAvailable?: boolean;
+  emailInvitesAvailable?: boolean;
 };
 const accountFeatures: Record<string, string> = {
   practice: "回忆练习与批改",
@@ -1999,6 +2001,24 @@ function WorkbenchContent() {
                   asChild
                 >
                   <a href="/auth/accounts">密码重置</a>
+                </Button>
+              )}
+              {accountSession?.emailMockAvailable && (
+                <Button
+                  className="account-logout min-h-11"
+                  variant="ghost"
+                  asChild
+                >
+                  <a href="/auth/email-binding">验证邮箱</a>
+                </Button>
+              )}
+              {accountSession?.emailInvitesAvailable && (
+                <Button
+                  className="account-logout min-h-11"
+                  variant="ghost"
+                  asChild
+                >
+                  <a href="/auth/email-invites">指定邮箱邀请</a>
                 </Button>
               )}
               {requiresLogin && (
