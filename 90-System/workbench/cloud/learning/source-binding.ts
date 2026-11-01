@@ -1,4 +1,8 @@
+import { z } from "zod";
 import type { LearningModelRequest } from "./ports";
+
+const points = z.array(z.string().trim().min(1).max(300)).max(12).nullable();
+const allPoints = z.array(z.string().trim().min(1).max(300)).min(1).max(12).nullable();
 
 // Called only with the current, authorized and source-fingerprint-verified
 // request. Stored references identify the original question's source and do
@@ -16,8 +20,6 @@ export function bindGradeSources(
       if (!entry || typeof entry !== "object" || Array.isArray(entry))
         return entry;
       const item = entry as Record<string, unknown>;
-      // Claimed provenance stays unrecognized by the strict grade schema.
-      if (Object.hasOwn(item, "sourceOrigin")) return item;
       const answers = request.answers.filter(
         (answer) =>
           answer.answerId === item.answerId &&
@@ -26,13 +28,31 @@ export function bindGradeSources(
       const questions = request.source.questions.filter(
         (question) => question.questionId === item.questionId,
       );
-      if (answers.length !== 1 || questions.length !== 1) return item;
-      if (Object.hasOwn(item, "sources")) return item;
-      if (!questions[0].sources.length) return item;
-      return {
-        ...item,
-        sources: structuredClone(questions[0].sources),
-      };
+      if (answers.length !== 1 || questions.length !== 1 || !questions[0].sources.length)
+        return item;
+      // Guided and understanding flows retain their original strict contract.
+      if (request.guided || request.understanding) {
+        if (Object.hasOwn(item, "sourceOrigin") || Object.hasOwn(item, "sources"))
+          return item;
+        return { ...item, sources: structuredClone(questions[0].sources) };
+      }
+      // Only ordinary, uniquely matched feedback is projected. Claimed model
+      // sources are ignored; the original authorized references always win.
+      const projected: Record<string, unknown> = {};
+      for (const key of ["answerId", "questionId", "verdict", "errorKind", "feedback", "nextPrompt"])
+        if (Object.hasOwn(item, key)) projected[key] = item[key];
+      if (item.report && typeof item.report === "object" && !Array.isArray(item.report)) {
+        const report = item.report as Record<string, unknown>;
+        const missing = points.safeParse(report.missingPoints);
+        const all = allPoints.safeParse(report.allPoints);
+        projected.report = {
+          missingPoints: missing.success ? missing.data : null,
+          allPoints: all.success ? all.data : null,
+          ...(Object.hasOwn(report, "review") ? { review: report.review } : {}),
+        };
+      }
+      projected.sources = structuredClone(questions[0].sources);
+      return projected;
     }),
   };
 }
