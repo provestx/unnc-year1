@@ -347,6 +347,7 @@ export function FirstUseGuide({
   const key = `unnc:first-practice-guide:v2:${accountId}`;
   const [choice, setChoice] = useState<Choice | null>(() => load(key));
   const [historyState, setHistoryState] = useState("loading");
+  const [historyComplete, setHistoryComplete] = useState(false);
   const [retry, setRetry] = useState(0);
   const [locateTick, setLocateTick] = useState(0);
   const [targetElement, setTargetElement] = useState<HTMLElement | null>(null);
@@ -417,7 +418,15 @@ export function FirstUseGuide({
       .history()
       .then((history) => {
         if (controller.signal.aborted) return;
+        const completed = history.some(
+          (entry) => entry.summary?.status === "graded",
+        );
+        setHistoryComplete(completed);
         setHistoryState(history.length ? "experienced" : "empty");
+        if (completed) {
+          setChoice((previous) => ({ ...previous, status: "done" }));
+          return;
+        }
         // Previous dismissal (including the old static guide) remains a preference.
         let dismissed = false;
         try {
@@ -1014,12 +1023,12 @@ export function FirstUseGuide({
   const complete = Boolean(
     report?.ready && report.phase === "complete" && report.latestGraded,
   );
-  const finished = choice?.status === "done" || complete;
+  const finished = choice?.status === "done" || complete || historyComplete;
   const activeChange = useRef(onActiveChange);
   useEffect(() => {
     activeChange.current = onActiveChange;
   }, [onActiveChange]);
-  const guideActive = active && !finished;
+  const guideActive = active && !finished && historyState !== "loading";
   useEffect(() => {
     activeChange.current?.(guideActive);
   }, [guideActive, accountId]);
@@ -1173,7 +1182,7 @@ export function FirstUseGuide({
   const inPlace = targetFound;
   // Resolve a real control; passive discovery never scrolls, focuses or adds layout.
   useEffect(() => {
-    if (!active || finished) {
+    if (!guideActive) {
       target.current = null;
       return;
     }
@@ -1254,15 +1263,7 @@ export function FirstUseGuide({
       clear();
       target.current = null;
     };
-  }, [
-    active,
-    finished,
-    selector,
-    hint,
-    locateTick,
-    location.view,
-    cancelLocate,
-  ]);
+  }, [guideActive, selector, hint, locateTick, location.view, cancelLocate]);
   useEffect(() => {
     if (!guideActive) return;
     const keydown = (event: KeyboardEvent) => {
@@ -1775,6 +1776,33 @@ export function FirstUseGuide({
       window.visualViewport?.removeEventListener("resize", schedule);
     };
   }, [showWaitingCard, waitKey, waitIntakeId, location.view]);
+  const pendingLocate = useRef(false);
+  useEffect(() => {
+    if (
+      !pendingLocate.current ||
+      !guideActive ||
+      !targetElement ||
+      target.current !== targetElement ||
+      waitingForCurrentPage
+    )
+      return;
+    pendingLocate.current = false;
+    locateControl(targetElement);
+  }, [guideActive, targetElement, waitingForCurrentPage, locateControl]);
+  useEffect(() => {
+    if (!pendingLocate.current) return;
+    const cancel = () => {
+      pendingLocate.current = false;
+    };
+    for (const event of ["pointerdown", "keydown", "wheel", "touchstart"])
+      document.addEventListener(event, cancel, true);
+    const timer = window.setTimeout(cancel, 10000);
+    return () => {
+      clearTimeout(timer);
+      for (const event of ["pointerdown", "keydown", "wheel", "touchstart"])
+        document.removeEventListener(event, cancel, true);
+    };
+  }, [locateTick]);
   const locate = () => {
     if (waitingForCurrentPage) return;
     // An explicit request to reach the control takes priority over a deferred
@@ -1782,6 +1810,7 @@ export function FirstUseGuide({
     cancelPendingAttention();
     const element = target.current;
     if (!element || !visible(element)) {
+      pendingLocate.current = true;
       destination();
       setLocateTick((value) => value + 1);
       return;
@@ -1790,7 +1819,7 @@ export function FirstUseGuide({
     if (details) details.open = true;
     locateControl(element);
   };
-  if (finished) return null;
+  if (finished || historyState === "loading") return null;
   if (!active)
     return (
       <section
