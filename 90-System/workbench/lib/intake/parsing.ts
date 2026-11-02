@@ -1825,6 +1825,11 @@ function officeBlocks(root: XmlNode, namespace: string, onFallback?: () => void,
   const walk = (node: XmlNode): string[] => {
     const name = expanded(node);
     if (omittedOfficeElement(node)) return [];
+    if (name === mathNs + "\0oMath") {
+      const text = linearOfficeMath(node);
+      if (text === null) onOmittedMath?.();
+      return text === null ? [] : [text];
+    }
     if (name === compatibilityNs + "\0AlternateContent") {
       const selected = selectedOfficeAlternative(node, onFallback);
       const selectedBlocks = selected.children.flatMap((child) =>

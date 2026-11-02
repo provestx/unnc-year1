@@ -374,6 +374,14 @@ test("linear slide math remains bound to its original slide", async () => {
   assert.equal(result.pages[0].text, "x + y = 2");
   assert.equal(result.pages[1].text, "First file.");
 });
+test("standalone linear Office math is retained without treating fraction structure as text", async () => {
+  const parts = officeParts("docx");
+  const mathNs = "http://schemas.openxmlformats.org/officeDocument/2006/math";
+  parts["word/document.xml"] = `<w:document xmlns:w="${wordNs}" xmlns:m="${mathNs}"><w:body><m:oMathPara><m:oMath><m:r><m:t>a = b</m:t></m:r></m:oMath></m:oMathPara><m:oMathPara><m:oMath><m:f><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den><m:r><m:t>2</m:t></m:r></m:den></m:f></m:oMath></m:oMathPara></w:body></w:document>`;
+  const result = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
+  assert.equal(result.pages[0].text, "a = b");
+  assert.ok(result.warnings.includes("部分公式结构未提取，请对照原件。"));
+});
 test("Word keeps in-paragraph tabs and breaks without duplicating nested paragraphs", async () => {
   const parts = officeParts("docx");
   parts["word/document.xml"] =
