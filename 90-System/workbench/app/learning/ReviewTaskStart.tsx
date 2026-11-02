@@ -98,7 +98,13 @@ export function ReviewTaskStart({
     })();
     return () => controller.abort();
   }, [answerId, accountId, csrfToken, retry]);
-  if (unavailable || !uuid.safeParse(answerId).success) return null;
+  if (unavailable || !uuid.safeParse(answerId).success)
+    return (
+      <section className="review-schedule" role="status">
+        <p>无法确认这项旧复测的原题，未开启其他练习。</p>
+        {onHistory && <Button onClick={onHistory}>查看练习记录</Button>}
+      </section>
+    );
   return (
     <section className="review-schedule">
       <h2>开始独立复测</h2>

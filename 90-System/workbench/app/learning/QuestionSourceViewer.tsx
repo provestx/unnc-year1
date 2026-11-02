@@ -21,6 +21,7 @@ export function QuestionSourceViewer({
   const dialog = useRef<HTMLDialogElement>(null);
   const [originalId, setOriginalId] = useState("");
   const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [outOfRange, setOutOfRange] = useState(false);
   const [readingPage, setReadingPage] = useState(page);
   useLayoutEffect(() => {
@@ -69,7 +70,7 @@ export function QuestionSourceViewer({
       }
     })();
     return () => controller.abort();
-  }, [materialVersionId]);
+  }, [materialVersionId, retry]);
   return (
     <dialog
       ref={dialog}
@@ -90,7 +91,18 @@ export function QuestionSourceViewer({
         </button>
       </header>
       {failed ? (
-        <p role="alert">原资料暂时无法读取，请稍后重试。</p>
+        <div role="alert">
+          <p>原资料暂时无法读取。</p>
+          <button
+            type="button"
+            onClick={() => {
+              setFailed(false);
+              setRetry((value) => value + 1);
+            }}
+          >
+            重试读取原资料
+          </button>
+        </div>
       ) : originalId ? (
         <>
           <p className="source-viewer-original">

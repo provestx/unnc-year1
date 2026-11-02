@@ -671,7 +671,13 @@ export function CourseMonitor({
                             .map((source) =>
                               source.unit === "image"
                                 ? `图片 ${source.page}`
-                                : `第 ${source.page} 页`,
+                                : source.unit === "slide"
+                                  ? `第 ${source.page} 张幻灯片`
+                                  : source.unit === "document"
+                                    ? `文档单位 ${source.page}（非页码）`
+                                    : source.unit === "page"
+                                      ? `第 ${source.page} 页`
+                                      : `来源位置 ${source.page}`,
                             )
                             .join("、") || "来源位置待核对"}
                         </p>

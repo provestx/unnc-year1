@@ -13,6 +13,7 @@ import {
   type LearningHistory,
 } from "@/lib/learning/client";
 import { learningContinuation } from "@/lib/learning/continuation";
+import { hasSavedResponse, latestAnswers } from "@/lib/learning/completion";
 import type { TrustedPrincipal } from "@/lib/stage2-contracts";
 import type { RecallMode } from "@/lib/workbench-types";
 
@@ -71,7 +72,9 @@ export function ContinueLearning({
             entry.summary &&
             !entry.summary.readOnly &&
             entry.summary.sourceAvailable &&
-            entry.summary.answeredQuestions < entry.summary.totalQuestions
+            entry.summary.answeredQuestions +
+              (entry.summary.dontKnowQuestions ?? 0) <
+              entry.summary.totalQuestions
               ? 1
               : 0;
           return (
@@ -102,6 +105,7 @@ export function ContinueLearning({
           latest.summary.materialVersionId
         )
           throw new LearningClientError("SOURCE_UNAVAILABLE");
+        const answers = latestAnswers(full);
         session = {
           sessionId: full.sessionId,
           revision: full.revision,
@@ -111,13 +115,9 @@ export function ContinueLearning({
           updatedAt: full.updatedAt,
           job: full.job ? { operationId: full.job.operationId } : null,
           continuation: learningContinuation(full),
-          remaining:
-            full.source.questions.length -
-            full.source.questions.filter((q) =>
-              full.answers
-                .findLast((a) => a.questionId === q.questionId)
-                ?.text.trim(),
-            ).length,
+          remaining: full.source.questions.filter(
+            (q) => !hasSavedResponse(answers.get(q.questionId)),
+          ).length,
         };
       }
       if (signal.aborted) throw new Error("Read superseded");
@@ -274,8 +274,10 @@ export function ContinueLearning({
                 <option key={entry.sessionId} value={entry.sessionId}>
                   {entry.summary?.materialTitle || "资料暂不可用"} ·{" "}
                   {entry.updatedAt.slice(0, 10)} ·{" "}
-                  {state === "ready" && entry.summary
-                    ? `上次保存剩余 ${entry.summary.totalQuestions - entry.summary.answeredQuestions} 题`
+                  {state === "ready" &&
+                  entry.summary &&
+                  entry.summary.dontKnowQuestions !== undefined
+                    ? `上次保存剩余 ${Math.max(0, entry.summary.totalQuestions - entry.summary.answeredQuestions - entry.summary.dontKnowQuestions)} 题`
                     : "进度待核对"}
                 </option>
               ))}

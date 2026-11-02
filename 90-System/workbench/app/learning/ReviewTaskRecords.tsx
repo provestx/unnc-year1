@@ -57,6 +57,10 @@ export function ReviewTaskRecords({
       {current?.failed && (
         <p role="status">本次复习记录暂时无法读取，请刷新重试。</p>
       )}
+      {!current && <p role="status">正在读取本次复习记录…</p>}
+      {current && !current.failed && !current.attempt && (
+        <p role="status">已核对，未找到本次复习作答记录。</p>
+      )}
       <p>手动完成任务不会生成作答或评分。</p>
     </section>
   );
