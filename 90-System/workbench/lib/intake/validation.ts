@@ -549,7 +549,7 @@ const recallQuestionEnvelopeSchema = z
   .strict();
 const trustedRecallCounts = new WeakMap<object, number>();
 const limitedRecallOutputs = new WeakSet<object>();
-export const MODEL_LENGTH_WARNING = "模型达到输出长度上限，结果可能未完整，请核对并按需继续生成。";
+export const MODEL_LENGTH_WARNING = "模型达到输出长度上限，结果可能未完整，请核对已生成内容。";
 export function markLimitedRecallOutput(value: object) { limitedRecallOutputs.add(value); }
 export function isLimitedRecallOutput(value: unknown) {
   return value !== null && typeof value === "object" && limitedRecallOutputs.has(value);
