@@ -146,9 +146,7 @@ function OwnedRecords({
                 {entry.summary?.understandingQuestion ??
                   "理解问题（提问摘要暂不可用）"}
               </strong>
-              <p>
-                {entry.summary?.materialTitle ?? "资料名称暂不可用"}
-              </p>
+              <p>{entry.summary?.materialTitle ?? "资料名称暂不可用"}</p>
               <p>
                 <time dateTime={entry.updatedAt}>
                   {new Date(entry.updatedAt).toLocaleString("zh-CN", {
@@ -156,9 +154,11 @@ function OwnedRecords({
                   })}
                 </time>{" "}
                 ·{" "}
-                {entry.summary?.status
-                  ? learningHistoryStatusLabels[entry.summary.status]
-                  : "状态待核对"}
+                <span className="understanding-record-status">
+                  {entry.summary?.status
+                    ? learningHistoryStatusLabels[entry.summary.status]
+                    : "状态待核对"}
+                </span>
                 {entry.state === "archived" ? " · 已归档" : ""}
               </p>
               <a
@@ -200,6 +200,7 @@ function OwnedRecords({
             csrfToken={csrfToken}
             materialVersionId={selected.source.selection.materialVersionId}
             initialOpen
+            inRecord
             initialSessionId={selected.sessionId}
             recordSelectionVersion={selectionVersion}
             onViewRecord={(id) => onSelect(id ?? "")}

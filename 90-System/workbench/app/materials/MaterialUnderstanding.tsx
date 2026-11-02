@@ -31,6 +31,7 @@ type Props = {
   originalId?: string;
   initialOpen?: boolean;
   embedded?: boolean;
+  inRecord?: boolean;
   initialSessionId?: string;
   recordSelectionVersion?: number;
   onViewRecord?: (sessionId?: string) => void;
@@ -122,6 +123,7 @@ function BoundUnderstanding({
   originalId,
   initialOpen = false,
   embedded = false,
+  inRecord = false,
   initialSessionId,
   recordSelectionVersion,
   onViewRecord,
@@ -772,25 +774,27 @@ function BoundUnderstanding({
           帮我理解
         </Button>
       )}
-      <a
-        className="understanding-record-link"
-        href="/history?hmode=understanding"
-        onClick={(event) => {
-          if (
-            onViewRecord &&
-            event.button === 0 &&
-            !event.metaKey &&
-            !event.ctrlKey &&
-            !event.shiftKey &&
-            !event.altKey
-          ) {
-            event.preventDefault();
-            onViewRecord();
-          }
-        }}
-      >
-        理解记录
-      </a>
+      {!inRecord && (
+        <a
+          className="understanding-record-link"
+          href="/history?hmode=understanding"
+          onClick={(event) => {
+            if (
+              onViewRecord &&
+              event.button === 0 &&
+              !event.metaKey &&
+              !event.ctrlKey &&
+              !event.shiftKey &&
+              !event.altKey
+            ) {
+              event.preventDefault();
+              onViewRecord();
+            }
+          }}
+        >
+          理解记录
+        </a>
+      )}
       {draft.open && (
         <div className="understanding-content">
           <h3>{materialName ? `正在讲解：${materialName}` : "讲解当前资料"}</h3>
@@ -1008,7 +1012,11 @@ function BoundUnderstanding({
               </label>
             </>
           )}
-          {session && <p className="understanding-question">你的问题：{session.understanding?.question}</p>}
+          {session && (
+            <p className="understanding-question">
+              你的问题：{session.understanding?.question}
+            </p>
+          )}
           {!explanation && showQuestionControls && (
             <Button
               disabled={
@@ -1043,7 +1051,7 @@ function BoundUnderstanding({
                 </div>
               )}
               <p className="understanding-limitation">
-                资料可确认范围：{explanation.limitation}{" "}
+                资料可确认范围：<StudyText>{explanation.limitation}</StudyText>{" "}
                 请对照上方实际来源核对。
               </p>
               <div className="understanding-actions" aria-label="选择下一步">

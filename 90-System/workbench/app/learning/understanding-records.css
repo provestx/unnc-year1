@@ -1,17 +1,35 @@
 .understanding-records {
   min-width: 0;
 }
+.understanding-records > h2 {
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 0 8px;
+  font-size: 20px;
+  font-weight: 600;
+}
+.understanding-records > h2:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+.understanding-records > p {
+  margin: 6px 0;
+}
 .understanding-records ul {
   list-style: none;
   padding: 0;
 }
 .understanding-records li {
-  padding: 20px;
-  margin-block: 12px;
+  padding: 14px 16px;
+  margin-block: 8px;
   border: 1px solid var(--border, #dce6df);
   border-radius: 10px;
   overflow-wrap: anywhere;
   background: var(--card);
+}
+.understanding-record-status {
+  color: var(--foreground);
+  font-weight: 600;
 }
 .understanding-records li p {
   margin: 6px 0;

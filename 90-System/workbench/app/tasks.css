@@ -357,12 +357,34 @@
   gap: 12px;
   min-width: 0;
 }
+.task-editor,
+.task-editor fieldset,
+.task-editor label,
+.task-editor-date {
+  min-width: 0;
+}
+.task-editor :is(input:not([type="checkbox"]), select) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+.task-editor-date {
+  display: grid;
+  gap: 8px;
+}
 .task-editor label {
   display: grid;
   gap: 7px;
 }
+.task-editor label.task-editor-optional {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .task-editor input[type="checkbox"] {
-  width: auto;
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
 }
 .task-body {
   max-height: 50vh;
@@ -475,6 +497,9 @@
 
 .tasks-view > .section-heading {
   margin-bottom: 16px;
+}
+.tasks-view > .section-heading > .task-card-actions {
+  margin-left: auto;
 }
 .tasks-view > .section-heading h2 {
   margin: 0;

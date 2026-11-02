@@ -44,6 +44,11 @@
 .understanding-content h4 {
   margin-block: 20px 8px;
 }
+.understanding-content
+  :is(.understanding-result, .understanding-example, .understanding-empty-next)
+  h4 {
+  margin-top: 0;
+}
 .understanding-content label {
   display: grid;
   gap: 8px;
@@ -72,6 +77,12 @@
 .material-understanding [aria-label="资料原文"] {
   max-height: 18rem;
   overflow: auto;
+}
+@media (max-width: 600px) {
+  .material-understanding [aria-label="资料原文"] {
+    max-height: none;
+    overflow: visible;
+  }
 }
 .understanding-source blockquote {
   white-space: pre-wrap;

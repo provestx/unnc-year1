@@ -1383,7 +1383,7 @@ function BoundPrivateLearningPanel({
       </details>
       {error && <p role="alert">{error}</p>}
       {sessionReadRecovery}
-      {historyError && <p role="alert">{historyError}</p>}
+      {!historyOnly && historyError && <p role="alert">{historyError}</p>}
       {notice && <p role="status">{notice}</p>}
       <LearningProgressStatus
         session={session}
@@ -1665,6 +1665,7 @@ function BoundPrivateLearningPanel({
             <p className="learning-history-note">按最近更新排序</p>
           </div>
           <div className="learning-history-controls">
+            {historyOnly && historyError && <p role="alert">{historyError}</p>}
             {presentation !== "practice" && (
               <label>
                 <input

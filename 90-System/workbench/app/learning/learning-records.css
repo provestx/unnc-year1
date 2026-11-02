@@ -91,6 +91,11 @@
   border-radius: 12px;
   background: var(--card, #fff);
 }
+.private-learning-panel .learning-history-empty {
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+}
 .private-learning-panel .learning-history-card-heading {
   align-items: flex-start;
 }

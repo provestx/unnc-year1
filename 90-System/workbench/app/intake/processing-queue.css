@@ -279,7 +279,13 @@
     width: 100%;
   }
   .processing-summary {
-    gap: 8px 18px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .processing-summary > div {
+    flex-wrap: wrap;
+    gap: 2px 4px;
   }
   .processing-item {
     padding: 16px;
@@ -664,6 +670,19 @@
   background: var(--card);
   color: var(--muted-foreground);
   font-size: 14px;
+}
+.processing-review-dialog[open]:has(.intake-stored-loading) {
+  height: auto;
+}
+.intake-local-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 16px;
+}
+.intake-local-error p {
+  margin: 0;
 }
 .intake-stored-loading .intake-local-read::before {
   content: "";

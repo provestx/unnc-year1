@@ -858,7 +858,7 @@ export function TasksView({
   return (
     <section className="tasks-view">
       <div className="section-heading">
-        <h2>{compact ? "课程任务" : "任务中心"}</h2>
+        {compact && <h2>课程任务</h2>}
         <div className="task-card-actions">
           <Button variant="ghost" disabled={busy} onClick={onChanged}>
             刷新任务
@@ -1163,20 +1163,27 @@ export function TasksView({
           </div>
         </>
       )}
-      {!tasks.length && (
-        <p className="empty-line">
-          {showArchived
-            ? "没有匹配的已删除任务。"
-            : (course || filter) &&
-                data.tasks.some((t) =>
-                  ["missing", "unmapped"].includes(t.courseMapping || ""),
-                )
-              ? "部分任务尚未关联课程，可在全部任务中查看并编辑课程关联。"
-              : accountPreview && !data.tasks.length
-                ? "此账号还没有任务。任务新增与修改暂未开放。"
-                : "没有匹配任务。可调整课程、完成状态或搜索条件。"}
-        </p>
-      )}
+      {!tasks.length &&
+        (mode === "list" ||
+          showArchived ||
+          (accountPreview && !data.tasks.length) ||
+          ((course || filter) &&
+            data.tasks.some((t) =>
+              ["missing", "unmapped"].includes(t.courseMapping || ""),
+            ))) && (
+          <p className="empty-line">
+            {showArchived
+              ? "没有匹配的已删除任务。"
+              : (course || filter) &&
+                  data.tasks.some((t) =>
+                    ["missing", "unmapped"].includes(t.courseMapping || ""),
+                  )
+                ? "部分任务尚未关联课程，可在全部任务中查看并编辑课程关联。"
+                : accountPreview && !data.tasks.length
+                  ? "此账号还没有任务。任务新增与修改暂未开放。"
+                  : "没有匹配任务。可调整课程、完成状态或搜索条件。"}
+          </p>
+        )}
       {!compact && !accountPreview && (
         <details className="task-view-details">
           <summary>保存说明</summary>
@@ -1481,7 +1488,7 @@ export function TasksView({
             {(["due", "start"] as const).map((k) => {
               const kind = k === "due" ? "dueKind" : "startKind";
               return (
-                <div key={k}>
+                <div key={k} className="task-editor-date">
                   <label>
                     {k === "due" ? "截止" : "开始日期"}
                     <select
@@ -1512,7 +1519,9 @@ export function TasksView({
                     !form[k] &&
                     ((k === "due" && error.startsWith("请选择截止")) ||
                       (k === "start" && error.startsWith("请选择开始"))) && (
-                      <p className="danger" role="alert">{error}</p>
+                      <p className="danger" role="alert">
+                        {error}
+                      </p>
                     )}
                 </div>
               );
@@ -1528,7 +1537,7 @@ export function TasksView({
                 ))}
               </select>
             </label>
-            <label>
+            <label className="task-editor-optional">
               <input
                 type="checkbox"
                 checked={form.optional}
