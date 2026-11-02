@@ -1327,7 +1327,7 @@ function officeContext(
     const reusable =
       name === "[Content_Types].xml" ||
       (extracting &&
-        /^(?:word\/document\.xml|ppt\/presentation\.xml|ppt\/_rels\/presentation\.xml\.rels|ppt\/slides\/slide[0-9]+\.xml)$/.test(
+        /^(?:word\/(?:document|styles)\.xml|ppt\/presentation\.xml|ppt\/_rels\/presentation\.xml\.rels|ppt\/slides\/slide[0-9]+\.xml)$/i.test(
           name,
         ));
     if (
