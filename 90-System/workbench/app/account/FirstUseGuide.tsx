@@ -1050,17 +1050,20 @@ export function FirstUseGuide({
       answer.revision !== practiceRead.revision),
   );
   if (waitingForSession) {
-    const gradePending =
-      evidence.answer?.sessionId === sessionId &&
-      evidence.answer.gradeRequestPending;
-    const gradeJob =
-      evidence.answer?.sessionId === sessionId &&
-      Boolean(
-        evidence.answer.job &&
-        ["queued", "running", "validated", "unknown"].includes(
-          evidence.answer.job,
-        ),
-      );
+    const currentEvidence = evidence.answer;
+    const gradePending = Boolean(
+      currentEvidence &&
+      currentEvidence.sessionId === sessionId &&
+      currentEvidence.gradeRequestPending,
+    );
+    const gradeJob = Boolean(
+      currentEvidence &&
+      currentEvidence.sessionId === sessionId &&
+      currentEvidence.job &&
+      ["queued", "running", "validated", "unknown"].includes(
+        currentEvidence.job,
+      ),
+    );
     step = gradeJob ? 7 : gradePending ? 6 : 5;
     const unavailable = practiceRead?.state === "unavailable";
     const failed = practiceRead?.state === "failed";
