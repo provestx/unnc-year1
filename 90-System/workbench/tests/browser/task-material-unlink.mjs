@@ -46,6 +46,10 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(503);
       return res.end("{}");
     }
+    if (calls.length === 2) {
+      res.writeHead(409);
+      return res.end("{}");
+    }
     return res.end(
       JSON.stringify({
         saved: true,
@@ -72,9 +76,14 @@ try {
   await page.reload();
   await page.evaluate(() => window.hideMaterials());
   await page.getByRole("button", { name: "重试确认撤销" }).click();
+  await page.getByText(/原操作结果仍待确认/).waitFor();
+  await page.reload();
+  await page.evaluate(() => window.hideMaterials());
+  await page.getByRole("button", { name: "重试确认撤销" }).click();
   await page.getByText(/操作已确认/).waitFor();
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
   assert.deepEqual(calls[1], calls[0]);
+  assert.deepEqual(calls[2], calls[0]);
   assert.equal(calls[0].kind, "unlink-material");
 } finally {
   await browser.close();

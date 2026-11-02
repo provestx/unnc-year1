@@ -807,19 +807,27 @@ export async function linkSiteTaskMaterial(
         ...(hasUnlinks
           ? [
               env.DB.prepare(
-                "DELETE FROM task_manual_material_unlinks WHERE owner_id=? AND task_id=? AND material_version_id=? AND NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=?)",
-              ).bind(scope.ownerId, key, material, receiptId),
+                "INSERT INTO task_manual_material_unlinks(owner_id,task_id,material_version_id,state,updated_at,operation_id) SELECT ?,?,?,'linked',?,? WHERE NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=?) ON CONFLICT(owner_id,task_id,material_version_id) DO UPDATE SET state=excluded.state,updated_at=excluded.updated_at,operation_id=excluded.operation_id",
+              ).bind(
+                scope.ownerId,
+                key,
+                material,
+                new Date().toISOString(),
+                opId,
+                receiptId,
+              ),
             ]
           : []),
         hasUnlinks
           ? env.DB.prepare(
-              "INSERT INTO workbench_snapshot(id,payload) SELECT ?,? WHERE NOT EXISTS(SELECT 1 FROM task_manual_material_unlinks WHERE owner_id=? AND task_id=? AND material_version_id=?) ON CONFLICT(id) DO NOTHING",
+              "INSERT INTO workbench_snapshot(id,payload) SELECT ?,? WHERE EXISTS(SELECT 1 FROM task_manual_material_unlinks WHERE owner_id=? AND task_id=? AND material_version_id=? AND state='linked' AND operation_id=?) ON CONFLICT(id) DO NOTHING",
             ).bind(
               receiptId,
               JSON.stringify(result),
               scope.ownerId,
               key,
               material,
+              opId,
             )
           : env.DB.prepare(
               "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?) ON CONFLICT(id) DO NOTHING",
@@ -913,6 +921,13 @@ export async function unlinkSiteTaskMaterial(
     if (replay) return replay;
     if (!(await manualUnlinkTableAvailable(env.DB)))
       throw new SiteTaskUnavailable("撤销关联暂不可用");
+    const previousState = await env.DB.prepare(
+      "SELECT state,operation_id FROM task_manual_material_unlinks WHERE owner_id=? AND task_id=? AND material_version_id=?",
+    )
+      .bind(scope.ownerId, key, material)
+      .first<{ state: string; operation_id: string }>();
+    if (previousState && previousState.state !== "linked")
+      throw new SiteTaskConflict("关联状态已变化，请刷新后重试");
     const { state, payload } = await current(env, data, scope);
     const matches = state.tasks.filter(
       (t) => taskKey(t) === key || t.id === key,
@@ -937,7 +952,7 @@ export async function unlinkSiteTaskMaterial(
       ).bind(...check.bindings),
     );
     const guard = env.DB.prepare(
-      `SELECT CASE WHEN ((${payload === null ? "NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=?)" : "EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=?)"}) AND EXISTS(SELECT 1 FROM task_manual_material_links WHERE owner_id=? AND task_id=? AND material_version_id=?) AND NOT EXISTS(SELECT 1 FROM task_manual_material_unlinks WHERE owner_id=? AND task_id=? AND material_version_id=?)) OR EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=?) THEN 1 ELSE json('manual-unlink-conflict') END`,
+      `SELECT CASE WHEN ((${payload === null ? "NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=?)" : "EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=?)"}) AND EXISTS(SELECT 1 FROM task_manual_material_links WHERE owner_id=? AND task_id=? AND material_version_id=?) AND ${previousState ? "EXISTS(SELECT 1 FROM task_manual_material_unlinks WHERE owner_id=? AND task_id=? AND material_version_id=? AND state='linked' AND operation_id=?)" : "NOT EXISTS(SELECT 1 FROM task_manual_material_unlinks WHERE owner_id=? AND task_id=? AND material_version_id=?)"}) OR EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=?) THEN 1 ELSE json('manual-unlink-conflict') END`,
     ).bind(
       ...(payload === null ? [scope.stateId] : [scope.stateId, payload]),
       scope.ownerId,
@@ -946,6 +961,7 @@ export async function unlinkSiteTaskMaterial(
       scope.ownerId,
       key,
       material,
+      ...(previousState ? [previousState.operation_id] : []),
       receiptId,
       serialized,
     );
@@ -954,7 +970,7 @@ export async function unlinkSiteTaskMaterial(
         ...authority,
         guard,
         env.DB.prepare(
-          "INSERT INTO task_manual_material_unlinks(owner_id,task_id,material_version_id,unlinked_at,operation_id) SELECT ?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=?)",
+          "INSERT INTO task_manual_material_unlinks(owner_id,task_id,material_version_id,state,updated_at,operation_id) SELECT ?,?,?,'unlinked',?,? WHERE NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=?) ON CONFLICT(owner_id,task_id,material_version_id) DO UPDATE SET state=excluded.state,updated_at=excluded.updated_at,operation_id=excluded.operation_id",
         ).bind(
           scope.ownerId,
           key,
@@ -964,7 +980,7 @@ export async function unlinkSiteTaskMaterial(
           receiptId,
         ),
         env.DB.prepare(
-          "INSERT INTO workbench_snapshot(id,payload) SELECT ?,? WHERE EXISTS(SELECT 1 FROM task_manual_material_unlinks WHERE owner_id=? AND task_id=? AND material_version_id=? AND operation_id=?) ON CONFLICT(id) DO NOTHING",
+          "INSERT INTO workbench_snapshot(id,payload) SELECT ?,? WHERE EXISTS(SELECT 1 FROM task_manual_material_unlinks WHERE owner_id=? AND task_id=? AND material_version_id=? AND state='unlinked' AND operation_id=?) ON CONFLICT(id) DO NOTHING",
         ).bind(receiptId, serialized, scope.ownerId, key, material, opId),
         env.DB.prepare(
           "SELECT CASE WHEN EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=?) THEN 1 ELSE json('manual-unlink-not-committed') END",
@@ -985,7 +1001,11 @@ export async function unlinkSiteTaskMaterial(
       )
         .bind(scope.ownerId, key, material)
         .first();
-      if (fresh.payload !== payload || nowUnlinked)
+      if (
+        fresh.payload !== payload ||
+        (nowUnlinked as { operation_id?: string } | null)?.operation_id !==
+          previousState?.operation_id
+      )
         throw new SiteTaskConflict("关联状态已变化，请刷新后重试");
       throw error;
     }

@@ -13,7 +13,7 @@ for (const runtime of ["SQLite", "D1"])
   test(`${runtime}: manual task material is owner scoped, version checked, durable and replayable`, async (t) => {
     const api = await stage2Api(t, {
       additionalExports:
-        'export {readOwnTaskDetail} from "./cloud/task-details.ts"; export {linkSiteTaskMaterial} from "./cloud/site-tasks.ts"; export {readCalendarProvenance} from "./cloud/learning/calendar-provenance.ts";',
+        'export {readOwnTaskDetail} from "./cloud/task-details.ts"; export {linkSiteTaskMaterial,unlinkSiteTaskMaterial} from "./cloud/site-tasks.ts"; export {readCalendarProvenance} from "./cloud/learning/calendar-provenance.ts";',
     });
     const f = await runtimeFixture(t, { api, runtime });
     const migration = fs
@@ -149,12 +149,13 @@ for (const runtime of ["SQLite", "D1"])
         .trim(),
     );
     await f.DB.prepare(
-      "INSERT INTO task_manual_material_unlinks(owner_id,task_id,material_version_id,unlinked_at,operation_id) VALUES(?,?,?,?,?)",
+      "INSERT INTO task_manual_material_unlinks(owner_id,task_id,material_version_id,state,updated_at,operation_id) VALUES(?,?,?,?,?,?)",
     )
       .bind(
         ALICE,
         task.id,
         material,
+        "unlinked",
         "2026-11-02T00:00:00Z",
         crypto.randomUUID(),
       )
@@ -213,7 +214,7 @@ for (const runtime of ["SQLite", "D1"])
     );
     const relink = { ...input, opId: crypto.randomUUID() };
     await f.run(
-      "CREATE TRIGGER ignore_unlink_delete BEFORE DELETE ON task_manual_material_unlinks BEGIN SELECT RAISE(IGNORE); END",
+      "CREATE TRIGGER ignore_unlink_delete BEFORE UPDATE ON task_manual_material_unlinks BEGIN SELECT RAISE(IGNORE); END",
     );
     assert.equal((await send(ALICE, relink)).status, 503);
     assert.equal(
@@ -248,7 +249,7 @@ for (const runtime of ["SQLite", "D1"])
     assert.ok([200, 409, 503].includes(unlinkResult.status));
     assert.ok([200, 409, 503].includes(linkResult.status));
     const states = await f.DB.prepare(
-      "SELECT count(*) AS n FROM task_manual_material_unlinks WHERE owner_id=? AND task_id=? AND material_version_id=?",
+      "SELECT count(*) AS n FROM task_manual_material_unlinks WHERE owner_id=? AND task_id=? AND material_version_id=? AND state='unlinked'",
     )
       .bind(ALICE, task.id, material)
       .first();
@@ -257,6 +258,58 @@ for (const runtime of ["SQLite", "D1"])
       const restore = { ...input, opId: crypto.randomUUID() };
       assert.equal((await send(ALICE, restore)).status, 200);
     }
+
+    // A observes a linked generation, pauses before committing; B unlinks,
+    // then the owner explicitly re-links. A must not unlink the new generation.
+    let unblock, reached;
+    const paused = new Promise((resolve) => {
+      reached = resolve;
+    });
+    const gate = new Promise((resolve) => {
+      unblock = resolve;
+    });
+    const delayedDb = {
+      prepare: f.DB.prepare.bind(f.DB),
+      async batch(statements) {
+        reached();
+        await gate;
+        return f.DB.batch(statements);
+      },
+    };
+    const staleInput = { ...unlink, opId: crypto.randomUUID() };
+    const stale = api.unlinkSiteTaskMaterial(
+      { DB: delayedDb },
+      { tasks: [], courses: [] },
+      staleInput,
+      { ownerId: ALICE, source: "provided" },
+      [{ sql: "SELECT 1", bindings: [] }],
+    );
+    await paused;
+    assert.equal(
+      (await send(ALICE, { ...unlink, opId: crypto.randomUUID() })).status,
+      200,
+    );
+    assert.equal(
+      (await send(ALICE, { ...input, opId: crypto.randomUUID() })).status,
+      200,
+    );
+    unblock();
+    await assert.rejects(stale);
+    assert.equal(
+      (await api.readOwnTaskDetail(f.DB, ALICE, task, null)).source.materials
+        .length,
+      1,
+    );
+    assert.equal(
+      (
+        await f.DB.prepare(
+          "SELECT count(*) AS n FROM workbench_snapshot WHERE id=?",
+        )
+          .bind(`site-task-material-unlink-op:${ALICE}:${staleInput.opId}`)
+          .first()
+      ).n,
+      0,
+    );
 
     const foreign = await api.readOwnTaskDetail(f.DB, BOB, task, null);
     assert.equal(foreign.source.materials.length, 0);

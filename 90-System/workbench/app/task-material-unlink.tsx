@@ -82,9 +82,9 @@ export function TaskMaterialUnlink({
         signal: AbortSignal.timeout(30000),
       });
       if (response.status === 409 || response.status === 422) {
-        localStorage.removeItem(storageKey);
-        setPending(null);
-        setMessage("任务或关联状态已变化，请刷新后重新操作。");
+        setMessage(
+          "原操作结果仍待确认；关联状态可能已变化，请先查看当前关联，再重试核对原操作。",
+        );
         onSaved();
         return;
       }

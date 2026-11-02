@@ -13,4 +13,4 @@ export async function manualUnlinkTableAvailable(
 
 // Alias must be an internal SQL identifier, never request input.
 export const manualLinkActive = (alias: "l") =>
-  `NOT EXISTS (SELECT 1 FROM task_manual_material_unlinks u WHERE u.owner_id=${alias}.owner_id AND u.task_id=${alias}.task_id AND u.material_version_id=${alias}.material_version_id)`;
+  `NOT EXISTS (SELECT 1 FROM task_manual_material_unlinks u WHERE u.owner_id=${alias}.owner_id AND u.task_id=${alias}.task_id AND u.material_version_id=${alias}.material_version_id AND u.state='unlinked')`;

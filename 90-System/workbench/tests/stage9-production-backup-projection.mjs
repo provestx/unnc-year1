@@ -1070,22 +1070,20 @@ test("plan C local R2 copy preserves both owners' data and verifies referenced b
     .prepare("INSERT INTO task_manual_material_links VALUES(?,?,?,?)")
     .run(f.ids.owner, unlinkTask, f.ids.version, time);
   f.sql
-    .prepare("INSERT INTO task_manual_material_unlinks VALUES(?,?,?,?,?)")
-    .run(f.ids.owner, unlinkTask, f.ids.version, time, unlinkOp);
-  f.sql
-    .prepare("INSERT INTO workbench_snapshot VALUES(?,?)")
-    .run(
-      `site-task-material-unlink-op:${f.ids.owner}:${unlinkOp}`,
-      canonical({
-        version: 1,
-        ownerId: f.ids.owner,
-        operationId: unlinkOp,
-        requestHash: hash(bytes("synthetic-unlink")),
-        saved: true,
-        taskId: unlinkTask,
-        materialVersionId: f.ids.version,
-      }),
-    );
+    .prepare("INSERT INTO task_manual_material_unlinks VALUES(?,?,?,?,?,?)")
+    .run(f.ids.owner, unlinkTask, f.ids.version, "unlinked", time, unlinkOp);
+  f.sql.prepare("INSERT INTO workbench_snapshot VALUES(?,?)").run(
+    `site-task-material-unlink-op:${f.ids.owner}:${unlinkOp}`,
+    canonical({
+      version: 1,
+      ownerId: f.ids.owner,
+      operationId: unlinkOp,
+      requestHash: hash(bytes("synthetic-unlink")),
+      saved: true,
+      taskId: unlinkTask,
+      materialVersionId: f.ids.version,
+    }),
+  );
   const current = new DatabaseSync(":memory:");
   current.deserialize(f.sql.serialize());
   current.exec("PRAGMA foreign_keys=ON");
@@ -2527,7 +2525,8 @@ for (const profile of [
           "owner_id",
           "task_id",
           "material_version_id",
-          "unlinked_at",
+          "state",
+          "updated_at",
           "operation_id",
         ],
         rows: [
@@ -2535,7 +2534,8 @@ for (const profile of [
             owner_id: f.ids.owner,
             task_id: f.manualTaskId.replaceAll("-", "").toLowerCase(),
             material_version_id: f.ids.version,
-            unlinked_at: time,
+            state: "unlinked",
+            updated_at: time,
             operation_id: unlinkOp,
           },
         ],
@@ -2553,6 +2553,12 @@ for (const profile of [
         }),
       });
       assert.equal((await p.inspectCoverage(unlinkImage)).complete, true);
+      const relinkImage = clone(unlinkImage);
+      const linkedState = table(relinkImage, "task_manual_material_unlinks")
+        .rows[0];
+      linkedState.state = "linked";
+      linkedState.operation_id = operationId;
+      assert.equal((await p.inspectCoverage(relinkImage)).complete, true);
       const badUnlink = clone(unlinkImage);
       table(badUnlink, "task_manual_material_unlinks").rows[0].owner_id =
         otherOwner;

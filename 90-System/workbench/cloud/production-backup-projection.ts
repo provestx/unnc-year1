@@ -2886,13 +2886,14 @@ const manualUnlinkColumns = [
   "owner_id",
   "task_id",
   "material_version_id",
-  "unlinked_at",
+  "state",
+  "updated_at",
   "operation_id",
 ];
 const manualUnlinkSchema = {
   type: "table",
   tableName: "task_manual_material_unlinks",
-  sha256: "3495c4cd8a67a4f43a43b3621d3bd5e21c9c207f46ce203b4e157ec4e02bc507",
+  sha256: "1525db01c1a931afdfdc170aee1998b16c2a1b653044275c061235dd480b176f",
 };
 const journalColumns = [
   "migration_id",
@@ -3666,7 +3667,8 @@ function checkTaskMaterialRows(snapshot: D1ApplicationSnapshot) {
       !uuid.safeParse(unlink.owner_id).success ||
       !uuid.safeParse(unlink.material_version_id).success ||
       !uuid.safeParse(unlink.operation_id).success ||
-      !z.string().datetime({ offset: true }).safeParse(unlink.unlinked_at)
+      !["linked", "unlinked"].includes(String(unlink.state)) ||
+      !z.string().datetime({ offset: true }).safeParse(unlink.updated_at)
         .success ||
       !rows("task_manual_material_links").some(
         (link) =>
@@ -3674,7 +3676,15 @@ function checkTaskMaterialRows(snapshot: D1ApplicationSnapshot) {
           link.task_id === unlink.task_id &&
           link.material_version_id === unlink.material_version_id,
       ) ||
-      !unlinkReceipts.some((row) => {
+      !(
+        unlink.state === "unlinked"
+          ? unlinkReceipts
+          : rows("workbench_snapshot").filter(
+              (row) =>
+                typeof row.id === "string" &&
+                row.id.startsWith("site-task-material-op:"),
+            )
+      ).some((row) => {
         const receipt = object(json(row.payload));
         return (
           receipt.ownerId === unlink.owner_id &&

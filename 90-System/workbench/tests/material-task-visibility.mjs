@@ -143,12 +143,15 @@ test("withdrawal hides only exclusively associated tasks, restore reveals unchan
     true,
   );
   db.exec(
-    "CREATE TABLE task_manual_material_unlinks(owner_id TEXT,task_id TEXT,material_version_id TEXT,unlinked_at TEXT,operation_id TEXT,PRIMARY KEY(owner_id,task_id,material_version_id))",
+    "CREATE TABLE task_manual_material_unlinks(owner_id TEXT,task_id TEXT,material_version_id TEXT,state TEXT,updated_at TEXT,operation_id TEXT,PRIMARY KEY(owner_id,task_id,material_version_id))",
   );
-  db.prepare("INSERT INTO task_manual_material_unlinks VALUES(?,?,?,?,?)").run(
+  db.prepare(
+    "INSERT INTO task_manual_material_unlinks VALUES(?,?,?,?,?,?)",
+  ).run(
     alice,
     "manual-shared",
     second,
+    "unlinked",
     "2026-11-02T00:00:00Z",
     first,
   );
