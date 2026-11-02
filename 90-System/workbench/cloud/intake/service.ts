@@ -2942,10 +2942,7 @@ export class IntakeService implements IntakePort {
     next.status.failure = null;
     if (["failed", "cancelled"].includes(previous.status.state)) {
       next.status.attempt++;
-      if (
-        previous.status.state === "failed" &&
-        previous.status.failure?.code === "UNAVAILABLE"
-      )
+      if (previous.status.state === "failed")
         next.parseAttempts = 0;
       delete next.status.modelJob;
       next.pages = [];
@@ -3053,10 +3050,7 @@ export class IntakeService implements IntakePort {
       if (next.status.document) next.status.document.unitCount = null;
       if (next.status.modelJob?.state === "unknown")
         throw new IntakeError("REVISION_CONFLICT", 409);
-      if (
-        previous.status.state === "failed" &&
-        previous.status.failure?.code === "UNAVAILABLE"
-      )
+      if (previous.status.state === "failed")
         next.parseAttempts = 0;
       delete next.status.modelJob;
       next.pages = [];

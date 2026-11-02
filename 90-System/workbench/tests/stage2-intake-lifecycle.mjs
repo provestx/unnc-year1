@@ -782,6 +782,19 @@ test("explicit recovery after temporary parser exhaustion starts a new bounded p
     true,
   );
 });
+test("explicit resume permits another bounded parse after prior format rejection", async () => {
+  parser.parse = async () => { throw Error("synthetic parser failure"); };
+  const uploaded = await service.upload(principal(), { operationId: crypto.randomUUID(), filename: "synthetic.pdf", bytes: pdfBytes });
+  await service.process({ intakeId: uploaded.intakeId, revision: uploaded.revision, attempt: uploaded.attempt });
+  const failed = await repo.load(uploaded.intakeId);
+  failed.parseAttempts = 3;
+  failed.status.failure = { code: "INVALID_INPUT", retryable: false };
+  d1.db.prepare("UPDATE material_intakes SET payload=? WHERE intake_id=?").run(JSON.stringify(failed), uploaded.intakeId);
+  const resumed = await service.resume(principal(), operation(failed.status));
+  assert.equal((await repo.load(uploaded.intakeId)).parseAttempts, 0);
+  parser.parse = async () => ({ mediaType: "application/pdf", pages: [{ page: 1, text: source }] });
+  assert.equal(await service.process({ intakeId: resumed.intakeId, revision: resumed.revision, attempt: resumed.attempt }), true);
+});
 test("cancel fences a late model and cannot commit; stale cancel replay stays the original receipt", async () => {
   let unblock;
   provider.classify = async () => {
