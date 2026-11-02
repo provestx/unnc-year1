@@ -13,6 +13,7 @@ const contractVersion = "unnc-stage2-v1";
 export async function readOnlyReleaseSmoke({
   expectedCommit,
   maintenance = true,
+  versionOnly = false,
   origin = productionOrigin,
   request = fetch,
 }) {
@@ -35,6 +36,7 @@ export async function readOnlyReleaseSmoke({
   const state = await get("/api/public/maintenance");
   if (!state.ok || (await state.json()).enabled !== maintenance)
     throw new Error("Maintenance setting did not read back");
+  if (versionOnly) return { status: "passed", scope: "version-and-maintenance-only", account: "not-authenticated", academicFlows: "not-run", ai: "not-run", maintenance };
   const me = await get("/auth/me");
   if (me.status !== 401)
     throw new Error("Anonymous account boundary did not reject access");
