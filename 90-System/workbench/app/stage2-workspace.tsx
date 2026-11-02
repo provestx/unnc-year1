@@ -1882,7 +1882,13 @@ function WorkspaceSession({
             {libraryLoaded &&
               !libraryError &&
               !materialQuery &&
-              visibleLibrary.length === 0 && (
+              visibleLibrary.length === 0 &&
+              !(
+                directoryPresentation &&
+                !showAllCourses &&
+                selectedCourseId &&
+                scopedLibrary.length === 0
+              ) && (
                 <p>
                   {directoryPresentation && !showAllCourses
                     ? selectedCourseId
@@ -1898,8 +1904,13 @@ function WorkspaceSession({
               !showAllCourses &&
               selectedCourseId &&
               scopedLibrary.length === 0 && (
-                <div className="stage2-empty-action">
-                  <p className="intake-help">上传一份资料，归档后开始练习。</p>
+                <div className="stage2-empty-action material-directory-empty">
+                  <div>
+                    <strong>当前课程还没有资料</strong>
+                    <p className="intake-help">
+                      上传课件或笔记，归档后即可开始练习。
+                    </p>
+                  </div>
                   {onUploadOpenChange &&
                     canUseIntake(principal, "own:uploads:write") && (
                       <Button

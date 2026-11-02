@@ -1446,8 +1446,8 @@ function OwnedIntakePanel({
                   ? "上传需要处理"
                   : "正在上传"}
         </h3>
-        <p>{upload?.filename}</p>
-        <p role="status">
+        <p className="intake-upload-filename">{upload?.filename}</p>
+        <p className="intake-upload-status" role="status">
           {upload?.message ??
             "本地记录已移除；已被服务器接收的资料不受影响。可以继续上传资料。"}
         </p>

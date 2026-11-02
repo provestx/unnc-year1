@@ -118,6 +118,8 @@ function errorMessage(failure: unknown, resultUnconfirmed: boolean) {
       return "待处理资料较多，请先完成或移除队列中的资料。";
     if (failure.uploadResource?.reason === "DAILY_UPLOAD_BYTES")
       return "今日上传暂受限制，请稍后重试。";
+    if (failure.code === "UNSAFE_OUTPUT")
+      return uploadErrorMessage(failure, false) ?? "文件校验未通过。";
     if (failure.status === 415)
       return "文件格式未被接收，请重新选择支持的文件。";
     if (failure.status === 413)

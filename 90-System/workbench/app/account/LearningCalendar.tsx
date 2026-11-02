@@ -341,13 +341,16 @@ function OwnedLearningCalendar({
     const read = <T,>(path: string, parse: (value: unknown) => T) => {
       const key = `${path}:${range.from}:${range.to}`;
       return monthReads.current
-        .load(key, (signal) =>
-          conditionalRead(
-            key,
-            `/api/local/v2/learning/${path}?${params}`,
-            parse,
-            signal,
-          ),
+        .load(
+          key,
+          (signal) =>
+            conditionalRead(
+              key,
+              `/api/local/v2/learning/${path}?${params}`,
+              parse,
+              signal,
+            ),
+          15_000,
         )
         .then((result) => result.value);
     };
@@ -445,13 +448,16 @@ function OwnedLearningCalendar({
         }
       });
     void monthReads.current
-      .load("task-deadlines", (signal) =>
-        conditionalRead(
-          "task-deadlines",
-          "/api/local/v2/learning/task-deadlines",
-          (data) => taskDeadlinesSchema.parse(data).taskDeadlines,
-          signal,
-        ),
+      .load(
+        "task-deadlines",
+        (signal) =>
+          conditionalRead(
+            "task-deadlines",
+            "/api/local/v2/learning/task-deadlines",
+            (data) => taskDeadlinesSchema.parse(data).taskDeadlines,
+            signal,
+          ),
+        15_000,
       )
       .then((result) => result.value)
       .then((snapshot) => {
@@ -506,7 +512,7 @@ function OwnedLearningCalendar({
       clearTimeout(timer);
       actionProvenance.current = null;
       setVerified({ calendar: false, reviews: false });
-      monthReads.current.abort();
+      monthReads.current.clear();
       readController.current?.abort();
       if (detail.writePath !== "/api/local/v2/tasks/save") setResult(null);
       setDeadlineSnapshot(null);
@@ -535,7 +541,7 @@ function OwnedLearningCalendar({
         return;
       actionProvenance.current = null;
       setVerified({ calendar: false, reviews: false });
-      monthReads.current.abort();
+      monthReads.current.clear();
       readController.current?.abort();
       if (detail?.writePath !== "/api/local/v2/tasks/save") setResult(null);
       setDeadlineSnapshot(null);
@@ -711,7 +717,10 @@ function OwnedLearningCalendar({
           学习日历记录读取失败。{" "}
           <button
             type="button"
-            onClick={() => setRevision((value) => value + 1)}
+            onClick={() => {
+              monthReads.current.clear();
+              setRevision((value) => value + 1);
+            }}
           >
             重试
           </button>
