@@ -322,11 +322,27 @@ test("question aggregation/timeline deduplicate parent IDs, page all attempts an
   const grouped = await historyApi(db, url("", "kind=questions"), true);
   const calc = grouped.questions.find((q) => q.id === "CALC-W03-RQ01");
   assert.equal(calc.attempts, 92);
+  const queries = [];
+  const countedDb = {
+    all: async (sql, values) => {
+      queries.push(sql);
+      return db.all(sql, values);
+    },
+    first: async (sql, values) => {
+      queries.push(sql);
+      return db.first(sql, values);
+    },
+  };
   const first = await historyApi(
-    db,
+    countedDb,
     url("/question", "question=CALC-W03-RQ01"),
     true,
   );
+  assert.equal(
+    queries.filter((sql) => /WHERE s\.id IN \(/.test(sql)).length,
+    1,
+  );
+  assert.equal(queries.filter((sql) => /WHERE s\.id=\?/.test(sql)).length, 0);
   assert.equal(first.total, 92);
   assert.equal(first.attempts[0].items.length, 2);
   assert.ok(

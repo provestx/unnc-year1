@@ -45,7 +45,10 @@ const reportSchema = z
     jobDelivery: z.enum(["not_sent", "possibly_sent", "returned"]).optional(),
     jobAnswerIds: z.array(uuid).min(1).max(20).optional(),
     failures: z.array(gradeFailureSchema).min(1).max(20).optional(),
-    formatUnmatched: z.object({ raw: z.string().max(4000), truncated: z.boolean() }).strict().optional(),
+    formatUnmatched: z
+      .object({ raw: z.string().max(4000), truncated: z.boolean() })
+      .strict()
+      .optional(),
     failureCode: z
       .string()
       .regex(/^[A-Z_]{1,40}$/)
@@ -157,6 +160,12 @@ export function cachedGradingReport(
   return value;
 }
 export function gradingReport(session: LearningSession): GradingReport {
+  const answersByQuestion = new Map<string, LearningSession["answers"]>();
+  for (const answer of session.answers) {
+    const answers = answersByQuestion.get(answer.questionId) ?? [];
+    answers.push(answer);
+    answersByQuestion.set(answer.questionId, answers);
+  }
   return {
     ownerId: session.ownerId,
     materialVersionId: session.source.selection.materialVersionId,
@@ -171,7 +180,9 @@ export function gradingReport(session: LearningSession): GradingReport {
       ? {
           jobOperationId: session.job.operationId,
           jobAnswerIds: [...session.job.answerIds],
-          ...(session.job.validatedGrade?.formatUnmatched ? { formatUnmatched: session.job.validatedGrade.formatUnmatched } : {}),
+          ...(session.job.validatedGrade?.formatUnmatched
+            ? { formatUnmatched: session.job.validatedGrade.formatUnmatched }
+            : {}),
           ...(session.job.validatedGrade?.failures?.length
             ? { failures: session.job.validatedGrade.failures }
             : {}),
@@ -191,9 +202,7 @@ export function gradingReport(session: LearningSession): GradingReport {
         page,
         ...(unit ? { unit } : {}),
       })),
-      answers: session.answers.filter(
-        (answer) => answer.questionId === question.questionId,
-      ),
+      answers: answersByQuestion.get(question.questionId) ?? [],
     })),
   };
 }

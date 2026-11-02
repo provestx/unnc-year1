@@ -411,19 +411,29 @@ export async function historyApi(
     if (!url.searchParams.get("question"))
       throw new HistoryInputError("题目 ID 无效");
     const attempts = [];
+    const ids = records.map((record) => record.id);
+    const details = ids.length
+      ? await db.all(
+          `SELECT s.*${cloud ? ",r.status review_status,r.started_at,r.graded_at,r.imported_at,r.model,r.result,r.error" : ""}${archives ? ",a.archived_at,a.restored_at,a.version archive_version" : ""}
+           FROM ${cloud ? "cloud_sessions" : "sessions"} s
+           ${cloud ? "LEFT JOIN cloud_reviews r ON r.session_id=s.id" : ""}
+           ${archives ? "LEFT JOIN practice_archives a ON a.session_id=s.id" : ""}
+           WHERE s.id IN (${ids.map(() => "?").join(",")}) ${cloud ? "AND " + ownerClause : ""}`,
+          [...ids, ...owners],
+        )
+      : [];
+    const detailsById = new Map(details.map((row) => [row.id, row]));
     for (const r of records) {
-      const result = await historyApi(
-        db,
-        new URL(
-          "/api/local/history/session?id=" + encodeURIComponent(r.id),
-          url,
-        ),
-        cloud,
-        archiveCapability,
-        scope,
-      );
-      const s = result.session;
-      if (s) {
+      const detail = detailsById.get(r.id);
+      if (detail) {
+        const s = {
+          ...session(detail, cloud),
+          archivedAt:
+            archives && detail.archived_at && !detail.restored_at
+              ? detail.archived_at
+              : null,
+          archiveVersion: archives ? detail.archive_version || "" : "",
+        };
         s.items = s.items.filter(
           (i) =>
             i.id === url.searchParams.get("question") &&
