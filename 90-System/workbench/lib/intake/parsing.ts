@@ -1081,8 +1081,24 @@ function parseXml(
   }
   const stack: XmlNode[] = [],
     roots: XmlNode[] = [];
-  let nodeCount = 0,
+  let nodeCount = 0, visitedNodes = 0,
     tokenCount = 0;
+  // Bold run formatting does not contribute source text. Drop only the
+  // fully validated, exactly recognized subtree; unknown attributes or
+  // children stay in the tree for the ordinary Office activity scan.
+  const pruneBoldFormatting = (node: XmlNode, parent: XmlNode | undefined) => {
+    const word = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    if (!parent || expandedXmlName(parent.name, parent.namespaces) !== word + "\0r" || expandedXmlName(node.name, node.namespaces) !== word + "\0rPr" || Object.keys(node.attributes).length) return;
+    if (node.children.length > 1 || node.children.some((child) => {
+      if (typeof child === "string") return Boolean(child.trim());
+      if (expandedXmlName(child.name, child.namespaces) !== word + "\0b" || child.children.length) return true;
+      const attributes = Object.entries(child.attributes);
+      return attributes.length > 1 || attributes.some(([name, value]) => name === "xmlns" || name.startsWith("xmlns:") || expandedXmlName(name, child.namespaces, true) !== word + "\0val" || !/^(?:0|1|true|false|on|off)$/i.test(value));
+    })) return;
+    if (parent.children.at(-1) !== node) throw bad();
+    parent.children.pop();
+    nodeCount -= 1 + node.children.filter((child) => typeof child !== "string").length;
+  };
   for (const token of tokens) {
     if (++tokenCount % 1024 === 0) budget?.check();
     if (token.startsWith("<!--")) {
@@ -1117,7 +1133,9 @@ function parseXml(
     }
     if (token.startsWith("</")) {
       const match = /^<\/([^\s>]+)\s*>$/.exec(token);
-      if (!match || stack.pop()?.name !== match[1]) throw bad();
+      const closed = stack.pop();
+      if (!match || !closed || closed.name !== match[1]) throw bad();
+      pruneBoldFormatting(closed, stack.at(-1));
       continue;
     }
     const match = /^<([^\s/>]+)([\s\S]*?)(\/?)>$/.exec(token);
@@ -1132,7 +1150,7 @@ function parseXml(
       attributes[attr[1]] = xmlEntities(attr[2] ?? attr[3]);
       rest = rest.slice(attr[0].length);
     }
-    if (++nodeCount > 65536) throw tooLarge();
+    if (++visitedNodes > 131072 || ++nodeCount > 65536) throw tooLarge();
     const namespaces = xmlNamespaces(attributes, stack.at(-1)?.namespaces);
     expandedXmlName(match[1], namespaces);
     const expandedAttributes = new Set<string>();
@@ -1153,7 +1171,7 @@ function parseXml(
     if (!match[3]) {
       stack.push(node);
       if (stack.length > 256) throw tooLarge();
-    }
+    } else pruneBoldFormatting(node, stack.at(-1));
   }
   if (stack.length || roots.length !== 1) throw bad();
   onParsed?.(nodeCount);

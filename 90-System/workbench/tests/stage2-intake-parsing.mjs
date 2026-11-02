@@ -481,6 +481,15 @@ test("Word includes only referenced internal footnotes in the original document 
   assert.match(result.pages[0].text, /Referenced footnote/);
   assert.doesNotMatch(result.pages[0].text, /Unreferenced note/);
 });
+test("fragmented bold Word runs stay bounded without hiding active instructions", async () => {
+  const parts = officeParts("docx");
+  const runs = Array.from({ length: 17000 }, (_, index) => `<w:r><w:rPr><w:b${index % 2 ? ' w:val="0"' : ""}/></w:rPr><w:t>x</w:t></w:r>`).join("");
+  parts["word/document.xml"] = `<w:document xmlns:w="${wordNs}"><w:body><w:p>${runs}</w:p></w:body></w:document>`;
+  const result = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
+  assert.equal(result.pages[0].text.length, 17000);
+  parts["word/document.xml"] = `<w:document xmlns:w="${wordNs}"><w:body><w:p><w:r><w:rPr><w:instrText>INCLUDETEXT</w:instrText></w:rPr><w:t>Safe</w:t></w:r></w:p></w:body></w:document>`;
+  await assert.rejects(p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx"), code("UNSAFE_OUTPUT"));
+});
 test("Word explicit flat decimal list numbering is reconstructed only from verified definitions", async () => {
   const parts = officeParts("docx");
   const paragraph = (text) => `<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="3"/></w:numPr></w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`;
