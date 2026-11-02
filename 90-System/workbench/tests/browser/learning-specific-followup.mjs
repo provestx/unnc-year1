@@ -764,6 +764,37 @@ test("a retained draft remains focusable and cannot be edited when the session b
     await f.context.close();
   }
 });
+test("a matching saved answer does not discard a local draft during recovery", async () => {
+  const scenario = "same-text-local-draft",
+    f = await open(scenario),
+    { page } = f;
+  try {
+    await start(page).click();
+    await page
+      .getByRole("textbox", { name: "我的作答", exact: true })
+      .fill("SYNTHETIC_MATCHING_DRAFT");
+    states
+      .get(scenario)
+      .session.answers.push({
+        answerId: randomUUID(),
+        questionId: "Q2",
+        text: "SYNTHETIC_MATCHING_DRAFT",
+        savedAt: date,
+        grade: null,
+      });
+    await page.reload();
+    const restored = page.getByRole("textbox", {
+      name: "我的补答",
+      exact: true,
+    });
+    await restored.waitFor();
+    assert.equal(await restored.inputValue(), "SYNTHETIC_MATCHING_DRAFT");
+    assert.equal(posts(scenario, "answer").length, 0);
+    assert.equal(posts(scenario, "grade").length, 0);
+  } finally {
+    await f.context.close();
+  }
+});
 test("today resumes a guided correction instead of treating the answered question as complete", async () => {
   const f = await open("today-guided-correction", "/cross-state");
   try {

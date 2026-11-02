@@ -590,18 +590,15 @@ function BoundFollowupPanel({
           value.state === "active" &&
           value.guided?.state !== "passed"
         ) {
-          if (value.answers.at(-1)?.text === cached.text)
-            retainDraft(value, "");
-          else {
-            setDraft(cached.text);
-            setLocalDraftSaved(true);
-            setNotice("已恢复本标签页草稿，请核对后保存到云端。");
-            if (
-              Number.isFinite(cached.scroll) &&
-              !interactedSinceSessionRead.current
-            )
-              restorePosition.current = Math.max(0, cached.scroll);
-          }
+          // Matching text alone does not prove this local edit was saved.
+          setDraft(cached.text);
+          setLocalDraftSaved(true);
+          setNotice("已恢复本标签页草稿，请核对后保存到云端。");
+          if (
+            Number.isFinite(cached.scroll) &&
+            !interactedSinceSessionRead.current
+          )
+            restorePosition.current = Math.max(0, cached.scroll);
         }
       } catch {
         /* A corrupt/unavailable local cache never blocks cloud reads. */
