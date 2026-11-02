@@ -7,7 +7,7 @@ export async function readCalendarProvenance(
   ownerId: string,
   loadMaterials: (ids: readonly string[]) => Promise<readonly OwnedMaterial[]>,
 ) {
-  const [sessions, links] = await Promise.all([
+  const [sessions, links, manual] = await Promise.all([
     db
       .prepare(
         "SELECT session_id,json_extract(payload,'$.source.selection.materialVersionId') AS material_version_id FROM private_learning_sessions WHERE owner_id=? AND state='active' AND json_extract(payload,'$.erased') IS NOT 1 ORDER BY session_id LIMIT 10001",
@@ -20,12 +20,19 @@ export async function readCalendarProvenance(
       )
       .bind(ownerId)
       .all<{ task_id: string; material_version_id: string }>(),
+    db
+      .prepare(
+        "SELECT task_id,material_version_id FROM task_manual_material_links WHERE owner_id=? ORDER BY task_id,material_version_id LIMIT 10001",
+      )
+      .bind(ownerId)
+      .all<{ task_id: string; material_version_id: string }>(),
   ]);
   if (
     !sessions.success ||
     !links.success ||
+    !manual.success ||
     sessions.results.length > 10000 ||
-    links.results.length > 10000
+    links.results.length + manual.results.length > 10000
   )
     throw new LearningError("UNAVAILABLE", 503);
   const grouped = new Map<string, Set<string>>();
@@ -34,10 +41,17 @@ export async function readCalendarProvenance(
     ids.add(row.material_version_id);
     grouped.set(row.task_id, ids);
   }
+  const manualGrouped = new Map<string, Set<string>>();
+  for (const row of manual.results) {
+    const ids = manualGrouped.get(row.task_id) ?? new Set<string>();
+    ids.add(row.material_version_id);
+    manualGrouped.set(row.task_id, ids);
+  }
   const ids = [
     ...new Set([
       ...sessions.results.map((s) => s.material_version_id),
       ...links.results.map((l) => l.material_version_id),
+      ...manual.results.map((l) => l.material_version_id),
     ]),
   ];
   if (ids.length > 10000) throw new LearningError("UNAVAILABLE", 503);
@@ -51,6 +65,10 @@ export async function readCalendarProvenance(
     })),
     activeSessionIds: sessions.results.map((s) => s.session_id),
     taskSources: [...grouped].map(([taskId, ids]) => ({
+      taskId,
+      materialVersionIds: [...ids],
+    })),
+    taskManualSources: [...manualGrouped].map(([taskId, ids]) => ({
       taskId,
       materialVersionIds: [...ids],
     })),

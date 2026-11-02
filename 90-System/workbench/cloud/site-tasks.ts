@@ -407,12 +407,17 @@ export async function overlaySiteTasks(
             (SELECT COUNT(*) FROM material_task_links l WHERE l.owner_id=?
               AND l.task_id=json_extract(j.value,'$.id') AND NOT EXISTS
                 (SELECT 1 FROM material_lifecycle m WHERE m.owner_id=l.owner_id
-                  AND m.version_id=l.material_version_id AND m.state='withdrawn')) AS activeSources
+                  AND m.version_id=l.material_version_id AND m.state='withdrawn')) AS activeSources,
+            (SELECT COUNT(*) FROM task_manual_material_links l WHERE l.owner_id=?
+              AND l.task_id=json_extract(j.value,'$.id') AND NOT EXISTS
+                (SELECT 1 FROM material_lifecycle m WHERE m.owner_id=l.owner_id
+                  AND m.version_id=l.material_version_id AND m.state='withdrawn')) AS activeManualSources
           FROM json_each(?) j
         `,
         )
           .bind(
             scope.stateId,
+            scope.ownerId,
             scope.ownerId,
             scope.ownerId,
             scope.ownerId,
@@ -424,6 +429,7 @@ export async function overlaySiteTasks(
             reviewWithdrawn: number;
             sources: number;
             activeSources: number;
+            activeManualSources: number;
           }>();
         if (!result.success || result.results.length !== requested.length)
           throw new SiteTaskUnavailable("任务来源暂时无法核对，请稍后重试");
@@ -434,8 +440,11 @@ export async function overlaySiteTasks(
             result.results
               .filter(
                 (row) =>
-                  row.reviewWithdrawn === 1 ||
-                  (row.sources > 0 && row.activeSources === 0),
+                  (row.reviewWithdrawn === 1 &&
+                    row.activeManualSources === 0) ||
+                  (row.sources > 0 &&
+                    row.activeSources === 0 &&
+                    row.activeManualSources === 0),
               )
               .map((row) => row.taskId),
           );

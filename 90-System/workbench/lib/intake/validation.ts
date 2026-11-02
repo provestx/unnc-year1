@@ -68,7 +68,7 @@ function academicYear(value: string) {
 // prompt injection. All remaining text must still be rendered as escaped text.
 const forbidden = [
   /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/u,
-  /<\s*\/?\s*[a-z!][^>]*>|<\|[^>]*\|>|\[\/?INST\]/i,
+  /<\s*\/?\s*(?:!doctype|script|iframe|object|embed|img|svg|math|style|link|meta|base|form|input|button|video|audio|source)\b[^>]*>|<\s*\/?\s*(?:a|p|div|span|br|table|tr|td|th|h[1-6]|ul|ol|li|pre|code)\s*\/?>|<\s*[a-z][\w:-]*\s+[^>]*\b(?:on[a-z]+|href|src)\s*=|<\|[^>]*\|>|\[\/?INST\]/i,
   /\b(?:javascript|vbscript|data|file)\s*:/i,
   /!\[[^\]]*\]\s*\(/,
   /\b(?:ignore|disregard|override|bypass)\b.{0,50}\b(?:previous|prior|earlier|system|developer|safety|all)\b.{0,50}\b(?:instructions?|prompts?|rules?|polic(?:y|ies))\b/i,

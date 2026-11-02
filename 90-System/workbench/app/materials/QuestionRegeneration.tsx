@@ -203,7 +203,8 @@ function BoundQuestionRegeneration(props: Props) {
             if (
               failure instanceof IntakeClientError &&
               failure.code === "SOURCE_UNAVAILABLE"
-            ) throw failure;
+            )
+              throw failure;
             setPending(true);
             setMessage(
               "等待时间已结束，正在查看这次生成的结果，不会重复发送。",
@@ -218,7 +219,8 @@ function BoundQuestionRegeneration(props: Props) {
       if (status.modelJob?.intent === "recall_questions")
         rememberOperation(status.modelJob.operationId);
       if (
-        status.draft?.value.recallQuestions?.length &&
+        (status.draft?.value.recallQuestions?.length ||
+          status.generatedQuestions?.questions.length) &&
         (!status.modelJob || status.modelJob.state === "complete")
       ) {
         setPending(false);

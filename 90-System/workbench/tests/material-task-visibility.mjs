@@ -44,12 +44,14 @@ const task = (id, extra = {}) => ({
 test("withdrawal hides only exclusively associated tasks, restore reveals unchanged tasks", async () => {
   const db = new DatabaseSync(":memory:");
   db.exec(
-    "CREATE TABLE workbench_snapshot(id TEXT PRIMARY KEY,payload TEXT); CREATE TABLE material_lifecycle(owner_id TEXT,version_id TEXT,state TEXT); CREATE TABLE material_task_links(owner_id TEXT,task_id TEXT,material_version_id TEXT);",
+    "CREATE TABLE workbench_snapshot(id TEXT PRIMARY KEY,payload TEXT); CREATE TABLE material_lifecycle(owner_id TEXT,version_id TEXT,state TEXT); CREATE TABLE material_task_links(owner_id TEXT,task_id TEXT,material_version_id TEXT); CREATE TABLE task_manual_material_links(owner_id TEXT,task_id TEXT,material_version_id TEXT);",
   );
   const tasks = [
     task("manual"),
     task("exclusive", { completed: true }),
     task("shared"),
+    task("manual-shared"),
+    task("manual-review", { reviewLink }),
     task("review", { reviewLink }),
   ];
   const payload = JSON.stringify({
@@ -67,6 +69,13 @@ test("withdrawal hides only exclusively associated tasks, restore reveals unchan
   link.run(alice, "exclusive", first);
   link.run(alice, "shared", first);
   link.run(alice, "shared", second);
+  link.run(alice, "manual-shared", first);
+  const manualLink = db.prepare(
+    "INSERT INTO task_manual_material_links VALUES(?,?,?)",
+  );
+  manualLink.run(alice, "manual-shared", second);
+  manualLink.run(alice, "manual-review", second);
+  manualLink.run(alice, "manual", first);
   link.run(bob, "manual", first);
   db.prepare("INSERT INTO material_lifecycle VALUES(?,?,?)").run(
     alice,
@@ -104,7 +113,7 @@ test("withdrawal hides only exclusively associated tasks, restore reveals unchan
   await overlaySiteTasks(env, hidden, scope);
   assert.deepEqual(
     hidden.tasks.map((item) => item.id),
-    ["manual", "shared"],
+    ["manual", "shared", "manual-shared", "manual-review"],
   );
   assert.equal(
     db
@@ -119,7 +128,14 @@ test("withdrawal hides only exclusively associated tasks, restore reveals unchan
   await overlaySiteTasks(env, restored, scope);
   assert.deepEqual(
     restored.tasks.map((item) => item.id),
-    ["manual", "exclusive", "shared", "review"],
+    [
+      "manual",
+      "exclusive",
+      "shared",
+      "manual-shared",
+      "manual-review",
+      "review",
+    ],
   );
   assert.equal(
     restored.tasks.find((item) => item.id === "exclusive").completed,

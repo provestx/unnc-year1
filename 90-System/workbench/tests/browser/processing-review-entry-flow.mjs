@@ -255,6 +255,30 @@ for (const width of [1280, 390, 320]) {
       await dialog
         .locator('.intake-stored-loading[aria-busy="true"]')
         .waitFor();
+      if (width === 390) {
+        const reads = requests.filter((request) =>
+          request.path.endsWith("/status"),
+        ).length;
+        await page.waitForTimeout(2700);
+        assert.equal(
+          await dialog
+            .getByRole("button", { name: "重新读取", exact: true })
+            .count(),
+          0,
+        );
+        assert.equal(
+          await dialog.getByText("读取较慢", { exact: false }).count(),
+          0,
+        );
+        await dialog
+          .getByRole("button", { name: "关闭核对", exact: true })
+          .click();
+        dialog = await open(page, first);
+        assert.equal(
+          requests.filter((request) => request.path.endsWith("/status")).length,
+          reads,
+        );
+      }
       assert.equal(await dialog.getByLabel("课程", { exact: true }).count(), 0);
       await page.screenshot({
         path: path.join(evidence, `review-loading-${width}.png`),
@@ -263,6 +287,38 @@ for (const width of [1280, 390, 320]) {
       statusGate = null;
       await dialog.getByLabel("待办标题", { exact: true }).waitFor();
       await page.waitForFunction(() => window.__protected === false);
+      if (width === 390) {
+        await dialog
+          .getByRole("button", { name: "关闭核对", exact: true })
+          .click();
+        await page.route(
+          "**/api/local/v2/intake/status?*",
+          (route) =>
+            route.fulfill({
+              status: 503,
+              contentType: "application/json",
+              body: JSON.stringify({
+                contractVersion: VERSION,
+                error: {
+                  code: "UNAVAILABLE",
+                  retryable: true,
+                  requestId: "synthetic",
+                },
+              }),
+            }),
+          { times: 1 },
+        );
+        dialog = await open(page, entries.nth(1));
+        await dialog
+          .getByRole("button", { name: "重新读取", exact: true })
+          .click();
+        await dialog.getByLabel("待办标题", { exact: true }).waitFor();
+        await dialog
+          .getByRole("button", { name: "关闭核对", exact: true })
+          .click();
+        dialog = await open(page, first);
+        await dialog.getByLabel("待办标题", { exact: true }).waitFor();
+      }
       const unexpectedPrompts = [];
       const rejectUnexpectedPrompt = async (prompt) => {
         unexpectedPrompts.push(prompt.message());

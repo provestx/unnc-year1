@@ -411,6 +411,17 @@ test("active markup, obfuscated links, role delimiters and source-backed malicio
     );
   }
 });
+test("ordinary mathematical comparisons are not mistaken for HTML", async () => {
+  const text = "When x < y and z > 0, compare the two quantities.";
+  const value = clone();
+  value.tasks[0].body = text;
+  value.tasks[0].evidence.push({ page: 1, excerpt: text });
+  const validated = await validation.draftValidator.validate(value, {
+    ...input,
+    extractedPages: [{ page: 1, text: `${sourceText} ${text}` }],
+  });
+  assert.equal(validated.tasks[0].body, text);
+});
 test("aggregate output and source limits reject oversized input instead of silently truncating", async () => {
   const invalid = clone();
   invalid.tasks = Array.from({ length: 20 }, (_, i) => ({

@@ -193,6 +193,40 @@ function status(overrides = {}) {
   };
 }
 
+test("manual-source generated questions are accepted only with matching completed operation", async () => {
+  const saved = status({
+    state: "committed",
+    draft: null,
+    receipt: {
+      ...status().receipt,
+      materialVersionId: ID.material,
+      committedAt: "2026-10-12T09:01:00.000Z",
+    },
+    modelJob: {
+      operationId: ID.operation,
+      intent: "recall_questions",
+      state: "complete",
+      revision: "intake-2",
+      attempt: 1,
+    },
+    generatedQuestions: {
+      operationId: ID.operation,
+      questions: [{ prompt: "What is the idea?", sources: [source] }],
+    },
+  });
+  const api = createIntakeClient({
+    accountId: ID.account,
+    csrfToken: "synthetic",
+    fetch: async () => Response.json(saved),
+  });
+  assert.equal(
+    (await api.status(ID.intake)).generatedQuestions.questions.length,
+    1,
+  );
+  saved.generatedQuestions.operationId = ID.otherOperation;
+  await assert.rejects(api.status(ID.intake), { code: "INVALID_RESPONSE" });
+});
+
 function operation() {
   return {
     contractVersion: VERSION,

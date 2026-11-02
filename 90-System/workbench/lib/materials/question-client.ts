@@ -142,6 +142,7 @@ async function questionGenerationRequest(
     status.state !== "committed" ||
     status.receipt?.materialVersionId !== input.materialVersionId ||
     (!status.draft?.value.recallQuestions?.length &&
+      !status.generatedQuestions?.questions.length &&
       status.modelJob?.intent !== "recall_questions") ||
     (method === "GET" &&
       (status.modelJob?.intent !== "recall_questions" ||
