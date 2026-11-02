@@ -399,6 +399,29 @@ export class StrictDraftValidator implements DraftValidationPort {
   async validate(raw: unknown, input: DraftInput): Promise<AiDraft> {
     validateDraftInput(input, INTAKE_AI_LIMITS.parsedCharacters);
     boundedOutput(raw, "UNSAFE_OUTPUT");
+    if (raw && typeof raw === "object" && !Array.isArray(raw) && Array.isArray((raw as Record<string, unknown>).recallQuestions)) {
+      const supplied = (raw as Record<string, unknown>).recallQuestions as unknown[];
+      if (supplied.length > 8 && supplied.length <= 64 && input.generateExercises !== false && input.generationIntent !== "recall_questions") {
+        const base = await this.validate({ ...raw as Record<string, unknown>, recallQuestions: [] }, input);
+        const retained: NonNullable<AiDraft["recallQuestions"]> = [];
+        const prompts = new Set<string>();
+        for (let offset = 0; offset < supplied.length && retained.length < 8; offset += 8) {
+          const part = await this.validate({ ...base, recallQuestions: supplied.slice(offset, offset + 8) }, input);
+          for (const warning of part.warnings) base.warnings = withOptionalRecallWarning(base.warnings, warning);
+          for (const question of part.recallQuestions ?? []) {
+            if (retained.length === 8 || prompts.has(question.prompt)) continue;
+            prompts.add(question.prompt);
+            retained.push(question);
+          }
+        }
+        const omitted = supplied.length - retained.length;
+        if (retained.length) base.recallQuestions = retained;
+        else delete base.recallQuestions;
+        if (omitted) base.warnings = withOptionalRecallWarning(base.warnings, `有 ${omitted} 道练习因核对或数量限制未保留。`);
+        boundedOutput(base, "UNSAFE_OUTPUT");
+        return base;
+      }
+    }
     let parsed = aiDraftSchema.safeParse(raw);
     if (!parsed.success && input.generationIntent !== "recall_questions") {
       const material =
@@ -544,7 +567,7 @@ export const recallQuestionsDraftSchema = z
 const recallQuestionEnvelopeSchema = z
   .object({
     schemaVersion: z.literal(CONTRACT_VERSION),
-    recallQuestions: z.array(z.unknown()).min(1).max(8),
+    recallQuestions: z.array(z.unknown()).min(1).max(64),
   })
   .strict();
 const trustedRecallCounts = new WeakMap<object, number>();
@@ -582,32 +605,29 @@ export async function validateRecallQuestionsDraft(
   if (!candidates.length) fail("UNSAFE_OUTPUT", "business_question");
   // Reuse the same literal evidence/unit/question checks as first recognition,
   // with no classifier or task fields accepted from this model response.
-  const validated = await draftValidator.validate(
-    {
-      schemaVersion: parsed.data.schemaVersion,
-      recallQuestions: candidates,
-      classification: {
-        courseId: null,
-        academicYear: null,
-        term: null,
-        officialWeek: null,
-        materialType: "other",
-        title: "Recall questions",
-        confidence: "low",
-        evidence: [],
+  const retained: NonNullable<AiDraft["recallQuestions"]> = [];
+  const prompts = new Set<string>();
+  for (let offset = 0; offset < candidates.length && retained.length < 8; offset += 8) {
+    const validated = await draftValidator.validate(
+      {
+        schemaVersion: parsed.data.schemaVersion,
+        recallQuestions: candidates.slice(offset, offset + 8),
+        classification: { courseId: null, academicYear: null, term: null, officialWeek: null, materialType: "other", title: "Recall questions", confidence: "low", evidence: [] },
+        tasks: [], warnings: [],
       },
-      tasks: [],
-      warnings: [],
-    },
-    { ...input, generationIntent: undefined },
-  );
-  if (!validated.recallQuestions?.length)
-    fail("UNSAFE_OUTPUT", "business_question");
-  const discardedQuestionCount =
-    parsed.data.recallQuestions.length - validated.recallQuestions.length;
+      { ...input, generationIntent: undefined },
+    );
+    for (const question of validated.recallQuestions ?? []) {
+      if (retained.length === 8 || prompts.has(question.prompt)) continue;
+      prompts.add(question.prompt);
+      retained.push(question);
+    }
+  }
+  if (!retained.length) fail("UNSAFE_OUTPUT", "business_question");
+  const discardedQuestionCount = parsed.data.recallQuestions.length - retained.length;
   return {
     schemaVersion: parsed.data.schemaVersion,
-    recallQuestions: validated.recallQuestions,
+    recallQuestions: retained,
     ...(discardedQuestionCount ? { discardedQuestionCount } : {}),
   };
 }
@@ -620,7 +640,7 @@ export async function restoreValidatedRecallReceipt(
 ) {
   const receipt = recallQuestionsDraftSchema
     .extend({
-      discardedQuestionCount: z.number().int().min(1).max(7).optional(),
+      discardedQuestionCount: z.number().int().min(1).max(63).optional(),
     })
     .strict()
     .safeParse(raw);
@@ -629,7 +649,7 @@ export async function restoreValidatedRecallReceipt(
   if (
     receipt.data.recallQuestions.length +
       (receipt.data.discardedQuestionCount ?? 0) >
-    8
+    64
   )
     fail("UNSAFE_OUTPUT", "business_question");
   const checked = await validateRecallQuestionsDraft(

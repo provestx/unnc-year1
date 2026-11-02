@@ -32,7 +32,7 @@ await build({
       'export {LearningError} from "./lib/learning/domain.ts";',
       'export {PrivateLearningService} from "./cloud/learning/service.ts";',
       'export {IntakeError, ModelNotSentError} from "./lib/intake/errors.ts";',
-      'export {isLimitedRecallOutput} from "./lib/intake/validation.ts";',
+      'export {isLimitedRecallOutput, trustedRecallDiscardedCount} from "./lib/intake/validation.ts";',
     ].join("\n"),
     resolveDir: app,
     loader: "ts",
@@ -1175,6 +1175,22 @@ test("length-limited recall output keeps its warning marker across capture repla
   const input = { ...f.intake, generationIntent: "recall_questions" };
   assert.equal(api.isLimitedRecallOutput(await pair.draftProvider.classify(input)), true);
   assert.equal(api.isLimitedRecallOutput(await pair.draftProvider.classify(input)), true);
+  assert.equal(calls, 1);
+});
+test("extra recall questions keep their count through the verified capture replay", async (t) => {
+  const f = await fixture(t);
+  const questionTemplate = { id: "synthetic-extra-questions", purpose: "intake_draft", text: "SYNTHETIC questions" };
+  const authority = api.createSyntheticModelProofAuthority(evidence, [...templates, questionTemplate]);
+  const opts = f.options(), source = f.intake.extractedPages[0];
+  const output = { schemaVersion: "unnc-stage2-v1", recallQuestions: Array.from({ length: 9 }, (_, index) => ({ prompt: `Question ${index + 1}?`, sources: [{ page: source.page, excerpt: source.text, unit: source.unit }] })) };
+  let calls = 0;
+  const pair = f.bridge({ authority, templates: { ...opts.templates, intakeRecall: questionTemplate.id }, resolveIntake: async () => ({ ...f.resolved, committedQuestionGeneration: true }), execution: { ...opts.execution, transport: async () => { calls++; return envelope(output); } } });
+  const input = { ...f.intake, generationIntent: "recall_questions" };
+  const first = await pair.draftProvider.classify(input);
+  const replay = await pair.draftProvider.classify(input);
+  assert.equal(first.recallQuestions.length, 8);
+  assert.equal(api.trustedRecallDiscardedCount(first), 1);
+  assert.equal(api.trustedRecallDiscardedCount(replay), 1);
   assert.equal(calls, 1);
 });
 

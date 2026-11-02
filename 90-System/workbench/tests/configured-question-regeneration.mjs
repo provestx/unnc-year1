@@ -378,7 +378,7 @@ test("configured production regenerates missing questions from confirmed origina
   assert.equal(generated.draft.value.recallQuestions.length, 5);
   assert.ok(
     generated.draft.value.warnings.some((warning) =>
-      /1 道题未通过核对/.test(warning),
+      /1 道题因核对或数量限制未保留/.test(warning),
     ),
   );
   assert.deepEqual(

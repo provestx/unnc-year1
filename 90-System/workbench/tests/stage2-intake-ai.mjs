@@ -444,6 +444,18 @@ test("invalid optional entries are discarded whole with a notice while valid ent
   assert.equal(withoutExercises.tasks.length, 0);
   assert.match(withoutExercises.warnings.at(-1), /格式无效/);
 });
+test("extra questions do not discard individually valid later questions", async () => {
+  const questions = Array.from({ length: 8 }, (_, index) => ({ prompt: `Question ${index + 1}?`, sources: [{ page: 1, excerpt: "Synthetic lecture." }] }));
+  const raw = { schemaVersion: "unnc-stage2-v1", recallQuestions: [{ prompt: "Invalid?", sources: [{ page: 1, excerpt: "Not in source" }] }, ...questions] };
+  const result = await validation.validateRecallQuestionsDraft(raw, { ...input, generationIntent: "recall_questions" });
+  assert.deepEqual(result.recallQuestions, questions);
+  assert.equal(result.discardedQuestionCount, 1);
+  const restored = await validation.restoreValidatedRecallReceipt(result, input);
+  assert.equal(validation.trustedRecallDiscardedCount(restored), 1);
+  const initial = await validation.draftValidator.validate({ ...clone(), recallQuestions: raw.recallQuestions }, input);
+  assert.deepEqual(initial.recallQuestions, questions);
+  assert.ok(initial.warnings.some((warning) => /1 道练习因核对或数量限制未保留/.test(warning)));
+});
 test("regeneration retains only individually valid questions and counts rejected entries", async () => {
   const question = {
     prompt: "What is the synthetic lecture?",

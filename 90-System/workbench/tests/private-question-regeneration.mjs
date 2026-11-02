@@ -61,6 +61,9 @@ async function fixture(t, runtime, mode = "synthetic") {
                       },
                     ]
                   : []),
+                ...(control.questions === "overflow"
+                  ? Array.from({ length: 8 }, (_, index) => ({ prompt: `Additional question ${index + 1}?`, sources: [{ page: 1, unit: "page", excerpt: input.extractedPages[0].text }] }))
+                  : []),
               ]
             : [],
         };
@@ -118,6 +121,29 @@ async function fixture(t, runtime, mode = "synthetic") {
   return { ...f, control, post, confirm, initial, regenerate };
 }
 
+test("extra valid questions are retained up to the limit with a visible notice", async (t) => {
+  const f = await fixture(t, "SQLite");
+  f.control.failure = "MODEL_DISABLED";
+  const status = await f.upload(ALICE);
+  const saved = await f.post(ALICE, "/intake/confirm", {
+    contractVersion: "unnc-stage2-v1", operationId: op(), intakeId: status.intakeId,
+    expectedRevision: status.revision, draftRevision: status.revision,
+    classification: { courseId: COURSE_ID, academicYear: "2026-2027", term: "semester_1", officialWeek: null, materialType: "lecture", title: "Synthetic", confidence: "medium", evidence: [] }, tasks: [],
+  });
+  assert.equal(saved.status, 200);
+  const receipt = await saved.json();
+  f.control.failure = null;
+  f.control.questions = "overflow";
+  const request = { method: "POST", input: { contractVersion: "unnc-stage2-v1", operationId: op(), materialVersionId: receipt.materialVersionId }, headers: { "X-Workbench-Question-Status": "question-status-v3" } };
+  const response = await f.call(ALICE, "/materials/regenerate-questions", request);
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.generatedQuestions.questions.length, 8);
+  assert.match(result.generatedQuestions.batchNotice, /1 道题因核对或数量限制未保留/);
+  const old = await f.call(ALICE, "/materials/regenerate-questions", { ...request, headers: { "X-Workbench-Question-Status": "question-status-v2" } });
+  assert.equal(old.status, 503);
+  assert.equal(f.control.sends, 2);
+});
 test("length-limited recovered questions require a client able to display the notice", async (t) => {
   const f = await fixture(t, "SQLite");
   f.control.failure = "MODEL_DISABLED";
@@ -828,7 +854,7 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(result.draft.value.recallQuestions.length, 1);
     assert.ok(
       result.draft.value.warnings.some((warning) =>
-        /1 道题未通过核对/.test(warning),
+        /1 道题因核对或数量限制未保留/.test(warning),
       ),
     );
     assert.equal((await (await f.initial(receipt)).json()).questions.length, 1);

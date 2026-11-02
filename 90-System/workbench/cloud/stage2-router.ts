@@ -22,7 +22,6 @@ import type { MaterialLifecyclePort } from "../lib/materials/lifecycle";
 import { z } from "zod";
 import { LearningError } from "../lib/learning/domain";
 import { IntakeError, uploadResourceErrorHeaders } from "../lib/intake/errors";
-import { MODEL_LENGTH_WARNING } from "../lib/intake/validation";
 import { DailyUsageError } from "./intake/daily-usage";
 import { AccessError } from "./access/grants";
 import type { PrivateLearningService } from "./learning/service";
@@ -823,7 +822,7 @@ async function dispatch(
       if (!status.generatedQuestions) return json(status);
       // V2 cannot represent this disclosure. Keep the captured result for a
       // refreshed client instead of presenting an unqualified completion.
-      if (status.generatedQuestions.batchNotice?.includes(MODEL_LENGTH_WARNING))
+      if (status.generatedQuestions.batchNotice)
         throw new Stage2BoundaryError("UNAVAILABLE");
       const { batchNotice: _batchNotice, ...generatedQuestions } =
         status.generatedQuestions;

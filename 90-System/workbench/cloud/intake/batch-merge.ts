@@ -125,7 +125,7 @@ export function mergeValidatedBatchQuestions(
     if (
       !Number.isSafeInteger(batch.rejected) ||
       batch.rejected < 0 ||
-      batch.rejected > 7
+      batch.rejected > 63
     )
       throw new IntakeError("INVALID_INPUT", 422);
     const parsed = aiDraftSchema.shape.recallQuestions
@@ -150,7 +150,7 @@ export function mergeValidatedBatchQuestions(
   if (!questions.length) throw new IntakeError("UNSAFE_OUTPUT", 422);
   const notice =
     omitted || rejected
-      ? `分批结果中有 ${rejected} 道练习未通过核对，另有 ${omitted} 道因重复或数量限制未展示。`
+      ? `分批结果中有 ${rejected} 道练习因核对或数量限制未保留，另有 ${omitted} 道因重复或数量限制未展示。`
       : undefined;
   return { questions, ...(notice ? { notice } : {}) };
 }

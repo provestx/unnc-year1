@@ -1537,7 +1537,7 @@ export class IntakeService implements IntakePort {
         warnings: discarded
           ? withOptionalRecallWarning(
               previous.draft.value.warnings,
-              `本次生成有 ${discarded} 道题未通过核对，未保留。`,
+              `本次生成有 ${discarded} 道题因核对或数量限制未保留。`,
             )
           : previous.draft.value.warnings,
       };
@@ -1554,8 +1554,8 @@ export class IntakeService implements IntakePort {
       next.status.generatedQuestions = {
         operationId: input.operationId,
         questions: checked.recallQuestions,
-        ...(discarded ? { discardedQuestionCount: discarded } : {}),
-        ...(limited ? { batchNotice: MODEL_LENGTH_WARNING } : {}),
+        ...(discarded && discarded + checked.recallQuestions.length <= 8 ? { discardedQuestionCount: discarded } : {}),
+        ...((limited || discarded + checked.recallQuestions.length > 8) ? { batchNotice: [discarded + checked.recallQuestions.length > 8 ? `本次生成有 ${discarded} 道题因核对或数量限制未保留。` : undefined, limited ? MODEL_LENGTH_WARNING : undefined].filter(Boolean).join(" ") } : {}),
       };
     }
     next.status.failure = null;
@@ -2426,7 +2426,7 @@ export class IntakeService implements IntakePort {
               warnings: discarded
                 ? withOptionalRecallWarning(
                     working.draft!.value.warnings,
-                    `本次生成有 ${discarded} 道题未通过核对，未保留。`,
+                    `本次生成有 ${discarded} 道题因核对或数量限制未保留。`,
                   )
                 : working.draft!.value.warnings,
             }
@@ -2461,8 +2461,8 @@ export class IntakeService implements IntakePort {
         next.status.generatedQuestions = {
           operationId: input.operationId,
           questions,
-          ...(discarded ? { discardedQuestionCount: discarded } : {}),
-          ...(limited ? { batchNotice: MODEL_LENGTH_WARNING } : {}),
+          ...(discarded && discarded + questions.length <= 8 ? { discardedQuestionCount: discarded } : {}),
+          ...((limited || discarded + questions.length > 8) ? { batchNotice: [discarded + questions.length > 8 ? `本次生成有 ${discarded} 道题因核对或数量限制未保留。` : undefined, limited ? MODEL_LENGTH_WARNING : undefined].filter(Boolean).join(" ") } : {}),
         };
       }
       next.workDeadline = null;
