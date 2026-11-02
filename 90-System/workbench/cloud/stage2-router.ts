@@ -687,7 +687,38 @@ async function dispatch(
       );
     }
     if (path.endsWith("/followups")) {
-      query(url, z.object({}).strict());
+      const input = query(
+        url,
+        z
+          .object({
+            page: z.literal("1").optional(),
+            afterUpdatedAt: z.string().datetime({ offset: true }).optional(),
+            afterSessionId: uuid.optional(),
+            afterAnswerId: uuid.optional(),
+          })
+          .strict()
+          .refine((value) => {
+            const count = [
+              value.afterUpdatedAt,
+              value.afterSessionId,
+              value.afterAnswerId,
+            ].filter(Boolean).length;
+            return (
+              (count === 0 || count === 3) && (!count || value.page === "1")
+            );
+          }),
+      );
+      if (input.page === "1") {
+        const after =
+          input.afterUpdatedAt && input.afterSessionId && input.afterAnswerId
+            ? {
+                updatedAt: input.afterUpdatedAt,
+                sessionId: input.afterSessionId,
+                answerId: input.afterAnswerId,
+              }
+            : undefined;
+        return learningJson(await learning.readFollowupsPage(principal, after));
+      }
       return learningJson({
         candidates: await learning.readFollowups(principal),
       });

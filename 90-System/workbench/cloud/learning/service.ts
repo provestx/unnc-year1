@@ -911,6 +911,19 @@ export class PrivateLearningService {
   async readFollowups(
     principal: TrustedPrincipal,
   ): Promise<FollowupCandidate[]> {
+    return (await this.readFollowupsPage(principal)).candidates;
+  }
+  async readFollowupsPage(
+    principal: TrustedPrincipal,
+    initialAfter?: { updatedAt: string; sessionId: string; answerId: string },
+  ): Promise<{
+    candidates: FollowupCandidate[];
+    nextCursor: {
+      updatedAt: string;
+      sessionId: string;
+      answerId: string;
+    } | null;
+  }> {
     const ownerId = await this.actor(principal);
     const candidates: FollowupCandidate[] = [];
     if (this.deps.repository.followupCandidates) {
@@ -918,8 +931,12 @@ export class PrivateLearningService {
       // serves questions from the same owner/version/set; opening a candidate
       // still performs the independent full original/hash validation.
       const sources = new Map<string, Promise<LearningSourceSnapshot | null>>();
-      let after:
-        { updatedAt: string; sessionId: string; answerId: string } | undefined;
+      let after = initialAfter;
+      let nextCursor: {
+        updatedAt: string;
+        sessionId: string;
+        answerId: string;
+      } | null = null;
       // Bound a single read while continuing past filtered or unavailable rows.
       for (
         let pageNumber = 0;
@@ -929,8 +946,20 @@ export class PrivateLearningService {
         const page = await this.deps.repository.followupCandidates(ownerId, {
           after,
         });
-        if (!page.length) break;
-        for (const { session, answerId } of page) {
+        if (!page.length) {
+          nextCursor = null;
+          break;
+        }
+        for (let index = 0; index < page.length; index++) {
+          const { session, answerId } = page[index];
+          nextCursor =
+            index < page.length - 1 || page.length === 20
+              ? {
+                  updatedAt: session.updatedAt,
+                  sessionId: session.sessionId,
+                  answerId,
+                }
+              : null;
           if (session.ownerId !== ownerId)
             throw new LearningError("FORBIDDEN", 403);
           const answer = session.answers.find((a) => a.answerId === answerId);
@@ -996,17 +1025,13 @@ export class PrivateLearningService {
           }
           if (candidates.length === 20) break;
         }
-        const last = page[page.length - 1];
-        after = {
-          updatedAt: last.session.updatedAt,
-          sessionId: last.session.sessionId,
-          answerId: last.answerId,
-        };
-        if (page.length < 20) break;
+        if (!nextCursor) break;
+        after = nextCursor;
       }
       await this.actor(principal);
-      return candidates;
+      return { candidates, nextCursor };
     }
+    if (initialAfter) return { candidates, nextCursor: null };
     if (this.deps.repository.followupBases) {
       for (const basis of await this.deps.repository.followupBases(ownerId)) {
         const session = await this.owned(principal, basis.sessionId);
@@ -1026,7 +1051,7 @@ export class PrivateLearningService {
         }
       }
       await this.actor(principal);
-      return candidates;
+      return { candidates, nextCursor: null };
     }
     for (const entry of await this.deps.repository.history(ownerId, 100)) {
       const session = await this.owned(principal, entry.sessionId);
@@ -1051,11 +1076,11 @@ export class PrivateLearningService {
           )
             throw error;
         }
-        if (candidates.length === 20) return candidates;
+        if (candidates.length === 20) return { candidates, nextCursor: null };
       }
     }
     await this.actor(principal);
-    return candidates;
+    return { candidates, nextCursor: null };
   }
   async open(principal: TrustedPrincipal, input: unknown): Promise<Receipt> {
     const request = parse(openSchema, input),

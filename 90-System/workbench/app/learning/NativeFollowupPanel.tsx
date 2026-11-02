@@ -138,6 +138,13 @@ function BoundFollowupPanel({
   const previouslyActive = useRef(active);
   const leave = useRef(new LeavePromptCoordinator());
   const [candidates, setCandidates] = useState<FollowupCandidate[]>([]);
+  const [followupCursor, setFollowupCursor] = useState<{
+    updatedAt: string;
+    sessionId: string;
+    answerId: string;
+  } | null>(null);
+  const [moreFollowupsLoading, setMoreFollowupsLoading] = useState(false);
+  const [moreFollowupsError, setMoreFollowupsError] = useState("");
   const [history, , beginHistoryRead] = useRetainedState<LearningHistory>(
     "learning:followup-history",
     [],
@@ -332,6 +339,8 @@ function BoundFollowupPanel({
       const current = () => live(scope) && read === scope.read;
       if (!current()) return;
       setRefreshError("");
+      setMoreFollowupsLoading(false);
+      setMoreFollowupsError("");
       setRefreshLoading(true);
       // Only these reads are bounded; save/check operations keep their own queue.
       const controller = new AbortController();
@@ -351,9 +360,12 @@ function BoundFollowupPanel({
           );
       };
       const promise = Promise.all([
-        reader.followups().then((value) => {
+        reader.followupsPage().then((value) => {
           if (!current()) return;
-          setCandidates(value);
+          setCandidates(value.candidates);
+          setFollowupCursor(value.nextCursor);
+          setMoreFollowupsError("");
+          setMoreFollowupsLoading(false);
           setLoaded(true);
         }, failed),
         reconcileRead(beginHistoryRead, () => reader.history(), current).catch(
@@ -1091,6 +1103,36 @@ function BoundFollowupPanel({
       clearTimeout(timer);
     };
   }, [active, pending, conflict, operationRoute, live]);
+  const loadMoreFollowups = async () => {
+    const scope = scopeRef.current;
+    if (!scope || !followupCursor || moreFollowupsLoading || !live(scope))
+      return;
+    const cursor = followupCursor;
+    const read = scope.read;
+    setMoreFollowupsLoading(true);
+    setMoreFollowupsError("");
+    try {
+      const value = await scope.client.followupsPage(cursor);
+      if (!live(scope) || scope.read !== read) return;
+      setCandidates((previous) => {
+        const known = new Set(
+          previous.map((candidate) => JSON.stringify(candidate.basis)),
+        );
+        return [
+          ...previous,
+          ...value.candidates.filter(
+            (candidate) => !known.has(JSON.stringify(candidate.basis)),
+          ),
+        ];
+      });
+      setFollowupCursor(value.nextCursor);
+    } catch {
+      if (live(scope) && scope.read === read)
+        setMoreFollowupsError("更多追问读取失败，请重试；已显示的问题仍保留。");
+    } finally {
+      if (live(scope) && scope.read === read) setMoreFollowupsLoading(false);
+    }
+  };
   const materialCandidates = materialVersionId
     ? candidates.filter(
         (candidate) => candidate.source.materialVersionId === materialVersionId,
@@ -1518,6 +1560,16 @@ function BoundFollowupPanel({
               )}
             </>
           )}
+          {followupCursor && (
+            <button
+              type="button"
+              disabled={locked || moreFollowupsLoading}
+              onClick={() => void loadMoreFollowups()}
+            >
+              {moreFollowupsLoading ? "正在查找更多追问…" : "查找更多追问"}
+            </button>
+          )}
+          {moreFollowupsError && <p role="alert">{moreFollowupsError}</p>}
           {loaded && refreshError && (
             <p role="alert" className="followup-caption">
               {refreshError}
@@ -1851,6 +1903,16 @@ function BoundFollowupPanel({
               ) : (
                 <p>当前没有其他可用追问。</p>
               )}
+              {!followupBasis && followupCursor && (
+                <button
+                  type="button"
+                  disabled={locked || moreFollowupsLoading}
+                  onClick={() => void loadMoreFollowups()}
+                >
+                  {moreFollowupsLoading ? "正在查找更多追问…" : "查找更多追问"}
+                </button>
+              )}
+              {moreFollowupsError && <p role="alert">{moreFollowupsError}</p>}
               {contextSessionId && contextAnswerId && onBack && (
                 <button
                   type="button"

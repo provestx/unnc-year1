@@ -642,13 +642,13 @@ test("dont-know after feedback remains counted when assistance condition is hint
   assert.equal(day.guidedAnswered, 0);
 });
 
-test("followup scan passes an unavailable first page and can open the later owned candidate", async (t) => {
+test("followup pages continue past 100 unavailable records and open the later owned candidate", async (t) => {
   const f = await fixture(t);
   const { session, candidate } = await formalBasis(f);
   const insert = f.sql.prepare(
     "INSERT INTO private_learning_sessions(owner_id,session_id,revision,state,created_at,updated_at,payload) VALUES(?,?,?,?,?,?,?)",
   );
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 100; i++) {
     const unavailable = clone(session);
     unavailable.sessionId = op();
     unavailable.revision = op();
@@ -669,11 +669,80 @@ test("followup scan passes an unavailable first page and can open the later owne
   assert.ok(
     first.every((entry) => entry.session.sessionId !== session.sessionId),
   );
-  const visible = await f.service.readFollowups(f.alice);
+  const pageOne = await f.service.readFollowupsPage(f.alice);
+  assert.equal(pageOne.candidates.length, 0);
+  assert.ok(pageOne.nextCursor);
+  const pageTwo = await f.service.readFollowupsPage(
+    f.alice,
+    pageOne.nextCursor,
+  );
   assert.deepEqual(
-    visible.map((item) => item.basis),
+    pageTwo.candidates.map((item) => item.basis),
     [candidate.basis],
   );
-  await openGuided(f, visible[0]);
+  assert.equal(pageTwo.nextCursor, null);
+  const params = new URLSearchParams({
+    page: "1",
+    afterUpdatedAt: pageOne.nextCursor.updatedAt,
+    afterSessionId: pageOne.nextCursor.sessionId,
+    afterAnswerId: pageOne.nextCursor.answerId,
+  });
+  const response = await code.stage2Request(
+    new Request(
+      "https://synthetic.invalid/api/local/v2/learning/followups?" + params,
+      { headers: { Cookie: "__Host-workbench=v2." + "1".repeat(64) } },
+    ),
+    {
+      identity: f.identity,
+      learning: f.service,
+      mutationGuard: async (_request, principal) =>
+        f.identity.revalidate(principal),
+    },
+  );
+  assert.equal(response.status, 200);
+  assert.deepEqual(
+    (await response.json()).candidates.map((item) => item.basis),
+    [candidate.basis],
+  );
+  await openGuided(f, pageTwo.candidates[0]);
   assert.deepEqual(await f.service.readFollowups(f.bob), []);
+});
+
+test("followup page cursor resumes at the last examined item when the result limit is reached mid-page", async (t) => {
+  const f = await fixture(t);
+  const { session } = await formalBasis(f);
+  const rows = Array.from({ length: 40 }, (_, i) => {
+    const copy = clone(session);
+    copy.sessionId = op();
+    copy.updatedAt = "2026-10-14T00:00:00.000Z";
+    const answer = copy.answers[0];
+    answer.answerId = op();
+    answer.grade.answerId = answer.answerId;
+    if (i < 10) answer.grade.nextPrompt = "Not a question";
+    return { session: copy, answerId: answer.answerId };
+  });
+  f.repository.followupCandidates = async (_owner, options) => {
+    const start = options?.after
+      ? rows.findIndex(
+          (row) =>
+            row.session.sessionId === options.after.sessionId &&
+            row.answerId === options.after.answerId,
+        ) + 1
+      : 0;
+    return rows.slice(start, start + 20);
+  };
+  const first = await f.service.readFollowupsPage(f.alice);
+  assert.equal(first.candidates.length, 20);
+  assert.equal(first.nextCursor.sessionId, rows[29].session.sessionId);
+  const second = await f.service.readFollowupsPage(f.alice, first.nextCursor);
+  assert.equal(second.candidates.length, 10);
+  assert.equal(second.nextCursor, null);
+  assert.equal(
+    new Set(
+      [...first.candidates, ...second.candidates].map(
+        (entry) => entry.basis.sessionId,
+      ),
+    ).size,
+    30,
+  );
 });

@@ -604,6 +604,93 @@ export function createLearningClient(options: {
         throw invalid();
       return parsed.data.candidates;
     },
+    async followupsPage(after?: {
+      updatedAt: string;
+      sessionId: string;
+      answerId: string;
+    }): Promise<{
+      candidates: FollowupCandidate[];
+      nextCursor: {
+        updatedAt: string;
+        sessionId: string;
+        answerId: string;
+      } | null;
+    }> {
+      const cursor = z
+        .object({
+          updatedAt: z.string().datetime({ offset: true }),
+          sessionId: uuid,
+          answerId: uuid,
+        })
+        .strict();
+      if (after) cursor.parse(after);
+      const params = new URLSearchParams({
+        page: "1",
+        ...(after
+          ? {
+              afterUpdatedAt: after.updatedAt,
+              afterSessionId: after.sessionId,
+              afterAnswerId: after.answerId,
+            }
+          : {}),
+      });
+      let value: unknown;
+      try {
+        value = await request(
+          "learning/followups?" + params.toString(),
+          undefined,
+          LEARNING_SESSION_RESPONSE_MAX_BYTES,
+        );
+      } catch (error) {
+        // Older workers reject the opt-in query; keep their existing first page.
+        if (
+          !after &&
+          error instanceof LearningResponseError &&
+          [404, 422].includes(error.status ?? 0)
+        )
+          return { candidates: await this.followups(), nextCursor: null };
+        throw error;
+      }
+      const parsed = z
+        .object({
+          ...envelope,
+          candidates: z.array(followupCandidateSchema).max(20),
+          nextCursor: cursor.nullable(),
+        })
+        .strict()
+        .safeParse(value);
+      if (!parsed.success && !after) {
+        const legacy = z
+          .object({
+            ...envelope,
+            candidates: z.array(followupCandidateSchema).max(100),
+          })
+          .strict()
+          .safeParse(value);
+        if (
+          legacy.success &&
+          legacy.data.candidates.every(
+            (item) =>
+              item.source.questionIds.length === 1 &&
+              item.source.questionIds[0] === item.questionId,
+          )
+        )
+          return { candidates: legacy.data.candidates, nextCursor: null };
+      }
+      if (
+        !parsed.success ||
+        parsed.data.candidates.some(
+          (item) =>
+            item.source.questionIds.length !== 1 ||
+            item.source.questionIds[0] !== item.questionId,
+        )
+      )
+        throw invalid();
+      return {
+        candidates: parsed.data.candidates,
+        nextCursor: parsed.data.nextCursor,
+      };
+    },
     async session(sessionId: string): Promise<LearningSession> {
       uuid.parse(sessionId);
       return validatedLearningSession(
