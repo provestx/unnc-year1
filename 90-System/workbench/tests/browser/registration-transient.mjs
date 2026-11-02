@@ -236,6 +236,24 @@ test("verified registration retains proof after username conflict and retries wi
     proof,
   );
   await page.locator('[name="username"]').fill("new_l23_user");
+  await page.locator('[name="registrationPassword"]').fill("wrong-password");
+  const gate = page.waitForResponse(
+    (r) =>
+      r.request().method() === "POST" &&
+      new URL(r.url()).pathname === "/auth/register",
+  );
+  await page.getByRole("button", { name: "创建账号并进入" }).click();
+  const gateResponse = await gate;
+  assert.equal(gateResponse.status(), 403);
+  assert.equal(gateResponse.headers()["x-workbench-registration-gate"], "1");
+  await page.getByText(/内测注册密码不正确，请更正后重试/).waitFor();
+  assert.equal(
+    await page.locator('[name="ordinaryProof"]').inputValue(),
+    proof,
+  );
+  await page
+    .locator('[name="registrationPassword"]')
+    .fill("synthetic-registration");
   const saved = page.waitForResponse(
     (r) =>
       r.request().method() === "POST" &&
