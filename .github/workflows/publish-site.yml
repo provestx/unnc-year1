@@ -20,6 +20,7 @@ on:
           - recall-followup-20261102-once
           - guided-valid-feedback-20261102-once
           - learning-batch-20261102-once
+          - temporary-unlimited-20261102-once
           - personal-preflight
           - email-migration
           - learning-index-0021-once
@@ -209,7 +210,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node ../cloud-backup/lease.mjs release
   validate_build:
-    if: github.ref == 'refs/heads/main' && (inputs.release_kind == 'code' || inputs.release_kind == 'repair-9faf-once' || inputs.release_kind == 'email-6f-once' || inputs.release_kind == 'openai-email-once' || inputs.release_kind == 'invite-openai-once' || inputs.release_kind == 'grade-fix-once' || inputs.release_kind == 'learning-email-20261102-once' || inputs.release_kind == 'tutorial-guide-20261102-once' || inputs.release_kind == 'fixes-1-20-20261102-once' || inputs.release_kind == 'recall-followup-20261102-once' || inputs.release_kind == 'guided-valid-feedback-20261102-once' || inputs.release_kind == 'learning-batch-20261102-once')
+    if: github.ref == 'refs/heads/main' && (inputs.release_kind == 'code' || inputs.release_kind == 'repair-9faf-once' || inputs.release_kind == 'email-6f-once' || inputs.release_kind == 'openai-email-once' || inputs.release_kind == 'invite-openai-once' || inputs.release_kind == 'grade-fix-once' || inputs.release_kind == 'learning-email-20261102-once' || inputs.release_kind == 'tutorial-guide-20261102-once' || inputs.release_kind == 'fixes-1-20-20261102-once' || inputs.release_kind == 'recall-followup-20261102-once' || inputs.release_kind == 'guided-valid-feedback-20261102-once' || inputs.release_kind == 'learning-batch-20261102-once' || inputs.release_kind == 'temporary-unlimited-20261102-once')
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     concurrency:
@@ -229,7 +230,7 @@ jobs:
       SHARP_IGNORE_GLOBAL_LIBVIPS: "1"
       REGRESSION_EVIDENCE_DIR: outputs/targeted
       EXPECTED_SOURCE_SHA: ${{ inputs.expected_sha }}
-      RELEASE_VALIDATION_SCOPE: ${{ inputs.release_kind == 'repair-9faf-once' && 'repair-9faf-once' || inputs.release_kind == 'email-6f-once' && 'email-6f-once' || inputs.release_kind == 'openai-email-once' && 'openai-email-once' || inputs.release_kind == 'invite-openai-once' && 'invite-openai-once' || inputs.release_kind == 'grade-fix-once' && 'grade-fix-once' || inputs.release_kind == 'learning-email-20261102-once' && 'learning-email-20261102-once' || inputs.release_kind == 'tutorial-guide-20261102-once' && 'tutorial-guide-20261102-once' || inputs.release_kind == 'fixes-1-20-20261102-once' && 'fixes-1-20-20261102-once' || inputs.release_kind == 'recall-followup-20261102-once' && 'recall-followup-20261102-once' || inputs.release_kind == 'guided-valid-feedback-20261102-once' && 'guided-valid-feedback-20261102-once' || inputs.release_kind == 'learning-batch-20261102-once' && 'learning-batch-20261102-once' || 'targeted-main' }}
+      RELEASE_VALIDATION_SCOPE: ${{ inputs.release_kind == 'repair-9faf-once' && 'repair-9faf-once' || inputs.release_kind == 'email-6f-once' && 'email-6f-once' || inputs.release_kind == 'openai-email-once' && 'openai-email-once' || inputs.release_kind == 'invite-openai-once' && 'invite-openai-once' || inputs.release_kind == 'grade-fix-once' && 'grade-fix-once' || inputs.release_kind == 'learning-email-20261102-once' && 'learning-email-20261102-once' || inputs.release_kind == 'tutorial-guide-20261102-once' && 'tutorial-guide-20261102-once' || inputs.release_kind == 'fixes-1-20-20261102-once' && 'fixes-1-20-20261102-once' || inputs.release_kind == 'recall-followup-20261102-once' && 'recall-followup-20261102-once' || inputs.release_kind == 'guided-valid-feedback-20261102-once' && 'guided-valid-feedback-20261102-once' || inputs.release_kind == 'learning-batch-20261102-once' && 'learning-batch-20261102-once' || inputs.release_kind == 'temporary-unlimited-20261102-once' && 'temporary-unlimited-20261102-once' || 'targeted-main' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -268,7 +269,7 @@ jobs:
           retention-days: 7
   publish:
     needs: validate_build
-    if: github.ref == 'refs/heads/main' && (inputs.release_kind == 'code' || inputs.release_kind == 'repair-9faf-once' || inputs.release_kind == 'email-6f-once' || inputs.release_kind == 'openai-email-once' || inputs.release_kind == 'invite-openai-once' || inputs.release_kind == 'grade-fix-once' || inputs.release_kind == 'learning-email-20261102-once' || inputs.release_kind == 'tutorial-guide-20261102-once' || inputs.release_kind == 'fixes-1-20-20261102-once' || inputs.release_kind == 'recall-followup-20261102-once' || inputs.release_kind == 'guided-valid-feedback-20261102-once' || inputs.release_kind == 'learning-batch-20261102-once')
+    if: github.ref == 'refs/heads/main' && (inputs.release_kind == 'code' || inputs.release_kind == 'repair-9faf-once' || inputs.release_kind == 'email-6f-once' || inputs.release_kind == 'openai-email-once' || inputs.release_kind == 'invite-openai-once' || inputs.release_kind == 'grade-fix-once' || inputs.release_kind == 'learning-email-20261102-once' || inputs.release_kind == 'tutorial-guide-20261102-once' || inputs.release_kind == 'fixes-1-20-20261102-once' || inputs.release_kind == 'recall-followup-20261102-once' || inputs.release_kind == 'guided-valid-feedback-20261102-once' || inputs.release_kind == 'learning-batch-20261102-once' || inputs.release_kind == 'temporary-unlimited-20261102-once')
     concurrency:
       group: publish-site
       cancel-in-progress: false
@@ -282,7 +283,7 @@ jobs:
       RELEASE_VALIDATION_RUN_ATTEMPT: ${{ github.run_attempt }}
       RELEASE_MAINTENANCE_ETA: ${{ inputs.maintenance_eta }}
       RELEASE_REOPEN_AFTER_VERIFICATION: ${{ inputs.reopen_after_verification && 'true' || 'false' }}
-      RELEASE_VALIDATION_SCOPE: ${{ inputs.release_kind == 'repair-9faf-once' && 'repair-9faf-once' || inputs.release_kind == 'email-6f-once' && 'email-6f-once' || inputs.release_kind == 'openai-email-once' && 'openai-email-once' || inputs.release_kind == 'invite-openai-once' && 'invite-openai-once' || inputs.release_kind == 'grade-fix-once' && 'grade-fix-once' || inputs.release_kind == 'learning-email-20261102-once' && 'learning-email-20261102-once' || inputs.release_kind == 'tutorial-guide-20261102-once' && 'tutorial-guide-20261102-once' || inputs.release_kind == 'fixes-1-20-20261102-once' && 'fixes-1-20-20261102-once' || inputs.release_kind == 'recall-followup-20261102-once' && 'recall-followup-20261102-once' || inputs.release_kind == 'guided-valid-feedback-20261102-once' && 'guided-valid-feedback-20261102-once' || inputs.release_kind == 'learning-batch-20261102-once' && 'learning-batch-20261102-once' || 'targeted-main' }}
+      RELEASE_VALIDATION_SCOPE: ${{ inputs.release_kind == 'repair-9faf-once' && 'repair-9faf-once' || inputs.release_kind == 'email-6f-once' && 'email-6f-once' || inputs.release_kind == 'openai-email-once' && 'openai-email-once' || inputs.release_kind == 'invite-openai-once' && 'invite-openai-once' || inputs.release_kind == 'grade-fix-once' && 'grade-fix-once' || inputs.release_kind == 'learning-email-20261102-once' && 'learning-email-20261102-once' || inputs.release_kind == 'tutorial-guide-20261102-once' && 'tutorial-guide-20261102-once' || inputs.release_kind == 'fixes-1-20-20261102-once' && 'fixes-1-20-20261102-once' || inputs.release_kind == 'recall-followup-20261102-once' && 'recall-followup-20261102-once' || inputs.release_kind == 'guided-valid-feedback-20261102-once' && 'guided-valid-feedback-20261102-once' || inputs.release_kind == 'learning-batch-20261102-once' && 'learning-batch-20261102-once' || inputs.release_kind == 'temporary-unlimited-20261102-once' && 'temporary-unlimited-20261102-once' || 'targeted-main' }}
       RELEASE_ADD_EMAIL_BINDING: ${{ inputs.add_email_binding && 'true' || 'false' }}
       RELEASE_EMAIL_TEST_RECIPIENT: ${{ inputs.email_test_recipient }}
     defaults:
@@ -345,7 +346,7 @@ jobs:
       # No new DDL in the ordinary code release. Production uses workbench_migration_journal;
       # never replay the historical migration directory into the existing DB.
       - name: Prepare and publish the approved OpenAI evidence records
-        if: inputs.release_kind == 'openai-email-once' || inputs.release_kind == 'invite-openai-once' || inputs.release_kind == 'grade-fix-once' || inputs.release_kind == 'learning-email-20261102-once' || inputs.release_kind == 'tutorial-guide-20261102-once' || inputs.release_kind == 'fixes-1-20-20261102-once' || inputs.release_kind == 'recall-followup-20261102-once' || inputs.release_kind == 'guided-valid-feedback-20261102-once' || inputs.release_kind == 'learning-batch-20261102-once'
+        if: inputs.release_kind == 'openai-email-once' || inputs.release_kind == 'invite-openai-once' || inputs.release_kind == 'grade-fix-once' || inputs.release_kind == 'learning-email-20261102-once' || inputs.release_kind == 'tutorial-guide-20261102-once' || inputs.release_kind == 'fixes-1-20-20261102-once' || inputs.release_kind == 'recall-followup-20261102-once' || inputs.release_kind == 'guided-valid-feedback-20261102-once' || inputs.release_kind == 'learning-batch-20261102-once' || inputs.release_kind == 'temporary-unlimited-20261102-once'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           GH_TOKEN: ${{ github.token }}

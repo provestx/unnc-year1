@@ -152,7 +152,7 @@ async function verifiedRunBuild(options, continuation) {
   const sha = identity.mainSha;
   const get = githubRead(options);
   const scope = process.env.RELEASE_VALIDATION_SCOPE || "targeted-main";
-  if (!["targeted-main", "repair-9faf-once", "email-6f-once", "openai-email-once", "invite-openai-once", "grade-fix-once", "learning-email-20261102-once", "tutorial-guide-20261102-once", "fixes-1-20-20261102-once", "recall-followup-20261102-once", "guided-valid-feedback-20261102-once", "learning-batch-20261102-once"].includes(scope))
+  if (!["targeted-main", "repair-9faf-once", "email-6f-once", "openai-email-once", "invite-openai-once", "grade-fix-once", "learning-email-20261102-once", "tutorial-guide-20261102-once", "fixes-1-20-20261102-once", "recall-followup-20261102-once", "guided-valid-feedback-20261102-once", "learning-batch-20261102-once", "temporary-unlimited-20261102-once"].includes(scope))
     throw new Error("Invalid release scope");
   if (scope === "repair-9faf-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);
@@ -186,6 +186,13 @@ async function verifiedRunBuild(options, continuation) {
     const merged = await get(`git/commits/${sha}`);
     if (head.parents?.length !== 1 || head.parents[0]?.sha !== "231b715500fca2b95db8873960eb23315f29e157" ||
         merged.parents?.length !== 2 || merged.parents[0]?.sha !== "74a889a1a2a2e8e0f0468eab0af876daa0bda034" ||
+        merged.parents[1]?.sha !== identity.prHeadSha) throw new Error("Learning batch merge identity mismatch");
+  }
+  if (scope === "temporary-unlimited-20261102-once") {
+    const head = await get(`git/commits/${identity.prHeadSha}`);
+    const merged = await get(`git/commits/${sha}`);
+    if (head.parents?.length !== 1 || head.parents[0]?.sha !== "ebe2916f752a5b04a96f2a2a9d6bb8f22f6816cd" ||
+        merged.parents?.length !== 2 || merged.parents[0]?.sha !== "a0aa1d08b0d079f628795430f02846de6a271cb5" ||
         merged.parents[1]?.sha !== identity.prHeadSha) throw new Error("Learning batch merge identity mismatch");
   }
   if (scope === "fixes-1-20-20261102-once") {
