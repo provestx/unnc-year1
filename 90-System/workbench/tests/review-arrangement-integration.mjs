@@ -126,11 +126,37 @@ test("arranging a review shares date and completion with tasks and recovers its 
       ),
       adapters,
     );
+  const receiptQuery = new URLSearchParams({
+    operationId: body.operationId,
+    sessionId: body.sessionId,
+    answerId: body.answerId,
+    date: body.date,
+  });
+  const readReceipt = (actor) =>
+    code.stage2Request(
+      new Request(
+        `https://synthetic.invalid/api/local/v2/learning/review-arrangement-receipt?${receiptQuery}`,
+      ),
+      {
+        ...adapters,
+        identity: { ...adapters.identity, resolve: async () => actor },
+      },
+    );
+  const absent = await readReceipt(f.alice);
+  assert.equal(absent.status, 200);
+  assert.deepEqual(await absent.json(), { saved: false });
   const response = await send();
   assert.equal(response.status, 200, await response.clone().text());
   const created = await response.json();
   assert.equal(created.task.due, body.date);
   assert.equal(created.task.reviewLink.answerId, answerId);
+  const originalReceipt = await readReceipt(f.alice);
+  assert.equal(originalReceipt.status, 200);
+  assert.equal((await originalReceipt.json()).operationId, body.operationId);
+  const otherReceipt = await readReceipt(f.bob);
+  assert.equal(otherReceipt.status, 200);
+  assert.deepEqual(await otherReceipt.json(), { saved: false });
+
   let plan = await f.service.readReviewPlan(
     f.alice,
     "2026-10-13",

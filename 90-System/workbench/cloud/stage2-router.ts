@@ -94,9 +94,7 @@ export type Stage2Adapters = {
     input: z.infer<typeof adminBodyResourcesQuerySchema>,
   ) => Promise<unknown>;
   courses?: (principal: TrustedPrincipal) => Promise<readonly CourseIdentity[]>;
-  coursePreferences?: (
-    principal: TrustedPrincipal,
-  ) => Promise<{
+  coursePreferences?: (principal: TrustedPrincipal) => Promise<{
     preferences: readonly import("./materials/course-preferences").CoursePreference[];
     courses: readonly CourseIdentity[];
   }>;
@@ -619,6 +617,24 @@ async function dispatch(
           replayOnly: true,
         }),
       );
+    }
+    if (path.endsWith("/review-arrangement-receipt")) {
+      const input = query(
+        url,
+        z
+          .object({
+            operationId: uuid,
+            sessionId: uuid,
+            answerId: uuid,
+            date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+          })
+          .strict(),
+      );
+      const receipt = await requireAdapter(adapters.readReviewTaskReceipt)(
+        principal,
+        input,
+      );
+      return json(receipt ?? { saved: false });
     }
     if (path.endsWith("/arrange-review")) {
       const { contractVersion: _contractVersion, ...input } = parsed(

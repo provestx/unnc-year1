@@ -265,6 +265,7 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
     "review-target",
     "review-result",
     "review-results",
+    "review-arrangement-receipt",
     "calendar",
     "task-deadlines",
     "review-plan",

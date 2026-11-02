@@ -147,6 +147,9 @@ function OwnedLearningCalendar({
   const {
     arrange,
     retry: retryArrangement,
+    retryOriginal,
+    verification,
+    activity,
     pending: pendingArrangement,
     busy: scheduleBusy,
     error: scheduleError,
@@ -711,17 +714,34 @@ function OwnedLearningCalendar({
       {startError && <p role="alert">{startError}</p>}
       {pendingArrangement && (
         <section aria-label="待确认的复习安排">
-          <p>
-            原安排 {pendingArrangement.payload.date}{" "}
-            尚未确认；核对原操作后才能安排新的复习。任务当前状态以最新记录为准。
+          <p role="status">
+            {activity
+              ? activity === "saving"
+                ? "正在保存复习安排"
+                : "正在核对原复习安排"
+              : "复习安排结果尚未确认"}
+            （{pendingArrangement.payload.date}）。任务当前状态以最新记录为准。
           </p>
-          <button
-            type="button"
-            disabled={scheduleBusy}
-            onClick={() => void retryArrangement()}
-          >
-            核对原复习安排
-          </button>
+          {!activity && (
+            <>
+              <button
+                type="button"
+                disabled={scheduleBusy}
+                onClick={() => void retryArrangement()}
+              >
+                核对原复习安排
+              </button>
+              {verification === "absent" && (
+                <button
+                  type="button"
+                  disabled={scheduleBusy}
+                  onClick={() => void retryOriginal()}
+                >
+                  使用原操作重试
+                </button>
+              )}
+            </>
+          )}
           {onTasks && (
             <button type="button" onClick={onTasks}>
               查看任务中心
