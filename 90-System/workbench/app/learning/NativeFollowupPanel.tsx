@@ -938,6 +938,7 @@ function BoundFollowupPanel({
     scope: Scope,
     value: LearningSession,
     text: string,
+    preservePrevious = false,
   ) => {
     const latest = value.answers.at(-1);
     if (
@@ -955,7 +956,7 @@ function BoundFollowupPanel({
       expectedRevision: value.revision,
       questionId: value.guided!.questionId,
       answer: text,
-      draft: true,
+      ...(preservePrevious ? {} : { draft: true }),
     });
     if (live(scope)) {
       setDraft("");
@@ -963,12 +964,12 @@ function BoundFollowupPanel({
     }
     return saved;
   };
-  const submit = (check: boolean, text = draft) => {
+  const submit = (check: boolean, text = draft, preservePrevious = false) => {
     if (!session || !writable || pending || (check && !canGrade(session)))
       return;
     void run(async (scope) => {
       const saved = text.trim()
-        ? await saveDraft(scope, session, text)
+        ? await saveDraft(scope, session, text, preservePrevious)
         : session;
       if (!live(scope)) return;
       if (
@@ -1780,7 +1781,7 @@ function BoundFollowupPanel({
                   uncertain(session) ||
                   !!draft.trim()
                 }
-                onClick={() => submit(false, "不会")}
+                onClick={() => submit(false, "不会", true)}
               >
                 暂时不会
               </button>

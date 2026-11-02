@@ -455,6 +455,29 @@ test("guided draft updates replace only ungraded, unclaimed answers", async (t) 
   assert.ok(session.answers[0].grade);
 });
 
+test("marking a guided answer as unknown preserves the prior saved draft", async (t) => {
+  const f = await fixture(t);
+  const { candidate } = await formalBasis(f);
+  const opened = await openGuided(f, candidate);
+  let saved = await f.service.saveAnswer(f.alice, {
+    ...mutation(opened.receipt),
+    questionId,
+    answer: "SAVED_DRAFT",
+    draft: true,
+  });
+  saved = await f.service.saveAnswer(f.alice, {
+    ...mutation(saved),
+    questionId,
+    answer: "不会",
+  });
+  const session = await f.service.readSession(f.alice, saved.sessionId);
+  assert.deepEqual(
+    session.answers.map((answer) => answer.text),
+    ["SAVED_DRAFT", "不会"],
+  );
+  assert.ok(session.answers.every((answer) => answer.grade === null));
+});
+
 test("a guided result without current key points cannot unlock passed state", async (t) => {
   const f = await fixture(t, { omitPoints: true });
   const { candidate } = await formalBasis(f);

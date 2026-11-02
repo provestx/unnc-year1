@@ -1232,6 +1232,39 @@ test("followup help and finish are visible and describe the submitted text", asy
     await f.context.close();
   }
 });
+test("temporarily unknown preserves a previously saved answer without checking", async () => {
+  const scenario = "preserve-unknown-draft",
+    f = await open(scenario);
+  try {
+    await start(f.page).click();
+    await f.page
+      .getByRole("textbox", { name: "我的作答", exact: true })
+      .fill("SAVED_GUIDED_DRAFT");
+    await f.page.getByRole("button", { name: "保存草稿", exact: true }).click();
+    await f.page
+      .getByText("作答已保存并核对，可以稍后继续检查。", { exact: true })
+      .waitFor();
+    await f.page.getByRole("button", { name: "暂时不会", exact: true }).click();
+    await f.page
+      .locator(".native-followup .followup-answer")
+      .getByText("不会", { exact: true })
+      .waitFor();
+    assert.deepEqual(
+      posts(scenario, "answer").map((post) => post.body.answer),
+      ["SAVED_GUIDED_DRAFT", "不会"],
+    );
+    assert.equal(posts(scenario, "answer")[0].body.draft, true);
+    assert.equal(posts(scenario, "answer")[1].body.draft, undefined);
+    assert.equal(posts(scenario, "grade").length, 0);
+    assert.deepEqual(
+      states.get(scenario).session.answers.map((answer) => answer.text),
+      ["SAVED_GUIDED_DRAFT", "不会"],
+    );
+  } finally {
+    await f.context.close();
+  }
+});
+
 test("visible finish saves the draft and ends without checking", async () => {
   const scenario = "visible-finish",
     f = await open(scenario);
