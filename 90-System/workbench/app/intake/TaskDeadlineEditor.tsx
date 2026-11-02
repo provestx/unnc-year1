@@ -72,20 +72,34 @@ export function TaskDeadlineEditor({
         截止日期
         <input
           type="date"
-          value={fields.date}
+          className="intake-deadline-input"
+          data-empty={disabled || !fields.date}
+          value={disabled ? "" : fields.date}
           disabled={disabled}
           onChange={(event) => update({ date: event.target.value })}
         />
+        {(disabled || !fields.date) && (
+          <small className="intake-deadline-state">
+            {disabled ? "当前不填写" : "尚未选择日期"}
+          </small>
+        )}
       </label>
       <label>
         截止时间
         <input
           type="time"
+          className="intake-deadline-input"
+          data-empty={disabled || !fields.time}
           step="60"
-          value={fields.time.slice(0, 5)}
+          value={disabled ? "" : fields.time.slice(0, 5)}
           disabled={disabled}
           onChange={(event) => update({ time: event.target.value })}
         />
+        {(disabled || !fields.time) && (
+          <small className="intake-deadline-state">
+            {disabled ? "当前不填写" : "尚未选择时间"}
+          </small>
+        )}
       </label>
       <details className="intake-review-info intake-wide intake-deadline-zone">
         <summary>时区：UTC{fields.offset}</summary>
