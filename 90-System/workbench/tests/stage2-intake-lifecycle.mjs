@@ -647,13 +647,15 @@ test("picture-only slides retain the original for manual archive without a model
   const officeRel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
   const presentation = "http://schemas.openxmlformats.org/presentationml/2006/main";
   const parts = {
-    "[Content_Types].xml": `<Types xmlns="${content}"><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/></Types>`,
+    "[Content_Types].xml": `<Types xmlns="${content}"><Default Extension="png" ContentType="image/png"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/></Types>`,
     "_rels/.rels": `<Relationships xmlns="${rel}"><Relationship Id="root" Type="${officeRel}/officeDocument" Target="ppt/presentation.xml"/></Relationships>`,
     "ppt/presentation.xml": `<p:presentation xmlns:p="${presentation}" xmlns:r="${officeRel}"><p:sldIdLst><p:sldId id="100" r:id="one"/></p:sldIdLst></p:presentation>`,
     "ppt/_rels/presentation.xml.rels": `<Relationships xmlns="${rel}"><Relationship Id="one" Type="${officeRel}/slide" Target="slides/slide1.xml"/></Relationships>`,
-    "ppt/slides/slide1.xml": `<p:sld xmlns:p="${presentation}"><p:cSld><p:spTree><p:pic/></p:spTree></p:cSld></p:sld>`,
+    "ppt/slides/slide1.xml": `<p:sld xmlns:p="${presentation}" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="${officeRel}"><p:cSld><p:spTree><p:pic><p:blipFill><a:blip r:embed="img"/></p:blipFill></p:pic></p:spTree></p:cSld></p:sld>`,
+    "ppt/slides/_rels/slide1.xml.rels": `<Relationships xmlns="${rel}"><Relationship Id="img" Type="${officeRel}/image" Target="../media/image1.png"/></Relationships>`,
+    "ppt/media/image1.png": Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC", "base64")),
   };
-  const bytes = zipSync(Object.fromEntries(Object.entries(parts).map(([name, text]) => [name, strToU8(text)])), { level: 0 });
+  const bytes = zipSync(Object.fromEntries(Object.entries(parts).map(([name, value]) => [name, typeof value === "string" ? strToU8(value) : value])), { level: 0 });
   parser = createIntakeDocumentParser(); service = create();
   const uploaded = await service.upload(principal(), { operationId: crypto.randomUUID(), filename: "synthetic.pptx", bytes });
   await service.process({ intakeId: uploaded.intakeId, revision: uploaded.revision, attempt: uploaded.attempt });
