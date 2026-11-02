@@ -390,6 +390,20 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
     scope: "self",
   },
   {
+    method: "GET",
+    path: "/api/local/v2/course-preferences",
+    module: "B",
+    capability: "authenticated",
+    scope: "self",
+  },
+  {
+    method: "POST",
+    path: "/api/local/v2/course-preferences",
+    module: "B",
+    capability: "own:uploads:write",
+    scope: "self",
+  },
+  {
     method: "POST",
     path: "/api/local/v2/intake/upload",
     module: "B",

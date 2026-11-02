@@ -85,6 +85,8 @@ export type Stage2Package = {
     versionId: string,
   ) => Promise<PersonalOriginal | null>;
   courses: (principal: TrustedPrincipal) => Promise<readonly CourseIdentity[]>;
+  coursePreferences?: import("./stage2-router").Stage2Adapters["coursePreferences"];
+  saveCoursePreference?: import("./stage2-router").Stage2Adapters["saveCoursePreference"];
   createCourse?: (
     principal: TrustedPrincipal,
     input: unknown,

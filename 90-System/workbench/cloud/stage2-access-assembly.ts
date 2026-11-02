@@ -71,6 +71,8 @@ export function createStage2AccessAssembly(
     courses?: (
       principal: TrustedPrincipal,
     ) => Promise<readonly CourseIdentity[]>;
+    coursePreferences?: Stage2Adapters["coursePreferences"];
+    saveCoursePreference?: Stage2Adapters["saveCoursePreference"];
     createCourse?: (
       principal: TrustedPrincipal,
       input: unknown,
@@ -99,6 +101,8 @@ export function createStage2AccessAssembly(
       courses?: (
         principal: TrustedPrincipal,
       ) => Promise<readonly CourseIdentity[]>;
+      coursePreferences?: Stage2Adapters["coursePreferences"];
+      saveCoursePreference?: Stage2Adapters["saveCoursePreference"];
       createCourse?: (
         principal: TrustedPrincipal,
         input: unknown,
@@ -233,6 +237,9 @@ export function createStage2AccessAssembly(
     materials,
     courses,
     createCourse: options.createCourse ?? modules?.createCourse,
+    coursePreferences: options.coursePreferences ?? modules?.coursePreferences,
+    saveCoursePreference:
+      options.saveCoursePreference ?? modules?.saveCoursePreference,
     learning: options.learning ?? modules?.learning,
     learningBackground: modules?.learningBackground,
     calendarProvenance:

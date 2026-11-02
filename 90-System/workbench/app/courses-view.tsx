@@ -41,6 +41,8 @@ import { PdfReader } from "./pdf-reader";
 import "./material-directory.css";
 import "./short-form-cards.css";
 import { CourseCreator } from "./intake/CourseCreator";
+import { CoursePreferencesPanel } from "./intake/CoursePreferencesPanel";
+import type { CoursePreference } from "../lib/materials/course-preferences-client";
 import { canUseIntake } from "../lib/intake/client";
 import { canUsePrivateLearning } from "../lib/learning/client";
 import type { CourseIdentity, TrustedPrincipal } from "../lib/stage2-contracts";
@@ -106,13 +108,40 @@ export function CoursesView({
     check?: boolean,
   ) => boolean;
 }) {
+  const accountId = principal?.kind === "account" ? principal.accountId : "";
+  const [preferenceState, setPreferenceState] = useState<{
+    accountId: string;
+    value: CoursePreference[] | null;
+  } | null>(null);
+  const onPreferences = useCallback(
+    (value: CoursePreference[] | null) =>
+      setPreferenceState({ accountId, value }),
+    [accountId],
+  );
+  const preferences =
+    preferenceState?.accountId === accountId ? preferenceState.value : null;
+  const preferenceFor = (id: string) =>
+    preferences?.find((item) => item.course.courseId === id);
   const data: Data = {
     ...snapshot,
     courses: [
-      ...snapshot.courses,
+      ...snapshot.courses
+        .filter((course) => !preferenceFor(course.id)?.hidden)
+        .map((course) => {
+          const value = preferenceFor(course.id);
+          return value
+            ? {
+                ...course,
+                name: value.course.name,
+                code: value.course.code,
+                semester: value.course.academicYear,
+              }
+            : course;
+        }),
       ...privateCourses
         .filter(
           (course) =>
+            !preferenceFor(course.courseId)?.hidden &&
             !snapshot.courses.some(
               (existing) =>
                 existing.id === course.courseId ||
@@ -124,9 +153,11 @@ export function CoursesView({
         )
         .map((course) => ({
           id: course.courseId,
-          name: course.name,
-          code: course.code,
-          semester: course.academicYear,
+          name: preferenceFor(course.courseId)?.course.name ?? course.name,
+          code: preferenceFor(course.courseId)?.course.code ?? course.code,
+          semester:
+            preferenceFor(course.courseId)?.course.academicYear ??
+            course.academicYear,
           dir: "",
           notion: null,
           files: [],
@@ -423,6 +454,20 @@ export function CoursesView({
           </Dialog>
         </div>
       )}
+      {canUseIntake(principal ?? null, "own:uploads:write") &&
+        accountId &&
+        csrfToken && (
+          <CoursePreferencesPanel
+            key={accountId}
+            accountId={accountId}
+            csrfToken={csrfToken}
+            refreshKey={privateCourses
+              .map((course) => course.courseId)
+              .sort()
+              .join(",")}
+            onPreferences={onPreferences}
+          />
+        )}
       {!selected && (
         <div className="course-layout">
           <CoursePicker

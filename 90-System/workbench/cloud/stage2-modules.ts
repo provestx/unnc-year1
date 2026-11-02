@@ -1,3 +1,7 @@
+import {
+  createCoursePreferenceReader,
+  createCoursePreferenceWriter,
+} from "./materials/course-preferences";
 import { readCalendarProvenance } from "./learning/calendar-provenance";
 import { MaterialNameService } from "./materials/names";
 import { acceptedLearningPrincipal } from "./learning/background-authority";
@@ -497,6 +501,8 @@ export function createStage2Modules(
       bodyReader,
     },
     createCourse: createCourseCreation(db, ports.identity),
+    coursePreferences: createCoursePreferenceReader(db, ports.identity),
+    saveCoursePreference: createCoursePreferenceWriter(db, ports.identity),
     courses: (actor) =>
       safe(async () => {
         const fresh = await ports.identity.revalidate(actor);
