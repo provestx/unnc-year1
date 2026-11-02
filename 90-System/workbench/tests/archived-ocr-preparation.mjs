@@ -22,15 +22,22 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
   "esbuild",
 );
 await build({
-  entryPoints: [path.join(app, "cloud/learning/ocr-preparation.ts")],
+  stdin: {
+    contents:
+      'export * from "./cloud/learning/ocr-preparation.ts"; export * from "./cloud/learning/ocr-model-source.ts"; export * from "./cloud/learning/ocr-revision.ts";',
+    resolveDir: app,
+    loader: "ts",
+  },
   outfile: path.join(temp, "service.mjs"),
   bundle: true,
   platform: "node",
   format: "esm",
 });
-const { ArchivedOcrPreparation } = await import(
-  pathToFileURL(path.join(temp, "service.mjs"))
-);
+const {
+  ArchivedOcrPreparation,
+  resolveArchivedOcrModelSource,
+  D1OcrRevisionStore,
+} = await import(pathToFileURL(path.join(temp, "service.mjs")));
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const png = Uint8Array.from(
   Buffer.from(
@@ -43,12 +50,14 @@ async function fixture(checks = []) {
   db.db.exec(fixtureSchema);
   db.db.exec("DROP TABLE material_ocr_artifacts");
   db.db.exec(
-    "CREATE TABLE auth_users(id TEXT PRIMARY KEY); CREATE TABLE material_lifecycle(owner_id TEXT,version_id TEXT,state TEXT,revision TEXT); CREATE TABLE material_display_names(owner_id TEXT,version_id TEXT,display_name TEXT);",
+    "CREATE TABLE auth_users(id TEXT PRIMARY KEY,username TEXT,role TEXT); CREATE TABLE account_profiles(user_id TEXT,display_username TEXT); CREATE TABLE account_grant_state(user_id TEXT,revision TEXT); CREATE TABLE account_capability_grants(user_id TEXT,capability TEXT,revision TEXT,revoked_at TEXT); CREATE TABLE platform_owner(singleton INTEGER,user_id TEXT,revision TEXT); CREATE TABLE material_lifecycle(owner_id TEXT,version_id TEXT,state TEXT,revision TEXT); CREATE TABLE material_display_names(owner_id TEXT,version_id TEXT,display_name TEXT);",
   );
   db.db.exec(
     "CREATE UNIQUE INDEX source_original_key ON material_originals(original_id,owner_id,intake_id); CREATE UNIQUE INDEX source_receipt_key ON material_upload_receipts(receipt_id,owner_id,version_id);",
   );
-  db.db.prepare("INSERT INTO auth_users VALUES(?)").run(aliceId);
+  db.db
+    .prepare("INSERT INTO auth_users VALUES(?,?,?)")
+    .run(aliceId, "alice1", "user");
   db.db.exec(
     fs.readFileSync(
       path.join(app, "cloud/migrations/0022-archived-ocr-revisions.sql"),
@@ -203,6 +212,7 @@ async function fixture(checks = []) {
     db,
     objects,
     service,
+    storage,
     versionId,
     intakeId,
     failNext: () => {
@@ -312,5 +322,59 @@ test("revocation during object write leaves a tracked intent without advancing t
     f.db.db.prepare("SELECT state FROM material_ocr_revisions").get().state,
     "preparing",
   );
+  f.db.db.close();
+});
+
+test("model source resolves only a live, bound screenshot batch and refuses altered objects", async () => {
+  const f = await fixture();
+  const actor = { ...principal(), grantRevision: "g:ungranted.o:-" };
+  const start = await f.service.start(actor, f.versionId, id(10));
+  await f.service.stagePage(actor, start.revisionId, 1, png);
+  const queued = await f.service.stagePage(actor, start.revisionId, 2, png);
+  const running = {
+    ...queued,
+    state: "running",
+    rowRevision: id(20),
+    workDeadline: "2026-10-12T12:03:00.000Z",
+  };
+  assert.equal(
+    await new D1OcrRevisionStore(f.db).checkpoint(queued, running),
+    true,
+  );
+  const input = {
+    intakeId: f.intakeId,
+    archivedOcrRevisionId: start.revisionId,
+    extractedPages: [
+      { page: 1, text: "" },
+      { page: 2, text: "" },
+    ],
+    document: {
+      mediaType: "application/pdf",
+      sourceUnit: "page",
+      unitCount: 2,
+    },
+    courses: [course],
+    generateExercises: true,
+    visualBatch: { parentOperationId: id(10), index: 0 },
+    operationId: running.checkpoint.plan.batches[0].operationId,
+  };
+  const options = {
+    db: f.db,
+    storage: f.storage,
+    input,
+    capturedOnly: false,
+    now: Date.parse("2026-10-12T12:01:00Z"),
+  };
+  const resolved = await resolveArchivedOcrModelSource(options);
+  assert.equal(resolved.context.images.length, 2);
+  assert.equal(resolved.context.actor.accountId, aliceId);
+  await assert.rejects(
+    resolveArchivedOcrModelSource({
+      ...options,
+      now: Date.parse("2026-10-12T12:04:00Z"),
+    }),
+  );
+  f.objects.set(running.checkpoint.images[0].privateRef, new Uint8Array([1]));
+  await assert.rejects(resolveArchivedOcrModelSource(options));
   f.db.db.close();
 });
