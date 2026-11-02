@@ -1650,6 +1650,34 @@ function officeBlocks(root: XmlNode, namespace: string): string[] {
   };
   return walk(root);
 }
+function orderedSingleColumnSlides(root: XmlNode, original: readonly string[]): string[] | null {
+  const trees = nodes(root, "spTree", presentationNs);
+  if (trees.length !== 1) return null;
+  const shapes = trees[0].children.filter((node): node is XmlNode =>
+    typeof node !== "string" && expandedXmlName(node.name, node.namespaces) === presentationNs + "\0sp");
+  if (shapes.length < 2 || shapes.length > 1000) return null;
+  const entries: { shape: XmlNode; x: number; y: number; height: number; blocks: string[] }[] = [];
+  for (const shape of shapes) {
+    const properties = shape.children.filter((node): node is XmlNode =>
+      typeof node !== "string" && expandedXmlName(node.name, node.namespaces) === presentationNs + "\0spPr");
+    if (properties.length !== 1) return null;
+    const transforms = nodes(properties[0], "xfrm", drawingNs);
+    if (transforms.length !== 1 || transforms[0].attributes.rot !== undefined || transforms[0].attributes.flipH !== undefined || transforms[0].attributes.flipV !== undefined) return null;
+    const offsets = nodes(transforms[0], "off", drawingNs), extents = nodes(transforms[0], "ext", drawingNs);
+    if (offsets.length !== 1 || extents.length !== 1) return null;
+    const { x, y } = offsets[0].attributes, height = extents[0].attributes.cy;
+    if (![x, y, height].every((value) => /^\d{1,12}$/.test(value ?? "")) || Number(height) <= 0) return null;
+    entries.push({ shape, x: Number(x), y: Number(y), height: Number(height), blocks: officeBlocks(shape, drawingNs) });
+  }
+  if (JSON.stringify(entries.flatMap((entry) => entry.blocks)) !== JSON.stringify(original)) return null;
+  const xs = entries.map((entry) => entry.x);
+  if (Math.max(...xs) - Math.min(...xs) > 38100) return null;
+  const sorted = [...entries].sort((a, b) => a.y - b.y);
+  for (let i = 1; i < sorted.length; i++)
+    if (sorted[i - 1].y + sorted[i - 1].height > sorted[i].y) return null;
+  if (sorted.every((entry, index) => entry.shape === entries[index].shape)) return null;
+  return sorted.flatMap((entry) => entry.blocks);
+}
 function officePages(
   context: OfficeContext,
   extension: "pptx" | "docx",
@@ -1758,7 +1786,8 @@ function officePages(
     const s = context.readXml(target);
     if (expandedXmlName(s.name, s.namespaces) !== presentationNs + "\0sld")
       throw bad();
-    const blocks = officeBlocks(s, drawingNs);
+    const extracted = officeBlocks(s, drawingNs);
+    const blocks = orderedSingleColumnSlides(s, extracted) ?? extracted;
     const slash = target.lastIndexOf("/");
     const slideRels = `${target.slice(0, slash)}/_rels/${target.slice(slash + 1)}.rels`;
     if (context.hasPart(slideRels)) {

@@ -494,6 +494,15 @@ test("PowerPoint speaker notes are bound only to their related slide", async () 
   const mismatched = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.pptx");
   assert.doesNotMatch(mismatched.pages[1].text, /Speaker note/);
 });
+test("PowerPoint only reorders unambiguous aligned nonoverlapping shapes", async () => {
+  const parts = officeParts("pptx");
+  const shape = (text, x, y) => `<p:sp><p:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="100000" cy="100000"/></a:xfrm></p:spPr><p:txBody><a:p><a:r><a:t>${text}</a:t></a:r></a:p></p:txBody></p:sp>`;
+  const slide = (x) => `<p:sld xmlns:p="${presentationNs}" xmlns:a="${drawingNs}"><p:cSld><p:spTree>${shape("Answer", x, 400000)}${shape("Question", 100000, 100000)}</p:spTree></p:cSld></p:sld>`;
+  parts["ppt/slides/slide1.xml"] = slide(100000);
+  assert.equal((await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.pptx")).pages[1].text, "Question\nAnswer");
+  parts["ppt/slides/slide1.xml"] = slide(400000);
+  assert.equal((await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.pptx")).pages[1].text, "Answer\nQuestion");
+});
 test("large passive Office image is checked without retaining it and bad CRC is rejected", async () => {
   const parts = officeParts("docx");
   parts["word/media/photo.jpg"] = new Uint8Array(9 * 1024 * 1024).fill(37);
