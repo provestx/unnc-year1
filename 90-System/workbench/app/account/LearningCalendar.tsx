@@ -10,6 +10,7 @@ import {
 } from "react";
 import { z } from "zod";
 import { createScopedMemoryReadCache } from "@/lib/scoped-memory-read-cache";
+import { useRetainedOperation } from "@/hooks/use-retained-state";
 import { useTaskDeadlineMutation } from "@/hooks/use-task-deadline-mutation";
 import { useStartReview } from "@/app/learning/useStartReview";
 import { useArrangeReview } from "@/app/learning/useArrangeReview";
@@ -154,8 +155,12 @@ function OwnedLearningCalendar({
       setRevision((value) => value + 1);
     },
   });
-  const monthReads = useRef(createScopedMemoryReadCache());
-  useEffect(() => () => monthReads.current.clear(), []);
+  const retainedMonthReads = useRetainedOperation(
+    "today:calendar-cache",
+    () => createScopedMemoryReadCache(),
+    (cache) => cache.clear(),
+  );
+  const monthReads = useRef(retainedMonthReads);
   const actionProvenance = useRef<CalendarProvenance | null>(null);
   const saveTaskDeadline = useTaskDeadlineMutation(
     accountId,
@@ -189,6 +194,7 @@ function OwnedLearningCalendar({
     }
   };
   const [range, setRange] = useState<Range | null>(null);
+  const rangeRef = useRef<Range | null>(null);
   const [revision, setRevision] = useState(0);
   const writeScope = JSON.stringify([accountId, csrfToken]);
   const [writeBlocked, setWriteBlocked] = useState(() =>
@@ -218,6 +224,7 @@ function OwnedLearningCalendar({
     };
   }, [today]);
   const [error, setError] = useState(false);
+  const [verified, setVerified] = useState({ calendar: false, reviews: false });
   const [deadlineSnapshot, setDeadlineSnapshot] = useState<
     z.infer<typeof taskDeadlinesSchema>["taskDeadlines"] | null
   >(null);
@@ -235,6 +242,10 @@ function OwnedLearningCalendar({
   );
   const onRangeChange = useCallback(
     (from: string, to: string) => {
+      if (rangeRef.current?.from === from && rangeRef.current.to === to) return;
+      rangeRef.current = { from, to };
+      actionProvenance.current = null;
+      setVerified({ calendar: false, reviews: false });
       const cached = monthReads.current.peek<z.infer<typeof responseSchema>>(
         `calendar:${from}:${to}`,
       )?.calendar;
@@ -242,7 +253,6 @@ function OwnedLearningCalendar({
         z.infer<typeof reviewResponseSchema>
       >(`review-plan:${from}:${to}`)?.reviewPlan;
       if (cached) {
-        actionProvenance.current = cached.provenance ?? null;
         setResult({
           range: { from, to },
           value: {
@@ -254,9 +264,7 @@ function OwnedLearningCalendar({
           },
         });
       }
-      setRange((previous) =>
-        previous?.from === from && previous.to === to ? previous : { from, to },
-      );
+      setRange({ from, to });
     },
     [setRange],
   );
@@ -267,6 +275,8 @@ function OwnedLearningCalendar({
     void Promise.resolve().then(() => {
       if (controller.signal.aborted) return;
       setError(false);
+      setVerified({ calendar: false, reviews: false });
+      actionProvenance.current = null;
       setResult((previous) =>
         previous?.range.from === range.from && previous.range.to === range.to
           ? { ...previous, range }
@@ -349,6 +359,7 @@ function OwnedLearningCalendar({
         const value = data.calendar;
         if (!controller.signal.aborted && !calendarWriteBlocked(writeScope)) {
           actionProvenance.current = value.provenance ?? null;
+          setVerified((current) => ({ ...current, calendar: true }));
           setResult((current) =>
             current?.range === range
               ? {
@@ -388,7 +399,8 @@ function OwnedLearningCalendar({
     })
       .then((data) => {
         const value = data.reviewPlan;
-        if (!controller.signal.aborted && !calendarWriteBlocked(writeScope))
+        if (!controller.signal.aborted && !calendarWriteBlocked(writeScope)) {
+          setVerified((current) => ({ ...current, reviews: true }));
           setResult((current) =>
             current?.range === range
               ? {
@@ -401,6 +413,7 @@ function OwnedLearningCalendar({
                 }
               : current,
           );
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted && !calendarWriteBlocked(writeScope)) {
@@ -416,24 +429,17 @@ function OwnedLearningCalendar({
         }
       });
     void monthReads.current
-      .load(
-        "task-deadlines",
-        async (signal) => {
-          const response = await fetch(
-            "/api/local/v2/learning/task-deadlines",
-            {
-              credentials: "same-origin",
-              cache: "no-store",
-              signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
-            },
-          );
-          rejectAccess(response, signal);
-          if (!response.ok) throw Error();
-          return taskDeadlinesSchema.parse(await boundedLearningJson(response))
-            .taskDeadlines;
-        },
-        30000,
-      )
+      .load("task-deadlines", async (signal) => {
+        const response = await fetch("/api/local/v2/learning/task-deadlines", {
+          credentials: "same-origin",
+          cache: "no-store",
+          signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+        });
+        rejectAccess(response, signal);
+        if (!response.ok) throw Error();
+        return taskDeadlinesSchema.parse(await boundedLearningJson(response))
+          .taskDeadlines;
+      })
       .then((snapshot) => {
         if (!controller.signal.aborted && !calendarWriteBlocked(writeScope))
           setDeadlineSnapshot(snapshot);
@@ -615,6 +621,9 @@ function OwnedLearningCalendar({
   );
   return (
     <>
+      {loaded && (!verified.calendar || !verified.reviews) && !error && (
+        <p role="status">正在核对上次读取的日历与复习安排…</p>
+      )}
       <TodayCalendar
         taskActions={taskActions}
         today={today}
@@ -629,10 +638,10 @@ function OwnedLearningCalendar({
           void startReview(review.sessionId, review.answerId)
         }
         reviewTarget={reviewTarget}
-        reviewBusy={busy}
+        reviewBusy={busy || !verified.calendar || !verified.reviews}
         deadlineBasis={deadlineBasis}
         onSchedule={(review, date) => arrange(review, date)}
-        scheduleBusy={scheduleBusy}
+        scheduleBusy={scheduleBusy || !verified.calendar || !verified.reviews}
         arrangePending={Boolean(pendingArrangement)}
         onScheduleTask={handleTaskSchedule}
         pendingReviews={saveTaskDeadline.pendingReviews()}

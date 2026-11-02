@@ -61,6 +61,15 @@ export class ViewReadCache {
     // registered queries revalidate in the background after confirmed writes.
   }
   invalidateMemory(prefixes: readonly string[]) {
+    if (
+      !prefixes.length ||
+      prefixes.some((prefix) =>
+        ["tasks:", "learning:", "materials:", "courses:"].some((scope) =>
+          prefix.startsWith(scope),
+        ),
+      )
+    )
+      this.operations.get("today:calendar-cache")?.dispose();
     for (const [key, entry] of this.memoryReads) {
       if (prefixes.length && !prefixes.some((prefix) => key.startsWith(prefix)))
         continue;
@@ -71,9 +80,10 @@ export class ViewReadCache {
     }
   }
   clearMemory() {
-    const continuation = this.operations.get("today:continuation-session");
-    continuation?.dispose();
-    this.operations.delete("today:continuation-session");
+    for (const key of ["today:continuation-session", "today:calendar-cache"]) {
+      this.operations.get(key)?.dispose();
+      this.operations.delete(key);
+    }
     for (const entry of this.memoryReads.values()) {
       entry.version++;
       entry.value = undefined;
@@ -590,6 +600,7 @@ function BoundReadCache({
     const removed = (event: Event) => {
       const detail = (event as CustomEvent).detail;
       if (!cache.accountId || detail?.accountId !== cache.accountId) return;
+      cache.operations.get("today:calendar-cache")?.dispose();
       for (const [key, value] of cache.entries)
         if (
           !key.startsWith("ui:") &&
