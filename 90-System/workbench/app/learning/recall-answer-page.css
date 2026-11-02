@@ -252,7 +252,8 @@
 }
 
 .recall-answer-page .recall-question-source {
-  margin: 10px 0 24px;
+  display: inline-block;
+  margin: 10px 8px 24px 0;
   font-size: 12px;
 }
 
