@@ -457,15 +457,34 @@ export function createLearningClient(options: {
           : mutationSchema;
     const input = schema.parse(payload);
     const hash = await requestHash(input);
-    const parsed = receiptEnvelope.safeParse(
-      await request(
+    let value: unknown;
+    try {
+      value = await request(
         "learning/" + route,
         input,
         LEARNING_SESSION_RESPONSE_MAX_BYTES,
         true,
         backgroundGrade,
-      ),
-    );
+      );
+    } catch (error) {
+      if (
+        !(error instanceof LearningResponseError) ||
+        error.code !== "SOURCE_UNAVAILABLE" ||
+        !["open", "answer", "grade"].includes(route)
+      )
+        throw error;
+      const query = new URLSearchParams({
+        route,
+        operationId: input.operationId,
+      });
+      const found = z
+        .object({ ...envelope, receipt: receiptSchema.nullable() })
+        .strict()
+        .parse(await request("learning/operation-receipt?" + query));
+      if (!found.receipt) throw error;
+      value = { contractVersion: CONTRACT_VERSION, receipt: found.receipt };
+    }
+    const parsed = receiptEnvelope.safeParse(value);
     if (
       !parsed.success ||
       parsed.data.receipt.operationId !== input.operationId ||

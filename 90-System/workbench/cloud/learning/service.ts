@@ -640,6 +640,24 @@ export class PrivateLearningService {
       throw new LearningError("IDEMPOTENCY_CONFLICT", 409);
     return receipt;
   }
+  // Receipt metadata is independent of whether the source is currently
+  // writable. Ownership and immutable evidence are still checked by the
+  // repository; this never returns source text or starts a model request.
+  async readOperationReceipt(
+    principal: TrustedPrincipal,
+    route: "open" | "answer" | "grade",
+    operationId: string,
+  ) {
+    const ownerId = await this.actor(principal);
+    account(principal, "own:learning:read");
+    const receipt = await this.deps.repository.operation(
+      ownerId,
+      route === "answer" ? "save" : route,
+      parse(uuid, operationId),
+    );
+    await this.actor(principal);
+    return receipt;
+  }
   private async commit(
     principal: TrustedPrincipal,
     route: string,

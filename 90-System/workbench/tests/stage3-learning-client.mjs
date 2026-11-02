@@ -961,6 +961,60 @@ test("archive revision races recover only by owned GET, retaining the rejected o
   assert.equal(gets, 2);
 });
 
+test("withdrawn source recovers only an exact owned operation receipt", async () => {
+  for (const valid of [true, false]) {
+    let submitted,
+      posts = 0,
+      receiptReads = 0;
+    const queue = new LearningMutationQueue(
+      client(async (url, init) => {
+        if (init?.method === "POST") {
+          posts++;
+          submitted = JSON.parse(init.body);
+          return json(
+            {
+              contractVersion: version,
+              error: {
+                code: "SOURCE_UNAVAILABLE",
+                retryable: false,
+                requestId: ids.operation,
+              },
+            },
+            403,
+          );
+        }
+        if (url.includes("/operation-receipt?")) {
+          receiptReads++;
+          return json({
+            contractVersion: version,
+            remaining: null,
+            receipt: receipt(
+              submitted,
+              valid ? {} : { requestHash: "f".repeat(64) },
+            ),
+          });
+        }
+        return json(envelope(session({ readOnly: true })));
+      }),
+    );
+    const attempt = queue.perform("answer", {
+      sessionId: ids.session,
+      expectedRevision: ids.revision,
+      questionId: "SYN-Q1",
+      answer: "synthetic",
+    });
+    if (valid) {
+      assert.equal((await attempt).session.readOnly, true);
+      assert.equal(queue.hasPending, false);
+    } else {
+      await rejects(attempt);
+      assert.equal(queue.hasPending, true);
+    }
+    assert.equal(posts, 1);
+    assert.equal(receiptReads, 1);
+  }
+});
+
 test("a proven answer limit permits owned readback without resubmitting; ordinary input errors stay pending", async () => {
   for (const proven of [true, false]) {
     let posts = 0,

@@ -623,3 +623,32 @@ test("SQLite: answer capacity has a specific pre-commit recovery marker", async 
     .first();
   assert.equal(operation, null);
 });
+
+test("SQLite: a withdrawn source keeps only the owner's exact operation receipt accessible", async (t) => {
+  const f = await setup(t, "SQLite");
+  const opened = await f.modules.learning.open(f.actor, {
+    operationId: crypto.randomUUID(),
+    source: f.selection,
+  });
+  const request = {
+    ...mutation(opened),
+    questionId: f.selection.questionIds[0],
+    answer: "SYNTHETIC_PRIVATE_ANSWER",
+  };
+  const saved = await f.modules.learning.saveAnswer(f.actor, request);
+  await withdraw(f);
+  const endpoint = `/learning/operation-receipt?route=answer&operationId=${request.operationId}`;
+  const ownResponse = await f.call(ALICE, endpoint);
+  assert.equal(ownResponse.status, 200);
+  const ownText = await ownResponse.text();
+  assert.equal(ownText.includes("SYNTHETIC_PRIVATE_ANSWER"), false);
+  assert.deepEqual(JSON.parse(ownText).receipt, saved);
+  const foreignResponse = await f.call(BOB, endpoint);
+  assert.equal(foreignResponse.status, 200);
+  assert.equal((await foreignResponse.json()).receipt, null);
+  await assert.rejects(
+    f.modules.learning.saveAnswer(f.actor, request),
+    (error) => error.code === "SOURCE_UNAVAILABLE",
+  );
+  assert.equal(f.modelRequests.length, 0);
+});

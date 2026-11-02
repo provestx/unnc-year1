@@ -538,6 +538,24 @@ async function dispatch(
         ),
       });
     }
+    if (path.endsWith("/operation-receipt")) {
+      const input = query(
+        url,
+        z
+          .object({
+            route: z.enum(["open", "answer", "grade"]),
+            operationId: uuid,
+          })
+          .strict(),
+      );
+      return learningJson({
+        receipt: await learning.readOperationReceipt(
+          principal,
+          input.route,
+          input.operationId,
+        ),
+      });
+    }
     if (path.endsWith("/review-attempt")) {
       const input = query(
         url,
