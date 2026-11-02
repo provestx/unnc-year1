@@ -1517,6 +1517,9 @@ function passiveWordInstruction(instruction: string): boolean {
       /^[ \t\r\n]*HYPERLINK[ \t\r\n]+\\l[ \t\r\n]+(?:"[A-Za-z_][A-Za-z0-9_]{0,127}"|[A-Za-z_][A-Za-z0-9_]{0,127})[ \t\r\n]*$/i.test(
         instruction,
       ) ||
+      /^[ \t\r\n]*(?:TITLE|SUBJECT|AUTHOR|KEYWORDS|COMMENTS|FILENAME)(?:[ \t\r\n]+\\\*[ \t\r\n]+MERGEFORMAT)?[ \t\r\n]*$/i.test(
+        instruction,
+      ) ||
       /^[ \t\r\n]*SEQ[ \t\r\n]+[A-Za-z_][A-Za-z0-9_]{0,127}(?:[ \t\r\n]+\\\*[ \t\r\n]+(?:ARABIC|ROMAN|ALPHABETIC|MERGEFORMAT))?[ \t\r\n]*$/i.test(
         instruction,
       ) ||

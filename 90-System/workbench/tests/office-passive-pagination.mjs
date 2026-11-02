@@ -123,6 +123,9 @@ test("local reference and date fields return only cached text", async (t) => {
     'DATE \\@ "dd/MM/yyyy"',
     'DATE \\@ "yyyy年M月d日" \\* MERGEFORMAT',
     "CREATEDATE",
+    "TITLE",
+    "AUTHOR \\* MERGEFORMAT",
+    "FILENAME",
     "REF _Ref123 \\h",
     "REF Chapter_One \\h \\* MERGEFORMAT",
     "PAGEREF Chapter_One \\h",
@@ -138,6 +141,7 @@ test("local reference and date fields return only cached text", async (t) => {
   }
   for (const instruction of [
     'DATE \\@ "d" INCLUDETEXT file:///secret',
+    "TITLE INCLUDETEXT file:///secret",
     "REF _Ref123 INCLUDETEXT secret",
     "REF ../secret",
     'HYPERLINK \\l "Chapter_One" https://example.invalid',
