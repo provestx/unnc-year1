@@ -59,11 +59,15 @@ const server = http.createServer((req, res) => {
   }
   if (url.pathname === "/api/local/v2/learning/history") {
     calls.push(url);
+    if (calls.length === 2) {
+      res.writeHead(503, { "Content-Type": "application/json" });
+      return res.end("{}");
+    }
     res.writeHead(200, { "Content-Type": "application/json" });
     return res.end(
       JSON.stringify({
         contractVersion: "unnc-stage2-v1",
-        history: !url.search ? first : calls.length === 2 ? second : [older],
+        history: !url.search ? first : calls.length === 3 ? second : [older],
         remaining: null,
       }),
     );
@@ -82,12 +86,19 @@ try {
   await page.goto(`http://127.0.0.1:${server.address().port}`);
   await page.getByText("RECENT_0").waitFor();
   await page.getByRole("button", { name: "加载更早记录" }).click();
+  await page.getByText(/较早记录读取失败/).waitFor();
+  assert.equal(await page.getByText("RECENT_0").count(), 1);
+  await page.getByRole("button", { name: "加载更早记录" }).click();
   await page.getByText("OLDER_0").waitFor();
   await page.getByRole("button", { name: "加载更早记录" }).click();
   await page.getByText("OLDER_SYNTHETIC_RECORD").waitFor();
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
   assert.equal(
     calls[2].searchParams.get("beforeSessionId"),
+    calls[1].searchParams.get("beforeSessionId"),
+  );
+  assert.equal(
+    calls[3].searchParams.get("beforeSessionId"),
     second.at(-1).sessionId,
   );
   assert.equal(
