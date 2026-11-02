@@ -358,6 +358,14 @@ function officeFixture(parts = officeParts(), options = {}) {
     options,
   );
 }
+test("linear Word math retains literal runs without flattening structured fractions", async () => {
+  const parts = officeParts("docx");
+  const mathNs = "http://schemas.openxmlformats.org/officeDocument/2006/math";
+  parts["word/document.xml"] = `<w:document xmlns:w="${wordNs}" xmlns:m="${mathNs}"><w:body><w:p><m:oMath><m:r><m:t>x + y = 2</m:t></m:r></m:oMath></w:p><w:p><w:r><w:t>Fraction omitted: </w:t></w:r><m:oMath><m:f><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den><m:r><m:t>2</m:t></m:r></m:den></m:f></m:oMath></w:p></w:body></w:document>`;
+  const result = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
+  assert.equal(result.pages[0].text, "x + y = 2\nFraction omitted:");
+  assert.ok(result.warnings.includes("部分公式结构未提取，请对照原件。"));
+});
 test("Word keeps in-paragraph tabs and breaks without duplicating nested paragraphs", async () => {
   const parts = officeParts("docx");
   parts["word/document.xml"] =

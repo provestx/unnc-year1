@@ -1345,6 +1345,7 @@ const drawingNs = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const presentationNs =
   "http://schemas.openxmlformats.org/presentationml/2006/main";
 const wordNs = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const mathNs = "http://schemas.openxmlformats.org/officeDocument/2006/math";
 const relNs = "http://schemas.openxmlformats.org/package/2006/relationships";
 const contentTypesNs =
   "http://schemas.openxmlformats.org/package/2006/content-types";
@@ -1736,7 +1737,25 @@ function selectedOfficeAlternative(node: XmlNode, onFallback?: () => void): XmlN
   if (!supported) onFallback?.();
   return selected;
 }
-function wordParagraphText(root: XmlNode, onFallback?: () => void): string {
+// Linear Office Math runs already contain their visible characters. Structured
+// expressions (fractions, superscripts, matrices, etc.) cannot be flattened
+// without changing their meaning and remain omitted.
+function linearOfficeMath(root: XmlNode): string | null {
+  const result: string[] = [];
+  const visit = (node: XmlNode): boolean => {
+    const [namespace, local] = expandedXmlName(node.name, node.namespaces).split("\0");
+    if (namespace === mathNs && local === "rPr" || namespace === wordNs && local === "rPr") return true;
+    if (namespace !== mathNs || !["oMath", "r", "t"].includes(local)) return false;
+    if (local === "t") {
+      if (node.children.some((child) => typeof child !== "string")) return false;
+      result.push(node.children.join(""));
+      return true;
+    }
+    return node.children.every((child) => typeof child === "string" ? !child.trim() : visit(child));
+  };
+  return visit(root) ? result.join("") : null;
+}
+function wordParagraphText(root: XmlNode, onFallback?: () => void, onOmittedMath?: () => void): string {
   const result: string[] = [];
   const visit = (node: XmlNode, nested: boolean) => {
     const name = expandedXmlName(node.name, node.namespaces);
@@ -1747,6 +1766,12 @@ function wordParagraphText(root: XmlNode, onFallback?: () => void): string {
       return;
     }
     if (nested && name === wordNs + "\0p") return;
+    if (name === mathNs + "\0oMath") {
+      const text = linearOfficeMath(node);
+      if (text !== null) result.push(text);
+      else onOmittedMath?.();
+      return;
+    }
     if (name === wordNs + "\0t") {
       if (node.children.some((child) => typeof child !== "string")) throw bad();
       result.push(node.children.join(""));
@@ -1766,7 +1791,7 @@ function wordParagraphText(root: XmlNode, onFallback?: () => void): string {
   visit(root, false);
   return result.join("");
 }
-function officeBlocks(root: XmlNode, namespace: string, onFallback?: () => void, onMergedTable?: () => void): string[] {
+function officeBlocks(root: XmlNode, namespace: string, onFallback?: () => void, onMergedTable?: () => void, onOmittedMath?: () => void): string[] {
   const expanded = (node: XmlNode) =>
     expandedXmlName(node.name, node.namespaces);
   const directTargets = (
@@ -1833,7 +1858,7 @@ function officeBlocks(root: XmlNode, namespace: string, onFallback?: () => void,
     if (name === namespace + "\0p") {
       const text =
         namespace === wordNs
-          ? wordParagraphText(node, onFallback)
+          ? wordParagraphText(node, onFallback, onOmittedMath)
           : nodeText(node, "a:t", drawingNs, onFallback);
       const nested: string[] = [];
       const visitNested = (parent: XmlNode) => {
@@ -2036,12 +2061,13 @@ function officePages(
 ): ParsedPage[] {
   const onFallback = () => warnings?.add("兼容内容使用备用分支提取，原件显示可能不同，请对照原件。");
   const onMergedTable = () => warnings?.add("表格合并单元格关系可能未完整保留，请对照原件。");
+  const onOmittedMath = () => warnings?.add("部分公式结构未提取，请对照原件。");
   const onOmittedNote = () => warnings?.add("脚注、尾注或演讲者备注可能未完整提取，请对照原件。");
   if (extension === "docx") {
     const root = context.readXml("word/document.xml");
     if (expandedXmlName(root.name, root.namespaces) !== wordNs + "\0document")
       throw bad();
-    const extracted = officeBlocks(root, wordNs, onFallback, onMergedTable);
+    const extracted = officeBlocks(root, wordNs, onFallback, onMergedTable, onOmittedMath);
     const blocks = numberedWordBlocks(context, root, extracted, budget, warnings);
     // Only notes referenced from this document are source. Resolve the exact
     // internal relationship; never read external targets or invent page IDs.
@@ -2078,7 +2104,7 @@ function officePages(
       }
       for (const id of ids) {
         const note = byId.get(id);
-        if (note) blocks.push(...officeBlocks(note, wordNs, onFallback, onMergedTable));
+        if (note) blocks.push(...officeBlocks(note, wordNs, onFallback, onMergedTable, onOmittedMath));
         else onOmittedNote();
       }
     }
