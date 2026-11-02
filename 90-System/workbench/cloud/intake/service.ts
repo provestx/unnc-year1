@@ -125,6 +125,7 @@ const uploadSchema = z
     bytes: z.instanceof(Uint8Array),
     images: z.array(z.instanceof(Uint8Array)).min(1).max(8).optional(),
     autoProcess: uploadAutoProcessSchema.optional(),
+    visualContinuation: z.literal(true).optional(),
   })
   .strict();
 const routes = {
@@ -476,6 +477,7 @@ export class IntakeService implements IntakePort {
       byteLength: input.bytes.length,
       ...(images.length ? { images } : {}),
       ...(input.autoProcess ? { autoProcess: input.autoProcess } : {}),
+      ...(input.visualContinuation ? { visualContinuation: true } : {}),
     });
     const old = await this.replay(
       owner,
@@ -495,6 +497,8 @@ export class IntakeService implements IntakePort {
     )
       throw new IntakeError("INVALID_INPUT", 413);
     if (images.length && inspected.mediaType !== "application/pdf")
+      throw new IntakeError("INVALID_INPUT");
+    if (input.visualContinuation && (!input.autoProcess || images.length !== 8 || inspected.mediaType !== "application/pdf"))
       throw new IntakeError("INVALID_INPUT");
     const sourceUnit =
       inspected.mediaType === "application/pdf"
@@ -560,6 +564,7 @@ export class IntakeService implements IntakePort {
             },
           }
         : {}),
+      ...(input.visualContinuation ? { visualPreparation: { version: 1 as const, uploadOperationId: input.operationId, state: "collecting" as const, images: [] } } : {}),
       status,
       ownerId: owner,
       filename: input.filename,

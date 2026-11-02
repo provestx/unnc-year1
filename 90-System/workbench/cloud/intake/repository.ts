@@ -414,6 +414,7 @@ export class IntakeRepository implements MaterialReadRepository {
         (json_extract(payload,'$.autoProcess.state')='unknown' AND json_type(payload,'$.textBatches')='object' AND json_extract(payload,'$.status.modelJob.state')='unknown'))
       AND state IN ('staged','validating','parsing','awaiting_confirmation')
       AND retention_until>?
+      AND (state!='awaiting_confirmation' OR COALESCE(json_extract(payload,'$.visualPreparation.state'),'')!='collecting')
       AND (COALESCE(json_extract(payload,'$.status.modelJob.state'),'') NOT IN ('running','unknown') OR
         (json_type(payload,'$.textBatches')='object' AND
          (json_extract(payload,'$.status.modelJob.state')='unknown' OR

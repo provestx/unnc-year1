@@ -77,6 +77,7 @@ export async function authorizeAutomaticIntake(
           serverSha256: record.original.serverSha256,
           byteLength: record.byteLength,
           ...(record.images?.length ? { images: record.images } : {}),
+          ...(record.visualPreparation?.version === 1 && record.visualPreparation.uploadOperationId === intent.uploadOperationId ? { visualContinuation: true } : {}),
           autoProcess: {
             courseId: intent.courseId,
             generateExercises: intent.generateExercises,

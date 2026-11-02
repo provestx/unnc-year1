@@ -1016,3 +1016,30 @@ test("an automatically archived upload without exercises can generate them later
   assert.ok(status.draft.value.recallQuestions.length);
   assert.equal(f.calls(), before + 1);
 });
+
+test("visual continuation waits after parsing until all page batches are staged", async (t) => {
+  const f = await setup(t, "SQLite", {
+    parser: { async parse() { return { mediaType: "application/pdf", sourceUnit: "page", pages: Array.from({ length: 9 }, (_, index) => ({ page: index + 1, unit: "page", text: "" })) }; } },
+  });
+  const png = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC", "base64"));
+  const form = new FormData();
+  form.set("contractVersion", "unnc-stage2-v1");
+  form.set("operationId", crypto.randomUUID());
+  form.set("filename", "synthetic.pdf");
+  form.set("file", new Blob([textPdf()]), "synthetic.pdf");
+  form.set("processingMode", "automatic");
+  form.set("courseId", COURSE_ID);
+  form.set("generateExercises", "false");
+  form.set("visualContinuation", "true");
+  for (let page = 1; page <= 8; page++) form.set(`image${page}`, new Blob([png]), `page-${page}.png`);
+  const response = await f.call(ALICE, "/intake/upload", { method: "POST", form });
+  assert.equal(response.status, 200, await response.clone().text());
+  const upload = await response.json();
+  await f.runAutomatic();
+  const record = await f.repository.load(upload.intakeId);
+  assert.equal(record.status.state, "awaiting_confirmation");
+  assert.equal(record.visualPreparation.state, "collecting");
+  assert.equal(record.status.modelJob.state, "queued");
+  assert.equal(f.calls(), 0);
+  assert.deepEqual(await f.runAutomatic(), []);
+});

@@ -1064,6 +1064,7 @@ export interface IntakePort {
       bytes: Uint8Array;
       images?: Uint8Array[];
       autoProcess?: UploadAutoProcessInput;
+      visualContinuation?: true;
     },
   ): Promise<IntakeStatus>;
   status(

@@ -39,6 +39,12 @@ export interface ParseDispatcher {
 export type IntakeRecord = {
   sourceWarnings?: readonly string[];
   textBatches?: TextBatchState;
+  visualPreparation?: {
+    version: 1;
+    uploadOperationId: string;
+    state: "collecting" | "ready";
+    images: { page: number; sha256: string; byteLength: number; mediaType: "image/png" | "image/jpeg"; privateRef: string; artifactId: string }[];
+  };
   questionRecovery?: {
     operationId: string;
     workingRevision: string;

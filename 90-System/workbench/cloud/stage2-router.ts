@@ -206,6 +206,7 @@ const uploadFields = z.union([
       processingMode: z.literal("automatic"),
       courseId: uuid,
       generateExercises: z.enum(["true", "false"]),
+      visualContinuation: z.literal("true").optional(),
     })
     .strict(),
 ]);
@@ -356,6 +357,7 @@ async function readUpload(request: Request) {
     filename: fields.filename,
     bytes: new Uint8Array(await file.arrayBuffer()),
     ...(images.length ? { images } : {}),
+    ...("visualContinuation" in fields && fields.visualContinuation === "true" ? { visualContinuation: true as const } : {}),
     ...("processingMode" in fields
       ? {
           autoProcess: {
