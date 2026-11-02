@@ -1021,13 +1021,6 @@ export class PrivateLearningService {
         ))
     )
       throw new LearningError("INVALID_INPUT", 422);
-    const source = await this.source(principal, request.source);
-    if (
-      request.understanding &&
-      (!source.questions.every((q) => q.sourceText?.length) ||
-        !understandingHasExcerpt(request.understanding, source.questions))
-    )
-      throw new LearningError("SOURCE_UNAVAILABLE", 403);
     const existing = await this.existing(
       ownerId,
       "open",
@@ -1035,12 +1028,19 @@ export class PrivateLearningService {
       hash,
     );
     if (existing) {
-      const stored = await this.owned(principal, existing.sessionId);
-      if (stored.source.fingerprint !== source.fingerprint)
-        throw new LearningError("SOURCE_UNAVAILABLE", 403);
+      // A stored, matching receipt confirms the original operation. Replaying
+      // it does not create a new session or disclose the withdrawn source.
+      await this.owned(principal, existing.sessionId);
       await this.actor(principal);
       return existing;
     }
+    const source = await this.source(principal, request.source);
+    if (
+      request.understanding &&
+      (!source.questions.every((q) => q.sourceText?.length) ||
+        !understandingHasExcerpt(request.understanding, source.questions))
+    )
+      throw new LearningError("SOURCE_UNAVAILABLE", 403);
     let reviewWatermark: number | undefined;
     let reviewPreferenceRevision: string | null | undefined;
     let reviewTaskPayload: string | null | undefined;
@@ -1208,10 +1208,7 @@ export class PrivateLearningService {
           hash,
         );
         if (receipt) {
-          const stored = await this.owned(principal, receipt.sessionId);
-          const currentSource = await this.source(principal, request.source);
-          if (stored.source.fingerprint !== currentSource.fingerprint)
-            throw new LearningError("SOURCE_UNAVAILABLE", 403);
+          await this.owned(principal, receipt.sessionId);
           await this.actor(principal);
           return receipt;
         }

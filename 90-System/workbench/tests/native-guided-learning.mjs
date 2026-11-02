@@ -506,6 +506,23 @@ test("concurrent guided opens with one operation ID recover the same receipt", a
   assert.deepEqual(first, second);
 });
 
+test("a committed guided open receipt remains recoverable after source withdrawal", async (t) => {
+  const f = await fixture(t);
+  const { candidate } = await formalBasis(f);
+  const opened = await openGuided(f, candidate);
+  f.eligible(false);
+  assert.deepEqual(
+    await f.service.open(f.alice, opened.request),
+    opened.receipt,
+  );
+  await rejects(
+    f.service.open(f.alice, { ...opened.request, operationId: op() }),
+    "SOURCE_UNAVAILABLE",
+  );
+  await f.revoke();
+  await assert.rejects(f.service.open(f.alice, opened.request));
+});
+
 test("a formal partial answer with a minor gap also supplies a non-mastered candidate", async (t) => {
   const f = await fixture(t);
   const opened = await f.service.open(f.alice, {
