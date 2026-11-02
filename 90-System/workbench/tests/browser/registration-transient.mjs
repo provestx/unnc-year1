@@ -414,3 +414,144 @@ test("ordinary verification recovers a lost response only in the original tab", 
   assert.equal(after.proof_digest, stored.proof_digest);
   assert.equal(after.proof_expires_at, stored.proof_expires_at);
 });
+
+test("invite verification recovers a lost response only with the original tab and code", async (t) => {
+  const { randomBytes } = await import("node:crypto");
+  const { registrationInviteDigest } =
+    await import("../../cloud/email-code-crypto.mjs");
+  let f,
+    delivered = "",
+    drop = true;
+  const server = http.createServer(async (incoming, outgoing) => {
+    try {
+      const chunks = [];
+      for await (const chunk of incoming) chunks.push(chunk);
+      const bytes = Buffer.concat(chunks),
+        body = new URLSearchParams(bytes.toString());
+      const request = new Request(origin + incoming.url, {
+        method: incoming.method,
+        headers: incoming.headers,
+        ...(!["GET", "HEAD"].includes(incoming.method) ? { body: bytes } : {}),
+      });
+      const response = await f.api.withSiteMaintenanceRequest(
+        request,
+        f.env,
+        f.api.sessionRole,
+        () => f.api.cloudRequest(request, f.env),
+      );
+      if (!response) {
+        outgoing.writeHead(200, { "Content-Type": "text/html" });
+        return outgoing.end("<h1>Synthetic complete</h1>");
+      }
+      if (
+        drop &&
+        incoming.method === "POST" &&
+        incoming.url === "/auth/invitation" &&
+        body.get("action") === "verify"
+      ) {
+        drop = false;
+        outgoing.writeHead(503, { "Content-Type": "text/plain" });
+        return outgoing.end("synthetic response loss");
+      }
+      outgoing.writeHead(response.status, Object.fromEntries(response.headers));
+      outgoing.end(Buffer.from(await response.arrayBuffer()));
+    } catch {
+      outgoing.writeHead(500);
+      outgoing.end("Synthetic transport failed");
+    }
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const origin = "http://localhost:" + server.address().port;
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  f = await fixture(t, { requestOrigin: origin });
+  await f.setMaintenance(false);
+  await f.run(
+    `CREATE TABLE registration_email_invites(id TEXT PRIMARY KEY,token_hash TEXT UNIQUE,email TEXT,created_by TEXT,created_at INTEGER,expires_at INTEGER,revoked_at INTEGER,revocation_id TEXT,claimed_by TEXT,claimed_at INTEGER,verified_at INTEGER,verification_challenge_id TEXT,verification_code_digest TEXT,verification_issued_at INTEGER,verification_expires_at INTEGER,verification_attempts INTEGER NOT NULL DEFAULT 0,verification_proof_digest TEXT,verification_proof_expires_at INTEGER)`,
+  );
+  const secret = "fixture-configuration-not-real-secret-123456",
+    token = randomBytes(32).toString("hex"),
+    now = Date.now();
+  await f.run(
+    "INSERT INTO registration_email_invites(id,token_hash,email,created_by,created_at,expires_at) VALUES(?,?,?,?,?,?)",
+    crypto.randomUUID(),
+    await registrationInviteDigest(secret, token),
+    "invite@synthetic.invalid",
+    crypto.randomUUID(),
+    now - 1000,
+    now + 600000,
+  );
+  Object.assign(f.env, {
+    EMAIL_VERIFICATION_ENABLED: "true",
+    EMAIL_CODE_SECRET: secret,
+    EMAIL_FROM: "noreply@unncstudy.online",
+    EMAIL: {
+      async send(message) {
+        delivered = message.text;
+      },
+    },
+  });
+  const browser = await chromium.launch({
+    headless: true,
+    executablePath: process.env.CHROMIUM_EXECUTABLE,
+    args: ["--no-sandbox"],
+  });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(origin + "/auth/invitation#invite=" + token);
+  const issued = page.waitForResponse(
+    (r) =>
+      r.request().method() === "POST" &&
+      new URL(r.url()).pathname === "/auth/invitation",
+  );
+  await page.getByRole("button", { name: "向指定邮箱发送验证码" }).click();
+  await issued;
+  const code = delivered.match(/\b\d{6}\b/)?.[0];
+  assert.ok(code);
+  await page.locator('[name="code"]').fill(code);
+  const lost = page.waitForResponse(
+    (r) =>
+      r.request().method() === "POST" &&
+      new URL(r.url()).pathname === "/auth/invitation",
+  );
+  await page.getByRole("button", { name: "验证后设置密码" }).click();
+  assert.equal((await lost).status(), 503);
+  const stored = await f.DB.prepare(
+    "SELECT verification_proof_digest,verification_proof_expires_at,verification_code_digest,verification_challenge_id FROM registration_email_invites WHERE token_hash=?",
+  )
+    .bind(await registrationInviteDigest(secret, token))
+    .first();
+  assert.ok(stored.verification_proof_digest);
+  assert.equal(stored.verification_code_digest, null);
+  assert.equal(stored.verification_challenge_id, null);
+  const other = await browser.newPage();
+  await other.goto(origin + "/auth/invitation#invite=" + token);
+  await other.locator('[name="code"]').fill(code);
+  await other.getByRole("button", { name: "验证后设置密码" }).click();
+  await other.getByText(/验证未完成/).waitFor();
+  assert.equal(await other.locator('[name="invitationProof"]').count(), 0);
+  await page.goto(origin + "/auth/login");
+  await page.goto(origin + "/auth/invitation#invite=" + token);
+  await page
+    .locator('[name="code"]')
+    .fill(code === "000000" ? "000001" : "000000");
+  await page.getByRole("button", { name: "验证后设置密码" }).click();
+  await page.getByText(/验证未完成/).waitFor();
+  assert.equal(await page.locator('[name="invitationProof"]').count(), 0);
+  await page.locator('[name="code"]').fill(code);
+  await page.getByRole("button", { name: "验证后设置密码" }).click();
+  const proof = await page.locator('[name="invitationProof"]').inputValue();
+  assert.match(proof, /^[a-f0-9]{64}$/);
+  const after = await f.DB.prepare(
+    "SELECT verification_proof_digest,verification_proof_expires_at FROM registration_email_invites WHERE token_hash=?",
+  )
+    .bind(await registrationInviteDigest(secret, token))
+    .first();
+  assert.equal(
+    after.verification_proof_digest,
+    stored.verification_proof_digest,
+  );
+  assert.equal(
+    after.verification_proof_expires_at,
+    stored.verification_proof_expires_at,
+  );
+});

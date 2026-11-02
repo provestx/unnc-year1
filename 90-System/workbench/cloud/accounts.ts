@@ -904,7 +904,7 @@ async function inviteVerificationPage(
   if (results.some((result) => result.success !== true))
     throw new AuthError("服务暂时不可用", 503);
   const response = resetHtml(
-    `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>验证邀请邮箱</title><style>${authPageStyles}</style><main><h1>验证邀请邮箱</h1><p role="status">${escape(message)}</p><form method="post" action="/auth/invitation"><input type="hidden" name="csrfToken" value="${csrf}"><input type="hidden" name="invitation" value="${escape(token)}"><button name="action" value="issue">向指定邮箱发送验证码</button><label>验证码<input name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label><button name="action" value="verify">验证后设置密码</button></form><a href="/auth/login">返回登录</a></main><script nonce="${nonce}">(()=>{const raw=new URLSearchParams(location.hash.slice(1)).get('invite');if(raw){history.replaceState(null,'',location.pathname);if(/^[a-f0-9]{64}$/.test(raw))document.querySelector('[name=invitation]').value=raw;}})();</script>${emailIssueScript(nonce)}</html>`,
+    `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>验证邀请邮箱</title><style>${authPageStyles}</style><main><h1>验证邀请邮箱</h1><p role="status">${escape(message)}</p><form method="post" action="/auth/invitation"><input type="hidden" name="csrfToken" value="${csrf}"><input type="hidden" name="invitation" value="${escape(token)}"><input type="hidden" name="verificationRecoveryKey" value=""><button name="action" value="issue">向指定邮箱发送验证码</button><label>验证码<input name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label><button name="action" value="verify">验证后设置密码</button></form><a href="/auth/login">返回登录</a></main><script nonce="${nonce}">(()=>{const raw=new URLSearchParams(location.hash.slice(1)).get('invite');if(raw){history.replaceState(null,'',location.pathname);if(/^[a-f0-9]{64}$/.test(raw))document.querySelector('[name=invitation]').value=raw;}})();</script>${emailIssueScript(nonce)}</html>`,
     nonce,
   );
   response.headers.set("Referrer-Policy", "same-origin");
@@ -946,6 +946,7 @@ async function invitationRequest(env: AccountEnv, request: Request) {
         secret: sender.secret,
         token,
         code: form.get("code") || "",
+        recoveryKey: form.get("verificationRecoveryKey") || undefined,
       });
       return authPage(env, request, true, "/", {
         token,
