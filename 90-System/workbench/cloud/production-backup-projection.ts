@@ -41,12 +41,6 @@ import { reviewPreferencesSchema } from "../lib/learning/review-preferences";
 import { uuid, sha256, modelJobSchema } from "../lib/stage2-contracts";
 import { SYNTHETIC_CAPTURE } from "../lib/learning/synthetic-capture-scope";
 import { taskKey } from "./task-details";
-import { parseCoursePreference } from "./materials/course-preferences";
-import {
-  privateCourseScopeSchema,
-  validateCourseIdentity,
-  isPrivateCourseCatalog,
-} from "../lib/materials/courses";
 import type { Task } from "../lib/workbench-types";
 
 export type ApplicationSchemaProfile =
