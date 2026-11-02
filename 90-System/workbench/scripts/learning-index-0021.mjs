@@ -23,7 +23,7 @@ export async function migrateLearningIndexes(db, { leaseOwner, sourceRevision } 
   if (done) {
     let receipt; try { receipt = JSON.parse(done.receipt); } catch { fail(); }
     const op = migrationDigest({migration:"0021", sourceRevision:receipt.sourceRevision, sqlHash:SQL_HASH, before:BEFORE, after:AFTER});
-    if (schema !== AFTER || done.sql_hash !== SQL_HASH || done.before_schema_hash !== BEFORE || done.after_schema_hash !== AFTER || done.operation_hash !== op || done.approval_hash !== op || receipt.operationHash !== op || receipt.sqlHash !== SQL_HASH || receipt.migrationId !== "0021" || !/^[a-f0-9]{40}$/.test(receipt.sourceRevision ?? "")) fail();
+    if (schema !== AFTER || done.sql_hash !== SQL_HASH || done.before_schema_hash !== BEFORE || done.after_schema_hash !== AFTER || done.operation_hash !== op || done.approval_hash !== op || receipt.operationHash !== op || receipt.sqlHash !== SQL_HASH || receipt.migrationId !== "0021" || receipt.beforeSchemaHash !== done.before_schema_hash || receipt.afterSchemaHash !== done.after_schema_hash || !/^[a-f0-9]{40}$/.test(receipt.sourceRevision ?? "")) fail();
     return {state:"already-applied-readback-confirmed", migration:"0021", sourceRevision:receipt.sourceRevision};
   }
   if (schema !== BEFORE || catalog.some(r => ["private_learning_ops_owner_session_route", "material_lifecycle_trash_cursor"].includes(r.name))) fail();
