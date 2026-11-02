@@ -68,6 +68,7 @@ export async function authorizeAutomaticIntake(
           autoProcess: {
             courseId: intent.courseId,
             generateExercises: intent.generateExercises,
+            ...(intent.reviewBeforeArchive ? { reviewBeforeArchive: true } : {}),
           },
         }
       : {
@@ -81,6 +82,7 @@ export async function authorizeAutomaticIntake(
           autoProcess: {
             courseId: intent.courseId,
             generateExercises: intent.generateExercises,
+            ...(intent.reviewBeforeArchive ? { reviewBeforeArchive: true } : {}),
           },
         },
   );

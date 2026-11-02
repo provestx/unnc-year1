@@ -94,7 +94,7 @@ async function setup(t, runtime, { classify, parser, beforeArchive } = {}) {
   const repository = new api.IntakeRepository(f.DB, {
     materialLifecycle: true,
   });
-  async function upload(generateExercises = false) {
+  async function upload(generateExercises = false, reviewBeforeArchive = false) {
     const form = new FormData();
     form.set("contractVersion", "unnc-stage2-v1");
     form.set("operationId", crypto.randomUUID());
@@ -103,6 +103,7 @@ async function setup(t, runtime, { classify, parser, beforeArchive } = {}) {
     form.set("processingMode", "automatic");
     form.set("courseId", COURSE_ID);
     form.set("generateExercises", String(generateExercises));
+    if (reviewBeforeArchive) form.set("reviewBeforeArchive", "true");
     const response = await f.call(ALICE, "/intake/upload", {
       method: "POST",
       form,
@@ -1088,4 +1089,17 @@ for (const runtime of ["SQLite", "D1"]) test(`${runtime}: visual continuation wa
   await f.persist(staged);
   const rollover = await f.repository.usage(ALICE, currentDay);
   assert.equal(rollover.bytes, png.length);
+});
+
+
+for (const runtime of ["SQLite", "D1"]) test(`${runtime}: explicit review intent prevents automatic archival even for a high-confidence draft`, async (t) => {
+  const f = await setup(t, runtime);
+  const uploaded = await f.upload(false, true);
+  await f.runAutomatic();
+  const record = await f.repository.load(uploaded.intakeId);
+  assert.equal(record.status.state, "awaiting_confirmation");
+  assert.equal(record.status.modelJob.state, "complete");
+  assert.equal(record.autoProcess.state, "needs_review");
+  assert.equal(record.autoProcess.reviewBeforeArchive, true);
+  assert.equal((await f.DB.prepare("SELECT count(*) n FROM material_versions").first()).n, 0);
 });

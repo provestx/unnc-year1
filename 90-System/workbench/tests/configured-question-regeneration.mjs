@@ -871,7 +871,7 @@ test("configured visual continuation stages nine pages, recovers a capture and m
     sends.push(input);
     const visualPages = input.extractedPages.map(({ page }) => ({ page, unit: "page", text: `Synthetic recognized page ${page}.` }));
     const first = visualPages[0];
-    const draft = { schemaVersion: "unnc-stage2-v1", classification: { courseId: input.courses[0].courseId, academicYear: input.courses[0].academicYear, term: input.courses[0].term, officialWeek: null, materialType: "lecture", title: "Synthetic scanned material", confidence: "medium", evidence: [{ page: first.page, unit: "page", excerpt: first.text }] }, tasks: [], warnings: [] };
+    const draft = { schemaVersion: "unnc-stage2-v1", classification: { courseId: input.courses[0].courseId, academicYear: input.courses[0].academicYear, term: input.courses[0].term, officialWeek: null, materialType: "lecture", title: "Synthetic scanned material", confidence: "high", evidence: [{ page: first.page, unit: "page", excerpt: first.text }] }, tasks: [], warnings: [] };
     return Response.json({ model: "deepseek-flash", choices: [{ finish_reason: "stop", message: { role: "assistant", content: JSON.stringify({ visualPages, draft }) } }], usage: { prompt_tokens: 1000, completion_tokens: 10, total_tokens: 1010 } });
   };
   const runtime = await api.ensureConfiguredProductionRuntime(f.env);
@@ -890,7 +890,7 @@ test("configured visual continuation stages nine pages, recovers a capture and m
   objects.forEach((object, index) => { offsets.push(pdf.length); pdf += `${index + 1} 0 obj\n${object}\nendobj\n`; });
   const xref = pdf.length; pdf += `xref\n0 ${offsets.length + 1}\n0000000000 65535 f \n${offsets.map((n) => `${String(n).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size ${offsets.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   const png = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC", "base64"));
-  const form = new FormData(); form.set("contractVersion", "unnc-stage2-v1"); form.set("operationId", crypto.randomUUID()); form.set("filename", "synthetic.pdf"); form.set("file", new Blob([pdf]), "synthetic.pdf"); form.set("processingMode", "automatic"); form.set("courseId", courseId); form.set("generateExercises", "false"); form.set("visualContinuation", "true");
+  const form = new FormData(); form.set("contractVersion", "unnc-stage2-v1"); form.set("operationId", crypto.randomUUID()); form.set("filename", "synthetic.pdf"); form.set("file", new Blob([pdf]), "synthetic.pdf"); form.set("processingMode", "automatic"); form.set("courseId", courseId); form.set("generateExercises", "false"); form.set("visualContinuation", "true"); form.set("reviewBeforeArchive", "true");
   for (let page = 1; page <= 8; page++) form.set(`image${page}`, new Blob([png]), `page-${page}.png`);
   const upload = await call(ALICE, "/intake/upload", { method: "POST", form });
   await runtime.automatic(false);
@@ -921,4 +921,10 @@ test("configured visual continuation stages nine pages, recovers a capture and m
   assert.equal(sends.length, 5);
   assert.deepEqual(sends.map((item) => item.extractedPages.map((page) => page.page)), [[1,2],[3,4],[5,6],[7,8],[9]]);
   assert.equal(record.pages[8].text, "Synthetic recognized page 9.");
+  if (record.autoProcess.state !== "needs_review") {
+    await runtime.automatic(false);
+    record = JSON.parse((await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(upload.intakeId).first()).payload);
+  }
+  assert.equal(record.autoProcess.state, "needs_review");
+  assert.equal(record.status.receipt.materialVersionId, null);
 });

@@ -21,6 +21,7 @@ export const automaticUploadIntentSchema = z
     courseId: uuid,
     courseName: z.string().min(1).max(200),
     generateExercises: z.boolean(),
+    reviewBeforeArchive: z.literal(true).optional(),
     requestedAt: timestamp,
     uploadOperationId: uuid,
     uploadRequestHash: sha256,

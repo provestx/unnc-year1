@@ -41,8 +41,9 @@ export type BackgroundUploadEntry = {
   acknowledged?: boolean;
   outcomeUnconfirmed?: boolean;
   continuationPending?: boolean;
+  reviewBeforeArchive?: true;
 };
-type UploadInput = { file: File; courseId: string; generateExercises: boolean };
+type UploadInput = { file: File; courseId: string; generateExercises: boolean; reviewBeforeArchive?: true; prepared?: { images: File[]; originalOnly: boolean; continuationPages?: number } };
 type ConfirmationInput = {
   intakeId: string;
   filename?: string;
@@ -250,6 +251,7 @@ class BackgroundIntakeStore {
   private snapshot: Snapshot;
   private listeners = new Set<() => void>();
   private files = new Map<string, File>();
+  private prepared = new Map<string, NonNullable<UploadInput["prepared"]>>();
   private running = new Set<string>();
   private confirmationReads = new Map<string, () => Promise<IntakeStatus>>();
   private checkingConfirmations = new Map<string, symbol>();
@@ -396,7 +398,8 @@ class BackgroundIntakeStore {
       (e) =>
         this.files.get(e.localId) === input.file &&
         e.courseId === input.courseId &&
-        e.generateExercises === input.generateExercises,
+        e.generateExercises === input.generateExercises &&
+        Boolean(e.reviewBeforeArchive) === Boolean(input.reviewBeforeArchive),
     );
     if (existing) return existing.localId;
     const localId = `local:${crypto.randomUUID()}`;
@@ -408,12 +411,14 @@ class BackgroundIntakeStore {
       lastModified: input.file.lastModified,
       courseId: input.courseId,
       generateExercises: input.generateExercises,
+      ...(input.reviewBeforeArchive ? { reviewBeforeArchive: true as const } : {}),
       phase: "preparing",
       message: "正在准备文件…",
       hasFile: true,
       outcomeUnconfirmed: false,
     };
     this.files.set(localId, input.file);
+    if (input.prepared) this.prepared.set(localId, input.prepared);
     this.trackedLocalId = localId;
     this.put({ ...this.snapshot, entries: [...this.snapshot.entries, entry] });
     this.publish(this.accountId, "uploadTransfer", {
@@ -477,7 +482,7 @@ class BackgroundIntakeStore {
       let originalOnly = entry.originalOnly === true;
       let continuationPending = entry.continuationPending === true;
       if (!intakeId) {
-        const prepared = await preparePdfUploadOrOriginal(file, originalOnly);
+        const prepared = this.prepared.get(localId) ?? await preparePdfUploadOrOriginal(file, originalOnly);
         if (!this.current(epoch)) return;
         if (prepared.originalOnly && entry.outcomeUnconfirmed && !entry.originalOnly)
           throw new IntakeClientError("UNAVAILABLE", true, null, "pdf_preparation");
@@ -487,9 +492,10 @@ class BackgroundIntakeStore {
         continuationPending = Boolean(prepared.continuationPages);
         this.update(localId, { originalOnly, continuationPending, phase: "uploading", message: "正在上传…" });
         const status = await client.upload({ operationId: entry.operationId, file, images: prepared.images,
-          autoProcess: { courseId: entry.courseId, generateExercises: entry.generateExercises },
+          autoProcess: { courseId: entry.courseId, generateExercises: entry.generateExercises, ...(entry.reviewBeforeArchive ? { reviewBeforeArchive: true as const } : {}) },
           ...(continuationPending ? { visualContinuation: true as const } : {}) });
         intakeId = status.intakeId;
+        this.prepared.delete(localId);
         if (!this.current(epoch)) return;
         this.update(localId, { intakeId, outcomeUnconfirmed: false, continuationPending,
           phase: continuationPending ? "uploading" : "accepted",
@@ -638,6 +644,7 @@ class BackgroundIntakeStore {
   remove = (localId: string) => {
     if (this.running.has(localId)) return;
     this.files.delete(localId);
+    this.prepared.delete(localId);
     if (this.trackedLocalId === localId) this.trackedLocalId = null;
     this.put({
       ...this.snapshot,

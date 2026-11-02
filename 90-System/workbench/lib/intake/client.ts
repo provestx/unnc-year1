@@ -306,7 +306,7 @@ export type IntakeClient = {
     operationId: string;
     file: File;
     images?: File[];
-    autoProcess?: { courseId: string; generateExercises: boolean };
+    autoProcess?: { courseId: string; generateExercises: boolean; reviewBeforeArchive?: true };
     visualContinuation?: true;
   }): Promise<IntakeStatus>;
   visualProgress(intakeId: string): Promise<z.infer<typeof visualProgressSchema>>;
@@ -460,6 +460,7 @@ export function createIntakeClient(
         form.set("processingMode", "automatic");
         form.set("courseId", autoProcess.courseId);
         form.set("generateExercises", String(autoProcess.generateExercises));
+        if (autoProcess.reviewBeforeArchive) form.set("reviewBeforeArchive", "true");
         if (visualContinuation) form.set("visualContinuation", "true");
       }
       images.forEach((image, index) => form.set(`image${index + 1}`, image));

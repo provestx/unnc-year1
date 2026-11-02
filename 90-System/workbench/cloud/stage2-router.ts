@@ -207,6 +207,7 @@ const uploadFields = z.union([
       courseId: uuid,
       generateExercises: z.enum(["true", "false"]),
       visualContinuation: z.literal("true").optional(),
+      reviewBeforeArchive: z.literal("true").optional(),
     })
     .strict(),
 ]);
@@ -363,6 +364,7 @@ async function readUpload(request: Request) {
           autoProcess: {
             courseId: fields.courseId,
             generateExercises: fields.generateExercises === "true",
+            ...(fields.reviewBeforeArchive === "true" ? { reviewBeforeArchive: true as const } : {}),
           },
         }
       : {}),

@@ -49,7 +49,7 @@ export const intakeDocumentSchema = z
 export type IntakeDocument = z.infer<typeof intakeDocumentSchema>;
 export const uuid = z.string().uuid();
 export const uploadAutoProcessSchema = z
-  .object({ courseId: uuid, generateExercises: z.boolean() })
+  .object({ courseId: uuid, generateExercises: z.boolean(), reviewBeforeArchive: z.literal(true).optional() })
   .strict();
 export type UploadAutoProcessInput = z.infer<typeof uploadAutoProcessSchema>;
 export const uploadQueueQuerySchema = z

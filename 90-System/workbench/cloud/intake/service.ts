@@ -719,7 +719,7 @@ export class IntakeService implements IntakePort {
       throw new IntakeError("REVISION_CONFLICT", 409);
     const uploadHash = await requestHash({ contractVersion: CONTRACT_VERSION, operationId: intent.uploadOperationId, filename: previous.filename,
       serverSha256: previous.original.serverSha256, byteLength: previous.byteLength, images: previous.images,
-      autoProcess: { courseId: intent.courseId, generateExercises: intent.generateExercises }, visualContinuation: true });
+      autoProcess: { courseId: intent.courseId, generateExercises: intent.generateExercises, ...(intent.reviewBeforeArchive ? { reviewBeforeArchive: true } : {}) }, visualContinuation: true });
     const upload = await this.options.repository.operation(owner, routes.upload, intent.uploadOperationId);
     const storedOriginal = await this.options.repository.original(previous.original.originalId);
     if (uploadHash !== intent.uploadRequestHash || !upload || upload.state !== "complete" || upload.requestHash !== uploadHash || upload.intakeId !== input.intakeId ||
@@ -2863,7 +2863,7 @@ export class IntakeService implements IntakePort {
     // Preserve the existing automatic gate; review is a successful recognition
     // outcome, not a malformed upload or an instruction to repeat the model.
     const reasons = intakeReviewReasons(record.draft.value, course.course);
-    if (reasons.length) throw new AutomaticReviewRequired(reasons);
+    if (intent.reviewBeforeArchive || reasons.length) throw new AutomaticReviewRequired(reasons);
     return this.confirmWith(
       context.principal,
       {

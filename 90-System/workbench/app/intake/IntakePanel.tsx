@@ -1479,6 +1479,14 @@ function OwnedIntakePanel({
           >
             继续上传资料
           </button>
+          {upload?.reviewBeforeArchive && upload.intakeId && !upload.continuationPending && (
+            <button type="button" className="intake-primary" onClick={() => void run(async () => {
+              const next = await client.status(upload.intakeId!);
+              session.applyStatus(next);
+              setBackgroundUploadId(null);
+              onIntakeIdChange?.(upload.intakeId!);
+            })}>查看处理结果</button>
+          )}
           {upload && onQueued && (
             <button
               type="button"
@@ -1593,6 +1601,15 @@ function OwnedIntakePanel({
                 : await preparePdfUploadOrOriginal(file);
               if (!alive.current) return;
               if (prepared?.originalOnly) setPdfOriginalOnlyNotice(true);
+              if (!queueUploads && prepared?.continuationPages && background.available) {
+                const localId = background.start({ file, courseId: selectedCourse.courseId, generateExercises: true, reviewBeforeArchive: true, prepared });
+                setBackgroundUploadId(localId);
+                setFile(null);
+                setCourseChoiceTouched(false);
+                if (fileInput.current) fileInput.current.value = "";
+                onProtectionChange?.(false, []);
+                return;
+              }
               const upload = pendingUpload ?? {
                 operationId: crypto.randomUUID(),
                 file,
