@@ -166,7 +166,15 @@ export function SavedPracticeDialog({
             )}
             <div className="saved-practice-actions">
               {onViewReport && (
-                <button type="button" onClick={onViewReport}>
+                <button
+                  type="button"
+                  className={
+                    archived || session.readOnly
+                      ? "saved-practice-primary"
+                      : undefined
+                  }
+                  onClick={onViewReport}
+                >
                   {session.job?.state === "complete" ||
                   session.answers.some((answer) => answer.grade)
                     ? "查看批改报告"
@@ -178,6 +186,9 @@ export function SavedPracticeDialog({
               {!archived && (
                 <button
                   type="button"
+                  className={
+                    !session.readOnly ? "saved-practice-primary" : undefined
+                  }
                   disabled={locked || session.readOnly}
                   onClick={onContinue}
                 >

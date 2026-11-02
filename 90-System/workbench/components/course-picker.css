@@ -148,6 +148,15 @@
 .course-picker-disclosure > summary > span {
   font-size: 12px;
 }
+.course-selection-browser.has-selection .course-picker-disclosure:not([open]) {
+  flex: 0 1 auto;
+}
+.course-selection-browser.has-selection
+  .course-picker-disclosure:not([open])
+  summary
+  strong {
+  display: none;
+}
 
 .course-picker-disclosure > summary:focus-visible {
   outline: 2px solid var(--ring);

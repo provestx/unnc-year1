@@ -217,6 +217,13 @@
   flex-wrap: wrap;
   gap: 10px;
 }
+.saved-practice-dialog
+  .saved-practice-actions
+  .saved-practice-primary:not(:disabled) {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
 .saved-practice-dialog .learning-answer-history article {
   margin-top: 16px;
   padding: 16px;

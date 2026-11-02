@@ -24,14 +24,16 @@
   min-width: 0;
 }
 .history-course.selected {
-  border-color: #376b59;
-  box-shadow: 0 0 0 1px #376b59;
-  background: #f8fcfa;
+  font-weight: 600;
+}
+.history-course.selected strong {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .history-course > div {
   display: flex;
   justify-content: space-between;
-  color: #376b59;
+  color: var(--primary);
   gap: 10px;
 }
 .history-course strong {
@@ -45,7 +47,7 @@
   margin: 7px 0 12px;
 }
 .history-course > small {
-  color: #376b59;
+  color: var(--primary);
   font-size: 13px;
 }
 .history-panel {
@@ -97,8 +99,8 @@
   cursor: pointer;
 }
 .history-tabs button.active {
-  border-bottom-color: #376b59;
-  color: #376b59;
+  border-bottom-color: var(--primary);
+  color: var(--primary);
   font-weight: 600;
 }
 .history-filters {

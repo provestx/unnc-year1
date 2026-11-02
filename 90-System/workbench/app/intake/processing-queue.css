@@ -672,7 +672,12 @@
   font-size: 14px;
 }
 .processing-review-dialog[open]:has(.intake-stored-loading) {
+  inset: auto;
+  top: 50%;
+  left: 50%;
   height: auto;
+  margin: 0;
+  transform: translate(-50%, -50%);
 }
 .intake-local-error {
   display: flex;

@@ -868,6 +868,9 @@ html[data-workbench-session-hidden]
   text-align: left;
   border-bottom: 1px solid #edf1f4;
 }
+.file-list {
+  max-width: 760px;
+}
 .file-row:hover {
   background: #f5f8f7;
 }
@@ -2088,7 +2091,7 @@ html[data-workbench-session-hidden]
     max-width: none;
   }
   .files-toolbar [data-slot="select-trigger"] {
-    flex: 1 1 140px;
+    flex: 1 1 calc(50% - 6px);
     min-width: 0;
   }
   .pdf-toolbar {
