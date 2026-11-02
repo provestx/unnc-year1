@@ -188,7 +188,20 @@ test("cross-course filters and search must match the same item; drill subitems c
   ).records.find((r) => r.id === id(201));
   assert.equal(drill.questionCount, 1);
   assert.equal(drill.itemCount, 2);
-  const meta = await historyApi(db, url("/meta"), true);
+  const facetQueries = [];
+  const facetDb = {
+    all: (sql, values) => db.all(sql, values),
+    first: (sql, values) => {
+      facetQueries.push(sql);
+      return db.first(sql, values);
+    },
+  };
+  const meta = await historyApi(facetDb, url("/meta"), true);
+  assert.equal(
+    facetQueries.filter((sql) => sql.includes("matched AS MATERIALIZED"))
+      .length,
+    1,
+  );
   assert.ok(meta.courses.find((c) => c.course === "CALC").count > 1);
   assert.equal(
     meta.weeks.filter((w) => w.course === "ECON" && w.week === "Week04").length,

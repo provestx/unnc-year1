@@ -398,31 +398,46 @@ export async function overlaySiteTasks(
         }));
         const result = await env.DB.prepare(
           `
-          SELECT json_extract(j.value,'$.id') AS taskId,
+          WITH requested AS MATERIALIZED (
+            SELECT json_extract(j.value,'$.id') AS taskId,
+              json_extract(j.value,'$.review') AS reviewVersion
+            FROM json_each(?) j
+          ), automatic AS (
+            SELECT l.task_id,COUNT(*) AS sources,
+              SUM(CASE WHEN m.state='withdrawn' THEN 0 ELSE 1 END) AS activeSources
+            FROM requested q
+            JOIN material_task_links l ON l.owner_id=? AND l.task_id=q.taskId
+            LEFT JOIN material_lifecycle m ON m.owner_id=l.owner_id
+              AND m.version_id=l.material_version_id
+            GROUP BY l.task_id
+          ), manual AS (
+            SELECT l.task_id,
+              SUM(CASE WHEN m.state='withdrawn' THEN 0 ELSE 1 END) AS activeManualSources
+            FROM requested q
+            JOIN task_manual_material_links l ON l.owner_id=? AND l.task_id=q.taskId
+            LEFT JOIN material_lifecycle m ON m.owner_id=l.owner_id
+              AND m.version_id=l.material_version_id
+            GROUP BY l.task_id
+          )
+          SELECT q.taskId,
             (SELECT payload FROM workbench_snapshot WHERE id=?) IS ? AS snapshotMatches,
             EXISTS(SELECT 1 FROM material_lifecycle m WHERE m.owner_id=?
-              AND m.version_id=json_extract(j.value,'$.review') AND m.state='withdrawn') AS reviewWithdrawn,
-            (SELECT COUNT(*) FROM material_task_links l
-              WHERE l.owner_id=? AND l.task_id=json_extract(j.value,'$.id')) AS sources,
-            (SELECT COUNT(*) FROM material_task_links l WHERE l.owner_id=?
-              AND l.task_id=json_extract(j.value,'$.id') AND NOT EXISTS
-                (SELECT 1 FROM material_lifecycle m WHERE m.owner_id=l.owner_id
-                  AND m.version_id=l.material_version_id AND m.state='withdrawn')) AS activeSources,
-            (SELECT COUNT(*) FROM task_manual_material_links l WHERE l.owner_id=?
-              AND l.task_id=json_extract(j.value,'$.id') AND NOT EXISTS
-                (SELECT 1 FROM material_lifecycle m WHERE m.owner_id=l.owner_id
-                  AND m.version_id=l.material_version_id AND m.state='withdrawn')) AS activeManualSources
-          FROM json_each(?) j
+              AND m.version_id=q.reviewVersion AND m.state='withdrawn') AS reviewWithdrawn,
+            COALESCE(a.sources,0) AS sources,
+            COALESCE(a.activeSources,0) AS activeSources,
+            COALESCE(manual.activeManualSources,0) AS activeManualSources
+          FROM requested q
+          LEFT JOIN automatic a ON a.task_id=q.taskId
+          LEFT JOIN manual ON manual.task_id=q.taskId
         `,
         )
           .bind(
+            JSON.stringify(requested),
+            scope.ownerId,
+            scope.ownerId,
             scope.stateId,
             snapshot.payload,
             scope.ownerId,
-            scope.ownerId,
-            scope.ownerId,
-            scope.ownerId,
-            JSON.stringify(requested),
           )
           .all<{
             taskId: string;
