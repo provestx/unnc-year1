@@ -121,6 +121,7 @@ test("local reference and date fields return only cached text", async (t) => {
   for (const instruction of [
     "DATE",
     'DATE \\@ "dd/MM/yyyy"',
+    'DATE \\@ "yyyy年M月d日" \\* MERGEFORMAT',
     "CREATEDATE",
     "REF _Ref123 \\h",
   ]) {
