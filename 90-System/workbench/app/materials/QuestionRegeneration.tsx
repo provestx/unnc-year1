@@ -198,6 +198,12 @@ function BoundQuestionRegeneration(props: Props) {
         ? await reconcileQuestionGeneration(input)
         : await regenerateQuestions(input).catch(async (failure) => {
             if (controller.signal.aborted) throw failure;
+            // This response is produced by the new-operation source checks
+            // before the service creates a job or dispatches the model.
+            if (
+              failure instanceof IntakeClientError &&
+              failure.code === "SOURCE_UNAVAILABLE"
+            ) throw failure;
             setPending(true);
             setMessage(
               "等待时间已结束，正在查看这次生成的结果，不会重复发送。",
@@ -239,7 +245,12 @@ function BoundQuestionRegeneration(props: Props) {
       }
     } catch (failure) {
       if (!controller.signal.aborted) {
-        setPending(true);
+        const sourceRejected =
+          !checking &&
+          failure instanceof IntakeClientError &&
+          failure.code === "SOURCE_UNAVAILABLE";
+        if (sourceRejected) rememberOperation(null);
+        setPending(!sourceRejected);
         setMessage(
           (failure instanceof IntakeClientError && failures[failure.code]) ||
             "暂时无法读取生成进度，请稍后再查看。",
