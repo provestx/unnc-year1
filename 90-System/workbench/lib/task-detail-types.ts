@@ -18,6 +18,8 @@ export type TaskContentBlock = {
 export type TaskDetailResponse = {
   ownerId: string;
   task: Task;
+  // Only emitted when the unmodified imported task and its original evidence agree.
+  undatedDeadlineBasis?: "none" | "needs_confirmation";
   source: {
     url: string | null;
     materials?: Array<{

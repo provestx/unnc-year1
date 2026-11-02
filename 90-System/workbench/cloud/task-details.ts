@@ -402,6 +402,69 @@ async function manualTaskMaterials(
   }
 }
 
+// A null due date alone cannot distinguish "no deadline" from "unknown".
+// The original intake operation embeds its operation and draft IDs in the task
+// ID. Only that exact, still-unmodified revision can reuse the original basis;
+// later edits and ambiguous/missing evidence intentionally remain unknown.
+async function originalUndatedDeadlineBasis(
+  db: D1Database,
+  ownerId: string,
+  task: Task,
+  key: string,
+): Promise<"none" | "needs_confirmation" | undefined> {
+  if (ownerId === "legacy:admin" || task.due !== null) return undefined;
+  const match = key.match(
+    /^site_([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})_([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i,
+  );
+  if (!match || task.version !== `site:${match[1].toLowerCase()}`)
+    return undefined;
+  try {
+    const result = await db
+      .prepare(
+        "SELECT l.draft_task_id,l.material_version_id,l.evidence_json,r.payload AS receipt FROM material_task_links l JOIN workbench_snapshot r ON r.id=? WHERE l.owner_id=? AND l.task_id=? LIMIT 2",
+      )
+      .bind(
+        `site-task-confirm-op:${ownerId}:${match[1].toLowerCase()}`,
+        ownerId,
+        key,
+      )
+      .all<{
+        draft_task_id: string;
+        material_version_id: string;
+        evidence_json: string;
+        receipt: string;
+      }>();
+    if (!result.success || result.results.length !== 1) return undefined;
+    const row = result.results[0];
+    if (
+      row.draft_task_id?.toLowerCase() !== match[2].toLowerCase() ||
+      typeof row.evidence_json !== "string" ||
+      row.evidence_json.length > 64000 ||
+      typeof row.receipt !== "string" ||
+      row.receipt.length > 64000
+    )
+      return undefined;
+    const receipt = object(JSON.parse(row.receipt));
+    if (
+      !receipt ||
+      receipt.version !== 1 ||
+      receipt.ownerId !== ownerId ||
+      receipt.operationId !== match[1].toLowerCase() ||
+      receipt.evidenceVersionId !== row.material_version_id ||
+      !Array.isArray(receipt.taskIds) ||
+      receipt.taskIds.filter((id: unknown) => id === key).length !== 1
+    )
+      return undefined;
+    const deadline = object(object(JSON.parse(row.evidence_json))?.deadline);
+    return deadline?.value === null &&
+      (deadline.basis === "none" || deadline.basis === "needs_confirmation")
+      ? deadline.basis
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function readOwnTaskDetail(
   db: D1Database,
   ownerId: string,
@@ -437,9 +500,16 @@ export async function readOwnTaskDetail(
       };
   const extracted = await taskMaterials(db, ownerId, key);
   const selected = await manualTaskMaterials(db, ownerId, key);
+  const undatedDeadlineBasis = await originalUndatedDeadlineBasis(
+    db,
+    ownerId,
+    task,
+    key,
+  );
   return {
     ownerId,
     task: { ...task, notion: safeTaskLink(task.notion) || "" },
+    ...(undatedDeadlineBasis ? { undatedDeadlineBasis } : {}),
     source: {
       url: safeTaskLink(task.notion),
       materials: [
