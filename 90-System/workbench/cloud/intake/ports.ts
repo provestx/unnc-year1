@@ -42,7 +42,7 @@ export type IntakeRecord = {
   visualPreparation?: {
     version: 1;
     uploadOperationId: string;
-    state: "collecting" | "ready";
+    state: "collecting" | "ready" | "unneeded";
     images: { page: number; sha256: string; byteLength: number; mediaType: "image/png" | "image/jpeg"; privateRef: string; artifactId: string; stagedAt: string }[];
   };
   questionRecovery?: {

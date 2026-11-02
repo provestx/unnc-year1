@@ -155,3 +155,36 @@ export async function verifyVisualBatchState(
     return false;
   }
 }
+
+// Resolving a batch is not permission to send. The caller must separately
+// prove current owner, source, lease, authorization and ledger state.
+export async function resolveVisualBatch(
+  state: VisualBatchState,
+  originalByteLength: number,
+  index: number,
+  capturedOnly: boolean,
+) {
+  if (!(await verifyVisualBatchState(state, originalByteLength)) ||
+      !Number.isSafeInteger(index) || index < 0 || index >= state.batches.length ||
+      state.batches.slice(0, index).some((batch) => batch.state !== "complete") ||
+      (state.batches[index].state !== "pending" && !(capturedOnly && ["unknown", "complete"].includes(state.batches[index].state)))) reject();
+  return structuredClone(state.batches[index]);
+}
+
+// Only a validated, bound capture may be marked complete. An uncertain send
+// stays unknown and may only be revisited through capture-only recovery.
+export async function advanceVisualBatch(
+  state: VisualBatchState,
+  originalByteLength: number,
+  index: number,
+  outcome: { kind: "unknown" } | { kind: "complete"; outputHash: string },
+): Promise<VisualBatchState> {
+  await resolveVisualBatch(state, originalByteLength, index, outcome.kind === "complete");
+  const current = state.batches[index];
+  if (current.state === "complete" || (outcome.kind === "unknown" && current.state !== "pending") ||
+      (outcome.kind === "complete" && !sha256.safeParse(outcome.outputHash).success)) reject();
+  const next = structuredClone(state);
+  next.batches[index] = outcome.kind === "unknown" ? { ...current, state: "unknown" } : { ...current, state: "complete", outputHash: outcome.outputHash };
+  if (!(await verifyVisualBatchState(next, originalByteLength))) reject();
+  return next;
+}

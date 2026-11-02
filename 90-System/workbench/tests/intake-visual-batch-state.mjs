@@ -11,7 +11,7 @@ after(() => fs.rmSync(temp, { recursive: true, force: true }));
 const require = createRequire(path.join(app, "package.json"));
 const { build } = createRequire(require.resolve("wrangler/package.json"))("esbuild");
 await build({ entryPoints: [path.join(app, "cloud/intake/visual-batch-state.ts")], outfile: path.join(temp, "plan.mjs"), bundle: true, platform: "node", format: "esm" });
-const { createVisualBatchState, verifyVisualBatchState } = await import(pathToFileURL(path.join(temp, "plan.mjs")));
+const { createVisualBatchState, verifyVisualBatchState, resolveVisualBatch, advanceVisualBatch } = await import(pathToFileURL(path.join(temp, "plan.mjs")));
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const images = Array.from({ length: 10 }, (_, i) => ({ page: i + 1, sha256: (i % 2 ? "a" : "b").repeat(64), byteLength: 100, mediaType: "image/png" }));
 const input = () => ({ ownerId: id(1), intakeId: id(2), parentOperationId: id(3), workingRevision: id(4), originalSha256: "c".repeat(64), sourceHash: "d".repeat(64), originalByteLength: 1000, images });
@@ -26,4 +26,15 @@ test("visual plan binds owner, original, source, image sequence and bounded batc
   assert.equal(await verifyVisualBatchState(regrouped, 1000), false);
   await assert.rejects(createVisualBatchState({ ...input(), images: images.slice(1) }));
   await assert.rejects(createVisualBatchState({ ...input(), originalByteLength: 20 * 1024 * 1024 - 1 }));
+});
+
+
+test("unknown visual batches are fenced and captures advance in page order", async () => {
+  const initial = await createVisualBatchState(input());
+  await assert.rejects(resolveVisualBatch(initial, 1000, 1, false));
+  const unknown = await advanceVisualBatch(initial, 1000, 0, { kind: "unknown" });
+  await assert.rejects(resolveVisualBatch(unknown, 1000, 0, false));
+  assert.equal((await resolveVisualBatch(unknown, 1000, 0, true)).operationId, initial.batches[0].operationId);
+  const complete = await advanceVisualBatch(unknown, 1000, 0, { kind: "complete", outputHash: "a".repeat(64) });
+  assert.deepEqual((await resolveVisualBatch(complete, 1000, 1, false)).images.map((image) => image.page), [9, 10]);
 });

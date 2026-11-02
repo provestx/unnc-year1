@@ -1174,6 +1174,8 @@ export class IntakeService implements IntakePort {
         ...(previous.images ? { visualPageCount: previous.images.length } : {}),
       });
       ready.status.document = metadata;
+      if (ready.visualPreparation?.state === "collecting" && document.pages.length <= 8)
+        ready.visualPreparation.state = "unneeded";
       ready.pages = clone(document.pages);
       ready.sourceWarnings = [...sourceWarnings];
       ready.parsedRevision = ready.status.revision;
