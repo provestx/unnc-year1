@@ -11,6 +11,8 @@ import {
 import { IntakeClientError } from "../../lib/intake/client";
 import { createLearningClient } from "../../lib/learning/client";
 import type { InitialQuestionReader } from "../../lib/materials/initial-question-read";
+import { ArchivedOcrControl } from "./ArchivedOcrControl";
+import { archivedOcrStatus } from "../../lib/materials/archived-ocr-client";
 
 const failures: Record<string, string> = {
   USAGE_LIMIT: "本次生成未开始：AI 额度已用完，请在次日或下月再试。",
@@ -71,6 +73,7 @@ function BoundQuestionRegeneration(props: Props) {
   const [message, setMessage] = useState("");
   const [generationNotices, setGenerationNotices] = useState<string[]>([]);
   const [canRecoverCaptured, setCanRecoverCaptured] = useState(false);
+  const [needsOcr, setNeedsOcr] = useState(false);
   const [questions, setQuestions] = useState<
     "loading" | "empty" | "present" | "unavailable"
   >("loading");
@@ -286,6 +289,11 @@ function BoundQuestionRegeneration(props: Props) {
           failure instanceof IntakeClientError &&
           failure.code === "SOURCE_UNAVAILABLE";
         if (sourceRejected) rememberOperation(null);
+        if (sourceRejected) {
+          void archivedOcrStatus({materialVersionId,csrfToken,signal:controller.signal})
+            .then(() => { if (!controller.signal.aborted) setNeedsOcr(true); })
+            .catch(() => {});
+        }
         setPending(!sourceRejected);
         setMessage(
           (failure instanceof IntakeClientError && failures[failure.code]) ||
@@ -441,6 +449,7 @@ function BoundQuestionRegeneration(props: Props) {
           尝试接回已生成结果
         </Button>
       )}
+      {needsOcr && !pending && <ArchivedOcrControl accountId={accountId} csrfToken={csrfToken} materialVersionId={materialVersionId} onReady={onReady} />}
       {message && (
         <p className="learning-preparation-detail" role="status">
           {message}

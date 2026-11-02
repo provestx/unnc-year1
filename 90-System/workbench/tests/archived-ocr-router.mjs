@@ -36,6 +36,7 @@ test("OCR routes enforce mutation origin and parse bounded, single-page multipar
     state: "preparing",
     pageCount: 1,
     stagedPages: 0,
+    resumable: false,
   };
   const adapters = {
     identity: { resolve: async () => actor, authorize: async () => {} },

@@ -117,10 +117,13 @@ export class ArchivedOcrRunner {
       return await Promise.race([
         work(controller.signal),
         new Promise<never>((_, reject) => {
-          timer = setTimeout(() => {
-            controller.abort();
-            reject(new IntakeError("UNAVAILABLE", 503, true));
-          }, this.options.timeoutMs ?? 150_000);
+          timer = setTimeout(
+            () => {
+              controller.abort();
+              reject(new IntakeError("UNAVAILABLE", 503, true));
+            },
+            Math.min(150_000, Math.max(1, this.options.timeoutMs ?? 150_000)),
+          );
         }),
       ]);
     } finally {
@@ -326,9 +329,28 @@ export class ArchivedOcrRunner {
     } catch (error) {
       // A captured response or a failed write can race this catch. Never replace
       // a newer revision or convert uncertain delivery into a fresh send.
-      if (index < 0) throw error;
       const old = await this.revisions.read(owner, revisionId);
       if (!old || old.rowRevision !== current.rowRevision) throw error;
+      if (index < 0) {
+        const next: OcrRevision = {
+          ...current,
+          state:
+            error instanceof IntakeError && error.code === "UNSAFE_OUTPUT"
+              ? "failed"
+              : "queued",
+          rowRevision: crypto.randomUUID(),
+          workDeadline: null,
+        };
+        if (
+          !(await this.revisions.checkpoint(
+            current,
+            next,
+            (await this.context(principal, current)).checks,
+          ))
+        )
+          throw error;
+        return next;
+      }
       const pending = claimedPlan.batches[index].state;
       const outcome =
         !captureOnly && error instanceof ModelNotSentError
@@ -350,11 +372,14 @@ export class ArchivedOcrRunner {
         workDeadline: null,
         checkpoint: { ...state, plan },
       };
-      await this.revisions.checkpoint(
-        current,
-        next,
-        (await this.context(principal, current)).checks,
-      );
+      if (
+        !(await this.revisions.checkpoint(
+          current,
+          next,
+          (await this.context(principal, current)).checks,
+        ))
+      )
+        throw error;
       return next;
     }
   }

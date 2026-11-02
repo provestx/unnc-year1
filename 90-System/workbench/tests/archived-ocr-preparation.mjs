@@ -24,7 +24,7 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
 await build({
   stdin: {
     contents:
-      'export * from "./cloud/learning/ocr-preparation.ts"; export * from "./cloud/learning/ocr-model-source.ts"; export * from "./cloud/learning/ocr-revision.ts"; export * from "./cloud/learning/ocr-runner.ts"; export {draftValidator} from "./lib/intake/validation.ts"; export {ModelNotSentError} from "./lib/intake/errors.ts";',
+      'export * from "./cloud/learning/ocr-preparation.ts"; export * from "./cloud/learning/ocr-model-source.ts"; export * from "./cloud/learning/ocr-revision.ts"; export * from "./cloud/learning/ocr-runner.ts"; export * from "./cloud/learning/private-source.ts"; export * from "./cloud/learning/commit-guard.ts"; export * from "./cloud/learning/source.ts"; export {draftValidator} from "./lib/intake/validation.ts"; export {ModelNotSentError} from "./lib/intake/errors.ts";',
     resolveDir: app,
     loader: "ts",
   },
@@ -40,6 +40,12 @@ const {
   ArchivedOcrRunner,
   draftValidator,
   ModelNotSentError,
+  readPrivateOriginalSnapshot,
+  privateOriginalQuestionSet,
+  privateOcrQuestionSet,
+  createD1PrivateLearningSource,
+  createD1LearningCommitGuard,
+  resolveLearningSource,
 } = await import(pathToFileURL(path.join(temp, "service.mjs")));
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const png = Uint8Array.from(
@@ -48,7 +54,7 @@ const png = Uint8Array.from(
     "base64",
   ),
 );
-async function fixture(checks = []) {
+async function fixture(checks = [], pageCount = 2) {
   const db = sqliteD1();
   db.db.exec(fixtureSchema);
   db.db.exec("DROP TABLE material_ocr_artifacts");
@@ -109,7 +115,7 @@ async function fixture(checks = []) {
     byteLength: originalBytes.length,
     mediaType: "application/pdf",
     sourceUnit: "page",
-    pageCount: 2,
+    pageCount,
     revision,
   };
   const statusReceipt = { ...receipt };
@@ -124,7 +130,7 @@ async function fixture(checks = []) {
     document: {
       mediaType: "application/pdf",
       sourceUnit: "page",
-      unitCount: 2,
+      unitCount: pageCount,
     },
     draft: null,
     failure: null,
@@ -135,10 +141,10 @@ async function fixture(checks = []) {
     original: original.original,
     filename: "scan.pdf",
     byteLength: originalBytes.length,
-    pages: [
-      { page: 1, text: "" },
-      { page: 2, text: "" },
-    ],
+    pages: Array.from({ length: pageCount }, (_, index) => ({
+      page: index + 1,
+      text: "",
+    })),
     parsedRevision: revision,
     status,
     draft: null,
@@ -386,6 +392,11 @@ test("unknown delivery recovers the same captured batch without sending again", 
   const f = await fixture(),
     actor = principal(),
     captures = new Map();
+  const originalBefore = await readPrivateOriginalSnapshot(
+    f.db,
+    aliceId,
+    f.versionId,
+  );
   const start = await f.service.start(actor, f.versionId, id(10));
   await f.service.stagePage(actor, start.revisionId, 1, png);
   await f.service.stagePage(actor, start.revisionId, 2, png);
@@ -457,6 +468,59 @@ test("unknown delivery recovers the same captured batch without sending again", 
     complete.checkpoint.result.pages[0].text,
     "Synthetic concept A.",
   );
+  const original = await readPrivateOriginalSnapshot(
+    f.db,
+    aliceId,
+    f.versionId,
+  );
+  assert.equal(original.sourceDigest, originalBefore.sourceDigest);
+  assert.equal(await privateOriginalQuestionSet(original), null);
+  const replacement = await privateOcrQuestionSet(f.db, original);
+  assert.match(replacement.set.revision, /^private-ocr-v1:/);
+  assert.equal(
+    replacement.set.questions[0].sourceText[0].text,
+    "Synthetic concept A.",
+  );
+  const learningActor = {
+    ...actor,
+    capabilities: [...actor.capabilities, "own:learning:read"],
+  };
+  const materialSource = createD1PrivateLearningSource(f.db, f.storage, {
+    materialLifecycle: true,
+  });
+  const set = await materialSource.initialQuestions(learningActor, f.versionId);
+  assert.deepEqual(set, replacement.set);
+  const selection = {
+    materialVersionId: f.versionId,
+    setId: set.setId,
+    setRevision: set.revision,
+    questionIds: [set.questions[0].questionId],
+  };
+  const verified = await resolveLearningSource(
+    materialSource,
+    learningActor,
+    selection,
+  );
+  const guard = createD1LearningCommitGuard(
+    f.db,
+    { transactionChecks: async () => [{ sql: "SELECT 1", bindings: [] }] },
+    { materialLifecycle: true },
+  );
+  const checks = await guard.checks(learningActor, verified);
+  const results = await f.db.batch(
+    checks.map((check) => f.db.prepare(check.sql).bind(...check.bindings)),
+  );
+  assert.ok(
+    results.every((result) => Object.values(result.results[0])[0] === 1),
+  );
+  const corrupted = structuredClone(complete.checkpoint);
+  corrupted.result.pages[0].text = "Changed source";
+  f.db.db
+    .prepare(
+      "UPDATE material_ocr_revisions SET payload=json_set(payload,'$.checkpoint',json(?)) WHERE revision_id=?",
+    )
+    .run(JSON.stringify(corrupted), start.revisionId);
+  await assert.rejects(privateOcrQuestionSet(f.db, original));
   assert.equal(
     f.db.db
       .prepare(
@@ -497,6 +561,85 @@ test("only a proven unsent child can receive a new child operation", async () =>
   assert.notEqual(
     retry.checkpoint.plan.batches[0].operationId,
     queued.checkpoint.plan.batches[0].operationId,
+  );
+  f.db.db.close();
+});
+
+test("multiple OCR batches retain completed captures and merge page-bound questions", async () => {
+  const f = await fixture([], 4),
+    actor = principal(),
+    captures = new Map();
+  let sends = 0;
+  const start = await f.service.start(actor, f.versionId, id(10));
+  for (let page = 1; page <= 4; page++)
+    await f.service.stagePage(actor, start.revisionId, page, png);
+  const provider = {
+    provider: "openai",
+    mode: "synthetic",
+    async classify(input) {
+      sends++;
+      const pages = input.extractedPages.map(({ page }) => ({
+        page,
+        unit: "page",
+        text: `Synthetic page ${page}.`,
+      }));
+      const output = {
+        visualPages: pages,
+        draft: {
+          schemaVersion: "unnc-stage2-v1",
+          classification: {
+            courseId: null,
+            academicYear: null,
+            term: null,
+            officialWeek: null,
+            materialType: "lecture",
+            title: "Synthetic",
+            confidence: "low",
+            evidence: [],
+          },
+          tasks: [],
+          warnings: [],
+          recallQuestions: [
+            {
+              prompt: `Explain page ${pages[0].page}.`,
+              sources: [
+                { page: pages[0].page, unit: "page", excerpt: pages[0].text },
+              ],
+            },
+          ],
+        },
+      };
+      captures.set(input.operationId, output);
+      return output;
+    },
+  };
+  const runner = new ArchivedOcrRunner({
+    db: f.db,
+    storage: f.storage,
+    provider,
+    validator: draftValidator,
+    identityChecks: async () => [],
+    now: () => new Date("2026-10-12T12:00:00Z"),
+    recoverCapture: async (_provider, input) => captures.get(input.operationId),
+  });
+  const first = await runner.step(actor, start.revisionId);
+  assert.equal(first.state, "queued");
+  assert.equal(first.checkpoint.plan.batches[0].state, "complete");
+  const second = await runner.step(actor, start.revisionId);
+  assert.equal(second.state, "queued");
+  assert.equal(sends, 2);
+  const complete = await runner.step(actor, start.revisionId);
+  assert.equal(complete.state, "complete");
+  assert.equal(sends, 2);
+  assert.deepEqual(
+    complete.checkpoint.result.pages.map((page) => page.page),
+    [1, 2, 3, 4],
+  );
+  assert.deepEqual(
+    complete.checkpoint.result.draft.recallQuestions.map(
+      (question) => question.sources[0].page,
+    ),
+    [1, 3],
   );
   f.db.db.close();
 });

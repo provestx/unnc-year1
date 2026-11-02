@@ -10,6 +10,7 @@ export const GRADING_REPORT_CACHE_KEY = "learning:reports:v1";
 export type GradingReport = {
   ownerId: string;
   materialVersionId?: string;
+  sourceKind?: "ocr";
   sessionId: string;
   revision: string;
   updatedAt: string;
@@ -35,6 +36,7 @@ const reportSchema = z
   .object({
     ownerId: uuid,
     materialVersionId: uuid.optional(),
+    sourceKind: z.literal("ocr").optional(),
     sessionId: uuid,
     revision: uuid,
     updatedAt: z.string().datetime({ offset: true }),
@@ -160,6 +162,7 @@ export function gradingReport(session: LearningSession): GradingReport {
   return {
     ownerId: session.ownerId,
     materialVersionId: session.source.selection.materialVersionId,
+    ...(session.source.selection.setRevision.startsWith("private-ocr-v1:") ? {sourceKind:"ocr" as const} : {}),
     sessionId: session.sessionId,
     revision: session.revision,
     updatedAt: session.updatedAt,

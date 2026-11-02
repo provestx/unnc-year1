@@ -213,6 +213,7 @@ function BoundPreview({
           这些私人回忆题依据你上传的原件段落生成，请先对照原件核实。它们只在你的账号中使用。
         </p>
       )}
+      {initial?.provenance === "private_ocr" && <p>这些题目依据 AI 识别的页面文字生成，识别结果未经人工核实，请对照原件。</p>}
       {initial && (
         <ol>
           {initial.questions.map((q) => (

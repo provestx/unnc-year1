@@ -78,6 +78,18 @@ export function createTestSchema({ profile = "current" } = {}) {
       sql: lifecycle.join(";\n") + ";",
       statements: lifecycle,
     });
+    const ocrSql = fs.readFileSync(
+      new URL(
+        "../../cloud/migrations/0022-archived-ocr-revisions.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    steps.push({
+      name: "0022-archived-ocr-revisions.sql",
+      sql: ocrSql,
+      statements: statements(ocrSql),
+    });
   } else if (profile !== "current") {
     throw Error("Unknown disposable test schema profile: " + profile);
   }

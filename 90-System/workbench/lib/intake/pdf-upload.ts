@@ -103,7 +103,10 @@ export async function preparePdfUpload(file: File): Promise<File[]> {
 export async function preparePdfUploadBatch(file: File, firstPage: number): Promise<File[]> {
   return (await preparePdfUploadDetails(file, firstPage, false)).images;
 }
-async function preparePdfUploadDetails(file: File, firstPage: number, probeAll: boolean): Promise<{ images: File[]; totalPages: number }> {
+export async function prepareArchivedPdfBatch(file: File, firstPage: number): Promise<File[]> {
+  return (await preparePdfUploadDetails(file, firstPage, false, true)).images;
+}
+async function preparePdfUploadDetails(file: File, firstPage: number, probeAll: boolean, forceRender = false): Promise<{ images: File[]; totalPages: number }> {
   if (!Number.isSafeInteger(firstPage) || firstPage < 1 || firstPage > 2000)
     throw new IntakeClientError("INVALID_INPUT");
   if (!/\.pdf$/i.test(file.name)) return { images: [], totalPages: 0 };
@@ -170,7 +173,7 @@ async function preparePdfUploadDetails(file: File, firstPage: number, probeAll: 
       },
       onScannedPdf: renderPages,
       onMixedPdf: renderPages,
-      ...(firstPage > 1 ? { onAnyPdf: renderPages } : {}),
+      ...(firstPage > 1 || forceRender ? { onAnyPdf: renderPages } : {}),
       mixedPdfProbeRange: { start: firstPage - 1, end: probeAll ? 2000 : firstPage + 7 },
     }).parse(new Uint8Array(await file.arrayBuffer()), file.name);
     if (firstPage > parsed.pages.length) throw new IntakeError("INVALID_INPUT");

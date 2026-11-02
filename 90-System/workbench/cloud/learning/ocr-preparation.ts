@@ -185,6 +185,25 @@ export class ArchivedOcrPreparation {
       state: revision.state,
       pageCount: revision.pageCount,
       stagedPages: state?.images.length ?? 0,
+      resumable:
+        revision.state === "failed" &&
+        Boolean(
+          state?.plan?.batches.some((batch) => batch.state === "not_sent"),
+        ) &&
+        !state?.plan?.batches.some((batch) => batch.state === "unknown"),
+      ...(revision.state === "complete"
+        ? {
+            hasQuestions: Boolean(
+              (
+                state as
+                  | (OcrVisualCheckpoint & {
+                      result?: { draft?: { recallQuestions?: unknown[] } };
+                    })
+                  | null
+              )?.result?.draft?.recallQuestions?.length,
+            ),
+          }
+        : {}),
     });
   }
 
@@ -433,8 +452,16 @@ export class ArchivedOcrPreparation {
         committed.images[page - 1] &&
         (await requestHash(committed.images[page - 1])) ===
           (await requestHash(stagedImage))
-      )
+      ) {
+        const currentSource = await this.boundSource(current);
+        await db.batch(
+          this.sourceChecks(
+            currentSource,
+            await this.options.identityChecks(principal),
+          ),
+        );
         return current;
+      }
       throw error;
     }
   }

@@ -174,6 +174,8 @@ export const archivedOcrProgressSchema = z.object({
   revisionId: uuid, operationId: uuid, materialVersionId: uuid,
   state: z.enum(["preparing", "queued", "running", "unknown", "failed", "complete"]),
   pageCount: z.number().int().min(1).max(2000), stagedPages: z.number().int().min(0).max(2000),
+  resumable: z.boolean(),
+  hasQuestions: z.boolean().optional(),
 }).strict();
 export type ArchivedOcrProgress = z.infer<typeof archivedOcrProgressSchema>;
 const revision = z.string().min(1).max(120);
@@ -897,7 +899,7 @@ export type InitialQuestionSet = {
   setId: string;
   materialVersionId: string;
   revision: string;
-  provenance: "existing_verified" | "generated_verified" | "private_original";
+  provenance: "existing_verified" | "generated_verified" | "private_original" | "private_ocr";
   questions: readonly {
     questionId: string;
     prompt: string;
