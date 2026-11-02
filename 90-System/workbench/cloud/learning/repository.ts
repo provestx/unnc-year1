@@ -998,9 +998,9 @@ export class D1LearningRepository implements LearningRepository {
     if (!Number.isInteger(limit) || limit < 1 || limit > 100)
       throw new LearningError("INVALID_INPUT");
     if (
-      before &&
-      (!uuid.safeParse(before.sessionId).success ||
-        !Number.isFinite(Date.parse(before.updatedAt)))
+      options?.before &&
+      (!uuid.safeParse(options.before.sessionId).success ||
+        !Number.isFinite(Date.parse(options.before.updatedAt)))
     )
       throw new LearningError("INVALID_INPUT");
     try {
