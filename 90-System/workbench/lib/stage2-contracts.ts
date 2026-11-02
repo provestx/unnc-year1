@@ -267,6 +267,7 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
     "review-target",
     "review-result",
     "review-results",
+    "review-arrangement-receipt",
     "calendar",
     "task-deadlines",
     "review-plan",
@@ -387,6 +388,20 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
   {
     method: "POST",
     path: "/api/local/v2/courses",
+    module: "B",
+    capability: "own:uploads:write",
+    scope: "self",
+  },
+  {
+    method: "GET",
+    path: "/api/local/v2/course-preferences",
+    module: "B",
+    capability: "authenticated",
+    scope: "self",
+  },
+  {
+    method: "POST",
+    path: "/api/local/v2/course-preferences",
     module: "B",
     capability: "own:uploads:write",
     scope: "self",

@@ -24,6 +24,12 @@ const pendingSchema = z
 type Pending = z.infer<typeof pendingSchema>;
 // Report rows and the calendar may mount separate hooks in the same document.
 const inFlightAccounts = new Set<string>();
+const accountActivity = new Map<string, "saving" | "checking">();
+function announceActivity(accountId: string, phase?: "saving" | "checking") {
+  if (phase) accountActivity.set(accountId, phase);
+  else accountActivity.delete(accountId);
+  window.dispatchEvent(new Event("workbench-arrange-activity"));
+}
 export type ArrangeResult = "saved" | "not-sent" | "rejected" | "unknown";
 
 async function operationId(
@@ -63,6 +69,12 @@ export function useArrangeReview({
   const request = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const [activity, setActivity] = useState<"saving" | "checking" | null>(
+    () => accountActivity.get(accountId) ?? null,
+  );
+  const [verification, setVerification] = useState<"unknown" | "absent">(
+    "unknown",
+  );
   const [pendingState, setPendingState] = useState<{
     owner: string;
     row: Pending | null;
@@ -72,6 +84,7 @@ export function useArrangeReview({
   const key = `review-arrange-pending:v1:${accountId}`;
   const loaded = useRef(false);
   const scope = useRef(accountId);
+  const previousActivity = useRef(accountActivity.get(accountId) ?? null);
   function load(force = false) {
     if (scope.current !== accountId) {
       request.current?.abort();
@@ -86,6 +99,7 @@ export function useArrangeReview({
     if (loaded.current && !force) return;
     loaded.current = true;
     try {
+      const recoveringStorage = storageFailed.current;
       const raw = sessionStorage.getItem(key);
       if (raw !== null) {
         const row = pendingSchema.parse(JSON.parse(raw));
@@ -93,9 +107,16 @@ export function useArrangeReview({
         pendingRef.current = row;
         setPendingState({ owner: accountId, row });
       } else {
+        const hadPending = pendingRef.current !== null;
         pendingRef.current = null;
         setPendingState({ owner: accountId, row: null });
+        if (hadPending) {
+          setError("");
+          setVerification("unknown");
+        }
       }
+      storageFailed.current = false;
+      if (recoveringStorage) setError("");
     } catch {
       storageFailed.current = true;
       setError(
@@ -106,13 +127,29 @@ export function useArrangeReview({
   useEffect(() => {
     let active = true;
     void Promise.resolve().then(() => {
-      if (active) load(true);
+      if (active) {
+        load(true);
+        if (pendingRef.current && !inFlightAccounts.has(accountId))
+          void verify(pendingRef.current);
+      }
     });
     const refresh = () => load(true);
+    const refreshActivity = () => {
+      const next = accountActivity.get(accountId) ?? null;
+      const wasSaving = previousActivity.current === "saving";
+      previousActivity.current = next;
+      setActivity(next);
+      if (wasSaving && !next && pendingRef.current)
+        queueMicrotask(() => {
+          if (active && pendingRef.current) void verify(pendingRef.current);
+        });
+    };
     window.addEventListener("workbench-arrange-pending", refresh);
+    window.addEventListener("workbench-arrange-activity", refreshActivity);
     return () => {
       active = false;
       window.removeEventListener("workbench-arrange-pending", refresh);
+      window.removeEventListener("workbench-arrange-activity", refreshActivity);
       request.current?.abort();
     };
   }, [accountId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -138,14 +175,130 @@ export function useArrangeReview({
       return false;
     }
   }
+  function confirmed(row: Pending, status: number, value: unknown) {
+    const task = confirmedSiteTask(
+      status,
+      value,
+      { opId: row.payload.operationId, kind: "create", patch: {} },
+      { acceptLaterTask: true },
+    );
+    const committed =
+      (value as { committedTask?: typeof task } | null)?.committedTask ?? task;
+    return Boolean(
+      task &&
+      committed &&
+      committed.reviewLink?.sessionId === row.payload.sessionId &&
+      committed.reviewLink?.answerId === row.payload.answerId &&
+      committed.due === row.payload.date &&
+      committed.reviewLink?.materialVersionId === row.materialVersionId,
+    );
+  }
+  async function verify(row: Pending): Promise<ArrangeResult> {
+    if (request.current || inFlightAccounts.has(accountId)) return "not-sent";
+    inFlightAccounts.add(accountId);
+    announceActivity(accountId, "checking");
+    const controller = new AbortController();
+    request.current = controller;
+    setBusy(true);
+    setError("");
+    setVerification("unknown");
+    let identified = false;
+    try {
+      const identity = await fetch("/api/local/v2/me", {
+        credentials: "same-origin",
+        cache: "no-store",
+        signal: AbortSignal.any([
+          controller.signal,
+          AbortSignal.timeout(25000),
+        ]),
+      });
+      const body = await boundedLearningJson(identity);
+      const verified = z
+        .object({
+          contractVersion: z.literal(CONTRACT_VERSION),
+          kind: z.literal("account"),
+          accountId: uuid,
+          dataOwner: uuid,
+        })
+        .passthrough()
+        .safeParse(body);
+      if (
+        !identity.ok ||
+        !verified.success ||
+        verified.data.accountId !== accountId ||
+        verified.data.dataOwner !== accountId
+      ) {
+        if (identity.status === 401)
+          window.dispatchEvent(new Event("workbench-auth-expired"));
+        throw Error();
+      }
+      identified = true;
+      const query = new URLSearchParams({
+        operationId: row.payload.operationId,
+        sessionId: row.payload.sessionId,
+        answerId: row.payload.answerId,
+        date: row.payload.date,
+      });
+      const response = await fetch(
+        `/api/local/v2/learning/review-arrangement-receipt?${query}`,
+        {
+          credentials: "same-origin",
+          cache: "no-store",
+          signal: AbortSignal.any([
+            controller.signal,
+            AbortSignal.timeout(30000),
+          ]),
+        },
+      );
+      const value = await boundedLearningJson(response);
+      if (
+        response.ok &&
+        z
+          .object({ saved: z.literal(false) })
+          .strict()
+          .safeParse(value).success
+      ) {
+        setVerification("absent");
+        setError(
+          "暂未找到原安排的保存回执，操作仍可能在处理中。可稍后再次核对，或使用原操作重试。",
+        );
+        return "unknown";
+      }
+      if (!confirmed(row, response.status, value)) throw Error();
+      if (controller.signal.aborted || !persist(null, row)) return "unknown";
+      try {
+        onSaved();
+      } catch {
+        setError("安排已确认，请刷新任务列表查看最新状态。");
+      }
+      return "saved";
+    } catch {
+      if (!controller.signal.aborted)
+        setError(
+          identified
+            ? "暂时无法核对原安排，记录已保留；请稍后重试或查看任务中心。"
+            : "请登录原账号后核对复习安排；原记录已保留。",
+        );
+      return "unknown";
+    } finally {
+      inFlightAccounts.delete(accountId);
+      announceActivity(accountId);
+      if (request.current === controller) {
+        request.current = null;
+        if (!controller.signal.aborted) setBusy(false);
+      }
+    }
+  }
   async function send(row: Pending, retry: boolean): Promise<ArrangeResult> {
     if (request.current || inFlightAccounts.has(accountId)) return "not-sent";
     inFlightAccounts.add(accountId);
+    announceActivity(accountId, "saving");
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);
     setError("");
     let sent = false;
+    let checkAfter = false;
     try {
       {
         const identity = await fetch("/api/local/v2/me", {
@@ -233,24 +386,7 @@ export function useArrangeReview({
       }
       if (response.status === 401)
         window.dispatchEvent(new Event("workbench-auth-expired"));
-      const task = confirmedSiteTask(
-        response.status,
-        value,
-        { opId: row.payload.operationId, kind: "create", patch: {} },
-        { acceptLaterTask: true },
-      );
-      const committed =
-        (value as { committedTask?: typeof task } | null)?.committedTask ??
-        task;
-      if (
-        !task ||
-        !committed ||
-        committed.reviewLink?.sessionId !== row.payload.sessionId ||
-        committed.reviewLink?.answerId !== row.payload.answerId ||
-        committed.due !== row.payload.date ||
-        committed.reviewLink?.materialVersionId !== row.materialVersionId
-      )
-        throw Error();
+      if (!confirmed(row, response.status, value)) throw Error();
       if (controller.signal.aborted || !persist(null, row)) return "unknown";
       try {
         onSaved();
@@ -269,13 +405,19 @@ export function useArrangeReview({
             ? "请重新登录原账号后核对原安排。"
             : "尚未确认安排，请核对原操作或在任务中心查看。",
         );
+      checkAfter = sent && !controller.signal.aborted;
       return "unknown";
     } finally {
       inFlightAccounts.delete(accountId);
+      announceActivity(accountId);
       if (request.current === controller) {
         request.current = null;
         if (!controller.signal.aborted) setBusy(false);
       }
+      if (checkAfter)
+        queueMicrotask(() => {
+          if (!controller.signal.aborted) void verify(row);
+        });
     }
   }
   async function arrange(
@@ -338,14 +480,23 @@ export function useArrangeReview({
   const retry = async () => {
     load();
     return pendingRef.current
+      ? verify(pendingRef.current)
+      : ("not-sent" as ArrangeResult);
+  };
+  const retryOriginal = async () => {
+    load();
+    return pendingRef.current && verification === "absent"
       ? send(pendingRef.current, true)
       : ("not-sent" as ArrangeResult);
   };
   return {
     arrange,
     retry,
+    retryOriginal,
+    verification,
+    activity,
     pending: pendingState.owner === accountId ? pendingState.row : null,
-    busy,
+    busy: busy || activity !== null,
     error,
   };
 }

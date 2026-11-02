@@ -232,3 +232,24 @@ test("manual refresh bypasses a just-completed success and invalid JSON is never
   assert.deepEqual(await read(scope, new AbortController().signal), payload());
   assert.equal(calls, 4);
 });
+
+test("a confirmed course change invalidates the shared catalog", async () => {
+  clear();
+  let calls = 0;
+  globalThis.fetch = async () =>
+    data("A", "g1", ++calls === 1 ? "old" : "corrected");
+  assert.deepEqual(
+    await read(scope, new AbortController().signal),
+    payload("old"),
+  );
+  window.dispatchEvent(
+    new CustomEvent("workbench-private-write", {
+      detail: { accountId: "A", prefixes: ["courses:"] },
+    }),
+  );
+  assert.deepEqual(
+    await read(scope, new AbortController().signal),
+    payload("corrected"),
+  );
+  assert.equal(calls, 2);
+});

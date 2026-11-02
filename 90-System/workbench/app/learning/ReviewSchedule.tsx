@@ -93,6 +93,9 @@ export function ReviewSchedule({
   const {
     arrange,
     retry: retryArrangement,
+    retryOriginal,
+    verification,
+    activity,
     pending: pendingArrangement,
     busy,
     error: arrangeError,
@@ -100,6 +103,7 @@ export function ReviewSchedule({
     accountId,
     csrfToken,
     onSaved: () => {
+      pending.delete(`${csrfToken}:${sessionId}`);
       setState("loading");
       setRevision((v) => v + 1);
       onScheduled?.();
@@ -156,35 +160,71 @@ export function ReviewSchedule({
     <section
       className="review-schedule"
       aria-label="复习安排"
-      aria-busy={state === "loading"}
+      aria-busy={state === "loading" || busy}
     >
       <h3>复习建议</h3>
       {pendingArrangement &&
         pendingArrangement.payload.sessionId === sessionId &&
         pendingArrangement.payload.answerId === answer.answerId && (
-          <p>
-            有尚未确认的复习安排（{pendingArrangement.payload.date}）。{" "}
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void retryArrangement()}
-            >
-              核对原复习安排
-            </button>
+          <p role="status">
+            {activity
+              ? activity === "saving"
+                ? "正在保存复习安排"
+                : "正在核对原复习安排"
+              : "复习安排结果尚未确认"}
+            （{pendingArrangement.payload.date}）。{" "}
+            {!activity && (
+              <>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void retryArrangement()}
+                >
+                  核对原复习安排
+                </button>
+                {verification === "absent" && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void retryOriginal()}
+                  >
+                    使用原操作重试
+                  </button>
+                )}
+              </>
+            )}
           </p>
         )}
       {pendingArrangement &&
         (pendingArrangement.payload.sessionId !== sessionId ||
           pendingArrangement.payload.answerId !== answer.answerId) && (
           <p role="status">
-            另一道题的复习安排（{pendingArrangement.payload.date}）尚未确认。{" "}
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void retryArrangement()}
-            >
-              核对另一道题的原安排
-            </button>
+            {activity
+              ? activity === "saving"
+                ? "正在保存另一道题的复习安排"
+                : "正在核对另一道题的复习安排"
+              : "另一道题的复习安排尚未确认"}
+            （{pendingArrangement.payload.date}）。{" "}
+            {!activity && (
+              <>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void retryArrangement()}
+                >
+                  核对另一道题的原安排
+                </button>
+                {verification === "absent" && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void retryOriginal()}
+                  >
+                    使用另一道题的原操作重试
+                  </button>
+                )}
+              </>
+            )}
           </p>
         )}
       {arrangeError && <p role="alert">{arrangeError}</p>}

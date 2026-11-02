@@ -1,3 +1,4 @@
+import { coursePeriod } from "../lib/materials/course-display";
 import type { MaterialNamePort } from "../lib/materials/names";
 import { projectSnapshot } from "../lib/learning/retired-projection.mjs";
 import {
@@ -85,6 +86,8 @@ export type Stage2Package = {
     versionId: string,
   ) => Promise<PersonalOriginal | null>;
   courses: (principal: TrustedPrincipal) => Promise<readonly CourseIdentity[]>;
+  coursePreferences?: import("./stage2-router").Stage2Adapters["coursePreferences"];
+  saveCoursePreference?: import("./stage2-router").Stage2Adapters["saveCoursePreference"];
   createCourse?: (
     principal: TrustedPrincipal,
     input: unknown,
@@ -267,12 +270,19 @@ export function createStage2Runtime(
       for (const course of catalog) {
         if (!uuid.safeParse(course.courseId).success)
           throw new AccessError("UNAVAILABLE", 503, true);
-        if (!own.courses.some((existing) => existing.id === course.courseId))
+        const existing = own.courses.find(
+          (item) => item.id === course.courseId,
+        );
+        if (existing) {
+          existing.name = course.name;
+          existing.code = course.code;
+          existing.semester = coursePeriod(course);
+        } else
           own.courses.push({
             id: course.courseId,
             name: course.name,
             code: course.code,
-            semester: course.term,
+            semester: coursePeriod(course),
             dir: "",
             notion: null,
             files: [],

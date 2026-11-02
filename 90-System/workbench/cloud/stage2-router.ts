@@ -101,6 +101,14 @@ export type Stage2Adapters = {
     input: z.infer<typeof adminBodyResourcesQuerySchema>,
   ) => Promise<unknown>;
   courses?: (principal: TrustedPrincipal) => Promise<readonly CourseIdentity[]>;
+  coursePreferences?: (principal: TrustedPrincipal) => Promise<{
+    preferences: readonly import("./materials/course-preferences").CoursePreference[];
+    courses: readonly CourseIdentity[];
+  }>;
+  saveCoursePreference?: (
+    principal: TrustedPrincipal,
+    input: unknown,
+  ) => Promise<import("./materials/course-preferences").CoursePreference>;
   createCourse?: (
     principal: TrustedPrincipal,
     input: unknown,
@@ -384,6 +392,12 @@ function adapterAvailable(route: RouteSpec, adapters: Stage2Adapters) {
     requireAdapter(adapters.bodyReader);
   } else if (route.path.endsWith("/tasks/save"))
     requireAdapter(adapters.saveTask);
+  else if (route.path.endsWith("/course-preferences"))
+    requireAdapter(
+      route.method === "POST"
+        ? adapters.saveCoursePreference
+        : adapters.coursePreferences,
+    );
   else if (route.path.endsWith("/courses"))
     requireAdapter(
       route.method === "POST" ? adapters.createCourse : adapters.courses,
@@ -675,6 +689,24 @@ async function dispatch(
         }),
       );
     }
+    if (path.endsWith("/review-arrangement-receipt")) {
+      const input = query(
+        url,
+        z
+          .object({
+            operationId: uuid,
+            sessionId: uuid,
+            answerId: uuid,
+            date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+          })
+          .strict(),
+      );
+      const receipt = await requireAdapter(adapters.readReviewTaskReceipt)(
+        principal,
+        input,
+      );
+      return json(receipt ?? { saved: false });
+    }
     if (path.endsWith("/arrange-review")) {
       const { contractVersion: _contractVersion, ...input } = parsed(
         z
@@ -819,6 +851,21 @@ async function dispatch(
       role: principal.role,
       capabilities: principal.capabilities,
       grantRevision: principal.grantRevision,
+    });
+  }
+  if (path === "/api/local/v2/course-preferences") {
+    if (request.method === "POST")
+      return json({
+        contractVersion: CONTRACT_VERSION,
+        preference: await requireAdapter(adapters.saveCoursePreference)(
+          principal,
+          await readJson(request),
+        ),
+      });
+    query(url, z.object({}).strict());
+    return json({
+      contractVersion: CONTRACT_VERSION,
+      ...(await requireAdapter(adapters.coursePreferences)(principal)),
     });
   }
   if (path === "/api/local/v2/courses") {

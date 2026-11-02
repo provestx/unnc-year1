@@ -65,6 +65,41 @@ const server = http.createServer(async (req, res) => {
       }),
     );
   }
+  if (u.pathname.endsWith("/review-arrangement-receipt")) {
+    res.setHeader("Content-Type", "application/json");
+    const body = receipts.get(u.searchParams.get("operationId"));
+    if (!body || mode === "unknown")
+      return res.end(JSON.stringify({ saved: false }));
+    const original = {
+      id: "site_" + body.operationId,
+      pageId: "site_" + body.operationId,
+      title: "Synthetic",
+      completed: false,
+      archived: false,
+      due: body.date,
+      version: "v1",
+      savedAt: new Date().toISOString(),
+      reviewLink: {
+        sessionId: body.sessionId,
+        answerId: body.answerId,
+        materialVersionId: mode === "forged" ? randomUUID() : material,
+      },
+    };
+    return res.end(
+      JSON.stringify({
+        saved: true,
+        operationId: body.operationId,
+        committedTask: original,
+        task: {
+          ...original,
+          completed: true,
+          archived: true,
+          due: "2026-12-31",
+          version: "v2",
+        },
+      }),
+    );
+  }
   if (u.pathname.endsWith("/arrange-review")) {
     const chunks = [];
     for await (const c of req) chunks.push(c);

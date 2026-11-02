@@ -1,3 +1,8 @@
+import {
+  createCoursePreferenceReader,
+  createCoursePreferenceWriter,
+  readOwnedCoursePreferences,
+} from "./materials/course-preferences";
 import { readCalendarProvenance } from "./learning/calendar-provenance";
 import {
   LEARNING_SWEEP_CURSOR_KEY,
@@ -526,17 +531,41 @@ export function createStage2Modules(
       bodyReader,
     },
     createCourse: createCourseCreation(db, ports.identity),
+    coursePreferences: createCoursePreferenceReader(db, ports.identity),
+    saveCoursePreference: createCoursePreferenceWriter(db, ports.identity),
     courses: (actor) =>
       safe(async () => {
         const fresh = await ports.identity.revalidate(actor);
-        return (await repository.courses(fresh.accountId)).map(
+        const original = (await repository.courses(fresh.accountId)).map(
           validateCourseIdentity,
         );
+        const { preferences } = await readOwnedCoursePreferences(
+          db,
+          fresh.accountId,
+          false,
+        );
+        await ports.identity.revalidate(actor);
+        const values = new Map(
+          preferences.map((item) => [item.course.courseId, item.course]),
+        );
+        return original.map((course) => values.get(course.courseId) ?? course);
       }),
     catalog: (accountId) =>
-      safe(async () =>
-        (await repository.courses(accountId)).map(validateCourseIdentity),
-      ),
+      safe(async () => {
+        const original = (await repository.courses(accountId)).map(
+          validateCourseIdentity,
+        );
+        if (!accountId) return original;
+        const { preferences } = await readOwnedCoursePreferences(
+          db,
+          accountId,
+          false,
+        );
+        const values = new Map(
+          preferences.map((item) => [item.course.courseId, item.course]),
+        );
+        return original.map((course) => values.get(course.courseId) ?? course);
+      }),
     background: {
       async learning(dryRun) {
         if (!modules.learning) return [];

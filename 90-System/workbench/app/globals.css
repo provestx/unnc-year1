@@ -2269,6 +2269,25 @@ a.task-open-main:hover h4,
   max-width: 1040px;
   margin: 0 auto;
 }
+.task-detail-view .task-completion > button:first-child {
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid var(--border, #cbd5e1);
+  border-radius: 8px;
+  background: var(--background, #fff);
+  color: var(--foreground, #17233d);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.task-detail-view .task-completion > button:first-child:focus-visible {
+  outline: 2px solid var(--ring, #2563eb);
+  outline-offset: 3px;
+}
+.task-detail-view .task-completion > button:first-child:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
 .task-detail-back {
   display: flex;
   align-items: center;
