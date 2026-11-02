@@ -1339,7 +1339,7 @@ export class IntakeService implements IntakePort {
     const intakeId = existing?.intakeId ?? source?.row.intakeId;
     if (!intakeId) throw new IntakeError("SOURCE_UNAVAILABLE", 403);
     const previous = await this.own(principal, intakeId);
-    return this.draftAttempt(
+    const status = await this.draftAttempt(
       principal,
       {
         contractVersion: CONTRACT_VERSION,
@@ -1349,6 +1349,16 @@ export class IntakeService implements IntakePort {
       },
       { versionId: input.materialVersionId, hash },
     );
+    // Read the durable diagnostic rather than interpreting a transport error as
+    // proof of a zero-send attempt. Old clients do not receive this field.
+    if (status.modelJob?.state === "failed" && status.modelJob.operationId === input.operationId) {
+      try {
+        return await this.regenerateQuestionsStatus(principal, input);
+      } catch {
+        // A transient read failure must never turn uncertainty into a retry.
+      }
+    }
+    return status;
   }
   private async questionIdentityChecks(
     principal: TrustedPrincipal,

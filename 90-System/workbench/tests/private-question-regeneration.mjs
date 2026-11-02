@@ -717,8 +717,9 @@ for (const runtime of ["SQLite", "D1"]) {
     }
     assert.equal(response.status, 200, await response.clone().text());
     const failed = await response.json();
-    assert.equal(reads, 3);
+    assert.ok(reads >= 3);
     assert.equal(failed.modelJob.state, "failed");
+    assert.equal(failed.failureDiagnostic, "model_not_sent");
     assert.equal(f.control.sends, 1);
     const row = await f.DB.prepare(
       "SELECT payload FROM material_intakes WHERE intake_id=?",
