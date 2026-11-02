@@ -22,7 +22,11 @@ async function trustedDraft(input, { tasks = false } = {}) {
   return value;
 }
 
-async function setup(t, runtime, { classify, parser, beforeArchive } = {}) {
+async function setup(
+  t,
+  runtime,
+  { classify, parser, beforeArchive, withoutPreferences = false } = {},
+) {
   const api = await stage2Api(t, {
     additionalExports:
       'export {IntakeRepository} from "./cloud/intake/repository.ts";export {IntakeService} from "./cloud/intake/service.ts";export {draftValidator} from "./lib/intake/validation.ts";export * from "./cloud/intake/automatic-processing.ts";export * from "./cloud/intake/automatic-runner-lease.ts";export * from "./cloud/access/automatic-intake-authority.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";',
@@ -59,15 +63,16 @@ async function setup(t, runtime, { classify, parser, beforeArchive } = {}) {
     parser,
     runtimeOptions: { requestDrivenIntake: true },
     async beforeRuntime({ DB, run }) {
-      await DB.exec(
-        fs.readFileSync(
-          path.resolve(
-            import.meta.dirname,
-            "../cloud/migrations/stage3-drafts/private-course-preferences.sql",
+      if (!withoutPreferences)
+        await DB.exec(
+          fs.readFileSync(
+            path.resolve(
+              import.meta.dirname,
+              "../cloud/migrations/stage3-drafts/private-course-preferences.sql",
+            ),
+            "utf8",
           ),
-          "utf8",
-        ),
-      );
+        );
       for (const sql of stage3SchemaPlan("0010-owner-material-lifecycle.sql")
         .statements)
         await run(sql);
@@ -147,6 +152,14 @@ async function setup(t, runtime, { classify, parser, beforeArchive } = {}) {
     archivePreparations: () => archivePreparations,
   };
 }
+
+test("automatic upload remains available before the preferences migration", async (t) => {
+  const f = await setup(t, "SQLite", { withoutPreferences: true });
+  const uploaded = await f.upload(false);
+  await f.runAutomatic();
+  const record = await f.repository.load(uploaded.intakeId);
+  assert.equal(record.status.state, "committed");
+});
 
 test("omitted Office content remains visible and requires review before automatic archive", async (t) => {
   let f;

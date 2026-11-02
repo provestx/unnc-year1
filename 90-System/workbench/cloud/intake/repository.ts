@@ -40,6 +40,7 @@ export type ConfirmationCourse = {
   scopePayload: string | null;
   preferenceRevision: string | null;
   preferencePayload: string | null;
+  preferenceTablePresent: boolean;
 };
 function ownedCourseScope(
   scopePayload: string | null,
@@ -614,7 +615,11 @@ export class IntakeRepository implements MaterialReadRepository {
       capacityChangeCheckpoint(null, record),
       checkpoint(
         `(SELECT COALESCE(sum(CASE WHEN json_extract(payload,'$.uploadedAt')>=? THEN COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength')) ELSE 0 END + COALESCE((SELECT sum(json_extract(img.value,'$.byteLength')) FROM json_each(payload,'$.visualPreparation.images') img WHERE json_extract(img.value,'$.stagedAt')>=?),0)),0) FROM material_intakes WHERE owner_id=?)<=104857600`,
-        [record.uploadedAt.slice(0, 10) + "T00:00:00.000Z", record.uploadedAt.slice(0, 10) + "T00:00:00.000Z", record.ownerId],
+        [
+          record.uploadedAt.slice(0, 10) + "T00:00:00.000Z",
+          record.uploadedAt.slice(0, 10) + "T00:00:00.000Z",
+          record.ownerId,
+        ],
       ),
       this.writeOperation(op),
       checkpoint(
@@ -893,6 +898,7 @@ export class IntakeRepository implements MaterialReadRepository {
           v.version.courseId,
           input.course.preferenceRevision,
           input.course.preferencePayload,
+          input.course.preferenceTablePresent,
         );
         return checkpoint(`(${check.sql})=1`, check.bindings);
       })(),
@@ -1140,11 +1146,19 @@ export class IntakeRepository implements MaterialReadRepository {
   ): Promise<ConfirmationCourse> {
     if (!uuid.safeParse(ownerId).success || !uuid.safeParse(courseId).success)
       throw new IntakeError("INVALID_INPUT");
+    const preferenceTable = await this.db
+      .prepare(
+        "SELECT name FROM sqlite_schema WHERE type='table' AND name='private_course_preferences'",
+      )
+      .first<{ name: string }>();
     const row = await this.db
       .prepare(
-        `SELECT c.payload,p.payload AS scopePayload, pref.revision AS preferenceRevision, pref.payload AS preferencePayload FROM course_catalog c
+        preferenceTable
+          ? `SELECT c.payload,p.payload AS scopePayload, pref.revision AS preferenceRevision, pref.payload AS preferencePayload FROM course_catalog c
       LEFT JOIN workbench_snapshot p ON p.id='private-course:'||c.course_id
-      LEFT JOIN private_course_preferences pref ON pref.owner_id=? AND pref.course_id=c.course_id WHERE c.course_id=?`,
+      LEFT JOIN private_course_preferences pref ON pref.owner_id=? AND pref.course_id=c.course_id WHERE c.course_id=?`
+          : `SELECT c.payload,p.payload AS scopePayload, NULL AS preferenceRevision, NULL AS preferencePayload FROM course_catalog c
+      LEFT JOIN workbench_snapshot p ON p.id='private-course:'||c.course_id WHERE ? IS NOT NULL AND c.course_id=?`,
       )
       .bind(ownerId, courseId)
       .first<{
@@ -1180,6 +1194,7 @@ export class IntakeRepository implements MaterialReadRepository {
       scopePayload: row.scopePayload,
       preferenceRevision: row.preferenceRevision,
       preferencePayload: row.preferencePayload,
+      preferenceTablePresent: Boolean(preferenceTable),
     };
   }
   async version(id: string): Promise<StoredVersion | null> {
@@ -1219,34 +1234,111 @@ export class IntakeRepository implements MaterialReadRepository {
       .run();
     return artifact;
   }
-  async stageContinuationArtifact(record: IntakeRecord, page: number, digest: string): Promise<VisualUploadArtifact> {
-    if (!Number.isSafeInteger(page) || page < 9 || page > 2000 || !sha256.safeParse(digest).success)
+  async stageContinuationArtifact(
+    record: IntakeRecord,
+    page: number,
+    digest: string,
+  ): Promise<VisualUploadArtifact> {
+    if (
+      !Number.isSafeInteger(page) ||
+      page < 9 ||
+      page > 2000 ||
+      !sha256.safeParse(digest).success
+    )
       throw new IntakeError("INVALID_INPUT");
-    const hash = await requestHash({ namespace: "unnc-visual-continuation-artifact-v1", ownerId: record.ownerId, intakeId: record.status.intakeId, page, digest });
+    const hash = await requestHash({
+      namespace: "unnc-visual-continuation-artifact-v1",
+      ownerId: record.ownerId,
+      intakeId: record.status.intakeId,
+      page,
+      digest,
+    });
     const artifactId = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
     const privateRef = `visual/${record.ownerId}/${record.status.intakeId}/continuation/${page}-${digest}`;
-    await this.db.prepare("INSERT INTO material_intake_artifacts(artifact_id,intake_id,owner_id,private_ref,retention_until,state,formal_ref) VALUES(?,NULL,?,?,?,'pending',NULL) ON CONFLICT(artifact_id) DO NOTHING")
-      .bind(artifactId, record.ownerId, privateRef, record.status.retentionUntil).run();
-    const existing = await this.db.prepare("SELECT owner_id ownerId,private_ref privateRef,retention_until retentionUntil,state,intake_id intakeId,formal_ref formalRef FROM material_intake_artifacts WHERE artifact_id=?")
-      .bind(artifactId).first<{ ownerId: string; privateRef: string; retentionUntil: string; state: string; intakeId: string | null; formalRef: string | null }>();
-    if (!existing || existing.ownerId !== record.ownerId || existing.privateRef !== privateRef || existing.retentionUntil !== record.status.retentionUntil || existing.state !== "pending" || existing.intakeId !== null || existing.formalRef !== null)
+    await this.db
+      .prepare(
+        "INSERT INTO material_intake_artifacts(artifact_id,intake_id,owner_id,private_ref,retention_until,state,formal_ref) VALUES(?,NULL,?,?,?,'pending',NULL) ON CONFLICT(artifact_id) DO NOTHING",
+      )
+      .bind(
+        artifactId,
+        record.ownerId,
+        privateRef,
+        record.status.retentionUntil,
+      )
+      .run();
+    const existing = await this.db
+      .prepare(
+        "SELECT owner_id ownerId,private_ref privateRef,retention_until retentionUntil,state,intake_id intakeId,formal_ref formalRef FROM material_intake_artifacts WHERE artifact_id=?",
+      )
+      .bind(artifactId)
+      .first<{
+        ownerId: string;
+        privateRef: string;
+        retentionUntil: string;
+        state: string;
+        intakeId: string | null;
+        formalRef: string | null;
+      }>();
+    if (
+      !existing ||
+      existing.ownerId !== record.ownerId ||
+      existing.privateRef !== privateRef ||
+      existing.retentionUntil !== record.status.retentionUntil ||
+      existing.state !== "pending" ||
+      existing.intakeId !== null ||
+      existing.formalRef !== null
+    )
       throw new IntakeError("REVISION_CONFLICT", 409);
     return { artifactId, privateRef };
   }
-  async commitVisualContinuation(previous: IntakeRecord, next: IntakeRecord, op: IntakeOperation, artifacts: readonly VisualUploadArtifact[], checks: readonly Statement[], day: string): Promise<boolean> {
+  async commitVisualContinuation(
+    previous: IntakeRecord,
+    next: IntakeRecord,
+    op: IntakeOperation,
+    artifacts: readonly VisualUploadArtifact[],
+    checks: readonly Statement[],
+    day: string,
+  ): Promise<boolean> {
     const dayStart = day + "T00:00:00.000Z";
     const writes: Statement[] = [
       ...checks.map((check) => checkpoint(`(${check.sql})=1`, check.bindings)),
-      this.cas(previous, next), this.recordCheckpoint(next),
-      checkpoint(`(SELECT COALESCE(sum(CASE WHEN json_extract(payload,'$.uploadedAt')>=? THEN COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength')) ELSE 0 END + COALESCE((SELECT sum(json_extract(img.value,'$.byteLength')) FROM json_each(payload,'$.visualPreparation.images') img WHERE json_extract(img.value,'$.stagedAt')>=?),0)),0) FROM material_intakes WHERE owner_id=?)<=104857600`, [dayStart, dayStart, previous.ownerId]),
+      this.cas(previous, next),
+      this.recordCheckpoint(next),
+      checkpoint(
+        `(SELECT COALESCE(sum(CASE WHEN json_extract(payload,'$.uploadedAt')>=? THEN COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength')) ELSE 0 END + COALESCE((SELECT sum(json_extract(img.value,'$.byteLength')) FROM json_each(payload,'$.visualPreparation.images') img WHERE json_extract(img.value,'$.stagedAt')>=?),0)),0) FROM material_intakes WHERE owner_id=?)<=104857600`,
+        [dayStart, dayStart, previous.ownerId],
+      ),
       ...artifacts.flatMap((artifact): Statement[] => [
-        { sql: "UPDATE material_intake_artifacts SET intake_id=?,state='temporary' WHERE artifact_id=? AND owner_id=? AND private_ref=? AND retention_until=? AND state='pending' AND intake_id IS NULL AND formal_ref IS NULL", bindings: [previous.status.intakeId, artifact.artifactId, previous.ownerId, artifact.privateRef, previous.status.retentionUntil] },
+        {
+          sql: "UPDATE material_intake_artifacts SET intake_id=?,state='temporary' WHERE artifact_id=? AND owner_id=? AND private_ref=? AND retention_until=? AND state='pending' AND intake_id IS NULL AND formal_ref IS NULL",
+          bindings: [
+            previous.status.intakeId,
+            artifact.artifactId,
+            previous.ownerId,
+            artifact.privateRef,
+            previous.status.retentionUntil,
+          ],
+        },
         checkpoint("changes()=1", []),
       ]),
       this.writeOperation(op),
-      checkpoint("EXISTS(SELECT 1 FROM material_intake_operations WHERE actor_id=? AND route=? AND operation_id=? AND request_hash=? AND state='complete' AND intake_id=?)", [op.actorId, op.route, op.operationId, op.requestHash, previous.status.intakeId]),
+      checkpoint(
+        "EXISTS(SELECT 1 FROM material_intake_operations WHERE actor_id=? AND route=? AND operation_id=? AND request_hash=? AND state='complete' AND intake_id=?)",
+        [
+          op.actorId,
+          op.route,
+          op.operationId,
+          op.requestHash,
+          previous.status.intakeId,
+        ],
+      ),
     ];
-    try { await this.batch(writes); return true; } catch { return false; }
+    try {
+      await this.batch(writes);
+      return true;
+    } catch {
+      return false;
+    }
   }
   async original(id: string): Promise<StoredOriginal | null> {
     const row = await this.db

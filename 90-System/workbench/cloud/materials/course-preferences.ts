@@ -67,7 +67,16 @@ export function coursePreferenceCheck(
   courseId: string,
   revision: string | null,
   payload: string | null,
+  tablePresent = true,
 ) {
+  if (!tablePresent) {
+    if (revision !== null || payload !== null)
+      throw new IntakeError("UNAVAILABLE", 503, true);
+    return {
+      sql: "SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='private_course_preferences') THEN 1 ELSE 0 END",
+      bindings: [],
+    };
+  }
   return {
     sql: `SELECT CASE WHEN ((? IS NULL AND ? IS NULL AND NOT EXISTS
       (SELECT 1 FROM private_course_preferences WHERE owner_id=? AND course_id=?))

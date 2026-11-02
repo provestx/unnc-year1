@@ -46,7 +46,10 @@ import {
   ModelNotSentError,
   logIntakeFailure,
 } from "../../lib/intake/errors";
-import { inspectDocument, inspectOriginalDocument } from "../../lib/intake/parsing";
+import {
+  inspectDocument,
+  inspectOriginalDocument,
+} from "../../lib/intake/parsing";
 import {
   INTAKE_AI_LIMITS,
   validateSelection,
@@ -69,7 +72,13 @@ import {
   verifyTextBatchState,
 } from "./batch-state";
 import { runTextBatchStep } from "./text-batch-runner";
-import { createVisualBatchState, resolveVisualBatch, advanceVisualBatch, verifyVisualBatchState, retryNotSentVisualBatch } from "./visual-batch-state";
+import {
+  createVisualBatchState,
+  resolveVisualBatch,
+  advanceVisualBatch,
+  verifyVisualBatchState,
+  retryNotSentVisualBatch,
+} from "./visual-batch-state";
 import {
   mergeValidatedBatchDrafts,
   mergeValidatedBatchQuestions,
@@ -439,6 +448,7 @@ export class IntakeService implements IntakePort {
               selectedCourse.course.courseId,
               selectedCourse.preferenceRevision,
               selectedCourse.preferencePayload,
+              selectedCourse.preferenceTablePresent,
             ),
           ]
         : [];
@@ -507,7 +517,12 @@ export class IntakeService implements IntakePort {
       throw new IntakeError("INVALID_INPUT", 413);
     if (images.length && inspected.mediaType !== "application/pdf")
       throw new IntakeError("INVALID_INPUT");
-    if (input.visualContinuation && (!input.autoProcess || images.length !== 8 || inspected.mediaType !== "application/pdf"))
+    if (
+      input.visualContinuation &&
+      (!input.autoProcess ||
+        images.length !== 8 ||
+        inspected.mediaType !== "application/pdf")
+    )
       throw new IntakeError("INVALID_INPUT");
     const sourceUnit =
       inspected.mediaType === "application/pdf"
@@ -575,7 +590,16 @@ export class IntakeService implements IntakePort {
             },
           }
         : {}),
-      ...(input.visualContinuation ? { visualPreparation: { version: 1 as const, uploadOperationId: input.operationId, state: "collecting" as const, images: [] } } : {}),
+      ...(input.visualContinuation
+        ? {
+            visualPreparation: {
+              version: 1 as const,
+              uploadOperationId: input.operationId,
+              state: "collecting" as const,
+              images: [],
+            },
+          }
+        : {}),
       status,
       ownerId: owner,
       filename: input.filename,
@@ -680,134 +704,425 @@ export class IntakeService implements IntakePort {
     const record = await this.own(principal, intakeId);
     const preparation = record.visualPreparation;
     const intent = automaticIntent(record);
-    if (!preparation || preparation.version !== 1 || !intent || intent.uploadOperationId !== preparation.uploadOperationId || intent.revokedAt ||
-        principal.kind !== "account" || principal.grantRevision !== intent.grantRevision || record.ownerId !== owner ||
-        !Array.isArray(preparation.images) || preparation.images.some((image, index) => image.page !== index + 9 || !sha256.safeParse(image.sha256).success))
+    if (
+      !preparation ||
+      preparation.version !== 1 ||
+      !intent ||
+      intent.uploadOperationId !== preparation.uploadOperationId ||
+      intent.revokedAt ||
+      principal.kind !== "account" ||
+      principal.grantRevision !== intent.grantRevision ||
+      record.ownerId !== owner ||
+      !Array.isArray(preparation.images) ||
+      preparation.images.some(
+        (image, index) =>
+          image.page !== index + 9 || !sha256.safeParse(image.sha256).success,
+      )
+    )
       throw new IntakeError("NOT_FOUND", 404);
     this.unexpired(record);
     const totalPages = record.status.document?.unitCount ?? null;
     const plan = record.visualBatches;
-    const resumable = Boolean(plan && record.status.modelJob?.state === "failed" && intent.state === "failed" && intent.lease === null &&
-      record.failureDiagnostic?.revision === record.status.revision && record.failureDiagnostic.reason === "model_not_sent" &&
-      plan.batches.some((batch) => batch.state === "not_sent") && !plan.batches.some((batch) => batch.state === "unknown") &&
-      plan.sourceHash === await requestHash(record.pages) && await verifyVisualBatchState(plan, record.byteLength));
-    return visualProgressSchema.parse({ contractVersion: CONTRACT_VERSION, intakeId, revision: record.status.revision,
-      uploadOperationId: preparation.uploadOperationId, originalSha256: record.original.serverSha256,
-      state: record.status.state === "failed" || record.status.modelJob?.state === "failed" ? "failed" : totalPages === null ? (record.status.state === "staged" ? "staged" : "parsing") : preparation.state,
-      stagedThrough: 8 + preparation.images.length, totalPages, resumable });
+    const resumable = Boolean(
+      plan &&
+      record.status.modelJob?.state === "failed" &&
+      intent.state === "failed" &&
+      intent.lease === null &&
+      record.failureDiagnostic?.revision === record.status.revision &&
+      record.failureDiagnostic.reason === "model_not_sent" &&
+      plan.batches.some((batch) => batch.state === "not_sent") &&
+      !plan.batches.some((batch) => batch.state === "unknown") &&
+      plan.sourceHash === (await requestHash(record.pages)) &&
+      (await verifyVisualBatchState(plan, record.byteLength)),
+    );
+    return visualProgressSchema.parse({
+      contractVersion: CONTRACT_VERSION,
+      intakeId,
+      revision: record.status.revision,
+      uploadOperationId: preparation.uploadOperationId,
+      originalSha256: record.original.serverSha256,
+      state:
+        record.status.state === "failed" ||
+        record.status.modelJob?.state === "failed"
+          ? "failed"
+          : totalPages === null
+            ? record.status.state === "staged"
+              ? "staged"
+              : "parsing"
+            : preparation.state,
+      stagedThrough: 8 + preparation.images.length,
+      totalPages,
+      resumable,
+    });
   }
-  async resumeVisual(principal: TrustedPrincipal, raw: Operation & { intakeId: string }): Promise<IntakeStatus> {
-    const owner = account(principal, "own:uploads:write"), input = this.parseOperation(raw);
-    const route = "/intake/visual-resume", hash = await requestHash(input);
-    const replay = await this.replayStatus(principal, owner, route, input, hash, true);
+  async resumeVisual(
+    principal: TrustedPrincipal,
+    raw: Operation & { intakeId: string },
+  ): Promise<IntakeStatus> {
+    const owner = account(principal, "own:uploads:write"),
+      input = this.parseOperation(raw);
+    const route = "/intake/visual-resume",
+      hash = await requestHash(input);
+    const replay = await this.replayStatus(
+      principal,
+      owner,
+      route,
+      input,
+      hash,
+      true,
+    );
     if (replay) return replay;
     const previous = await this.own(principal, input.intakeId);
-    if (previous.status.revision !== input.expectedRevision) return this.replayConflict(principal, owner, route, input, hash);
+    if (previous.status.revision !== input.expectedRevision)
+      return this.replayConflict(principal, owner, route, input, hash);
     this.unexpired(previous);
     const progress = await this.visualProgress(principal, input.intakeId);
-    const intent = automaticIntent(previous), plan = previous.visualBatches, job = previous.status.modelJob;
-    if (!progress.resumable || !intent || !plan || !job || previous.visualPreparation?.state !== "ready" ||
-        plan.ownerId !== owner || plan.intakeId !== input.intakeId || plan.parentOperationId !== job.operationId ||
-        plan.originalSha256 !== previous.original.serverSha256 || previous.workDeadline ||
-        principal.kind !== "account" || principal.grantRevision !== intent.grantRevision)
+    const intent = automaticIntent(previous),
+      plan = previous.visualBatches,
+      job = previous.status.modelJob;
+    if (
+      !progress.resumable ||
+      !intent ||
+      !plan ||
+      !job ||
+      previous.visualPreparation?.state !== "ready" ||
+      plan.ownerId !== owner ||
+      plan.intakeId !== input.intakeId ||
+      plan.parentOperationId !== job.operationId ||
+      plan.originalSha256 !== previous.original.serverSha256 ||
+      previous.workDeadline ||
+      principal.kind !== "account" ||
+      principal.grantRevision !== intent.grantRevision
+    )
       throw new IntakeError("REVISION_CONFLICT", 409);
-    const original = await this.options.repository.original(previous.original.originalId);
-    const bytes = await this.options.storage.get(previous.original.privateStorageKey);
-    const parent = await this.options.repository.operation(owner, routes.draft, job.operationId);
-    if (!original || original.intakeId !== input.intakeId || JSON.stringify(original.original) !== JSON.stringify(previous.original) ||
-        !bytes || bytes.length !== previous.byteLength || await bytesHash(bytes) !== previous.original.serverSha256 ||
-        !parent || parent.state !== "complete" || parent.intakeId !== input.intakeId) throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+    const original = await this.options.repository.original(
+      previous.original.originalId,
+    );
+    const bytes = await this.options.storage.get(
+      previous.original.privateStorageKey,
+    );
+    const parent = await this.options.repository.operation(
+      owner,
+      routes.draft,
+      job.operationId,
+    );
+    if (
+      !original ||
+      original.intakeId !== input.intakeId ||
+      JSON.stringify(original.original) !== JSON.stringify(previous.original) ||
+      !bytes ||
+      bytes.length !== previous.byteLength ||
+      (await bytesHash(bytes)) !== previous.original.serverSha256 ||
+      !parent ||
+      parent.state !== "complete" ||
+      parent.intakeId !== input.intakeId
+    )
+      throw new IntakeError("SOURCE_UNAVAILABLE", 403);
     const index = plan.batches.findIndex((batch) => batch.state === "not_sent");
     const next = this.next(previous);
-    next.visualBatches = await retryNotSentVisualBatch(plan, previous.byteLength, index);
+    next.visualBatches = await retryNotSentVisualBatch(
+      plan,
+      previous.byteLength,
+      index,
+    );
     next.status.failure = null;
     delete next.failureDiagnostic;
-    next.status.modelJob = { ...job, state: "queued", revision: next.status.revision };
-    next.autoProcess = { ...intent, state: "queued", stage: "recognize", errorCode: null, lease: null };
+    next.status.modelJob = {
+      ...job,
+      state: "queued",
+      revision: next.status.revision,
+    };
+    next.autoProcess = {
+      ...intent,
+      state: "queued",
+      stage: "recognize",
+      errorCode: null,
+      lease: null,
+    };
     const checks = [
       ...((await this.options.confirmationIdentityChecks?.(principal)) ?? []),
-      { sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intake_operations WHERE actor_id=? AND route=? AND operation_id=? AND request_hash=? AND state='complete' AND intake_id=?) AND EXISTS(SELECT 1 FROM material_originals WHERE original_id=? AND owner_id=? AND intake_id=? AND payload=?) THEN 1 ELSE 0 END", bindings: [owner, routes.draft, job.operationId, parent.requestHash, input.intakeId, previous.original.originalId, owner, input.intakeId, JSON.stringify(original)] },
+      {
+        sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intake_operations WHERE actor_id=? AND route=? AND operation_id=? AND request_hash=? AND state='complete' AND intake_id=?) AND EXISTS(SELECT 1 FROM material_originals WHERE original_id=? AND owner_id=? AND intake_id=? AND payload=?) THEN 1 ELSE 0 END",
+        bindings: [
+          owner,
+          routes.draft,
+          job.operationId,
+          parent.requestHash,
+          input.intakeId,
+          previous.original.originalId,
+          owner,
+          input.intakeId,
+          JSON.stringify(original),
+        ],
+      },
     ];
-    if (!(await this.options.repository.change(previous, next, this.op(owner, route, input.operationId, hash, next.status), checks)))
+    if (
+      !(await this.options.repository.change(
+        previous,
+        next,
+        this.op(owner, route, input.operationId, hash, next.status),
+        checks,
+      ))
+    )
       return this.replayConflict(principal, owner, route, input, hash);
     return clone(next.status);
   }
-  async stageVisualContinuation(principal: TrustedPrincipal, input: {
-    contractVersion: typeof CONTRACT_VERSION; operationId: string; intakeId: string; expectedRevision: string; firstPage: number; images: Uint8Array[];
-  }): Promise<IntakeStatus> {
+  async stageVisualContinuation(
+    principal: TrustedPrincipal,
+    input: {
+      contractVersion: typeof CONTRACT_VERSION;
+      operationId: string;
+      intakeId: string;
+      expectedRevision: string;
+      firstPage: number;
+      images: Uint8Array[];
+    },
+  ): Promise<IntakeStatus> {
     const owner = account(principal, "own:uploads:write");
-    if (input.contractVersion !== CONTRACT_VERSION || ![input.operationId, input.intakeId, input.expectedRevision].every((id) => uuid.safeParse(id).success) ||
-        !Number.isSafeInteger(input.firstPage) || input.firstPage < 9 || input.firstPage > MAX_PAGES ||
-        !Array.isArray(input.images) || input.images.length < 1 || input.images.length > 8 ||
-        input.images.some((bytes) => !(bytes instanceof Uint8Array) || bytes.length < 1) ||
-        input.images.reduce((sum, bytes) => sum + bytes.length, 0) > 8 * 1024 * 1024)
+    if (
+      input.contractVersion !== CONTRACT_VERSION ||
+      ![input.operationId, input.intakeId, input.expectedRevision].every(
+        (id) => uuid.safeParse(id).success,
+      ) ||
+      !Number.isSafeInteger(input.firstPage) ||
+      input.firstPage < 9 ||
+      input.firstPage > MAX_PAGES ||
+      !Array.isArray(input.images) ||
+      input.images.length < 1 ||
+      input.images.length > 8 ||
+      input.images.some(
+        (bytes) => !(bytes instanceof Uint8Array) || bytes.length < 1,
+      ) ||
+      input.images.reduce((sum, bytes) => sum + bytes.length, 0) >
+        8 * 1024 * 1024
+    )
       throw new IntakeError("INVALID_INPUT");
     const previous = await this.own(principal, input.intakeId);
-    const descriptors = await Promise.all(input.images.map(async (value, index) => {
-      const bytes = Uint8Array.from(value);
-      const inspected = inspectDocument(bytes, bytes[0] === 137 ? "image.png" : "image.jpg");
-      if (!["image/png", "image/jpeg"].includes(inspected.mediaType) || inspected.defaultImageDerived) throw new IntakeError("INVALID_INPUT");
-      return { page: input.firstPage + index, sha256: await bytesHash(bytes), byteLength: bytes.length, mediaType: inspected.mediaType as "image/png" | "image/jpeg", bytes };
-    }));
+    const descriptors = await Promise.all(
+      input.images.map(async (value, index) => {
+        const bytes = Uint8Array.from(value);
+        const inspected = inspectDocument(
+          bytes,
+          bytes[0] === 137 ? "image.png" : "image.jpg",
+        );
+        if (
+          !["image/png", "image/jpeg"].includes(inspected.mediaType) ||
+          inspected.defaultImageDerived
+        )
+          throw new IntakeError("INVALID_INPUT");
+        return {
+          page: input.firstPage + index,
+          sha256: await bytesHash(bytes),
+          byteLength: bytes.length,
+          mediaType: inspected.mediaType as "image/png" | "image/jpeg",
+          bytes,
+        };
+      }),
+    );
     const manifest = descriptors.map(({ bytes: _bytes, ...value }) => value);
-    const hash = await requestHash({ namespace: "unnc-visual-continuation-v1", operationId: input.operationId, intakeId: input.intakeId, expectedRevision: input.expectedRevision, originalSha256: previous.original.serverSha256, images: manifest });
-    const replay = await this.replayStatus(principal, owner, "/intake/visual-batch", input, hash, true);
+    const hash = await requestHash({
+      namespace: "unnc-visual-continuation-v1",
+      operationId: input.operationId,
+      intakeId: input.intakeId,
+      expectedRevision: input.expectedRevision,
+      originalSha256: previous.original.serverSha256,
+      images: manifest,
+    });
+    const replay = await this.replayStatus(
+      principal,
+      owner,
+      "/intake/visual-batch",
+      input,
+      hash,
+      true,
+    );
     if (replay) return replay;
     this.unexpired(previous);
     const intent = automaticIntent(previous);
     const preparation = previous.visualPreparation;
     const unitCount = previous.status.document?.unitCount;
     const job = previous.status.modelJob;
-    if (!intent || principal.kind !== "account" || principal.grantRevision !== intent.grantRevision || intent.revokedAt || intent.state !== "queued" || intent.lease !== null ||
-        !preparation || preparation.version !== 1 || preparation.uploadOperationId !== intent.uploadOperationId || preparation.state !== "collecting" ||
-        previous.status.state !== "awaiting_confirmation" || previous.status.revision !== input.expectedRevision || previous.workDeadline ||
-        job?.state !== "queued" || job.revision !== previous.status.revision || job.attempt !== previous.status.attempt ||
-        previous.status.document?.mediaType !== "application/pdf" || !unitCount || unitCount <= 8 ||
-        !Array.isArray(preparation.images) || preparation.images.some((image, index) => image.page !== index + 9 || !sha256.safeParse(image.sha256).success) ||
-        input.firstPage !== 9 + preparation.images.length || input.images.length !== Math.min(8, unitCount - input.firstPage + 1) ||
-        previous.byteLength + descriptors.reduce((sum, image) => sum + image.byteLength, 0) > MAX_BYTES)
+    if (
+      !intent ||
+      principal.kind !== "account" ||
+      principal.grantRevision !== intent.grantRevision ||
+      intent.revokedAt ||
+      intent.state !== "queued" ||
+      intent.lease !== null ||
+      !preparation ||
+      preparation.version !== 1 ||
+      preparation.uploadOperationId !== intent.uploadOperationId ||
+      preparation.state !== "collecting" ||
+      previous.status.state !== "awaiting_confirmation" ||
+      previous.status.revision !== input.expectedRevision ||
+      previous.workDeadline ||
+      job?.state !== "queued" ||
+      job.revision !== previous.status.revision ||
+      job.attempt !== previous.status.attempt ||
+      previous.status.document?.mediaType !== "application/pdf" ||
+      !unitCount ||
+      unitCount <= 8 ||
+      !Array.isArray(preparation.images) ||
+      preparation.images.some(
+        (image, index) =>
+          image.page !== index + 9 || !sha256.safeParse(image.sha256).success,
+      ) ||
+      input.firstPage !== 9 + preparation.images.length ||
+      input.images.length !== Math.min(8, unitCount - input.firstPage + 1) ||
+      previous.byteLength +
+        descriptors.reduce((sum, image) => sum + image.byteLength, 0) >
+        MAX_BYTES
+    )
       throw new IntakeError("REVISION_CONFLICT", 409);
-    const uploadHash = await requestHash({ contractVersion: CONTRACT_VERSION, operationId: intent.uploadOperationId, filename: previous.filename,
-      serverSha256: previous.original.serverSha256, byteLength: previous.byteLength, images: previous.images,
-      autoProcess: { courseId: intent.courseId, generateExercises: intent.generateExercises, ...(intent.reviewBeforeArchive ? { reviewBeforeArchive: true } : {}) }, visualContinuation: true });
-    const upload = await this.options.repository.operation(owner, routes.upload, intent.uploadOperationId);
-    const storedOriginal = await this.options.repository.original(previous.original.originalId);
-    if (uploadHash !== intent.uploadRequestHash || !upload || upload.state !== "complete" || upload.requestHash !== uploadHash || upload.intakeId !== input.intakeId ||
-        !storedOriginal || storedOriginal.intakeId !== input.intakeId || JSON.stringify(storedOriginal.original) !== JSON.stringify(previous.original))
+    const uploadHash = await requestHash({
+      contractVersion: CONTRACT_VERSION,
+      operationId: intent.uploadOperationId,
+      filename: previous.filename,
+      serverSha256: previous.original.serverSha256,
+      byteLength: previous.byteLength,
+      images: previous.images,
+      autoProcess: {
+        courseId: intent.courseId,
+        generateExercises: intent.generateExercises,
+        ...(intent.reviewBeforeArchive ? { reviewBeforeArchive: true } : {}),
+      },
+      visualContinuation: true,
+    });
+    const upload = await this.options.repository.operation(
+      owner,
+      routes.upload,
+      intent.uploadOperationId,
+    );
+    const storedOriginal = await this.options.repository.original(
+      previous.original.originalId,
+    );
+    if (
+      uploadHash !== intent.uploadRequestHash ||
+      !upload ||
+      upload.state !== "complete" ||
+      upload.requestHash !== uploadHash ||
+      upload.intakeId !== input.intakeId ||
+      !storedOriginal ||
+      storedOriginal.intakeId !== input.intakeId ||
+      JSON.stringify(storedOriginal.original) !==
+        JSON.stringify(previous.original)
+    )
       throw new IntakeError("FORBIDDEN", 403);
-    const original = await this.options.storage.get(previous.original.privateStorageKey);
-    if (!original || original.length !== previous.byteLength || await bytesHash(original) !== previous.original.serverSha256)
+    const original = await this.options.storage.get(
+      previous.original.privateStorageKey,
+    );
+    if (
+      !original ||
+      original.length !== previous.byteLength ||
+      (await bytesHash(original)) !== previous.original.serverSha256
+    )
       throw new IntakeError("SOURCE_UNAVAILABLE", 403);
     const stamp = this.timestamp();
     const added = descriptors.reduce((sum, image) => sum + image.byteLength, 0);
-    if ((await this.options.repository.usage(owner, stamp.slice(0, 10), stamp)).bytes + added > 100 * 1024 * 1024)
-      throw new UploadResourceError({ reason: "DAILY_UPLOAD_BYTES", stage: "preflight" });
+    if (
+      (await this.options.repository.usage(owner, stamp.slice(0, 10), stamp))
+        .bytes +
+        added >
+      100 * 1024 * 1024
+    )
+      throw new UploadResourceError({
+        reason: "DAILY_UPLOAD_BYTES",
+        stage: "preflight",
+      });
     const artifacts: VisualUploadArtifact[] = [];
     try {
       for (const image of descriptors) {
-        const artifact = await this.options.repository.stageContinuationArtifact(previous, image.page, image.sha256);
+        const artifact =
+          await this.options.repository.stageContinuationArtifact(
+            previous,
+            image.page,
+            image.sha256,
+          );
         artifacts.push(artifact);
         await this.options.storage.put(artifact.privateRef, image.bytes);
       }
     } catch (error) {
-      const completed = await this.replayStatus(principal, owner, "/intake/visual-batch", input, hash, true);
+      const completed = await this.replayStatus(
+        principal,
+        owner,
+        "/intake/visual-batch",
+        input,
+        hash,
+        true,
+      );
       if (completed) return completed;
       throw error;
     }
     const next = this.next(previous);
     next.status.modelJob = { ...job, revision: next.status.revision };
-    next.visualPreparation = { ...preparation, images: [...preparation.images, ...manifest.map((image, index) => ({ ...image, ...artifacts[index], stagedAt: stamp }))],
-      state: input.firstPage + descriptors.length - 1 === unitCount ? "ready" : "collecting" };
-    const op = this.op(owner, "/intake/visual-batch", input.operationId, hash, next.status);
+    next.visualPreparation = {
+      ...preparation,
+      images: [
+        ...preparation.images,
+        ...manifest.map((image, index) => ({
+          ...image,
+          ...artifacts[index],
+          stagedAt: stamp,
+        })),
+      ],
+      state:
+        input.firstPage + descriptors.length - 1 === unitCount
+          ? "ready"
+          : "collecting",
+    };
+    const op = this.op(
+      owner,
+      "/intake/visual-batch",
+      input.operationId,
+      hash,
+      next.status,
+    );
     const checks = [
       ...((await this.options.confirmationIdentityChecks?.(principal)) ?? []),
-      { sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intake_operations WHERE actor_id=? AND route=? AND operation_id=? AND request_hash=? AND state='complete' AND intake_id=?) AND EXISTS(SELECT 1 FROM material_originals WHERE original_id=? AND owner_id=? AND intake_id=? AND payload=?) THEN 1 ELSE 0 END", bindings: [owner, routes.upload, intent.uploadOperationId, uploadHash, input.intakeId, previous.original.originalId, owner, input.intakeId, JSON.stringify(storedOriginal)] },
+      {
+        sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intake_operations WHERE actor_id=? AND route=? AND operation_id=? AND request_hash=? AND state='complete' AND intake_id=?) AND EXISTS(SELECT 1 FROM material_originals WHERE original_id=? AND owner_id=? AND intake_id=? AND payload=?) THEN 1 ELSE 0 END",
+        bindings: [
+          owner,
+          routes.upload,
+          intent.uploadOperationId,
+          uploadHash,
+          input.intakeId,
+          previous.original.originalId,
+          owner,
+          input.intakeId,
+          JSON.stringify(storedOriginal),
+        ],
+      },
     ];
-    if (!(await this.options.repository.commitVisualContinuation(previous, next, op, artifacts, checks, stamp.slice(0, 10)))) {
-      const completed = await this.replayStatus(principal, owner, "/intake/visual-batch", input, hash, true);
+    if (
+      !(await this.options.repository.commitVisualContinuation(
+        previous,
+        next,
+        op,
+        artifacts,
+        checks,
+        stamp.slice(0, 10),
+      ))
+    ) {
+      const completed = await this.replayStatus(
+        principal,
+        owner,
+        "/intake/visual-batch",
+        input,
+        hash,
+        true,
+      );
       if (completed) return completed;
-      if ((await this.options.repository.usage(owner, stamp.slice(0, 10), stamp)).bytes + added > 100 * 1024 * 1024)
-        throw new UploadResourceError({ reason: "DAILY_UPLOAD_BYTES", stage: "after_write_failure" });
+      if (
+        (await this.options.repository.usage(owner, stamp.slice(0, 10), stamp))
+          .bytes +
+          added >
+        100 * 1024 * 1024
+      )
+        throw new UploadResourceError({
+          reason: "DAILY_UPLOAD_BYTES",
+          stage: "after_write_failure",
+        });
       throw new IntakeError("REVISION_CONFLICT", 409);
     }
     return clone(next.status);
@@ -1218,7 +1533,34 @@ export class IntakeService implements IntakePort {
       )
         throw new IntakeError("INVALID_INPUT");
       const sourceWarnings = document.warnings ?? [];
-      if (!Array.isArray(sourceWarnings) || sourceWarnings.length > 9 || sourceWarnings.some((warning) => !["嵌入对象未提取，请对照原件。", "合并导入的片段未提取，请对照原件。", "兼容内容使用备用分支提取，原件显示可能不同，请对照原件。", "列表编号可能未完整，请对照原件。", "表格合并单元格关系可能未完整保留，请对照原件。", "脚注、尾注或演讲者备注可能未完整提取，请对照原件。", "脚注、尾注或演讲者备注超出处理范围，未完整提取，请对照原件。", "动态图像仅使用静态默认画面，请对照原件。", "部分公式结构未提取，请对照原件。"].includes(warning) && !(typeof warning === "string" && warning.length <= 500 && (/^PDF 页面(?:文字提取失败|阅读顺序可能与显示不同)（第 [1-9][0-9]*(?:、[1-9][0-9]*){0,49} 页(?:，另有 [1-9][0-9]* 页)?），请对照原件。$/.test(warning) || /^幻灯片(?:阅读顺序可能与显示不同|图片未识别)（第 [1-9][0-9]*(?:、[1-9][0-9]*){0,49} 张(?:，另有 [1-9][0-9]* 张)?），请对照原件。$/.test(warning)))))
+      if (
+        !Array.isArray(sourceWarnings) ||
+        sourceWarnings.length > 9 ||
+        sourceWarnings.some(
+          (warning) =>
+            ![
+              "嵌入对象未提取，请对照原件。",
+              "合并导入的片段未提取，请对照原件。",
+              "兼容内容使用备用分支提取，原件显示可能不同，请对照原件。",
+              "列表编号可能未完整，请对照原件。",
+              "表格合并单元格关系可能未完整保留，请对照原件。",
+              "脚注、尾注或演讲者备注可能未完整提取，请对照原件。",
+              "脚注、尾注或演讲者备注超出处理范围，未完整提取，请对照原件。",
+              "动态图像仅使用静态默认画面，请对照原件。",
+              "部分公式结构未提取，请对照原件。",
+            ].includes(warning) &&
+            !(
+              typeof warning === "string" &&
+              warning.length <= 500 &&
+              (/^PDF 页面(?:文字提取失败|阅读顺序可能与显示不同)（第 [1-9][0-9]*(?:、[1-9][0-9]*){0,49} 页(?:，另有 [1-9][0-9]* 页)?），请对照原件。$/.test(
+                warning,
+              ) ||
+                /^幻灯片(?:阅读顺序可能与显示不同|图片未识别)（第 [1-9][0-9]*(?:、[1-9][0-9]*){0,49} 张(?:，另有 [1-9][0-9]* 张)?），请对照原件。$/.test(
+                  warning,
+                ))
+            ),
+        )
+      )
         throw new IntakeError("INVALID_INPUT");
       if (
         document.pages.reduce((n, p) => n + p.text.length, 0) >
@@ -1242,7 +1584,10 @@ export class IntakeService implements IntakePort {
         ...(previous.images ? { visualPageCount: previous.images.length } : {}),
       });
       ready.status.document = metadata;
-      if (ready.visualPreparation?.state === "collecting" && document.pages.length <= 8)
+      if (
+        ready.visualPreparation?.state === "collecting" &&
+        document.pages.length <= 8
+      )
         ready.visualPreparation.state = "unneeded";
       ready.pages = clone(document.pages);
       ready.sourceWarnings = [...sourceWarnings];
@@ -1506,7 +1851,10 @@ export class IntakeService implements IntakePort {
     );
     // Read the durable diagnostic rather than interpreting a transport error as
     // proof of a zero-send attempt. Old clients do not receive this field.
-    if (status.modelJob?.state === "failed" && status.modelJob.operationId === input.operationId) {
+    if (
+      status.modelJob?.state === "failed" &&
+      status.modelJob.operationId === input.operationId
+    ) {
       try {
         return await this.regenerateQuestionsStatus(principal, input);
       } catch {
@@ -1706,7 +2054,11 @@ export class IntakeService implements IntakePort {
             )
           : previous.draft.value.warnings,
       };
-      if (limited) value.warnings = withOptionalRecallWarning(value.warnings, MODEL_LENGTH_WARNING);
+      if (limited)
+        value.warnings = withOptionalRecallWarning(
+          value.warnings,
+          MODEL_LENGTH_WARNING,
+        );
       next.draft = { revision: crypto.randomUUID(), value };
       next.draftCompletion = {
         draftRevision: next.draft.revision,
@@ -1719,8 +2071,21 @@ export class IntakeService implements IntakePort {
       next.status.generatedQuestions = {
         operationId: input.operationId,
         questions: checked.recallQuestions,
-        ...(discarded && discarded + checked.recallQuestions.length <= 8 ? { discardedQuestionCount: discarded } : {}),
-        ...((limited || discarded + checked.recallQuestions.length > 8) ? { batchNotice: [discarded + checked.recallQuestions.length > 8 ? `本次生成有 ${discarded} 道题因核对或数量限制未保留。` : undefined, limited ? MODEL_LENGTH_WARNING : undefined].filter(Boolean).join(" ") } : {}),
+        ...(discarded && discarded + checked.recallQuestions.length <= 8
+          ? { discardedQuestionCount: discarded }
+          : {}),
+        ...(limited || discarded + checked.recallQuestions.length > 8
+          ? {
+              batchNotice: [
+                discarded + checked.recallQuestions.length > 8
+                  ? `本次生成有 ${discarded} 道题因核对或数量限制未保留。`
+                  : undefined,
+                limited ? MODEL_LENGTH_WARNING : undefined,
+              ]
+                .filter(Boolean)
+                .join(" "),
+            }
+          : {}),
       };
     }
     next.status.failure = null;
@@ -1930,21 +2295,67 @@ export class IntakeService implements IntakePort {
       authority,
     );
   }
-  async continueAutomaticVisualBatches(authority: AutomaticIntakeAuthority, record: IntakeRecord): Promise<IntakeStatus> {
-    const context = automaticAuthorityContext(authority, this.options.repository, record);
-    const job = record.status.modelJob, state = record.visualBatches;
-    if (!job || job.state !== "queued" || job.revision !== record.status.revision || job.attempt !== record.status.attempt ||
-        !state || state.ownerId !== record.ownerId || state.intakeId !== record.status.intakeId ||
-        state.parentOperationId !== job.operationId || state.originalSha256 !== record.original.serverSha256 ||
-        state.sourceHash !== await requestHash(record.pages) || !(await verifyVisualBatchState(state, record.byteLength)) ||
-        state.batches.some((batch) => batch.state === "unknown")) throw new IntakeError("REVISION_CONFLICT", 409);
-    const op = await this.options.repository.operation(record.ownerId, routes.draft, job.operationId);
-    if (!op || op.state !== "complete" || op.intakeId !== record.status.intakeId) throw new IntakeError("UNAVAILABLE", 503);
+  async continueAutomaticVisualBatches(
+    authority: AutomaticIntakeAuthority,
+    record: IntakeRecord,
+  ): Promise<IntakeStatus> {
+    const context = automaticAuthorityContext(
+      authority,
+      this.options.repository,
+      record,
+    );
+    const job = record.status.modelJob,
+      state = record.visualBatches;
+    if (
+      !job ||
+      job.state !== "queued" ||
+      job.revision !== record.status.revision ||
+      job.attempt !== record.status.attempt ||
+      !state ||
+      state.ownerId !== record.ownerId ||
+      state.intakeId !== record.status.intakeId ||
+      state.parentOperationId !== job.operationId ||
+      state.originalSha256 !== record.original.serverSha256 ||
+      state.sourceHash !== (await requestHash(record.pages)) ||
+      !(await verifyVisualBatchState(state, record.byteLength)) ||
+      state.batches.some((batch) => batch.state === "unknown")
+    )
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    const op = await this.options.repository.operation(
+      record.ownerId,
+      routes.draft,
+      job.operationId,
+    );
+    if (
+      !op ||
+      op.state !== "complete" ||
+      op.intakeId !== record.status.intakeId
+    )
+      throw new IntakeError("UNAVAILABLE", 503);
     const next = this.next(record);
-    next.status.modelJob = { ...job, state: "running", revision: next.status.revision };
-    next.workDeadline = new Date(this.now().getTime() + this.timeoutMs).toISOString();
-    if (!(await this.options.repository.change(record, next, undefined, context.checks))) throw new IntakeError("REVISION_CONFLICT", 409);
-    return this.processVisualBatches(context.principal, next, op.requestHash, authority);
+    next.status.modelJob = {
+      ...job,
+      state: "running",
+      revision: next.status.revision,
+    };
+    next.workDeadline = new Date(
+      this.now().getTime() + this.timeoutMs,
+    ).toISOString();
+    if (
+      !(await this.options.repository.change(
+        record,
+        next,
+        undefined,
+        context.checks,
+      ))
+    )
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    return this.processVisualBatches(
+      context.principal,
+      next,
+      op.requestHash,
+      authority,
+    );
   }
   async recoverAutomaticBatches(
     authority: AutomaticIntakeAuthority,
@@ -1956,7 +2367,8 @@ export class IntakeService implements IntakePort {
       record,
     );
     const job = record.status.modelJob;
-    if (record.textBatches && record.visualBatches) throw new IntakeError("REVISION_CONFLICT", 409);
+    if (record.textBatches && record.visualBatches)
+      throw new IntakeError("REVISION_CONFLICT", 409);
     const state = record.textBatches ?? record.visualBatches;
     const visual = Boolean(record.visualBatches);
     const expired =
@@ -1971,8 +2383,11 @@ export class IntakeService implements IntakePort {
       state.intakeId !== record.status.intakeId ||
       state.parentOperationId !== job.operationId ||
       state.originalSha256 !== record.original.serverSha256 ||
-      !(visual ? await verifyVisualBatchState(record.visualBatches!, record.byteLength) : await verifyTextBatchState(record.textBatches!, record.pages)) ||
-      (visual && record.visualBatches!.sourceHash !== await requestHash(record.pages))
+      !(visual
+        ? await verifyVisualBatchState(record.visualBatches!, record.byteLength)
+        : await verifyTextBatchState(record.textBatches!, record.pages)) ||
+      (visual &&
+        record.visualBatches!.sourceHash !== (await requestHash(record.pages)))
     )
       throw new IntakeError("REVISION_CONFLICT", 409);
     const op = await this.options.repository.operation(
@@ -2001,7 +2416,14 @@ export class IntakeService implements IntakePort {
       ))
     )
       throw new IntakeError("REVISION_CONFLICT", 409);
-    if (visual) return this.processVisualBatches(context.principal, next, op.requestHash, authority, true);
+    if (visual)
+      return this.processVisualBatches(
+        context.principal,
+        next,
+        op.requestHash,
+        authority,
+        true,
+      );
     return this.processTextBatches(
       context.principal,
       next,
@@ -2014,106 +2436,286 @@ export class IntakeService implements IntakePort {
     );
   }
   private async processVisualBatches(
-    principal: TrustedPrincipal, initial: IntakeRecord, operationHash: string,
-    automatic: AutomaticIntakeAuthority, captureFirst = false,
+    principal: TrustedPrincipal,
+    initial: IntakeRecord,
+    operationHash: string,
+    automatic: AutomaticIntakeAuthority,
+    captureFirst = false,
   ): Promise<IntakeStatus> {
     let current = initial;
     const owner = account(principal, "own:uploads:write");
     const operationId = initial.status.modelJob!.operationId;
     const controller = new AbortController();
     const catalog = await this.options.repository.courses(owner);
-    const candidates = intakeCourseCandidates(catalog, automaticIntent(initial)?.courseId);
+    const candidates = intakeCourseCandidates(
+      catalog,
+      automaticIntent(initial)?.courseId,
+    );
     this.controllers.set(initial.status.intakeId, controller);
-    const checks = async () => automaticAuthorityContext(
-      await authorizeAutomaticIntake(this.options.repository, current, this.now()), this.options.repository, current,
-    ).checks;
+    const checks = async () =>
+      automaticAuthorityContext(
+        await authorizeAutomaticIntake(
+          this.options.repository,
+          current,
+          this.now(),
+        ),
+        this.options.repository,
+        current,
+      ).checks;
     const inputFor = (index: number, child: string) => {
       const images = current.visualBatches!.batches[index].images;
-      return { intakeId: current.status.intakeId, extractedPages: images.map((image) => current.pages[image.page - 1]),
-        document: current.status.document, courses: candidates.courses, signal: controller.signal, operationId: child,
-        generateExercises: current.autoProcess?.generateExercises ?? true, visualBatch: { parentOperationId: operationId, index } };
+      return {
+        intakeId: current.status.intakeId,
+        extractedPages: images.map((image) => current.pages[image.page - 1]),
+        document: current.status.document,
+        courses: candidates.courses,
+        signal: controller.signal,
+        operationId: child,
+        generateExercises: current.autoProcess?.generateExercises ?? true,
+        visualBatch: { parentOperationId: operationId, index },
+      };
     };
     try {
-      while (current.visualBatches!.batches.some((batch) => batch.state !== "complete")) {
-        const index = current.visualBatches!.batches.findIndex((batch) => batch.state !== "complete");
+      while (
+        current.visualBatches!.batches.some(
+          (batch) => batch.state !== "complete",
+        )
+      ) {
+        const index = current.visualBatches!.batches.findIndex(
+          (batch) => batch.state !== "complete",
+        );
         const previous = current.visualBatches!;
-        const capturedOnly = captureFirst || previous.batches[index].state === "unknown";
-        const batch = await resolveVisualBatch(previous, current.byteLength, index, capturedOnly);
+        const capturedOnly =
+          captureFirst || previous.batches[index].state === "unknown";
+        const batch = await resolveVisualBatch(
+          previous,
+          current.byteLength,
+          index,
+          capturedOnly,
+        );
         const context = inputFor(index, batch.operationId);
         let result: unknown;
         try {
-          result = await this.withTimeout(capturedOnly ? recoverReviewedIntakeCapture(this.options.provider, context) : this.options.provider.classify(context), controller);
+          result = await this.withTimeout(
+            capturedOnly
+              ? recoverReviewedIntakeCapture(this.options.provider, context)
+              : this.options.provider.classify(context),
+            controller,
+          );
         } catch (error) {
           if (previous.batches[index].state === "pending") {
             const next = this.next(current);
-            next.visualBatches = await advanceVisualBatch(previous, current.byteLength, index, { kind: !capturedOnly && error instanceof ModelNotSentError ? "not_sent" : "unknown" });
-            next.status.modelJob = { ...current.status.modelJob!, revision: next.status.revision };
-            if (!(await this.options.repository.change(current, next, undefined, await checks()))) throw new IntakeError("REVISION_CONFLICT", 409);
+            next.visualBatches = await advanceVisualBatch(
+              previous,
+              current.byteLength,
+              index,
+              {
+                kind:
+                  !capturedOnly && error instanceof ModelNotSentError
+                    ? "not_sent"
+                    : "unknown",
+              },
+            );
+            next.status.modelJob = {
+              ...current.status.modelJob!,
+              revision: next.status.revision,
+            };
+            if (
+              !(await this.options.repository.change(
+                current,
+                next,
+                undefined,
+                await checks(),
+              ))
+            )
+              throw new IntakeError("REVISION_CONFLICT", 409);
             current = next;
           }
           throw error;
         }
         await validateVisualDraft(result, context);
         const next = this.next(current);
-        next.visualBatches = await advanceVisualBatch(previous, current.byteLength, index, { kind: "complete", outputHash: await requestHash(result) });
-        const more = next.visualBatches.batches.some((item) => item.state !== "complete");
-        next.status.modelJob = { ...current.status.modelJob!, state: more ? "queued" : "running", revision: next.status.revision };
-        next.workDeadline = more ? null : new Date(this.now().getTime() + this.timeoutMs).toISOString();
-        const checkpointOp = more ? this.op(owner, routes.draft, operationId, operationHash, next.status) : undefined;
-        if (!(await this.options.repository.change(current, next, checkpointOp, await checks()))) throw new IntakeError("REVISION_CONFLICT", 409);
+        next.visualBatches = await advanceVisualBatch(
+          previous,
+          current.byteLength,
+          index,
+          { kind: "complete", outputHash: await requestHash(result) },
+        );
+        const more = next.visualBatches.batches.some(
+          (item) => item.state !== "complete",
+        );
+        next.status.modelJob = {
+          ...current.status.modelJob!,
+          state: more ? "queued" : "running",
+          revision: next.status.revision,
+        };
+        next.workDeadline = more
+          ? null
+          : new Date(this.now().getTime() + this.timeoutMs).toISOString();
+        const checkpointOp = more
+          ? this.op(
+              owner,
+              routes.draft,
+              operationId,
+              operationHash,
+              next.status,
+            )
+          : undefined;
+        if (
+          !(await this.options.repository.change(
+            current,
+            next,
+            checkpointOp,
+            await checks(),
+          ))
+        )
+          throw new IntakeError("REVISION_CONFLICT", 409);
         current = next;
         if (more) return clone(next.status);
         captureFirst = false;
       }
       const pages = current.pages.map((page) => ({ ...page }));
       const drafts = [];
-      for (let index = 0; index < current.visualBatches!.batches.length; index++) {
-        const batch = await resolveVisualBatch(current.visualBatches!, current.byteLength, index, true);
+      for (
+        let index = 0;
+        index < current.visualBatches!.batches.length;
+        index++
+      ) {
+        const batch = await resolveVisualBatch(
+          current.visualBatches!,
+          current.byteLength,
+          index,
+          true,
+        );
         const context = inputFor(index, batch.operationId);
-        const captured = await this.withTimeout(recoverReviewedIntakeCapture(this.options.provider, context), controller);
-        if (await requestHash(captured) !== batch.outputHash) throw new IntakeError("UNAVAILABLE", 503);
+        const captured = await this.withTimeout(
+          recoverReviewedIntakeCapture(this.options.provider, context),
+          controller,
+        );
+        if ((await requestHash(captured)) !== batch.outputHash)
+          throw new IntakeError("UNAVAILABLE", 503);
         const checked = await validateVisualDraft(captured, context);
-        if (context.extractedPages.some((page) => page.text.trim()) || checked.visualPages.some((page) => page.text.trim()))
+        if (
+          context.extractedPages.some((page) => page.text.trim()) ||
+          checked.visualPages.some((page) => page.text.trim())
+        )
           drafts.push(checked.draft);
         for (const recognized of checked.visualPages) {
           const position = recognized.page - 1;
-          if (!pages[position] || pages[position].page !== recognized.page) throw new IntakeError("UNAVAILABLE", 503);
+          if (!pages[position] || pages[position].page !== recognized.page)
+            throw new IntakeError("UNAVAILABLE", 503);
           if (!pages[position].text.trim()) pages[position] = recognized;
         }
       }
-      if (!pages.some((page) => page.text.trim())) throw new IntakeError("UNSAFE_OUTPUT", 422);
-      if (pages.reduce((sum, page) => sum + page.text.length, 0) > INTAKE_AI_LIMITS.parsedCharacters)
+      if (!pages.some((page) => page.text.trim()))
+        throw new IntakeError("UNSAFE_OUTPUT", 422);
+      if (
+        pages.reduce((sum, page) => sum + page.text.length, 0) >
+        INTAKE_AI_LIMITS.parsedCharacters
+      )
         throw new IntakeError("INVALID_INPUT", 413, false, "parsed_characters");
       let value = mergeValidatedBatchDrafts(drafts);
-      for (const warning of current.sourceWarnings ?? []) value = { ...value, warnings: withOptionalRecallWarning(value.warnings, warning) };
-      if (candidates.truncated) value = { ...value, warnings: withOptionalRecallWarning(value.warnings, "课程候选过多或别名过多，未全部提供给识别；请人工核对所选课程。") };
-      value = await this.options.validator.validate(value, { intakeId: current.status.intakeId, extractedPages: pages, document: current.status.document,
-        courses: candidates.courses, generateExercises: current.autoProcess?.generateExercises ?? true });
+      for (const warning of current.sourceWarnings ?? [])
+        value = {
+          ...value,
+          warnings: withOptionalRecallWarning(value.warnings, warning),
+        };
+      if (candidates.truncated)
+        value = {
+          ...value,
+          warnings: withOptionalRecallWarning(
+            value.warnings,
+            "课程候选过多或别名过多，未全部提供给识别；请人工核对所选课程。",
+          ),
+        };
+      value = await this.options.validator.validate(value, {
+        intakeId: current.status.intakeId,
+        extractedPages: pages,
+        document: current.status.document,
+        courses: candidates.courses,
+        generateExercises: current.autoProcess?.generateExercises ?? true,
+      });
       const next = this.next(current);
       next.pages = pages;
       next.draft = { revision: crypto.randomUUID(), value };
-      next.draftCompletion = { draftRevision: next.draft.revision, operationId, route: routes.draft, attempt: current.status.attempt };
+      next.draftCompletion = {
+        draftRevision: next.draft.revision,
+        operationId,
+        route: routes.draft,
+        attempt: current.status.attempt,
+      };
       next.status.draft = clone(next.draft);
       next.status.failure = null;
-      next.status.modelJob = { ...current.status.modelJob!, state: "complete", revision: next.status.revision };
+      next.status.modelJob = {
+        ...current.status.modelJob!,
+        state: "complete",
+        revision: next.status.revision,
+      };
       next.workDeadline = null;
-      const op = this.op(owner, routes.draft, operationId, operationHash, next.status);
-      if (!(await this.options.repository.change(current, next, op, await checks()))) throw new IntakeError("REVISION_CONFLICT", 409);
+      const op = this.op(
+        owner,
+        routes.draft,
+        operationId,
+        operationHash,
+        next.status,
+      );
+      if (
+        !(await this.options.repository.change(
+          current,
+          next,
+          op,
+          await checks(),
+        ))
+      )
+        throw new IntakeError("REVISION_CONFLICT", 409);
       return clone(next.status);
     } catch (error) {
       const next = this.next(current);
-      const safe = error instanceof IntakeError ? error : new IntakeError("UNAVAILABLE", 503, true);
+      const safe =
+        error instanceof IntakeError
+          ? error
+          : new IntakeError("UNAVAILABLE", 503, true);
       next.status.failure = { code: safe.code, retryable: safe.retryable };
-      if (current.visualBatches?.batches.some((batch) => batch.state === "not_sent"))
-        next.failureDiagnostic = { revision: next.status.revision, reason: "model_not_sent" };
-      next.status.modelJob = { ...current.status.modelJob!, state: current.visualBatches?.batches.some((batch) => batch.state === "unknown") ? "unknown" : "failed", revision: next.status.revision };
+      if (
+        current.visualBatches?.batches.some(
+          (batch) => batch.state === "not_sent",
+        )
+      )
+        next.failureDiagnostic = {
+          revision: next.status.revision,
+          reason: "model_not_sent",
+        };
+      next.status.modelJob = {
+        ...current.status.modelJob!,
+        state: current.visualBatches?.batches.some(
+          (batch) => batch.state === "unknown",
+        )
+          ? "unknown"
+          : "failed",
+        revision: next.status.revision,
+      };
       next.workDeadline = null;
-      const op = this.op(owner, routes.draft, operationId, operationHash, next.status);
-      if (!(await this.options.repository.change(current, next, op, await checks()))) throw new IntakeError("REVISION_CONFLICT", 409);
+      const op = this.op(
+        owner,
+        routes.draft,
+        operationId,
+        operationHash,
+        next.status,
+      );
+      if (
+        !(await this.options.repository.change(
+          current,
+          next,
+          op,
+          await checks(),
+        ))
+      )
+        throw new IntakeError("REVISION_CONFLICT", 409);
       return clone(next.status);
     } finally {
       controller.abort();
-      if (this.controllers.get(initial.status.intakeId) === controller) this.controllers.delete(initial.status.intakeId);
+      if (this.controllers.get(initial.status.intakeId) === controller)
+        this.controllers.delete(initial.status.intakeId);
     }
   }
   private async processTextBatches(
@@ -2330,10 +2932,19 @@ export class IntakeService implements IntakePort {
           : null
         : mergeValidatedBatchDrafts(drafts);
       if (value && limitedQuestions)
-        value = { ...value, warnings: withOptionalRecallWarning(value.warnings, MODEL_LENGTH_WARNING) };
+        value = {
+          ...value,
+          warnings: withOptionalRecallWarning(
+            value.warnings,
+            MODEL_LENGTH_WARNING,
+          ),
+        };
       if (value && !regenerate)
         for (const warning of current.sourceWarnings ?? [])
-          value = { ...value, warnings: withOptionalRecallWarning(value.warnings, warning) };
+          value = {
+            ...value,
+            warnings: withOptionalRecallWarning(value.warnings, warning),
+          };
       if (value && candidates.truncated)
         value = {
           ...value,
@@ -2356,8 +2967,15 @@ export class IntakeService implements IntakePort {
         next.status.generatedQuestions = {
           operationId,
           questions: combinedQuestions.questions,
-          ...((combinedQuestions.notice || limitedQuestions)
-            ? { batchNotice: [combinedQuestions.notice, limitedQuestions ? MODEL_LENGTH_WARNING : undefined].filter(Boolean).join(" ") }
+          ...(combinedQuestions.notice || limitedQuestions
+            ? {
+                batchNotice: [
+                  combinedQuestions.notice,
+                  limitedQuestions ? MODEL_LENGTH_WARNING : undefined,
+                ]
+                  .filter(Boolean)
+                  .join(" "),
+              }
             : {}),
         };
       }
@@ -2460,7 +3078,11 @@ export class IntakeService implements IntakePort {
     // A failed visual plan can already contain paid, completed children. A new
     // parent would lose their accounting and repeat work; it needs an explicit
     // same-plan recovery path instead.
-    if (!regenerate && previous.visualBatches && previous.status.modelJob?.state === "failed")
+    if (
+      !regenerate &&
+      previous.visualBatches &&
+      previous.status.modelJob?.state === "failed"
+    )
       throw new IntakeError("UNAVAILABLE", 503, false);
     const automaticContext = automatic
       ? automaticAuthorityContext(automatic, this.options.repository, previous)
@@ -2566,18 +3188,41 @@ export class IntakeService implements IntakePort {
       };
     if (!regenerate && working.visualPreparation?.state === "ready") {
       const preparation = working.visualPreparation;
-      if (!automatic || !hasReviewedIntakeRecovery(this.options.provider) || !working.images || working.images.length !== 8 ||
-          working.status.document?.mediaType !== "application/pdf" || working.pages.length !== working.status.document.unitCount ||
-          preparation.images.length + working.images.length !== working.pages.length)
+      if (
+        !automatic ||
+        !hasReviewedIntakeRecovery(this.options.provider) ||
+        !working.images ||
+        working.images.length !== 8 ||
+        working.status.document?.mediaType !== "application/pdf" ||
+        working.pages.length !== working.status.document.unitCount ||
+        preparation.images.length + working.images.length !==
+          working.pages.length
+      )
         throw new IntakeError("UNAVAILABLE", 503, false);
       const images = [
-        ...working.images.map((image, index) => ({ page: index + 1, ...image })),
-        ...preparation.images.map(({ page, sha256, byteLength, mediaType }) => ({ page, sha256, byteLength, mediaType })),
+        ...working.images.map((image, index) => ({
+          page: index + 1,
+          ...image,
+        })),
+        ...preparation.images.map(
+          ({ page, sha256, byteLength, mediaType }) => ({
+            page,
+            sha256,
+            byteLength,
+            mediaType,
+          }),
+        ),
       ];
-      working.visualBatches = await createVisualBatchState({ ownerId: owner, intakeId: input.intakeId,
-        parentOperationId: input.operationId, workingRevision: working.status.revision,
-        originalSha256: working.original.serverSha256, originalByteLength: working.byteLength,
-        sourceHash: await requestHash(working.pages), images });
+      working.visualBatches = await createVisualBatchState({
+        ownerId: owner,
+        intakeId: input.intakeId,
+        parentOperationId: input.operationId,
+        workingRevision: working.status.revision,
+        originalSha256: working.original.serverSha256,
+        originalByteLength: working.byteLength,
+        sourceHash: await requestHash(working.pages),
+        images,
+      });
     }
     if (
       hasReviewedIntakeRecovery(this.options.provider) &&
@@ -2664,8 +3309,12 @@ export class IntakeService implements IntakePort {
         : null;
       if (regenerate && !workingSource)
         throw new IntakeError("SOURCE_UNAVAILABLE", 403);
-      if (!regenerate && working.status.document?.sourceUnit === "slide" &&
-          !working.pages.some((page) => page.text.trim()) && !working.images?.length)
+      if (
+        !regenerate &&
+        working.status.document?.sourceUnit === "slide" &&
+        !working.pages.some((page) => page.text.trim()) &&
+        !working.images?.length
+      )
         // The original is retained for manual confirmation, but no text or
         // bound visual input exists to send to the model.
         throw new IntakeError("UNAVAILABLE", 503, false);
@@ -2763,8 +3412,18 @@ export class IntakeService implements IntakePort {
               );
       if (value && !regenerate)
         for (const warning of working.sourceWarnings ?? [])
-          value = { ...value, warnings: withOptionalRecallWarning(value.warnings, warning) };
-      if (value && limited) value = { ...value, warnings: withOptionalRecallWarning(value.warnings, MODEL_LENGTH_WARNING) };
+          value = {
+            ...value,
+            warnings: withOptionalRecallWarning(value.warnings, warning),
+          };
+      if (value && limited)
+        value = {
+          ...value,
+          warnings: withOptionalRecallWarning(
+            value.warnings,
+            MODEL_LENGTH_WARNING,
+          ),
+        };
       if (!regenerate && value && candidates.truncated)
         value = {
           ...value,
@@ -2786,8 +3445,21 @@ export class IntakeService implements IntakePort {
         next.status.generatedQuestions = {
           operationId: input.operationId,
           questions,
-          ...(discarded && discarded + questions.length <= 8 ? { discardedQuestionCount: discarded } : {}),
-          ...((limited || discarded + questions.length > 8) ? { batchNotice: [discarded + questions.length > 8 ? `本次生成有 ${discarded} 道题因核对或数量限制未保留。` : undefined, limited ? MODEL_LENGTH_WARNING : undefined].filter(Boolean).join(" ") } : {}),
+          ...(discarded && discarded + questions.length <= 8
+            ? { discardedQuestionCount: discarded }
+            : {}),
+          ...(limited || discarded + questions.length > 8
+            ? {
+                batchNotice: [
+                  discarded + questions.length > 8
+                    ? `本次生成有 ${discarded} 道题因核对或数量限制未保留。`
+                    : undefined,
+                  limited ? MODEL_LENGTH_WARNING : undefined,
+                ]
+                  .filter(Boolean)
+                  .join(" "),
+              }
+            : {}),
         };
       }
       next.workDeadline = null;
@@ -2936,7 +3608,8 @@ export class IntakeService implements IntakePort {
     // Preserve the existing automatic gate; review is a successful recognition
     // outcome, not a malformed upload or an instruction to repeat the model.
     const reasons = intakeReviewReasons(record.draft.value, course.course);
-    if (intent.reviewBeforeArchive || reasons.length) throw new AutomaticReviewRequired(reasons);
+    if (intent.reviewBeforeArchive || reasons.length)
+      throw new AutomaticReviewRequired(reasons);
     return this.confirmWith(
       context.principal,
       {
@@ -3275,8 +3948,7 @@ export class IntakeService implements IntakePort {
     next.status.failure = null;
     if (["failed", "cancelled"].includes(previous.status.state)) {
       next.status.attempt++;
-      if (previous.status.state === "failed")
-        next.parseAttempts = 0;
+      if (previous.status.state === "failed") next.parseAttempts = 0;
       delete next.status.modelJob;
       next.pages = [];
       next.parsedRevision = null;
@@ -3385,8 +4057,7 @@ export class IntakeService implements IntakePort {
       if (next.status.document) next.status.document.unitCount = null;
       if (next.status.modelJob?.state === "unknown")
         throw new IntakeError("REVISION_CONFLICT", 409);
-      if (previous.status.state === "failed")
-        next.parseAttempts = 0;
+      if (previous.status.state === "failed") next.parseAttempts = 0;
       delete next.status.modelJob;
       next.pages = [];
       next.parsedRevision = null;

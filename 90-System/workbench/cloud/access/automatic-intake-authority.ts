@@ -69,7 +69,9 @@ export async function authorizeAutomaticIntake(
           autoProcess: {
             courseId: intent.courseId,
             generateExercises: intent.generateExercises,
-            ...(intent.reviewBeforeArchive ? { reviewBeforeArchive: true } : {}),
+            ...(intent.reviewBeforeArchive
+              ? { reviewBeforeArchive: true }
+              : {}),
           },
         }
       : {
@@ -79,11 +81,17 @@ export async function authorizeAutomaticIntake(
           serverSha256: record.original.serverSha256,
           byteLength: record.byteLength,
           ...(record.images?.length ? { images: record.images } : {}),
-          ...(record.visualPreparation?.version === 1 && record.visualPreparation.uploadOperationId === intent.uploadOperationId ? { visualContinuation: true } : {}),
+          ...(record.visualPreparation?.version === 1 &&
+          record.visualPreparation.uploadOperationId ===
+            intent.uploadOperationId
+            ? { visualContinuation: true }
+            : {}),
           autoProcess: {
             courseId: intent.courseId,
             generateExercises: intent.generateExercises,
-            ...(intent.reviewBeforeArchive ? { reviewBeforeArchive: true } : {}),
+            ...(intent.reviewBeforeArchive
+              ? { reviewBeforeArchive: true }
+              : {}),
           },
         },
   );
@@ -182,6 +190,7 @@ export async function authorizeAutomaticIntake(
       intent.courseId,
       course.preferenceRevision,
       course.preferencePayload,
+      course.preferenceTablePresent,
     ),
   ];
   const token = Object.freeze({}) as AutomaticIntakeAuthority;
