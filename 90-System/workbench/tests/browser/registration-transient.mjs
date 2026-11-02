@@ -290,3 +290,127 @@ test("verified registration retains proof after username conflict and retries wi
     1,
   );
 });
+
+test("ordinary verification recovers a lost response only in the original tab", async (t) => {
+  const fs = await import("node:fs");
+  let f,
+    delivered = "",
+    drop = true;
+  const server = http.createServer(async (incoming, outgoing) => {
+    try {
+      const chunks = [];
+      for await (const chunk of incoming) chunks.push(chunk);
+      const bytes = Buffer.concat(chunks),
+        body = new URLSearchParams(bytes.toString());
+      const request = new Request(origin + incoming.url, {
+        method: incoming.method,
+        headers: incoming.headers,
+        ...(!["GET", "HEAD"].includes(incoming.method) ? { body: bytes } : {}),
+      });
+      const response = await f.api.withSiteMaintenanceRequest(
+        request,
+        f.env,
+        f.api.sessionRole,
+        () => f.api.cloudRequest(request, f.env),
+      );
+      if (!response) {
+        outgoing.writeHead(200, { "Content-Type": "text/html" });
+        return outgoing.end("<h1>Synthetic complete</h1>");
+      }
+      if (
+        drop &&
+        incoming.method === "POST" &&
+        incoming.url === "/auth/registration-verification" &&
+        body.get("action") === "verify"
+      ) {
+        drop = false;
+        outgoing.writeHead(503, { "Content-Type": "text/plain" });
+        return outgoing.end("synthetic response loss");
+      }
+      outgoing.writeHead(response.status, Object.fromEntries(response.headers));
+      outgoing.end(Buffer.from(await response.arrayBuffer()));
+    } catch {
+      outgoing.writeHead(500);
+      outgoing.end("Synthetic transport failed");
+    }
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const origin = "http://localhost:" + server.address().port;
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  f = await fixture(t, { requestOrigin: origin });
+  await f.setMaintenance(false);
+  await f.run(
+    fs
+      .readFileSync(
+        new URL(
+          "../../cloud/migrations/0019-registration-email-verification.sql",
+          import.meta.url,
+        ),
+        "utf8",
+      )
+      .replace(/--[^\n]*/g, "")
+      .trim(),
+  );
+  Object.assign(f.env, {
+    EMAIL_VERIFICATION_ENABLED: "true",
+    EMAIL_CODE_SECRET: "fixture-configuration-not-real-secret-123456",
+    EMAIL_FROM: "noreply@unncstudy.online",
+    EMAIL: {
+      async send(message) {
+        delivered = message.text;
+      },
+    },
+  });
+  const browser = await chromium.launch({
+    headless: true,
+    executablePath: process.env.CHROMIUM_EXECUTABLE,
+    args: ["--no-sandbox"],
+  });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(origin + "/auth/register");
+  await page.locator('[name="email"]').fill("recovery@nottingham.edu.cn");
+  const issued = page.waitForResponse(
+    (r) =>
+      r.request().method() === "POST" &&
+      new URL(r.url()).pathname === "/auth/registration-verification",
+  );
+  await page.getByRole("button", { name: "请求验证码" }).click();
+  await issued;
+  const code = delivered.match(/\b\d{6}\b/)?.[0];
+  assert.ok(code);
+  await page.locator('[name="code"]').fill(code);
+  const lost = page.waitForResponse(
+    (r) =>
+      r.request().method() === "POST" &&
+      new URL(r.url()).pathname === "/auth/registration-verification",
+  );
+  await page.getByRole("button", { name: "验证后设置密码" }).click();
+  assert.equal((await lost).status(), 503);
+  const stored = await f.DB.prepare(
+    "SELECT proof_digest,proof_expires_at FROM registration_email_challenges WHERE email=?",
+  )
+    .bind("recovery@nottingham.edu.cn")
+    .first();
+  assert.ok(stored.proof_digest);
+  const other = await browser.newPage();
+  await other.goto(origin + "/auth/register");
+  await other.locator('[name="email"]').fill("recovery@nottingham.edu.cn");
+  await other.locator('[name="code"]').fill(code);
+  await other.getByRole("button", { name: "验证后设置密码" }).click();
+  await other.getByText(/验证未完成/).waitFor();
+  assert.equal(await other.locator('[name="ordinaryProof"]').count(), 0);
+  await page.goto(origin + "/auth/register");
+  await page.locator('[name="email"]').fill("recovery@nottingham.edu.cn");
+  await page.locator('[name="code"]').fill(code);
+  await page.getByRole("button", { name: "验证后设置密码" }).click();
+  const proof = await page.locator('[name="ordinaryProof"]').inputValue();
+  assert.match(proof, /^[a-f0-9]{64}$/);
+  const after = await f.DB.prepare(
+    "SELECT proof_digest,proof_expires_at FROM registration_email_challenges WHERE email=?",
+  )
+    .bind("recovery@nottingham.edu.cn")
+    .first();
+  assert.equal(after.proof_digest, stored.proof_digest);
+  assert.equal(after.proof_expires_at, stored.proof_expires_at);
+});

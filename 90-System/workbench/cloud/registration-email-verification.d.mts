@@ -9,5 +9,11 @@ export function issueRegistrationVerification(
 ): Promise<{ state: "accepted" | "unknown" }>;
 export function confirmRegistrationVerification(
   db: D1Database,
-  args: { secret: string; email: string; code: string; now?: number },
+  args: {
+    secret: string;
+    email: string;
+    code: string;
+    recoveryKey?: string;
+    now?: number;
+  },
 ): Promise<{ proof: string }>;
