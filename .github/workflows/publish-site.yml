@@ -26,6 +26,7 @@ on:
           - email-migration
           - learning-index-0021-once
           - learning-tables-0022-once
+          - learning-ocr-0023-once
           - trust-existing-email-once
           - inspect-shared-email-once
           - trust-saliii-email-once
@@ -130,7 +131,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node scripts/shared-verified-email-inspect.mjs
   email-migration:
-    if: github.ref == 'refs/heads/main' && (inputs.release_kind == 'email-migration' || inputs.release_kind == 'learning-index-0021-once' || inputs.release_kind == 'learning-tables-0022-once' || inputs.release_kind == 'trust-existing-email-once' || inputs.release_kind == 'trust-saliii-email-once' || inputs.release_kind == 'adjust-three-account-emails-once')
+    if: github.ref == 'refs/heads/main' && (inputs.release_kind == 'email-migration' || inputs.release_kind == 'learning-index-0021-once' || inputs.release_kind == 'learning-tables-0022-once' || inputs.release_kind == 'learning-ocr-0023-once' || inputs.release_kind == 'trust-existing-email-once' || inputs.release_kind == 'trust-saliii-email-once' || inputs.release_kind == 'adjust-three-account-emails-once')
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     concurrency:
@@ -190,6 +191,11 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node scripts/learning-tables-0022-workflow.mjs
+      - name: Apply fixed 0023 archived OCR tables and record their receipt
+        if: inputs.release_kind == 'learning-ocr-0023-once'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/learning-ocr-0023-workflow.mjs
       - name: Freeze and trust eligible existing registered emails once
         if: inputs.release_kind == 'trust-existing-email-once'
         env:
