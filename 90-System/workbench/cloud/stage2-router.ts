@@ -134,6 +134,7 @@ export type Stage2Adapters = {
   learningBackground?: boolean;
   materialLibrary?: (
     principal: TrustedPrincipal,
+    beforeVersionId?: string,
   ) => Promise<readonly OwnedMaterial[]>;
   materialPreview?: (
     principal: TrustedPrincipal,
@@ -990,8 +991,8 @@ async function dispatch(
       );
     }
     if (path.endsWith("/mine")) {
-      query(url, z.object({}).strict());
-      const library = await requireAdapter(adapters.materialLibrary)(principal);
+      const page = query(url, z.object({ before: uuid.optional() }).strict());
+      const library = await requireAdapter(adapters.materialLibrary)(principal, page.before);
       const valid = ownedMaterialSchema.array().max(1000).safeParse(library);
       if (!valid.success) throw new Stage2BoundaryError("UNAVAILABLE");
       // Cached clients already send Details/Course but require the retired

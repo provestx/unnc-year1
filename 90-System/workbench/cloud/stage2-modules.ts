@@ -83,6 +83,8 @@ type PrivateLearningSource = {
 } & Pick<MaterialPort, "learningSourceSnapshot" | "learningSourceMetadata"> & {
     library?(
       principal: Parameters<MaterialPort["availability"]>[0],
+      versionIds?: readonly string[],
+      beforeVersionId?: string,
     ): Promise<import("../lib/materials/display").OwnedMaterial[]>;
   };
 // Uses supplied bindings/adapters only. No resources/keys/live approval are
@@ -408,11 +410,11 @@ export function createStage2Modules(
         await ports.identity.revalidate(actor);
         return projection;
       }),
-    materialLibrary: (actor) =>
+    materialLibrary: (actor, beforeVersionId) =>
       safe(async () => {
         const fresh = await ports.identity.revalidate(actor);
         if (!privateSource.library) throw new IntakeError("UNAVAILABLE", 503);
-        const items = await privateSource.library(fresh);
+        const items = await privateSource.library(fresh, undefined, beforeVersionId);
         await ports.identity.revalidate(actor);
         return items;
       }),

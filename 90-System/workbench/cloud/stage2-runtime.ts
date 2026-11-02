@@ -79,6 +79,7 @@ export type Stage2Package = {
   learningModelMode?: "disabled" | "synthetic" | "reviewed";
   materialLibrary?: (
     principal: TrustedPrincipal,
+    beforeVersionId?: string,
   ) => Promise<readonly OwnedMaterial[]>;
   materialPreview?: (
     principal: TrustedPrincipal,

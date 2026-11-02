@@ -617,6 +617,11 @@ function WorkspaceSession({
     libraryRevision,
     libraryRetry,
   ]);
+  const libraryReadKeyRef = useRef(libraryReadKey);
+  libraryReadKeyRef.current = libraryReadKey;
+  const [moreMaterialsBusy, setMoreMaterialsBusy] = useState(false);
+  const [moreMaterialsError, setMoreMaterialsError] = useState("");
+  const [hasMoreMaterials, setHasMoreMaterials] = useState(false);
   const [confirmedLibraryRead, setConfirmedLibraryRead] = useState("");
   const libraryReadConfirmed = confirmedLibraryRead === libraryReadKey;
   const libraryError =
@@ -806,6 +811,9 @@ function WorkspaceSession({
       load,
       (materials) => {
         setLibrary(materials);
+        setHasMoreMaterials(materials.length === 1000);
+        setMoreMaterialsBusy(false);
+        setMoreMaterialsError("");
         setLibraryLoaded(true);
         setConfirmedLibraryRead(libraryReadKey);
         setSelectedMaterial((current) =>
@@ -1434,8 +1442,40 @@ function WorkspaceSession({
             practiceMaterials.length === 0 && (
               <p>未在已读取的资料中找到课件，请前往课程资料查看或上传。</p>
             )}
-          {library.length >= 1000 && practiceMaterials.length > 0 && (
-            <p>仅显示最近的资料，可到课程资料中继续查找。</p>
+          {hasMoreMaterials && library.length > 0 && (
+            <div>
+              <Button type="button" variant="outline" disabled={moreMaterialsBusy} onClick={() => {
+                const key = libraryReadKey;
+                const before = library[library.length - 1].materialVersionId;
+                setMoreMaterialsBusy(true);
+                setMoreMaterialsError("");
+                void fetch(`/api/local/v2/materials/mine?before=${encodeURIComponent(before)}`, {
+                  signal: AbortSignal.timeout(30000), credentials: "same-origin", cache: "no-store",
+                  headers: { "X-Workbench-Material-Course": "1", "X-Workbench-Material-Details": "1" },
+                }).then(async (response) => {
+                  if (!response.ok) throw Error();
+                  return z.object({ contractVersion: z.literal("unnc-stage2-v1"), materials: ownedMaterialSchema.array().max(1000) }).strict().parse(await response.json()).materials;
+                }).then((items) => {
+                  if (libraryReadKeyRef.current !== key) return;
+                  const existing = new Set(library.map((item) => item.materialVersionId));
+                  const fresh = items.filter((item) => !existing.has(item.materialVersionId));
+                  if (items.length && !fresh.length) {
+                    setMoreMaterialsError("较早资料未能继续读取，请稍后重试。");
+                    return;
+                  }
+                  setLibrary((current) => {
+                    const seen = new Set(current.map((item) => item.materialVersionId));
+                    return [...current, ...fresh.filter((item) => !seen.has(item.materialVersionId))];
+                  });
+                  setHasMoreMaterials(items.length === 1000);
+                }).catch(() => {
+                  if (libraryReadKeyRef.current === key) setMoreMaterialsError("较早资料读取未完成，请重试。");
+                }).finally(() => {
+                  if (libraryReadKeyRef.current === key) setMoreMaterialsBusy(false);
+                });
+              }}>{moreMaterialsBusy ? "正在读取较早资料…" : "加载较早资料"}</Button>
+              {moreMaterialsError && <p role="alert">{moreMaterialsError}</p>}
+            </div>
           )}
           <div className="flex flex-wrap gap-2">
             {practiceMode === "recall" && (

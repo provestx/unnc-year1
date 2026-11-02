@@ -556,8 +556,10 @@ export function createD1PrivateLearningSource(
     async library(
       principal: TrustedPrincipal,
       versionIds?: readonly string[],
+      beforeVersionId?: string,
     ): Promise<OwnedMaterial[]> {
       const ownerId = account(principal, "own:learning:read");
+      if (beforeVersionId && (!uuid.safeParse(beforeVersionId).success || versionIds)) throw denied();
       if (
         versionIds &&
         (versionIds.length > 10000 ||
@@ -566,6 +568,16 @@ export function createD1PrivateLearningSource(
         throw denied();
       if (versionIds?.length === 0) return [];
       try {
+        let cursor: { committedAt: string; receiptId: string } | undefined;
+        if (beforeVersionId) {
+          const found = await db.prepare(`SELECT committed_at committedAt,receipt_id receiptId
+            FROM material_upload_receipts WHERE owner_id=? AND version_id=?
+            AND committed_at IS NOT NULL AND revoked_at IS NULL
+            ORDER BY committed_at,receipt_id LIMIT 1`).bind(ownerId, beforeVersionId)
+            .first<{ committedAt: string; receiptId: string }>();
+          if (!found || !instant.safeParse(found.committedAt).success || !uuid.safeParse(found.receiptId).success) throw denied();
+          cursor = found;
+        }
         const rows = await db
           .prepare(
             `SELECT r.version_id versionId,r.committed_at committedAt,r.receipt_id receiptId,
@@ -588,6 +600,7 @@ export function createD1PrivateLearningSource(
         LEFT JOIN material_lifecycle l ON l.owner_id=r.owner_id AND l.version_id=r.version_id
         WHERE r.owner_id=? AND r.version_id IS NOT NULL AND r.committed_at IS NOT NULL AND r.revoked_at IS NULL
         AND (?=0 OR r.version_id IN (SELECT value FROM json_each(?)))
+        AND (? IS NULL OR r.committed_at < ? OR (r.committed_at = ? AND r.receipt_id > ?))
         AND NOT EXISTS(SELECT 1 FROM material_upload_receipts other WHERE other.owner_id=r.owner_id AND other.version_id=r.version_id
           AND other.committed_at IS NOT NULL AND other.revoked_at IS NULL
           AND (other.committed_at<r.committed_at OR (other.committed_at=r.committed_at AND other.receipt_id<r.receipt_id)))
@@ -597,6 +610,10 @@ export function createD1PrivateLearningSource(
             ownerId,
             versionIds ? 1 : 0,
             JSON.stringify(versionIds ?? []),
+            cursor?.committedAt ?? null,
+            cursor?.committedAt ?? null,
+            cursor?.committedAt ?? null,
+            cursor?.receiptId ?? null,
             versionIds ? versionIds.length + 1 : 1000,
           )
           .all<Record<string, unknown>>();

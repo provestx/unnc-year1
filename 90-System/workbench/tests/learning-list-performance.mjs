@@ -431,6 +431,18 @@ for (const runtime of ["SQLite", "D1"]) {
   });
 }
 
+test("material list cursor continues in order and cannot use another owner's receipt", async (t) => {
+  const f = await setup(t, "SQLite", 3);
+  const headers = { "X-Workbench-Material-Details": "1" };
+  const first = await (await f.call(ALICE, "/materials/mine", { headers })).json();
+  assert.equal(first.materials.length, 3);
+  const cursor = first.materials[1].materialVersionId;
+  const next = await f.call(ALICE, `/materials/mine?before=${cursor}`, { headers });
+  assert.equal(next.status, 200);
+  assert.deepEqual((await next.json()).materials, first.materials.slice(2));
+  assert.notEqual((await f.call(BOB, `/materials/mine?before=${cursor}`, { headers })).status, 200);
+});
+
 test("material list course metadata requires explicit client opt-in; cached strict clients keep the old shape", async (t) => {
   const f = await setup(t, "SQLite");
   const legacy = await f.call(ALICE, "/materials/mine");
