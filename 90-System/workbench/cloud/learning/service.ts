@@ -1048,7 +1048,7 @@ export class PrivateLearningService {
               prompt: answer.grade.nextPrompt,
               feedback: answer.grade.feedback,
             });
-            if (page && candidates.length === 20) break;
+            if (candidates.length === 20) break;
           } catch (error) {
             if (
               !(error instanceof LearningError) ||
@@ -1057,19 +1057,18 @@ export class PrivateLearningService {
               throw error;
           }
         }
-        if (!page) break;
         if (rows.length < 20 && candidates.length < 20) {
-          page.nextCursor = null;
+          if (page) page.nextCursor = null;
           break;
         }
         if (!last) {
-          page.nextCursor = null;
+          if (page) page.nextCursor = null;
           break;
         }
         if (cursor && canonical(cursor) === canonical(last))
           throw new LearningError("UNAVAILABLE", 503);
         cursor = last;
-        page.nextCursor = last;
+        if (page) page.nextCursor = last;
         if (candidates.length >= 20 || scanned >= 100) break;
       }
       await this.actor(principal);
