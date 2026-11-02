@@ -1069,10 +1069,10 @@ function passiveWordInstruction(instruction: string): boolean {
       /^[ \t\r\n]*TOC[ \t\r\n]+\\o[ \t\r\n]+"[1-9]-[1-9]"[ \t\r\n]+\\h[ \t\r\n]+\\z[ \t\r\n]+\\u[ \t\r\n]*$/i.test(
         instruction,
       ) ||
-      /^[ \t\r\n]*PAGEREF[ \t\r\n]+_Toc[0-9]{1,20}[ \t\r\n]+\\h[ \t\r\n]*$/i.test(
+      /^[ \t\r\n]*PAGEREF[ \t\r\n]+(?:"_Toc[A-Za-z0-9_]{1,64}"|_Toc[A-Za-z0-9_]{1,64})[ \t\r\n]+\\h[ \t\r\n]*$/i.test(
         instruction,
       ) ||
-      /^[ \t\r\n]*HYPERLINK[ \t\r\n]+\\l[ \t\r\n]+"_Toc[0-9]{1,20}"[ \t\r\n]*$/i.test(
+      /^[ \t\r\n]*HYPERLINK[ \t\r\n]+\\l[ \t\r\n]+(?:"_Toc[A-Za-z0-9_]{1,64}"|_Toc[A-Za-z0-9_]{1,64})[ \t\r\n]*$/i.test(
         instruction,
       ))
   );
