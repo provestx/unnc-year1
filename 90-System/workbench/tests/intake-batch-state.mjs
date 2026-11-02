@@ -16,7 +16,7 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
 await build({
   stdin: {
     contents:
-      'export * from "./cloud/intake/batch-state.ts";export * from "./cloud/intake/text-batch-runner.ts";export * from "./cloud/intake/batch-merge.ts";',
+      'export * from "./cloud/intake/batch-state.ts";export * from "./cloud/intake/text-batch-runner.ts";export * from "./cloud/intake/batch-merge.ts";export { ModelNotSentError } from "./lib/intake/errors.ts";',
     resolveDir: app,
     loader: "ts",
   },
@@ -26,6 +26,7 @@ await build({
   format: "esm",
 });
 const {
+  ModelNotSentError,
   createTextBatchState,
   verifyTextBatchState,
   resolveTextBatch,
@@ -221,4 +222,38 @@ test("coverage cannot omit, reorder or split source, and unknown blocks later co
   state.batches[1].state = "pending";
   delete state.batches[1].outputHash;
   assert.equal(await verifyTextBatchState(state, pages), true);
+});
+
+test("a proved not-sent batch is checkpointed before one replacement", async () => {
+  let current = await create();
+  const previous = current.batches[0].operationId;
+  const calls = [];
+  const result = await runTextBatchStep({
+    state: current, pages,
+    checkpoint: async (before, after) => {
+      assert.deepEqual(before, current);
+      current = after;
+      return true;
+    },
+    run: async (batch) => {
+      calls.push(batch.operationId);
+      if (calls.length === 1) throw new ModelNotSentError();
+      assert.equal(current.batches[0].operationId, batch.operationId);
+      assert.equal(current.batches[0].retry, 1);
+      return { text: "captured" };
+    },
+  });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0], previous);
+  assert.notEqual(calls[1], previous);
+  assert.equal(result.state.batches[0].state, "complete");
+  assert.equal(await verifyTextBatchState(result.state, pages), true);
+  let count = 0;
+  current = await create();
+  await assert.rejects(runTextBatchStep({ state: current, pages,
+    checkpoint: async (before, after) => { current = after; return true; },
+    run: async () => { count++; throw new ModelNotSentError(); },
+  }), ModelNotSentError);
+  assert.equal(count, 2);
+  assert.equal(current.batches[0].state, "pending");
 });

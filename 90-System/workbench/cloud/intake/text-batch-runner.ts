@@ -3,6 +3,7 @@ import { requestHash } from "../../lib/intake/primitives";
 import {
   advanceTextBatch,
   resolveTextBatch,
+  retryNotSentTextBatch,
   verifyTextBatchState,
   type TextBatchState,
 } from "./batch-state";
@@ -26,7 +27,8 @@ export async function runTextBatchStep<T>(input: {
     next: TextBatchState,
   ) => Promise<boolean>;
 }): Promise<{ state: TextBatchState; complete: boolean; output?: T }> {
-  const { state, pages } = input;
+  let { state } = input;
+  const { pages } = input;
   if (!(await verifyTextBatchState(state, pages)))
     throw new IntakeError("INVALID_INPUT", 422);
   const index = state.batches.findIndex((batch) => batch.state !== "complete");
@@ -37,9 +39,15 @@ export async function runTextBatchStep<T>(input: {
   try {
     output = await input.run({ ...batch, index, capturedOnly });
   } catch (error) {
-    // Preserve pending on a proved not-sent failure; the caller must inspect
-    // whether its executor record is terminal before choosing a new attempt.
-    // Anything else stays fenced and can only use capture recovery.
+    // A verified zero-send child can be replaced once after a durable CAS.
+    // The original operation remains in the executor and ledger for audit.
+    if (!capturedOnly && error instanceof ModelNotSentError && state.batches[index].retry === undefined) {
+      const next = await retryNotSentTextBatch(state, pages, index);
+      if (!(await input.checkpoint(state, next)))
+        throw new IntakeError("REVISION_CONFLICT", 409);
+      return runTextBatchStep({ ...input, state: next });
+    }
+    // Anything uncertain stays fenced and can only use capture recovery.
     if (!capturedOnly && !(error instanceof ModelNotSentError)) {
       const next = (
         await advanceTextBatch(state, pages, index, { kind: "unknown" })
