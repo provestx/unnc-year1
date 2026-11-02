@@ -3,7 +3,6 @@ export const RESET_TTL: number;
 export function issueEmailReset(
   DB: D1Database,
   input: {
-    username: string;
     email: string;
     secret: string;
     send: (message: {
@@ -17,7 +16,6 @@ export function issueEmailReset(
 export function redeemEmailReset(
   DB: D1Database,
   input: {
-    username: string;
     email: string;
     code: string;
     password: string;
