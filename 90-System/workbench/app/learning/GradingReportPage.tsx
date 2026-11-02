@@ -930,7 +930,7 @@ export function GradingReportPage({
                       <summary>
                         {answer?.grade?.verdict === "correct" &&
                         answer.grade.report?.missingPoints?.length === 0
-                          ? "已掌握 · 展开作答与解析"
+                          ? "本次答对 · 展开作答与解析"
                           : "作答与反馈"}
                       </summary>
                       <GradingAnswerFeedback

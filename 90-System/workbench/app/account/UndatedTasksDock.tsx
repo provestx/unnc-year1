@@ -82,16 +82,12 @@ export function UndatedTasksDock({
     originalVersion: string | undefined;
     targetDate: string;
   } | null>(null);
-  const undoWindow = useRef(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null),
-    live = useRef(true),
+  const live = useRef(true),
     sending = useRef(false);
   useEffect(() => {
     live.current = true;
     return () => {
       live.current = false;
-      undoWindow.current = false;
-      if (timer.current) clearTimeout(timer.current);
     };
   }, []);
   const eligible = tasks.filter(
@@ -126,9 +122,7 @@ export function UndatedTasksDock({
         throw Error("排期结果尚未确认，请重试原操作。");
       clearPending(id);
       setDatePicker((current) => (current?.taskId === id ? null : current));
-      if (timer.current) clearTimeout(timer.current);
       if (due === null) {
-        undoWindow.current = false;
         setToast(null);
         setError("已撤销排期。");
       } else {
@@ -137,11 +131,6 @@ export function UndatedTasksDock({
           originalVersion: task.version,
           targetDate: due,
         });
-        undoWindow.current = true;
-        timer.current = setTimeout(() => {
-          undoWindow.current = false;
-          setToast(null);
-        }, 6000);
       }
     } catch (failure) {
       if (
@@ -338,17 +327,14 @@ export function UndatedTasksDock({
           availableTaskIds.includes(taskRouteId(toast.task))) && (
           <div className="dock-toast" role="status">
             <span>
-              已安排《{toast.task.title}》至 {toast.targetDate}
+              已安排《{toast.task.title}》至 {toast.targetDate}。
+              {!changed && "可撤销本次安排。"}
             </span>
             <button
               type="button"
               className="dock-toast-undo"
               disabled={busy || changed}
               onClick={() => {
-                if (!undoWindow.current) {
-                  setToast(null);
-                  return;
-                }
                 void handleSchedule(toast.task, null);
               }}
             >
