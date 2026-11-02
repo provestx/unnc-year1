@@ -1172,7 +1172,7 @@ function relationships(
     // An external Word template is metadata only: never resolve it or add it
     // to the package relationship map. The extracted text is the cached body.
     if (
-      part === "word/_rels/settings.xml.rels" &&
+      asciiLower(part) === "word/_rels/settings.xml.rels" &&
       mode === "External" &&
       (type === officeDocumentRelNs + "/attachedTemplate" ||
         type ===
@@ -1230,7 +1230,8 @@ function officeContext(
     budget.check();
     const hit = xml.get(name);
     if (hit) return hit;
-    const bytes = parts.get(name);
+    const actual = parts.has(name) ? name : caseIndex.get(asciiLower(name));
+    const bytes = actual ? parts.get(actual) : undefined;
     if (!bytes) throw bad();
     let nodeCount = 0;
     const root = parseXml(bytes, budget, (count) => {
@@ -1255,6 +1256,7 @@ function officeContext(
   };
   return {
     parts,
+    hasPart: (name: string) => parts.has(name) || caseIndex.has(asciiLower(name)),
     readXml,
     relationships(name: string, root?: XmlNode): Map<string, string> {
       budget.check();
@@ -1311,7 +1313,7 @@ function wordAttribute(node: XmlNode, local: string): string | undefined {
 function passiveWordFields(all: XmlNode[], part: string): Set<XmlNode> {
   const accepted = new Set<XmlNode>(),
     attached = new Set<XmlNode>();
-  if (!part.startsWith("word/")) return accepted;
+  if (!asciiLower(part).startsWith("word/")) return accepted;
   const stack: { text: string; instructions: XmlNode[]; result: boolean }[] =
     [];
   const finish = (field: (typeof stack)[number]) => {
@@ -1404,7 +1406,7 @@ function validateOffice(
   const mainType = overrides.length
     ? overrides[0].attributes.ContentType
     : defaults[0]?.attributes.ContentType;
-  if (mainType !== expectedType || !parts.has(expected.slice(1))) throw bad();
+  if (mainType !== expectedType || !context.hasPart(expected.slice(1))) throw bad();
   for (const name of parts.keys()) {
     budget.check();
     if (!/\.(?:xml|rels)$/i.test(name)) continue;
@@ -1647,7 +1649,7 @@ function officePages(
       };
       collect(root);
       const ids = [...new Set(found)];
-      if (!ids.length || !context.parts.has(relationPath)) continue;
+      if (!ids.length || !context.hasPart(relationPath)) continue;
       const relationRoot = context.readXml(relationPath);
       const candidates = nodes(relationRoot, "Relationship", relNs).filter((node) =>
         [officeDocumentRelNs + "/" + kind + "s", "http://purl.oclc.org/ooxml/officeDocument/relationships/" + kind + "s"].includes(node.attributes.Type ?? ""));
@@ -1732,7 +1734,7 @@ function officePages(
     const blocks = officeBlocks(s, drawingNs);
     const slash = target.lastIndexOf("/");
     const slideRels = `${target.slice(0, slash)}/_rels/${target.slice(slash + 1)}.rels`;
-    if (context.parts.has(slideRels)) {
+    if (context.hasPart(slideRels)) {
       const relation = context.readXml(slideRels);
       const candidates = nodes(relation, "Relationship", relNs).filter((node) =>
         [officeDocumentRelNs + "/notesSlide", "http://purl.oclc.org/ooxml/officeDocument/relationships/notesSlide"].includes(node.attributes.Type ?? ""));

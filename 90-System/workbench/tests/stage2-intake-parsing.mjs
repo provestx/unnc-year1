@@ -671,6 +671,20 @@ test("OPC encoded Unicode package names resolve while decoded aliases stay rejec
   parts["customXml/课程.xml"] = "<metadata/>";
   await assert.rejects(p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx"), code("INVALID_INPUT"));
 });
+test("Office main parts resolve ASCII case differences without duplicate aliases", async () => {
+  const word = officeParts("docx");
+  word["WORD/DOCUMENT.XML"] = word["word/document.xml"];
+  delete word["word/document.xml"];
+  assert.match((await p.parseDocument(officeFixture(word, { level: 0 }), "synthetic.docx")).pages[0].text, /Read & prepare/);
+  const slides = officeParts("pptx");
+  slides["PPT/PRESENTATION.XML"] = slides["ppt/presentation.xml"];
+  delete slides["ppt/presentation.xml"];
+  slides["PPT/_RELS/PRESENTATION.XML.RELS"] = slides["ppt/_rels/presentation.xml.rels"];
+  delete slides["ppt/_rels/presentation.xml.rels"];
+  assert.equal((await p.parseDocument(officeFixture(slides, { level: 0 }), "synthetic.pptx")).pages.length, 2);
+  slides["ppt/presentation.xml"] = slides["PPT/PRESENTATION.XML"];
+  await assert.rejects(p.parseDocument(officeFixture(slides, { level: 0 }), "synthetic.pptx"), code("INVALID_INPUT"));
+});
 
 function scopedOfficeParts() {
   const parts = officeParts();
