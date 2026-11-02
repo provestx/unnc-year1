@@ -1082,7 +1082,6 @@ export function TasksView({
               }}
             />
           </label>
-          <p className="muted">按截止日期展示；全天与具体时间分别标明。</p>
           <div className="task-calendar">
             {["一", "二", "三", "四", "五", "六", "日"].map((d) => (
               <strong key={d}>周{d}</strong>

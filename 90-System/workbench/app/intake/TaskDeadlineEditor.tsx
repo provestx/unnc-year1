@@ -4,7 +4,6 @@ import { useState } from "react";
 import type { TaskDraft } from "../../lib/stage2-contracts";
 import {
   deadlineFields,
-  deadlineOffsets,
   deadlineValue,
   deadlineEditValue,
   type DeadlineFields,
@@ -87,32 +86,6 @@ export function TaskDeadlineEditor({
           onChange={(event) => update({ time: event.target.value })}
         />
       </label>
-      <details className="intake-review-info intake-wide intake-deadline-zone">
-        <summary>时区：UTC{fields.offset}</summary>
-        <label>
-          截止时区（UTC 偏移）
-          <select
-            aria-label="截止时区（UTC 偏移）"
-            value={fields.offset}
-            disabled={disabled}
-            onChange={(event) => update({ offset: event.target.value })}
-          >
-            {!deadlineOffsets.includes(fields.offset) && (
-              <option value={fields.offset}>UTC{fields.offset}</option>
-            )}
-            {[
-              "+08:00",
-              ...deadlineOffsets.filter((offset) => offset !== "+08:00"),
-            ].map((offset) => (
-              <option key={offset} value={offset}>
-                UTC{offset}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <p className="intake-help">如有夏令时，请选择截止当天的偏移。</p>
-      </details>
       <p className="intake-help intake-wide" role="status">
         {changed
           ? `依据已变更：${basisLabels[original.basis]} → ${basisLabels[deadline.basis]}。`
@@ -120,11 +93,10 @@ export function TaskDeadlineEditor({
         {deadline.basis === "proposed" &&
           (compact
             ? "按个人计划保存，原材料引用保留。"
-            : "日期、时间或时区经你修改，按个人计划保存；原材料引用保留。")}
+            : "日期或时间经你修改，按个人计划保存；原材料引用保留。")}
         {deadline.basis === "proposed" &&
           !deadlineValue(fields) &&
           "请补全有效的日期与时间后保存。"}
-        {!disabled && !compact && "如有夏令时，请选择截止当天的偏移。"}
       </p>
     </>
   );
