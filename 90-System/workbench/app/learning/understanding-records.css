@@ -20,12 +20,24 @@
   padding: 0;
 }
 .understanding-records li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 16px;
   padding: 14px 16px;
   margin-block: 8px;
   border: 1px solid var(--border, #dce6df);
   border-radius: 10px;
   overflow-wrap: anywhere;
   background: var(--card);
+}
+.understanding-records li > :is(strong, p) {
+  grid-column: 1;
+}
+.understanding-records li > a {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+  align-self: center;
+  justify-self: end;
 }
 .understanding-record-status {
   color: var(--foreground);
@@ -47,4 +59,14 @@
 }
 .understanding-records .material-understanding a {
   overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .understanding-records li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .understanding-records li > a {
+    grid-column: 1;
+    grid-row: auto;
+    justify-self: start;
+  }
 }
