@@ -3278,14 +3278,19 @@ test("backup accepts only the exact optional paging and operation indexes", asyn
   await p.inspectCoverage(image);
   f.sql.exec(
     fs.readFileSync(
-      new URL("../cloud/migrations/stage3-drafts/performance-operation-lookup.sql", import.meta.url),
+      new URL(
+        "../cloud/migrations/stage3-drafts/performance-operation-lookup.sql",
+        import.meta.url,
+      ),
       "utf8",
     ),
   );
   const both = f.snapshot();
   await p.inspectCoverage(both);
   const wrongOperation = clone(both);
-  wrongOperation.schema.find((entry) => entry.name === "private_learning_ops_owner_session_route").sql =
+  wrongOperation.schema.find(
+    (entry) => entry.name === "private_learning_ops_owner_session_route",
+  ).sql =
     "CREATE INDEX private_learning_ops_owner_session_route ON private_learning_operations (session_id, owner_id, route)";
   await reject(p.inspectCoverage(wrongOperation));
   const bad = clone(image);
@@ -3310,15 +3315,214 @@ test("visual continuation artifacts are captured with owner, intake and content 
   const imageBytes = new Uint8Array([1, 2, 3, 4]);
   const imageHash = hash(imageBytes);
   const key = `visual/${f.ids.owner}/${f.ids.intake}/continuation/9-${imageHash}`;
-  f.sql.prepare("INSERT INTO material_intake_artifacts VALUES(?,?,?,?,?,'temporary',NULL)")
+  f.sql
+    .prepare(
+      "INSERT INTO material_intake_artifacts VALUES(?,?,?,?,?,'temporary',NULL)",
+    )
     .run(id(), f.ids.intake, f.ids.owner, key, retention);
   const image = f.snapshot();
-  const p = projection({ legacyAssets: assetCoverage().port, async resolveObjectHash(request) {
-    return request.key === key ? imageHash : hash(f.originalBytes);
-  } });
+  const p = projection({
+    legacyAssets: assetCoverage().port,
+    async resolveObjectHash(request) {
+      return request.key === key ? imageHash : hash(f.originalBytes);
+    },
+  });
   const result = await p.referenceProjector(image);
-  assert.ok(result.objectReferences.some((ref) => ref.store === "originals" && ref.key === key && ref.sha256 === imageHash));
+  assert.ok(
+    result.objectReferences.some(
+      (ref) =>
+        ref.store === "originals" &&
+        ref.key === key &&
+        ref.sha256 === imageHash,
+    ),
+  );
   const wrong = clone(image);
-  table(wrong, "material_intake_artifacts").rows[0].private_ref = key.replace(imageHash, "f".repeat(64));
+  table(wrong, "material_intake_artifacts").rows[0].private_ref = key.replace(
+    imageHash,
+    "f".repeat(64),
+  );
   await reject(p.referenceProjector(wrong));
+});
+
+test("backup accepts both exact course preference tables and rejects partial schema", async (t) => {
+  const f = fixture(t),
+    p = projection();
+  f.sql.exec(
+    fs.readFileSync(
+      new URL(
+        "../cloud/migrations/stage3-drafts/private-course-preferences.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  const course = {
+    courseId: f.ids.course,
+    academicYear: "2026-2027",
+    term: "semester_1",
+    name: "Synthetic",
+    code: "SYN",
+    aliases: [],
+  };
+  const placeholder = {
+    ...course,
+    academicYear: "2000-2001",
+    term: "other",
+    name: "Private course",
+    code: "PRIVATE",
+  };
+  const revision = id(),
+    operation = id();
+  f.sql
+    .prepare("INSERT INTO course_catalog VALUES(?,?)")
+    .run(f.ids.course, canonical(placeholder));
+  f.sql.prepare("INSERT INTO workbench_snapshot VALUES(?,?)").run(
+    `private-course:${f.ids.course}`,
+    canonical({
+      courseId: f.ids.course,
+      ownerId: f.ids.owner,
+      requestHash: "a".repeat(64),
+      course,
+    }),
+  );
+  const payload = canonical({ course, hidden: false, revision });
+  f.sql
+    .prepare("INSERT INTO private_course_preferences VALUES(?,?,?,?)")
+    .run(f.ids.owner, f.ids.course, revision, payload);
+  f.sql
+    .prepare("INSERT INTO private_course_preference_receipts VALUES(?,?,?,?,?)")
+    .run(f.ids.owner, operation, f.ids.course, "b".repeat(64), payload);
+  const image = f.snapshot();
+  await p.inspectCoverage(image);
+  const foreign = clone(image);
+  table(foreign, "private_course_preferences").rows[0].owner_id = id();
+  await reject(p.inspectCoverage(foreign));
+  const partial = clone(image);
+  partial.tables = partial.tables.filter(
+    (x) => x.name !== "private_course_preference_receipts",
+  );
+  partial.schema = partial.schema.filter(
+    (x) => x.name !== "private_course_preference_receipts",
+  );
+  await reject(p.inspectCoverage(partial));
+  const bad = clone(image);
+  bad.schema.find((x) => x.name === "private_course_preferences").sql +=
+    " -- unexpected";
+  await reject(p.inspectCoverage(bad));
+});
+
+test("plan C preserves course preferences and their receipts", async (t) => {
+  const f = fixture(t, { profile: "email-0016-v1" });
+  f.sql
+    .prepare("UPDATE auth_users SET username='fixture_alice' WHERE id=?")
+    .run(f.ids.owner);
+  f.sql.exec(
+    fs.readFileSync(
+      new URL(
+        "../cloud/migrations/stage3-drafts/private-course-preferences.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  const course = {
+    courseId: f.ids.course,
+    academicYear: "2026-2027",
+    term: "semester_1",
+    name: "Synthetic",
+    code: "SYN",
+    aliases: [],
+  };
+  const placeholder = {
+    ...course,
+    academicYear: "2000-2001",
+    term: "other",
+    name: "Private course",
+    code: "PRIVATE",
+  };
+  const revision = id(),
+    operation = id(),
+    payload = canonical({ course, hidden: false, revision });
+  f.sql
+    .prepare("INSERT INTO course_catalog VALUES(?,?)")
+    .run(f.ids.course, canonical(placeholder));
+  f.sql.prepare("INSERT INTO workbench_snapshot VALUES(?,?)").run(
+    `private-course:${f.ids.course}`,
+    canonical({
+      courseId: f.ids.course,
+      ownerId: f.ids.owner,
+      requestHash: "a".repeat(64),
+      course,
+    }),
+  );
+  f.sql
+    .prepare("INSERT INTO private_course_preferences VALUES(?,?,?,?)")
+    .run(f.ids.owner, f.ids.course, revision, payload);
+  f.sql
+    .prepare("INSERT INTO private_course_preference_receipts VALUES(?,?,?,?,?)")
+    .run(f.ids.owner, operation, f.ids.course, "b".repeat(64), payload);
+  const current = new DatabaseSync(":memory:");
+  current.deserialize(f.sql.serialize());
+  current.exec("PRAGMA foreign_keys=ON");
+  t.after(() => current.close());
+  const { target } = await rehearseSyntheticPlanC({
+    backupProof: sealSyntheticPlanCSource(f.sql, "backup"),
+    currentIdentityProof: sealSyntheticPlanCSource(current, "current-identity"),
+  });
+  try {
+    assert.equal(
+      target.prepare("SELECT payload FROM private_course_preferences").get()
+        .payload,
+      payload,
+    );
+    assert.equal(
+      target
+        .prepare(
+          "SELECT result_payload FROM private_course_preference_receipts",
+        )
+        .get().result_payload,
+      payload,
+    );
+  } finally {
+    target.close();
+  }
+});
+
+test("plan C upgrades an older backup with empty current-only course preference tables", async (t) => {
+  const f = fixture(t, { profile: "email-0016-v1" });
+  f.sql
+    .prepare("UPDATE auth_users SET username='fixture_alice' WHERE id=?")
+    .run(f.ids.owner);
+  const current = new DatabaseSync(":memory:");
+  current.deserialize(f.sql.serialize());
+  current.exec("PRAGMA foreign_keys=ON");
+  current.exec(
+    fs.readFileSync(
+      new URL(
+        "../cloud/migrations/stage3-drafts/private-course-preferences.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  t.after(() => current.close());
+  const { target } = await rehearseSyntheticPlanC({
+    backupProof: sealSyntheticPlanCSource(f.sql, "backup"),
+    currentIdentityProof: sealSyntheticPlanCSource(current, "current-identity"),
+  });
+  try {
+    assert.equal(
+      target.prepare("SELECT count(*) n FROM private_course_preferences").get()
+        .n,
+      0,
+    );
+    assert.equal(
+      target
+        .prepare("SELECT count(*) n FROM private_course_preference_receipts")
+        .get().n,
+      0,
+    );
+  } finally {
+    target.close();
+  }
 });

@@ -205,24 +205,28 @@ export async function readOwnedCoursePreferences(
   // Before the additive migration, there cannot be any saved preferences.
   // Keep existing course reads and uploads working during rollout.
   const available = await db
-    .prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name='private_course_preferences'")
-    .first<{ name: string }>();
-  const rows = available ? await db
     .prepare(
-      `SELECT p.course_id AS courseId,p.revision,p.payload,c.payload AS catalog,s.payload AS scope
+      "SELECT name FROM sqlite_schema WHERE type='table' AND name='private_course_preferences'",
+    )
+    .first<{ name: string }>();
+  const rows = available
+    ? await db
+        .prepare(
+          `SELECT p.course_id AS courseId,p.revision,p.payload,c.payload AS catalog,s.payload AS scope
       FROM private_course_preferences p
       LEFT JOIN course_catalog c ON c.course_id=p.course_id
       LEFT JOIN workbench_snapshot s ON s.id='private-course:'||p.course_id
       WHERE p.owner_id=? ORDER BY p.course_id`,
-    )
-    .bind(ownerId)
-    .all<{
-      courseId: string;
-      revision: string;
-      payload: string;
-      catalog: string | null;
-      scope: string | null;
-    }>() : { results: [] };
+        )
+        .bind(ownerId)
+        .all<{
+          courseId: string;
+          revision: string;
+          payload: string;
+          catalog: string | null;
+          scope: string | null;
+        }>()
+    : { results: [] };
   const preferences = rows.results.map((row) => {
     try {
       const scope = privateCourseScopeSchema.parse(

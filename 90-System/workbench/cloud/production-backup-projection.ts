@@ -31,6 +31,12 @@ import {
   cleanReferenceSha256,
 } from "../lib/materials/cleaning";
 import { materialNameReceiptSchema } from "../lib/materials/names";
+import {
+  isPrivateCourseCatalog,
+  privateCourseScopeSchema,
+  validateCourseIdentity,
+} from "../lib/materials/courses";
+import { parseCoursePreference } from "./materials/course-preferences";
 import { reviewPreferencesSchema } from "../lib/learning/review-preferences";
 import { uuid, sha256, modelJobSchema } from "../lib/stage2-contracts";
 import { SYNTHETIC_CAPTURE } from "../lib/learning/synthetic-capture-scope";
@@ -646,6 +652,10 @@ export function createApplicationBackupProjection(
   }) {
     const expected =
       profileColumns[table.name] ??
+      (Object.hasOwn(optionalCourseColumns, table.name) &&
+      Object.hasOwn(profileColumns, "course_catalog")
+        ? optionalCourseColumns[table.name]
+        : undefined) ??
       (table.name === "workbench_migration_journal"
         ? journalColumns
         : table.name === "task_manual_material_unlinks" &&
@@ -676,6 +686,17 @@ export function createApplicationBackupProjection(
     const unlinkPresent = snapshot.tables.some(
       (t) => t.name === "task_manual_material_unlinks",
     );
+    const courseTables = Object.keys(optionalCourseColumns);
+    const courseCount = snapshot.tables.filter((t) =>
+      courseTables.includes(t.name),
+    );
+    if (
+      courseCount.length &&
+      (courseCount.length !== 2 ||
+        new Set(courseCount.map((t) => t.name)).size !== 2 ||
+        !Object.hasOwn(profileColumns, "course_catalog"))
+    )
+      fail();
     if (
       (unlinkPresent &&
         !Object.hasOwn(profileColumns, "task_manual_material_links")) ||
@@ -688,7 +709,8 @@ export function createApplicationBackupProjection(
       .filter(
         (n) =>
           n !== "workbench_migration_journal" &&
-          n !== "task_manual_material_unlinks",
+          n !== "task_manual_material_unlinks" &&
+          !courseTables.includes(n),
       )
       .sort();
     if (canonical(names) !== canonical(Object.keys(profileColumns).sort()))
@@ -704,9 +726,14 @@ export function createApplicationBackupProjection(
       Object.hasOwn(optionalLifecycleIndexSchema, item.name),
     );
     if (
-      new Set(lifecycleIndexes.map((item) => item.name)).size !== lifecycleIndexes.length ||
-      lifecycleIndexes.some((item) =>
-        !Object.hasOwn(profileSchema, optionalLifecycleIndexSchema[item.name].tableName),
+      new Set(lifecycleIndexes.map((item) => item.name)).size !==
+        lifecycleIndexes.length ||
+      lifecycleIndexes.some(
+        (item) =>
+          !Object.hasOwn(
+            profileSchema,
+            optionalLifecycleIndexSchema[item.name].tableName,
+          ),
       )
     )
       fail();
@@ -718,6 +745,7 @@ export function createApplicationBackupProjection(
             (n) =>
               !Object.hasOwn(optionalJournalSchema, n) &&
               !Object.hasOwn(optionalLifecycleIndexSchema, n) &&
+              !courseTables.includes(n) &&
               n !== "task_manual_material_unlinks",
           )
           .sort(),
@@ -729,6 +757,9 @@ export function createApplicationBackupProjection(
         profileSchema[item.name] ??
         optionalJournalSchema[item.name] ??
         optionalLifecycleIndexSchema[item.name] ??
+        (courseCount.length && courseTables.includes(item.name)
+          ? optionalCourseSchema[item.name]
+          : undefined) ??
         (unlinkPresent && item.name === "task_manual_material_unlinks"
           ? manualUnlinkSchema
           : undefined);
@@ -759,6 +790,12 @@ export function createApplicationBackupProjection(
       ).length !== (unlinkPresent ? 1 : 0)
     )
       fail();
+    if (
+      snapshot.schema.filter((item) => courseTables.includes(item.name))
+        .length !== courseCount.length
+    )
+      fail();
+    if (courseCount.length) checkCoursePreferenceRows(snapshot);
     if (
       canonical(
         snapshot.schema
@@ -964,11 +1001,29 @@ export function createApplicationBackupProjection(
           );
         if (clean) add("clean", key, clean[4]);
         else {
-          const visual = /^visual\/([a-f0-9-]{36})\/([a-f0-9-]{36})\/(?:([1-8])|continuation\/([1-9][0-9]{0,3})-([a-f0-9]{64}))$/.exec(key);
-          if (visual && (visual[1] !== row.owner_id || (row.intake_id !== null && visual[2] !== row.intake_id) ||
-              (visual[4] && (Number(visual[4]) < 9 || Number(visual[4]) > 2000)))) fail();
-          if ((!visual && !/^original\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(key)) || !resolveHash) fail();
-          const resolved = await resolveHash!({ store: "originals", key, rowSha256 });
+          const visual =
+            /^visual\/([a-f0-9-]{36})\/([a-f0-9-]{36})\/(?:([1-8])|continuation\/([1-9][0-9]{0,3})-([a-f0-9]{64}))$/.exec(
+              key,
+            );
+          if (
+            visual &&
+            (visual[1] !== row.owner_id ||
+              (row.intake_id !== null && visual[2] !== row.intake_id) ||
+              (visual[4] &&
+                (Number(visual[4]) < 9 || Number(visual[4]) > 2000)))
+          )
+            fail();
+          if (
+            (!visual &&
+              !/^original\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(key)) ||
+            !resolveHash
+          )
+            fail();
+          const resolved = await resolveHash!({
+            store: "originals",
+            key,
+            rowSha256,
+          });
           if (visual?.[5] && resolved !== visual[5]) fail();
           add("originals", key, resolved);
         }
@@ -1005,6 +1060,12 @@ export function createApplicationBackupProjection(
         if (id === "personal") break;
         if (id === LEARNING_SWEEP_CURSOR_KEY) {
           if (!learningSweepCursorSchema.safeParse(p).success) fail();
+          break;
+        }
+        if (id.startsWith("private-course:")) {
+          const scope = privateCourseScopeSchema.safeParse(p);
+          if (!scope.success || id !== `private-course:${scope.data.courseId}`)
+            fail();
           break;
         }
         if (id.startsWith("site-tasks:")) {
@@ -2880,6 +2941,86 @@ const frozenSchema: Record<
   },
 };
 
+const optionalCourseColumns: Record<string, readonly string[]> = {
+  private_course_preferences: ["owner_id", "course_id", "revision", "payload"],
+  private_course_preference_receipts: [
+    "owner_id",
+    "operation_id",
+    "course_id",
+    "request_hash",
+    "result_payload",
+  ],
+};
+const optionalCourseSchema: Record<
+  string,
+  { type: string; tableName: string; sha256: string }
+> = {
+  private_course_preferences: {
+    type: "table",
+    tableName: "private_course_preferences",
+    sha256: "d4394313f8634076e7317fa3cf5fe3bdff9dcf9876956d0b63d5cab582ea250b",
+  },
+  private_course_preference_receipts: {
+    type: "table",
+    tableName: "private_course_preference_receipts",
+    sha256: "2818e374925a2e12be66ac2acb8205b6b4fa6174ba2774add2c7da961b7e6267",
+  },
+};
+function checkCoursePreferenceRows(snapshot: D1ApplicationSnapshot) {
+  const rows = (name: string) =>
+    snapshot.tables.find((table) => table.name === name)?.rows ?? [];
+  const users = rows("auth_users"),
+    courses = rows("course_catalog"),
+    scopes = rows("workbench_snapshot");
+  for (const row of [
+    ...rows("private_course_preferences"),
+    ...rows("private_course_preference_receipts"),
+  ]) {
+    if (
+      !uuid.safeParse(row.owner_id).success ||
+      !uuid.safeParse(row.course_id).success ||
+      !users.some((user) => user.id === row.owner_id) ||
+      !courses.some((course) => course.course_id === row.course_id)
+    )
+      fail();
+    const scope = scopes.find(
+      (entry) => entry.id === `private-course:${row.course_id}`,
+    );
+    if (!scope) fail();
+    try {
+      const value = privateCourseScopeSchema.parse(json(scope.payload));
+      const catalog = courses.find(
+        (course) => course.course_id === row.course_id,
+      );
+      if (
+        value.ownerId !== row.owner_id ||
+        value.courseId !== row.course_id ||
+        !catalog ||
+        !isPrivateCourseCatalog(validateCourseIdentity(json(catalog.payload)))
+      )
+        fail();
+      if (Object.hasOwn(row, "result_payload")) {
+        if (
+          !uuid.safeParse(row.operation_id).success ||
+          !sha256.safeParse(row.request_hash).success
+        )
+          fail();
+        parseCoursePreference(
+          string(row.result_payload),
+          string(row.course_id),
+        );
+      } else {
+        parseCoursePreference(
+          string(row.payload),
+          string(row.course_id),
+          string(row.revision),
+        );
+      }
+    } catch {
+      fail();
+    }
+  }
+}
 const manualUnlinkColumns = [
   "owner_id",
   "task_id",

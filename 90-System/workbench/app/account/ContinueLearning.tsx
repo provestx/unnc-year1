@@ -72,9 +72,11 @@ export function ContinueLearning({
             entry.summary &&
             !entry.summary.readOnly &&
             entry.summary.sourceAvailable &&
-            (entry.summary.answeredQuestions + (entry.summary.dontKnowQuestions ?? 0) < entry.summary.totalQuestions ||
-              (entry.mode === "drill" && entry.summary.status === "needs_correction"))
-
+            (entry.summary.answeredQuestions +
+              (entry.summary.dontKnowQuestions ?? 0) <
+              entry.summary.totalQuestions ||
+              (entry.mode === "drill" &&
+                entry.summary.status === "needs_correction"))
               ? 1
               : 0;
           return (
@@ -274,11 +276,13 @@ export function ContinueLearning({
                 <option key={entry.sessionId} value={entry.sessionId}>
                   {entry.summary?.materialTitle || "资料暂不可用"} ·{" "}
                   {entry.updatedAt.slice(0, 10)} ·{" "}
-                  {state === "ready" && entry.summary && entry.summary.dontKnowQuestions !== undefined
-                    ? entry.mode === "drill" && entry.summary.status === "needs_correction"
+                  {state === "ready" &&
+                  entry.summary &&
+                  entry.summary.dontKnowQuestions !== undefined
+                    ? entry.mode === "drill" &&
+                      entry.summary.status === "needs_correction"
                       ? "待补答"
                       : `上次保存剩余 ${Math.max(0, entry.summary.totalQuestions - entry.summary.answeredQuestions - entry.summary.dontKnowQuestions)} 题`
-
                     : "进度待核对"}
                 </option>
               ))}

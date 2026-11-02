@@ -301,7 +301,17 @@ export function CourseCreator({
           </div>
         </fieldset>
         <div className="course-create-actions">
-          <button type="submit" disabled={disabled || busy || !uuid.safeParse(accountId).success || !journalReady || journalBroken || !name.trim()}>
+          <button
+            type="submit"
+            disabled={
+              disabled ||
+              busy ||
+              !uuid.safeParse(accountId).success ||
+              !journalReady ||
+              journalBroken ||
+              !name.trim()
+            }
+          >
             {busy ? "正在创建…" : pending ? "重试同一次创建" : "创建课程"}
           </button>
           {onCancel && (
