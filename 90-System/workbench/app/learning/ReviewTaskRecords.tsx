@@ -17,6 +17,7 @@ export function ReviewTaskRecords({
     attempt: string | null;
     failed: boolean;
   } | null>(null);
+  const [retry, setRetry] = useState(0);
   const key = `${sessionId}:${answerId}`;
   const current = record?.key === key ? record : null;
   useEffect(() => {
@@ -40,7 +41,7 @@ export function ReviewTaskRecords({
           setRecord({ key, attempt: null, failed: true });
       });
     return () => controller.abort();
-  }, [sessionId, answerId, key]);
+  }, [sessionId, answerId, key, retry]);
   return (
     <section className="review-schedule" aria-label="复习记录">
       <h2>复习记录</h2>
@@ -55,7 +56,18 @@ export function ReviewTaskRecords({
         </p>
       )}
       {current?.failed && (
-        <p role="status">本次复习记录暂时无法读取，请刷新重试。</p>
+        <p role="status">
+          本次复习记录暂时无法读取。{" "}
+          <button
+            type="button"
+            onClick={() => {
+              setRecord(null);
+              setRetry((value) => value + 1);
+            }}
+          >
+            重试读取本次记录
+          </button>
+        </p>
       )}
       {!current && <p role="status">正在读取本次复习记录…</p>}
       {current && !current.failed && !current.attempt && (
