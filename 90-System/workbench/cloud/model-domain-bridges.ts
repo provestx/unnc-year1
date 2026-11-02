@@ -208,7 +208,13 @@ const intakeSchema = z
       })
       .strict()
       .optional(),
-    visualBatch: z.object({ parentOperationId: uuid, index: z.number().int().min(0).max(999) }).strict().optional(),
+    visualBatch: z
+      .object({
+        parentOperationId: uuid,
+        index: z.number().int().min(0).max(999),
+      })
+      .strict()
+      .optional(),
     courses,
     operationId: uuid,
   })
@@ -385,7 +391,11 @@ function bridge(
       new Date(now() + options.permitTtlMs).toISOString(),
       now(),
     );
-    return executor.execute(prepared, quote, permit, { signal, capturedOnly: recoveryOnly, recoveryOnly });
+    return executor.execute(prepared, quote, permit, {
+      signal,
+      capturedOnly: recoveryOnly,
+      recoveryOnly,
+    });
   };
   const draftProvider = Object.freeze({
     provider: modelProofProvider(options.authority),
@@ -458,7 +468,8 @@ function bridge(
         if (
           input.document?.sourceUnit === "image" &&
           !committedQuestions &&
-          !resolved.image && !(resolved.derivedStill && resolved.images?.length === 1) &&
+          !resolved.image &&
+          !(resolved.derivedStill && resolved.images?.length === 1) &&
           (!upstream ||
             upstream.realm !== realm ||
             input.extractedPages.length !== 1 ||
@@ -468,16 +479,30 @@ function bridge(
           throw new IntakeError("INVALID_INPUT");
         if (input.document?.sourceUnit !== "image" && resolved.upstreamOcr)
           throw new IntakeError("INVALID_INPUT");
-        if (resolved.derivedStill && (!resolved.images || resolved.image || resolved.upstreamOcr)) throw new IntakeError("INVALID_INPUT");
+        if (
+          resolved.derivedStill &&
+          (!resolved.images || resolved.image || resolved.upstreamOcr)
+        )
+          throw new IntakeError("INVALID_INPUT");
         if (
           resolved.images &&
           (resolved.image ||
             resolved.upstreamOcr ||
             (resolved.derivedStill
-              ? input.document?.sourceUnit !== "image" || !["image/png", "image/jpeg"].includes(input.document.mediaType) || resolved.images.length !== 1 || input.document.visualPageCount !== undefined
-              : input.document?.mediaType !== "application/pdf" || (input.visualBatch
-                  ? resolved.images.length !== input.extractedPages.length || resolved.images.length < 1 || resolved.images.length > 2
-                  : input.document.visualPageCount !== resolved.images.length || input.document.visualPageCount !== Math.min(input.document.unitCount ?? 0, 8))))
+              ? input.document?.sourceUnit !== "image" ||
+                !["image/png", "image/jpeg"].includes(
+                  input.document.mediaType,
+                ) ||
+                resolved.images.length !== 1 ||
+                input.document.visualPageCount !== undefined
+              : input.document?.mediaType !== "application/pdf" ||
+                (input.visualBatch
+                  ? resolved.images.length !== input.extractedPages.length ||
+                    resolved.images.length < 1 ||
+                    resolved.images.length > 2
+                  : input.document.visualPageCount !== resolved.images.length ||
+                    input.document.visualPageCount !==
+                      Math.min(input.document.unitCount ?? 0, 8))))
         )
           throw new IntakeError("INVALID_INPUT");
         if (
@@ -535,7 +560,12 @@ function bridge(
                     text:
                       sourceText +
                       (resolved.images && !resolved.derivedStill
-                        ? `\nRead the attached pages in order. Return {"visualPages":[{"page":<original page number>,"unit":"page","text":"recognized text"},...],"draft":<draft JSON>}, one entry for each original page number ${input.extractedPages.slice(0, resolved.images.length).map((page) => page.page).join(", ")}; blank pages may have empty text. For each page with nonempty extractedPages text, use that supplied text for evidence; use visualPages text only where the supplied page text is empty. Quote the appropriate page text literally. Every ${evidenceKinds} must include unit "page". ${reviewInstruction}`
+                        ? `\nRead the attached pages in order. Return {"visualPages":[{"page":<original page number>,"unit":"page","text":"recognized text"},...],"draft":<draft JSON>}, one entry for each original page number ${input.extractedPages
+                            .slice(0, resolved.images.length)
+                            .map((page) => page.page)
+                            .join(
+                              ", ",
+                            )}; blank pages may have empty text. For each page with nonempty extractedPages text, use that supplied text for evidence; use visualPages text only where the supplied page text is empty. Quote the appropriate page text literally. Every ${evidenceKinds} must include unit "page". ${reviewInstruction}`
                         : `\nRead the attached image. Return {"visualPages":[{"page":1,"unit":"image","text":"recognized text"}],"draft":<draft JSON>}. Draft evidence must quote visualPages text literally. Every ${evidenceKinds} must include unit "image", never omit unit or use "page". ${reviewInstruction}`),
                     originalSha256: resolved.originalSha256,
                   }
@@ -555,20 +585,33 @@ function bridge(
         });
         executionEntered = true;
         const receipt = await send(prepared, signal, capturedOnly);
-        const captured = JSON.parse(receipt.capture.rawResponse) as { choices?: { finish_reason?: unknown }[] };
+        const captured = JSON.parse(receipt.capture.rawResponse) as {
+          choices?: { finish_reason?: unknown }[];
+        };
         const limited = captured.choices?.[0]?.finish_reason === "length";
         if (input.generationIntent === "recall_questions") {
-          const output = await restoreValidatedRecallReceipt(receipt.output, input);
+          const output = await restoreValidatedRecallReceipt(
+            receipt.output,
+            input,
+          );
           if (limited) markLimitedRecallOutput(output);
           return output;
         }
         if (resolved.image || resolved.images) {
           const output = await validateVisualDraft(receipt.output, input);
-          if (limited) output.draft.warnings = withOptionalRecallWarning(output.draft.warnings, MODEL_LENGTH_WARNING);
+          if (limited)
+            output.draft.warnings = withOptionalRecallWarning(
+              output.draft.warnings,
+              MODEL_LENGTH_WARNING,
+            );
           return output;
         }
         const output = await draftValidator.validate(receipt.output, input);
-        if (limited) output.warnings = withOptionalRecallWarning(output.warnings, MODEL_LENGTH_WARNING);
+        if (limited)
+          output.warnings = withOptionalRecallWarning(
+            output.warnings,
+            MODEL_LENGTH_WARNING,
+          );
         return output;
       } catch (error) {
         // Preparation cannot have reserved money or entered transport. Once the

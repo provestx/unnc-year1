@@ -188,7 +188,8 @@ const FILE_LIMIT = 20 * 1024 * 1024;
 const MULTIPART_LIMIT = 21 * 1024 * 1024;
 function requestLimit(request: Request) {
   const path = new URL(request.url).pathname;
-  return path === "/api/local/v2/intake/upload" || path === "/api/local/v2/intake/visual-batch"
+  return path === "/api/local/v2/intake/upload" ||
+    path === "/api/local/v2/intake/visual-batch"
     ? MULTIPART_LIMIT
     : path === "/api/local/v2/intake/confirm"
       ? CONFIRMATION_LIMIT
@@ -378,34 +379,65 @@ async function readUpload(request: Request) {
     filename: fields.filename,
     bytes: new Uint8Array(await file.arrayBuffer()),
     ...(images.length ? { images } : {}),
-    ...("visualContinuation" in fields && fields.visualContinuation === "true" ? { visualContinuation: true as const } : {}),
+    ...("visualContinuation" in fields && fields.visualContinuation === "true"
+      ? { visualContinuation: true as const }
+      : {}),
     ...("processingMode" in fields
       ? {
           autoProcess: {
             courseId: fields.courseId,
             generateExercises: fields.generateExercises === "true",
-            ...(fields.reviewBeforeArchive === "true" ? { reviewBeforeArchive: true as const } : {}),
+            ...(fields.reviewBeforeArchive === "true"
+              ? { reviewBeforeArchive: true as const }
+              : {}),
           },
         }
       : {}),
   };
 }
 async function readVisualContinuation(request: Request) {
-  if (!request.headers.get("Content-Type")?.startsWith("multipart/form-data;")) throw new Stage2BoundaryError("INVALID_INPUT", 415);
+  if (!request.headers.get("Content-Type")?.startsWith("multipart/form-data;"))
+    throw new Stage2BoundaryError("INVALID_INPUT", 415);
   const bytes = await boundedBytes(request, 9 * 1024 * 1024);
   let form: FormData;
-  try { form = await new Response(bytes, { headers: request.headers }).formData(); }
-  catch { throw new Stage2BoundaryError("INVALID_INPUT", 400); }
+  try {
+    form = await new Response(bytes, { headers: request.headers }).formData();
+  } catch {
+    throw new Stage2BoundaryError("INVALID_INPUT", 400);
+  }
   const entries = [...form.entries()];
-  if (new Set(entries.map(([key]) => key)).size !== entries.length) throw new Stage2BoundaryError("INVALID_INPUT");
-  const fields = parsed(z.object({ contractVersion: z.literal(CONTRACT_VERSION), operationId: uuid, intakeId: uuid, expectedRevision: uuid, firstPage: z.coerce.number().int().min(9).max(2000) }).strict(),
-    Object.fromEntries(entries.filter(([key]) => !/^image[1-8]$/.test(key))));
+  if (new Set(entries.map(([key]) => key)).size !== entries.length)
+    throw new Stage2BoundaryError("INVALID_INPUT");
+  const fields = parsed(
+    z
+      .object({
+        contractVersion: z.literal(CONTRACT_VERSION),
+        operationId: uuid,
+        intakeId: uuid,
+        expectedRevision: uuid,
+        firstPage: z.coerce.number().int().min(9).max(2000),
+      })
+      .strict(),
+    Object.fromEntries(entries.filter(([key]) => !/^image[1-8]$/.test(key))),
+  );
   const images: Uint8Array[] = [];
-  for (const [key, image] of entries.filter(([key]) => /^image[1-8]$/.test(key)).sort()) {
-    if (key !== `image${images.length + 1}` || !(image instanceof Blob) || image.size < 1 || image.size > 8 * 1024 * 1024) throw new Stage2BoundaryError("INVALID_INPUT");
+  for (const [key, image] of entries
+    .filter(([key]) => /^image[1-8]$/.test(key))
+    .sort()) {
+    if (
+      key !== `image${images.length + 1}` ||
+      !(image instanceof Blob) ||
+      image.size < 1 ||
+      image.size > 8 * 1024 * 1024
+    )
+      throw new Stage2BoundaryError("INVALID_INPUT");
     images.push(new Uint8Array(await image.arrayBuffer()));
   }
-  if (!images.length || images.reduce((sum, image) => sum + image.length, 0) > 8 * 1024 * 1024) throw new Stage2BoundaryError("INVALID_INPUT");
+  if (
+    !images.length ||
+    images.reduce((sum, image) => sum + image.length, 0) > 8 * 1024 * 1024
+  )
+    throw new Stage2BoundaryError("INVALID_INPUT");
   return { ...fields, images };
 }
 function adapterAvailable(route: RouteSpec, adapters: Stage2Adapters) {
@@ -582,7 +614,12 @@ async function dispatch(
             cursor: z.string().max(1024).optional(),
             beforeUpdatedAt: z.string().datetime({ offset: true }).optional(),
             beforeSessionId: uuid.optional(),
-          }).strict().refine((value) => Boolean(value.beforeUpdatedAt) === Boolean(value.beforeSessionId)),
+          })
+          .strict()
+          .refine(
+            (value) =>
+              Boolean(value.beforeUpdatedAt) === Boolean(value.beforeSessionId),
+          ),
       );
       if (!input.followupPage && (input.materialVersionId || input.cursor))
         throw new Stage2BoundaryError("INVALID_INPUT");
@@ -1115,7 +1152,12 @@ async function dispatch(
       });
     }
     if (path.endsWith("/visual-progress"))
-      return json(await requireAdapter(intake.visualProgress)(principal, query(url, queryIntake).intakeId));
+      return json(
+        await requireAdapter(intake.visualProgress)(
+          principal,
+          query(url, queryIntake).intakeId,
+        ),
+      );
     if (path.endsWith("/status"))
       return json(
         await intake.status(
@@ -1127,9 +1169,19 @@ async function dispatch(
     if (path.endsWith("/upload"))
       return json(await intake.upload(principal, await readUpload(request)));
     if (path.endsWith("/visual-batch"))
-      return json(await requireAdapter(intake.stageVisualContinuation)(principal, await readVisualContinuation(request)));
+      return json(
+        await requireAdapter(intake.stageVisualContinuation)(
+          principal,
+          await readVisualContinuation(request),
+        ),
+      );
     if (path.endsWith("/visual-resume"))
-      return json(await requireAdapter(intake.resumeVisual)(principal, parsed(intakeOperationSchema, await readJson(request))));
+      return json(
+        await requireAdapter(intake.resumeVisual)(
+          principal,
+          parsed(intakeOperationSchema, await readJson(request)),
+        ),
+      );
     if (path.endsWith("/confirm")) {
       const receipt = await intake.confirm(
         principal,
@@ -1251,7 +1303,10 @@ async function dispatch(
     }
     if (path.endsWith("/mine")) {
       const page = query(url, z.object({ before: uuid.optional() }).strict());
-      const library = await requireAdapter(adapters.materialLibrary)(principal, page.before);
+      const library = await requireAdapter(adapters.materialLibrary)(
+        principal,
+        page.before,
+      );
       const valid = ownedMaterialSchema.array().max(1000).safeParse(library);
       if (!valid.success) throw new Stage2BoundaryError("UNAVAILABLE");
       // Cached clients already send Details/Course but require the retired

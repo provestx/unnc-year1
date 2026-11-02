@@ -3720,10 +3720,10 @@ test("course preference backup profile preserves private course state and reject
     p = projection({ schemaProfile: "course-preferences-v1" });
   const result = await p.inspectCoverage(image);
   assert.equal(result.schemaProfile, "course-preferences-v1");
-  await reject(
-    projection({ schemaProfile: "scoped-email-0020-v1" }).inspectCoverage(
-      image,
-    ),
+  // The exact pair is also accepted as an additive schema extension when
+  // reading older scoped-email profiles during migration and recovery.
+  await projection({ schemaProfile: "scoped-email-0020-v1" }).inspectCoverage(
+    image,
   );
   const damaged = clone(image);
   table(damaged, "private_course_preference_receipts").rows[0].owner_id = id();

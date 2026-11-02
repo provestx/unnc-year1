@@ -190,7 +190,11 @@ export interface ModelExecutor {
     request: PreparedModelRequest,
     quote: ModelRequestQuote,
     permit: ModelExecutionPermit,
-    control?: { signal?: AbortSignal; capturedOnly?: boolean; recoveryOnly?: boolean },
+    control?: {
+      signal?: AbortSignal;
+      capturedOnly?: boolean;
+      recoveryOnly?: boolean;
+    },
   ): Promise<ModelExecutionReceipt>;
 }
 const executors = new WeakMap<
@@ -481,7 +485,11 @@ function executor(
       request: PreparedModelRequest,
       quote: ModelRequestQuote,
       permit: ModelExecutionPermit,
-      control?: { signal?: AbortSignal; capturedOnly?: boolean; recoveryOnly?: boolean },
+      control?: {
+        signal?: AbortSignal;
+        capturedOnly?: boolean;
+        recoveryOnly?: boolean;
+      },
     ): Promise<ModelExecutionReceipt> {
       const state = requirePreparedModelRequest(request);
       // Realm lives in the opaque authority, never in a caller-controlled field.
@@ -528,7 +536,12 @@ function executor(
       const contentOf = (value: Record<string, unknown>) =>
         isOpenAI
           ? lunaResponseContent(value, state.purpose === "intake_draft")
-          : modelResponseContent(value, model, state.purpose === "intake_draft" ? 128_000 : 48_000, state.purpose === "intake_draft");
+          : modelResponseContent(
+              value,
+              model,
+              state.purpose === "intake_draft" ? 128_000 : 48_000,
+              state.purpose === "intake_draft",
+            );
       const usageOf = (value: Record<string, unknown>) => {
         if (!isOpenAI) return reportedModelUsage(value);
         const observed = lunaUsage(value);
