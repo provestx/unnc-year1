@@ -60,7 +60,7 @@ function invalidate(accountId?: string) {
 }
 if (typeof window !== "undefined") {
   window.addEventListener("workbench-device-cache-cleared", () => invalidate());
-  window.addEventListener("workbench-private-write-start", (event) => {
+  const invalidateCourseCatalog = (event: Event) => {
     const detail = (
       event as CustomEvent<{ accountId?: string; prefixes?: string[] }>
     ).detail;
@@ -73,7 +73,12 @@ if (typeof window !== "undefined") {
       )
     )
       invalidate(detail.accountId);
-  });
+  };
+  window.addEventListener(
+    "workbench-private-write-start",
+    invalidateCourseCatalog,
+  );
+  window.addEventListener("workbench-private-write", invalidateCourseCatalog);
 }
 
 // A consumer cancelling never cancels another. Completed values survive only
