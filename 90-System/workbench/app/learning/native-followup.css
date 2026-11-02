@@ -329,9 +329,6 @@ body:has(> [data-followup-focus="true"])
   font-size: 0.8125rem;
 }
 .native-followup .followup-focus-header button {
-  padding-inline: 0;
-  border: 0;
-  background: transparent;
   font-size: 0.875rem;
 }
 .followup-focus-page .followup-current {
