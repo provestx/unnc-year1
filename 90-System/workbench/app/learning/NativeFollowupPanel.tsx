@@ -1590,8 +1590,10 @@ function BoundFollowupPanel({
           </p>
         )}
         {statusReadError && <p role="alert">{statusReadError}</p>}
-        {statusReadError &&
-          session?.job?.state === "running" &&
+        {session?.job &&
+          ((statusReadError && session.job.state === "running") ||
+            (session.job.state === "failed" &&
+              session.job.delivery === "returned")) &&
           principal.kind === "account" &&
           principal.capabilities.includes("own:learning:grade") && (
             <button

@@ -500,6 +500,24 @@ const server = http.createServer(async (request, response) => {
   delete body.contractVersion;
   const route = url.pathname.split("/").at(-1);
   state.posts.push({ route, body });
+  if (scenario === "recover-returned" && route === "recover-grade") {
+    assert.equal(body.sessionId, drillId);
+    assert.equal(body.operationId, state.session.job.operationId);
+    const answer = state.session.answers.at(-1);
+    answer.grade = {
+      answerId: answer.answerId,
+      questionId: "Q2",
+      verdict: "partial",
+      errorKind: "minor",
+      feedback: "SYNTHETIC_RECOVERED_FEEDBACK",
+      nextPrompt: "Which condition was missing?",
+      sources,
+    };
+    state.session.job.state = "complete";
+    state.session.job.delivery = "returned";
+    state.session.guided.state = "needs_correction";
+    return json({ session: state.session });
+  }
   if (scenario.startsWith("cross-state") && route === "answer") {
     const sample = structuredClone(state.snapshot ?? parent);
     sample.answers.forEach((answer) => (answer.grade = null));
@@ -584,6 +602,9 @@ const server = http.createServer(async (request, response) => {
       state.session.job.state = "complete";
       state.session.job.delivery = "returned";
       state.session.guided.state = "needs_correction";
+    } else if (scenario === "recover-returned") {
+      state.session.job.state = "failed";
+      state.session.job.delivery = "returned";
     } else if (scenario === "polish" || scenario.startsWith("automatic-")) {
       state.session.job.state = "queued";
       state.session.job.delivery = "not_sent";
@@ -773,15 +794,13 @@ test("a matching saved answer does not discard a local draft during recovery", a
     await page
       .getByRole("textbox", { name: "我的作答", exact: true })
       .fill("SYNTHETIC_MATCHING_DRAFT");
-    states
-      .get(scenario)
-      .session.answers.push({
-        answerId: randomUUID(),
-        questionId: "Q2",
-        text: "SYNTHETIC_MATCHING_DRAFT",
-        savedAt: date,
-        grade: null,
-      });
+    states.get(scenario).session.answers.push({
+      answerId: randomUUID(),
+      questionId: "Q2",
+      text: "SYNTHETIC_MATCHING_DRAFT",
+      savedAt: date,
+      grade: null,
+    });
     await page.reload();
     const restored = page.getByRole("textbox", {
       name: "我的补答",
@@ -2374,6 +2393,33 @@ test("a stopped background read resumes when the network returns without a new g
       .waitFor();
     assert.equal(posts(scenario, "grade").length, 1);
     assert.equal(posts(scenario, "answer").length, 1);
+  } finally {
+    await f.context.close();
+  }
+});
+
+test("a returned failed check can be recovered without another grade submission", async () => {
+  const scenario = "recover-returned",
+    f = await open(scenario),
+    { page } = f;
+  try {
+    await start(page).click();
+    await page
+      .getByRole("textbox", { name: "我的作答", exact: true })
+      .fill("SYNTHETIC_RECOVERY_INPUT");
+    await page.getByRole("button", { name: "提交并检查", exact: true }).click();
+    await page
+      .getByRole("button", { name: "恢复已返回结果", exact: true })
+      .click();
+    await page
+      .getByText("SYNTHETIC_RECOVERED_FEEDBACK", { exact: true })
+      .waitFor();
+    assert.equal(posts(scenario, "grade").length, 1);
+    assert.equal(posts(scenario, "recover-grade").length, 1);
+    assert.equal(
+      posts(scenario, "recover-grade")[0].body.operationId,
+      posts(scenario, "grade")[0].body.operationId,
+    );
   } finally {
     await f.context.close();
   }

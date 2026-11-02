@@ -421,6 +421,14 @@ const captureSchema = z
   .object({
     requestHash: sha256,
     requestBodySha256: sha256,
+    requestParameters: z
+      .object({
+        model: z.literal("deepseek-flash"),
+        thinkingType: z.enum(["enabled", "disabled"]),
+        reasoningEffort: z.literal("low").optional(),
+      })
+      .strict()
+      .optional(),
     sourceSha256: sha256,
     originalSha256: sha256,
     responseSha256: sha256,

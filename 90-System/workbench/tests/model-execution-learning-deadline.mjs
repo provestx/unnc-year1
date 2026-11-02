@@ -604,6 +604,42 @@ test("recovery without a captured response never dispatches a model request", as
   assert.equal(f.record, null);
 });
 
+test("a previously reported validation failure reuses its exact ledger result when recovery succeeds", async (t) => {
+  let validations = 0;
+  const finishes = [];
+  const f = await fixture(t, {
+    timeoutMs: 5000,
+    settlement: syntheticSettlement,
+    finish: async () => {
+      finishes.push(structuredClone(f.finished));
+    },
+    validateOutput: async (value) => {
+      if (++validations === 1)
+        throw new api.LearningError("UNSAFE_OUTPUT", 422);
+      return value;
+    },
+    transport: async (_body, _signal, beforeSend) => {
+      beforeSend();
+      return jsonResponse(JSON.stringify(gradingOutput()));
+    },
+  });
+  await assert.rejects(f.execute(), { code: "UNSAFE_OUTPUT" });
+  assert.equal(f.record.state, "unknown");
+  assert.equal(f.record.result.billing, "reported");
+  const original = f.record,
+    altered = structuredClone(original);
+  altered.result.usage.promptTokens++;
+  f.replaceRecord(altered);
+  await assert.rejects(f.recover(), { code: "UNAVAILABLE" });
+  assert.equal(finishes.length, 1);
+  f.replaceRecord(original);
+  const recovered = await f.recover();
+  assert.deepEqual(recovered.output, gradingOutput());
+  assert.equal(f.sends, 1);
+  assert.equal(finishes.length, 2);
+  assert.deepEqual(finishes[0], finishes[1]);
+});
+
 test("recovery rejects a changed captured response before settlement or another send", async (t) => {
   let release,
     reached,

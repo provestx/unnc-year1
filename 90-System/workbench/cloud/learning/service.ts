@@ -2281,7 +2281,11 @@ export class PrivateLearningService {
       throw new LearningError("NOT_FOUND", 404);
     if (old.job.state === "validated")
       return this.applyValidatedGrade(principal, sessionId, operationId);
-    if (recoveryOnly && old.job.state !== "running")
+    if (
+      recoveryOnly &&
+      old.job.state !== "running" &&
+      !(old.job.state === "failed" && old.job.delivery === "returned")
+    )
       return { state: old.job.state };
     if (!recoveryOnly && old.job.state !== "queued")
       return { state: old.job.state };
@@ -2336,8 +2340,8 @@ export class PrivateLearningService {
         const current = await this.owned(principal, sessionId, signal);
         if (
           current.revision !== running.revision ||
-          current.job?.state !== "running" ||
-          current.job.attemptId !== request.attemptId
+          current.job?.state !== running.job?.state ||
+          current.job?.attemptId !== request.attemptId
         )
           throw new LearningError("REVISION_CONFLICT", 409);
       };
@@ -2360,8 +2364,8 @@ export class PrivateLearningService {
       const current = await this.owned(principal, sessionId);
       if (
         current.revision !== running.revision ||
-        current.job?.state !== "running" ||
-        current.job.attemptId !== request.attemptId
+        current.job?.state !== running.job?.state ||
+        current.job?.attemptId !== request.attemptId
       )
         throw new LearningError("REVISION_CONFLICT", 409);
       const next = this.next(current);

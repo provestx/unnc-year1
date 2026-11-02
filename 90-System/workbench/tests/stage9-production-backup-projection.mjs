@@ -1820,6 +1820,54 @@ test("backup validates bound returned learning captures and rejects altered byte
       (job) => decode(job.payloadBytes).row.id === row.id,
     ),
   );
+  const completed = clone(image),
+    completedRow = table(completed, "workbench_snapshot").rows.find(
+      (r) => r.id === row.id,
+    ),
+    output = { synthetic: true };
+  const captured = payload.returnedLearningCapture;
+  completedRow.payload = canonical({
+    requestHash,
+    actorHash: payload.actorHash,
+    attemptId: attempt,
+    state: "complete",
+    start,
+    result: {
+      ...start,
+      finishedAt: later,
+      durationMs: 10,
+      outcome: "failed",
+      code: "UNSAFE_OUTPUT",
+      billing: "reported",
+      usage,
+      providerRequestId: null,
+    },
+    receipt: {
+      requestHash,
+      attemptId: attempt,
+      output,
+      realm: "reviewed",
+      capture: {
+        requestHash,
+        requestBodySha256: captured.requestBodySha256,
+        requestParameters: {
+          model: "deepseek-flash",
+          thinkingType: "enabled",
+          reasoningEffort: "low",
+        },
+        sourceSha256: captured.sourceSha256,
+        originalSha256: source,
+        responseSha256: captured.responseSha256,
+        rawResponse,
+        outputSha256: hash(bytes(output)),
+        providerRequestId: null,
+        evidenceRef: "synthetic-evidence",
+        settlementRef: "synthetic-settlement",
+        chargedCostMicros: 10,
+      },
+    },
+  });
+  await projectTable(p, completed, "workbench_snapshot");
   const bad = clone(image),
     changed = table(bad, "workbench_snapshot").rows.find(
       (r) => r.id === row.id,

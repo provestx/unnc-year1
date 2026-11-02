@@ -687,7 +687,13 @@ function executor(
       };
       if (record?.state === "captured" && raw)
         return finishCaptured(record, raw);
-      if (record?.state === "returned" && raw) {
+      if (
+        (record?.state === "returned" ||
+          (record?.state === "unknown" &&
+            record.result?.billing === "reported" &&
+            record.returnedLearningCapture)) &&
+        raw
+      ) {
         const capture = record.returnedLearningCapture;
         const start = record.start;
         if (
@@ -710,6 +716,9 @@ function executor(
           capture.requestBodySha256 !== request.bodySha256 ||
           capture.sourceSha256 !== request.sourceSha256 ||
           capture.originalSha256 !== request.originalSha256 ||
+          (capture.providerRequestId !== null &&
+            (typeof capture.providerRequestId !== "string" ||
+              !/^[a-z0-9_.:-]{1,120}$/i.test(capture.providerRequestId))) ||
           typeof capture.rawResponse !== "string" ||
           capture.rawResponse.length > 256000 ||
           (await bytesHash(new TextEncoder().encode(capture.rawResponse))) !==
@@ -754,6 +763,24 @@ function executor(
             observedUsage.reasoningTokens > observedUsage.completionTokens)
         )
           return uncertain();
+        if (record.state === "unknown") {
+          const prior = record.result;
+          if (
+            !prior ||
+            prior.billing !== "reported" ||
+            prior.providerRequestId !== capture.providerRequestId ||
+            !prior.usage ||
+            (await requestHash(prior.usage)) !==
+              (await requestHash(observedUsage)) ||
+            Object.entries(start).some(
+              ([key, value]) =>
+                JSON.stringify(
+                  (prior as unknown as Record<string, unknown>)[key],
+                ) !== JSON.stringify(value),
+            )
+          )
+            return uncertain();
+        }
         const settlement = await options.verifySettlement({
           requestHash: request.requestHash,
           captureHash: capture.responseSha256,
@@ -816,19 +843,22 @@ function executor(
           },
         };
         const finishedAt = new Date(now()).toISOString();
-        const result: Result = {
-          ...start,
-          finishedAt,
-          durationMs: Math.max(
-            0,
-            Date.parse(finishedAt) - Date.parse(start.startedAt),
-          ),
-          outcome: "succeeded",
-          code: null,
-          billing: "reported",
-          usage: observedUsage,
-          providerRequestId: capture.providerRequestId,
-        };
+        const result: Result =
+          record.state === "unknown" && record.result
+            ? record.result
+            : {
+                ...start,
+                finishedAt,
+                durationMs: Math.max(
+                  0,
+                  Date.parse(finishedAt) - Date.parse(start.startedAt),
+                ),
+                outcome: "succeeded",
+                code: null,
+                billing: "reported",
+                usage: observedUsage,
+                providerRequestId: capture.providerRequestId,
+              };
         const { returnedLearningCapture: _returned, ...rest } = record;
         const entry: RecordState = {
           ...rest,
