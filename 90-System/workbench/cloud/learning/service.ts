@@ -1860,16 +1860,23 @@ export class PrivateLearningService {
     if (old.state !== "active")
       throw new LearningError("REVISION_CONFLICT", 409);
     if (
-      (request.answerKind === "dont_know" || request.answer.length === 0) &&
-      (old.mode === "drill" ||
-        old.mode === "understanding" ||
-        old.guided ||
-        old.understanding)
+      (old.mode === "understanding" || old.understanding) &&
+      (request.answerKind === "dont_know" || request.answer.length === 0)
+    )
+      throw new LearningError("INVALID_INPUT", 422);
+    if (
+      old.mode === "drill" &&
+      request.answer.length === 0 &&
+      request.answerKind !== "dont_know"
     )
       throw new LearningError("INVALID_INPUT", 422);
     // A delayed autosave is not consent to cancel submitted grading. Keep the
     // claimed answers/result and uncertain delivery intact until resolved.
-    if (request.draft === true && archiveBlockedByGrade(old.job))
+    if (
+      (request.draft === true ||
+        (old.mode === "drill" && request.answerKind === "dont_know")) &&
+      archiveBlockedByGrade(old.job)
+    )
       throw new LearningError("REVISION_CONFLICT", 409);
     if (
       old.understanding &&
@@ -1889,8 +1896,10 @@ export class PrivateLearningService {
     );
     const replaceDraft =
       request.draft === true &&
+      (old.mode !== "drill" || request.answerKind !== "dont_know") &&
       draftIndex >= 0 &&
       !old.answers[draftIndex].grade &&
+      (old.mode !== "drill" || old.answers[draftIndex].kind !== "dont_know") &&
       !old.job?.answerIds.includes(old.answers[draftIndex].answerId);
     if (!replaceDraft && old.answers.length >= 100)
       throw new LearningError("INVALID_INPUT", 413);

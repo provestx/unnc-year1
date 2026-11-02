@@ -431,6 +431,7 @@ const server = http.createServer(async (request, response) => {
       answerId: randomUUID(),
       questionId: "Q2",
       text: body.answer,
+      ...(body.answerKind ? { kind: body.answerKind } : {}),
       savedAt: date,
       grade: null,
     });
@@ -450,7 +451,10 @@ const server = http.createServer(async (request, response) => {
       operationId: body.operationId,
       attemptId: randomUUID(),
       requestHash: "d".repeat(64),
-      answerIds: state.session.answers.map((answer) => answer.answerId),
+      answerIds:
+        scenario === "automatic-preserve-unknown-draft"
+          ? [state.session.answers.at(-1).answerId]
+          : state.session.answers.map((answer) => answer.answerId),
       state: scenario === "unsent-preparation" ? "failed" : "unknown",
       delivery:
         scenario === "unsent-preparation" ? "not_sent" : "possibly_sent",
@@ -1222,18 +1226,19 @@ test("followup help and finish are visible and describe the submitted text", asy
     assert.equal(posts(scenario, "grade").length, 0);
     await help.click();
     await page
-      .getByText("作答已保存并核对，可以稍后继续检查。", { exact: true })
+      .getByText("已记录暂时不会，可以继续作答。", { exact: true })
       .waitFor();
     assert.equal(posts(scenario, "answer").length, 1);
-    assert.equal(posts(scenario, "answer")[0].body.answer, "不会");
+    assert.equal(posts(scenario, "answer")[0].body.answer, "");
+    assert.equal(posts(scenario, "answer")[0].body.answerKind, "dont_know");
     assert.equal(posts(scenario, "grade").length, 0);
     assert.deepEqual(f.errors, []);
   } finally {
     await f.context.close();
   }
 });
-test("temporarily unknown preserves a previously saved answer without checking", async () => {
-  const scenario = "preserve-unknown-draft",
+test("temporarily unknown preserves the draft and only the restored answer is checked", async () => {
+  const scenario = "automatic-preserve-unknown-draft",
     f = await open(scenario);
   try {
     await start(f.page).click();
@@ -1246,20 +1251,49 @@ test("temporarily unknown preserves a previously saved answer without checking",
       .waitFor();
     await f.page.getByRole("button", { name: "暂时不会", exact: true }).click();
     await f.page
-      .locator(".native-followup .followup-answer")
-      .getByText("不会", { exact: true })
+      .getByText("已记录暂时不会，可以继续作答。", { exact: true })
       .waitFor();
     assert.deepEqual(
       posts(scenario, "answer").map((post) => post.body.answer),
-      ["SAVED_GUIDED_DRAFT", "不会"],
+      ["SAVED_GUIDED_DRAFT", ""],
     );
     assert.equal(posts(scenario, "answer")[0].body.draft, true);
     assert.equal(posts(scenario, "answer")[1].body.draft, undefined);
+    assert.equal(posts(scenario, "answer")[1].body.answerKind, "dont_know");
     assert.equal(posts(scenario, "grade").length, 0);
+    assert.equal(
+      await f.page
+        .getByRole("button", { name: "提交并检查", exact: true })
+        .isDisabled(),
+      true,
+    );
     assert.deepEqual(
       states.get(scenario).session.answers.map((answer) => answer.text),
-      ["SAVED_GUIDED_DRAFT", "不会"],
+      ["SAVED_GUIDED_DRAFT", ""],
     );
+    await f.page
+      .getByRole("button", { name: "恢复之前的作答", exact: true })
+      .click();
+    assert.equal(
+      await f.page
+        .getByRole("textbox", { name: "我的补答", exact: true })
+        .inputValue(),
+      "SAVED_GUIDED_DRAFT",
+    );
+    await f.page
+      .getByRole("button", { name: "提交并检查", exact: true })
+      .click();
+    await f.page
+      .getByText("SYNTHETIC_FEEDBACK_CONFIRMED", { exact: true })
+      .waitFor();
+    assert.equal(posts(scenario, "grade").length, 1);
+    assert.equal(
+      states.get(scenario).session.answers.at(-1).text,
+      "SAVED_GUIDED_DRAFT",
+    );
+    assert.deepEqual(states.get(scenario).session.job.answerIds, [
+      states.get(scenario).session.answers.at(-1).answerId,
+    ]);
   } finally {
     await f.context.close();
   }

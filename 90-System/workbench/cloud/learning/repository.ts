@@ -209,7 +209,6 @@ function consistentSession(value: LearningSession) {
         (a.kind === "dont_know" &&
           (a.text !== "" ||
             a.grade !== null ||
-            value.mode === "drill" ||
             value.mode === "understanding")) ||
         (a.grade &&
           (a.grade.answerId !== a.answerId ||
@@ -546,11 +545,12 @@ export class D1LearningRepository implements LearningRepository {
         json_extract(a.value,'$.questionId') AS questionId,
         json_extract(a.value,'$.answerId') AS answerId,
         COALESCE(json_extract(a.value,'$.kind'),'text') AS kind,
-        CASE WHEN json_extract(a.value,'$.kind')='dont_know' THEN 'recall'
-          WHEN json_extract(o.evidence,'$.session.mode')='drill'
+        CASE WHEN json_extract(o.evidence,'$.session.mode')='drill'
           OR json_type(o.evidence,'$.session.guided')='object'
-          OR json_extract(a.value,'$.condition')='hinted'
-          THEN 'guided' ELSE 'recall' END AS category,
+          THEN 'guided'
+          WHEN json_extract(a.value,'$.kind')='dont_know' THEN 'recall'
+          WHEN json_extract(a.value,'$.condition')='hinted' THEN 'guided'
+          ELSE 'recall' END AS category,
         json_extract(a.value,'$.text') AS answerText,
         strftime('%Y-%m-%d',json_extract(a.value,'$.savedAt'),'+08:00') AS day,
         NOT EXISTS(SELECT 1 FROM json_each(s.payload,'$.answers') current

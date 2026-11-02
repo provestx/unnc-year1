@@ -468,14 +468,73 @@ test("marking a guided answer as unknown preserves the prior saved draft", async
   saved = await f.service.saveAnswer(f.alice, {
     ...mutation(saved),
     questionId,
-    answer: "不会",
+    answer: "",
+    answerKind: "dont_know",
+    draft: true,
   });
   const session = await f.service.readSession(f.alice, saved.sessionId);
   assert.deepEqual(
     session.answers.map((answer) => answer.text),
-    ["SAVED_DRAFT", "不会"],
+    ["SAVED_DRAFT", ""],
   );
+  assert.equal(session.answers.at(-1).kind, "dont_know");
   assert.ok(session.answers.every((answer) => answer.grade === null));
+  const day = (
+    await f.service.readCalendarActivity(f.alice, "2026-10-13", "2026-10-13")
+  ).activity["2026-10-13"];
+  assert.equal(
+    day.dontKnow,
+    0,
+    "guided unknown must not count as independent recall",
+  );
+  await rejects(
+    f.service.requestGrade(f.alice, mutation(saved)),
+    "INVALID_INPUT",
+  );
+  saved = await f.service.saveAnswer(f.alice, {
+    ...mutation(saved),
+    questionId,
+    answer: "SAVED_DRAFT",
+    draft: true,
+  });
+  const request = mutation(saved);
+  const queued = await f.service.requestGrade(f.alice, request);
+  await rejects(
+    f.service.saveAnswer(f.alice, {
+      ...mutation(queued),
+      questionId,
+      answer: "",
+      answerKind: "dont_know",
+    }),
+    "REVISION_CONFLICT",
+  );
+  await f.service.executeGrade(f.alice, queued.sessionId, request.operationId);
+  const sessionAfterGrade = await f.service.readSession(
+    f.alice,
+    saved.sessionId,
+  );
+  assert.deepEqual(
+    f.requests.at(-1).answers.map((answer) => answer.text),
+    ["SAVED_DRAFT"],
+  );
+  assert.deepEqual(
+    sessionAfterGrade.answers.map((answer) => answer.text),
+    ["SAVED_DRAFT", "", "SAVED_DRAFT"],
+  );
+  const typed = await f.service.saveAnswer(f.alice, {
+    ...mutation(sessionAfterGrade),
+    questionId,
+    answer: "不会",
+    draft: true,
+  });
+  const typedSession = await f.service.readSession(f.alice, typed.sessionId);
+  assert.equal(typedSession.answers.at(-1).kind, undefined);
+  const typedGrade = await f.service.requestGrade(f.alice, mutation(typed));
+  const queuedTyped = await f.service.readSession(f.alice, typed.sessionId);
+  assert.equal(queuedTyped.job.operationId, typedGrade.operationId);
+  assert.deepEqual(queuedTyped.job.answerIds, [
+    typedSession.answers.at(-1).answerId,
+  ]);
 });
 
 test("a guided result without current key points cannot unlock passed state", async (t) => {
