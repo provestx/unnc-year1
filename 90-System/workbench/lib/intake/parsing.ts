@@ -790,7 +790,10 @@ function unzipOffice(
     if (entry.method === 0) {
       if (entry.compressed !== entry.expanded) throw bad();
       const contents = bytes.subarray(start, end);
-      checksum = crc32Update(checksum, contents);
+      for (let pos = 0; pos < contents.length; pos += 65536) {
+        budget.check();
+        checksum = crc32Update(checksum, contents.subarray(pos, pos + 65536));
+      }
       data = discardImage ? new Uint8Array() : contents.slice();
     } else {
       const chunks: Uint8Array[] = [];
