@@ -20,7 +20,11 @@ import {
 } from "../lib/private-read-scope";
 import type { MaterialLifecyclePort } from "../lib/materials/lifecycle";
 import { z } from "zod";
-import { LearningError } from "../lib/learning/domain";
+import {
+  LearningError,
+  followupCursorSchema,
+  followupHistoryCursorSchema,
+} from "../lib/learning/domain";
 import { IntakeError, uploadResourceErrorHeaders } from "../lib/intake/errors";
 import { DailyUsageError } from "./intake/daily-usage";
 import { AccessError } from "./access/grants";
@@ -519,9 +523,37 @@ async function dispatch(
       const input = query(
         url,
         z
-          .object({ limit: z.coerce.number().int().min(1).max(100).optional() })
+          .object({
+            limit: z.coerce.number().int().min(1).max(100).optional(),
+            followupPage: z.literal("1").optional(),
+            materialVersionId: uuid.optional(),
+            cursor: z.string().max(1024).optional(),
+          })
           .strict(),
       );
+      if (!input.followupPage && (input.materialVersionId || input.cursor))
+        throw new Stage2BoundaryError("INVALID_INPUT");
+      if (input.followupPage) {
+        if (input.limit !== undefined)
+          throw new Stage2BoundaryError("INVALID_INPUT");
+        let cursor;
+        if (input.cursor) {
+          try {
+            cursor = followupHistoryCursorSchema.parse(
+              JSON.parse(input.cursor),
+            );
+          } catch {
+            throw new Stage2BoundaryError("INVALID_INPUT");
+          }
+        }
+        return learningJson(
+          await learning.readFollowupHistoryPage(
+            principal,
+            input.materialVersionId,
+            cursor,
+          ),
+        );
+      }
       return learningJson({
         history: await learning.readHistory(
           principal,
@@ -636,12 +668,42 @@ async function dispatch(
     if (path.endsWith("/followups")) {
       const input = query(
         url,
-        z.object({ materialVersionId: uuid.optional() }).strict(),
+        z
+          .object({
+            materialVersionId: uuid.optional(),
+            sourceSessionId: uuid.optional(),
+            page: z.literal("1").optional(),
+            cursor: z.string().max(1024).optional(),
+          })
+          .strict(),
       );
+      if (input.cursor && !input.page)
+        throw new Stage2BoundaryError("INVALID_INPUT");
+      if (input.page && input.sourceSessionId)
+        throw new Stage2BoundaryError("INVALID_INPUT");
+      if (input.page) {
+        let cursor;
+        if (input.cursor) {
+          try {
+            cursor = followupCursorSchema.parse(JSON.parse(input.cursor));
+          } catch {
+            throw new Stage2BoundaryError("INVALID_INPUT");
+          }
+        }
+        return learningJson(
+          await learning.readFollowupsPage(
+            principal,
+            input.materialVersionId,
+            cursor,
+          ),
+        );
+      }
       return learningJson({
         candidates: await learning.readFollowups(
           principal,
           input.materialVersionId,
+          undefined,
+          input.sourceSessionId,
         ),
       });
     }

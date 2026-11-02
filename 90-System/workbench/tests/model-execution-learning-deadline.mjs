@@ -26,6 +26,7 @@ await build({
       export {FiniteBudgetGuard,APPROVED_PLATFORM_AI_LIMITS} from "./cloud/intake/budget.ts";
       export {SYNTHETIC_CAPTURE} from "./lib/learning/synthetic-capture-scope.ts";
       export {strictGradeValidator} from "./lib/learning/validation.ts";
+      export {LearningError} from "./lib/learning/domain.ts";
       export {bindGradeSources} from "./cloud/learning/source-binding.ts";
       export {gradeOutputTokens} from "./cloud/learning/grading-plan.ts";
       export * from "./cloud/learning/timing.ts";`,
@@ -514,6 +515,27 @@ for (const content of [
     await assert.rejects(f.execute(), { code: "UNAVAILABLE" });
     assert.equal(f.sends, 1);
   });
+
+test("validated provider request id is retained when settled feedback fails validation", async (t) => {
+  const f = await fixture(t, {
+    timeoutMs: 5000,
+    settlement: syntheticSettlement,
+    validateOutput: async () => {
+      throw new api.LearningError("UNSAFE_OUTPUT", 422);
+    },
+    transport: async (_body, _signal, beforeSend) => {
+      beforeSend();
+      const response = jsonResponse(JSON.stringify(gradingOutput()));
+      response.headers.set("x-request-id", "synthetic-request-123");
+      return response;
+    },
+  });
+  await assert.rejects(f.execute(), { code: "UNSAFE_OUTPUT" });
+  assert.equal(f.finished.billing, "reported");
+  assert.equal(f.finished.providerRequestId, "synthetic-request-123");
+  assert.equal(f.record.receipt, undefined);
+  assert.equal(f.sends, 1);
+});
 
 test("intake inner JSON retains strict parsing and never unwraps grading fences", async (t) => {
   let checked = 0;

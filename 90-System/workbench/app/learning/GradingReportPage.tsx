@@ -392,7 +392,7 @@ export function GradingReportPage({
       csrfToken,
       signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
     })
-      .followups(reportMaterialVersionId)
+      .followups(reportMaterialVersionId, sessionId)
       .then(
         (candidates) => {
           if (!controller.signal.aborted)
@@ -419,6 +419,7 @@ export function GradingReportPage({
     state,
     reportRevision,
     reportMaterialVersionId,
+    sessionId,
     followupAvailable,
     followupRetry,
   ]);
@@ -990,6 +991,16 @@ export function GradingReportPage({
                           >
                             针对这题精细追问
                           </button>
+                        ) : report.mode === "recall" &&
+                          answer.grade &&
+                          answer.grade.verdict !== "correct" &&
+                          !usableGuidedPrompt(
+                            answer.grade.nextPrompt,
+                            question.prompt,
+                          ) ? (
+                          <span>
+                            这条反馈没有可用的小问题，原作答与反馈仍可回看。
+                          </span>
                         ) : followupRead?.revision !== report.revision ? (
                           <span role="status">正在核对追问资格…</span>
                         ) : null}

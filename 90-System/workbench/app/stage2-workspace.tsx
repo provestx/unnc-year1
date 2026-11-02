@@ -1395,6 +1395,14 @@ function WorkspaceSession({
         >
           <h2>{practiceMode === "drill" ? "开始精细追问" : "开始回忆练习"}</h2>
           {practiceCoursePicker}
+          {practiceMode === "drill" &&
+            !libraryReadConfirmed &&
+            !libraryError &&
+            library.length === 0 && (
+              <p role="status">
+                <InlinePending>正在读取课程资料…</InlinePending>
+              </p>
+            )}
           {library.length > 0 && (
             <>
               <label className="practice-root-picker">
@@ -1439,6 +1447,22 @@ function WorkspaceSession({
             <p>仅显示最近的资料，可到课程资料中继续查找。</p>
           )}
           <div className="flex flex-wrap gap-2">
+            {practiceMode === "drill" &&
+              libraryReadConfirmed &&
+              coursesReady &&
+              !coursesError &&
+              !libraryError &&
+              practiceMaterials.length === 0 &&
+              onCourseMaterials && (
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    onCourseMaterials(resolvedPracticeCourse ?? undefined)
+                  }
+                >
+                  查看或上传课程资料
+                </Button>
+              )}
             {practiceMode === "recall" && (
               <Button
                 data-first-practice="choose-course-material"
@@ -2313,7 +2337,9 @@ function WorkspaceSession({
                 {learningPurpose === "practice" ? "练习准备" : "资料讲解"}
               </h2>
               {selectedMaterial && (
-                <p>{selectedMaterial.displayName ?? selectedMaterial.filename}</p>
+                <p>
+                  {selectedMaterial.displayName ?? selectedMaterial.filename}
+                </p>
               )}
               <Button
                 variant="ghost"
@@ -2425,7 +2451,9 @@ function WorkspaceSession({
               principal={principal}
               csrfToken={csrfToken}
               materialVersionId={previewVersion}
-              materialName={selectedMaterial?.displayName ?? selectedMaterial?.filename}
+              materialName={
+                selectedMaterial?.displayName ?? selectedMaterial?.filename
+              }
               originalId={currentOriginal?.originalId}
               mode={learningMode}
               onViewRecord={onUnderstandingRecord}

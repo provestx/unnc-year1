@@ -78,6 +78,8 @@ export type LearningDependencies = {
       ownerId: string,
       basis?: { sessionId: string; answerId: string },
       materialVersionId?: string,
+      cursor?: import("../../lib/learning/domain").FollowupCursor,
+      sourceSessionId?: string,
     ): Promise<
       readonly {
         session: LearningSession;
