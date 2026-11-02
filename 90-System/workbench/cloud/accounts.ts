@@ -822,7 +822,6 @@ async function recoveryPage(
   env: AccountEnv,
   request: Request,
   message = "",
-  username = "",
   email = "",
 ) {
   await reserve(env, request, "form");
@@ -841,7 +840,6 @@ async function recoveryPage(
   const response = emailPage(
     `<h1>找回密码</h1><p role="status">${escape(message)}</p>
     <form method="post" action="/auth/email-recovery"><input type="hidden" name="csrfToken" value="${token}">
-    <label>用户名<input name="username" maxlength="32" value="${escape(username)}" required></label>
     <label>已验证邮箱<input type="email" name="email" maxlength="254" value="${escape(email)}" required></label>
     <button name="action" value="issue">请求验证码</button>
     <label>验证码<input name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label>
@@ -1081,17 +1079,15 @@ async function localRecoveryRequest(
   await mutationOrigin(request);
   const form = await formBody(request);
   await consumeForm(env, request, form);
-  const rawUsername = (form.get("username") || "").trim().toLowerCase();
   const rawEmail = (form.get("email") || "").trim().toLowerCase();
-  const bounded = rawUsername.length <= 32 && rawEmail.length <= 254;
-  const username = rawUsername.slice(0, 32),
-    email = rawEmail.slice(0, 254);
+  const bounded = rawEmail.length > 0 && rawEmail.length <= 254;
+  const email = rawEmail.slice(0, 254);
   const generic =
-    "如果账号和已验证邮箱匹配，请查看邮件；也可稍后重试或联系管理员。";
+    "如果邮箱符合找回条件，请查看邮件；也可稍后重试或联系管理员。";
   if (form.get("action") === "issue") {
     let allowed = true;
     try {
-      await reserve(env, request, "email-issue", `user:${username}`);
+      await reserve(env, request, "email-issue", `user-email:${email}`);
       await reserve(env, request, "email-issue", `email:${email}`);
     } catch (error) {
       if (!(error instanceof AuthError) || error.status !== 429) throw error;
@@ -1099,17 +1095,16 @@ async function localRecoveryRequest(
     }
     if (allowed && bounded)
       helpers.waitUntil(
-        issueEmailReset(env.DB, { username, email, ...mock }).catch(() => {}),
+        issueEmailReset(env.DB, { email, ...mock }).catch(() => {}),
       );
-    return recoveryPage(env, request, generic, username, email);
+    return recoveryPage(env, request, generic, email);
   }
   if (form.get("action") !== "redeem") throw new AuthError("请求格式无效");
   try {
-    await reserve(env, request, "email-guess", `user:${username}`);
+    await reserve(env, request, "email-guess", `user-email:${email}`);
     await reserve(env, request, "email-guess", `email:${email}`);
     if (!bounded) throw new AuthError("请求格式无效");
     await redeemEmailReset(env.DB, {
-      username,
       email,
       code: form.get("code") || "",
       password: form.get("password") || "",
@@ -1124,7 +1119,6 @@ async function localRecoveryRequest(
       env,
       request,
       "验证未完成或结果未确认；请先尝试使用新密码登录，仍无法登录时再重新申请验证码。",
-      username,
       email,
     );
   }
