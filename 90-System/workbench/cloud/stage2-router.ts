@@ -680,7 +680,17 @@ async function dispatch(
       return learningJson({ receipt });
     // Keep the normal identity/source-validated readback in this request, so a
     // trusted mutation response can confirm saving without a second full GET.
-    const [session, remaining] = await sessionAndRemaining(receipt.sessionId);
+    // Draft saves do not consume AI quota. Keep the revision-bound session
+    // readback, but avoid an unrelated quota read on every autosave.
+    const draftAnswer = path.endsWith("/answer") && input.draft === true;
+    const [session, remaining] = draftAnswer
+      ? [
+          await timeLearning("readback", () =>
+            learning.readSession(principal, receipt.sessionId),
+          ),
+          undefined,
+        ]
+      : await sessionAndRemaining(receipt.sessionId);
     const bound = path.endsWith("/grade")
       ? session.job?.operationId === receipt.operationId
       : session.revision === receipt.revision;
@@ -688,7 +698,7 @@ async function dispatch(
       contractVersion: CONTRACT_VERSION,
       receipt,
       ...(bound ? { session } : {}),
-      remaining,
+      ...(draftAnswer ? {} : { remaining }),
     });
   }
   if (path === "/api/local/v2/me") {

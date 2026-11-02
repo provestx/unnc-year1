@@ -714,7 +714,11 @@ function BoundFollowupPanel({
     pendingRoute.current = route;
     setOperationRoute(route);
     if (route === "grade") gradeUncertain.current = false;
-    const work = scope.queue.perform(route, input);
+    const work = scope.queue.perform(
+      route,
+      input,
+      route === "grade" ? { backgroundGrade: true } : undefined,
+    );
     setGradeOperationId(
       route === "grade" ? scope.queue.pendingOperationId : null,
     );
@@ -856,6 +860,17 @@ function BoundFollowupPanel({
     value: LearningSession,
     text: string,
   ) => {
+    const latest = value.answers.at(-1);
+    if (
+      latest &&
+      latest.questionId === value.guided?.questionId &&
+      !latest.grade &&
+      latest.text === text
+    ) {
+      setDraft("");
+      retainDraft(value, "");
+      return value;
+    }
     const saved = await commit(scope, "answer", {
       sessionId: value.sessionId,
       expectedRevision: value.revision,
@@ -1620,11 +1635,15 @@ function BoundFollowupPanel({
               <button
                 type="button"
                 disabled={
-                  locked || !writable || !canGrade(session) || !!draft.trim()
+                  locked ||
+                  !writable ||
+                  grading(session) ||
+                  uncertain(session) ||
+                  !!draft.trim()
                 }
-                onClick={() => submit(true, "不会")}
+                onClick={() => submit(false, "不会")}
               >
-                提交“不会”并检查
+                暂时不会
               </button>
             )}
             {session.state !== "archived" && (
@@ -1644,8 +1663,7 @@ function BoundFollowupPanel({
           </div>
           {session.guided.state !== "passed" && (
             <p>
-              “提交不会并检查”会将“不会”作为本轮文字作答保存并请求 AI
-              检查；反馈内容以实际结果为准。
+              选择后会保存当前状态，可以稍后再尝试。
             </p>
           )}
           <details className="followup-secondary">

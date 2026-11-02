@@ -226,6 +226,7 @@ const server = http.createServer(async (request, response) => {
     method: request.method,
     path: url.pathname,
     id: url.searchParams.get("sessionId"),
+    execution: request.headers["x-learning-execution"],
   });
   if (url.pathname.endsWith("/history"))
     return json({
@@ -1184,7 +1185,7 @@ test("followup help and finish are visible and describe the submitted text", asy
       .getByRole("textbox", { name: "我的作答", exact: true })
       .waitFor();
     const help = page.getByRole("button", {
-      name: "提交“不会”并检查",
+      name: "暂时不会",
       exact: true,
     });
     assert.equal(await help.isVisible(), true);
@@ -1196,7 +1197,7 @@ test("followup help and finish are visible and describe the submitted text", asy
     );
     await page
       .getByText(
-        "“提交不会并检查”会将“不会”作为本轮文字作答保存并请求 AI 检查；反馈内容以实际结果为准。",
+        "选择后会保存当前状态，可以稍后再尝试。",
         { exact: true },
       )
       .waitFor();
@@ -1209,14 +1210,11 @@ test("followup help and finish are visible and describe the submitted text", asy
     assert.equal(posts(scenario, "grade").length, 0);
     await help.click();
     await page
-      .getByText(
-        "已经说明需要考虑放弃的选择。还需要进一步明确：机会成本对应其中价值最高的替代选择。",
-        { exact: true },
-      )
+      .getByText("作答已保存并核对，可以稍后继续检查。", { exact: true })
       .waitFor();
     assert.equal(posts(scenario, "answer").length, 1);
     assert.equal(posts(scenario, "answer")[0].body.answer, "不会");
-    assert.equal(posts(scenario, "grade").length, 1);
+    assert.equal(posts(scenario, "grade").length, 0);
     assert.deepEqual(f.errors, []);
   } finally {
     await f.context.close();
@@ -1687,6 +1685,13 @@ test("submitted followup displays background feedback without another action and
     );
     assert.equal(posts(scenario, "answer").length, 1);
     assert.equal(posts(scenario, "grade").length, 1);
+    assert.equal(
+      requests.find(
+        (request) =>
+          request.scenario === scenario && request.path.endsWith("/grade"),
+      )?.execution,
+      "background",
+    );
     assert.deepEqual(f.errors, []);
     assert.deepEqual(f.external, []);
   } finally {
@@ -1935,7 +1940,7 @@ test("polished flow retains a tab draft/position, distinguishes queued work from
     await page.locator('[data-followup-step="2"]').waitFor();
     assert.equal(
       await page
-        .getByRole("button", { name: "提交“不会”并检查", exact: true })
+        .getByRole("button", { name: "暂时不会", exact: true })
         .isDisabled(),
       true,
     );

@@ -1649,6 +1649,7 @@ function WorkspaceSession({
         )}
       {presentation === "practice" &&
         practiceMode === "recall" &&
+        !practiceSessionId &&
         library.length > 0 && (
           <section
             className="practice-material-picker"
