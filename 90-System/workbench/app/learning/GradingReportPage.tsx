@@ -3,7 +3,6 @@ import { useFirstPracticeEvidence } from "../account/first-practice-state";
 import { ReviewSchedule } from "./ReviewSchedule";
 import type { Task } from "../../lib/workbench-types";
 import { StudyText } from "../../components/StudyText";
-import { QuestionSourceViewer } from "./QuestionSourceViewer";
 import { InlinePending } from "../../components/inline-pending";
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -91,15 +90,21 @@ export function GradingAnswerFeedback({
           </p>
         )}
       </section>
-      {(failureRaw?.formatRaw || grade?.formatIssues?.length) ? (
+      {failureRaw?.formatRaw || grade?.formatIssues?.length ? (
         <section className="report-section report-raw-format">
           <h4>格式异常，原始内容</h4>
           <div>
             <p>以下是本次模型返回的内容，并非已确认的成绩或要点。</p>
-            {failureRaw?.formatRaw && <><pre>{failureRaw.formatRaw}</pre>{failureRaw.formatTruncated && <p>内容过长，已截断显示。</p>}</>}
+            {failureRaw?.formatRaw && (
+              <>
+                <pre>{failureRaw.formatRaw}</pre>
+                {failureRaw.formatTruncated && <p>内容过长，已截断显示。</p>}
+              </>
+            )}
             {grade?.formatIssues?.map((issue, index) => (
               <div key={index}>
-                <p>{issue.field}</p><pre>{issue.raw}</pre>
+                <p>{issue.field}</p>
+                <pre>{issue.raw}</pre>
                 {issue.truncated && <p>内容过长，已截断显示。</p>}
               </div>
             ))}
@@ -110,26 +115,41 @@ export function GradingAnswerFeedback({
         <section className="report-section report-missing">
           <h4>遗漏要点</h4>
           {grade.report?.missingPoints == null ? (
-            <p className="report-unavailable">{grade.report?.missingPointsIncomplete ? "部分遗漏要点格式无法读取。" : "本次反馈未提供可用的遗漏要点。"}</p>
+            <p className="report-unavailable">
+              {grade.report?.missingPointsIncomplete
+                ? "部分遗漏要点格式无法读取。"
+                : "本次反馈未提供可用的遗漏要点。"}
+            </p>
           ) : grade.report.missingPoints.length ? (
             <ul>
               {grade.report.missingPoints.map((point, i) => (
-                <li key={i}><StudyText>{point}</StudyText></li>
+                <li key={i}>
+                  <StudyText>{point}</StudyText>
+                </li>
               ))}
             </ul>
           ) : (
             <p>本次批改明确记录：未发现遗漏要点。</p>
           )}
-          {grade.report?.missingPointsIncomplete && grade.report.missingPoints?.length ? <p>部分遗漏要点格式无法读取，以上内容不一定完整。</p> : null}
+          {grade.report?.missingPointsIncomplete &&
+          grade.report.missingPoints?.length ? (
+            <p>部分遗漏要点格式无法读取，以上内容不一定完整。</p>
+          ) : null}
         </section>
       )}
       {grade && (
         <section className="report-section report-points">
-          <h4>{grade.report?.allPointsIncomplete ? "这道题可读取的要点" : "这道题的完整要点"}</h4>
+          <h4>
+            {grade.report?.allPointsIncomplete
+              ? "这道题可读取的要点"
+              : "这道题的完整要点"}
+          </h4>
           {grade.report?.allPoints?.length ? (
             <ul>
               {grade.report.allPoints.map((point, i) => (
-                <li key={i}><StudyText>{point}</StudyText></li>
+                <li key={i}>
+                  <StudyText>{point}</StudyText>
+                </li>
               ))}
             </ul>
           ) : grade.keyPoints?.length ? (
@@ -137,14 +157,24 @@ export function GradingAnswerFeedback({
               <p>以下为旧反馈保存的部分要点，完整性未确认：</p>
               <ul>
                 {grade.keyPoints.map((point, i) => (
-                  <li key={i}><StudyText>{point}</StudyText></li>
+                  <li key={i}>
+                    <StudyText>{point}</StudyText>
+                  </li>
                 ))}
               </ul>
             </>
           ) : (
-            <p className="report-unavailable">{grade.report?.allPointsIncomplete || grade.keyPointsIncomplete ? "部分要点格式无法读取。" : "本次反馈未提供可用的完整要点。"}</p>
+            <p className="report-unavailable">
+              {grade.report?.allPointsIncomplete || grade.keyPointsIncomplete
+                ? "部分要点格式无法读取。"
+                : "本次反馈未提供可用的完整要点。"}
+            </p>
           )}
-          {(grade.report?.allPointsIncomplete && grade.report.allPoints?.length) || (grade.keyPointsIncomplete && grade.keyPoints?.length) ? <p>部分要点格式无法读取，以上内容不一定完整。</p> : null}
+          {(grade.report?.allPointsIncomplete &&
+            grade.report.allPoints?.length) ||
+          (grade.keyPointsIncomplete && grade.keyPoints?.length) ? (
+            <p>部分要点格式无法读取，以上内容不一定完整。</p>
+          ) : null}
         </section>
       )}
     </>
@@ -200,7 +230,6 @@ export function GradingReportPage({
     {},
   );
   const accountId = principal.kind === "account" ? principal.accountId : "";
-  const [sourcePage, setSourcePage] = useState<number | null>(null);
   const archives = usePracticeArchive(accountId, csrfToken);
   const archive = archives.items.get(sessionId);
   const eligible =
@@ -774,7 +803,9 @@ export function GradingReportPage({
               <h3>格式异常，原始内容</h3>
               <p>以下内容无法可靠对应到某一道题，不作为成绩。</p>
               <pre>{report.formatUnmatched.raw}</pre>
-              {report.formatUnmatched.truncated && <p>内容过长，已截断显示。</p>}
+              {report.formatUnmatched.truncated && (
+                <p>内容过长，已截断显示。</p>
+              )}
             </section>
           )}
           {report ? (
@@ -876,33 +907,6 @@ export function GradingReportPage({
                           ? `题目来源：${question.sources.map(({ page, unit }) => (unit === "document" ? `文档单位 ${page}（非页码）` : unit === "image" ? `第 ${page} 张图片` : unit === "slide" ? `第 ${page} 张幻灯片` : unit === "page" ? `第 ${page} 页` : `来源位置 ${page}`)).join("、")}`
                           : "题目来源位置未记录。"}
                       </p>
-                      {report.materialVersionId && onMaterial && (
-                        <button
-                          type="button"
-                          onClick={() => onMaterial(report.materialVersionId!)}
-                        >
-                          打开原资料查看来源
-                        </button>
-                      )}
-                      {report.materialVersionId &&
-                        [
-                          ...new Set(
-                            question.sources
-                              ?.filter(
-                                (source) =>
-                                  source.unit === "page" || !source.unit,
-                              )
-                              .map((source) => source.page),
-                          ),
-                        ].map((page) => (
-                          <button
-                            key={page}
-                            type="button"
-                            onClick={() => setSourcePage(page)}
-                          >
-                            查看原资料第 {page} 页
-                          </button>
-                        ))}
                       {answer?.kind === "dont_know" && (
                         <p>
                           可以先查看原资料，再返回练习继续作答；本题尚未批改。
@@ -932,7 +936,11 @@ export function GradingReportPage({
                       <GradingAnswerFeedback
                         answer={answer}
                         gradingIncomplete={failedFor(answer)}
-                        failureRaw={report.failures?.find((item) => item.answerId === answer?.answerId && item.questionId === answer?.questionId)}
+                        failureRaw={report.failures?.find(
+                          (item) =>
+                            item.answerId === answer?.answerId &&
+                            item.questionId === answer?.questionId,
+                        )}
                       />
                     </details>
                     {onFollowup && answer && (
@@ -1070,15 +1078,6 @@ export function GradingReportPage({
             <p role="status">暂无可展示的报告内容。</p>
           ) : null}
         </>
-      )}
-      {sourcePage !== null && report?.materialVersionId && (
-        <QuestionSourceViewer
-          key={`${report.materialVersionId}:${sourcePage}`}
-          materialVersionId={report.materialVersionId}
-          page={sourcePage}
-          ownerId={accountId}
-          onClose={() => setSourcePage(null)}
-        />
       )}
     </section>
   );

@@ -1319,6 +1319,9 @@ export function ProcessingQueue({
                                   ) && (
                                     <Button
                                       variant="ghost"
+                                      aria-expanded={
+                                        managed?.intakeId === item.intakeId
+                                      }
                                       onClick={() => {
                                         if (
                                           !lifecycleIds.current.size ||
@@ -1336,6 +1339,48 @@ export function ProcessingQueue({
                                     </Button>
                                   )}
                               </div>
+                              {managed?.intakeId === item.intakeId &&
+                                managed.materialVersionId && (
+                                  <section
+                                    className="processing-review"
+                                    aria-label="归档资料管理"
+                                  >
+                                    <div className="processing-review-heading">
+                                      <h2>{managed.filename}</h2>
+                                      <Button
+                                        variant="ghost"
+                                        onClick={() => {
+                                          if (
+                                            !lifecycleIds.current.size ||
+                                            window.confirm(
+                                              "资料操作尚未核对，确认关闭管理？",
+                                            )
+                                          )
+                                            setManaged(null);
+                                        }}
+                                      >
+                                        关闭管理
+                                      </Button>
+                                    </div>
+                                    <MaterialLifecyclePanel
+                                      principal={principal}
+                                      csrfToken={csrfToken}
+                                      materialVersionId={
+                                        managed.materialVersionId
+                                      }
+                                      onProtectionChange={protectLifecycle}
+                                      materialName={managed.filename}
+                                      getWithdrawWarning={getWithdrawWarning}
+                                      onBeforeWithdraw={onBeforeWithdraw}
+                                      onReconciled={() => void refresh()}
+                                      onChange={(change) => {
+                                        onMaterialChange(change);
+                                        onArchived();
+                                        void refresh();
+                                      }}
+                                    />
+                                  </section>
+                                )}
                             </details>
                           </div>
                         </li>
@@ -1508,40 +1553,6 @@ export function ProcessingQueue({
             <div ref={setReviewActions} />
           </footer>
         </dialog>
-      )}
-      {managed?.materialVersionId && (
-        <section className="processing-review" aria-label="归档资料管理">
-          <div className="processing-review-heading">
-            <h2>{managed.filename}</h2>
-            <Button
-              variant="ghost"
-              onClick={() => {
-                if (
-                  !lifecycleIds.current.size ||
-                  window.confirm("资料操作尚未核对，确认关闭管理？")
-                )
-                  setManaged(null);
-              }}
-            >
-              关闭管理
-            </Button>
-          </div>
-          <MaterialLifecyclePanel
-            principal={principal}
-            csrfToken={csrfToken}
-            materialVersionId={managed.materialVersionId}
-            onProtectionChange={protectLifecycle}
-            materialName={managed.filename}
-            getWithdrawWarning={getWithdrawWarning}
-            onBeforeWithdraw={onBeforeWithdraw}
-            onReconciled={() => void refresh()}
-            onChange={(change) => {
-              onMaterialChange(change);
-              onArchived();
-              void refresh();
-            }}
-          />
-        </section>
       )}
     </section>
   );

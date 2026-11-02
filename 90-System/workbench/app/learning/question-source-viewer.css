@@ -12,3 +12,59 @@
 .question-source-viewer::backdrop {
   background: rgb(0 0 0 / 45%);
 }
+
+.question-source-viewer {
+  padding: 20px;
+  box-shadow: 0 18px 60px #0003;
+}
+.source-viewer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 1px solid var(--border, #d7e0e5);
+  padding-bottom: 12px;
+}
+.source-viewer-header h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.source-viewer-header p {
+  margin: 4px 0 0;
+  color: var(--muted-foreground, #61707c);
+  font-size: 13px;
+}
+.source-viewer-original {
+  margin: 10px 0;
+  font-size: 13px;
+}
+.question-source-viewer .pdf-workspace {
+  gap: 10px;
+}
+.question-source-viewer .pdf-toolbar {
+  padding: 10px;
+  background: var(--muted, #f2f4f4);
+  border-radius: 8px;
+}
+.question-source-viewer .pdf-search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: end;
+}
+.question-source-viewer .pdf-search label {
+  flex: 1 1 220px;
+  font-size: 13px;
+}
+.question-source-viewer .pdf-pages {
+  max-height: 60dvh;
+  border-radius: 8px;
+}
+@media (max-width: 600px) {
+  .question-source-viewer {
+    padding: 12px;
+  }
+  .source-viewer-header {
+    align-items: flex-start;
+  }
+}

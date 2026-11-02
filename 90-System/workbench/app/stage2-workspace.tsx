@@ -1379,8 +1379,8 @@ function WorkspaceSession({
         >
           <h2>{practiceMode === "drill" ? "开始精细追问" : "开始回忆练习"}</h2>
           <p>从课程资料选择本次练习。</p>
-          {practiceMode === "recall" && practiceCoursePicker}
-          {practiceMode === "recall" && library.length > 0 && (
+          {practiceCoursePicker}
+          {library.length > 0 && (
             <>
               <label className="practice-root-picker">
                 搜索练习课件
@@ -1405,7 +1405,7 @@ function WorkspaceSession({
                   value=""
                   onChange={(event) => {
                     if (event.target.value)
-                      onPractice?.(undefined, "recall", event.target.value);
+                      onPractice?.(undefined, practiceMode, event.target.value);
                   }}
                 >
                   <option value="" disabled>
@@ -1427,8 +1427,7 @@ function WorkspaceSession({
                 )}
             </>
           )}
-          {practiceMode === "recall" &&
-            libraryReadConfirmed &&
+          {libraryReadConfirmed &&
             coursesReady &&
             !coursesError &&
             !libraryError &&
@@ -1436,20 +1435,20 @@ function WorkspaceSession({
             practiceMaterials.length === 0 && (
               <p>未在已读取的资料中找到课件，请前往课程资料查看或上传。</p>
             )}
-          {practiceMode === "recall" &&
-            library.length >= 1000 &&
-            practiceMaterials.length > 0 && (
-              <p>仅显示最近的资料，可到课程资料中继续查找。</p>
-            )}
+          {library.length >= 1000 && practiceMaterials.length > 0 && (
+            <p>仅显示最近的资料，可到课程资料中继续查找。</p>
+          )}
           <div className="flex flex-wrap gap-2">
-            <Button
-              data-first-practice="choose-course-material"
-              onClick={() =>
-                onCourseMaterials?.(resolvedPracticeCourse ?? undefined)
-              }
-            >
-              选择课程资料
-            </Button>
+            {practiceMode === "recall" && (
+              <Button
+                data-first-practice="choose-course-material"
+                onClick={() =>
+                  onCourseMaterials?.(resolvedPracticeCourse ?? undefined)
+                }
+              >
+                选择课程资料
+              </Button>
+            )}
             {(practiceMode === "recall" ? recallTarget : drillTarget) && (
               <Button
                 variant="outline"

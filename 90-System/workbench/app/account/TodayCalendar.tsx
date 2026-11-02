@@ -622,18 +622,30 @@ export function TodayCalendar({
         const source = calendarTaskSource(task, provenance, sourceIndex);
         const reviewTitle = `复测 · ${source.label.replace(/^来源：/, "")}`;
         return (
-          <li className={`calendar-task-row${task.reviewLink ? " calendar-review-task" : ""}`} key={task.pageId || task.id || i}>
+          <li
+            className={`calendar-task-row${task.reviewLink ? " calendar-review-task" : ""}`}
+            key={task.pageId || task.id || i}
+          >
             {taskActions?.(task)}
             <button
               type="button"
               data-task-open={taskRouteId(task)}
               onClick={() => onTask(task)}
             >
-              {task.reviewLink ? <strong className="calendar-review-title" title={reviewTitle}>{reviewTitle}</strong> : task.title}
+              {task.reviewLink ? (
+                <strong className="calendar-review-title" title={reviewTitle}>
+                  {reviewTitle}
+                </strong>
+              ) : (
+                task.title
+              )}
               {!task.reviewLink && <span>{source.label}</span>}
               <span>
-                {task.reviewLink ? `复习日期：${due?.display ?? "未安排"}` : (due?.display ?? "未安排日期")}
-                {!task.reviewLink && task.due &&
+                {task.reviewLink
+                  ? `复习日期：${due?.display ?? "未安排"}`
+                  : (due?.display ?? "未安排日期")}
+                {!task.reviewLink &&
+                  task.due &&
                   ` · ${deadlineBasis[taskRouteId(task)] === "source" ? "资料截止" : deadlineBasis[taskRouteId(task)] === "proposed" ? "建议日期" : "截止依据未知"}`}
               </span>
             </button>
@@ -888,7 +900,7 @@ export function TodayCalendar({
               >
                 开始复习
               </button>
-              <ul className="calendar-items">
+              <ul className="calendar-items calendar-review-cards">
                 {reviews.map((item) => (
                   <li
                     key={item.id}
@@ -912,6 +924,7 @@ export function TodayCalendar({
                         reviewTarget?.answerId === item.answerId && (
                           <span>目标复习</span>
                         )}
+                      <span className="calendar-review-label">复习建议</span>
                       <strong>{item.title}</strong>
                       <span>
                         来源：

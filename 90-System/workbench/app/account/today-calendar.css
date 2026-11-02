@@ -797,10 +797,75 @@
   flex: 1;
 }
 
-.calendar-review-task > button[data-task-open] { flex: 1 1 auto; min-width: 0; }
-.calendar-review-task > button:not([data-task-open]) { flex: 0 0 auto; width: auto; min-height: 44px; white-space: nowrap; }
-.calendar-review-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.calendar-review-task > button[data-task-open] {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.calendar-review-task > button:not([data-task-open]) {
+  flex: 0 0 auto;
+  width: auto;
+  min-height: 44px;
+  white-space: nowrap;
+}
+.calendar-review-title {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 @media (max-width: 760px) {
-  .calendar-review-task { flex-wrap: wrap; }
-  .calendar-review-task > button:not([data-task-open]) { margin-left: 52px; }
+  .calendar-review-task {
+    flex-wrap: wrap;
+  }
+  .calendar-review-task > button:not([data-task-open]) {
+    margin-left: 52px;
+  }
+}
+
+.calendar-review-cards {
+  display: grid;
+  gap: 12px;
+  padding: 0;
+  list-style: none;
+}
+.calendar-review-cards > li {
+  padding: 16px;
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 12px;
+  background: var(--card, #fff);
+}
+.calendar-review-cards > li > button {
+  width: 100%;
+  display: grid;
+  gap: 6px;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+.calendar-review-cards > li > button strong {
+  font-size: 15px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.calendar-review-cards > li > button span {
+  font-size: 13px;
+  color: var(--muted-foreground, #61707c);
+}
+.calendar-review-cards > li > button .calendar-review-label {
+  color: var(--primary, #1e3a8a);
+  font-weight: 600;
+}
+.calendar-review-cards .calendar-scheduling {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+.calendar-review-cards .calendar-scheduling .calendar-schedule-primary {
+  width: auto;
+}
+.calendar-review-cards .calendar-scheduling details {
+  font-size: 13px;
 }
