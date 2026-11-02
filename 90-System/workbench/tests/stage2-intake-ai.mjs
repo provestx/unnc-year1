@@ -455,6 +455,11 @@ test("extra questions do not discard individually valid later questions", async 
   const initial = await validation.draftValidator.validate({ ...clone(), recallQuestions: raw.recallQuestions }, input);
   assert.deepEqual(initial.recallQuestions, questions);
   assert.ok(initial.warnings.some((warning) => /1 道练习因核对或数量限制未保留/.test(warning)));
+  const many = { ...raw, recallQuestions: [questions[0], ...Array.from({ length: 63 }, () => ({}))] };
+  const bounded = await validation.validateRecallQuestionsDraft(many, input);
+  assert.equal(bounded.discardedQuestionCount, 63);
+  assert.equal(validation.trustedRecallDiscardedCount(await validation.restoreValidatedRecallReceipt(bounded, input)), 63);
+  await assert.rejects(validation.validateRecallQuestionsDraft({ ...many, recallQuestions: [...many.recallQuestions, {}] }, input), codeIs("UNSAFE_OUTPUT"));
 });
 test("regeneration retains only individually valid questions and counts rejected entries", async () => {
   const question = {
