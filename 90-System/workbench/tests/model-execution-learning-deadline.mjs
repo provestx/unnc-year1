@@ -253,6 +253,8 @@ async function fixture(
   });
   return {
     execute: (signal) => executor.execute(prepared, quote, permit, { signal }),
+    recover: () =>
+      executor.execute(prepared, quote, permit, { recoveryOnly: true }),
     expirePermit() {
       clock = created + 120001;
     },
@@ -268,6 +270,12 @@ async function fixture(
     get record() {
       return JSON.parse(
         saved.get(`execution.${accountId}.${raw.operationId}`) ?? "null",
+      );
+    },
+    replaceRecord(record) {
+      saved.set(
+        `execution.${accountId}.${raw.operationId}`,
+        JSON.stringify(record),
       );
     },
     get reservation() {
@@ -546,6 +554,92 @@ test("validated provider request id is retained when settled feedback fails vali
   assert.ok(f.record.returnedLearningCapture.rawResponse.includes("choices"));
   await assert.rejects(f.execute(), { code: "UNAVAILABLE" });
   assert.equal(f.sends, 1);
+});
+
+test("a persisted returned response can be validated and settled without a second send", async (t) => {
+  let release, reached;
+  const held = new Promise((resolve) => {
+    release = resolve;
+  });
+  const seen = new Promise((resolve) => {
+    reached = resolve;
+  });
+  let validations = 0,
+    finishes = 0;
+  const f = await fixture(t, {
+    timeoutMs: 5000,
+    settlement: syntheticSettlement,
+    finish: async () => {
+      finishes++;
+    },
+    validateOutput: async (value) => {
+      if (++validations === 1) {
+        reached();
+        await held;
+      }
+      return value;
+    },
+    transport: async (_body, _signal, beforeSend) => {
+      beforeSend();
+      return jsonResponse(JSON.stringify(gradingOutput()));
+    },
+  });
+  const first = f.execute().catch((error) => error);
+  await seen;
+  assert.equal(f.record.state, "returned");
+  const recovered = await f.recover();
+  assert.deepEqual(recovered.output, gradingOutput());
+  assert.equal(f.finished.billing, "reported");
+  assert.equal(f.sends, 1);
+  release();
+  await first;
+  assert.equal(f.sends, 1);
+  assert.equal(finishes, 1);
+});
+
+test("recovery without a captured response never dispatches a model request", async (t) => {
+  const f = await fixture(t, { settlement: syntheticSettlement });
+  await assert.rejects(f.recover(), { code: "UNAVAILABLE" });
+  assert.equal(f.sends, 0);
+  assert.equal(f.record, null);
+});
+
+test("recovery rejects a changed captured response before settlement or another send", async (t) => {
+  let release,
+    reached,
+    settlements = 0;
+  const held = new Promise((resolve) => {
+    release = resolve;
+  });
+  const seen = new Promise((resolve) => {
+    reached = resolve;
+  });
+  const f = await fixture(t, {
+    timeoutMs: 5000,
+    settlement: async () => {
+      settlements++;
+      return syntheticSettlement();
+    },
+    validateOutput: async (value) => {
+      reached();
+      await held;
+      return value;
+    },
+    transport: async (_body, _signal, beforeSend) => {
+      beforeSend();
+      return jsonResponse(JSON.stringify(gradingOutput()));
+    },
+  });
+  const first = f.execute().catch((error) => error);
+  await seen;
+  const record = f.record;
+  record.returnedLearningCapture.rawResponse += " ";
+  f.replaceRecord(record);
+  await assert.rejects(f.recover(), { code: "UNAVAILABLE" });
+  assert.equal(settlements, 1);
+  assert.equal(f.sends, 1);
+  release();
+  await first;
 });
 
 test("intake inner JSON retains strict parsing and never unwraps grading fences", async (t) => {

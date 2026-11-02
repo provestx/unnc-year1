@@ -717,6 +717,22 @@ async function dispatch(
       throw new Stage2BoundaryError("INVALID_INPUT");
     const input = { ...(raw as Record<string, unknown>) };
     delete input.contractVersion;
+    if (path.endsWith("/recover-grade")) {
+      const parsed = z
+        .object({ sessionId: uuid, operationId: uuid })
+        .strict()
+        .safeParse(input);
+      if (!parsed.success) throw new Stage2BoundaryError("INVALID_INPUT");
+      await learning.executeGrade(
+        principal,
+        parsed.data.sessionId,
+        parsed.data.operationId,
+        true,
+      );
+      return learningJson({
+        session: await learning.readSession(principal, parsed.data.sessionId),
+      });
+    }
     let receipt;
     if (path.endsWith("/open")) receipt = await learning.open(principal, input);
     else if (path.endsWith("/answer"))

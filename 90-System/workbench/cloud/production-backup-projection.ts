@@ -441,6 +441,29 @@ const executionReceiptSchema = z
     realm: z.enum(["synthetic", "reviewed"]),
   })
   .strict();
+const returnedLearningCaptureSchema = z
+  .object({
+    requestHash: sha256,
+    attemptId: uuid,
+    requestBodySha256: sha256,
+    sourceSha256: sha256,
+    originalSha256: sha256,
+    responseSha256: sha256,
+    rawResponse: z.string().max(256000),
+    providerRequestId: z
+      .string()
+      .regex(/^[a-z0-9_.:-]{1,120}$/i)
+      .nullable(),
+    usage: ledgerUsageSchema,
+    settlement: z
+      .object({
+        currency: z.enum(["CNY", "USD"]),
+        chargedCostMicros: safeCount,
+        settlementRef: z.string().regex(/^[a-z0-9_.:-]{1,120}$/i),
+      })
+      .strict(),
+  })
+  .strict();
 
 const protectedMetadataSchema = z
   .object({
@@ -1083,6 +1106,7 @@ export function createApplicationBackupProjection(
               "claimed",
               "reserved",
               "dispatch_intent",
+              "returned",
               "captured",
               "complete",
               "unknown",
@@ -1100,6 +1124,13 @@ export function createApplicationBackupProjection(
                   "start",
                   "result",
                   "receipt",
+                  ...(p.returnedLearningCapture !== undefined
+                    ? [
+                        "returnedLearningCapture",
+                        "failurePhase",
+                        "failureDiagnostic",
+                      ]
+                    : []),
                   ...(syntheticCapture !== undefined
                     ? ["failurePhase", "failureDiagnostic", "syntheticCapture"]
                     : []),
@@ -1114,6 +1145,43 @@ export function createApplicationBackupProjection(
               [p.attemptId, execution[2]],
             );
           }
+          if (p.returnedLearningCapture !== undefined) {
+            const parsed = returnedLearningCaptureSchema.safeParse(
+              p.returnedLearningCapture,
+            );
+            const start = learningStartSchema.safeParse(p.start);
+            if (
+              !parsed.success ||
+              !start.success ||
+              !execution[1] ||
+              start.data.ownerId !== execution[1] ||
+              !["returned", "unknown"].includes(string(p.state)) ||
+              p.receipt !== undefined
+            )
+              fail();
+            const capture = parsed.data;
+            match(
+              [
+                capture.requestHash,
+                capture.attemptId,
+                start.data.operationId,
+                start.data.attemptId,
+                capture.originalSha256,
+              ],
+              [
+                p.requestHash,
+                p.attemptId,
+                execution[2],
+                p.attemptId,
+                start.data.sourceFingerprint,
+              ],
+            );
+            if (
+              (await digest(new TextEncoder().encode(capture.rawResponse))) !==
+              capture.responseSha256
+            )
+              fail();
+          } else if (p.state === "returned") fail();
           if (["complete", "captured"].includes(string(p.state))) {
             const start = object(p.start),
               result = object(p.result);

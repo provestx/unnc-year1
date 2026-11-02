@@ -320,6 +320,13 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
     scope: "self",
   },
   {
+    method: "POST",
+    path: "/api/local/v2/learning/recover-grade",
+    module: "B",
+    capability: "own:learning:grade",
+    scope: "self",
+  },
+  {
     method: "GET",
     path: "/api/local/v2/materials/preview",
     module: "B",

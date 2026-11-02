@@ -189,7 +189,7 @@ export interface ModelExecutor {
     request: PreparedModelRequest,
     quote: ModelRequestQuote,
     permit: ModelExecutionPermit,
-    control?: { signal?: AbortSignal },
+    control?: { signal?: AbortSignal; recoveryOnly?: boolean },
   ): Promise<ModelExecutionReceipt>;
 }
 const executors = new WeakMap<
@@ -480,7 +480,7 @@ function executor(
       request: PreparedModelRequest,
       quote: ModelRequestQuote,
       permit: ModelExecutionPermit,
-      control?: { signal?: AbortSignal },
+      control?: { signal?: AbortSignal; recoveryOnly?: boolean },
     ): Promise<ModelExecutionReceipt> {
       const state = requirePreparedModelRequest(request);
       // Realm lives in the opaque authority, never in a caller-controlled field.
@@ -687,6 +687,159 @@ function executor(
       };
       if (record?.state === "captured" && raw)
         return finishCaptured(record, raw);
+      if (record?.state === "returned" && raw) {
+        const capture = record.returnedLearningCapture;
+        const start = record.start;
+        if (
+          state.purpose !== "private_learning_grade" ||
+          !capture ||
+          !start ||
+          !("resource" in start) ||
+          start.resource.kind !== "learning_session" ||
+          start.resource.id !== state.resource.id ||
+          start.ownerId !==
+            (state.actor.kind === "account" ? state.actor.accountId : "") ||
+          start.operationId !== state.operationId ||
+          start.attemptId !== state.attemptId ||
+          start.payloadHash !==
+            (state.domainBinding?.requestHash ?? request.requestHash) ||
+          start.sourceFingerprint !==
+            (state.domainBinding?.sourceFingerprint ?? request.sourceSha256) ||
+          capture.requestHash !== request.requestHash ||
+          capture.attemptId !== state.attemptId ||
+          capture.requestBodySha256 !== request.bodySha256 ||
+          capture.sourceSha256 !== request.sourceSha256 ||
+          capture.originalSha256 !== request.originalSha256 ||
+          typeof capture.rawResponse !== "string" ||
+          capture.rawResponse.length > 256000 ||
+          (await bytesHash(new TextEncoder().encode(capture.rawResponse))) !==
+            capture.responseSha256 ||
+          !options.verifySettlement
+        )
+          return uncertain();
+        const envelope = parseStrictModelJson(capture.rawResponse, 256000);
+        const observedUsage = isOpenAI
+          ? (() => {
+              const u = lunaUsage(envelope);
+              return u
+                ? {
+                    provider: "openai" as const,
+                    model: u.model,
+                    promptTokens: u.promptTokens,
+                    completionTokens: u.completionTokens,
+                    totalTokens: u.totalTokens,
+                    cacheHitTokens: u.cacheReadTokens,
+                    cacheMissTokens: null,
+                    cacheWriteTokens: u.cacheWriteTokens,
+                    reasoningTokens: u.reasoningTokens,
+                  }
+                : null;
+            })()
+          : reportedModelUsage(envelope);
+        if (
+          !observedUsage ||
+          (await requestHash(observedUsage)) !==
+            (await requestHash(capture.usage)) ||
+          observedUsage.promptTokens === null ||
+          observedUsage.completionTokens === null ||
+          observedUsage.totalTokens === null ||
+          !Number.isSafeInteger(
+            observedUsage.promptTokens + observedUsage.completionTokens,
+          ) ||
+          observedUsage.promptTokens > quote.inputUpperTokens ||
+          observedUsage.completionTokens > request.maxOutputTokens ||
+          observedUsage.totalTokens !==
+            observedUsage.promptTokens + observedUsage.completionTokens ||
+          (observedUsage.reasoningTokens !== null &&
+            observedUsage.reasoningTokens > observedUsage.completionTokens)
+        )
+          return uncertain();
+        const settlement = await options.verifySettlement({
+          requestHash: request.requestHash,
+          captureHash: capture.responseSha256,
+          usage: observedUsage,
+          providerRequestId: capture.providerRequestId,
+          upperCostMicros: quote.costMicros,
+        });
+        if (
+          !settlement ||
+          (await requestHash(settlement)) !==
+            (await requestHash(capture.settlement)) ||
+          settlement.currency !==
+            state.authority.evidence.settlement.currency ||
+          !Number.isSafeInteger(settlement.chargedCostMicros) ||
+          settlement.chargedCostMicros < 0 ||
+          settlement.chargedCostMicros > quote.costMicros ||
+          !/^[a-z0-9_.:-]{1,120}$/i.test(settlement.settlementRef)
+        )
+          return uncertain();
+        const output = await options.validateOutput(
+          parseContent(contentOf(envelope)),
+          request,
+        );
+        if (
+          !output ||
+          typeof output !== "object" ||
+          Array.isArray(output) ||
+          JSON.stringify(output).length > 64000
+        )
+          return uncertain();
+        const wire = JSON.parse(state.body);
+        const receipt: ModelExecutionReceipt = {
+          requestHash: request.requestHash,
+          attemptId: state.attemptId,
+          output: structuredClone(output),
+          realm,
+          capture: {
+            requestHash: request.requestHash,
+            requestBodySha256: request.bodySha256,
+            ...(!isOpenAI
+              ? {
+                  requestParameters: {
+                    model: wire.model,
+                    thinkingType: wire.thinking.type,
+                    ...(wire.reasoning_effort !== undefined
+                      ? { reasoningEffort: wire.reasoning_effort }
+                      : {}),
+                  },
+                }
+              : {}),
+            sourceSha256: request.sourceSha256,
+            originalSha256: request.originalSha256,
+            responseSha256: capture.responseSha256,
+            rawResponse: capture.rawResponse,
+            outputSha256: await requestHash(output),
+            providerRequestId: capture.providerRequestId,
+            evidenceRef: quote.evidenceRef,
+            settlementRef: settlement.settlementRef,
+            chargedCostMicros: settlement.chargedCostMicros,
+          },
+        };
+        const finishedAt = new Date(now()).toISOString();
+        const result: Result = {
+          ...start,
+          finishedAt,
+          durationMs: Math.max(
+            0,
+            Date.parse(finishedAt) - Date.parse(start.startedAt),
+          ),
+          outcome: "succeeded",
+          code: null,
+          billing: "reported",
+          usage: observedUsage,
+          providerRequestId: capture.providerRequestId,
+        };
+        const { returnedLearningCapture: _returned, ...rest } = record;
+        const entry: RecordState = {
+          ...rest,
+          state: "captured",
+          receipt,
+          result,
+        };
+        const saved = JSON.stringify(entry);
+        await persistExecution(raw, saved);
+        return finishCaptured(entry, saved);
+      }
       // A pre-send crash, lost reserve/dispatch acknowledgment or unknown charge
       // never authorizes another provider attempt on this operation.
       if (
@@ -705,6 +858,7 @@ function executor(
         return uncertain();
       }
       if (record) return uncertain();
+      if (control?.recoveryOnly) return uncertain();
       if (!options.transport || !options.verifySettlement) return disabled();
       const wire = JSON.parse(state.body);
       const hasImages = Array.isArray(wire.messages[1].content);

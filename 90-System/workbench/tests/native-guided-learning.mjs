@@ -506,6 +506,97 @@ test("concurrent guided opens with one operation ID recover the same receipt", a
   assert.deepEqual(first, second);
 });
 
+test("explicit recovery uses the recovery-only model port for the original running operation", async (t) => {
+  const f = await fixture(t);
+  const { candidate } = await formalBasis(f);
+  const opened = await openGuided(f, candidate);
+  const saved = await f.service.saveAnswer(f.alice, {
+    ...mutation(opened.receipt),
+    questionId,
+    answer: "SYNTHETIC_RECOVERY_ANSWER",
+  });
+  const request = mutation(saved);
+  await f.service.requestGrade(f.alice, request, true);
+  const row = f.sql
+    .prepare(
+      "SELECT payload FROM private_learning_sessions WHERE owner_id=? AND session_id=?",
+    )
+    .get(aliceId, saved.sessionId);
+  const payload = JSON.parse(row.payload);
+  payload.job.state = "running";
+  payload.job.delivery = "possibly_sent";
+  f.sql
+    .prepare(
+      "UPDATE private_learning_sessions SET payload=? WHERE owner_id=? AND session_id=?",
+    )
+    .run(JSON.stringify(payload), aliceId, saved.sessionId);
+  let sends = 0,
+    recoveries = 0;
+  const service = new code.PrivateLearningService({
+    ...f.dependencies,
+    model: {
+      enabled: true,
+      async grade() {
+        sends++;
+        throw Error("must not send");
+      },
+      async recover(input, _signal, authorize) {
+        recoveries++;
+        await authorize();
+        return outputFor(input);
+      },
+    },
+  });
+  const adapters = {
+    identity: {
+      ...f.identity,
+      resolve: (request) =>
+        f.principal(
+          request.headers.get("Cookie")?.includes("v2.1")
+            ? aliceId
+            : "22222222-2222-4222-8222-222222222222",
+          request,
+        ),
+    },
+    learning: service,
+    mutationGuard: async (_request, actor) => f.identity.revalidate(actor),
+  };
+  const invoke = async (digit) =>
+    code.stage2Request(
+      new Request(
+        "https://synthetic.invalid/api/local/v2/learning/recover-grade",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: "https://synthetic.invalid",
+            "X-Workbench-CSRF": await code.tokenHash(
+              "csrf:v2." + digit.repeat(64),
+            ),
+            Cookie: "__Host-workbench=v2." + digit.repeat(64),
+          },
+          body: JSON.stringify({
+            contractVersion: "unnc-stage2-v1",
+            sessionId: saved.sessionId,
+            operationId: request.operationId,
+          }),
+        },
+      ),
+      adapters,
+    );
+  const foreign = await invoke("2");
+  assert.notEqual(foreign.status, 200);
+  const response = await invoke("1");
+  assert.equal(response.status, 200, await response.clone().text());
+  assert.equal((await response.json()).session.job.state, "complete");
+  assert.equal(sends, 0);
+  assert.equal(recoveries, 1);
+  assert.equal(
+    (await service.readSession(f.alice, saved.sessionId)).job.operationId,
+    request.operationId,
+  );
+});
+
 test("an active guided followup is not created twice in sequential opens", async (t) => {
   const f = await fixture(t);
   const { candidate } = await formalBasis(f);

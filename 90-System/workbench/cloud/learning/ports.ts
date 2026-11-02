@@ -29,6 +29,12 @@ export interface LearningModelPort {
     request: LearningModelRequest,
     signal?: AbortSignal,
     authorizeExecution?: (signal?: AbortSignal) => Promise<void>,
+    options?: { recoveryOnly: boolean },
+  ): Promise<ValidatedGrade>;
+  recover?(
+    request: LearningModelRequest,
+    signal: AbortSignal,
+    authorizeExecution: (signal?: AbortSignal) => Promise<void>,
   ): Promise<ValidatedGrade>;
 }
 export type LearningBudgetRequest = {
