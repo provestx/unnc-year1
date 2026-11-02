@@ -533,7 +533,7 @@ export async function reconcileScheduledStage2(
       : env.STAGE2_MAINTENANCE_ENABLED !== "true";
   // Existing afternoon schedules keep their previous behavior. Only the
   // separately installed minute trigger executes the new opted-in queue.
-  if (scope === "automatic_upload") return runtime.automatic(dryRun);
+  if (scope === "automatic_upload") return dryRun ? [] : runtime.automatic(false);
   if (cron === "* * * * *") {
     const learning = await runtime.reconcileLearning(dryRun);
     return [...learning, ...(await runtime.automatic(dryRun))];

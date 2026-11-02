@@ -49,7 +49,33 @@ export class RoutineFire extends DurableObject<CloudEnv> {
     await ensureConfiguredProductionRuntime(this.env, appCommit);
     // Same maintenance, account/course/source checks, global D1 runner lease,
     // atomic budget and sent/UNKNOWN guards as the unchanged minute fallback.
-    await reconcileScheduledStage2(this.env, "* * * * *", "automatic_upload");
+    const processed = await reconcileScheduledStage2(this.env, "* * * * *", "automatic_upload");
+    // Each visual batch releases its lease before the next one. Continue
+    // queued work without relying solely on an optional minute cron. Unknown
+    // outcomes are excluded: they must never trigger repeated blind sends.
+    if (Array.isArray(processed) && processed.length) {
+      const pending = await this.env.DB.prepare(`SELECT intake_id AS intakeId,
+        json_extract(payload,'$.status.modelJob.state') AS jobState,
+        (SELECT json_extract(batch.value,'$.operationId') FROM json_each(payload,'$.visualBatches.batches') batch WHERE json_extract(batch.value,'$.state')='unknown' LIMIT 1) AS unknownOperation
+        FROM material_intakes WHERE json_type(payload,'$.visualBatches')='object'
+        AND ((json_extract(payload,'$.status.modelJob.state')='queued' AND json_extract(payload,'$.autoProcess.state')='queued') OR
+             (json_extract(payload,'$.status.modelJob.state')='unknown' AND json_extract(payload,'$.autoProcess.state')='unknown'))
+        AND json_extract(payload,'$.autoProcess.revokedAt') IS NULL AND retention_until>?
+        ORDER BY CASE WHEN json_extract(payload,'$.status.modelJob.state')='queued' THEN 0 ELSE 1 END, intake_id LIMIT 1`)
+        .bind(new Date().toISOString()).first<{ intakeId: string; jobState: string; unknownOperation: string | null }>();
+      let wake = pending?.jobState === "queued";
+      if (pending?.jobState === "unknown" && pending.unknownOperation) {
+        // One capture-only follow-up per uncertain child; repeated absence of
+        // a capture must not create a busy retry loop or a new model request.
+        const key = `visual-unknown:${pending.intakeId}`;
+        if (await this.ctx.storage.get(key) !== pending.unknownOperation) {
+          await this.ctx.storage.put(key, pending.unknownOperation);
+          wake = true;
+        }
+      }
+      if (wake && (await this.ctx.storage.getAlarm()) === null)
+        await this.ctx.storage.setAlarm(Date.now() + 5000);
+    }
   }
   async fetch() {
     return new Response("not found", { status: 404 });
