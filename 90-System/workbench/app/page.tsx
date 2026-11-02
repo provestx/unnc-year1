@@ -1363,6 +1363,9 @@ function WorkbenchContent() {
       invalidatePrivateReads(session.account.id, ["tasks:"]);
   }, [uploadScopeKey, accountSession]);
   useEffect(() => {
+    if (materialChange?.scope === stage2ScopeKey) onReviewTasksChanged();
+  }, [materialChange, stage2ScopeKey, onReviewTasksChanged]);
+  useEffect(() => {
     refreshReviewTasks();
     const revalidate = () => {
       if (document.visibilityState === "visible") refreshReviewTasks();
