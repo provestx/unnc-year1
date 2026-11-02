@@ -221,16 +221,24 @@ function Answers({
   items: Item[];
   onQuestion?: (id: string) => void;
 }) {
-  const groups = [...new Set(items.map((i) => i.id))];
+  const groups = new Map<string, Item[]>();
+  for (const item of items) {
+    const parts = groups.get(item.id) ?? [];
+    parts.push(item);
+    groups.set(item.id, parts);
+  }
+  const reviews = new Map<
+    string,
+    NonNullable<Session["review"]>["items"][number]
+  >();
+  if (s.review?.status === "graded")
+    for (const result of s.review.items)
+      if (!reviews.has(result.id)) reviews.set(result.id, result);
   return (
     <div className="history-answers">
-      {groups.map((id, n) => {
-        const parts = items.filter((i) => i.id === id),
-          first = parts[0],
-          r =
-            s.review?.status === "graded"
-              ? s.review.items.find((r) => r.id === id)
-              : undefined;
+      {[...groups].map(([id, parts], n) => {
+        const first = parts[0],
+          r = reviews.get(id);
         return (
           <article className="history-answer" key={id || n}>
             <div className="history-answer-heading">

@@ -64,9 +64,14 @@ export async function resolveLearningSource(
     parsed.data.revision !== selection.setRevision
   )
     throw new LearningError("SOURCE_UNAVAILABLE", 403);
-  const questions = selection.questionIds.map((id) =>
-    parsed.data.questions.find((q) => q.questionId === id),
-  );
+  const questionsById = new Map<
+    string,
+    (typeof parsed.data.questions)[number]
+  >();
+  for (const question of parsed.data.questions)
+    if (!questionsById.has(question.questionId))
+      questionsById.set(question.questionId, question);
+  const questions = selection.questionIds.map((id) => questionsById.get(id));
   if (questions.some((q) => !q))
     throw new LearningError("SOURCE_UNAVAILABLE", 403);
   const safeQuestions = questions as VerifiedSource["questions"];

@@ -645,6 +645,15 @@ export class D1LearningRepository implements LearningRepository {
       string,
       import("../../lib/learning/calendar-provenance").CalendarActivityDay
     > = {};
+    const sourcesByDay = new Map<
+      string,
+      Map<
+        string,
+        NonNullable<
+          import("../../lib/learning/calendar-provenance").CalendarActivityDay["sources"]
+        >[number]
+      >
+    >();
     for (const row of perQuestion.values()) {
       const zero = () => ({
         answered: 0,
@@ -654,11 +663,13 @@ export class D1LearningRepository implements LearningRepository {
         guidedPending: 0,
       });
       const day = (activity[row.day] ??= { ...zero(), sources: [] });
-      let source = day.sources!.find(
-        (s) =>
-          s.materialVersionId === row.materialVersionId &&
-          s.sessionId === row.sessionId,
-      );
+      const sourceKey = JSON.stringify([row.materialVersionId, row.sessionId]);
+      let daySources = sourcesByDay.get(row.day);
+      if (!daySources) {
+        daySources = new Map();
+        sourcesByDay.set(row.day, daySources);
+      }
+      let source = daySources.get(sourceKey);
       if (!source) {
         source = {
           ...zero(),
@@ -666,6 +677,7 @@ export class D1LearningRepository implements LearningRepository {
           sessionId: row.sessionId,
         };
         day.sources!.push(source);
+        daySources.set(sourceKey, source);
       }
       for (const target of [day, source]) {
         if (row.category === "guided") {
