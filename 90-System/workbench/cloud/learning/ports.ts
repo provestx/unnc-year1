@@ -74,7 +74,13 @@ export interface LearningEgressPort {
 export type LearningDependencies = {
   identity: LearningIdentityPort;
   repository: LearningRepository & {
-    followupCandidates?(ownerId: string): Promise<
+    followupCandidates?(
+      ownerId: string,
+      options?: {
+        after?: { updatedAt: string; sessionId: string; answerId: string };
+        basis?: { sessionId: string; answerId: string };
+      },
+    ): Promise<
       readonly {
         session: LearningSession;
         answerId: string;

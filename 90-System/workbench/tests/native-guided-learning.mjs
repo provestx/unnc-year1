@@ -641,3 +641,39 @@ test("dont-know after feedback remains counted when assistance condition is hint
   assert.equal(day.answered, 0);
   assert.equal(day.guidedAnswered, 0);
 });
+
+test("followup scan passes an unavailable first page and can open the later owned candidate", async (t) => {
+  const f = await fixture(t);
+  const { session, candidate } = await formalBasis(f);
+  const insert = f.sql.prepare(
+    "INSERT INTO private_learning_sessions(owner_id,session_id,revision,state,created_at,updated_at,payload) VALUES(?,?,?,?,?,?,?)",
+  );
+  for (let i = 0; i < 20; i++) {
+    const unavailable = clone(session);
+    unavailable.sessionId = op();
+    unavailable.revision = op();
+    unavailable.updatedAt = "2026-10-14T00:00:00.000Z";
+    unavailable.source.selection.setId = op();
+    insert.run(
+      unavailable.ownerId,
+      unavailable.sessionId,
+      unavailable.revision,
+      unavailable.state,
+      unavailable.createdAt,
+      unavailable.updatedAt,
+      JSON.stringify(unavailable),
+    );
+  }
+  const first = await f.repository.followupCandidates(f.alice.accountId);
+  assert.equal(first.length, 20);
+  assert.ok(
+    first.every((entry) => entry.session.sessionId !== session.sessionId),
+  );
+  const visible = await f.service.readFollowups(f.alice);
+  assert.deepEqual(
+    visible.map((item) => item.basis),
+    [candidate.basis],
+  );
+  await openGuided(f, visible[0]);
+  assert.deepEqual(await f.service.readFollowups(f.bob), []);
+});

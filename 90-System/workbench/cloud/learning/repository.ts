@@ -684,8 +684,29 @@ export class D1LearningRepository implements LearningRepository {
     }
     return activity;
   }
-  async followupCandidates(ownerId: string) {
+  async followupCandidates(
+    ownerId: string,
+    options?: {
+      after?: { updatedAt: string; sessionId: string; answerId: string };
+      basis?: { sessionId: string; answerId: string };
+    },
+  ) {
     owner(ownerId);
+    const after = options?.after;
+    const basis = options?.basis;
+    if (
+      after &&
+      (!uuid.safeParse(after.sessionId).success ||
+        !uuid.safeParse(after.answerId).success ||
+        !Number.isFinite(Date.parse(after.updatedAt)))
+    )
+      throw new LearningError("INVALID_INPUT");
+    if (
+      basis &&
+      (!uuid.safeParse(basis.sessionId).success ||
+        !uuid.safeParse(basis.answerId).success)
+    )
+      throw new LearningError("INVALID_INPUT");
     const rows = await timeLearning("db_read", () =>
       this.db
         .prepare(
@@ -716,10 +737,23 @@ export class D1LearningRepository implements LearningRepository {
           AND json_extract(done.payload,'$.guided.state')='passed'
           AND json_extract(done.payload,'$.guided.basis.sessionId')=s.session_id
           AND json_extract(done.payload,'$.guided.basis.answerId')=s.answerId)
+        AND (? IS NULL OR (s.session_id=? AND s.answerId=?))
+        AND (? IS NULL OR s.updated_at<? OR (s.updated_at=? AND (s.session_id>? OR (s.session_id=? AND s.answerId>?))))
       ORDER BY s.updated_at DESC,s.session_id,s.answerId LIMIT 20
     `,
         )
-        .bind(ownerId)
+        .bind(
+          ownerId,
+          basis?.sessionId ?? null,
+          basis?.sessionId ?? null,
+          basis?.answerId ?? null,
+          after?.updatedAt ?? null,
+          after?.updatedAt ?? null,
+          after?.updatedAt ?? null,
+          after?.sessionId ?? null,
+          after?.sessionId ?? null,
+          after?.answerId ?? null,
+        )
         .all<SessionRow & { answerId: string }>(),
     );
     if (!rows.success) throw unavailable();
