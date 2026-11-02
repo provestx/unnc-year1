@@ -1,6 +1,9 @@
 "use client";
 import { useState } from "react";
-import { useMemoryRead } from "@/hooks/use-retained-state";
+import {
+  useMemoryRead,
+  useRetainedOperation,
+} from "@/hooks/use-retained-state";
 import { ArrowRight, BookOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -29,6 +32,17 @@ export function ContinueLearning({
   onCourses: () => void;
 }) {
   const [chosen, setChosen] = useState("");
+  const previousSession = useRetainedOperation<{
+    session: Awaited<
+      ReturnType<ReturnType<typeof createLearningClient>["session"]>
+    > | null;
+  }>(
+    "today:continuation-session",
+    () => ({ session: null }),
+    (entry) => {
+      entry.session = null;
+    },
+  );
   const read = useMemoryRead(
     `learning:continuation:${chosen || "latest"}`,
     async (signal) => {
@@ -61,12 +75,23 @@ export function ContinueLearning({
         return { state: "empty" as const, choices: active, result: null };
       if (!latest.summary?.sourceAvailable)
         return { state: "unavailable" as const, choices: active, result: null };
-      const session = await client.session(latest.sessionId);
+      const cached = previousSession.session;
+      const session =
+        cached &&
+        cached.sessionId === latest.sessionId &&
+        cached.revision === latest.revision &&
+        cached.source.selection.materialVersionId ===
+          latest.summary.materialVersionId &&
+        Boolean(cached.readOnly) === latest.summary.readOnly
+          ? cached
+          : await client.session(latest.sessionId);
       if (
         session.source.selection.materialVersionId !==
         latest.summary.materialVersionId
       )
         throw new LearningClientError("SOURCE_UNAVAILABLE");
+      if (signal.aborted) throw new Error("Read superseded");
+      previousSession.session = session;
       return {
         state: "ready" as const,
         choices: active,
