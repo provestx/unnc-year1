@@ -44,6 +44,11 @@
 .understanding-content h4 {
   margin-block: 20px 8px;
 }
+.understanding-content
+  :is(.understanding-result, .understanding-example, .understanding-empty-next)
+  h4 {
+  margin-top: 0;
+}
 .understanding-content label {
   display: grid;
   gap: 8px;
@@ -73,6 +78,12 @@
   max-height: 18rem;
   overflow: auto;
 }
+@media (max-width: 600px) {
+  .material-understanding [aria-label="资料原文"] {
+    max-height: none;
+    overflow: visible;
+  }
+}
 .understanding-source blockquote {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -87,6 +98,10 @@
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 16px;
+}
+.understanding-content > .understanding-actions:last-child {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
 }
 .understanding-help {
   margin-block: 8px 16px;

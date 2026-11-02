@@ -372,6 +372,12 @@
   flex-direction: column;
   min-width: 0;
 }
+.legacy-files-heading {
+  margin: 16px 0 8px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+  font-weight: 600;
+}
 .course-browser-toolbar {
   display: flex;
   align-items: center;

@@ -218,8 +218,8 @@
     padding: 12px 0;
   }
   .material-library-open {
-    font-size: 0;
-    gap: 0;
+    font-size: 13px;
+    gap: 4px;
   }
   .material-library-open svg {
     width: 18px;

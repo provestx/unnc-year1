@@ -19,7 +19,6 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTrigger,
-  DialogFooter,
 } from "@/components/ui/dialog";
 import {
   Select,
@@ -392,6 +391,7 @@ export function CoursesView({
                 accountId={principal?.accountId ?? ""}
                 csrfToken={csrfToken}
                 onDraftChange={registerCourseDraft}
+                onCancel={closeCourseCreator}
                 onCreated={(course) => {
                   registerCourseDraft("");
                   setCourseCloseNotice("");
@@ -412,15 +412,6 @@ export function CoursesView({
                   {courseCloseNotice}
                 </p>
               )}
-              <DialogFooter>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={closeCourseCreator}
-                >
-                  取消新建
-                </Button>
-              </DialogFooter>
             </DialogContent>
           </Dialog>
         </div>
@@ -577,6 +568,9 @@ export function CoursesView({
           )}
           {location.ctab === "materials" && !nativeMaterials && (
             <>
+              {selected.files.length > 0 && (
+                <h3 className="legacy-files-heading">已有课程文件</h3>
+              )}
               <div className="files-toolbar" hidden={catalogOnly(selected.id)}>
                 <span>
                   {filtered.length} / {selected.files.length} 份资料

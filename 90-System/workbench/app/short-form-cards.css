@@ -46,6 +46,15 @@
   background: var(--primary);
   color: var(--primary-foreground);
 }
+.course-create-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.course-create-actions button {
+  min-height: 44px;
+}
 .course-create-dialog > [data-slot="dialog-footer"] {
   margin-top: 0;
 }

@@ -1372,7 +1372,7 @@ function OwnedIntakePanel({
       >
         {knownSummary && (
           <div className="intake-stored-summary">
-            <p>{knownSummary.filename}</p>
+            {!compactReview && <p>{knownSummary.filename}</p>}
             <p>归档课程：{knownSummary.courseName}</p>
             <span>
               {knownSummary.state === "needs_review"
@@ -1388,18 +1388,18 @@ function OwnedIntakePanel({
             正在读取资料，请稍候…
           </p>
         ) : (
-          <p role="alert">资料暂时无法读取，已有记录仍保留。</p>
-        )}
-        {!storedReadBusy && (
-          <button
-            type="button"
-            onClick={() => {
-              setError(null);
-              setStoredReadRetry((value) => value + 1);
-            }}
-          >
-            重新读取
-          </button>
+          <div className="intake-local-error">
+            <p role="alert">资料暂时无法读取，已有记录仍保留。</p>
+            <button
+              type="button"
+              onClick={() => {
+                setError(null);
+                setStoredReadRetry((value) => value + 1);
+              }}
+            >
+              重新读取
+            </button>
+          </div>
         )}
       </section>
     );

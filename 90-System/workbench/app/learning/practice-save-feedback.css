@@ -36,6 +36,13 @@
   overflow-wrap: anywhere;
 }
 
+@media (max-width: 380px) {
+  .practice-save-feedback {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 8px;
+  }
+}
+
 .recall-answer-page .practice-save-feedback-trigger {
   width: 102px;
   min-height: 44px;
