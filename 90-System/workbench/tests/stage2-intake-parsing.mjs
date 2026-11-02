@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import {
@@ -480,6 +481,9 @@ test("large passive Office image is checked without retaining it and bad CRC is 
   assert.ok(offset >= 0);
   altered[offset + name.length + 8] ^= 1;
   await assert.rejects(p.parseDocument(altered, "synthetic.docx"), code("INVALID_INPUT"));
+  parts["word/media/photo.jpg"] = randomBytes(9 * 1024 * 1024);
+  const compressed = officeFixture(parts, { level: 1 });
+  assert.match((await p.parseDocument(compressed, "synthetic.docx")).pages[0].text, /Read & prepare/);
 });
 test("ordinary macroeconomics metadata is not an active Office declaration", async () => {
   const parts = officeParts("docx");
