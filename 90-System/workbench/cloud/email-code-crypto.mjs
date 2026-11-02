@@ -92,6 +92,35 @@ export async function registrationRecoveryProof(secret, challenge, browserKey) {
   );
 }
 
+// Invite proof recovery binds the same invitation, code and tab-held secret.
+export async function inviteRecoveryProof(
+  secret,
+  inviteId,
+  token,
+  browserKey,
+  code,
+) {
+  if (
+    !uuidPattern.test(inviteId) ||
+    !/^[a-f0-9]{64}$/.test(token) ||
+    !/^[a-f0-9]{64}$/.test(browserKey) ||
+    !/^\d{6}$/.test(code)
+  )
+    throw new TypeError("Invalid invitation recovery input");
+  return keyedDigest(
+    secret,
+    encoder.encode(
+      JSON.stringify([
+        "unnc-invite-recovery-v1",
+        inviteId,
+        token,
+        browserKey,
+        code,
+      ]),
+    ),
+  );
+}
+
 export async function matchesEmailCode(secret, challenge, expectedDigest) {
   if (
     typeof expectedDigest !== "string" ||
