@@ -2011,6 +2011,14 @@ function numberedWordBlocks(context: OfficeContext, root: XmlNode, blocks: reado
   });
   return numbered.join("\n").trim().length > budget.limits.maxTextChars ? unresolved() : numbered;
 }
+// Only report picture shapes in the selected ordinary slide tree. Alternate
+// branches and isolated embedded objects do not prove visible slide content.
+function hasUnambiguousSlidePicture(node: XmlNode): boolean {
+  const name = expandedXmlName(node.name, node.namespaces);
+  if (omittedOfficeElement(node) || name === "http://schemas.openxmlformats.org/markup-compatibility/2006\0AlternateContent") return false;
+  if (name === presentationNs + "\0pic") return true;
+  return node.children.some((child) => typeof child !== "string" && hasUnambiguousSlidePicture(child));
+}
 function officePages(
   context: OfficeContext,
   extension: "pptx" | "docx",
@@ -2085,7 +2093,7 @@ function officePages(
     slides = nodes(root, "p:sldId", presentationNs),
     seen = new Set<string>(), seenNotes = new Set<string>();
   if (slides.length > budget.limits.maxPages) throw tooLarge();
-  const ambiguousSlides: number[] = [];
+  const ambiguousSlides: number[] = [], imageOnlySlides: number[] = [];
   const pages = slides.map((slide, index) => {
     budget.check();
     const relId = Object.entries(slide.attributes).find(
@@ -2130,6 +2138,8 @@ function officePages(
     if (expandedXmlName(s.name, s.namespaces) !== presentationNs + "\0sld")
       throw bad();
     const extracted = officeBlocks(s, drawingNs, onFallback, onMergedTable);
+    if (!extracted.some((block) => block.trim()) && hasUnambiguousSlidePicture(s))
+      imageOnlySlides.push(index + 1);
     const blocks = orderedSingleColumnSlides(s, extracted, () => ambiguousSlides.push(index + 1)) ?? extracted;
     const slash = target.lastIndexOf("/");
     const slideRels = `${target.slice(0, slash)}/_rels/${target.slice(slash + 1)}.rels`;
@@ -2168,6 +2178,7 @@ function officePages(
     };
   });
   if (ambiguousSlides.length) warnings?.add(`幻灯片阅读顺序可能与显示不同（第 ${ambiguousSlides.slice(0, 50).join("、")} 张${ambiguousSlides.length > 50 ? `，另有 ${ambiguousSlides.length - 50} 张` : ""}），请对照原件。`);
+  if (imageOnlySlides.length) warnings?.add(`幻灯片图片未识别（第 ${imageOnlySlides.slice(0, 50).join("、")} 张${imageOnlySlides.length > 50 ? `，另有 ${imageOnlySlides.length - 50} 张` : ""}），请对照原件。`);
   return pages;
 }
 

@@ -572,6 +572,14 @@ test("PowerPoint speaker notes are bound only to their related slide", async () 
   assert.doesNotMatch(mismatched.pages[1].text, /Speaker note/);
   assert.ok(mismatched.warnings.includes("脚注、尾注或演讲者备注可能未完整提取，请对照原件。"));
 });
+test("PowerPoint identifies picture-only slides omitted from mixed sources", async () => {
+  const parts = officeParts("pptx");
+  parts["ppt/slides/slide1.xml"] = `<p:sld xmlns:p="${presentationNs}" xmlns:a="${drawingNs}"><p:cSld><p:spTree><p:pic/></p:spTree></p:cSld></p:sld>`;
+  const parsed = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.pptx");
+  assert.equal(parsed.pages[1].text, "");
+  assert.ok(parsed.pages[0].text);
+  assert.ok(parsed.warnings.includes("幻灯片图片未识别（第 2 张），请对照原件。"));
+});
 test("PowerPoint only reorders unambiguous aligned nonoverlapping shapes", async () => {
   const parts = officeParts("pptx");
   const shape = (text, x, y) => `<p:sp><p:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="100000" cy="100000"/></a:xfrm></p:spPr><p:txBody><a:p><a:r><a:t>${text}</a:t></a:r></a:p></p:txBody></p:sp>`;
