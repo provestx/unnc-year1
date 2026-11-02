@@ -246,6 +246,7 @@ function compactPosition(
   element: HTMLElement,
   measured: DOMRect | undefined,
   pinned?: ScreenRect,
+  allowContentOverlap = false,
 ) {
   if (document.getAnimations().some(geometryAnimation)) return undefined;
   if (!measured || !measured.width || !measured.height) return undefined;
@@ -304,17 +305,38 @@ function compactPosition(
           { left: leftEdge, top: innerHeight - height - 16 },
           ...scan,
         ];
-  return [...(pinned ? [pinned] : []), ...candidates]
+  const usable = [...(pinned ? [pinned] : []), ...candidates]
     .map((item) => ({ ...item, width, height }))
-    .find(
+    .filter(
       (item) =>
         item.left >= leftEdge &&
         item.top >= 8 &&
         item.left + width <= rightEdge &&
         item.top + height <= innerHeight - 8 &&
-        apart(item, r) &&
-        bounds.every((bound) => apart(item, bound)),
+        apart(item, r),
     );
+  const clear = usable.find((item) =>
+    bounds.every((bound) => apart(item, bound)),
+  );
+  if (clear || !allowContentOverlap) return clear;
+  // Dense lists may have no empty area. Keep the instruction visible without
+  // covering its target; prefer the placement obscuring the least content.
+  const overlap = (item: ScreenRect, bound: DOMRect) =>
+    Math.max(
+      0,
+      Math.min(item.left + item.width, bound.right) -
+        Math.max(item.left, bound.left),
+    ) *
+    Math.max(
+      0,
+      Math.min(item.top + item.height, bound.bottom) -
+        Math.max(item.top, bound.top),
+    );
+  return usable.sort(
+    (a, b) =>
+      bounds.reduce((sum, bound) => sum + overlap(a, bound), 0) -
+      bounds.reduce((sum, bound) => sum + overlap(b, bound), 0),
+  )[0];
 }
 export function FirstUseGuide({
   accountId,
@@ -1569,7 +1591,13 @@ export function FirstUseGuide({
           Math.abs(previous.height - innerHeight) < 80
             ? previous
             : null;
-        const position = compactPosition(r, element, metrics.rect, pin?.rect);
+        const position = compactPosition(
+          r,
+          element,
+          metrics.rect,
+          pin?.rect,
+          true,
+        );
         const delay = placementDelay(position, pin);
         if (delay > 0) {
           clearTimeout(stableTimer);
