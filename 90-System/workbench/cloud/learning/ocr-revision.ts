@@ -15,6 +15,12 @@ const schema = z
     intakeId: uuid,
     originalId: uuid,
     originalSha256: sha256,
+    originalByteLength: z
+      .number()
+      .int()
+      .min(1)
+      .max(20 * 1024 * 1024),
+    pageCount: z.number().int().min(1).max(2000),
     operationId: uuid,
     sourceHash: sha256,
     rowRevision: uuid,
@@ -111,6 +117,8 @@ export class D1OcrRevisionStore implements OcrRevisionStore {
       intakeId: source.row.intakeId,
       originalId: source.original.original.originalId,
       originalSha256: source.original.original.serverSha256,
+      originalByteLength: source.receipt.byteLength,
+      pageCount: source.version.pageCount,
       operationId,
       sourceHash: await requestHash(source.pages),
       rowRevision: crypto.randomUUID(),
@@ -141,6 +149,7 @@ export class D1OcrRevisionStore implements OcrRevisionStore {
         AND i.state='committed' AND i.payload=? AND v.server_hash=?
         AND json_extract(o.payload,'$.original.serverSha256')=?
         AND json_extract(r.payload,'$.serverSha256')=?
+        AND json_extract(r.payload,'$.byteLength')=? AND json_extract(v.payload,'$.version.pageCount')=?
         AND json_extract(i.payload,'$.pages')=json(?)
         AND c.course_id=? AND c.payload=? AND s.payload IS ?
         AND NOT EXISTS(SELECT 1 FROM material_lifecycle l WHERE l.owner_id=r.owner_id AND l.version_id=r.version_id AND l.state!='active')
@@ -172,6 +181,8 @@ export class D1OcrRevisionStore implements OcrRevisionStore {
         item.originalSha256,
         item.originalSha256,
         item.originalSha256,
+        item.originalByteLength,
+        item.pageCount,
         JSON.stringify(source.pages),
         source.row.courseId,
         source.row.coursePayload,
@@ -197,6 +208,8 @@ export class D1OcrRevisionStore implements OcrRevisionStore {
       intakeId: value.intakeId,
       originalId: value.originalId,
       originalSha256: value.originalSha256,
+      originalByteLength: value.originalByteLength,
+      pageCount: value.pageCount,
       operationId: value.operationId,
       sourceHash: value.sourceHash,
       createdAt: value.createdAt,

@@ -65,9 +65,14 @@ function fixture() {
   };
   const hash = "a".repeat(64),
     pages = [{ page: 1, text: "" }];
-  const versionPayload = JSON.stringify({ version: { serverSha256: hash } });
+  const versionPayload = JSON.stringify({
+    version: { serverSha256: hash, pageCount: 1 },
+  });
   const originalPayload = JSON.stringify({ original: { serverSha256: hash } });
-  const receiptPayload = JSON.stringify({ serverSha256: hash });
+  const receiptPayload = JSON.stringify({
+    serverSha256: hash,
+    byteLength: 1000,
+  });
   const intakePayload = JSON.stringify({ pages });
   sqlite.prepare("INSERT INTO auth_users VALUES(?)").run(id(1));
   sqlite.prepare("INSERT INTO course_catalog VALUES(?,?)").run(id(15), "{}");
@@ -85,8 +90,12 @@ function fixture() {
     .run(id(5), id(1), "committed", intakePayload);
   const source = {
     ownerId: id(1),
-    version: { materialVersionId: id(2), mediaType: "application/pdf" },
-    receipt: { receiptId: id(3) },
+    version: {
+      materialVersionId: id(2),
+      mediaType: "application/pdf",
+      pageCount: 1,
+    },
+    receipt: { receiptId: id(3), byteLength: 1000 },
     original: { original: { originalId: id(4), serverSha256: hash } },
     pages,
     lifecycleRevision: null,
