@@ -351,9 +351,24 @@ test("unknown question delivery remains on the same operation", async (t) => {
   await page.getByText(/暂时无法确认是否已生成/).waitFor();
   assert.deepEqual(
     requests.map((request) => request.method),
-    ["POST", "GET"],
+    ["POST", "GET", "POST"],
   );
   assert.equal(requests[0].body.operationId, requests[1].body.operationId);
+  assert.equal(requests[2].body.operationId, requests[0].body.operationId);
+  assert.equal(requests[2].headers["x-workbench-question-recovery"], "captured-v1");
+});
+test("checking an unknown result reconnects a captured response without generating again", async (t) => {
+  const { page, requests } = await open(
+    t,
+    (body, count) => status(body.operationId, count < 3 ? "unknown" : "complete"),
+    { newLabels: true },
+  );
+  await page.getByRole("button", { name: "生成练习题", exact: true }).click();
+  await page.getByRole("button", { name: "查看生成进度", exact: true }).click();
+  await page.waitForFunction(() => window.__ready > 0);
+  assert.deepEqual(requests.map((request) => request.method), ["POST", "GET", "POST"]);
+  assert.ok(requests.every((request) => request.body.operationId === requests[0].body.operationId));
+  assert.equal(requests[2].headers["x-workbench-question-recovery"], "captured-v1");
 });
 test("explicit capture recovery uses the original operation and never starts a new one", async (t) => {
   const { page, requests } = await open(

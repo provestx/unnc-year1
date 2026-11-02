@@ -197,7 +197,7 @@ function BoundQuestionRegeneration(props: Props) {
         operationId: operation.current!,
         signal: controller.signal,
       };
-      const status = checking
+      let status = checking
         ? await reconcileQuestionGeneration(input)
         : await regenerateQuestions(input).catch(async (failure) => {
             if (controller.signal.aborted) throw failure;
@@ -218,6 +218,17 @@ function BoundQuestionRegeneration(props: Props) {
               throw failure;
             }
           });
+      // Checking a previously unknown operation can also reconnect an already
+      // captured response. This endpoint is capture-only and uses the same
+      // operation; it never dispatches another model request. Keep the
+      // unknown state when the capture or its proof is unavailable.
+      if (checking && status.modelJob?.state === "unknown") {
+        try {
+          status = await recoverCapturedQuestions(input);
+        } catch {
+          // The explicit recovery control remains available below.
+        }
+      }
       if (controller.signal.aborted) return;
       if (status.modelJob?.intent === "recall_questions")
         rememberOperation(status.modelJob.operationId);
