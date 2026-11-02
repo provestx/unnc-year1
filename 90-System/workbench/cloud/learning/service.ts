@@ -1208,6 +1208,10 @@ export class PrivateLearningService {
           hash,
         );
         if (receipt) {
+          const stored = await this.owned(principal, receipt.sessionId);
+          const currentSource = await this.source(principal, request.source);
+          if (stored.source.fingerprint !== currentSource.fingerprint)
+            throw new LearningError("SOURCE_UNAVAILABLE", 403);
           await this.actor(principal);
           return receipt;
         }

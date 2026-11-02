@@ -490,6 +490,22 @@ test("concurrent guided opens with different operation IDs cannot both pass one 
   );
 });
 
+test("concurrent guided opens with one operation ID recover the same receipt", async (t) => {
+  const f = await fixture(t);
+  const { candidate } = await formalBasis(f);
+  const request = {
+    operationId: op(),
+    mode: "drill",
+    source: candidate.source,
+    basis: candidate.basis,
+  };
+  const [first, second] = await Promise.all([
+    f.service.open(f.alice, request),
+    f.service.open(f.alice, request),
+  ]);
+  assert.deepEqual(first, second);
+});
+
 test("a formal partial answer with a minor gap also supplies a non-mastered candidate", async (t) => {
   const f = await fixture(t);
   const opened = await f.service.open(f.alice, {
