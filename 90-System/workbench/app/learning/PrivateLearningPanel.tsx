@@ -1312,7 +1312,7 @@ function BoundPrivateLearningPanel({
         {historyOnly
           ? historyMaterialVersionId
             ? "相关练习记录"
-            : "全部练习记录"
+            : "最近练习记录"
           : preparationManaged
             ? "选择本轮题目"
             : "我的练习"}
@@ -1652,6 +1652,11 @@ function BoundPrivateLearningPanel({
         />
       )}
       <HistoryContainer aria-label="本人练习历史" className="learning-history">
+        {historyOnly && history.length >= 50 && (
+          <p role="status">
+            列表读取最多包含最近更新的 50 条记录，较早记录可能未列出。
+          </p>
+        )}
         {!historyOnly && <summary>最近保存的作答</summary>}
         <div className="learning-history-toolbar">
           <div>

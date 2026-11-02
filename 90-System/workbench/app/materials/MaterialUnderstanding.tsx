@@ -890,6 +890,9 @@ function BoundUnderstanding({
               原资料片段或题集已变化，请重新选择片段；问题草稿仍保留。
             </p>
           )}
+          {!session && draft.excerpt && !sourceChanged && (
+            <p>切换资料片段会清除当前选中的原文，问题会保留。</p>
+          )}
           {!readBlocked && sourceQuestion?.sourceText?.length ? (
             <div aria-label="资料原文">
               <h4>选择要讲解的原文</h4>

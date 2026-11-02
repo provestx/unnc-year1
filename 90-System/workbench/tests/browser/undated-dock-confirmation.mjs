@@ -301,14 +301,15 @@ try {
   assert.equal(await page.locator(".dock-toast").count(), 0);
   gates.get("delayed")();
   await page.locator(".dock-toast").waitFor();
-  await page.clock.runFor(5999);
+  await page.clock.runFor(600_000);
   assert.equal(await page.locator(".dock-toast").count(), 1);
-  await page.clock.runFor(1);
-  assert.equal(await page.locator(".dock-toast").count(), 0);
+  await page.getByRole("button", { name: "撤销排期", exact: true }).click();
+  await page.getByText("已撤销排期。", { exact: true }).waitFor();
+  assert.equal(states.get("delayedcsrf-A").due, null);
   results.push({
     scenario: "delayed",
     windowStartsAtConfirmation: true,
-    expiry6000: true,
+    undoAfterTenMinutes: true,
   });
   await page.close();
   page = await open("manual");
