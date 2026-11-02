@@ -238,6 +238,11 @@ export class ConfirmedUnsentGrade extends LearningClientError {
     super("GRADE_NOT_SENT");
   }
 }
+export class RejectedUnsentGrade extends LearningClientError {
+  constructor(code: "MODEL_DISABLED" | "INVALID_INPUT", status: number) {
+    super(code, status);
+  }
+}
 // Only request() creates this after validating an actual HTTP error envelope.
 // A fetch/network exception carrying the same public error fields is unknown.
 class LearningResponseError extends LearningClientError {}
@@ -599,6 +604,8 @@ export class LearningMutationQueue {
     conflict?: boolean;
     gradeInputRejected?: boolean;
     backgroundGrade?: boolean;
+    recovery?: boolean;
+    attempts: number;
     onAccepted?: (receipt: Receipt) => void;
     acceptedNotified?: boolean;
   } | null = null;
@@ -613,12 +620,34 @@ export class LearningMutationQueue {
   get hasConflict() {
     return this.pending?.conflict === true;
   }
+  async confirmPendingGrade(): Promise<LearningSession | null> {
+    const pending = this.pending;
+    if (
+      !pending ||
+      pending.route !== "grade" ||
+      !("sessionId" in pending.payload) ||
+      this.inFlight
+    )
+      return null;
+    this.inFlight = true;
+    try {
+      const session = await this.client.session(pending.payload.sessionId);
+      if (session.job?.operationId !== pending.payload.operationId) return null;
+      if (this.pending !== pending) return null;
+      this.pending = null;
+      return session;
+    } finally {
+      this.inFlight = false;
+    }
+  }
   perform(
     route: LearningRoute,
     input: LearningMutationInput,
     options?: {
       backgroundGrade?: boolean;
       onAccepted?: (receipt: Receipt) => void;
+      operationId?: string;
+      recovery?: boolean;
     },
   ) {
     if (options?.backgroundGrade && route !== "grade")
@@ -633,10 +662,13 @@ export class LearningMutationQueue {
           : mutationSchema;
     this.pending = {
       route,
-      ...options,
+      backgroundGrade: options?.backgroundGrade,
+      recovery: options?.recovery,
+      attempts: 0,
+      onAccepted: options?.onAccepted,
       payload: schema.parse({
         ...structuredClone(input),
-        operationId: crypto.randomUUID(),
+        operationId: options?.operationId ?? crypto.randomUUID(),
       }),
     };
     return this.retry();
@@ -668,6 +700,7 @@ export class LearningMutationQueue {
       let receipt = pending.receipt;
       let confirmedSession: LearningSession | undefined;
       if (!receipt) {
+        const initialAttempt = pending.attempts++ === 0 && !pending.recovery;
         try {
           const confirmed = await this.client.mutateWithSession(
             pending.route,
@@ -677,6 +710,22 @@ export class LearningMutationQueue {
           receipt = confirmed.receipt;
           confirmedSession = confirmed.session;
         } catch (error) {
+          // Background grade admission checks model availability before the
+          // operation is committed. Only the validated HTTP response proves it.
+          if (
+            initialAttempt &&
+            pending.route === "grade" &&
+            pending.backgroundGrade &&
+            error instanceof LearningResponseError &&
+            ((error.code === "MODEL_DISABLED" && error.status === 503) ||
+              (error.code === "INVALID_INPUT" && error.status === 422))
+          ) {
+            this.pending = null;
+            throw new RejectedUnsentGrade(
+              error.code as "MODEL_DISABLED" | "INVALID_INPUT",
+              error.status!,
+            );
+          }
           // This exact server rejection precedes archive commit. It rejects
           // only this archive, never cancels/retries/refunds the grading job.
           if (
@@ -729,6 +778,11 @@ export class LearningMutationQueue {
       // POST just because a subsequent GET response was lost or invalid.
       const session =
         confirmedSession ?? (await this.client.session(receipt.sessionId));
+      if (
+        pending.route === "grade" &&
+        session.job?.operationId !== receipt.operationId
+      )
+        throw invalid();
       if (
         "source" in pending.payload &&
         canonical(session.source.selection) !==

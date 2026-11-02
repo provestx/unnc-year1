@@ -226,6 +226,7 @@ const server = http.createServer(async (request, response) => {
     method: request.method,
     path: url.pathname,
     id: url.searchParams.get("sessionId"),
+    execution: request.headers["x-learning-execution"],
   });
   if (url.pathname.endsWith("/history"))
     return json({
@@ -373,6 +374,11 @@ const server = http.createServer(async (request, response) => {
     }
     if (scenario === "readback-lost" && state.sessionReads === 1)
       return failure();
+    if (scenario === "automatic-lost-reload" && state.hideJob) {
+      const hidden = structuredClone(state.session);
+      hidden.job = null;
+      return json({ session: hidden });
+    }
     return json({ session: readSnapshot ?? state.session });
   }
   if (request.method !== "POST") return failure();
@@ -435,6 +441,11 @@ const server = http.createServer(async (request, response) => {
     state.session.retentionUntil = "2026-11-16T04:00:00.000Z";
     state.session.revision = randomUUID();
   } else if (route === "grade") {
+    if (scenario === "model-disabled") return failure("MODEL_DISABLED", 503);
+    if (scenario === "unknown-then-disabled")
+      return posts(scenario, "grade").length === 1
+        ? failure()
+        : failure("MODEL_DISABLED", 503);
     state.session.job = {
       operationId: body.operationId,
       attemptId: randomUUID(),
@@ -464,6 +475,11 @@ const server = http.createServer(async (request, response) => {
     } else if (scenario === "polish" || scenario.startsWith("automatic-")) {
       state.session.job.state = "queued";
       state.session.job.delivery = "not_sent";
+      if (scenario === "automatic-lost-receipt") return failure();
+      if (scenario === "automatic-lost-reload") {
+        state.hideJob = true;
+        return failure();
+      }
     } else
       return scenario === "unsent-preparation"
         ? failure("INVALID_INPUT", 400)
@@ -1184,7 +1200,7 @@ test("followup help and finish are visible and describe the submitted text", asy
       .getByRole("textbox", { name: "我的作答", exact: true })
       .waitFor();
     const help = page.getByRole("button", {
-      name: "提交“不会”并检查",
+      name: "暂时不会",
       exact: true,
     });
     assert.equal(await help.isVisible(), true);
@@ -1195,10 +1211,7 @@ test("followup help and finish are visible and describe the submitted text", asy
       true,
     );
     await page
-      .getByText(
-        "“提交不会并检查”会将“不会”作为本轮文字作答保存并请求 AI 检查；反馈内容以实际结果为准。",
-        { exact: true },
-      )
+      .getByText("选择后会保存当前状态，可以稍后再尝试。", { exact: true })
       .waitFor();
     await page
       .getByText("尚未取得剩余额度；作答仍可保存，检查时会核对额度。", {
@@ -1209,14 +1222,11 @@ test("followup help and finish are visible and describe the submitted text", asy
     assert.equal(posts(scenario, "grade").length, 0);
     await help.click();
     await page
-      .getByText(
-        "已经说明需要考虑放弃的选择。还需要进一步明确：机会成本对应其中价值最高的替代选择。",
-        { exact: true },
-      )
+      .getByText("作答已保存并核对，可以稍后继续检查。", { exact: true })
       .waitFor();
     assert.equal(posts(scenario, "answer").length, 1);
     assert.equal(posts(scenario, "answer")[0].body.answer, "不会");
-    assert.equal(posts(scenario, "grade").length, 1);
+    assert.equal(posts(scenario, "grade").length, 0);
     assert.deepEqual(f.errors, []);
   } finally {
     await f.context.close();
@@ -1687,8 +1697,207 @@ test("submitted followup displays background feedback without another action and
     );
     assert.equal(posts(scenario, "answer").length, 1);
     assert.equal(posts(scenario, "grade").length, 1);
+    assert.equal(
+      requests.find(
+        (request) =>
+          request.scenario === scenario && request.path.endsWith("/grade"),
+      )?.execution,
+      "background",
+    );
     assert.deepEqual(f.errors, []);
     assert.deepEqual(f.external, []);
+  } finally {
+    await f.context.close();
+  }
+});
+
+test("lost grade receipt is recovered by reading the matching job without resubmitting", async () => {
+  const scenario = "automatic-lost-receipt";
+  const f = await open(scenario);
+  try {
+    await start(f.page).click();
+    await f.page
+      .getByRole("textbox", { name: "我的作答", exact: true })
+      .fill("SYNTHETIC_LOST_RECEIPT");
+    await f.page
+      .getByRole("button", { name: "提交并检查", exact: true })
+      .click();
+    await f.page
+      .getByText("SYNTHETIC_FEEDBACK_CORRECT_ONCE_MORE", { exact: true })
+      .waitFor();
+    assert.equal(posts(scenario, "grade").length, 1);
+    assert.ok(states.get(scenario).sessionReads >= 1);
+    assert.deepEqual(f.errors, []);
+    assert.deepEqual(f.external, []);
+  } finally {
+    await f.context.close();
+  }
+});
+
+test("a reload keeps an unknown grade blocked until its matching job appears", async () => {
+  const scenario = "automatic-lost-reload";
+  const f = await open(scenario);
+  try {
+    await start(f.page).click();
+    await f.page
+      .getByRole("textbox", { name: "我的作答", exact: true })
+      .fill("SYNTHETIC_RELOAD_UNKNOWN");
+    await f.page
+      .getByRole("button", { name: "提交并检查", exact: true })
+      .click();
+    await f.page
+      .getByRole("button", { name: "查看上次批改状态", exact: true })
+      .waitFor();
+    await f.page.reload();
+    await f.page
+      .getByRole("button", { name: "查看上次批改状态", exact: true })
+      .waitFor();
+    assert.equal(
+      await f.page
+        .getByRole("button", { name: "提交并检查", exact: true })
+        .isDisabled(),
+      true,
+    );
+    assert.equal(posts(scenario, "grade").length, 1);
+    states.get(scenario).hideJob = false;
+    await f.page
+      .getByRole("button", { name: "查看上次批改状态", exact: true })
+      .click();
+    await f.page
+      .getByText("SYNTHETIC_FEEDBACK_CORRECT_ONCE_MORE", { exact: true })
+      .waitFor();
+    assert.equal(posts(scenario, "grade").length, 1);
+    assert.equal(
+      await f.page.evaluate(() =>
+        Object.keys(sessionStorage).some((key) =>
+          key.startsWith("learning:followup-grade:"),
+        ),
+      ),
+      false,
+    );
+    assert.deepEqual(f.errors, []);
+  } finally {
+    await f.context.close();
+  }
+});
+
+test("a rejected disabled model unlocks the saved answer without retaining a grade", async () => {
+  const scenario = "model-disabled";
+  const f = await open(scenario);
+  try {
+    await start(f.page).click();
+    await f.page
+      .getByRole("textbox", { name: "我的作答", exact: true })
+      .fill("SYNTHETIC_MODEL_DISABLED");
+    await f.page
+      .getByRole("button", { name: "提交并检查", exact: true })
+      .click();
+    await f.page
+      .getByText("批改当前不可用，作答已保存；本次检查未发送。", {
+        exact: true,
+      })
+      .waitFor();
+    assert.equal(
+      states.get(scenario).session.answers.at(-1).text,
+      "SYNTHETIC_MODEL_DISABLED",
+    );
+    assert.equal(
+      await f.page
+        .getByRole("button", { name: "提交并检查", exact: true })
+        .isEnabled(),
+      true,
+    );
+    assert.equal(
+      await f.page.evaluate(() =>
+        Object.keys(sessionStorage).some((key) =>
+          key.startsWith("learning:followup-grade:"),
+        ),
+      ),
+      false,
+    );
+    assert.equal(posts(scenario, "grade").length, 1);
+  } finally {
+    await f.context.close();
+  }
+});
+
+test("a grade interrupted before sending recovers with the original operation and request", async () => {
+  const scenario = "automatic-before-send";
+  const f = await open(scenario);
+  try {
+    await start(f.page).click();
+    await f.page
+      .getByRole("textbox", { name: "我的作答", exact: true })
+      .fill("SYNTHETIC_BEFORE_SEND");
+    await f.page.getByRole("button", { name: "保存草稿", exact: true }).click();
+    await f.page
+      .getByText("作答已保存并核对，可以稍后继续检查。", { exact: true })
+      .waitFor();
+    const session = states.get(scenario).session;
+    const operationId = randomUUID();
+    const record = {
+      sessionId: drillId,
+      questionId: session.guided.questionId,
+      operationId,
+      expectedRevision: session.revision,
+    };
+    await f.page.evaluate(
+      ({ key, record }) => sessionStorage.setItem(key, JSON.stringify(record)),
+      { key: `learning:followup-grade:${owner}:${drillId}`, record },
+    );
+    await f.page.reload();
+    await f.page
+      .getByRole("button", { name: "查看上次批改状态", exact: true })
+      .click();
+    await f.page
+      .getByText("SYNTHETIC_FEEDBACK_CORRECT_ONCE_MORE", { exact: true })
+      .waitFor();
+    assert.equal(posts(scenario, "grade").length, 1);
+    assert.equal(posts(scenario, "grade")[0].body.operationId, operationId);
+    assert.equal(
+      posts(scenario, "grade")[0].body.expectedRevision,
+      record.expectedRevision,
+    );
+  } finally {
+    await f.context.close();
+  }
+});
+
+test("a later rejection cannot prove an earlier unknown request was unsent", async () => {
+  const scenario = "unknown-then-disabled";
+  const f = await open(scenario);
+  try {
+    await start(f.page).click();
+    await f.page
+      .getByRole("textbox", { name: "我的作答", exact: true })
+      .fill("SYNTHETIC_UNKNOWN");
+    await f.page
+      .getByRole("button", { name: "提交并检查", exact: true })
+      .click();
+    const retry = f.page.getByRole("button", {
+      name: "查看上次批改状态",
+      exact: true,
+    });
+    await retry.waitFor();
+    await retry.click();
+    await f.page
+      .getByRole("alert")
+      .filter({ hasText: "操作结果尚未核对" })
+      .waitFor();
+    assert.equal(await retry.isVisible(), true);
+    assert.equal(posts(scenario, "grade").length, 2);
+    assert.equal(
+      posts(scenario, "grade")[0].body.operationId,
+      posts(scenario, "grade")[1].body.operationId,
+    );
+    assert.equal(
+      await f.page.evaluate(() =>
+        Object.keys(sessionStorage).some((key) =>
+          key.startsWith("learning:followup-grade:"),
+        ),
+      ),
+      true,
+    );
   } finally {
     await f.context.close();
   }
@@ -1935,7 +2144,7 @@ test("polished flow retains a tab draft/position, distinguishes queued work from
     await page.locator('[data-followup-step="2"]').waitFor();
     assert.equal(
       await page
-        .getByRole("button", { name: "提交“不会”并检查", exact: true })
+        .getByRole("button", { name: "暂时不会", exact: true })
         .isDisabled(),
       true,
     );

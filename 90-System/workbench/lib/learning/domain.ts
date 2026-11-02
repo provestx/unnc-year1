@@ -352,6 +352,7 @@ export type CommitPlan = {
   expectedRevision: string | null;
   session: LearningSession;
   checks: readonly SqlCheck[];
+  backgroundExecution?: true;
   reviewTaskCompletion?: {
     expectedPayload: string | null;
     nextPayload: string | null;

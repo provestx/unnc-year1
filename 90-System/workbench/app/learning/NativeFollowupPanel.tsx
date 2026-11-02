@@ -33,6 +33,7 @@ import {
   createLearningClient,
   LearningClientError,
   ConfirmedUnsentGrade,
+  RejectedUnsentGrade,
   LearningMutationQueue,
   validatedLearningSession,
   type LearningHistory,
@@ -127,6 +128,12 @@ function BoundFollowupPanel({
     null,
   );
   const gradeUncertain = useRef(false);
+  const retainedGrade = useRef<{
+    sessionId: string;
+    questionId: string;
+    operationId: string;
+    expectedRevision: string;
+  } | null>(null);
   const requested = useRef("");
   const previouslyActive = useRef(active);
   const leave = useRef(new LeavePromptCoordinator());
@@ -170,6 +177,15 @@ function BoundFollowupPanel({
     };
   }, [active]);
   const draftKey = (id: string) => `learning:followup-draft:${accountId}:${id}`;
+  const gradeKey = (id: string) => `learning:followup-grade:${accountId}:${id}`;
+  const clearRetainedGrade = (id: string) => {
+    try {
+      sessionStorage.removeItem(gradeKey(id));
+    } catch {
+      /* keep the confirmed server state */
+    }
+    if (retainedGrade.current?.sessionId === id) retainedGrade.current = null;
+  };
   const retainDraft = (value: LearningSession, text: string) => {
     try {
       const key = draftKey(value.sessionId);
@@ -495,6 +511,34 @@ function BoundFollowupPanel({
     if (changed) setFocusPaused(false);
     sessionRef.current = value;
     setSession(value);
+    if (confirmed && (changed || !retainedGrade.current)) {
+      try {
+        const stored = JSON.parse(
+          sessionStorage.getItem(gradeKey(value.sessionId)) || "null",
+        );
+        if (
+          stored &&
+          stored.sessionId === value.sessionId &&
+          stored.questionId === value.guided.questionId &&
+          typeof stored.operationId === "string" &&
+          /^[0-9a-f-]{36}$/i.test(stored.operationId) &&
+          typeof stored.expectedRevision === "string" &&
+          /^[0-9a-f-]{36}$/i.test(stored.expectedRevision)
+        ) {
+          if (value.job?.operationId === stored.operationId)
+            clearRetainedGrade(value.sessionId);
+          else {
+            retainedGrade.current = stored;
+            pendingRoute.current = "grade";
+            setOperationRoute("grade");
+            setGradeOperationId(stored.operationId);
+            setPending(true);
+          }
+        }
+      } catch {
+        /* the submission path refuses to start if storage is unavailable */
+      }
+    }
     if (!grading(value)) setStatusReadError("");
     if (clearDraft) {
       setDraft("");
@@ -664,6 +708,11 @@ function BoundFollowupPanel({
     } catch (failure) {
       if (failure instanceof ConfirmedUnsentGrade && live(scope)) {
         accept(failure.session, scope);
+        clearRetainedGrade(failure.session.sessionId);
+        gradeUncertain.current = false;
+      }
+      if (failure instanceof RejectedUnsentGrade && sessionRef.current) {
+        clearRetainedGrade(sessionRef.current.sessionId);
         gradeUncertain.current = false;
       }
       if (
@@ -674,31 +723,38 @@ function BoundFollowupPanel({
         gradeUncertain.current = true;
       if (live(scope))
         setError(
-          failure instanceof LearningClientError &&
-            failure.code === "ARCHIVE_BLOCKED"
-            ? learningArchiveBlockedMessage
-            : failure instanceof ConfirmedUnsentGrade
-              ? "本轮检查未发送，作答已保留。请调整作答后重试。"
-              : gradeUncertain.current
-                ? "检查发送状态尚不确定，作答与原操作已保留。核对操作将只读取已有结果，不会重发检查。"
-                : failure instanceof LearningClientError &&
-                    failure.code === "SOURCE_UNAVAILABLE" &&
-                    pendingRoute.current === "open"
-                  ? "这道题的追问当前不可用，可能已有更新反馈、已完成追问或来源已变化。原反馈与原操作仍保留，未改开其他题。"
-                  : scope.queue.hasConflict
-                    ? "练习状态已变化，草稿已保留。请只读刷新当前练习，核对后再保存。"
-                    : scope.queue.hasPending
-                      ? "操作结果尚未核对，原操作与草稿已保留。请核对原操作，暂勿重复提交。"
-                      : failure instanceof LearningClientError &&
-                          failure.code === "USAGE_LIMIT"
-                        ? "批改额度不足，已保存的作答仍会保留，请稍后再检查。"
-                        : "此次读取或操作未完成，当前作答已保留，请重试。",
+          failure instanceof RejectedUnsentGrade
+            ? failure.code === "MODEL_DISABLED"
+              ? "批改当前不可用，作答已保存；本次检查未发送。"
+              : "当前作答不能提交检查，已保存的内容仍保留；本次检查未发送。"
+            : failure instanceof Error &&
+                failure.message === "FOLLOWUP_STORAGE_UNAVAILABLE"
+              ? "无法保留检查状态，请启用浏览器存储后重试；本次检查尚未发送。"
+              : failure instanceof LearningClientError &&
+                  failure.code === "ARCHIVE_BLOCKED"
+                ? learningArchiveBlockedMessage
+                : failure instanceof ConfirmedUnsentGrade
+                  ? "本轮检查未发送，作答已保留。请调整作答后重试。"
+                  : gradeUncertain.current
+                    ? "检查发送状态尚不确定，作答与原操作已保留。核对操作将只读取已有结果，不会重发检查。"
+                    : failure instanceof LearningClientError &&
+                        failure.code === "SOURCE_UNAVAILABLE" &&
+                        pendingRoute.current === "open"
+                      ? "这道题的追问当前不可用，可能已有更新反馈、已完成追问或来源已变化。原反馈与原操作仍保留，未改开其他题。"
+                      : scope.queue.hasConflict
+                        ? "练习状态已变化，草稿已保留。请只读刷新当前练习，核对后再保存。"
+                        : scope.queue.hasPending
+                          ? "操作结果尚未核对，原操作与草稿已保留。请核对原操作，暂勿重复提交。"
+                          : failure instanceof LearningClientError &&
+                              failure.code === "USAGE_LIMIT"
+                            ? "批改额度不足，已保存的作答仍会保留，请稍后再检查。"
+                            : "此次读取或操作未完成，当前作答已保留，请重试。",
         );
     } finally {
       working.current = false;
       if (live(scope)) {
         setBusy(false);
-        setPending(scope.queue.hasPending);
+        setPending(scope.queue.hasPending || !!retainedGrade.current);
         setConflict(scope.queue.hasConflict);
       }
     }
@@ -714,11 +770,38 @@ function BoundFollowupPanel({
     pendingRoute.current = route;
     setOperationRoute(route);
     if (route === "grade") gradeUncertain.current = false;
-    const work = scope.queue.perform(route, input);
+    let operationId: string | undefined;
+    if (route === "grade" && "sessionId" in input) {
+      const current = sessionRef.current;
+      if (!current?.guided || current.sessionId !== input.sessionId)
+        throw new LearningClientError("INVALID_INPUT");
+      operationId = crypto.randomUUID();
+      const record = {
+        sessionId: input.sessionId,
+        questionId: current.guided.questionId,
+        operationId,
+        expectedRevision: input.expectedRevision,
+      };
+      try {
+        sessionStorage.setItem(
+          gradeKey(input.sessionId),
+          JSON.stringify(record),
+        );
+      } catch {
+        throw new Error("FOLLOWUP_STORAGE_UNAVAILABLE");
+      }
+      retainedGrade.current = record;
+    }
+    const work = scope.queue.perform(
+      route,
+      input,
+      route === "grade" ? { operationId, backgroundGrade: true } : undefined,
+    );
     setGradeOperationId(
       route === "grade" ? scope.queue.pendingOperationId : null,
     );
     const result = await work;
+    if (route === "grade") clearRetainedGrade(result.session.sessionId);
     if (live(scope)) setGradeOperationId(null);
     if (
       route === "open" &&
@@ -856,11 +939,23 @@ function BoundFollowupPanel({
     value: LearningSession,
     text: string,
   ) => {
+    const latest = value.answers.at(-1);
+    if (
+      latest &&
+      latest.questionId === value.guided?.questionId &&
+      !latest.grade &&
+      latest.text === text
+    ) {
+      setDraft("");
+      retainDraft(value, "");
+      return value;
+    }
     const saved = await commit(scope, "answer", {
       sessionId: value.sessionId,
       expectedRevision: value.revision,
       questionId: value.guided!.questionId,
       answer: text,
+      draft: true,
     });
     if (live(scope)) {
       setDraft("");
@@ -891,39 +986,62 @@ function BoundFollowupPanel({
       void refresh(scope);
     });
   };
+  const confirmOriginalGrade = async (scope: Scope) => {
+    if (scope.queue.hasPending) return scope.queue.confirmPendingGrade();
+    const record = retainedGrade.current;
+    if (!record) return null;
+    const current = await readSession(scope, record.sessionId);
+    if (
+      current.guided?.questionId !== record.questionId ||
+      current.job?.operationId !== record.operationId ||
+      retainedGrade.current !== record
+    )
+      return null;
+    return current;
+  };
   const reconcile = () =>
     void run(async (scope) => {
       if (scope.queue.hasConflict) {
         accept(await scope.queue.recoverConflict(), scope);
+        if (session) clearRetainedGrade(session.sessionId);
         if (live(scope))
           setNotice("已读取最新记录，草稿仍保留，请核对后再决定是否保存。");
         return;
       }
       if (pendingRoute.current === "grade" && session) {
+        const confirmed = await confirmOriginalGrade(scope);
+        if (confirmed) {
+          clearRetainedGrade(confirmed.sessionId);
+          accept(confirmed, scope);
+          gradeUncertain.current = uncertain(confirmed);
+          if (live(scope)) setNotice("已找到本次检查，正在显示最新状态。");
+          return;
+        }
         const current = await readSession(scope, session.sessionId);
         accept(current, scope);
         if (!live(scope)) return;
-        const wasUncertain = gradeUncertain.current || uncertain(current);
-        const terminal =
-          current.job?.state === "complete" ||
-          (current.job?.state === "failed" &&
-            current.job.delivery === "not_sent") ||
-          current.job?.state === "cancelled";
-        if (uncertain(current)) gradeUncertain.current = true;
-        else if (terminal) gradeUncertain.current = false;
-        if (
-          wasUncertain ||
-          gradeUncertain.current ||
-          grading(current) ||
-          scope.mode === "disabled"
-        ) {
-          setNotice(
-            terminal && !uncertain(current)
-              ? "已只读取得最终状态。请核对反馈；再次点击核对原操作时，只使用原操作 ID 核对回执。"
-              : "仅刷新了已有结果。发送状态尚不确定或检查不可用时，不会重发检查。",
-          );
-          return;
-        }
+        const record = retainedGrade.current;
+        if (!record || current.guided?.questionId !== record.questionId)
+          throw new LearningClientError("INVALID_RESPONSE");
+        const result = scope.queue.hasPending
+          ? await scope.queue.retry()
+          : await scope.queue.perform(
+              "grade",
+              {
+                sessionId: record.sessionId,
+                expectedRevision: record.expectedRevision,
+              },
+              {
+                backgroundGrade: true,
+                operationId: record.operationId,
+                recovery: true,
+              },
+            );
+        clearRetainedGrade(record.sessionId);
+        accept(result.session, scope);
+        gradeUncertain.current = uncertain(result.session);
+        if (live(scope)) setNotice("已确认本次检查，正在显示最新状态。");
+        return;
       }
       const result = await scope.queue.retry();
       accept(
@@ -937,6 +1055,42 @@ function BoundFollowupPanel({
         setNotice("原操作已保存并核对；如需检查作答，请明确点击提交并检查。");
       void refresh(scope);
     });
+  useEffect(() => {
+    const scope = scopeRef.current;
+    if (!active || !scope || !pending || conflict || operationRoute !== "grade")
+      return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    let attempts = 0;
+    const check = async () => {
+      if (cancelled || !live(scope)) return;
+      if (document.visibilityState !== "visible" || working.current) {
+        timer = setTimeout(check, 3000);
+        return;
+      }
+      try {
+        const confirmed = await confirmOriginalGrade(scope);
+        if (!live(scope)) return;
+        if (confirmed) {
+          clearRetainedGrade(confirmed.sessionId);
+          acceptLatest.current(confirmed, scope);
+          gradeUncertain.current = uncertain(confirmed);
+          setPending(false);
+          setError("");
+          setNotice("已找到本次检查，正在显示最新状态。");
+          return;
+        }
+      } catch {
+        // The outcome remains unknown; never send another grade request.
+      }
+      if (!cancelled && ++attempts < 3) timer = setTimeout(check, 3000);
+    };
+    timer = setTimeout(check, 1000);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [active, pending, conflict, operationRoute, live]);
   const materialCandidates = materialVersionId
     ? candidates.filter(
         (candidate) => candidate.source.materialVersionId === materialVersionId,
@@ -1464,7 +1618,7 @@ function BoundFollowupPanel({
                   </strong>
                   <p>
                     {progress.phase === "running"
-                      ? "正在检查已保存的作答，可以稍后回到本轮查看结果。"
+                      ? "正在检查已保存的作答，请稍候。"
                       : progress.phase === "submitting"
                         ? "正在确认这次检查请求，请保留本页，稍候核对。"
                         : progress.detail}
@@ -1620,11 +1774,15 @@ function BoundFollowupPanel({
               <button
                 type="button"
                 disabled={
-                  locked || !writable || !canGrade(session) || !!draft.trim()
+                  locked ||
+                  !writable ||
+                  grading(session) ||
+                  uncertain(session) ||
+                  !!draft.trim()
                 }
-                onClick={() => submit(true, "不会")}
+                onClick={() => submit(false, "不会")}
               >
-                提交“不会”并检查
+                暂时不会
               </button>
             )}
             {session.state !== "archived" && (
@@ -1643,10 +1801,7 @@ function BoundFollowupPanel({
             )}
           </div>
           {session.guided.state !== "passed" && (
-            <p>
-              “提交不会并检查”会将“不会”作为本轮文字作答保存并请求 AI
-              检查；反馈内容以实际结果为准。
-            </p>
+            <p>选择后会保存当前状态，可以稍后再尝试。</p>
           )}
           <details className="followup-secondary">
             <summary>其他操作</summary>
