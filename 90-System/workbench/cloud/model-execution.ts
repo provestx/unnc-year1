@@ -528,6 +528,23 @@ function executor(
         isOpenAI
           ? lunaResponseContent(value)
           : modelResponseContent(value, model);
+      const usageOf = (value: Record<string, unknown>) => {
+        if (!isOpenAI) return reportedModelUsage(value);
+        const observed = lunaUsage(value);
+        return observed
+          ? {
+              provider: "openai" as const,
+              model: observed.model,
+              promptTokens: observed.promptTokens,
+              completionTokens: observed.completionTokens,
+              totalTokens: observed.totalTokens,
+              cacheHitTokens: observed.cacheReadTokens,
+              cacheMissTokens: null,
+              cacheWriteTokens: observed.cacheWriteTokens,
+              reasoningTokens: observed.reasoningTokens,
+            }
+          : null;
+      };
       const timeout =
         state.resource.kind === "intake" ? intakeTimeout : defaultTimeout;
       const separateLearningPreflight =
@@ -620,6 +637,7 @@ function executor(
       const registerReceipt = async (
         receipt: ModelExecutionReceipt,
         signal = executionSignal(timeout, control?.signal),
+        mark = true,
       ) => {
         if (
           receipt.realm !== realm ||
@@ -649,13 +667,14 @@ function executor(
           logExecutionFailure("receipt_identity", error);
           throw error;
         }
-        receipts.set(receipt, {
-          purpose: state.purpose,
-          realm,
-          text: receipt.output.text,
-          captureHash: receipt.capture.responseSha256,
-          originalSha256: request.originalSha256,
-        });
+        if (mark)
+          receipts.set(receipt, {
+            purpose: state.purpose,
+            realm,
+            text: receipt.output.text,
+            captureHash: receipt.capture.responseSha256,
+            originalSha256: request.originalSha256,
+          });
         return receipt;
       };
       if (record?.state === "complete") {
@@ -679,10 +698,81 @@ function executor(
           entry.receipt.requestHash !== request.requestHash
         )
           return uncertain();
-        await observed("ledger_finish", () => ledger.finish(entry.result!));
+        const receipt = structuredClone(entry.receipt);
+        await registerReceipt(receipt, signal, false);
+        if (!entry.start || !options.verifySettlement) return uncertain();
+        const result = entry.result,
+          start = entry.start;
+        const envelope = parseStrictModelJson(
+          receipt.capture.rawResponse,
+          256000,
+        );
+        const usage = usageOf(envelope);
+        if (
+          start.attemptId !== state.attemptId ||
+          start.operationId !== state.operationId ||
+          start.provider !== (isOpenAI ? "openai" : "deepseek") ||
+          start.model !== model ||
+          (state.resource.kind === "intake"
+            ? !("intakeId" in start) || start.intakeId !== state.resource.id
+            : !("resource" in start) ||
+              start.resource.kind !== "learning_session" ||
+              start.resource.id !== state.resource.id ||
+              start.ownerId !==
+                (state.actor.kind === "account" ? state.actor.accountId : "") ||
+              start.payloadHash !==
+                (state.domainBinding?.requestHash ?? request.requestHash) ||
+              start.sourceFingerprint !==
+                (state.domainBinding?.sourceFingerprint ??
+                  request.sourceSha256)) ||
+          Object.entries(start).some(
+            ([key, value]) =>
+              JSON.stringify(
+                (result as unknown as Record<string, unknown>)[key],
+              ) !== JSON.stringify(value),
+          ) ||
+          !(
+            (result.outcome === "succeeded" && result.code === null) ||
+            (state.purpose === "private_learning_grade" &&
+              entry.failurePhase === "response_validation" &&
+              result.outcome === "failed" &&
+              typeof result.code === "string")
+          ) ||
+          result.providerRequestId !== receipt.capture.providerRequestId ||
+          !usage ||
+          (await requestHash(usage)) !== (await requestHash(result.usage)) ||
+          usage.promptTokens === null ||
+          usage.completionTokens === null ||
+          usage.totalTokens === null ||
+          !Number.isSafeInteger(usage.promptTokens + usage.completionTokens) ||
+          usage.promptTokens > quote.inputUpperTokens ||
+          usage.completionTokens > request.maxOutputTokens ||
+          usage.totalTokens !== usage.promptTokens + usage.completionTokens ||
+          (usage.reasoningTokens !== null &&
+            usage.reasoningTokens > usage.completionTokens) ||
+          receipt.capture.evidenceRef !== quote.evidenceRef
+        )
+          return uncertain();
+        const settled = await options.verifySettlement({
+          requestHash: request.requestHash,
+          captureHash: receipt.capture.responseSha256,
+          usage,
+          providerRequestId: receipt.capture.providerRequestId,
+          upperCostMicros: quote.costMicros,
+        });
+        if (
+          !settled ||
+          settled.currency !== state.authority.evidence.settlement.currency ||
+          settled.chargedCostMicros !== receipt.capture.chargedCostMicros ||
+          settled.settlementRef !== receipt.capture.settlementRef ||
+          !Number.isSafeInteger(settled.chargedCostMicros) ||
+          settled.chargedCostMicros < 0 ||
+          settled.chargedCostMicros > quote.costMicros
+        )
+          return uncertain();
+        await observed("ledger_finish", () => ledger.finish(result));
         const next = JSON.stringify({ ...entry, state: "complete" });
         await persistExecution(previous, next);
-        const receipt = structuredClone(entry.receipt);
         return registerReceipt(receipt, signal);
       };
       if (record?.state === "captured" && raw)

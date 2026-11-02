@@ -678,6 +678,52 @@ test("recovery rejects a changed captured response before settlement or another 
   await first;
 });
 
+test("captured receipt and usage are bound before any recovery ledger finish", async (t) => {
+  let failFinish = true,
+    finishAttempts = 0;
+  const f = await fixture(t, {
+    timeoutMs: 5000,
+    settlement: syntheticSettlement,
+    finish: async () => {
+      finishAttempts++;
+      if (failFinish) throw Error("synthetic ledger failure");
+    },
+    transport: async (_body, _signal, beforeSend) => {
+      beforeSend();
+      return jsonResponse(JSON.stringify(gradingOutput()));
+    },
+  });
+  await assert.rejects(f.execute());
+  const original = f.record;
+  assert.equal(original.state, "captured");
+  failFinish = false;
+  for (const mutate of [
+    (entry) => {
+      entry.receipt.capture.rawResponse += " ";
+    },
+    (entry) => {
+      entry.receipt.output.schemaVersion = "altered";
+    },
+    (entry) => {
+      entry.result.usage.promptTokens--;
+      entry.result.usage.totalTokens--;
+    },
+    (entry) => {
+      entry.receipt.capture.chargedCostMicros++;
+    },
+  ]) {
+    const altered = structuredClone(original);
+    mutate(altered);
+    f.replaceRecord(altered);
+    await assert.rejects(f.recover());
+    assert.equal(finishAttempts, 1);
+  }
+  f.replaceRecord(original);
+  await f.recover();
+  assert.equal(finishAttempts, 2);
+  assert.equal(f.sends, 1);
+});
+
 test("intake inner JSON retains strict parsing and never unwraps grading fences", async (t) => {
   let checked = 0;
   const f = await fixture(t, {
