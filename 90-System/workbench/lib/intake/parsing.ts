@@ -1973,7 +1973,7 @@ function numberedWordBlocks(context: OfficeContext, root: XmlNode, blocks: reado
   if (!target) return unresolved();
   const numbering = context.readXml(target);
   if (expandedXmlName(numbering.name, numbering.namespaces) !== wordNs + "\0numbering") return unresolved();
-  const counters = new Map<string, { value: number; suffix: string; punctuation: string }>();
+  const counters = new Map<string, { value: number; suffix: string; punctuation: string; bullet?: string }>();
   const allInstances = children(numbering, "num"), allDefinitions = children(numbering, "abstractNum");
   for (const id of usedIds) {
     const instances = allInstances.filter((node) => wordAttribute(node, "numId") === id);
@@ -1993,12 +1993,18 @@ function numberedWordBlocks(context: OfficeContext, root: XmlNode, blocks: reado
     const start = starts.length === 1 ? wordAttribute(starts[0], "val") : undefined;
     // OOXML defines tab as the default when the suffix is omitted.
     const suffix = suffixes.length === 0 ? "tab" : suffixes.length === 1 ? wordAttribute(suffixes[0], "val") : undefined;
-    if (formats.length !== 1 || wordAttribute(formats[0], "val") !== "decimal" || !["%1.", "%1)"].includes(label ?? "") || !start || !/^[1-9][0-9]{0,5}$/.test(start) || !["tab", "space"].includes(suffix ?? "")) return unresolved();
-    counters.set(id, { value: Number(start), suffix: suffix === "tab" ? "\t" : " ", punctuation: label!.slice(2) });
+    const format = formats.length === 1 ? wordAttribute(formats[0], "val") : undefined;
+    if (!["tab", "space"].includes(suffix ?? "")) return unresolved();
+    if (format === "bullet" && label === "•" && !styles.length && !nodes(levels[0], "rFonts", wordNs).length) {
+      counters.set(id, { value: 0, suffix: suffix === "tab" ? "\t" : " ", punctuation: "", bullet: label });
+    } else {
+      if (format !== "decimal" || !["%1.", "%1)"].includes(label ?? "") || !start || !/^[1-9][0-9]{0,5}$/.test(start)) return unresolved();
+      counters.set(id, { value: Number(start), suffix: suffix === "tab" ? "\t" : " ", punctuation: label!.slice(2) });
+    }
   }
   const numbered = blocks.map((block, index) => {
     const counter = references[index] ? counters.get(references[index]!) : undefined;
-    return counter ? `${counter.value++}${counter.punctuation}${counter.suffix}${block}` : block;
+    return counter ? `${counter.bullet ?? `${counter.value++}${counter.punctuation}`}${counter.suffix}${block}` : block;
   });
   return numbered.join("\n").trim().length > budget.limits.maxTextChars ? unresolved() : numbered;
 }

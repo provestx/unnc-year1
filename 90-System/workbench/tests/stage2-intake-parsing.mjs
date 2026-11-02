@@ -525,6 +525,14 @@ test("Word explicit flat decimal list numbering is reconstructed only from verif
   parts["word/document.xml"] = `<w:document xmlns:w="${wordNs}"><w:body>${paragraph("Demand")}${paragraph("Supply")}</w:body></w:document>`;
   parts["word/_rels/document.xml.rels"] = `<Relationships xmlns="${relNs}"><Relationship Id="numbering" Type="${officeRelNs}/numbering" Target="numbering.xml"/></Relationships>`;
   parts["word/numbering.xml"] = `<w:numbering xmlns:w="${wordNs}"><w:abstractNum w:abstractNumId="9"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:suff w:val="tab"/></w:lvl></w:abstractNum><w:num w:numId="3"><w:abstractNumId w:val="9"/></w:num></w:numbering>`;
+  const decimalNumbering = parts["word/numbering.xml"];
+  parts["word/numbering.xml"] = decimalNumbering.replace('w:val="decimal"', 'w:val="bullet"').replace('w:val="%1."', 'w:val="•"');
+  assert.equal((await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx")).pages[0].text, "•\tDemand\n•\tSupply");
+  parts["word/numbering.xml"] = parts["word/numbering.xml"].replace('</w:lvl>', '<w:rPr><w:rFonts w:ascii="Symbol"/></w:rPr></w:lvl>');
+  const fontDependent = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
+  assert.equal(fontDependent.pages[0].text, "Demand\nSupply");
+  assert.ok(fontDependent.warnings.includes("列表编号可能未完整，请对照原件。"));
+  parts["word/numbering.xml"] = decimalNumbering;
   const numbered = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
   assert.equal(numbered.pages[0].text, "1.\tDemand\n2.\tSupply");
   const tight = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx", { limits: { maxTextChars: 13 } });
