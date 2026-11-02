@@ -375,7 +375,7 @@ function bridge(
   const send = async (
     prepared: PreparedModelRequest,
     signal?: AbortSignal,
-    capturedOnly = false,
+    recoveryOnly = false,
   ) => {
     assertModelExecutor(executor, realm);
     const quote = quoteModelRequest(prepared, now());
@@ -385,7 +385,7 @@ function bridge(
       new Date(now() + options.permitTtlMs).toISOString(),
       now(),
     );
-    return executor.execute(prepared, quote, permit, { signal, capturedOnly });
+    return executor.execute(prepared, quote, permit, { signal, capturedOnly: recoveryOnly, recoveryOnly });
   };
   const draftProvider = Object.freeze({
     provider: modelProofProvider(options.authority),
@@ -594,6 +594,7 @@ function bridge(
       raw: LearningModelRequest,
       signal?: AbortSignal,
       authorizeExecution?: (signal?: AbortSignal) => Promise<void>,
+      control?: { recoveryOnly: boolean },
     ): Promise<ValidatedGrade> {
       // Only failures before entering the executor are proven unsent. Once
       // send() is entered, retain its typed outcomes and conservative UNKNOWN.
@@ -689,7 +690,11 @@ function bridge(
           actorHash,
         });
         executionEntered = true;
-        const receipt = await send(prepared, signal).catch((error) => {
+        const receipt = await send(
+          prepared,
+          signal,
+          control?.recoveryOnly,
+        ).catch((error) => {
           if (error instanceof ModelNotSentError)
             throw new LearningModelFailure("not_sent");
           const reported = consumeReportedModelFailure(
@@ -725,6 +730,15 @@ function bridge(
         }
         throw new LearningModelFailure("not_sent");
       }
+    },
+    async recover(
+      raw: LearningModelRequest,
+      signal: AbortSignal,
+      authorizeExecution: (signal?: AbortSignal) => Promise<void>,
+    ) {
+      return learningModel.grade(raw, signal, authorizeExecution, {
+        recoveryOnly: true,
+      });
     },
   });
   const pair = Object.freeze({ draftProvider, learningModel, executor });

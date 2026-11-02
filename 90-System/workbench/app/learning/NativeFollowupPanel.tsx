@@ -1607,6 +1607,41 @@ function BoundFollowupPanel({
           </p>
         )}
         {statusReadError && <p role="alert">{statusReadError}</p>}
+        {session?.job &&
+          ((statusReadError && session.job.state === "running") ||
+            (session.job.state === "failed" &&
+              session.job.delivery === "returned")) &&
+          principal.kind === "account" &&
+          principal.capabilities.includes("own:learning:grade") && (
+            <button
+              type="button"
+              disabled={busy || pending}
+              onClick={() => {
+                const id = session.sessionId,
+                  operationId = session.job!.operationId;
+                void run(async (scope) => {
+                  let recovered;
+                  try {
+                    recovered = await scope.client.recoverGrade(
+                      id,
+                      operationId,
+                    );
+                  } catch (failure) {
+                    if (live(scope))
+                      setStatusReadError(
+                        "暂时无法恢复已有返回，原检查仍保留；可以稍后再试。",
+                      );
+                    throw failure;
+                  }
+                  accept(recovered, scope);
+                  if (live(scope))
+                    setNotice("已核对本次检查的已有返回，没有重新发送。");
+                });
+              }}
+            >
+              恢复已返回结果
+            </button>
+          )}
         {refreshError && (session || followupBasis) && (
           <p role="alert">{refreshError}</p>
         )}

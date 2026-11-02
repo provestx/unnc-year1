@@ -1833,6 +1833,131 @@ test("budget reservations and account or legacy execution snapshots preserve unc
   assert.equal((await p.inspectCoverage(image)).jobs, 9);
 });
 
+test("backup validates bound returned learning captures and rejects altered bytes", async (t) => {
+  const f = fixture(t),
+    image = f.snapshot();
+  const owner = id(),
+    session = id(),
+    operation = id(),
+    attempt = id();
+  const requestHash = "a".repeat(64),
+    source = "b".repeat(64),
+    rawResponse = '{"synthetic":true}';
+  const start = {
+    attemptId: attempt,
+    resource: { kind: "learning_session", id: session },
+    ownerId: owner,
+    payloadHash: "c".repeat(64),
+    sourceFingerprint: source,
+    provider: "deepseek",
+    model: "deepseek-flash",
+    startedAt: time,
+    approvalId: "platform-ai-budget",
+    reservedCostMicros: 1000000,
+    operationId: operation,
+  };
+  const usage = {
+    provider: "deepseek",
+    model: "deepseek-flash",
+    promptTokens: 10,
+    completionTokens: 5,
+    totalTokens: 15,
+    cacheHitTokens: null,
+    cacheMissTokens: null,
+    reasoningTokens: null,
+  };
+  const payload = {
+    requestHash,
+    actorHash: "d".repeat(64),
+    attemptId: attempt,
+    state: "returned",
+    start,
+    returnedLearningCapture: {
+      requestHash,
+      attemptId: attempt,
+      requestBodySha256: "e".repeat(64),
+      sourceSha256: "f".repeat(64),
+      originalSha256: source,
+      responseSha256: hash(new TextEncoder().encode(rawResponse)),
+      rawResponse,
+      providerRequestId: null,
+      usage,
+      settlement: {
+        currency: "CNY",
+        chargedCostMicros: 10,
+        settlementRef: "synthetic-settlement",
+      },
+    },
+  };
+  const row = {
+    id: `stage2-budget:execution.${owner}.${operation}`,
+    payload: canonical(payload),
+  };
+  table(image, "workbench_snapshot").rows.push(row);
+  const p = projection({ legacyAssets: assetCoverage().port });
+  assert.ok(
+    (await projectTable(p, image, "workbench_snapshot")).some(
+      (job) => decode(job.payloadBytes).row.id === row.id,
+    ),
+  );
+  const completed = clone(image),
+    completedRow = table(completed, "workbench_snapshot").rows.find(
+      (r) => r.id === row.id,
+    ),
+    output = { synthetic: true };
+  const captured = payload.returnedLearningCapture;
+  completedRow.payload = canonical({
+    requestHash,
+    actorHash: payload.actorHash,
+    attemptId: attempt,
+    state: "complete",
+    start,
+    result: {
+      ...start,
+      finishedAt: later,
+      durationMs: 10,
+      outcome: "failed",
+      code: "UNSAFE_OUTPUT",
+      billing: "reported",
+      usage,
+      providerRequestId: null,
+    },
+    receipt: {
+      requestHash,
+      attemptId: attempt,
+      output,
+      realm: "reviewed",
+      capture: {
+        requestHash,
+        requestBodySha256: captured.requestBodySha256,
+        requestParameters: {
+          model: "deepseek-flash",
+          thinkingType: "enabled",
+          reasoningEffort: "low",
+        },
+        sourceSha256: captured.sourceSha256,
+        originalSha256: source,
+        responseSha256: captured.responseSha256,
+        rawResponse,
+        outputSha256: hash(bytes(output)),
+        providerRequestId: null,
+        evidenceRef: "synthetic-evidence",
+        settlementRef: "synthetic-settlement",
+        chargedCostMicros: 10,
+      },
+    },
+  });
+  await projectTable(p, completed, "workbench_snapshot");
+  const bad = clone(image),
+    changed = table(bad, "workbench_snapshot").rows.find(
+      (r) => r.id === row.id,
+    ),
+    altered = JSON.parse(changed.payload);
+  altered.returnedLearningCapture.rawResponse += " ";
+  changed.payload = canonical(altered);
+  await reject(projectTable(p, bad, "workbench_snapshot"));
+});
+
 test("backup accepts only bounded synthetic diagnostic captures", async (t) => {
   const f = fixture(t),
     s = api.SYNTHETIC_CAPTURE;

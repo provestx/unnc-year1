@@ -2456,6 +2456,7 @@ export class PrivateLearningService {
     principal: TrustedPrincipal,
     sessionId: string,
     operationId: string,
+    recoveryOnly = false,
   ) {
     parse(uuid, operationId);
     const old = await this.owned(principal, sessionId);
@@ -2463,7 +2464,16 @@ export class PrivateLearningService {
       throw new LearningError("NOT_FOUND", 404);
     if (old.job.state === "validated")
       return this.applyValidatedGrade(principal, sessionId, operationId);
-    if (old.job.state !== "queued") return { state: old.job.state };
+    if (
+      recoveryOnly &&
+      old.job.state !== "running" &&
+      !(old.job.state === "failed" && old.job.delivery === "returned")
+    )
+      return { state: old.job.state };
+    if (!recoveryOnly && old.job.state !== "queued")
+      return { state: old.job.state };
+    if (recoveryOnly && !this.deps.model?.recover)
+      throw new LearningError("UNAVAILABLE", 503);
     if (old.state !== "active")
       throw new LearningError("REVISION_CONFLICT", 409);
     if (old.mode === "understanding" && !allQuestionsAnswered(old))
@@ -2475,21 +2485,23 @@ export class PrivateLearningService {
     );
     if (verifiedSource.fingerprint !== old.source.fingerprint)
       throw new LearningError("SOURCE_UNAVAILABLE", 403);
-    const running = this.next(old);
-    running.job!.state = "running";
-    running.job!.delivery = "possibly_sent";
-    const claimed = await this.commit(
-      principal,
-      "grade.claim",
-      operationId,
-      old.job.requestHash,
-      old,
-      running,
-      verifiedSource,
-    );
-    if (!claimed.applied) return { state: "running" as const };
+    const running = recoveryOnly ? old : this.next(old);
+    if (!recoveryOnly) {
+      running.job!.state = "running";
+      running.job!.delivery = "possibly_sent";
+      const claimed = await this.commit(
+        principal,
+        "grade.claim",
+        operationId,
+        old.job.requestHash,
+        old,
+        running,
+        verifiedSource,
+      );
+      if (!claimed.applied) return { state: "running" as const };
+    }
     const controller = new AbortController();
-    this.controllers.set(old.job.attemptId, controller);
+    if (!recoveryOnly) this.controllers.set(old.job.attemptId, controller);
     const request: LearningModelRequest = {
       actor: principal,
       sessionId,
@@ -2511,26 +2523,32 @@ export class PrivateLearningService {
         const current = await this.owned(principal, sessionId, signal);
         if (
           current.revision !== running.revision ||
-          current.job?.state !== "running" ||
-          current.job.attemptId !== request.attemptId
+          current.job?.state !== running.job?.state ||
+          current.job?.attemptId !== request.attemptId
         )
           throw new LearningError("REVISION_CONFLICT", 409);
       };
       await authorizeExecution();
       const output = await timeLearning("model", () =>
-        (this.deps.model ?? disabledLearningModel).grade(
-          request,
-          controller.signal,
-          authorizeExecution,
-        ),
+        recoveryOnly
+          ? this.deps.model!.recover!(
+              request,
+              controller.signal,
+              authorizeExecution,
+            )
+          : (this.deps.model ?? disabledLearningModel).grade(
+              request,
+              controller.signal,
+              authorizeExecution,
+            ),
       );
       const grade = await strictGradeValidator.validate(output, request);
       await this.actor(principal);
       const current = await this.owned(principal, sessionId);
       if (
         current.revision !== running.revision ||
-        current.job?.state !== "running" ||
-        current.job.attemptId !== request.attemptId
+        current.job?.state !== running.job?.state ||
+        current.job?.attemptId !== request.attemptId
       )
         throw new LearningError("REVISION_CONFLICT", 409);
       const next = this.next(current);
@@ -2555,6 +2573,7 @@ export class PrivateLearningService {
         verifiedSource,
       );
     } catch (error) {
+      if (recoveryOnly) throw error;
       // A durable running claim survives auth/source/CAS failures; recovery can
       // mark it unknown, never infer no charge or rerun the provider blindly.
       try {
@@ -2594,7 +2613,7 @@ export class PrivateLearningService {
       }
       throw error;
     } finally {
-      this.controllers.delete(old.job.attemptId);
+      if (!recoveryOnly) this.controllers.delete(old.job.attemptId);
     }
   }
   async applyValidatedGrade(

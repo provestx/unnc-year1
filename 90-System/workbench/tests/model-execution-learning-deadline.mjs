@@ -253,6 +253,8 @@ async function fixture(
   });
   return {
     execute: (signal) => executor.execute(prepared, quote, permit, { signal }),
+    recover: () =>
+      executor.execute(prepared, quote, permit, { recoveryOnly: true }),
     expirePermit() {
       clock = created + 120001;
     },
@@ -268,6 +270,12 @@ async function fixture(
     get record() {
       return JSON.parse(
         saved.get(`execution.${accountId}.${raw.operationId}`) ?? "null",
+      );
+    },
+    replaceRecord(record) {
+      saved.set(
+        `execution.${accountId}.${raw.operationId}`,
+        JSON.stringify(record),
       );
     },
     get reservation() {
@@ -534,6 +542,185 @@ test("validated provider request id is retained when settled feedback fails vali
   assert.equal(f.finished.billing, "reported");
   assert.equal(f.finished.providerRequestId, "synthetic-request-123");
   assert.equal(f.record.receipt, undefined);
+  assert.equal(
+    f.record.returnedLearningCapture.providerRequestId,
+    "synthetic-request-123",
+  );
+  assert.equal(
+    f.record.returnedLearningCapture.requestHash,
+    f.record.requestHash,
+  );
+  assert.equal(f.record.returnedLearningCapture.attemptId, f.record.attemptId);
+  assert.ok(f.record.returnedLearningCapture.rawResponse.includes("choices"));
+  await assert.rejects(f.execute(), { code: "UNAVAILABLE" });
+  assert.equal(f.sends, 1);
+});
+
+test("a persisted returned response can be validated and settled without a second send", async (t) => {
+  let release, reached;
+  const held = new Promise((resolve) => {
+    release = resolve;
+  });
+  const seen = new Promise((resolve) => {
+    reached = resolve;
+  });
+  let validations = 0,
+    finishes = 0;
+  const f = await fixture(t, {
+    timeoutMs: 5000,
+    settlement: syntheticSettlement,
+    finish: async () => {
+      finishes++;
+    },
+    validateOutput: async (value) => {
+      if (++validations === 1) {
+        reached();
+        await held;
+      }
+      return value;
+    },
+    transport: async (_body, _signal, beforeSend) => {
+      beforeSend();
+      return jsonResponse(JSON.stringify(gradingOutput()));
+    },
+  });
+  const first = f.execute().catch((error) => error);
+  await seen;
+  assert.equal(f.record.state, "returned");
+  const recovered = await f.recover();
+  assert.deepEqual(recovered.output, gradingOutput());
+  assert.equal(f.finished.billing, "reported");
+  assert.equal(f.sends, 1);
+  release();
+  await first;
+  assert.equal(f.sends, 1);
+  assert.equal(finishes, 1);
+});
+
+test("recovery without a captured response never dispatches a model request", async (t) => {
+  const f = await fixture(t, { settlement: syntheticSettlement });
+  await assert.rejects(f.recover(), { code: "UNAVAILABLE" });
+  assert.equal(f.sends, 0);
+  assert.equal(f.record, null);
+});
+
+test("a previously reported validation failure reuses its exact ledger result when recovery succeeds", async (t) => {
+  let validations = 0;
+  const finishes = [];
+  const f = await fixture(t, {
+    timeoutMs: 5000,
+    settlement: syntheticSettlement,
+    finish: async () => {
+      finishes.push(structuredClone(f.finished));
+    },
+    validateOutput: async (value) => {
+      if (++validations === 1)
+        throw new api.LearningError("UNSAFE_OUTPUT", 422);
+      return value;
+    },
+    transport: async (_body, _signal, beforeSend) => {
+      beforeSend();
+      return jsonResponse(JSON.stringify(gradingOutput()));
+    },
+  });
+  await assert.rejects(f.execute(), { code: "UNSAFE_OUTPUT" });
+  assert.equal(f.record.state, "unknown");
+  assert.equal(f.record.result.billing, "reported");
+  const original = f.record,
+    altered = structuredClone(original);
+  altered.result.usage.promptTokens++;
+  f.replaceRecord(altered);
+  await assert.rejects(f.recover(), { code: "UNAVAILABLE" });
+  assert.equal(finishes.length, 1);
+  f.replaceRecord(original);
+  const recovered = await f.recover();
+  assert.deepEqual(recovered.output, gradingOutput());
+  assert.equal(f.sends, 1);
+  assert.equal(finishes.length, 2);
+  assert.deepEqual(finishes[0], finishes[1]);
+});
+
+test("recovery rejects a changed captured response before settlement or another send", async (t) => {
+  let release,
+    reached,
+    settlements = 0;
+  const held = new Promise((resolve) => {
+    release = resolve;
+  });
+  const seen = new Promise((resolve) => {
+    reached = resolve;
+  });
+  const f = await fixture(t, {
+    timeoutMs: 5000,
+    settlement: async () => {
+      settlements++;
+      return syntheticSettlement();
+    },
+    validateOutput: async (value) => {
+      reached();
+      await held;
+      return value;
+    },
+    transport: async (_body, _signal, beforeSend) => {
+      beforeSend();
+      return jsonResponse(JSON.stringify(gradingOutput()));
+    },
+  });
+  const first = f.execute().catch((error) => error);
+  await seen;
+  const record = f.record;
+  record.returnedLearningCapture.rawResponse += " ";
+  f.replaceRecord(record);
+  await assert.rejects(f.recover(), { code: "UNAVAILABLE" });
+  assert.equal(settlements, 1);
+  assert.equal(f.sends, 1);
+  release();
+  await first;
+});
+
+test("captured receipt and usage are bound before any recovery ledger finish", async (t) => {
+  let failFinish = true,
+    finishAttempts = 0;
+  const f = await fixture(t, {
+    timeoutMs: 5000,
+    settlement: syntheticSettlement,
+    finish: async () => {
+      finishAttempts++;
+      if (failFinish) throw Error("synthetic ledger failure");
+    },
+    transport: async (_body, _signal, beforeSend) => {
+      beforeSend();
+      return jsonResponse(JSON.stringify(gradingOutput()));
+    },
+  });
+  await assert.rejects(f.execute());
+  const original = f.record;
+  assert.equal(original.state, "captured");
+  failFinish = false;
+  for (const mutate of [
+    (entry) => {
+      entry.receipt.capture.rawResponse += " ";
+    },
+    (entry) => {
+      entry.receipt.output.schemaVersion = "altered";
+    },
+    (entry) => {
+      entry.result.usage.promptTokens--;
+      entry.result.usage.totalTokens--;
+    },
+    (entry) => {
+      entry.receipt.capture.chargedCostMicros++;
+    },
+  ]) {
+    const altered = structuredClone(original);
+    mutate(altered);
+    f.replaceRecord(altered);
+    await assert.rejects(f.recover());
+    assert.equal(finishAttempts, 1);
+  }
+  f.replaceRecord(original);
+  await f.recover();
+  assert.equal(finishAttempts, 2);
   assert.equal(f.sends, 1);
 });
 

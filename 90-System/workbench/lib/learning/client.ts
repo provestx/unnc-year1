@@ -783,6 +783,25 @@ export function createLearningClient(options: {
         throw invalid();
       return session;
     },
+    async recoverGrade(
+      sessionId: string,
+      operationId: string,
+    ): Promise<LearningSession> {
+      uuid.parse(sessionId);
+      uuid.parse(operationId);
+      const value = await request(
+        "learning/recover-grade",
+        { sessionId, operationId },
+        LEARNING_SESSION_RESPONSE_MAX_BYTES,
+      );
+      const session = validatedLearningSession(
+        value,
+        options.accountId,
+        sessionId,
+      );
+      if (session.job?.operationId !== operationId) throw invalid();
+      return session;
+    },
     async mutate(route: LearningRoute, payload: Payload): Promise<Receipt> {
       return (await mutateWithSession(route, payload)).receipt;
     },
