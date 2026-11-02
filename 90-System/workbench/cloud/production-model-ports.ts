@@ -77,7 +77,7 @@ import {
   INTAKE_RECALL_ONLY_SYSTEM_PROMPT,
 } from "./intake/deepseek";
 import { R2PrivateStorage } from "./intake/adapters";
-import { inspectDocument } from "../lib/intake/parsing";
+import { inspectDocument, inspectOriginalDocument, deriveAnimatedPngStill } from "../lib/intake/parsing";
 import { bindReviewedLegacyCompletion } from "./model-egress";
 import { bytesHash } from "../lib/intake/primitives";
 import {
@@ -604,7 +604,7 @@ export async function createProductionModelDomainPorts(
       });
     }
     let image: IntakeModelContext["image"];
-    let images: IntakeModelContext["images"], imagesSha256: string | undefined;
+    let images: IntakeModelContext["images"], imagesSha256: string | undefined, derivedStill = false;
     if (
       !committedQuestions &&
       (status.document?.sourceUnit === "image" ||
@@ -620,7 +620,7 @@ export async function createProductionModelDomainPorts(
           (await bytesHash(bytes)) !== record.original.serverSha256
         )
           return forbidden();
-        const verified = inspectDocument(bytes, record.filename);
+        const verified = inspectOriginalDocument(bytes, record.filename);
         if (
           verified.mediaType !== status.document.mediaType ||
           !(status.document.visualPageCount
@@ -664,6 +664,12 @@ export async function createProductionModelDomainPorts(
               return { bytes, mediaType: expected.mediaType };
             }),
           );
+        } else if (verified.defaultImageDerived) {
+          const still = deriveAnimatedPngStill(bytes);
+          if (!still) return forbidden();
+          derivedStill = true;
+          images = [{ bytes: still, mediaType: "image/png" }];
+          imagesSha256 = await requestHash([{ sha256: await bytesHash(still), byteLength: still.length, mediaType: "image/png" }]);
         } else
           image = {
             bytes,
@@ -694,6 +700,7 @@ export async function createProductionModelDomainPorts(
       ...(batch && capturedOnly ? { captureLookup: true as const } : {}),
       ...(image ? { image } : {}),
       ...(images ? { images, imagesSha256 } : {}),
+      ...(derivedStill ? { derivedStill: true as const } : {}),
     };
     intakeRequests.set(context.attemptId, input);
     generationChecks.set(context.attemptId, checks);
@@ -1018,6 +1025,7 @@ export async function createProductionModelDomainPorts(
         current.attemptId !== context.attemptId ||
         current.originalSha256 !== context.originalSha256 ||
         current.imagesSha256 !== context.imagesSha256 ||
+        current.derivedStill !== context.derivedStill ||
         current.generateExercises !== context.generateExercises ||
         current.automaticAuthorizationHash !==
           context.automaticAuthorizationHash ||

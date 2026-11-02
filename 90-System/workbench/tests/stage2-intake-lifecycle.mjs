@@ -748,6 +748,16 @@ test("cancel fences a late parser; resume revalidates bytes instead of restoring
     true,
   );
 });
+test("animated PNG upload retains the original and records static-frame coverage", async () => {
+  const bytes = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAABAAAAAQAAAAAAAAAAAAEACgAAWn8w0AAAAA1JREFUeJxj+M/A8B8ABQAB/4mZPR0AAAAaZmNUTAAAAAEAAAABAAAAAQAAAAAAAAAAAAEACgAAwQzaBAAAABFmZEFUAAAAAnicY2Bg+P8fAAMCAf/1e6XXAAAAAElFTkSuQmCC", "base64"));
+  parser.parse = (...args) => createIntakeDocumentParser({ deferImageRecognition: true }).parse(...args);
+  const uploaded = await service.upload(principal(), { operationId: crypto.randomUUID(), filename: "synthetic.png", bytes });
+  assert.equal(await service.process({ intakeId: uploaded.intakeId, revision: uploaded.revision, attempt: uploaded.attempt }), true);
+  const record = await repo.load(uploaded.intakeId);
+  assert.deepEqual(await storage.get(record.original.privateStorageKey), bytes);
+  assert.deepEqual(record.sourceWarnings, ["动态图像仅使用静态默认画面，请对照原件。"]);
+  assert.equal(record.status.document.sourceUnit, "image");
+});
 test("explicit recovery after temporary parser exhaustion starts a new bounded parse cycle", async () => {
   parser.parse = async () => {
     throw Error("synthetic temporary failure");

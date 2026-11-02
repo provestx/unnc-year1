@@ -33,6 +33,7 @@ export type DocumentInspection = {
   byteLength: number;
   width?: number;
   height?: number;
+  defaultImageDerived?: boolean;
 };
 export type ExtractedDocument = {
   mediaType: DocumentMediaType;
@@ -297,6 +298,56 @@ function pngInspection(bytes: Uint8Array, limits: Limits) {
   if (!sawData || !sawEnd) throw bad();
   return imageDimensions(width, height, limits);
 }
+// Derive the PNG default image without decoding pixels or trusting client
+// screenshots. Original bytes are retained separately and remain the source.
+export function deriveAnimatedPngStill(bytes: Uint8Array): Uint8Array | null {
+  if (bytes.length < 8 || bytes.length > 8 * 1024 * 1024 || !starts(bytes, [137, 80, 78, 71, 13, 10, 26, 10])) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const kept: Uint8Array[] = [bytes.subarray(0, 8)];
+  let offset = 8, chunks = 0, seenControl = false, seenIdat = false, idatEnded = false, seenFrame = false, ended = false;
+  let declaredFrames = 0, frames = 0, sequence = 0, width = 0, height = 0;
+  let frameHasData = false, frameUsesIdat = false;
+  while (offset + 12 <= bytes.length) {
+    if (++chunks > 4096) throw tooLarge();
+    const size = view.getUint32(offset), end = offset + 12 + size;
+    if (end > bytes.length || end < offset) throw bad();
+    const type = latin.decode(bytes.subarray(offset + 4, offset + 8));
+    if (!/^[A-Za-z]{4}$/.test(type) || crc32(bytes.subarray(offset + 4, end - 4)) !== view.getUint32(end - 4)) throw bad();
+    if (seenIdat && type !== "IDAT") idatEnded = true;
+    if (type === "IHDR") {
+      if (offset !== 8 || size !== 13) throw bad();
+      width = view.getUint32(offset + 8); height = view.getUint32(offset + 12);
+    }
+    if (type === "acTL") {
+      if (seenControl || seenIdat || size !== 8 || view.getUint32(offset + 8) < 1 || view.getUint32(offset + 8) > 4096) throw bad();
+      seenControl = true;
+      declaredFrames = view.getUint32(offset + 8);
+    } else if (type === "fcTL") {
+      if (!seenControl || size !== 26 || (seenFrame && !frameHasData)) throw bad();
+      const frameWidth = view.getUint32(offset + 12), frameHeight = view.getUint32(offset + 16), x = view.getUint32(offset + 20), y = view.getUint32(offset + 24);
+      if (view.getUint32(offset + 8) !== sequence++ || !frameWidth || !frameHeight || x + frameWidth > width || y + frameHeight > height || (!seenIdat && (x || y || frameWidth !== width || frameHeight !== height))) throw bad();
+      frames++;
+      seenFrame = true;
+      frameHasData = false;
+      frameUsesIdat = !seenIdat;
+    } else if (type === "fdAT") {
+      if (!seenControl || !seenIdat || !seenFrame || frameUsesIdat || size < 4 || view.getUint32(offset + 8) !== sequence++) throw bad();
+      frameHasData = true;
+    } else {
+      if (type === "IDAT") { if (idatEnded) throw bad(); seenIdat = true; if (seenFrame) frameHasData = true; }
+      kept.push(bytes.subarray(offset, end));
+    }
+    offset = end;
+    if (type === "IEND") { if (size || offset !== bytes.length) throw bad(); ended = true; break; }
+  }
+  if (!seenControl) return null;
+  if (!ended || !seenIdat || !seenFrame || !frameHasData || frames !== declaredFrames) throw bad();
+  const result = new Uint8Array(kept.reduce((sum, chunk) => sum + chunk.length, 0));
+  let position = 0;
+  for (const chunk of kept) { result.set(chunk, position); position += chunk.length; }
+  pngInspection(result, PARSING_LIMITS);
+  return result;
+}
 function jpegInspection(bytes: Uint8Array, limits: Limits) {
   if (bytes.length < 4 || bytes.at(-2) !== 0xff || bytes.at(-1) !== 0xd9)
     throw bad();
@@ -389,6 +440,17 @@ export function inspectDocument(
   } catch (error) {
     if (error instanceof IntakeError) throw error;
     throw bad();
+  }
+}
+export function inspectOriginalDocument(bytes: Uint8Array, filename: string, options: ParserOptions = {}): DocumentInspection {
+  try { return inspectDocument(bytes, filename, options); }
+  catch (error) {
+    if (!/\.png$/i.test(filename)) throw error;
+    checkBytes(bytes, filename, limitsFor(options));
+    const still = deriveAnimatedPngStill(bytes);
+    if (!still) throw error;
+    const inspection = inspectDocument(still, filename, options);
+    return { ...inspection, byteLength: bytes.length, defaultImageDerived: true };
   }
 }
 function inspectionBudget(limits: Limits): Budget {
@@ -2090,7 +2152,7 @@ export async function parseDocument(
           cleanliness: "unverified",
         };
       }
-      const inspection = inspectDocument(bytes, filename, options);
+      const inspection = inspectOriginalDocument(bytes, filename, options);
       budget.check();
       if (
         inspection.mediaType !== "image/png" &&
@@ -2098,10 +2160,14 @@ export async function parseDocument(
       )
         throw bad();
       const adapter = options.screenshotAdapter ?? disabledScreenshotAdapter;
+      const still = inspection.defaultImageDerived ? deriveAnimatedPngStill(bytes) : null;
+      if (inspection.defaultImageDerived && !still) throw bad();
+      const imageWarnings = still ? ["动态图像仅使用静态默认画面，请对照原件。"] : undefined;
       if (options.deferImageRecognition === true)
         return {
           mediaType: inspection.mediaType,
           pages: [{ page: 1, text: "" }],
+          ...(imageWarnings ? { warnings: imageWarnings } : {}),
           unitKind: "image",
           fidelity: ["recognition_pending_user_review"],
           cleanliness: "unverified",
@@ -2115,7 +2181,7 @@ export async function parseDocument(
       )
         throw new IntakeError("MODEL_DISABLED", 503);
       const raw = await adapter.recognize({
-        bytes: Uint8Array.from(bytes),
+        bytes: Uint8Array.from(still ?? bytes),
         mediaType: inspection.mediaType,
         width: inspection.width!,
         height: inspection.height!,
@@ -2136,6 +2202,7 @@ export async function parseDocument(
       return {
         mediaType: inspection.mediaType,
         pages,
+        ...(imageWarnings ? { warnings: imageWarnings } : {}),
         unitKind: "image",
         fidelity: ["recognition_requires_user_review", "no_notes_separation"],
         cleanliness: "unverified",

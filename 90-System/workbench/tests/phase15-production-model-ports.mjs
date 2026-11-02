@@ -878,6 +878,46 @@ test("D1: automatic recognition rechecks consent, lease, grants and chosen cours
   );
 });
 
+test("D1: animated PNG sends only its verified default image and keeps the original bound", async (t) => {
+  const f = await setup(t), input = await f.input();
+  const originalBytes = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAABAAAAAQAAAAAAAAAAAAEACgAAWn8w0AAAAA1JREFUeJxj+M/A8B8ABQAB/4mZPR0AAAAaZmNUTAAAAAEAAAABAAAAAQAAAAAAAAAAAAEACgAAwQzaBAAAABFmZEFUAAAAAnicY2Bg+P8fAAMCAf/1e6XXAAAAAElFTkSuQmCC", "base64"));
+  const expectedStill = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
+  const hash = Buffer.from(await crypto.subtle.digest("SHA-256", originalBytes)).toString("hex");
+  input.document = { mediaType: "image/png", sourceUnit: "image", unitCount: 1 };
+  input.extractedPages = [{ page: 1, unit: "image", text: "" }];
+  await f.alter(input, (r) => {
+    r.filename = "synthetic.png"; r.byteLength = originalBytes.length; r.original.serverSha256 = hash;
+    r.pages = input.extractedPages; r.status.document = input.document;
+    r.status.receipt.serverSha256 = hash; r.status.receipt.byteLength = originalBytes.length;
+  });
+  const record = JSON.parse((await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(input.intakeId).first()).payload);
+  const original = JSON.parse((await f.DB.prepare("SELECT payload FROM material_originals WHERE original_id=?").bind(record.original.originalId).first()).payload);
+  original.original = record.original; original.mediaType = "image/png";
+  await f.run("UPDATE material_originals SET payload=? WHERE original_id=?", JSON.stringify(original), record.original.originalId);
+  let stored = originalBytes, sends = 0;
+  const visualPages = [{ page: 1, unit: "image", text: "Synthetic recognized text." }];
+  const value = draft({ ...input, extractedPages: visualPages });
+  value.classification.evidence.forEach((item) => item.unit = "image");
+  value.tasks.forEach((task) => task.evidence.forEach((item) => item.unit = "image"));
+  const policy = { ...f.options.policy, maxInputBytes: 11444908 };
+  await seedReviewedPool(f, { policy });
+  const pair = await f.api.createProductionModelDomainPorts({ ...f.env, MATERIAL_ORIGINALS: { async get(key) {
+    assert.equal(key, record.original.privateStorageKey);
+    return { size: stored.length, async arrayBuffer() { return stored.slice().buffer; } };
+  } } }, { ...f.options, policy, fetch: async (_url, init) => {
+    sends++;
+    const wire = JSON.parse(init.body);
+    assert.equal(wire.messages[1].content[1].image_url.url, "data:image/png;base64," + expectedStill);
+    return Response.json({ model: "deepseek-flash", choices: [{ finish_reason: "stop", message: { role: "assistant", content: JSON.stringify({ visualPages, draft: value }) } }], usage: { prompt_tokens: 1000, completion_tokens: 10, total_tokens: 1010 } });
+  } });
+  assert.deepEqual(await pair.draftProvider.classify(input), { visualPages, draft: value });
+  assert.deepEqual(await pair.draftProvider.classify(input), { visualPages, draft: value });
+  assert.equal(sends, 1);
+  stored = Uint8Array.from(originalBytes); stored[stored.length - 1] ^= 1;
+  await assert.rejects(pair.draftProvider.classify(input), (error) => error.code === "FORBIDDEN");
+  assert.equal(sends, 1);
+});
+
 for (const mode of ["manual", "automatic-off", "automatic-on"])
   test(`D1: ${mode} native visual classification captures the authorized review prompt and sends once`, async (t) => {
     const f = await setup(t),

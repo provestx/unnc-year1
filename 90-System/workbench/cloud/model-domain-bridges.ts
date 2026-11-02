@@ -84,6 +84,7 @@ export type IntakeModelContext = {
     mediaType: "image/png" | "image/jpeg";
   }[];
   imagesSha256?: string;
+  derivedStill?: true;
 };
 export type ModelDomainBridgeOptions = {
   authority: ModelProofAuthority;
@@ -452,7 +453,7 @@ function bridge(
         if (
           input.document?.sourceUnit === "image" &&
           !committedQuestions &&
-          !resolved.image &&
+          !resolved.image && !(resolved.derivedStill && resolved.images?.length === 1) &&
           (!upstream ||
             upstream.realm !== realm ||
             input.extractedPages.length !== 1 ||
@@ -462,14 +463,14 @@ function bridge(
           throw new IntakeError("INVALID_INPUT");
         if (input.document?.sourceUnit !== "image" && resolved.upstreamOcr)
           throw new IntakeError("INVALID_INPUT");
+        if (resolved.derivedStill && (!resolved.images || resolved.image || resolved.upstreamOcr)) throw new IntakeError("INVALID_INPUT");
         if (
           resolved.images &&
           (resolved.image ||
             resolved.upstreamOcr ||
-            input.document?.mediaType !== "application/pdf" ||
-            input.document.visualPageCount !== resolved.images.length ||
-            input.document.visualPageCount !==
-              Math.min(input.document.unitCount ?? 0, 8))
+            (resolved.derivedStill
+              ? input.document?.sourceUnit !== "image" || input.document.mediaType !== "image/png" || resolved.images.length !== 1 || input.document.visualPageCount !== undefined
+              : input.document?.mediaType !== "application/pdf" || input.document.visualPageCount !== resolved.images.length || input.document.visualPageCount !== Math.min(input.document.unitCount ?? 0, 8)))
         )
           throw new IntakeError("INVALID_INPUT");
         if (
@@ -526,7 +527,7 @@ function bridge(
                       : { kind: "images" as const, images: resolved.images! }),
                     text:
                       sourceText +
-                      (resolved.images
+                      (resolved.images && !resolved.derivedStill
                         ? `\nRead the attached pages in order. Return {"visualPages":[{"page":1,"unit":"page","text":"recognized text"},...],"draft":<draft JSON>}, one entry per page 1..${resolved.images.length}; blank pages may have empty text. For each page with nonempty extractedPages text, use that supplied text for evidence; use visualPages text only where the supplied page text is empty. Quote the appropriate page text literally. Every ${evidenceKinds} must include unit "page". ${reviewInstruction}`
                         : `\nRead the attached image. Return {"visualPages":[{"page":1,"unit":"image","text":"recognized text"}],"draft":<draft JSON>}. Draft evidence must quote visualPages text literally. Every ${evidenceKinds} must include unit "image", never omit unit or use "page". ${reviewInstruction}`),
                     originalSha256: resolved.originalSha256,

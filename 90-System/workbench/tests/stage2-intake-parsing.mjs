@@ -843,6 +843,22 @@ function pngFixture(width = 1, height = 1) {
   }
   return bytes;
 }
+function animatedPngFixture() {
+  const chunk = (name, data) => {
+    const out = new Uint8Array(data.length + 12), view = new DataView(out.buffer);
+    view.setUint32(0, data.length); out.set(enc.encode(name), 4); out.set(data, 8);
+    view.setUint32(out.length - 4, crc(out.subarray(4, out.length - 4)));
+    return out;
+  };
+  const original = pngFixture(), control = new Uint8Array(8), frame1 = new Uint8Array(26), frame2 = new Uint8Array(26);
+  new DataView(control.buffer).setUint32(0, 2);
+  for (const [frame, sequence] of [[frame1, 0], [frame2, 1]]) {
+    const view = new DataView(frame.buffer); view.setUint32(0, sequence); view.setUint32(4, 1); view.setUint32(8, 1);
+  }
+  const extra = new Uint8Array(4 + zlibSync(Uint8Array.from([0, 255, 255, 255, 255])).length);
+  new DataView(extra.buffer).setUint32(0, 2); extra.set(zlibSync(Uint8Array.from([0, 255, 255, 255, 255])), 4);
+  return Uint8Array.from(Buffer.concat([Buffer.from(original.subarray(0, 33)), Buffer.from(chunk("acTL", control)), Buffer.from(chunk("fcTL", frame1)), Buffer.from(original.subarray(33, original.length - 12)), Buffer.from(chunk("fcTL", frame2)), Buffer.from(chunk("fdAT", extra)), Buffer.from(original.subarray(original.length - 12))]));
+}
 
 test("real existing pdfjs legacy reads a generated PDF without touching private files", async () => {
   const bytes = pdfFixture(),
@@ -1671,6 +1687,16 @@ test("OOXML nesting, node and attribute counts have independent resource limits"
       ),
       code("INVALID_INPUT", 413),
     );
+});
+test("animated PNG keeps its original and derives only the checked default image", async () => {
+  const original = animatedPngFixture(), still = p.deriveAnimatedPngStill(original);
+  assert.deepEqual(still, pngFixture());
+  assert.throws(() => p.inspectDocument(original, "synthetic.png"), code("INVALID_INPUT"));
+  assert.equal(p.inspectOriginalDocument(original, "synthetic.png").defaultImageDerived, true);
+  const deferred = await p.parseDocument(original, "synthetic.png", { deferImageRecognition: true });
+  assert.ok(deferred.warnings.includes("动态图像仅使用静态默认画面，请对照原件。"));
+  const corrupted = Uint8Array.from(original); corrupted[corrupted.length - 14] ^= 1;
+  assert.throws(() => p.inspectOriginalDocument(corrupted, "synthetic.png"), code("INVALID_INPUT"));
 });
 test("PNG structure/dimensions are validated; screenshot recognition remains disabled by default", async () => {
   const bytes = pngFixture(),
