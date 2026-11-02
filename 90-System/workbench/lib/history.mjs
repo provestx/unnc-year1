@@ -138,14 +138,15 @@ const cursorFor = (at, id) =>
     ),
   );
 function summary(row) {
-  const items = JSON.parse(row.items).map((i) => ({
-    id: text(i.id),
-    course: text(i.course, "未标注"),
-    week: text(i.week, "未标注"),
-    question: text(i.question),
-    knowledgePoint: text(i.knowledgePoint),
-    subIndex: i.subIndex || undefined,
-  }));
+  const stats = JSON.parse(row.all_stats),
+    items = JSON.parse(row.items).map((i) => ({
+      id: text(i.id),
+      course: text(i.course, "未标注"),
+      week: text(i.week, "未标注"),
+      question: text(i.question),
+      knowledgePoint: text(i.knowledgePoint),
+      subIndex: i.subIndex || undefined,
+    }));
   return {
     id: row.id,
     createdAt: row.created_at,
@@ -156,9 +157,9 @@ function summary(row) {
     items,
     questionCount: new Set(items.map((i) => i.id || i.question)).size,
     itemCount: items.length,
-    totalQuestionCount: Number(row.total_question_count),
-    totalItemCount: Number(row.total_item_count),
-    courses: JSON.parse(row.courses),
+    totalQuestionCount: Number(stats.totalQuestionCount),
+    totalItemCount: Number(stats.totalItemCount),
+    courses: stats.courses,
   };
 }
 function session(row, cloud) {
@@ -406,9 +407,9 @@ export async function historyApi(
   const rows = await db.all(
     matched +
       ` SELECT m.id,m.created_at,m.updated_at,m.mode,m.state,json_extract(m.payload,'$.label') label,
-  (SELECT COUNT(*) FROM entries all_items WHERE all_items.id=m.id) total_item_count,
-  (SELECT COUNT(DISTINCT CASE WHEN question_id!='' THEN question_id ELSE question END) FROM entries all_items WHERE all_items.id=m.id) total_question_count,
-  (SELECT json_group_array(DISTINCT course) FROM entries all_items WHERE all_items.id=m.id) courses,
+  (SELECT json_object('totalItemCount',COUNT(*),
+    'totalQuestionCount',COUNT(DISTINCT CASE WHEN question_id!='' THEN question_id ELSE question END),
+    'courses',json_group_array(DISTINCT course)) FROM entries all_items WHERE all_items.id=m.id) all_stats,
   json_group_array(json_object('id',m.question_id,'course',m.course,'week',m.week,'question',m.question,'knowledgePoint',m.knowledge,'subIndex',json_extract(m.item,'$.subIndex'))) items
   FROM matched m${after} GROUP BY m.id ORDER BY m.updated_at DESC,m.id DESC LIMIT ?${f.cursor ? "" : " OFFSET ?"}`,
     [
