@@ -1035,6 +1035,7 @@ export interface DraftProviderPort {
     generationIntent?: "recall_questions"; // Verified against the persisted regeneration job.
     textBatch?: { parentOperationId: string; index: number }; // Server-owned plan; resolved before dispatch.
     visualBatch?: { parentOperationId: string; index: number }; // Server-owned visual plan, never client authority.
+    archivedOcrRevisionId?: string; // Server-resolved archived OCR revision, never client authority.
   }): Promise<unknown>;
   // Server-owned recovery may return only an already captured, settled result.
   recoverCaptured?(

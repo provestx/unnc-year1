@@ -105,6 +105,11 @@ export class ArchivedOcrPreparation {
     if (existing) {
       if (existing.versionId !== versionId)
         throw new IntakeError("IDEMPOTENCY_CONFLICT", 409);
+      if (
+        principal.kind !== "account" ||
+        existing.grantRevision !== principal.grantRevision
+      )
+        throw new IntakeError("FORBIDDEN", 403);
       const source = await this.boundSource(existing);
       await this.options.db.batch(
         this.sourceChecks(source, await this.options.identityChecks(principal)),
@@ -119,12 +124,18 @@ export class ArchivedOcrPreparation {
         operationId,
         crypto.randomUUID(),
         (this.options.now?.() ?? new Date()).toISOString(),
+        principal.kind === "account" ? principal.grantRevision : "",
         checks,
       );
       if (created) return created;
     } catch (error) {
       const replay = await this.revisions.byOperation(owner, operationId);
       if (replay && replay.versionId === versionId) {
+        if (
+          principal.kind !== "account" ||
+          replay.grantRevision !== principal.grantRevision
+        )
+          throw new IntakeError("FORBIDDEN", 403);
         const currentSource = await this.boundSource(replay);
         await this.options.db.batch(
           this.sourceChecks(
@@ -150,6 +161,12 @@ export class ArchivedOcrPreparation {
       throw new IntakeError("INVALID_INPUT", 422);
     const source = await this.source(owner, versionId);
     const revision = await this.revisions.byVersion(owner, versionId);
+    if (
+      revision &&
+      (principal.kind !== "account" ||
+        revision.grantRevision !== principal.grantRevision)
+    )
+      throw new IntakeError("FORBIDDEN", 403);
     if (revision) await this.boundSource(revision);
     await this.options.db.batch(
       this.sourceChecks(source, await this.options.identityChecks(principal)),
@@ -209,6 +226,11 @@ export class ArchivedOcrPreparation {
       throw new IntakeError("INVALID_INPUT", 422);
     const previous = await this.revisions.read(owner, revisionId);
     if (!previous) throw new IntakeError("NOT_FOUND", 404);
+    if (
+      principal.kind !== "account" ||
+      previous.grantRevision !== principal.grantRevision
+    )
+      throw new IntakeError("FORBIDDEN", 403);
     const source = await this.boundSource(previous);
     const identity = await this.options.identityChecks(principal);
     const media = inspectDocument(

@@ -419,6 +419,9 @@ export async function createProductionModelDomainPorts(
     input: DraftInput,
     capturedOnly = false,
   ): Promise<IntakeModelContext> {
+    // Archived revisions require their own source and billing guards. Do not
+    // fall through to the legacy intake authority while that path is absent.
+    if (input.archivedOcrRevisionId) return forbidden();
     await assertMaintenanceOpen(db);
     const row = await db
       .prepare(

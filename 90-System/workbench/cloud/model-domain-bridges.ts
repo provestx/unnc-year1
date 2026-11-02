@@ -209,6 +209,7 @@ const intakeSchema = z
       .strict()
       .optional(),
     visualBatch: z.object({ parentOperationId: uuid, index: z.number().int().min(0).max(999) }).strict().optional(),
+    archivedOcrRevisionId: uuid.optional(),
     courses,
     operationId: uuid,
   })
@@ -404,6 +405,7 @@ function bridge(
           "generationIntent",
           "textBatch",
           "visualBatch",
+          "archivedOcrRevisionId",
           "courses",
           "signal",
           "operationId",

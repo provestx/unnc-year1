@@ -217,6 +217,14 @@ async function fixture(checks = []) {
 test("prepares archived screenshots durably and retries the same page after a lost write", async () => {
   const f = await fixture();
   const start = await f.service.start(principal(), f.versionId, id(10));
+  await assert.rejects(
+    f.service.stagePage(
+      { ...principal(), grantRevision: "grant-v2" },
+      start.revisionId,
+      1,
+      png,
+    ),
+  );
   assert.equal(
     (await f.service.start(principal(), f.versionId, id(10))).revisionId,
     start.revisionId,

@@ -23,6 +23,7 @@ const schema = z
       .max(20 * 1024 * 1024),
     pageCount: z.number().int().min(1).max(2000),
     operationId: uuid,
+    grantRevision: z.string().min(1).max(200),
     sourceHash: sha256,
     rowRevision: uuid,
     state: z.enum([
@@ -34,6 +35,7 @@ const schema = z
       "complete",
     ]),
     createdAt: z.string().datetime({ offset: true }),
+    workDeadline: z.string().datetime({ offset: true }).nullable(),
     // Opaque checkpoint is bounded and reserved for the visual batch ledger.
     // The caller must validate the ledger and capture before any model send or
     // publication; this repository alone never authorizes either action.
@@ -48,6 +50,7 @@ export interface OcrRevisionStore {
     operationId: string,
     revisionId: string,
     now: string,
+    grantRevision: string,
     checks?: readonly Statement[],
   ): Promise<OcrRevision | null>;
   read(ownerId: string, revisionId: string): Promise<OcrRevision | null>;
@@ -56,7 +59,11 @@ export interface OcrRevisionStore {
     operationId: string,
   ): Promise<OcrRevision | null>;
   byVersion(ownerId: string, versionId: string): Promise<OcrRevision | null>;
-  checkpoint(previous: OcrRevision, next: OcrRevision): Promise<boolean>;
+  checkpoint(
+    previous: OcrRevision,
+    next: OcrRevision,
+    checks?: readonly Statement[],
+  ): Promise<boolean>;
 }
 
 const transitions: Record<
@@ -118,6 +125,7 @@ export class D1OcrRevisionStore implements OcrRevisionStore {
     operationId: string,
     revisionId: string,
     now: string,
+    grantRevision: string,
     checks: readonly Statement[] = [],
   ) {
     const item = validate({
@@ -131,10 +139,12 @@ export class D1OcrRevisionStore implements OcrRevisionStore {
       originalByteLength: source.receipt.byteLength,
       pageCount: source.version.pageCount,
       operationId,
+      grantRevision,
       sourceHash: await requestHash(source.pages),
       rowRevision: crypto.randomUUID(),
       state: "preparing",
       createdAt: now,
+      workDeadline: null,
       checkpoint: null,
     });
     if (
@@ -219,6 +229,7 @@ export class D1OcrRevisionStore implements OcrRevisionStore {
   async checkpoint(
     previousInput: OcrRevision,
     nextInput: OcrRevision,
+    checks: readonly Statement[] = [],
   ): Promise<boolean> {
     const previous = validate(previousInput),
       next = validate(nextInput);
@@ -233,16 +244,18 @@ export class D1OcrRevisionStore implements OcrRevisionStore {
       originalByteLength: value.originalByteLength,
       pageCount: value.pageCount,
       operationId: value.operationId,
+      grantRevision: value.grantRevision,
       sourceHash: value.sourceHash,
       createdAt: value.createdAt,
     });
     if (
       JSON.stringify(identity(previous)) !== JSON.stringify(identity(next)) ||
       previous.rowRevision === next.rowRevision ||
+      (next.state === "running") !== (next.workDeadline !== null) ||
       !transitions[previous.state].includes(next.state)
     )
       return invalid();
-    const result = await this.db
+    const update = this.db
       .prepare(
         `UPDATE material_ocr_revisions SET state=?,row_revision=?,payload=?
       WHERE owner_id=? AND revision_id=? AND row_revision=? AND payload=?`,
@@ -255,8 +268,19 @@ export class D1OcrRevisionStore implements OcrRevisionStore {
         previous.revisionId,
         previous.rowRevision,
         JSON.stringify(previous),
-      )
-      .run();
+      );
+    const result = (
+      await this.db.batch([
+        ...checks.map((check) =>
+          this.db
+            .prepare(
+              `SELECT CASE WHEN ((${check.sql})=1) THEN 1 ELSE json('ocr-authorization-guard-failed') END`,
+            )
+            .bind(...check.bindings),
+        ),
+        update,
+      ])
+    ).at(-1)!;
     if (!result.success) throw new IntakeError("UNAVAILABLE", 503, true);
     return result.meta.changes === 1;
   }

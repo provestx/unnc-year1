@@ -101,6 +101,7 @@ test("revision stays separate, owner scoped and fenced against altered source", 
     id(6),
     id(7),
     "2026-01-01T00:00:00Z",
+    "grant-v1",
   );
   assert.equal(created.state, "preparing");
   assert.deepEqual(await store.byOperation(id(1), id(6)), created);
@@ -113,7 +114,13 @@ test("revision stays separate, owner scoped and fenced against altered source", 
     .prepare("UPDATE material_upload_receipts SET revoked_at='2026-01-02'")
     .run();
   assert.equal(
-    await store.create(source, id(8), id(10), "2026-01-01T00:00:00Z"),
+    await store.create(
+      source,
+      id(8),
+      id(10),
+      "2026-01-01T00:00:00Z",
+      "grant-v1",
+    ),
     null,
   );
   sqlite.close();
@@ -126,6 +133,7 @@ test("concurrent checkpoints conflict and unknown cannot become a fresh failure"
     id(6),
     id(7),
     "2026-01-01T00:00:00Z",
+    "grant-v1",
   );
   const queued = { ...original, rowRevision: id(8), state: "queued" };
   assert.equal(await store.checkpoint(original, queued), true);
@@ -133,9 +141,19 @@ test("concurrent checkpoints conflict and unknown cannot become a fresh failure"
     await store.checkpoint(original, { ...queued, rowRevision: id(9) }),
     false,
   );
-  const running = { ...queued, rowRevision: id(10), state: "running" };
+  const running = {
+    ...queued,
+    rowRevision: id(10),
+    state: "running",
+    workDeadline: "2026-01-01T00:03:00Z",
+  };
   assert.equal(await store.checkpoint(queued, running), true);
-  const unknown = { ...running, rowRevision: id(11), state: "unknown" };
+  const unknown = {
+    ...running,
+    rowRevision: id(11),
+    state: "unknown",
+    workDeadline: null,
+  };
   assert.equal(await store.checkpoint(running, unknown), true);
   await assert.rejects(
     store.checkpoint(unknown, {
@@ -153,7 +171,7 @@ test("concurrent checkpoints conflict and unknown cannot become a fresh failure"
     }),
   );
   await assert.rejects(
-    store.create(source, id(13), id(14), "2026-01-01T00:00:00Z"),
+    store.create(source, id(13), id(14), "2026-01-01T00:00:00Z", "grant-v1"),
   );
   sqlite.close();
 });
@@ -169,6 +187,7 @@ test("lifecycle changes reject creation and finished work cannot be started agai
       id(6),
       id(7),
       "2026-01-01T00:00:00Z",
+      "grant-v1",
     ),
     null,
   );
@@ -179,11 +198,18 @@ test("lifecycle changes reject creation and finished work cannot be started agai
     id(6),
     id(7),
     "2026-01-01T00:00:00Z",
+    "grant-v1",
   );
   const failed = { ...start, state: "failed", rowRevision: id(8) };
   assert.equal(await second.store.checkpoint(start, failed), true);
   await assert.rejects(
-    second.store.create(second.source, id(9), id(10), "2026-01-01T00:00:00Z"),
+    second.store.create(
+      second.source,
+      id(9),
+      id(10),
+      "2026-01-01T00:00:00Z",
+      "grant-v1",
+    ),
   );
   second.sqlite.close();
 });
