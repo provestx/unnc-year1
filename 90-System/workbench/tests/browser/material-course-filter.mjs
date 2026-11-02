@@ -343,8 +343,13 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/api/local/v2/learning/followups")
     return json({
       contractVersion: "unnc-stage2-v1",
-      candidates: [material, materials[1].materialVersionId].map(
-        (materialVersionId, index) => ({
+      candidates: [material, materials[1].materialVersionId]
+        .filter(
+          (id) =>
+            !url.searchParams.has("materialVersionId") ||
+            url.searchParams.get("materialVersionId") === id,
+        )
+        .map((materialVersionId, index) => ({
           source: {
             materialVersionId,
             setId: A,
@@ -355,8 +360,7 @@ const server = http.createServer(async (req, res) => {
           questionId: "Q1",
           prompt: "Which condition is missing?",
           feedback: "The source condition is missing.",
-        }),
-      ),
+        })),
     });
   if (url.pathname === "/api/local/v2/learning/open") {
     let raw = "";
@@ -953,7 +957,9 @@ test("material-scoped followup never chooses another source and legacy entry sta
       "opening legacy uploads never starts learning",
     );
     await page.evaluate(() => window.__drill());
-    await page.getByText("还有 1 个小问题可练习。", { exact: true }).waitFor();
+    await page
+      .getByText("本次读取到 1 个可练习的小问题。", { exact: true })
+      .waitFor();
     await page
       .getByRole("button", { name: "开始一个小问题", exact: true })
       .click();

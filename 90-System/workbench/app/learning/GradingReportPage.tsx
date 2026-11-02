@@ -223,7 +223,7 @@ export function GradingReportPage({
   onReturnReviewSource?: { label: string; onReturn: () => void };
   backLabel?: string;
   onDeleted?: () => void;
-  onResume?: () => void;
+  onResume?: (mode: "recall" | "drill") => void;
   onFollowup?: (basis: FollowupBasis) => void;
   onMaterial?: (materialVersionId: string) => void;
   onPractice?: (materialVersionId: string) => void;
@@ -381,6 +381,7 @@ export function GradingReportPage({
   } | null>(null);
   const [followupRetry, setFollowupRetry] = useState(0);
   const reportRevision = report?.revision;
+  const reportMaterialVersionId = report?.materialVersionId;
   const followupAvailable = Boolean(onFollowup);
   useEffect(() => {
     if (!eligible || state !== "ready" || !reportRevision || !followupAvailable)
@@ -391,7 +392,7 @@ export function GradingReportPage({
       csrfToken,
       signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
     })
-      .followups()
+      .followups(reportMaterialVersionId)
       .then(
         (candidates) => {
           if (!controller.signal.aborted)
@@ -417,6 +418,7 @@ export function GradingReportPage({
     csrfToken,
     state,
     reportRevision,
+    reportMaterialVersionId,
     followupAvailable,
     followupRetry,
   ]);
@@ -502,13 +504,23 @@ export function GradingReportPage({
     report?.questions.length &&
     report.questions.every((q) => q.answers.at(-1)?.grade),
   );
+  const guidedNeedsCorrection = Boolean(
+    report?.mode === "drill" &&
+    report.jobState === "complete" &&
+    report.jobDelivery === "returned" &&
+    (!operationId || report.jobOperationId === operationId) &&
+    report.questions.length === 1 &&
+    report.questions[0].answers.at(-1)?.grade &&
+    report.questions[0].answers.at(-1)?.grade?.verdict !== "correct",
+  );
   const canContinueCurrent = Boolean(
     onResume &&
-    report?.mode === "recall" &&
+    report &&
     report.state === "active" &&
     !report.readOnly &&
     !processing &&
-    !currentAnswersGraded,
+    ((report.mode === "recall" && !currentAnswersGraded) ||
+      guidedNeedsCorrection),
   );
   const canStartNextRound = Boolean(
     onPractice &&
@@ -672,7 +684,7 @@ export function GradingReportPage({
                         <button
                           type="button"
                           className="report-action-primary"
-                          onClick={onResume}
+                          onClick={() => onResume("recall")}
                         >
                           返回本轮作答
                         </button>
@@ -706,9 +718,13 @@ export function GradingReportPage({
                     <button
                       className="report-action-primary"
                       type="button"
-                      onClick={onResume}
+                      onClick={() =>
+                        onResume?.(report.mode === "drill" ? "drill" : "recall")
+                      }
                     >
-                      继续本轮作答
+                      {guidedNeedsCorrection
+                        ? "继续补答当前追问"
+                        : "继续本轮作答"}
                     </button>
                   )}
                   {!canContinueCurrent && followup && onFollowup && (
@@ -801,7 +817,7 @@ export function GradingReportPage({
               report?.mode === "recall" &&
               report.state === "active" &&
               !report.readOnly && (
-                <button type="button" onClick={onResume}>
+                <button type="button" onClick={() => onResume("recall")}>
                   返回作答页核对后重试
                 </button>
               )}

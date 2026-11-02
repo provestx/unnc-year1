@@ -548,7 +548,8 @@ export function createLearningClient(options: {
         throw invalid();
       return parsed.data.history;
     },
-    async followups(): Promise<FollowupCandidate[]> {
+    async followups(materialVersionId?: string): Promise<FollowupCandidate[]> {
+      if (materialVersionId) uuid.parse(materialVersionId);
       const parsed = z
         .object({
           ...envelope,
@@ -557,7 +558,10 @@ export function createLearningClient(options: {
         .strict()
         .safeParse(
           await request(
-            "learning/followups",
+            "learning/followups" +
+              (materialVersionId
+                ? "?materialVersionId=" + encodeURIComponent(materialVersionId)
+                : ""),
             undefined,
             LEARNING_SESSION_RESPONSE_MAX_BYTES,
           ),
@@ -566,6 +570,8 @@ export function createLearningClient(options: {
         !parsed.success ||
         parsed.data.candidates.some(
           (candidate) =>
+            (materialVersionId &&
+              candidate.source.materialVersionId !== materialVersionId) ||
             candidate.source.questionIds.length !== 1 ||
             candidate.source.questionIds[0] !== candidate.questionId,
         )

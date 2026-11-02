@@ -351,7 +351,7 @@ function BoundFollowupPanel({
           );
       };
       const promise = Promise.all([
-        reader.followups().then((value) => {
+        reader.followups(materialVersionId).then((value) => {
           if (!current()) return;
           setCandidates(value);
           setLoaded(true);
@@ -373,7 +373,7 @@ function BoundFollowupPanel({
       refreshRequest.current = { scope, read, promise };
       return promise;
     },
-    [live, beginHistoryRead, accountId, csrfToken],
+    [live, beginHistoryRead, accountId, csrfToken, materialVersionId],
   );
   useEffect(() => {
     const controller = new AbortController();
@@ -1143,7 +1143,11 @@ function BoundFollowupPanel({
       });
       if (live(scope)) {
         setDraft("");
-        setNotice("已保存作答并提前结束，可从练习记录恢复。");
+        setNotice(
+          saved.answers.length
+            ? "已保存作答并提前结束；保留期为 30 天，符合条件时可从练习记录恢复。"
+            : "已提前结束，尚未作答；保留期为 30 天，符合条件时可从练习记录恢复。",
+        );
       }
       void refresh(scope);
     });
@@ -1262,11 +1266,17 @@ function BoundFollowupPanel({
       )}
       {context?.state === "failed" && (
         <p role="alert">
-          原作答读取失败，尚不能确认这道题的追问。未创建或改开其他题。
+          {session
+            ? "原作答读取失败，当前追问仍保留；请重新读取核对。"
+            : "原作答读取失败，尚不能确认这道题的追问。未创建或改开其他题。"}
         </p>
       )}
       {context?.state === "unavailable" && (
-        <p role="status">指定原作答或反馈当前不可用，未创建或改开其他题。</p>
+        <p role="status">
+          {session
+            ? "原作答或反馈当前不可用，当前追问仍保留。"
+            : "指定原作答或反馈当前不可用，未创建或改开其他题。"}
+        </p>
       )}
       {context?.value && (
         <>
@@ -1470,7 +1480,7 @@ function BoundFollowupPanel({
               ? "可继续的追问"
               : next
                 ? "开始下一问"
-                : "暂时没有可用追问"}
+                : "本次未找到可用追问"}
           </h4>
           {!loaded ? (
             <p
@@ -1487,7 +1497,7 @@ function BoundFollowupPanel({
           ) : next ? (
             <>
               <p className="followup-caption">
-                还有 {materialCandidates.length} 个小问题可练习。
+                本次读取到 {materialCandidates.length} 个可练习的小问题。
               </p>
               <button
                 type="button"
@@ -1501,7 +1511,7 @@ function BoundFollowupPanel({
           ) : (
             <>
               <p className="followup-caption">
-                完成回忆练习并查看批改反馈后，可从对应小问题继续。
+                可从回忆练习的具体反馈进入追问；本次读取未覆盖的记录可在练习记录中查看。
               </p>
               {!practiceSessionId && (
                 <a
@@ -1593,7 +1603,9 @@ function BoundFollowupPanel({
             <StudyText>{session.guided.prompt}</StudyText>
           </p>
           {session.readOnly && (
-            <p role="status">材料资格已更新，此份追问只读，现有作答仍保留。</p>
+            <p role="status">
+              材料资格暂不可确认或已更新，此份追问只读，现有作答仍保留。
+            </p>
           )}
           {session.state === "archived" && (
             <p role="status">此追问已结束，可在保留期内恢复。</p>
@@ -1709,7 +1721,7 @@ function BoundFollowupPanel({
           ))}
           {session.guided.state === "needs_correction" && (
             <p role="status">
-              看过要点后，请用自己的话重新解释当前问题。补答会追加保存，原答会保留。
+              看过要点后，请用自己的话完整重新解释当前问题。检查只按本次填写的内容进行；原答和反馈仍可回看。
             </p>
           )}
           {session.guided.state !== "passed" && (
@@ -1720,15 +1732,17 @@ function BoundFollowupPanel({
                 value={draft}
                 maxLength={8000}
                 rows={6}
-                disabled={
-                  locked || !writable || grading(session) || uncertain(session)
-                }
+                disabled={locked || grading(session) || uncertain(session)}
+                readOnly={!writable}
                 onChange={(event) => {
                   setNotice("");
                   setDraft(event.target.value);
                   retainDraft(session, event.target.value);
                 }}
               />
+              <span className="followup-caption">
+                输入长度 {draft.length}/8000（按浏览器输入长度计算）。
+              </span>
             </label>
           )}
           <p className="learning-quota" role="status">
@@ -1790,23 +1804,27 @@ function BoundFollowupPanel({
                 暂时不会
               </button>
             )}
-            {session.state !== "archived" && (
-              <button
-                type="button"
-                disabled={
-                  locked ||
-                  session.readOnly ||
-                  grading(session) ||
-                  uncertain(session)
-                }
-                onClick={finish}
-              >
-                保存并提前结束
-              </button>
-            )}
+            {session.state !== "archived" &&
+              session.guided.state !== "passed" && (
+                <button
+                  type="button"
+                  disabled={
+                    locked ||
+                    session.readOnly ||
+                    grading(session) ||
+                    uncertain(session)
+                  }
+                  onClick={finish}
+                >
+                  保存并提前结束
+                </button>
+              )}
           </div>
           {session.guided.state !== "passed" && (
-            <p>选择后会保存当前状态，可以稍后再尝试。</p>
+            <>
+              <p>选择后会保存当前状态，可以稍后再尝试。</p>
+              <p>提前结束后保留 30 天，符合条件时可从练习记录恢复。</p>
+            </>
           )}
           <details className="followup-secondary">
             <summary>其他操作</summary>

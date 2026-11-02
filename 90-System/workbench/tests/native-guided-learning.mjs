@@ -163,6 +163,23 @@ test("an exact eligible followup can open beyond the global candidate preview", 
     preview.some((value) => value.answerId === candidate.basis.answerId),
     false,
   );
+  const scoped = await f.service.readFollowups(
+    f.alice,
+    candidate.source.materialVersionId,
+  );
+  assert.deepEqual(
+    scoped.map((value) => value.basis),
+    [candidate.basis],
+  );
+  assert.deepEqual(
+    await f.service.readFollowups(f.bob, candidate.source.materialVersionId),
+    [],
+  );
+  await rejects(
+    f.service.readFollowups(f.alice, "invalid-material"),
+    "INVALID_INPUT",
+    422,
+  );
   const opened = await openGuided(f, candidate);
   assert.deepEqual(opened.session.guided.basis, candidate.basis);
   await rejects(
@@ -278,6 +295,19 @@ test("the real followups router returns only the cookie owner's candidates with 
     const body = await response.json();
     assert.equal(body.contractVersion, "unnc-stage2-v1");
     assert.deepEqual(body.candidates, expected);
+    const scoped = await code.stage2Request(
+      new Request(
+        origin +
+          "/api/local/v2/learning/followups?materialVersionId=" +
+          candidate.source.materialVersionId,
+        {
+          headers: { Cookie: "__Host-workbench=v2." + cookieDigit.repeat(64) },
+        },
+      ),
+      adapters,
+    );
+    assert.equal(scoped.status, 200);
+    assert.deepEqual((await scoped.json()).candidates, expected);
   }
   const extra = await code.stage2Request(
     new Request(

@@ -795,7 +795,10 @@ export class PrivateLearningService {
   }
   async readFollowups(
     principal: TrustedPrincipal,
+    materialVersionId?: string,
   ): Promise<FollowupCandidate[]> {
+    if (materialVersionId && !uuid.safeParse(materialVersionId).success)
+      throw new LearningError("INVALID_INPUT", 422);
     const ownerId = await this.actor(principal);
     const candidates: FollowupCandidate[] = [];
     if (this.deps.repository.followupCandidates) {
@@ -806,9 +809,18 @@ export class PrivateLearningService {
       for (const {
         session,
         answerId,
-      } of await this.deps.repository.followupCandidates(ownerId)) {
+      } of await this.deps.repository.followupCandidates(
+        ownerId,
+        undefined,
+        materialVersionId,
+      )) {
         if (session.ownerId !== ownerId)
           throw new LearningError("FORBIDDEN", 403);
+        if (
+          materialVersionId &&
+          session.source.selection.materialVersionId !== materialVersionId
+        )
+          continue;
         const answer = session.answers.find((a) => a.answerId === answerId);
         const question = session.source.questions.find(
           (q) => q.questionId === answer?.questionId,
@@ -875,6 +887,11 @@ export class PrivateLearningService {
     if (this.deps.repository.followupBases) {
       for (const basis of await this.deps.repository.followupBases(ownerId)) {
         const session = await this.owned(principal, basis.sessionId);
+        if (
+          materialVersionId &&
+          session.source.selection.materialVersionId !== materialVersionId
+        )
+          continue;
         try {
           const candidate = await this.followup(
             principal,
@@ -895,6 +912,11 @@ export class PrivateLearningService {
     }
     for (const entry of await this.deps.repository.history(ownerId, 100)) {
       const session = await this.owned(principal, entry.sessionId);
+      if (
+        materialVersionId &&
+        session.source.selection.materialVersionId !== materialVersionId
+      )
+        continue;
       if (session.mode === "drill" || session.mode === "understanding")
         continue;
       for (const question of session.source.questions) {

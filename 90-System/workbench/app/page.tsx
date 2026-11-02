@@ -2867,8 +2867,8 @@ function WorkbenchContent() {
                         "返回练习记录",
                       )}
                       onDeleted={backToHistory}
-                      onResume={() =>
-                        openNativePractice(location.rroute, "recall")
+                      onResume={(mode) =>
+                        openNativePractice(location.rroute, mode)
                       }
                       onPractice={(mid) =>
                         openNativePractice(undefined, "recall", mid)

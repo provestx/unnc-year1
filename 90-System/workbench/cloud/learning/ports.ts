@@ -77,6 +77,7 @@ export type LearningDependencies = {
     followupCandidates?(
       ownerId: string,
       basis?: { sessionId: string; answerId: string },
+      materialVersionId?: string,
     ): Promise<
       readonly {
         session: LearningSession;

@@ -687,12 +687,14 @@ export class D1LearningRepository implements LearningRepository {
   async followupCandidates(
     ownerId: string,
     basis?: { sessionId: string; answerId: string },
+    materialVersionId?: string,
   ) {
     owner(ownerId);
     if (basis) {
       uuid.parse(basis.sessionId);
       uuid.parse(basis.answerId);
     }
+    if (materialVersionId) uuid.parse(materialVersionId);
     const rows = await timeLearning("db_read", () =>
       this.db
         .prepare(
@@ -720,6 +722,7 @@ export class D1LearningRepository implements LearningRepository {
       SELECT s.owner_id,s.session_id,s.revision,s.state,s.created_at,s.updated_at,s.payload,s.answerId
       FROM graded s WHERE s.rank=1 AND s.verdict IN ('partial','incorrect')
         AND (? IS NULL OR (s.session_id=? AND s.answerId=?))
+        AND (? IS NULL OR json_extract(s.payload,'$.source.selection.materialVersionId')=?)
         AND NOT EXISTS (SELECT 1 FROM private_learning_sessions done WHERE done.owner_id=s.owner_id
           AND json_extract(done.payload,'$.guided.state')='passed'
           AND json_extract(done.payload,'$.guided.basis.sessionId')=s.session_id
@@ -732,6 +735,8 @@ export class D1LearningRepository implements LearningRepository {
           basis?.sessionId ?? null,
           basis?.sessionId ?? null,
           basis?.answerId ?? null,
+          materialVersionId ?? null,
+          materialVersionId ?? null,
         )
         .all<SessionRow & { answerId: string }>(),
     );

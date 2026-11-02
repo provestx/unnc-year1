@@ -634,9 +634,15 @@ async function dispatch(
       );
     }
     if (path.endsWith("/followups")) {
-      query(url, z.object({}).strict());
+      const input = query(
+        url,
+        z.object({ materialVersionId: uuid.optional() }).strict(),
+      );
       return learningJson({
-        candidates: await learning.readFollowups(principal),
+        candidates: await learning.readFollowups(
+          principal,
+          input.materialVersionId,
+        ),
       });
     }
     const raw = await readJson(request);
