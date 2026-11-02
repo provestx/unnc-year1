@@ -1840,3 +1840,59 @@ test("task source links use only the current owner's committed upload receipts a
     "query/schema failures are distinct from no linked source",
   );
 });
+
+test("undated task stays unknown when same-owner original evidence is changed", async () => {
+  sql.exec(
+    `CREATE TABLE material_task_links(owner_id TEXT,task_id TEXT,material_version_id TEXT,draft_task_id TEXT,evidence_json TEXT);`,
+  );
+  const operation = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const draft = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const material = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  const id = `site_${operation}_${draft}`;
+  const imported = task("A", {
+    id,
+    key: id,
+    notion: "",
+    due: null,
+    version: `site:${operation}`,
+  });
+  setTasks(A.id, [imported]);
+  const evidence = (basis) =>
+    JSON.stringify({ deadline: { basis, value: null }, sources: [] });
+  sql
+    .prepare("INSERT INTO material_task_links VALUES(?,?,?,?,?)")
+    .run(A.id, id, material, draft, evidence("needs_confirmation"));
+  const receiptId = `site-task-confirm-op:${A.id}:${operation}`;
+  const receipt = JSON.stringify({
+    version: 1,
+    ownerId: A.id,
+    operationId: operation,
+    taskIds: [id],
+    evidenceVersionId: material,
+    intentHash: "a".repeat(64),
+  });
+  sql
+    .prepare("INSERT INTO workbench_snapshot VALUES(?,?)")
+    .run(receiptId, receipt);
+  const route = `/api/local/tasks/detail?id=${encodeURIComponent(id)}`;
+  const before = await call(route, { cookie: A.cookie });
+  assert.equal(before.status, 200);
+  assert.equal(before.body.task.due, null);
+  assert.equal(Object.hasOwn(before.body, "undatedDeadlineBasis"), false);
+  sql
+    .prepare(
+      "UPDATE material_task_links SET evidence_json=? WHERE owner_id=? AND task_id=?",
+    )
+    .run(evidence("none"), A.id, id);
+  assert.equal(
+    sql
+      .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+      .get(receiptId).payload,
+    receipt,
+  );
+  const after = await call(route, { cookie: A.cookie });
+  assert.equal(after.status, 200);
+  assert.equal(after.body.task.due, null);
+  assert.equal(Object.hasOwn(after.body, "undatedDeadlineBasis"), false);
+  assertNoWork();
+});

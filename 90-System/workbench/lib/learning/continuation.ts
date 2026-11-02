@@ -19,17 +19,13 @@ export function learningContinuation(session: LearningSession) {
   const total = session.source.questions.length;
   const answers = latestAnswers(session);
   const answered = session.source.questions.filter((question) =>
-    answers.get(question.questionId)?.text.trim(),
+    hasSavedResponse(answers.get(question.questionId)),
   ).length;
   const report =
-    [
-      "queued",
-      "grading",
-      "unknown",
-      "graded",
-      "needs_correction",
-      "not_known",
-    ].includes(status) ||
+    ["queued", "grading", "unknown", "graded", "needs_correction"].includes(
+      status,
+    ) ||
+    (status === "not_known" && next < 0) ||
     (status === "partial" &&
       (Boolean(session.job?.validatedGrade?.failures?.length) ||
         gradableAnswers(session).length === 0));
@@ -45,7 +41,7 @@ export function learningContinuation(session: LearningSession) {
           ? "report"
           : "resume",
     actionLabel:
-      status === "not_known"
+      status === "not_known" && report
         ? "查看本轮结果"
         : report
           ? ["graded", "needs_correction"].includes(status)

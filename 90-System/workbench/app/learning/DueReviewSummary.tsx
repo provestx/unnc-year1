@@ -155,6 +155,13 @@ export function DueReviewSummary({
                 </li>
               ))}
             </ul>
+            <p>
+              显示今天至未来第 61 天的建议
+              {reviews.length > 3
+                ? `，共 ${reviews.length} 项，以上显示前 3 项`
+                : ""}
+              。
+            </p>
             {result.coverage === "partial" && (
               <p>记录覆盖不完整，仅显示可核实的复习建议。</p>
             )}

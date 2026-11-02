@@ -148,8 +148,10 @@ export function CourseCreator({
               />
             </label>
           </div>
-          <details>
-            <summary>学年与学期（可修改）</summary>
+          <div>
+            <p className="intake-help">
+              请核对学年与学期；默认学年可能不适用于这门课程。
+            </p>
             <div className="intake-fields">
               <label htmlFor={`${id}-year`}>
                 学年
@@ -176,7 +178,7 @@ export function CourseCreator({
                 </select>
               </label>
             </div>
-          </details>
+          </div>
         </fieldset>
         <button type="submit" disabled={disabled || busy || !name.trim()}>
           {busy ? "正在创建…" : pending ? "重试同一次创建" : "创建课程"}

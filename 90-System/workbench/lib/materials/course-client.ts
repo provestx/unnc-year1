@@ -21,6 +21,7 @@ export async function createCourse(
       credentials: "same-origin",
       redirect: "error",
       cache: "no-store",
+      signal: AbortSignal.timeout(30000),
       headers: {
         "Content-Type": "application/json",
         "X-Workbench-CSRF": csrfToken,

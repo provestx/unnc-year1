@@ -159,18 +159,34 @@ export function ReviewSchedule({
       aria-busy={state === "loading"}
     >
       <h3>复习建议</h3>
-      {pendingArrangement && (
-        <p>
-          有尚未确认的复习安排（{pendingArrangement.payload.date}）。{" "}
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void retryArrangement()}
-          >
-            核对原复习安排
-          </button>
-        </p>
-      )}
+      {pendingArrangement &&
+        pendingArrangement.payload.sessionId === sessionId &&
+        pendingArrangement.payload.answerId === answer.answerId && (
+          <p>
+            有尚未确认的复习安排（{pendingArrangement.payload.date}）。{" "}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void retryArrangement()}
+            >
+              核对原复习安排
+            </button>
+          </p>
+        )}
+      {pendingArrangement &&
+        (pendingArrangement.payload.sessionId !== sessionId ||
+          pendingArrangement.payload.answerId !== answer.answerId) && (
+          <p role="status">
+            另一道题的复习安排（{pendingArrangement.payload.date}）尚未确认。{" "}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void retryArrangement()}
+            >
+              核对另一道题的原安排
+            </button>
+          </p>
+        )}
       {arrangeError && <p role="alert">{arrangeError}</p>}
       {state === "loading" ? (
         <p role="status">正在读取复习建议…</p>
