@@ -706,6 +706,22 @@ const xmlNamespace = "http://www.w3.org/XML/1998/namespace";
 const xmlnsNamespace = "http://www.w3.org/2000/xmlns/";
 const xmlName = /^[A-Za-z_][\w.-]*(?::[A-Za-z_][\w.-]*)?$/;
 
+const strictOfficeNamespaces: Record<string, string> = {
+  "http://purl.oclc.org/ooxml/wordprocessingml/main":
+    "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+  "http://purl.oclc.org/ooxml/presentationml/main":
+    "http://schemas.openxmlformats.org/presentationml/2006/main",
+  "http://purl.oclc.org/ooxml/drawingml/main":
+    "http://schemas.openxmlformats.org/drawingml/2006/main",
+  "http://purl.oclc.org/ooxml/officeDocument/relationships":
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+};
+function canonicalOfficeNamespace(uri: string): string {
+  return Object.hasOwn(strictOfficeNamespaces, uri)
+    ? strictOfficeNamespaces[uri]
+    : uri;
+}
+
 function xmlNamespaces(
   attributes: Record<string, string>,
   parent?: Readonly<Record<string, string>>,
@@ -738,7 +754,9 @@ function expandedXmlName(
   const prefix = separator < 0 ? "" : name.slice(0, separator);
   if (prefix === "xmlns" || (prefix && !scope[prefix])) throw bad();
   return (
-    (prefix ? scope[prefix] : attribute ? "" : (scope[""] ?? "")) +
+    canonicalOfficeNamespace(
+      prefix ? scope[prefix] : attribute ? "" : (scope[""] ?? ""),
+    ) +
     "\0" +
     (separator < 0 ? name : name.slice(separator + 1))
   );
@@ -913,13 +931,15 @@ function parseXml(
 function nodes(root: XmlNode, name: string, namespace?: string): XmlNode[] {
   const result: XmlNode[] = [];
   const visit = (node: XmlNode) => {
-    if (name === "*" || node.name === name) {
-      if (
-        namespace &&
-        node.namespaces[name.includes(":") ? name.split(":")[0] : ""] !==
-          namespace
-      )
-        throw bad();
+    const expanded = namespace
+      ? expandedXmlName(node.name, node.namespaces)
+      : "";
+    const wanted = namespace ? `${namespace}\0${name.split(":").at(-1)}` : "";
+    if (namespace && node.name === name && expanded !== wanted) throw bad();
+    if (
+      name === "*" ||
+      (namespace ? expanded === wanted : node.name === name)
+    ) {
       result.push(node);
     }
     for (const child of node.children)
@@ -933,6 +953,8 @@ const presentationNs =
   "http://schemas.openxmlformats.org/presentationml/2006/main";
 const wordNs = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const relNs = "http://schemas.openxmlformats.org/package/2006/relationships";
+const contentTypesNs =
+  "http://schemas.openxmlformats.org/package/2006/content-types";
 const officeDocumentRelNs =
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 function relationships(
@@ -940,7 +962,7 @@ function relationships(
   part: string,
   parts: Map<string, Uint8Array>,
 ) {
-  if (root.name !== "Relationships" || root.attributes.xmlns !== relNs)
+  if (expandedXmlName(root.name, root.namespaces) !== relNs + "\0Relationships")
     throw bad();
   const result = new Map<string, string>();
   const seen = new Set<string>();
@@ -950,8 +972,7 @@ function relationships(
       continue;
     }
     if (
-      rel.name !== "Relationship" ||
-      rel.namespaces[""] !== relNs ||
+      expandedXmlName(rel.name, rel.namespaces) !== relNs + "\0Relationship" ||
       rel.children.some((child) => typeof child !== "string" || child.trim())
     )
       throw bad();
@@ -1173,9 +1194,8 @@ function validateOffice(
   const { parts } = context;
   const root = context.readXml("[Content_Types].xml");
   if (
-    root.name !== "Types" ||
-    root.attributes.xmlns !==
-      "http://schemas.openxmlformats.org/package/2006/content-types"
+    expandedXmlName(root.name, root.namespaces) !==
+    contentTypesNs + "\0Types"
   )
     throw bad();
   const expected =
@@ -1185,7 +1205,7 @@ function validateOffice(
       ? "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"
       : "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
   if (
-    !nodes(root, "Override").some(
+    !nodes(root, "Override", contentTypesNs).some(
       (node) =>
         node.attributes.PartName === expected &&
         node.attributes.ContentType === expectedType,
@@ -1197,7 +1217,9 @@ function validateOffice(
     budget.check();
     if (!/\.(?:xml|rels)$/i.test(name)) continue;
     const xml = context.readXml(name);
-    for (const node of nodes(xml, "Override").concat(nodes(xml, "Default")))
+    for (const node of nodes(xml, "*").filter((node) =>
+      ["Override", "Default"].includes(node.name.split(":").at(-1)!),
+    ))
       if (
         /macro|vba|activex|oleObject/i.test(node.attributes.ContentType ?? "")
       )
@@ -1230,7 +1252,7 @@ function validateOffice(
             Object.keys(node.attributes).some((name) =>
               name.startsWith(prefix + ":"),
             )) &&
-          node.namespaces[prefix] !== namespace
+          canonicalOfficeNamespace(node.namespaces[prefix] ?? "") !== namespace
         )
           throw bad();
     }
@@ -1251,7 +1273,8 @@ function officePages(
 ): ParsedPage[] {
   if (extension === "docx") {
     const root = context.readXml("word/document.xml");
-    if (root.name !== "w:document" || root.namespaces.w !== wordNs) throw bad();
+    if (expandedXmlName(root.name, root.namespaces) !== wordNs + "\0document")
+      throw bad();
     return [
       {
         page: 1,
@@ -1263,7 +1286,10 @@ function officePages(
     ];
   }
   const root = context.readXml("ppt/presentation.xml");
-  if (root.name !== "p:presentation" || root.namespaces.p !== presentationNs)
+  if (
+    expandedXmlName(root.name, root.namespaces) !==
+    presentationNs + "\0presentation"
+  )
     throw bad();
   const rels = context.relationships("ppt/_rels/presentation.xml.rels"),
     slides = nodes(root, "p:sldId", presentationNs),
@@ -1271,8 +1297,14 @@ function officePages(
   if (slides.length > budget.limits.maxPages) throw tooLarge();
   return slides.map((slide, index) => {
     budget.check();
-    if (slide.namespaces.r !== officeDocumentRelNs) throw bad();
-    const target = rels.get(slide.attributes["r:id"]);
+    const relId = Object.entries(slide.attributes).find(
+      ([key]) =>
+        key !== "xmlns" &&
+        !key.startsWith("xmlns:") &&
+        expandedXmlName(key, slide.namespaces, true) ===
+          officeDocumentRelNs + "\0id",
+    )?.[1];
+    const target = relId ? rels.get(relId) : undefined;
     if (
       !target ||
       !/^ppt\/slides\/slide[0-9]+\.xml$/.test(target) ||
@@ -1281,7 +1313,8 @@ function officePages(
       throw bad();
     seen.add(target);
     const s = context.readXml(target);
-    if (s.name !== "p:sld" || s.namespaces.p !== presentationNs) throw bad();
+    if (expandedXmlName(s.name, s.namespaces) !== presentationNs + "\0sld")
+      throw bad();
     return {
       page: index + 1,
       text: nodes(s, "a:p", drawingNs)

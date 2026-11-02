@@ -986,18 +986,19 @@ test("Office ignores external media relationships and rejects entity expansion, 
       )
     ).pages[0].text,
   );
-  await assert.rejects(
-    p.parseDocument(
-      officeFixture({
-        ...parts,
-        "word/_rels/document.xml.rels": extraRels.replace(
-          /<Relationship /,
-          '<r:Relationship xmlns:r="' + relNs + '" ',
-        ),
-      }),
-      "x.docx",
-    ),
-    code("INVALID_INPUT"),
+  assert.ok(
+    (
+      await p.parseDocument(
+        officeFixture({
+          ...parts,
+          "word/_rels/document.xml.rels": extraRels.replace(
+            /<Relationship /,
+            '<r:Relationship xmlns:r="' + relNs + '" ',
+          ),
+        }),
+        "x.docx",
+      )
+    ).pages[0].text,
   );
   await assert.rejects(
     p.parseDocument(
