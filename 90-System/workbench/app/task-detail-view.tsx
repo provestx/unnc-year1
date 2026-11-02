@@ -487,7 +487,11 @@ export function TaskDetailView({
                 <dd>
                   {task.due
                     ? task.due + (task.due.length === 10 ? " · 全天" : "")
-                    : "无截止"}
+                    : detail.undatedDeadlineBasis === "none"
+                      ? "无截止时间（归档时记录）"
+                      : detail.undatedDeadlineBasis === "needs_confirmation"
+                        ? "截止时间待确认"
+                        : "未设置或待确认"}
                 </dd>
               </div>
               <div>
