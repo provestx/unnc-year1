@@ -460,8 +460,9 @@ export async function createProductionModelDomainPorts(
         (await requestHash(input.extractedPages)) ||
       (await requestHash(status.document ?? null)) !==
         (await requestHash(input.document ?? null)) ||
-      (await requestHash(await intake.courses(record.ownerId))) !==
-        (await requestHash(input.courses))
+      (await requestHash(
+        committedQuestions ? [] : await intake.courses(record.ownerId),
+      )) !== (await requestHash(input.courses))
     )
       return forbidden();
     const original = await intake.original(record.original.originalId);

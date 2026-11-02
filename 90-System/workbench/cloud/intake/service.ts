@@ -1508,7 +1508,8 @@ export class IntakeService implements IntakePort {
         intakeId: input.intakeId,
         extractedPages: working.pages,
         document: working.status.document,
-        courses: await this.options.repository.courses(owner),
+        // Question generation cannot reclassify the confirmed source.
+        courses: regenerate ? [] : await this.options.repository.courses(owner),
         signal: controller.signal,
         operationId: input.operationId,
         generateExercises: regenerate
@@ -1781,7 +1782,13 @@ export class IntakeService implements IntakePort {
       intakeId: input.intakeId,
       extractedPages: previous.pages,
       document: previous.status.document,
-      courses: await this.options.repository.courses(owner),
+      // Confirmation only needs the chosen course and the original proposal
+      // whose provenance is being revalidated, not the entire catalog.
+      courses: (await this.options.repository.courses(owner)).filter(
+        (course) =>
+          course.courseId === input.classification.courseId ||
+          course.courseId === previous.draft?.value.classification.courseId,
+      ),
     };
     const selection = await validateSelection(
       { classification: input.classification, tasks: input.tasks },

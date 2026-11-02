@@ -77,7 +77,7 @@ export function BackgroundUploadList({
                           setFileError("");
                         } catch {
                           setFileError(
-                            "请选择此前同一份原文件，文件名、大小和修改时间须一致。",
+                            "请选择此前同一份原文件；旧记录还需文件修改时间一致。",
                           );
                         }
                         event.target.value = "";

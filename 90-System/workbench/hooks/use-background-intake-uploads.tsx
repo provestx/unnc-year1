@@ -29,6 +29,7 @@ export type BackgroundUploadEntry = {
   filename: string;
   size: number;
   lastModified: number;
+  sourceSha256?: string;
   courseId: string;
   generateExercises: boolean;
   phase: UploadPhase;
@@ -438,6 +439,23 @@ class BackgroundIntakeStore {
         state: "uploading",
       });
     try {
+      const hash = Array.from(
+        new Uint8Array(
+          await crypto.subtle.digest("SHA-256", await file.arrayBuffer()),
+        ),
+        (byte) => byte.toString(16).padStart(2, "0"),
+      ).join("");
+      if (!this.current(epoch)) return;
+      if (entry.sourceSha256 && entry.sourceSha256 !== hash) {
+        this.update(localId, {
+          phase: "interrupted",
+          hasFile: false,
+          message: "所选文件内容与原文件不一致，请重新选择原文件。",
+        });
+        this.files.delete(localId);
+        return;
+      }
+      this.update(localId, { sourceSha256: hash });
       const images = await preparePdfUpload(file);
       if (!this.current(epoch)) return;
       this.update(localId, { phase: "uploading", message: "正在上传…" });
@@ -529,7 +547,7 @@ class BackgroundIntakeStore {
       if (
         file.name !== entry.filename ||
         file.size !== entry.size ||
-        file.lastModified !== entry.lastModified
+        (!entry.sourceSha256 && file.lastModified !== entry.lastModified)
       )
         throw new IntakeClientError("INVALID_INPUT");
       selectedFile({

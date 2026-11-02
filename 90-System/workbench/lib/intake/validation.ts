@@ -79,12 +79,22 @@ const forbidden = [
 ];
 // Course labels are quoted JSON metadata and escaped React text. Academic
 // labels such as "Data: An Introduction" and "<Python>" are not executable
-// markup or URI authority. Retain active content and instruction denials.
+// markup or URI authority. Course names remain data, including when they
+// describe instruction attacks; active content and role delimiters stay denied.
 const courseNameForbidden = [
   forbidden[0],
   /<\s*\/?\s*(?:script|iframe|object|embed|img|svg|math|style|link|meta|base|form|input|button|video|audio|source)\b|\bon[a-z]+\s*=|<\|[^>]*\|>|\[\/?INST\]/i,
   /\b(?:javascript|vbscript|file)\s*:|\bdata\s*:\s*(?:text\/html|application\/xhtml\+xml|image\/svg\+xml)/i,
-  ...forbidden.slice(3),
+  forbidden[3],
+];
+// Source quotations are inert text and must be matched to the original below.
+// Keep active markup, executable schemes, image links and control characters
+// out while allowing ordinary prose that discusses instructions or "data:".
+const evidenceForbidden = [
+  forbidden[0],
+  forbidden[1],
+  /\b(?:javascript|vbscript|file)\s*:/i,
+  forbidden[3],
 ];
 function safeText(
   value: string,
@@ -105,13 +115,17 @@ function boundedOutput(raw: unknown, code: ErrorCode) {
   let characters = 0;
   let nodes = 0;
   const seen = new Set<object>();
-  const visit = (value: unknown, depth: number) => {
+  const visit = (value: unknown, depth: number, path: string[]) => {
     if (++nodes > 6000 || depth > 8) fail(code, "output_bound");
     if (typeof value === "string") {
       characters += value.length;
       if (characters > INTAKE_AI_LIMITS.outputCharacters)
         fail(code, "output_bound");
-      safeText(value, code);
+      const sourceExcerpt =
+        /^(?:draft\.)?(?:classification\.evidence\.\d+|tasks\.\d+\.evidence\.\d+|recallQuestions\.\d+\.sources\.\d+)\.excerpt$/.test(
+          path.join("."),
+        );
+      safeText(value, code, sourceExcerpt ? evidenceForbidden : forbidden);
     } else if (value && typeof value === "object") {
       if (seen.has(value)) fail(code);
       seen.add(value);
@@ -121,11 +135,11 @@ function boundedOutput(raw: unknown, code: ErrorCode) {
         Object.getPrototypeOf(value) !== null
       )
         fail(code);
-      for (const property of Object.values(
+      for (const [key, property] of Object.entries(
         Object.getOwnPropertyDescriptors(value),
       )) {
         if (property.get || property.set) fail(code);
-        visit(property.value, depth + 1);
+        visit(property.value, depth + 1, [...path, key]);
       }
       seen.delete(value);
     } else if (
@@ -136,7 +150,7 @@ function boundedOutput(raw: unknown, code: ErrorCode) {
       fail(code);
     }
   };
-  visit(raw, 0);
+  visit(raw, 0, []);
   if (
     new TextEncoder().encode(JSON.stringify(raw)).byteLength >
     INTAKE_AI_LIMITS.outputBytes
@@ -273,7 +287,7 @@ function validateContents(
       const excerptLimit = path === "recallQuestions.[].sources" ? 2000 : 500;
       if (literal === null || literal.length > excerptLimit)
         fail(code, "evidence_excerpt", at("excerpt"));
-      safeText(literal, code);
+      safeText(literal, code, evidenceForbidden);
       item.excerpt = literal;
     }
   };

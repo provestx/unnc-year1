@@ -61,7 +61,8 @@ test("configured production regenerates missing questions from confirmed origina
   );
   const sends = [];
   let omitRecallQuestions = false,
-    loseResponse = false;
+    loseResponse = false,
+    addUnrelatedCourse = false;
   const previousFetch = globalThis.fetch;
   t.after(() => {
     globalThis.fetch = previousFetch;
@@ -76,15 +77,24 @@ test("configured production regenerates missing questions from confirmed origina
     });
     assert.equal(body.reasoning_effort, recallOnly ? "low" : undefined);
     sends.push(input);
+    if (recallOnly && addUnrelatedCourse) {
+      addUnrelatedCourse = false;
+      const courseId = crypto.randomUUID();
+      await f.run(
+        "INSERT INTO course_catalog(course_id,payload) VALUES(?,?)",
+        courseId,
+        JSON.stringify({ ...COURSE, courseId }),
+      );
+    }
     if (loseResponse) throw new Error("SYNTHETIC_RESPONSE_LOST_AFTER_FETCH");
     let output =
       input.domain === "unnc-intake-model-v1"
         ? {
             schemaVersion: "unnc-stage2-v1",
             classification: {
-              courseId: input.courses[0].courseId,
-              academicYear: input.courses[0].academicYear,
-              term: input.courses[0].term,
+              courseId: input.courses[0]?.courseId ?? null,
+              academicYear: input.courses[0]?.academicYear ?? null,
+              term: input.courses[0]?.term ?? null,
               officialWeek: null,
               materialType: "lecture",
               title: "Synthetic private source",
@@ -261,6 +271,7 @@ test("configured production regenerates missing questions from confirmed origina
   assert.equal(sends.length, 1);
   await f.run("DELETE FROM ai_daily_usage WHERE attempt_id=?", capAttempt);
   const retryGeneration = { ...regenerate, operationId: crypto.randomUUID() };
+  addUnrelatedCourse = true;
   const generated = await call(ALICE, "/materials/regenerate-questions", {
     method: "POST",
     input: retryGeneration,
@@ -276,6 +287,7 @@ test("configured production regenerates missing questions from confirmed origina
   assert.equal(sends.length, 2);
   assert.equal(sends[1].domain, "unnc-intake-model-v1");
   assert.equal(sends[1].generationIntent, "recall_questions");
+  assert.deepEqual(sends[1].courses, []);
   assert.equal(
     sends[1].extractedPages[0].text,
     sends[0].extractedPages[0].text,

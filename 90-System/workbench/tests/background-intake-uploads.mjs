@@ -195,6 +195,41 @@ test("unknown explicit retry reuses its operation; reload is interrupted and nev
   store.deactivate();
   restored.deactivate();
 });
+test("reselection uses a persisted digest when file modification time changes", async (t) => {
+  environment(t);
+  const operations = [];
+  globalThis.fetch = async (_url, init) => {
+    operations.push(init.body.get("operationId"));
+    if (operations.length === 1) throw Error("synthetic lost response");
+    return response(intakeA);
+  };
+  const first = new BackgroundIntakeStore(owner, "csrf", () => {});
+  first.activate();
+  const id = first.start({
+    file: file("same.docx"),
+    courseId: course,
+    generateExercises: false,
+  });
+  await until(() => first.get(id).phase === "unknown");
+  first.deactivate();
+  const restored = new BackgroundIntakeStore(owner, "csrf", () => {});
+  restored.activate();
+  const wrong = new File(["X".repeat(file("same.docx").size)], "same.docx", {
+    lastModified: 99,
+  });
+  restored.retry(id, wrong);
+  await until(() => restored.get(id).message.includes("内容与原文件不一致"));
+  assert.equal(operations.length, 1);
+  const copy = new File(
+    ["SYNTHETIC_PRIVATE_BYTES_NOT_PERSISTED"],
+    "same.docx",
+    { lastModified: 99 },
+  );
+  restored.retry(id, copy);
+  await until(() => restored.get(id).phase === "accepted");
+  assert.deepEqual(operations, [operations[0], operations[0]]);
+  restored.deactivate();
+});
 test("scope cleanup/re-setup accepts new uploads and ignores the old scope's late reply", async (t) => {
   environment(t);
   let release;

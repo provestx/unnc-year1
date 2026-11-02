@@ -250,6 +250,17 @@ test("parsed source total remains bounded and rejected original is retained", as
   );
 });
 
+test("confirmation remains available when unrelated catalog courses exceed the model candidate limit", async () => {
+  const recognized = await drafted();
+  const insert = d1.db.prepare("INSERT INTO course_catalog VALUES(?,?)");
+  for (let i = 0; i < 201; i++) {
+    const courseId = crypto.randomUUID();
+    insert.run(courseId, JSON.stringify({ ...course, courseId }));
+  }
+  const receipt = await service.confirm(principal(), confirmation(recognized));
+  assert.equal(receipt.saved, true);
+});
+
 test("staging is private, receipt follows validation, confirmation atomically writes material and own tasks", async () => {
   const uploaded = await service.upload(principal(), {
     operationId: crypto.randomUUID(),
