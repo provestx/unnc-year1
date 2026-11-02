@@ -96,6 +96,9 @@
   justify-content: space-between;
   gap: 8px 16px;
 }
+.recall-session-actions {
+  max-width: 600px;
+}
 
 .recall-answer-page .recall-end-button {
   background: transparent;
