@@ -39,6 +39,7 @@ export type ExtractedDocument = {
   pages: readonly ParsedPage[];
   unitKind: "page" | "slide" | "document" | "image";
   fidelity: readonly string[];
+  warnings?: readonly string[];
   // Text extraction, no annotations, and zero detected scripts are NEVER
   // evidence that private handwriting or flattened notes have been removed.
   cleanliness: "unverified";
@@ -660,7 +661,7 @@ function unzipOffice(
       // Reject actual active-package locations, not words such as
       // "macroeconomics" or passive media/printer settings. These extra parts
       // are never rendered, executed or passed to an external resolver.
-      /(?:^|\/)(?:vbaProject(?:Signature)?\.bin|activeX|embeddings)(?:\/|$)|\.(?:exe|dll)$/i.test(
+      /(?:^|\/)(?:vbaProject(?:Signature)?\.bin|activeX)(?:\/|$)|\.(?:exe|dll)$/i.test(
         normalizedName,
       )
     )
@@ -1144,6 +1145,7 @@ function relationships(
           "http://purl.oclc.org/ooxml/officeDocument/relationships/attachedTemplate")
     )
       continue;
+    if ([officeDocumentRelNs + "/oleObject", "http://purl.oclc.org/ooxml/officeDocument/relationships/oleObject"].includes(type)) continue;
     if (activeOfficeType.test(type)) throw unsafe();
     // External references are omitted from the internal resolution map. A
     // linked image/media resource is not needed for text extraction; no URL
@@ -1341,6 +1343,9 @@ function validateOffice(
   budget: Budget,
 ) {
   const { parts } = context;
+  const omissions = new Set<string>();
+  if ([...parts.keys()].some((part) => /(?:^|\/)embeddings\//i.test(part)))
+    omissions.add("嵌入对象未提取，请对照原件。");
   const root = context.readXml("[Content_Types].xml");
   if (
     expandedXmlName(root.name, root.namespaces) !==
@@ -1372,10 +1377,13 @@ function validateOffice(
     for (const node of nodes(xml, "*").filter((node) =>
       ["Override", "Default"].includes(node.name.split(":").at(-1)!),
     ))
-      if (activeOfficeType.test(node.attributes.ContentType ?? ""))
+      if (activeOfficeType.test(node.attributes.ContentType ?? "") && node.attributes.ContentType !== "application/vnd.openxmlformats-officedocument.oleObject")
         throw unsafe();
     if (/\.rels$/i.test(name)) context.relationships(name, xml);
     const all = nodes(xml, "*");
+    if (/\.rels$/i.test(name) && all.some((node) =>
+      [officeDocumentRelNs + "/oleObject", "http://purl.oclc.org/ooxml/officeDocument/relationships/oleObject"].includes(node.attributes.Type ?? "")))
+      omissions.add("嵌入对象未提取，请对照原件。");
     const passive =
       extension === "docx" ? passiveWordFields(all, name) : new Set<XmlNode>();
     for (const node of all) {
@@ -1391,12 +1399,9 @@ function validateOffice(
         /^(?:https?:\/\/(?:schemas\.openxmlformats\.org|schemas\.microsoft\.com|purl\.oclc\.org\/ooxml)\/|urn:schemas-microsoft-com:)/i.test(
           namespace,
         );
-      if (
-        officeElement &&
-        ((["instrText", "fldSimple"].includes(localName) &&
-          !passive.has(node)) ||
-          ["altChunk", "OLEObject", "embeddedObject"].includes(localName))
-      )
+      if (officeElement && ["altChunk", "OLEObject", "embeddedObject"].includes(localName))
+        omissions.add(localName === "altChunk" ? "合并导入的片段未提取，请对照原件。" : "嵌入对象未提取，请对照原件。");
+      if (officeElement && ["instrText", "fldSimple"].includes(localName) && !passive.has(node))
         throw unsafe();
       for (const [prefix, namespace] of [
         ["w", wordNs],
@@ -1419,6 +1424,7 @@ function validateOffice(
           throw bad();
     }
   }
+  return [...omissions];
 }
 function nodeText(root: XmlNode, name: string, namespace: string): string {
   return nodes(root, name, namespace)
@@ -1476,6 +1482,9 @@ function officeBlocks(root: XmlNode, namespace: string): string[] {
   };
   const walk = (node: XmlNode): string[] => {
     const name = expanded(node);
+    const [nodeNamespace, local] = name.split("\0");
+    if (["altChunk", "OLEObject", "embeddedObject"].includes(local) &&
+        (!nodeNamespace || /^(?:https?:\/\/(?:schemas\.openxmlformats\.org|schemas\.microsoft\.com|purl\.oclc\.org\/ooxml)\/|urn:schemas-microsoft-com:)/i.test(nodeNamespace))) return [];
     if (name === compatibilityNs + "\0AlternateContent") {
       const children = node.children.filter(
         (child): child is XmlNode => typeof child !== "string",
@@ -1683,7 +1692,7 @@ export async function parseDocument(
         starts(bytes, [80, 75, 3, 4])
       ) {
         const context = officeContext(unzipOffice(bytes, budget), budget, true);
-        validateOffice(context, extension, budget);
+        const warnings = validateOffice(context, extension, budget);
         const pages = officePages(context, extension, budget);
         checkPages(pages, budget);
         return {
@@ -1692,6 +1701,7 @@ export async function parseDocument(
               ? "application/vnd.openxmlformats-officedocument.presentationml.presentation"
               : "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
           pages,
+          ...(warnings.length ? { warnings } : {}),
           unitKind: extension === "pptx" ? "slide" : "document",
           fidelity: [
             "ooxml_text_only",
@@ -1774,6 +1784,7 @@ export function createIntakeDocumentParser(
           ...page,
           unit: document.unitKind,
         })),
+        ...(document.warnings?.length ? { warnings: document.warnings } : {}),
       };
     },
   };

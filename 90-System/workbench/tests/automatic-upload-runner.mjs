@@ -128,6 +128,22 @@ async function setup(t, runtime, { classify, parser, beforeArchive } = {}) {
   };
 }
 
+test("omitted Office content remains visible and requires review before automatic archive", async (t) => {
+  let f;
+  f = await setup(t, "SQLite", {
+    parser: { async parse(...args) {
+      const result = await f.api.createIntakeDocumentParser().parse(...args);
+      return { ...result, warnings: ["嵌入对象未提取，请对照原件。"] };
+    } },
+  });
+  const uploaded = await f.upload();
+  await f.runAutomatic();
+  const record = await f.repository.load(uploaded.intakeId);
+  assert.equal(record.autoProcess.state, "needs_review");
+  assert.ok(record.draft.value.warnings.includes("嵌入对象未提取，请对照原件。"));
+  assert.notEqual(record.status.state, "committed");
+});
+
 test("automatic intake with over 200 courses keeps selected course and requires review", async (t) => {
   let seen;
   const f = await setup(t, "SQLite", {

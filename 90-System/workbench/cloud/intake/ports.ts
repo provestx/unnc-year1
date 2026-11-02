@@ -18,6 +18,7 @@ export type ParsedDocument = {
   mediaType: UploadMediaType;
   sourceUnit?: SourceUnit;
   pages: readonly ParsedPage[];
+  warnings?: readonly string[];
 };
 export interface DocumentParser {
   parse(
@@ -36,6 +37,7 @@ export interface ParseDispatcher {
   enqueue(job: ParseJob): Promise<void>;
 }
 export type IntakeRecord = {
+  sourceWarnings?: readonly string[];
   textBatches?: TextBatchState;
   questionRecovery?: {
     operationId: string;

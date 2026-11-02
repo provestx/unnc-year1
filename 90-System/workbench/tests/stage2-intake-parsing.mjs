@@ -434,7 +434,7 @@ test("Office alternate content selects one supported branch without skipping sec
   );
   parts["word/document.xml"] = xml("w").replace(
     "<mc:Fallback>",
-    "<mc:Fallback><w:altChunk/>",
+    "<mc:Fallback><w:instrText>INCLUDETEXT</w:instrText>",
   );
   await assert.rejects(
     p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx"),
@@ -452,12 +452,21 @@ test("custom XML names do not become Office instructions, while real Word instru
   assert.match(result.pages[0].text, /Read & prepare/);
   parts["word/document.xml"] = parts["word/document.xml"].replace(
     "</w:body>",
-    "<w:altChunk/></w:body>",
+    "<w:instrText>INCLUDETEXT</w:instrText></w:body>",
   );
   await assert.rejects(
     p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx"),
     code("UNSAFE_OUTPUT"),
   );
+});
+test("Office embedded objects and altChunk stay inert while readable text and omission notices survive", async () => {
+  const parts = officeParts("docx");
+  parts["word/embeddings/object.bin"] = new Uint8Array([0, 1, 2, 3]);
+  parts["word/document.xml"] = parts["word/document.xml"].replace("</w:body>", '<w:altChunk><w:p><w:r><w:t>UNTRUSTED IMPORT</w:t></w:r></w:p></w:altChunk></w:body>');
+  const result = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
+  assert.match(result.pages[0].text, /Read & prepare/);
+  assert.doesNotMatch(result.pages[0].text, /UNTRUSTED IMPORT/);
+  assert.deepEqual(result.warnings, ["嵌入对象未提取，请对照原件。", "合并导入的片段未提取，请对照原件。"]);
 });
 test("ordinary macroeconomics metadata is not an active Office declaration", async () => {
   const parts = officeParts("docx");
@@ -1185,7 +1194,6 @@ test("Office rooted relationship support retains internal URI, traversal and act
   for (const type of [
     "vbaProject",
     "macro",
-    "oleObject",
     "activeX",
     "attachedTemplate",
   ])
@@ -1235,7 +1243,7 @@ test("ZIP traversal, ambiguous names, macros, embedded objects and encryption fa
     "../escape.xml",
     "/absolute.xml",
     "word/vbaProject.bin",
-    "word/embeddings/object.bin",
+    "word/embeddings/unsafe.exe",
     "word/activeX/unsafe.xml",
   ])
     await assert.rejects(

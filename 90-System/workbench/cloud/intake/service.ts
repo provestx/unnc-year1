@@ -1062,6 +1062,9 @@ export class IntakeService implements IntakePort {
         )
       )
         throw new IntakeError("INVALID_INPUT");
+      const sourceWarnings = document.warnings ?? [];
+      if (!Array.isArray(sourceWarnings) || sourceWarnings.length > 2 || sourceWarnings.some((warning) => !["嵌入对象未提取，请对照原件。", "合并导入的片段未提取，请对照原件。"].includes(warning)))
+        throw new IntakeError("INVALID_INPUT");
       if (
         document.pages.reduce((n, p) => n + p.text.length, 0) >
           INTAKE_AI_LIMITS.parsedCharacters ||
@@ -1085,6 +1088,7 @@ export class IntakeService implements IntakePort {
       });
       ready.status.document = metadata;
       ready.pages = clone(document.pages);
+      ready.sourceWarnings = [...sourceWarnings];
       ready.parsedRevision = ready.status.revision;
       ready.workDeadline = null;
       ready.status.receipt = {
@@ -2024,6 +2028,9 @@ export class IntakeService implements IntakePort {
             }
           : null
         : mergeValidatedBatchDrafts(drafts);
+      if (value && !regenerate)
+        for (const warning of current.sourceWarnings ?? [])
+          value = { ...value, warnings: withOptionalRecallWarning(value.warnings, warning) };
       if (value && candidates.truncated)
         value = {
           ...value,
@@ -2419,6 +2426,9 @@ export class IntakeService implements IntakePort {
                 visual?.draft ?? rawDraft,
                 visual ? { ...context, extractedPages: next.pages } : context,
               );
+      if (value && !regenerate)
+        for (const warning of working.sourceWarnings ?? [])
+          value = { ...value, warnings: withOptionalRecallWarning(value.warnings, warning) };
       if (!regenerate && value && candidates.truncated)
         value = {
           ...value,

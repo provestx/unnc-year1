@@ -1898,7 +1898,7 @@ function OwnedIntakePanel({
               ) && (
                 <p className="intake-notice">
                   Office
-                  资料只提取原件内的文字；外部模板、图片、公式、备注和布局可能未包含，请对照原件。
+                  资料只提取原件内的文字；嵌入对象、合并片段、外部模板、图片、公式、备注和布局可能未包含，请对照原件。
                 </p>
               )}
             {status.modelJob?.state === "unknown" && (
