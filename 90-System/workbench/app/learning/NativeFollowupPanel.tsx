@@ -782,7 +782,7 @@ function BoundFollowupPanel({
     const work = scope.queue.perform(
       route,
       input,
-      route === "grade" ? { operationId } : undefined,
+      route === "grade" ? { operationId, backgroundGrade: true } : undefined,
     );
     setGradeOperationId(
       route === "grade" ? scope.queue.pendingOperationId : null,

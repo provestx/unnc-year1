@@ -1697,7 +1697,7 @@ test("submitted followup displays background feedback without another action and
         (request) =>
           request.scenario === scenario && request.path.endsWith("/grade"),
       )?.execution,
-      undefined,
+      "background",
     );
     assert.deepEqual(f.errors, []);
     assert.deepEqual(f.external, []);

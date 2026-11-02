@@ -664,7 +664,7 @@ async function dispatch(
         request.headers.get("X-Learning-Execution") === "background";
       if (background && !adapters.learningBackground)
         throw new Stage2BoundaryError("UNAVAILABLE", 503);
-      receipt = await learning.requestGrade(principal, input);
+      receipt = await learning.requestGrade(principal, input, background);
       // Same authenticated principal remains in this HTTP request; never
       // reconstruct it from a queue/job or serialize the session credentials.
       if (!background)

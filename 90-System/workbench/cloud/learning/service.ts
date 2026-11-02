@@ -650,6 +650,7 @@ export class PrivateLearningService {
     verifiedSource?: VerifiedSource,
     additionalChecks: readonly SqlCheck[] = [],
     reviewTaskCompletion?: import("../../lib/learning/domain").CommitPlan["reviewTaskCompletion"],
+    backgroundExecution?: true,
   ) {
     const lifecycle = ["cancel", "archive", "recover", "grade.unsent"].includes(
       route,
@@ -677,6 +678,7 @@ export class PrivateLearningService {
         session: next,
         checks: [...checks, ...additionalChecks],
         ...(reviewTaskCompletion ? { reviewTaskCompletion } : {}),
+        ...(backgroundExecution ? { backgroundExecution } : {}),
       }),
     );
     await this.actor(principal);
@@ -1948,6 +1950,7 @@ export class PrivateLearningService {
   async requestGrade(
     principal: TrustedPrincipal,
     input: unknown,
+    backgroundExecution = false,
   ): Promise<Receipt> {
     const request = parse(mutationSchema, input),
       hash = await requestHash(request);
@@ -2022,6 +2025,7 @@ export class PrivateLearningService {
           next,
           request.operationId,
         ),
+        backgroundExecution && old.mode === "drill" ? true : undefined,
       )
     ).receipt;
   }
