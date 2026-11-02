@@ -15,6 +15,7 @@ import {
   validateVisualDraft,
   draftValidator,
   validateRecallQuestionsDraft,
+  restoreValidatedRecallReceipt,
   type DraftInput,
 } from "../lib/intake/validation";
 import {
@@ -511,7 +512,7 @@ function bridge(
         executionEntered = true;
         const receipt = await send(prepared, signal);
         return input.generationIntent === "recall_questions"
-          ? validateRecallQuestionsDraft(receipt.output, input)
+          ? restoreValidatedRecallReceipt(receipt.output, input)
           : resolved.image || resolved.images
             ? validateVisualDraft(receipt.output, input)
             : draftValidator.validate(receipt.output, input);

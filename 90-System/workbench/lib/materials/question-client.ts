@@ -1,6 +1,10 @@
 import { CONTRACT_VERSION, uuid, type IntakeStatus } from "../stage2-contracts";
 import { IntakeClientError, validatedIntakeStatus } from "../intake/client";
 import { z } from "zod";
+import {
+  QUESTION_STATUS_FORMAT,
+  QUESTION_STATUS_FORMAT_HEADER,
+} from "./wire-format";
 
 const publicFailure = z
   .object({
@@ -73,6 +77,7 @@ async function questionGenerationRequest(
         redirect: "error",
         headers: {
           Accept: "application/json",
+          [QUESTION_STATUS_FORMAT_HEADER]: QUESTION_STATUS_FORMAT,
           ...(method === "POST"
             ? {
                 "Content-Type": "application/json",

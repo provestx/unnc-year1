@@ -433,20 +433,45 @@ export const recallQuestionsDraftSchema = z
     recallQuestions: aiDraftSchema.shape.recallQuestions.unwrap().min(1),
   })
   .strict();
+const recallQuestionEnvelopeSchema = z
+  .object({
+    schemaVersion: z.literal(CONTRACT_VERSION),
+    recallQuestions: z.array(z.unknown()).min(1).max(8),
+  })
+  .strict();
+const trustedRecallCounts = new WeakMap<object, number>();
+export function trustedRecallDiscardedCount(
+  value: unknown,
+): number | undefined {
+  return value && typeof value === "object"
+    ? trustedRecallCounts.get(value)
+    : undefined;
+}
 export async function validateRecallQuestionsDraft(
   raw: unknown,
   input: DraftInput,
-): Promise<z.infer<typeof recallQuestionsDraftSchema>> {
+): Promise<
+  z.infer<typeof recallQuestionsDraftSchema> & {
+    discardedQuestionCount?: number;
+  }
+> {
   validateDraftInput(input, INTAKE_AI_LIMITS.parsedCharacters);
   boundedOutput(raw, "UNSAFE_OUTPUT");
-  const parsed = recallQuestionsDraftSchema.safeParse(raw);
+  const parsed = recallQuestionEnvelopeSchema.safeParse(raw);
   if (!parsed.success)
     unsafeModelSchema("business_schema", parsed.error.issues);
+  const schema = recallQuestionsDraftSchema.shape.recallQuestions.element;
+  const candidates = parsed.data.recallQuestions.flatMap((item) => {
+    const question = schema.safeParse(item);
+    return question.success ? [question.data] : [];
+  });
+  if (!candidates.length) fail("UNSAFE_OUTPUT", "business_question");
   // Reuse the same literal evidence/unit/question checks as first recognition,
   // with no classifier or task fields accepted from this model response.
   const validated = await draftValidator.validate(
     {
-      ...parsed.data,
+      schemaVersion: parsed.data.schemaVersion,
+      recallQuestions: candidates,
       classification: {
         courseId: null,
         academicYear: null,
@@ -460,12 +485,54 @@ export async function validateRecallQuestionsDraft(
       tasks: [],
       warnings: [],
     },
-    { ...input, generationIntent: "recall_questions" },
+    { ...input, generationIntent: undefined },
   );
+  if (!validated.recallQuestions?.length)
+    fail("UNSAFE_OUTPUT", "business_question");
+  const discardedQuestionCount =
+    parsed.data.recallQuestions.length - validated.recallQuestions.length;
   return {
     schemaVersion: parsed.data.schemaVersion,
-    recallQuestions: validated.recallQuestions!,
+    recallQuestions: validated.recallQuestions,
+    ...(discardedQuestionCount ? { discardedQuestionCount } : {}),
   };
+}
+
+// Only call on an executor receipt whose raw capture was revalidated and whose
+// output hash matched. The WeakMap marker cannot be supplied in model JSON.
+export async function restoreValidatedRecallReceipt(
+  raw: unknown,
+  input: DraftInput,
+) {
+  const receipt = recallQuestionsDraftSchema
+    .extend({
+      discardedQuestionCount: z.number().int().min(1).max(7).optional(),
+    })
+    .strict()
+    .safeParse(raw);
+  if (!receipt.success)
+    unsafeModelSchema("business_schema", receipt.error.issues);
+  if (
+    receipt.data.recallQuestions.length +
+      (receipt.data.discardedQuestionCount ?? 0) >
+    8
+  )
+    fail("UNSAFE_OUTPUT", "business_question");
+  const checked = await validateRecallQuestionsDraft(
+    {
+      schemaVersion: receipt.data.schemaVersion,
+      recallQuestions: receipt.data.recallQuestions,
+    },
+    input,
+  );
+  if (checked.discardedQuestionCount !== undefined)
+    fail("UNSAFE_OUTPUT", "business_question");
+  const output = {
+    schemaVersion: checked.schemaVersion,
+    recallQuestions: checked.recallQuestions,
+  };
+  trustedRecallCounts.set(output, receipt.data.discardedQuestionCount ?? 0);
+  return output;
 }
 
 // A single visual call returns its recognized source and draft together. The

@@ -330,6 +330,61 @@ test("invalid optional entries are discarded whole with a notice while valid ent
   assert.equal(withoutExercises.tasks.length, 0);
   assert.match(withoutExercises.warnings.at(-1), /格式无效/);
 });
+test("regeneration retains only individually valid questions and counts rejected entries", async () => {
+  const question = {
+    prompt: "What is the synthetic lecture?",
+    sources: [{ page: 1, excerpt: "Synthetic lecture." }],
+  };
+  const raw = {
+    schemaVersion: "unnc-stage2-v1",
+    recallQuestions: [
+      question,
+      { ...question, sources: [{ page: 0, excerpt: "Synthetic lecture." }] },
+      {
+        ...question,
+        prompt: "What is not in the source?",
+        sources: [{ page: 2, excerpt: "Invented quotation" }],
+      },
+    ],
+  };
+  const legacy = {
+    schemaVersion: raw.schemaVersion,
+    recallQuestions: [question],
+  };
+  assert.deepEqual(
+    await validation.validateRecallQuestionsDraft(legacy, input),
+    legacy,
+  );
+  assert.deepEqual(
+    await validation.restoreValidatedRecallReceipt(legacy, input),
+    legacy,
+  );
+  const result = await validation.validateRecallQuestionsDraft(raw, {
+    ...input,
+    generationIntent: "recall_questions",
+  });
+  assert.deepEqual(result.recallQuestions, [question]);
+  assert.equal(result.discardedQuestionCount, 2);
+  const restored = await validation.restoreValidatedRecallReceipt(
+    result,
+    input,
+  );
+  assert.equal(validation.trustedRecallDiscardedCount(restored), 2);
+  await assert.rejects(
+    validation.validateRecallQuestionsDraft(
+      { ...raw, discardedQuestionCount: 0 },
+      input,
+    ),
+    codeIs("UNSAFE_OUTPUT"),
+  );
+  await assert.rejects(
+    validation.validateRecallQuestionsDraft(
+      { ...raw, recallQuestions: [raw.recallQuestions[1]] },
+      input,
+    ),
+    codeIs("UNSAFE_OUTPUT"),
+  );
+});
 test("candidate membership, academic-year relationship and selected term are independently checked", async () => {
   for (const change of [
     (d) => {

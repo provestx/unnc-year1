@@ -62,7 +62,8 @@ test("configured production regenerates missing questions from confirmed origina
   const sends = [];
   let omitRecallQuestions = false,
     loseResponse = false,
-    addUnrelatedCourse = false;
+    addUnrelatedCourse = false,
+    includeInvalidQuestion = false;
   const previousFetch = globalThis.fetch;
   t.after(() => {
     globalThis.fetch = previousFetch;
@@ -138,8 +139,17 @@ test("configured production regenerates missing questions from confirmed origina
       assert.equal(body.max_tokens, 4096);
       output = {
         schemaVersion: output.schemaVersion,
-        recallQuestions: output.recallQuestions,
+        recallQuestions: includeInvalidQuestion
+          ? [
+              ...output.recallQuestions,
+              {
+                prompt: "Unsupported question?",
+                sources: [{ page: 1, excerpt: "Invented source" }],
+              },
+            ]
+          : output.recallQuestions,
       };
+      includeInvalidQuestion = false;
     }
     return Response.json({
       model: "deepseek-flash",
@@ -272,6 +282,7 @@ test("configured production regenerates missing questions from confirmed origina
   await f.run("DELETE FROM ai_daily_usage WHERE attempt_id=?", capAttempt);
   const retryGeneration = { ...regenerate, operationId: crypto.randomUUID() };
   addUnrelatedCourse = true;
+  includeInvalidQuestion = true;
   const generated = await call(ALICE, "/materials/regenerate-questions", {
     method: "POST",
     input: retryGeneration,
@@ -280,6 +291,11 @@ test("configured production regenerates missing questions from confirmed origina
   assert.equal(generated.modelJob.intent, "recall_questions");
   assert.equal(generated.modelJob.state, "complete");
   assert.equal(generated.draft.value.recallQuestions.length, 5);
+  assert.ok(
+    generated.draft.value.warnings.some((warning) =>
+      /1 道题未通过核对/.test(warning),
+    ),
+  );
   assert.deepEqual(
     generated.draft.value.classification,
     missing.draft.draft.value.classification,

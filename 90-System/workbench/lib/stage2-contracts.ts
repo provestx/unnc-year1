@@ -75,6 +75,7 @@ export const intakeFailureDiagnosticSchema = z.enum([
   "parsed_characters",
   "parser_limit",
   "parser_rejected",
+  "model_not_sent",
   "source_unavailable",
 ]);
 export const intakeCoverageSchema = z
@@ -827,6 +828,7 @@ export type IntakeStatus = {
   generatedQuestions?: {
     operationId: string;
     questions: NonNullable<AiDraft["recallQuestions"]>;
+    discardedQuestionCount?: number;
   };
   failure: { code: string; retryable: boolean } | null;
   coverage?: z.infer<typeof intakeCoverageSchema>;

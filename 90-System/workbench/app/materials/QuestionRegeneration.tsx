@@ -68,6 +68,7 @@ function BoundQuestionRegeneration(props: Props) {
   const [pending, setPending] = useState(false);
   const [complete, setComplete] = useState(false);
   const [message, setMessage] = useState("");
+  const [generationNotices, setGenerationNotices] = useState<string[]>([]);
   const [questions, setQuestions] = useState<
     "loading" | "empty" | "present" | "unavailable"
   >("loading");
@@ -223,6 +224,12 @@ function BoundQuestionRegeneration(props: Props) {
           status.generatedQuestions?.questions.length) &&
         (!status.modelJob || status.modelJob.state === "complete")
       ) {
+        const discarded = status.generatedQuestions?.discardedQuestionCount;
+        setGenerationNotices(
+          discarded
+            ? [`本次生成有 ${discarded} 道题未通过核对，未保留。`]
+            : (status.draft?.value.warnings ?? []),
+        );
         setPending(false);
         setComplete(true);
         setMessage(
@@ -230,6 +237,14 @@ function BoundQuestionRegeneration(props: Props) {
         );
         onReady();
       } else if (status.modelJob?.state === "failed") {
+        if (status.failureDiagnostic === "model_not_sent") {
+          rememberOperation(null);
+          setPending(false);
+          setMessage(
+            "已确认这次请求未发送给模型。条件恢复后，可重新生成练习题。",
+          );
+          return;
+        }
         // Failure alone does not prove that sending never happened.
         setPending(true);
         setMessage(
@@ -263,7 +278,14 @@ function BoundQuestionRegeneration(props: Props) {
       if (!controller.signal.aborted) setBusy(false);
     }
   };
-  if (questions === "present") return null;
+  if (questions === "present")
+    return generationNotices.length ? (
+      <div role="status">
+        {generationNotices.map((notice, index) => (
+          <p key={index}>{notice}</p>
+        ))}
+      </div>
+    ) : null;
   if (questions === "loading")
     return (
       <section

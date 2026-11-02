@@ -19,6 +19,7 @@ import {
   draftValidator,
   validateDraftInput,
   validateRecallQuestionsDraft,
+  restoreValidatedRecallReceipt,
   type DraftInput,
 } from "../../lib/intake/validation";
 
@@ -415,7 +416,10 @@ export function createDeepSeekDraftProvider(
           INTAKE_AI_LIMITS.outputBytes,
         );
         result = await (input.generationIntent === "recall_questions"
-          ? validateRecallQuestionsDraft(result, input)
+          ? restoreValidatedRecallReceipt(
+              await validateRecallQuestionsDraft(result, input),
+              input,
+            )
           : draftValidator.validate(result, input));
         outcome = "succeeded";
         code = null;

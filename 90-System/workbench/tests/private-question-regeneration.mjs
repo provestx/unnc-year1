@@ -53,6 +53,14 @@ async function fixture(t, runtime, mode = "synthetic") {
                     },
                   ],
                 },
+                ...(control.questions === "mixed"
+                  ? [
+                      {
+                        prompt: "Unsupported question?",
+                        sources: [{ page: 1, excerpt: "Invented text" }],
+                      },
+                    ]
+                  : []),
               ]
             : [],
         };
@@ -96,10 +104,14 @@ async function fixture(t, runtime, mode = "synthetic") {
         receipt.materialVersionId,
     );
   const regenerate = (receipt, operationId = op(), actor = ALICE) =>
-    post(actor, "/materials/regenerate-questions", {
-      contractVersion: "unnc-stage2-v1",
-      operationId,
-      materialVersionId: receipt.materialVersionId,
+    f.call(actor, "/materials/regenerate-questions", {
+      method: "POST",
+      headers: { "X-Workbench-Question-Status": "question-status-v2" },
+      input: {
+        contractVersion: "unnc-stage2-v1",
+        operationId,
+        materialVersionId: receipt.materialVersionId,
+      },
     });
   return { ...f, control, post, confirm, initial, regenerate };
 }
@@ -659,6 +671,21 @@ for (const runtime of ["SQLite", "D1"]) {
       .bind(receipt.intakeId)
       .first();
     assert.equal(JSON.parse(row.payload).workDeadline, null);
+    const route =
+      "/materials/regenerate-questions?" +
+      new URLSearchParams({
+        contractVersion: "unnc-stage2-v1",
+        operationId,
+        materialVersionId: receipt.materialVersionId,
+      });
+    const legacy = await (await f.call(ALICE, route)).json();
+    assert.equal(legacy.failureDiagnostic, undefined);
+    const checked = await (
+      await f.call(ALICE, route, {
+        headers: { "X-Workbench-Question-Status": "question-status-v2" },
+      })
+    ).json();
+    assert.equal(checked.failureDiagnostic, "model_not_sent");
     assert.deepEqual(
       await (await f.regenerate(receipt, operationId)).json(),
       failed,
@@ -701,7 +728,7 @@ for (const runtime of ["SQLite", "D1"]) {
       .bind(status.intakeId)
       .first();
     f.control.failure = null;
-    f.control.questions = true;
+    f.control.questions = "mixed";
     const operationId = op();
     const response = await f.regenerate(receipt, operationId);
     assert.equal(response.status, 200, await response.clone().text());
@@ -709,6 +736,25 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(generated.modelJob.state, "complete");
     assert.equal(generated.draft, null);
     assert.ok(generated.generatedQuestions.questions.length > 0);
+    assert.equal(generated.generatedQuestions.discardedQuestionCount, 1);
+    const oldResponse = await f.post(ALICE, "/materials/regenerate-questions", {
+      contractVersion: "unnc-stage2-v1",
+      operationId,
+      materialVersionId: receipt.materialVersionId,
+    });
+    const oldStatus = await oldResponse.json();
+    assert.equal(oldStatus.generatedQuestions, undefined);
+    assert.equal(oldStatus.modelJob.state, "complete");
+    const oldGet = await f.call(
+      ALICE,
+      "/materials/regenerate-questions?" +
+        new URLSearchParams({
+          contractVersion: "unnc-stage2-v1",
+          operationId,
+          materialVersionId: receipt.materialVersionId,
+        }),
+    );
+    assert.deepEqual(await oldGet.json(), oldStatus);
     assert.equal(f.control.sends, 2);
     assert.deepEqual(
       await (await f.regenerate(receipt, operationId)).json(),
@@ -741,5 +787,21 @@ for (const runtime of ["SQLite", "D1"]) {
       .bind(operationId)
       .run();
     assert.notEqual((await f.initial(receipt)).status, 200);
+  });
+
+  test(`${runtime}: regeneration keeps grounded questions and reports discarded items`, async (t) => {
+    const f = await fixture(t, runtime);
+    const original = await f.upload(ALICE);
+    const receipt = await f.confirm(original);
+    f.control.questions = "mixed";
+    const result = await (await f.regenerate(receipt)).json();
+    assert.equal(result.modelJob.state, "complete");
+    assert.equal(result.draft.value.recallQuestions.length, 1);
+    assert.ok(
+      result.draft.value.warnings.some((warning) =>
+        /1 道题未通过核对/.test(warning),
+      ),
+    );
+    assert.equal((await (await f.initial(receipt)).json()).questions.length, 1);
   });
 }

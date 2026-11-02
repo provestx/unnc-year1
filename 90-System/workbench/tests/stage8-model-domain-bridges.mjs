@@ -655,6 +655,13 @@ test("Luna synthetic initial questions preserve literal source evidence", async 
     generationIntent: "recall_questions",
   });
   assert.equal(output.recallQuestions[0].sources[0].excerpt, source.text);
+  assert.deepEqual(
+    await pair.draftProvider.classify({
+      ...f.intake,
+      generationIntent: "recall_questions",
+    }),
+    output,
+  );
   assert.equal(calls, 1);
 });
 

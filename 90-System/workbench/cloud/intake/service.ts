@@ -50,7 +50,9 @@ import {
   validateSelection,
   validateVisualDraft,
   validateRecallQuestionsDraft,
+  trustedRecallDiscardedCount,
 } from "../../lib/intake/validation";
+import { withOptionalRecallWarning } from "../../lib/intake/optional-recall";
 import { validatedStatus } from "../../lib/intake/status";
 import {
   IntakeRepository,
@@ -1275,7 +1277,16 @@ export class IntakeService implements IntakePort {
     this.validateOriginalLink({ ...current, status });
     // Reading an expired running job never claims cancellation or not-sent.
     // Only the original POST may finish it; this path cannot resume model work.
-    return clone(status);
+    return {
+      ...clone(status),
+      ...(operation.state === "complete" &&
+      job.state === "failed" &&
+      current.status.revision === status.revision &&
+      current.failureDiagnostic?.revision === status.revision &&
+      current.failureDiagnostic.reason === "model_not_sent"
+        ? { failureDiagnostic: "model_not_sent" as const }
+        : {}),
+    };
   }
   async regenerateQuestions(
     principal: TrustedPrincipal,
@@ -1534,15 +1545,26 @@ export class IntakeService implements IntakePort {
         next.pages = working.pages.map(
           (page, index) => visual.visualPages[index] ?? page,
         );
-      const questions = regenerate
-        ? (await validateRecallQuestionsDraft(rawDraft, context))
-            .recallQuestions
+      const checkedQuestions = regenerate
+        ? await validateRecallQuestionsDraft(rawDraft, context)
         : null;
+      const questions = checkedQuestions?.recallQuestions ?? null;
+      const discarded = regenerate
+        ? (trustedRecallDiscardedCount(rawDraft) ??
+          checkedQuestions!.discardedQuestionCount ??
+          0)
+        : 0;
       const value =
         regenerate && working.draft
           ? {
               ...working.draft!.value,
               recallQuestions: questions!,
+              warnings: discarded
+                ? withOptionalRecallWarning(
+                    working.draft!.value.warnings,
+                    `本次生成有 ${discarded} 道题未通过核对，未保留。`,
+                  )
+                : working.draft!.value.warnings,
             }
           : regenerate
             ? null
@@ -1563,6 +1585,7 @@ export class IntakeService implements IntakePort {
         next.status.generatedQuestions = {
           operationId: input.operationId,
           questions,
+          ...(discarded ? { discardedQuestionCount: discarded } : {}),
         };
       }
       next.workDeadline = null;
@@ -1584,10 +1607,10 @@ export class IntakeService implements IntakePort {
               !providerStarted,
             );
       next.status.failure = { code: safe.code, retryable: safe.retryable };
-      if (notSent && safe.failureReason)
+      if (notSent && (regenerate || safe.failureReason))
         next.failureDiagnostic = {
           revision: next.status.revision,
-          reason: safe.failureReason,
+          reason: regenerate ? "model_not_sent" : safe.failureReason!,
         };
       next.status.draft =
         regenerate || safe.code === "USAGE_LIMIT" || notSent

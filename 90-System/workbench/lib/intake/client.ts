@@ -92,8 +92,13 @@ const statusSchema = z
       .object({
         operationId: uuid,
         questions: aiDraftSchema.shape.recallQuestions.unwrap().min(1),
+        discardedQuestionCount: z.number().int().min(1).max(7).optional(),
       })
       .strict()
+      .refine(
+        (value) =>
+          value.questions.length + (value.discardedQuestionCount ?? 0) <= 8,
+      )
       .optional(),
     failure: z
       .object({ code: stableCode, retryable: z.boolean() })

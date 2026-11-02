@@ -62,6 +62,10 @@ import {
   type RouteSpec,
   type TrustedPrincipal,
 } from "../lib/stage2-contracts";
+import {
+  QUESTION_STATUS_FORMAT,
+  QUESTION_STATUS_FORMAT_HEADER,
+} from "../lib/materials/wire-format";
 
 // Integration-owned assembly only. Not imported by handler.ts or worker.ts.
 // No default identity, model, storage, audit, or mock implementation is supplied.
@@ -785,23 +789,29 @@ async function dispatch(
       ),
     );
   }
-  if (
-    path === "/api/local/v2/materials/regenerate-questions" &&
-    request.method === "GET"
-  )
-    return json(
-      await requireAdapter(adapters.intake?.regenerateQuestionsStatus)(
-        principal,
-        query(url, regenerateQuestionsSchema),
-      ),
-    );
-  if (path === "/api/local/v2/materials/regenerate-questions")
-    return json(
-      await requireAdapter(adapters.intake?.regenerateQuestions)(
-        principal,
-        parsed(regenerateQuestionsSchema, await readJson(request)),
-      ),
-    );
+  if (path === "/api/local/v2/materials/regenerate-questions") {
+    const status =
+      request.method === "GET"
+        ? await requireAdapter(adapters.intake?.regenerateQuestionsStatus)(
+            principal,
+            query(url, regenerateQuestionsSchema),
+          )
+        : await requireAdapter(adapters.intake?.regenerateQuestions)(
+            principal,
+            parsed(regenerateQuestionsSchema, await readJson(request)),
+          );
+    if (
+      request.headers.get(QUESTION_STATUS_FORMAT_HEADER) ===
+      QUESTION_STATUS_FORMAT
+    )
+      return json(status);
+    const {
+      generatedQuestions: _questions,
+      failureDiagnostic: _diagnostic,
+      ...legacy
+    } = status;
+    return json(legacy);
+  }
   if (path.startsWith("/api/local/v2/intake/")) {
     const intake = requireAdapter(adapters.intake);
     if (path.endsWith("/enqueue"))
