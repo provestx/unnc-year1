@@ -1,4 +1,8 @@
 import { readCalendarProvenance } from "./learning/calendar-provenance";
+import {
+  LEARNING_SWEEP_CURSOR_KEY,
+  learningSweepCursorSchema,
+} from "../lib/learning/sweep-cursor";
 import { MaterialNameService } from "./materials/names";
 import { acceptedLearningPrincipal } from "./learning/background-authority";
 import { createCourseCreation } from "./materials/course-creation";
@@ -549,7 +553,7 @@ export function createStage2Modules(
           )
           .first<{ updated_at: string; session_id: string }>();
         if (!end) return [];
-        const cursorKey = "learning-grade-sweep-cursor:v1";
+        const cursorKey = LEARNING_SWEEP_CURSOR_KEY;
         let cursor = { updated_at: "", session_id: "" },
           attempts = 0,
           savedCursor: string | null = null,
@@ -561,19 +565,10 @@ export function createStage2Modules(
             .first<{ payload: string }>();
           savedCursor = saved?.payload ?? null;
           cursorReadable = true;
-          const value = saved ? JSON.parse(saved.payload) : null;
-          if (
-            value &&
-            typeof value.updated_at === "string" &&
-            value.updated_at.length <= 64 &&
-            typeof value.session_id === "string" &&
-            /^[0-9a-f-]{36}$/.test(value.session_id)
-          ) {
-            cursor = {
-              updated_at: value.updated_at,
-              session_id: value.session_id,
-            };
-          }
+          const value = learningSweepCursorSchema.safeParse(
+            saved ? JSON.parse(saved.payload) : null,
+          );
+          if (value.success) cursor = value.data;
         } catch {
           // A cursor is only a fairness hint, never permission to execute.
         }
@@ -663,10 +658,12 @@ export function createStage2Modules(
         }
         if (!dryRun && cursor.session_id && cursorReadable) {
           try {
-            const payload = JSON.stringify({
-              updated_at: cursor.updated_at,
-              session_id: cursor.session_id,
-            });
+            const payload = JSON.stringify(
+              learningSweepCursorSchema.parse({
+                updated_at: cursor.updated_at,
+                session_id: cursor.session_id,
+              }),
+            );
             // A concurrent sweep must not overwrite a newer cursor with its
             // stale snapshot. A failed compare simply leaves the newer hint.
             const written =

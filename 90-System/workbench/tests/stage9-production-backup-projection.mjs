@@ -3084,3 +3084,32 @@ for (const profile of [
       );
     }
   });
+
+test("grading sweep cursor is a bounded backup-compatible hint, never a model job", async (t) => {
+  const f = fixture(t),
+    image = f.snapshot(),
+    p = projection({ legacyAssets: assetCoverage().port });
+  const cursor = {
+    id: "learning-grade-sweep-cursor:v1",
+    payload: canonical({
+      updated_at: "2026-10-29T00:00:00.000Z",
+      session_id: id(),
+    }),
+  };
+  table(image, "workbench_snapshot").rows.push(cursor);
+  const jobs = await projectTable(p, image, "workbench_snapshot");
+  assert.equal(
+    jobs.some((job) => decode(job.payloadBytes).row.id === cursor.id),
+    false,
+  );
+  for (const invalid of [
+    { updated_at: "invalid", session_id: id() },
+    { updated_at: "2026-10-29T00:00:00.000Z", session_id: id(), extra: true },
+  ]) {
+    const bad = clone(image);
+    table(bad, "workbench_snapshot").rows.find(
+      (row) => row.id === cursor.id,
+    ).payload = canonical(invalid);
+    await reject(projectTable(p, bad, "workbench_snapshot"));
+  }
+});

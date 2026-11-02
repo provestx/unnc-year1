@@ -1,5 +1,9 @@
 import { z } from "zod";
 import {
+  LEARNING_SWEEP_CURSOR_KEY,
+  learningSweepCursorSchema,
+} from "../lib/learning/sweep-cursor";
+import {
   releaseSnapshotSchema,
   type ReleaseMaintenanceSnapshot,
 } from "../lib/access/release-maintenance";
@@ -959,6 +963,10 @@ export function createApplicationBackupProjection(
         const id = string(row.id),
           p = json(row.payload);
         if (id === "personal") break;
+        if (id === LEARNING_SWEEP_CURSOR_KEY) {
+          if (!learningSweepCursorSchema.safeParse(p).success) fail();
+          break;
+        }
         if (id.startsWith("site-tasks:")) {
           if (
             !exactKeys(p, [
