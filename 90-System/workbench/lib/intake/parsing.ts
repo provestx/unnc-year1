@@ -1379,16 +1379,16 @@ function passiveWordInstruction(instruction: string): boolean {
       /^[ \t\r\n]*TOC[ \t\r\n]+\\o[ \t\r\n]+"[1-9]-[1-9]"[ \t\r\n]+\\h[ \t\r\n]+\\z[ \t\r\n]+\\u[ \t\r\n]*$/i.test(
         instruction,
       ) ||
-      /^[ \t\r\n]*PAGEREF[ \t\r\n]+(?:"_Toc[A-Za-z0-9_]{1,64}"|_Toc[A-Za-z0-9_]{1,64})[ \t\r\n]+\\h[ \t\r\n]*$/i.test(
+      /^[ \t\r\n]*PAGEREF[ \t\r\n]+(?:"[A-Za-z_][A-Za-z0-9_]{0,127}"|[A-Za-z_][A-Za-z0-9_]{0,127})(?:[ \t\r\n]+\\h)?[ \t\r\n]*$/i.test(
         instruction,
       ) ||
-      /^[ \t\r\n]*HYPERLINK[ \t\r\n]+\\l[ \t\r\n]+(?:"_Toc[A-Za-z0-9_]{1,64}"|_Toc[A-Za-z0-9_]{1,64})[ \t\r\n]*$/i.test(
+      /^[ \t\r\n]*HYPERLINK[ \t\r\n]+\\l[ \t\r\n]+(?:"[A-Za-z_][A-Za-z0-9_]{0,127}"|[A-Za-z_][A-Za-z0-9_]{0,127})[ \t\r\n]*$/i.test(
         instruction,
       ) ||
       /^[ \t\r\n]*(?:DATE|TIME|CREATEDATE|SAVEDATE|PRINTDATE)(?:[ \t\r\n]+\\@[ \t\r\n]+"[^"\\\p{Cc}]{1,80}")?(?:[ \t\r\n]+\\\*[ \t\r\n]+MERGEFORMAT)?[ \t\r\n]*$/iu.test(
         instruction,
       ) ||
-      /^[ \t\r\n]*REF[ \t\r\n]+(?:"_Ref[A-Za-z0-9_]{1,64}"|_Ref[A-Za-z0-9_]{1,64})(?:[ \t\r\n]+\\h)?[ \t\r\n]*$/i.test(
+      /^[ \t\r\n]*REF[ \t\r\n]+(?:"[A-Za-z_][A-Za-z0-9_]{0,127}"|[A-Za-z_][A-Za-z0-9_]{0,127})(?:[ \t\r\n]+\\h)?(?:[ \t\r\n]+\\\*[ \t\r\n]+MERGEFORMAT)?[ \t\r\n]*$/i.test(
         instruction,
       ))
   );

@@ -124,6 +124,9 @@ test("local reference and date fields return only cached text", async (t) => {
     'DATE \\@ "yyyy年M月d日" \\* MERGEFORMAT',
     "CREATEDATE",
     "REF _Ref123 \\h",
+    "REF Chapter_One \\h \\* MERGEFORMAT",
+    "PAGEREF Chapter_One \\h",
+    'HYPERLINK \\l "Chapter_One"',
   ]) {
     for (const simple of [false, true]) {
       const doc = await api.parseDocument(
@@ -137,6 +140,7 @@ test("local reference and date fields return only cached text", async (t) => {
     'DATE \\@ "d" INCLUDETEXT file:///secret',
     "REF _Ref123 INCLUDETEXT secret",
     "REF ../secret",
+    'HYPERLINK \\l "Chapter_One" https://example.invalid',
   ]) {
     await assert.rejects(
       api.parseDocument(pagination(instruction), filename),
