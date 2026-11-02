@@ -495,6 +495,10 @@ test("Word includes only referenced internal footnotes in the original document 
   assert.equal(result.pages.length, 1);
   assert.match(result.pages[0].text, /Referenced footnote/);
   assert.doesNotMatch(result.pages[0].text, /Unreferenced note/);
+  const bounded = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx", { limits: { maxTextChars: 35 } });
+  assert.match(bounded.pages[0].text, /Read & prepare/);
+  assert.doesNotMatch(bounded.pages[0].text, /Referenced footnote/);
+  assert.ok(bounded.warnings.includes("脚注、尾注或演讲者备注超出处理范围，未完整提取，请对照原件。"));
 });
 test("repetitive Office text uses a bounded high-ratio allowance", async () => {
   const parts = officeParts("docx");
@@ -523,6 +527,9 @@ test("Word explicit flat decimal list numbering is reconstructed only from verif
   parts["word/numbering.xml"] = `<w:numbering xmlns:w="${wordNs}"><w:abstractNum w:abstractNumId="9"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:suff w:val="tab"/></w:lvl></w:abstractNum><w:num w:numId="3"><w:abstractNumId w:val="9"/></w:num></w:numbering>`;
   const numbered = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
   assert.equal(numbered.pages[0].text, "1.\tDemand\n2.\tSupply");
+  const tight = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx", { limits: { maxTextChars: 13 } });
+  assert.equal(tight.pages[0].text, "Demand\nSupply");
+  assert.ok(tight.warnings.includes("列表编号可能未完整，请对照原件。"));
   parts["word/numbering.xml"] = parts["word/numbering.xml"].replace('<w:suff w:val="tab"/>', "");
   assert.equal((await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx")).pages[0].text, "1.\tDemand\n2.\tSupply");
   parts["word/numbering.xml"] = parts["word/numbering.xml"].replace('w:val="decimal"', 'w:val="upperRoman"');

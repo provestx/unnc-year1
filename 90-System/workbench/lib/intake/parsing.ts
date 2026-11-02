@@ -1754,7 +1754,7 @@ function orderedSingleColumnSlides(root: XmlNode, original: readonly string[], o
 }
 // Resolve only explicit flat decimal numbering. Unknown styles, overrides or
 // nested lists stay unchanged rather than inventing visible numbering.
-function numberedWordBlocks(context: OfficeContext, root: XmlNode, blocks: readonly string[], warnings?: Set<string>): string[] {
+function numberedWordBlocks(context: OfficeContext, root: XmlNode, blocks: readonly string[], budget: Budget, warnings?: Set<string>): string[] {
   let hasNumbering = nodes(root, "numPr", wordNs).length > 0;
   const styles = nodes(root, "pStyle", wordNs).map((node) => wordAttribute(node, "val")).filter((id): id is string => Boolean(id));
   const styleAssignments = new Map<string, string>();
@@ -1867,16 +1867,18 @@ function numberedWordBlocks(context: OfficeContext, root: XmlNode, blocks: reado
     if (formats.length !== 1 || wordAttribute(formats[0], "val") !== "decimal" || !["%1.", "%1)"].includes(label ?? "") || !start || !/^[1-9][0-9]{0,5}$/.test(start) || !["tab", "space"].includes(suffix ?? "")) return unresolved();
     counters.set(id, { value: Number(start), suffix: suffix === "tab" ? "\t" : " ", punctuation: label!.slice(2) });
   }
-  return blocks.map((block, index) => {
+  const numbered = blocks.map((block, index) => {
     const counter = references[index] ? counters.get(references[index]!) : undefined;
     return counter ? `${counter.value++}${counter.punctuation}${counter.suffix}${block}` : block;
   });
+  return numbered.join("\n").trim().length > budget.limits.maxTextChars ? unresolved() : numbered;
 }
 function officePages(
   context: OfficeContext,
   extension: "pptx" | "docx",
   budget: Budget,
   warnings?: Set<string>,
+  includeNotes = true,
 ): ParsedPage[] {
   const onFallback = () => warnings?.add("兼容内容使用备用分支提取，原件显示可能不同，请对照原件。");
   const onMergedTable = () => warnings?.add("表格合并单元格关系可能未完整保留，请对照原件。");
@@ -1885,11 +1887,11 @@ function officePages(
     if (expandedXmlName(root.name, root.namespaces) !== wordNs + "\0document")
       throw bad();
     const extracted = officeBlocks(root, wordNs, onFallback, onMergedTable);
-    const blocks = numberedWordBlocks(context, root, extracted, warnings);
+    const blocks = numberedWordBlocks(context, root, extracted, budget, warnings);
     // Only notes referenced from this document are source. Resolve the exact
     // internal relationship; never read external targets or invent page IDs.
     const relationPath = "word/_rels/document.xml.rels";
-    for (const [reference, kind] of [["footnoteReference", "footnote"], ["endnoteReference", "endnote"]] as const) {
+    for (const [reference, kind] of includeNotes ? [["footnoteReference", "footnote"], ["endnoteReference", "endnote"]] as const : []) {
       const found: string[] = [];
       const collect = (node: XmlNode) => {
         const expanded = expandedXmlName(node.name, node.namespaces);
@@ -1989,7 +1991,7 @@ function officePages(
     const blocks = orderedSingleColumnSlides(s, extracted, () => ambiguousSlides.push(index + 1)) ?? extracted;
     const slash = target.lastIndexOf("/");
     const slideRels = `${target.slice(0, slash)}/_rels/${target.slice(slash + 1)}.rels`;
-    if (context.hasPart(slideRels)) {
+    if (includeNotes && context.hasPart(slideRels)) {
       const relation = context.readXml(slideRels);
       const candidates = nodes(relation, "Relationship", relNs).filter((node) =>
         [officeDocumentRelNs + "/notesSlide", "http://purl.oclc.org/ooxml/officeDocument/relationships/notesSlide"].includes(node.attributes.Type ?? ""));
@@ -2053,8 +2055,18 @@ export async function parseDocument(
         starts(bytes, [80, 75, 3, 4])
       ) {
         const context = officeContext(unzipOffice(bytes, budget), budget, true);
-        const warnings = new Set(validateOffice(context, extension, budget));
-        const pages = officePages(context, extension, budget, warnings);
+        const baseWarnings = validateOffice(context, extension, budget);
+        let warnings = new Set(baseWarnings);
+        let pages = officePages(context, extension, budget, warnings);
+        if (pages.reduce((sum, page) => sum + page.text.length, 0) > budget.limits.maxTextChars) {
+          const bodyWarnings = new Set(baseWarnings);
+          const bodyOnly = officePages(context, extension, budget, bodyWarnings, false);
+          if (bodyOnly.reduce((sum, page) => sum + page.text.length, 0) <= budget.limits.maxTextChars) {
+            pages = bodyOnly;
+            warnings = bodyWarnings;
+            warnings.add("脚注、尾注或演讲者备注超出处理范围，未完整提取，请对照原件。");
+          }
+        }
         checkPages(pages, budget);
         return {
           mediaType:
