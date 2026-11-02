@@ -276,13 +276,15 @@ export async function historyApi(
         ? " WHERE " + filters.clauses.join(" AND ")
         : "",
       values = [...owners, ...filters.values];
-    const [courses, weeks, bad] = await Promise.all([
-      db.all(
-        `${base} SELECT course,COUNT(DISTINCT id) count FROM entries${matching} GROUP BY course ORDER BY course`,
-        values,
-      ),
-      db.all(
-        `${base} SELECT DISTINCT course,week FROM entries${matching} ORDER BY week,course`,
+    const [facets, bad] = await Promise.all([
+      db.first(
+        `${base}, matched AS MATERIALIZED (
+          SELECT id,course,week FROM entries${matching}
+        ) SELECT
+          (SELECT json_group_array(json_object('course',course,'count',count)) FROM
+            (SELECT course,COUNT(DISTINCT id) count FROM matched GROUP BY course ORDER BY course)) courses,
+          (SELECT json_group_array(json_object('course',course,'week',week)) FROM
+            (SELECT DISTINCT course,week FROM matched ORDER BY week,course)) weeks`,
         values,
       ),
       db.first(
@@ -290,6 +292,16 @@ export async function historyApi(
         owners,
       ),
     ]);
+    if (
+      !facets ||
+      typeof facets.courses !== "string" ||
+      typeof facets.weeks !== "string"
+    )
+      throw new Error("历史筛选信息不可用");
+    const courses = JSON.parse(facets.courses),
+      weeks = JSON.parse(facets.weeks);
+    if (!Array.isArray(courses) || !Array.isArray(weeks))
+      throw new Error("历史筛选信息不可用");
     return {
       courses: trash && !archives ? [] : courses,
       weeks: trash && !archives ? [] : weeks,
