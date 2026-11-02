@@ -1049,6 +1049,7 @@ export function createApplicationBackupProjection(
         }
         if (id.startsWith("site-task-material-unlink-op:")) {
           if (
+            !Object.hasOwn(profileColumns, "task_manual_material_links") ||
             !exactKeys(p, [
               "version",
               "ownerId",
