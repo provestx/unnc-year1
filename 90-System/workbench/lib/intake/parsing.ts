@@ -499,63 +499,74 @@ export class PdfDocumentParser implements DocumentParser {
         // Only extract page text. Do not read/evaluate document actions,
         // annotations, embedded files or form/XFA structures. Their presence
         // does not make passive text extraction an executable operation.
-        const pages: ParsedPage[] = [];
+        const pages: ParsedPage[] = [], failedPages: number[] = [];
         let length = 0;
         for (let page = 1; page <= doc.numPages; page++) {
           budget.check();
           if (budget.signal.aborted)
             throw new IntakeError("UNAVAILABLE", 503, true);
-          const p = await doc.getPage(page);
-          const segments: string[] = [];
-          let previousItem: PdfTextItem | undefined;
-          // PDF.js getTextContent uses ReadableStream async iteration, which
-          // is absent in some Safari versions. The standard reader works there
-          // and lets us retain cancellation and text limits between chunks.
-          const reader = p.streamTextContent().getReader();
-          let done = false,
-            cancelled = false;
-          const cancel = () => {
-            if (done || cancelled) return;
-            cancelled = true;
-            try {
-              void reader.cancel().catch(() => {});
-            } catch {
-              // Preserve the original bounded, sanitized parser failure.
-            }
-          };
-          budget.signal.addEventListener("abort", cancel, { once: true });
+          const previousLength = length;
           try {
-            for (;;) {
-              budget.check();
-              if (budget.signal.aborted)
-                throw new IntakeError("UNAVAILABLE", 503, true);
-              const chunk = await reader.read();
-              if (budget.signal.aborted)
-                throw new IntakeError("UNAVAILABLE", 503, true);
-              if (chunk.done) {
-                done = true;
-                break;
+            const p = await doc.getPage(page);
+            const segments: string[] = [];
+            let previousItem: PdfTextItem | undefined;
+            // PDF.js getTextContent uses ReadableStream async iteration, which
+            // is absent in some Safari versions. The standard reader works there
+            // and lets us retain cancellation and text limits between chunks.
+            const reader = p.streamTextContent().getReader();
+            let done = false,
+              cancelled = false;
+            const cancel = () => {
+              if (done || cancelled) return;
+              cancelled = true;
+              try {
+                void reader.cancel().catch(() => {});
+              } catch {
+                // Preserve the original bounded, sanitized parser failure.
               }
-              for (const item of chunk.value.items) {
-                if (item.str === undefined) continue;
-                if (typeof item.str !== "string") throw bad();
-                const separator = previousItem
-                  ? pdfTextSeparator(previousItem, item)
-                  : "";
-                length += item.str.length + separator.length;
-                if (length > limits.maxTextChars) throw tooLarge();
-                segments.push(separator, item.str);
-                previousItem = item;
+            };
+            budget.signal.addEventListener("abort", cancel, { once: true });
+            try {
+              for (;;) {
+                budget.check();
+                if (budget.signal.aborted)
+                  throw new IntakeError("UNAVAILABLE", 503, true);
+                const chunk = await reader.read();
+                if (budget.signal.aborted)
+                  throw new IntakeError("UNAVAILABLE", 503, true);
+                if (chunk.done) {
+                  done = true;
+                  break;
+                }
+                for (const item of chunk.value.items) {
+                  if (item.str === undefined) continue;
+                  if (typeof item.str !== "string") throw bad();
+                  const separator = previousItem
+                    ? pdfTextSeparator(previousItem, item)
+                    : "";
+                  length += item.str.length + separator.length;
+                  if (length > limits.maxTextChars) throw tooLarge();
+                  segments.push(separator, item.str);
+                  previousItem = item;
+                }
               }
+            } finally {
+              budget.signal.removeEventListener("abort", cancel);
+              if (!done) cancel();
+              reader.releaseLock();
             }
-          } finally {
-            budget.signal.removeEventListener("abort", cancel);
-            if (!done) cancel();
-            reader.releaseLock();
+            pages.push({ page, text: segments.join("").trim() });
+          } catch (error) {
+            if (error instanceof IntakeError || budget.signal.aborted) throw error;
+            // Preserve page identity without presenting unreadable bytes as
+            // source. Resource limits and explicit cancellation still fail.
+            length = previousLength;
+            pages.push({ page, text: "" });
+            failedPages.push(page);
           }
-          pages.push({ page, text: segments.join("").trim() });
         }
         const scanned = !pages.some((page) => page.text.trim());
+        if (scanned && failedPages.length) throw bad();
         checkPages(
           pages,
           budget,
@@ -570,7 +581,10 @@ export class PdfDocumentParser implements DocumentParser {
           pages.slice(0, 8).some((page) => !page.text.trim())
         )
           await this.options.onMixedPdf(doc, budget.signal);
-        return { mediaType: "application/pdf", pages };
+        const shown = failedPages.slice(0, 50);
+        return { mediaType: "application/pdf", pages, ...(failedPages.length ? {
+          warnings: [`PDF 页面文字提取失败（第 ${shown.join("、")} 页${failedPages.length > shown.length ? `，另有 ${failedPages.length - shown.length} 页` : ""}），请对照原件。`],
+        } : {}) };
       },
       destroy,
       this.options.signal,

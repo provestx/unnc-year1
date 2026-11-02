@@ -979,7 +979,7 @@ test("scanned PDF opt-in runs only after every page check and before destroying 
     if (signal) assert.equal(signal.aborted, true);
   }
 });
-test("mixed blank and text pages remain distinct; a later page failure never yields a partial document", async () => {
+test("PDF page failure preserves other pages and marks the failed page", async () => {
   const texts = ["First page", "", "Third page"];
   let screenshots = 0;
   const fake = fakePdf({ count: 3, text: texts });
@@ -1005,10 +1005,9 @@ test("mixed blank and text pages remain distinct; a later page failure never yie
     text: texts,
     error: (page) => page === 3,
   });
-  await assert.rejects(
-    p.createPdfDocumentParser(broken.options).parse(pdfFixture(), "mixed.pdf"),
-    code("INVALID_INPUT", 422),
-  );
+  const partial = await p.createPdfDocumentParser(broken.options).parse(pdfFixture(), "mixed.pdf");
+  assert.deepEqual(partial.pages.map((page) => page.text), ["First page", "", ""]);
+  assert.deepEqual(partial.warnings, ["PDF 页面文字提取失败（第 3 页），请对照原件。"]);
   assert.equal(broken.state.pageReads, 3);
   assert.equal(broken.state.destroys, 1);
 });

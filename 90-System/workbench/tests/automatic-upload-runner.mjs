@@ -144,6 +144,23 @@ test("omitted Office content remains visible and requires review before automati
   assert.notEqual(record.status.state, "committed");
 });
 
+test("PDF failed-page notice survives persistence and requires review", async (t) => {
+  let f;
+  const warning = "PDF 页面文字提取失败（第 3 页），请对照原件。";
+  f = await setup(t, "SQLite", {
+    parser: { async parse(...args) {
+      const result = await f.api.createIntakeDocumentParser().parse(...args);
+      return { ...result, warnings: [warning] };
+    } },
+  });
+  const uploaded = await f.upload();
+  await f.runAutomatic();
+  const record = await f.repository.load(uploaded.intakeId);
+  assert.equal(record.autoProcess.state, "needs_review");
+  assert.ok(record.draft.value.warnings.includes(warning));
+  assert.notEqual(record.status.state, "committed");
+});
+
 test("automatic intake with over 200 courses keeps selected course and requires review", async (t) => {
   let seen;
   const f = await setup(t, "SQLite", {
