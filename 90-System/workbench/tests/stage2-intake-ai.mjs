@@ -648,6 +648,8 @@ test("ordinary Data labels remain text while data URLs stay fenced", async () =>
   const value = clone();
   value.tasks[0].body = "Discuss Data: An Introduction.";
   assert.equal((await validation.draftValidator.validate(value, input)).tasks[0].body, value.tasks[0].body);
+  value.tasks[0].body = "Review Data: 2024 Results.";
+  assert.equal((await validation.draftValidator.validate(value, input)).tasks[0].body, value.tasks[0].body);
   for (const text of ["data:text/html;base64,AAAA", "data: text%2Fhtml,AAAA", "data: text.%2cpayload", "data:,payload"]) {
     value.tasks[0].body = text;
     await assert.rejects(validation.draftValidator.validate(value, input), codeIs("UNSAFE_OUTPUT"));
