@@ -2064,13 +2064,15 @@ export class IntakeService implements IntakePort {
         const captured = await this.withTimeout(recoverReviewedIntakeCapture(this.options.provider, context), controller);
         if (await requestHash(captured) !== batch.outputHash) throw new IntakeError("UNAVAILABLE", 503);
         const checked = await validateVisualDraft(captured, context);
-        drafts.push(checked.draft);
+        if (context.extractedPages.some((page) => page.text.trim()) || checked.visualPages.some((page) => page.text.trim()))
+          drafts.push(checked.draft);
         for (const recognized of checked.visualPages) {
           const position = recognized.page - 1;
           if (!pages[position] || pages[position].page !== recognized.page) throw new IntakeError("UNAVAILABLE", 503);
           if (!pages[position].text.trim()) pages[position] = recognized;
         }
       }
+      if (!pages.some((page) => page.text.trim())) throw new IntakeError("UNSAFE_OUTPUT", 422);
       if (pages.reduce((sum, page) => sum + page.text.length, 0) > INTAKE_AI_LIMITS.parsedCharacters)
         throw new IntakeError("INVALID_INPUT", 413, false, "parsed_characters");
       let value = mergeValidatedBatchDrafts(drafts);

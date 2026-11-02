@@ -711,7 +711,7 @@ export async function validateVisualDraft(raw: unknown, input: DraftInput) {
   if (!scanned && !batched && input.document?.sourceUnit !== "image")
     fail("UNSAFE_OUTPUT", "visual_context");
   if (
-    (!value.data.visualPages.some((page) => page.text) &&
+    (!batched && !value.data.visualPages.some((page) => page.text) &&
       !input.extractedPages.some((page) => page.text.trim())) ||
     value.data.visualPages.some((page, index) => page.page !== (batched ? input.extractedPages[index].page : index + 1))
   )
