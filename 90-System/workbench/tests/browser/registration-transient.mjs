@@ -254,6 +254,25 @@ test("verified registration retains proof after username conflict and retries wi
   await page
     .locator('[name="registrationPassword"]')
     .fill("synthetic-registration");
+  await page.locator('[name="username"]').fill("admin");
+  const invalid = page.waitForResponse(
+    (r) =>
+      r.request().method() === "POST" &&
+      new URL(r.url()).pathname === "/auth/register",
+  );
+  await page.getByRole("button", { name: "创建账号并进入" }).click();
+  const invalidResponse = await invalid;
+  assert.equal(invalidResponse.status(), 400);
+  assert.equal(
+    invalidResponse.headers()["x-workbench-registration-input"],
+    "1",
+  );
+  await page.getByText(/用户名格式无效或已保留/).waitFor();
+  assert.equal(
+    await page.locator('[name="ordinaryProof"]').inputValue(),
+    proof,
+  );
+  await page.locator('[name="username"]').fill("new_l23_user");
   const saved = page.waitForResponse(
     (r) =>
       r.request().method() === "POST" &&
