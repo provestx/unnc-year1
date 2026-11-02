@@ -434,16 +434,30 @@ for (const runtime of ["SQLite", "D1"]) {
 test("material list cursor continues in order and cannot use another owner's receipt", async (t) => {
   const f = await setup(t, "SQLite", 3);
   const headers = { "X-Workbench-Material-Details": "1" };
-  const first = await (await f.call(ALICE, "/materials/mine", { headers })).json();
+  const first = await (
+    await f.call(ALICE, "/materials/mine", { headers })
+  ).json();
   assert.equal(first.materials.length, 3);
   const cursor = first.materials[1].materialVersionId;
-  const next = await f.call(ALICE, `/materials/mine?before=${cursor}`, { headers });
+  const next = await f.call(ALICE, `/materials/mine?before=${cursor}`, {
+    headers,
+  });
   assert.equal(next.status, 200);
   assert.deepEqual((await next.json()).materials, first.materials.slice(2));
-  assert.notEqual((await f.call(BOB, `/materials/mine?before=${cursor}`, { headers })).status, 200);
+  assert.notEqual(
+    (await f.call(BOB, `/materials/mine?before=${cursor}`, { headers })).status,
+    200,
+  );
   await withdraw(f);
-  const visible = await (await f.call(ALICE, "/materials/mine", { headers })).json();
-  assert.deepEqual(visible.materials, first.materials.filter((item) => item.materialVersionId !== f.selection.materialVersionId));
+  const visible = await (
+    await f.call(ALICE, "/materials/mine", { headers })
+  ).json();
+  assert.deepEqual(
+    visible.materials,
+    first.materials.filter(
+      (item) => item.materialVersionId !== f.selection.materialVersionId,
+    ),
+  );
 });
 
 test("material list course metadata requires explicit client opt-in; cached strict clients keep the old shape", async (t) => {
@@ -566,4 +580,44 @@ test("upgraded list includes material 51 while cached clients retain their 50-it
         item.originalId && item.uploadedAt && item.courseId === COURSE.courseId,
     ),
   );
+});
+
+test("material listing scans past an inaccessible course page without exposing it", async (t) => {
+  const f = await setup(t, "SQLite");
+  const expected = await f.privateSource.library(f.actor);
+  const prepare = f.DB.prepare.bind(f.DB);
+  let queries = 0;
+  f.DB.prepare = (sql) => {
+    const statement = prepare(sql);
+    if (!sql.includes("SELECT r.version_id versionId,")) return statement;
+    return new Proxy(statement, {
+      get(target, key) {
+        if (key !== "bind") return Reflect.get(target, key, target);
+        return (...args) => {
+          const bound = target.bind(...args);
+          return new Proxy(bound, {
+            get(inner, method) {
+              if (method !== "all") return Reflect.get(inner, method, inner);
+              return async () => {
+                const rows = await inner.all();
+                if (++queries !== 1) return rows;
+                const hidden = {
+                  ...rows.results[0],
+                  scopePayload: "{}",
+                  committedAt: "9999-01-01T00:00:00.000Z",
+                };
+                return {
+                  ...rows,
+                  results: Array.from({ length: 1000 }, () => hidden),
+                };
+              };
+            },
+          });
+        };
+      },
+    });
+  };
+  assert.deepEqual(await f.privateSource.library(f.actor), expected);
+  assert.equal(queries, 2);
+  f.DB.prepare = prepare;
 });
