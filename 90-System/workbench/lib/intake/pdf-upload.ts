@@ -48,6 +48,8 @@ export async function fitPreparedPdfImages(
   ) => Promise<readonly { png: Blob; jpeg: Blob | null }[]>,
   signal: AbortSignal,
 ): Promise<File[]> {
+  if (!Number.isSafeInteger(fileSize) || fileSize < 1 || fileSize >= 20 * 1024 * 1024)
+    throw new IntakeError("INVALID_INPUT", 413);
   for (const dimension of [1440, 1152, 922]) {
     if (signal.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
     const pages = await render(dimension);
