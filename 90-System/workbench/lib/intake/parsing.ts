@@ -1741,6 +1741,15 @@ function officePages(
       if (candidates.length > 1) throw bad();
       const notesTarget = candidates[0] && context.relationships(slideRels).get(candidates[0].attributes.Id);
       if (notesTarget) {
+        const notesSlash = notesTarget.lastIndexOf("/");
+        const notesRels = `${notesTarget.slice(0, notesSlash)}/_rels/${notesTarget.slice(notesSlash + 1)}.rels`;
+        // A one-way link cannot establish which slide owns these notes.
+        if (!context.hasPart(notesRels)) return { page: index + 1, text: blocks.join("\n").trim() };
+        const backRoot = context.readXml(notesRels);
+        const back = nodes(backRoot, "Relationship", relNs).filter((node) =>
+          [officeDocumentRelNs + "/slide", "http://purl.oclc.org/ooxml/officeDocument/relationships/slide"].includes(node.attributes.Type ?? ""));
+        const backTarget = back.length === 1 ? context.relationships(notesRels).get(back[0].attributes.Id) : undefined;
+        if (!backTarget || asciiLower(backTarget) !== asciiLower(target)) return { page: index + 1, text: blocks.join("\n").trim() };
         if (seenNotes.has(notesTarget)) throw bad();
         seenNotes.add(notesTarget);
         const notes = context.readXml(notesTarget);

@@ -482,11 +482,15 @@ test("Word includes only referenced internal footnotes in the original document 
 test("PowerPoint speaker notes are bound only to their related slide", async () => {
   const parts = officeParts("pptx");
   parts["ppt/slides/_rels/slide1.xml.rels"] = `<Relationships xmlns="${relNs}"><Relationship Id="notes" Type="${officeRelNs}/notesSlide" Target="../notesSlides/notesSlide1.xml"/></Relationships>`;
+  parts["ppt/notesSlides/_rels/notesSlide1.xml.rels"] = `<Relationships xmlns="${relNs}"><Relationship Id="slide" Type="${officeRelNs}/slide" Target="../slides/slide1.xml"/></Relationships>`;
   parts["ppt/notesSlides/notesSlide1.xml"] = `<p:notes xmlns:p="${presentationNs}" xmlns:a="${drawingNs}"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:nvPr><p:ph type="body"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>Speaker note.</a:t></a:r></a:p></p:txBody></p:sp><p:sp><p:nvSpPr><p:nvPr><p:ph type="sldNum"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>Page placeholder.</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:notes>`;
   const result = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.pptx");
   assert.doesNotMatch(result.pages[0].text, /Speaker note/);
   assert.match(result.pages[1].text, /Speaker note/);
   assert.doesNotMatch(result.pages[1].text, /Page placeholder/);
+  parts["ppt/notesSlides/_rels/notesSlide1.xml.rels"] = parts["ppt/notesSlides/_rels/notesSlide1.xml.rels"].replace("slide1.xml", "slide2.xml");
+  const mismatched = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.pptx");
+  assert.doesNotMatch(mismatched.pages[1].text, /Speaker note/);
 });
 test("large passive Office image is checked without retaining it and bad CRC is rejected", async () => {
   const parts = officeParts("docx");
