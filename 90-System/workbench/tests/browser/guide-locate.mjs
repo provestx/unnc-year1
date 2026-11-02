@@ -77,6 +77,12 @@ try {
           body: '{"contractVersion":"unnc-stage2-v1","history":[]}',
         }),
       );
+      await context.route("**/api/local/v2/learning/tutorial-completion", (r) =>
+        r.fulfill({
+          contentType: "application/json",
+          body: '{"contractVersion":"unnc-stage2-v1","complete":false}',
+        }),
+      );
       await page.goto(url);
       await page.waitForFunction(() => Boolean(window.guideLocate));
       const locate = page.getByRole("button", {
