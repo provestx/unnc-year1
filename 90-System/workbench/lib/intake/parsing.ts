@@ -45,6 +45,7 @@ export type ExtractedDocument = {
   cleanliness: "unverified";
 };
 type PdfPage = {
+  rotate?: number;
   streamTextContent(): ReadableStream<{
     items: readonly PdfTextItem[];
   }>;
@@ -108,7 +109,7 @@ function reorderedSingleColumn(items: readonly PdfTextItem[]): string | null {
   if (items.some((item) => !item.str?.trim() || (item.dir && item.dir !== "ltr") ||
     !item.transform || item.transform.length !== 6 || !item.transform.every(Number.isFinite) ||
     Math.abs(item.transform[1]) >= 0.01 || Math.abs(item.transform[2]) >= 0.01 ||
-    item.transform[0] <= 0 || !Number.isFinite(item.height) || item.height! <= 0)) return null;
+    item.transform[0] <= 0 || item.transform[3] <= 0 || !Number.isFinite(item.height) || item.height! <= 0)) return null;
   const height = Math.max(...items.map((item) => item.height!));
   const xs = items.map((item) => item.transform![4]);
   if (Math.max(...xs) - Math.min(...xs) > Math.min(3, height * 0.25)) return null;
@@ -581,7 +582,7 @@ export class PdfDocumentParser implements DocumentParser {
               reader.releaseLock();
             }
             const text = segments.join("");
-            const ordered = reorderedSingleColumn(geometry);
+            const ordered = p.rotate === 0 ? reorderedSingleColumn(geometry) : null;
             if (ordered !== null) {
               length += ordered.length - text.length;
               if (length > limits.maxTextChars) throw tooLarge();

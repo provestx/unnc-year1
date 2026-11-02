@@ -105,6 +105,7 @@ function fakePdf({
   error,
   pending = false,
   stream,
+  rotation = 0,
 } = {}) {
   const state = {
     loads: 0,
@@ -130,6 +131,7 @@ function fakePdf({
     async getPage(number) {
       state.pageReads++;
       return {
+        rotate: rotation,
         async getJSActions() {
           state.metadataReads++;
           return null;
@@ -1025,17 +1027,18 @@ test("scanned PDF opt-in runs only after every page check and before destroying 
   }
 });
 test("PDF only reorders clearly aligned single-column lines", async () => {
-  const run = async (answerX) => {
+  const run = async (answerX, rotation = 0) => {
     const items = [
       { str: "Answer", transform: [12, 0, 0, 12, answerX, 50], height: 12, width: 35, dir: "ltr" },
       { str: "Question", transform: [12, 0, 0, 12, 40, 100], height: 12, width: 45, dir: "ltr" },
     ];
     const stream = new ReadableStream({ start(controller) { controller.enqueue({ items }); controller.close(); } });
-    const fake = fakePdf({ stream });
+    const fake = fakePdf({ stream, rotation });
     return (await p.createPdfDocumentParser(fake.options).parse(pdfFixture(), "synthetic.pdf")).pages[0].text;
   };
   assert.equal(await run(40), "Question\nAnswer");
   assert.equal(await run(200), "Answer Question");
+  assert.equal(await run(40, 90), "Answer Question");
 });
 test("PDF page failure preserves other pages and marks the failed page", async () => {
   const texts = ["First page", "", "Third page"];
