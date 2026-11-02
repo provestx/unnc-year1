@@ -812,23 +812,26 @@ function BoundPrivateLearningPanel({
         setConflict(scope.queue.hasConflict);
         setError(
           failure instanceof LearningClientError &&
-            failure.code === "ARCHIVE_BLOCKED"
-            ? learningArchiveBlockedMessage
-            : failure instanceof ConfirmedUnsentGrade
-              ? "本轮检查未发送，作答已保留。请调整作答或题数后重试。"
-              : failure instanceof LearningClientError &&
-                  failure.code === "MODEL_DISABLED"
-                ? "AI 批改暂未启用，回答已保存。请核对上次状态后再试。"
+            failure.code === "ANSWER_LIMIT"
+            ? "本次练习已达到作答数量上限。未保存的输入已保留，请刷新核对后开启新的练习。"
+            : failure instanceof LearningClientError &&
+                failure.code === "ARCHIVE_BLOCKED"
+              ? learningArchiveBlockedMessage
+              : failure instanceof ConfirmedUnsentGrade
+                ? "本轮检查未发送，作答已保留。请调整作答或题数后重试。"
                 : failure instanceof LearningClientError &&
-                    failure.code === "USAGE_LIMIT"
-                  ? "批改额度不足，此轮未发送。作答已保留，请在额度恢复后继续核对原操作。"
-                  : scope.queue.hasConflict
-                    ? operationRoute === "archive" || route === "archive"
-                      ? "练习状态已变化，删除未执行。请刷新当前练习，核对批改状态后再决定是否删除。"
-                      : "本题保存因练习状态变化被拒绝，未保存的作答已保留。请刷新当前练习，核对后再决定是否保存。"
-                    : scope.queue.hasPending
-                      ? "此次操作结果尚未确认。将按同一操作编号确认上次结果，不会创建新一轮批改；确认前暂不能改写答案。"
-                      : "操作未完成，请重试。",
+                    failure.code === "MODEL_DISABLED"
+                  ? "AI 批改暂未启用，回答已保存。请核对上次状态后再试。"
+                  : failure instanceof LearningClientError &&
+                      failure.code === "USAGE_LIMIT"
+                    ? "批改额度不足，此轮未发送。作答已保留，请在额度恢复后继续核对原操作。"
+                    : scope.queue.hasConflict
+                      ? operationRoute === "archive" || route === "archive"
+                        ? "练习状态已变化，删除未执行。请刷新当前练习，核对批改状态后再决定是否删除。"
+                        : "本题保存因练习状态变化被拒绝，未保存的作答已保留。请刷新当前练习，核对后再决定是否保存。"
+                      : scope.queue.hasPending
+                        ? "此次操作结果尚未确认。将按同一操作编号确认上次结果，不会创建新一轮批改；确认前暂不能改写答案。"
+                        : "操作未完成，请重试。",
         );
       }
     } finally {

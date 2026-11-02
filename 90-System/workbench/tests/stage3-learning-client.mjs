@@ -961,6 +961,56 @@ test("archive revision races recover only by owned GET, retaining the rejected o
   assert.equal(gets, 2);
 });
 
+test("a proven answer limit permits owned readback without resubmitting; ordinary input errors stay pending", async () => {
+  for (const proven of [true, false]) {
+    let posts = 0,
+      gets = 0;
+    const queue = new LearningMutationQueue(
+      client(async (_url, init) => {
+        if (init?.method === "POST") {
+          posts++;
+          return new Response(
+            JSON.stringify({
+              contractVersion: version,
+              error: {
+                code: "INVALID_INPUT",
+                retryable: false,
+                requestId: ids.operation,
+              },
+            }),
+            {
+              status: 422,
+              headers: {
+                "content-type": "application/json",
+                ...(proven ? { "X-Learning-Answer-Limit": "1" } : {}),
+              },
+            },
+          );
+        }
+        gets++;
+        return json(envelope(session()));
+      }),
+    );
+    await rejects(
+      queue.perform("answer", {
+        sessionId: ids.session,
+        expectedRevision: ids.revision,
+        questionId: "SYN-Q1",
+        answer: "synthetic",
+      }),
+      proven ? "ANSWER_LIMIT" : "INVALID_INPUT",
+    );
+    assert.equal(queue.hasConflict, proven);
+    assert.equal(queue.hasPending, true);
+    if (proven) {
+      await queue.recoverConflict();
+      assert.equal(queue.hasPending, false);
+      assert.equal(gets, 1);
+    }
+    assert.equal(posts, 1);
+  }
+});
+
 test("background grade acceptance notifies navigation before readback; a lost GET retries only GET and never navigates twice", async () => {
   let accepted = 0,
     posts = 0,

@@ -502,6 +502,7 @@ export class LearningError extends Error {
       | "ARCHIVE_BLOCKED",
     readonly status = 400,
     readonly retryable = false,
+    readonly answerLimit = false,
   ) {
     super(code);
     this.name = "LearningError";

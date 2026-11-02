@@ -232,7 +232,12 @@ function errorResponse(error: unknown, requestId: string) {
           : {}),
       },
       {
-        headers: uploadResourceErrorHeaders(error, requestId),
+        headers: {
+          ...uploadResourceErrorHeaders(error, requestId),
+          ...(error instanceof LearningError && error.answerLimit
+            ? { "X-Learning-Answer-Limit": "1" }
+            : {}),
+        },
         status: known
           ? error instanceof LearningError && error.code === "INVALID_INPUT"
             ? 422

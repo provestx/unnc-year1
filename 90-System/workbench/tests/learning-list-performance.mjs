@@ -569,3 +569,57 @@ test("upgraded list includes material 51 while cached clients retain their 50-it
     ),
   );
 });
+
+test("SQLite: answer capacity has a specific pre-commit recovery marker", async (t) => {
+  const f = await setup(t, "SQLite");
+  const version = "unnc-stage2-v1";
+  const openedResponse = await f.call(ALICE, "/learning/open", {
+    method: "POST",
+    input: {
+      contractVersion: version,
+      operationId: crypto.randomUUID(),
+      source: f.selection,
+    },
+  });
+  assert.equal(openedResponse.status, 200, await openedResponse.clone().text());
+  const opened = (await openedResponse.json()).receipt;
+  const stored = await f.DB.prepare(
+    "SELECT payload FROM private_learning_sessions WHERE owner_id=? AND session_id=?",
+  )
+    .bind(ALICE, opened.sessionId)
+    .first();
+  const session = JSON.parse(stored.payload);
+  session.answers = Array.from({ length: 100 }, () => ({
+    answerId: crypto.randomUUID(),
+    questionId: f.selection.questionIds[0],
+    text: "synthetic",
+    savedAt: session.createdAt,
+    grade: null,
+  }));
+  await f.DB.prepare(
+    "UPDATE private_learning_sessions SET payload=? WHERE owner_id=? AND session_id=?",
+  )
+    .bind(JSON.stringify(session), ALICE, opened.sessionId)
+    .run();
+  const operationId = crypto.randomUUID();
+  const response = await f.call(ALICE, "/learning/answer", {
+    method: "POST",
+    input: {
+      contractVersion: version,
+      operationId,
+      sessionId: opened.sessionId,
+      expectedRevision: opened.revision,
+      questionId: f.selection.questionIds[0],
+      answer: "synthetic new answer",
+    },
+  });
+  assert.equal(response.status, 422);
+  assert.equal(response.headers.get("X-Learning-Answer-Limit"), "1");
+  assert.equal((await response.json()).error.code, "INVALID_INPUT");
+  const operation = await f.DB.prepare(
+    "SELECT 1 AS found FROM private_learning_operations WHERE owner_id=? AND operation_id=?",
+  )
+    .bind(ALICE, operationId)
+    .first();
+  assert.equal(operation, null);
+});

@@ -433,7 +433,10 @@ export function createLearningClient(options: {
       const parsed = errorEnvelope.safeParse(value);
       throw parsed.success
         ? new LearningResponseError(
-            parsed.data.error.code,
+            parsed.data.error.code === "INVALID_INPUT" &&
+              response.headers.get("X-Learning-Answer-Limit") === "1"
+              ? "ANSWER_LIMIT"
+              : parsed.data.error.code,
             response.status,
             parsed.data.error.retryable,
           )
@@ -712,8 +715,10 @@ export class LearningMutationQueue {
               pending.route === "archive" ||
               (pending.route === "grade" && pending.backgroundGrade)) &&
             error instanceof LearningResponseError &&
-            error.code === "REVISION_CONFLICT" &&
-            error.status === 409 &&
+            ((error.code === "REVISION_CONFLICT" && error.status === 409) ||
+              (pending.route === "answer" &&
+                error.code === "ANSWER_LIMIT" &&
+                error.status === 422)) &&
             error.retryable === false
           )
             pending.conflict = true;

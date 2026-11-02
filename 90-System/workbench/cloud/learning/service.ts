@@ -1900,7 +1900,7 @@ export class PrivateLearningService {
       !old.answers[draftIndex].grade &&
       !old.job?.answerIds.includes(old.answers[draftIndex].answerId);
     if (!replaceDraft && old.answers.length >= 100)
-      throw new LearningError("INVALID_INPUT", 413);
+      throw new LearningError("INVALID_INPUT", 413, false, true);
     const next = this.next(old);
     if (next.guided) next.guided.state = "answering";
     // A previous answer's feedback, or a guided question, is known assistance.
