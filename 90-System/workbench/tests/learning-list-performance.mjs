@@ -2,6 +2,7 @@
 // adapters. Every document, answer, provider and object-store byte is synthetic.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import {
   runtimeFixture,
   ALICE,
@@ -715,3 +716,84 @@ test("SQLite: archiving a passed followup restores its original suggestion", asy
   );
   assert.equal(f.modelRequests.length, 2);
 });
+
+for (const runtime of ["SQLite", "D1"])
+  test(`${runtime}: trash pages keep tied timestamps stable and remain owner scoped`, async (t) => {
+    const f = await setup(t, runtime, 3);
+    const index = fs.readFileSync(
+      new URL(
+        "../cloud/migrations/stage3-drafts/lifecycle-trash-page-index.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    await f.run(index);
+    await f.run(index);
+    const plan = await f.DB.prepare(
+      "EXPLAIN QUERY PLAN SELECT version_id FROM material_lifecycle WHERE owner_id=? AND state='withdrawn' ORDER BY withdrawn_at DESC,version_id LIMIT 3",
+    )
+      .bind(ALICE)
+      .all();
+    assert.ok(
+      plan.results.some((row) =>
+        row.detail.includes("material_lifecycle_trash_cursor"),
+      ),
+    );
+    for (const receipt of f.receipts) {
+      const response = await f.call(ALICE, "/materials/withdraw", {
+        method: "POST",
+        input: {
+          contractVersion: "unnc-stage2-v1",
+          operationId: crypto.randomUUID(),
+          materialVersionId: receipt.materialVersionId,
+          expectedRevision: null,
+        },
+      });
+      assert.equal(response.status, 200, await response.clone().text());
+    }
+    const stamp = "2026-10-01T00:00:00.000Z",
+      retention = "2026-10-31T00:00:00.000Z";
+    await f.run(
+      "UPDATE material_lifecycle SET withdrawn_at=?,retention_until=?,payload=json_set(payload,'$.withdrawnAt',?,'$.retentionUntil',?) WHERE owner_id=?",
+      stamp,
+      retention,
+      stamp,
+      retention,
+      ALICE,
+    );
+    const firstResponse = await f.call(
+      ALICE,
+      "/materials/trash?page=1&limit=2",
+    );
+    assert.equal(firstResponse.status, 200, await firstResponse.clone().text());
+    const first = await firstResponse.json();
+    assert.equal(first.materials.length, 2);
+    assert.ok(first.nextCursor);
+    const query = new URLSearchParams({
+      page: "1",
+      limit: "2",
+      afterAt: first.nextCursor.withdrawnAt,
+      afterId: first.nextCursor.materialVersionId,
+    });
+    const secondResponse = await f.call(ALICE, "/materials/trash?" + query);
+    assert.equal(
+      secondResponse.status,
+      200,
+      await secondResponse.clone().text(),
+    );
+    const second = await secondResponse.json();
+    assert.equal(second.materials.length, 1);
+    assert.equal(second.nextCursor, null);
+    assert.deepEqual(
+      [...first.materials, ...second.materials].map((v) => v.materialVersionId),
+      f.receipts.map((v) => v.materialVersionId).sort(),
+    );
+    const foreign = await f.call(BOB, "/materials/trash?page=1&limit=2");
+    assert.deepEqual((await foreign.json()).materials, []);
+    const legacy = await f.call(ALICE, "/materials/trash");
+    assert.equal(legacy.status, 200);
+    assert.deepEqual(Object.keys(await legacy.json()).sort(), [
+      "contractVersion",
+      "materials",
+    ]);
+  });

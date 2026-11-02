@@ -330,6 +330,31 @@ export function createStage2Modules(
                     displayName: displayNames.get(row.materialVersionId)!,
                   }));
                 }),
+              listTrashPage: (actor, cursor, limit) =>
+                safe(async () => {
+                  const page = await lifecycle.listTrashPage(
+                    actor,
+                    cursor,
+                    limit,
+                  );
+                  const names = await materialNames.readMany(
+                    actor,
+                    page.materials.map((row) => row.materialVersionId),
+                  );
+                  const displayNames = new Map(
+                    names.map((name) => [
+                      name.materialVersionId,
+                      name.displayName,
+                    ]),
+                  );
+                  return {
+                    ...page,
+                    materials: page.materials.map((row) => ({
+                      ...row,
+                      displayName: displayNames.get(row.materialVersionId)!,
+                    })),
+                  };
+                }),
               withdraw: (actor, input) =>
                 safe(() => lifecycle.withdraw(actor, input)),
               restore: (actor, input) =>

@@ -18,7 +18,10 @@ import {
   READ_SCOPE_OWNER,
   READ_SCOPE_GRANT,
 } from "../lib/private-read-scope";
-import type { MaterialLifecyclePort } from "../lib/materials/lifecycle";
+import {
+  trashCursorSchema,
+  type MaterialLifecyclePort,
+} from "../lib/materials/lifecycle";
 import { z } from "zod";
 import { LearningError } from "../lib/learning/domain";
 import { IntakeError, uploadResourceErrorHeaders } from "../lib/intake/errors";
@@ -925,6 +928,35 @@ async function dispatch(
   ) {
     const lifecycle = requireAdapter(adapters.materialLifecycle);
     if (path.endsWith("/trash")) {
+      if (url.searchParams.has("page")) {
+        const input = query(
+          url,
+          z
+            .object({
+              page: z.literal("1"),
+              limit: z
+                .string()
+                .regex(/^(?:[1-9]|1[0-9]|20)$/)
+                .optional(),
+              afterAt: trashCursorSchema.shape.withdrawnAt.optional(),
+              afterId: uuid.optional(),
+            })
+            .strict()
+            .refine((value) => !!value.afterAt === !!value.afterId),
+        );
+        const cursor =
+          input.afterAt && input.afterId
+            ? { withdrawnAt: input.afterAt, materialVersionId: input.afterId }
+            : null;
+        return json({
+          contractVersion: CONTRACT_VERSION,
+          ...(await lifecycle.listTrashPage(
+            principal,
+            cursor,
+            Number(input.limit ?? "20"),
+          )),
+        });
+      }
       query(url, z.object({}).strict());
       return json({
         contractVersion: CONTRACT_VERSION,

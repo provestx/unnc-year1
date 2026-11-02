@@ -190,6 +190,35 @@ test("trash cannot contain active entries, duplicate versions or extra fields", 
   ])
     await rejects(client(async () => json(value)).trash());
 });
+test("paged trash falls back to an old Worker and rejects a non-advancing cursor", async () => {
+  const calls = [];
+  const old = client(async (url) => {
+    calls.push(url);
+    return url.includes("?page=")
+      ? json(
+          {
+            contractVersion,
+            error: {
+              code: "INVALID_INPUT",
+              retryable: false,
+              requestId: ids.operation,
+            },
+          },
+          422,
+        )
+      : json({ contractVersion, materials: [withdrawn()] });
+  });
+  assert.deepEqual((await old.trashPage(null)).materials, [withdrawn()]);
+  assert.equal(calls.length, 2);
+  const first = withdrawn();
+  const repeating = client(async () =>
+    json({ contractVersion, materials: [first], nextCursor: null }),
+  );
+  await rejects(
+    repeating.trashPage({ withdrawnAt, materialVersionId: ids.material }),
+  );
+});
+
 test("receipt binding rejects a different operation/hash/action/material version", async () => {
   for (const override of [
     { operationId: ids.other },
