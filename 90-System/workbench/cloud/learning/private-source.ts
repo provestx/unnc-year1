@@ -599,6 +599,7 @@ export function createD1PrivateLearningSource(
         LEFT JOIN material_display_names n ON n.owner_id=r.owner_id AND n.version_id=r.version_id
         LEFT JOIN material_lifecycle l ON l.owner_id=r.owner_id AND l.version_id=r.version_id
         WHERE r.owner_id=? AND r.version_id IS NOT NULL AND r.committed_at IS NOT NULL AND r.revoked_at IS NULL
+        AND (l.state IS NULL OR l.state!='withdrawn')
         AND (?=0 OR r.version_id IN (SELECT value FROM json_each(?)))
         AND (? IS NULL OR r.committed_at < ? OR (r.committed_at = ? AND r.receipt_id > ?))
         AND NOT EXISTS(SELECT 1 FROM material_upload_receipts other WHERE other.owner_id=r.owner_id AND other.version_id=r.version_id

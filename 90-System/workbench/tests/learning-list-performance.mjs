@@ -441,6 +441,9 @@ test("material list cursor continues in order and cannot use another owner's rec
   assert.equal(next.status, 200);
   assert.deepEqual((await next.json()).materials, first.materials.slice(2));
   assert.notEqual((await f.call(BOB, `/materials/mine?before=${cursor}`, { headers })).status, 200);
+  await withdraw(f);
+  const visible = await (await f.call(ALICE, "/materials/mine", { headers })).json();
+  assert.deepEqual(visible.materials, first.materials.filter((item) => item.materialVersionId !== f.selection.materialVersionId));
 });
 
 test("material list course metadata requires explicit client opt-in; cached strict clients keep the old shape", async (t) => {
