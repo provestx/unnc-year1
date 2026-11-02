@@ -1364,6 +1364,23 @@ function WorkspaceSession({
       } else selectMaterial(item);
     });
   });
+  const practiceSearchPicker = (
+    <label className="practice-root-picker">
+      搜索练习课件
+      <input
+        type="search"
+        aria-label="搜索练习课件"
+        data-first-practice={
+          searchTerms.length > 0 && matchingPracticeMaterials.length === 0
+            ? "adjust-material-search"
+            : undefined
+        }
+        value={practiceSearch}
+        onChange={(event) => setPracticeSearch(event.target.value)}
+        placeholder="输入课件名称或文件名"
+      />
+    </label>
+  );
   return (
     <section
       className="stage2-workspace"
@@ -1378,26 +1395,10 @@ function WorkspaceSession({
           }
         >
           <h2>{practiceMode === "drill" ? "开始精细追问" : "开始回忆练习"}</h2>
-          <p>从课程资料选择本次练习。</p>
           {practiceCoursePicker}
           {library.length > 0 && (
             <>
-              <label className="practice-root-picker">
-                搜索练习课件
-                <input
-                  type="search"
-                  aria-label="搜索练习课件"
-                  data-first-practice={
-                    searchTerms.length > 0 &&
-                    matchingPracticeMaterials.length === 0
-                      ? "adjust-material-search"
-                      : undefined
-                  }
-                  value={practiceSearch}
-                  onChange={(event) => setPracticeSearch(event.target.value)}
-                  placeholder="输入课件名称或文件名"
-                />
-              </label>
+              {practiceMode !== "drill" && practiceSearchPicker}
               <label className="practice-root-picker">
                 <span>练习课件</span>
                 <select
@@ -1421,6 +1422,7 @@ function WorkspaceSession({
                   ))}
                 </select>
               </label>
+              {practiceMode === "drill" && practiceSearchPicker}
               {searchTerms.length > 0 &&
                 matchingPracticeMaterials.length === 0 && (
                   <p role="status">没有匹配的课件，请换个关键词或清空搜索。</p>
