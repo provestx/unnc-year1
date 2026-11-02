@@ -310,6 +310,53 @@ async function fixture(t, runtime = "SQLite") {
 }
 const execute = (runner, r) => runner.execute(r.prepared, r.quote, r.permit);
 
+test("fenced intake output is validated and replays without another send", async (t) => {
+  const f = await fixture(t);
+  const r = await f.prepare();
+  let sends = 0;
+  const runner = f.executor({
+    transport: async () => {
+      sends++;
+      return new Response(
+        JSON.stringify({
+          model: "deepseek-flash",
+          choices: [
+            {
+              finish_reason: "stop",
+              message: {
+                role: "assistant",
+                content: '```json\n{"text":"\\alpha"}\n```',
+              },
+            },
+          ],
+          usage: {
+            prompt_tokens: 1000,
+            completion_tokens: 2,
+            total_tokens: 1002,
+          },
+        }),
+      );
+    },
+  });
+  assert.equal((await execute(runner, r)).output.text, "\\alpha");
+  assert.equal((await execute(runner, r)).output.text, "\\alpha");
+  assert.equal(sends, 1);
+});
+
+test("intake capture permits validated output whose JSON escaping exceeds 48000 characters", async (t) => {
+  const f = await fixture(t);
+  const r = await f.prepare();
+  const text = '"'.repeat(25000);
+  const runner = f.executor({
+    transport: async () => response({ text: "synthetic source reference" }),
+    validateOutput: async () => ({ text }),
+  });
+  const receipt = await execute(runner, r);
+  assert.equal(receipt.output.text, text);
+  const replay = await execute(runner, r);
+  assert.equal(replay.output.text, text);
+});
+
 test("offline Luna proof cannot enter the DeepSeek budget or transport", async (t) => {
   const f = await fixture(t);
   const a = api.createSyntheticModelProofAuthority(
@@ -464,8 +511,15 @@ test("synthetic Luna intake executes through real proof, budget, ledger and rece
   assert.equal(saved.usage.cacheWriteTokens, 200);
   const other = await api.prepareModelRequest(authority(), r.raw, f.clock());
   const otherQuote = api.quoteModelRequest(other, f.clock());
-  const otherPermit = api.issueModelExecutionPermit(otherQuote, new Date(f.clock() + 60_000).toISOString(), f.clock());
-  await assert.rejects(() => runner.execute(other, otherQuote, otherPermit), rejected("IDEMPOTENCY_CONFLICT"));
+  const otherPermit = api.issueModelExecutionPermit(
+    otherQuote,
+    new Date(f.clock() + 60_000).toISOString(),
+    f.clock(),
+  );
+  await assert.rejects(
+    () => runner.execute(other, otherQuote, otherPermit),
+    rejected("IDEMPOTENCY_CONFLICT"),
+  );
   assert.equal(sends, 1);
 });
 

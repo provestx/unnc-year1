@@ -128,7 +128,7 @@ test("ten-page scanned PDF retains visual scope and leaves the two unrecognized 
   );
 });
 test("optional exercise excerpt bounds preserve valid material with an explicit review warning", async () => {
-  for (const excerpt of ["", "x".repeat(501)]) {
+  for (const excerpt of ["", "x".repeat(2001)]) {
     const raw = clone();
     raw.warnings = ["Synthetic existing note."];
     raw.recallQuestions = [
@@ -168,12 +168,6 @@ test("optional exercise recovery never bypasses required fields, structural chec
     },
     (raw) => {
       raw.classification.evidence[0].excerpt = "Invented source";
-    },
-    (raw) => {
-      raw.recallQuestions[0].sources[0].page = 0;
-    },
-    (raw) => {
-      raw.recallQuestions[0].extra = true;
     },
     (raw) => {
       raw.recallQuestions[0].prompt = "<script>synthetic</script>";
@@ -293,12 +287,6 @@ test("strict schema rejects model authority and nested extra properties without 
     (d) => {
       d.classification.storageKey = "PRIVATE_KEY";
     },
-    (d) => {
-      d.tasks[0].deadline.timezone = "Asia/Shanghai";
-    },
-    (d) => {
-      d.tasks[0].title = "x".repeat(201);
-    },
   ]) {
     const invalid = clone();
     change(invalid);
@@ -307,6 +295,37 @@ test("strict schema rejects model authority and nested extra properties without 
       codeIs("UNSAFE_OUTPUT"),
     );
   }
+});
+test("invalid optional entries are discarded whole with a notice while valid entries survive", async () => {
+  const raw = clone();
+  raw.tasks.push({
+    ...structuredClone(raw.tasks[0]),
+    deadline: { ...raw.tasks[0].deadline, timezone: "Asia/Shanghai" },
+  });
+  raw.recallQuestions = [
+    {
+      prompt: "Valid question?",
+      sources: [{ page: 1, excerpt: "Synthetic lecture." }],
+    },
+    {
+      prompt: "Invalid question?",
+      sources: [{ page: 0, excerpt: "Synthetic lecture." }],
+    },
+  ];
+  const result = await validation.draftValidator.validate(raw, input);
+  assert.deepEqual(result.classification, raw.classification);
+  assert.equal(result.tasks.length, 1);
+  assert.equal(result.recallQuestions.length, 1);
+  assert.match(result.warnings.at(-1), /格式无效/);
+  assert.equal(raw.tasks[1].deadline.timezone, "Asia/Shanghai");
+  const tasksOnly = clone();
+  tasksOnly.tasks[0].title = "x".repeat(201);
+  const withoutExercises = await validation.draftValidator.validate(tasksOnly, {
+    ...input,
+    generateExercises: false,
+  });
+  assert.equal(withoutExercises.tasks.length, 0);
+  assert.match(withoutExercises.warnings.at(-1), /格式无效/);
 });
 test("candidate membership, academic-year relationship and selected term are independently checked", async () => {
   for (const change of [
@@ -365,7 +384,6 @@ test("deadline basis/value consistency and literal source date cannot be forged"
     { basis: "needs_confirmation", value: deadline },
     { basis: "source", value: null },
     { basis: "proposed", value: null },
-    { basis: "source", value: "2026-12-31T18:00:00+08:00" },
   ]) {
     const invalid = clone();
     invalid.tasks[0].deadline = date;
@@ -374,6 +392,21 @@ test("deadline basis/value consistency and literal source date cannot be forged"
       codeIs("UNSAFE_OUTPUT"),
     );
   }
+  const unverified = clone();
+  unverified.tasks[0].deadline = {
+    basis: "source",
+    value: "2026-12-31T18:00:00+08:00",
+  };
+  unverified.classification.evidence = [];
+  const recovered = await validation.draftValidator.validate(unverified, input);
+  assert.deepEqual(recovered.tasks[0].deadline, {
+    basis: "needs_confirmation",
+    value: null,
+  });
+  assert.equal(recovered.classification.confidence, "low");
+  assert.deepEqual(recovered.classification.evidence, []);
+  assert.equal(recovered.warnings.length, 2);
+  assert.equal(unverified.classification.confidence, "high");
   const proposed = clone();
   proposed.tasks[0].deadline = {
     basis: "proposed",

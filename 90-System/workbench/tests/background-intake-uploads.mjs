@@ -95,6 +95,23 @@ function environment(t) {
   });
   return storage;
 }
+test("reload retains unresolved uploads after a long acknowledged history", (t) => {
+  const storage = environment(t);
+  const entries = Array.from({ length: 101 }, (_, index) => ({
+    localId: `local:${crypto.randomUUID()}`,
+    operationId: crypto.randomUUID(),
+    courseId: course,
+    filename: `${index}.docx`,
+    size: 1,
+    generateExercises: false,
+    ...(index < 100 ? { intakeId: intakeA, acknowledged: true } : {}),
+  }));
+  storage.set(`background-intake:${owner}`, JSON.stringify({ entries }));
+  const store = new BackgroundIntakeStore(owner, "synthetic-csrf", () => {});
+  const recovered = store.getSnapshot().entries;
+  assert.equal(recovered.at(-1).operationId, entries.at(-1).operationId);
+  assert.equal(recovered.at(-1).outcomeUnconfirmed, true);
+});
 test("uploads outlive the form, dedupe double click, and old A settlement cannot replace latest B guide", async (t) => {
   const storage = environment(t),
     sends = [],

@@ -467,7 +467,7 @@ for (const runtime of ["SQLite", "D1"]) {
     const expiredBefore = await rows();
     const expired = await f.call(ALICE, route());
     assert.equal(expired.status, 200, await expired.clone().text());
-    assert.equal((await expired.json()).modelJob.state, "running");
+    assert.equal((await expired.json()).modelJob.state, "unknown");
     assert.deepEqual(await rows(), expiredBefore);
     // Restore only this local fixture row so the original POST may commit.
     await f.run(

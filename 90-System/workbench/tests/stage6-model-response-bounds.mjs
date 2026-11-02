@@ -30,6 +30,7 @@ await build({
 });
 const {
   parseStrictModelJson,
+  parseIntakeModelJson,
   parseGradeModelJson,
   readModelResponse,
   modelResponseContent,
@@ -52,6 +53,21 @@ const envelope = () => ({
   choices: [{ finish_reason: "stop", message: { content } }],
 });
 const signal = () => new AbortController().signal;
+
+test("intake accepts only a single fenced object and narrowly repairs illegal math escapes", () => {
+  assert.deepEqual(parseIntakeModelJson('```json\n{"text":"\\alpha"}\n```'), {
+    text: "\\alpha",
+  });
+  for (const raw of [
+    '```json\n{"x":1,"x":2}\n```',
+    "```json\n{}\n```\n```json\n{}\n```",
+    "prose\n```json\n{}\n```",
+    "```javascript\n{}\n```",
+    '{"x":"\\unknown"}',
+  ]) {
+    assert.throws(() => parseIntakeModelJson(raw), unsafe);
+  }
+});
 
 const gradeJson = JSON.stringify({
   schemaVersion: "unnc-private-grade-v1",

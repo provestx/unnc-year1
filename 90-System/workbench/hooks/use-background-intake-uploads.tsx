@@ -137,7 +137,6 @@ function stored(accountId: string): Snapshot {
     );
     const entries: BackgroundUploadEntry[] = Array.isArray(value.entries)
       ? value.entries
-          .slice(0, 100)
           .filter(
             (e: BackgroundUploadEntry) =>
               /^local:[0-9a-f-]{36}$/.test(e.localId) &&
@@ -165,6 +164,15 @@ function stored(accountId: string): Snapshot {
                 : "页面已刷新，上次上传结果仍未确认。请选择原文件重试，或移除这条本地记录。",
             };
           })
+          // Retain every unresolved handoff; old server-acknowledged entries
+          // are expendable once they leave the recent local history.
+          .filter(
+            (
+              e: BackgroundUploadEntry,
+              index: number,
+              all: BackgroundUploadEntry[],
+            ) => !e.acknowledged || index >= all.length - 100,
+          )
       : [];
     const confirmations: BackgroundConfirmationEntry[] = Array.isArray(
       value.confirmations,

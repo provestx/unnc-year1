@@ -15,6 +15,7 @@ import { IntakeError } from "./errors";
 import {
   OPTIONAL_RECALL_EVIDENCE_WARNING,
   withoutOutOfBoundsRecall,
+  withoutInvalidOptionalItems,
   withOptionalRecallWarning,
 } from "./optional-recall";
 import { literalEvidenceMatcher } from "./evidence";
@@ -310,13 +311,20 @@ export class StrictDraftValidator implements DraftValidationPort {
     validateDraftInput(input, INTAKE_AI_LIMITS.parsedCharacters);
     boundedOutput(raw, "UNSAFE_OUTPUT");
     let parsed = aiDraftSchema.safeParse(raw);
-    if (
-      !parsed.success &&
-      input.generateExercises !== false &&
-      input.generationIntent !== "recall_questions"
-    ) {
-      const material = withoutOutOfBoundsRecall(raw, parsed.error.issues);
+    if (!parsed.success && input.generationIntent !== "recall_questions") {
+      const material =
+        input.generateExercises === false
+          ? null
+          : withoutOutOfBoundsRecall(raw, parsed.error.issues);
       if (material) parsed = aiDraftSchema.safeParse(material);
+      if (
+        !parsed.success &&
+        (input.generateExercises !== false ||
+          parsed.error.issues.every((issue) => issue.path[0] === "tasks"))
+      ) {
+        const partial = withoutInvalidOptionalItems(raw, parsed.error.issues);
+        if (partial) parsed = aiDraftSchema.safeParse(partial);
+      }
     }
     if (!parsed.success)
       unsafeModelSchema("business_schema", parsed.error.issues);
@@ -325,6 +333,31 @@ export class StrictDraftValidator implements DraftValidationPort {
       parsed.data.recallQuestions?.length
     )
       fail("UNSAFE_OUTPUT", "business_question");
+    if (
+      parsed.data.classification.confidence === "high" &&
+      !parsed.data.classification.evidence.length
+    ) {
+      parsed.data.classification.confidence = "low";
+      parsed.data.warnings = withOptionalRecallWarning(
+        parsed.data.warnings,
+        "分类缺少来源依据，请人工核对。",
+      );
+    }
+    for (const task of parsed.data.tasks) {
+      if (
+        task.deadline.basis === "source" &&
+        task.deadline.value !== null &&
+        !task.evidence.some((item) =>
+          item.excerpt.includes(task.deadline.value!),
+        )
+      ) {
+        task.deadline = { value: null, basis: "needs_confirmation" };
+        parsed.data.warnings = withOptionalRecallWarning(
+          parsed.data.warnings,
+          "部分截止时间未能从原文确认，请人工核对。",
+        );
+      }
+    }
     const evidence = validateContents(
       parsed.data,
       input,

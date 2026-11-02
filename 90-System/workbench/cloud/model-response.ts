@@ -169,6 +169,16 @@ export function sanitizeModelJsonEscapes(raw: string): string {
   return out;
 }
 
+// Intake accepts only a complete JSON object, optionally enclosed in a single
+// JSON fence. All duplicate-key, depth, size and business checks still apply.
+export function parseIntakeModelJson(raw: string): Record<string, unknown> {
+  insist(typeof raw === "string");
+  insist(new TextEncoder().encode(raw).byteLength <= 128_000, "json_size");
+  const fence =
+    /^\s*```(?:json)?[\t ]*\r?\n([\s\S]*?)\r?\n```[\t ]*\s*$/iu.exec(raw);
+  return parseStrictModelJson(sanitizeModelJsonEscapes(fence ? fence[1] : raw));
+}
+
 // Select only one fully balanced top-level JSON candidate. Strings and escaped
 // quotes do not affect nesting; conflicting blocks are never silently chosen.
 export function extractModelJson(raw: string): string {

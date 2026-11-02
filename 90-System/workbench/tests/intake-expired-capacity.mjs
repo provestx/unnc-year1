@@ -1078,6 +1078,32 @@ test("retained UNKNOWN and human-review records allow twenty queued uploads, the
   );
 });
 
+test("failed inactive recognition is parked while a new upload still acquires capacity", async (t) => {
+  const f = await fixture(t);
+  const retained = await f.seed(20, (record) => {
+    running(record);
+    record.workDeadline = null;
+    record.status.modelJob.state = "failed";
+    withAutomatic(record);
+    record.autoProcess.state = "failed";
+    record.autoProcess.lease = null;
+    return record;
+  });
+  const before = await oldEvidence(f, retained);
+  assert.equal((await f.usage()).active, 0);
+  assert.equal((await f.usage()).executing, 0);
+  assert.equal((await f.upload()).state, "staged");
+  assert.deepEqual(await oldEvidence(f, retained), before);
+  await f.seed(19);
+  const resumed = structuredClone(retained[0]);
+  resumed.status.revision = crypto.randomUUID();
+  resumed.status.modelJob.state = "queued";
+  resumed.autoProcess.state = "queued";
+  resumed.touchedAt = now;
+  await assert.rejects(f.repo.change(retained[0], resumed), capacityError);
+  assert.deepEqual(await oldEvidence(f, retained), before);
+});
+
 test("a full twenty-record queue permits only the fifth execution claim and rolls back the sixth", async (t) => {
   const f = await fixture(t);
   const executing = await f.seed(4, (record) => running(record, live));

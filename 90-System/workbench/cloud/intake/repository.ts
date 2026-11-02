@@ -139,6 +139,10 @@ const parkedCapacitySql = `COALESCE(state='awaiting_confirmation'
     OR (json_type(payload,'$.workDeadline')='null'
       AND ((json_extract(payload,'$.status.modelJob.state')='complete'
           AND NOT (${automaticArchivePendingSql}))
+        OR (json_extract(payload,'$.status.modelJob.state')='failed'
+          AND (COALESCE(json_type(payload,'$.autoProcess'),'null')='null'
+            OR (json_extract(payload,'$.autoProcess.state')='failed'
+              AND json_type(payload,'$.autoProcess.lease')='null')))
         OR (COALESCE(json_type(payload,'$.status.modelJob'),'null')='null'
           AND json_type(payload,'$.status.receipt')='object')))
   ),0)`;

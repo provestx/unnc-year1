@@ -704,7 +704,9 @@ export class IntakeService implements IntakePort {
   private statusSnapshot(record: IntakeRecord): IntakeStatus {
     const status = clone(record.status);
     if (
-      status.state === "awaiting_confirmation" &&
+      (status.state === "awaiting_confirmation" ||
+        (status.state === "committed" &&
+          status.modelJob?.intent === "recall_questions")) &&
       status.modelJob?.state === "running" &&
       record.workDeadline &&
       Date.parse(record.workDeadline) <= this.now().getTime()
@@ -1260,7 +1262,7 @@ export class IntakeService implements IntakePort {
     const status =
       operation.state === "complete"
         ? validatedStatus(operation.receipt, owner, operation.intakeId)
-        : current.status;
+        : this.statusSnapshot(current);
     const job = status.modelJob;
     if (
       status.receipt?.materialVersionId !== input.materialVersionId ||
@@ -2030,6 +2032,11 @@ export class IntakeService implements IntakePort {
     next.status.failure = null;
     if (["failed", "cancelled"].includes(previous.status.state)) {
       next.status.attempt++;
+      if (
+        previous.status.state === "failed" &&
+        previous.status.failure?.code === "UNAVAILABLE"
+      )
+        next.parseAttempts = 0;
       delete next.status.modelJob;
       next.pages = [];
       next.parsedRevision = null;
@@ -2136,6 +2143,11 @@ export class IntakeService implements IntakePort {
       if (next.status.document) next.status.document.unitCount = null;
       if (next.status.modelJob?.state === "unknown")
         throw new IntakeError("REVISION_CONFLICT", 409);
+      if (
+        previous.status.state === "failed" &&
+        previous.status.failure?.code === "UNAVAILABLE"
+      )
+        next.parseAttempts = 0;
       delete next.status.modelJob;
       next.pages = [];
       next.parsedRevision = null;
