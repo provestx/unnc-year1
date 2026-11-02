@@ -214,6 +214,72 @@ test("directory bounds pages/cursors to selected account and rejects ambiguous o
   assert.equal((await disabled.call(ALICE, directory(ALICE))).status, 503);
 });
 
+test("directory bounds concurrent reader checks and retains candidate order", async (t) => {
+  let active = 0,
+    maximum = 0,
+    started = 0,
+    release,
+    fourStarted;
+  const gate = new Promise((resolve) => (release = resolve));
+  const ready = new Promise((resolve) => (fourStarted = resolve));
+  const f = await fixture(t, {
+    runtimeOptions: {
+      materialBodyReader: {
+        async describe(kind, resourceId, page) {
+          active++;
+          maximum = Math.max(maximum, active);
+          if (++started === 4) fourStarted();
+          await gate;
+          active--;
+          return { kind, resourceId, page, ownerId: ALICE, revision: "v1" };
+        },
+        async read() {
+          throw new Error("directory must not read body");
+        },
+      },
+    },
+  });
+  await saved(f, ALICE, "SYNTHETIC_PARALLEL_SELECTOR");
+  const original = await f.DB.prepare(
+    "SELECT * FROM material_originals WHERE owner_id=?",
+  )
+    .bind(ALICE)
+    .first();
+  for (let i = 0; i < 5; i++) {
+    const id = crypto.randomUUID(),
+      payload = JSON.parse(original.payload);
+    payload.original.originalId = id;
+    await f.run(
+      "INSERT INTO material_originals VALUES(?,?,?,?,?)",
+      id,
+      ALICE,
+      original.intake_id,
+      original.revision,
+      JSON.stringify(payload),
+    );
+  }
+  const pending = f.call(OWNER, directory(ALICE));
+  try {
+    await Promise.race([
+      ready,
+      new Promise((_, reject) =>
+        setTimeout(
+          () => reject(new Error("four reads did not start")),
+          2000,
+        ).unref(),
+      ),
+    ]);
+  } finally {
+    release();
+  }
+  const response = await pending;
+  assert.equal(response.status, 200);
+  const ids = (await response.json()).resources.map((item) => item.resourceId);
+  assert.equal(ids.length, 6);
+  assert.deepEqual(ids, [...ids].sort());
+  assert.equal(maximum, 4);
+});
+
 test("catalog does not manufacture reader coverage or owner identity from SQL rows", async (t) => {
   let owner = BOB;
   let reads = 0;

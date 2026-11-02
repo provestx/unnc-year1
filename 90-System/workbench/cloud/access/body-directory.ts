@@ -10,6 +10,7 @@ import { AccessError, readAccountAuthority } from "./grants";
 import type { AccessIdentityPort } from "./identity";
 
 const LIMIT = 20;
+const DESCRIBE_CONCURRENCY = 4;
 const keyPattern = /^[02]:[a-f0-9-]{36}$/i;
 type Candidate = {
   kind: "material_original" | "practice_body";
@@ -111,43 +112,58 @@ export function createAdminBodyDirectory(
         const selected = result.results.slice(0, LIMIT);
         const resources: ReturnType<typeof adminBodyResourceSchema.parse>[] =
           [];
-        for (const candidate of selected) {
-          if (!uuid.safeParse(candidate.resource_id).success) throw available();
-          // The exact reader used by POST is authoritative. A SQL relation or
-          // client account ID alone never makes a resource readable.
-          const target = await reader.describe(
-            candidate.kind,
-            candidate.resource_id,
-            candidate.page,
-          );
-          if (!target) continue;
-          if (
-            target.kind !== candidate.kind ||
-            target.resourceId !== candidate.resource_id ||
-            target.page !== candidate.page
-          )
-            throw available();
-          if (target.ownerId !== accountId) continue;
-          const name =
-            typeof candidate.label === "string"
-              ? candidate.label
-                  .replace(/[\x00-\x1f\x7f]/g, " ")
-                  .trim()
-                  .slice(0, 200)
-              : "";
-          resources.push(
-            adminBodyResourceSchema.parse({
-              kind: candidate.kind,
-              resourceId: candidate.resource_id,
-              page: candidate.page,
-              label:
-                candidate.kind === "material_original"
-                  ? `原件 · ${name || candidate.resource_id.slice(0, 8)}`
-                  : candidate.kind === "practice_body"
-                    ? `练习作答与批改 · ${name || candidate.resource_id.slice(0, 8)}`
-                    : name || "正文",
+        for (
+          let offset = 0;
+          offset < selected.length;
+          offset += DESCRIBE_CONCURRENCY
+        ) {
+          const batch = selected.slice(offset, offset + DESCRIBE_CONCURRENCY);
+          // The exact reader used by POST remains authoritative. Process the
+          // results in candidate order, including failures, as in serial reads.
+          const descriptions = await Promise.allSettled(
+            batch.map(async (candidate) => {
+              if (!uuid.safeParse(candidate.resource_id).success)
+                throw available();
+              return reader.describe(
+                candidate.kind,
+                candidate.resource_id,
+                candidate.page,
+              );
             }),
           );
+          for (const [index, candidate] of batch.entries()) {
+            const description = descriptions[index];
+            if (description.status === "rejected") throw description.reason;
+            const target = description.value;
+            if (!target) continue;
+            if (
+              target.kind !== candidate.kind ||
+              target.resourceId !== candidate.resource_id ||
+              target.page !== candidate.page
+            )
+              throw available();
+            if (target.ownerId !== accountId) continue;
+            const name =
+              typeof candidate.label === "string"
+                ? candidate.label
+                    .replace(/[\x00-\x1f\x7f]/g, " ")
+                    .trim()
+                    .slice(0, 200)
+                : "";
+            resources.push(
+              adminBodyResourceSchema.parse({
+                kind: candidate.kind,
+                resourceId: candidate.resource_id,
+                page: candidate.page,
+                label:
+                  candidate.kind === "material_original"
+                    ? `原件 · ${name || candidate.resource_id.slice(0, 8)}`
+                    : candidate.kind === "practice_body"
+                      ? `练习作答与批改 · ${name || candidate.resource_id.slice(0, 8)}`
+                      : name || "正文",
+              }),
+            );
+          }
         }
         // A revoked actor or deactivated target cannot disclose late results.
         if (!(await readAccountAuthority(db, accountId)))

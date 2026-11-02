@@ -435,8 +435,10 @@ export async function readOwnTaskDetail(
           "网站暂未保存正文。以下摘要来自已有任务记录，不能代替完整正文。",
         ],
       };
-  const extracted = await taskMaterials(db, ownerId, key);
-  const selected = await manualTaskMaterials(db, ownerId, key);
+  const [extracted, selected] = await Promise.all([
+    taskMaterials(db, ownerId, key),
+    manualTaskMaterials(db, ownerId, key),
+  ]);
   return {
     ownerId,
     task: { ...task, notion: safeTaskLink(task.notion) || "" },

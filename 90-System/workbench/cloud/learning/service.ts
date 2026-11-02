@@ -243,9 +243,13 @@ export class PrivateLearningService {
       throw new LearningError("INVALID_INPUT", 422);
     const ownerId = await this.actor(principal);
     account(principal, "own:learning:read");
-    const preferences = await this.readReviewPreferences(principal);
     if (!this.deps.reviewTasks) throw new LearningError("UNAVAILABLE", 503);
-    const taskSnapshot = await this.deps.reviewTasks(principal);
+    // These two independently authorized reads have no data dependency. Keep
+    // evidence and archive reads afterwards, and revalidate before returning.
+    const [preferences, taskSnapshot] = await Promise.all([
+      this.readReviewPreferences(principal),
+      this.deps.reviewTasks(principal),
+    ]);
     if (
       !this.deps.repository.reviewEvidence ||
       !this.deps.repository.archivedReviewOperationIds
@@ -420,10 +424,11 @@ export class PrivateLearningService {
         const plan = answer?.grade?.report?.review;
         if (!plan) return false;
         for (let choice = 0; choice < plan.options.length; choice++) {
-          const original = await this.reviewTaskInput(
+          const original = await this.reviewTaskInputFromSession(
             principal,
             { sessionId, answerId, choice },
             library,
+            session,
           );
           const matchesPatch = Object.entries(original.taskInput.patch).every(
             ([field, value]) =>
@@ -432,8 +437,14 @@ export class PrivateLearningService {
           if (
             (await requestHash(original.taskInput)) === recorded.requestHash &&
             matchesPatch
-          )
+          ) {
+            // A shared snapshot is only valid for this request. Recheck the
+            // source and revision after comparing the immutable receipt.
+            const fresh = await this.readSession(principal, sessionId);
+            if (fresh.readOnly || fresh.revision !== session.revision)
+              return false;
             return recorded;
+          }
         }
         return false;
       } catch (error) {
@@ -447,20 +458,42 @@ export class PrivateLearningService {
         throw error;
       }
     };
+    const linkedTasks = new Map<string, typeof taskSnapshot.state.tasks>();
+    const legacyTasks = new Map<
+      string,
+      (typeof taskSnapshot.state.tasks)[number]
+    >();
+    for (const task of taskSnapshot.state.tasks) {
+      const link = task.reviewLink;
+      if (link) {
+        const key = JSON.stringify([
+          link.materialVersionId,
+          link.setId,
+          link.setRevision,
+          link.questionId,
+          link.sessionId,
+          link.answerId,
+        ]);
+        const matches = linkedTasks.get(key) ?? [];
+        matches.push(task);
+        linkedTasks.set(key, matches);
+      } else {
+        for (const id of [task.id, task.pageId])
+          if (id && !legacyTasks.has(id)) legacyTasks.set(id, task);
+      }
+    }
     for (const item of candidates) {
       const matches =
-        taskSnapshot?.state.tasks.filter((task) => {
-          const link = task.reviewLink;
-          return (
-            link &&
-            link.materialVersionId === item.materialVersionId &&
-            link.setId === item.setId &&
-            link.setRevision === item.setRevision &&
-            link.questionId === item.questionId &&
-            link.sessionId === item.sessionId &&
-            link.answerId === item.answerId
-          );
-        }) ?? [];
+        linkedTasks.get(
+          JSON.stringify([
+            item.materialVersionId,
+            item.setId,
+            item.setRevision,
+            item.questionId,
+            item.sessionId,
+            item.answerId,
+          ]),
+        ) ?? [];
       if (matches.length > 1) throw new LearningError("UNAVAILABLE", 503);
       let task = matches[0];
       if (!task) {
@@ -472,12 +505,7 @@ export class PrivateLearningService {
         for (const row of oldRows) {
           if (seen.has(row.answerId)) continue;
           seen.add(row.answerId);
-          const old = taskSnapshot.state.tasks.find(
-            (t) =>
-              (t.id === `site_${row.answerId}` ||
-                t.pageId === `site_${row.answerId}`) &&
-              !t.reviewLink,
-          );
+          const old = legacyTasks.get(`site_${row.answerId}`);
           if (
             old &&
             (!(old.archived || old.completed) ||
@@ -1237,20 +1265,26 @@ export class PrivateLearningService {
             const evidence = learningEvidence(eligibleSessions);
             row.evidence = evidence.slice(0, 20);
             row.evidenceLimited = evidence.length > row.evidence.length;
+            const answersByQuestion = new Map<
+              string,
+              Array<{
+                session: LearningSession;
+                answer: LearningSession["answers"][number];
+              }>
+            >();
+            for (const session of eligibleSessions) {
+              for (const answer of session.answers.slice().reverse()) {
+                const records = answersByQuestion.get(answer.questionId) ?? [];
+                records.push({ session, answer });
+                answersByQuestion.set(answer.questionId, records);
+              }
+            }
             row.points = set.questions.map((question) => {
-              const records = eligibleSessions
-                .flatMap((session) =>
-                  session.answers
-                    .slice()
-                    .reverse()
-                    .filter(
-                      (answer) => answer.questionId === question.questionId,
-                    )
-                    .map((answer) => ({ session, answer })),
-                )
-                .sort((a, b) =>
-                  b.answer.savedAt.localeCompare(a.answer.savedAt),
-                );
+              const records = (
+                answersByQuestion.get(question.questionId) ?? []
+              ).sort((a, b) =>
+                b.answer.savedAt.localeCompare(a.answer.savedAt),
+              );
               const latest = records[0];
               const unanswered = Boolean(
                 latest &&
@@ -1630,6 +1664,19 @@ export class PrivateLearningService {
       input,
     );
     const session = await this.readSession(principal, request.sessionId);
+    return this.reviewTaskInputFromSession(
+      principal,
+      request,
+      library,
+      session,
+    );
+  }
+  private async reviewTaskInputFromSession(
+    principal: TrustedPrincipal,
+    request: { sessionId: string; answerId: string; choice: number },
+    library: readonly OwnedMaterial[],
+    session: LearningSession & { readOnly?: boolean },
+  ) {
     if (
       session.state !== "active" ||
       session.readOnly ||
