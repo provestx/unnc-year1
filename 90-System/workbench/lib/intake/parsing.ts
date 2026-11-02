@@ -1453,6 +1453,8 @@ function wordParagraphText(root: XmlNode): string {
   return result.join("");
 }
 function officeBlocks(root: XmlNode, namespace: string): string[] {
+  const compatibilityNs =
+    "http://schemas.openxmlformats.org/markup-compatibility/2006";
   const expanded = (node: XmlNode) =>
     expandedXmlName(node.name, node.namespaces);
   const directTargets = (
@@ -1474,6 +1476,56 @@ function officeBlocks(root: XmlNode, namespace: string): string[] {
   };
   const walk = (node: XmlNode): string[] => {
     const name = expanded(node);
+    if (name === compatibilityNs + "\0AlternateContent") {
+      const children = node.children.filter(
+        (child): child is XmlNode => typeof child !== "string",
+      );
+      const choices = children.filter(
+        (child) => expanded(child) === compatibilityNs + "\0Choice",
+      );
+      const fallback = children.filter(
+        (child) => expanded(child) === compatibilityNs + "\0Fallback",
+      );
+      if (
+        !choices.length ||
+        fallback.length > 1 ||
+        children.length !== choices.length + fallback.length
+      )
+        throw bad();
+      const supported = choices.find((choice) => {
+        const prefixes = choice.attributes.Requires?.trim().split(/\s+/u) ?? [];
+        return (
+          prefixes.length > 0 &&
+          prefixes.every((prefix) => {
+            const uri = canonicalOfficeNamespace(
+              choice.namespaces[prefix] ?? "",
+            );
+            return [wordNs, drawingNs, presentationNs].includes(uri);
+          })
+        );
+      });
+      const selected = supported ?? fallback[0];
+      if (!selected) throw bad();
+      const selectedBlocks = selected.children.flatMap((child) =>
+        typeof child === "string" ? [] : walk(child),
+      );
+      // An unsupported feature may render a different branch in the user's
+      // Office application. Until that coverage can be exposed in the UI,
+      // retain only equivalent alternatives rather than inventing a source.
+      if (
+        !supported &&
+        choices.some(
+          (choice) =>
+            JSON.stringify(
+              choice.children.flatMap((child) =>
+                typeof child === "string" ? [] : walk(child),
+              ),
+            ) !== JSON.stringify(selectedBlocks),
+        )
+      )
+        throw bad();
+      return selectedBlocks;
+    }
     if (name === namespace + "\0tbl") {
       const rows = directTargets(node, namespace + "\0tr", namespace + "\0tbl");
       if (rows.length)

@@ -402,6 +402,45 @@ test("Word and PowerPoint tables retain row and cell boundaries", async () => {
     );
   }
 });
+test("Office alternate content selects one supported branch without skipping security checks", async () => {
+  const parts = officeParts("docx");
+  const mc = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+  const xml = (requires, fallback = "Fallback text") =>
+    `<w:document xmlns:w="${wordNs}" xmlns:mc="${mc}" xmlns:x="urn:unsupported"><w:body><mc:AlternateContent><mc:Choice Requires="${requires}"><w:p><w:r><w:t>Choice text</w:t></w:r></w:p></mc:Choice><mc:Fallback><w:p><w:r><w:t>${fallback}</w:t></w:r></w:p></mc:Fallback></mc:AlternateContent></w:body></w:document>`;
+  parts["word/document.xml"] = xml("w");
+  assert.equal(
+    (
+      await p.parseDocument(
+        officeFixture(parts, { level: 0 }),
+        "synthetic.docx",
+      )
+    ).pages[0].text,
+    "Choice text",
+  );
+  parts["word/document.xml"] = xml("x", "Choice text");
+  assert.equal(
+    (
+      await p.parseDocument(
+        officeFixture(parts, { level: 0 }),
+        "synthetic.docx",
+      )
+    ).pages[0].text,
+    "Choice text",
+  );
+  parts["word/document.xml"] = xml("x");
+  await assert.rejects(
+    p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx"),
+    code("INVALID_INPUT"),
+  );
+  parts["word/document.xml"] = xml("w").replace(
+    "<mc:Fallback>",
+    "<mc:Fallback><w:altChunk/>",
+  );
+  await assert.rejects(
+    p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx"),
+    code("UNSAFE_OUTPUT"),
+  );
+});
 test("custom XML names do not become Office instructions, while real Word instructions remain fenced", async () => {
   const parts = officeParts("docx");
   parts["customXml/item1.xml"] =
