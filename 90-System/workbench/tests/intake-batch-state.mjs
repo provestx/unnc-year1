@@ -14,7 +14,12 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
   "esbuild",
 );
 await build({
-  entryPoints: [path.join(app, "cloud/intake/batch-state.ts")],
+  stdin: {
+    contents:
+      'export * from "./cloud/intake/batch-state.ts";export * from "./cloud/intake/text-batch-runner.ts";',
+    resolveDir: app,
+    loader: "ts",
+  },
   outfile: path.join(temp, "state.mjs"),
   bundle: true,
   platform: "node",
@@ -25,6 +30,7 @@ const {
   verifyTextBatchState,
   resolveTextBatch,
   advanceTextBatch,
+  runTextBatchStep,
 } = await import(pathToFileURL(path.join(temp, "state.mjs")));
 const ids = [1, 2, 3, 4].map(
   (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
@@ -108,6 +114,54 @@ test("checkpoints preserve source and require sequential recovery", async () => 
       outputHash: "a".repeat(64),
     }),
   );
+});
+
+test("runner checkpoints each child and unknown only recovers a captured result", async () => {
+  let current = await create();
+  const calls = [];
+  const checkpoint = async (previous, next) => {
+    if (JSON.stringify(previous) !== JSON.stringify(current)) return false;
+    current = next;
+    return true;
+  };
+  const run = async (input) => {
+    calls.push({
+      index: input.index,
+      operationId: input.operationId,
+      capturedOnly: input.capturedOnly,
+    });
+    if (input.index === 0 && !input.capturedOnly)
+      throw Error("response unknown");
+    return { value: `result ${input.index}` };
+  };
+  await assert.rejects(
+    runTextBatchStep({ state: current, pages, run, checkpoint }),
+  );
+  assert.equal(current.batches[0].state, "unknown");
+  const first = await runTextBatchStep({
+    state: current,
+    pages,
+    run,
+    checkpoint,
+  });
+  assert.equal(first.complete, false);
+  const second = await runTextBatchStep({
+    state: current,
+    pages,
+    run,
+    checkpoint,
+  });
+  assert.equal(second.complete, true);
+  assert.deepEqual(
+    calls.map((call) => [call.index, call.capturedOnly]),
+    [
+      [0, false],
+      [0, true],
+      [1, false],
+    ],
+  );
+  assert.equal(calls[0].operationId, calls[1].operationId);
+  assert.notEqual(calls[0].operationId, calls[2].operationId);
 });
 
 test("coverage cannot omit, reorder or split source, and unknown blocks later completion", async () => {
