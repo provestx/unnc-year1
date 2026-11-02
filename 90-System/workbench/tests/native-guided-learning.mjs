@@ -129,6 +129,37 @@ async function openGuided(f, candidate) {
   return { request, receipt, session };
 }
 
+test("guided unknown answers can be read without enabling their creation", async (t) => {
+  const f = await fixture(t);
+  const { candidate } = await formalBasis(f);
+  const opened = await openGuided(f, candidate);
+  const seeded = clone(opened.session);
+  seeded.answers.push({
+    answerId: op(),
+    questionId,
+    text: "",
+    kind: "dont_know",
+    savedAt: seeded.updatedAt,
+    grade: null,
+  });
+  f.sql
+    .prepare(
+      "UPDATE private_learning_sessions SET payload=? WHERE owner_id=? AND session_id=?",
+    )
+    .run(JSON.stringify(seeded), aliceId, seeded.sessionId);
+  const read = await f.service.readSession(f.alice, seeded.sessionId);
+  assert.equal(read.answers.at(-1).kind, "dont_know");
+  await rejects(
+    f.service.saveAnswer(f.alice, {
+      ...mutation(read),
+      questionId,
+      answer: "",
+      answerKind: "dont_know",
+    }),
+    "INVALID_INPUT",
+  );
+});
+
 test("guided candidates require an owned graded error and current non-mastered state", async (t) => {
   const f = await fixture(t);
   assert.deepEqual(await f.service.readFollowups(f.alice), []);

@@ -209,7 +209,6 @@ function consistentSession(value: LearningSession) {
         (a.kind === "dont_know" &&
           (a.text !== "" ||
             a.grade !== null ||
-            value.mode === "drill" ||
             value.mode === "understanding")) ||
         (a.grade &&
           (a.grade.answerId !== a.answerId ||
