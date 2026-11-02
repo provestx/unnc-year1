@@ -690,7 +690,8 @@ function unzipOffice(
     throw bad();
   if (count > limits.maxZipEntries) throw tooLarge();
   let cursor = centralStart,
-    total = 0;
+    total = 0,
+    highRatioExtra = 0;
   const entries: ZipEntry[] = [],
     names = new Set<string>(),
     folded = new Set<string>();
@@ -765,13 +766,16 @@ function unzipOffice(
     )
       throw unsafe();
     total += expanded;
+    const highRatio = expanded > Math.max(1, compressed) * limits.maxCompressionRatio;
+    if (highRatio && limits.maxCompressionRatio === PARSING_LIMITS.maxCompressionRatio && expanded > 256 * 1024)
+      highRatioExtra += expanded - 256 * 1024;
     if (
       expanded > (passiveOfficeImage(normalizedName) && limits.maxZipEntryBytes === PARSING_LIMITS.maxZipEntryBytes
         ? 20 * 1024 * 1024 : limits.maxZipEntryBytes) ||
       total > limits.maxZipExpandedBytes ||
-      (expanded > Math.max(1, compressed) * limits.maxCompressionRatio &&
-        (expanded > 256 * 1024 ||
-          limits.maxCompressionRatio !== PARSING_LIMITS.maxCompressionRatio))
+      (highRatio &&
+        (limits.maxCompressionRatio !== PARSING_LIMITS.maxCompressionRatio ||
+          expanded > 1024 * 1024 || highRatioExtra > 2 * 1024 * 1024))
     )
       throw tooLarge();
     entries.push({

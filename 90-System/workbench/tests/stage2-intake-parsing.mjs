@@ -496,6 +496,16 @@ test("Word includes only referenced internal footnotes in the original document 
   assert.match(result.pages[0].text, /Referenced footnote/);
   assert.doesNotMatch(result.pages[0].text, /Unreferenced note/);
 });
+test("repetitive Office text uses a bounded high-ratio allowance", async () => {
+  const parts = officeParts("docx");
+  parts["word/document.xml"] = `<w:document xmlns:w="${wordNs}"><w:body><w:p><w:r><w:t>${"x".repeat(512 * 1024)}</w:t></w:r></w:p></w:body></w:document>`;
+  const result = await p.parseDocument(officeFixture(parts, { level: 9 }), "synthetic.docx");
+  assert.equal(result.pages[0].text.length, 512 * 1024);
+  parts["customXml/a.xml"] = `<data>${"x".repeat(1024 * 1024 - 100)}</data>`;
+  parts["customXml/b.xml"] = parts["customXml/a.xml"];
+  parts["customXml/c.xml"] = parts["customXml/a.xml"];
+  await assert.rejects(p.parseDocument(officeFixture(parts, { level: 9 }), "synthetic.docx"), code("INVALID_INPUT", 413));
+});
 test("fragmented bold Word runs stay bounded without hiding active instructions", async () => {
   const parts = officeParts("docx");
   const runs = Array.from({ length: 17000 }, (_, index) => `<w:r><w:rPr><w:b${index % 2 ? ' w:val="0"' : ""}/></w:rPr><w:t>x</w:t></w:r>`).join("");
