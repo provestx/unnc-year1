@@ -732,6 +732,7 @@ export class LearningMutationQueue {
           if (
             (pending.route === "answer" ||
               pending.route === "archive" ||
+              pending.route === "cancel" ||
               (pending.route === "grade" && pending.backgroundGrade)) &&
             error instanceof LearningResponseError &&
             ((error.code === "REVISION_CONFLICT" && error.status === 409) ||
@@ -772,6 +773,7 @@ export class LearningMutationQueue {
     if (
       (pending.route !== "answer" &&
         pending.route !== "archive" &&
+        pending.route !== "cancel" &&
         !(pending.route === "grade" && pending.backgroundGrade)) ||
       !("sessionId" in pending.payload)
     )

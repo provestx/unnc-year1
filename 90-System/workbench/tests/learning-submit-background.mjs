@@ -579,7 +579,23 @@ for (const runtime of ["SQLite", "D1"]) {
     );
     await f.instance.reconcileLearning(false);
     await f.run("DROP TRIGGER synthetic_interrupt_completion");
-    await blocked(validated, "validated");
+    const readyToApply = await blocked(validated, "validated");
+    const beforeCancel = await savedEvidence(f, readyToApply.sessionId);
+    const cancel = await f.call(ALICE, "/learning/cancel", {
+      method: "POST",
+      input: {
+        contractVersion: version,
+        operationId: crypto.randomUUID(),
+        sessionId: readyToApply.sessionId,
+        expectedRevision: readyToApply.revision,
+      },
+    });
+    assert.equal(cancel.status, 409);
+    assert.equal((await cancel.json()).error.code, "REVISION_CONFLICT");
+    assert.deepEqual(
+      await savedEvidence(f, readyToApply.sessionId),
+      beforeCancel,
+    );
     await f.instance.reconcileLearning(false);
     assert.equal(
       (await json(await validated.read())).session.job.state,

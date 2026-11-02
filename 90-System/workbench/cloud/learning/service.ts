@@ -2322,7 +2322,9 @@ export class PrivateLearningService {
       hash,
     );
     if (receipt) return receipt;
-    if (!old.job || !["queued", "running", "validated"].includes(old.job.state))
+    // A validated job already owns a durable result. Let the existing
+    // projection path finish it; cancelling here would strand paid feedback.
+    if (!old.job || !["queued", "running"].includes(old.job.state))
       throw new LearningError("REVISION_CONFLICT", 409);
     const next = this.next(old);
     next.job!.state = "cancelled";
