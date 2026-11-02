@@ -431,10 +431,13 @@ test("Office alternate content selects one supported branch without skipping sec
     "Choice text",
   );
   parts["word/document.xml"] = xml("x");
-  await assert.rejects(
-    p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx"),
-    code("INVALID_INPUT"),
-  );
+  const fallback = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
+  assert.equal(fallback.pages[0].text, "Fallback text");
+  assert.ok(fallback.warnings.includes("兼容内容使用备用分支提取，原件显示可能不同，请对照原件。"));
+  parts["word/document.xml"] = `<w:document xmlns:w="${wordNs}" xmlns:mc="${mc}" xmlns:x="urn:unsupported"><w:body><w:p><mc:AlternateContent><mc:Choice Requires="x"><w:r><w:t>Hidden branch</w:t></w:r></mc:Choice><mc:Fallback><w:r><w:t>Selected branch</w:t></w:r></mc:Fallback></mc:AlternateContent><w:altChunk><w:p><w:r><w:t>Untrusted nested import</w:t></w:r></w:p></w:altChunk></w:p></w:body></w:document>`;
+  const nested = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
+  assert.equal(nested.pages[0].text, "Selected branch");
+  assert.equal(nested.warnings.length, 2);
   parts["word/document.xml"] = xml("w").replace(
     "<mc:Fallback>",
     "<mc:Fallback><w:instrText>INCLUDETEXT</w:instrText>",

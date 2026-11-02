@@ -1206,6 +1206,12 @@ const contentTypesNs =
   "http://schemas.openxmlformats.org/package/2006/content-types";
 const officeDocumentRelNs =
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const compatibilityNs = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+function supportsOfficeChoice(choice: XmlNode): boolean {
+  const prefixes = choice.attributes.Requires?.trim().split(/\s+/u) ?? [];
+  return prefixes.length > 0 && prefixes.every((prefix) =>
+    [wordNs, drawingNs, presentationNs].includes(canonicalOfficeNamespace(choice.namespaces[prefix] ?? "")));
+}
 const asciiLower = (value: string) =>
   value.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
 // Active OOXML relationship/content-type tokens are delimited components.
@@ -1509,6 +1515,13 @@ function validateOffice(
       const namespace = expandedXmlName(node.name, node.namespaces).split(
         "\0",
       )[0];
+      if (namespace === compatibilityNs && localName === "AlternateContent" && /^(?:word\/(?:document|footnotes|endnotes)\.xml|ppt\/(?:slides|notesslides)\/[^/]+\.xml)$/i.test(name)) {
+        const branches = node.children.filter((child): child is XmlNode => typeof child !== "string");
+        const choices = branches.filter((child) => expandedXmlName(child.name, child.namespaces) === compatibilityNs + "\0Choice");
+        const fallback = branches.some((child) => expandedXmlName(child.name, child.namespaces) === compatibilityNs + "\0Fallback");
+        if (choices.length && fallback && !choices.some(supportsOfficeChoice))
+          omissions.add("兼容内容使用备用分支提取，原件显示可能不同，请对照原件。");
+      }
       // Custom XML is inert data, not an Office instruction merely because
       // its local name resembles one. Unknown unqualified and Office-family
       // elements retain the conservative activity checks.
@@ -1545,17 +1558,49 @@ function validateOffice(
   return [...omissions];
 }
 function nodeText(root: XmlNode, name: string, namespace: string): string {
-  return nodes(root, name, namespace)
-    .map((node) => {
+  const output: string[] = [];
+  const visit = (node: XmlNode) => {
+    if (omittedOfficeElement(node)) return;
+    const expanded = expandedXmlName(node.name, node.namespaces);
+    if (node !== root && expanded === drawingNs + "\0p") return;
+    if (expanded === compatibilityNs + "\0AlternateContent") {
+      visit(selectedOfficeAlternative(node));
+      return;
+    }
+    if (expanded === namespace + "\0" + name.split(":").at(-1)) {
       if (node.children.some((child) => typeof child !== "string")) throw bad();
-      return node.children.join("");
-    })
-    .join("");
+      output.push(node.children.join(""));
+      return;
+    }
+    for (const child of node.children) if (typeof child !== "string") visit(child);
+  };
+  visit(root);
+  return output.join("");
+}
+function omittedOfficeElement(node: XmlNode): boolean {
+  const [namespace, local] = expandedXmlName(node.name, node.namespaces).split("\0");
+  return ["altChunk", "OLEObject", "embeddedObject"].includes(local) &&
+    (!namespace || /^(?:https?:\/\/(?:schemas\.openxmlformats\.org|schemas\.microsoft\.com|purl\.oclc\.org\/ooxml)\/|urn:schemas-microsoft-com:)/i.test(namespace));
+}
+function selectedOfficeAlternative(node: XmlNode): XmlNode {
+  const children = node.children.filter((child): child is XmlNode => typeof child !== "string");
+  const choices = children.filter((child) => expandedXmlName(child.name, child.namespaces) === compatibilityNs + "\0Choice");
+  const fallback = children.filter((child) => expandedXmlName(child.name, child.namespaces) === compatibilityNs + "\0Fallback");
+  if (!choices.length || fallback.length > 1 || children.length !== choices.length + fallback.length) throw bad();
+  const selected = choices.find(supportsOfficeChoice) ?? fallback[0];
+  if (!selected) throw bad();
+  return selected;
 }
 function wordParagraphText(root: XmlNode): string {
   const result: string[] = [];
   const visit = (node: XmlNode, nested: boolean) => {
     const name = expandedXmlName(node.name, node.namespaces);
+    if (omittedOfficeElement(node)) return;
+    if (name === compatibilityNs + "\0AlternateContent") {
+      const selected = selectedOfficeAlternative(node);
+      for (const child of selected.children) if (typeof child !== "string") visit(child, true);
+      return;
+    }
     if (nested && name === wordNs + "\0p") return;
     if (name === wordNs + "\0t") {
       if (node.children.some((child) => typeof child !== "string")) throw bad();
@@ -1577,8 +1622,6 @@ function wordParagraphText(root: XmlNode): string {
   return result.join("");
 }
 function officeBlocks(root: XmlNode, namespace: string): string[] {
-  const compatibilityNs =
-    "http://schemas.openxmlformats.org/markup-compatibility/2006";
   const expanded = (node: XmlNode) =>
     expandedXmlName(node.name, node.namespaces);
   const directTargets = (
@@ -1590,7 +1633,12 @@ function officeBlocks(root: XmlNode, namespace: string): string[] {
     const visit = (node: XmlNode) => {
       for (const child of node.children) {
         if (typeof child === "string") continue;
+        if (omittedOfficeElement(child)) continue;
         const name = expanded(child);
+        if (name === compatibilityNs + "\0AlternateContent") {
+          visit(selectedOfficeAlternative(child));
+          continue;
+        }
         if (name === target) result.push(child);
         else if (name !== barrier) visit(child);
       }
@@ -1600,57 +1648,12 @@ function officeBlocks(root: XmlNode, namespace: string): string[] {
   };
   const walk = (node: XmlNode): string[] => {
     const name = expanded(node);
-    const [nodeNamespace, local] = name.split("\0");
-    if (["altChunk", "OLEObject", "embeddedObject"].includes(local) &&
-        (!nodeNamespace || /^(?:https?:\/\/(?:schemas\.openxmlformats\.org|schemas\.microsoft\.com|purl\.oclc\.org\/ooxml)\/|urn:schemas-microsoft-com:)/i.test(nodeNamespace))) return [];
+    if (omittedOfficeElement(node)) return [];
     if (name === compatibilityNs + "\0AlternateContent") {
-      const children = node.children.filter(
-        (child): child is XmlNode => typeof child !== "string",
-      );
-      const choices = children.filter(
-        (child) => expanded(child) === compatibilityNs + "\0Choice",
-      );
-      const fallback = children.filter(
-        (child) => expanded(child) === compatibilityNs + "\0Fallback",
-      );
-      if (
-        !choices.length ||
-        fallback.length > 1 ||
-        children.length !== choices.length + fallback.length
-      )
-        throw bad();
-      const supported = choices.find((choice) => {
-        const prefixes = choice.attributes.Requires?.trim().split(/\s+/u) ?? [];
-        return (
-          prefixes.length > 0 &&
-          prefixes.every((prefix) => {
-            const uri = canonicalOfficeNamespace(
-              choice.namespaces[prefix] ?? "",
-            );
-            return [wordNs, drawingNs, presentationNs].includes(uri);
-          })
-        );
-      });
-      const selected = supported ?? fallback[0];
-      if (!selected) throw bad();
+      const selected = selectedOfficeAlternative(node);
       const selectedBlocks = selected.children.flatMap((child) =>
         typeof child === "string" ? [] : walk(child),
       );
-      // An unsupported feature may render a different branch in the user's
-      // Office application. Until that coverage can be exposed in the UI,
-      // retain only equivalent alternatives rather than inventing a source.
-      if (
-        !supported &&
-        choices.some(
-          (choice) =>
-            JSON.stringify(
-              choice.children.flatMap((child) =>
-                typeof child === "string" ? [] : walk(child),
-              ),
-            ) !== JSON.stringify(selectedBlocks),
-        )
-      )
-        throw bad();
       return selectedBlocks;
     }
     if (name === namespace + "\0tbl") {
@@ -1686,7 +1689,12 @@ function officeBlocks(root: XmlNode, namespace: string): string[] {
       const visitNested = (parent: XmlNode) => {
         for (const child of parent.children) {
           if (typeof child === "string") continue;
+          if (omittedOfficeElement(child)) continue;
           const childName = expanded(child);
+          if (childName === compatibilityNs + "\0AlternateContent") {
+            visitNested(selectedOfficeAlternative(child));
+            continue;
+          }
           if (
             childName === namespace + "\0p" ||
             childName === namespace + "\0tbl"
