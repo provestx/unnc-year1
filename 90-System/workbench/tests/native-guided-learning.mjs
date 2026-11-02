@@ -296,9 +296,29 @@ test("followup pages skip stale candidates before the visible limit and keep own
 test("followup history filters mode, owner and material before stable pagination", async (t) => {
   const f = await fixture(t);
   const { candidate, session } = await formalBasis(f);
-  const guided = [];
-  for (let i = 0; i < 25; i++) guided.push(await openGuided(f, candidate));
-  await f.service.archive(f.alice, mutation(guided[0].receipt));
+  const guided = await openGuided(f, candidate);
+  // Historical duplicate sessions may predate the guard against new duplicates.
+  const historical = f.sql
+    .prepare("SELECT * FROM private_learning_sessions WHERE session_id=?")
+    .get(guided.session.sessionId);
+  const insertHistorical = f.sql.prepare(
+    "INSERT INTO private_learning_sessions(owner_id,session_id,revision,state,created_at,updated_at,payload) VALUES(?,?,?,?,?,?,?)",
+  );
+  for (let i = 0; i < 24; i++) {
+    const value = structuredClone(guided.session);
+    value.sessionId = op();
+    value.revision = op();
+    insertHistorical.run(
+      historical.owner_id,
+      value.sessionId,
+      value.revision,
+      value.state,
+      value.createdAt,
+      value.updatedAt,
+      JSON.stringify(value),
+    );
+  }
+  await f.service.archive(f.alice, mutation(guided.receipt));
   const original = f.sql
     .prepare("SELECT * FROM private_learning_sessions WHERE session_id=?")
     .get(session.sessionId);
