@@ -1737,55 +1737,95 @@ function orderedSingleColumnSlides(root: XmlNode, original: readonly string[]): 
 }
 // Resolve only explicit flat decimal numbering. Unknown styles, overrides or
 // nested lists stay unchanged rather than inventing visible numbering.
-function numberedWordBlocks(context: OfficeContext, root: XmlNode, blocks: readonly string[]): string[] {
-  if (["tbl", "pStyle", "numPrChange", "numberingChange", "ins", "del", "moveFrom", "moveTo"].some((name) => nodes(root, name, wordNs).length)) return [...blocks];
+function numberedWordBlocks(context: OfficeContext, root: XmlNode, blocks: readonly string[], warnings?: Set<string>): string[] {
+  let hasNumbering = nodes(root, "numPr", wordNs).length > 0;
+  const styles = nodes(root, "pStyle", wordNs).map((node) => wordAttribute(node, "val")).filter((id): id is string => Boolean(id));
+  if (new Set(styles).size > 64) hasNumbering = true;
+  const styleRelations = "word/_rels/document.xml.rels";
+  if (!hasNumbering && styles.length && new Set(styles).size <= 64 && context.hasPart(styleRelations)) {
+    const relRoot = context.readXml(styleRelations);
+    const rels = nodes(relRoot, "Relationship", relNs).filter((node) =>
+      [officeDocumentRelNs + "/styles", "http://purl.oclc.org/ooxml/officeDocument/relationships/styles"].includes(node.attributes.Type ?? ""));
+    const target = rels.length === 1 ? context.relationships(styleRelations).get(rels[0].attributes.Id) : undefined;
+    if (target) {
+      const styleRoot = context.readXml(target);
+      if (expandedXmlName(styleRoot.name, styleRoot.namespaces) === wordNs + "\0styles") {
+        const direct = (node: XmlNode, local: string) => node.children.filter((child): child is XmlNode => typeof child !== "string" && expandedXmlName(child.name, child.namespaces) === wordNs + "\0" + local);
+        const byId = new Map<string, { numbered: boolean; parent?: string }>();
+        for (const style of direct(styleRoot, "style")) {
+          const id = wordAttribute(style, "styleId");
+          if (!id) continue;
+          const properties = direct(style, "pPr"), basedOn = direct(style, "basedOn");
+          const numbered = byId.has(id) || properties.length > 1 || basedOn.length > 1 || properties.some((item) => direct(item, "numPr").length > 0);
+          byId.set(id, { numbered, ...(basedOn.length === 1 ? { parent: wordAttribute(basedOn[0], "val") } : {}) });
+        }
+        for (const id of new Set(styles)) {
+          let current: string | undefined = id;
+          const seen = new Set<string>();
+          while (current && !seen.has(current) && seen.size < 64) {
+            seen.add(current);
+            const style = byId.get(current);
+            if (!style) break;
+            if (style.numbered) { hasNumbering = true; break; }
+            current = style.parent;
+          }
+          if (hasNumbering) break;
+        }
+      }
+    }
+  }
+  const unresolved = () => {
+    if (hasNumbering) warnings?.add("列表编号可能未完整，请对照原件。");
+    return [...blocks];
+  };
+  if (["tbl", "pStyle", "numPrChange", "numberingChange", "ins", "del", "moveFrom", "moveTo"].some((name) => nodes(root, name, wordNs).length)) return unresolved();
   const children = (node: XmlNode, local: string) => node.children.filter((child): child is XmlNode => typeof child !== "string" && expandedXmlName(child.name, child.namespaces) === wordNs + "\0" + local);
   const body = children(root, "body");
-  if (body.length !== 1) return [...blocks];
+  if (body.length !== 1) return unresolved();
   const paragraphs = nodes(root, "p", wordNs);
   const directParagraphs = children(body[0], "p");
-  if (paragraphs.length > 5000 || paragraphs.length !== directParagraphs.length || paragraphs.some((paragraph, i) => paragraph !== directParagraphs[i]) || paragraphs.length !== blocks.length || paragraphs.some((paragraph, i) => wordParagraphText(paragraph) !== blocks[i])) return [...blocks];
+  if (paragraphs.length > 5000 || paragraphs.length !== directParagraphs.length || paragraphs.some((paragraph, i) => paragraph !== directParagraphs[i]) || paragraphs.length !== blocks.length || paragraphs.some((paragraph, i) => wordParagraphText(paragraph) !== blocks[i])) return unresolved();
   const references: (string | null)[] = [];
   for (const paragraph of paragraphs) {
     const pPr = children(paragraph, "pPr");
-    if (pPr.length > 1) return [...blocks];
+    if (pPr.length > 1) return unresolved();
     const props = pPr.length ? children(pPr[0], "numPr") : [];
-    if (props.length > 1) return [...blocks];
+    if (props.length > 1) return unresolved();
     if (!props.length) { references.push(null); continue; }
     const ids = children(props[0], "numId"), levels = children(props[0], "ilvl");
     const id = ids.length === 1 ? wordAttribute(ids[0], "val") : undefined;
-    if (!id || !/^[1-9][0-9]{0,8}$/.test(id) || levels.length !== 1 || wordAttribute(levels[0], "val") !== "0") return [...blocks];
+    if (!id || !/^[1-9][0-9]{0,8}$/.test(id) || levels.length !== 1 || wordAttribute(levels[0], "val") !== "0") return unresolved();
     references.push(id);
   }
-  if (!references.some(Boolean)) return [...blocks];
+  if (!references.some(Boolean)) return unresolved();
   const usedIds = new Set(references.filter((item): item is string => item !== null));
-  if (usedIds.size > 64) return [...blocks];
+  if (usedIds.size > 64) return unresolved();
   const path = "word/_rels/document.xml.rels";
-  if (!context.hasPart(path)) return [...blocks];
+  if (!context.hasPart(path)) return unresolved();
   const relationshipsRoot = context.readXml(path);
   const relations = nodes(relationshipsRoot, "Relationship", relNs).filter((node) =>
     [officeDocumentRelNs + "/numbering", "http://purl.oclc.org/ooxml/officeDocument/relationships/numbering"].includes(node.attributes.Type ?? ""));
-  if (relations.length !== 1) return [...blocks];
+  if (relations.length !== 1) return unresolved();
   const target = context.relationships(path).get(relations[0].attributes.Id);
-  if (!target) return [...blocks];
+  if (!target) return unresolved();
   const numbering = context.readXml(target);
-  if (expandedXmlName(numbering.name, numbering.namespaces) !== wordNs + "\0numbering") return [...blocks];
+  if (expandedXmlName(numbering.name, numbering.namespaces) !== wordNs + "\0numbering") return unresolved();
   const counters = new Map<string, { value: number; suffix: string; punctuation: string }>();
   const allInstances = children(numbering, "num"), allDefinitions = children(numbering, "abstractNum");
   for (const id of usedIds) {
     const instances = allInstances.filter((node) => wordAttribute(node, "numId") === id);
-    if (instances.length !== 1 || nodes(instances[0], "lvlOverride", wordNs).length) return [...blocks];
+    if (instances.length !== 1 || nodes(instances[0], "lvlOverride", wordNs).length) return unresolved();
     const links = children(instances[0], "abstractNumId");
     const abstractId = links.length === 1 ? wordAttribute(links[0], "val") : undefined;
     const definitions = allDefinitions.filter((node) => wordAttribute(node, "abstractNumId") === abstractId);
-    if (!abstractId || definitions.length !== 1 || nodes(definitions[0], "numStyleLink", wordNs).length || nodes(definitions[0], "styleLink", wordNs).length || Object.keys(definitions[0].attributes).some((name) => /restart/i.test(name))) return [...blocks];
+    if (!abstractId || definitions.length !== 1 || nodes(definitions[0], "numStyleLink", wordNs).length || nodes(definitions[0], "styleLink", wordNs).length || Object.keys(definitions[0].attributes).some((name) => /restart/i.test(name))) return unresolved();
     const levels = children(definitions[0], "lvl");
-    if (levels.length !== 1 || wordAttribute(levels[0], "ilvl") !== "0" || nodes(levels[0], "lvlRestart", wordNs).length) return [...blocks];
+    if (levels.length !== 1 || wordAttribute(levels[0], "ilvl") !== "0" || nodes(levels[0], "lvlRestart", wordNs).length) return unresolved();
     const formats = children(levels[0], "numFmt"), labels = children(levels[0], "lvlText"), starts = children(levels[0], "start"), suffixes = children(levels[0], "suff");
     const label = labels.length === 1 ? wordAttribute(labels[0], "val") : undefined;
     const start = starts.length === 1 ? wordAttribute(starts[0], "val") : undefined;
     const suffix = suffixes.length === 1 ? wordAttribute(suffixes[0], "val") : undefined;
-    if (formats.length !== 1 || wordAttribute(formats[0], "val") !== "decimal" || !["%1.", "%1)"].includes(label ?? "") || !start || !/^[1-9][0-9]{0,5}$/.test(start) || !["tab", "space"].includes(suffix ?? "")) return [...blocks];
+    if (formats.length !== 1 || wordAttribute(formats[0], "val") !== "decimal" || !["%1.", "%1)"].includes(label ?? "") || !start || !/^[1-9][0-9]{0,5}$/.test(start) || !["tab", "space"].includes(suffix ?? "")) return unresolved();
     counters.set(id, { value: Number(start), suffix: suffix === "tab" ? "\t" : " ", punctuation: label!.slice(2) });
   }
   return blocks.map((block, index) => {
@@ -1805,7 +1845,7 @@ function officePages(
     if (expandedXmlName(root.name, root.namespaces) !== wordNs + "\0document")
       throw bad();
     const extracted = officeBlocks(root, wordNs, onFallback);
-    const blocks = numberedWordBlocks(context, root, extracted);
+    const blocks = numberedWordBlocks(context, root, extracted, warnings);
     // Only notes referenced from this document are source. Resolve the exact
     // internal relationship; never read external targets or invent page IDs.
     const relationPath = "word/_rels/document.xml.rels";

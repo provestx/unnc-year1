@@ -509,6 +509,13 @@ test("Word explicit flat decimal list numbering is reconstructed only from verif
   parts["word/numbering.xml"] = parts["word/numbering.xml"].replace('w:val="decimal"', 'w:val="upperRoman"');
   const unknown = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
   assert.equal(unknown.pages[0].text, "Demand\nSupply");
+  assert.ok(unknown.warnings.includes("列表编号可能未完整，请对照原件。"));
+  parts["word/document.xml"] = `<w:document xmlns:w="${wordNs}"><w:body><w:p><w:pPr><w:pStyle w:val="ListNumber"/></w:pPr><w:r><w:t>Demand</w:t></w:r></w:p></w:body></w:document>`;
+  parts["word/_rels/document.xml.rels"] = `<Relationships xmlns="${relNs}"><Relationship Id="styles" Type="${officeRelNs}/styles" Target="styles.xml"/></Relationships>`;
+  parts["word/styles.xml"] = `<w:styles xmlns:w="${wordNs}"><w:style w:styleId="ListNumber"><w:pPr><w:numPr><w:numId w:val="3"/></w:numPr></w:pPr></w:style></w:styles>`;
+  const styled = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
+  assert.equal(styled.pages[0].text, "Demand");
+  assert.ok(styled.warnings.includes("列表编号可能未完整，请对照原件。"));
 });
 test("PowerPoint speaker notes are bound only to their related slide", async () => {
   const parts = officeParts("pptx");

@@ -177,6 +177,19 @@ test("Office fallback branch notice requires review", async (t) => {
   assert.ok(record.draft.value.warnings.includes(warning));
 });
 
+test("uncertain Word numbering notice requires review", async (t) => {
+  let f;
+  const warning = "列表编号可能未完整，请对照原件。";
+  f = await setup(t, "SQLite", { parser: { async parse(...args) {
+    return { ...await f.api.createIntakeDocumentParser().parse(...args), warnings: [warning] };
+  } } });
+  const uploaded = await f.upload();
+  await f.runAutomatic();
+  const record = await f.repository.load(uploaded.intakeId);
+  assert.equal(record.autoProcess.state, "needs_review");
+  assert.ok(record.draft.value.warnings.includes(warning));
+});
+
 test("automatic intake with over 200 courses keeps selected course and requires review", async (t) => {
   let seen;
   const f = await setup(t, "SQLite", {
