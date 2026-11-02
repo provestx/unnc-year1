@@ -527,8 +527,16 @@ async function dispatch(
       const input = query(
         url,
         z
-          .object({ limit: z.coerce.number().int().min(1).max(100).optional() })
-          .strict(),
+          .object({
+            limit: z.coerce.number().int().min(1).max(100).optional(),
+            beforeUpdatedAt: z.string().datetime({ offset: true }).optional(),
+            beforeSessionId: uuid.optional(),
+          })
+          .strict()
+          .refine(
+            (value) =>
+              Boolean(value.beforeUpdatedAt) === Boolean(value.beforeSessionId),
+          ),
       );
       return learningJson({
         history: await learning.readHistory(
@@ -538,6 +546,12 @@ async function dispatch(
             request.headers.get("X-Learning-History") ?? "",
           ),
           request.headers.get("X-Learning-History") === "understanding-summary",
+          input.beforeUpdatedAt && input.beforeSessionId
+            ? {
+                updatedAt: input.beforeUpdatedAt,
+                sessionId: input.beforeSessionId,
+              }
+            : undefined,
         ),
       });
     }

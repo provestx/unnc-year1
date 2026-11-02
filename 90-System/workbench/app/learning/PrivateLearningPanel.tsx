@@ -239,6 +239,61 @@ function BoundPrivateLearningPanel({
   }, []);
   const [history, setHistory, beginHistoryRead] =
     useRetainedState<LearningHistory>("learning:history", []);
+  const [olderHistory, setOlderHistory] = useState<LearningHistory>([]);
+  const [olderCursor, setOlderCursor] = useState<{
+    updatedAt: string;
+    sessionId: string;
+  } | null>(null);
+  const [olderExhausted, setOlderExhausted] = useState(false);
+  const [olderLoading, setOlderLoading] = useState(false);
+  const [olderError, setOlderError] = useState("");
+  const historyBaseRef = useRef(history);
+  historyBaseRef.current = history;
+  useEffect(() => {
+    setOlderHistory([]);
+    setOlderCursor(null);
+    setOlderExhausted(false);
+    setOlderLoading(false);
+    setOlderError("");
+  }, [accountId, history]);
+  const loadOlderHistory = async () => {
+    const scope = scopeRef.current;
+    if (!scope || olderLoading || olderExhausted) return;
+    const last = olderCursor ?? history.at(-1);
+    if (!last) return;
+    const base = history;
+    setOlderLoading(true);
+    setOlderError("");
+    try {
+      const rows = await scope.client.history(false, {
+        updatedAt: last.updatedAt,
+        sessionId: last.sessionId,
+      });
+      if (scope.controller.signal.aborted || historyBaseRef.current !== base)
+        return;
+      setOlderHistory((previous) => {
+        const known = new Set(
+          [...base, ...previous].map((entry) => entry.sessionId),
+        );
+        return [
+          ...previous,
+          ...rows.filter((entry) => !known.has(entry.sessionId)),
+        ];
+      });
+      const tail = rows.at(-1);
+      if (tail)
+        setOlderCursor({
+          updatedAt: tail.updatedAt,
+          sessionId: tail.sessionId,
+        });
+      setOlderExhausted(rows.length < 50);
+    } catch {
+      if (!scope.controller.signal.aborted && historyBaseRef.current === base)
+        setOlderError("较早记录读取失败，请重试。已显示的记录仍保留。");
+    } finally {
+      if (!scope.controller.signal.aborted) setOlderLoading(false);
+    }
+  };
   const [historyState, setHistoryState] = useState<
     "loading" | "ready" | "failed" | "idle"
   >("loading");
@@ -1079,7 +1134,12 @@ function BoundPrivateLearningPanel({
     },
   );
   const historyOnly = presentation === "history";
-  const historyWithPending = [...history];
+  const historyWithPending = [
+    ...history,
+    ...olderHistory.filter(
+      (entry) => !history.some((item) => item.sessionId === entry.sessionId),
+    ),
+  ];
   for (const [id, operation] of archives.items) {
     if (
       (operation.phase === "failed" || operation.phase === "conflict") &&
@@ -1157,7 +1217,7 @@ function BoundPrivateLearningPanel({
     }
     const scope = scopeRef.current;
     if (scope) invalidateReads(scope);
-    const position = history.findIndex(
+    const position = historyWithPending.findIndex(
       (row) => row.sessionId === entry.sessionId,
     );
     void archives.start(
@@ -1835,6 +1895,18 @@ function BoundPrivateLearningPanel({
             ))}
           </ul>
         )}
+        {presentation !== "practice" &&
+          history.length === 50 &&
+          !olderExhausted && (
+            <button
+              type="button"
+              disabled={locked || olderLoading}
+              onClick={() => void loadOlderHistory()}
+            >
+              {olderLoading ? "正在读取较早记录…" : "加载更早记录"}
+            </button>
+          )}
+        {olderError && <p role="alert">{olderError}</p>}
       </HistoryContainer>
       {session && !historyCard && presentation === "inline" && (
         <div

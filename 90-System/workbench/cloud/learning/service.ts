@@ -1818,6 +1818,7 @@ export class PrivateLearningService {
     limit = 50,
     summaries = false,
     understanding = false,
+    before?: { updatedAt: string; sessionId: string },
   ) {
     if (!Number.isInteger(limit) || limit < 1 || limit > 100)
       throw new LearningError("INVALID_INPUT");
@@ -1829,6 +1830,7 @@ export class PrivateLearningService {
         ownerId,
         limit,
         understanding ? "understanding" : "practice",
+        before,
       );
       await this.actor(principal);
       return history.filter(
@@ -1840,6 +1842,7 @@ export class PrivateLearningService {
         ownerId,
         limit,
         understanding ? "understanding" : "practice",
+        before,
       )
     ).filter((e) => (e.entry.mode === "understanding") === understanding);
     const resolver = this.deps.materials.learningSourceMetadata;

@@ -397,7 +397,7 @@ export function createLearningClient(options: {
       credentials: "same-origin",
       cache: "no-store",
       signal: options.signal,
-      ...(path === "learning/history"
+      ...(path === "learning/history" || path.startsWith("learning/history?")
         ? {
             headers: {
               "X-Learning-History": understandingHistory
@@ -548,13 +548,22 @@ export function createLearningClient(options: {
         throw invalid();
       return parsed.data;
     },
-    async history(understanding = false): Promise<LearningHistory> {
+    async history(
+      understanding = false,
+      before?: { updatedAt: string; sessionId: string },
+    ): Promise<LearningHistory> {
       const parsed = z
         .object({ ...envelope, history: z.array(historyEntry).max(100) })
         .strict()
         .safeParse(
           await request(
-            "learning/history",
+            before
+              ? "learning/history?" +
+                  new URLSearchParams({
+                    beforeUpdatedAt: before.updatedAt,
+                    beforeSessionId: before.sessionId,
+                  }).toString()
+              : "learning/history",
             undefined,
             LEARNING_DEFAULT_RESPONSE_MAX_BYTES,
             false,
