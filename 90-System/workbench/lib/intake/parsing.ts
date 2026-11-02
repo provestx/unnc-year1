@@ -1452,6 +1452,79 @@ function wordParagraphText(root: XmlNode): string {
   visit(root, false);
   return result.join("");
 }
+function officeBlocks(root: XmlNode, namespace: string): string[] {
+  const expanded = (node: XmlNode) =>
+    expandedXmlName(node.name, node.namespaces);
+  const directTargets = (
+    parent: XmlNode,
+    target: string,
+    barrier: string,
+  ): XmlNode[] => {
+    const result: XmlNode[] = [];
+    const visit = (node: XmlNode) => {
+      for (const child of node.children) {
+        if (typeof child === "string") continue;
+        const name = expanded(child);
+        if (name === target) result.push(child);
+        else if (name !== barrier) visit(child);
+      }
+    };
+    visit(parent);
+    return result;
+  };
+  const walk = (node: XmlNode): string[] => {
+    const name = expanded(node);
+    if (name === namespace + "\0tbl") {
+      const rows = directTargets(node, namespace + "\0tr", namespace + "\0tbl");
+      if (rows.length)
+        return [
+          rows
+            .map((row) => {
+              const cells = directTargets(
+                row,
+                namespace + "\0tc",
+                namespace + "\0tbl",
+              );
+              return cells
+                .map((cell) =>
+                  cell.children
+                    .flatMap((child) =>
+                      typeof child === "string" ? [] : walk(child),
+                    )
+                    .join("\n"),
+                )
+                .join("\t");
+            })
+            .join("\n"),
+        ];
+    }
+    if (name === namespace + "\0p") {
+      const text =
+        namespace === wordNs
+          ? wordParagraphText(node)
+          : nodeText(node, "a:t", drawingNs);
+      const nested: string[] = [];
+      const visitNested = (parent: XmlNode) => {
+        for (const child of parent.children) {
+          if (typeof child === "string") continue;
+          const childName = expanded(child);
+          if (
+            childName === namespace + "\0p" ||
+            childName === namespace + "\0tbl"
+          )
+            nested.push(...walk(child));
+          else visitNested(child);
+        }
+      };
+      visitNested(node);
+      return [text, ...nested];
+    }
+    return node.children.flatMap((child) =>
+      typeof child === "string" ? [] : walk(child),
+    );
+  };
+  return walk(root);
+}
 function officePages(
   context: OfficeContext,
   extension: "pptx" | "docx",
@@ -1464,10 +1537,7 @@ function officePages(
     return [
       {
         page: 1,
-        text: nodes(root, "w:p", wordNs)
-          .map(wordParagraphText)
-          .join("\n")
-          .trim(),
+        text: officeBlocks(root, wordNs).join("\n").trim(),
       },
     ];
   }
@@ -1528,10 +1598,7 @@ function officePages(
       throw bad();
     return {
       page: index + 1,
-      text: nodes(s, "a:p", drawingNs)
-        .map((p) => nodeText(p, "a:t", drawingNs))
-        .join("\n")
-        .trim(),
+      text: officeBlocks(s, drawingNs).join("\n").trim(),
     };
   });
 }

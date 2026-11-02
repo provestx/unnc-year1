@@ -368,6 +368,40 @@ test("Word keeps in-paragraph tabs and breaks without duplicating nested paragra
     "Demand\t100\nSupply\t50\nText box concept",
   );
 });
+test("Word and PowerPoint tables retain row and cell boundaries", async () => {
+  for (const kind of ["docx", "pptx"]) {
+    const prefix = kind === "docx" ? "w" : "a";
+    const cell = (value) =>
+      `<${prefix}:tc><${prefix}:p><${prefix}:r><${prefix}:t>${value}</${prefix}:t></${prefix}:r></${prefix}:p></${prefix}:tc>`;
+    const table = (rows) =>
+      `<${prefix}:tbl>${rows.map((row) => `<${prefix}:tr>${row.map(cell).join("")}</${prefix}:tr>`).join("")}</${prefix}:tbl>`;
+    const parse = async (rows) => {
+      const parts = officeParts(kind);
+      if (kind === "docx")
+        parts["word/document.xml"] =
+          `<w:document xmlns:w="${wordNs}"><w:body>${table(rows)}</w:body></w:document>`;
+      else
+        parts["ppt/slides/slide1.xml"] =
+          `<p:sld xmlns:p="${presentationNs}" xmlns:a="${drawingNs}">${table(rows)}</p:sld>`;
+      const result = await p.parseDocument(
+        officeFixture(parts, { level: 0 }),
+        `synthetic.${kind}`,
+      );
+      return result.pages[kind === "docx" ? 0 : 1].text;
+    };
+    assert.equal(
+      await parse([
+        ["Demand", "100"],
+        ["Supply", "50"],
+      ]),
+      "Demand\t100\nSupply\t50",
+    );
+    assert.equal(
+      await parse([["Demand", "100", "Supply", "50"]]),
+      "Demand\t100\tSupply\t50",
+    );
+  }
+});
 test("custom XML names do not become Office instructions, while real Word instructions remain fenced", async () => {
   const parts = officeParts("docx");
   parts["customXml/item1.xml"] =
