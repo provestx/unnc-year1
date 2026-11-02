@@ -1882,6 +1882,7 @@ function officePages(
 ): ParsedPage[] {
   const onFallback = () => warnings?.add("兼容内容使用备用分支提取，原件显示可能不同，请对照原件。");
   const onMergedTable = () => warnings?.add("表格合并单元格关系可能未完整保留，请对照原件。");
+  const onOmittedNote = () => warnings?.add("脚注、尾注或演讲者备注可能未完整提取，请对照原件。");
   if (extension === "docx") {
     const root = context.readXml("word/document.xml");
     if (expandedXmlName(root.name, root.namespaces) !== wordNs + "\0document")
@@ -1899,20 +1900,22 @@ function officePages(
         if (expanded === wordNs + "\0" + reference) {
           const id = wordAttribute(node, "id");
           if (id !== undefined && /^[0-9]{1,9}$/.test(id)) found.push(id);
+          else onOmittedNote();
         }
         for (const child of node.children) if (typeof child !== "string") collect(child);
       };
       collect(root);
       const ids = [...new Set(found)];
-      if (!ids.length || !context.hasPart(relationPath)) continue;
+      if (!ids.length) continue;
+      if (!context.hasPart(relationPath)) { onOmittedNote(); continue; }
       const relationRoot = context.readXml(relationPath);
       const candidates = nodes(relationRoot, "Relationship", relNs).filter((node) =>
         [officeDocumentRelNs + "/" + kind + "s", "http://purl.oclc.org/ooxml/officeDocument/relationships/" + kind + "s"].includes(node.attributes.Type ?? ""));
-      if (candidates.length > 1) throw bad();
-      const target = candidates[0] && context.relationships(relationPath).get(candidates[0].attributes.Id);
-      if (!target) continue;
+      if (candidates.length !== 1) { onOmittedNote(); continue; }
+      const target = context.relationships(relationPath).get(candidates[0].attributes.Id);
+      if (!target) { onOmittedNote(); continue; }
       const notes = context.readXml(target);
-      if (expandedXmlName(notes.name, notes.namespaces) !== wordNs + "\0" + kind + "s") throw bad();
+      if (expandedXmlName(notes.name, notes.namespaces) !== wordNs + "\0" + kind + "s") { onOmittedNote(); continue; }
       const byId = new Map<string, XmlNode>();
       for (const note of nodes(notes, kind, wordNs)) {
         const id = wordAttribute(note, "id");
@@ -1922,6 +1925,7 @@ function officePages(
       for (const id of ids) {
         const note = byId.get(id);
         if (note) blocks.push(...officeBlocks(note, wordNs, onFallback, onMergedTable));
+        else onOmittedNote();
       }
     }
     return [
@@ -1995,27 +1999,29 @@ function officePages(
       const relation = context.readXml(slideRels);
       const candidates = nodes(relation, "Relationship", relNs).filter((node) =>
         [officeDocumentRelNs + "/notesSlide", "http://purl.oclc.org/ooxml/officeDocument/relationships/notesSlide"].includes(node.attributes.Type ?? ""));
-      if (candidates.length > 1) throw bad();
+      if (candidates.length > 1) { onOmittedNote(); return { page: index + 1, text: blocks.join("\n").trim() }; }
       const notesTarget = candidates[0] && context.relationships(slideRels).get(candidates[0].attributes.Id);
+      if (candidates.length && !notesTarget) onOmittedNote();
       if (notesTarget) {
         const notesSlash = notesTarget.lastIndexOf("/");
         const notesRels = `${notesTarget.slice(0, notesSlash)}/_rels/${notesTarget.slice(notesSlash + 1)}.rels`;
         // A one-way link cannot establish which slide owns these notes.
-        if (!context.hasPart(notesRels)) return { page: index + 1, text: blocks.join("\n").trim() };
+        if (!context.hasPart(notesRels)) { onOmittedNote(); return { page: index + 1, text: blocks.join("\n").trim() }; }
         const backRoot = context.readXml(notesRels);
         const back = nodes(backRoot, "Relationship", relNs).filter((node) =>
           [officeDocumentRelNs + "/slide", "http://purl.oclc.org/ooxml/officeDocument/relationships/slide"].includes(node.attributes.Type ?? ""));
         const backTarget = back.length === 1 ? context.relationships(notesRels).get(back[0].attributes.Id) : undefined;
-        if (!backTarget || asciiLower(backTarget) !== asciiLower(target)) return { page: index + 1, text: blocks.join("\n").trim() };
-        if (seenNotes.has(notesTarget)) throw bad();
+        if (!backTarget || asciiLower(backTarget) !== asciiLower(target) || seenNotes.has(notesTarget)) { onOmittedNote(); return { page: index + 1, text: blocks.join("\n").trim() }; }
         seenNotes.add(notesTarget);
         const notes = context.readXml(notesTarget);
-        if (expandedXmlName(notes.name, notes.namespaces) !== presentationNs + "\0notes") throw bad();
+        if (expandedXmlName(notes.name, notes.namespaces) !== presentationNs + "\0notes") { onOmittedNote(); return { page: index + 1, text: blocks.join("\n").trim() }; }
         // A notes page may also contain slide thumbnails and page-number
         // placeholders. Only the speaker-notes body is source for this slide.
-        for (const shape of nodes(notes, "sp", presentationNs))
-          if (nodes(shape, "ph", presentationNs).some((ph) => ph.attributes.type === "body"))
-            blocks.push(...officeBlocks(shape, drawingNs, onFallback, onMergedTable));
+        const noteBodies = nodes(notes, "sp", presentationNs).filter((shape) =>
+          nodes(shape, "ph", presentationNs).some((ph) => ph.attributes.type === "body"));
+        if (!noteBodies.length && nodes(notes, "t", drawingNs).some((node) => node.children.some((child) => typeof child === "string" && child.trim()))) onOmittedNote();
+        for (const shape of noteBodies)
+          blocks.push(...officeBlocks(shape, drawingNs, onFallback, onMergedTable));
       }
     }
     return {

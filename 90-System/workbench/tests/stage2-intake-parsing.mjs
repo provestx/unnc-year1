@@ -562,6 +562,7 @@ test("PowerPoint speaker notes are bound only to their related slide", async () 
   parts["ppt/notesSlides/_rels/notesSlide1.xml.rels"] = parts["ppt/notesSlides/_rels/notesSlide1.xml.rels"].replace("slide1.xml", "slide2.xml");
   const mismatched = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.pptx");
   assert.doesNotMatch(mismatched.pages[1].text, /Speaker note/);
+  assert.ok(mismatched.warnings.includes("脚注、尾注或演讲者备注可能未完整提取，请对照原件。"));
 });
 test("PowerPoint only reorders unambiguous aligned nonoverlapping shapes", async () => {
   const parts = officeParts("pptx");

@@ -237,6 +237,18 @@ test("notes omitted by the text budget require review", async (t) => {
   assert.equal(record.autoProcess.state, "needs_review");
   assert.ok(record.draft.value.warnings.includes(warning));
 });
+test("unresolved note linkage requires review", async (t) => {
+  let f;
+  const warning = "脚注、尾注或演讲者备注可能未完整提取，请对照原件。";
+  f = await setup(t, "SQLite", { parser: { async parse(...args) {
+    return { ...await f.api.createIntakeDocumentParser().parse(...args), warnings: [warning] };
+  } } });
+  const uploaded = await f.upload();
+  await f.runAutomatic();
+  const record = await f.repository.load(uploaded.intakeId);
+  assert.equal(record.autoProcess.state, "needs_review");
+  assert.ok(record.draft.value.warnings.includes(warning));
+});
 
 test("automatic intake with over 200 courses keeps selected course and requires review", async (t) => {
   let seen;
