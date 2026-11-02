@@ -3,6 +3,7 @@ import { sha256, uuid } from "../../lib/stage2-contracts";
 import { IntakeError } from "../../lib/intake/errors";
 import { requestHash } from "../../lib/intake/primitives";
 import type { PrivateOriginalSnapshot } from "./private-source";
+import type { Statement } from "../intake/repository";
 
 // This row is independent of material_intakes: existing reports continue to
 // resolve the exact parse they used when they were created.
@@ -47,6 +48,7 @@ export interface OcrRevisionStore {
     operationId: string,
     revisionId: string,
     now: string,
+    checks?: readonly Statement[],
   ): Promise<OcrRevision | null>;
   read(ownerId: string, revisionId: string): Promise<OcrRevision | null>;
   byOperation(
@@ -108,6 +110,7 @@ export class D1OcrRevisionStore implements OcrRevisionStore {
     operationId: string,
     revisionId: string,
     now: string,
+    checks: readonly Statement[] = [],
   ) {
     const item = validate({
       revisionId,
@@ -133,7 +136,7 @@ export class D1OcrRevisionStore implements OcrRevisionStore {
       return invalid();
     // Exact source payloads fence a concurrent archive, revocation or parse
     // change between the authenticated snapshot read and the insert.
-    const result = await this.db
+    const insert = this.db
       .prepare(
         `INSERT INTO material_ocr_revisions
       (revision_id,owner_id,version_id,receipt_id,intake_id,original_id,original_sha256,operation_id,source_hash,state,row_revision,payload)
@@ -189,8 +192,19 @@ export class D1OcrRevisionStore implements OcrRevisionStore {
         source.row.scopePayload,
         source.lifecycleRevision,
         source.lifecycleRevision,
-      )
-      .run();
+      );
+    const result = (
+      await this.db.batch([
+        ...checks.map((check) =>
+          this.db
+            .prepare(
+              `SELECT CASE WHEN ((${check.sql})=1) THEN 1 ELSE json('ocr-authorization-guard-failed') END`,
+            )
+            .bind(...check.bindings),
+        ),
+        insert,
+      ])
+    ).at(-1)!;
     if (!result.success) throw new IntakeError("UNAVAILABLE", 503, true);
     return result.meta.changes === 1 ? item : null;
   }

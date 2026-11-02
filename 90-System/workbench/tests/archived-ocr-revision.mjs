@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
+import { sqliteD1 } from "./stage2-intake-storage-helper.mjs";
 
 const app = path.resolve(import.meta.dirname, "..");
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "ocr-revision-"));
@@ -42,27 +43,7 @@ function fixture() {
       "utf8",
     ),
   );
-  const db = {
-    prepare(sql) {
-      const stmt = sqlite.prepare(sql);
-      return {
-        bind(...args) {
-          return {
-            async run() {
-              const result = stmt.run(...args);
-              return {
-                success: true,
-                meta: { changes: Number(result.changes) },
-              };
-            },
-            async first() {
-              return stmt.get(...args) ?? null;
-            },
-          };
-        },
-      };
-    },
-  };
+  const db = sqliteD1(sqlite);
   const hash = "a".repeat(64),
     pages = [{ page: 1, text: "" }];
   const versionPayload = JSON.stringify({

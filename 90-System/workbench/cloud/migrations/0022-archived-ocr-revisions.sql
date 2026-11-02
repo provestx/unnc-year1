@@ -26,3 +26,18 @@ CREATE INDEX material_ocr_revisions_source ON material_ocr_revisions(owner_id,ve
 -- Failed and completed plans also retain their operation identity. Starting a
 -- fresh plan could replay already billed children; retry belongs to the plan.
 CREATE UNIQUE INDEX material_ocr_revisions_source_once ON material_ocr_revisions(owner_id,version_id);
+-- Intent is recorded before writing object bytes, so a lost response cannot
+-- create an untracked screenshot or change the selected image for a page.
+CREATE TABLE material_ocr_artifacts (
+ revision_id TEXT NOT NULL REFERENCES material_ocr_revisions(revision_id),
+ owner_id TEXT NOT NULL REFERENCES auth_users(id),
+ page INTEGER NOT NULL CHECK(page BETWEEN 1 AND 2000),
+ sha256 TEXT NOT NULL CHECK(length(sha256)=64 AND sha256 NOT GLOB '*[^a-f0-9]*'),
+ byte_length INTEGER NOT NULL CHECK(byte_length BETWEEN 1 AND 8388608),
+ media_type TEXT NOT NULL CHECK(media_type IN ('image/png','image/jpeg')),
+ private_ref TEXT NOT NULL UNIQUE,
+ state TEXT NOT NULL CHECK(state IN ('pending','staged')),
+ created_at TEXT NOT NULL,
+ PRIMARY KEY(revision_id,page)
+);
+CREATE INDEX material_ocr_artifacts_owner_day ON material_ocr_artifacts(owner_id,created_at);
