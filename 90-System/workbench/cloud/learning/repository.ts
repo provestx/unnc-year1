@@ -443,11 +443,22 @@ export class D1LearningRepository implements LearningRepository {
     const result = await this.db
       .prepare(
         `
-      WITH recent AS MATERIALIZED (
-        SELECT rowid AS seq,owner_id,session_id,route,evidence
-        FROM private_learning_operations
-        WHERE owner_id=? AND route IN ('save','grade.complete')
-        ORDER BY rowid DESC LIMIT 1000
+      WITH saves_window AS MATERIALIZED (
+        SELECT rowid AS seq,session_id,evidence FROM private_learning_operations
+        WHERE owner_id=? AND route='save' ORDER BY rowid DESC LIMIT 10000
+      ), latest_saves AS MATERIALIZED (
+        SELECT MAX(seq) AS seq FROM saves_window
+        GROUP BY session_id,strftime('%Y-%m-%d',json_extract(evidence,'$.session.updatedAt'),'+08:00')
+      ), grades_window AS MATERIALIZED (
+        SELECT rowid AS seq FROM private_learning_operations
+        WHERE owner_id=? AND route='grade.complete' ORDER BY rowid DESC LIMIT 1000
+      ), recent_ids AS MATERIALIZED (
+        SELECT seq FROM latest_saves
+        UNION ALL SELECT seq FROM grades_window
+        ORDER BY seq DESC LIMIT 1000
+      ), recent AS MATERIALIZED (
+        SELECT o.rowid AS seq,o.owner_id,o.session_id,o.route,o.evidence
+        FROM recent_ids r JOIN private_learning_operations o ON o.rowid=r.seq
       )
       SELECT (SELECT MIN(saved.rowid) FROM private_learning_operations saved
         WHERE saved.owner_id=o.owner_id AND saved.session_id=o.session_id AND saved.route='save'
@@ -479,7 +490,7 @@ export class D1LearningRepository implements LearningRepository {
       ORDER BY o.seq DESC,CAST(a.key AS INTEGER) DESC LIMIT 10000
     `,
       )
-      .bind(ownerId, ownerId)
+      .bind(ownerId, ownerId, ownerId)
       .all<{
         sequence: number;
         route: string;
@@ -534,11 +545,13 @@ export class D1LearningRepository implements LearningRepository {
     const result = await this.db
       .prepare(
         `
-      WITH latest_day AS MATERIALIZED (
-        SELECT MAX(rowid) AS seq
-        FROM private_learning_operations
+      WITH saves_window AS MATERIALIZED (
+        SELECT rowid AS seq,session_id,evidence FROM private_learning_operations
         WHERE owner_id=? AND route='save'
           AND strftime('%Y-%m-%d',json_extract(evidence,'$.session.updatedAt'),'+08:00') BETWEEN ? AND ?
+        ORDER BY rowid DESC LIMIT 10000
+      ), latest_day AS MATERIALIZED (
+        SELECT MAX(seq) AS seq FROM saves_window
         GROUP BY session_id,strftime('%Y-%m-%d',json_extract(evidence,'$.session.updatedAt'),'+08:00')
         ORDER BY seq DESC LIMIT 1000
       ), recent AS MATERIALIZED (

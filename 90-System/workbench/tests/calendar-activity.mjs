@@ -562,7 +562,8 @@ test("repeated saves do not displace a different day from bounded calendar activ
     "2026-10-31",
   );
   assert.equal(plan.coverage, "partial");
-  assert.deepEqual(plan.reviews, []);
+  assert.equal(plan.reviews.length, 1);
+  assert.equal(plan.reviews[0].questionId, "SYN-Q1");
 });
 
 test("review title is bounded even when real question prompt is long", async (t) => {
