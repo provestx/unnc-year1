@@ -29,7 +29,10 @@ function fixture() {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(`PRAGMA foreign_keys=ON;
     CREATE TABLE auth_users(id TEXT PRIMARY KEY);
-    CREATE TABLE material_versions(version_id TEXT PRIMARY KEY,server_hash TEXT,payload TEXT);
+    CREATE TABLE course_catalog(course_id TEXT PRIMARY KEY,payload TEXT);
+    CREATE TABLE workbench_snapshot(id TEXT PRIMARY KEY,payload TEXT);
+    CREATE TABLE material_lifecycle(owner_id TEXT,version_id TEXT,state TEXT,revision TEXT);
+    CREATE TABLE material_versions(version_id TEXT PRIMARY KEY,server_hash TEXT,payload TEXT,course_id TEXT);
     CREATE TABLE material_originals(original_id TEXT,owner_id TEXT,intake_id TEXT,payload TEXT,UNIQUE(original_id,owner_id,intake_id));
     CREATE TABLE material_upload_receipts(receipt_id TEXT,owner_id TEXT,version_id TEXT,intake_id TEXT,original_id TEXT,committed_at TEXT,revoked_at TEXT,payload TEXT,UNIQUE(receipt_id,owner_id,version_id));
     CREATE TABLE material_intakes(intake_id TEXT,owner_id TEXT,state TEXT,payload TEXT);`);
@@ -67,9 +70,10 @@ function fixture() {
   const receiptPayload = JSON.stringify({ serverSha256: hash });
   const intakePayload = JSON.stringify({ pages });
   sqlite.prepare("INSERT INTO auth_users VALUES(?)").run(id(1));
+  sqlite.prepare("INSERT INTO course_catalog VALUES(?,?)").run(id(15), "{}");
   sqlite
-    .prepare("INSERT INTO material_versions VALUES(?,?,?)")
-    .run(id(2), hash, versionPayload);
+    .prepare("INSERT INTO material_versions VALUES(?,?,?,?)")
+    .run(id(2), hash, versionPayload, id(15));
   sqlite
     .prepare("INSERT INTO material_originals VALUES(?,?,?,?)")
     .run(id(4), id(1), id(5), originalPayload);
@@ -85,8 +89,12 @@ function fixture() {
     receipt: { receiptId: id(3) },
     original: { original: { originalId: id(4), serverSha256: hash } },
     pages,
+    lifecycleRevision: null,
     row: {
       intakeId: id(5),
+      courseId: id(15),
+      coursePayload: "{}",
+      scopePayload: null,
       versionPayload,
       originalPayload,
       receiptPayload,
@@ -158,4 +166,34 @@ test("concurrent checkpoints conflict and unknown cannot become a fresh failure"
     store.create(source, id(13), id(14), "2026-01-01T00:00:00Z"),
   );
   sqlite.close();
+});
+
+test("lifecycle changes reject creation and finished work cannot be started again", async () => {
+  const first = fixture();
+  first.sqlite
+    .prepare("INSERT INTO material_lifecycle VALUES(?,?,?,?)")
+    .run(id(1), id(2), "withdrawn", id(16));
+  assert.equal(
+    await first.store.create(
+      first.source,
+      id(6),
+      id(7),
+      "2026-01-01T00:00:00Z",
+    ),
+    null,
+  );
+  first.sqlite.close();
+  const second = fixture();
+  const start = await second.store.create(
+    second.source,
+    id(6),
+    id(7),
+    "2026-01-01T00:00:00Z",
+  );
+  const failed = { ...start, state: "failed", rowRevision: id(8) };
+  assert.equal(await second.store.checkpoint(start, failed), true);
+  await assert.rejects(
+    second.store.create(second.source, id(9), id(10), "2026-01-01T00:00:00Z"),
+  );
+  second.sqlite.close();
 });

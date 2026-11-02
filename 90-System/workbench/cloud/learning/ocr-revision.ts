@@ -134,12 +134,17 @@ export class D1OcrRevisionStore implements OcrRevisionStore {
         JOIN material_versions v ON v.version_id=r.version_id
         JOIN material_originals o ON o.original_id=r.original_id AND o.owner_id=r.owner_id AND o.intake_id=r.intake_id
         JOIN material_intakes i ON i.intake_id=r.intake_id AND i.owner_id=r.owner_id
+        JOIN course_catalog c ON c.course_id=v.course_id
+        LEFT JOIN workbench_snapshot s ON s.id='private-course:' || c.course_id
         WHERE r.receipt_id=? AND r.owner_id=? AND r.version_id=? AND r.original_id=? AND r.intake_id=?
         AND r.revoked_at IS NULL AND r.committed_at IS NOT NULL AND r.payload=? AND v.payload=? AND o.payload=?
         AND i.state='committed' AND i.payload=? AND v.server_hash=?
         AND json_extract(o.payload,'$.original.serverSha256')=?
         AND json_extract(r.payload,'$.serverSha256')=?
         AND json_extract(i.payload,'$.pages')=json(?)
+        AND c.course_id=? AND c.payload=? AND s.payload IS ?
+        AND NOT EXISTS(SELECT 1 FROM material_lifecycle l WHERE l.owner_id=r.owner_id AND l.version_id=r.version_id AND l.state!='active')
+        AND (? IS NULL OR EXISTS(SELECT 1 FROM material_lifecycle l WHERE l.owner_id=r.owner_id AND l.version_id=r.version_id AND l.state='active' AND l.revision=?))
       )`,
       )
       .bind(
@@ -168,6 +173,11 @@ export class D1OcrRevisionStore implements OcrRevisionStore {
         item.originalSha256,
         item.originalSha256,
         JSON.stringify(source.pages),
+        source.row.courseId,
+        source.row.coursePayload,
+        source.row.scopePayload,
+        source.lifecycleRevision,
+        source.lifecycleRevision,
       )
       .run();
     if (!result.success) throw new IntakeError("UNAVAILABLE", 503, true);

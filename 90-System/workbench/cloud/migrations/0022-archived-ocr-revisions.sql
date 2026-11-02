@@ -23,6 +23,6 @@ CREATE TABLE material_ocr_revisions (
    AND json_extract(payload,'$.rowRevision')=row_revision,0))
 );
 CREATE INDEX material_ocr_revisions_source ON material_ocr_revisions(owner_id,version_id,original_sha256,state);
--- At most one unresolved operation per source. Unknown delivery is unresolved.
-CREATE UNIQUE INDEX material_ocr_revisions_live ON material_ocr_revisions(owner_id,version_id)
- WHERE state IN ('preparing','queued','running','unknown');
+-- Failed and completed plans also retain their operation identity. Starting a
+-- fresh plan could replay already billed children; retry belongs to the plan.
+CREATE UNIQUE INDEX material_ocr_revisions_source_once ON material_ocr_revisions(owner_id,version_id);
