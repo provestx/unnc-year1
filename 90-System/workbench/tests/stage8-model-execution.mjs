@@ -849,6 +849,70 @@ test("capture-only recovery never sends or reserves when missing and settles an 
   assert.equal(f.sends(), 1);
 });
 
+test("capture recovery validates raw output and usage before settlement and concurrent recovery settles once", async (t) => {
+  const f = await fixture(t);
+  const r = await f.prepare();
+  let failFinish = true;
+  const ledger = {
+    begin: (start) => f.intakeLedger.begin(start),
+    async finish(result) {
+      if (failFinish) throw Error("SYNTHETIC_LEDGER_FAILURE");
+      return f.intakeLedger.finish(result);
+    },
+  };
+  await assert.rejects(
+    execute(f.executor({ intakeLedger: ledger }), r),
+    rejected("UNAVAILABLE"),
+  );
+  failFinish = false;
+  const key = `execution.${r.raw.actor.accountId}.${r.raw.operationId}`;
+  const original = await f.store.read(key);
+  assert.equal(JSON.parse(original).state, "captured");
+  const recover = () =>
+    f
+      .executor({ intakeLedger: ledger })
+      .execute(r.prepared, r.quote, r.permit, { capturedOnly: true });
+  for (const mutate of [
+    (entry) => {
+      entry.receipt.capture.rawResponse += " ";
+    },
+    (entry) => {
+      entry.receipt.output.text = "tampered";
+    },
+    (entry) => {
+      entry.result.usage.promptTokens--;
+      entry.result.usage.totalTokens--;
+    },
+    (entry) => {
+      entry.receipt.capture.chargedCostMicros++;
+    },
+  ]) {
+    const entry = JSON.parse(original);
+    mutate(entry);
+    const tampered = JSON.stringify(entry);
+    assert.equal(await f.store.compareAndSwap(key, original, tampered), true);
+    await assert.rejects(recover());
+    assert.equal(await f.store.read(key), tampered);
+    const call = await f.db
+      .prepare("SELECT state FROM material_model_calls WHERE attempt_id=?")
+      .bind(r.raw.attemptId)
+      .first();
+    assert.equal(call.state, "pending");
+    assert.equal((await f.pool()).reservations.length, 1);
+    assert.equal(await f.store.compareAndSwap(key, tampered, original), true);
+  }
+  const outcomes = await Promise.allSettled([recover(), recover()]);
+  assert.ok(outcomes.some((outcome) => outcome.status === "fulfilled"));
+  assert.equal(JSON.parse(await f.store.read(key)).state, "complete");
+  const call = await f.db
+    .prepare("SELECT state FROM material_model_calls WHERE attempt_id=?")
+    .bind(r.raw.attemptId)
+    .first();
+  assert.equal(call.state, "complete");
+  assert.equal((await f.pool()).reservations.length, 1);
+  assert.equal(f.sends(), 1);
+});
+
 test("reserve/begin/capture/finish/complete failures preserve the fixed attempt without resend", async (t) => {
   for (const phase of ["reserve", "begin", "capture", "finish", "complete"]) {
     const f = await fixture(t),
