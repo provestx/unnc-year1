@@ -221,6 +221,154 @@ test("ignored external references never replace required internal parts; active 
   assert.equal(network.mock.calls.length, 0);
 });
 
+test("an external Word settings template is ignored without network access", async (t) => {
+  const network = t.mock.method(globalThis, "fetch", async () => {
+    throw Error("unexpected external template fetch");
+  });
+  const parts = unzipSync(officeSample("docx"));
+  parts["word/settings.xml"] = strToU8(
+    `<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="${officeRelNs}"><w:attachedTemplate r:id="template"/></w:settings>`,
+  );
+  parts["word/_rels/document.xml.rels"] = strToU8(
+    `<Relationships xmlns="${relNs}"><Relationship Id="settings" Type="${officeRelNs}/settings" Target="settings.xml"/></Relationships>`,
+  );
+  parts["[Content_Types].xml"] = strToU8(
+    new TextDecoder()
+      .decode(parts["[Content_Types].xml"])
+      .replace(
+        "</Types>",
+        '<Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/></Types>',
+      ),
+  );
+  parts["word/_rels/settings.xml.rels"] = strToU8(
+    `<Relationships xmlns="${relNs}"><Relationship Id="template" Type="${officeRelNs}/attachedTemplate" Target="https://private.invalid/template.dotx" TargetMode="External"/></Relationships>`,
+  );
+  const expected = await parser.parseDocument(
+    officeSample("docx"),
+    "base.docx",
+  );
+  const actual = await parser.parseDocument(zipSync(parts), "template.docx");
+  assert.deepEqual(actual.pages, expected.pages);
+  parts["word/_rels/settings.xml.rels"] = strToU8(
+    `<Relationships xmlns="${relNs}"><Relationship Id="template" Type="${officeRelNs}/attachedTemplate" Target="template.dotx"/></Relationships>`,
+  );
+  await assert.rejects(parser.parseDocument(zipSync(parts), "template.docx"), {
+    code: "UNSAFE_OUTPUT",
+  });
+  assert.equal(network.mock.calls.length, 0);
+});
+
+test("equivalent OOXML prefixes preserve extracted text and namespace checks", async () => {
+  for (const kind of ["docx", "pptx"]) {
+    const bytes = officeSample(kind);
+    const baseline = await parser.parseDocument(bytes, `base.${kind}`);
+    const parts = unzipSync(bytes);
+    const decoder = new TextDecoder();
+    parts["[Content_Types].xml"] = strToU8(
+      decoder
+        .decode(parts["[Content_Types].xml"])
+        .replace("<Types xmlns=", "<t:Types xmlns:t=")
+        .replaceAll("<Override ", "<t:Override ")
+        .replaceAll("<Default ", "<t:Default ")
+        .replace("</Types>", "</t:Types>"),
+    );
+    for (const name of Object.keys(parts)) {
+      if (name.endsWith(".rels")) {
+        const xml = decoder
+          .decode(parts[name])
+          .replace("<Relationships xmlns=", "<r:Relationships xmlns:r=")
+          .replaceAll("<Relationship ", "<r:Relationship ")
+          .replace("</Relationships>", "</r:Relationships>");
+        parts[name] = strToU8(xml);
+      } else if (
+        name === "word/document.xml" ||
+        name === "ppt/presentation.xml" ||
+        /^ppt\/slides\/slide\d+\.xml$/.test(name)
+      ) {
+        const xml = decoder
+          .decode(parts[name])
+          .replace(/(<\/?|\s)w:/g, "$1z:")
+          .replaceAll("xmlns:w=", "xmlns:z=")
+          .replace(/(<\/?|\s)p:/g, "$1s:")
+          .replaceAll("xmlns:p=", "xmlns:s=")
+          .replace(/(<\/?|\s)a:/g, "$1d:")
+          .replaceAll("xmlns:a=", "xmlns:d=")
+          .replace(/(<\/?|\s)r:/g, "$1q:")
+          .replaceAll("xmlns:r=", "xmlns:q=");
+        parts[name] = strToU8(xml);
+      }
+    }
+    assert.deepEqual(
+      (await parser.parseDocument(zipSync(parts), `prefix.${kind}`)).pages,
+      baseline.pages,
+    );
+    const main = kind === "docx" ? "word/document.xml" : "ppt/presentation.xml";
+    const text = decoder.decode(parts[main]);
+    const valid =
+      kind === "docx"
+        ? "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+        : "http://schemas.openxmlformats.org/presentationml/2006/main";
+    parts[main] = strToU8(
+      text.replace(valid, "https://spoof.invalid/namespace"),
+    );
+    await assert.rejects(
+      parser.parseDocument(zipSync(parts), `spoof.${kind}`),
+      { code: "INVALID_INPUT" },
+    );
+  }
+});
+
+test("Strict OOXML namespaces retain text extraction and active-field denial", async () => {
+  const mapping = [
+    [
+      "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+      "http://purl.oclc.org/ooxml/wordprocessingml/main",
+    ],
+    [
+      "http://schemas.openxmlformats.org/presentationml/2006/main",
+      "http://purl.oclc.org/ooxml/presentationml/main",
+    ],
+    [
+      "http://schemas.openxmlformats.org/drawingml/2006/main",
+      "http://purl.oclc.org/ooxml/drawingml/main",
+    ],
+    [
+      "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+      "http://purl.oclc.org/ooxml/officeDocument/relationships",
+    ],
+  ];
+  for (const kind of ["docx", "pptx"]) {
+    const bytes = officeSample(kind);
+    const expected = await parser.parseDocument(bytes, `base.${kind}`);
+    const parts = unzipSync(bytes);
+    const decoder = new TextDecoder();
+    for (const name of Object.keys(parts).filter((name) =>
+      /\.(xml|rels)$/.test(name),
+    )) {
+      let xml = decoder.decode(parts[name]);
+      for (const [from, to] of mapping) xml = xml.replaceAll(from, to);
+      parts[name] = strToU8(xml);
+    }
+    assert.deepEqual(
+      (await parser.parseDocument(zipSync(parts), `strict.${kind}`)).pages,
+      expected.pages,
+    );
+    if (kind === "docx") {
+      const xml = decoder.decode(parts["word/document.xml"]);
+      parts["word/document.xml"] = strToU8(
+        xml.replace(
+          "<w:p>",
+          "<w:p><w:instrText>INCLUDETEXT file:///secret</w:instrText>",
+        ),
+      );
+      await assert.rejects(
+        parser.parseDocument(zipSync(parts), "strict.docx"),
+        { code: "UNSAFE_OUTPUT" },
+      );
+    }
+  }
+});
+
 test("native workerd ignores passive Office resources with no outbound access and recovers after active-resource refusal", async (t) => {
   const worker = await startParserWorker(t);
   for (const kind of ["pptx", "docx"]) {

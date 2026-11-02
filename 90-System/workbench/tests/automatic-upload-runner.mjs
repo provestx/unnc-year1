@@ -35,14 +35,16 @@ async function setup(t, runtime, { classify, parser, beforeArchive } = {}) {
     async classify(input) {
       calls++;
       const value = await (classify ? classify(input) : trustedDraft(input));
-      if (input.generateExercises && !value.recallQuestions)
+      if (input.generateExercises && !value.recallQuestions?.length)
         value.recallQuestions = [
           {
             prompt: "What is the synthetic source?",
             sources: value.classification.evidence,
           },
         ];
-      return value;
+      return input.generationIntent === "recall_questions"
+        ? { schemaVersion: value.schemaVersion, recallQuestions: value.recallQuestions }
+        : value;
     },
   };
   const f = await runtimeFixture(t, {
@@ -92,7 +94,7 @@ async function setup(t, runtime, { classify, parser, beforeArchive } = {}) {
   const repository = new api.IntakeRepository(f.DB, {
     materialLifecycle: true,
   });
-  async function upload(generateExercises = false) {
+  async function upload(generateExercises = false, reviewBeforeArchive = false) {
     const form = new FormData();
     form.set("contractVersion", "unnc-stage2-v1");
     form.set("operationId", crypto.randomUUID());
@@ -101,6 +103,7 @@ async function setup(t, runtime, { classify, parser, beforeArchive } = {}) {
     form.set("processingMode", "automatic");
     form.set("courseId", COURSE_ID);
     form.set("generateExercises", String(generateExercises));
+    if (reviewBeforeArchive) form.set("reviewBeforeArchive", "true");
     const response = await f.call(ALICE, "/intake/upload", {
       method: "POST",
       form,
@@ -127,6 +130,183 @@ async function setup(t, runtime, { classify, parser, beforeArchive } = {}) {
     archivePreparations: () => archivePreparations,
   };
 }
+
+test("omitted Office content remains visible and requires review before automatic archive", async (t) => {
+  let f;
+  f = await setup(t, "SQLite", {
+    parser: { async parse(...args) {
+      const result = await f.api.createIntakeDocumentParser().parse(...args);
+      return { ...result, warnings: ["嵌入对象未提取，请对照原件。"] };
+    } },
+  });
+  const uploaded = await f.upload();
+  await f.runAutomatic();
+  const record = await f.repository.load(uploaded.intakeId);
+  assert.equal(record.autoProcess.state, "needs_review");
+  assert.ok(record.draft.value.warnings.includes("嵌入对象未提取，请对照原件。"));
+  assert.notEqual(record.status.state, "committed");
+});
+
+test("PDF failed-page notice survives persistence and requires review", async (t) => {
+  let f;
+  const warning = "PDF 页面文字提取失败（第 3 页），请对照原件。";
+  f = await setup(t, "SQLite", {
+    parser: { async parse(...args) {
+      const result = await f.api.createIntakeDocumentParser().parse(...args);
+      return { ...result, warnings: [warning] };
+    } },
+  });
+  const uploaded = await f.upload();
+  await f.runAutomatic();
+  const record = await f.repository.load(uploaded.intakeId);
+  assert.equal(record.autoProcess.state, "needs_review");
+  assert.ok(record.draft.value.warnings.includes(warning));
+  assert.notEqual(record.status.state, "committed");
+});
+
+test("omitted picture-only slides survive parsing and require review", async (t) => {
+  let f;
+  const warning = "幻灯片图片未识别（第 2 张），请对照原件。";
+  f = await setup(t, "SQLite", {
+    parser: { async parse(...args) {
+      const result = await f.api.createIntakeDocumentParser().parse(...args);
+      return { ...result, warnings: [warning] };
+    } },
+  });
+  const uploaded = await f.upload();
+  await f.runAutomatic();
+  const record = await f.repository.load(uploaded.intakeId);
+  assert.equal(record.autoProcess.state, "needs_review");
+  assert.ok(record.draft.value.warnings.includes(warning));
+});
+test("Office fallback branch notice requires review", async (t) => {
+  let f;
+  const warning = "兼容内容使用备用分支提取，原件显示可能不同，请对照原件。";
+  f = await setup(t, "SQLite", {
+    parser: { async parse(...args) {
+      const result = await f.api.createIntakeDocumentParser().parse(...args);
+      return { ...result, warnings: [warning] };
+    } },
+  });
+  const uploaded = await f.upload();
+  await f.runAutomatic();
+  const record = await f.repository.load(uploaded.intakeId);
+  assert.equal(record.autoProcess.state, "needs_review");
+  assert.ok(record.draft.value.warnings.includes(warning));
+});
+
+test("uncertain Word numbering notice requires review", async (t) => {
+  let f;
+  const warning = "列表编号可能未完整，请对照原件。";
+  f = await setup(t, "SQLite", { parser: { async parse(...args) {
+    return { ...await f.api.createIntakeDocumentParser().parse(...args), warnings: [warning] };
+  } } });
+  const uploaded = await f.upload();
+  await f.runAutomatic();
+  const record = await f.repository.load(uploaded.intakeId);
+  assert.equal(record.autoProcess.state, "needs_review");
+  assert.ok(record.draft.value.warnings.includes(warning));
+});
+test("merged table coverage notice requires review", async (t) => {
+  let f;
+  const warning = "表格合并单元格关系可能未完整保留，请对照原件。";
+  f = await setup(t, "SQLite", { parser: { async parse(...args) {
+    return { ...await f.api.createIntakeDocumentParser().parse(...args), warnings: [warning] };
+  } } });
+  const uploaded = await f.upload();
+  await f.runAutomatic();
+  const record = await f.repository.load(uploaded.intakeId);
+  assert.equal(record.autoProcess.state, "needs_review");
+  assert.ok(record.draft.value.warnings.includes(warning));
+});
+test("uncertain PDF reading order requires review", async (t) => {
+  let f;
+  const warning = "PDF 页面阅读顺序可能与显示不同（第 1 页），请对照原件。";
+  f = await setup(t, "SQLite", { parser: { async parse(...args) {
+    return { ...await f.api.createIntakeDocumentParser().parse(...args), warnings: [warning] };
+  } } });
+  const uploaded = await f.upload();
+  await f.runAutomatic();
+  const record = await f.repository.load(uploaded.intakeId);
+  assert.equal(record.autoProcess.state, "needs_review");
+  assert.ok(record.draft.value.warnings.includes(warning));
+});
+test("uncertain slide reading order requires review", async (t) => {
+  let f;
+  const warning = "幻灯片阅读顺序可能与显示不同（第 2 张），请对照原件。";
+  f = await setup(t, "SQLite", { parser: { async parse(...args) {
+    return { ...await f.api.createIntakeDocumentParser().parse(...args), warnings: [warning] };
+  } } });
+  const uploaded = await f.upload();
+  await f.runAutomatic();
+  const record = await f.repository.load(uploaded.intakeId);
+  assert.equal(record.autoProcess.state, "needs_review");
+  assert.ok(record.draft.value.warnings.includes(warning));
+});
+test("notes omitted by the text budget require review", async (t) => {
+  let f;
+  const warning = "脚注、尾注或演讲者备注超出处理范围，未完整提取，请对照原件。";
+  f = await setup(t, "SQLite", { parser: { async parse(...args) {
+    return { ...await f.api.createIntakeDocumentParser().parse(...args), warnings: [warning] };
+  } } });
+  const uploaded = await f.upload();
+  await f.runAutomatic();
+  const record = await f.repository.load(uploaded.intakeId);
+  assert.equal(record.autoProcess.state, "needs_review");
+  assert.ok(record.draft.value.warnings.includes(warning));
+});
+test("unresolved note linkage requires review", async (t) => {
+  let f;
+  const warning = "脚注、尾注或演讲者备注可能未完整提取，请对照原件。";
+  f = await setup(t, "SQLite", { parser: { async parse(...args) {
+    return { ...await f.api.createIntakeDocumentParser().parse(...args), warnings: [warning] };
+  } } });
+  const uploaded = await f.upload();
+  await f.runAutomatic();
+  const record = await f.repository.load(uploaded.intakeId);
+  assert.equal(record.autoProcess.state, "needs_review");
+  assert.ok(record.draft.value.warnings.includes(warning));
+});
+test("static frame derived from animation requires review", async (t) => {
+  let f;
+  const warning = "动态图像仅使用静态默认画面，请对照原件。";
+  f = await setup(t, "SQLite", { parser: { async parse(...args) {
+    return { ...await f.api.createIntakeDocumentParser().parse(...args), warnings: [warning] };
+  } } });
+  const uploaded = await f.upload();
+  await f.runAutomatic();
+  const record = await f.repository.load(uploaded.intakeId);
+  assert.equal(record.autoProcess.state, "needs_review");
+  assert.ok(record.draft.value.warnings.includes(warning));
+});
+
+test("automatic intake with over 200 courses keeps selected course and requires review", async (t) => {
+  let seen;
+  const f = await setup(t, "SQLite", {
+    classify: async (input) => {
+      seen = input.courses;
+      return trustedDraft(input);
+    },
+  });
+  const uploaded = await f.upload();
+  for (let i = 0; i < 201; i++) {
+    const courseId = `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
+    await f.run(
+      "INSERT INTO course_catalog(course_id,payload) VALUES(?,?)",
+      courseId,
+      JSON.stringify({ ...COURSE, courseId }),
+    );
+  }
+  await f.runAutomatic();
+  const record = await f.repository.load(uploaded.intakeId);
+  assert.equal(seen.length, 200);
+  assert.ok(seen.some((course) => course.courseId === COURSE_ID));
+  assert.equal(record.autoProcess.state, "needs_review");
+  assert.ok(
+    record.draft.value.warnings.some((warning) => /课程候选过多/.test(warning)),
+  );
+  assert.notEqual(record.status.state, "committed");
+});
 
 for (const runtime of ["SQLite", "D1"]) {
   test(`${runtime}: existing manual uploads are durably accepted once and continue after the browser session closes`, async (t) => {
@@ -812,3 +992,122 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(f.calls(), 1);
   });
 }
+
+test("an automatically archived upload without exercises can generate them later", async (t) => {
+  const f = await setup(t, "SQLite");
+  const uploaded = await f.upload(false);
+  await f.runAutomatic();
+  const record = await f.repository.load(uploaded.intakeId);
+  assert.equal(record.status.state, "committed");
+  assert.equal(record.autoProcess.generateExercises, false);
+  assert.equal(record.draft.value.recallQuestions?.length ?? 0, 0);
+  const before = f.calls();
+  const response = await f.call(ALICE, "/materials/regenerate-questions", {
+    method: "POST",
+    headers: { "X-Workbench-Question-Status": "question-status-v3" },
+    input: {
+      contractVersion: "unnc-stage2-v1",
+      operationId: crypto.randomUUID(),
+      materialVersionId: record.status.receipt.materialVersionId,
+    },
+  });
+  assert.equal(response.status, 200, await response.clone().text());
+  const status = await response.json();
+  assert.equal(status.modelJob.state, "complete", JSON.stringify(status));
+  assert.ok(status.draft.value.recallQuestions.length);
+  assert.equal(f.calls(), before + 1);
+});
+
+for (const runtime of ["SQLite", "D1"]) test(`${runtime}: visual continuation waits after parsing until all page batches are staged`, async (t) => {
+  const f = await setup(t, runtime, {
+    parser: { async parse() { return { mediaType: "application/pdf", sourceUnit: "page", pages: Array.from({ length: 9 }, (_, index) => ({ page: index + 1, unit: "page", text: "" })) }; } },
+  });
+  const png = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC", "base64"));
+  const form = new FormData();
+  form.set("contractVersion", "unnc-stage2-v1");
+  form.set("operationId", crypto.randomUUID());
+  form.set("filename", "synthetic.pdf");
+  form.set("file", new Blob([textPdf()]), "synthetic.pdf");
+  form.set("processingMode", "automatic");
+  form.set("courseId", COURSE_ID);
+  form.set("generateExercises", "false");
+  form.set("visualContinuation", "true");
+  for (let page = 1; page <= 8; page++) form.set(`image${page}`, new Blob([png]), `page-${page}.png`);
+  const response = await f.call(ALICE, "/intake/upload", { method: "POST", form });
+  assert.equal(response.status, 200, await response.clone().text());
+  const upload = await response.json();
+  await f.runAutomatic();
+  const record = await f.repository.load(upload.intakeId);
+  assert.equal(record.status.state, "awaiting_confirmation");
+  assert.equal(record.visualPreparation.state, "collecting");
+  assert.equal(record.status.modelJob.state, "queued");
+  assert.equal(f.calls(), 0);
+  assert.deepEqual(await f.runAutomatic(), []);
+  const beforeProgress = await f.call(ALICE, `/intake/visual-progress?intakeId=${upload.intakeId}`);
+  assert.equal(beforeProgress.status, 200);
+  assert.equal((await beforeProgress.json()).stagedThrough, 8);
+  const otherProgress = await f.call("22222222-2222-4222-8222-222222222222", `/intake/visual-progress?intakeId=${upload.intakeId}`);
+  assert.notEqual(otherProgress.status, 200);
+  const operationId = crypto.randomUUID();
+  const batch = () => {
+    const body = new FormData();
+    body.set("contractVersion", "unnc-stage2-v1");
+    body.set("operationId", operationId);
+    body.set("intakeId", upload.intakeId);
+    body.set("expectedRevision", record.status.revision);
+    body.set("firstPage", "9");
+    body.set("image1", new Blob([png]), "page-9.png");
+    return body;
+  };
+  const foreign = await f.call("22222222-2222-4222-8222-222222222222", "/intake/visual-batch", { method: "POST", form: batch() });
+  assert.notEqual(foreign.status, 200);
+  const [accepted, simultaneous] = await Promise.all([
+    f.call(ALICE, "/intake/visual-batch", { method: "POST", form: batch() }),
+    f.call(ALICE, "/intake/visual-batch", { method: "POST", form: batch() }),
+  ]);
+  assert.equal(accepted.status, 200, await accepted.clone().text());
+  assert.equal(simultaneous.status, 200, await simultaneous.clone().text());
+  const status = await accepted.json();
+  assert.deepEqual(await simultaneous.json(), status);
+  const staged = await f.repository.load(upload.intakeId);
+  assert.equal(staged.visualPreparation.state, "ready");
+  assert.equal((await (await f.call(ALICE, `/intake/visual-progress?intakeId=${upload.intakeId}`)).json()).stagedThrough, 9);
+  assert.equal(staged.visualPreparation.images[0].page, 9);
+  assert.deepEqual(await f.storage.get(staged.visualPreparation.images[0].privateRef), png);
+  assert.equal(staged.status.modelJob.revision, status.revision);
+  const replay = await f.call(ALICE, "/intake/visual-batch", { method: "POST", form: batch() });
+  assert.equal(replay.status, 200);
+  assert.deepEqual(await replay.json(), status);
+  const changed = batch();
+  changed.set("firstPage", "10");
+  const conflict = await f.call(ALICE, "/intake/visual-batch", { method: "POST", form: changed });
+  assert.notEqual(conflict.status, 200);
+  const usage = await f.repository.usage(ALICE, staged.uploadedAt.slice(0, 10));
+  assert.equal(usage.bytes, textPdf().length + png.length * 9);
+  const currentDay = staged.uploadedAt.slice(0, 10);
+  staged.uploadedAt = new Date(Date.parse(staged.uploadedAt) - 86400000).toISOString();
+  await f.persist(staged);
+  const rollover = await f.repository.usage(ALICE, currentDay);
+  assert.equal(rollover.bytes, png.length);
+  staged.visualBatches = { version: 1, batches: [{ state: "complete" }, { state: "pending" }] };
+  staged.status.modelJob.state = "failed";
+  staged.status.failure = { code: "UNAVAILABLE", retryable: false };
+  staged.autoProcess.state = "failed";
+  await f.persist(staged);
+  const restart = await f.call(ALICE, "/intake/draft", { method: "POST", input: { contractVersion: "unnc-stage2-v1", operationId: crypto.randomUUID(), intakeId: upload.intakeId, expectedRevision: staged.status.revision } });
+  assert.notEqual(restart.status, 200);
+  assert.equal(f.calls(), 0);
+});
+
+
+for (const runtime of ["SQLite", "D1"]) test(`${runtime}: explicit review intent prevents automatic archival even for a high-confidence draft`, async (t) => {
+  const f = await setup(t, runtime);
+  const uploaded = await f.upload(false, true);
+  await f.runAutomatic();
+  const record = await f.repository.load(uploaded.intakeId);
+  assert.equal(record.status.state, "awaiting_confirmation");
+  assert.equal(record.status.modelJob.state, "complete");
+  assert.equal(record.autoProcess.state, "needs_review");
+  assert.equal(record.autoProcess.reviewBeforeArchive, true);
+  assert.equal((await f.DB.prepare("SELECT count(*) n FROM material_versions").first()).n, 0);
+});

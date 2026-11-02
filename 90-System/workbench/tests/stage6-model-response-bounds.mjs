@@ -30,6 +30,7 @@ await build({
 });
 const {
   parseStrictModelJson,
+  parseIntakeModelJson,
   parseGradeModelJson,
   readModelResponse,
   modelResponseContent,
@@ -52,6 +53,41 @@ const envelope = () => ({
   choices: [{ finish_reason: "stop", message: { content } }],
 });
 const signal = () => new AbortController().signal;
+
+test("intake wire allowance accounts for escaped content while retaining byte bounds", () => {
+  const payload = JSON.stringify({ text: "\\".repeat(25_000) });
+  assert.ok(payload.length > 48_000);
+  const body = envelope();
+  body.choices[0].message.content = payload;
+  assert.throws(() => modelResponseContent(body, model), unsafe);
+  assert.deepEqual(parseIntakeModelJson(modelResponseContent(body, model, 128_000)), { text: "\\".repeat(25_000) });
+  body.choices[0].message.content = "x".repeat(128_001);
+  assert.throws(() => modelResponseContent(body, model, 128_000), unsafe);
+});
+
+test("length finish permits only intake parsing of a complete object", () => {
+  const body = envelope();
+  body.choices[0].finish_reason = "length";
+  assert.throws(() => modelResponseContent(body, model), unsafe);
+  assert.deepEqual(parseIntakeModelJson(modelResponseContent(body, model, 128_000, true)), { synthetic: true });
+  body.choices[0].message.content = '{"synthetic":';
+  assert.throws(() => parseIntakeModelJson(modelResponseContent(body, model, 128_000, true)), unsafe);
+});
+
+test("intake accepts only a single fenced object and narrowly repairs illegal math escapes", () => {
+  assert.deepEqual(parseIntakeModelJson('```json\n{"text":"\\alpha"}\n```'), {
+    text: "\\alpha",
+  });
+  for (const raw of [
+    '```json\n{"x":1,"x":2}\n```',
+    "```json\n{}\n```\n```json\n{}\n```",
+    "prose\n```json\n{}\n```",
+    "```javascript\n{}\n```",
+    '{"x":"\\unknown"}',
+  ]) {
+    assert.throws(() => parseIntakeModelJson(raw), unsafe);
+  }
+});
 
 const gradeJson = JSON.stringify({
   schemaVersion: "unnc-private-grade-v1",

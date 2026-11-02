@@ -14,7 +14,7 @@ export async function notifyAutomaticUploadWakeup(
     !namespace ||
     !response.ok ||
     request.method !== "POST" ||
-    !/^\/api\/local\/v2\/intake\/(upload|resume|enqueue)$/.test(
+    !/^\/api\/local\/v2\/intake\/(upload|resume|enqueue|visual-batch|visual-resume)$/.test(
       new URL(request.url).pathname,
     )
   )

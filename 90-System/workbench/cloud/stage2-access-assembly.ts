@@ -63,6 +63,7 @@ export function createStage2AccessAssembly(
     calendarProvenance?: Stage2Adapters["calendarProvenance"];
     materialLibrary?: (
       principal: TrustedPrincipal,
+      beforeVersionId?: string,
     ) => Promise<readonly OwnedMaterial[]>;
     materialPreview?: (
       principal: TrustedPrincipal,
@@ -93,6 +94,7 @@ export function createStage2AccessAssembly(
       calendarProvenance?: Stage2Adapters["calendarProvenance"];
       materialLibrary?: (
         principal: TrustedPrincipal,
+        beforeVersionId?: string,
       ) => Promise<readonly OwnedMaterial[]>;
       materialPreview?: (
         principal: TrustedPrincipal,

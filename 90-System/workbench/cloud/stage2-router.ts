@@ -69,6 +69,13 @@ import {
   type RouteSpec,
   type TrustedPrincipal,
 } from "../lib/stage2-contracts";
+import {
+  QUESTION_STATUS_FORMAT,
+  QUESTION_STATUS_FORMAT_V2,
+  QUESTION_STATUS_FORMAT_HEADER,
+  QUESTION_RECOVERY_HEADER,
+  QUESTION_RECOVERY_FORMAT,
+} from "../lib/materials/wire-format";
 
 // Integration-owned assembly only. Not imported by handler.ts or worker.ts.
 // No default identity, model, storage, audit, or mock implementation is supplied.
@@ -142,6 +149,7 @@ export type Stage2Adapters = {
   learningBackground?: boolean;
   materialLibrary?: (
     principal: TrustedPrincipal,
+    beforeVersionId?: string,
   ) => Promise<readonly OwnedMaterial[]>;
   materialPreview?: (
     principal: TrustedPrincipal,
@@ -180,7 +188,7 @@ const FILE_LIMIT = 20 * 1024 * 1024;
 const MULTIPART_LIMIT = 21 * 1024 * 1024;
 function requestLimit(request: Request) {
   const path = new URL(request.url).pathname;
-  return path === "/api/local/v2/intake/upload"
+  return path === "/api/local/v2/intake/upload" || path === "/api/local/v2/intake/visual-batch"
     ? MULTIPART_LIMIT
     : path === "/api/local/v2/intake/confirm"
       ? CONFIRMATION_LIMIT
@@ -213,6 +221,8 @@ const uploadFields = z.union([
       processingMode: z.literal("automatic"),
       courseId: uuid,
       generateExercises: z.enum(["true", "false"]),
+      visualContinuation: z.literal("true").optional(),
+      reviewBeforeArchive: z.literal("true").optional(),
     })
     .strict(),
 ]);
@@ -368,15 +378,35 @@ async function readUpload(request: Request) {
     filename: fields.filename,
     bytes: new Uint8Array(await file.arrayBuffer()),
     ...(images.length ? { images } : {}),
+    ...("visualContinuation" in fields && fields.visualContinuation === "true" ? { visualContinuation: true as const } : {}),
     ...("processingMode" in fields
       ? {
           autoProcess: {
             courseId: fields.courseId,
             generateExercises: fields.generateExercises === "true",
+            ...(fields.reviewBeforeArchive === "true" ? { reviewBeforeArchive: true as const } : {}),
           },
         }
       : {}),
   };
+}
+async function readVisualContinuation(request: Request) {
+  if (!request.headers.get("Content-Type")?.startsWith("multipart/form-data;")) throw new Stage2BoundaryError("INVALID_INPUT", 415);
+  const bytes = await boundedBytes(request, 9 * 1024 * 1024);
+  let form: FormData;
+  try { form = await new Response(bytes, { headers: request.headers }).formData(); }
+  catch { throw new Stage2BoundaryError("INVALID_INPUT", 400); }
+  const entries = [...form.entries()];
+  if (new Set(entries.map(([key]) => key)).size !== entries.length) throw new Stage2BoundaryError("INVALID_INPUT");
+  const fields = parsed(z.object({ contractVersion: z.literal(CONTRACT_VERSION), operationId: uuid, intakeId: uuid, expectedRevision: uuid, firstPage: z.coerce.number().int().min(9).max(2000) }).strict(),
+    Object.fromEntries(entries.filter(([key]) => !/^image[1-8]$/.test(key))));
+  const images: Uint8Array[] = [];
+  for (const [key, image] of entries.filter(([key]) => /^image[1-8]$/.test(key)).sort()) {
+    if (key !== `image${images.length + 1}` || !(image instanceof Blob) || image.size < 1 || image.size > 8 * 1024 * 1024) throw new Stage2BoundaryError("INVALID_INPUT");
+    images.push(new Uint8Array(await image.arrayBuffer()));
+  }
+  if (!images.length || images.reduce((sum, image) => sum + image.length, 0) > 8 * 1024 * 1024) throw new Stage2BoundaryError("INVALID_INPUT");
+  return { ...fields, images };
 }
 function adapterAvailable(route: RouteSpec, adapters: Stage2Adapters) {
   if (route.path.endsWith("/admin/body-target"))
@@ -949,23 +979,48 @@ async function dispatch(
       ),
     );
   }
-  if (
-    path === "/api/local/v2/materials/regenerate-questions" &&
-    request.method === "GET"
-  )
-    return json(
-      await requireAdapter(adapters.intake?.regenerateQuestionsStatus)(
-        principal,
-        query(url, regenerateQuestionsSchema),
-      ),
-    );
-  if (path === "/api/local/v2/materials/regenerate-questions")
-    return json(
-      await requireAdapter(adapters.intake?.regenerateQuestions)(
-        principal,
-        parsed(regenerateQuestionsSchema, await readJson(request)),
-      ),
-    );
+  if (path === "/api/local/v2/materials/regenerate-questions") {
+    const status =
+      request.method === "GET"
+        ? await requireAdapter(adapters.intake?.regenerateQuestionsStatus)(
+            principal,
+            query(url, regenerateQuestionsSchema),
+          )
+        : request.headers.get(QUESTION_RECOVERY_HEADER) ===
+            QUESTION_RECOVERY_FORMAT
+          ? await requireAdapter(adapters.intake?.recoverQuestions)(
+              principal,
+              parsed(regenerateQuestionsSchema, await readJson(request)),
+            )
+          : await requireAdapter(adapters.intake?.regenerateQuestions)(
+              principal,
+              parsed(regenerateQuestionsSchema, await readJson(request)),
+            );
+    if (
+      request.headers.get(QUESTION_STATUS_FORMAT_HEADER) ===
+      QUESTION_STATUS_FORMAT
+    )
+      return json(status);
+    if (
+      request.headers.get(QUESTION_STATUS_FORMAT_HEADER) ===
+      QUESTION_STATUS_FORMAT_V2
+    ) {
+      if (!status.generatedQuestions) return json(status);
+      // V2 cannot represent this disclosure. Keep the captured result for a
+      // refreshed client instead of presenting an unqualified completion.
+      if (status.generatedQuestions.batchNotice)
+        throw new Stage2BoundaryError("UNAVAILABLE");
+      const { batchNotice: _batchNotice, ...generatedQuestions } =
+        status.generatedQuestions;
+      return json({ ...status, generatedQuestions });
+    }
+    const {
+      generatedQuestions: _questions,
+      failureDiagnostic: _diagnostic,
+      ...legacy
+    } = status;
+    return json(legacy);
+  }
   if (path.startsWith("/api/local/v2/intake/")) {
     const intake = requireAdapter(adapters.intake);
     if (path.endsWith("/enqueue"))
@@ -1025,6 +1080,8 @@ async function dispatch(
         ),
       });
     }
+    if (path.endsWith("/visual-progress"))
+      return json(await requireAdapter(intake.visualProgress)(principal, query(url, queryIntake).intakeId));
     if (path.endsWith("/status"))
       return json(
         await intake.status(
@@ -1035,6 +1092,10 @@ async function dispatch(
       );
     if (path.endsWith("/upload"))
       return json(await intake.upload(principal, await readUpload(request)));
+    if (path.endsWith("/visual-batch"))
+      return json(await requireAdapter(intake.stageVisualContinuation)(principal, await readVisualContinuation(request)));
+    if (path.endsWith("/visual-resume"))
+      return json(await requireAdapter(intake.resumeVisual)(principal, parsed(intakeOperationSchema, await readJson(request))));
     if (path.endsWith("/confirm")) {
       const receipt = await intake.confirm(
         principal,
@@ -1155,8 +1216,8 @@ async function dispatch(
       );
     }
     if (path.endsWith("/mine")) {
-      query(url, z.object({}).strict());
-      const library = await requireAdapter(adapters.materialLibrary)(principal);
+      const page = query(url, z.object({ before: uuid.optional() }).strict());
+      const library = await requireAdapter(adapters.materialLibrary)(principal, page.before);
       const valid = ownedMaterialSchema.array().max(1000).safeParse(library);
       if (!valid.success) throw new Stage2BoundaryError("UNAVAILABLE");
       // Cached clients already send Details/Course but require the retired

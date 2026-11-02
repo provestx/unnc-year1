@@ -47,7 +47,7 @@ import {
   retainAcceptance,
   clearAcceptance,
 } from "../../lib/intake/background-acceptance";
-import { preparePdfUpload } from "../../lib/intake/pdf-upload";
+import { preparePdfUploadOrOriginal } from "../../lib/intake/pdf-upload";
 import { uploadErrorMessage } from "../../lib/intake/upload-error";
 
 export type IntakePanelProps = {
@@ -352,6 +352,7 @@ function OwnedIntakePanel({
   const [storedReadBusy, setStoredReadBusy] = useState(Boolean(intakeId));
   const [storedReadRetry, setStoredReadRetry] = useState(0);
   const [storedReadVerified, setStoredReadVerified] = useState(!intakeId);
+  const [pdfOriginalOnlyNotice, setPdfOriginalOnlyNotice] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const status = session.current;
   // Older status responses may provide PDF image counts without negotiated
@@ -1478,6 +1479,14 @@ function OwnedIntakePanel({
           >
             继续上传资料
           </button>
+          {upload?.reviewBeforeArchive && upload.intakeId && !upload.continuationPending && (
+            <button type="button" className="intake-primary" onClick={() => void run(async () => {
+              const next = await client.status(upload.intakeId!);
+              session.applyStatus(next);
+              setBackgroundUploadId(null);
+              onIntakeIdChange?.(upload.intakeId!);
+            })}>查看处理结果</button>
+          )}
           {upload && onQueued && (
             <button
               type="button"
@@ -1587,10 +1596,24 @@ function OwnedIntakePanel({
             void run(async () => {
               if (!file || !selectedCourse)
                 throw new IntakeClientError("INVALID_INPUT");
+              const prepared = pendingUpload
+                ? null
+                : await preparePdfUploadOrOriginal(file);
+              if (!alive.current) return;
+              if (prepared?.originalOnly) setPdfOriginalOnlyNotice(true);
+              if (!queueUploads && prepared?.continuationPages && background.available) {
+                const localId = background.start({ file, courseId: selectedCourse.courseId, generateExercises: true, reviewBeforeArchive: true, prepared });
+                setBackgroundUploadId(localId);
+                setFile(null);
+                setCourseChoiceTouched(false);
+                if (fileInput.current) fileInput.current.value = "";
+                onProtectionChange?.(false, []);
+                return;
+              }
               const upload = pendingUpload ?? {
                 operationId: crypto.randomUUID(),
                 file,
-                images: await preparePdfUpload(file),
+                images: prepared!.images,
                 ...(queueUploads
                   ? {
                       autoProcess: {
@@ -1653,6 +1676,7 @@ function OwnedIntakePanel({
             autoFocus={focusUpload}
             disabled={busy || Boolean(pendingUpload)}
             onChange={(event) => {
+              setPdfOriginalOnlyNotice(false);
               setFileSelectionVersion((value) => value + 1);
               setFile(event.target.files?.[0] ?? null);
             }}
@@ -1801,13 +1825,15 @@ function OwnedIntakePanel({
           <summary>文件限制与隐私</summary>
           <p>
             PDF、PPTX、DOCX 最多 20 MiB；PNG/JPEG 最多 8 MiB，且不超过 4,000
-            万像素。 扫描 PDF 只识别前 8 页，截图合计最多 8
-            MiB，原件与截图合计最多 20 MiB。
+            万像素。 {queueUploads
+              ? "扫描 PDF 会分批识别，每批截图最多 8 页、合计最多 8 MiB；原件与所有截图合计最多 20 MiB。"
+              : "扫描 PDF 最多识别前 8 页，截图合计最多 8 MiB；原件与截图合计最多 20 MiB。"}
+            PNG 动图和部分 JPEG 动态照片只识别静态画面，原件完整保留。
             {queueUploads
               ? "上传后可在处理队列查看整理进度。"
               : "识别后可查看草稿，再确认保存。"}
             不要上传他人的个人信息、成绩或证件；资料与原件仅供本人使用。
-            关闭窗口会保留已选文件与上传草稿。
+            已交接的原件与上传草稿会保留；关闭或刷新后，如仍有扫描页待上传，可能需要重新选择同一原件继续。
           </p>
         </details>
       )}
@@ -1880,6 +1906,24 @@ function OwnedIntakePanel({
             {coverageMessage && (
               <p className="intake-notice">{coverageMessage}</p>
             )}
+            {pdfOriginalOnlyNotice && (
+              <p className="intake-notice">
+                本设备未能准备 PDF
+                截图，服务器仅尝试提取原件中的文字；扫描页可能未识别，请对照原件。
+              </p>
+            )}
+            {statusDocument?.mediaType === "application/pdf" && (
+              <p className="intake-notice">PDF 中单独保存的文字批注和手写标记可能未纳入识别，请对照原件。</p>
+            )}
+            {statusDocument?.mediaType &&
+              /officedocument\.(?:wordprocessingml|presentationml)\./.test(
+                statusDocument.mediaType,
+              ) && (
+                <p className="intake-notice">
+                  Office
+                  资料只提取原件内的文字；Word 脚注和 PPT 演讲者备注可能并入所属文档或幻灯片来源，兼容备用分支可能与原件显示不同。嵌入对象、合并片段、外部模板、图片、公式、部分列表编号、其他备注和布局可能未包含，请对照原件。
+                </p>
+              )}
             {status.modelJob?.state === "unknown" && (
               <p className="intake-notice" role="status">
                 {recoveryOnly && status.state === "cancelled"
@@ -2004,6 +2048,8 @@ function OwnedIntakePanel({
                     ? "只保存勾选的待办。"
                     : "所选待办会随资料一起保存；可以编辑或取消选择全部待办。"
                   : "自动草稿暂不可用。暂存有效时可填写标题保存原件，本次不会生成练习题或待办。"}
+                {!status.draft && status.document?.sourceUnit === "slide" &&
+                  " 课件中的图片可能尚未识别，请对照原件。"}
               </p>
               <fieldset disabled={!editable}>
                 <legend>资料分类</legend>

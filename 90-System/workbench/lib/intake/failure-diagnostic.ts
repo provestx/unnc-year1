@@ -14,6 +14,7 @@ export const intakeFailureDiagnosticMessages: Record<
   parsed_characters: "提取的文字超过保存处理结果的上限，请拆分文件后重新上传。",
   parser_limit: "读取文件时达到处理限制。可缩小或拆分文件后重新上传。",
   parser_rejected: "无法读取该文件的内容。可检查文件格式或另存后重新上传。",
+  model_not_sent: "已确认本次请求未发送给模型。",
   source_unavailable:
     "暂时无法核对已上传的原件。请保留记录并更新状态，必要时重新选择文件上传。",
 };

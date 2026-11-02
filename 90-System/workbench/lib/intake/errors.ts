@@ -20,6 +20,7 @@ export class IntakeError extends Error {
       | "parsed_characters"
       | "parser_limit"
       | "parser_rejected"
+      | "model_not_sent"
       | "source_unavailable",
   ) {
     super(code);

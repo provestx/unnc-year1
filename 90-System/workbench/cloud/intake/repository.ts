@@ -139,6 +139,10 @@ const parkedCapacitySql = `COALESCE(state='awaiting_confirmation'
     OR (json_type(payload,'$.workDeadline')='null'
       AND ((json_extract(payload,'$.status.modelJob.state')='complete'
           AND NOT (${automaticArchivePendingSql}))
+        OR (json_extract(payload,'$.status.modelJob.state')='failed'
+          AND (COALESCE(json_type(payload,'$.autoProcess'),'null')='null'
+            OR (json_extract(payload,'$.autoProcess.state')='failed'
+              AND json_type(payload,'$.autoProcess.lease')='null')))
         OR (COALESCE(json_type(payload,'$.status.modelJob'),'null')='null'
           AND json_type(payload,'$.status.receipt')='object')))
   ),0)`;
@@ -406,14 +410,19 @@ export class IntakeRepository implements MaterialReadRepository {
         `SELECT payload FROM material_intakes WHERE
       json_extract(payload,'$.autoProcess.version')=1
       AND json_extract(payload,'$.autoProcess.revokedAt') IS NULL
-      AND json_extract(payload,'$.autoProcess.state') IN ('queued','processing')
+      AND (json_extract(payload,'$.autoProcess.state') IN ('queued','processing') OR
+        (json_extract(payload,'$.autoProcess.state')='unknown' AND (json_type(payload,'$.textBatches')='object' OR json_type(payload,'$.visualBatches')='object') AND json_extract(payload,'$.status.modelJob.state')='unknown'))
       AND state IN ('staged','validating','parsing','awaiting_confirmation')
       AND retention_until>?
-      AND COALESCE(json_extract(payload,'$.status.modelJob.state'),'') NOT IN ('running','unknown')
+      AND (state!='awaiting_confirmation' OR json_type(payload,'$.visualPreparation') IS NULL OR json_extract(payload,'$.visualPreparation.state') IN ('unneeded','ready'))
+      AND (COALESCE(json_extract(payload,'$.status.modelJob.state'),'') NOT IN ('running','unknown') OR
+        ((json_type(payload,'$.textBatches')='object' OR json_type(payload,'$.visualBatches')='object') AND
+         (json_extract(payload,'$.status.modelJob.state')='unknown' OR
+          (json_extract(payload,'$.status.modelJob.state')='running' AND json_extract(payload,'$.workDeadline')<=?))))
       AND (json_extract(payload,'$.autoProcess.lease.until') IS NULL OR json_extract(payload,'$.autoProcess.lease.until')<=?)
       ORDER BY json_extract(payload,'$.uploadedAt'),intake_id LIMIT ?`,
       )
-      .bind(now.toISOString(), now.toISOString(), limit)
+      .bind(now.toISOString(), now.toISOString(), now.toISOString(), limit)
       .all<{ payload: string }>();
     return rows.results.map(
       ({ payload }) => JSON.parse(payload) as IntakeRecord,
@@ -597,8 +606,8 @@ export class IntakeRepository implements MaterialReadRepository {
       },
       capacityChangeCheckpoint(null, record),
       checkpoint(
-        `(SELECT COALESCE(sum(COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength'))),0) FROM material_intakes WHERE owner_id=? AND json_extract(payload,'$.uploadedAt')>=?)<=104857600`,
-        [record.ownerId, record.uploadedAt.slice(0, 10) + "T00:00:00.000Z"],
+        `(SELECT COALESCE(sum(CASE WHEN json_extract(payload,'$.uploadedAt')>=? THEN COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength')) ELSE 0 END + COALESCE((SELECT sum(json_extract(img.value,'$.byteLength')) FROM json_each(payload,'$.visualPreparation.images') img WHERE json_extract(img.value,'$.stagedAt')>=?),0)),0) FROM material_intakes WHERE owner_id=?)<=104857600`,
+        [record.uploadedAt.slice(0, 10) + "T00:00:00.000Z", record.uploadedAt.slice(0, 10) + "T00:00:00.000Z", record.ownerId],
       ),
       this.writeOperation(op),
       checkpoint(
@@ -1151,6 +1160,35 @@ export class IntakeRepository implements MaterialReadRepository {
       .run();
     return artifact;
   }
+  async stageContinuationArtifact(record: IntakeRecord, page: number, digest: string): Promise<VisualUploadArtifact> {
+    if (!Number.isSafeInteger(page) || page < 9 || page > 2000 || !sha256.safeParse(digest).success)
+      throw new IntakeError("INVALID_INPUT");
+    const hash = await requestHash({ namespace: "unnc-visual-continuation-artifact-v1", ownerId: record.ownerId, intakeId: record.status.intakeId, page, digest });
+    const artifactId = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+    const privateRef = `visual/${record.ownerId}/${record.status.intakeId}/continuation/${page}-${digest}`;
+    await this.db.prepare("INSERT INTO material_intake_artifacts(artifact_id,intake_id,owner_id,private_ref,retention_until,state,formal_ref) VALUES(?,NULL,?,?,?,'pending',NULL) ON CONFLICT(artifact_id) DO NOTHING")
+      .bind(artifactId, record.ownerId, privateRef, record.status.retentionUntil).run();
+    const existing = await this.db.prepare("SELECT owner_id ownerId,private_ref privateRef,retention_until retentionUntil,state,intake_id intakeId,formal_ref formalRef FROM material_intake_artifacts WHERE artifact_id=?")
+      .bind(artifactId).first<{ ownerId: string; privateRef: string; retentionUntil: string; state: string; intakeId: string | null; formalRef: string | null }>();
+    if (!existing || existing.ownerId !== record.ownerId || existing.privateRef !== privateRef || existing.retentionUntil !== record.status.retentionUntil || existing.state !== "pending" || existing.intakeId !== null || existing.formalRef !== null)
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    return { artifactId, privateRef };
+  }
+  async commitVisualContinuation(previous: IntakeRecord, next: IntakeRecord, op: IntakeOperation, artifacts: readonly VisualUploadArtifact[], checks: readonly Statement[], day: string): Promise<boolean> {
+    const dayStart = day + "T00:00:00.000Z";
+    const writes: Statement[] = [
+      ...checks.map((check) => checkpoint(`(${check.sql})=1`, check.bindings)),
+      this.cas(previous, next), this.recordCheckpoint(next),
+      checkpoint(`(SELECT COALESCE(sum(CASE WHEN json_extract(payload,'$.uploadedAt')>=? THEN COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength')) ELSE 0 END + COALESCE((SELECT sum(json_extract(img.value,'$.byteLength')) FROM json_each(payload,'$.visualPreparation.images') img WHERE json_extract(img.value,'$.stagedAt')>=?),0)),0) FROM material_intakes WHERE owner_id=?)<=104857600`, [dayStart, dayStart, previous.ownerId]),
+      ...artifacts.flatMap((artifact): Statement[] => [
+        { sql: "UPDATE material_intake_artifacts SET intake_id=?,state='temporary' WHERE artifact_id=? AND owner_id=? AND private_ref=? AND retention_until=? AND state='pending' AND intake_id IS NULL AND formal_ref IS NULL", bindings: [previous.status.intakeId, artifact.artifactId, previous.ownerId, artifact.privateRef, previous.status.retentionUntil] },
+        checkpoint("changes()=1", []),
+      ]),
+      this.writeOperation(op),
+      checkpoint("EXISTS(SELECT 1 FROM material_intake_operations WHERE actor_id=? AND route=? AND operation_id=? AND request_hash=? AND state='complete' AND intake_id=?)", [op.actorId, op.route, op.operationId, op.requestHash, previous.status.intakeId]),
+    ];
+    try { await this.batch(writes); return true; } catch { return false; }
+  }
   async original(id: string): Promise<StoredOriginal | null> {
     const row = await this.db
       .prepare("SELECT payload FROM material_originals WHERE original_id=?")
@@ -1219,9 +1257,9 @@ export class IntakeRepository implements MaterialReadRepository {
   ): Promise<{ active: number; executing: number; bytes: number }> {
     const row = await this.db
       .prepare(
-        `WITH intake_capacity AS (${capacityProjectionSql}) SELECT count(CASE WHEN pending THEN 1 END) active,count(CASE WHEN executing THEN 1 END) executing,COALESCE(sum(CASE WHEN json_extract(payload,'$.uploadedAt')>=? THEN COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength')) ELSE 0 END),0) bytes FROM intake_capacity`,
+        `WITH intake_capacity AS (${capacityProjectionSql}) SELECT count(CASE WHEN pending THEN 1 END) active,count(CASE WHEN executing THEN 1 END) executing,COALESCE(sum(CASE WHEN json_extract(payload,'$.uploadedAt')>=? THEN COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength')) ELSE 0 END + COALESCE((SELECT sum(json_extract(img.value,'$.byteLength')) FROM json_each(payload,'$.visualPreparation.images') img WHERE json_extract(img.value,'$.stagedAt')>=?),0)),0) bytes FROM intake_capacity`,
       )
-      .bind(now, ownerId, day + "T00:00:00.000Z")
+      .bind(now, ownerId, day + "T00:00:00.000Z", day + "T00:00:00.000Z")
       .first<{ active: number; executing: number; bytes: number }>();
     return row || { active: 0, executing: 0, bytes: 0 };
   }

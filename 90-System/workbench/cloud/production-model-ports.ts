@@ -8,13 +8,18 @@ import {
 import { account, requestHash, visualImageRef } from "../lib/intake/primitives";
 import { IntakeError } from "../lib/intake/errors";
 import { validatedStatus } from "../lib/intake/status";
-import type { DraftInput } from "../lib/intake/validation";
+import {
+  intakeCourseCandidates,
+  type DraftInput,
+} from "../lib/intake/validation";
 import { strictGradeValidator } from "../lib/learning/validation";
 import { readAccountAuthority } from "./access/grants";
 import type { AccessIdentityPort } from "./access/identity";
 import { assertMaintenanceOpen } from "./access/release-maintenance";
 import { IntakeRepository } from "./intake/repository";
 import type { IntakeRecord } from "./intake/ports";
+import { resolveTextBatch } from "./intake/batch-state";
+import { resolveVisualBatch } from "./intake/visual-batch-state";
 import {
   automaticIntent,
   automaticConsent,
@@ -73,7 +78,7 @@ import {
   INTAKE_RECALL_ONLY_SYSTEM_PROMPT,
 } from "./intake/deepseek";
 import { R2PrivateStorage } from "./intake/adapters";
-import { inspectDocument } from "../lib/intake/parsing";
+import { inspectDocument, inspectOriginalDocument, deriveAnimatedPngStill, deriveMotionJpegStill } from "../lib/intake/parsing";
 import { bindReviewedLegacyCompletion } from "./model-egress";
 import { bytesHash } from "../lib/intake/primitives";
 import {
@@ -410,7 +415,10 @@ export async function createProductionModelDomainPorts(
     )
       return forbidden();
   }
-  async function resolveIntake(input: DraftInput): Promise<IntakeModelContext> {
+  async function resolveIntake(
+    input: DraftInput,
+    capturedOnly = false,
+  ): Promise<IntakeModelContext> {
     await assertMaintenanceOpen(db);
     const row = await db
       .prepare(
@@ -435,7 +443,72 @@ export async function createProductionModelDomainPorts(
       status.modelJob?.intent === "recall_questions";
     const automatic = committedQuestions ? null : automaticIntent(record);
     const generateExercises = automatic?.generateExercises ?? true;
+    const live =
+      status.modelJob?.state === "running" &&
+      !!record.workDeadline &&
+      Date.parse(record.workDeadline) > now();
+    const marker = record.questionRecovery;
+    const batch = input.textBatch;
+    const visualBatch = input.visualBatch;
+    if (batch && visualBatch) return forbidden();
+    let selectedVisual: Awaited<ReturnType<typeof resolveVisualBatch>> | undefined;
+    let batchPages: DraftInput["extractedPages"] | null = null;
+    if (batch) {
+      const plan = record.textBatches;
+      if (
+        !plan ||
+        status.document?.visualPageCount !== undefined ||
+        status.document?.sourceUnit === "image" ||
+        plan.ownerId !== row.owner_id ||
+        plan.intakeId !== input.intakeId ||
+        plan.parentOperationId !== batch.parentOperationId ||
+        plan.parentOperationId !== status.modelJob?.operationId ||
+        plan.originalSha256 !== record.original.serverSha256 ||
+        !uuid.safeParse(plan.workingRevision).success
+      )
+        return forbidden();
+      const resolvedBatch = await resolveTextBatch(
+        plan,
+        record.pages,
+        batch.index,
+        capturedOnly,
+      );
+      if (resolvedBatch.operationId !== input.operationId) return forbidden();
+      batchPages = resolvedBatch.pages;
+    }
+    if (visualBatch) {
+      const plan = record.visualBatches;
+      const preparation = record.visualPreparation;
+      if (!plan || !preparation || preparation.state !== "ready" || !record.images ||
+          record.images.length !== 8 || plan.ownerId !== row.owner_id || plan.intakeId !== input.intakeId ||
+          plan.parentOperationId !== visualBatch.parentOperationId || plan.parentOperationId !== status.modelJob?.operationId ||
+          plan.originalSha256 !== record.original.serverSha256 || plan.sourceHash !== await requestHash(record.pages)) return forbidden();
+      selectedVisual = await resolveVisualBatch(plan, record.byteLength, visualBatch.index, capturedOnly);
+      if (selectedVisual.operationId !== input.operationId) return forbidden();
+      const expected = [
+        ...record.images.map((image, index) => ({ page: index + 1, ...image })),
+        ...preparation.images.map(({ page, sha256, byteLength, mediaType }) => ({ page, sha256, byteLength, mediaType })),
+      ];
+      if (await requestHash(plan.batches.flatMap((item) => item.images)) !== await requestHash(expected)) return forbidden();
+      batchPages = selectedVisual.images.map((image) => record.pages[image.page - 1]);
+      if (batchPages.some((page, index) => !page || page.page !== selectedVisual!.images[index].page)) return forbidden();
+    }
+    const recoveryOnly =
+      capturedOnly &&
+      !live &&
+      (status.modelJob?.state === "unknown" ||
+        (status.modelJob?.state === "running" &&
+          !!record.workDeadline &&
+          Date.parse(record.workDeadline) <= now())) &&
+      ((committedQuestions &&
+        !!marker &&
+        uuid.safeParse(marker.workingRevision).success &&
+        marker.operationId ===
+          (batch?.parentOperationId ?? visualBatch?.parentOperationId ?? input.operationId) &&
+        marker.attempt === status.attempt) ||
+        (!!(batch || visualBatch) && status.state === "awaiting_confirmation"));
     if (
+      !input.operationId ||
       typeof generateExercises !== "boolean" ||
       generateExercises !== (input.generateExercises ?? true) ||
       committedQuestions !== (input.generationIntent === "recall_questions") ||
@@ -443,25 +516,32 @@ export async function createProductionModelDomainPorts(
       row.state !== status.state ||
       row.revision !== status.revision ||
       row.attempt !== status.attempt ||
+      (!batch && !visualBatch && (record.textBatches?.parentOperationId === input.operationId || record.visualBatches?.parentOperationId === input.operationId)) ||
       (status.state !== "awaiting_confirmation" && !committedQuestions) ||
-      status.modelJob?.state !== "running" ||
-      status.modelJob.operationId !== input.operationId ||
+      !status.modelJob ||
+      (!live && !recoveryOnly) ||
+      status.modelJob.operationId !==
+        (batch?.parentOperationId ?? visualBatch?.parentOperationId ?? input.operationId) ||
       status.modelJob.revision !== status.revision ||
       status.modelJob.attempt !== status.attempt ||
       !record.parsedRevision ||
-      !record.workDeadline ||
-      Date.parse(record.workDeadline) <= now() ||
       (!committedQuestions && Date.parse(status.retentionUntil) <= now()) ||
       record.original.ownerId !== record.ownerId ||
       status.receipt?.originalId !== record.original.originalId ||
       status.receipt.serverSha256 !== record.original.serverSha256 ||
       status.receipt.byteLength !== record.byteLength ||
-      (await requestHash(record.pages)) !==
+      (await requestHash(batchPages ?? record.pages)) !==
         (await requestHash(input.extractedPages)) ||
       (await requestHash(status.document ?? null)) !==
         (await requestHash(input.document ?? null)) ||
-      (await requestHash(await intake.courses(record.ownerId))) !==
-        (await requestHash(input.courses))
+      (await requestHash(
+        committedQuestions
+          ? []
+          : intakeCourseCandidates(
+              await intake.courses(record.ownerId),
+              automatic?.courseId,
+            ).courses,
+      )) !== (await requestHash(input.courses))
     )
       return forbidden();
     const original = await intake.original(record.original.originalId);
@@ -501,7 +581,13 @@ export async function createProductionModelDomainPorts(
       namespace: "unnc-production-intake-model-attempt-v1",
       intakeId: input.intakeId,
       operationId: input.operationId,
-      revision: status.revision,
+      revision: batch
+        ? record.textBatches!.workingRevision
+        : visualBatch
+          ? record.visualBatches!.workingRevision
+        : recoveryOnly
+          ? marker!.workingRevision
+          : status.revision,
       attempt: status.attempt,
     });
     let checks: ReturnType<typeof privateOriginalSnapshotChecks> = [];
@@ -541,7 +627,7 @@ export async function createProductionModelDomainPorts(
       });
     }
     let image: IntakeModelContext["image"];
-    let images: IntakeModelContext["images"], imagesSha256: string | undefined;
+    let images: IntakeModelContext["images"], imagesSha256: string | undefined, derivedStill = false;
     if (
       !committedQuestions &&
       (status.document?.sourceUnit === "image" ||
@@ -557,7 +643,7 @@ export async function createProductionModelDomainPorts(
           (await bytesHash(bytes)) !== record.original.serverSha256
         )
           return forbidden();
-        const verified = inspectDocument(bytes, record.filename);
+        const verified = inspectOriginalDocument(bytes, record.filename);
         if (
           verified.mediaType !== status.document.mediaType ||
           !(status.document.visualPageCount
@@ -565,7 +651,19 @@ export async function createProductionModelDomainPorts(
             : ["image/png", "image/jpeg"].includes(verified.mediaType))
         )
           return forbidden();
-        if (status.document.visualPageCount !== undefined) {
+        if (visualBatch && selectedVisual) {
+          const meta = selectedVisual.images;
+          imagesSha256 = await requestHash(meta);
+          images = await Promise.all(meta.map(async (expected) => {
+            const extra = expected.page > 8 ? record.visualPreparation!.images[expected.page - 9] : undefined;
+            const ref = extra ? `visual/${record.ownerId}/${input.intakeId}/continuation/${expected.page}-${expected.sha256}` : visualImageRef(record.ownerId, input.intakeId, expected.page);
+            if (extra && (extra.privateRef !== ref || extra.page !== expected.page || extra.sha256 !== expected.sha256 || extra.byteLength !== expected.byteLength || extra.mediaType !== expected.mediaType)) return forbidden();
+            const imageBytes = await storage.get(ref);
+            if (!imageBytes || imageBytes.length !== expected.byteLength || await bytesHash(imageBytes) !== expected.sha256 ||
+                inspectDocument(imageBytes, expected.mediaType === "image/png" ? "image.png" : "image.jpg").mediaType !== expected.mediaType) return forbidden();
+            return { bytes: imageBytes, mediaType: expected.mediaType };
+          }));
+        } else if (status.document.visualPageCount !== undefined) {
           if (
             !Array.isArray(record.images) ||
             record.images.length !== status.document.visualPageCount ||
@@ -601,6 +699,13 @@ export async function createProductionModelDomainPorts(
               return { bytes, mediaType: expected.mediaType };
             }),
           );
+        } else if (verified.defaultImageDerived) {
+          const still = verified.mediaType === "image/png" ? deriveAnimatedPngStill(bytes) : deriveMotionJpegStill(bytes);
+          if (!still) return forbidden();
+          derivedStill = true;
+          const mediaType = verified.mediaType as "image/png" | "image/jpeg";
+          images = [{ bytes: still, mediaType }];
+          imagesSha256 = await requestHash([{ sha256: await bytesHash(still), byteLength: still.length, mediaType }]);
         } else
           image = {
             bytes,
@@ -627,8 +732,12 @@ export async function createProductionModelDomainPorts(
       ...(committedQuestions
         ? { committedQuestionGeneration: true as const }
         : {}),
+      ...(recoveryOnly ? { recoveryOnly: true as const } : {}),
+      ...((batch || visualBatch) && capturedOnly ? { captureLookup: true as const } : {}),
       ...(image ? { image } : {}),
       ...(images ? { images, imagesSha256 } : {}),
+      ...(derivedStill ? { derivedStill: true as const } : {}),
+      ...(visualBatch ? { visualBatch: true as const } : {}),
     };
     intakeRequests.set(context.attemptId, input);
     generationChecks.set(context.attemptId, checks);
@@ -824,14 +933,21 @@ export async function createProductionModelDomainPorts(
           (await requestHash(start))
       )
         return forbidden();
+      const sourceBatch = input.textBatch ?? input.visualBatch;
+      const planKey = input.visualBatch ? "visualBatches" : "textBatches";
       const checks = [
         {
-          sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intakes WHERE intake_id=? AND owner_id=? AND (state='awaiting_confirmation' AND json_extract(payload,'$.status.retentionUntil')>? OR state='committed' AND json_extract(payload,'$.status.modelJob.intent')='recall_questions') AND json_extract(payload,'$.status.modelJob.state')='running' AND json_extract(payload,'$.status.modelJob.operationId')=? AND json_extract(payload,'$.status.modelJob.revision')=revision AND json_extract(payload,'$.status.modelJob.attempt')=attempt AND json_extract(payload,'$.workDeadline')>?) AND EXISTS(SELECT 1 FROM material_model_calls WHERE attempt_id=? AND intake_id=? AND state='pending' AND payload=?) THEN 1 ELSE json('MODEL_INTAKE_SEND_REJECTED') END AS verified",
+          sql: `SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intakes WHERE intake_id=? AND owner_id=? AND (state='awaiting_confirmation' AND json_extract(payload,'$.status.retentionUntil')>? OR state='committed' AND json_extract(payload,'$.status.modelJob.intent')='recall_questions') AND json_extract(payload,'$.status.modelJob.state')='running' AND json_extract(payload,'$.status.modelJob.operationId')=? AND (? IS NULL OR (json_extract(payload,'$.${planKey}.parentOperationId')=? AND json_extract(payload,'$.${planKey}.batches[' || CAST(? AS INTEGER) || '].operationId')=? AND json_extract(payload,'$.${planKey}.batches[' || CAST(? AS INTEGER) || '].state')='pending')) AND json_extract(payload,'$.status.modelJob.revision')=revision AND json_extract(payload,'$.status.modelJob.attempt')=attempt AND json_extract(payload,'$.workDeadline')>?) AND EXISTS(SELECT 1 FROM material_model_calls WHERE attempt_id=? AND intake_id=? AND state='pending' AND payload=?) THEN 1 ELSE json('MODEL_INTAKE_SEND_REJECTED') END AS verified`,
           bindings: [
             start.intakeId,
             account(context.actor),
             new Date(now()).toISOString(),
+            sourceBatch?.parentOperationId ?? start.operationId ?? null,
+            sourceBatch?.index ?? null,
+            sourceBatch?.parentOperationId ?? null,
+            sourceBatch?.index ?? null,
             start.operationId ?? null,
+            sourceBatch?.index ?? null,
             new Date(now()).toISOString(),
             start.attemptId,
             start.intakeId,
@@ -940,16 +1056,23 @@ export async function createProductionModelDomainPorts(
     },
     resolveIntake,
     async authorizeIntake(context, input) {
-      const current = await resolveIntake(input);
+      const current = await resolveIntake(
+        input,
+        context.recoveryOnly === true || context.captureLookup === true,
+      );
       if (
         current.attemptId !== context.attemptId ||
         current.originalSha256 !== context.originalSha256 ||
         current.imagesSha256 !== context.imagesSha256 ||
+        current.derivedStill !== context.derivedStill ||
+        current.visualBatch !== context.visualBatch ||
         current.generateExercises !== context.generateExercises ||
         current.automaticAuthorizationHash !==
           context.automaticAuthorizationHash ||
         current.committedQuestionGeneration !==
           context.committedQuestionGeneration ||
+        current.recoveryOnly !== context.recoveryOnly ||
+        current.captureLookup !== context.captureLookup ||
         (await modelActorHash(current.actor)) !==
           (await modelActorHash(context.actor))
       )

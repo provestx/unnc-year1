@@ -1,7 +1,22 @@
-// Only canonical Unicode equivalence and whitespace runs are interchangeable.
-// Never remove word boundaries, punctuation, hyphens or compatibility symbols.
+// Restore typographic quotation marks, canonical Unicode and whitespace to
+// the source's literal characters. Never fold dashes, mathematical symbols,
+// word boundaries or other punctuation.
 const equivalentText = (text: string) =>
-  text.normalize("NFC").replace(/\s+/gu, " ");
+  text
+    .normalize("NFC")
+    // Only standard Latin printing ligatures are expanded; the original
+    // contiguous source substring is restored before it is stored.
+    .replace(
+      /[\uFB00-\uFB04]/gu,
+      (ligature) =>
+        ({ ﬀ: "ff", ﬁ: "fi", ﬂ: "fl", ﬃ: "ffi", ﬄ: "ffl" })[ligature]!,
+    )
+    .replace(/[\u2018\u2019]/gu, "'")
+    .replace(/[\u201c\u201d]/gu, '"')
+    // A soft hyphen is a discretionary, normally invisible line break;
+    // the stored citation still retains the exact original substring.
+    .replace(/\u00ad/gu, "")
+    .replace(/\s+/gu, " ");
 
 // Return the actual source substring so stored evidence still passes literal
 // provenance checks and hashing downstream. Build offsets only on a fallback.
@@ -22,6 +37,7 @@ export function literalEvidenceMatcher(text: string) {
         granularity: "grapheme",
       }).segment(text)) {
         const part = equivalentText(segment);
+        if (!part) continue;
         if (part === " " && previous === " ") {
           ends[offset - 1] = index + segment.length;
           continue;

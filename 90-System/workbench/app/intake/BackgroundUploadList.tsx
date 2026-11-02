@@ -20,7 +20,7 @@ export function BackgroundUploadList({
   const entries = background.entries.filter(
     (entry) =>
       !entry.acknowledged &&
-      (!entry.intakeId || !serverIntakeIds.includes(entry.intakeId)),
+      (entry.continuationPending || !entry.intakeId || !serverIntakeIds.includes(entry.intakeId)),
   );
   const confirmations = background.confirmations.filter(
     (entry) => entry.phase !== "confirmed",
@@ -65,7 +65,7 @@ export function BackgroundUploadList({
                     data-guide-local-action
                     onClick={() => background.retry(entry.localId)}
                   >
-                    重试本次上传
+                    {entry.continuationPending ? "继续交接扫描页" : "重试本次上传"}
                   </Button>
                 ) : (
                   <label className="background-upload-reselect">
@@ -82,7 +82,7 @@ export function BackgroundUploadList({
                           setFileError("");
                         } catch {
                           setFileError(
-                            "请选择此前同一份原文件，文件名、大小和修改时间须一致。",
+                            "请选择此前同一份原文件；旧记录还需文件修改时间一致。",
                           );
                         }
                         event.target.value = "";

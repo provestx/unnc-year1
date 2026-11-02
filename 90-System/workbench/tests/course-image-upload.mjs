@@ -251,4 +251,12 @@ test("PDF original and screenshots share the real 20 MiB envelope before transpo
   assert.equal(calls, 0);
   await upload(5 * 1024 * 1024);
   assert.equal(calls, 1);
+  await client.upload({
+    operationId: crypto.randomUUID(),
+    file,
+    images: [
+      new File([new Uint8Array(400)], "page.jpg", { type: "image/jpeg" }),
+    ],
+  });
+  assert.equal(calls, 2);
 });

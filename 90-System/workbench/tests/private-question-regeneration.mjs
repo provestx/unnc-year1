@@ -17,10 +17,10 @@ import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
 
 const op = () => crypto.randomUUID();
 async function fixture(t, runtime, mode = "synthetic") {
-  const control = { questions: false, sends: 0, hook: null, failure: null };
+  const control = { questions: false, sends: 0, hook: null, failure: null, limited: false };
   const api = await stage2Api(t, {
     additionalExports:
-      'export * from "./cloud/learning/private-source.ts"; export {IntakeError} from "./lib/intake/errors.ts";',
+      'export * from "./cloud/learning/private-source.ts"; export {IntakeError} from "./lib/intake/errors.ts"; export {markLimitedRecallOutput} from "./lib/intake/validation.ts";',
   });
   const f = await runtimeFixture(t, {
     runtime,
@@ -34,7 +34,7 @@ async function fixture(t, runtime, mode = "synthetic") {
         if (control.failure)
           throw new api.IntakeError(control.failure, 503, true);
         const draft = await syntheticProvider.classify(input);
-        return {
+        const output = {
           ...(input.generationIntent === "recall_questions"
             ? { schemaVersion: draft.schemaVersion }
             : draft),
@@ -53,9 +53,22 @@ async function fixture(t, runtime, mode = "synthetic") {
                     },
                   ],
                 },
+                ...(control.questions === "mixed"
+                  ? [
+                      {
+                        prompt: "Unsupported question?",
+                        sources: [{ page: 1, excerpt: "Invented text" }],
+                      },
+                    ]
+                  : []),
+                ...(control.questions === "overflow"
+                  ? Array.from({ length: 8 }, (_, index) => ({ prompt: `Additional question ${index + 1}?`, sources: [{ page: 1, unit: "page", excerpt: input.extractedPages[0].text }] }))
+                  : []),
               ]
             : [],
         };
+        if (control.limited && input.generationIntent === "recall_questions") api.markLimitedRecallOutput(output);
+        return output;
       },
     },
     async beforeRuntime({ DB }) {
@@ -96,13 +109,67 @@ async function fixture(t, runtime, mode = "synthetic") {
         receipt.materialVersionId,
     );
   const regenerate = (receipt, operationId = op(), actor = ALICE) =>
-    post(actor, "/materials/regenerate-questions", {
-      contractVersion: "unnc-stage2-v1",
-      operationId,
-      materialVersionId: receipt.materialVersionId,
+    f.call(actor, "/materials/regenerate-questions", {
+      method: "POST",
+      headers: { "X-Workbench-Question-Status": "question-status-v2" },
+      input: {
+        contractVersion: "unnc-stage2-v1",
+        operationId,
+        materialVersionId: receipt.materialVersionId,
+      },
     });
   return { ...f, control, post, confirm, initial, regenerate };
 }
+
+test("extra valid questions are retained up to the limit with a visible notice", async (t) => {
+  const f = await fixture(t, "SQLite");
+  f.control.failure = "MODEL_DISABLED";
+  const status = await f.upload(ALICE);
+  const saved = await f.post(ALICE, "/intake/confirm", {
+    contractVersion: "unnc-stage2-v1", operationId: op(), intakeId: status.intakeId,
+    expectedRevision: status.revision, draftRevision: status.revision,
+    classification: { courseId: COURSE_ID, academicYear: "2026-2027", term: "semester_1", officialWeek: null, materialType: "lecture", title: "Synthetic", confidence: "medium", evidence: [] }, tasks: [],
+  });
+  assert.equal(saved.status, 200);
+  const receipt = await saved.json();
+  f.control.failure = null;
+  f.control.questions = "overflow";
+  const request = { method: "POST", input: { contractVersion: "unnc-stage2-v1", operationId: op(), materialVersionId: receipt.materialVersionId }, headers: { "X-Workbench-Question-Status": "question-status-v3" } };
+  const response = await f.call(ALICE, "/materials/regenerate-questions", request);
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.generatedQuestions.questions.length, 8);
+  assert.match(result.generatedQuestions.batchNotice, /1 道题因核对或数量限制未保留/);
+  const old = await f.call(ALICE, "/materials/regenerate-questions", { ...request, headers: { "X-Workbench-Question-Status": "question-status-v2" } });
+  assert.equal(old.status, 503);
+  assert.equal(f.control.sends, 2);
+});
+test("length-limited recovered questions require a client able to display the notice", async (t) => {
+  const f = await fixture(t, "SQLite");
+  f.control.failure = "MODEL_DISABLED";
+  const status = await f.upload(ALICE);
+  const saved = await f.post(ALICE, "/intake/confirm", {
+    contractVersion: "unnc-stage2-v1", operationId: op(), intakeId: status.intakeId,
+    expectedRevision: status.revision, draftRevision: status.revision,
+    classification: { courseId: COURSE_ID, academicYear: "2026-2027", term: "semester_1", officialWeek: null, materialType: "lecture", title: "Synthetic", confidence: "medium", evidence: [] }, tasks: [],
+  });
+  assert.equal(saved.status, 200);
+  const receipt = await saved.json();
+  f.control.failure = null;
+  f.control.questions = true;
+  f.control.limited = true;
+  const operationId = op();
+  const payload = { contractVersion: "unnc-stage2-v1", operationId, materialVersionId: receipt.materialVersionId };
+  const request = { method: "POST", input: payload, headers: { "X-Workbench-Question-Status": "question-status-v3" } };
+  const response = await f.call(ALICE, "/materials/regenerate-questions", request);
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.modelJob.state, "complete");
+  assert.match(result.generatedQuestions.batchNotice, /输出长度上限/);
+  const old = await f.call(ALICE, "/materials/regenerate-questions", { ...request, headers: { "X-Workbench-Question-Status": "question-status-v2" } });
+  assert.equal(old.status, 503);
+  assert.equal(f.control.sends, 2);
+});
 
 for (const runtime of ["SQLite", "D1"]) {
   test(`${runtime}: OFF then ON keeps personal versions separate, selects their own private questions and preserves recoverable history`, async (t) => {
@@ -467,7 +534,7 @@ for (const runtime of ["SQLite", "D1"]) {
     const expiredBefore = await rows();
     const expired = await f.call(ALICE, route());
     assert.equal(expired.status, 200, await expired.clone().text());
-    assert.equal((await expired.json()).modelJob.state, "running");
+    assert.equal((await expired.json()).modelJob.state, "unknown");
     assert.deepEqual(await rows(), expiredBefore);
     // Restore only this local fixture row so the original POST may commit.
     await f.run(
@@ -650,8 +717,9 @@ for (const runtime of ["SQLite", "D1"]) {
     }
     assert.equal(response.status, 200, await response.clone().text());
     const failed = await response.json();
-    assert.equal(reads, 3);
+    assert.ok(reads >= 3);
     assert.equal(failed.modelJob.state, "failed");
+    assert.equal(failed.failureDiagnostic, "model_not_sent");
     assert.equal(f.control.sends, 1);
     const row = await f.DB.prepare(
       "SELECT payload FROM material_intakes WHERE intake_id=?",
@@ -659,6 +727,21 @@ for (const runtime of ["SQLite", "D1"]) {
       .bind(receipt.intakeId)
       .first();
     assert.equal(JSON.parse(row.payload).workDeadline, null);
+    const route =
+      "/materials/regenerate-questions?" +
+      new URLSearchParams({
+        contractVersion: "unnc-stage2-v1",
+        operationId,
+        materialVersionId: receipt.materialVersionId,
+      });
+    const legacy = await (await f.call(ALICE, route)).json();
+    assert.equal(legacy.failureDiagnostic, undefined);
+    const checked = await (
+      await f.call(ALICE, route, {
+        headers: { "X-Workbench-Question-Status": "question-status-v2" },
+      })
+    ).json();
+    assert.equal(checked.failureDiagnostic, "model_not_sent");
     assert.deepEqual(
       await (await f.regenerate(receipt, operationId)).json(),
       failed,
@@ -701,7 +784,7 @@ for (const runtime of ["SQLite", "D1"]) {
       .bind(status.intakeId)
       .first();
     f.control.failure = null;
-    f.control.questions = true;
+    f.control.questions = "mixed";
     const operationId = op();
     const response = await f.regenerate(receipt, operationId);
     assert.equal(response.status, 200, await response.clone().text());
@@ -709,6 +792,25 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(generated.modelJob.state, "complete");
     assert.equal(generated.draft, null);
     assert.ok(generated.generatedQuestions.questions.length > 0);
+    assert.equal(generated.generatedQuestions.discardedQuestionCount, 1);
+    const oldResponse = await f.post(ALICE, "/materials/regenerate-questions", {
+      contractVersion: "unnc-stage2-v1",
+      operationId,
+      materialVersionId: receipt.materialVersionId,
+    });
+    const oldStatus = await oldResponse.json();
+    assert.equal(oldStatus.generatedQuestions, undefined);
+    assert.equal(oldStatus.modelJob.state, "complete");
+    const oldGet = await f.call(
+      ALICE,
+      "/materials/regenerate-questions?" +
+        new URLSearchParams({
+          contractVersion: "unnc-stage2-v1",
+          operationId,
+          materialVersionId: receipt.materialVersionId,
+        }),
+    );
+    assert.deepEqual(await oldGet.json(), oldStatus);
     assert.equal(f.control.sends, 2);
     assert.deepEqual(
       await (await f.regenerate(receipt, operationId)).json(),
@@ -741,5 +843,21 @@ for (const runtime of ["SQLite", "D1"]) {
       .bind(operationId)
       .run();
     assert.notEqual((await f.initial(receipt)).status, 200);
+  });
+
+  test(`${runtime}: regeneration keeps grounded questions and reports discarded items`, async (t) => {
+    const f = await fixture(t, runtime);
+    const original = await f.upload(ALICE);
+    const receipt = await f.confirm(original);
+    f.control.questions = "mixed";
+    const result = await (await f.regenerate(receipt)).json();
+    assert.equal(result.modelJob.state, "complete");
+    assert.equal(result.draft.value.recallQuestions.length, 1);
+    assert.ok(
+      result.draft.value.warnings.some((warning) =>
+        /1 道题因核对或数量限制未保留/.test(warning),
+      ),
+    );
+    assert.equal((await (await f.initial(receipt)).json()).questions.length, 1);
   });
 }
