@@ -638,7 +638,7 @@ function OwnedLearningCalendar({
     [loaded, provenance, range],
   );
   return (
-    <>
+    <div className="learning-calendar-container">
       {loaded && (!verified.calendar || !verified.reviews) && !error && (
         <p role="status">正在核对上次读取的日历与复习安排…</p>
       )}
@@ -717,6 +717,6 @@ function OwnedLearningCalendar({
           </button>
         </p>
       )}
-    </>
+    </div>
   );
 }

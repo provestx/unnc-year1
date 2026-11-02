@@ -1,3 +1,10 @@
+.learning-calendar-container {
+  min-width: 0;
+  container-type: inline-size;
+}
+.learning-calendar-container > [role="status"] {
+  margin: 0 0 12px;
+}
 .today-calendar {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(260px, 1fr);
@@ -868,4 +875,11 @@
 }
 .calendar-review-cards .calendar-scheduling details {
   font-size: 13px;
+}
+
+@container (max-width: 580px) {
+  .today-calendar {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
 }
