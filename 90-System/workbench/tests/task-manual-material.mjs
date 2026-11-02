@@ -212,6 +212,16 @@ for (const runtime of ["SQLite", "D1"])
       409,
     );
     const relink = { ...input, opId: crypto.randomUUID() };
+    await f.run(
+      "CREATE TRIGGER ignore_unlink_delete BEFORE DELETE ON task_manual_material_unlinks BEGIN SELECT RAISE(IGNORE); END",
+    );
+    assert.equal((await send(ALICE, relink)).status, 503);
+    assert.equal(
+      (await api.readOwnTaskDetail(f.DB, ALICE, task, null)).source.materials
+        .length,
+      0,
+    );
+    await f.run("DROP TRIGGER ignore_unlink_delete");
     assert.equal((await send(ALICE, relink)).status, 200);
     assert.equal(
       (await api.readOwnTaskDetail(f.DB, ALICE, task, null)).source.materials
@@ -229,6 +239,25 @@ for (const runtime of ["SQLite", "D1"])
       (await send(BOB, { ...unlink, opId: crypto.randomUUID() })).status,
       422,
     );
+    const competingUnlink = { ...unlink, opId: crypto.randomUUID() };
+    const competingLink = { ...input, opId: crypto.randomUUID() };
+    const [unlinkResult, linkResult] = await Promise.all([
+      send(ALICE, competingUnlink),
+      send(ALICE, competingLink),
+    ]);
+    assert.ok([200, 409, 503].includes(unlinkResult.status));
+    assert.ok([200, 409, 503].includes(linkResult.status));
+    const states = await f.DB.prepare(
+      "SELECT count(*) AS n FROM task_manual_material_unlinks WHERE owner_id=? AND task_id=? AND material_version_id=?",
+    )
+      .bind(ALICE, task.id, material)
+      .first();
+    assert.ok(states.n === 0 || states.n === 1);
+    if (states.n) {
+      const restore = { ...input, opId: crypto.randomUUID() };
+      assert.equal((await send(ALICE, restore)).status, 200);
+    }
+
     const foreign = await api.readOwnTaskDetail(f.DB, BOB, task, null);
     assert.equal(foreign.source.materials.length, 0);
     await f.DB.prepare(

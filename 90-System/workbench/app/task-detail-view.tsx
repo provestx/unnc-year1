@@ -3,6 +3,7 @@ import { z } from "zod";
 import { ownedMaterialSchema } from "@/lib/materials/display";
 import { boundedLearningJson } from "@/lib/learning/response-capacity";
 import { TaskMaterialLink } from "./task-material-link";
+import { TaskMaterialUnlink } from "./task-material-unlink";
 import { TaskPracticeSource } from "./task-practice-source";
 import { TaskCompletion } from "./account/TaskCompletion";
 import { ReviewTaskContext } from "./learning/ReviewTaskContext";
@@ -543,6 +544,16 @@ export function TaskDetailView({
                 />
               </section>
             ) : null}
+            {principal?.kind === "account" && csrfToken && task.version && (
+              <TaskMaterialUnlink
+                accountId={principal.accountId}
+                csrfToken={csrfToken}
+                taskId={taskId}
+                version={task.version}
+                materials={detail.source.state === "ready" ? (detail.source.materials ?? []) : []}
+                onSaved={() => read.refresh()}
+              />
+            )}
             <section className="task-detail-content" aria-label="原始任务正文">
               <div className="task-detail-section-heading">
                 <h2>任务正文</h2>

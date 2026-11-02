@@ -811,9 +811,19 @@ export async function linkSiteTaskMaterial(
               ).bind(scope.ownerId, key, material, receiptId),
             ]
           : []),
-        env.DB.prepare(
-          "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?) ON CONFLICT(id) DO NOTHING",
-        ).bind(receiptId, JSON.stringify(result)),
+        hasUnlinks
+          ? env.DB.prepare(
+              "INSERT INTO workbench_snapshot(id,payload) SELECT ?,? WHERE NOT EXISTS(SELECT 1 FROM task_manual_material_unlinks WHERE owner_id=? AND task_id=? AND material_version_id=?) ON CONFLICT(id) DO NOTHING",
+            ).bind(
+              receiptId,
+              JSON.stringify(result),
+              scope.ownerId,
+              key,
+              material,
+            )
+          : env.DB.prepare(
+              "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?) ON CONFLICT(id) DO NOTHING",
+            ).bind(receiptId, JSON.stringify(result)),
         env.DB.prepare(
           `SELECT CASE WHEN EXISTS(SELECT 1 FROM task_manual_material_links WHERE owner_id=? AND task_id=? AND material_version_id=?) AND EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=?) THEN 1 ELSE json('manual-link-not-committed') END`,
         ).bind(scope.ownerId, key, material, receiptId, JSON.stringify(result)),

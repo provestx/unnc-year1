@@ -960,6 +960,43 @@ test("plan C synthetic target remains valid under the exact 0016 application pro
   }
 });
 
+test("plan C preserves the additive empty manual-unlink table", async (t) => {
+  const f = fixture(t, { profile: "email-0016-v1" });
+  f.sql
+    .prepare("UPDATE auth_users SET username='fixture_alice' WHERE id=?")
+    .run(f.ids.owner);
+  f.sql.exec(
+    fs.readFileSync(
+      new URL(
+        "../cloud/migrations/stage3-drafts/task-manual-material-unlink.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  const current = new DatabaseSync(":memory:");
+  current.deserialize(f.sql.serialize());
+  current.exec("PRAGMA foreign_keys=ON");
+  t.after(() => current.close());
+  const { target } = await rehearseSyntheticPlanC({
+    backupProof: sealSyntheticPlanCSource(f.sql, "backup"),
+    currentIdentityProof: sealSyntheticPlanCSource(current, "current-identity"),
+  });
+  try {
+    await projection({ schemaProfile: "email-0016-v1" }).inspectCoverage(
+      snapshot(target),
+    );
+    assert.equal(
+      target
+        .prepare("SELECT count(*) AS n FROM task_manual_material_unlinks")
+        .get().n,
+      0,
+    );
+  } finally {
+    target.close();
+  }
+});
+
 test("plan C refuses material object references without independently verified asset recovery", async (t) => {
   const f = fixture(t, { profile: "email-0016-v1", materials: true });
   f.sql

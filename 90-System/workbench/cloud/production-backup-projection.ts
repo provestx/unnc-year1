@@ -677,8 +677,10 @@ export function createApplicationBackupProjection(
       (t) => t.name === "task_manual_material_unlinks",
     );
     if (
-      unlinkPresent &&
-      !Object.hasOwn(profileColumns, "task_manual_material_links")
+      (unlinkPresent &&
+        !Object.hasOwn(profileColumns, "task_manual_material_links")) ||
+      snapshot.tables.filter((t) => t.name === "task_manual_material_unlinks")
+        .length > 1
     )
       fail();
     const names = snapshot.tables
@@ -3650,7 +3652,15 @@ function checkTaskMaterialRows(snapshot: D1ApplicationSnapshot) {
     )
       fail();
   }
+  const unlinkKeys = new Set<string>();
   for (const unlink of unlinks ?? []) {
+    const unlinkKey = canonical([
+      unlink.owner_id,
+      unlink.task_id,
+      unlink.material_version_id,
+    ]);
+    if (unlinkKeys.has(unlinkKey)) fail();
+    unlinkKeys.add(unlinkKey);
     if (
       !uuid.safeParse(unlink.owner_id).success ||
       !uuid.safeParse(unlink.material_version_id).success ||
