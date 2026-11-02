@@ -1826,6 +1826,20 @@ test("task source links use only the current owner's committed upload receipts a
       (item) => item.origin === "selected" && item.originalId === version,
     ),
   );
+  // Different evidence for the same source can consume the raw query limit
+  // before deduplication; do not imply that the short display is complete.
+  for (let i = 1; i <= 19; i++)
+    sql
+      .prepare("INSERT INTO material_task_links VALUES(?,?,?,?)")
+      .run(
+        A.id,
+        page,
+        version,
+        JSON.stringify({ sources: [{ page: 100 + i }] }),
+      );
+  const bounded = (await call(undefined, { cookie: A.cookie })).body.source;
+  assert.equal(bounded.materials.length, 2);
+  assert.equal(bounded.materialsLimited, true);
   sql.exec("DROP TABLE material_originals");
   assert.equal(
     (await call(undefined, { cookie: A.cookie })).body.source.state,

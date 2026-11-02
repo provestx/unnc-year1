@@ -4,7 +4,7 @@ import http from "node:http";
 import { build } from "esbuild";
 import { chromium } from "playwright";
 const original = "11111111-1111-4111-8111-111111111111";
-const entry = `import React from 'react';import{createRoot}from'react-dom/client';import{TaskPracticeSource}from './app/task-practice-source';const s={url:null,snapshotReadAt:null,bodyReadAt:null,editedAt:null};const m={materialVersionId:'22222222-2222-4222-8222-222222222222',courseId:'33333333-3333-4333-8333-333333333333',originalId:'${original}',filename:'lecture.pdf',pages:[3,5],unavailable:false};createRoot(document.getElementById('root')).render(<><div id='linked'><TaskPracticeSource title='Practice: limits' source={{...s,materials:[m]}}/></div><div id='missing'><TaskPracticeSource title='Practice: limits' source={s}/></div><div id='revoked'><TaskPracticeSource title='Practice: limits' source={{...s,materials:[{...m,unavailable:true}]}}/></div><div id='failed'><TaskPracticeSource title='Practice: limits' source={{...s,state:'unavailable'}}/></div><div id='ordinary'><TaskPracticeSource title='Coursework' source={s}/></div><div id='review'><TaskPracticeSource title='Practice: limits' source={s} hasReview/></div></>);`;
+const entry = `import React from 'react';import{createRoot}from'react-dom/client';import{TaskPracticeSource}from './app/task-practice-source';const s={url:null,snapshotReadAt:null,bodyReadAt:null,editedAt:null};const m={materialVersionId:'22222222-2222-4222-8222-222222222222',courseId:'33333333-3333-4333-8333-333333333333',originalId:'${original}',filename:'lecture.pdf',pages:[3,5],unavailable:false};createRoot(document.getElementById('root')).render(<><div id='linked'><TaskPracticeSource title='Practice: limits' source={{...s,materials:[m],materialsLimited:true}}/></div><div id='missing'><TaskPracticeSource title='Practice: limits' source={s}/></div><div id='revoked'><TaskPracticeSource title='Practice: limits' source={{...s,materials:[{...m,unavailable:true}]}}/></div><div id='failed'><TaskPracticeSource title='Practice: limits' source={{...s,state:'unavailable'}}/></div><div id='ordinary'><TaskPracticeSource title='Coursework' source={s}/></div><div id='review'><TaskPracticeSource title='Practice: limits' source={s} hasReview/></div></>);`;
 const compiled = await build({
   stdin: { contents: entry, resolveDir: process.cwd(), loader: "tsx" },
   bundle: true,
@@ -40,6 +40,7 @@ try {
     `/api/local/v2/materials/original?originalId=${original}#page=3`,
   );
   assert.match(await page.locator("#linked").innerText(), /第 3 页、第 5 页/);
+  assert.match(await page.locator("#linked").innerText(), /可能还有更多资料未显示/);
   assert.equal(
     (
       await page.request.get(
