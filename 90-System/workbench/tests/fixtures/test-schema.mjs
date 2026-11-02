@@ -80,13 +80,13 @@ export function createTestSchema({ profile = "current" } = {}) {
     });
     const ocrSql = fs.readFileSync(
       new URL(
-        "../../cloud/migrations/stage3-drafts/archived-ocr-revisions.sql",
+        "../../cloud/migrations/stage3-drafts/0023-archived-ocr-revisions.sql",
         import.meta.url,
       ),
       "utf8",
     );
     steps.push({
-      name: "archived-ocr-revisions.sql",
+      name: "0023-archived-ocr-revisions.sql",
       sql: ocrSql,
       statements: statements(ocrSql),
     });

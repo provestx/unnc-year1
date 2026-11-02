@@ -3472,7 +3472,7 @@ test("visual continuation artifacts are captured with owner, intake and content 
 
 test("OCR revision and screenshot survive independent D1/R2 restore without executing unknown work", async (t) => {
   const f=fixture(t,{materials:true});
-  f.sql.exec(fs.readFileSync(path.join(app,"cloud/migrations/stage3-drafts/archived-ocr-revisions.sql"),"utf8"));
+  f.sql.exec(fs.readFileSync(path.join(app,"cloud/migrations/stage3-drafts/0023-archived-ocr-revisions.sql"),"utf8"));
   const receiptId=id(),revisionId=id(),operationId=id(),rowRevision=id(),imageBytes=new Uint8Array([11,22,33,44]),imageHash=hash(imageBytes);
   const original=JSON.parse(f.sql.prepare("SELECT payload FROM material_originals WHERE original_id=?").get(f.ids.original).payload).original;
   const receipt={receiptId,intakeId:f.ids.intake,accountId:f.ids.owner,serverSha256:hash(f.originalBytes),byteLength:f.originalBytes.length,
@@ -3862,7 +3862,7 @@ test("course preference backup profile preserves private course state and reject
   );  for (const name of [
     "0021-learning-operation-and-lifecycle-indexes.sql",
     "0022-private-course-and-manual-unlinks.sql",
-    "archived-ocr-revisions.sql",
+    "0023-archived-ocr-revisions.sql",
   ]) f.sql.exec(fs.readFileSync(path.join(app, "cloud/migrations/stage3-drafts", name), "utf8"));
   const combined = projection({ schemaProfile: "course-preferences-v1", archivedOcr: true, legacyAssets: assetCoverage().port });
   const combinedImage = f.snapshot();

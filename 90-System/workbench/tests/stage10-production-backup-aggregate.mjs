@@ -511,7 +511,7 @@ test("actual D1/R2/ASSETS aggregate persists one record and cold-start recovers 
 
 for (const pendingPresent of [false,true]) test(`aggregate restores a pending OCR intent when the screenshot is ${pendingPresent?"present":"absent"}`,async(t)=>{
   const f=await fixture(t,{profile:"daily-0012-v1"});
-  f.sourceSql.exec(fs.readFileSync(path.join(app,"cloud/migrations/stage3-drafts/archived-ocr-revisions.sql"),"utf8"));
+  f.sourceSql.exec(fs.readFileSync(path.join(app,"cloud/migrations/stage3-drafts/0023-archived-ocr-revisions.sql"),"utf8"));
   const owner=crypto.randomUUID(),course=crypto.randomUUID(),material=crypto.randomUUID(),version=crypto.randomUUID(),intake=crypto.randomUUID(),original=crypto.randomUUID(),receipt=crypto.randomUUID(),revision=crypto.randomUUID(),operation=crypto.randomUUID(),rowRevision=crypto.randomUUID();
   const originalBytes=new Uint8Array([11,22,33]), originalHash=hash(originalBytes), imageHash=hash(new Uint8Array([44,55]));
   const originalKey=`original/${owner}/${original}`,imageKey=`visual/${owner}/ocr/${revision}/1-${imageHash}`,stamp="2026-10-13T12:00:00.000Z",retention="2026-10-20T12:00:00.000Z";
