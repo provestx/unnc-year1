@@ -322,6 +322,9 @@ test("report progress binds the submitted operation, distinguishes failures from
     reportProgress({ ...base, jobState: "complete" }, op(), true).phase,
     "unconfirmed",
   );
+  const older = reportProgress({ ...base, jobState: "complete" }, op(), true);
+  assert.match(older.title, /另一轮批改/);
+  assert.match(older.detail, /状态仍需核对/);
 });
 
 test("overview counts the current job, never a different operation or older graded answer", async () => {

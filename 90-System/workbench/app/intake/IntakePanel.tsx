@@ -1737,7 +1737,8 @@ function OwnedIntakePanel({
             )}
             {(newCourse || !exactCourses.length) && (
               <CourseCreator
-                key={status?.intakeId ?? "new"}
+                key={`${accountId ?? "no-account"}:${status?.intakeId ?? "new"}`}
+                accountId={accountId ?? ""}
                 csrfToken={csrfToken}
                 disabled={busy || Boolean(pending) || Boolean(pendingOperation)}
                 suggestion={

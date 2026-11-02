@@ -668,6 +668,71 @@ export class PrivateLearningService {
       throw new LearningError("IDEMPOTENCY_CONFLICT", 409);
     return receipt;
   }
+  // Receipt metadata is independent of whether the source is currently
+  // writable. Ownership and immutable evidence are still checked by the
+  // repository; this never returns source text or starts a model request.
+  async readOperationReceipt(
+    principal: TrustedPrincipal,
+    route: "open" | "answer" | "grade",
+    operationId: string,
+  ) {
+    const ownerId = await this.actor(principal);
+    account(principal, "own:learning:read");
+    const receipt = await this.deps.repository.operation(
+      ownerId,
+      route === "answer" ? "save" : route,
+      parse(uuid, operationId),
+    );
+    await this.actor(principal);
+    return receipt;
+  }
+  async readOriginalGrade(
+    principal: TrustedPrincipal,
+    sessionId: string,
+    operationId: string,
+  ) {
+    const current = await this.readSession(principal, parse(uuid, sessionId));
+    const ownerId = await this.actor(principal);
+    account(principal, "own:learning:read");
+    if (!this.deps.repository.operationSnapshot)
+      throw new LearningError("UNAVAILABLE", 503);
+    const historical = await this.deps.repository.operationSnapshot(
+      ownerId,
+      "grade.complete",
+      parse(uuid, operationId),
+    );
+    if (!historical) {
+      await this.actor(principal);
+      return null;
+    }
+    if (
+      historical.ownerId !== ownerId ||
+      historical.sessionId !== current.sessionId ||
+      canonical(historical.source.selection) !==
+        canonical(current.source.selection) ||
+      canonical(historical.source.questions) !==
+        canonical(current.source.questions) ||
+      historical.job?.operationId !== operationId ||
+      historical.job.state !== "complete" ||
+      (await learningSourceFingerprint(
+        historical.source.selection,
+        historical.source.questions,
+        historical.source.qualificationRevision ?? null,
+      )) !== historical.source.fingerprint
+    )
+      throw new LearningError("UNAVAILABLE", 503);
+    await this.actor(principal);
+    // Expose only answers bound to this submitted operation. Other draft or
+    // later-replaced answers in the old snapshot are not this report's data.
+    const answerIds = new Set(historical.job.answerIds);
+    return {
+      ...historical,
+      answers: historical.answers.filter((answer) =>
+        answerIds.has(answer.answerId),
+      ),
+      readOnly: true,
+    };
+  }
   private async commit(
     principal: TrustedPrincipal,
     route: string,
@@ -778,7 +843,11 @@ export class PrivateLearningService {
     session: LearningSession,
     answerId: string,
   ): Promise<FollowupCandidate | null> {
-    if (session.mode === "drill" || session.mode === "understanding")
+    if (
+      session.state !== "active" ||
+      session.mode === "drill" ||
+      session.mode === "understanding"
+    )
       return null;
     const answer = session.answers.find((value) => value.answerId === answerId);
     const question = session.source.questions.find(
@@ -841,6 +910,7 @@ export class PrivateLearningService {
           (q) => q.questionId === answer?.questionId,
         );
         if (
+          session.state !== "active" ||
           !answer?.grade ||
           !question ||
           answer.grade.verdict === "correct" ||
@@ -1916,7 +1986,10 @@ export class PrivateLearningService {
       throw new LearningError("INVALID_INPUT", 422);
     // A delayed autosave is not consent to cancel submitted grading. Keep the
     // claimed answers/result and uncertain delivery intact until resolved.
-    if (request.draft === true && archiveBlockedByGrade(old.job))
+    if (
+      (request.draft === true && archiveBlockedByGrade(old.job)) ||
+      (old.job && ["queued", "running", "validated"].includes(old.job.state))
+    )
       throw new LearningError("REVISION_CONFLICT", 409);
     if (
       old.understanding &&
@@ -1940,7 +2013,7 @@ export class PrivateLearningService {
       !old.answers[draftIndex].grade &&
       !old.job?.answerIds.includes(old.answers[draftIndex].answerId);
     if (!replaceDraft && old.answers.length >= 100)
-      throw new LearningError("INVALID_INPUT", 413);
+      throw new LearningError("INVALID_INPUT", 413, false, true);
     const next = this.next(old);
     if (next.guided) next.guided.state = "answering";
     // A previous answer's feedback, or a guided question, is known assistance.
@@ -1967,8 +2040,6 @@ export class PrivateLearningService {
     };
     if (replaceDraft) next.answers[draftIndex] = answer;
     else next.answers.push(answer);
-    if (next.job && ["queued", "running", "validated"].includes(next.job.state))
-      next.job.state = "cancelled";
     const completion =
       request.answerKind === "dont_know"
         ? await this.prepareReviewCompletion(
@@ -1990,8 +2061,6 @@ export class PrivateLearningService {
         completion,
       )
     ).receipt;
-    if (old.job && next.job?.state === "cancelled")
-      this.controllers.get(old.job.attemptId)?.abort();
     return saved;
   }
   async requestGrade(
@@ -2350,7 +2419,9 @@ export class PrivateLearningService {
       hash,
     );
     if (receipt) return receipt;
-    if (!old.job || !["queued", "running", "validated"].includes(old.job.state))
+    // A validated job already owns a durable result. Let the existing
+    // projection path finish it; cancelling here would strand paid feedback.
+    if (!old.job || !["queued", "running"].includes(old.job.state))
       throw new LearningError("REVISION_CONFLICT", 409);
     const next = this.next(old);
     next.job!.state = "cancelled";

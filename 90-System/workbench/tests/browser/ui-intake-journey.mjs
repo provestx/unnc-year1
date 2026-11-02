@@ -29,7 +29,7 @@ const principal={kind:'account',accountId:'11111111-1111-4111-8111-111111111111'
 const course={courseId:'22222222-2222-4222-8222-222222222222',name:'Synthetic Economics',code:'ECON',academicYear:'2026-2027',term:'semester_1',aliases:[]};
 window.__uploads=[];window.__created=[];window.__queued=[];
 const client={upload:async(input)=>{window.__uploads.push(input.operationId);await new Promise(resolve=>{window.__release=resolve});if(window.__uploads.length===1) throw new IntakeClientError('NETWORK_ERROR',true);return {intakeId:'33333333-3333-4333-8333-333333333333'}}};
-createRoot(document.getElementById('root')).render(location.pathname==='/course'?<CourseCreator csrfToken='test' onCreated={course=>window.__created.push(course)}/>:<IntakePanel principal={principal} exactCourses={[course]} csrfToken='test' queueUploads client={client} onQueued={id=>window.__queued.push(id)}/>);
+createRoot(document.getElementById('root')).render(location.pathname==='/course'?<CourseCreator accountId={principal.accountId} csrfToken='test' onCreated={course=>window.__created.push(course)}/>:<IntakePanel principal={principal} exactCourses={[course]} csrfToken='test' queueUploads client={client} onQueued={id=>window.__queued.push(id)}/>);
 `,
 );
 await build({

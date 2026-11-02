@@ -30,6 +30,7 @@ export type TaskDetailResponse = {
       unavailable: boolean;
     }>;
     state?: "ready" | "unavailable";
+    materialsLimited?: boolean;
     snapshotReadAt: string | null;
     bodyReadAt: string | null;
     editedAt: string | null;

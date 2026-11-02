@@ -44,6 +44,10 @@ export const calendarProvenanceSchema = z
       )
       .max(10000)
       .optional(),
+    truncatedTaskSources: z
+      .array(z.string().min(1).max(120))
+      .max(10000)
+      .optional(),
   })
   .superRefine((value, context) => {
     if (
@@ -111,6 +115,7 @@ export function calendarSourceIndex(provenance?: CalendarProvenance) {
         s.materialVersionIds,
       ]),
     ),
+    truncatedTaskSources: new Set(provenance?.truncatedTaskSources),
   };
 }
 export function calendarTaskSource(
@@ -131,9 +136,7 @@ export function calendarTaskSource(
     ...new Set(
       task.reviewLink
         ? [task.reviewLink.materialVersionId, ...manualIds]
-        : autoIds.length
-          ? [...autoIds, ...manualIds]
-          : [],
+        : [...autoIds, ...manualIds],
     ),
   ];
   if (
@@ -150,10 +153,15 @@ export function calendarTaskSource(
         : provenance.materials.find((m) => m.materialVersionId === id)
             ?.title) ?? [],
   );
+  const truncated = index
+    ? index.truncatedTaskSources.has(taskRouteId(task))
+    : provenance.truncatedTaskSources?.includes(taskRouteId(task));
   if (ids.length)
     return {
-      visible: titles.length > 0,
-      label: titles.length ? `来源：${titles.join("、")}` : "来源资料已不可用",
+      visible: (!task.reviewLink && autoIds.length === 0) || titles.length > 0,
+      label:
+        (titles.length ? `来源：${titles.join("、")}` : "来源资料已不可用") +
+        (truncated ? "（仅显示部分来源）" : ""),
     };
   return {
     visible: true,

@@ -438,7 +438,10 @@ export function createLearningClient(options: {
       const parsed = errorEnvelope.safeParse(value);
       throw parsed.success
         ? new LearningResponseError(
-            parsed.data.error.code,
+            parsed.data.error.code === "INVALID_INPUT" &&
+              response.headers.get("X-Learning-Answer-Limit") === "1"
+              ? "ANSWER_LIMIT"
+              : parsed.data.error.code,
             response.status,
             parsed.data.error.retryable,
           )
@@ -459,15 +462,34 @@ export function createLearningClient(options: {
           : mutationSchema;
     const input = schema.parse(payload);
     const hash = await requestHash(input);
-    const parsed = receiptEnvelope.safeParse(
-      await request(
+    let value: unknown;
+    try {
+      value = await request(
         "learning/" + route,
         input,
         LEARNING_SESSION_RESPONSE_MAX_BYTES,
         true,
         backgroundGrade,
-      ),
-    );
+      );
+    } catch (error) {
+      if (
+        !(error instanceof LearningResponseError) ||
+        error.code !== "SOURCE_UNAVAILABLE" ||
+        !["open", "answer", "grade"].includes(route)
+      )
+        throw error;
+      const query = new URLSearchParams({
+        route,
+        operationId: input.operationId,
+      });
+      const found = z
+        .object({ ...envelope, receipt: receiptSchema.nullable() })
+        .strict()
+        .parse(await request("learning/operation-receipt?" + query));
+      if (!found.receipt) throw error;
+      value = { contractVersion: CONTRACT_VERSION, receipt: found.receipt };
+    }
+    const parsed = receiptEnvelope.safeParse(value);
     if (
       !parsed.success ||
       parsed.data.receipt.operationId !== input.operationId ||
@@ -584,6 +606,37 @@ export function createLearningClient(options: {
         options.accountId,
         sessionId,
       );
+    },
+    async originalGrade(
+      sessionId: string,
+      operationId: string,
+    ): Promise<LearningSession | null> {
+      uuid.parse(sessionId);
+      uuid.parse(operationId);
+      const query = new URLSearchParams({ sessionId, operationId });
+      const value = await request(
+        "learning/grade-report?" + query,
+        undefined,
+        LEARNING_SESSION_RESPONSE_MAX_BYTES,
+      );
+      const parsed = z
+        .object({ ...envelope, session: sessionSchema.nullable() })
+        .strict()
+        .safeParse(value);
+      if (!parsed.success) throw invalid();
+      if (!parsed.data.session) return null;
+      const session = validatedLearningSession(
+        value,
+        options.accountId,
+        sessionId,
+      );
+      if (
+        !session.readOnly ||
+        session.job?.operationId !== operationId ||
+        session.job.state !== "complete"
+      )
+        throw invalid();
+      return session;
     },
     async mutate(route: LearningRoute, payload: Payload): Promise<Receipt> {
       return (await mutateWithSession(route, payload)).receipt;
@@ -759,10 +812,13 @@ export class LearningMutationQueue {
           if (
             (pending.route === "answer" ||
               pending.route === "archive" ||
+              pending.route === "cancel" ||
               (pending.route === "grade" && pending.backgroundGrade)) &&
             error instanceof LearningResponseError &&
-            error.code === "REVISION_CONFLICT" &&
-            error.status === 409 &&
+            ((error.code === "REVISION_CONFLICT" && error.status === 409) ||
+              (pending.route === "answer" &&
+                error.code === "ANSWER_LIMIT" &&
+                error.status === 422)) &&
             error.retryable === false
           )
             pending.conflict = true;
@@ -802,6 +858,7 @@ export class LearningMutationQueue {
     if (
       (pending.route !== "answer" &&
         pending.route !== "archive" &&
+        pending.route !== "cancel" &&
         !(pending.route === "grade" && pending.backgroundGrade)) ||
       !("sessionId" in pending.payload)
     )

@@ -64,6 +64,13 @@ export type MaterialLifecycleReceipt = z.infer<
   typeof materialLifecycleReceiptSchema
 >;
 export type MaterialLifecycleAction = MaterialLifecycleReceipt["action"];
+export const trashCursorSchema = z
+  .object({
+    withdrawnAt: instant.max(64),
+    materialVersionId: uuid,
+  })
+  .strict();
+export type TrashCursor = z.infer<typeof trashCursorSchema>;
 
 // The router removes contractVersion before strict parsing. No username,
 // client-supplied owner, clock, receipt set or storage reference is accepted.
@@ -87,6 +94,14 @@ export interface MaterialLifecyclePort {
   listTrash(
     principal: import("../stage2-contracts").TrustedPrincipal,
   ): Promise<readonly MaterialLifecycleView[]>;
+  listTrashPage(
+    principal: import("../stage2-contracts").TrustedPrincipal,
+    cursor: TrashCursor | null,
+    limit: number,
+  ): Promise<{
+    materials: readonly MaterialLifecycleView[];
+    nextCursor: TrashCursor | null;
+  }>;
   withdraw(
     principal: import("../stage2-contracts").TrustedPrincipal,
     input: MaterialLifecycleMutation,

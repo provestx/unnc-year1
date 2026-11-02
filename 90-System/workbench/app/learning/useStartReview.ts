@@ -63,9 +63,32 @@ export function useStartReview({
         } catch {
           /* private browsing */
         }
+        const client = createLearningClient({ accountId, csrfToken, signal });
         let source;
         if (!stored) {
           const query = new URLSearchParams({ sessionId, answerId });
+          // Recover an already accepted open before consulting the current
+          // recommendation, which may have changed since the original click.
+          const attempt = await fetch(
+            `/api/local/v2/learning/review-attempt?${query}`,
+            { credentials: "same-origin", cache: "no-store", signal },
+          );
+          if (!attempt.ok) throw Error();
+          const existing = z
+            .object({ sessionId: uuid.nullable() })
+            .parse(await boundedLearningJson(attempt));
+          if (existing.sessionId) {
+            const current = await client.session(existing.sessionId);
+            if (
+              current.reviewBasis?.sessionId !== sessionId ||
+              current.reviewBasis.answerId !== answerId
+            )
+              throw Error();
+            if (current.state === "archived") throw Error("ARCHIVED_REVIEW");
+            if (current.readOnly) throw Error("SOURCE_UNAVAILABLE");
+            if (!signal.aborted) onOpen(existing.sessionId);
+            return;
+          }
           const response = await fetch(
             `/api/local/v2/learning/review-target?${query}`,
             {
@@ -111,7 +134,6 @@ export function useStartReview({
             /* deterministic retry remains safe */
           }
         }
-        const client = createLearningClient({ accountId, csrfToken, signal });
         const opened = await client.mutateWithSession("open", {
           operationId: operation.operationId,
           source: operation.source,

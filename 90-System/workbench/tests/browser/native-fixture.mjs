@@ -18,6 +18,7 @@ export async function startNativeFixture({
   gradeFault = "none",
   emptyAccounts = [],
   manualTaskLinks = false,
+  emailLoginFixture = false,
 } = {}) {
   assert.ok(
     ["none", "second-feedback-bounds"].includes(gradeFault),
@@ -49,6 +50,9 @@ export async function startNativeFixture({
       config.vars.SYNTHETIC_REVIEW_SUGGESTIONS = String(reviewSuggestions);
       if (gradeFault !== "none") config.vars.SYNTHETIC_GRADE_FAULT = gradeFault;
       let seed = "";
+      if (emailLoginFixture)
+        seed +=
+          "\nCREATE TABLE verified_account_emails (user_id TEXT PRIMARY KEY, email TEXT NOT NULL, revision TEXT NOT NULL, verified_at INTEGER NOT NULL);\n";
       if (manualTaskLinks)
         seed +=
           "\n" +
@@ -177,7 +181,11 @@ export async function startNativeFixture({
     const user = users[username];
     assert.ok(user, "Known synthetic native identity required");
     await page.goto(worker.url + "/auth/login");
-    await page.getByLabel("用户名", { exact: true }).fill(username);
+    if (emailLoginFixture)
+      await page
+        .getByLabel("邮箱", { exact: true })
+        .fill(username + "@nottingham.edu.cn");
+    else await page.getByLabel("用户名", { exact: true }).fill(username);
     await page.getByLabel("密码", { exact: true }).fill(user.password);
     await page.getByRole("button", { name: "进入工作台", exact: true }).click();
     await page.locator(".page-heading").waitFor();

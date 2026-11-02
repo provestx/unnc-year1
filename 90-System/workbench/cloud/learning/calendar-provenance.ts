@@ -56,6 +56,21 @@ export async function readCalendarProvenance(
   ];
   if (ids.length > 10000) throw new LearningError("UNAVAILABLE", 503);
   const materials = await loadMaterials(ids);
+  const available = new Set(materials.map((m) => m.materialVersionId));
+  const truncated = new Set<string>();
+  const boundedSources = (groups: Map<string, Set<string>>) =>
+    [...groups].map(([taskId, sourceIds]) => {
+      const ordered = [...sourceIds];
+      // Keep an active source when any exists, so the bounded display does
+      // not hide a task whose shared material is outside the first 100 rows.
+      ordered.sort(
+        (a, b) => Number(available.has(b)) - Number(available.has(a)),
+      );
+      if (ordered.length > 100) truncated.add(taskId);
+      return { taskId, materialVersionIds: ordered.slice(0, 100) };
+    });
+  const taskSources = boundedSources(grouped);
+  const taskManualSources = boundedSources(manualGrouped);
   const parsed = calendarProvenanceSchema.safeParse({
     ownerId,
     materials: materials.map((m) => ({
@@ -64,14 +79,9 @@ export async function readCalendarProvenance(
       courseId: m.courseId ?? null,
     })),
     activeSessionIds: sessions.results.map((s) => s.session_id),
-    taskSources: [...grouped].map(([taskId, ids]) => ({
-      taskId,
-      materialVersionIds: [...ids],
-    })),
-    taskManualSources: [...manualGrouped].map(([taskId, ids]) => ({
-      taskId,
-      materialVersionIds: [...ids],
-    })),
+    taskSources,
+    taskManualSources,
+    ...(truncated.size ? { truncatedTaskSources: [...truncated] } : {}),
   });
   if (!parsed.success) throw new LearningError("UNAVAILABLE", 503);
   return parsed.data;
