@@ -1,5 +1,9 @@
 import { z } from "zod";
 import {
+  LEARNING_SWEEP_CURSOR_KEY,
+  learningSweepCursorSchema,
+} from "../lib/learning/sweep-cursor";
+import {
   releaseSnapshotSchema,
   type ReleaseMaintenanceSnapshot,
 } from "../lib/access/release-maintenance";
@@ -679,18 +683,34 @@ export function createApplicationBackupProjection(
     }
     if (count > limits.maxRows || bytes(snapshot).byteLength > limits.maxBytes)
       limit();
+    const lifecycleIndexes = snapshot.schema.filter((item) =>
+      Object.hasOwn(optionalLifecycleIndexSchema, item.name),
+    );
+    if (
+      new Set(lifecycleIndexes.map((item) => item.name)).size !== lifecycleIndexes.length ||
+      lifecycleIndexes.some((item) =>
+        !Object.hasOwn(profileSchema, optionalLifecycleIndexSchema[item.name].tableName),
+      )
+    )
+      fail();
     if (
       canonical(
         snapshot.schema
           .map((s) => s.name)
-          .filter((n) => !Object.hasOwn(optionalJournalSchema, n))
+          .filter(
+            (n) =>
+              !Object.hasOwn(optionalJournalSchema, n) &&
+              !Object.hasOwn(optionalLifecycleIndexSchema, n),
+          )
           .sort(),
       ) !== canonical(Object.keys(profileSchema).sort())
     )
       fail();
     for (const item of snapshot.schema) {
       const expected =
-        profileSchema[item.name] ?? optionalJournalSchema[item.name];
+        profileSchema[item.name] ??
+        optionalJournalSchema[item.name] ??
+        optionalLifecycleIndexSchema[item.name];
       const sqlHash = await digest(
         new TextEncoder().encode(normalizedSql(item.sql)),
       );
@@ -959,6 +979,10 @@ export function createApplicationBackupProjection(
         const id = string(row.id),
           p = json(row.payload);
         if (id === "personal") break;
+        if (id === LEARNING_SWEEP_CURSOR_KEY) {
+          if (!learningSweepCursorSchema.safeParse(p).success) fail();
+          break;
+        }
         if (id.startsWith("site-tasks:")) {
           if (
             !exactKeys(p, [
@@ -2813,6 +2837,23 @@ const journalColumns = [
   "closed_revision",
   "receipt",
 ];
+// Exact reviewed optional index: backups remain strict for every other schema
+// change while supporting both sides of this additive migration.
+const optionalLifecycleIndexSchema: Record<
+  string,
+  { type: string; tableName: string; sha256: string }
+> = {
+  material_lifecycle_trash_cursor: {
+    type: "index",
+    tableName: "material_lifecycle",
+    sha256: "b972a18da4f8bcfb5a04c9c1a3a170504a31cd3684610b4f21026c1fdd45186c",
+  },
+  private_learning_ops_owner_session_route: {
+    type: "index",
+    tableName: "private_learning_operations",
+    sha256: "8716fa50f5f478c1eff08d5bcf03b027f9ca4132531a460d6cfe8bd3bac3e876",
+  },
+};
 const optionalJournalSchema: Record<
   string,
   { type: string; tableName: string; sha256: string }
