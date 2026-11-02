@@ -56,14 +56,14 @@ function checkOneTimeRepair(cwd, head) {
     );
 }
 const gradeFixScope = "grade-fix-once";
-const gradeFixBase = "04b897375a7c71e5d150f4d862da27b82551687e";
+const gradeFixBase = "3551f60066a3517851762271d2d47b1fc8547a74";
 function checkGradeFix(cwd, head) {
   const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
-  const files = ["90-System/workbench/scripts/release-ci-status.mjs", "90-System/workbench/scripts/release-validation.mjs"].join("\n");
-  if (git("rev-parse", `${head}^1`) !== "66d28dd3be4bf56a89f13df2f39e891b54eb7e9a" ||
+  const files = ["90-System/workbench/scripts/release-1-1.mjs", "90-System/workbench/scripts/release-ci-status.mjs", "90-System/workbench/scripts/release-maintenance-setting.mjs", "90-System/workbench/scripts/release-smoke.mjs", "90-System/workbench/scripts/release-validation.mjs"].sort().join("\n");
+  if (git("rev-parse", `${head}^1`) !== "39227d266a28d244a3753b64b76eee94ed68fbfb" ||
       git("rev-parse", `${head}^2^`) !== gradeFixBase ||
       git("diff", "--name-only", gradeFixBase, head).split("\n").sort().join("\n") !== files)
-    throw Error("Grade fix source does not match the approved integration");
+    throw Error("Email login source does not match the approved integration");
 }
 const invitationScope = "invite-openai-once";
 const invitationBase = "201442f2ab0d5b64be4910d11be69a1ba1443038";
@@ -310,14 +310,14 @@ export async function runReleaseValidation({
           nodeFiles: [],
           browserFiles: [],
           fullRegression: false,
-          reason: isGradeFix ? "one-time grading fix build; no new tests; prior evidence remains scoped to its original sources" : isInvitation ? "one-time invitation build; no new tests; prior evidence remains scoped to original sources" : isCombined ? "one-time combined build; no new tests; previous evidence applies only to its original sources" : isEmail
+          reason: isGradeFix ? "email login and 60-second resend build; no tests run" : isInvitation ? "one-time invitation build; no new tests; prior evidence remains scoped to original sources" : isCombined ? "one-time combined build; no new tests; previous evidence applies only to its original sources" : isEmail
             ? "one-time email build; reuse 11 local tests at " + emailBase
             : "one-time repair build; reuse the seven local tests at " +
               repairBase,
           priorEvidence: {
-            source: isGradeFix || isInvitation || isCombined ? "6f67419627c96874043c4061827b8c728a31f599" : isEmail ? emailBase : repairBase,
-            passed: isGradeFix || isInvitation || isCombined || isEmail ? 11 : 7,
-            scope: isGradeFix ? "prior email tests only; grading fix and release wiring not tested in this run" : isInvitation ? "prior email tests only; invitation integration and release wiring not tested in this run" : isCombined ? "prior email tests only; API integration and release wiring not tested in this run" : isEmail
+            source: isGradeFix ? "c9a481a8f8bfec9b7a226ef6c5015ee23e9f69f4" : isInvitation || isCombined ? "6f67419627c96874043c4061827b8c728a31f599" : isEmail ? emailBase : repairBase,
+            passed: isGradeFix ? 0 : isInvitation || isCombined || isEmail ? 11 : 7,
+            scope: isGradeFix ? "previous candidate built locally; this release includes a later countdown change and runs no tests" : isInvitation ? "prior email tests only; invitation integration and release wiring not tested in this run" : isCombined ? "prior email tests only; API integration and release wiring not tested in this run" : isEmail
               ? "email migration, restricted binding, local Worker flows"
               : "manual material SQLite/D1, review receipt, isolated schema and followup actions",
             runInThisJob: false,
