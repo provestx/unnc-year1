@@ -21,7 +21,10 @@ import {
   registerResultQuery,
   refreshResultQuery,
 } from "../../lib/device-result-cache";
-import { learningArchiveBlockedMessage } from "../../lib/learning/domain";
+import {
+  isGuidedUnknownAnswer,
+  learningArchiveBlockedMessage,
+} from "../../lib/learning/domain";
 import type {
   FollowupCandidate,
   LearningSession,
@@ -938,13 +941,16 @@ function BoundFollowupPanel({
     scope: Scope,
     value: LearningSession,
     text: string,
+    markUnknown = false,
   ) => {
     const latest = value.answers.at(-1);
     if (
       latest &&
       latest.questionId === value.guided?.questionId &&
       !latest.grade &&
-      latest.text === text
+      (markUnknown
+        ? isGuidedUnknownAnswer(latest)
+        : !isGuidedUnknownAnswer(latest) && latest.text === text)
     ) {
       setDraft("");
       retainDraft(value, "");
@@ -954,8 +960,8 @@ function BoundFollowupPanel({
       sessionId: value.sessionId,
       expectedRevision: value.revision,
       questionId: value.guided!.questionId,
-      answer: text,
-      draft: true,
+      answer: markUnknown ? "" : text,
+      ...(markUnknown ? { answerKind: "dont_know" as const } : { draft: true }),
     });
     if (live(scope)) {
       setDraft("");
@@ -963,19 +969,21 @@ function BoundFollowupPanel({
     }
     return saved;
   };
-  const submit = (check: boolean, text = draft) => {
+  const submit = (check: boolean, text = draft, markUnknown = false) => {
     if (!session || !writable || pending || (check && !canGrade(session)))
       return;
     void run(async (scope) => {
-      const saved = text.trim()
-        ? await saveDraft(scope, session, text)
-        : session;
+      const saved =
+        text.trim() || markUnknown
+          ? await saveDraft(scope, session, text, markUnknown)
+          : session;
       if (!live(scope)) return;
       if (
         check &&
         scope.mode !== "disabled" &&
         canGrade(saved) &&
         saved.answers.at(-1) &&
+        !isGuidedUnknownAnswer(saved.answers.at(-1)) &&
         !saved.answers.at(-1)!.grade
       ) {
         await commit(scope, "grade", {
@@ -1194,7 +1202,14 @@ function BoundFollowupPanel({
   const gradeReady =
     !!session &&
     canGrade(session) &&
-    (!!draft.trim() || (!!latest && !latest.grade));
+    (!!draft.trim() ||
+      (!!latest && !isGuidedUnknownAnswer(latest) && !latest.grade));
+  const previousDraft = isGuidedUnknownAnswer(latest)
+    ? session?.answers.findLast(
+        (answer) =>
+          !isGuidedUnknownAnswer(answer) && !answer.grade && answer.text.trim(),
+      )
+    : undefined;
   const step = !session
     ? 1
     : session.guided?.state === "passed"
@@ -1219,7 +1234,9 @@ function BoundFollowupPanel({
     : !progress && latest
       ? latest.grade
         ? "作答与反馈已保存，可从练习记录回看。"
-        : "作答已保存并核对，可以稍后继续检查。"
+        : isGuidedUnknownAnswer(latest)
+          ? "已记录暂时不会，可以继续作答。"
+          : "作答已保存并核对，可以稍后继续检查。"
       : "";
   const metadata = (
     <div className="followup-meta">
@@ -1667,7 +1684,11 @@ function BoundFollowupPanel({
                   {stamp(answer.savedAt)}
                 </h4>
                 <p>
-                  <StudyText>{answer.text}</StudyText>
+                  {isGuidedUnknownAnswer(answer) ? (
+                    "暂时不会"
+                  ) : (
+                    <StudyText>{answer.text}</StudyText>
+                  )}
                 </p>
                 {answer.grade ? (
                   <div>
@@ -1697,7 +1718,11 @@ function BoundFollowupPanel({
                     ) : null}
                   </div>
                 ) : (
-                  <p className="followup-caption">尚无已核对的检查结果。</p>
+                  <p className="followup-caption">
+                    {isGuidedUnknownAnswer(answer)
+                      ? "已记录暂时不会。"
+                      : "尚无已核对的检查结果。"}
+                  </p>
                 )}
               </article>
             </details>
@@ -1725,6 +1750,18 @@ function BoundFollowupPanel({
                 }}
               />
             </label>
+          )}
+          {previousDraft && !draft.trim() && (
+            <button
+              type="button"
+              disabled={locked || !writable}
+              onClick={() => {
+                setDraft(previousDraft.text);
+                retainDraft(session, previousDraft.text);
+              }}
+            >
+              恢复之前的作答
+            </button>
           )}
           <p className="learning-quota" role="status">
             {remaining
@@ -1780,7 +1817,7 @@ function BoundFollowupPanel({
                   uncertain(session) ||
                   !!draft.trim()
                 }
-                onClick={() => submit(false, "不会")}
+                onClick={() => submit(false, "", true)}
               >
                 暂时不会
               </button>

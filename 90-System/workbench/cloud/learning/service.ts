@@ -24,6 +24,7 @@ import {
   mutationSchema,
   usableGuidedPrompt,
   archiveBlockedByGrade,
+  isGuidedUnknownAnswer,
   LearningError,
   type LearningSession,
   type SqlCheck,
@@ -1976,18 +1977,20 @@ export class PrivateLearningService {
     if (receipt) return receipt;
     if (old.state !== "active")
       throw new LearningError("REVISION_CONFLICT", 409);
+    const guidedUnknown =
+      old.mode === "drill" && request.answerKind === "dont_know";
     if (
       (request.answerKind === "dont_know" || request.answer.length === 0) &&
-      (old.mode === "drill" ||
-        old.mode === "understanding" ||
-        old.guided ||
-        old.understanding)
+      (old.mode === "understanding" ||
+        old.understanding ||
+        ((old.mode === "drill" || old.guided) && !guidedUnknown))
     )
       throw new LearningError("INVALID_INPUT", 422);
     // A delayed autosave is not consent to cancel submitted grading. Keep the
     // claimed answers/result and uncertain delivery intact until resolved.
     if (
-      (request.draft === true && archiveBlockedByGrade(old.job)) ||
+      ((request.draft === true || guidedUnknown) &&
+        archiveBlockedByGrade(old.job)) ||
       (old.job && ["queued", "running", "validated"].includes(old.job.state))
     )
       throw new LearningError("REVISION_CONFLICT", 409);
@@ -2009,8 +2012,12 @@ export class PrivateLearningService {
     );
     const replaceDraft =
       request.draft === true &&
+      !guidedUnknown &&
       draftIndex >= 0 &&
       !old.answers[draftIndex].grade &&
+      !(
+        old.mode === "drill" && isGuidedUnknownAnswer(old.answers[draftIndex])
+      ) &&
       !old.job?.answerIds.includes(old.answers[draftIndex].answerId);
     if (!replaceDraft && old.answers.length >= 100)
       throw new LearningError("INVALID_INPUT", 413, false, true);
@@ -2019,21 +2026,26 @@ export class PrivateLearningService {
     // A previous answer's feedback, or a guided question, is known assistance.
     // Never allow a later client declaration to erase that evidence within the
     // same session. Legacy answers with no declaration stay unknown.
-    const condition =
-      old.mode === "drill" ||
-      old.guided ||
-      old.answers.some(
-        (item) =>
-          item.questionId === request.questionId &&
-          (item.grade || item.condition === "hinted"),
-      )
+    const condition = guidedUnknown
+      ? "unknown"
+      : old.mode === "drill" ||
+          old.guided ||
+          old.answers.some(
+            (item) =>
+              item.questionId === request.questionId &&
+              (item.grade || item.condition === "hinted"),
+          )
         ? ("hinted" as const)
         : request.condition;
     const answer = {
       answerId: crypto.randomUUID(),
       questionId: request.questionId,
       text: request.answer,
-      ...(request.answerKind ? { kind: request.answerKind } : {}),
+      ...(guidedUnknown
+        ? { kind: "text" as const }
+        : request.answerKind
+          ? { kind: request.answerKind }
+          : {}),
       ...(condition ? { condition } : {}),
       savedAt: this.now(),
       grade: null,
@@ -2041,7 +2053,7 @@ export class PrivateLearningService {
     if (replaceDraft) next.answers[draftIndex] = answer;
     else next.answers.push(answer);
     const completion =
-      request.answerKind === "dont_know"
+      request.answerKind === "dont_know" && !guidedUnknown
         ? await this.prepareReviewCompletion(
             principal,
             next,

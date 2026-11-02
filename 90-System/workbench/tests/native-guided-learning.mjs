@@ -455,6 +455,91 @@ test("guided draft updates replace only ungraded, unclaimed answers", async (t) 
   assert.ok(session.answers[0].grade);
 });
 
+test("guided unknown preserves old-readable state and only a restored answer can be checked", async (t) => {
+  const f = await fixture(t);
+  const { candidate } = await formalBasis(f);
+  const opened = await openGuided(f, candidate);
+  let saved = await f.service.saveAnswer(f.alice, {
+    ...mutation(opened.receipt),
+    questionId,
+    answer: "SAVED_DRAFT",
+    draft: true,
+  });
+  saved = await f.service.saveAnswer(f.alice, {
+    ...mutation(saved),
+    questionId,
+    answer: "",
+    answerKind: "dont_know",
+    draft: true,
+  });
+  let session = await f.service.readSession(f.alice, saved.sessionId);
+  assert.deepEqual(
+    session.answers.map((answer) => answer.text),
+    ["SAVED_DRAFT", ""],
+  );
+  assert.equal(session.answers.at(-1).kind, "text");
+  assert.equal(session.answers.at(-1).condition, "unknown");
+  assert.equal(
+    code
+      .validatedLearningSession(
+        { contractVersion: "unnc-stage2-v1", session },
+        aliceId,
+        session.sessionId,
+      )
+      .answers.at(-1).condition,
+    "unknown",
+  );
+  const day = (
+    await f.service.readCalendarActivity(f.alice, "2026-10-13", "2026-10-13")
+  ).activity["2026-10-13"];
+  assert.equal(day.dontKnow, 0);
+  assert.deepEqual(
+    (await f.reopenRepository().session(aliceId, session.sessionId)).answers,
+    session.answers,
+  );
+  await rejects(
+    f.service.requestGrade(f.alice, mutation(saved)),
+    "INVALID_INPUT",
+  );
+  saved = await f.service.saveAnswer(f.alice, {
+    ...mutation(saved),
+    questionId,
+    answer: "SAVED_DRAFT",
+    draft: true,
+  });
+  const request = mutation(saved);
+  const queued = await f.service.requestGrade(f.alice, request);
+  await rejects(
+    f.service.saveAnswer(f.alice, {
+      ...mutation(queued),
+      questionId,
+      answer: "",
+      answerKind: "dont_know",
+    }),
+    "REVISION_CONFLICT",
+  );
+  await f.service.executeGrade(f.alice, queued.sessionId, request.operationId);
+  assert.deepEqual(
+    f.requests.at(-1).answers.map((answer) => answer.text),
+    ["SAVED_DRAFT"],
+  );
+  session = await f.service.readSession(f.alice, saved.sessionId);
+  assert.deepEqual(
+    session.answers.map((answer) => answer.text),
+    ["SAVED_DRAFT", "", "SAVED_DRAFT"],
+  );
+  const typed = await f.service.saveAnswer(f.alice, {
+    ...mutation(session),
+    questionId,
+    answer: "不会",
+    draft: true,
+  });
+  const typedSession = await f.service.readSession(f.alice, typed.sessionId);
+  assert.equal(typedSession.answers.at(-1).text, "不会");
+  assert.notEqual(typedSession.answers.at(-1).condition, "unknown");
+  await f.service.requestGrade(f.alice, mutation(typed));
+});
+
 test("a guided result without current key points cannot unlock passed state", async (t) => {
   const f = await fixture(t, { omitPoints: true });
   const { candidate } = await formalBasis(f);
@@ -505,6 +590,15 @@ test("ambiguous guided delivery persists unknown across service restart and neve
   assert.equal(current.answers[0].text, "SAVED_BEFORE_UNCERTAIN_SEND");
   assert.equal(current.answers[0].grade, null);
   assert.notEqual(current.guided.state, "passed");
+  await rejects(
+    f.service.saveAnswer(f.alice, {
+      ...mutation(current),
+      questionId,
+      answer: "",
+      answerKind: "dont_know",
+    }),
+    "REVISION_CONFLICT",
+  );
 
   const restarted = new code.PrivateLearningService({
     ...f.dependencies,

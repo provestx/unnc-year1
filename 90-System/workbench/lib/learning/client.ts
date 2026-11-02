@@ -11,6 +11,7 @@ import {
 } from "../stage2-contracts";
 import {
   gradeSchema,
+  isGuidedUnknownAnswer,
   guidedSchema,
   guidedBasisSchema,
   reviewLegacyProofSchema,
@@ -413,6 +414,7 @@ export function createLearningClient(options: {
             headers: {
               "Content-Type": "application/json",
               "X-Workbench-CSRF": options.csrfToken,
+              "X-Guided-Answer-Contract": "2",
               ...(includeSession ? { "X-Learning-Readback": "session" } : {}),
               ...(backgroundGrade
                 ? { "X-Learning-Execution": "background" }
@@ -522,6 +524,16 @@ export function createLearningClient(options: {
         )?.text !== input.answer) ||
       (route === "answer" &&
         "questionId" in input &&
+        !(
+          session.mode === "drill" &&
+          "answerKind" in input &&
+          input.answerKind === "dont_know" &&
+          isGuidedUnknownAnswer(
+            session.answers.findLast(
+              (answer) => answer.questionId === input.questionId,
+            ),
+          )
+        ) &&
         (session.answers.findLast(
           (answer) => answer.questionId === input.questionId,
         )?.kind ?? "text") !==

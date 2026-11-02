@@ -271,6 +271,17 @@ export type Answer = {
   savedAt: string;
   grade: ValidatedGrade["items"][number] | null;
 };
+// Guided practice previously rejected empty text, so this combination is
+// reserved for an explicit "not yet" choice and remains readable by old code.
+export function isGuidedUnknownAnswer(answer: Answer | undefined): boolean {
+  return (
+    !!answer &&
+    answer.kind === "text" &&
+    answer.text === "" &&
+    answer.condition === "unknown" &&
+    answer.grade === null
+  );
+}
 export type GradeJob = {
   operationId: string;
   attemptId: string;
