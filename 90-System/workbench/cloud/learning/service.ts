@@ -1090,12 +1090,31 @@ export class PrivateLearningService {
     let guided: GuidedContext | undefined;
     let followupWatermark: number | undefined;
     if (request.mode === "drill" && request.basis) {
-      if (!this.deps.repository.reviewWatermark)
+      if (
+        !this.deps.repository.reviewWatermark ||
+        !this.deps.repository.hasActiveFollowup
+      )
         throw new LearningError("UNAVAILABLE", 503);
       // Qualification depends on the latest feedback and completed followups,
       // including changes in other sessions. Fence the owner operation log
       // before reading those inputs and recheck it in the creation batch.
       followupWatermark = await this.deps.repository.reviewWatermark(ownerId);
+      if (
+        await this.deps.repository.hasActiveFollowup(ownerId, request.basis)
+      ) {
+        const receipt = await this.existing(
+          ownerId,
+          "open",
+          request.operationId,
+          hash,
+        );
+        if (receipt) {
+          await this.owned(principal, receipt.sessionId);
+          await this.actor(principal);
+          return receipt;
+        }
+        throw new LearningError("REVISION_CONFLICT", 409);
+      }
       const parent = await this.owned(principal, request.basis.sessionId);
       const candidate = await this.followup(
         principal,
@@ -1152,6 +1171,14 @@ export class PrivateLearningService {
                   {
                     sql: "SELECT CASE WHEN COALESCE((SELECT MAX(rowid) FROM private_learning_operations WHERE owner_id=?),0)=? THEN 1 ELSE 0 END",
                     bindings: [ownerId, followupWatermark],
+                  },
+                  {
+                    sql: "SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM private_learning_sessions WHERE owner_id=? AND state='active' AND json_extract(payload,'$.guided.basis.sessionId')=? AND json_extract(payload,'$.guided.basis.answerId')=? AND json_extract(payload,'$.guided.state') IN ('answering','needs_correction')) THEN 1 ELSE 0 END",
+                    bindings: [
+                      ownerId,
+                      request.basis!.sessionId,
+                      request.basis!.answerId,
+                    ],
                   },
                 ]),
             ...(reviewWatermark === undefined

@@ -785,14 +785,18 @@ function BoundFollowupPanel({
                         failure.code === "SOURCE_UNAVAILABLE" &&
                         pendingRoute.current === "open"
                       ? "这道题的追问当前不可用，可能已有更新反馈、已完成追问或来源已变化。原反馈与原操作仍保留，未改开其他题。"
-                      : scope.queue.hasConflict
-                        ? "练习状态已变化，草稿已保留。请只读刷新当前练习，核对后再保存。"
-                        : scope.queue.hasPending
-                          ? "操作结果尚未核对，原操作与草稿已保留。请核对原操作，暂勿重复提交。"
-                          : failure instanceof LearningClientError &&
-                              failure.code === "USAGE_LIMIT"
-                            ? "批改额度不足，已保存的作答仍会保留，请稍后再检查。"
-                            : "此次读取或操作未完成，当前作答已保留，请重试。",
+                      : failure instanceof LearningClientError &&
+                          failure.code === "REVISION_CONFLICT" &&
+                          pendingRoute.current === "open"
+                        ? "这道题可能已有未完成的追问，或反馈刚刚发生变化。请刷新后从最近追问记录继续。"
+                        : scope.queue.hasConflict
+                          ? "练习状态已变化，草稿已保留。请只读刷新当前练习，核对后再保存。"
+                          : scope.queue.hasPending
+                            ? "操作结果尚未核对，原操作与草稿已保留。请核对原操作，暂勿重复提交。"
+                            : failure instanceof LearningClientError &&
+                                failure.code === "USAGE_LIMIT"
+                              ? "批改额度不足，已保存的作答仍会保留，请稍后再检查。"
+                              : "此次读取或操作未完成，当前作答已保留，请重试。",
         );
     } finally {
       working.current = false;

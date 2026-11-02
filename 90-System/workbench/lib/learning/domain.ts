@@ -438,6 +438,7 @@ export interface LearningRepository {
     now: string,
   ): Promise<import("./review-preferences").ReviewPreferenceReceipt>;
   reviewWatermark?(ownerId: string): Promise<number>;
+  hasActiveFollowup?(ownerId: string, basis: FollowupBasis): Promise<boolean>;
   archivedReviewOperationIds?(ownerId: string): Promise<readonly string[]>;
   legacyReviewReceiptHash?(
     ownerId: string,

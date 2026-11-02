@@ -893,6 +893,17 @@ export class LearningMutationQueue {
             error.retryable === false
           )
             pending.conflict = true;
+          // A definite open conflict is a rejected creation, not an unknown
+          // delivery. Release only this confirmed rejection so the user can
+          // browse existing sessions and choose the one to continue.
+          if (
+            pending.route === "open" &&
+            error instanceof LearningResponseError &&
+            error.code === "REVISION_CONFLICT" &&
+            error.status === 409 &&
+            error.retryable === false
+          )
+            this.pending = null;
           throw error;
         }
         pending.receipt = receipt;

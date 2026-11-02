@@ -555,6 +555,28 @@ test("another owner during readback retains the confirmed operation without rend
   await rejects(queue.retry());
   assert.equal(bodies.length, 1);
 });
+test("a confirmed open conflict releases the rejected operation for history recovery", async () => {
+  const queue = new LearningMutationQueue(
+    client(async () =>
+      json(
+        {
+          contractVersion: version,
+          error: {
+            code: "REVISION_CONFLICT",
+            retryable: false,
+            requestId: ids.operation,
+          },
+        },
+        409,
+      ),
+    ),
+  );
+  await rejects(
+    queue.perform("open", { source: selection }),
+    "REVISION_CONFLICT",
+  );
+  assert.equal(queue.hasPending, false);
+});
 test("initial questions bind exact version", async () => {
   const set = {
     ...selection,

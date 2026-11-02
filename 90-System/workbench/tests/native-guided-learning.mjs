@@ -506,6 +506,27 @@ test("concurrent guided opens with one operation ID recover the same receipt", a
   assert.deepEqual(first, second);
 });
 
+test("an active guided followup is not created twice in sequential opens", async (t) => {
+  const f = await fixture(t);
+  const { candidate } = await formalBasis(f);
+  const opened = await openGuided(f, candidate);
+  assert.deepEqual(
+    await f.service.open(f.alice, opened.request),
+    opened.receipt,
+  );
+  await rejects(
+    f.service.open(f.alice, { ...opened.request, operationId: op() }),
+    "REVISION_CONFLICT",
+    409,
+  );
+  await f.service.archive(f.alice, mutation(opened.receipt));
+  const reopened = await f.service.open(f.alice, {
+    ...opened.request,
+    operationId: op(),
+  });
+  assert.notEqual(reopened.sessionId, opened.receipt.sessionId);
+});
+
 test("a committed guided open receipt remains recoverable after source withdrawal", async (t) => {
   const f = await fixture(t);
   const { candidate } = await formalBasis(f);
