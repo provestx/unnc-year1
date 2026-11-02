@@ -402,6 +402,15 @@ test("question cursors support legacy Unicode IDs and retain verified personal-o
   } while (cursor);
   assert.equal(new Set(seen).size, 17);
   assert.ok(seen.includes("历史题号-00"));
+  const lastPage = await historyApi(
+    db,
+    url("", "kind=questions&pageNumber=99"),
+    true,
+  );
+  assert.equal(lastPage.total, 17);
+  assert.equal(lastPage.pageNumber, 2);
+  assert.equal(lastPage.questions.length, 5);
+  assert.ok(lastPage.questions.every((q) => !("total" in q)));
   assert.equal(
     (await historyApi(db, url("/session", "id=" + id(200)), true)).session.id,
     id(200),

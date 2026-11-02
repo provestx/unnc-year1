@@ -355,15 +355,6 @@ export async function historyApi(
     const grouped =
       matched +
       `, ranked AS (SELECT *,row_number() OVER(PARTITION BY question_id ORDER BY updated_at DESC,id DESC,item_key) rn FROM matched WHERE question_id!=''), grouped AS (SELECT question_id,COUNT(DISTINCT id) attempts,MAX(updated_at) last_at FROM matched WHERE question_id!='' GROUP BY question_id)`;
-    const count = await db.first(
-      grouped + " SELECT COUNT(*) total FROM grouped",
-      f.values,
-    );
-    const pageCount = Math.max(
-        1,
-        Math.ceil(Number(count?.total || 0) / pageSize),
-      ),
-      pageNumber = Math.min(f.pageNumber, pageCount);
     const values = [...f.values],
       after = f.cursor
         ? " WHERE (g.last_at<? OR (g.last_at=? AND g.question_id<?))"
@@ -371,19 +362,29 @@ export async function historyApi(
     if (f.cursor) values.push(f.cursor.at, f.cursor.at, f.cursor.id);
     const rows = await db.all(
       grouped +
-        ` SELECT g.question_id id,g.attempts,g.last_at lastAt,e.course,e.week,e.original_question originalQuestion,e.question,e.knowledge knowledgePoint FROM grouped g JOIN ranked e ON e.question_id=g.question_id AND e.rn=1${after} ORDER BY g.last_at DESC,g.question_id DESC LIMIT ?${f.cursor ? "" : " OFFSET ?"}`,
-      [
-        ...values,
-        pageSize + 1,
-        ...(f.cursor ? [] : [(pageNumber - 1) * pageSize]),
-      ],
+        `, totals AS (SELECT COUNT(*) total FROM grouped), page AS (
+          SELECT g.question_id id,g.attempts,g.last_at lastAt,e.course,e.week,e.original_question originalQuestion,e.question,e.knowledge knowledgePoint
+          FROM grouped g JOIN ranked e ON e.question_id=g.question_id AND e.rn=1${after}
+          ORDER BY g.last_at DESC,g.question_id DESC LIMIT ? OFFSET
+          ${f.cursor ? "0" : `MAX(0, MIN(?, CAST(((SELECT total FROM totals)-1)/${pageSize} AS INTEGER)))*${pageSize}`}
+        ) SELECT page.*,totals.total FROM totals LEFT JOIN page ON 1=1
+          ORDER BY page.lastAt DESC,page.id DESC`,
+      [...values, pageSize + 1, ...(f.cursor ? [] : [f.pageNumber - 1])],
     );
-    const more = rows.length > pageSize,
-      questions = rows.slice(0, pageSize),
+    const total = Number(rows[0]?.total || 0),
+      pageCount = Math.max(1, Math.ceil(total / pageSize)),
+      pageNumber = Math.min(f.pageNumber, pageCount),
+      results = rows.filter((row) => row.id !== null),
+      more = results.length > pageSize,
+      questions = results.slice(0, pageSize).map((row) => {
+        const result = { ...row };
+        delete result.total;
+        return result;
+      }),
       last = questions.at(-1);
     return {
       questions,
-      total: Number(count?.total || 0),
+      total,
       nextCursor: more && last ? cursorFor(last.lastAt, last.id) : null,
       pageNumber,
       pageCount,
