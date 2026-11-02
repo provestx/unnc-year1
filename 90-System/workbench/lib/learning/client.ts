@@ -413,6 +413,7 @@ export function createLearningClient(options: {
             headers: {
               "Content-Type": "application/json",
               "X-Workbench-CSRF": options.csrfToken,
+              "X-Guided-Answer-Contract": "2",
               ...(includeSession ? { "X-Learning-Readback": "session" } : {}),
               ...(backgroundGrade
                 ? { "X-Learning-Execution": "background" }

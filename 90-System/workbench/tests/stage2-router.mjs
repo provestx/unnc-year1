@@ -564,6 +564,87 @@ test("retired clean-page route stays unavailable without reading an original", a
   assert.equal(originalReads, 0);
 });
 
+test("legacy guided mutations fail before writing while compatible clients proceed", async () => {
+  const f = fixture();
+  f.principal.capabilities.push(
+    "own:learning:read",
+    "own:learning:write",
+    "own:learning:grade",
+  );
+  let writes = 0;
+  const receipt = {
+    status: "saved",
+    operationId: intakeId,
+    requestHash: "1".repeat(64),
+    sessionId: versionId,
+    revision: "r1",
+  };
+  f.adapters.learning = {
+    readSession: async () => ({ mode: "drill" }),
+    open: async () => {
+      writes++;
+      return receipt;
+    },
+    saveAnswer: async () => {
+      writes++;
+      return receipt;
+    },
+    requestGrade: async () => {
+      writes++;
+      return receipt;
+    },
+    remaining: async () => null,
+  };
+  for (const [route, input] of [
+    ["open", { mode: "drill" }],
+    ["answer", { sessionId: versionId, answer: "不会" }],
+    ["grade", { sessionId: versionId }],
+  ]) {
+    const body = JSON.stringify({
+      contractVersion: "unnc-stage2-v1",
+      operationId: intakeId,
+      expectedRevision: "r0",
+      ...input,
+    });
+    const legacy = await stage2Request(
+      f.request(`/api/local/v2/learning/${route}`, { body }),
+      f.adapters,
+    );
+    assert.equal(legacy.status, 503);
+    assert.equal((await legacy.json()).error.code, "UNAVAILABLE");
+    assert.equal(writes, 0);
+    const modern = await stage2Request(
+      f.request(`/api/local/v2/learning/${route}`, {
+        body,
+        headers: {
+          "X-Guided-Answer-Contract": "2",
+          "X-Learning-Execution": "background",
+        },
+      }),
+      { ...f.adapters, learningBackground: true },
+    );
+    assert.equal(modern.status, 200);
+    assert.equal(writes, 1);
+    writes = 0;
+  }
+  f.adapters.learning.readSession = async () => ({ mode: "recall" });
+  const recall = await stage2Request(
+    f.request("/api/local/v2/learning/answer", {
+      body: JSON.stringify({
+        contractVersion: "unnc-stage2-v1",
+        operationId: intakeId,
+        sessionId: versionId,
+        expectedRevision: "r0",
+        questionId: "q1",
+        answer: "SYNTHETIC",
+      }),
+    }),
+    f.adapters,
+  );
+  assert.equal(recall.status, 200);
+  assert.equal(writes, 1);
+});
+
 test("learning readback is opt-in, binds exact answer revision or grade job, and keeps read failures closed", async () => {
   for (const [route, optIn, snapshot, include] of [
     ["answer", false, null, false],

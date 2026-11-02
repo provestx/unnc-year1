@@ -227,6 +227,7 @@ const server = http.createServer(async (request, response) => {
     path: url.pathname,
     id: url.searchParams.get("sessionId"),
     execution: request.headers["x-learning-execution"],
+    guidedContract: request.headers["x-guided-answer-contract"],
   });
   if (url.pathname.endsWith("/history"))
     return json({
@@ -1260,6 +1261,13 @@ test("temporarily unknown preserves the draft and only the restored answer is ch
     assert.equal(posts(scenario, "answer")[0].body.draft, true);
     assert.equal(posts(scenario, "answer")[1].body.draft, undefined);
     assert.equal(posts(scenario, "answer")[1].body.answerKind, "dont_know");
+    assert.equal(
+      requests.find(
+        (request) =>
+          request.scenario === scenario && request.path.endsWith("/answer"),
+      )?.guidedContract,
+      "2",
+    );
     assert.equal(posts(scenario, "grade").length, 0);
     assert.equal(
       await f.page
