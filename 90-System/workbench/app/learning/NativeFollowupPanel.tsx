@@ -1545,7 +1545,9 @@ function BoundFollowupPanel({
                   disabled={locked}
                   onClick={() => void loadSession(entry.sessionId)}
                 >
-                  追问 {index + 1} · {stamp(entry.updatedAt)}
+                  追问 {index + 1} ·{" "}
+                  {entry.summary?.materialTitle ?? "资料名称不可用"} ·{" "}
+                  {stamp(entry.updatedAt)}
                 </button>
               </li>
             ))}
