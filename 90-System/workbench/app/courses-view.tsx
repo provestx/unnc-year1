@@ -1,4 +1,5 @@
 "use client";
+import { coursePeriod } from "../lib/materials/course-display";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CoursePicker } from "../components/course-picker";
 import { StudyMarkdown } from "../components/StudyMarkdown";
@@ -72,6 +73,7 @@ export function CoursesView({
   data: snapshot,
   privateCourses = [],
   onCourseCreated,
+  onCoursePreferenceSaved,
   principal,
   csrfToken,
   onHistory,
@@ -88,6 +90,7 @@ export function CoursesView({
   onProcessing?: () => void;
   privateCourses?: readonly CourseIdentity[];
   onCourseCreated?: () => void;
+  onCoursePreferenceSaved?: () => void;
   principal?: TrustedPrincipal | null;
   csrfToken?: string;
   onProtectionChange?: (
@@ -134,7 +137,7 @@ export function CoursesView({
                 ...course,
                 name: value.course.name,
                 code: value.course.code,
-                semester: value.course.academicYear,
+                semester: coursePeriod(value.course),
               }
             : course;
         }),
@@ -155,9 +158,9 @@ export function CoursesView({
           id: course.courseId,
           name: preferenceFor(course.courseId)?.course.name ?? course.name,
           code: preferenceFor(course.courseId)?.course.code ?? course.code,
-          semester:
-            preferenceFor(course.courseId)?.course.academicYear ??
-            course.academicYear,
+          semester: coursePeriod(
+            preferenceFor(course.courseId)?.course ?? course,
+          ),
           dir: "",
           notion: null,
           files: [],
@@ -466,6 +469,7 @@ export function CoursesView({
               .sort()
               .join(",")}
             onPreferences={onPreferences}
+            onSaved={onCoursePreferenceSaved}
           />
         )}
       {!selected && (

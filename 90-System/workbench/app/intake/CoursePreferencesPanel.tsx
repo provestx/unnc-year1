@@ -32,11 +32,13 @@ export function CoursePreferencesPanel({
   csrfToken,
   refreshKey,
   onPreferences,
+  onSaved,
 }: {
   accountId: string;
   csrfToken: string;
   refreshKey: string;
   onPreferences: (value: CoursePreference[] | null) => void;
+  onSaved?: () => void;
 }) {
   const [preferences, setPreferences] = useState<CoursePreference[] | null>(
     null,
@@ -175,6 +177,7 @@ export function CoursePreferencesPanel({
       if (!alive.current) return;
       sessionStorage.removeItem(key);
       setPending(null);
+      onSaved?.();
       try {
         const next = await readCoursePreferences();
         if (!alive.current) return;
@@ -228,7 +231,7 @@ export function CoursePreferencesPanel({
     <details className="course-create-disclosure">
       <summary>管理课程信息与隐藏课程</summary>
       <p>
-        这里更改的名称和隐藏状态仅影响课程页面；其他入口仍显示原信息。资料、任务和练习记录保留，隐藏后可在这里恢复。
+        课程信息会用于当前课程显示；隐藏只影响课程页面。资料、任务和练习记录保留，隐藏后可在这里恢复。
       </p>
       {preferences === null ? (
         <button type="button" onClick={() => setReload((n) => n + 1)}>

@@ -2599,6 +2599,16 @@ function WorkbenchContent() {
                             : []
                         }
                         onCourseCreated={courseCreated}
+                        onCoursePreferenceSaved={() => {
+                          const accountId =
+                            stage2?.principal.kind === "account"
+                              ? stage2.principal.accountId
+                              : "";
+                          if (accountId)
+                            invalidatePrivateReads(accountId, ["courses:"]);
+                          courseCreated();
+                          void refresh(false);
+                        }}
                         onChanged={() => void refreshTasks()}
                         onHistory={openHistory}
                         location={location}

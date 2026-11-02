@@ -195,6 +195,73 @@ export function createCoursePreferenceWriter(
   };
 }
 
+// Internal caller supplies an already authenticated owner; scope is rechecked against each row.
+export async function readOwnedCoursePreferences(
+  db: D1Database,
+  ownerId: string,
+  includeCourses = true,
+) {
+  if (!uuid.safeParse(ownerId).success) throw new IntakeError("FORBIDDEN", 403);
+  const rows = await db
+    .prepare(
+      `SELECT p.course_id AS courseId,p.revision,p.payload,c.payload AS catalog,s.payload AS scope
+      FROM private_course_preferences p
+      LEFT JOIN course_catalog c ON c.course_id=p.course_id
+      LEFT JOIN workbench_snapshot s ON s.id='private-course:'||p.course_id
+      WHERE p.owner_id=? ORDER BY p.course_id`,
+    )
+    .bind(ownerId)
+    .all<{
+      courseId: string;
+      revision: string;
+      payload: string;
+      catalog: string | null;
+      scope: string | null;
+    }>();
+  const preferences = rows.results.map((row) => {
+    try {
+      const scope = privateCourseScopeSchema.parse(
+        JSON.parse(row.scope ?? "null"),
+      );
+      const catalog = validateCourseIdentity(JSON.parse(row.catalog ?? "null"));
+      if (
+        scope.ownerId !== ownerId ||
+        scope.courseId !== row.courseId ||
+        !isPrivateCourseCatalog(catalog) ||
+        catalog.courseId !== row.courseId
+      )
+        throw new Error();
+      return parseCoursePreference(row.payload, row.courseId, row.revision);
+    } catch {
+      throw new IntakeError("UNAVAILABLE", 503, true);
+    }
+  });
+  if (!includeCourses) return { preferences, courses: [] };
+  const ownedRows = await db
+    .prepare(
+      `SELECT c.course_id AS courseId,c.payload AS catalog,s.payload AS scope FROM course_catalog c JOIN workbench_snapshot s ON s.id='private-course:'||c.course_id WHERE CASE WHEN json_valid(s.payload) THEN json_extract(s.payload,'$.ownerId')=? ELSE 0 END ORDER BY c.course_id`,
+    )
+    .bind(ownerId)
+    .all<{ courseId: string; catalog: string; scope: string }>();
+  const courses = ownedRows.results.map((row) => {
+    try {
+      const scope = privateCourseScopeSchema.parse(JSON.parse(row.scope));
+      const catalog = validateCourseIdentity(JSON.parse(row.catalog));
+      if (
+        scope.ownerId !== ownerId ||
+        scope.courseId !== row.courseId ||
+        catalog.courseId !== row.courseId ||
+        !isPrivateCourseCatalog(catalog)
+      )
+        throw new Error();
+      return scope.course;
+    } catch {
+      throw new IntakeError("UNAVAILABLE", 503, true);
+    }
+  });
+  return { preferences, courses };
+}
+
 export function createCoursePreferenceReader(
   db: D1Database,
   identity: AccessIdentityPort,
@@ -207,65 +274,8 @@ export function createCoursePreferenceReader(
       !uuid.safeParse(actor.accountId).success
     )
       throw new IntakeError("FORBIDDEN", 403);
-    const rows = await db
-      .prepare(
-        `SELECT p.course_id AS courseId,p.revision,p.payload,c.payload AS catalog,s.payload AS scope
-      FROM private_course_preferences p
-      LEFT JOIN course_catalog c ON c.course_id=p.course_id
-      LEFT JOIN workbench_snapshot s ON s.id='private-course:'||p.course_id
-      WHERE p.owner_id=? ORDER BY p.course_id`,
-      )
-      .bind(actor.accountId)
-      .all<{
-        courseId: string;
-        revision: string;
-        payload: string;
-        catalog: string | null;
-        scope: string | null;
-      }>();
-    const preferences = rows.results.map((row) => {
-      try {
-        const scope = privateCourseScopeSchema.parse(
-          JSON.parse(row.scope ?? "null"),
-        );
-        const catalog = validateCourseIdentity(
-          JSON.parse(row.catalog ?? "null"),
-        );
-        if (
-          scope.ownerId !== actor.accountId ||
-          scope.courseId !== row.courseId ||
-          !isPrivateCourseCatalog(catalog) ||
-          catalog.courseId !== row.courseId
-        )
-          throw new Error();
-        return parseCoursePreference(row.payload, row.courseId, row.revision);
-      } catch {
-        throw new IntakeError("UNAVAILABLE", 503, true);
-      }
-    });
-    const ownedRows = await db
-      .prepare(
-        `SELECT c.course_id AS courseId,c.payload AS catalog,s.payload AS scope FROM course_catalog c JOIN workbench_snapshot s ON s.id='private-course:'||c.course_id WHERE CASE WHEN json_valid(s.payload) THEN json_extract(s.payload,'$.ownerId')=? ELSE 0 END ORDER BY c.course_id`,
-      )
-      .bind(actor.accountId)
-      .all<{ courseId: string; catalog: string; scope: string }>();
-    const courses = ownedRows.results.map((row) => {
-      try {
-        const scope = privateCourseScopeSchema.parse(JSON.parse(row.scope));
-        const catalog = validateCourseIdentity(JSON.parse(row.catalog));
-        if (
-          scope.ownerId !== actor.accountId ||
-          scope.courseId !== row.courseId ||
-          catalog.courseId !== row.courseId ||
-          !isPrivateCourseCatalog(catalog)
-        )
-          throw new Error();
-        return scope.course;
-      } catch {
-        throw new IntakeError("UNAVAILABLE", 503, true);
-      }
-    });
+    const result = await readOwnedCoursePreferences(db, actor.accountId);
     await identity.revalidate(principal);
-    return { preferences, courses };
+    return result;
   };
 }

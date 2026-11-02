@@ -34,6 +34,24 @@ test("private course preference route enforces ownership and recovers hidden cou
   const body = await initially.json();
   assert(body.courses.some((c) => c.courseId === course.courseId));
   assert.equal(body.preferences.length, 0);
+  const snapshot = f.api.emptyAccountData();
+  snapshot.courses.push({
+    id: course.courseId,
+    name: "Snapshot name",
+    code: "OLD",
+    semester: "old",
+    dir: "",
+    notion: null,
+    files: [{ path: "synthetic", name: "Original file", week: "1", size: 1 }],
+    questions: 0,
+    due: 0,
+  });
+  const snapshotPayload = JSON.stringify(snapshot);
+  await f.run(
+    "INSERT INTO user_workbench_snapshots(user_id,payload) VALUES(?,?)",
+    ALICE,
+    snapshotPayload,
+  );
   const change = {
     contractVersion: "unnc-stage2-v1",
     operationId: crypto.randomUUID(),
@@ -81,7 +99,68 @@ test("private course preference route enforces ownership and recovers hidden cou
   assert(!foreign.courses.some((c) => c.courseId === course.courseId));
   const own = await (await f.call(ALICE, "/course-preferences")).json();
   assert.equal(own.preferences[0].course.name, "Corrected");
+  const catalog = await (await f.call(ALICE, "/courses")).json();
+  assert.equal(
+    catalog.courses.find((c) => c.courseId === course.courseId).name,
+    "Corrected",
+  );
+  assert(
+    !(await (await f.call(BOB, "/courses")).json()).courses.some(
+      (c) => c.courseId === course.courseId,
+    ),
+  );
+  const dataResponse = await f.call(ALICE, "/api/local/data");
+  assert.equal(dataResponse.status, 200, await dataResponse.clone().text());
+  const data = await dataResponse.json();
+  assert.equal(
+    data.courses.find((c) => c.id === course.courseId).name,
+    "Corrected",
+  );
+  assert.equal(
+    data.courses.find((c) => c.id === course.courseId).semester,
+    "2026-2027 · 第一学期",
+  );
+  assert.equal(
+    data.courses.find((c) => c.id === course.courseId).files[0].name,
+    "Original file",
+  );
+  assert.equal(
+    (
+      await f.DB.prepare(
+        "SELECT payload FROM user_workbench_snapshots WHERE user_id=?",
+      )
+        .bind(ALICE)
+        .first()
+    ).payload,
+    snapshotPayload,
+  );
+
   assert(own.courses.some((c) => c.courseId === course.courseId));
+  const stored = await f.DB.prepare(
+    "SELECT payload FROM private_course_preferences WHERE owner_id=? AND course_id=?",
+  )
+    .bind(ALICE, course.courseId)
+    .first();
+  await f.run(
+    "UPDATE private_course_preferences SET payload=? WHERE owner_id=? AND course_id=?",
+    JSON.stringify({
+      ...preference,
+      course: { ...preference.course, name: "" },
+    }),
+    ALICE,
+    course.courseId,
+  );
+  assert.equal(
+    (await f.call(ALICE, "/courses")).status,
+    503,
+    "corrupt preferences must not silently present the old course name",
+  );
+  await f.run(
+    "UPDATE private_course_preferences SET payload=? WHERE owner_id=? AND course_id=?",
+    stored.payload,
+    ALICE,
+    course.courseId,
+  );
   const stale = await f.call(ALICE, "/course-preferences", {
     method: "POST",
     input: { ...change, operationId: crypto.randomUUID(), hidden: false },
