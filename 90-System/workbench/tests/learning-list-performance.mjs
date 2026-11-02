@@ -27,6 +27,7 @@ const questionPrompts = [
 async function setup(t, runtime, count = 1) {
   let identity, modules;
   const modelRequests = [];
+  let gradeVerdict = "incorrect";
   const f = await runtimeFixture(t, {
     runtime,
     api: code,
@@ -68,10 +69,13 @@ async function setup(t, runtime, count = 1) {
                 items: request.answers.map((answer) => ({
                   answerId: answer.answerId,
                   questionId: answer.questionId,
-                  verdict: "incorrect",
-                  errorKind: "core",
+                  verdict: gradeVerdict,
+                  errorKind: gradeVerdict === "correct" ? "none" : "core",
                   feedback: "The synthetic source condition is missing.",
                   nextPrompt: "Which synthetic condition was missing?",
+                  ...(request.guided
+                    ? { keyPoints: ["Synthetic source condition"] }
+                    : {}),
                   sources: structuredClone(
                     request.source.questions.find(
                       (q) => q.questionId === answer.questionId,
@@ -134,6 +138,9 @@ async function setup(t, runtime, count = 1) {
     privateSource,
     modules,
     modelRequests,
+    setGradeVerdict(value) {
+      gradeVerdict = value;
+    },
   };
 }
 function trace(f) {
@@ -651,4 +658,60 @@ test("SQLite: a withdrawn source keeps only the owner's exact operation receipt 
     (error) => error.code === "SOURCE_UNAVAILABLE",
   );
   assert.equal(f.modelRequests.length, 0);
+});
+
+test("SQLite: archiving a passed followup restores its original suggestion", async (t) => {
+  const f = await setup(t, "SQLite");
+  const candidates = await formalBasis(f);
+  const target = candidates[0];
+  const opened = await f.modules.learning.open(f.actor, {
+    operationId: crypto.randomUUID(),
+    mode: "drill",
+    source: target.source,
+    basis: target.basis,
+  });
+  const saved = await f.modules.learning.saveAnswer(f.actor, {
+    ...mutation(opened),
+    questionId: target.questionId,
+    answer: "A synthetic answer",
+  });
+  f.setGradeVerdict("correct");
+  const grade = mutation(saved);
+  const queued = await f.modules.learning.requestGrade(f.actor, grade);
+  assert.equal(
+    (
+      await f.modules.learning.executeGrade(
+        f.actor,
+        queued.sessionId,
+        grade.operationId,
+      )
+    ).state,
+    "complete",
+  );
+  const current = await f.modules.learning.readSession(
+    f.actor,
+    opened.sessionId,
+  );
+  assert.equal(current.guided.state, "passed");
+  assert.equal(
+    (await f.modules.learning.readFollowups(f.actor)).some(
+      (item) => item.basis.answerId === target.basis.answerId,
+    ),
+    false,
+  );
+  const archived = await f.modules.learning.archive(f.actor, mutation(current));
+  assert.equal(
+    (await f.modules.learning.readFollowups(f.actor)).some(
+      (item) => item.basis.answerId === target.basis.answerId,
+    ),
+    true,
+  );
+  await f.modules.learning.restore(f.actor, mutation(archived));
+  assert.equal(
+    (await f.modules.learning.readFollowups(f.actor)).some(
+      (item) => item.basis.answerId === target.basis.answerId,
+    ),
+    false,
+  );
+  assert.equal(f.modelRequests.length, 2);
 });
