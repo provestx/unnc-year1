@@ -506,6 +506,17 @@ for (const runtime of ["SQLite", "D1"]) {
       before = await savedEvidence(f, f.input.sessionId);
       await assertAnswerReplay(f, f);
       response = await autosave(f, running);
+      const explicit = await f.call(ALICE, "/learning/answer", {
+        method: "POST",
+        input: {
+          ...f.answerInput,
+          operationId: crypto.randomUUID(),
+          expectedRevision: running.revision,
+          answer: "SYNTHETIC_EXPLICIT_CHANGE",
+          draft: false,
+        },
+      });
+      assert.equal(explicit.status, 409);
       after = await savedEvidence(f, f.input.sessionId);
     } finally {
       release.resolve();

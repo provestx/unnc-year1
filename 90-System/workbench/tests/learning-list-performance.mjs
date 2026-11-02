@@ -431,6 +431,19 @@ for (const runtime of ["SQLite", "D1"]) {
   });
 }
 
+test("SQLite: archived feedback is hidden and restoration reveals the same followups", async (t) => {
+  const f = await setup(t, "SQLite");
+  const before = await formalBasis(f);
+  assert.equal(before.length, 2);
+  const id = before[0].basis.sessionId;
+  const current = await f.modules.learning.readSession(f.actor, id);
+  const archived = await f.modules.learning.archive(f.actor, mutation(current));
+  assert.deepEqual(await f.modules.learning.readFollowups(f.actor), []);
+  await f.modules.learning.restore(f.actor, mutation(archived));
+  assert.deepEqual(await f.modules.learning.readFollowups(f.actor), before);
+  assert.equal(f.modelRequests.length, 1);
+});
+
 test("material list course metadata requires explicit client opt-in; cached strict clients keep the old shape", async (t) => {
   const f = await setup(t, "SQLite");
   const legacy = await f.call(ALICE, "/materials/mine");

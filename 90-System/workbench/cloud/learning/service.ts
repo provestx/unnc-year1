@@ -748,7 +748,11 @@ export class PrivateLearningService {
     session: LearningSession,
     answerId: string,
   ): Promise<FollowupCandidate | null> {
-    if (session.mode === "drill" || session.mode === "understanding")
+    if (
+      session.state !== "active" ||
+      session.mode === "drill" ||
+      session.mode === "understanding"
+    )
       return null;
     const answer = session.answers.find((value) => value.answerId === answerId);
     const question = session.source.questions.find(
@@ -811,6 +815,7 @@ export class PrivateLearningService {
           (q) => q.questionId === answer?.questionId,
         );
         if (
+          session.state !== "active" ||
           !answer?.grade ||
           !question ||
           answer.grade.verdict === "correct" ||
@@ -1867,7 +1872,10 @@ export class PrivateLearningService {
       throw new LearningError("INVALID_INPUT", 422);
     // A delayed autosave is not consent to cancel submitted grading. Keep the
     // claimed answers/result and uncertain delivery intact until resolved.
-    if (request.draft === true && archiveBlockedByGrade(old.job))
+    if (
+      (request.draft === true && archiveBlockedByGrade(old.job)) ||
+      (old.job && ["queued", "running", "validated"].includes(old.job.state))
+    )
       throw new LearningError("REVISION_CONFLICT", 409);
     if (
       old.understanding &&
@@ -1919,8 +1927,6 @@ export class PrivateLearningService {
     };
     if (replaceDraft) next.answers[draftIndex] = answer;
     else next.answers.push(answer);
-    if (next.job && ["queued", "running", "validated"].includes(next.job.state))
-      next.job.state = "cancelled";
     const completion =
       request.answerKind === "dont_know"
         ? await this.prepareReviewCompletion(
@@ -1942,8 +1948,6 @@ export class PrivateLearningService {
         completion,
       )
     ).receipt;
-    if (old.job && next.job?.state === "cancelled")
-      this.controllers.get(old.job.attemptId)?.abort();
     return saved;
   }
   async requestGrade(

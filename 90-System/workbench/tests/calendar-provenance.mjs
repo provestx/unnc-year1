@@ -91,6 +91,20 @@ assert.equal(
   calendarTaskSource({ id: "manual" }, manuallyShared).visible,
   true,
 );
+assert.deepEqual(
+  calendarTaskSource(
+    { id: "manual" },
+    {
+      ...manuallyShared,
+      taskManualSources: [{ taskId: "manual", materialVersionIds: [m] }],
+    },
+  ),
+  { visible: true, label: "来源：Own material" },
+);
+assert.deepEqual(calendarTaskSource({ id: "manual" }, manuallyShared), {
+  visible: true,
+  label: "来源资料已不可用",
+});
 assert.equal(
   calendarTaskSource(
     {

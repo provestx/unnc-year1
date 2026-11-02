@@ -442,7 +442,9 @@ export function TasksView({
             : "保存失败，请核对权限或刷新后重试。",
           r.status >= 500,
         );
-      const task = confirmedSiteTask(r.status, d, body);
+      const task = confirmedSiteTask(r.status, d, body, {
+        acceptLaterTask: true,
+      });
       if (!task)
         throw new SaveError(
           "网站尚未确认本次保存，请保持本次内容并重试保存。",
@@ -526,7 +528,14 @@ export function TasksView({
       setShow(false);
       setAttempted(false);
       setUncertain(false);
-      setSuccess(`“${saved.title}”已保存到网站。`);
+      const changedLater = Object.entries(patch).some(
+        ([key, value]) => !equal(saved[key as keyof Task], value),
+      );
+      setSuccess(
+        changedLater
+          ? `原操作已保存，“${saved.title}”随后又有更新，请核对当前状态。`
+          : `“${saved.title}”已保存到网站。`,
+      );
       onChanged();
     } catch (e) {
       setUncertain(
@@ -593,7 +602,11 @@ export function TasksView({
       setNoteDraft(saved.notes ?? "");
       setAttempted(false);
       setUncertain(false);
-      setSuccess("备注已保存。");
+      setSuccess(
+        saved.notes !== noteDraft
+          ? "原备注已保存，任务随后又有更新，已显示当前备注。"
+          : "备注已保存。",
+      );
       onChanged();
     } catch (e) {
       setUncertain(
@@ -700,9 +713,11 @@ export function TasksView({
         return { ...previous, [id]: { baseVersions, task: saved } };
       });
       setSuccess(
-        field === "archived"
-          ? `“${saved.title}”${saved.archived ? "已删除，可在已删除中恢复" : "已恢复"}。`
-          : `“${saved.title}”${saved.completed ? "已完成" : "已重新打开"}，已保存到网站。`,
+        saved[field] !== request.patch[field]
+          ? `原操作已保存，“${saved.title}”随后又有更新，请核对当前状态。`
+          : field === "archived"
+            ? `“${saved.title}”${saved.archived ? "已删除，可在已删除中恢复" : "已恢复"}。`
+            : `“${saved.title}”${saved.completed ? "已完成" : "已重新打开"}，已保存到网站。`,
       );
       onChanged();
     } catch (e) {

@@ -131,9 +131,7 @@ export function calendarTaskSource(
     ...new Set(
       task.reviewLink
         ? [task.reviewLink.materialVersionId, ...manualIds]
-        : autoIds.length
-          ? [...autoIds, ...manualIds]
-          : [],
+        : [...autoIds, ...manualIds],
     ),
   ];
   if (
@@ -152,7 +150,7 @@ export function calendarTaskSource(
   );
   if (ids.length)
     return {
-      visible: titles.length > 0,
+      visible: (!task.reviewLink && autoIds.length === 0) || titles.length > 0,
       label: titles.length ? `来源：${titles.join("、")}` : "来源资料已不可用",
     };
   return {
