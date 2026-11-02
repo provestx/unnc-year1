@@ -366,6 +366,14 @@ test("linear Word math retains literal runs without flattening structured fracti
   assert.equal(result.pages[0].text, "x + y = 2\nFraction omitted:");
   assert.ok(result.warnings.includes("部分公式结构未提取，请对照原件。"));
 });
+test("linear slide math remains bound to its original slide", async () => {
+  const parts = officeParts("pptx");
+  const mathNs = "http://schemas.openxmlformats.org/officeDocument/2006/math";
+  parts["ppt/slides/slide2.xml"] = `<p:sld xmlns:p="${presentationNs}" xmlns:a="${drawingNs}" xmlns:m="${mathNs}"><a:p><m:oMath><m:r><m:t>x + y = 2</m:t></m:r></m:oMath></a:p></p:sld>`;
+  const result = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.pptx");
+  assert.equal(result.pages[0].text, "x + y = 2");
+  assert.equal(result.pages[1].text, "First file.");
+});
 test("Word keeps in-paragraph tabs and breaks without duplicating nested paragraphs", async () => {
   const parts = officeParts("docx");
   parts["word/document.xml"] =

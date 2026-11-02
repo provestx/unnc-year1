@@ -1701,12 +1701,18 @@ function validateOffice(
   }
   return [...omissions];
 }
-function nodeText(root: XmlNode, name: string, namespace: string, onFallback?: () => void): string {
+function nodeText(root: XmlNode, name: string, namespace: string, onFallback?: () => void, onOmittedMath?: () => void): string {
   const output: string[] = [];
   const visit = (node: XmlNode) => {
     if (omittedOfficeElement(node)) return;
     const expanded = expandedXmlName(node.name, node.namespaces);
     if (node !== root && expanded === drawingNs + "\0p") return;
+    if (expanded === mathNs + "\0oMath") {
+      const text = linearOfficeMath(node);
+      if (text !== null) output.push(text);
+      else onOmittedMath?.();
+      return;
+    }
     if (expanded === compatibilityNs + "\0AlternateContent") {
       visit(selectedOfficeAlternative(node, onFallback));
       return;
@@ -1859,7 +1865,7 @@ function officeBlocks(root: XmlNode, namespace: string, onFallback?: () => void,
       const text =
         namespace === wordNs
           ? wordParagraphText(node, onFallback, onOmittedMath)
-          : nodeText(node, "a:t", drawingNs, onFallback);
+          : nodeText(node, "a:t", drawingNs, onFallback, onOmittedMath);
       const nested: string[] = [];
       const visitNested = (parent: XmlNode) => {
         for (const child of parent.children) {
@@ -2171,7 +2177,7 @@ function officePages(
     const s = context.readXml(target);
     if (expandedXmlName(s.name, s.namespaces) !== presentationNs + "\0sld")
       throw bad();
-    const extracted = officeBlocks(s, drawingNs, onFallback, onMergedTable);
+    const extracted = officeBlocks(s, drawingNs, onFallback, onMergedTable, onOmittedMath);
     if (!extracted.some((block) => block.trim()) && hasUnambiguousSlidePicture(s))
       imageOnlySlides.push(index + 1);
     const blocks = orderedSingleColumnSlides(s, extracted, () => ambiguousSlides.push(index + 1)) ?? extracted;
@@ -2203,7 +2209,7 @@ function officePages(
           nodes(shape, "ph", presentationNs).some((ph) => ph.attributes.type === "body"));
         if (!noteBodies.length && nodes(notes, "t", drawingNs).some((node) => node.children.some((child) => typeof child === "string" && child.trim()))) onOmittedNote();
         for (const shape of noteBodies)
-          blocks.push(...officeBlocks(shape, drawingNs, onFallback, onMergedTable));
+          blocks.push(...officeBlocks(shape, drawingNs, onFallback, onMergedTable, onOmittedMath));
       }
     }
     return {
