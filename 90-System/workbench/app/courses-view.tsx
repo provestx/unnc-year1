@@ -388,6 +388,8 @@ export function CoursesView({
                 <DialogTitle>新建课程</DialogTitle>
               </DialogHeader>
               <CourseCreator
+                key={principal?.accountId ?? "no-account"}
+                accountId={principal?.accountId ?? ""}
                 csrfToken={csrfToken}
                 onDraftChange={registerCourseDraft}
                 onCreated={(course) => {
