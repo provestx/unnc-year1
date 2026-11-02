@@ -301,6 +301,14 @@ function BoundQuestionRegeneration(props: Props) {
         signal: controller.signal,
       });
       if (controller.signal.aborted) return;
+      if (status.modelJob?.state === "queued") {
+        setCanRecoverCaptured(false);
+        setPending(true);
+        setMessage(
+          "已接回这批结果，剩余批次将在后台继续处理；请稍后查看进度。",
+        );
+        return;
+      }
       if (
         status.modelJob?.state !== "complete" ||
         !(

@@ -380,6 +380,29 @@ test("explicit capture recovery uses the original operation and never starts a n
   );
 });
 
+test("capture recovery reports queued remaining batches without another POST", async (t) => {
+  const { page, requests } = await open(
+    t,
+    (body, count) =>
+      status(body.operationId, count === 1 ? "unknown" : "queued"),
+    { newLabels: true },
+  );
+  await page.getByRole("button", { name: "生成练习题", exact: true }).click();
+  await page
+    .getByRole("button", { name: "尝试接回已生成结果", exact: true })
+    .click();
+  await page
+    .getByText("已接回这批结果，剩余批次将在后台继续处理；请稍后查看进度。", {
+      exact: true,
+    })
+    .waitFor();
+  assert.deepEqual(
+    requests.map((request) => request.method),
+    ["POST", "POST"],
+  );
+  assert.equal(requests[0].body.operationId, requests[1].body.operationId);
+});
+
 test("question discard notice remains visible after the saved questions load", async (t) => {
   const { page } = await open(
     t,

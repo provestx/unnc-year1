@@ -644,15 +644,100 @@ test("configured production regenerates missing questions from confirmed origina
   });
   omitRecallQuestions = false;
   const beforeLongQuestions = sends.length;
-  const longQuestions = await call(ALICE, "/materials/regenerate-questions", {
-    method: "POST",
-    headers: { "X-Workbench-Question-Status": "question-status-v3" },
-    input: {
-      contractVersion: "unnc-stage2-v1",
-      operationId: crypto.randomUUID(),
-      materialVersionId: longReceipt.materialVersionId,
+  const longQuestionInput = {
+    contractVersion: "unnc-stage2-v1",
+    operationId: crypto.randomUUID(),
+    materialVersionId: longReceipt.materialVersionId,
+  };
+  let failedQuestionLedger = false;
+  f.DB.prepare = (sql) => {
+    const statement = originalPrepare(sql);
+    if (!sql.startsWith("UPDATE material_model_calls SET state='complete'"))
+      return statement;
+    return {
+      bind(...bindings) {
+        const bound = statement.bind(...bindings);
+        return {
+          async run() {
+            if (!failedQuestionLedger) {
+              failedQuestionLedger = true;
+              throw Error("SYNTHETIC_BATCH_QUESTION_LEDGER_FAILURE");
+            }
+            return bound.run();
+          },
+        };
+      },
+    };
+  };
+  let interruptedQuestions;
+  try {
+    interruptedQuestions = await call(
+      ALICE,
+      "/materials/regenerate-questions",
+      {
+        method: "POST",
+        headers: { "X-Workbench-Question-Status": "question-status-v3" },
+        input: longQuestionInput,
+      },
+    );
+  } finally {
+    f.DB.prepare = originalPrepare;
+  }
+  assert.equal(interruptedQuestions.modelJob.state, "unknown");
+  assert.equal(sends.length, beforeLongQuestions + 1);
+  const recoveredQuestion = await call(
+    ALICE,
+    "/materials/regenerate-questions",
+    {
+      method: "POST",
+      headers: {
+        "X-Workbench-Question-Status": "question-status-v3",
+        "X-Workbench-Question-Recovery": "captured-v1",
+      },
+      input: longQuestionInput,
     },
-  });
+  );
+  assert.equal(recoveredQuestion.modelJob.state, "queued");
+  assert.equal(
+    sends.length,
+    beforeLongQuestions + 1,
+    "capture-only recovery must not send the remaining child",
+  );
+  await f.run(
+    "UPDATE platform_owner SET revision='synthetic-owner-changed' WHERE singleton=1",
+  );
+  await runtime.automatic(false);
+  assert.equal(
+    sends.length,
+    beforeLongQuestions + 1,
+    "changed authority must prevent background continuation",
+  );
+  await f.run(
+    "UPDATE platform_owner SET revision='synthetic-owner' WHERE singleton=1",
+  );
+  const batchRevokedAt = new Date().toISOString();
+  await f.run(
+    "UPDATE material_upload_receipts SET revoked_at=?, payload=json_set(payload,'$.revokedAt',?) WHERE version_id=?",
+    batchRevokedAt,
+    batchRevokedAt,
+    longReceipt.materialVersionId,
+  );
+  await runtime.automatic(false);
+  assert.equal(
+    sends.length,
+    beforeLongQuestions + 1,
+    "revoked original must prevent background continuation",
+  );
+  await f.run(
+    "UPDATE material_upload_receipts SET revoked_at=NULL, payload=json_set(payload,'$.revokedAt',NULL) WHERE version_id=?",
+    longReceipt.materialVersionId,
+  );
+  await runtime.automatic(false);
+  const longQuestions = await call(
+    ALICE,
+    "/materials/regenerate-questions?" + new URLSearchParams(longQuestionInput),
+    { headers: { "X-Workbench-Question-Status": "question-status-v3" } },
+  );
   assert.equal(longQuestions.modelJob.state, "complete");
   assert.ok(sends.length > beforeLongQuestions + 1);
   assert.ok(longQuestions.draft.value.recallQuestions.length > 0);

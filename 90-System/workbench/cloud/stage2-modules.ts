@@ -613,8 +613,11 @@ export function createStage2Modules(
         }
         return completed;
       },
-      automatic: (dryRun = true) =>
-        runAutomaticUploads(repository, intake, dryRun),
+      async automatic(dryRun = true) {
+        const uploads = await runAutomaticUploads(repository, intake, dryRun);
+        const questions = await intake.runPendingQuestionBatches(dryRun);
+        return [...uploads, ...questions];
+      },
       async process(job) {
         if (options.requestDrivenIntake) return false;
         await assertMaintenanceOpen(db);

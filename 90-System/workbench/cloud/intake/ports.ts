@@ -41,6 +41,7 @@ export type IntakeRecord = {
     operationId: string;
     workingRevision: string;
     attempt: number;
+    authorizationRevision?: string;
   };
   failureDiagnostic?: {
     revision: string;

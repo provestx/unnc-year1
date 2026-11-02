@@ -1345,9 +1345,41 @@ export class IntakeService implements IntakePort {
       { versionId: input.materialVersionId, hash },
     );
   }
+  private async questionIdentityChecks(
+    principal: TrustedPrincipal,
+    record: IntakeRecord,
+    background: boolean,
+  ): Promise<readonly Statement[]> {
+    if (!background)
+      return (await this.options.confirmationIdentityChecks?.(principal)) ?? [];
+    const owner = account(principal, "own:uploads:write");
+    const revision = record.questionRecovery?.authorizationRevision;
+    const current = await readAccountAuthority(
+      this.options.repository.db,
+      owner,
+    );
+    if (
+      !revision ||
+      principal.kind !== "account" ||
+      principal.grantRevision !== revision ||
+      !current ||
+      current.principal.grantRevision !== revision ||
+      !current.principal.capabilities.includes("own:uploads:write")
+    )
+      throw new IntakeError("FORBIDDEN", 403);
+    return [
+      ...(await maintenanceOpenChecks(this.options.repository.db)),
+      ...(await accountLifecycleChecks(this.options.repository.db, owner)),
+      {
+        sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM auth_users u WHERE u.id=? AND u.role='user' AND ('g:'||COALESCE((SELECT revision FROM account_grant_state WHERE user_id=u.id),'ungranted')||'.o:'||COALESCE((SELECT revision FROM platform_owner WHERE singleton=1 AND user_id=u.id),'-'))=?) THEN 1 ELSE 0 END",
+        bindings: [owner, revision],
+      },
+    ];
+  }
   async recoverQuestions(
     principal: TrustedPrincipal,
     raw: z.infer<typeof regenerateQuestionsSchema>,
+    background = false,
   ): Promise<IntakeStatus> {
     const input = regenerateQuestionsSchema.parse(raw);
     const owner = account(principal, "own:uploads:write");
@@ -1404,6 +1436,67 @@ export class IntakeService implements IntakePort {
       (await bytesHash(bytes)) !== source.receipt.serverSha256
     )
       throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+    if (previous.textBatches) {
+      const state = previous.textBatches;
+      if (
+        state.ownerId !== owner ||
+        state.intakeId !== op.intakeId ||
+        state.parentOperationId !== input.operationId ||
+        state.workingRevision !== marker.workingRevision ||
+        state.originalSha256 !== previous.original.serverSha256 ||
+        !(await verifyTextBatchState(state, previous.pages))
+      )
+        throw new IntakeError("UNAVAILABLE", 503, false);
+      const next = this.next(previous);
+      next.status.failure = null;
+      next.status.modelJob = {
+        ...job,
+        state: "running",
+        revision: next.status.revision,
+      };
+      next.workDeadline = new Date(
+        this.now().getTime() + this.timeoutMs,
+      ).toISOString();
+      const checks = [
+        ...privateOriginalSnapshotChecks(
+          source,
+          this.options.repository.options,
+        ),
+        ...(await this.questionIdentityChecks(principal, previous, background)),
+        {
+          sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intake_operations WHERE actor_id=? AND route=? AND operation_id=? AND request_hash=? AND state=? AND receipt IS ? AND intake_id=?) THEN 1 ELSE 0 END",
+          bindings: [
+            owner,
+            routes.regenerate,
+            input.operationId,
+            hash,
+            op.state,
+            op.receipt === null ? null : JSON.stringify(op.receipt),
+            op.intakeId,
+          ],
+        },
+      ];
+      if (
+        !(await this.options.repository.change(
+          previous,
+          next,
+          undefined,
+          checks,
+        ))
+      )
+        return this.regenerateQuestionsStatus(principal, input);
+      // This invocation is capture-only. A later, separate scheduled step may
+      // continue remaining batches after the verified capture is checkpointed.
+      return this.processTextBatches(
+        principal,
+        next,
+        hash,
+        { versionId: input.materialVersionId, hash },
+        undefined,
+        true,
+        background,
+      );
+    }
     const controller = new AbortController();
     const context = {
       intakeId: op.intakeId,
@@ -1493,6 +1586,147 @@ export class IntakeService implements IntakePort {
     )
       return this.regenerateQuestionsStatus(principal, input);
     return clone(next.status);
+  }
+  async runPendingQuestionBatches(dryRun = true): Promise<readonly string[]> {
+    const row = await this.options.repository.db
+      .prepare(
+        `SELECT intake_id,owner_id,payload FROM material_intakes
+      WHERE state='committed' AND json_type(payload,'$.textBatches')='object'
+      AND json_extract(payload,'$.status.modelJob.intent')='recall_questions'
+      AND (json_extract(payload,'$.status.modelJob.state') IN ('queued','unknown') OR
+        (json_extract(payload,'$.status.modelJob.state')='running' AND json_extract(payload,'$.workDeadline')<=?))
+      ORDER BY CASE WHEN json_extract(payload,'$.status.modelJob.state')='queued' THEN 0 ELSE 1 END,
+        json_extract(payload,'$.touchedAt'), intake_id LIMIT 1`,
+      )
+      .bind(this.timestamp())
+      .first<{ intake_id: string; owner_id: string; payload: string }>();
+    if (!row) return [];
+    if (dryRun) return [row.intake_id];
+    const record = this.ownedRecord(
+      row.owner_id,
+      row.intake_id,
+      JSON.parse(row.payload) as IntakeRecord,
+    );
+    const job = record.status.modelJob;
+    const versionId = record.status.receipt?.materialVersionId;
+    const actor = await readAccountAuthority(
+      this.options.repository.db,
+      row.owner_id,
+    );
+    if (!job || !versionId || !actor) return [];
+    const input = {
+      contractVersion: CONTRACT_VERSION,
+      operationId: job.operationId,
+      materialVersionId: versionId,
+    };
+    try {
+      if (job.state === "queued")
+        await this.continueQuestionBatches(actor.principal, input);
+      else await this.recoverQuestions(actor.principal, input, true);
+    } catch (error) {
+      logIntakeFailure("intake_background", error, row.intake_id);
+    }
+    return [row.intake_id];
+  }
+  async continueQuestionBatches(
+    principal: TrustedPrincipal,
+    raw: z.infer<typeof regenerateQuestionsSchema>,
+  ): Promise<IntakeStatus> {
+    const input = regenerateQuestionsSchema.parse(raw);
+    const owner = account(principal, "own:uploads:write");
+    const hash = await requestHash(input);
+    const op = await this.replay(
+      owner,
+      routes.regenerate,
+      input.operationId,
+      hash,
+    );
+    if (!op?.intakeId || op.state !== "complete")
+      throw new IntakeError("NOT_FOUND", 404);
+    const record = await this.own(principal, op.intakeId);
+    const job = record.status.modelJob,
+      state = record.textBatches,
+      marker = record.questionRecovery;
+    if (
+      record.status.state !== "committed" ||
+      job?.state !== "queued" ||
+      job.intent !== "recall_questions" ||
+      job.operationId !== input.operationId ||
+      job.revision !== record.status.revision ||
+      job.attempt !== record.status.attempt ||
+      record.status.receipt?.materialVersionId !== input.materialVersionId ||
+      !state ||
+      !marker ||
+      state.ownerId !== owner ||
+      state.intakeId !== op.intakeId ||
+      state.parentOperationId !== input.operationId ||
+      state.workingRevision !== marker.workingRevision ||
+      marker.operationId !== input.operationId ||
+      marker.attempt !== job.attempt ||
+      state.originalSha256 !== record.original.serverSha256 ||
+      !(await verifyTextBatchState(state, record.pages))
+    )
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    const source = await readPrivateOriginalSnapshot(
+      this.options.repository.db,
+      owner,
+      input.materialVersionId,
+      {
+        ...this.options.repository.options,
+        allowQuestionGeneration: true,
+        intakeId: op.intakeId,
+      },
+    );
+    if (!source) throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+    const bytes = await this.options.storage.get(
+      source.original.original.privateStorageKey,
+    );
+    if (
+      !bytes ||
+      bytes.length !== source.receipt.byteLength ||
+      (await bytesHash(bytes)) !== source.receipt.serverSha256
+    )
+      throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+    const next = this.next(record);
+    next.status.modelJob = {
+      ...job,
+      state: "running",
+      revision: next.status.revision,
+    };
+    next.workDeadline = new Date(
+      this.now().getTime() + this.timeoutMs,
+    ).toISOString();
+    const checks = [
+      ...privateOriginalSnapshotChecks(source, this.options.repository.options),
+      ...(await this.questionIdentityChecks(principal, record, true)),
+      {
+        sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intake_operations WHERE actor_id=? AND route=? AND operation_id=? AND request_hash=? AND state='complete' AND receipt IS ? AND intake_id=?) THEN 1 ELSE 0 END",
+        bindings: [
+          owner,
+          routes.regenerate,
+          input.operationId,
+          hash,
+          op.receipt === null ? null : JSON.stringify(op.receipt),
+          op.intakeId,
+        ],
+      },
+    ];
+    if (
+      !(await this.options.repository.change(record, next, undefined, checks))
+    )
+      return this.regenerateQuestionsStatus(principal, input);
+    return this.processTextBatches(
+      principal,
+      next,
+      hash,
+      {
+        versionId: input.materialVersionId,
+        hash,
+      },
+      undefined,
+      false,
+      true,
+    );
   }
   async recognizeAutomatic(
     authority: AutomaticIntakeAuthority,
@@ -1589,6 +1823,8 @@ export class IntakeService implements IntakePort {
     operationHash: string,
     regenerate?: { versionId: string; hash: string },
     automatic?: AutomaticIntakeAuthority,
+    recoveryOnly = false,
+    background = false,
   ): Promise<IntakeStatus> {
     let current = initial;
     const owner = account(principal, "own:uploads:write");
@@ -1637,8 +1873,11 @@ export class IntakeService implements IntakePort {
             source,
             this.options.repository.options,
           ),
-          ...((await this.options.confirmationIdentityChecks?.(principal)) ??
-            []),
+          ...(await this.questionIdentityChecks(
+            principal,
+            current,
+            background,
+          )),
         ];
       }
       if (!automatic)
@@ -1666,7 +1905,7 @@ export class IntakeService implements IntakePort {
           run: ({ index, operationId: child, pages, capturedOnly }) => {
             const context = inputFor(index, child, pages);
             return this.withTimeout(
-              capturedOnly
+              capturedOnly || recoveryOnly
                 ? recoverReviewedIntakeCapture(this.options.provider, context)
                 : this.options.provider.classify(context),
               controller,
@@ -1700,6 +1939,38 @@ export class IntakeService implements IntakePort {
             return true;
           },
         });
+        if (recoveryOnly) break;
+      }
+      if (
+        current.textBatches!.batches.some((batch) => batch.state !== "complete")
+      ) {
+        if (!recoveryOnly || !regenerate)
+          throw new IntakeError("UNAVAILABLE", 503);
+        const next = this.next(current);
+        next.status.failure = null;
+        next.status.modelJob = {
+          ...current.status.modelJob!,
+          state: "queued",
+          revision: next.status.revision,
+        };
+        next.workDeadline = null;
+        const op = this.op(
+          owner,
+          routes.regenerate,
+          operationId,
+          operationHash,
+          next.status,
+        );
+        if (
+          !(await this.options.repository.change(
+            current,
+            next,
+            op,
+            await checks(),
+          ))
+        )
+          throw new IntakeError("REVISION_CONFLICT", 409);
+        return clone(next.status);
       }
       const drafts = [];
       const questionBatches = [];
@@ -1971,6 +2242,9 @@ export class IntakeService implements IntakePort {
         operationId: input.operationId,
         workingRevision: working.status.revision,
         attempt: working.status.attempt,
+        ...(principal.kind === "account"
+          ? { authorizationRevision: principal.grantRevision }
+          : {}),
       };
     if (
       hasReviewedIntakeRecovery(this.options.provider) &&
