@@ -427,6 +427,123 @@ test("guided candidates require an owned graded error and current non-mastered s
   );
 });
 
+test("guided creation fences newer feedback committed after eligibility was checked", async (t) => {
+  const f = await fixture(t);
+  const { candidate } = await formalBasis(f);
+  const commit = f.repository.commit.bind(f.repository);
+  let intervened = false;
+  f.repository.commit = async (plan) => {
+    if (!intervened && plan.route === "open" && plan.session.guided) {
+      intervened = true;
+      const later = await f.service.open(f.alice, {
+        operationId: op(),
+        source: oneQuestion,
+      });
+      const saved = await f.service.saveAnswer(f.alice, {
+        ...mutation(later),
+        questionId,
+        answer: "INDEPENDENT_CORRECT_ANSWER",
+      });
+      await gradeSaved(f, saved);
+    }
+    return commit(plan);
+  };
+  const request = {
+    operationId: op(),
+    mode: "drill",
+    source: candidate.source,
+    basis: candidate.basis,
+  };
+  await rejects(f.service.open(f.alice, request), "REVISION_CONFLICT", 409);
+  const rows = f.sql
+    .prepare(
+      "SELECT COUNT(*) AS n FROM private_learning_sessions WHERE owner_id=? AND json_extract(payload,'$.guided.basis.answerId')=?",
+    )
+    .get(aliceId, candidate.basis.answerId);
+  assert.equal(rows.n, 0);
+});
+
+test("concurrent guided opens with different operation IDs cannot both pass one qualification fence", async (t) => {
+  const f = await fixture(t);
+  const { candidate } = await formalBasis(f);
+  const request = () => ({
+    operationId: op(),
+    mode: "drill",
+    source: candidate.source,
+    basis: candidate.basis,
+  });
+  const attempts = await Promise.allSettled([
+    f.service.open(f.alice, request()),
+    f.service.open(f.alice, request()),
+  ]);
+  assert.equal(
+    attempts.filter((result) => result.status === "fulfilled").length,
+    1,
+  );
+  assert.equal(
+    attempts.filter(
+      (result) =>
+        result.status === "rejected" &&
+        result.reason.code === "REVISION_CONFLICT",
+    ).length,
+    1,
+  );
+});
+
+test("concurrent guided opens with one operation ID recover the same receipt", async (t) => {
+  const f = await fixture(t);
+  const { candidate } = await formalBasis(f);
+  const request = {
+    operationId: op(),
+    mode: "drill",
+    source: candidate.source,
+    basis: candidate.basis,
+  };
+  const [first, second] = await Promise.all([
+    f.service.open(f.alice, request),
+    f.service.open(f.alice, request),
+  ]);
+  assert.deepEqual(first, second);
+});
+
+test("an active guided followup is not created twice in sequential opens", async (t) => {
+  const f = await fixture(t);
+  const { candidate } = await formalBasis(f);
+  const opened = await openGuided(f, candidate);
+  assert.deepEqual(
+    await f.service.open(f.alice, opened.request),
+    opened.receipt,
+  );
+  await rejects(
+    f.service.open(f.alice, { ...opened.request, operationId: op() }),
+    "REVISION_CONFLICT",
+    409,
+  );
+  await f.service.archive(f.alice, mutation(opened.receipt));
+  const reopened = await f.service.open(f.alice, {
+    ...opened.request,
+    operationId: op(),
+  });
+  assert.notEqual(reopened.sessionId, opened.receipt.sessionId);
+});
+
+test("a committed guided open receipt remains recoverable after source withdrawal", async (t) => {
+  const f = await fixture(t);
+  const { candidate } = await formalBasis(f);
+  const opened = await openGuided(f, candidate);
+  f.eligible(false);
+  assert.deepEqual(
+    await f.service.open(f.alice, opened.request),
+    opened.receipt,
+  );
+  await rejects(
+    f.service.open(f.alice, { ...opened.request, operationId: op() }),
+    "SOURCE_UNAVAILABLE",
+  );
+  await f.revoke();
+  await assert.rejects(f.service.open(f.alice, opened.request));
+});
+
 test("a formal partial answer with a minor gap also supplies a non-mastered candidate", async (t) => {
   const f = await fixture(t);
   const opened = await f.service.open(f.alice, {
