@@ -278,6 +278,11 @@ async function taskMaterials(
       JOIN material_originals o ON o.original_id=r.original_id AND o.intake_id=r.intake_id AND o.owner_id=r.owner_id
       JOIN material_versions v ON v.version_id=l.material_version_id
       WHERE l.owner_id=? AND l.task_id=? AND r.revoked_at IS NULL
+        AND r.receipt_id = (SELECT rr.receipt_id FROM material_upload_receipts rr
+          JOIN material_intakes ii ON ii.intake_id=rr.intake_id AND ii.owner_id=rr.owner_id AND ii.state='committed'
+          JOIN material_originals oo ON oo.original_id=rr.original_id AND oo.owner_id=rr.owner_id AND oo.intake_id=rr.intake_id
+          WHERE rr.owner_id=l.owner_id AND rr.version_id=l.material_version_id AND rr.committed_at IS NOT NULL AND rr.revoked_at IS NULL
+          ORDER BY rr.committed_at,rr.receipt_id LIMIT 1)
         AND NOT EXISTS (SELECT 1 FROM material_lifecycle m WHERE m.owner_id=l.owner_id
           AND m.version_id=l.material_version_id AND m.state='withdrawn')
       ORDER BY l.material_version_id LIMIT 20`,
@@ -366,7 +371,7 @@ async function manualTaskMaterials(
     const hasManualUnlinks = await manualUnlinkTableAvailable(db);
     const result = await db
       .prepare(
-        `SELECT l.material_version_id, json_extract(v.payload,'$.version.courseId') AS course_id, json_extract(i.payload,'$.filename') AS filename, r.revoked_at, r.original_id FROM task_manual_material_links l JOIN material_upload_receipts r ON r.owner_id=l.owner_id AND r.version_id=l.material_version_id AND r.committed_at IS NOT NULL JOIN material_intakes i ON i.intake_id=r.intake_id AND i.owner_id=r.owner_id AND i.state='committed' JOIN material_originals o ON o.original_id=r.original_id AND o.owner_id=r.owner_id AND o.intake_id=r.intake_id JOIN material_versions v ON v.version_id=l.material_version_id WHERE l.owner_id=? AND l.task_id=? ${hasManualUnlinks ? `AND ${manualLinkActive("l")}` : ""} AND r.revoked_at IS NULL AND NOT EXISTS (SELECT 1 FROM material_lifecycle m WHERE m.owner_id=l.owner_id AND m.version_id=l.material_version_id AND m.state='withdrawn') ORDER BY l.material_version_id LIMIT 20`,
+        `SELECT l.material_version_id, json_extract(v.payload,'$.version.courseId') AS course_id, json_extract(i.payload,'$.filename') AS filename, r.revoked_at, r.original_id FROM task_manual_material_links l JOIN material_upload_receipts r ON r.owner_id=l.owner_id AND r.version_id=l.material_version_id AND r.committed_at IS NOT NULL JOIN material_intakes i ON i.intake_id=r.intake_id AND i.owner_id=r.owner_id AND i.state='committed' JOIN material_originals o ON o.original_id=r.original_id AND o.owner_id=r.owner_id AND o.intake_id=r.intake_id JOIN material_versions v ON v.version_id=l.material_version_id WHERE l.owner_id=? AND l.task_id=? ${hasManualUnlinks ? `AND ${manualLinkActive("l")}` : ""} AND r.revoked_at IS NULL AND r.receipt_id=(SELECT rr.receipt_id FROM material_upload_receipts rr JOIN material_intakes ii ON ii.intake_id=rr.intake_id AND ii.owner_id=rr.owner_id AND ii.state='committed' JOIN material_originals oo ON oo.original_id=rr.original_id AND oo.owner_id=rr.owner_id AND oo.intake_id=rr.intake_id WHERE rr.owner_id=l.owner_id AND rr.version_id=l.material_version_id AND rr.committed_at IS NOT NULL AND rr.revoked_at IS NULL ORDER BY rr.committed_at,rr.receipt_id LIMIT 1) AND NOT EXISTS (SELECT 1 FROM material_lifecycle m WHERE m.owner_id=l.owner_id AND m.version_id=l.material_version_id AND m.state='withdrawn') ORDER BY l.material_version_id LIMIT 20`,
       )
       .bind(ownerId, key)
       .all<{
