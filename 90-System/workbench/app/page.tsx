@@ -793,6 +793,27 @@ function WorkbenchContent() {
     accountSession?.csrfToken,
     stage2?.mode,
   ]);
+  // Retain an already visited Today view within this verified account scope.
+  const todayMemory = useRef({
+    scope: uploadScopeKey,
+    visited: false,
+    target: { crdate: "", crsid: "", craid: "" },
+  });
+  if (todayMemory.current.scope !== uploadScopeKey)
+    todayMemory.current = {
+      scope: uploadScopeKey,
+      visited: false,
+      target: { crdate: "", crsid: "", craid: "" },
+    };
+  if (view === "today" && isAccountPreview) {
+    todayMemory.current.visited = true;
+    todayMemory.current.target = {
+      crdate: location.crdate,
+      crsid: location.crsid,
+      craid: location.craid,
+    };
+  }
+  const todayTarget = todayMemory.current.target;
   const understandingMemoryScope = useRef(uploadScopeKey);
   useLayoutEffect(() => {
     understandingMemoryScope.current = uploadScopeKey;
@@ -2373,8 +2394,9 @@ function WorkbenchContent() {
                         }
                       />
                     )}
-                  {view === "today" && isAccountPreview && (
+                  {todayMemory.current.visited && isAccountPreview && (
                     <AccountToday
+                      hidden={view !== "today"}
                       principal={stage2?.principal}
                       csrfToken={accountSession?.csrfToken}
                       onChanged={() => void refreshTasks()}
@@ -2384,6 +2406,7 @@ function WorkbenchContent() {
                         accountSession?.csrfToken &&
                         learningOpen ? (
                           <LearningCalendar
+                            active={view === "today"}
                             taskActions={(task) => (
                               <TaskCompletion
                                 checkbox
@@ -2395,9 +2418,9 @@ function WorkbenchContent() {
                             )}
                             key={
                               uploadScopeKey +
-                              location.crdate +
-                              location.crsid +
-                              location.craid
+                              todayTarget.crdate +
+                              todayTarget.crsid +
+                              todayTarget.craid
                             }
                             today={data.today}
                             tasks={data.tasks}
@@ -2407,28 +2430,28 @@ function WorkbenchContent() {
                               calendarView?.scope === uploadScopeKey &&
                               calendarView.target ===
                                 [
-                                  location.crdate,
-                                  location.crsid,
-                                  location.craid,
+                                  todayTarget.crdate,
+                                  todayTarget.crsid,
+                                  todayTarget.craid,
                                 ].join(":")
                                 ? calendarView.view
-                                : location.crdate &&
-                                    location.crsid &&
-                                    location.craid
+                                : todayTarget.crdate &&
+                                    todayTarget.crsid &&
+                                    todayTarget.craid
                                   ? {
-                                      selected: location.crdate,
+                                      selected: todayTarget.crdate,
                                       module: "review",
                                     }
                                   : undefined
                             }
                             reviewTarget={
-                              location.crdate &&
-                              location.crsid &&
-                              location.craid
+                              todayTarget.crdate &&
+                              todayTarget.crsid &&
+                              todayTarget.craid
                                 ? {
-                                    date: location.crdate,
-                                    sessionId: location.crsid,
-                                    answerId: location.craid,
+                                    date: todayTarget.crdate,
+                                    sessionId: todayTarget.crsid,
+                                    answerId: todayTarget.craid,
                                   }
                                 : undefined
                             }
@@ -2436,9 +2459,9 @@ function WorkbenchContent() {
                               setCalendarView({
                                 scope: uploadScopeKey,
                                 target: [
-                                  location.crdate,
-                                  location.crsid,
-                                  location.craid,
+                                  todayTarget.crdate,
+                                  todayTarget.crsid,
+                                  todayTarget.craid,
                                 ].join(":"),
                                 view: value,
                               })

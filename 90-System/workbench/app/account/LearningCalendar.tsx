@@ -109,6 +109,7 @@ export function LearningCalendar(
   );
 }
 function OwnedLearningCalendar({
+  active = true,
   today,
   tasks,
   accountId,
@@ -123,6 +124,7 @@ function OwnedLearningCalendar({
   taskActions,
   reviewTarget,
 }: {
+  active?: boolean;
   today: string;
   tasks: Task[];
   accountId: string;
@@ -207,6 +209,9 @@ function OwnedLearningCalendar({
     range: Range;
     value: CalendarData;
   } | null>(null);
+  const calendarVisible = useRef(active);
+  const refreshAfterFocus = useRef(false);
+  calendarVisible.current = active;
   const lastToday = useRef(today);
   useEffect(() => {
     if (lastToday.current === today) return;
@@ -567,6 +572,10 @@ function OwnedLearningCalendar({
       update();
     };
     const onVisible = () => {
+      if (document.visibilityState === "visible" && !calendarVisible.current) {
+        refreshAfterFocus.current = true;
+        return;
+      }
       if (document.visibilityState === "visible") {
         monthReads.current.abort();
         actionProvenance.current = null;
@@ -600,13 +609,22 @@ function OwnedLearningCalendar({
     };
   }, [accountId, writeScope]);
   useEffect(() => {
+    if (!active || !refreshAfterFocus.current) return;
+    refreshAfterFocus.current = false;
+    monthReads.current.abort();
+    actionProvenance.current = null;
+    setVerified({ calendar: false, reviews: false });
+    readController.current?.abort();
+    setRevision((value) => value + 1);
+  }, [active]);
+  useEffect(() => {
     if (
       !result ||
       !Object.values(result.value.activity).some((day) => day.pending)
     )
       return;
     const timer = setInterval(() => {
-      if (document.visibilityState === "visible")
+      if (calendarVisible.current && document.visibilityState === "visible")
         setRevision((value) => value + 1);
     }, 30000);
     return () => clearInterval(timer);

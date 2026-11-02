@@ -6,6 +6,9 @@
   min-width: 0;
   color: var(--foreground);
 }
+.today-workspace[hidden] {
+  display: none;
+}
 .today-workspace .today-surface {
   min-width: 0;
   padding: 24px;
