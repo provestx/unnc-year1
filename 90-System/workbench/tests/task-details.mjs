@@ -1734,7 +1734,7 @@ test("task source links use only the current owner's committed upload receipts a
   sql.exec(`CREATE TABLE material_task_links(owner_id TEXT,task_id TEXT,material_version_id TEXT,evidence_json TEXT);
     CREATE TABLE task_manual_material_links(owner_id TEXT,task_id TEXT,material_version_id TEXT);
     CREATE TABLE material_lifecycle(owner_id TEXT,version_id TEXT,state TEXT);
-    CREATE TABLE material_upload_receipts(owner_id TEXT,version_id TEXT,intake_id TEXT,original_id TEXT,committed_at TEXT,revoked_at TEXT);
+    CREATE TABLE material_upload_receipts(owner_id TEXT,version_id TEXT,intake_id TEXT,original_id TEXT,committed_at TEXT,revoked_at TEXT,receipt_id TEXT);
     CREATE TABLE material_intakes(owner_id TEXT,intake_id TEXT,state TEXT,payload TEXT);
     CREATE TABLE material_originals(owner_id TEXT,intake_id TEXT,original_id TEXT);
     CREATE TABLE material_versions(version_id TEXT,payload TEXT);`);
@@ -1755,9 +1755,9 @@ test("task source links use only the current owner's committed upload receipts a
       );
     sql
       .prepare(
-        "INSERT INTO material_upload_receipts VALUES(?,?,?,?,'2026-10-12',NULL)",
+        "INSERT INTO material_upload_receipts VALUES(?,?,?,?,'2026-10-12',NULL,?)",
       )
-      .run(owner, id, id, id);
+      .run(owner, id, id, id, id);
     sql
       .prepare("INSERT INTO material_originals VALUES(?,?,?)")
       .run(owner, id, id);
@@ -1826,20 +1826,45 @@ test("task source links use only the current owner's committed upload receipts a
       (item) => item.origin === "selected" && item.originalId === version,
     ),
   );
-  // Different evidence for the same source can consume the raw query limit
-  // before deduplication; do not imply that the short display is complete.
-  for (let i = 1; i <= 19; i++)
+  // Multiple committed receipts for one version are real and must not use
+  // the source limit before a different version can be displayed.
+  for (let i = 0; i < 20; i++) {
+    const extraId = crypto.randomUUID();
     sql
-      .prepare("INSERT INTO material_task_links VALUES(?,?,?,?)")
-      .run(
-        A.id,
-        page,
-        version,
-        JSON.stringify({ sources: [{ page: 100 + i }] }),
-      );
+      .prepare(
+        "INSERT INTO material_upload_receipts VALUES(?,?,?,?,'2026-10-13',NULL,?)",
+      )
+      .run(A.id, version, extraId, extraId, extraId);
+    sql
+      .prepare("INSERT INTO material_intakes VALUES(?,?,'committed',?)")
+      .run(A.id, extraId, JSON.stringify({ filename: `duplicate-${i}.pdf` }));
+    sql
+      .prepare("INSERT INTO material_originals VALUES(?,?,?)")
+      .run(A.id, extraId, extraId);
+  }
+  const secondVersion = "ffffffff-ffff-4fff-8fff-fffffffffff0";
+  sql
+    .prepare("INSERT INTO material_task_links VALUES(?,?,?,?)")
+    .run(A.id, page, secondVersion, JSON.stringify({ sources: [{ page: 8 }] }));
+  sql
+    .prepare(
+      "INSERT INTO material_upload_receipts VALUES(?,?,?,?,'2026-10-14',NULL,?)",
+    )
+    .run(A.id, secondVersion, secondVersion, secondVersion, secondVersion);
+  sql
+    .prepare("INSERT INTO material_intakes VALUES(?,?,'committed',?)")
+    .run(A.id, secondVersion, JSON.stringify({ filename: "second.pdf" }));
+  sql
+    .prepare("INSERT INTO material_originals VALUES(?,?,?)")
+    .run(A.id, secondVersion, secondVersion);
+  sql
+    .prepare("INSERT INTO material_versions VALUES(?,?)")
+    .run(secondVersion, JSON.stringify({ version: { courseId: course } }));
   const bounded = (await call(undefined, { cookie: A.cookie })).body.source;
-  assert.equal(bounded.materials.length, 2);
-  assert.equal(bounded.materialsLimited, true);
+  assert.ok(
+    bounded.materials.some((item) => item.materialVersionId === secondVersion),
+  );
+  assert.equal(bounded.materialsLimited, undefined);
   sql.exec("DROP TABLE material_originals");
   assert.equal(
     (await call(undefined, { cookie: A.cookie })).body.source.state,
