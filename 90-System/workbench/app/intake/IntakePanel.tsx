@@ -9,6 +9,7 @@ import { intakeCoverageMessage } from "../../lib/intake/coverage";
 import { intakeFailureDiagnosticMessages } from "../../lib/intake/failure-diagnostic";
 import { createPortal } from "react-dom";
 import { ArchivedIntakeDetails } from "./ArchivedIntakeDetails";
+import { PdfAnnotations } from "../materials/PdfAnnotations";
 
 import {
   useCallback,
@@ -1912,7 +1913,7 @@ function OwnedIntakePanel({
               </p>
             )}
             {statusDocument?.mediaType === "application/pdf" && (
-              <p className="intake-notice">PDF 中单独保存的文字批注和手写标记可能未纳入识别，请对照原件。</p>
+              <><p className="intake-notice">手写标记及未能提取的批注可能未纳入识别，请对照原件。</p><PdfAnnotations intakeId={status!.intakeId} refreshKey={status!.revision} /></>
             )}
             {statusDocument?.mediaType &&
               /officedocument\.(?:wordprocessingml|presentationml)\./.test(

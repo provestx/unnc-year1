@@ -427,6 +427,8 @@ export function createStage2Modules(
         return items;
       }),
     intake: {
+      pdfAnnotations:(actor,id)=>safe(async()=>{const fresh=await ports.identity.revalidate(actor);const value=await intake.pdfAnnotations(fresh,id);await ports.identity.revalidate(actor);return value;}),
+      materialPdfAnnotations:(actor,id)=>safe(async()=>{const fresh=await ports.identity.revalidate(actor);const value=await intake.materialPdfAnnotations(fresh,id);await ports.identity.revalidate(actor);return value;}),
       archivedOcrStatus: (actor, versionId) => safe(async () => {
         const fresh = await ports.identity.revalidate(actor);
         const revision = await archivedOcr.status(fresh, versionId);

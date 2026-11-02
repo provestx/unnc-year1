@@ -178,6 +178,13 @@ export const archivedOcrProgressSchema = z.object({
   hasQuestions: z.boolean().optional(),
 }).strict();
 export type ArchivedOcrProgress = z.infer<typeof archivedOcrProgressSchema>;
+export const pdfAnnotationsSchema = z.object({
+  version:z.literal(1),
+  entries:z.array(z.object({page:z.number().int().min(1).max(2000),text:z.string().min(1).max(4000)}).strict()).max(200),
+  handwritingPages:z.array(z.number().int().min(1).max(2000)).max(2000),
+  partial:z.boolean(),
+}).strict().refine((value)=>value.entries.reduce((total,item)=>total+item.text.length,0)<=50000 &&
+  value.handwritingPages.every((page,index)=>index===0 || page>value.handwritingPages[index-1]));
 const revision = z.string().min(1).max(120);
 const shortText = z.string().min(1).max(200);
 const timestamp = z.string().datetime({ offset: true });
@@ -418,6 +425,7 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
     capability: "own:uploads:write",
     scope: "self",
   },
+  { method:"GET", path:"/api/local/v2/intake/pdf-annotations", module:"B", capability:"own:uploads:write", scope:"self" },
   {
     method: "POST",
     path: "/api/local/v2/intake/visual-resume",
@@ -527,6 +535,7 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
   { method: "POST", path: "/api/local/v2/materials/archived-ocr", module: "B", capability: "own:uploads:write", scope: "self" },
   { method: "POST", path: "/api/local/v2/materials/archived-ocr-page", module: "B", capability: "own:uploads:write", scope: "self" },
   { method: "POST", path: "/api/local/v2/materials/archived-ocr-advance", module: "B", capability: "own:uploads:write", scope: "self" },
+  { method:"GET", path:"/api/local/v2/materials/pdf-annotations", module:"B", capability:"own:uploads:write", scope:"self" },
   {
     method: "POST",
     path: "/api/local/v2/materials/regenerate-questions",
@@ -1065,6 +1074,8 @@ export interface DraftValidationPort {
   ): Promise<AiDraft>;
 }
 export interface IntakePort {
+  pdfAnnotations?(principal:TrustedPrincipal,intakeId:string):Promise<z.infer<typeof pdfAnnotationsSchema>|null>;
+  materialPdfAnnotations?(principal:TrustedPrincipal,versionId:string):Promise<z.infer<typeof pdfAnnotationsSchema>|null>;
   archivedOcrStatus?(principal: TrustedPrincipal, versionId: string): Promise<ArchivedOcrProgress | null>;
   archivedOcrStart?(principal: TrustedPrincipal, versionId: string, operationId: string): Promise<ArchivedOcrProgress>;
   archivedOcrPage?(principal: TrustedPrincipal, revisionId: string, page: number, bytes: Uint8Array): Promise<ArchivedOcrProgress>;

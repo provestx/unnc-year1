@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 
 export async function startParserWorker(
   t,
-  { rssMiB = 256, cpuSeconds = 30, heapMiB = 128 } = {},
+  { rssMiB = 256, cpuSeconds = 30, heapMiB = 128, includeAnnotations = false } = {},
 ) {
   const app = path.resolve(import.meta.dirname, "../..");
   const require = createRequire(path.join(app, "package.json"));
@@ -18,7 +18,7 @@ export async function startParserWorker(
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
   const source = `import {createWorkerDocumentParser} from ${JSON.stringify(path.join(app, "lib/intake/worker-parsing.mjs"))};
  let outboundRequests=0; globalThis.fetch=async()=>{outboundRequests++;throw new Error("SYNTHETIC_NETWORK_DISABLED");};
- export default {async fetch(request){try{const url=new URL(request.url);const filename=url.searchParams.get("filename");const limits=JSON.parse(url.searchParams.get("limits")||"{}");const started=performance.now();const doc=await createWorkerDocumentParser({limits}).parse(new Uint8Array(await request.arrayBuffer()),filename);return Response.json({mediaType:doc.mediaType,sourceUnit:doc.sourceUnit,unitCount:doc.pages.length,textChars:doc.pages.reduce((n,p)=>n+p.text.length,0),units:doc.pages.map(p=>p.page),cleanliness:"unverified",executionMarker:globalThis.__pdfExecuted===true,outboundRequests,elapsedMs:performance.now()-started});}catch(error){return Response.json({code:error.code??"UNAVAILABLE",retryable:!!error.retryable},{status:error.status??503});}}};`;
+ export default {async fetch(request){try{const url=new URL(request.url);const filename=url.searchParams.get("filename");const limits=JSON.parse(url.searchParams.get("limits")||"{}");const started=performance.now();const doc=await createWorkerDocumentParser({limits}).parse(new Uint8Array(await request.arrayBuffer()),filename);return Response.json({mediaType:doc.mediaType,sourceUnit:doc.sourceUnit,unitCount:doc.pages.length,textChars:doc.pages.reduce((n,p)=>n+p.text.length,0),units:doc.pages.map(p=>p.page),cleanliness:"unverified",executionMarker:globalThis.__pdfExecuted===true,outboundRequests,elapsedMs:performance.now()-started,...(${includeAnnotations}?{pdfAnnotations:doc.pdfAnnotations??null}:{})});}catch(error){return Response.json({code:error.code??"UNAVAILABLE",retryable:!!error.retryable},{status:error.status??503});}}};`;
   const result = await build({
     stdin: { contents: source, resolveDir: app, loader: "js" },
     outfile: path.join(temp, "parser.mjs"),

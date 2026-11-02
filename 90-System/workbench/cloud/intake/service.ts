@@ -17,6 +17,7 @@ import {
   uploadQueueQuerySchema,
   intakeMetadataSchema,
   visualProgressSchema,
+  pdfAnnotationsSchema,
   type IntakeMetadata,
   type LegacyIntakePage,
   type Confirmation,
@@ -865,6 +866,49 @@ export class IntakeService implements IntakePort {
         : {}),
     };
   }
+  private parsedPdfAnnotations(record:IntakeRecord) {
+    if (!record.pdfAnnotations) return null;
+    const parsed=pdfAnnotationsSchema.safeParse(record.pdfAnnotations);
+    if (!parsed.success || record.status.document?.mediaType!=="application/pdf" || !record.status.document.unitCount ||
+        parsed.data.entries.some((item)=>item.page>record.status.document!.unitCount!) || parsed.data.handwritingPages.some((page)=>page>record.status.document!.unitCount!))
+      throw new IntakeError("UNAVAILABLE",503);
+    return parsed.data;
+  }
+  private async archivedPdfAnnotations(source:NonNullable<Awaited<ReturnType<typeof readPrivateOriginalSnapshot>>>) {
+    const record=JSON.parse(source.row.intakePayload) as IntakeRecord;
+    const existing=this.parsedPdfAnnotations(record);
+    if (existing || source.version.mediaType!=="application/pdf") return existing;
+    // Older archives have no annotation field. Re-read the verified original
+    // without changing the historic intake or the report source snapshot.
+    const bytes=await this.options.storage.get(source.original.original.privateStorageKey);
+    if (!bytes || bytes.length!==source.receipt.byteLength || await bytesHash(bytes)!==source.receipt.serverSha256) throw new IntakeError("SOURCE_UNAVAILABLE",403);
+    const parsed=await this.options.parser.parse(bytes,record.filename,{allowEmptyPdf:true});
+    if (parsed.mediaType!=="application/pdf" || parsed.pages.length!==source.version.pageCount) throw new IntakeError("SOURCE_UNAVAILABLE",403);
+    const annotations=parsed.pdfAnnotations ? pdfAnnotationsSchema.parse(parsed.pdfAnnotations) : null;
+    if (annotations && (annotations.entries.some((item)=>item.page>source.version.pageCount) || annotations.handwritingPages.some((page)=>page>source.version.pageCount))) throw new IntakeError("UNAVAILABLE",503);
+    const current=await readPrivateOriginalSnapshot(this.options.repository.db,source.ownerId,source.version.materialVersionId,
+      {...this.options.repository.options,allowQuestionGeneration:true,intakeId:source.row.intakeId,receiptId:source.receipt.receiptId});
+    if (!current || current.sourceDigest!==source.sourceDigest || current.lifecycleRevision!==source.lifecycleRevision) throw new IntakeError("SOURCE_UNAVAILABLE",403);
+    return annotations;
+  }
+  async pdfAnnotations(principal:TrustedPrincipal,intakeId:string) {
+    const owner=account(principal,"own:uploads:write"), record=await this.own(principal,intakeId);
+    if (record.status.state==="committed") {
+      const version=record.status.receipt?.materialVersionId;
+      if (!version) throw new IntakeError("SOURCE_UNAVAILABLE",403);
+      const source=await readPrivateOriginalSnapshot(this.options.repository.db,owner,version,{...this.options.repository.options,allowQuestionGeneration:true,intakeId});
+      if (!source) throw new IntakeError("SOURCE_UNAVAILABLE",403);
+      return this.archivedPdfAnnotations(source);
+    }
+    if (["cancelled","reclaim_pending","reclaimed"].includes(record.status.state)) throw new IntakeError("SOURCE_UNAVAILABLE",403);
+    return this.parsedPdfAnnotations(record);
+  }
+  async materialPdfAnnotations(principal:TrustedPrincipal,versionId:string) {
+    const owner=account(principal,"own:uploads:write");
+    const source=await readPrivateOriginalSnapshot(this.options.repository.db,owner,versionId,{...this.options.repository.options,allowQuestionGeneration:true});
+    if (!source) throw new IntakeError("SOURCE_UNAVAILABLE",403);
+    return this.archivedPdfAnnotations(source);
+  }
   private statusSnapshot(record: IntakeRecord): IntakeStatus {
     const status = clone(record.status);
     if (
@@ -1209,6 +1253,9 @@ export class IntakeService implements IntakePort {
       )
         throw new IntakeError("INVALID_INPUT");
       const sourceWarnings = document.warnings ?? [];
+      if (document.pdfAnnotations && (document.mediaType !== "application/pdf" || !pdfAnnotationsSchema.safeParse(document.pdfAnnotations).success ||
+          document.pdfAnnotations.entries.some((item)=>item.page>document.pages.length) || document.pdfAnnotations.handwritingPages.some((page)=>page>document.pages.length)))
+        throw new IntakeError("INVALID_INPUT",422);
       if (!Array.isArray(sourceWarnings) || sourceWarnings.length > 9 || sourceWarnings.some((warning) => !["嵌入对象未提取，请对照原件。", "合并导入的片段未提取，请对照原件。", "兼容内容使用备用分支提取，原件显示可能不同，请对照原件。", "列表编号可能未完整，请对照原件。", "表格合并单元格关系可能未完整保留，请对照原件。", "脚注、尾注或演讲者备注可能未完整提取，请对照原件。", "脚注、尾注或演讲者备注超出处理范围，未完整提取，请对照原件。", "动态图像仅使用静态默认画面，请对照原件。", "部分公式结构未提取，请对照原件。"].includes(warning) && !(typeof warning === "string" && warning.length <= 500 && (/^PDF 页面(?:文字提取失败|阅读顺序可能与显示不同)（第 [1-9][0-9]*(?:、[1-9][0-9]*){0,49} 页(?:，另有 [1-9][0-9]* 页)?），请对照原件。$/.test(warning) || /^幻灯片(?:阅读顺序可能与显示不同|图片未识别)（第 [1-9][0-9]*(?:、[1-9][0-9]*){0,49} 张(?:，另有 [1-9][0-9]* 张)?），请对照原件。$/.test(warning)))))
         throw new IntakeError("INVALID_INPUT");
       if (
@@ -1236,6 +1283,7 @@ export class IntakeService implements IntakePort {
       if (ready.visualPreparation?.state === "collecting" && document.pages.length <= 8)
         ready.visualPreparation.state = "unneeded";
       ready.pages = clone(document.pages);
+      if (document.pdfAnnotations) ready.pdfAnnotations=clone(document.pdfAnnotations);
       ready.sourceWarnings = [...sourceWarnings];
       ready.parsedRevision = ready.status.revision;
       ready.workDeadline = null;

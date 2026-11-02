@@ -12,6 +12,7 @@ import {
   passwordPdf,
   emptyPasswordPdf,
 } from "../fixtures/pdf-passive-samples.mjs";
+import { textPdf } from "../fixtures/stage2-dataset.mjs";
 
 const app = path.resolve(import.meta.dirname, "../..");
 const require = createRequire(path.join(app, "package.json"));
@@ -28,7 +29,7 @@ await build({
     loader: "ts",
     resolveDir: app,
     contents: `
-import {preparePdfUpload, preparePdfUploadBatch, preparePdfUploadOrOriginal} from './lib/intake/pdf-upload.ts';
+import {preparePdfUpload, preparePdfUploadBatch, preparePdfUploadOrOriginal, prepareArchivedPdfBatch} from './lib/intake/pdf-upload.ts';
 import {uploadErrorMessage} from './lib/intake/upload-error.ts';
 window.runPdf = async (bytes, name) => {
  try { const images = await preparePdfUpload(new File([new Uint8Array(bytes)], name));
@@ -43,6 +44,7 @@ window.runPdfBatch = async (bytes, first) => {
   const images = await preparePdfUploadBatch(new File([new Uint8Array(bytes)], 'mixed.pdf'), first);
   return images.map(file => file.name);
 };
+window.runArchivedPdf = async (bytes, first) => (await prepareArchivedPdfBatch(new File([new Uint8Array(bytes)], 'archived.pdf'),first)).map(file=>file.name);
 window.runOversized = () => window.runPdf(new Uint8Array(20*1024*1024+1), 'oversized.pdf');
 `,
   },
@@ -135,6 +137,14 @@ test("a later PDF image range retains original page numbers", async () => {
     assert.equal(plan.names.length, 8);
     assert.equal(plan.names[0], "page-1.png");
   } finally { await context.close(); }
+});
+
+test("archived PDF explicitly renders the first page even if the browser sees text",async()=>{
+  const context=await browser.newContext();
+  try{const page=await context.newPage();await page.goto(origin);await page.waitForFunction(()=>typeof window.runArchivedPdf==="function");
+    const names=await page.evaluate((bytes)=>window.runArchivedPdf(bytes,1),[...textPdf("Synthetic text")]);
+    assert.deepEqual(names,["page-1.png"]);
+  }finally{await context.close();}
 });
 
 test("browser accepts passive PDF features, ignores actions and shows an accurate password error", async () => {

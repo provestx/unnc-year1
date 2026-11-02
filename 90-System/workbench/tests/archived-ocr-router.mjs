@@ -127,3 +127,48 @@ test("OCR routes enforce mutation origin and parse bounded, single-page multipar
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("cache-control"), "private, no-store");
 });
+
+test("annotation reads use owner-scoped intake adapters and private responses", async () => {
+  const actor = principal(),
+    notes = {
+      version: 1,
+      entries: [{ page: 1, text: "Synthetic note" }],
+      handwritingPages: [1],
+      partial: false,
+    };
+  const adapters = {
+    identity: { resolve: async () => actor, authorize: async () => {} },
+    mutationGuard: async () => {},
+    intake: {
+      pdfAnnotations: async (who, intakeId) => {
+        assert.equal(who, actor);
+        assert.equal(intakeId, id(2));
+        return notes;
+      },
+      materialPdfAnnotations: async (who, versionId) => {
+        assert.equal(who, actor);
+        assert.equal(versionId, id(1));
+        return notes;
+      },
+    },
+  };
+  for (const [url, key, value] of [
+    [
+      `/api/local/v2/intake/pdf-annotations?intakeId=${id(2)}`,
+      "intakeId",
+      id(2),
+    ],
+    [
+      `/api/local/v2/materials/pdf-annotations?materialVersionId=${id(1)}`,
+      "materialVersionId",
+      id(1),
+    ],
+  ]) {
+    const response = await stage2Request(new Request(origin + url), adapters);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
+    const body = await response.json();
+    assert.equal(body[key], value);
+    assert.deepEqual(body.annotations, notes);
+  }
+});

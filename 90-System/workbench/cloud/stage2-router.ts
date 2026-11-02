@@ -424,6 +424,8 @@ function adapterAvailable(route: RouteSpec, adapters: Stage2Adapters) {
     requireAdapter(adapters.intake);
   else if (route.path.startsWith("/api/local/v2/learning/"))
     requireAdapter(adapters.learning);
+  else if (route.path.endsWith("/materials/pdf-annotations"))
+    requireAdapter(adapters.intake?.materialPdfAnnotations);
   else if (route.path.endsWith("/materials/archived-ocr"))
     requireAdapter(route.method === "GET" ? adapters.intake?.archivedOcrStatus : adapters.intake?.archivedOcrStart);
   else if (route.path.endsWith("/materials/archived-ocr-page"))
@@ -835,6 +837,10 @@ async function dispatch(
       ),
     );
   }
+  if (path === "/api/local/v2/materials/pdf-annotations") {
+    const materialVersionId=query(url,queryVersion).materialVersionId;
+    return json({contractVersion:CONTRACT_VERSION,materialVersionId,annotations:await requireAdapter(adapters.intake?.materialPdfAnnotations)(principal,materialVersionId)});
+  }
   if (path === "/api/local/v2/materials/archived-ocr") {
     const progress = request.method === "GET"
       ? await requireAdapter(adapters.intake?.archivedOcrStatus)(principal, query(url, queryVersion).materialVersionId)
@@ -955,6 +961,10 @@ async function dispatch(
     }
     if (path.endsWith("/visual-progress"))
       return json(await requireAdapter(intake.visualProgress)(principal, query(url, queryIntake).intakeId));
+    if (path.endsWith("/pdf-annotations")) {
+      const intakeId=query(url,queryIntake).intakeId;
+      return json({contractVersion:CONTRACT_VERSION,intakeId,annotations:await requireAdapter(intake.pdfAnnotations)(principal,intakeId)});
+    }
     if (path.endsWith("/status"))
       return json(
         await intake.status(

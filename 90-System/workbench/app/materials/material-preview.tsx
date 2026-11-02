@@ -1,5 +1,6 @@
 "use client";
 import { LoaderCircle } from "lucide-react";
+import { PdfAnnotations } from "./PdfAnnotations";
 import { StudyText } from "../../components/StudyText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
@@ -180,6 +181,7 @@ function BoundPreview({
           "本人课件优先查看私人原件。"}
         本人待办、作答与评分保持私有。
       </p>
+      {display.originalId && <PdfAnnotations materialVersionId={materialVersionId} />}
       {accessBusy && (
         <p role="status">
           <LoaderCircle className="spin" size={14} aria-hidden="true" />{" "}
