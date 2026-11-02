@@ -333,6 +333,28 @@ test("output budget is bounded by question count and preserves older queued jobs
     assert.throws(() => api.gradeOutputTokens(bad, 8192));
 });
 
+test("guided source binding accepts valid feedback and still rejects actual format defects", async () => {
+  const request = { ...gradingContext, guided: { questionId: "Q1" } };
+  const output = gradingOutput();
+  delete output.items[0].sources;
+  output.items[0].keyPoints = ["Synthetic key point."];
+  const bound = api.bindGradeSources(output, request);
+  assert.equal(Object.hasOwn(bound, "formatUnmatched"), false);
+  const result = await api.strictGradeValidator.validate(bound, request);
+  assert.deepEqual(
+    result.items[0].sources,
+    gradingContext.source.questions[0].sources,
+  );
+  const malformed = { ...output, unexpected: "unexpected" };
+  await assert.rejects(
+    api.strictGradeValidator.validate(
+      api.bindGradeSources(malformed, request),
+      request,
+    ),
+    (error) => error.code === "UNSAFE_OUTPUT",
+  );
+});
+
 test("server source binding fills only the matching question without trusting conflicts or claimed provenance", async () => {
   const omitted = gradingOutput();
   delete omitted.items[0].sources;
