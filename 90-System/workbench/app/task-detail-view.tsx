@@ -483,13 +483,14 @@ export function TaskDetailView({
             ) : <>
             <dl className="task-detail-properties">
               <div>
-                <dt>截止时间</dt>
+                <dt>任务日期</dt>
                 <dd>
                   {task.due
                     ? task.due + (task.due.length === 10 ? " · 全天" : "")
-                    : "无截止"}
+                    : "未设置或待确认"}
                 </dd>
               </div>
+              {task.due && <div><dt>日期依据</dt><dd>请核对原任务或资料，确认是否为正式截止。</dd></div>}
               <div>
                 <dt>开始时间</dt>
                 <dd>
@@ -511,7 +512,7 @@ export function TaskDetailView({
               </div>
               <div>
                 <dt>参加要求</dt>
-                <dd>{task.optional ? "按需参加" : "必须完成"}</dd>
+                <dd>{task.optional ? "按需参加" : "未标为按需，请核对原任务要求"}</dd>
               </div>
             </dl>
             <section className="task-detail-summary">

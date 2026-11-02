@@ -1361,7 +1361,7 @@ function BoundPrivateLearningPanel({
         {!historyOnly && (
           <>
             <p>
-              开始会建立新练习；原有练习可从记录续答。全部题目保存后才能批改。
+              开始会建立新练习；原有练习可从记录续答。已保存的文字作答可分批批改，空题和“不会”单独保留。
             </p>
             <p role="status" className="learning-quota">
               {temporaryQuota ||

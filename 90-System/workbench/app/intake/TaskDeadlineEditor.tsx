@@ -105,6 +105,10 @@ export function TaskDeadlineEditor({
         )}
       </label>
       <p className="intake-help intake-wide" role="status">
+        {!disabled && `时间偏移：UTC${fields.offset}。`}
+        {!disabled &&
+          fields.time.length > 5 &&
+          `当前完整时间：${fields.time}。`}
         {changed
           ? `依据已变更：${basisLabels[original.basis]} → ${basisLabels[deadline.basis]}。`
           : `当前依据：${basisLabels[deadline.basis]}。`}
