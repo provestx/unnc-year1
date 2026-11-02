@@ -458,6 +458,7 @@ export function MaterialActionsCard({
               principal={principal}
               csrfToken={csrfToken}
               materialVersionId={material.materialVersionId}
+              materialName={displayName}
               originalId={material.originalId ?? undefined}
               mode={mode}
               onViewRecord={onUnderstandingRecord}

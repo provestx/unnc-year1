@@ -1653,16 +1653,6 @@ function WorkspaceSession({
           >
             {practiceCoursePicker}
             <label>
-              搜索练习课件
-              <input
-                type="search"
-                aria-label="搜索练习课件"
-                value={practiceSearch}
-                onChange={(event) => setPracticeSearch(event.target.value)}
-                placeholder="输入课件名称或文件名"
-              />
-            </label>
-            <label>
               练习课件
               <select
                 aria-label="练习课件"
@@ -1706,6 +1696,16 @@ function WorkspaceSession({
                   ))}
               </select>
             </label>
+            <label>
+              搜索练习课件
+              <input
+                type="search"
+                aria-label="搜索练习课件"
+                value={practiceSearch}
+                onChange={(event) => setPracticeSearch(event.target.value)}
+                placeholder="输入课件名称或文件名"
+              />
+            </label>
             {searchTerms.length > 0 &&
               matchingPracticeMaterials.length === 0 && (
                 <p role="status">没有匹配的课件，请换个关键词或清空搜索。</p>
@@ -1718,7 +1718,6 @@ function WorkspaceSession({
               practiceMaterials.length === 0 && (
                 <p>未在已读取的资料中找到课件，可前往课程资料查看。</p>
               )}
-            <p>选择课件开始新练习，或在下方继续已保存的练习。</p>
           </section>
         )}
       {(directoryPresentation || presentation !== "home") &&
@@ -2336,6 +2335,9 @@ function WorkspaceSession({
               <h2>
                 {learningPurpose === "practice" ? "练习准备" : "资料讲解"}
               </h2>
+              {selectedMaterial && (
+                <p>{selectedMaterial.displayName ?? selectedMaterial.filename}</p>
+              )}
               <Button
                 variant="ghost"
                 onClick={() =>
@@ -2446,6 +2448,7 @@ function WorkspaceSession({
               principal={principal}
               csrfToken={csrfToken}
               materialVersionId={previewVersion}
+              materialName={selectedMaterial?.displayName ?? selectedMaterial?.filename}
               originalId={currentOriginal?.originalId}
               mode={learningMode}
               onViewRecord={onUnderstandingRecord}
