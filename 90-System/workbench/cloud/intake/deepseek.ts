@@ -20,8 +20,11 @@ import {
   validateDraftInput,
   validateRecallQuestionsDraft,
   restoreValidatedRecallReceipt,
+  markLimitedRecallOutput,
+  MODEL_LENGTH_WARNING,
   type DraftInput,
 } from "../../lib/intake/validation";
+import { withOptionalRecallWarning } from "../../lib/intake/optional-recall";
 
 export const DEEPSEEK_ENDPOINT = "https://api.deepseek.com/chat/completions";
 export const DEEPSEEK_MODEL = "deepseek-flash";
@@ -412,15 +415,21 @@ export function createDeepSeekDraftProvider(
             responseBody,
             DEEPSEEK_MODEL,
             INTAKE_AI_LIMITS.outputBytes,
+            true,
           ),
           INTAKE_AI_LIMITS.outputBytes,
         );
-        result = await (input.generationIntent === "recall_questions"
-          ? restoreValidatedRecallReceipt(
-              await validateRecallQuestionsDraft(result, input),
-              input,
-            )
-          : draftValidator.validate(result, input));
+        const choice = (responseBody.choices as { finish_reason?: unknown }[])[0];
+        const limited = choice.finish_reason === "length";
+        if (input.generationIntent === "recall_questions") {
+          const value = await restoreValidatedRecallReceipt(await validateRecallQuestionsDraft(result, input), input);
+          if (limited) markLimitedRecallOutput(value);
+          result = value;
+        } else {
+          const value = await draftValidator.validate(result, input);
+          if (limited) value.warnings = withOptionalRecallWarning(value.warnings, MODEL_LENGTH_WARNING);
+          result = value;
+        }
         outcome = "succeeded";
         code = null;
       } catch (error) {

@@ -17,8 +17,11 @@ import {
   draftValidator,
   validateRecallQuestionsDraft,
   restoreValidatedRecallReceipt,
+  markLimitedRecallOutput,
+  MODEL_LENGTH_WARNING,
   type DraftInput,
 } from "../lib/intake/validation";
+import { withOptionalRecallWarning } from "../lib/intake/optional-recall";
 import {
   selectionSchema,
   initialSetSchema,
@@ -544,11 +547,21 @@ function bridge(
         });
         executionEntered = true;
         const receipt = await send(prepared, signal, capturedOnly);
-        return input.generationIntent === "recall_questions"
-          ? restoreValidatedRecallReceipt(receipt.output, input)
-          : resolved.image || resolved.images
-            ? validateVisualDraft(receipt.output, input)
-            : draftValidator.validate(receipt.output, input);
+        const captured = JSON.parse(receipt.capture.rawResponse) as { choices?: { finish_reason?: unknown }[] };
+        const limited = captured.choices?.[0]?.finish_reason === "length";
+        if (input.generationIntent === "recall_questions") {
+          const output = await restoreValidatedRecallReceipt(receipt.output, input);
+          if (limited) markLimitedRecallOutput(output);
+          return output;
+        }
+        if (resolved.image || resolved.images) {
+          const output = await validateVisualDraft(receipt.output, input);
+          if (limited) output.draft.warnings = withOptionalRecallWarning(output.draft.warnings, MODEL_LENGTH_WARNING);
+          return output;
+        }
+        const output = await draftValidator.validate(receipt.output, input);
+        if (limited) output.warnings = withOptionalRecallWarning(output.warnings, MODEL_LENGTH_WARNING);
+        return output;
       } catch (error) {
         // Preparation cannot have reserved money or entered transport. Once the
         // executor is entered, only its own typed proof can establish not-sent.

@@ -51,6 +51,8 @@ import {
   validateVisualDraft,
   validateRecallQuestionsDraft,
   trustedRecallDiscardedCount,
+  isLimitedRecallOutput,
+  MODEL_LENGTH_WARNING,
   intakeCourseCandidates,
 } from "../../lib/intake/validation";
 import { withOptionalRecallWarning } from "../../lib/intake/optional-recall";
@@ -1521,6 +1523,7 @@ export class IntakeService implements IntakePort {
       controller.abort();
     }
     const discarded = trustedRecallDiscardedCount(rawDraft);
+    const limited = isLimitedRecallOutput(rawDraft);
     if (discarded === undefined)
       throw new IntakeError("UNAVAILABLE", 503, false);
     const checked = await validateRecallQuestionsDraft(rawDraft, context);
@@ -1538,6 +1541,7 @@ export class IntakeService implements IntakePort {
             )
           : previous.draft.value.warnings,
       };
+      if (limited) value.warnings = withOptionalRecallWarning(value.warnings, MODEL_LENGTH_WARNING);
       next.draft = { revision: crypto.randomUUID(), value };
       next.draftCompletion = {
         draftRevision: next.draft.revision,
@@ -1551,6 +1555,7 @@ export class IntakeService implements IntakePort {
         operationId: input.operationId,
         questions: checked.recallQuestions,
         ...(discarded ? { discardedQuestionCount: discarded } : {}),
+        ...(limited ? { batchNotice: MODEL_LENGTH_WARNING } : {}),
       };
     }
     next.status.failure = null;
@@ -1977,6 +1982,7 @@ export class IntakeService implements IntakePort {
       }
       const drafts = [];
       const questionBatches = [];
+      let limitedQuestions = false;
       for (
         let index = 0;
         index < current.textBatches!.batches.length;
@@ -1999,6 +2005,7 @@ export class IntakeService implements IntakePort {
         )
           throw new IntakeError("UNAVAILABLE", 503);
         if (regenerate) {
+          limitedQuestions ||= isLimitedRecallOutput(result);
           const rejected = trustedRecallDiscardedCount(result);
           if (rejected === undefined) throw new IntakeError("UNAVAILABLE", 503);
           const checked = await validateRecallQuestionsDraft(result, context);
@@ -2028,6 +2035,8 @@ export class IntakeService implements IntakePort {
             }
           : null
         : mergeValidatedBatchDrafts(drafts);
+      if (value && limitedQuestions)
+        value = { ...value, warnings: withOptionalRecallWarning(value.warnings, MODEL_LENGTH_WARNING) };
       if (value && !regenerate)
         for (const warning of current.sourceWarnings ?? [])
           value = { ...value, warnings: withOptionalRecallWarning(value.warnings, warning) };
@@ -2053,8 +2062,8 @@ export class IntakeService implements IntakePort {
         next.status.generatedQuestions = {
           operationId,
           questions: combinedQuestions.questions,
-          ...(combinedQuestions.notice
-            ? { batchNotice: combinedQuestions.notice }
+          ...((combinedQuestions.notice || limitedQuestions)
+            ? { batchNotice: [combinedQuestions.notice, limitedQuestions ? MODEL_LENGTH_WARNING : undefined].filter(Boolean).join(" ") }
             : {}),
         };
       }
@@ -2408,6 +2417,7 @@ export class IntakeService implements IntakePort {
           checkedQuestions!.discardedQuestionCount ??
           0)
         : 0;
+      const limited = regenerate && isLimitedRecallOutput(rawDraft);
       let value =
         regenerate && working.draft
           ? {
@@ -2429,6 +2439,7 @@ export class IntakeService implements IntakePort {
       if (value && !regenerate)
         for (const warning of working.sourceWarnings ?? [])
           value = { ...value, warnings: withOptionalRecallWarning(value.warnings, warning) };
+      if (value && limited) value = { ...value, warnings: withOptionalRecallWarning(value.warnings, MODEL_LENGTH_WARNING) };
       if (!regenerate && value && candidates.truncated)
         value = {
           ...value,
@@ -2451,6 +2462,7 @@ export class IntakeService implements IntakePort {
           operationId: input.operationId,
           questions,
           ...(discarded ? { discardedQuestionCount: discarded } : {}),
+          ...(limited ? { batchNotice: MODEL_LENGTH_WARNING } : {}),
         };
       }
       next.workDeadline = null;

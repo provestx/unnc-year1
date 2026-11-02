@@ -507,7 +507,7 @@ function executor(
       const contentOf = (value: Record<string, unknown>) =>
         isOpenAI
           ? lunaResponseContent(value)
-          : modelResponseContent(value, model, state.purpose === "intake_draft" ? 128_000 : 48_000);
+          : modelResponseContent(value, model, state.purpose === "intake_draft" ? 128_000 : 48_000, state.purpose === "intake_draft");
       const usageOf = (value: Record<string, unknown>) => {
         if (!isOpenAI) return reportedModelUsage(value);
         const observed = lunaUsage(value);

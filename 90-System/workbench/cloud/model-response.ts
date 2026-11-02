@@ -354,6 +354,7 @@ export function modelResponseContent(
   body: Record<string, unknown>,
   expectedModel: string,
   maxCharacters = 48_000,
+  allowLength = false,
 ): string {
   // Auxiliary non-streaming DeepSeek metadata (id/object/created/fingerprint)
   // is optional in synthetic fixtures; model is always required and exact.
@@ -394,7 +395,7 @@ export function modelResponseContent(
     ["index", "finish_reason", "message", "logprobs"],
     "envelope_choice_fields",
   );
-  insist(choice.finish_reason === "stop", "envelope_finish");
+  insist(choice.finish_reason === "stop" || (allowLength && choice.finish_reason === "length"), "envelope_finish");
   if ("index" in choice) insist(choice.index === 0, "envelope_choices");
   if ("logprobs" in choice)
     insist(choice.logprobs === null, "envelope_choices");
