@@ -461,6 +461,15 @@ export function TasksView({
     setError("");
     setSuccess("");
     try {
+      if (!form.title.trim()) throw new Error("请填写任务名称");
+      if (form.dueKind !== "none" && !form.due)
+        throw new Error(
+          form.dueKind === "time" ? "请选择截止日期和时间" : "请选择截止日期",
+        );
+      if (form.startKind !== "none" && !form.start)
+        throw new Error(
+          form.startKind === "time" ? "请选择开始日期和时间" : "请选择开始日期",
+        );
       const values = {
         title: form.title,
         due: taskDateFromEditor(form.due, form.dueKind, editing?.due),
@@ -495,12 +504,6 @@ export function TasksView({
         !editing,
         editing,
       ) as Record<string, unknown>;
-      if (
-        !form.title.trim() ||
-        (form.dueKind !== "none" && !form.due) ||
-        (form.startKind !== "none" && !form.start)
-      )
-        throw new Error("请填写名称与所选日期");
       const request = {
         kind: editing ? ("update" as const) : ("create" as const),
         pageId: editing ? taskRouteId(editing) : undefined,
@@ -1505,6 +1508,12 @@ export function TasksView({
                       }
                     />
                   )}
+                  {error &&
+                    !form[k] &&
+                    ((k === "due" && error.startsWith("请选择截止")) ||
+                      (k === "start" && error.startsWith("请选择开始"))) && (
+                      <p className="danger" role="alert">{error}</p>
+                    )}
                 </div>
               );
             })}

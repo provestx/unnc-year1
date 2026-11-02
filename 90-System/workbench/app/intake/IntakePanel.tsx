@@ -41,6 +41,7 @@ import {
 import "./intake.css";
 import { CourseCreator } from "./CourseCreator";
 import { TaskDeadlineEditor } from "./TaskDeadlineEditor";
+import { deadlineFields, deadlineValue } from "../../lib/intake/deadline-input";
 import {
   pendingAcceptance,
   retainAcceptance,
@@ -314,6 +315,7 @@ function OwnedIntakePanel({
   const [foregroundBusy, setForegroundBusy] = useState(false);
   const busy = actionBusy || foregroundBusy;
   const [error, setError] = useState<IntakeClientError | null>(null);
+  const [showDeadlineValidation, setShowDeadlineValidation] = useState(false);
   const [pollFailure, setPollFailure] = useState<{
     code: string;
     stopped: boolean;
@@ -370,6 +372,19 @@ function OwnedIntakePanel({
     status?.coverage ?? fallbackCoverage,
   );
   const draft = session.editedDraft;
+  const deadlineIssues = (draft?.tasks ?? []).flatMap((task, index) => {
+    if (
+      !session.isSelected(task.draftTaskId) ||
+      task.deadline.basis === "none" ||
+      task.deadline.basis === "needs_confirmation"
+    ) return [];
+    const fields = deadlineFields(task.deadline.value);
+    if (deadlineValue(fields)) return [];
+    const missing = [!fields.date && "截止日期", !fields.time && "截止时间"]
+      .filter(Boolean)
+      .join("和");
+    return [`待办 ${index + 1}：${missing ? `请选择${missing}` : "请填写有效的截止日期和时间"}`];
+  });
   const pending = session.pendingConfirmation;
   const backgroundConfirmation = intakeId
     ? background.getConfirmation(intakeId)
@@ -830,6 +845,10 @@ function OwnedIntakePanel({
     )
       return;
     if (!pending) {
+      if (deadlineIssues.length) {
+        setShowDeadlineValidation(true);
+        return;
+      }
       if (!selectedCourse) {
         setError(new IntakeClientError("INVALID_INPUT"));
         return;
@@ -1238,6 +1257,11 @@ function OwnedIntakePanel({
                       ? "核对上次恢复结果"
                       : "核对上次整理结果"}
             </button>
+          )}
+          {showDeadlineValidation && deadlineIssues.length > 0 && (
+            <p className="danger" role="alert">
+              {deadlineIssues.join("；")}
+            </p>
           )}
           {!pendingOperation &&
             (status.state === "awaiting_confirmation" || pending) && (
@@ -2141,6 +2165,9 @@ function OwnedIntakePanel({
                       key={`${status.attempt}:${status.draft?.revision ?? status.revision}:${task.draftTaskId}`}
                       deadline={task.deadline}
                       compact={compactReview}
+                      showValidation={
+                        showDeadlineValidation && session.isSelected(task.draftTaskId)
+                      }
                       original={
                         status.draft?.value.tasks.find(
                           (item) => item.draftTaskId === task.draftTaskId,

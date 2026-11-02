@@ -22,10 +22,12 @@ export function TaskDeadlineEditor({
   original,
   onChange,
   compact = false,
+  showValidation = false,
 }: {
   deadline: Deadline;
   original?: Deadline;
   compact?: boolean;
+  showValidation?: boolean;
   onChange: (deadline: Deadline) => void;
 }) {
   const [fields, setFields] = useState(() => deadlineFields(deadline.value));
@@ -71,20 +73,32 @@ export function TaskDeadlineEditor({
         截止日期
         <input
           type="date"
+          aria-invalid={showValidation && !disabled && !fields.date}
           value={fields.date}
           disabled={disabled}
           onChange={(event) => update({ date: event.target.value })}
         />
+        {showValidation && !disabled && !fields.date && (
+          <span className="danger" role="alert">
+            请选择截止日期
+          </span>
+        )}
       </label>
       <label>
         截止时间
         <input
           type="time"
+          aria-invalid={showValidation && !disabled && !fields.time}
           step="60"
           value={fields.time.slice(0, 5)}
           disabled={disabled}
           onChange={(event) => update({ time: event.target.value })}
         />
+        {showValidation && !disabled && !fields.time && (
+          <span className="danger" role="alert">
+            请选择截止时间
+          </span>
+        )}
       </label>
       <p className="intake-help intake-wide" role="status">
         {changed
