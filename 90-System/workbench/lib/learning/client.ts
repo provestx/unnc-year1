@@ -639,6 +639,7 @@ export class LearningMutationQueue {
     options?: {
       backgroundGrade?: boolean;
       onAccepted?: (receipt: Receipt) => void;
+      operationId?: string;
     },
   ) {
     if (options?.backgroundGrade && route !== "grade")
@@ -653,10 +654,11 @@ export class LearningMutationQueue {
           : mutationSchema;
     this.pending = {
       route,
-      ...options,
+      backgroundGrade: options?.backgroundGrade,
+      onAccepted: options?.onAccepted,
       payload: schema.parse({
         ...structuredClone(input),
-        operationId: crypto.randomUUID(),
+        operationId: options?.operationId ?? crypto.randomUUID(),
       }),
     };
     return this.retry();

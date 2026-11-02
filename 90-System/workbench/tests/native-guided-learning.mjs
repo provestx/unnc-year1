@@ -422,6 +422,39 @@ test("guided incorrect and don't-know answers require correction; passed feedbac
   assert.equal(f.counters.sends, 4);
 });
 
+test("guided draft updates replace only ungraded, unclaimed answers", async (t) => {
+  const f = await fixture(t);
+  const { candidate } = await formalBasis(f);
+  const opened = await openGuided(f, candidate);
+  let saved = await f.service.saveAnswer(f.alice, {
+    ...mutation(opened.receipt),
+    questionId,
+    answer: "FIRST_DRAFT",
+    draft: true,
+  });
+  saved = await f.service.saveAnswer(f.alice, {
+    ...mutation(saved),
+    questionId,
+    answer: "SECOND_DRAFT",
+    draft: true,
+  });
+  let session = await f.service.readSession(f.alice, saved.sessionId);
+  assert.equal(session.answers.length, 1);
+  assert.equal(session.answers[0].text, "SECOND_DRAFT");
+  session = (await gradeSaved(f, saved)).session;
+  const gradedId = session.answers[0].answerId;
+  saved = await f.service.saveAnswer(f.alice, {
+    ...mutation(session),
+    questionId,
+    answer: "CORRECTION_DRAFT",
+    draft: true,
+  });
+  session = await f.service.readSession(f.alice, saved.sessionId);
+  assert.equal(session.answers.length, 2);
+  assert.equal(session.answers[0].answerId, gradedId);
+  assert.ok(session.answers[0].grade);
+});
+
 test("a guided result without current key points cannot unlock passed state", async (t) => {
   const f = await fixture(t, { omitPoints: true });
   const { candidate } = await formalBasis(f);

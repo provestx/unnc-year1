@@ -1887,7 +1887,6 @@ export class PrivateLearningService {
     );
     const replaceDraft =
       request.draft === true &&
-      old.mode !== "drill" &&
       draftIndex >= 0 &&
       !old.answers[draftIndex].grade &&
       !old.job?.answerIds.includes(old.answers[draftIndex].answerId);

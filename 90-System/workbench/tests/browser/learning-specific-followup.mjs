@@ -374,6 +374,11 @@ const server = http.createServer(async (request, response) => {
     }
     if (scenario === "readback-lost" && state.sessionReads === 1)
       return failure();
+    if (scenario === "automatic-lost-reload" && state.hideJob) {
+      const hidden = structuredClone(state.session);
+      hidden.job = null;
+      return json({ session: hidden });
+    }
     return json({ session: readSnapshot ?? state.session });
   }
   if (request.method !== "POST") return failure();
@@ -466,6 +471,10 @@ const server = http.createServer(async (request, response) => {
       state.session.job.state = "queued";
       state.session.job.delivery = "not_sent";
       if (scenario === "automatic-lost-receipt") return failure();
+      if (scenario === "automatic-lost-reload") {
+        state.hideJob = true;
+        return failure();
+      }
     } else
       return scenario === "unsent-preparation"
         ? failure("INVALID_INPUT", 400)
@@ -1197,10 +1206,7 @@ test("followup help and finish are visible and describe the submitted text", asy
       true,
     );
     await page
-      .getByText(
-        "选择后会保存当前状态，可以稍后再尝试。",
-        { exact: true },
-      )
+      .getByText("选择后会保存当前状态，可以稍后再尝试。", { exact: true })
       .waitFor();
     await page
       .getByText("尚未取得剩余额度；作答仍可保存，检查时会核对额度。", {
@@ -1691,7 +1697,7 @@ test("submitted followup displays background feedback without another action and
         (request) =>
           request.scenario === scenario && request.path.endsWith("/grade"),
       )?.execution,
-      "background",
+      undefined,
     );
     assert.deepEqual(f.errors, []);
     assert.deepEqual(f.external, []);
@@ -1718,6 +1724,53 @@ test("lost grade receipt is recovered by reading the matching job without resubm
     assert.ok(states.get(scenario).sessionReads >= 1);
     assert.deepEqual(f.errors, []);
     assert.deepEqual(f.external, []);
+  } finally {
+    await f.context.close();
+  }
+});
+
+test("a reload keeps an unknown grade blocked until its matching job appears", async () => {
+  const scenario = "automatic-lost-reload";
+  const f = await open(scenario);
+  try {
+    await start(f.page).click();
+    await f.page
+      .getByRole("textbox", { name: "我的作答", exact: true })
+      .fill("SYNTHETIC_RELOAD_UNKNOWN");
+    await f.page
+      .getByRole("button", { name: "提交并检查", exact: true })
+      .click();
+    await f.page
+      .getByRole("button", { name: "查看上次批改状态", exact: true })
+      .waitFor();
+    await f.page.reload();
+    await f.page
+      .getByRole("button", { name: "查看上次批改状态", exact: true })
+      .waitFor();
+    assert.equal(
+      await f.page
+        .getByRole("button", { name: "提交并检查", exact: true })
+        .isDisabled(),
+      true,
+    );
+    assert.equal(posts(scenario, "grade").length, 1);
+    states.get(scenario).hideJob = false;
+    await f.page
+      .getByRole("button", { name: "查看上次批改状态", exact: true })
+      .click();
+    await f.page
+      .getByText("SYNTHETIC_FEEDBACK_CORRECT_ONCE_MORE", { exact: true })
+      .waitFor();
+    assert.equal(posts(scenario, "grade").length, 1);
+    assert.equal(
+      await f.page.evaluate(() =>
+        Object.keys(sessionStorage).some((key) =>
+          key.startsWith("learning:followup-grade:"),
+        ),
+      ),
+      false,
+    );
+    assert.deepEqual(f.errors, []);
   } finally {
     await f.context.close();
   }
