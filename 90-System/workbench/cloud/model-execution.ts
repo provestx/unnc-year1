@@ -105,6 +105,24 @@ type ValidationStage =
 type FailureDiagnostic = NonNullable<
   ReturnType<typeof modelOutputDiagnostic>
 > & { validationStage: ValidationStage };
+// Private, unvalidated provider bytes. This record grants neither disclosure
+// nor permission to send again; recovery must recheck bindings and validation.
+type ReturnedLearningCapture = {
+  requestHash: string;
+  attemptId: string;
+  requestBodySha256: string;
+  sourceSha256: string;
+  originalSha256: string;
+  responseSha256: string;
+  rawResponse: string;
+  providerRequestId: string | null;
+  usage: ModelUsage;
+  settlement: {
+    currency: "CNY" | "USD";
+    chargedCostMicros: number;
+    settlementRef: string;
+  };
+};
 type RecordState = {
   requestHash: string;
   actorHash: string;
@@ -113,6 +131,7 @@ type RecordState = {
     | "claimed"
     | "reserved"
     | "dispatch_intent"
+    | "returned"
     | "captured"
     | "complete"
     | "not_sent"
@@ -120,6 +139,7 @@ type RecordState = {
   start?: Start;
   result?: Result;
   receipt?: ModelExecutionReceipt;
+  returnedLearningCapture?: ReturnedLearningCapture;
   failurePhase?: ExecutionPhase;
   // Optional private metadata only; never an execution or settlement proof.
   failureDiagnostic?: FailureDiagnostic;
@@ -423,6 +443,7 @@ function snapshot(raw: string | null): RecordState | null {
       "claimed",
       "reserved",
       "dispatch_intent",
+      "returned",
       "captured",
       "complete",
       "not_sent",
@@ -958,6 +979,28 @@ function executor(
         )
           return uncertain();
         usageSettled = true;
+        if (state.purpose === "private_learning_grade") {
+          const returned: RecordState = {
+            ...record!,
+            state: "returned",
+            returnedLearningCapture: {
+              requestHash: request.requestHash,
+              attemptId: state.attemptId,
+              requestBodySha256: request.bodySha256,
+              sourceSha256: request.sourceSha256,
+              originalSha256: request.originalSha256,
+              responseSha256,
+              rawResponse: rawText,
+              providerRequestId,
+              usage,
+              settlement: settled,
+            },
+          };
+          const savedReturned = JSON.stringify(returned);
+          await persistExecution(raw, savedReturned);
+          raw = savedReturned;
+          record = returned;
+        }
         validationStage = "envelope";
         const content = contentOf(envelope);
         validationStage = "inner_json";
@@ -1080,8 +1123,11 @@ function executor(
             : {}),
         };
       }
+      // A successful receipt already carries the same raw bytes. Do not store
+      // two copies or double the bounded record size.
+      const { returnedLearningCapture: _returned, ...withoutReturned } = record;
       const entry: RecordState = {
-        ...record,
+        ...(receipt ? withoutReturned : record),
         result,
         ...(!receipt
           ? {

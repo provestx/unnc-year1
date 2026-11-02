@@ -534,6 +534,17 @@ test("validated provider request id is retained when settled feedback fails vali
   assert.equal(f.finished.billing, "reported");
   assert.equal(f.finished.providerRequestId, "synthetic-request-123");
   assert.equal(f.record.receipt, undefined);
+  assert.equal(
+    f.record.returnedLearningCapture.providerRequestId,
+    "synthetic-request-123",
+  );
+  assert.equal(
+    f.record.returnedLearningCapture.requestHash,
+    f.record.requestHash,
+  );
+  assert.equal(f.record.returnedLearningCapture.attemptId, f.record.attemptId);
+  assert.ok(f.record.returnedLearningCapture.rawResponse.includes("choices"));
+  await assert.rejects(f.execute(), { code: "UNAVAILABLE" });
   assert.equal(f.sends, 1);
 });
 
