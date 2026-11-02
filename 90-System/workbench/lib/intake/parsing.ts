@@ -386,6 +386,65 @@ function jpegInspection(bytes: Uint8Array, limits: Limits) {
   }
   throw bad();
 }
+// Return only the first complete JPEG when the remainder is a bounded ISO-BMFF
+// video. Marker lengths and entropy byte-stuffing prevent mistaking embedded
+// metadata bytes for the JPEG end marker. No video data is decoded or sent.
+export function deriveMotionJpegStill(bytes: Uint8Array): Uint8Array | null {
+  if (bytes.length < 4 || bytes.length > 8 * 1024 * 1024 || !starts(bytes, [255, 216, 255])) return null;
+  let position = 2, scanning = false, end = -1, steps = 0;
+  while (position < bytes.length) {
+    if (++steps > bytes.length) throw bad();
+    if (scanning && bytes[position] !== 255) {
+      const next = bytes.indexOf(255, position);
+      if (next < 0) return null;
+      position = next;
+      continue;
+    }
+    if (bytes[position] !== 255) return null;
+    const markerStart = position;
+    while (position < bytes.length && bytes[position] === 255) position++;
+    if (position >= bytes.length) return null;
+    const marker = bytes[position++];
+    if (scanning && marker === 0) continue;
+    if (scanning && (marker === 1 || marker >= 0xd0 && marker <= 0xd7)) continue;
+    if (marker === 0xd9) { end = position; break; }
+    if (marker === 0xd8 || marker === 0 || marker === 1 || marker >= 0xd0 && marker <= 0xd7) return null;
+    if (position + 2 > bytes.length) return null;
+    const length = bytes[position] * 256 + bytes[position + 1];
+    if (length < 2 || position + length > bytes.length) return null;
+    position += length;
+    scanning = marker === 0xda;
+    if (markerStart >= position) return null;
+  }
+  if (end < 0 || end === bytes.length) return null;
+  let tail = -1;
+  for (let candidate = end; candidate <= Math.min(end + 64, bytes.length - 8); candidate++) {
+    if (candidate > end && bytes[candidate - 1] !== 0) break;
+    if (latin.decode(bytes.subarray(candidate + 4, candidate + 8)) === "ftyp") { tail = candidate; break; }
+  }
+  if (tail < 0) return null;
+  let boxes = 0, first = true;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  while (tail < bytes.length) {
+    if (++boxes > 4096 || tail + 8 > bytes.length) throw bad();
+    let size = view.getUint32(tail), header = 8;
+    const type = latin.decode(bytes.subarray(tail + 4, tail + 8));
+    if (first && type !== "ftyp") throw bad();
+    if (size === 1) {
+      if (tail + 16 > bytes.length) throw bad();
+      const extended = view.getBigUint64(tail + 8);
+      if (extended > BigInt(Number.MAX_SAFE_INTEGER)) throw tooLarge();
+      size = Number(extended); header = 16;
+    } else if (size === 0) size = bytes.length - tail;
+    if (size < header || (first && size < header + 8) || tail + size > bytes.length) throw bad();
+    first = false;
+    tail += size;
+  }
+  if (first || tail !== bytes.length) throw bad();
+  const still = bytes.slice(0, end);
+  jpegInspection(still, PARSING_LIMITS);
+  return still;
+}
 
 /** Byte signatures and container checks; does not authorize or sanitize a file. */
 function inspectUnchecked(
@@ -443,6 +502,11 @@ export function inspectDocument(
   }
 }
 export function inspectOriginalDocument(bytes: Uint8Array, filename: string, options: ParserOptions = {}): DocumentInspection {
+  if (/\.jpe?g$/i.test(filename)) {
+    checkBytes(bytes, filename, limitsFor(options));
+    const still = deriveMotionJpegStill(bytes);
+    if (still) return { ...inspectDocument(still, filename, options), byteLength: bytes.length, defaultImageDerived: true };
+  }
   try { return inspectDocument(bytes, filename, options); }
   catch (error) {
     if (!/\.png$/i.test(filename)) throw error;
@@ -2160,7 +2224,7 @@ export async function parseDocument(
       )
         throw bad();
       const adapter = options.screenshotAdapter ?? disabledScreenshotAdapter;
-      const still = inspection.defaultImageDerived ? deriveAnimatedPngStill(bytes) : null;
+      const still = inspection.defaultImageDerived ? (inspection.mediaType === "image/png" ? deriveAnimatedPngStill(bytes) : deriveMotionJpegStill(bytes)) : null;
       if (inspection.defaultImageDerived && !still) throw bad();
       const imageWarnings = still ? ["动态图像仅使用静态默认画面，请对照原件。"] : undefined;
       if (options.deferImageRecognition === true)

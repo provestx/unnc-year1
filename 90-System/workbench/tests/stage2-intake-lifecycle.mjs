@@ -748,6 +748,17 @@ test("cancel fences a late parser; resume revalidates bytes instead of restoring
     true,
   );
 });
+test("JPEG with video retains the original and records static-frame coverage", async () => {
+  const still = Uint8Array.from([255,216,255,192,0,11,8,0,1,0,1,1,1,17,0,255,218,0,8,1,1,0,0,63,0,1,255,217]);
+  const bytes = Uint8Array.from(Buffer.concat([Buffer.from(still), Buffer.from([0,0,0,16,102,116,121,112,105,115,111,109,0,0,0,0]), Buffer.from([0,0,0,12,109,100,97,116,1,2,3,4])]));
+  parser.parse = (...args) => createIntakeDocumentParser({ deferImageRecognition: true }).parse(...args);
+  const uploaded = await service.upload(principal(), { operationId: crypto.randomUUID(), filename: "synthetic.jpg", bytes });
+  assert.equal(await service.process({ intakeId: uploaded.intakeId, revision: uploaded.revision, attempt: uploaded.attempt }), true);
+  const record = await repo.load(uploaded.intakeId);
+  assert.deepEqual(await storage.get(record.original.privateStorageKey), bytes);
+  assert.deepEqual(record.sourceWarnings, ["动态图像仅使用静态默认画面，请对照原件。"]);
+  assert.equal(record.status.document.sourceUnit, "image");
+});
 test("animated PNG upload retains the original and records static-frame coverage", async () => {
   const bytes = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAABAAAAAQAAAAAAAAAAAAEACgAAWn8w0AAAAA1JREFUeJxj+M/A8B8ABQAB/4mZPR0AAAAaZmNUTAAAAAEAAAABAAAAAQAAAAAAAAAAAAEACgAAwQzaBAAAABFmZEFUAAAAAnicY2Bg+P8fAAMCAf/1e6XXAAAAAElFTkSuQmCC", "base64"));
   parser.parse = (...args) => createIntakeDocumentParser({ deferImageRecognition: true }).parse(...args);

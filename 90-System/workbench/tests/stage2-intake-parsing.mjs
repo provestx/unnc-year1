@@ -1775,6 +1775,19 @@ test("JPEG inspection is structural only and unsupported or truncated images do 
     );
   assert.equal(calls, 0);
 });
+test("JPEG followed by bounded video keeps only the verified JPEG for recognition", async () => {
+  const jpeg = Uint8Array.from([255,216,255,225,0,6,255,217,17,34,255,192,0,11,8,0,1,0,1,1,1,17,0,255,218,0,8,1,1,0,0,63,0,1,255,217]);
+  const ftyp = Uint8Array.from([0,0,0,16,102,116,121,112,105,115,111,109,0,0,0,0]);
+  const mdat = Uint8Array.from([0,0,0,12,109,100,97,116,1,2,3,4]);
+  const original = Uint8Array.from(Buffer.concat([Buffer.from(jpeg), Buffer.from(ftyp), Buffer.from(mdat)]));
+  assert.deepEqual(p.deriveMotionJpegStill(original), jpeg);
+  assert.throws(() => p.inspectDocument(original, "synthetic.jpg"), code("INVALID_INPUT"));
+  assert.equal(p.inspectOriginalDocument(original, "synthetic.jpg").defaultImageDerived, true);
+  const deferred = await p.parseDocument(original, "synthetic.jpg", { deferImageRecognition: true });
+  assert.ok(deferred.warnings.includes("动态图像仅使用静态默认画面，请对照原件。"));
+  const corrupt = Uint8Array.from(original); corrupt[jpeg.length + ftyp.length + 3] = 100;
+  assert.throws(() => p.inspectOriginalDocument(corrupt, "synthetic.jpg"), code("INVALID_INPUT"));
+});
 test("screenshot adapter input/output is strict, gated and bounded, with timeout cancellation", async () => {
   let calls = 0;
   const live = {

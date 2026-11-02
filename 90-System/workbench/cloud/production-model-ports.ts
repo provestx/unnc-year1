@@ -77,7 +77,7 @@ import {
   INTAKE_RECALL_ONLY_SYSTEM_PROMPT,
 } from "./intake/deepseek";
 import { R2PrivateStorage } from "./intake/adapters";
-import { inspectDocument, inspectOriginalDocument, deriveAnimatedPngStill } from "../lib/intake/parsing";
+import { inspectDocument, inspectOriginalDocument, deriveAnimatedPngStill, deriveMotionJpegStill } from "../lib/intake/parsing";
 import { bindReviewedLegacyCompletion } from "./model-egress";
 import { bytesHash } from "../lib/intake/primitives";
 import {
@@ -665,11 +665,12 @@ export async function createProductionModelDomainPorts(
             }),
           );
         } else if (verified.defaultImageDerived) {
-          const still = deriveAnimatedPngStill(bytes);
+          const still = verified.mediaType === "image/png" ? deriveAnimatedPngStill(bytes) : deriveMotionJpegStill(bytes);
           if (!still) return forbidden();
           derivedStill = true;
-          images = [{ bytes: still, mediaType: "image/png" }];
-          imagesSha256 = await requestHash([{ sha256: await bytesHash(still), byteLength: still.length, mediaType: "image/png" }]);
+          const mediaType = verified.mediaType as "image/png" | "image/jpeg";
+          images = [{ bytes: still, mediaType }];
+          imagesSha256 = await requestHash([{ sha256: await bytesHash(still), byteLength: still.length, mediaType }]);
         } else
           image = {
             bytes,

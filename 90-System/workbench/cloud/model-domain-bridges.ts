@@ -469,7 +469,7 @@ function bridge(
           (resolved.image ||
             resolved.upstreamOcr ||
             (resolved.derivedStill
-              ? input.document?.sourceUnit !== "image" || input.document.mediaType !== "image/png" || resolved.images.length !== 1 || input.document.visualPageCount !== undefined
+              ? input.document?.sourceUnit !== "image" || !["image/png", "image/jpeg"].includes(input.document.mediaType) || resolved.images.length !== 1 || input.document.visualPageCount !== undefined
               : input.document?.mediaType !== "application/pdf" || input.document.visualPageCount !== resolved.images.length || input.document.visualPageCount !== Math.min(input.document.unitCount ?? 0, 8)))
         )
           throw new IntakeError("INVALID_INPUT");
