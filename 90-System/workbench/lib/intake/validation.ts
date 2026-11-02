@@ -716,6 +716,17 @@ export async function validateVisualDraft(raw: unknown, input: DraftInput) {
     value.data.visualPages.some((page, index) => page.page !== (batched ? input.extractedPages[index].page : index + 1))
   )
     fail("UNSAFE_OUTPUT", "visual_pages");
+  if (batched && !value.data.visualPages.some((page) => page.text) &&
+      !input.extractedPages.some((page) => page.text.trim())) {
+    // No source exists in this child, so discard its model-authored draft.
+    // The caller excludes this neutral placeholder from the merged draft.
+    return { visualPages: value.data.visualPages, draft: {
+      schemaVersion: CONTRACT_VERSION,
+      classification: { courseId: null, academicYear: null, term: null, officialWeek: null,
+        materialType: "other" as const, title: "未识别到文字", confidence: "low" as const, evidence: [] },
+      tasks: [], warnings: [],
+    } };
+  }
   const context = {
     ...input,
     extractedPages: scanned || batched

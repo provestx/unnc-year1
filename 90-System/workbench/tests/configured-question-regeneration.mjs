@@ -877,7 +877,7 @@ test("configured visual continuation preserves two blank pages between content b
     sends.push(input);
     const visualPages = input.extractedPages.map(({ page }) => ({ page, unit: "page", text: page === 3 || page === 4 ? "" : `Synthetic recognized page ${page}.` }));
     const first = visualPages[0];
-    const draft = { schemaVersion: "unnc-stage2-v1", classification: { courseId: input.courses[0].courseId, academicYear: input.courses[0].academicYear, term: input.courses[0].term, officialWeek: null, materialType: "lecture", title: "Synthetic scanned material", confidence: first.text ? "high" : "low", evidence: first.text ? [{ page: first.page, unit: "page", excerpt: first.text }] : [] }, tasks: [], warnings: [] };
+    const draft = { schemaVersion: "unnc-stage2-v1", classification: { courseId: input.courses[0].courseId, academicYear: input.courses[0].academicYear, term: input.courses[0].term, officialWeek: null, materialType: "lecture", title: first.text ? "Synthetic scanned material" : "UNTRUSTED BLANK BATCH", confidence: "high", evidence: [{ page: first.page, unit: "page", excerpt: first.text || "invented" }] }, tasks: [], warnings: [] };
     return Response.json({ model: "deepseek-flash", choices: [{ finish_reason: "stop", message: { role: "assistant", content: JSON.stringify({ visualPages, draft }) } }], usage: { prompt_tokens: 1000, completion_tokens: 10, total_tokens: 1010 } });
   };
   const runtime = await api.ensureConfiguredProductionRuntime(f.env);
@@ -948,6 +948,7 @@ test("configured visual continuation preserves two blank pages between content b
   assert.deepEqual(sends.map((item) => item.extractedPages.map((page) => page.page)), [[1,2],[3,4],[5,6],[7,8],[9]]);
   assert.equal(record.pages[2].text, "");
   assert.equal(record.pages[3].text, "");
+  assert.equal(record.draft.value.classification.title, "Synthetic scanned material");
   assert.equal(record.pages[8].text, "Synthetic recognized page 9.");
   if (record.autoProcess.state !== "needs_review") {
     await runtime.automatic(false);
