@@ -193,6 +193,39 @@ const projected = await readCalendarProvenance(db, owner, async (ids) => {
 });
 assert.equal(projected.ownerId, owner);
 assert.ok(bindings.every((b) => b.ownerId === owner));
+const inactive = Array.from({ length: 100 }, () => randomUUID());
+const manySourcesDb = {
+  prepare(sql) {
+    return {
+      bind() {
+        return {
+          async all() {
+            return {
+              success: true,
+              results:
+                sql.includes("private_learning_sessions") ||
+                sql.includes("task_manual_material_links")
+                  ? []
+                  : [...inactive, m].map((id) => ({
+                      task_id: "multi",
+                      material_version_id: id,
+                    })),
+            };
+          },
+        };
+      },
+    };
+  },
+};
+const bounded = await readCalendarProvenance(manySourcesDb, owner, async () => [
+  { materialVersionId: m, filename: "Own material", courseId: null },
+]);
+assert.equal(bounded.taskSources[0].materialVersionIds.length, 100);
+assert.ok(bounded.taskSources[0].materialVersionIds.includes(m));
+assert.deepEqual(calendarTaskSource({ id: "multi" }, bounded), {
+  visible: true,
+  label: "来源：Own material（仅显示部分来源）",
+});
 await boundedLearningJson(
   new Response(wire, { headers: { "Content-Type": "application/json" } }),
   CALENDAR_RESPONSE_MAX_BYTES,
