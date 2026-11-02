@@ -189,6 +189,18 @@ test("uncertain Word numbering notice requires review", async (t) => {
   assert.equal(record.autoProcess.state, "needs_review");
   assert.ok(record.draft.value.warnings.includes(warning));
 });
+test("merged table coverage notice requires review", async (t) => {
+  let f;
+  const warning = "表格合并单元格关系可能未完整保留，请对照原件。";
+  f = await setup(t, "SQLite", { parser: { async parse(...args) {
+    return { ...await f.api.createIntakeDocumentParser().parse(...args), warnings: [warning] };
+  } } });
+  const uploaded = await f.upload();
+  await f.runAutomatic();
+  const record = await f.repository.load(uploaded.intakeId);
+  assert.equal(record.autoProcess.state, "needs_review");
+  assert.ok(record.draft.value.warnings.includes(warning));
+});
 
 test("automatic intake with over 200 courses keeps selected course and requires review", async (t) => {
   let seen;

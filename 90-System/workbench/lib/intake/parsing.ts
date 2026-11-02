@@ -1616,7 +1616,7 @@ function wordParagraphText(root: XmlNode, onFallback?: () => void): string {
   visit(root, false);
   return result.join("");
 }
-function officeBlocks(root: XmlNode, namespace: string, onFallback?: () => void): string[] {
+function officeBlocks(root: XmlNode, namespace: string, onFallback?: () => void, onMergedTable?: () => void): string[] {
   const expanded = (node: XmlNode) =>
     expandedXmlName(node.name, node.namespaces);
   const directTargets = (
@@ -1652,6 +1652,11 @@ function officeBlocks(root: XmlNode, namespace: string, onFallback?: () => void)
       return selectedBlocks;
     }
     if (name === namespace + "\0tbl") {
+      if (namespace === wordNs && ["gridSpan", "vMerge", "hMerge"].some((item) => nodes(node, item, wordNs).length) ||
+          namespace === drawingNs && nodes(node, "tc", drawingNs).some((cell) =>
+            ["gridSpan", "rowSpan"].some((attribute) => cell.attributes[attribute] !== undefined && cell.attributes[attribute] !== "1") ||
+            ["hMerge", "vMerge"].some((attribute) => cell.attributes[attribute] !== undefined && !["0", "false"].includes(cell.attributes[attribute]))))
+        onMergedTable?.();
       const rows = directTargets(node, namespace + "\0tr", namespace + "\0tbl");
       if (rows.length)
         return [
@@ -1840,11 +1845,12 @@ function officePages(
   warnings?: Set<string>,
 ): ParsedPage[] {
   const onFallback = () => warnings?.add("兼容内容使用备用分支提取，原件显示可能不同，请对照原件。");
+  const onMergedTable = () => warnings?.add("表格合并单元格关系可能未完整保留，请对照原件。");
   if (extension === "docx") {
     const root = context.readXml("word/document.xml");
     if (expandedXmlName(root.name, root.namespaces) !== wordNs + "\0document")
       throw bad();
-    const extracted = officeBlocks(root, wordNs, onFallback);
+    const extracted = officeBlocks(root, wordNs, onFallback, onMergedTable);
     const blocks = numberedWordBlocks(context, root, extracted, warnings);
     // Only notes referenced from this document are source. Resolve the exact
     // internal relationship; never read external targets or invent page IDs.
@@ -1879,7 +1885,7 @@ function officePages(
       }
       for (const id of ids) {
         const note = byId.get(id);
-        if (note) blocks.push(...officeBlocks(note, wordNs, onFallback));
+        if (note) blocks.push(...officeBlocks(note, wordNs, onFallback, onMergedTable));
       }
     }
     return [
@@ -1944,7 +1950,7 @@ function officePages(
     const s = context.readXml(target);
     if (expandedXmlName(s.name, s.namespaces) !== presentationNs + "\0sld")
       throw bad();
-    const extracted = officeBlocks(s, drawingNs, onFallback);
+    const extracted = officeBlocks(s, drawingNs, onFallback, onMergedTable);
     const blocks = orderedSingleColumnSlides(s, extracted) ?? extracted;
     const slash = target.lastIndexOf("/");
     const slideRels = `${target.slice(0, slash)}/_rels/${target.slice(slash + 1)}.rels`;
@@ -1972,7 +1978,7 @@ function officePages(
         // placeholders. Only the speaker-notes body is source for this slide.
         for (const shape of nodes(notes, "sp", presentationNs))
           if (nodes(shape, "ph", presentationNs).some((ph) => ph.attributes.type === "body"))
-            blocks.push(...officeBlocks(shape, drawingNs, onFallback));
+            blocks.push(...officeBlocks(shape, drawingNs, onFallback, onMergedTable));
       }
     }
     return {

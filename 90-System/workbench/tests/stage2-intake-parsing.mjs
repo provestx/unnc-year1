@@ -405,6 +405,13 @@ test("Word and PowerPoint tables retain row and cell boundaries", async () => {
     );
   }
 });
+test("merged Office table cells retain text with an explicit coverage warning", async () => {
+  const parts = officeParts("docx");
+  parts["word/document.xml"] = `<w:document xmlns:w="${wordNs}"><w:body><w:tbl><w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>Merged heading</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>`;
+  const result = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
+  assert.equal(result.pages[0].text, "Merged heading");
+  assert.ok(result.warnings.includes("表格合并单元格关系可能未完整保留，请对照原件。"));
+});
 test("Office alternate content selects one supported branch without skipping security checks", async () => {
   const parts = officeParts("docx");
   const mc = "http://schemas.openxmlformats.org/markup-compatibility/2006";
