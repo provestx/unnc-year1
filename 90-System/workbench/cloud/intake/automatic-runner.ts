@@ -115,7 +115,7 @@ export async function runAutomaticUploads(
           : job?.state === "complete"
             ? "archive"
             : null;
-      if (stage !== "parse" && record.visualPreparation?.state === "collecting") break;
+      if (stage !== "parse" && record.visualPreparation) break;
       const claimed = automaticClaim(record, new Date());
       if (!claimed) break;
       claimed.autoProcess!.lease!.runnerToken = runner.token;

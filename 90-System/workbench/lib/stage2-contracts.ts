@@ -398,6 +398,13 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
     scope: "self",
   },
   {
+    method: "POST",
+    path: "/api/local/v2/intake/visual-batch",
+    module: "B",
+    capability: "own:uploads:write",
+    scope: "self",
+  },
+  {
     method: "GET",
     path: "/api/local/v2/intake/status",
     module: "B",
@@ -1067,6 +1074,9 @@ export interface IntakePort {
       visualContinuation?: true;
     },
   ): Promise<IntakeStatus>;
+  stageVisualContinuation?(principal: TrustedPrincipal, input: {
+    contractVersion: typeof CONTRACT_VERSION; operationId: string; intakeId: string; expectedRevision: string; firstPage: number; images: Uint8Array[];
+  }): Promise<IntakeStatus>;
   status(
     principal: TrustedPrincipal,
     intakeId: string,

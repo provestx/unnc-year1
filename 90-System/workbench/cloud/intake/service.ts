@@ -664,6 +664,86 @@ export class IntakeService implements IntakePort {
     await this.dispatch(record);
     return clone(status);
   }
+  async stageVisualContinuation(principal: TrustedPrincipal, input: {
+    contractVersion: typeof CONTRACT_VERSION; operationId: string; intakeId: string; expectedRevision: string; firstPage: number; images: Uint8Array[];
+  }): Promise<IntakeStatus> {
+    const owner = account(principal, "own:uploads:write");
+    if (input.contractVersion !== CONTRACT_VERSION || ![input.operationId, input.intakeId, input.expectedRevision].every((id) => uuid.safeParse(id).success) ||
+        !Number.isSafeInteger(input.firstPage) || input.firstPage < 9 || input.firstPage > MAX_PAGES ||
+        !Array.isArray(input.images) || input.images.length < 1 || input.images.length > 8 ||
+        input.images.some((bytes) => !(bytes instanceof Uint8Array) || bytes.length < 1) ||
+        input.images.reduce((sum, bytes) => sum + bytes.length, 0) > 8 * 1024 * 1024)
+      throw new IntakeError("INVALID_INPUT");
+    const previous = await this.own(principal, input.intakeId);
+    const descriptors = await Promise.all(input.images.map(async (value, index) => {
+      const bytes = Uint8Array.from(value);
+      const inspected = inspectDocument(bytes, bytes[0] === 137 ? "image.png" : "image.jpg");
+      if (!["image/png", "image/jpeg"].includes(inspected.mediaType) || inspected.defaultImageDerived) throw new IntakeError("INVALID_INPUT");
+      return { page: input.firstPage + index, sha256: await bytesHash(bytes), byteLength: bytes.length, mediaType: inspected.mediaType as "image/png" | "image/jpeg", bytes };
+    }));
+    const manifest = descriptors.map(({ bytes: _bytes, ...value }) => value);
+    const hash = await requestHash({ namespace: "unnc-visual-continuation-v1", operationId: input.operationId, intakeId: input.intakeId, expectedRevision: input.expectedRevision, originalSha256: previous.original.serverSha256, images: manifest });
+    const replay = await this.replayStatus(principal, owner, "/intake/visual-batch", input, hash, true);
+    if (replay) return replay;
+    this.unexpired(previous);
+    const intent = automaticIntent(previous);
+    const preparation = previous.visualPreparation;
+    const unitCount = previous.status.document?.unitCount;
+    const job = previous.status.modelJob;
+    if (!intent || principal.kind !== "account" || principal.grantRevision !== intent.grantRevision || intent.revokedAt || intent.state !== "queued" || intent.lease !== null ||
+        !preparation || preparation.version !== 1 || preparation.uploadOperationId !== intent.uploadOperationId || preparation.state !== "collecting" ||
+        previous.status.state !== "awaiting_confirmation" || previous.status.revision !== input.expectedRevision || previous.workDeadline ||
+        job?.state !== "queued" || job.revision !== previous.status.revision || job.attempt !== previous.status.attempt ||
+        previous.status.document?.mediaType !== "application/pdf" || !unitCount || unitCount <= 8 ||
+        !Array.isArray(preparation.images) || preparation.images.some((image, index) => image.page !== index + 9 || !sha256.safeParse(image.sha256).success) ||
+        input.firstPage !== 9 + preparation.images.length || input.images.length !== Math.min(8, unitCount - input.firstPage + 1) ||
+        previous.byteLength + descriptors.reduce((sum, image) => sum + image.byteLength, 0) > MAX_BYTES)
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    const uploadHash = await requestHash({ contractVersion: CONTRACT_VERSION, operationId: intent.uploadOperationId, filename: previous.filename,
+      serverSha256: previous.original.serverSha256, byteLength: previous.byteLength, images: previous.images,
+      autoProcess: { courseId: intent.courseId, generateExercises: intent.generateExercises }, visualContinuation: true });
+    const upload = await this.options.repository.operation(owner, routes.upload, intent.uploadOperationId);
+    const storedOriginal = await this.options.repository.original(previous.original.originalId);
+    if (uploadHash !== intent.uploadRequestHash || !upload || upload.state !== "complete" || upload.requestHash !== uploadHash || upload.intakeId !== input.intakeId ||
+        !storedOriginal || storedOriginal.intakeId !== input.intakeId || JSON.stringify(storedOriginal.original) !== JSON.stringify(previous.original))
+      throw new IntakeError("FORBIDDEN", 403);
+    const original = await this.options.storage.get(previous.original.privateStorageKey);
+    if (!original || original.length !== previous.byteLength || await bytesHash(original) !== previous.original.serverSha256)
+      throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+    const stamp = this.timestamp();
+    const added = descriptors.reduce((sum, image) => sum + image.byteLength, 0);
+    if ((await this.options.repository.usage(owner, stamp.slice(0, 10), stamp)).bytes + added > 100 * 1024 * 1024)
+      throw new UploadResourceError({ reason: "DAILY_UPLOAD_BYTES", stage: "preflight" });
+    const artifacts: VisualUploadArtifact[] = [];
+    try {
+      for (const image of descriptors) {
+        const artifact = await this.options.repository.stageContinuationArtifact(previous, image.page, image.sha256);
+        artifacts.push(artifact);
+        await this.options.storage.put(artifact.privateRef, image.bytes);
+      }
+    } catch (error) {
+      const completed = await this.replayStatus(principal, owner, "/intake/visual-batch", input, hash, true);
+      if (completed) return completed;
+      throw error;
+    }
+    const next = this.next(previous);
+    next.status.modelJob = { ...job, revision: next.status.revision };
+    next.visualPreparation = { ...preparation, images: [...preparation.images, ...manifest.map((image, index) => ({ ...image, ...artifacts[index], stagedAt: stamp }))],
+      state: input.firstPage + descriptors.length - 1 === unitCount ? "ready" : "collecting" };
+    const op = this.op(owner, "/intake/visual-batch", input.operationId, hash, next.status);
+    const checks = [
+      ...((await this.options.confirmationIdentityChecks?.(principal)) ?? []),
+      { sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intake_operations WHERE actor_id=? AND route=? AND operation_id=? AND request_hash=? AND state='complete' AND intake_id=?) AND EXISTS(SELECT 1 FROM material_originals WHERE original_id=? AND owner_id=? AND intake_id=? AND payload=?) THEN 1 ELSE 0 END", bindings: [owner, routes.upload, intent.uploadOperationId, uploadHash, input.intakeId, previous.original.originalId, owner, input.intakeId, JSON.stringify(storedOriginal)] },
+    ];
+    if (!(await this.options.repository.commitVisualContinuation(previous, next, op, artifacts, checks, stamp.slice(0, 10)))) {
+      const completed = await this.replayStatus(principal, owner, "/intake/visual-batch", input, hash, true);
+      if (completed) return completed;
+      if ((await this.options.repository.usage(owner, stamp.slice(0, 10), stamp)).bytes + added > 100 * 1024 * 1024)
+        throw new UploadResourceError({ reason: "DAILY_UPLOAD_BYTES", stage: "after_write_failure" });
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    }
+    return clone(next.status);
+  }
   // The integrator can feed the authenticated multipart file stream here. The
   // hash is updated as bytes arrive; the bounded byte-array port remains v1.
   async uploadStream(

@@ -43,7 +43,7 @@ export type IntakeRecord = {
     version: 1;
     uploadOperationId: string;
     state: "collecting" | "ready";
-    images: { page: number; sha256: string; byteLength: number; mediaType: "image/png" | "image/jpeg"; privateRef: string; artifactId: string }[];
+    images: { page: number; sha256: string; byteLength: number; mediaType: "image/png" | "image/jpeg"; privateRef: string; artifactId: string; stagedAt: string }[];
   };
   questionRecovery?: {
     operationId: string;

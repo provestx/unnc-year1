@@ -437,6 +437,7 @@ export function createStage2Modules(
           return result;
         }),
       upload: (actor, input) => safe(() => intake.upload(actor, input)),
+      stageVisualContinuation: (actor, input) => safe(() => intake.stageVisualContinuation(actor, input)),
       status: (actor, id, includeFacts) =>
         safe(() => intake.status(actor, id, includeFacts)),
       draft: (actor, input) =>

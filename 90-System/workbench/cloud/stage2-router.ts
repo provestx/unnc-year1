@@ -173,7 +173,7 @@ const FILE_LIMIT = 20 * 1024 * 1024;
 const MULTIPART_LIMIT = 21 * 1024 * 1024;
 function requestLimit(request: Request) {
   const path = new URL(request.url).pathname;
-  return path === "/api/local/v2/intake/upload"
+  return path === "/api/local/v2/intake/upload" || path === "/api/local/v2/intake/visual-batch"
     ? MULTIPART_LIMIT
     : path === "/api/local/v2/intake/confirm"
       ? CONFIRMATION_LIMIT
@@ -367,6 +367,24 @@ async function readUpload(request: Request) {
         }
       : {}),
   };
+}
+async function readVisualContinuation(request: Request) {
+  if (!request.headers.get("Content-Type")?.startsWith("multipart/form-data;")) throw new Stage2BoundaryError("INVALID_INPUT", 415);
+  const bytes = await boundedBytes(request, 9 * 1024 * 1024);
+  let form: FormData;
+  try { form = await new Response(bytes, { headers: request.headers }).formData(); }
+  catch { throw new Stage2BoundaryError("INVALID_INPUT", 400); }
+  const entries = [...form.entries()];
+  if (new Set(entries.map(([key]) => key)).size !== entries.length) throw new Stage2BoundaryError("INVALID_INPUT");
+  const fields = parsed(z.object({ contractVersion: z.literal(CONTRACT_VERSION), operationId: uuid, intakeId: uuid, expectedRevision: uuid, firstPage: z.coerce.number().int().min(9).max(2000) }).strict(),
+    Object.fromEntries(entries.filter(([key]) => !/^image[1-8]$/.test(key))));
+  const images: Uint8Array[] = [];
+  for (const [key, image] of entries.filter(([key]) => /^image[1-8]$/.test(key)).sort()) {
+    if (key !== `image${images.length + 1}` || !(image instanceof Blob) || image.size < 1 || image.size > 8 * 1024 * 1024) throw new Stage2BoundaryError("INVALID_INPUT");
+    images.push(new Uint8Array(await image.arrayBuffer()));
+  }
+  if (!images.length || images.reduce((sum, image) => sum + image.length, 0) > 8 * 1024 * 1024) throw new Stage2BoundaryError("INVALID_INPUT");
+  return { ...fields, images };
 }
 function adapterAvailable(route: RouteSpec, adapters: Stage2Adapters) {
   if (route.path.endsWith("/admin/body-target"))
@@ -906,6 +924,8 @@ async function dispatch(
       );
     if (path.endsWith("/upload"))
       return json(await intake.upload(principal, await readUpload(request)));
+    if (path.endsWith("/visual-batch"))
+      return json(await requireAdapter(intake.stageVisualContinuation)(principal, await readVisualContinuation(request)));
     if (path.endsWith("/confirm")) {
       const receipt = await intake.confirm(
         principal,

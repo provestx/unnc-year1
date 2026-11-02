@@ -1017,8 +1017,8 @@ test("an automatically archived upload without exercises can generate them later
   assert.equal(f.calls(), before + 1);
 });
 
-test("visual continuation waits after parsing until all page batches are staged", async (t) => {
-  const f = await setup(t, "SQLite", {
+for (const runtime of ["SQLite", "D1"]) test(`${runtime}: visual continuation waits after parsing until all page batches are staged`, async (t) => {
+  const f = await setup(t, runtime, {
     parser: { async parse() { return { mediaType: "application/pdf", sourceUnit: "page", pages: Array.from({ length: 9 }, (_, index) => ({ page: index + 1, unit: "page", text: "" })) }; } },
   });
   const png = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC", "base64"));
@@ -1042,4 +1042,44 @@ test("visual continuation waits after parsing until all page batches are staged"
   assert.equal(record.status.modelJob.state, "queued");
   assert.equal(f.calls(), 0);
   assert.deepEqual(await f.runAutomatic(), []);
+  const operationId = crypto.randomUUID();
+  const batch = () => {
+    const body = new FormData();
+    body.set("contractVersion", "unnc-stage2-v1");
+    body.set("operationId", operationId);
+    body.set("intakeId", upload.intakeId);
+    body.set("expectedRevision", record.status.revision);
+    body.set("firstPage", "9");
+    body.set("image1", new Blob([png]), "page-9.png");
+    return body;
+  };
+  const foreign = await f.call("22222222-2222-4222-8222-222222222222", "/intake/visual-batch", { method: "POST", form: batch() });
+  assert.notEqual(foreign.status, 200);
+  const [accepted, simultaneous] = await Promise.all([
+    f.call(ALICE, "/intake/visual-batch", { method: "POST", form: batch() }),
+    f.call(ALICE, "/intake/visual-batch", { method: "POST", form: batch() }),
+  ]);
+  assert.equal(accepted.status, 200, await accepted.clone().text());
+  assert.equal(simultaneous.status, 200, await simultaneous.clone().text());
+  const status = await accepted.json();
+  assert.deepEqual(await simultaneous.json(), status);
+  const staged = await f.repository.load(upload.intakeId);
+  assert.equal(staged.visualPreparation.state, "ready");
+  assert.equal(staged.visualPreparation.images[0].page, 9);
+  assert.deepEqual(await f.storage.get(staged.visualPreparation.images[0].privateRef), png);
+  assert.equal(staged.status.modelJob.revision, status.revision);
+  const replay = await f.call(ALICE, "/intake/visual-batch", { method: "POST", form: batch() });
+  assert.equal(replay.status, 200);
+  assert.deepEqual(await replay.json(), status);
+  const changed = batch();
+  changed.set("firstPage", "10");
+  const conflict = await f.call(ALICE, "/intake/visual-batch", { method: "POST", form: changed });
+  assert.notEqual(conflict.status, 200);
+  const usage = await f.repository.usage(ALICE, staged.uploadedAt.slice(0, 10));
+  assert.equal(usage.bytes, textPdf().length + png.length * 9);
+  const currentDay = staged.uploadedAt.slice(0, 10);
+  staged.uploadedAt = new Date(Date.parse(staged.uploadedAt) - 86400000).toISOString();
+  await f.persist(staged);
+  const rollover = await f.repository.usage(ALICE, currentDay);
+  assert.equal(rollover.bytes, png.length);
 });
