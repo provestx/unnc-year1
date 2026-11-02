@@ -173,6 +173,10 @@ test("cross-course filters and search must match the same item; drill subitems c
   const c = await historyApi(db, url("", "course=ECON&week=Week04"), true);
   assert.equal(c.total, 1);
   assert.equal(c.records[0].questionCount, 1);
+  assert.equal(c.records[0].itemCount, 1);
+  assert.equal(c.records[0].totalItemCount, 2);
+  assert.equal(c.records[0].totalQuestionCount, 2);
+  assert.deepEqual(c.records[0].courses, ["CALC", "ECON"]);
   assert.equal(c.records[0].totalQuestionCount, 2);
   assert.deepEqual(c.records[0].courses, ["CALC", "ECON"]);
   insert(
