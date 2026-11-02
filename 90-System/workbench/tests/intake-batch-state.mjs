@@ -16,7 +16,7 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
 await build({
   stdin: {
     contents:
-      'export * from "./cloud/intake/batch-state.ts";export * from "./cloud/intake/text-batch-runner.ts";',
+      'export * from "./cloud/intake/batch-state.ts";export * from "./cloud/intake/text-batch-runner.ts";export * from "./cloud/intake/batch-merge.ts";',
     resolveDir: app,
     loader: "ts",
   },
@@ -31,6 +31,7 @@ const {
   resolveTextBatch,
   advanceTextBatch,
   runTextBatchStep,
+  mergeValidatedBatchDrafts,
 } = await import(pathToFileURL(path.join(temp, "state.mjs")));
 const ids = [1, 2, 3, 4].map(
   (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
@@ -162,6 +163,33 @@ test("runner checkpoints each child and unknown only recovers a captured result"
   );
   assert.equal(calls[0].operationId, calls[1].operationId);
   assert.notEqual(calls[0].operationId, calls[2].operationId);
+});
+
+test("batch merge flags classification disagreement and reports whole-item limits", () => {
+  const make = (index) => ({
+    schemaVersion: "unnc-stage2-v1",
+    classification: {
+      courseId: index ? ids[1] : ids[0],
+      academicYear: "2026-2027",
+      term: "semester_1",
+      officialWeek: null,
+      materialType: "lecture",
+      title: "Source",
+      confidence: "high",
+      evidence: [{ page: 1, unit: "page", excerpt: "source" }],
+    },
+    tasks: [],
+    warnings: [],
+    recallQuestions: Array.from({ length: 8 }, (_, n) => ({
+      prompt: `Question ${index}-${n}`,
+      sources: [{ page: 1, unit: "page", excerpt: "source" }],
+    })),
+  });
+  const result = mergeValidatedBatchDrafts([make(0), make(1)]);
+  assert.equal(result.classification.confidence, "low");
+  assert.equal(result.recallQuestions.length, 8);
+  assert.ok(result.warnings.some((item) => item.includes("分类结果不一致")));
+  assert.ok(result.warnings.some((item) => item.includes("8 道练习")));
 });
 
 test("coverage cannot omit, reorder or split source, and unknown blocks later completion", async () => {
