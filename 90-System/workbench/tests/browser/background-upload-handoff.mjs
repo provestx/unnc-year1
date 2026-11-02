@@ -160,6 +160,33 @@ after(async () => {
   if (server) await new Promise((r) => server.close(r));
   fs.rmSync(temp, { recursive: true, force: true });
 });
+test("original-only PDF warning remains visible after reload while handoff is unobserved", async () => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await context.addInitScript(
+    ({ ids, entry }) => {
+      const key = "background-intake:" + ids.account;
+      if (!sessionStorage.getItem(key))
+        sessionStorage.setItem(
+          key,
+          JSON.stringify({
+            trackedLocalId: ids.local,
+            entries: [{ ...entry, filename: "source.pdf", originalOnly: true }],
+            confirmations: [],
+          }),
+        );
+    },
+    { ids, entry },
+  );
+  try {
+    await page.goto(origin + "/?other=1");
+    await page.getByText(/扫描页可能无法识别/).waitFor();
+    await page.reload();
+    await page.getByText(/扫描页可能无法识别/).waitFor();
+  } finally {
+    await context.close();
+  }
+});
 test("a handoff already observed in server queue stays hidden after pagination and refresh without losing local target", async () => {
   const context = await browser.newContext(),
     page = await context.newPage();

@@ -37,7 +37,8 @@ await build({
           namespace: "synthetic-docx",
         }));
         builder.onLoad({ filter: /.*/, namespace: "synthetic-docx" }, () => ({
-          contents: "export async function preparePdfUpload(){return []}",
+          contents:
+            "export async function preparePdfUploadOrOriginal(_file, originalOnly=false){globalThis.pdfPrepareModes?.push(originalOnly);return {images:[], originalOnly: originalOnly || Boolean(globalThis.pdfFallback)}}",
           loader: "js",
         }));
       },
@@ -80,6 +81,8 @@ function environment(t) {
     window: globalThis.window,
     sessionStorage: globalThis.sessionStorage,
     fetch: globalThis.fetch,
+    pdfFallback: globalThis.pdfFallback,
+    pdfPrepareModes: globalThis.pdfPrepareModes,
   };
   const storage = new Map();
   globalThis.window = new EventTarget();
@@ -229,6 +232,61 @@ test("reselection uses a persisted digest when file modification time changes", 
   await until(() => restored.get(id).phase === "accepted");
   assert.deepEqual(operations, [operations[0], operations[0]]);
   restored.deactivate();
+});
+test("original-only PDF fallback remains bound to the same retry after reload", async (t) => {
+  environment(t);
+  globalThis.pdfFallback = true;
+  globalThis.pdfPrepareModes = [];
+  const ops = [];
+  globalThis.fetch = async (_url, init) => {
+    ops.push(init.body.get("operationId"));
+    assert.equal(init.body.getAll("images").length, 0);
+    if (ops.length === 1) throw Error("synthetic lost response");
+    return response(intakeA);
+  };
+  const first = new BackgroundIntakeStore(owner, "csrf", () => {});
+  first.activate();
+  const original = file("source.pdf");
+  const id = first.start({
+    file: original,
+    courseId: course,
+    generateExercises: false,
+  });
+  await until(() => first.get(id).phase === "unknown");
+  assert.equal(first.get(id).originalOnly, true);
+  first.deactivate();
+  globalThis.pdfFallback = false;
+  const restored = new BackgroundIntakeStore(owner, "csrf", () => {});
+  restored.activate();
+  restored.retry(id, original);
+  await until(() => restored.get(id).phase === "accepted");
+  assert.deepEqual(globalThis.pdfPrepareModes, [false, true]);
+  assert.equal(ops[0], ops[1]);
+  assert.match(restored.get(id).message, /扫描页可能无法识别/);
+  restored.deactivate();
+});
+test("uncertain upload does not switch to original-only on retry", async (t) => {
+  environment(t);
+  globalThis.pdfFallback = false;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    throw Error("synthetic lost response");
+  };
+  const store = new BackgroundIntakeStore(owner, "csrf", () => {});
+  store.activate();
+  const id = store.start({
+    file: file("source.pdf"),
+    courseId: course,
+    generateExercises: false,
+  });
+  await until(() => store.get(id).phase === "unknown");
+  globalThis.pdfFallback = true;
+  store.retry(id);
+  await until(() => store.get(id).phase === "unknown");
+  assert.equal(calls, 1);
+  assert.notEqual(store.get(id).originalOnly, true);
+  store.deactivate();
 });
 test("scope cleanup/re-setup accepts new uploads and ignores the old scope's late reply", async (t) => {
   environment(t);

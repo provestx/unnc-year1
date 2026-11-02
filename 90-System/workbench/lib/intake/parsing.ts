@@ -973,6 +973,16 @@ function relationships(
     )
       continue;
     if (!target) throw bad();
+    // An external Word template is metadata only: never resolve it or add it
+    // to the package relationship map. The extracted text is the cached body.
+    if (
+      part === "word/_rels/settings.xml.rels" &&
+      mode === "External" &&
+      (type === officeDocumentRelNs + "/attachedTemplate" ||
+        type ===
+          "http://purl.oclc.org/ooxml/officeDocument/relationships/attachedTemplate")
+    )
+      continue;
     if (/vba|macro|oleObject|activeX|attachedTemplate/i.test(type))
       throw unsafe();
     // External references are omitted from the internal resolution map. A
@@ -1058,8 +1068,8 @@ type OfficeContext = ReturnType<typeof officeContext>;
 
 function passiveWordInstruction(instruction: string): boolean {
   // Read cached w:t results only; never update/evaluate fields or resolve their
-  // targets. Admit pagination and Word's standard, fixed TOC instruction and
-  // cached table-of-contents page references and local TOC anchors only.
+  // targets. Admit bounded pagination, local references and date fields along
+  // with Word's standard TOC instruction and local TOC anchors.
   // Other fields and non-Word metadata remain rejected.
   return (
     instruction.length <= 256 &&
@@ -1073,6 +1083,12 @@ function passiveWordInstruction(instruction: string): boolean {
         instruction,
       ) ||
       /^[ \t\r\n]*HYPERLINK[ \t\r\n]+\\l[ \t\r\n]+(?:"_Toc[A-Za-z0-9_]{1,64}"|_Toc[A-Za-z0-9_]{1,64})[ \t\r\n]*$/i.test(
+        instruction,
+      ) ||
+      /^[ \t\r\n]*(?:DATE|TIME|CREATEDATE|SAVEDATE|PRINTDATE)(?:[ \t\r\n]+\\@[ \t\r\n]+"[A-Za-z0-9 ,.:/\-]{1,80}")?[ \t\r\n]*$/i.test(
+        instruction,
+      ) ||
+      /^[ \t\r\n]*REF[ \t\r\n]+(?:"_Ref[A-Za-z0-9_]{1,64}"|_Ref[A-Za-z0-9_]{1,64})(?:[ \t\r\n]+\\h)?[ \t\r\n]*$/i.test(
         instruction,
       ))
   );

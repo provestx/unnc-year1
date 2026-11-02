@@ -6,6 +6,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { passwordPdf } from "./fixtures/pdf-passive-samples.mjs";
+import { textPdf } from "./fixtures/stage2-dataset.mjs";
 import {
   fixtureSchema,
   sqliteD1,
@@ -259,6 +260,21 @@ test("confirmation remains available when unrelated catalog courses exceed the m
   }
   const receipt = await service.confirm(principal(), confirmation(recognized));
   assert.equal(receipt.saved, true);
+});
+
+test("server parses a text PDF when the client supplies no screenshots", async () => {
+  parser = createIntakeDocumentParser({
+    loadPdfJs: () =>
+      import(
+        pathToFileURL(require.resolve("pdfjs-dist/legacy/build/pdf.mjs")).href
+      ),
+  });
+  service = create();
+  const status = await ready(principal(), textPdf());
+  assert.equal(status.state, "awaiting_confirmation");
+  const record = await repo.load(status.intakeId);
+  assert.match(record.pages[0].text, /SYNTHETIC_SOURCE_ONLY/);
+  assert.equal(calls, 0);
 });
 
 test("staging is private, receipt follows validation, confirmation atomically writes material and own tasks", async () => {

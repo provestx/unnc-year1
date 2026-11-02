@@ -12,7 +12,7 @@ import {
   IntakeClientError,
   type IntakeSession,
 } from "../lib/intake/client";
-import { preparePdfUpload } from "../lib/intake/pdf-upload";
+import { preparePdfUploadOrOriginal } from "../lib/intake/pdf-upload";
 import { uploadErrorMessage } from "../lib/intake/upload-error";
 import {
   uuid,
@@ -30,6 +30,7 @@ export type BackgroundUploadEntry = {
   size: number;
   lastModified: number;
   sourceSha256?: string;
+  originalOnly?: boolean;
   courseId: string;
   generateExercises: boolean;
   phase: UploadPhase;
@@ -161,7 +162,9 @@ function stored(accountId: string): Snapshot {
               outcomeUnconfirmed: !e.intakeId,
               phase: e.intakeId ? "accepted" : "interrupted",
               message: e.intakeId
-                ? "上传已接收，可在处理队列查看当前结果。"
+                ? e.originalOnly
+                  ? "原件已接收，服务器将尝试提取文字；扫描页可能无法识别，请对照原件。"
+                  : "上传已接收，可在处理队列查看当前结果。"
                 : "页面已刷新，上次上传结果仍未确认。请选择原文件重试，或移除这条本地记录。",
             };
           })
@@ -456,8 +459,25 @@ class BackgroundIntakeStore {
         return;
       }
       this.update(localId, { sourceSha256: hash });
-      const images = await preparePdfUpload(file);
+      const prepared = await preparePdfUploadOrOriginal(
+        file,
+        entry.originalOnly === true,
+      );
       if (!this.current(epoch)) return;
+      // An earlier request may already have included screenshots. Do not
+      // change its bound payload after a lost response, even on fallback.
+      if (
+        prepared.originalOnly &&
+        entry.outcomeUnconfirmed &&
+        !entry.originalOnly
+      )
+        throw new IntakeClientError(
+          "UNAVAILABLE",
+          true,
+          null,
+          "pdf_preparation",
+        );
+      if (prepared.originalOnly) this.update(localId, { originalOnly: true });
       this.update(localId, { phase: "uploading", message: "正在上传…" });
       const client = createIntakeClient({
         accountId: this.accountId,
@@ -480,7 +500,7 @@ class BackgroundIntakeStore {
       const status = await client.upload({
         operationId: entry.operationId,
         file,
-        images,
+        images: prepared.images,
         autoProcess: {
           courseId: entry.courseId,
           generateExercises: entry.generateExercises,
@@ -491,7 +511,9 @@ class BackgroundIntakeStore {
         phase: "accepted",
         outcomeUnconfirmed: false,
         intakeId: status.intakeId,
-        message: "上传已接收，可在处理队列查看当前结果。",
+        message: prepared.originalOnly
+          ? "原件已接收，服务器将尝试提取文字；扫描页可能无法识别，请对照原件。"
+          : "上传已接收，可在处理队列查看当前结果。",
       });
       if (this.trackedLocalId === localId) {
         this.publish(this.accountId, "upload", {

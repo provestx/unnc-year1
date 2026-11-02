@@ -47,7 +47,7 @@ import {
   retainAcceptance,
   clearAcceptance,
 } from "../../lib/intake/background-acceptance";
-import { preparePdfUpload } from "../../lib/intake/pdf-upload";
+import { preparePdfUploadOrOriginal } from "../../lib/intake/pdf-upload";
 import { uploadErrorMessage } from "../../lib/intake/upload-error";
 
 export type IntakePanelProps = {
@@ -352,6 +352,7 @@ function OwnedIntakePanel({
   const [storedReadBusy, setStoredReadBusy] = useState(Boolean(intakeId));
   const [storedReadRetry, setStoredReadRetry] = useState(0);
   const [storedReadVerified, setStoredReadVerified] = useState(!intakeId);
+  const [pdfOriginalOnlyNotice, setPdfOriginalOnlyNotice] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const status = session.current;
   // Older status responses may provide PDF image counts without negotiated
@@ -1587,10 +1588,15 @@ function OwnedIntakePanel({
             void run(async () => {
               if (!file || !selectedCourse)
                 throw new IntakeClientError("INVALID_INPUT");
+              const prepared = pendingUpload
+                ? null
+                : await preparePdfUploadOrOriginal(file);
+              if (!alive.current) return;
+              if (prepared?.originalOnly) setPdfOriginalOnlyNotice(true);
               const upload = pendingUpload ?? {
                 operationId: crypto.randomUUID(),
                 file,
-                images: await preparePdfUpload(file),
+                images: prepared!.images,
                 ...(queueUploads
                   ? {
                       autoProcess: {
@@ -1653,6 +1659,7 @@ function OwnedIntakePanel({
             autoFocus={focusUpload}
             disabled={busy || Boolean(pendingUpload)}
             onChange={(event) => {
+              setPdfOriginalOnlyNotice(false);
               setFileSelectionVersion((value) => value + 1);
               setFile(event.target.files?.[0] ?? null);
             }}
@@ -1879,6 +1886,21 @@ function OwnedIntakePanel({
             {coverageMessage && (
               <p className="intake-notice">{coverageMessage}</p>
             )}
+            {pdfOriginalOnlyNotice && (
+              <p className="intake-notice">
+                本设备未能准备 PDF
+                截图，服务器仅尝试提取原件中的文字；扫描页可能未识别，请对照原件。
+              </p>
+            )}
+            {statusDocument?.mediaType &&
+              /officedocument\.(?:wordprocessingml|presentationml)\./.test(
+                statusDocument.mediaType,
+              ) && (
+                <p className="intake-notice">
+                  Office
+                  资料只提取原件内的文字；外部模板、图片、公式、备注和布局可能未包含，请对照原件。
+                </p>
+              )}
             {status.modelJob?.state === "unknown" && (
               <p className="intake-notice" role="status">
                 {recoveryOnly && status.state === "cancelled"

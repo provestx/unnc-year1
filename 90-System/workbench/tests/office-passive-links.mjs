@@ -221,6 +221,43 @@ test("ignored external references never replace required internal parts; active 
   assert.equal(network.mock.calls.length, 0);
 });
 
+test("an external Word settings template is ignored without network access", async (t) => {
+  const network = t.mock.method(globalThis, "fetch", async () => {
+    throw Error("unexpected external template fetch");
+  });
+  const parts = unzipSync(officeSample("docx"));
+  parts["word/settings.xml"] = strToU8(
+    `<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="${officeRelNs}"><w:attachedTemplate r:id="template"/></w:settings>`,
+  );
+  parts["word/_rels/document.xml.rels"] = strToU8(
+    `<Relationships xmlns="${relNs}"><Relationship Id="settings" Type="${officeRelNs}/settings" Target="settings.xml"/></Relationships>`,
+  );
+  parts["[Content_Types].xml"] = strToU8(
+    new TextDecoder()
+      .decode(parts["[Content_Types].xml"])
+      .replace(
+        "</Types>",
+        '<Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/></Types>',
+      ),
+  );
+  parts["word/_rels/settings.xml.rels"] = strToU8(
+    `<Relationships xmlns="${relNs}"><Relationship Id="template" Type="${officeRelNs}/attachedTemplate" Target="https://private.invalid/template.dotx" TargetMode="External"/></Relationships>`,
+  );
+  const expected = await parser.parseDocument(
+    officeSample("docx"),
+    "base.docx",
+  );
+  const actual = await parser.parseDocument(zipSync(parts), "template.docx");
+  assert.deepEqual(actual.pages, expected.pages);
+  parts["word/_rels/settings.xml.rels"] = strToU8(
+    `<Relationships xmlns="${relNs}"><Relationship Id="template" Type="${officeRelNs}/attachedTemplate" Target="template.dotx"/></Relationships>`,
+  );
+  await assert.rejects(parser.parseDocument(zipSync(parts), "template.docx"), {
+    code: "UNSAFE_OUTPUT",
+  });
+  assert.equal(network.mock.calls.length, 0);
+});
+
 test("native workerd ignores passive Office resources with no outbound access and recovers after active-resource refusal", async (t) => {
   const worker = await startParserWorker(t);
   for (const kind of ["pptx", "docx"]) {

@@ -3,6 +3,25 @@ import { IntakeClientError } from "./client";
 import { PdfDocumentParser, type PdfJsAdapter } from "./parsing";
 import { IntakeError } from "./errors";
 
+export async function preparePdfUploadOrOriginal(
+  file: File,
+  originalOnly = false,
+  prepare = preparePdfUpload,
+): Promise<{ images: File[]; originalOnly: boolean }> {
+  if (originalOnly) return { images: [], originalOnly: true };
+  try {
+    return { images: await prepare(file), originalOnly: false };
+  } catch (error) {
+    if (
+      error instanceof IntakeClientError &&
+      error.code === "UNAVAILABLE" &&
+      error.uploadIssue === "pdf_preparation"
+    )
+      return { images: [], originalOnly: true };
+    throw error;
+  }
+}
+
 export async function preparePdfUpload(file: File): Promise<File[]> {
   if (!/\.pdf$/i.test(file.name)) return [];
   try {

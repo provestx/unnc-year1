@@ -114,6 +114,37 @@ test("pagination fields pass upload inspection and passive extraction without ev
   assert.equal(fetch.mock.calls.length, 0);
 });
 
+test("local reference and date fields return only cached text", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async () => {
+    throw Error("unexpected network");
+  });
+  for (const instruction of [
+    "DATE",
+    'DATE \\@ "dd/MM/yyyy"',
+    "CREATEDATE",
+    "REF _Ref123 \\h",
+  ]) {
+    for (const simple of [false, true]) {
+      const doc = await api.parseDocument(
+        pagination(instruction, { simple }),
+        filename,
+      );
+      assert.match(doc.pages[0].text, /7$/);
+    }
+  }
+  for (const instruction of [
+    'DATE \\@ "d" INCLUDETEXT file:///secret',
+    "REF _Ref123 INCLUDETEXT secret",
+    "REF ../secret",
+  ]) {
+    await assert.rejects(
+      api.parseDocument(pagination(instruction), filename),
+      (error) => ["UNSAFE_OUTPUT", "INVALID_INPUT"].includes(error.code),
+    );
+  }
+  assert.equal(fetch.mock.calls.length, 0);
+});
+
 test("pagination exception retains denial of other fields, spoofed namespaces and active nested content", async () => {
   for (const instruction of [
     "",
