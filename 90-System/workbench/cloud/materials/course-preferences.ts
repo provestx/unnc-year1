@@ -61,6 +61,34 @@ async function hash(value: string) {
 
 export type CoursePreference = ReturnType<typeof parseCoursePreference>;
 
+// The exact snapshot is fenced in the same transaction as intake consent/commit.
+export function coursePreferenceCheck(
+  ownerId: string,
+  courseId: string,
+  revision: string | null,
+  payload: string | null,
+) {
+  return {
+    sql: `SELECT CASE WHEN ((? IS NULL AND ? IS NULL AND NOT EXISTS
+      (SELECT 1 FROM private_course_preferences WHERE owner_id=? AND course_id=?))
+      OR (? IS NOT NULL AND ? IS NOT NULL AND EXISTS
+      (SELECT 1 FROM private_course_preferences WHERE owner_id=? AND course_id=? AND revision=? AND payload=?)))
+      THEN 1 ELSE 0 END`,
+    bindings: [
+      revision,
+      payload,
+      ownerId,
+      courseId,
+      revision,
+      payload,
+      ownerId,
+      courseId,
+      revision,
+      payload,
+    ],
+  };
+}
+
 // Callers must retain the original request ID after an unknown outcome.
 
 export function createCoursePreferenceWriter(

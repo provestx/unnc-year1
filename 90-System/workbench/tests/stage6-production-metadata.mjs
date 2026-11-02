@@ -1,5 +1,8 @@
 // New scoped group: actual local D1, fixed metadata SELECTs, no live connection.
 import { test, after } from "node:test";
+import { DatabaseSync } from "node:sqlite";
+import { sqliteD1 } from "./stage2-intake-storage-helper.mjs";
+import { createTestSchema } from "./fixtures/test-schema.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -436,4 +439,62 @@ test("actual D1 personal fingerprint rejects restored legacy UNIQUE and column/F
   assert.notEqual(schema.catalogHash, f.fixedProfile.catalogHash);
   assert.notEqual(schema.structureHash, f.fixedProfile.structureHash);
   await assert.rejects(inspect(f), code("SCHEMA_UNREVIEWED"));
+});
+
+test("metadata recognizes explicitly declared course preference tables without widening older profiles", async (t) => {
+  const sql = new DatabaseSync(":memory:");
+  t.after(() => sql.close());
+  sql.exec(createTestSchema({ profile: "before-0014" }).sql);
+  sql.exec(
+    fs.readFileSync(
+      path.join(
+        app,
+        "cloud/migrations/stage3-drafts/private-course-preferences.sql",
+      ),
+      "utf8",
+    ),
+  );
+  sql
+    .prepare(
+      "INSERT INTO auth_users(id,username,password_hash,role,created_at) VALUES(?,'ProVest','synthetic','user',1)",
+    )
+    .run(FORMER);
+  sql
+    .prepare(
+      "INSERT INTO auth_users(id,username,password_hash,role,created_at) VALUES(?,'DestinyRR','synthetic','user',1)",
+    )
+    .run(DESTINY);
+  const binding = {
+    sourceRevision: "a".repeat(40),
+    resourceRef: "synthetic:course-metadata",
+  };
+  const port = api.createProductionMetadataReadPort(sqliteD1(sql), binding);
+  const schema = await api.readProductionSchemaMetadata(port);
+  assert(schema.tables.includes("private_course_preferences"));
+  assert(schema.tables.includes("private_course_preference_receipts"));
+  const candidate = {
+    profileId: "synthetic-course-preferences",
+    phase: "personal",
+    catalogHash: schema.catalogHash,
+    structureHash: schema.structureHash,
+    tables: schema.tables,
+    coursePreferences: true,
+  };
+  const expected = {
+    ...binding,
+    identityEvidenceRef: "synthetic:test",
+    expectedNativeIds: { formerProvestId: FORMER, destinyId: DESTINY },
+    schemaRegistry: [candidate],
+  };
+  const result = await api.inspectProductionMetadata(port, expected);
+  assert.equal(result.schemaProfileId, candidate.profileId);
+  assert.equal(result.counts.private_course_preferences, 0);
+  assert.equal(result.counts.private_course_preference_receipts, 0);
+  await assert.rejects(
+    api.inspectProductionMetadata(port, {
+      ...expected,
+      schemaRegistry: [{ ...candidate, coursePreferences: false }],
+    }),
+    code("INVALID_INPUT"),
+  );
 });

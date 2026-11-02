@@ -8,6 +8,11 @@ import type {
 } from "../../lib/stage2-contracts";
 import { IntakeError } from "../../lib/intake/errors";
 import {
+  coursePreferenceCheck,
+  parseCoursePreference,
+  readOwnedCoursePreferences,
+} from "../materials/course-preferences";
+import {
   automaticIntent,
   automaticConsent,
   automaticClaim,
@@ -33,6 +38,8 @@ export type ConfirmationCourse = {
   course: CourseIdentity;
   payload: string;
   scopePayload: string | null;
+  preferenceRevision: string | null;
+  preferencePayload: string | null;
 };
 function ownedCourseScope(
   scopePayload: string | null,
@@ -880,6 +887,15 @@ export class IntakeRepository implements MaterialReadRepository {
           previous.ownerId,
         ],
       ),
+      (() => {
+        const check = coursePreferenceCheck(
+          previous.ownerId,
+          v.version.courseId,
+          input.course.preferenceRevision,
+          input.course.preferencePayload,
+        );
+        return checkpoint(`(${check.sql})=1`, check.bindings);
+      })(),
       ...(this.options.materialLifecycle
         ? [
             checkpoint(
@@ -1040,6 +1056,15 @@ export class IntakeRepository implements MaterialReadRepository {
       const current = await this.load(previous.status.intakeId);
       if (current?.status.revision !== previous.status.revision)
         throw new IntakeError("REVISION_CONFLICT", 409);
+      const latestCourse = await this.confirmationCourse(
+        previous.ownerId,
+        v.version.courseId,
+      );
+      if (
+        latestCourse.preferenceRevision !== input.course.preferenceRevision ||
+        latestCourse.preferencePayload !== input.course.preferencePayload
+      )
+        throw new IntakeError("REVISION_CONFLICT", 409);
       throw new IntakeError("UNAVAILABLE", 503, true);
     }
     const replay = await this.operation(op.actorId, op.route, op.operationId);
@@ -1087,7 +1112,7 @@ export class IntakeRepository implements MaterialReadRepository {
         payload: string;
         scopePayload: string | null;
       }>();
-    return result.results.flatMap((row) => {
+    const courses = result.results.flatMap((row) => {
       const course = projectCourseCatalog(
         JSON.parse(row.payload),
         row.scopePayload,
@@ -1097,6 +1122,16 @@ export class IntakeRepository implements MaterialReadRepository {
         throw new IntakeError("UNAVAILABLE", 503);
       return course ? [course] : [];
     });
+    if (!ownerId) return courses;
+    const { preferences } = await readOwnedCoursePreferences(
+      this.db,
+      ownerId,
+      false,
+    );
+    const values = new Map(
+      preferences.map((item) => [item.course.courseId, item.course]),
+    );
+    return courses.map((course) => values.get(course.courseId) ?? course);
   }
 
   async confirmationCourse(
@@ -1107,11 +1142,17 @@ export class IntakeRepository implements MaterialReadRepository {
       throw new IntakeError("INVALID_INPUT");
     const row = await this.db
       .prepare(
-        `SELECT c.payload,p.payload AS scopePayload FROM course_catalog c
-      LEFT JOIN workbench_snapshot p ON p.id='private-course:'||c.course_id WHERE c.course_id=?`,
+        `SELECT c.payload,p.payload AS scopePayload, pref.revision AS preferenceRevision, pref.payload AS preferencePayload FROM course_catalog c
+      LEFT JOIN workbench_snapshot p ON p.id='private-course:'||c.course_id
+      LEFT JOIN private_course_preferences pref ON pref.owner_id=? AND pref.course_id=c.course_id WHERE c.course_id=?`,
       )
-      .bind(courseId)
-      .first<{ payload: string; scopePayload: string | null }>();
+      .bind(ownerId, courseId)
+      .first<{
+        payload: string;
+        scopePayload: string | null;
+        preferenceRevision: string | null;
+        preferencePayload: string | null;
+      }>();
     if (!row || !ownedCourseScope(row.scopePayload, ownerId, courseId))
       throw new IntakeError("FORBIDDEN", 403);
     const course = projectCourseCatalog(
@@ -1121,7 +1162,25 @@ export class IntakeRepository implements MaterialReadRepository {
     );
     if (!course || course.courseId !== courseId)
       throw new IntakeError("UNAVAILABLE", 503);
-    return { course, payload: row.payload, scopePayload: row.scopePayload };
+    if ((row.preferenceRevision === null) !== (row.preferencePayload === null))
+      throw new IntakeError("UNAVAILABLE", 503);
+    if (row.preferencePayload !== null && row.scopePayload === null)
+      throw new IntakeError("UNAVAILABLE", 503);
+    const projected =
+      row.preferencePayload === null
+        ? course
+        : parseCoursePreference(
+            row.preferencePayload,
+            courseId,
+            row.preferenceRevision!,
+          ).course;
+    return {
+      course: projected,
+      payload: row.payload,
+      scopePayload: row.scopePayload,
+      preferenceRevision: row.preferenceRevision,
+      preferencePayload: row.preferencePayload,
+    };
   }
   async version(id: string): Promise<StoredVersion | null> {
     const row = await this.db

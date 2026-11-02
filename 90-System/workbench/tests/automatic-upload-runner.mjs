@@ -1,5 +1,7 @@
 // Actual intake/task services and SQLite/native D1; synthetic model, no egress.
 import test from "node:test";
+import fs from "node:fs";
+import path from "node:path";
 import assert from "node:assert/strict";
 import { stage2Api } from "./fixtures/stage2-api.mjs";
 import { runtimeFixture, ALICE } from "./fixtures/stage2-runtime-fixture.mjs";
@@ -54,6 +56,15 @@ async function setup(t, runtime, { classify, parser, beforeArchive } = {}) {
     parser,
     runtimeOptions: { requestDrivenIntake: true },
     async beforeRuntime({ DB, run }) {
+      await DB.exec(
+        fs.readFileSync(
+          path.resolve(
+            import.meta.dirname,
+            "../cloud/migrations/stage3-drafts/private-course-preferences.sql",
+          ),
+          "utf8",
+        ),
+      );
       for (const sql of stage3SchemaPlan("0010-owner-material-lifecycle.sql")
         .statements)
         await run(sql);
@@ -94,14 +105,16 @@ async function setup(t, runtime, { classify, parser, beforeArchive } = {}) {
   const repository = new api.IntakeRepository(f.DB, {
     materialLifecycle: true,
   });
-  async function upload(generateExercises = false, reviewBeforeArchive = false) {
+  async function upload(generateExercises = false, courseOrReview = COURSE_ID) {
+    const selectedCourse = typeof courseOrReview === "string" ? courseOrReview : COURSE_ID;
+    const reviewBeforeArchive = courseOrReview === true;
     const form = new FormData();
     form.set("contractVersion", "unnc-stage2-v1");
     form.set("operationId", crypto.randomUUID());
     form.set("filename", "队列.pdf");
     form.set("file", new Blob([textPdf()]), "队列.pdf");
     form.set("processingMode", "automatic");
-    form.set("courseId", COURSE_ID);
+    form.set("courseId", selectedCourse);
     form.set("generateExercises", String(generateExercises));
     if (reviewBeforeArchive) form.set("reviewBeforeArchive", "true");
     const response = await f.call(ALICE, "/intake/upload", {
@@ -1110,4 +1123,126 @@ for (const runtime of ["SQLite", "D1"]) test(`${runtime}: explicit review intent
   assert.equal(record.autoProcess.state, "needs_review");
   assert.equal(record.autoProcess.reviewBeforeArchive, true);
   assert.equal((await f.DB.prepare("SELECT count(*) n FROM material_versions").first()).n, 0);
+});
+
+test("SQLite: changed course preferences after upload require review before automatic archive", async (t) => {
+  let courseId;
+  const f = await setup(t, "SQLite", {
+    classify: async (input) => {
+      const value = await trustedDraft(input);
+      value.classification.courseId = courseId;
+      value.classification.academicYear = "2026-2027";
+      value.classification.term = "other";
+      return value;
+    },
+  });
+  const created = await f.call(ALICE, "/courses", {
+    method: "POST",
+    input: {
+      contractVersion: "unnc-stage2-v1",
+      operationId: crypto.randomUUID(),
+      name: "Before",
+      academicYear: "2026-2027",
+      term: "other",
+    },
+  });
+  assert.equal(created.status, 200, await created.clone().text());
+  courseId = (await created.json()).course.courseId;
+  const uploaded = await f.upload(false, courseId);
+  const edited = await f.call(ALICE, "/course-preferences", {
+    method: "POST",
+    input: {
+      contractVersion: "unnc-stage2-v1",
+      operationId: crypto.randomUUID(),
+      courseId,
+      expectedRevision: null,
+      name: "After",
+      code: "",
+      academicYear: "2026-2027",
+      term: "other",
+      hidden: false,
+    },
+  });
+  assert.equal(edited.status, 200, await edited.clone().text());
+  await f.runAutomatic();
+  const record = await f.repository.load(uploaded.intakeId);
+  assert.equal(record.status.state, "awaiting_confirmation");
+  assert.equal(record.autoProcess.state, "needs_review");
+  assert.deepEqual(record.autoProcess.reviewReasons, [
+    "COURSE_DETAILS_CHANGED",
+  ]);
+  const queue = await (await f.call(ALICE, "/intake/queue")).json();
+  assert(
+    queue.items
+      .find((item) => item.intakeId === uploaded.intakeId)
+      .reviewReasons.includes("COURSE_DETAILS_CHANGED"),
+  );
+  assert.equal(
+    (await f.DB.prepare("SELECT count(*) n FROM material_versions").first()).n,
+    0,
+  );
+});
+
+test("SQLite: course preference changes during automatic archive roll back the joint commit", async (t) => {
+  let f,
+    courseId,
+    edited = false;
+  f = await setup(t, "SQLite", {
+    classify: async (input) => {
+      const value = await trustedDraft(input);
+      value.classification.courseId = courseId;
+      value.classification.academicYear = "2026-2027";
+      value.classification.term = "other";
+      return value;
+    },
+    beforeArchive: async () => {
+      if (edited) return;
+      edited = true;
+      const response = await f.call(ALICE, "/course-preferences", {
+        method: "POST",
+        input: {
+          contractVersion: "unnc-stage2-v1",
+          operationId: crypto.randomUUID(),
+          courseId,
+          expectedRevision: null,
+          name: "Changed during archive",
+          code: "",
+          academicYear: "2026-2027",
+          term: "other",
+          hidden: false,
+        },
+      });
+      assert.equal(response.status, 200, await response.clone().text());
+    },
+  });
+  const created = await f.call(ALICE, "/courses", {
+    method: "POST",
+    input: {
+      contractVersion: "unnc-stage2-v1",
+      operationId: crypto.randomUUID(),
+      name: "Before",
+      academicYear: "2026-2027",
+      term: "other",
+    },
+  });
+  assert.equal(created.status, 200);
+  courseId = (await created.json()).course.courseId;
+  const uploaded = await f.upload(false, courseId);
+  await f.runAutomatic();
+  const record = await f.repository.load(uploaded.intakeId);
+  assert.equal(edited, true);
+  assert.notEqual(record.status.state, "committed");
+  assert.equal(record.autoProcess.state, "needs_review");
+  assert.equal(
+    (await f.DB.prepare("SELECT count(*) n FROM material_versions").first()).n,
+    0,
+  );
+  assert.equal(
+    (
+      await f.DB.prepare(
+        "SELECT count(*) n FROM material_upload_receipts WHERE committed_at IS NOT NULL",
+      ).first()
+    ).n,
+    0,
+  );
 });

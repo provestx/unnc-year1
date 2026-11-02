@@ -3651,3 +3651,118 @@ test("plan C upgrades an older backup with empty current-only course preference 
     target.close();
   }
 });
+test("course preference backup profile preserves private course state and rejects mismatched ownership", async (t) => {
+  const f = fixture(t, { profile: "email-0016-v1" });
+  for (const name of [
+    "0017-invitation-verification.sql",
+    "0018-tutorial-completion.sql",
+    "0019-registration-email-verification.sql",
+    "0020-scoped-shared-email.sql",
+    "stage3-drafts/private-course-preferences.sql",
+  ])
+    f.sql.exec(
+      fs.readFileSync(path.join(app, "cloud/migrations", name), "utf8"),
+    );
+  f.sql.exec(
+    fs.readFileSync(
+      path.join(
+        app,
+        "cloud/migrations/stage3-drafts/private-course-preferences.sql",
+      ),
+      "utf8",
+    ),
+  );
+  const courseId = id(),
+    revision = id(),
+    operation = id(),
+    course = {
+      courseId,
+      academicYear: "2026-2027",
+      term: "other",
+      name: "Synthetic",
+      code: "",
+      aliases: [],
+    };
+  const placeholder = {
+    ...course,
+    academicYear: "2000-2001",
+    name: "Private course",
+    code: "PRIVATE",
+  };
+  insertRow(f.sql, "course_catalog", {
+    course_id: courseId,
+    payload: JSON.stringify(placeholder),
+  });
+  insertRow(f.sql, "workbench_snapshot", {
+    id: `private-course:${courseId}`,
+    payload: JSON.stringify({
+      courseId,
+      ownerId: f.ids.owner,
+      requestHash: "a".repeat(64),
+      course,
+    }),
+  });
+  const preference = JSON.stringify({ course, hidden: true, revision });
+  insertRow(f.sql, "private_course_preferences", {
+    owner_id: f.ids.owner,
+    course_id: courseId,
+    revision,
+    payload: preference,
+  });
+  insertRow(f.sql, "private_course_preference_receipts", {
+    owner_id: f.ids.owner,
+    operation_id: operation,
+    course_id: courseId,
+    request_hash: "b".repeat(64),
+    result_payload: preference,
+  });
+  const image = f.snapshot(),
+    p = projection({ schemaProfile: "course-preferences-v1" });
+  const result = await p.inspectCoverage(image);
+  assert.equal(result.schemaProfile, "course-preferences-v1");
+  await reject(
+    projection({ schemaProfile: "scoped-email-0020-v1" }).inspectCoverage(
+      image,
+    ),
+  );
+  const damaged = clone(image);
+  table(damaged, "private_course_preference_receipts").rows[0].owner_id = id();
+  await reject(p.inspectCoverage(damaged));
+  const altered = clone(image);
+  table(altered, "private_course_preferences").rows[0].revision = id();
+  await reject(p.inspectCoverage(altered));
+  const covered = projection({
+    schemaProfile: "course-preferences-v1",
+    legacyAssets: assetCoverage().port,
+  });
+  const backupLimits = {
+    maxTables: 128,
+    maxRows: 1000,
+    maxSchemaEntries: 256,
+    maxDatabaseBytes: 1024 * 1024,
+    pageRows: 20,
+  };
+  const source = api.createD1BackupPort({
+    db: f.db,
+    resourceId: "synthetic-course-source",
+    limits: backupLimits,
+    referenceProjector: covered.referenceProjector,
+  });
+  const captured = await source.capture();
+  const target = database(t, false);
+  const destination = api.createD1BackupPort({
+    db: target.db,
+    resourceId: "synthetic-course-target",
+    limits: backupLimits,
+    referenceProjector: covered.referenceProjector,
+  });
+  await destination.restore(captured, { run: (work) => work() });
+  assert.deepEqual(
+    table(snapshot(target.sql), "private_course_preferences").rows,
+    table(image, "private_course_preferences").rows,
+  );
+  assert.deepEqual(
+    table(snapshot(target.sql), "private_course_preference_receipts").rows,
+    table(image, "private_course_preference_receipts").rows,
+  );
+});

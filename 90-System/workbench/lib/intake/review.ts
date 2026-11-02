@@ -10,6 +10,7 @@ export const intakeReviewMessages: Record<IntakeReviewReason, string> = {
   MODEL_NOTES: "识别结果附有提示，需要核对下方保留的原始提示。",
   SOURCE_EVIDENCE: "缺少可核对的分类依据，需要人工确认资料来源。",
   COURSE_CONFLICT: "识别课程与上传时所选课程不一致。",
+  COURSE_DETAILS_CHANGED: "上传后课程信息或显示设置已更改，请核对课程。",
   YEAR_CONFLICT: "识别学年与上传时所选课程不一致。",
   TERM_CONFLICT: "识别学期与上传时所选课程不一致。",
   TASK_SELECTION: "识别到待办，需由你选择并确认，系统不会自动新增。",
