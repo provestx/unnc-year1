@@ -1088,7 +1088,14 @@ export class PrivateLearningService {
       }
     }
     let guided: GuidedContext | undefined;
+    let followupWatermark: number | undefined;
     if (request.mode === "drill" && request.basis) {
+      if (!this.deps.repository.reviewWatermark)
+        throw new LearningError("UNAVAILABLE", 503);
+      // Qualification depends on the latest feedback and completed followups,
+      // including changes in other sessions. Fence the owner operation log
+      // before reading those inputs and recheck it in the creation batch.
+      followupWatermark = await this.deps.repository.reviewWatermark(ownerId);
       const parent = await this.owned(principal, request.basis.sessionId);
       const candidate = await this.followup(
         principal,
@@ -1138,43 +1145,78 @@ export class PrivateLearningService {
           null,
           next,
           source,
-          reviewWatermark === undefined
-            ? []
-            : [
-                {
-                  sql: "SELECT CASE WHEN COALESCE((SELECT MAX(rowid) FROM private_learning_operations WHERE owner_id=?),0)=? THEN 1 ELSE 0 END",
-                  bindings: [ownerId, reviewWatermark],
-                },
-                {
-                  sql: "SELECT CASE WHEN (SELECT revision FROM private_learning_review_preferences WHERE owner_id=?) IS ? THEN 1 ELSE 0 END",
-                  bindings: [ownerId, reviewPreferenceRevision ?? null],
-                },
-                ...(reviewLegacyTask && request.reviewBasis
-                  ? [
-                      {
-                        sql: "SELECT CASE WHEN (SELECT payload FROM workbench_snapshot WHERE id=?) IS ? THEN 1 ELSE 0 END",
-                        bindings: [
-                          "site-task-op:" +
-                            ownerId +
-                            ":" +
-                            request.reviewBasis.answerId,
-                          reviewLegacyReceiptPayload!,
-                        ],
-                      },
-                    ]
-                  : []),
-                ...(reviewTaskPayload === undefined
-                  ? []
-                  : [
-                      {
-                        sql: "SELECT CASE WHEN (SELECT payload FROM workbench_snapshot WHERE id=?) IS ? THEN 1 ELSE 0 END",
-                        bindings: ["site-tasks:" + ownerId, reviewTaskPayload],
-                      },
-                    ]),
-              ],
+          [
+            ...(followupWatermark === undefined
+              ? []
+              : [
+                  {
+                    sql: "SELECT CASE WHEN COALESCE((SELECT MAX(rowid) FROM private_learning_operations WHERE owner_id=?),0)=? THEN 1 ELSE 0 END",
+                    bindings: [ownerId, followupWatermark],
+                  },
+                ]),
+            ...(reviewWatermark === undefined
+              ? []
+              : [
+                  {
+                    sql: "SELECT CASE WHEN COALESCE((SELECT MAX(rowid) FROM private_learning_operations WHERE owner_id=?),0)=? THEN 1 ELSE 0 END",
+                    bindings: [ownerId, reviewWatermark],
+                  },
+                  {
+                    sql: "SELECT CASE WHEN (SELECT revision FROM private_learning_review_preferences WHERE owner_id=?) IS ? THEN 1 ELSE 0 END",
+                    bindings: [ownerId, reviewPreferenceRevision ?? null],
+                  },
+                  ...(reviewLegacyTask && request.reviewBasis
+                    ? [
+                        {
+                          sql: "SELECT CASE WHEN (SELECT payload FROM workbench_snapshot WHERE id=?) IS ? THEN 1 ELSE 0 END",
+                          bindings: [
+                            "site-task-op:" +
+                              ownerId +
+                              ":" +
+                              request.reviewBasis.answerId,
+                            reviewLegacyReceiptPayload!,
+                          ],
+                        },
+                      ]
+                    : []),
+                  ...(reviewTaskPayload === undefined
+                    ? []
+                    : [
+                        {
+                          sql: "SELECT CASE WHEN (SELECT payload FROM workbench_snapshot WHERE id=?) IS ? THEN 1 ELSE 0 END",
+                          bindings: [
+                            "site-tasks:" + ownerId,
+                            reviewTaskPayload,
+                          ],
+                        },
+                      ]),
+                ]),
+          ],
         )
       ).receipt;
     } catch (error) {
+      if (
+        followupWatermark !== undefined &&
+        this.deps.repository.reviewWatermark
+      ) {
+        // A response can be lost after commit; never turn the same operation
+        // into a new creation just because its own write advanced the fence.
+        const receipt = await this.existing(
+          ownerId,
+          "open",
+          request.operationId,
+          hash,
+        );
+        if (receipt) {
+          await this.actor(principal);
+          return receipt;
+        }
+        if (
+          (await this.deps.repository.reviewWatermark(ownerId)) !==
+          followupWatermark
+        )
+          throw new LearningError("REVISION_CONFLICT", 409);
+      }
       if (
         reviewWatermark !== undefined &&
         this.deps.repository.reviewWatermark
