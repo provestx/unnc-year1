@@ -78,6 +78,28 @@ function session(overrides = {}) {
     ...overrides,
   };
 }
+function queuedGradeSession(operationId, overrides = {}) {
+  return session({
+    answers: [
+      {
+        answerId: ids.answer,
+        questionId: "SYN-Q1",
+        text: "SYNTHETIC_SAVED_ANSWER",
+        savedAt: time,
+        grade: null,
+      },
+    ],
+    ...overrides,
+    job: {
+      operationId,
+      attemptId: ids.other,
+      requestHash: "c".repeat(64),
+      state: "queued",
+      delivery: "not_sent",
+      answerIds: [ids.answer],
+    },
+  });
+}
 const json = (value, status = 200) =>
   new Response(JSON.stringify(value), {
     status,
@@ -451,7 +473,14 @@ test("definite quota denial preserves the original grade operation and saved ans
     signal: new AbortController().signal,
     onRemaining: (value) => seen.push(value),
     fetch: async (url, init) => {
-      if (url.includes("/session?")) return json(envelope(saved));
+      if (url.includes("/session?"))
+        return json(
+          envelope(
+            queuedGradeSession(bodies.at(-1).operationId, {
+              answers: saved.answers,
+            }),
+          ),
+        );
       const body = JSON.parse(init.body);
       bodies.push(body);
       return bodies.length === 1
@@ -521,13 +550,19 @@ test("unbound receipts never advance queue and later retries reuse the original 
 });
 test("a receipt is followed by owned current readback, accepting an advanced grade revision", async () => {
   const urls = [];
+  let submitted;
   const api = client(async (url, init) => {
     urls.push(url);
     if (url.includes("/session?"))
-      return json(envelope(session({ revision: ids.newer })));
+      return json(
+        envelope(
+          queuedGradeSession(submitted.operationId, { revision: ids.newer }),
+        ),
+      );
+    submitted = JSON.parse(init.body);
     return json({
       contractVersion: version,
-      receipt: receipt(JSON.parse(init.body)),
+      receipt: receipt(submitted),
     });
   });
   const queue = new LearningMutationQueue(api);
@@ -540,6 +575,25 @@ test("a receipt is followed by owned current readback, accepting an advanced gra
   assert.equal(urls.length, 2);
   assert.ok(urls[1].includes("/session?"));
 });
+test("a different grade operation in readback does not confirm the pending request", async () => {
+  const queue = new LearningMutationQueue(
+    client(async (url, init) => {
+      if (url.includes("/session?"))
+        return json(envelope(queuedGradeSession(ids.operation)));
+      const body = JSON.parse(init.body);
+      assert.notEqual(body.operationId, ids.operation);
+      return json({ contractVersion: version, receipt: receipt(body) });
+    }),
+  );
+  await rejects(
+    queue.perform("grade", {
+      sessionId: ids.session,
+      expectedRevision: ids.revision,
+    }),
+  );
+  assert.equal(queue.hasPending, true);
+});
+
 test("another owner during readback retains the confirmed operation without rendering it", async () => {
   const bodies = [];
   const api = client(async (url, init) => {
@@ -1162,7 +1216,7 @@ test("background grade acceptance notifies navigation before readback; a lost GE
         "navigation must be notified before waiting on GET",
       );
       if (gets === 1) throw Error("synthetic lost readback");
-      return json(envelope(session()));
+      return json(envelope(queuedGradeSession(submitted.operationId)));
     }),
   );
   await assert.rejects(

@@ -825,6 +825,17 @@ async function dispatch(
       throw new Stage2BoundaryError("INVALID_INPUT");
     const input = { ...(raw as Record<string, unknown>) };
     delete input.contractVersion;
+    // Legacy guided pages cannot represent an explicit unknown choice.
+    // Keep their data readable, but reject their guided mutations before write.
+    if (request.headers.get("X-Guided-Answer-Contract") !== "2") {
+      const guidedOpen = path.endsWith("/open") && input.mode === "drill";
+      const existing =
+        !path.endsWith("/open") && typeof input.sessionId === "string"
+          ? await learning.readSession(principal, input.sessionId)
+          : null;
+      if (guidedOpen || existing?.mode === "drill")
+        throw new Stage2BoundaryError("UNAVAILABLE", 503);
+    }
     let receipt;
     if (path.endsWith("/open")) receipt = await learning.open(principal, input);
     else if (path.endsWith("/answer"))

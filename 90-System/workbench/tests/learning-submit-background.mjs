@@ -7,6 +7,7 @@ import {
   ALICE,
   BOB,
 } from "./fixtures/stage3-runtime-fixture.mjs";
+import { stage2Api } from "./fixtures/stage2-api.mjs";
 const version = "unnc-stage2-v1";
 const deferred = () => {
   let resolve;
@@ -40,7 +41,10 @@ async function answeredGrade(f, owner = ALICE) {
   let envelope = await json(
     await f.call(owner, "/learning/open", {
       method: "POST",
-      headers: { "X-Learning-Readback": "session" },
+      headers: {
+        "X-Learning-Readback": "session",
+        "X-Guided-Answer-Contract": "2",
+      },
       input: {
         contractVersion: version,
         operationId: crypto.randomUUID(),
@@ -65,7 +69,10 @@ async function answeredGrade(f, owner = ALICE) {
   envelope = await json(
     await f.call(owner, "/learning/answer", {
       method: "POST",
-      headers: { "X-Learning-Readback": "session" },
+      headers: {
+        "X-Learning-Readback": "session",
+        "X-Guided-Answer-Contract": "2",
+      },
       input: answerInput,
     }),
   );
@@ -307,7 +314,12 @@ for (const runtime of ["SQLite", "D1"])
     assert.equal(f.sendCount, 1);
   });
 test("guided background execution claims an explicitly accepted job and saves one result", async (t) => {
+  const api = await stage2Api(t, {
+    additionalExports:
+      'export {validatedLearningSession} from "./lib/learning/client.ts";',
+  });
   const f = await ready(t, {
+    api,
     runtime: "D1",
     transport: async (request) => ({
       output: {
@@ -334,7 +346,10 @@ test("guided background execution claims an explicitly accepted job and saves on
   let drill = await json(
     await f.call(ALICE, "/learning/open", {
       method: "POST",
-      headers: { "X-Learning-Readback": "session" },
+      headers: {
+        "X-Learning-Readback": "session",
+        "X-Guided-Answer-Contract": "2",
+      },
       input: {
         contractVersion: version,
         operationId: crypto.randomUUID(),
@@ -347,13 +362,121 @@ test("guided background execution claims an explicitly accepted job and saves on
   drill = await json(
     await f.call(ALICE, "/learning/answer", {
       method: "POST",
-      headers: { "X-Learning-Readback": "session" },
+      headers: {
+        "X-Learning-Readback": "session",
+        "X-Guided-Answer-Contract": "2",
+      },
       input: {
         contractVersion: version,
         operationId: crypto.randomUUID(),
         sessionId: drill.receipt.sessionId,
         expectedRevision: drill.receipt.revision,
         questionId: candidates[0].questionId,
+        answer: "SYNTHETIC_GUIDED",
+        draft: true,
+      },
+    }),
+  );
+  const legacyInput = {
+    contractVersion: version,
+    operationId: crypto.randomUUID(),
+    sessionId: drill.receipt.sessionId,
+    expectedRevision: drill.receipt.revision,
+    questionId: candidates[0].questionId,
+    answer: "不会",
+    draft: true,
+  };
+  assert.equal(
+    (
+      await f.call(ALICE, "/learning/answer", {
+        method: "POST",
+        input: legacyInput,
+      })
+    ).status,
+    503,
+  );
+  let verified = (
+    await json(
+      await f.call(
+        ALICE,
+        "/learning/session?sessionId=" + drill.receipt.sessionId,
+      ),
+    )
+  ).session;
+  assert.deepEqual(
+    verified.answers.map((answer) => answer.text),
+    ["SYNTHETIC_GUIDED"],
+  );
+  drill = await json(
+    await f.call(ALICE, "/learning/answer", {
+      method: "POST",
+      headers: {
+        "X-Learning-Readback": "session",
+        "X-Guided-Answer-Contract": "2",
+      },
+      input: {
+        ...legacyInput,
+        operationId: crypto.randomUUID(),
+        answer: "",
+        answerKind: "dont_know",
+        draft: false,
+      },
+    }),
+  );
+  verified = (
+    await json(
+      await f.call(
+        ALICE,
+        "/learning/session?sessionId=" + drill.receipt.sessionId,
+      ),
+    )
+  ).session;
+  assert.equal(verified.answers.at(-1).condition, "unknown");
+  assert.equal(verified.answers.at(-1).kind, "text");
+  assert.equal(
+    api
+      .validatedLearningSession(
+        { contractVersion: version, session: verified },
+        ALICE,
+        verified.sessionId,
+      )
+      .answers.at(-1).condition,
+    "unknown",
+  );
+  assert.deepEqual(
+    verified.answers.map((answer) => answer.text),
+    ["SYNTHETIC_GUIDED", ""],
+  );
+  assert.equal(
+    (
+      await f.call(ALICE, "/learning/grade", {
+        method: "POST",
+        headers: {
+          "X-Guided-Answer-Contract": "2",
+          "X-Learning-Execution": "background",
+        },
+        input: {
+          contractVersion: version,
+          operationId: crypto.randomUUID(),
+          sessionId: drill.receipt.sessionId,
+          expectedRevision: drill.receipt.revision,
+        },
+      })
+    ).status,
+    422,
+  );
+  assert.equal(f.sendCount, 1);
+  drill = await json(
+    await f.call(ALICE, "/learning/answer", {
+      method: "POST",
+      headers: {
+        "X-Learning-Readback": "session",
+        "X-Guided-Answer-Contract": "2",
+      },
+      input: {
+        ...legacyInput,
+        operationId: crypto.randomUUID(),
+        expectedRevision: drill.receipt.revision,
         answer: "SYNTHETIC_GUIDED",
         draft: true,
       },
@@ -371,6 +494,7 @@ test("guided background execution claims an explicitly accepted job and saves on
       headers: {
         "X-Learning-Readback": "session",
         "X-Learning-Execution": "background",
+        "X-Guided-Answer-Contract": "2",
       },
       input,
     });
@@ -378,7 +502,7 @@ test("guided background execution claims an explicitly accepted job and saves on
   assert.equal(accepted.session.job.state, "queued");
   assert.equal(f.sendCount, 1);
   const evidence = await f.DB.prepare(
-      "SELECT json_extract(evidence,'$.mastery.followupExecution') AS flag FROM private_learning_operations WHERE route='grade' AND operation_id=?",
+    "SELECT json_extract(evidence,'$.mastery.followupExecution') AS flag FROM private_learning_operations WHERE route='grade' AND operation_id=?",
   )
     .bind(input.operationId)
     .first();
