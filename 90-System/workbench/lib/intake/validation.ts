@@ -34,7 +34,9 @@ export const INTAKE_AI_LIMITS = {
   // dispatch; no pages are silently dropped to fit this limit.
   sourceCharacters: 160_000,
   screenshotTextCharacters: 60_000,
-  parsedCharacters: 250_000,
+  // The parser already caps the complete retained source at one million;
+  // model requests remain individually bounded and long texts use batches.
+  parsedCharacters: 1_000_000,
   pages: 2000,
   courses: 200,
   outputCharacters: 48_000,

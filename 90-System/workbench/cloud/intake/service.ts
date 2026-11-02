@@ -57,7 +57,18 @@ import { withOptionalRecallWarning } from "../../lib/intake/optional-recall";
 import {
   hasReviewedIntakeRecovery,
   recoverReviewedIntakeCapture,
+  planReviewedIntakeTextBatches,
 } from "../model-domain-bridges";
+import {
+  createTextBatchState,
+  resolveTextBatch,
+  verifyTextBatchState,
+} from "./batch-state";
+import { runTextBatchStep } from "./text-batch-runner";
+import {
+  mergeValidatedBatchDrafts,
+  mergeValidatedBatchQuestions,
+} from "./batch-merge";
 import { validatedStatus } from "../../lib/intake/status";
 import {
   IntakeRepository,
@@ -1512,6 +1523,329 @@ export class IntakeService implements IntakePort {
       authority,
     );
   }
+  async recoverAutomaticBatches(
+    authority: AutomaticIntakeAuthority,
+    record: IntakeRecord,
+  ): Promise<IntakeStatus> {
+    const context = automaticAuthorityContext(
+      authority,
+      this.options.repository,
+      record,
+    );
+    const job = record.status.modelJob;
+    const state = record.textBatches;
+    const expired =
+      job?.state === "running" &&
+      !!record.workDeadline &&
+      Date.parse(record.workDeadline) <= this.now().getTime();
+    if (
+      !job ||
+      !state ||
+      !(job.state === "unknown" || expired) ||
+      state.ownerId !== record.ownerId ||
+      state.intakeId !== record.status.intakeId ||
+      state.parentOperationId !== job.operationId ||
+      state.originalSha256 !== record.original.serverSha256 ||
+      !(await verifyTextBatchState(state, record.pages))
+    )
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    const op = await this.options.repository.operation(
+      record.ownerId,
+      routes.draft,
+      job.operationId,
+    );
+    if (!op || op.intakeId !== record.status.intakeId)
+      throw new IntakeError("UNAVAILABLE", 503);
+    const next = this.next(record);
+    next.status.failure = null;
+    next.status.modelJob = {
+      ...job,
+      state: "running",
+      revision: next.status.revision,
+    };
+    next.workDeadline = new Date(
+      this.now().getTime() + this.timeoutMs,
+    ).toISOString();
+    if (
+      !(await this.options.repository.change(
+        record,
+        next,
+        undefined,
+        context.checks,
+      ))
+    )
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    return this.processTextBatches(
+      context.principal,
+      next,
+      op.requestHash,
+      undefined,
+      authority,
+    );
+  }
+  private async processTextBatches(
+    principal: TrustedPrincipal,
+    initial: IntakeRecord,
+    operationHash: string,
+    regenerate?: { versionId: string; hash: string },
+    automatic?: AutomaticIntakeAuthority,
+  ): Promise<IntakeStatus> {
+    let current = initial;
+    const owner = account(principal, "own:uploads:write");
+    const operationId = initial.status.modelJob!.operationId;
+    const controller = new AbortController();
+    const catalog = regenerate
+      ? []
+      : await this.options.repository.courses(owner);
+    const candidates = intakeCourseCandidates(
+      catalog,
+      automaticIntent(current)?.courseId,
+    );
+    this.controllers.set(initial.status.intakeId, controller);
+    const inputFor = (
+      index: number,
+      operation: string,
+      pages: IntakeRecord["pages"],
+    ) => ({
+      intakeId: current.status.intakeId,
+      extractedPages: pages,
+      document: current.status.document,
+      courses: candidates.courses,
+      signal: controller.signal,
+      operationId: operation,
+      generateExercises: regenerate
+        ? true
+        : (current.autoProcess?.generateExercises ?? true),
+      ...(regenerate ? { generationIntent: "recall_questions" as const } : {}),
+      textBatch: { parentOperationId: operationId, index },
+    });
+    const checks = async () => {
+      if (regenerate) {
+        const source = await readPrivateOriginalSnapshot(
+          this.options.repository.db,
+          owner,
+          regenerate.versionId,
+          {
+            ...this.options.repository.options,
+            allowQuestionGeneration: true,
+            intakeId: current.status.intakeId,
+          },
+        );
+        if (!source) throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+        return [
+          ...privateOriginalSnapshotChecks(
+            source,
+            this.options.repository.options,
+          ),
+          ...((await this.options.confirmationIdentityChecks?.(principal)) ??
+            []),
+        ];
+      }
+      if (!automatic)
+        return (
+          (await this.options.confirmationIdentityChecks?.(principal)) ?? []
+        );
+      const authority = await authorizeAutomaticIntake(
+        this.options.repository,
+        current,
+        this.now(),
+      );
+      return automaticAuthorityContext(
+        authority,
+        this.options.repository,
+        current,
+      ).checks;
+    };
+    try {
+      while (
+        current.textBatches!.batches.some((batch) => batch.state !== "complete")
+      ) {
+        await runTextBatchStep({
+          state: current.textBatches!,
+          pages: current.pages,
+          run: ({ index, operationId: child, pages, capturedOnly }) => {
+            const context = inputFor(index, child, pages);
+            return this.withTimeout(
+              capturedOnly
+                ? recoverReviewedIntakeCapture(this.options.provider, context)
+                : this.options.provider.classify(context),
+              controller,
+            );
+          },
+          checkpoint: async (previous, state) => {
+            if (
+              (await requestHash(current.textBatches)) !==
+              (await requestHash(previous))
+            )
+              return false;
+            const next = this.next(current);
+            next.textBatches = state;
+            next.status.modelJob = {
+              ...current.status.modelJob!,
+              revision: next.status.revision,
+            };
+            next.workDeadline = new Date(
+              this.now().getTime() + this.timeoutMs,
+            ).toISOString();
+            if (
+              !(await this.options.repository.change(
+                current,
+                next,
+                undefined,
+                await checks(),
+              ))
+            )
+              return false;
+            current = next;
+            return true;
+          },
+        });
+      }
+      const drafts = [];
+      const questionBatches = [];
+      for (
+        let index = 0;
+        index < current.textBatches!.batches.length;
+        index++
+      ) {
+        const batch = await resolveTextBatch(
+          current.textBatches!,
+          current.pages,
+          index,
+          true,
+        );
+        const context = inputFor(index, batch.operationId, batch.pages);
+        const result = await this.withTimeout(
+          recoverReviewedIntakeCapture(this.options.provider, context),
+          controller,
+        );
+        if (
+          (await requestHash(result)) !==
+          current.textBatches!.batches[index].outputHash
+        )
+          throw new IntakeError("UNAVAILABLE", 503);
+        if (regenerate) {
+          const rejected = trustedRecallDiscardedCount(result);
+          if (rejected === undefined) throw new IntakeError("UNAVAILABLE", 503);
+          const checked = await validateRecallQuestionsDraft(result, context);
+          if (checked.discardedQuestionCount !== undefined)
+            throw new IntakeError("UNAVAILABLE", 503);
+          questionBatches.push({
+            questions: checked.recallQuestions,
+            rejected,
+          });
+        } else
+          drafts.push(await this.options.validator.validate(result, context));
+      }
+      const combinedQuestions = regenerate
+        ? mergeValidatedBatchQuestions(questionBatches)
+        : null;
+      let value = regenerate
+        ? current.draft
+          ? {
+              ...current.draft.value,
+              recallQuestions: combinedQuestions!.questions,
+              warnings: combinedQuestions!.notice
+                ? withOptionalRecallWarning(
+                    current.draft.value.warnings,
+                    combinedQuestions!.notice,
+                  )
+                : current.draft.value.warnings,
+            }
+          : null
+        : mergeValidatedBatchDrafts(drafts);
+      if (value && candidates.truncated)
+        value = {
+          ...value,
+          warnings: withOptionalRecallWarning(
+            value.warnings,
+            "课程候选过多，未全部提供给识别；请人工核对所选课程。",
+          ),
+        };
+      const next = this.next(current);
+      if (value) {
+        next.draft = { revision: crypto.randomUUID(), value };
+        next.draftCompletion = {
+          draftRevision: next.draft.revision,
+          operationId,
+          route: regenerate ? routes.regenerate : routes.draft,
+          attempt: current.status.attempt,
+        };
+        next.status.draft = clone(next.draft);
+      } else if (combinedQuestions) {
+        next.status.generatedQuestions = {
+          operationId,
+          questions: combinedQuestions.questions,
+          ...(combinedQuestions.notice
+            ? { batchNotice: combinedQuestions.notice }
+            : {}),
+        };
+      }
+      next.status.failure = null;
+      next.status.modelJob = {
+        ...current.status.modelJob!,
+        state: "complete",
+        revision: next.status.revision,
+      };
+      next.workDeadline = null;
+      if (regenerate) delete next.questionRecovery;
+      const op = this.op(
+        owner,
+        regenerate ? routes.regenerate : routes.draft,
+        operationId,
+        operationHash,
+        next.status,
+      );
+      if (
+        !(await this.options.repository.change(
+          current,
+          next,
+          op,
+          await checks(),
+        ))
+      )
+        throw new IntakeError("REVISION_CONFLICT", 409);
+      return clone(next.status);
+    } catch (error) {
+      const next = this.next(current);
+      const safe =
+        error instanceof IntakeError
+          ? error
+          : new IntakeError("UNAVAILABLE", 503, true);
+      next.status.failure = { code: safe.code, retryable: safe.retryable };
+      next.status.modelJob = {
+        ...current.status.modelJob!,
+        state: current.textBatches?.batches.some(
+          (batch) => batch.state === "unknown",
+        )
+          ? "unknown"
+          : "failed",
+        revision: next.status.revision,
+      };
+      next.workDeadline = null;
+      const op = this.op(
+        owner,
+        regenerate ? routes.regenerate : routes.draft,
+        operationId,
+        operationHash,
+        next.status,
+      );
+      if (
+        !(await this.options.repository.change(
+          current,
+          next,
+          op,
+          await checks(),
+        ))
+      )
+        throw new IntakeError("REVISION_CONFLICT", 409);
+      return clone(next.status);
+    } finally {
+      controller.abort();
+      if (this.controllers.get(initial.status.intakeId) === controller)
+        this.controllers.delete(initial.status.intakeId);
+    }
+  }
   private async draftAttempt(
     principal: TrustedPrincipal,
     raw: Operation & { intakeId: string },
@@ -1619,6 +1953,7 @@ export class IntakeService implements IntakePort {
     )
       return this.replayConflict(principal, owner, route, input, hash, true);
     const working = this.next(previous);
+    delete working.textBatches;
     working.status.attempt += 1;
     working.workDeadline = new Date(
       this.now().getTime() + this.timeoutMs,
@@ -1638,6 +1973,48 @@ export class IntakeService implements IntakePort {
         attempt: working.status.attempt,
       };
     if (
+      hasReviewedIntakeRecovery(this.options.provider) &&
+      working.status.document?.sourceUnit !== "image" &&
+      working.status.document?.visualPageCount === undefined &&
+      working.pages.reduce((sum, page) => sum + page.text.length, 0) > 10_000
+    ) {
+      const catalog = regenerate
+        ? []
+        : await this.options.repository.courses(owner);
+      const candidates = intakeCourseCandidates(
+        catalog,
+        automaticIntent(working)?.courseId,
+      );
+      const batches = await planReviewedIntakeTextBatches(
+        this.options.provider,
+        {
+          intakeId: input.intakeId,
+          extractedPages: working.pages,
+          document: working.status.document,
+          courses: candidates.courses,
+          operationId: input.operationId,
+          generateExercises: regenerate
+            ? true
+            : (working.autoProcess?.generateExercises ?? true),
+          ...(regenerate
+            ? { generationIntent: "recall_questions" as const }
+            : {}),
+        },
+        principal,
+        working.original.serverSha256,
+      );
+      if (batches.length > 1)
+        working.textBatches = await createTextBatchState({
+          ownerId: owner,
+          intakeId: input.intakeId,
+          parentOperationId: input.operationId,
+          workingRevision: working.status.revision,
+          originalSha256: working.original.serverSha256,
+          pages: working.pages,
+          batches,
+        });
+    }
+    if (
       !(await this.options.repository.change(
         previous,
         working,
@@ -1649,6 +2026,14 @@ export class IntakeService implements IntakePort {
       ))
     )
       return this.replayConflict(principal, owner, route, input, hash, true);
+    if (working.textBatches)
+      return this.processTextBatches(
+        principal,
+        working,
+        hash,
+        regenerate,
+        automatic,
+      );
     let workingSource: Awaited<ReturnType<typeof readPrivateOriginalSnapshot>> =
       null;
     let providerStarted = false;

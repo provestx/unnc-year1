@@ -829,6 +829,7 @@ export type IntakeStatus = {
     operationId: string;
     questions: NonNullable<AiDraft["recallQuestions"]>;
     discardedQuestionCount?: number;
+    batchNotice?: string;
   };
   failure: { code: string; retryable: boolean } | null;
   coverage?: z.infer<typeof intakeCoverageSchema>;

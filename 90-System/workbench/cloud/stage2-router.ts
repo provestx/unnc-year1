@@ -64,6 +64,7 @@ import {
 } from "../lib/stage2-contracts";
 import {
   QUESTION_STATUS_FORMAT,
+  QUESTION_STATUS_FORMAT_V2,
   QUESTION_STATUS_FORMAT_HEADER,
   QUESTION_RECOVERY_HEADER,
   QUESTION_RECOVERY_FORMAT,
@@ -813,6 +814,15 @@ async function dispatch(
       QUESTION_STATUS_FORMAT
     )
       return json(status);
+    if (
+      request.headers.get(QUESTION_STATUS_FORMAT_HEADER) ===
+      QUESTION_STATUS_FORMAT_V2
+    ) {
+      if (!status.generatedQuestions) return json(status);
+      const { batchNotice: _batchNotice, ...generatedQuestions } =
+        status.generatedQuestions;
+      return json({ ...status, generatedQuestions });
+    }
     const {
       generatedQuestions: _questions,
       failureDiagnostic: _diagnostic,

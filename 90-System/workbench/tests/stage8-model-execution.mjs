@@ -957,7 +957,7 @@ test("capture recovery validates raw output and usage before settlement and conc
 });
 
 test("batch ledger begins only the next child of its running parent", async (t) => {
-  const f = await fixture(t);
+  const f = await fixture(t, "D1");
   const r = await f.prepare();
   const first = crypto.randomUUID(),
     second = crypto.randomUUID();
@@ -986,6 +986,13 @@ test("batch ledger begins only the next child of its running parent", async (t) 
     .prepare("UPDATE material_intakes SET payload=? WHERE intake_id=?")
     .bind(JSON.stringify(payload), r.raw.resource.id)
     .run();
+  const selected = await f.db
+    .prepare(
+      "SELECT json_extract(payload,'$.textBatches.batches[' || CAST(? AS INTEGER) || '].operationId') AS operation FROM material_intakes WHERE intake_id=?",
+    )
+    .bind(0, r.raw.resource.id)
+    .first();
+  assert.equal(selected.operation, first);
   const start = {
     attemptId: crypto.randomUUID(),
     intakeId: r.raw.resource.id,

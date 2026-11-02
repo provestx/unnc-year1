@@ -65,6 +65,13 @@ export async function runAutomaticUploads(
       if (!record) break;
       const intent = automaticIntent(record),
         job = record.status.modelJob;
+      const resumableBatch =
+        !!record.textBatches &&
+        record.textBatches.parentOperationId === job?.operationId &&
+        (job?.state === "unknown" ||
+          (job?.state === "running" &&
+            !!record.workDeadline &&
+            Date.parse(record.workDeadline) <= Date.now()));
       if (
         !intent ||
         intent.revokedAt ||
@@ -72,7 +79,11 @@ export async function runAutomaticUploads(
         record.status.state === "cancelled"
       )
         break;
-      if (job?.state === "running" || job?.state === "unknown") break;
+      if (
+        (job?.state === "running" || job?.state === "unknown") &&
+        !resumableBatch
+      )
+        break;
       if (record.status.state === "failed" || job?.state === "failed") {
         const claimed = automaticClaim(record, new Date());
         if (claimed) {
@@ -99,7 +110,7 @@ export async function runAutomaticUploads(
         break;
       const stage = parse
         ? "parse"
-        : job?.state === "queued"
+        : job?.state === "queued" || resumableBatch
           ? "recognize"
           : job?.state === "complete"
             ? "archive"
@@ -116,9 +127,11 @@ export async function runAutomaticUploads(
       }
       const authority = await authorizeAutomaticIntake(repository, claimed);
       if (stage === "parse") await service.parseAutomatic(authority, claimed);
-      else if (stage === "recognize")
-        await service.recognizeAutomatic(authority, claimed);
-      else await service.confirmAutomatic(authority, claimed);
+      else if (stage === "recognize") {
+        if (resumableBatch)
+          await service.recoverAutomaticBatches(authority, claimed);
+        else await service.recognizeAutomatic(authority, claimed);
+      } else await service.confirmAutomatic(authority, claimed);
       const latest = await repository.load(id);
       if (
         !latest ||

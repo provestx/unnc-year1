@@ -108,3 +108,49 @@ export function mergeValidatedBatchDrafts(drafts: readonly AiDraft[]): AiDraft {
     ...(questions.length ? { recallQuestions: questions } : {}),
   });
 }
+
+export function mergeValidatedBatchQuestions(
+  batches: readonly {
+    questions: NonNullable<AiDraft["recallQuestions"]>;
+    rejected: number;
+  }[],
+) {
+  if (!batches.length || batches.length > 5000)
+    throw new IntakeError("INVALID_INPUT", 422);
+  const questions: NonNullable<AiDraft["recallQuestions"]> = [];
+  const prompts = new Set<string>();
+  let omitted = 0;
+  let rejected = 0;
+  for (const batch of batches) {
+    if (
+      !Number.isSafeInteger(batch.rejected) ||
+      batch.rejected < 0 ||
+      batch.rejected > 7
+    )
+      throw new IntakeError("INVALID_INPUT", 422);
+    const parsed = aiDraftSchema.shape.recallQuestions
+      .unwrap()
+      .safeParse(batch.questions);
+    if (!parsed.success || !parsed.data.length)
+      throw new IntakeError("INVALID_INPUT", 422);
+    rejected += batch.rejected;
+  }
+  for (let position = 0; position < 8; position++) {
+    for (const batch of batches) {
+      const question = batch.questions[position];
+      if (!question) continue;
+      if (questions.length === 8 || prompts.has(question.prompt)) {
+        omitted++;
+        continue;
+      }
+      prompts.add(question.prompt);
+      questions.push(question);
+    }
+  }
+  if (!questions.length) throw new IntakeError("UNSAFE_OUTPUT", 422);
+  const notice =
+    omitted || rejected
+      ? `分批结果中有 ${rejected} 道练习未通过核对，另有 ${omitted} 道因重复或数量限制未展示。`
+      : undefined;
+  return { questions, ...(notice ? { notice } : {}) };
+}

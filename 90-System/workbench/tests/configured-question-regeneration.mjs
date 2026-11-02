@@ -9,7 +9,8 @@ import {
   BOB,
 } from "./fixtures/stage2-runtime-fixture.mjs";
 import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
-import { COURSE, textPdf } from "./fixtures/stage2-dataset.mjs";
+import { COURSE, textPdf, officeSample } from "./fixtures/stage2-dataset.mjs";
+import { unzipSync, zipSync, strToU8 } from "fflate";
 
 const apiFor = (t) =>
   stage2Api(t, {
@@ -100,7 +101,13 @@ test("configured production regenerates missing questions from confirmed origina
               materialType: "lecture",
               title: "Synthetic private source",
               confidence: "high",
-              evidence: [{ page: 1, excerpt: input.extractedPages[0].text }],
+              evidence: [
+                {
+                  page: 1,
+                  unit: input.document?.sourceUnit ?? "page",
+                  excerpt: input.extractedPages[0].text.slice(0, 200),
+                },
+              ],
             },
             tasks: [],
             warnings: [],
@@ -114,7 +121,13 @@ test("configured production regenerates missing questions from confirmed origina
                   "allocation",
                 ].map((concept) => ({
                   prompt: `Explain ${concept} using the source.`,
-                  sources: [{ page: 1, excerpt: input.extractedPages[0].text }],
+                  sources: [
+                    {
+                      page: 1,
+                      unit: input.document?.sourceUnit ?? "page",
+                      excerpt: input.extractedPages[0].text.slice(0, 200),
+                    },
+                  ],
                 })),
           }
         : {
@@ -576,5 +589,181 @@ test("configured production regenerates missing questions from confirmed origina
     (await f.DB.prepare("SELECT COUNT(*) n FROM ai_daily_usage").first()).n,
     usageBefore,
     "empty stored OCR creates no reservation or charge",
+  );
+  const longText = "Synthetic concept and evidence. ".repeat(10000);
+  omitRecallQuestions = true;
+  const office = unzipSync(officeSample("docx"));
+  office["word/document.xml"] = strToU8(
+    `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${longText}</w:t></w:r></w:p></w:body></w:document>`,
+  );
+  form.set("operationId", crypto.randomUUID());
+  form.set("filename", "synthetic-private.docx");
+  form.set(
+    "file",
+    new Blob([zipSync(office, { level: 0 })]),
+    "synthetic-private.docx",
+  );
+  const longUpload = await call(ALICE, "/intake/upload", {
+    method: "POST",
+    form,
+  });
+  const longParsed = await call(ALICE, "/intake/draft", {
+    method: "POST",
+    input: {
+      contractVersion: "unnc-stage2-v1",
+      operationId: crypto.randomUUID(),
+      intakeId: longUpload.intakeId,
+      expectedRevision: longUpload.revision,
+    },
+  });
+  const beforeLong = sends.length;
+  assert.equal(longParsed.modelJob.state, "queued");
+  const longDraft = await call(ALICE, "/intake/draft", {
+    method: "POST",
+    input: {
+      contractVersion: "unnc-stage2-v1",
+      operationId: longParsed.modelJob.operationId,
+      intakeId: longUpload.intakeId,
+      expectedRevision: longParsed.revision,
+    },
+  });
+  assert.equal(longDraft.modelJob.state, "complete");
+  const parts = sends.slice(beforeLong);
+  assert.ok(
+    parts.length > 1,
+    JSON.stringify({
+      count: parts.length,
+      state: longDraft.modelJob.state,
+      pages: parts.map((part) => part.extractedPages[0].text.length),
+      failure: longDraft.failure,
+    }),
+  );
+  const longReceipt = await call(ALICE, "/intake/confirm", {
+    method: "POST",
+    input: f.confirmation(longDraft),
+  });
+  omitRecallQuestions = false;
+  const beforeLongQuestions = sends.length;
+  const longQuestions = await call(ALICE, "/materials/regenerate-questions", {
+    method: "POST",
+    headers: { "X-Workbench-Question-Status": "question-status-v3" },
+    input: {
+      contractVersion: "unnc-stage2-v1",
+      operationId: crypto.randomUUID(),
+      materialVersionId: longReceipt.materialVersionId,
+    },
+  });
+  assert.equal(longQuestions.modelJob.state, "complete");
+  assert.ok(sends.length > beforeLongQuestions + 1);
+  assert.ok(longQuestions.draft.value.recallQuestions.length > 0);
+  assert.ok(
+    longQuestions.draft.value.warnings.some((item) =>
+      item.includes("分批结果"),
+    ),
+  );
+  assert.equal(
+    parts.map((part) => part.extractedPages[0].text).join(""),
+    longText.trim(),
+  );
+  assert.equal(
+    new Set(parts.map((part) => part.operationId)).size,
+    parts.length,
+  );
+  assert.ok(
+    parts.every(
+      (part) =>
+        part.textBatch.parentOperationId === longParsed.modelJob.operationId,
+    ),
+  );
+  // The next synthetic upload loses the first ledger acknowledgment. The
+  // automatic runner must recover that same capture before sending batch two.
+  omitRecallQuestions = true;
+  form.set("operationId", crypto.randomUUID());
+  form.set("processingMode", "automatic");
+  form.set("courseId", longDraft.draft.value.classification.courseId);
+  form.set("generateExercises", "false");
+  const auto = await call(ALICE, "/intake/upload", { method: "POST", form });
+  const beforeAuto = sends.length;
+  let injected = false;
+  f.DB.prepare = (sql) => {
+    const statement = originalPrepare(sql);
+    if (!sql.startsWith("UPDATE material_model_calls SET state='complete'"))
+      return statement;
+    return {
+      bind(...bindings) {
+        const bound = statement.bind(...bindings);
+        return {
+          async run() {
+            if (!injected) {
+              injected = true;
+              throw Error("SYNTHETIC_BATCH_LEDGER_FAILURE");
+            }
+            return bound.run();
+          },
+        };
+      },
+    };
+  };
+  try {
+    await runtime.automatic(false);
+  } finally {
+    f.DB.prepare = originalPrepare;
+  }
+  assert.equal(injected, true);
+  const afterFailure = JSON.parse(
+    (
+      await f.DB.prepare(
+        "SELECT payload FROM material_intakes WHERE intake_id=?",
+      )
+        .bind(auto.intakeId)
+        .first()
+    ).payload,
+  );
+  assert.equal(afterFailure.status.modelJob.state, "unknown");
+  assert.equal(sends.length, beforeAuto + 1);
+  await runtime.automatic(false);
+  const afterResume = JSON.parse(
+    (
+      await f.DB.prepare(
+        "SELECT payload FROM material_intakes WHERE intake_id=?",
+      )
+        .bind(auto.intakeId)
+        .first()
+    ).payload,
+  );
+  assert.equal(afterResume.status.modelJob.state, "complete");
+  assert.ok(sends.length > beforeAuto + 1);
+  assert.equal(
+    new Set(sends.slice(beforeAuto).map((item) => item.operationId)).size,
+    sends.length - beforeAuto,
+  );
+  form.set("operationId", crypto.randomUUID());
+  const noCapture = await call(ALICE, "/intake/upload", {
+    method: "POST",
+    form,
+  });
+  const beforeUnknown = sends.length;
+  loseResponse = true;
+  try {
+    await runtime.automatic(false);
+  } finally {
+    loseResponse = false;
+  }
+  assert.equal(sends.length, beforeUnknown + 1);
+  await runtime.automatic(false);
+  const stillUnknown = JSON.parse(
+    (
+      await f.DB.prepare(
+        "SELECT payload FROM material_intakes WHERE intake_id=?",
+      )
+        .bind(noCapture.intakeId)
+        .first()
+    ).payload,
+  );
+  assert.equal(stillUnknown.status.modelJob.state, "unknown");
+  assert.equal(
+    sends.length,
+    beforeUnknown + 1,
+    "missing capture must not resend the uncertain child",
   );
 });

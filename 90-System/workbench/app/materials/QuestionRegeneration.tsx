@@ -228,11 +228,14 @@ function BoundQuestionRegeneration(props: Props) {
       ) {
         setCanRecoverCaptured(false);
         const discarded = status.generatedQuestions?.discardedQuestionCount;
-        setGenerationNotices(
-          discarded
+        setGenerationNotices([
+          ...(discarded
             ? [`本次生成有 ${discarded} 道题未通过核对，未保留。`]
-            : (status.draft?.value.warnings ?? []),
-        );
+            : (status.draft?.value.warnings ?? [])),
+          ...(status.generatedQuestions?.batchNotice
+            ? [status.generatedQuestions.batchNotice]
+            : []),
+        ]);
         setPending(false);
         setComplete(true);
         setMessage(
@@ -309,11 +312,14 @@ function BoundQuestionRegeneration(props: Props) {
         return;
       }
       const discarded = status.generatedQuestions?.discardedQuestionCount;
-      setGenerationNotices(
-        discarded
+      setGenerationNotices([
+        ...(discarded
           ? [`本次生成有 ${discarded} 道题未通过核对，未保留。`]
-          : (status.draft?.value.warnings ?? []),
-      );
+          : (status.draft?.value.warnings ?? [])),
+        ...(status.generatedQuestions?.batchNotice
+          ? [status.generatedQuestions.batchNotice]
+          : []),
+      ]);
       setCanRecoverCaptured(false);
       setPending(false);
       setComplete(true);

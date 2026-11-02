@@ -410,14 +410,18 @@ export class IntakeRepository implements MaterialReadRepository {
         `SELECT payload FROM material_intakes WHERE
       json_extract(payload,'$.autoProcess.version')=1
       AND json_extract(payload,'$.autoProcess.revokedAt') IS NULL
-      AND json_extract(payload,'$.autoProcess.state') IN ('queued','processing')
+      AND (json_extract(payload,'$.autoProcess.state') IN ('queued','processing') OR
+        (json_extract(payload,'$.autoProcess.state')='unknown' AND json_type(payload,'$.textBatches')='object' AND json_extract(payload,'$.status.modelJob.state')='unknown'))
       AND state IN ('staged','validating','parsing','awaiting_confirmation')
       AND retention_until>?
-      AND COALESCE(json_extract(payload,'$.status.modelJob.state'),'') NOT IN ('running','unknown')
+      AND (COALESCE(json_extract(payload,'$.status.modelJob.state'),'') NOT IN ('running','unknown') OR
+        (json_type(payload,'$.textBatches')='object' AND
+         (json_extract(payload,'$.status.modelJob.state')='unknown' OR
+          (json_extract(payload,'$.status.modelJob.state')='running' AND json_extract(payload,'$.workDeadline')<=?))))
       AND (json_extract(payload,'$.autoProcess.lease.until') IS NULL OR json_extract(payload,'$.autoProcess.lease.until')<=?)
       ORDER BY json_extract(payload,'$.uploadedAt'),intake_id LIMIT ?`,
       )
-      .bind(now.toISOString(), now.toISOString(), limit)
+      .bind(now.toISOString(), now.toISOString(), now.toISOString(), limit)
       .all<{ payload: string }>();
     return rows.results.map(
       ({ payload }) => JSON.parse(payload) as IntakeRecord,

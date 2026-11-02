@@ -211,14 +211,24 @@ export function automaticClaim(
   now: Date,
 ): IntakeRecord | null {
   const intent = automaticIntent(record);
+  const resumableBatch =
+    !!record.textBatches &&
+    record.textBatches.parentOperationId ===
+      record.status.modelJob?.operationId &&
+    (record.status.modelJob?.state === "unknown" ||
+      (record.status.modelJob?.state === "running" &&
+        !!record.workDeadline &&
+        Date.parse(record.workDeadline) <= now.getTime()));
   if (
     !intent ||
     intent.revokedAt ||
-    !["queued", "processing"].includes(intent.state) ||
+    (!["queued", "processing"].includes(intent.state) &&
+      !(resumableBatch && intent.state === "unknown")) ||
     ["committed", "cancelled", "reclaim_pending", "reclaimed"].includes(
       record.status.state,
     ) ||
-    ["running", "unknown"].includes(record.status.modelJob?.state ?? "") ||
+    (["running", "unknown"].includes(record.status.modelJob?.state ?? "") &&
+      !resumableBatch) ||
     Date.parse(record.status.retentionUntil) <= now.getTime() ||
     (intent.lease !== null && Date.parse(intent.lease.until) > now.getTime())
   )
@@ -231,7 +241,7 @@ export function automaticClaim(
     stage:
       record.status.state === "staged"
         ? "parse"
-        : record.status.modelJob?.state === "queued"
+        : record.status.modelJob?.state === "queued" || resumableBatch
           ? "recognize"
           : "archive",
     lease: {
