@@ -200,7 +200,7 @@ export function prepareLunaTextRequest(input: {
 }
 
 // Strict business validation and authorization remain the caller's responsibility.
-export function lunaResponseContent(body: unknown) {
+export function lunaResponseContent(body: unknown, intake = false) {
   if (
     !record(body) ||
     body.model !== LUNA_MODEL ||
@@ -222,7 +222,7 @@ export function lunaResponseContent(body: unknown) {
     message.refusal != null ||
     message.tool_calls != null ||
     typeof message.content !== "string" ||
-    new TextEncoder().encode(message.content).length > 48_000
+    new TextEncoder().encode(message.content).length > (intake ? 128_000 : 48_000)
   )
     return invalid();
   return message.content;

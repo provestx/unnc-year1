@@ -126,6 +126,17 @@ test("refusal, truncation, ambiguous JSON and wrong model fail closed", () => {
     assert.throws(() => api.parseLunaResponse(x));
   }
 });
+test("intake visual envelope uses the existing bounded UTF-8 budget", () => {
+  const medium = body();
+  medium.choices[0].message.content = JSON.stringify({ visualPages: [{ page: 1, text: "字".repeat(18000) }] });
+  assert.throws(() => api.lunaResponseContent(medium));
+  assert.equal(api.lunaResponseContent(medium, true), medium.choices[0].message.content);
+  const oversized = body();
+  oversized.choices[0].message.content = JSON.stringify({ text: "字".repeat(43000) });
+  assert.throws(() => api.lunaResponseContent(oversized, true));
+  medium.choices[0].finish_reason = "length";
+  assert.throws(() => api.lunaResponseContent(medium, true));
+});
 test("usage preserves unknown and validates separate cache write accounting", () => {
   assert.equal(api.lunaUsage(body()).cacheWriteTokens, 40);
   const missing = body();

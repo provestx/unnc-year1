@@ -1333,3 +1333,26 @@ test("OCR source comes from actual synthetic returned text/capture bytes, reject
     rejected("INVALID_INPUT"),
   );
 });
+
+test("synthetic Luna intake accepts a bounded multibyte output and reuses its captured receipt", async (t) => {
+  const f = await fixture(t);
+  const e = evidence();
+  e.settlement.peakUncachedInputMicrosPerMillion = 5_000_000;
+  e.settlement.peakOutputMicrosPerMillion = 6_000_000;
+  const a = api.createSyntheticModelProofAuthority({ ...e, provider: "openai" }, templates);
+  const r = await f.prepare(input(), a);
+  const guard = f.guard(f.store, { priceRevision: e.priceVersion, syntheticCnyMicrosPerUsd: 7_000_000 });
+  const text = "字".repeat(18000);
+  let sends = 0;
+  const runner = f.executor({ guard,
+    transport: async () => { sends++; return new Response(JSON.stringify({
+      model: "gpt-6-luna", choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: JSON.stringify({ text }), refusal: null } }],
+      usage: { prompt_tokens: 1000, completion_tokens: 2, total_tokens: 1002, prompt_tokens_details: { cached_tokens: 100, cache_write_tokens: 200 } },
+    })); },
+    verifySettlement: async () => ({ currency: "CNY", chargedCostMicros: 3511, settlementRef: "synthetic-luna" }),
+  });
+  const receipt = await execute(runner, r);
+  assert.equal(receipt.output.text, text);
+  assert.equal((await execute(runner, r)).capture.responseSha256, receipt.capture.responseSha256);
+  assert.equal(sends, 1);
+});
