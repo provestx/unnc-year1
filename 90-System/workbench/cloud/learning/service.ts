@@ -291,7 +291,53 @@ export class PrivateLearningService {
     };
     const candidates: Item[] = [];
     const sourceCache = new Map<string, Promise<VerifiedSource | null>>();
-    const entries = [...groups].slice(0, 200);
+    // Rank the bounded evidence window before selecting groups. This ranking
+    // is only a work-order hint: every selected source is still verified below.
+    // It prevents recent, later-due groups from displacing an older due group.
+    const preliminary = ([key, rows]: [
+      string,
+      (typeof evidence)[number][],
+    ]) => {
+      const events = new Map<string, ReviewEvidenceEvent>();
+      for (const row of rows) {
+        const id = row.route + ":" + row.answerId;
+        const prior = events.get(id);
+        if (!prior || row.order < prior.order)
+          events.set(id, {
+            id,
+            day: row.day,
+            anchorDay: row.anchorDay,
+            order: row.order,
+            result: row.result,
+            condition: row.condition,
+          });
+      }
+      try {
+        const projected = projectReview([...events.values()]);
+        const priority =
+          projected?.reason.includes("不会") ||
+          projected?.reason.includes("没有答对")
+            ? 0
+            : projected?.reason.includes("遗漏")
+              ? 1
+              : 2;
+        return { key, rows, date: projected?.date ?? "9999-12-31", priority };
+      } catch {
+        // Keep invalid older evidence out of the fast ranking; selected rows
+        // still go through the existing validation and source checks.
+        return { key, rows, date: "9999-12-31", priority: 3 };
+      }
+    };
+    const entries = [...groups]
+      .map(preliminary)
+      .sort(
+        (a, b) =>
+          a.date.localeCompare(b.date) ||
+          a.priority - b.priority ||
+          a.key.localeCompare(b.key),
+      )
+      .slice(0, 200)
+      .map(({ key, rows }) => [key, rows] as const);
     let cursor = 0;
     await Promise.all(
       Array.from({ length: Math.min(4, entries.length) }, async () => {
