@@ -35,6 +35,11 @@ export interface ParseDispatcher {
   enqueue(job: ParseJob): Promise<void>;
 }
 export type IntakeRecord = {
+  questionRecovery?: {
+    operationId: string;
+    workingRevision: string;
+    attempt: number;
+  };
   failureDiagnostic?: {
     revision: string;
     reason: NonNullable<

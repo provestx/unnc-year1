@@ -40,6 +40,28 @@ export const INTAKE_AI_LIMITS = {
   outputCharacters: 48_000,
   outputBytes: 128_000,
 } as const;
+export function intakeCourseCandidates(
+  courses: DraftInput["courses"],
+  selectedCourseId?: string,
+) {
+  if (courses.length <= INTAKE_AI_LIMITS.courses)
+    return { courses, truncated: false };
+  const selected = selectedCourseId
+    ? courses.find((course) => course.courseId === selectedCourseId)
+    : undefined;
+  const candidates = courses.slice(0, INTAKE_AI_LIMITS.courses);
+  if (
+    selected &&
+    !candidates.some((course) => course.courseId === selected.courseId)
+  ) {
+    candidates[candidates.length - 1] = selected;
+    const order = new Map(
+      courses.map((course, index) => [course.courseId, index]),
+    );
+    candidates.sort((a, b) => order.get(a.courseId)! - order.get(b.courseId)!);
+  }
+  return { courses: candidates, truncated: true };
+}
 const selectionSchema = z
   .object({
     classification: classificationSchema,

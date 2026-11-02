@@ -64,6 +64,7 @@ import {
 
 export type IntakeModelContext = {
   committedQuestionGeneration?: true;
+  recoveryOnly?: true;
   generateExercises?: boolean;
   automaticAuthorizationHash?: string;
   actor: TrustedPrincipal;
@@ -83,7 +84,10 @@ export type ModelDomainBridgeOptions = {
   execution: Omit<ModelExecutionOptions, "validateOutput" | "revalidate">;
   revalidatePrepared: ModelExecutionOptions["revalidate"];
   // Must resolve an authentic persisted server job/owner, not input.username.
-  resolveIntake(input: DraftInput): Promise<IntakeModelContext>;
+  resolveIntake(
+    input: DraftInput,
+    capturedOnly?: boolean,
+  ): Promise<IntakeModelContext>;
   authorizeIntake(
     context: IntakeModelContext,
     input: DraftInput,
@@ -135,6 +139,10 @@ const ports = new WeakMap<
       permitTtlMs: number;
     }>;
   }
+>();
+const reviewedCaptureRecoveries = new WeakMap<
+  DraftProviderPort,
+  (input: DraftInput) => Promise<unknown>
 >();
 const courses = z
   .array(
@@ -340,7 +348,11 @@ function bridge(
     },
   });
   assertModelExecutor(executor, realm, true);
-  const send = async (prepared: PreparedModelRequest, signal?: AbortSignal) => {
+  const send = async (
+    prepared: PreparedModelRequest,
+    signal?: AbortSignal,
+    capturedOnly = false,
+  ) => {
     assertModelExecutor(executor, realm);
     const quote = quoteModelRequest(prepared, now());
     if (quote.realm !== realm) throw new IntakeError("MODEL_DISABLED", 503);
@@ -349,15 +361,15 @@ function bridge(
       new Date(now() + options.permitTtlMs).toISOString(),
       now(),
     );
-    return executor.execute(prepared, quote, permit, { signal });
+    return executor.execute(prepared, quote, permit, { signal, capturedOnly });
   };
-  const draftProvider: DraftProviderPort = Object.freeze({
+  const draftProvider = Object.freeze({
     provider: modelProofProvider(options.authority),
     mode:
       realm === "reviewed"
         ? ("approved_live" as const)
         : ("synthetic" as const),
-    async classify(raw: DraftInput) {
+    async classify(raw: DraftInput, capturedOnly = false) {
       let executionEntered = false;
       try {
         dataRecord(raw, [
@@ -375,7 +387,10 @@ function bridge(
         validateDraftInput(input);
         if (signal?.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
         const resolved = Object.freeze({
-          ...(await options.resolveIntake(structuredClone(input))),
+          ...(await options.resolveIntake(
+            structuredClone(input),
+            capturedOnly,
+          )),
         });
         account(resolved.actor, "own:uploads:write");
         if (
@@ -510,7 +525,7 @@ function bridge(
           actorHash,
         });
         executionEntered = true;
-        const receipt = await send(prepared, signal);
+        const receipt = await send(prepared, signal, capturedOnly);
         return input.generationIntent === "recall_questions"
           ? restoreValidatedRecallReceipt(receipt.output, input)
           : resolved.image || resolved.images
@@ -529,6 +544,9 @@ function bridge(
           );
         throw new ModelNotSentError();
       }
+    },
+    recoverCaptured(raw: DraftInput) {
+      return this.classify(raw, true);
     },
   });
   const learningModel: LearningModelPort = Object.freeze({
@@ -706,6 +724,34 @@ export function assertModelDomainPorts(
   )
     throw new IntakeError("MODEL_DISABLED", 503);
   assertModelExecutor(pair.executor, realm, true);
+}
+export function bindReviewedIntakeRecovery(
+  wrapper: DraftProviderPort,
+  pair: ModelDomainPorts,
+  checkMaintenance: () => Promise<void>,
+) {
+  assertModelDomainPorts(pair, "reviewed");
+  if (wrapper.mode !== "approved_live" || !pair.draftProvider.recoverCaptured)
+    throw new IntakeError("MODEL_DISABLED", 503);
+  reviewedCaptureRecoveries.set(wrapper, async (input) => {
+    await checkMaintenance();
+    const output = await pair.draftProvider.recoverCaptured!(input);
+    await checkMaintenance();
+    return output;
+  });
+}
+export function hasReviewedIntakeRecovery(
+  provider: DraftProviderPort,
+): boolean {
+  return reviewedCaptureRecoveries.has(provider);
+}
+export function recoverReviewedIntakeCapture(
+  provider: DraftProviderPort,
+  input: DraftInput,
+): Promise<unknown> {
+  const recover = reviewedCaptureRecoveries.get(provider);
+  if (!recover) throw new IntakeError("MODEL_DISABLED", 503);
+  return recover(input);
 }
 export async function modelDomainPortsBinding(pair: ModelDomainPorts) {
   const registered = ports.get(pair);

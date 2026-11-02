@@ -51,8 +51,13 @@ import {
   validateVisualDraft,
   validateRecallQuestionsDraft,
   trustedRecallDiscardedCount,
+  intakeCourseCandidates,
 } from "../../lib/intake/validation";
 import { withOptionalRecallWarning } from "../../lib/intake/optional-recall";
+import {
+  hasReviewedIntakeRecovery,
+  recoverReviewedIntakeCapture,
+} from "../model-domain-bridges";
 import { validatedStatus } from "../../lib/intake/status";
 import {
   IntakeRepository,
@@ -1329,6 +1334,155 @@ export class IntakeService implements IntakePort {
       { versionId: input.materialVersionId, hash },
     );
   }
+  async recoverQuestions(
+    principal: TrustedPrincipal,
+    raw: z.infer<typeof regenerateQuestionsSchema>,
+  ): Promise<IntakeStatus> {
+    const input = regenerateQuestionsSchema.parse(raw);
+    const owner = account(principal, "own:uploads:write");
+    const hash = await requestHash(input);
+    const op = await this.replay(
+      owner,
+      routes.regenerate,
+      input.operationId,
+      hash,
+    );
+    if (!op?.intakeId) throw new IntakeError("NOT_FOUND", 404);
+    const previous = await this.own(principal, op.intakeId);
+    const job = previous.status.modelJob;
+    if (job?.operationId === input.operationId && job.state === "complete")
+      return this.regenerateQuestionsStatus(principal, input);
+    const marker = previous.questionRecovery;
+    const expiredRunning =
+      job?.state === "running" &&
+      !!previous.workDeadline &&
+      Date.parse(previous.workDeadline) <= this.now().getTime();
+    if (
+      previous.status.state !== "committed" ||
+      job?.intent !== "recall_questions" ||
+      job.operationId !== input.operationId ||
+      job.revision !== previous.status.revision ||
+      job.attempt !== previous.status.attempt ||
+      !(job.state === "unknown" || expiredRunning) ||
+      !marker ||
+      marker.operationId !== input.operationId ||
+      marker.attempt !== job.attempt ||
+      !uuid.safeParse(marker.workingRevision).success ||
+      previous.status.receipt?.materialVersionId !== input.materialVersionId ||
+      !hasReviewedIntakeRecovery(this.options.provider)
+    )
+      throw new IntakeError("UNAVAILABLE", 503, false);
+    const source = await readPrivateOriginalSnapshot(
+      this.options.repository.db,
+      owner,
+      input.materialVersionId,
+      {
+        ...this.options.repository.options,
+        allowQuestionGeneration: true,
+        intakeId: op.intakeId,
+      },
+    );
+    if (!source || source.row.intakeId !== op.intakeId)
+      throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+    const bytes = await this.options.storage.get(
+      source.original.original.privateStorageKey,
+    );
+    if (
+      !bytes ||
+      bytes.length !== source.receipt.byteLength ||
+      (await bytesHash(bytes)) !== source.receipt.serverSha256
+    )
+      throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+    const controller = new AbortController();
+    const context = {
+      intakeId: op.intakeId,
+      extractedPages: previous.pages,
+      document: previous.status.document,
+      courses: [],
+      signal: controller.signal,
+      operationId: input.operationId,
+      generateExercises: true,
+      generationIntent: "recall_questions" as const,
+    };
+    let rawDraft: unknown;
+    try {
+      rawDraft = await this.withTimeout(
+        recoverReviewedIntakeCapture(this.options.provider, context),
+        controller,
+      );
+    } finally {
+      controller.abort();
+    }
+    const discarded = trustedRecallDiscardedCount(rawDraft);
+    if (discarded === undefined)
+      throw new IntakeError("UNAVAILABLE", 503, false);
+    const checked = await validateRecallQuestionsDraft(rawDraft, context);
+    if (checked.discardedQuestionCount !== undefined)
+      throw new IntakeError("UNAVAILABLE", 503, false);
+    const next = this.next(previous);
+    if (previous.draft) {
+      const value = {
+        ...previous.draft.value,
+        recallQuestions: checked.recallQuestions,
+        warnings: discarded
+          ? withOptionalRecallWarning(
+              previous.draft.value.warnings,
+              `本次生成有 ${discarded} 道题未通过核对，未保留。`,
+            )
+          : previous.draft.value.warnings,
+      };
+      next.draft = { revision: crypto.randomUUID(), value };
+      next.draftCompletion = {
+        draftRevision: next.draft.revision,
+        operationId: input.operationId,
+        route: routes.regenerate,
+        attempt: job.attempt,
+      };
+      next.status.draft = clone(next.draft);
+    } else {
+      next.status.generatedQuestions = {
+        operationId: input.operationId,
+        questions: checked.recallQuestions,
+        ...(discarded ? { discardedQuestionCount: discarded } : {}),
+      };
+    }
+    next.status.failure = null;
+    next.status.modelJob = {
+      ...job,
+      state: "complete",
+      revision: next.status.revision,
+    };
+    next.workDeadline = null;
+    delete next.questionRecovery;
+    const checks = [
+      ...privateOriginalSnapshotChecks(source, this.options.repository.options),
+      ...((await this.options.confirmationIdentityChecks?.(principal)) ?? []),
+      {
+        sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intake_operations WHERE actor_id=? AND route=? AND operation_id=? AND request_hash=? AND state=? AND receipt IS ? AND intake_id=?) THEN 1 ELSE 0 END",
+        bindings: [
+          owner,
+          routes.regenerate,
+          input.operationId,
+          hash,
+          op.state,
+          op.receipt === null ? null : JSON.stringify(op.receipt),
+          op.intakeId,
+        ],
+      },
+    ];
+    const completed = this.op(
+      owner,
+      routes.regenerate,
+      input.operationId,
+      hash,
+      next.status,
+    );
+    if (
+      !(await this.options.repository.change(previous, next, completed, checks))
+    )
+      return this.regenerateQuestionsStatus(principal, input);
+    return clone(next.status);
+  }
   async recognizeAutomatic(
     authority: AutomaticIntakeAuthority,
     record: IntakeRecord,
@@ -1477,6 +1631,12 @@ export class IntakeService implements IntakePort {
       attempt: working.status.attempt,
       ...(regenerate ? { intent: "recall_questions" as const } : {}),
     };
+    if (regenerate)
+      working.questionRecovery = {
+        operationId: input.operationId,
+        workingRevision: working.status.revision,
+        attempt: working.status.attempt,
+      };
     if (
       !(await this.options.repository.change(
         previous,
@@ -1515,12 +1675,19 @@ export class IntakeService implements IntakePort {
         this.options.provider.mode === "disabled"
       )
         throw new IntakeError("MODEL_DISABLED", 503);
+      const catalog = regenerate
+        ? []
+        : await this.options.repository.courses(owner);
+      const candidates = intakeCourseCandidates(
+        catalog,
+        automaticIntent(working)?.courseId,
+      );
       const context = {
         intakeId: input.intakeId,
         extractedPages: working.pages,
         document: working.status.document,
         // Question generation cannot reclassify the confirmed source.
-        courses: regenerate ? [] : await this.options.repository.courses(owner),
+        courses: candidates.courses,
         signal: controller.signal,
         operationId: input.operationId,
         generateExercises: regenerate
@@ -1531,10 +1698,32 @@ export class IntakeService implements IntakePort {
           : {}),
       };
       providerStarted = true;
-      const rawDraft = await this.withTimeout(
-        this.options.provider.classify(context),
-        controller,
-      );
+      let rawDraft: unknown;
+      try {
+        rawDraft = await this.withTimeout(
+          this.options.provider.classify(context),
+          controller,
+        );
+      } catch (error) {
+        if (
+          !regenerate ||
+          !(error instanceof IntakeError) ||
+          error.code !== "UNAVAILABLE" ||
+          controller.signal.aborted ||
+          !hasReviewedIntakeRecovery(this.options.provider)
+        )
+          throw error;
+        try {
+          // The original job/lease and exact source remain current here. This
+          // capability can only finish an existing capture; it cannot send.
+          rawDraft = await this.withTimeout(
+            recoverReviewedIntakeCapture(this.options.provider, context),
+            controller,
+          );
+        } catch {
+          throw error;
+        }
+      }
       const visual =
         rawDraft &&
         typeof rawDraft === "object" &&
@@ -1554,7 +1743,7 @@ export class IntakeService implements IntakePort {
           checkedQuestions!.discardedQuestionCount ??
           0)
         : 0;
-      const value =
+      let value =
         regenerate && working.draft
           ? {
               ...working.draft!.value,
@@ -1572,6 +1761,14 @@ export class IntakeService implements IntakePort {
                 visual?.draft ?? rawDraft,
                 visual ? { ...context, extractedPages: next.pages } : context,
               );
+      if (!regenerate && value && candidates.truncated)
+        value = {
+          ...value,
+          warnings: withOptionalRecallWarning(
+            value.warnings,
+            "课程候选过多，未全部提供给识别；请人工核对所选课程。",
+          ),
+        };
       if (value) {
         next.draft = { revision: crypto.randomUUID(), value };
         next.draftCompletion = {
@@ -1594,6 +1791,7 @@ export class IntakeService implements IntakePort {
         state: "complete",
         revision: next.status.revision,
       };
+      if (regenerate) delete next.questionRecovery;
     } catch (error) {
       // A failed local source/context read precedes provider dispatch. It is
       // known not-sent; genuine provider uncertainty remains fenced below.
@@ -1632,6 +1830,8 @@ export class IntakeService implements IntakePort {
             : "failed",
         revision: next.status.revision,
       };
+      if (regenerate && next.status.modelJob.state !== "unknown")
+        delete next.questionRecovery;
     } finally {
       controller.abort();
       if (this.controllers.get(input.intakeId) === controller)

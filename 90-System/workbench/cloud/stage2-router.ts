@@ -65,6 +65,8 @@ import {
 import {
   QUESTION_STATUS_FORMAT,
   QUESTION_STATUS_FORMAT_HEADER,
+  QUESTION_RECOVERY_HEADER,
+  QUESTION_RECOVERY_FORMAT,
 } from "../lib/materials/wire-format";
 
 // Integration-owned assembly only. Not imported by handler.ts or worker.ts.
@@ -796,10 +798,16 @@ async function dispatch(
             principal,
             query(url, regenerateQuestionsSchema),
           )
-        : await requireAdapter(adapters.intake?.regenerateQuestions)(
-            principal,
-            parsed(regenerateQuestionsSchema, await readJson(request)),
-          );
+        : request.headers.get(QUESTION_RECOVERY_HEADER) ===
+            QUESTION_RECOVERY_FORMAT
+          ? await requireAdapter(adapters.intake?.recoverQuestions)(
+              principal,
+              parsed(regenerateQuestionsSchema, await readJson(request)),
+            )
+          : await requireAdapter(adapters.intake?.regenerateQuestions)(
+              principal,
+              parsed(regenerateQuestionsSchema, await readJson(request)),
+            );
     if (
       request.headers.get(QUESTION_STATUS_FORMAT_HEADER) ===
       QUESTION_STATUS_FORMAT

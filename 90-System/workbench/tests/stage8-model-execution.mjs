@@ -787,6 +787,68 @@ test("lost settlement acknowledgment restores exact result without provider rese
   assert.equal((await f.pool()).reservations.length, 1);
 });
 
+test("capture-only recovery never sends or reserves when missing and settles an existing capture once", async (t) => {
+  const f = await fixture(t);
+  const missing = await f.prepare();
+  const recover = (runner, r) =>
+    runner.execute(r.prepared, r.quote, r.permit, { capturedOnly: true });
+  await assert.rejects(recover(f.executor(), missing), rejected("UNAVAILABLE"));
+  assert.equal(f.sends(), 0);
+  assert.equal((await f.pool())?.reservations?.length ?? 0, 0);
+  const r = await f.prepare();
+  let failed = false;
+  const ledger = {
+    begin: (start) => f.intakeLedger.begin(start),
+    async finish(result) {
+      if (!failed) {
+        failed = true;
+        throw Error("SYNTHETIC_LEDGER_FAILURE");
+      }
+      return f.intakeLedger.finish(result);
+    },
+  };
+  await assert.rejects(
+    execute(f.executor({ intakeLedger: ledger }), r),
+    rejected("UNAVAILABLE"),
+  );
+  assert.equal(f.sends(), 1);
+  await assert.rejects(
+    recover(
+      f.executor({
+        revalidate: async () => {
+          throw Error("SYNTHETIC_SOURCE_REVOKED");
+        },
+      }),
+      r,
+    ),
+  );
+  assert.equal(f.sends(), 1);
+  const receipt = await recover(f.executor(), r);
+  assert.equal(receipt.output.text, "Synthetic verified output.");
+  assert.deepEqual(await recover(f.executor(), r), receipt);
+  assert.equal(f.sends(), 1);
+  assert.equal((await f.pool()).reservations.length, 1);
+  const changed = await api.prepareModelRequest(
+    authority(),
+    {
+      ...r.raw,
+      source: { ...r.raw.source, text: "Different synthetic source" },
+    },
+    f.clock(),
+  );
+  const quote = api.quoteModelRequest(changed, f.clock());
+  const permit = api.issueModelExecutionPermit(
+    quote,
+    new Date(f.clock() + 60000).toISOString(),
+    f.clock(),
+  );
+  await assert.rejects(
+    f.executor().execute(changed, quote, permit, { capturedOnly: true }),
+    rejected("IDEMPOTENCY_CONFLICT"),
+  );
+  assert.equal(f.sends(), 1);
+});
+
 test("reserve/begin/capture/finish/complete failures preserve the fixed attempt without resend", async (t) => {
   for (const phase of ["reserve", "begin", "capture", "finish", "complete"]) {
     const f = await fixture(t),

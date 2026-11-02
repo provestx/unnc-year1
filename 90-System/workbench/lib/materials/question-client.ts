@@ -4,6 +4,8 @@ import { z } from "zod";
 import {
   QUESTION_STATUS_FORMAT,
   QUESTION_STATUS_FORMAT_HEADER,
+  QUESTION_RECOVERY_HEADER,
+  QUESTION_RECOVERY_FORMAT,
 } from "./wire-format";
 
 const publicFailure = z
@@ -39,6 +41,9 @@ type QuestionGenerationInput = {
 export function regenerateQuestions(input: QuestionGenerationInput) {
   return questionGenerationRequest(input, "POST");
 }
+export function recoverCapturedQuestions(input: QuestionGenerationInput) {
+  return questionGenerationRequest(input, "POST", true);
+}
 
 export function readQuestionGenerationStatus(input: QuestionGenerationInput) {
   return questionGenerationRequest(input, "GET");
@@ -47,6 +52,7 @@ export function readQuestionGenerationStatus(input: QuestionGenerationInput) {
 async function questionGenerationRequest(
   input: QuestionGenerationInput,
   method: "POST" | "GET",
+  recovery = false,
 ): Promise<IntakeStatus> {
   if (
     !input.csrfToken ||
@@ -78,6 +84,9 @@ async function questionGenerationRequest(
         headers: {
           Accept: "application/json",
           [QUESTION_STATUS_FORMAT_HEADER]: QUESTION_STATUS_FORMAT,
+          ...(recovery
+            ? { [QUESTION_RECOVERY_HEADER]: QUESTION_RECOVERY_FORMAT }
+            : {}),
           ...(method === "POST"
             ? {
                 "Content-Type": "application/json",

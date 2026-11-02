@@ -8,7 +8,10 @@ import {
 import { account, requestHash, visualImageRef } from "../lib/intake/primitives";
 import { IntakeError } from "../lib/intake/errors";
 import { validatedStatus } from "../lib/intake/status";
-import type { DraftInput } from "../lib/intake/validation";
+import {
+  intakeCourseCandidates,
+  type DraftInput,
+} from "../lib/intake/validation";
 import { strictGradeValidator } from "../lib/learning/validation";
 import { readAccountAuthority } from "./access/grants";
 import type { AccessIdentityPort } from "./access/identity";
@@ -410,7 +413,10 @@ export async function createProductionModelDomainPorts(
     )
       return forbidden();
   }
-  async function resolveIntake(input: DraftInput): Promise<IntakeModelContext> {
+  async function resolveIntake(
+    input: DraftInput,
+    capturedOnly = false,
+  ): Promise<IntakeModelContext> {
     await assertMaintenanceOpen(db);
     const row = await db
       .prepare(
@@ -435,6 +441,23 @@ export async function createProductionModelDomainPorts(
       status.modelJob?.intent === "recall_questions";
     const automatic = committedQuestions ? null : automaticIntent(record);
     const generateExercises = automatic?.generateExercises ?? true;
+    const live =
+      status.modelJob?.state === "running" &&
+      !!record.workDeadline &&
+      Date.parse(record.workDeadline) > now();
+    const marker = record.questionRecovery;
+    const recoveryOnly =
+      capturedOnly &&
+      !live &&
+      committedQuestions &&
+      (status.modelJob?.state === "unknown" ||
+        (status.modelJob?.state === "running" &&
+          !!record.workDeadline &&
+          Date.parse(record.workDeadline) <= now())) &&
+      !!marker &&
+      uuid.safeParse(marker.workingRevision).success &&
+      marker.operationId === input.operationId &&
+      marker.attempt === status.attempt;
     if (
       typeof generateExercises !== "boolean" ||
       generateExercises !== (input.generateExercises ?? true) ||
@@ -444,13 +467,12 @@ export async function createProductionModelDomainPorts(
       row.revision !== status.revision ||
       row.attempt !== status.attempt ||
       (status.state !== "awaiting_confirmation" && !committedQuestions) ||
-      status.modelJob?.state !== "running" ||
+      !status.modelJob ||
+      (!live && !recoveryOnly) ||
       status.modelJob.operationId !== input.operationId ||
       status.modelJob.revision !== status.revision ||
       status.modelJob.attempt !== status.attempt ||
       !record.parsedRevision ||
-      !record.workDeadline ||
-      Date.parse(record.workDeadline) <= now() ||
       (!committedQuestions && Date.parse(status.retentionUntil) <= now()) ||
       record.original.ownerId !== record.ownerId ||
       status.receipt?.originalId !== record.original.originalId ||
@@ -461,7 +483,12 @@ export async function createProductionModelDomainPorts(
       (await requestHash(status.document ?? null)) !==
         (await requestHash(input.document ?? null)) ||
       (await requestHash(
-        committedQuestions ? [] : await intake.courses(record.ownerId),
+        committedQuestions
+          ? []
+          : intakeCourseCandidates(
+              await intake.courses(record.ownerId),
+              automatic?.courseId,
+            ).courses,
       )) !== (await requestHash(input.courses))
     )
       return forbidden();
@@ -502,7 +529,7 @@ export async function createProductionModelDomainPorts(
       namespace: "unnc-production-intake-model-attempt-v1",
       intakeId: input.intakeId,
       operationId: input.operationId,
-      revision: status.revision,
+      revision: recoveryOnly ? marker!.workingRevision : status.revision,
       attempt: status.attempt,
     });
     let checks: ReturnType<typeof privateOriginalSnapshotChecks> = [];
@@ -628,6 +655,7 @@ export async function createProductionModelDomainPorts(
       ...(committedQuestions
         ? { committedQuestionGeneration: true as const }
         : {}),
+      ...(recoveryOnly ? { recoveryOnly: true as const } : {}),
       ...(image ? { image } : {}),
       ...(images ? { images, imagesSha256 } : {}),
     };
@@ -941,7 +969,7 @@ export async function createProductionModelDomainPorts(
     },
     resolveIntake,
     async authorizeIntake(context, input) {
-      const current = await resolveIntake(input);
+      const current = await resolveIntake(input, context.recoveryOnly === true);
       if (
         current.attemptId !== context.attemptId ||
         current.originalSha256 !== context.originalSha256 ||
@@ -951,6 +979,7 @@ export async function createProductionModelDomainPorts(
           context.automaticAuthorizationHash ||
         current.committedQuestionGeneration !==
           context.committedQuestionGeneration ||
+        current.recoveryOnly !== context.recoveryOnly ||
         (await modelActorHash(current.actor)) !==
           (await modelActorHash(context.actor))
       )

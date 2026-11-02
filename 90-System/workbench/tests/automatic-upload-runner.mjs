@@ -128,6 +128,34 @@ async function setup(t, runtime, { classify, parser, beforeArchive } = {}) {
   };
 }
 
+test("automatic intake with over 200 courses keeps selected course and requires review", async (t) => {
+  let seen;
+  const f = await setup(t, "SQLite", {
+    classify: async (input) => {
+      seen = input.courses;
+      return trustedDraft(input);
+    },
+  });
+  const uploaded = await f.upload();
+  for (let i = 0; i < 201; i++) {
+    const courseId = `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
+    await f.run(
+      "INSERT INTO course_catalog(course_id,payload) VALUES(?,?)",
+      courseId,
+      JSON.stringify({ ...COURSE, courseId }),
+    );
+  }
+  await f.runAutomatic();
+  const record = await f.repository.load(uploaded.intakeId);
+  assert.equal(seen.length, 200);
+  assert.ok(seen.some((course) => course.courseId === COURSE_ID));
+  assert.equal(record.autoProcess.state, "needs_review");
+  assert.ok(
+    record.draft.value.warnings.some((warning) => /课程候选过多/.test(warning)),
+  );
+  assert.notEqual(record.status.state, "committed");
+});
+
 for (const runtime of ["SQLite", "D1"]) {
   test(`${runtime}: existing manual uploads are durably accepted once and continue after the browser session closes`, async (t) => {
     const f = await setup(t, runtime);

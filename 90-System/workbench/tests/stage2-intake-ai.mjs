@@ -246,6 +246,25 @@ test("plain course names with academic punctuation cannot poison the selected or
   }
 });
 
+test("bounded course candidates keep the explicitly selected course and disclose truncation", () => {
+  const catalog = Array.from({ length: 205 }, (_, index) => ({
+    ...input.courses[0],
+    courseId: String(index).padStart(8, "0") + "-1111-4111-8111-111111111111",
+  }));
+  const selected = catalog[204];
+  const result = validation.intakeCourseCandidates(catalog, selected.courseId);
+  assert.equal(result.courses.length, 200);
+  assert.equal(result.truncated, true);
+  assert.ok(
+    result.courses.some((course) => course.courseId === selected.courseId),
+  );
+  assert.equal(catalog.length, 205);
+  assert.equal(
+    validation.intakeCourseCandidates(catalog.slice(0, 2)).truncated,
+    false,
+  );
+});
+
 test("course metadata still refuses active markup, executable schemes and control characters", () => {
   for (const name of [
     "<script>alert(1)</script>",

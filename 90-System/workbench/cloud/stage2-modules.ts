@@ -41,6 +41,7 @@ import type {
 import type { createStage2AccessAssembly } from "./stage2-access-assembly";
 import {
   assertModelDomainPorts,
+  bindReviewedIntakeRecovery,
   type ModelDomainPorts,
 } from "./model-domain-bridges";
 
@@ -126,6 +127,10 @@ export function createStage2Modules(
       return value;
     },
   };
+  if (options.modelDomainPorts)
+    bindReviewedIntakeRecovery(provider, options.modelDomainPorts, () =>
+      assertMaintenanceOpen(db),
+    );
   const storage: PrivateStorage = {
     get: (key) => options.storage.get(key),
     async put(key, bytes) {
@@ -420,6 +425,8 @@ export function createStage2Modules(
       queue: (actor, query) => safe(() => intake.queue(actor, query)),
       regenerateQuestions: (actor, input) =>
         safe(() => intake.regenerateQuestions(actor, input)),
+      recoverQuestions: (actor, input) =>
+        safe(() => intake.recoverQuestions(actor, input)),
       regenerateQuestionsStatus: (actor, input) =>
         safe(async () => {
           await ports.identity.revalidate(actor);

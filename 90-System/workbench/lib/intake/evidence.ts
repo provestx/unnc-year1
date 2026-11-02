@@ -1,7 +1,12 @@
-// Only canonical Unicode equivalence and whitespace runs are interchangeable.
-// Never remove word boundaries, punctuation, hyphens or compatibility symbols.
+// Restore typographic quotation marks, canonical Unicode and whitespace to
+// the source's literal characters. Never fold dashes, mathematical symbols,
+// word boundaries or other punctuation.
 const equivalentText = (text: string) =>
-  text.normalize("NFC").replace(/\s+/gu, " ");
+  text
+    .normalize("NFC")
+    .replace(/[\u2018\u2019]/gu, "'")
+    .replace(/[\u201c\u201d]/gu, '"')
+    .replace(/\s+/gu, " ");
 
 // Return the actual source substring so stored evidence still passes literal
 // provenance checks and hashing downstream. Build offsets only on a fallback.

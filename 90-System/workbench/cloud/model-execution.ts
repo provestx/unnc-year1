@@ -170,7 +170,7 @@ export interface ModelExecutor {
     request: PreparedModelRequest,
     quote: ModelRequestQuote,
     permit: ModelExecutionPermit,
-    control?: { signal?: AbortSignal },
+    control?: { signal?: AbortSignal; capturedOnly?: boolean },
   ): Promise<ModelExecutionReceipt>;
 }
 const executors = new WeakMap<
@@ -460,7 +460,7 @@ function executor(
       request: PreparedModelRequest,
       quote: ModelRequestQuote,
       permit: ModelExecutionPermit,
-      control?: { signal?: AbortSignal },
+      control?: { signal?: AbortSignal; capturedOnly?: boolean },
     ): Promise<ModelExecutionReceipt> {
       const state = requirePreparedModelRequest(request);
       // Realm lives in the opaque authority, never in a caller-controlled field.
@@ -669,6 +669,9 @@ function executor(
       };
       if (record?.state === "captured" && raw)
         return finishCaptured(record, raw);
+      // Recovery may only settle and return a verified existing capture. It
+      // must never create a claim, reserve funds or enter transport.
+      if (control?.capturedOnly) return uncertain();
       // A pre-send crash, lost reserve/dispatch acknowledgment or unknown charge
       // never authorizes another provider attempt on this operation.
       if (

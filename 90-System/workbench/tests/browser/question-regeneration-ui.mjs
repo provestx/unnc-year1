@@ -355,6 +355,30 @@ test("unknown question delivery remains on the same operation", async (t) => {
   );
   assert.equal(requests[0].body.operationId, requests[1].body.operationId);
 });
+test("explicit capture recovery uses the original operation and never starts a new one", async (t) => {
+  const { page, requests } = await open(
+    t,
+    (body, count) =>
+      count === 1
+        ? status(body.operationId, "unknown")
+        : status(body.operationId),
+    { newLabels: true },
+  );
+  await page.getByRole("button", { name: "生成练习题", exact: true }).click();
+  await page
+    .getByRole("button", { name: "尝试接回已生成结果", exact: true })
+    .click();
+  await page.waitForFunction(() => window.__ready > 0);
+  assert.deepEqual(
+    requests.map((request) => request.method),
+    ["POST", "POST"],
+  );
+  assert.equal(requests[0].body.operationId, requests[1].body.operationId);
+  assert.equal(
+    requests[1].headers["x-workbench-question-recovery"],
+    "captured-v1",
+  );
+});
 
 test("question discard notice remains visible after the saved questions load", async (t) => {
   const { page } = await open(

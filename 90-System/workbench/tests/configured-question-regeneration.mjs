@@ -283,8 +283,80 @@ test("configured production regenerates missing questions from confirmed origina
   const retryGeneration = { ...regenerate, operationId: crypto.randomUUID() };
   addUnrelatedCourse = true;
   includeInvalidQuestion = true;
+  // Fail initial settlement and immediate capture-only recovery, then recover
+  // the same persisted capture explicitly after the job becomes unknown.
+  const originalPrepare = f.DB.prepare;
+  let injectedLedgerFailures = 0;
+  f.DB.prepare = (sql) => {
+    const statement = originalPrepare(sql);
+    if (!sql.startsWith("UPDATE material_model_calls SET state='complete'"))
+      return statement;
+    return {
+      bind(...bindings) {
+        const bound = statement.bind(...bindings);
+        return {
+          async run() {
+            if (injectedLedgerFailures < 2) {
+              injectedLedgerFailures++;
+              throw Error("SYNTHETIC_LEDGER_FINISH_FAILURE");
+            }
+            return bound.run();
+          },
+        };
+      },
+    };
+  };
+  let interruptedCapture;
+  try {
+    interruptedCapture = await call(ALICE, "/materials/regenerate-questions", {
+      method: "POST",
+      input: retryGeneration,
+    });
+  } finally {
+    f.DB.prepare = originalPrepare;
+  }
+  assert.equal(injectedLedgerFailures, 2);
+  assert.equal(interruptedCapture.modelJob.state, "unknown");
+  assert.equal(sends.length, 2);
+  const foreign = await f.request(BOB, "/materials/regenerate-questions", {
+    method: "POST",
+    headers: {
+      "X-Workbench-Question-Status": "question-status-v2",
+      "X-Workbench-Question-Recovery": "captured-v1",
+    },
+    input: retryGeneration,
+  });
+  foreign.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(BOB));
+  assert.notEqual((await runtime.request(foreign)).status, 200);
+  assert.equal(sends.length, 2);
+  const revokedAt = new Date().toISOString();
+  await f.run(
+    "UPDATE material_upload_receipts SET revoked_at=?, payload=json_set(payload,'$.revokedAt',?) WHERE version_id=?",
+    revokedAt,
+    revokedAt,
+    missing.receipt.materialVersionId,
+  );
+  const revoked = await f.request(ALICE, "/materials/regenerate-questions", {
+    method: "POST",
+    headers: {
+      "X-Workbench-Question-Status": "question-status-v2",
+      "X-Workbench-Question-Recovery": "captured-v1",
+    },
+    input: retryGeneration,
+  });
+  revoked.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(ALICE));
+  assert.notEqual((await runtime.request(revoked)).status, 200);
+  assert.equal(sends.length, 2);
+  await f.run(
+    "UPDATE material_upload_receipts SET revoked_at=NULL, payload=json_set(payload,'$.revokedAt',NULL) WHERE version_id=?",
+    missing.receipt.materialVersionId,
+  );
   const generated = await call(ALICE, "/materials/regenerate-questions", {
     method: "POST",
+    headers: {
+      "X-Workbench-Question-Status": "question-status-v2",
+      "X-Workbench-Question-Recovery": "captured-v1",
+    },
     input: retryGeneration,
   });
   assert.equal(generated.state, "committed");
@@ -374,6 +446,24 @@ test("configured production regenerates missing questions from confirmed origina
     method: "POST",
     input: { ...unknownInput, operationId: crypto.randomUUID() },
   });
+  assert.equal(sends.length, 4);
+  const missingCapture = await f.request(
+    ALICE,
+    "/materials/regenerate-questions",
+    {
+      method: "POST",
+      headers: {
+        "X-Workbench-Question-Status": "question-status-v2",
+        "X-Workbench-Question-Recovery": "captured-v1",
+      },
+      input: unknownInput,
+    },
+  );
+  missingCapture.headers.set(
+    "Cookie",
+    "__Host-workbench=" + f.tokens.get(ALICE),
+  );
+  assert.notEqual((await runtime.request(missingCapture)).status, 200);
   assert.equal(sends.length, 4);
   assert.equal((await f.r2.MATERIAL_CLEAN.list()).objects.length, 0);
   // The source can fail after the running job CAS but before provider entry.

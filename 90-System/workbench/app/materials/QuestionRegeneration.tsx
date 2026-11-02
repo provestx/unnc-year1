@@ -6,6 +6,7 @@ import { uuid } from "../../lib/stage2-contracts";
 import {
   regenerateQuestions,
   reconcileQuestionGeneration,
+  recoverCapturedQuestions,
 } from "../../lib/materials/question-client";
 import { IntakeClientError } from "../../lib/intake/client";
 import { createLearningClient } from "../../lib/learning/client";
@@ -69,6 +70,7 @@ function BoundQuestionRegeneration(props: Props) {
   const [complete, setComplete] = useState(false);
   const [message, setMessage] = useState("");
   const [generationNotices, setGenerationNotices] = useState<string[]>([]);
+  const [canRecoverCaptured, setCanRecoverCaptured] = useState(false);
   const [questions, setQuestions] = useState<
     "loading" | "empty" | "present" | "unavailable"
   >("loading");
@@ -224,6 +226,7 @@ function BoundQuestionRegeneration(props: Props) {
           status.generatedQuestions?.questions.length) &&
         (!status.modelJob || status.modelJob.state === "complete")
       ) {
+        setCanRecoverCaptured(false);
         const discarded = status.generatedQuestions?.discardedQuestionCount;
         setGenerationNotices(
           discarded
@@ -237,6 +240,7 @@ function BoundQuestionRegeneration(props: Props) {
         );
         onReady();
       } else if (status.modelJob?.state === "failed") {
+        setCanRecoverCaptured(false);
         if (status.failureDiagnostic === "model_not_sent") {
           rememberOperation(null);
           setPending(false);
@@ -253,10 +257,11 @@ function BoundQuestionRegeneration(props: Props) {
             "这次操作已保留，请查看结果；不会重复发送。",
         );
       } else {
+        setCanRecoverCaptured(status.modelJob?.state === "unknown");
         setPending(true);
         setMessage(
           status.modelJob?.state === "unknown"
-            ? "暂时无法确认是否已生成。点击下方按钮查看进度，不会重复生成。"
+            ? "暂时无法确认是否已生成。查看进度不会重复生成；若多次仍未确认，请保留记录并联系支持核对。"
             : "问题还在生成中，请稍后点击下方按钮查看进度。",
         );
       }
@@ -273,6 +278,52 @@ function BoundQuestionRegeneration(props: Props) {
             "暂时无法读取生成进度，请稍后再查看。",
         );
       }
+    } finally {
+      running.current = false;
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  };
+  const recover = async () => {
+    const controller = scope.current;
+    if (!controller || running.current || !operation.current) return;
+    running.current = true;
+    setBusy(true);
+    setMessage("");
+    try {
+      const status = await recoverCapturedQuestions({
+        accountId,
+        csrfToken,
+        materialVersionId,
+        operationId: operation.current,
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
+      if (
+        status.modelJob?.state !== "complete" ||
+        !(
+          status.draft?.value.recallQuestions?.length ||
+          status.generatedQuestions?.questions.length
+        )
+      ) {
+        setMessage("暂时无法接回结果，请保留记录并稍后核对。");
+        return;
+      }
+      const discarded = status.generatedQuestions?.discardedQuestionCount;
+      setGenerationNotices(
+        discarded
+          ? [`本次生成有 ${discarded} 道题未通过核对，未保留。`]
+          : (status.draft?.value.warnings ?? []),
+      );
+      setCanRecoverCaptured(false);
+      setPending(false);
+      setComplete(true);
+      setMessage("已接回并保存生成结果，正在读取回忆题。");
+      onReady();
+    } catch {
+      if (!controller.signal.aborted)
+        setMessage(
+          "暂时无法接回已捕获结果。请保留记录并联系支持核对；不会重复生成。",
+        );
     } finally {
       running.current = false;
       if (!controller.signal.aborted) setBusy(false);
@@ -355,6 +406,16 @@ function BoundQuestionRegeneration(props: Props) {
               ? "重新读取练习题"
               : "生成练习题"}
       </Button>
+      {pending && canRecoverCaptured && (
+        <Button
+          type="button"
+          variant="outline"
+          disabled={busy}
+          onClick={() => void recover()}
+        >
+          尝试接回已生成结果
+        </Button>
+      )}
       {message && (
         <p className="learning-preparation-detail" role="status">
           {message}

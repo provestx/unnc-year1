@@ -997,6 +997,10 @@ export interface DraftProviderPort {
     generateExercises?: boolean; // Server-persisted intent; absent preserves legacy generation.
     generationIntent?: "recall_questions"; // Verified against the persisted regeneration job.
   }): Promise<unknown>;
+  // Server-owned recovery may return only an already captured, settled result.
+  recoverCaptured?(
+    input: Parameters<DraftProviderPort["classify"]>[0],
+  ): Promise<unknown>;
 }
 export interface DraftValidationPort {
   // Schema + source/candidate validation + deterministic safety checks. No raw
@@ -1043,6 +1047,10 @@ export interface IntakePort {
     input: z.infer<typeof regenerateQuestionsSchema>,
   ): Promise<IntakeStatus>;
   regenerateQuestions?(
+    principal: TrustedPrincipal,
+    input: z.infer<typeof regenerateQuestionsSchema>,
+  ): Promise<IntakeStatus>;
+  recoverQuestions?(
     principal: TrustedPrincipal,
     input: z.infer<typeof regenerateQuestionsSchema>,
   ): Promise<IntakeStatus>;
