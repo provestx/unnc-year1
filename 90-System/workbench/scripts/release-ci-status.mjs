@@ -152,7 +152,7 @@ async function verifiedRunBuild(options, continuation) {
   const sha = identity.mainSha;
   const get = githubRead(options);
   const scope = process.env.RELEASE_VALIDATION_SCOPE || "targeted-main";
-  if (!["targeted-main", "repair-9faf-once", "email-6f-once", "openai-email-once", "invite-openai-once", "grade-fix-once", "learning-email-20261102-once", "tutorial-guide-20261102-once", "fixes-1-20-20261102-once", "recall-followup-20261102-once", "guided-valid-feedback-20261102-once"].includes(scope))
+  if (!["targeted-main", "repair-9faf-once", "email-6f-once", "openai-email-once", "invite-openai-once", "grade-fix-once", "learning-email-20261102-once", "tutorial-guide-20261102-once", "fixes-1-20-20261102-once", "recall-followup-20261102-once", "guided-valid-feedback-20261102-once", "learning-batch-20261102-once"].includes(scope))
     throw new Error("Invalid release scope");
   if (scope === "repair-9faf-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);
@@ -180,6 +180,13 @@ async function verifiedRunBuild(options, continuation) {
     if (head.parents?.length !== 1 || head.parents[0]?.sha !== "515a8d9a39919c543d8b55e22103f115e30a8991" ||
         merged.parents?.length !== 2 || merged.parents[0]?.sha !== "8c1e3920b9b75588d5a46f68c33e4db4648938ec" ||
         merged.parents[1]?.sha !== identity.prHeadSha) throw new Error("Guided feedback merge identity mismatch");
+  }
+  if (scope === "learning-batch-20261102-once") {
+    const head = await get(`git/commits/${identity.prHeadSha}`);
+    const merged = await get(`git/commits/${sha}`);
+    if (head.parents?.length !== 1 || head.parents[0]?.sha !== "15450a00b8a75dc03e27a63200a620b3426ccadb" ||
+        merged.parents?.length !== 2 || merged.parents[0]?.sha !== "74a889a1a2a2e8e0f0468eab0af876daa0bda034" ||
+        merged.parents[1]?.sha !== identity.prHeadSha) throw new Error("Learning batch merge identity mismatch");
   }
   if (scope === "fixes-1-20-20261102-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);
