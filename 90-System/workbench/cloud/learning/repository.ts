@@ -10,6 +10,8 @@ import { z } from "zod";
 import { sha256, uuid } from "../../lib/stage2-contracts";
 import {
   gradeSchema,
+  followupCursorSchema,
+  followupHistoryCursorSchema,
   guidedSchema,
   guidedBasisSchema,
   reviewLegacyProofSchema,
@@ -696,8 +698,27 @@ export class D1LearningRepository implements LearningRepository {
     }
     return activity;
   }
-  async followupCandidates(ownerId: string) {
+  async followupCandidates(
+    ownerId: string,
+    basis?: { sessionId: string; answerId: string },
+    materialVersionId?: string,
+    cursor?: import("../../lib/learning/domain").FollowupCursor,
+    sourceSessionId?: string,
+  ) {
     owner(ownerId);
+    if (basis) {
+      uuid.parse(basis.sessionId);
+      uuid.parse(basis.answerId);
+    }
+    if (materialVersionId) uuid.parse(materialVersionId);
+    if (sourceSessionId) uuid.parse(sourceSessionId);
+    if (
+      cursor &&
+      (!followupCursorSchema.safeParse(cursor).success ||
+        cursor.ownerId !== ownerId ||
+        cursor.materialVersionId !== (materialVersionId ?? null))
+    )
+      throw new LearningError("INVALID_INPUT", 422);
     const rows = await timeLearning("db_read", () =>
       this.db
         .prepare(
@@ -724,14 +745,35 @@ export class D1LearningRepository implements LearningRepository {
       )
       SELECT s.owner_id,s.session_id,s.revision,s.state,s.created_at,s.updated_at,s.payload,s.answerId
       FROM graded s WHERE s.rank=1 AND s.verdict IN ('partial','incorrect')
+        AND (? IS NULL OR (s.session_id=? AND s.answerId=?))
+        AND (? IS NULL OR json_extract(s.payload,'$.source.selection.materialVersionId')=?)
+        AND (? IS NULL OR s.session_id=?)
+        AND (? IS NULL OR s.updated_at < ? OR (s.updated_at = ? AND s.session_id > ?) OR (s.updated_at = ? AND s.session_id = ? AND s.answerId > ?))
         AND NOT EXISTS (SELECT 1 FROM private_learning_sessions done WHERE done.owner_id=s.owner_id AND done.state='active'
+
           AND json_extract(done.payload,'$.guided.state')='passed'
           AND json_extract(done.payload,'$.guided.basis.sessionId')=s.session_id
           AND json_extract(done.payload,'$.guided.basis.answerId')=s.answerId)
       ORDER BY s.updated_at DESC,s.session_id,s.answerId LIMIT 20
     `,
         )
-        .bind(ownerId)
+        .bind(
+          ownerId,
+          basis?.sessionId ?? null,
+          basis?.sessionId ?? null,
+          basis?.answerId ?? null,
+          materialVersionId ?? null,
+          materialVersionId ?? null,
+          sourceSessionId ?? null,
+          sourceSessionId ?? null,
+          cursor?.updatedAt ?? null,
+          cursor?.updatedAt ?? null,
+          cursor?.updatedAt ?? null,
+          cursor?.sessionId ?? null,
+          cursor?.updatedAt ?? null,
+          cursor?.sessionId ?? null,
+          cursor?.answerId ?? null,
+        )
         .all<SessionRow & { answerId: string }>(),
     );
     if (!rows.success) throw unavailable();
@@ -901,18 +943,52 @@ export class D1LearningRepository implements LearningRepository {
   async historySummaries(
     ownerId: string,
     limit: number,
-    kind?: "practice" | "understanding",
+    kind?: "practice" | "understanding" | "drill",
+    options?: {
+      materialVersionId?: string;
+      cursor?: import("../../lib/learning/domain").FollowupHistoryCursor;
+      activeOnly?: boolean;
+    },
   ): Promise<readonly LearningHistorySnapshot[]> {
     owner(ownerId);
+    if (options?.materialVersionId) uuid.parse(options.materialVersionId);
+    if (
+      options?.cursor &&
+      (!followupHistoryCursorSchema.safeParse(options.cursor).success ||
+        options.cursor.ownerId !== ownerId ||
+        options.cursor.materialVersionId !==
+          (options.materialVersionId ?? null))
+    )
+      throw new LearningError("INVALID_INPUT", 422);
     if (!Number.isInteger(limit) || limit < 1 || limit > 100)
       throw new LearningError("INVALID_INPUT");
     try {
       const result = await timeLearning("db_read", () =>
         this.db
           .prepare(
-            "SELECT owner_id,session_id,revision,state,created_at,updated_at,payload FROM private_learning_sessions WHERE owner_id=? AND json_extract(payload,'$.erased') IS NOT 1 AND (? IS NULL OR CASE WHEN json_extract(payload,'$.mode')='understanding' THEN 'understanding' ELSE 'practice' END=?) ORDER BY updated_at DESC,session_id LIMIT ?",
+            `SELECT owner_id,session_id,revision,state,created_at,updated_at,payload FROM private_learning_sessions
+             WHERE owner_id=? AND json_extract(payload,'$.erased') IS NOT 1
+             AND (? IS NULL OR (?='drill' AND json_extract(payload,'$.mode')='drill') OR (? IN ('practice','understanding') AND CASE WHEN json_extract(payload,'$.mode')='understanding' THEN 'understanding' ELSE 'practice' END=?))
+             AND (?=0 OR state='active')
+             AND (? IS NULL OR json_extract(payload,'$.source.selection.materialVersionId')=?)
+             AND (? IS NULL OR updated_at < ? OR (updated_at=? AND session_id>?))
+             ORDER BY updated_at DESC,session_id LIMIT ?`,
           )
-          .bind(ownerId, kind ?? null, kind ?? null, limit)
+          .bind(
+            ownerId,
+            kind ?? null,
+            kind ?? null,
+            kind ?? null,
+            kind ?? null,
+            options?.activeOnly ? 1 : 0,
+            options?.materialVersionId ?? null,
+            options?.materialVersionId ?? null,
+            options?.cursor?.updatedAt ?? null,
+            options?.cursor?.updatedAt ?? null,
+            options?.cursor?.updatedAt ?? null,
+            options?.cursor?.sessionId ?? null,
+            limit,
+          )
           .all<SessionRow>(),
       );
       if (!result.success) throw unavailable();
@@ -934,6 +1010,13 @@ export class D1LearningRepository implements LearningRepository {
           },
           source: session.source,
           status: learningHistoryStatus(session),
+          ...(session.guided
+            ? {
+                followupPrompt: Array.from(session.guided.prompt)
+                  .slice(0, 180)
+                  .join(""),
+              }
+            : {}),
           ...(session.mode === "understanding" && session.understanding
             ? { understandingQuestion: session.understanding.question }
             : {}),

@@ -587,7 +587,8 @@ function executor(
             return uncertain();
         });
       const parseContent = (content: string) => {
-        if (state.purpose !== "private_learning_grade") return parseStrictModelJson(content);
+        if (state.purpose !== "private_learning_grade")
+          return parseStrictModelJson(content);
         try {
           return parseGradeModelJson(content);
         } catch {
@@ -803,6 +804,7 @@ function executor(
       if (!separateLearningPreflight) await prepareDispatch();
       let receipt: ModelExecutionReceipt | undefined,
         usage: ModelUsage | null = null;
+      let providerRequestId: string | null = null;
       let usageSettled = false;
       let transportStarted = false;
       let interrupted = false;
@@ -932,7 +934,7 @@ function executor(
           return uncertain();
         const responseSha256 = await bytesHash(bytes);
         const candidateId = response.headers.get("x-request-id");
-        const providerRequestId =
+        providerRequestId =
           candidateId && /^[a-z0-9_.:-]{1,120}$/i.test(candidateId)
             ? candidateId
             : null;
@@ -1072,7 +1074,7 @@ function executor(
               : "UNAVAILABLE"),
           billing: usageSettled ? "reported" : notSent ? "not_sent" : "unknown",
           usage: usageSettled ? usage : null,
-          providerRequestId: null,
+          providerRequestId,
           ...(error instanceof ProviderHttpError
             ? { providerHttpStatus: error.status }
             : {}),

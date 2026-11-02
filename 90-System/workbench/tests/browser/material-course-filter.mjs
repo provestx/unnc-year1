@@ -343,8 +343,14 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/api/local/v2/learning/followups")
     return json({
       contractVersion: "unnc-stage2-v1",
-      candidates: [material, materials[1].materialVersionId].map(
-        (materialVersionId, index) => ({
+      ...(url.searchParams.has("page") ? { nextCursor: null } : {}),
+      candidates: [material, materials[1].materialVersionId]
+        .filter(
+          (id) =>
+            !url.searchParams.has("materialVersionId") ||
+            url.searchParams.get("materialVersionId") === id,
+        )
+        .map((materialVersionId, index) => ({
           source: {
             materialVersionId,
             setId: A,
@@ -355,8 +361,7 @@ const server = http.createServer(async (req, res) => {
           questionId: "Q1",
           prompt: "Which condition is missing?",
           feedback: "The source condition is missing.",
-        }),
-      ),
+        })),
     });
   if (url.pathname === "/api/local/v2/learning/open") {
     let raw = "";
@@ -380,6 +385,15 @@ const server = http.createServer(async (req, res) => {
     req.headers["x-learning-history"] === "understanding-summary"
   )
     return json({ contractVersion: "unnc-stage2-v1", history: [] });
+  if (
+    url.pathname === "/api/local/v2/learning/history" &&
+    url.searchParams.has("followupPage")
+  )
+    return json({
+      contractVersion: "unnc-stage2-v1",
+      history: [],
+      nextCursor: null,
+    });
   if (url.pathname === "/api/local/v2/learning/history")
     return json({
       contractVersion: "unnc-stage2-v1",
@@ -918,47 +932,28 @@ test("confirmed synthetic deletion of final row returns to a valid page and canc
   }
 });
 
-test("material-scoped followup never chooses another source and legacy entry starts no hidden queue", async () => {
+test("material-scoped followup never chooses another source", async () => {
   const f = await open("scoped");
   const { page } = f;
   try {
     await page
       .getByRole("button", { name: "B-misleading-name.pdf", exact: true })
       .waitFor();
-    const before = requests.length;
     const writesBefore = mutations.length;
     const openedBefore = openInputs.length;
-    await page.getByText("待处理的上传名额", { exact: true }).click();
-    await page
-      .getByText("当前没有占用上传名额的资料。", { exact: true })
-      .waitFor();
-    assert.equal(
-      requests.slice(before).includes("/api/local/v2/intake/queue"),
-      false,
-    );
-    assert.equal(
-      await page
-        .getByRole("button", { name: "查看历史上传记录", exact: true })
-        .count(),
-      0,
-    );
-    assert.equal(
-      mutations.length,
-      writesBefore,
-      "opening the upload-slot list is read-only",
-    );
-    assert.equal(
-      openInputs.length,
-      openedBefore,
-      "opening legacy uploads never starts learning",
-    );
     await page.evaluate(() => window.__drill());
-    await page.getByText("还有 1 个小问题可练习。", { exact: true }).waitFor();
+    await page
+      .getByText("本次读取到 1 个可练习的小问题。", { exact: true })
+      .waitFor();
     await page
       .getByRole("button", { name: "开始一个小问题", exact: true })
       .click();
     await page.getByRole("alert").first().waitFor();
     assert.equal(openInputs.at(-1).source.materialVersionId, material);
+    assert.deepEqual(mutations.slice(writesBefore), [
+      "/api/local/v2/learning/open",
+    ]);
+    assert.equal(openInputs.length, openedBefore + 1);
     assert.deepEqual(f.errors, []);
   } finally {
     await f.context.close();

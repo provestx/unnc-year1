@@ -188,3 +188,26 @@ test("actual feedback view escapes untrusted HTML and keeps URL/instruction text
   assert.doesNotMatch(html, /(?:href|src)="javascript:/i);
   assert.equal(globalThis.UNNC_SYNTHETIC_EXECUTED, undefined);
 });
+
+test("guided feedback identifies current key points without calling them legacy feedback", () => {
+  const answer = {
+    answerId,
+    questionId: "Q1",
+    text: "synthetic guided answer",
+    grade: {
+      verdict: "partial",
+      feedback: "synthetic feedback",
+      keyPoints: ["synthetic point"],
+    },
+  };
+  const guided = api.renderToStaticMarkup(
+    api.createElement(api.GradingAnswerFeedback, { answer, guided: true }),
+  );
+  assert.match(guided, /当前小问题要点/);
+  assert.match(guided, /synthetic point/);
+  assert.doesNotMatch(guided, /旧反馈|遗漏要点/);
+  const recall = api.renderToStaticMarkup(
+    api.createElement(api.GradingAnswerFeedback, { answer }),
+  );
+  assert.match(recall, /旧反馈/);
+});

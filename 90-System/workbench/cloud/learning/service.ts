@@ -22,6 +22,8 @@ import {
   openSchema,
   saveSchema,
   mutationSchema,
+  followupCursorSchema,
+  followupHistoryCursorSchema,
   usableGuidedPrompt,
   archiveBlockedByGrade,
   LearningError,
@@ -30,6 +32,8 @@ import {
   type Receipt,
   type VerifiedSource,
   type FollowupCandidate,
+  type FollowupCursor,
+  type FollowupHistoryCursor,
   type GuidedContext,
   type LearningHistorySummary,
 } from "../../lib/learning/domain";
@@ -864,6 +868,7 @@ export class PrivateLearningService {
     if (this.deps.repository.followupCandidates) {
       const eligible = await this.deps.repository.followupCandidates(
         session.ownerId,
+        basis,
       );
       if (
         !eligible.some(
@@ -891,87 +896,149 @@ export class PrivateLearningService {
   }
   async readFollowups(
     principal: TrustedPrincipal,
+    materialVersionId?: string,
+    page?: { cursor?: FollowupCursor; nextCursor: FollowupCursor | null },
+    sourceSessionId?: string,
   ): Promise<FollowupCandidate[]> {
+    if (materialVersionId && !uuid.safeParse(materialVersionId).success)
+      throw new LearningError("INVALID_INPUT", 422);
+    if (sourceSessionId && !uuid.safeParse(sourceSessionId).success)
+      throw new LearningError("INVALID_INPUT", 422);
     const ownerId = await this.actor(principal);
+    if (
+      page?.cursor &&
+      (!followupCursorSchema.safeParse(page.cursor).success ||
+        page.cursor.ownerId !== ownerId ||
+        page.cursor.materialVersionId !== (materialVersionId ?? null))
+    )
+      throw new LearningError("INVALID_INPUT", 422);
     const candidates: FollowupCandidate[] = [];
     if (this.deps.repository.followupCandidates) {
       // This map belongs only to this read. A single persisted source snapshot
       // serves questions from the same owner/version/set; opening a candidate
       // still performs the independent full original/hash validation.
       const sources = new Map<string, Promise<LearningSourceSnapshot | null>>();
-      for (const {
-        session,
-        answerId,
-      } of await this.deps.repository.followupCandidates(ownerId)) {
-        if (session.ownerId !== ownerId)
-          throw new LearningError("FORBIDDEN", 403);
-        const answer = session.answers.find((a) => a.answerId === answerId);
-        const question = session.source.questions.find(
-          (q) => q.questionId === answer?.questionId,
+      let cursor = page?.cursor;
+      let scanned = 0;
+      while (true) {
+        const rows = await this.deps.repository.followupCandidates(
+          ownerId,
+          undefined,
+          materialVersionId,
+          cursor,
+          sourceSessionId,
         );
-        if (
-          session.state !== "active" ||
-          !answer?.grade ||
-          !question ||
-          answer.grade.verdict === "correct" ||
-          !usableGuidedPrompt(answer.grade.nextPrompt, question.prompt)
-        )
-          continue;
-        const selection = {
-          ...session.source.selection,
-          questionIds: [question.questionId],
-        };
-        try {
-          const resolver = this.deps.materials.learningSourceMetadata;
-          let current: VerifiedSource;
-          if (resolver) {
-            const key = JSON.stringify([
-              ownerId,
-              selection.materialVersionId,
-              selection.setId,
-              selection.setRevision,
-            ]);
-            let snapshot = sources.get(key);
-            if (!snapshot) {
-              snapshot = resolver.call(
-                this.deps.materials,
-                principal,
-                selection.materialVersionId,
-              );
-              sources.set(key, snapshot);
-            }
-            const metadata = await snapshot;
-            current = await resolveLearningSource(
-              {
-                ...this.deps.materials,
-                learningSourceSnapshot: async () => metadata,
-              },
-              principal,
-              selection,
-            );
-          } else current = await this.source(principal, selection);
-          if (canonical(current.questions[0]) !== canonical(question)) continue;
-          candidates.push({
-            source: selection,
-            basis: { sessionId: session.sessionId, answerId },
-            questionId: question.questionId,
-            prompt: answer.grade.nextPrompt,
-            feedback: answer.grade.feedback,
-          });
-        } catch (error) {
+        let last: FollowupCursor | undefined;
+        for (const { session, answerId } of rows) {
+          scanned++;
+          last = {
+            ownerId,
+            updatedAt: session.updatedAt,
+            sessionId: session.sessionId,
+            answerId,
+            materialVersionId: materialVersionId ?? null,
+          };
+          if (session.ownerId !== ownerId)
+            throw new LearningError("FORBIDDEN", 403);
+          if (sourceSessionId && session.sessionId !== sourceSessionId)
+            continue;
+
           if (
-            !(error instanceof LearningError) ||
-            error.code !== "SOURCE_UNAVAILABLE"
+            materialVersionId &&
+            session.source.selection.materialVersionId !== materialVersionId
           )
-            throw error;
+            continue;
+          const answer = session.answers.find((a) => a.answerId === answerId);
+          const question = session.source.questions.find(
+            (q) => q.questionId === answer?.questionId,
+          );
+          if (
+            session.state !== "active" ||
+            !answer?.grade ||
+            !question ||
+            answer.grade.verdict === "correct" ||
+            !usableGuidedPrompt(answer.grade.nextPrompt, question.prompt)
+          )
+            continue;
+          const selection = {
+            ...session.source.selection,
+            questionIds: [question.questionId],
+          };
+          try {
+            const resolver = this.deps.materials.learningSourceMetadata;
+            let current: VerifiedSource;
+            if (resolver) {
+              const key = JSON.stringify([
+                ownerId,
+                selection.materialVersionId,
+                selection.setId,
+                selection.setRevision,
+              ]);
+              let snapshot = sources.get(key);
+              if (!snapshot) {
+                snapshot = resolver.call(
+                  this.deps.materials,
+                  principal,
+                  selection.materialVersionId,
+                );
+                sources.set(key, snapshot);
+              }
+              const metadata = await snapshot;
+              current = await resolveLearningSource(
+                {
+                  ...this.deps.materials,
+                  learningSourceSnapshot: async () => metadata,
+                },
+                principal,
+                selection,
+              );
+            } else current = await this.source(principal, selection);
+            if (canonical(current.questions[0]) !== canonical(question))
+              continue;
+            candidates.push({
+              source: selection,
+              basis: { sessionId: session.sessionId, answerId },
+              questionId: question.questionId,
+              prompt: answer.grade.nextPrompt,
+              feedback: answer.grade.feedback,
+            });
+            if (page && candidates.length === 20) break;
+          } catch (error) {
+            if (
+              !(error instanceof LearningError) ||
+              error.code !== "SOURCE_UNAVAILABLE"
+            )
+              throw error;
+          }
         }
+        if (!page) break;
+        if (rows.length < 20 && candidates.length < 20) {
+          page.nextCursor = null;
+          break;
+        }
+        if (!last) {
+          page.nextCursor = null;
+          break;
+        }
+        if (cursor && canonical(cursor) === canonical(last))
+          throw new LearningError("UNAVAILABLE", 503);
+        cursor = last;
+        page.nextCursor = last;
+        if (candidates.length >= 20 || scanned >= 100) break;
       }
       await this.actor(principal);
       return candidates;
     }
+    if (page) throw new LearningError("UNAVAILABLE", 503);
     if (this.deps.repository.followupBases) {
       for (const basis of await this.deps.repository.followupBases(ownerId)) {
         const session = await this.owned(principal, basis.sessionId);
+        if (sourceSessionId && session.sessionId !== sourceSessionId) continue;
+        if (
+          materialVersionId &&
+          session.source.selection.materialVersionId !== materialVersionId
+        )
+          continue;
         try {
           const candidate = await this.followup(
             principal,
@@ -992,6 +1059,12 @@ export class PrivateLearningService {
     }
     for (const entry of await this.deps.repository.history(ownerId, 100)) {
       const session = await this.owned(principal, entry.sessionId);
+      if (sourceSessionId && session.sessionId !== sourceSessionId) continue;
+      if (
+        materialVersionId &&
+        session.source.selection.materialVersionId !== materialVersionId
+      )
+        continue;
       if (session.mode === "drill" || session.mode === "understanding")
         continue;
       for (const question of session.source.questions) {
@@ -1018,6 +1091,20 @@ export class PrivateLearningService {
     }
     await this.actor(principal);
     return candidates;
+  }
+  async readFollowupsPage(
+    principal: TrustedPrincipal,
+    materialVersionId?: string,
+    cursor?: FollowupCursor,
+  ) {
+    const page: { cursor?: FollowupCursor; nextCursor: FollowupCursor | null } =
+      { cursor, nextCursor: null };
+    const candidates = await this.readFollowups(
+      principal,
+      materialVersionId,
+      page,
+    );
+    return { candidates, nextCursor: page.nextCursor };
   }
   async open(principal: TrustedPrincipal, input: unknown): Promise<Receipt> {
     const request = parse(openSchema, input),
@@ -1799,12 +1886,31 @@ export class PrivateLearningService {
     limit = 50,
     summaries = false,
     understanding = false,
+    page?: {
+      materialVersionId?: string;
+      cursor?: FollowupHistoryCursor;
+      nextCursor: FollowupHistoryCursor | null;
+    },
   ) {
     if (!Number.isInteger(limit) || limit < 1 || limit > 100)
       throw new LearningError("INVALID_INPUT");
     const ownerId = await this.actor(principal);
+    if (
+      page?.materialVersionId &&
+      !uuid.safeParse(page.materialVersionId).success
+    )
+      throw new LearningError("INVALID_INPUT", 422);
+    if (
+      page?.cursor &&
+      (!followupHistoryCursorSchema.safeParse(page.cursor).success ||
+        page.cursor.ownerId !== ownerId ||
+        page.cursor.materialVersionId !== (page.materialVersionId ?? null))
+    )
+      throw new LearningError("INVALID_INPUT", 422);
     account(principal, "own:learning:read");
     const repository = this.deps.repository;
+    if (page && (!summaries || !repository.historySummaries || limit >= 100))
+      throw new LearningError("UNAVAILABLE", 503);
     if (!summaries || !repository.historySummaries) {
       const history = await repository.history(
         ownerId,
@@ -1816,13 +1922,30 @@ export class PrivateLearningService {
         (e) => (e.mode === "understanding") === understanding,
       );
     }
-    const rows = (
+    const fetched = (
       await repository.historySummaries(
         ownerId,
-        limit,
-        understanding ? "understanding" : "practice",
+        page ? limit + 1 : limit,
+        page ? "drill" : understanding ? "understanding" : "practice",
+        page
+          ? {
+              materialVersionId: page.materialVersionId,
+              cursor: page.cursor,
+              activeOnly: true,
+            }
+          : undefined,
       )
     ).filter((e) => (e.entry.mode === "understanding") === understanding);
+    const rows = page ? fetched.slice(0, limit) : fetched;
+    if (page && fetched.length > limit) {
+      const last = rows.at(-1)!.entry;
+      page.nextCursor = {
+        ownerId,
+        materialVersionId: page.materialVersionId ?? null,
+        updatedAt: last.updatedAt,
+        sessionId: last.sessionId,
+      };
+    }
     const resolver = this.deps.materials.learningSourceMetadata;
     const versions = [
       ...new Set(rows.map((row) => row.source.selection.materialVersionId)),
@@ -1859,6 +1982,9 @@ export class PrivateLearningService {
           metadata.get(row.source.selection.materialVersionId) ?? null;
         const summary: LearningHistorySummary = {
           ...(row.status ? { status: row.status } : {}),
+          ...(page && row.followupPrompt
+            ? { followupPrompt: row.followupPrompt }
+            : {}),
           ...(understanding && row.understandingQuestion
             ? { understandingQuestion: row.understandingQuestion }
             : {}),
@@ -1928,6 +2054,19 @@ export class PrivateLearningService {
     );
     await this.actor(principal);
     return history;
+  }
+  async readFollowupHistoryPage(
+    principal: TrustedPrincipal,
+    materialVersionId?: string,
+    cursor?: FollowupHistoryCursor,
+  ) {
+    const page: {
+      materialVersionId?: string;
+      cursor?: FollowupHistoryCursor;
+      nextCursor: FollowupHistoryCursor | null;
+    } = { materialVersionId, cursor, nextCursor: null };
+    const history = await this.readHistory(principal, 20, true, false, page);
+    return { history, nextCursor: page.nextCursor };
   }
   async remaining(principal: TrustedPrincipal) {
     const ownerId = await this.actor(principal);

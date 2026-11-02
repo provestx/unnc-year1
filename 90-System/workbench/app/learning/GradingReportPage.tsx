@@ -43,10 +43,12 @@ export function GradingAnswerFeedback({
   answer,
   gradingIncomplete = false,
   failureRaw,
+  guided = false,
 }: {
   answer?: Answer;
   gradingIncomplete?: boolean;
   failureRaw?: { formatRaw?: string; formatTruncated?: boolean };
+  guided?: boolean;
 }) {
   const dontKnow = answer?.kind === "dont_know";
   const unanswered = !dontKnow && !answer?.text.trim();
@@ -111,7 +113,7 @@ export function GradingAnswerFeedback({
           </div>
         </section>
       ) : null}
-      {grade && (
+      {grade && !guided && (
         <section className="report-section report-missing">
           <h4>遗漏要点</h4>
           {grade.report?.missingPoints == null ? (
@@ -140,9 +142,11 @@ export function GradingAnswerFeedback({
       {grade && (
         <section className="report-section report-points">
           <h4>
-            {grade.report?.allPointsIncomplete
-              ? "这道题可读取的要点"
-              : "这道题的完整要点"}
+            {guided
+              ? "当前小问题要点"
+              : grade.report?.allPointsIncomplete
+                ? "这道题可读取的要点"
+                : "这道题的完整要点"}
           </h4>
           {grade.report?.allPoints?.length ? (
             <ul>
@@ -154,7 +158,11 @@ export function GradingAnswerFeedback({
             </ul>
           ) : grade.keyPoints?.length ? (
             <>
-              <p>以下为旧反馈保存的部分要点，完整性未确认：</p>
+              <p>
+                {guided
+                  ? "以下是本次小问题的要点："
+                  : "以下为旧反馈保存的部分要点，完整性未确认："}
+              </p>
               <ul>
                 {grade.keyPoints.map((point, i) => (
                   <li key={i}>
@@ -215,7 +223,7 @@ export function GradingReportPage({
   onReturnReviewSource?: { label: string; onReturn: () => void };
   backLabel?: string;
   onDeleted?: () => void;
-  onResume?: () => void;
+  onResume?: (mode: "recall" | "drill") => void;
   onFollowup?: (basis: FollowupBasis) => void;
   onMaterial?: (materialVersionId: string) => void;
   onPractice?: (materialVersionId: string) => void;
@@ -467,6 +475,7 @@ export function GradingReportPage({
   } | null>(null);
   const [followupRetry, setFollowupRetry] = useState(0);
   const reportRevision = report?.revision;
+  const reportMaterialVersionId = report?.materialVersionId;
   const followupAvailable = Boolean(onFollowup);
   useEffect(() => {
     if (!eligible || state !== "ready" || !reportRevision || !followupAvailable)
@@ -477,7 +486,7 @@ export function GradingReportPage({
       csrfToken,
       signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
     })
-      .followups()
+      .followups(reportMaterialVersionId, sessionId)
       .then(
         (candidates) => {
           if (!controller.signal.aborted)
@@ -503,6 +512,8 @@ export function GradingReportPage({
     csrfToken,
     state,
     reportRevision,
+    reportMaterialVersionId,
+    sessionId,
     followupAvailable,
     followupRetry,
   ]);
@@ -588,13 +599,23 @@ export function GradingReportPage({
     report?.questions.length &&
     report.questions.every((q) => q.answers.at(-1)?.grade),
   );
+  const guidedNeedsCorrection = Boolean(
+    report?.mode === "drill" &&
+    report.jobState === "complete" &&
+    report.jobDelivery === "returned" &&
+    (!operationId || report.jobOperationId === operationId) &&
+    report.questions.length === 1 &&
+    report.questions[0].answers.at(-1)?.grade &&
+    report.questions[0].answers.at(-1)?.grade?.verdict !== "correct",
+  );
   const canContinueCurrent = Boolean(
     onResume &&
-    report?.mode === "recall" &&
+    report &&
     report.state === "active" &&
     !report.readOnly &&
     !processing &&
-    !currentAnswersGraded,
+    ((report.mode === "recall" && !currentAnswersGraded) ||
+      guidedNeedsCorrection),
   );
   const canStartNextRound = Boolean(
     onPractice &&
@@ -799,7 +820,7 @@ export function GradingReportPage({
                         <button
                           type="button"
                           className="report-action-primary"
-                          onClick={onResume}
+                          onClick={() => onResume("recall")}
                         >
                           返回本轮作答
                         </button>
@@ -833,9 +854,13 @@ export function GradingReportPage({
                     <button
                       className="report-action-primary"
                       type="button"
-                      onClick={onResume}
+                      onClick={() =>
+                        onResume?.(report.mode === "drill" ? "drill" : "recall")
+                      }
                     >
-                      继续本轮作答
+                      {guidedNeedsCorrection
+                        ? "继续补答当前追问"
+                        : "继续本轮作答"}
                     </button>
                   )}
                   {!canContinueCurrent && followup && onFollowup && (
@@ -928,7 +953,7 @@ export function GradingReportPage({
               report?.mode === "recall" &&
               report.state === "active" &&
               !report.readOnly && (
-                <button type="button" onClick={onResume}>
+                <button type="button" onClick={() => onResume("recall")}>
                   返回作答页核对后重试
                 </button>
               )}
@@ -985,10 +1010,17 @@ export function GradingReportPage({
                     ? undefined
                     : answerId,
                 );
+                const guidedPassed =
+                  report.mode === "drill" &&
+                  report.jobState === "complete" &&
+                  report.jobDelivery === "returned" &&
+                  question.answers.at(-1)?.answerId === answer?.answerId &&
+                  answer?.grade?.verdict === "correct";
                 if (
                   needsReviewOnly &&
                   answer?.grade?.verdict === "correct" &&
-                  answer.grade.report?.missingPoints?.length === 0 &&
+                  (guidedPassed ||
+                    answer.grade.report?.missingPoints?.length === 0) &&
                   answer.answerId !== answerId
                 )
                   return null;
@@ -1033,7 +1065,7 @@ export function GradingReportPage({
                       </p>
                     )}
                     <section className="report-section report-prompt">
-                      <h4>原题</h4>
+                      <h4>{report.mode === "drill" ? "当前小问题" : "原题"}</h4>
                       <p>
                         <StudyText>{question.prompt}</StudyText>
                       </p>
@@ -1070,6 +1102,7 @@ export function GradingReportPage({
                       </summary>
                       <GradingAnswerFeedback
                         answer={answer}
+                        guided={report.mode === "drill"}
                         gradingIncomplete={failedFor(answer)}
                         failureRaw={report.failures?.find(
                           (item) =>
@@ -1093,6 +1126,16 @@ export function GradingReportPage({
                           >
                             针对这题精细追问
                           </button>
+                        ) : report.mode === "recall" &&
+                          answer.grade &&
+                          answer.grade.verdict !== "correct" &&
+                          !usableGuidedPrompt(
+                            answer.grade.nextPrompt,
+                            question.prompt,
+                          ) ? (
+                          <span>
+                            这条反馈没有可用的小问题，原作答与反馈仍可回看。
+                          </span>
                         ) : followupRead?.revision !== report.revision ? (
                           <span role="status">正在核对追问资格…</span>
                         ) : null}
@@ -1126,7 +1169,10 @@ export function GradingReportPage({
                         {earlier.map((item, i) => (
                           <div className="report-earlier" key={item.answerId}>
                             <h4>第 {i + 1} 次批改记录</h4>
-                            <GradingAnswerFeedback answer={item} />
+                            <GradingAnswerFeedback
+                              answer={item}
+                              guided={report.mode === "drill"}
+                            />
                           </div>
                         ))}
                       </details>

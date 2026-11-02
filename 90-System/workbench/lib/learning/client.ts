@@ -15,6 +15,8 @@ import {
   guidedBasisSchema,
   reviewLegacyProofSchema,
   followupCandidateSchema,
+  followupCursorSchema,
+  followupHistoryCursorSchema,
   initialSetSchema,
   mutationSchema,
   openSchema,
@@ -23,6 +25,8 @@ import {
   type LearningSession,
   type Receipt,
   type FollowupCandidate,
+  type FollowupCursor,
+  type FollowupHistoryCursor,
 } from "./domain";
 import { canonical, requestHash } from "../intake/primitives";
 import {
@@ -141,6 +145,7 @@ const historyEntry = z
         hasFeedback: z.boolean(),
         status: z.enum(learningHistoryStatuses).optional(),
         understandingQuestion: z.string().trim().min(1).max(2000).optional(),
+        followupPrompt: z.string().min(1).max(360).optional(),
         sourceAvailable: z.boolean(),
         readOnly: z.boolean(),
       })
@@ -388,15 +393,19 @@ export function createLearningClient(options: {
     includeSession = false,
     backgroundGrade = false,
     understandingHistory = false,
+    readSignal?: AbortSignal,
   ): Promise<unknown> => {
-    if (options.signal.aborted) throw new LearningClientError("ABORTED");
+    const signal = readSignal
+      ? AbortSignal.any([options.signal, readSignal])
+      : options.signal;
+    if (signal.aborted) throw new LearningClientError("ABORTED");
     // Material initial-question reads do not carry quota and must not suppress
     // a concurrent history/session quota update.
     const read = path.startsWith("learning/") ? ++remainingRead : 0;
     const response = await send("/api/local/v2/" + path, {
       credentials: "same-origin",
       cache: "no-store",
-      signal: options.signal,
+      signal,
       ...(path === "learning/history"
         ? {
             headers: {
@@ -428,7 +437,7 @@ export function createLearningClient(options: {
       response,
       response.ok ? responseLimit : LEARNING_DEFAULT_RESPONSE_MAX_BYTES,
     );
-    if (options.signal.aborted) throw new LearningClientError("ABORTED");
+    if (signal.aborted) throw new LearningClientError("ABORTED");
     const remaining = practiceRemainingSchema
       .nullable()
       .safeParse((value as { remaining?: unknown } | null)?.remaining);
@@ -570,7 +579,15 @@ export function createLearningClient(options: {
         throw invalid();
       return parsed.data.history;
     },
-    async followups(): Promise<FollowupCandidate[]> {
+    async followups(
+      materialVersionId?: string,
+      sourceSessionId?: string,
+    ): Promise<FollowupCandidate[]> {
+      if (materialVersionId) uuid.parse(materialVersionId);
+      if (sourceSessionId) uuid.parse(sourceSessionId);
+      const query = new URLSearchParams();
+      if (materialVersionId) query.set("materialVersionId", materialVersionId);
+      if (sourceSessionId) query.set("sourceSessionId", sourceSessionId);
       const parsed = z
         .object({
           ...envelope,
@@ -579,7 +596,7 @@ export function createLearningClient(options: {
         .strict()
         .safeParse(
           await request(
-            "learning/followups",
+            "learning/followups" + (query.size ? "?" + query.toString() : ""),
             undefined,
             LEARNING_SESSION_RESPONSE_MAX_BYTES,
           ),
@@ -588,6 +605,10 @@ export function createLearningClient(options: {
         !parsed.success ||
         parsed.data.candidates.some(
           (candidate) =>
+            (materialVersionId &&
+              candidate.source.materialVersionId !== materialVersionId) ||
+            (sourceSessionId &&
+              candidate.basis.sessionId !== sourceSessionId) ||
             candidate.source.questionIds.length !== 1 ||
             candidate.source.questionIds[0] !== candidate.questionId,
         )
@@ -595,13 +616,116 @@ export function createLearningClient(options: {
         throw invalid();
       return parsed.data.candidates;
     },
-    async session(sessionId: string): Promise<LearningSession> {
+    async followupHistoryPage(
+      materialVersionId?: string,
+      cursor?: FollowupHistoryCursor,
+    ) {
+      if (materialVersionId) uuid.parse(materialVersionId);
+      if (
+        cursor &&
+        (!followupHistoryCursorSchema.safeParse(cursor).success ||
+          cursor.ownerId !== options.accountId ||
+          cursor.materialVersionId !== (materialVersionId ?? null))
+      )
+        throw invalid();
+      const query = new URLSearchParams({ followupPage: "1" });
+      if (materialVersionId) query.set("materialVersionId", materialVersionId);
+      if (cursor) query.set("cursor", JSON.stringify(cursor));
+      const parsed = z
+        .object({
+          ...envelope,
+          history: z.array(historyEntry).max(20),
+          nextCursor: followupHistoryCursorSchema.nullable(),
+        })
+        .strict()
+        .safeParse(
+          await request(
+            "learning/history?" + query.toString(),
+            undefined,
+            LEARNING_DEFAULT_RESPONSE_MAX_BYTES,
+          ),
+        );
+      if (
+        !parsed.success ||
+        parsed.data.history.some(
+          (entry) =>
+            entry.mode !== "drill" ||
+            entry.state !== "active" ||
+            !entry.summary ||
+            (materialVersionId &&
+              entry.summary.materialVersionId !== materialVersionId),
+        ) ||
+        new Set(parsed.data.history.map((entry) => entry.sessionId)).size !==
+          parsed.data.history.length ||
+        (parsed.data.nextCursor &&
+          (parsed.data.nextCursor.ownerId !== options.accountId ||
+            parsed.data.nextCursor.materialVersionId !==
+              (materialVersionId ?? null) ||
+            (cursor &&
+              canonical(parsed.data.nextCursor) === canonical(cursor))))
+      )
+        throw invalid();
+      return parsed.data;
+    },
+    async followupsPage(materialVersionId?: string, cursor?: FollowupCursor) {
+      if (materialVersionId) uuid.parse(materialVersionId);
+      if (
+        cursor &&
+        (!followupCursorSchema.safeParse(cursor).success ||
+          cursor.ownerId !== options.accountId ||
+          cursor.materialVersionId !== (materialVersionId ?? null))
+      )
+        throw invalid();
+      const query = new URLSearchParams({ page: "1" });
+      if (materialVersionId) query.set("materialVersionId", materialVersionId);
+      if (cursor) query.set("cursor", JSON.stringify(cursor));
+      const parsed = z
+        .object({
+          ...envelope,
+          candidates: z.array(followupCandidateSchema).max(20),
+          nextCursor: followupCursorSchema.nullable(),
+        })
+        .strict()
+        .safeParse(
+          await request(
+            "learning/followups?" + query.toString(),
+            undefined,
+            LEARNING_SESSION_RESPONSE_MAX_BYTES,
+          ),
+        );
+      if (
+        !parsed.success ||
+        parsed.data.candidates.some(
+          (candidate) =>
+            (materialVersionId &&
+              candidate.source.materialVersionId !== materialVersionId) ||
+            candidate.source.questionIds.length !== 1 ||
+            candidate.source.questionIds[0] !== candidate.questionId,
+        ) ||
+        (parsed.data.nextCursor &&
+          (parsed.data.nextCursor.ownerId !== options.accountId ||
+            parsed.data.nextCursor.materialVersionId !==
+              (materialVersionId ?? null) ||
+            (cursor &&
+              canonical(parsed.data.nextCursor) === canonical(cursor))))
+      )
+        throw invalid();
+      return parsed.data;
+    },
+    async session(
+      sessionId: string,
+      readSignal?: AbortSignal,
+    ): Promise<LearningSession> {
       uuid.parse(sessionId);
       return validatedLearningSession(
         await request(
           "learning/session?sessionId=" + encodeURIComponent(sessionId),
           undefined,
           LEARNING_SESSION_RESPONSE_MAX_BYTES,
+          false,
+          false,
+          false,
+          readSignal,
         ),
         options.accountId,
         sessionId,
@@ -684,7 +808,10 @@ export class LearningMutationQueue {
       return null;
     this.inFlight = true;
     try {
-      const session = await this.client.session(pending.payload.sessionId);
+      const session = await this.client.session(
+        pending.payload.sessionId,
+        AbortSignal.timeout(15000),
+      );
       if (session.job?.operationId !== pending.payload.operationId) return null;
       if (this.pending !== pending) return null;
       this.pending = null;

@@ -129,6 +129,241 @@ async function openGuided(f, candidate) {
   return { request, receipt, session };
 }
 
+test("an exact eligible followup can open beyond the global candidate preview", async (t) => {
+  const f = await fixture(t);
+  const { candidate, session } = await formalBasis(f);
+  const original = f.sql
+    .prepare("SELECT * FROM private_learning_sessions WHERE session_id=?")
+    .get(session.sessionId);
+  const insert = f.sql.prepare(
+    "INSERT INTO private_learning_sessions(owner_id,session_id,revision,state,created_at,updated_at,payload) VALUES(?,?,?,?,?,?,?)",
+  );
+  for (let i = 0; i < 21; i++) {
+    const later = structuredClone(session);
+    later.sessionId = op();
+    later.revision = op();
+    later.source.selection.materialVersionId = op();
+    later.updatedAt = "2099-01-01T00:00:00.000Z";
+    later.answers[0].answerId = op();
+    later.answers[0].grade.answerId = later.answers[0].answerId;
+    later.job = null;
+    insert.run(
+      original.owner_id,
+      later.sessionId,
+      later.revision,
+      later.state,
+      later.createdAt,
+      later.updatedAt,
+      JSON.stringify(later),
+    );
+  }
+  const preview = await f.dependencies.repository.followupCandidates(aliceId);
+  assert.equal(preview.length, 20);
+  assert.equal(
+    preview.some((value) => value.answerId === candidate.basis.answerId),
+    false,
+  );
+  const scoped = await f.service.readFollowups(
+    f.alice,
+    candidate.source.materialVersionId,
+  );
+  assert.deepEqual(
+    scoped.map((value) => value.basis),
+    [candidate.basis],
+  );
+  assert.deepEqual(
+    (
+      await f.service.readFollowups(
+        f.alice,
+        candidate.source.materialVersionId,
+        undefined,
+        session.sessionId,
+      )
+    ).map((value) => value.basis),
+    [candidate.basis],
+  );
+  assert.deepEqual(
+    await f.service.readFollowups(f.bob, candidate.source.materialVersionId),
+    [],
+  );
+  await rejects(
+    f.service.readFollowups(f.alice, "invalid-material"),
+    "INVALID_INPUT",
+    422,
+  );
+  const opened = await openGuided(f, candidate);
+  assert.deepEqual(opened.session.guided.basis, candidate.basis);
+  await rejects(
+    f.service.open(f.bob, {
+      operationId: op(),
+      mode: "drill",
+      source: candidate.source,
+      basis: candidate.basis,
+    }),
+    ["NOT_FOUND", "FORBIDDEN", "SOURCE_UNAVAILABLE"],
+    undefined,
+  );
+});
+
+test("followup pages skip stale candidates before the visible limit and keep owner/material cursors isolated", async (t) => {
+  const f = await fixture(t);
+  const { candidate, session } = await formalBasis(f);
+  const original = f.sql
+    .prepare("SELECT * FROM private_learning_sessions WHERE session_id=?")
+    .get(session.sessionId);
+  const insert = f.sql.prepare(
+    "INSERT INTO private_learning_sessions(owner_id,session_id,revision,state,created_at,updated_at,payload) VALUES(?,?,?,?,?,?,?)",
+  );
+  const expanded = structuredClone(initialSet);
+  for (let i = 0; i < 25; i++)
+    expanded.questions.push({
+      ...structuredClone(initialSet.questions[0]),
+      questionId: `PAGE-Q${i}`,
+      prompt: `Synthetic question ${i}?`,
+    });
+  f.source(expanded);
+  const add = (question, stale) => {
+    const value = structuredClone(session);
+    value.sessionId = op();
+    value.revision = op();
+    value.updatedAt = stale
+      ? "2099-01-01T00:00:00.000Z"
+      : "2098-01-01T00:00:00.000Z";
+    value.source.questions = [question];
+    value.source.selection.questionIds = [question.questionId];
+    if (stale) value.source.selection.setId = op();
+    value.answers[0].answerId = op();
+    value.answers[0].questionId = question.questionId;
+    value.answers[0].grade.answerId = value.answers[0].answerId;
+    value.answers[0].grade.questionId = question.questionId;
+    value.job = null;
+    insert.run(
+      original.owner_id,
+      value.sessionId,
+      value.revision,
+      value.state,
+      value.createdAt,
+      value.updatedAt,
+      JSON.stringify(value),
+    );
+  };
+  for (const question of expanded.questions.slice(2)) add(question, false);
+  for (let i = 0; i < 21; i++) add(expanded.questions[2], true);
+  assert.deepEqual(
+    (
+      await f.service.readFollowups(
+        f.alice,
+        candidate.source.materialVersionId,
+        undefined,
+        session.sessionId,
+      )
+    ).map((value) => value.basis),
+    [candidate.basis],
+  );
+  const first = await f.service.readFollowupsPage(
+    f.alice,
+    candidate.source.materialVersionId,
+  );
+  assert.equal(first.candidates.length, 20);
+  assert.ok(first.nextCursor);
+  const second = await f.service.readFollowupsPage(
+    f.alice,
+    candidate.source.materialVersionId,
+    first.nextCursor,
+  );
+  assert.equal(second.candidates.length, 6);
+  assert.equal(second.nextCursor, null);
+  const keys = [...first.candidates, ...second.candidates].map(
+    (item) => `${item.basis.sessionId}:${item.basis.answerId}`,
+  );
+  assert.equal(new Set(keys).size, 26);
+  await rejects(
+    f.service.readFollowupsPage(
+      f.bob,
+      candidate.source.materialVersionId,
+      first.nextCursor,
+    ),
+    "INVALID_INPUT",
+    422,
+  );
+  await rejects(
+    f.service.readFollowupsPage(f.alice, op(), first.nextCursor),
+    "INVALID_INPUT",
+    422,
+  );
+});
+
+test("followup history filters mode, owner and material before stable pagination", async (t) => {
+  const f = await fixture(t);
+  const { candidate, session } = await formalBasis(f);
+  const guided = [];
+  for (let i = 0; i < 25; i++) guided.push(await openGuided(f, candidate));
+  await f.service.archive(f.alice, mutation(guided[0].receipt));
+  const original = f.sql
+    .prepare("SELECT * FROM private_learning_sessions WHERE session_id=?")
+    .get(session.sessionId);
+  const insert = f.sql.prepare(
+    "INSERT INTO private_learning_sessions(owner_id,session_id,revision,state,created_at,updated_at,payload) VALUES(?,?,?,?,?,?,?)",
+  );
+  for (let i = 0; i < 51; i++) {
+    const value = structuredClone(session);
+    value.sessionId = op();
+    value.revision = op();
+    value.updatedAt = "2099-01-01T00:00:00.000Z";
+    value.job = null;
+    insert.run(
+      original.owner_id,
+      value.sessionId,
+      value.revision,
+      value.state,
+      value.createdAt,
+      value.updatedAt,
+      JSON.stringify(value),
+    );
+  }
+  const first = await f.service.readFollowupHistoryPage(
+    f.alice,
+    candidate.source.materialVersionId,
+  );
+  assert.equal(first.history.length, 20);
+  assert.ok(first.nextCursor);
+  const second = await f.service.readFollowupHistoryPage(
+    f.alice,
+    candidate.source.materialVersionId,
+    first.nextCursor,
+  );
+  assert.equal(second.history.length, 4);
+  assert.equal(second.nextCursor, null);
+  assert.equal(
+    new Set(
+      [...first.history, ...second.history].map((entry) => entry.sessionId),
+    ).size,
+    24,
+  );
+  assert.ok(
+    [...first.history, ...second.history].every(
+      (entry) =>
+        entry.mode === "drill" &&
+        entry.state === "active" &&
+        entry.summary.followupPrompt === followupPrompt,
+    ),
+  );
+  await rejects(
+    f.service.readFollowupHistoryPage(
+      f.bob,
+      candidate.source.materialVersionId,
+      first.nextCursor,
+    ),
+    "INVALID_INPUT",
+    422,
+  );
+  await rejects(
+    f.service.readFollowupHistoryPage(f.alice, op(), first.nextCursor),
+    "INVALID_INPUT",
+    422,
+  );
+});
+
 test("guided candidates require an owned graded error and current non-mastered state", async (t) => {
   const f = await fixture(t);
   assert.deepEqual(await f.service.readFollowups(f.alice), []);
@@ -170,6 +405,16 @@ test("guided candidates require an owned graded error and current non-mastered s
     await f.service.readFollowups(f.alice),
     [],
     "a historical error cannot override the current independent mastery",
+  );
+  assert.deepEqual(
+    await f.service.readFollowups(
+      f.alice,
+      candidate.source.materialVersionId,
+      undefined,
+      session.sessionId,
+    ),
+    [],
+    "session-scoped report lookup must not revive superseded feedback",
   );
   await rejects(
     f.service.open(f.alice, {
@@ -230,6 +475,60 @@ test("the real followups router returns only the cookie owner's candidates with 
     const body = await response.json();
     assert.equal(body.contractVersion, "unnc-stage2-v1");
     assert.deepEqual(body.candidates, expected);
+    const scoped = await code.stage2Request(
+      new Request(
+        origin +
+          "/api/local/v2/learning/followups?materialVersionId=" +
+          candidate.source.materialVersionId,
+        {
+          headers: { Cookie: "__Host-workbench=v2." + cookieDigit.repeat(64) },
+        },
+      ),
+      adapters,
+    );
+    assert.equal(scoped.status, 200);
+    assert.deepEqual((await scoped.json()).candidates, expected);
+    const forSession = await code.stage2Request(
+      new Request(
+        origin +
+          "/api/local/v2/learning/followups?sourceSessionId=" +
+          candidate.basis.sessionId,
+        {
+          headers: { Cookie: "__Host-workbench=v2." + cookieDigit.repeat(64) },
+        },
+      ),
+      adapters,
+    );
+    assert.equal(forSession.status, 200);
+    assert.deepEqual((await forSession.json()).candidates, expected);
+    const paged = await code.stage2Request(
+      new Request(
+        origin +
+          "/api/local/v2/learning/followups?page=1&materialVersionId=" +
+          candidate.source.materialVersionId,
+        {
+          headers: { Cookie: "__Host-workbench=v2." + cookieDigit.repeat(64) },
+        },
+      ),
+      adapters,
+    );
+    assert.equal(paged.status, 200);
+    const page = await paged.json();
+    assert.deepEqual(page.candidates, expected);
+    assert.equal(page.nextCursor, null);
+    const historyPage = await code.stage2Request(
+      new Request(
+        origin +
+          "/api/local/v2/learning/history?followupPage=1&materialVersionId=" +
+          candidate.source.materialVersionId,
+        {
+          headers: { Cookie: "__Host-workbench=v2." + cookieDigit.repeat(64) },
+        },
+      ),
+      adapters,
+    );
+    assert.equal(historyPage.status, 200);
+    assert.deepEqual((await historyPage.json()).history, []);
   }
   const extra = await code.stage2Request(
     new Request(

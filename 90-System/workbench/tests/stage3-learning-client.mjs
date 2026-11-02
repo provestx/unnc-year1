@@ -1235,3 +1235,75 @@ test("a rejected background submission revision is recovered only by owned GET, 
   assert.equal(gets, 1);
   assert.equal(accepted, 0);
 });
+
+test("pending grade confirmation times out read-only and can later confirm the same operation", async (t) => {
+  const originalTimeout = AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal, "timeout", () => originalTimeout(10));
+  let operationId,
+    posts = 0,
+    reads = 0;
+  const queue = new LearningMutationQueue(
+    client(async (_url, init) => {
+      if (init.method === "POST") {
+        posts++;
+        operationId = JSON.parse(init.body).operationId;
+        throw new Error("synthetic lost response");
+      }
+      reads++;
+      if (reads === 1)
+        return new Promise((_resolve, reject) => {
+          const keepAlive = setTimeout(
+            () => reject(new Error("read was not aborted")),
+            200,
+          );
+          init.signal.addEventListener(
+            "abort",
+            () => {
+              clearTimeout(keepAlive);
+              reject(new Error("synthetic read timeout"));
+            },
+            { once: true },
+          );
+        });
+      return json(
+        envelope(
+          session({
+            answers: [
+              {
+                answerId: ids.answer,
+                questionId: "SYN-Q1",
+                text: "SAVED",
+                savedAt: time,
+                grade: null,
+              },
+            ],
+            job: {
+              operationId,
+              attemptId: ids.operation,
+              requestHash: "a".repeat(64),
+              state: "unknown",
+              delivery: "possibly_sent",
+              answerIds: [ids.answer],
+            },
+          }),
+        ),
+      );
+    }),
+  );
+  await assert.rejects(
+    queue.perform(
+      "grade",
+      { sessionId: ids.session, expectedRevision: ids.revision },
+      { backgroundGrade: true },
+    ),
+  );
+  await assert.rejects(queue.confirmPendingGrade());
+  assert.equal(queue.hasPending, true);
+  assert.equal(
+    (await queue.confirmPendingGrade()).job.operationId,
+    operationId,
+  );
+  assert.equal(queue.hasPending, false);
+  assert.equal(posts, 1);
+  assert.equal(reads, 2);
+});
