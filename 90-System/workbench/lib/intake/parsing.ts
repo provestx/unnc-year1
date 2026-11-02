@@ -100,6 +100,24 @@ function pdfTextSeparator(previous: PdfTextItem, current: PdfTextItem): string {
   }
   return " ";
 }
+// A narrow, unambiguous case: one horizontal text item per vertically
+// separated line, aligned to the same left edge. Leave columns, inline runs,
+// rotation and uncertain geometry in their original extraction order.
+function reorderedSingleColumn(items: readonly PdfTextItem[]): string | null {
+  if (items.length < 2 || items.length > 1000) return null;
+  if (items.some((item) => !item.str?.trim() || (item.dir && item.dir !== "ltr") ||
+    !item.transform || item.transform.length !== 6 || !item.transform.every(Number.isFinite) ||
+    Math.abs(item.transform[1]) >= 0.01 || Math.abs(item.transform[2]) >= 0.01 ||
+    item.transform[0] <= 0 || !Number.isFinite(item.height) || item.height! <= 0)) return null;
+  const height = Math.max(...items.map((item) => item.height!));
+  const xs = items.map((item) => item.transform![4]);
+  if (Math.max(...xs) - Math.min(...xs) > Math.min(3, height * 0.25)) return null;
+  const ordered = [...items].sort((a, b) => b.transform![5] - a.transform![5]);
+  for (let i = 1; i < ordered.length; i++)
+    if (ordered[i - 1].transform![5] - ordered[i].transform![5] <= height * 0.75) return null;
+  if (ordered.every((item, index) => item === items[index])) return null;
+  return ordered.map((item) => item.str!).join("\n");
+}
 type PdfDocument = {
   numPages: number;
   getPage(page: number): Promise<PdfPage>;
@@ -514,6 +532,7 @@ export class PdfDocumentParser implements DocumentParser {
           try {
             const p = await doc.getPage(page);
             const segments: string[] = [];
+            const geometry: PdfTextItem[] = [];
             let previousItem: PdfTextItem | undefined;
             // PDF.js getTextContent uses ReadableStream async iteration, which
             // is absent in some Safari versions. The standard reader works there
@@ -552,6 +571,7 @@ export class PdfDocumentParser implements DocumentParser {
                   length += item.str.length + separator.length;
                   if (length > limits.maxTextChars) throw tooLarge();
                   segments.push(separator, item.str);
+                  if (geometry.length <= 1000) geometry.push(item);
                   previousItem = item;
                 }
               }
@@ -560,7 +580,13 @@ export class PdfDocumentParser implements DocumentParser {
               if (!done) cancel();
               reader.releaseLock();
             }
-            pages.push({ page, text: segments.join("").trim() });
+            const text = segments.join("");
+            const ordered = reorderedSingleColumn(geometry);
+            if (ordered !== null) {
+              length += ordered.length - text.length;
+              if (length > limits.maxTextChars) throw tooLarge();
+            }
+            pages.push({ page, text: (ordered ?? text).trim() });
           } catch (error) {
             if (error instanceof IntakeError || budget.signal.aborted) throw error;
             // Preserve page identity without presenting unreadable bytes as

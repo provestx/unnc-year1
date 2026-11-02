@@ -1024,6 +1024,19 @@ test("scanned PDF opt-in runs only after every page check and before destroying 
     if (signal) assert.equal(signal.aborted, true);
   }
 });
+test("PDF only reorders clearly aligned single-column lines", async () => {
+  const run = async (answerX) => {
+    const items = [
+      { str: "Answer", transform: [12, 0, 0, 12, answerX, 50], height: 12, width: 35, dir: "ltr" },
+      { str: "Question", transform: [12, 0, 0, 12, 40, 100], height: 12, width: 45, dir: "ltr" },
+    ];
+    const stream = new ReadableStream({ start(controller) { controller.enqueue({ items }); controller.close(); } });
+    const fake = fakePdf({ stream });
+    return (await p.createPdfDocumentParser(fake.options).parse(pdfFixture(), "synthetic.pdf")).pages[0].text;
+  };
+  assert.equal(await run(40), "Question\nAnswer");
+  assert.equal(await run(200), "Answer Question");
+});
 test("PDF page failure preserves other pages and marks the failed page", async () => {
   const texts = ["First page", "", "Third page"];
   let screenshots = 0;
