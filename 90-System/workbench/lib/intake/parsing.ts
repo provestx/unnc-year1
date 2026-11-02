@@ -1757,6 +1757,7 @@ function orderedSingleColumnSlides(root: XmlNode, original: readonly string[], o
 function numberedWordBlocks(context: OfficeContext, root: XmlNode, blocks: readonly string[], warnings?: Set<string>): string[] {
   let hasNumbering = nodes(root, "numPr", wordNs).length > 0;
   const styles = nodes(root, "pStyle", wordNs).map((node) => wordAttribute(node, "val")).filter((id): id is string => Boolean(id));
+  const styleAssignments = new Map<string, string>();
   if (new Set(styles).size > 64) hasNumbering = true;
   const styleRelations = "word/_rels/document.xml.rels";
   if (!hasNumbering && styles.length && new Set(styles).size <= 64 && context.hasPart(styleRelations)) {
@@ -1769,10 +1770,19 @@ function numberedWordBlocks(context: OfficeContext, root: XmlNode, blocks: reado
       if (expandedXmlName(styleRoot.name, styleRoot.namespaces) === wordNs + "\0styles") {
         const direct = (node: XmlNode, local: string) => node.children.filter((child): child is XmlNode => typeof child !== "string" && expandedXmlName(child.name, child.namespaces) === wordNs + "\0" + local);
         const byId = new Map<string, { numbered: boolean; parent?: string }>();
+        const duplicates = new Set<string>();
         for (const style of direct(styleRoot, "style")) {
           const id = wordAttribute(style, "styleId");
           if (!id) continue;
           const properties = direct(style, "pPr"), basedOn = direct(style, "basedOn");
+          if (byId.has(id)) { duplicates.add(id); styleAssignments.delete(id); }
+          const numbering = properties.length === 1 ? direct(properties[0], "numPr") : [];
+          if (!duplicates.has(id) && wordAttribute(style, "type") === "paragraph" && numbering.length === 1) {
+            const ids = direct(numbering[0], "numId");
+            const elements = numbering[0].children.filter((child) => typeof child !== "string");
+            const numId = ids.length === 1 ? wordAttribute(ids[0], "val") : undefined;
+            if (elements.length === 1 && numId && /^[1-9][0-9]{0,8}$/.test(numId) && ids[0].children.every((child) => typeof child === "string" && !child.trim())) styleAssignments.set(id, numId);
+          }
           const numbered = byId.has(id) || properties.length > 1 || basedOn.length > 1 || properties.some((item) => direct(item, "numPr").length > 0);
           byId.set(id, { numbered, ...(basedOn.length === 1 ? { parent: wordAttribute(basedOn[0], "val") } : {}) });
         }
@@ -1795,7 +1805,8 @@ function numberedWordBlocks(context: OfficeContext, root: XmlNode, blocks: reado
     if (hasNumbering) warnings?.add("列表编号可能未完整，请对照原件。");
     return [...blocks];
   };
-  if (["tbl", "pStyle", "numPrChange", "numberingChange", "ins", "del", "moveFrom", "moveTo"].some((name) => nodes(root, name, wordNs).length)) return unresolved();
+  if (["tbl", "numPrChange", "numberingChange", "ins", "del", "moveFrom", "moveTo"].some((name) => nodes(root, name, wordNs).length)) return unresolved();
+  if (styles.length && (new Set(styles).size !== 1 || !styleAssignments.has(styles[0]))) return unresolved();
   const children = (node: XmlNode, local: string) => node.children.filter((child): child is XmlNode => typeof child !== "string" && expandedXmlName(child.name, child.namespaces) === wordNs + "\0" + local);
   const body = children(root, "body");
   if (body.length !== 1) return unresolved();
@@ -1807,6 +1818,12 @@ function numberedWordBlocks(context: OfficeContext, root: XmlNode, blocks: reado
     const pPr = children(paragraph, "pPr");
     if (pPr.length > 1) return unresolved();
     const props = pPr.length ? children(pPr[0], "numPr") : [];
+    const paragraphStyles = pPr.length ? children(pPr[0], "pStyle") : [];
+    if (styles.length) {
+      if (props.length || paragraphStyles.length !== 1 || wordAttribute(paragraphStyles[0], "val") !== styles[0]) return unresolved();
+      references.push(styleAssignments.get(styles[0])!);
+      continue;
+    }
     if (props.length > 1) return unresolved();
     if (!props.length) { references.push(null); continue; }
     const ids = children(props[0], "numId"), levels = children(props[0], "ilvl");
@@ -1838,10 +1855,15 @@ function numberedWordBlocks(context: OfficeContext, root: XmlNode, blocks: reado
     if (!abstractId || definitions.length !== 1 || nodes(definitions[0], "numStyleLink", wordNs).length || nodes(definitions[0], "styleLink", wordNs).length || Object.keys(definitions[0].attributes).some((name) => /restart/i.test(name))) return unresolved();
     const levels = children(definitions[0], "lvl");
     if (levels.length !== 1 || wordAttribute(levels[0], "ilvl") !== "0" || nodes(levels[0], "lvlRestart", wordNs).length) return unresolved();
+    if (styles.length) {
+      const levelStyles = children(levels[0], "pStyle");
+      if (levelStyles.length !== 1 || wordAttribute(levelStyles[0], "val") !== styles[0]) return unresolved();
+    }
     const formats = children(levels[0], "numFmt"), labels = children(levels[0], "lvlText"), starts = children(levels[0], "start"), suffixes = children(levels[0], "suff");
     const label = labels.length === 1 ? wordAttribute(labels[0], "val") : undefined;
     const start = starts.length === 1 ? wordAttribute(starts[0], "val") : undefined;
-    const suffix = suffixes.length === 1 ? wordAttribute(suffixes[0], "val") : undefined;
+    // OOXML defines tab as the default when the suffix is omitted.
+    const suffix = suffixes.length === 0 ? "tab" : suffixes.length === 1 ? wordAttribute(suffixes[0], "val") : undefined;
     if (formats.length !== 1 || wordAttribute(formats[0], "val") !== "decimal" || !["%1.", "%1)"].includes(label ?? "") || !start || !/^[1-9][0-9]{0,5}$/.test(start) || !["tab", "space"].includes(suffix ?? "")) return unresolved();
     counters.set(id, { value: Number(start), suffix: suffix === "tab" ? "\t" : " ", punctuation: label!.slice(2) });
   }

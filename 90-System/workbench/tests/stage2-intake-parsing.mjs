@@ -523,6 +523,8 @@ test("Word explicit flat decimal list numbering is reconstructed only from verif
   parts["word/numbering.xml"] = `<w:numbering xmlns:w="${wordNs}"><w:abstractNum w:abstractNumId="9"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:suff w:val="tab"/></w:lvl></w:abstractNum><w:num w:numId="3"><w:abstractNumId w:val="9"/></w:num></w:numbering>`;
   const numbered = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
   assert.equal(numbered.pages[0].text, "1.\tDemand\n2.\tSupply");
+  parts["word/numbering.xml"] = parts["word/numbering.xml"].replace('<w:suff w:val="tab"/>', "");
+  assert.equal((await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx")).pages[0].text, "1.\tDemand\n2.\tSupply");
   parts["word/numbering.xml"] = parts["word/numbering.xml"].replace('w:val="decimal"', 'w:val="upperRoman"');
   const unknown = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
   assert.equal(unknown.pages[0].text, "Demand\nSupply");
@@ -533,6 +535,13 @@ test("Word explicit flat decimal list numbering is reconstructed only from verif
   const styled = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
   assert.equal(styled.pages[0].text, "Demand");
   assert.ok(styled.warnings.includes("列表编号可能未完整，请对照原件。"));
+  parts["word/styles.xml"] = parts["word/styles.xml"].replace('w:styleId="ListNumber"', 'w:type="paragraph" w:styleId="ListNumber"');
+  parts["word/styles.xml"] = parts["word/styles.xml"].replace("</w:styles>", '<w:style w:type="paragraph" w:styleId="Unrelated"><w:pPr><w:numPr><w:ilvl w:val="0"/></w:numPr></w:pPr></w:style></w:styles>');
+  parts["word/_rels/document.xml.rels"] = parts["word/_rels/document.xml.rels"].replace("</Relationships>", `<Relationship Id="numbering" Type="${officeRelNs}/numbering" Target="numbering.xml"/></Relationships>`);
+  parts["word/numbering.xml"] = parts["word/numbering.xml"].replace('w:val="upperRoman"', 'w:val="decimal"').replace('<w:lvlText w:val="%1."/>', '<w:pStyle w:val="ListNumber"/><w:lvlText w:val="%1."/>');
+  const styledNumber = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
+  assert.equal(styledNumber.pages[0].text, "1.\tDemand");
+  assert.equal(styledNumber.warnings, undefined);
 });
 test("PowerPoint speaker notes are bound only to their related slide", async () => {
   const parts = officeParts("pptx");
