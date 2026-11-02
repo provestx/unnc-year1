@@ -99,6 +99,7 @@ test("whitespace and canonical Unicode restore the actual same-page substring in
       `The 'learner's' method is "active".`,
     ],
     ["The ﬁnal oﬀice uses a ﬂow.", "The final office uses a flow."],
+    ["The micro\u00adeconomics example is useful.", "The microeconomics example is useful."],
   ]) {
     const raw = draft(quote);
     const before = structuredClone(raw);

@@ -13,6 +13,9 @@ const equivalentText = (text: string) =>
     )
     .replace(/[\u2018\u2019]/gu, "'")
     .replace(/[\u201c\u201d]/gu, '"')
+    // A soft hyphen is a discretionary, normally invisible line break;
+    // the stored citation still retains the exact original substring.
+    .replace(/\u00ad/gu, "")
     .replace(/\s+/gu, " ");
 
 // Return the actual source substring so stored evidence still passes literal
@@ -34,6 +37,7 @@ export function literalEvidenceMatcher(text: string) {
         granularity: "grapheme",
       }).segment(text)) {
         const part = equivalentText(segment);
+        if (!part) continue;
         if (part === " " && previous === " ") {
           ends[offset - 1] = index + segment.length;
           continue;
