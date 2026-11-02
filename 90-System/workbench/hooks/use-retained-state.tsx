@@ -71,6 +71,9 @@ export class ViewReadCache {
     }
   }
   clearMemory() {
+    const continuation = this.operations.get("today:continuation-session");
+    continuation?.dispose();
+    this.operations.delete("today:continuation-session");
     for (const entry of this.memoryReads.values()) {
       entry.version++;
       entry.value = undefined;

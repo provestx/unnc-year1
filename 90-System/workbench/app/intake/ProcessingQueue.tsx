@@ -21,7 +21,6 @@ import {
   useState,
 } from "react";
 import {
-  Archive,
   BookOpen,
   Clock3,
   FileText,
@@ -820,23 +819,6 @@ export function ProcessingQueue({
   return (
     <section className="processing-queue" aria-label="资料处理队列">
       {!legacyOnly && (
-        <div className="processing-intro">
-          <div className="processing-intro-icon">
-            <Archive size={25} aria-hidden="true" />
-          </div>
-          <div>
-            <h2>处理结果与进度</h2>
-            <p>
-              查看本次上传的结果，再继续看资料或练习。后台整理无需保持页面打开。
-            </p>
-          </div>
-          <Button variant="outline" onClick={() => onCourses()}>
-            <BookOpen size={16} aria-hidden="true" />
-            返回课程
-          </Button>
-        </div>
-      )}
-      {!legacyOnly && (
         <BackgroundUploadList
           serverIntakeIds={page?.items.map((item) => item.intakeId) ?? []}
           onOpen={(id, clickedEntry) => {
@@ -965,23 +947,27 @@ export function ProcessingQueue({
                 <option value="cancelled">已取消处理</option>
               </select>
             </label>
-            <Button
-              variant="outline"
-              data-first-practice="queue-refresh"
-              disabled={busy}
-              onClick={() => void refresh()}
-            >
-              <RefreshCw
-                size={16}
-                aria-hidden="true"
-                className={busy ? "spin" : ""}
-              />
-              {busy ? "正在读取…" : "刷新进度"}
-            </Button>
+            <div className="processing-toolbar-actions">
+              <Button variant="ghost" onClick={() => onCourses()}>
+                <BookOpen size={16} aria-hidden="true" /> 课程与上传
+              </Button>
+              <Button
+                variant="outline"
+                data-first-practice="queue-refresh"
+                disabled={busy}
+                onClick={() => void refresh()}
+              >
+                <RefreshCw
+                  size={16}
+                  aria-hidden="true"
+                  className={busy ? "spin" : ""}
+                />
+                {busy ? "正在读取…" : "刷新进度"}
+              </Button>
+            </div>
           </div>
           <p className="processing-help">
-            进度统计仅包含自动处理队列当前已读取的资料。AI
-            识别和整理可能存在错误，归档后仍请核对原件与整理内容。
+            仅统计已读取的队列资料；归档后请核对原件与整理内容。
           </p>
           {error && (
             <p role="alert" className="processing-error">

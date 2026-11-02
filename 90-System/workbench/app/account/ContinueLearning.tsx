@@ -16,6 +16,18 @@ import { learningContinuation } from "@/lib/learning/continuation";
 import type { TrustedPrincipal } from "@/lib/stage2-contracts";
 import type { RecallMode } from "@/lib/workbench-types";
 
+type ContinuationSnapshot = {
+  sessionId: string;
+  revision: string;
+  materialVersionId: string;
+  readOnly: boolean;
+  mode: string;
+  updatedAt: string;
+  job: { operationId?: string } | null;
+  continuation: ReturnType<typeof learningContinuation>;
+  remaining: number;
+};
+
 export function ContinueLearning({
   principal,
   csrfToken,
@@ -33,9 +45,7 @@ export function ContinueLearning({
 }) {
   const [chosen, setChosen] = useState("");
   const previousSession = useRetainedOperation<{
-    session: Awaited<
-      ReturnType<ReturnType<typeof createLearningClient>["session"]>
-    > | null;
+    session: ContinuationSnapshot | null;
   }>(
     "today:continuation-session",
     () => ({ session: null }),
@@ -76,20 +86,40 @@ export function ContinueLearning({
       if (!latest.summary?.sourceAvailable)
         return { state: "unavailable" as const, choices: active, result: null };
       const cached = previousSession.session;
-      const session =
+      let session: ContinuationSnapshot;
+      if (
         cached &&
         cached.sessionId === latest.sessionId &&
         cached.revision === latest.revision &&
-        cached.source.selection.materialVersionId ===
-          latest.summary.materialVersionId &&
-        Boolean(cached.readOnly) === latest.summary.readOnly
-          ? cached
-          : await client.session(latest.sessionId);
-      if (
-        session.source.selection.materialVersionId !==
-        latest.summary.materialVersionId
-      )
-        throw new LearningClientError("SOURCE_UNAVAILABLE");
+        cached.materialVersionId === latest.summary.materialVersionId &&
+        cached.readOnly === latest.summary.readOnly
+      ) {
+        session = cached;
+      } else {
+        const full = await client.session(latest.sessionId);
+        if (
+          full.source.selection.materialVersionId !==
+          latest.summary.materialVersionId
+        )
+          throw new LearningClientError("SOURCE_UNAVAILABLE");
+        session = {
+          sessionId: full.sessionId,
+          revision: full.revision,
+          materialVersionId: full.source.selection.materialVersionId,
+          readOnly: Boolean(full.readOnly),
+          mode: full.mode ?? "recall",
+          updatedAt: full.updatedAt,
+          job: full.job ? { operationId: full.job.operationId } : null,
+          continuation: learningContinuation(full),
+          remaining:
+            full.source.questions.length -
+            full.source.questions.filter((q) =>
+              full.answers
+                .findLast((a) => a.questionId === q.questionId)
+                ?.text.trim(),
+            ).length,
+        };
+      }
       if (signal.aborted) throw new Error("Read superseded");
       previousSession.session = session;
       return {
@@ -118,7 +148,7 @@ export function ContinueLearning({
   const choices = read.value?.choices ?? [];
   const state =
     read.value?.state ?? (read.error || !read.loading ? "failed" : "loading");
-  const continuation = result && learningContinuation(result.session);
+  const continuation = result?.session.continuation;
   const effectiveChosen = choices.some((entry) => entry.sessionId === chosen)
     ? chosen
     : "";
@@ -253,14 +283,7 @@ export function ContinueLearning({
           </label>
           {state === "ready" && result && (
             <p>
-              剩余{" "}
-              {result.session.source.questions.length -
-                result.session.source.questions.filter((q) =>
-                  result.session.answers
-                    .findLast((a) => a.questionId === q.questionId)
-                    ?.text.trim(),
-                ).length}{" "}
-              题待作答。
+              剩余 {result.session.remaining} 题待作答。
               {effectiveChosen
                 ? "按你的改选显示本次学习。"
                 : "优先继续未完成且资料可用的练习，同类按最近保存日期排序。"}
