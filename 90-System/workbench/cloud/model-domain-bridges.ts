@@ -10,6 +10,7 @@ import {
 } from "../lib/stage2-contracts";
 import { account, requestHash } from "../lib/intake/primitives";
 import { IntakeError, ModelNotSentError } from "../lib/intake/errors";
+import { planSourceBatches } from "../lib/intake/batch-planning";
 import {
   validateDraftInput,
   validateVisualDraft,
@@ -45,6 +46,7 @@ import {
   modelProofProvider,
   modelProofAuthorityBinding,
   prepareModelRequest,
+  previewTextModelBody,
   quoteModelRequest,
   issueModelExecutionPermit,
   type ModelProofAuthority,
@@ -144,6 +146,14 @@ const ports = new WeakMap<
 const reviewedCaptureRecoveries = new WeakMap<
   DraftProviderPort,
   (input: DraftInput) => Promise<unknown>
+>();
+const reviewedTextPlanners = new WeakMap<
+  DraftProviderPort,
+  (
+    input: DraftInput,
+    actor: TrustedPrincipal,
+    originalSha256: string,
+  ) => Promise<ReturnType<typeof planSourceBatches>>
 >();
 const courses = z
   .array(
@@ -748,6 +758,89 @@ export function bindReviewedIntakeRecovery(
     await checkMaintenance();
     return output;
   });
+  reviewedTextPlanners.set(wrapper, async (input, actor, originalSha256) => {
+    await checkMaintenance();
+    return planIntakeTextBatches(pair, input, actor, originalSha256);
+  });
+}
+export async function planIntakeTextBatches(
+  pair: ModelDomainPorts,
+  input: DraftInput,
+  actor: TrustedPrincipal,
+  originalSha256: string,
+  now = Date.now(),
+) {
+  const registered = ports.get(pair);
+  if (!registered) throw new IntakeError("MODEL_DISABLED", 503);
+  assertModelDomainPorts(pair, registered.realm);
+  account(actor, "own:uploads:write");
+  if (
+    !input.operationId ||
+    !sha256.safeParse(originalSha256).success ||
+    input.document?.visualPageCount !== undefined ||
+    input.document?.sourceUnit === "image"
+  )
+    throw new IntakeError("INVALID_INPUT", 422);
+  const actorHash = await requestHash(actor);
+  const templateId =
+    input.generationIntent === "recall_questions"
+      ? registered.config.templates.intakeRecall
+      : input.generateExercises === false
+        ? registered.config.templates.intakeNoExercises
+        : registered.config.templates.intake;
+  if (!templateId) throw new IntakeError("MODEL_DISABLED", 503);
+  const maxOutputTokens =
+    input.generationIntent === "recall_questions"
+      ? Math.min(registered.config.outputTokens.intake, 4096)
+      : registered.config.outputTokens.intake;
+  const parentOperationId = input.operationId;
+  const { signal: _signal, ...wire } = input;
+  return planSourceBatches(
+    input.extractedPages,
+    {
+      maxCharacters: 160_000,
+      maxEncodedBytes: Math.min(256_000, registered.config.maxDomainBytes),
+      maxBatches: 5000,
+    },
+    (slices) => {
+      const candidate = intakeSchema.parse({
+        ...wire,
+        extractedPages: slices.map(({ page, unit, text }) => ({
+          page,
+          ...(unit ? { unit } : {}),
+          text,
+        })),
+        textBatch: { parentOperationId, index: 4999 },
+        operationId: "00000000-0000-4000-8000-000000000000",
+      });
+      const sourceText = JSON.stringify({
+        domain: "unnc-intake-model-v1",
+        actorHash,
+        ...candidate,
+      });
+      return previewTextModelBody(
+        registered.authority,
+        {
+          templateId,
+          purpose: "intake_draft",
+          maxOutputTokens,
+          text: sourceText,
+          originalSha256,
+        },
+        now,
+      );
+    },
+  );
+}
+export function planReviewedIntakeTextBatches(
+  provider: DraftProviderPort,
+  input: DraftInput,
+  actor: TrustedPrincipal,
+  originalSha256: string,
+) {
+  const plan = reviewedTextPlanners.get(provider);
+  if (!plan) throw new IntakeError("MODEL_DISABLED", 503);
+  return plan(input, actor, originalSha256);
 }
 export function hasReviewedIntakeRecovery(
   provider: DraftProviderPort,

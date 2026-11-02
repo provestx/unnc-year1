@@ -411,6 +411,41 @@ async function fixture(t, runtime = "SQLite") {
   };
 }
 
+test("text planning covers escaped Unicode source without a model call", async (t) => {
+  const f = await fixture(t);
+  const pair = f.bridge();
+  const text = '中"\\\n😀'.repeat(18000);
+  const input = {
+    ...f.intake,
+    extractedPages: [{ page: 1, unit: "page", text }],
+  };
+  const batches = await api.planIntakeTextBatches(
+    pair,
+    input,
+    f.actor,
+    f.resolved.originalSha256,
+    epoch,
+  );
+  assert.ok(batches.length > 1);
+  assert.equal(
+    batches
+      .flat()
+      .map((slice) => slice.text)
+      .join(""),
+    text,
+  );
+  assert.equal(f.sends(), 0);
+  await assert.rejects(
+    api.planIntakeTextBatches(
+      pair,
+      input,
+      { ...f.actor, dataOwner: id() },
+      f.resolved.originalSha256,
+      epoch,
+    ),
+  );
+});
+
 test("Luna synthetic domain bridge validates intake and recall with provider-aware budget", async (t) => {
   const f = await fixture(t);
   const e = clone(evidence);

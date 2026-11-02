@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
@@ -148,6 +149,48 @@ test("the complete encoded model request accepts its byte limit and rejects the 
     prepare(chinese + "x".repeat(filler + 1)),
     rejected("INVALID_INPUT"),
   );
+});
+
+test("text batch envelope preview measures the exact encoded request", async () => {
+  for (const provider of ["deepseek", "openai"]) {
+    const a =
+      provider === "deepseek"
+        ? authority()
+        : api.createSyntheticModelProofAuthority(
+            { ...evidence(), provider },
+            templates,
+          );
+    const raw = input({
+      source: {
+        kind: "text",
+        text: '中"\\\n😀'.repeat(30),
+        originalSha256: "c".repeat(64),
+      },
+    });
+    const prepared = await api.prepareModelRequest(a, raw, epoch);
+    const preview = api.previewTextModelBody(
+      a,
+      {
+        templateId: raw.templateId,
+        purpose: raw.purpose,
+        maxOutputTokens: raw.maxOutputTokens,
+        text: raw.source.text,
+        originalSha256: raw.source.originalSha256,
+      },
+      epoch,
+    );
+    assert.equal(Buffer.byteLength(preview), prepared.inputBytes);
+    assert.equal(
+      createHash("sha256").update(preview).digest("hex"),
+      prepared.bodySha256,
+    );
+    assert.equal(
+      JSON.parse(preview).messages[1].content.includes(
+        "upstreamOcrCaptureSha256",
+      ),
+      true,
+    );
+  }
 });
 
 async function fixture(t, runtime = "SQLite") {
