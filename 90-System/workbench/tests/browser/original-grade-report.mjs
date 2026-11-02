@@ -164,6 +164,15 @@ try {
     calls.filter((call) => call.path.endsWith("/grade-report")).length,
     1,
   );
+  current.state = "archived";
+  current.archivedAt = stamp;
+  current.retentionUntil = "2026-11-28T00:00:00.000Z";
+  await page.reload();
+  await page.getByText(/当前练习已归档/).waitFor({ timeout: 5000 });
+  assert.equal(
+    await page.getByRole("button", { name: "删除记录", exact: true }).count(),
+    0,
+  );
 } finally {
   await browser.close();
   await new Promise((resolve) => server.close(resolve));

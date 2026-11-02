@@ -669,7 +669,12 @@ export function GradingReportPage({
         {archive?.phase === "complete" && <p role="status">此记录已删除。</p>}
         {historicalMode && (
           <p role="status">
-            这是本次提交的历史报告，仅供查看；当前练习可能已有后续更新。
+            这是本次提交的历史报告，仅供查看。
+            {currentReport?.state === "archived"
+              ? "当前练习已归档。"
+              : currentReport?.readOnly
+                ? "当前资料资格待核对。"
+                : "当前练习可能已有后续更新。"}
           </p>
         )}
       </header>
