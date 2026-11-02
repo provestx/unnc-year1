@@ -1588,7 +1588,7 @@ function BoundFollowupPanel({
                   </strong>
                   <p>
                     {progress.phase === "running"
-                      ? "正在检查已保存的作答，可以稍后回到本轮查看结果。"
+                      ? "正在检查已保存的作答，请稍候。"
                       : progress.phase === "submitting"
                         ? "正在确认这次检查请求，请保留本页，稍候核对。"
                         : progress.detail}
