@@ -98,6 +98,7 @@ await build({
   alias: { "@": root },
 });
 const calls = [];
+let historicalAttempts = 0;
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, "http://localhost");
   if (url.pathname === "/app.js") {
@@ -115,7 +116,20 @@ const server = http.createServer((req, res) => {
           remaining: null,
         }),
       );
-    if (url.pathname.endsWith("/grade-report"))
+    if (url.pathname.endsWith("/grade-report")) {
+      historicalAttempts++;
+      if (historicalAttempts === 1) {
+        res.writeHead(503);
+        return res.end("{}");
+      }
+      if (historicalAttempts === 2)
+        return res.end(
+          JSON.stringify({
+            contractVersion: "unnc-stage2-v1",
+            session: null,
+            remaining: null,
+          }),
+        );
       return res.end(
         JSON.stringify({
           contractVersion: "unnc-stage2-v1",
@@ -123,6 +137,7 @@ const server = http.createServer((req, res) => {
           remaining: null,
         }),
       );
+    }
     res.writeHead(404);
     return res.end("{}");
   }
@@ -138,6 +153,10 @@ const browser = await chromium.launch({
 try {
   const page = await browser.newPage();
   await page.goto(`http://127.0.0.1:${server.address().port}`);
+  await page.getByText(/历史报告暂时读取失败/).waitFor({ timeout: 5000 });
+  await page.getByRole("button", { name: "重试读取历史报告" }).click();
+  await page.getByText(/未找到本次提交的历史报告/).waitFor({ timeout: 5000 });
+  await page.getByRole("button", { name: "重试读取历史报告" }).click();
   await page.getByText(/这是本次提交的历史报告/).waitFor({ timeout: 5000 });
   assert.match(
     await page.locator("body").innerText(),
@@ -162,7 +181,7 @@ try {
   );
   assert.equal(
     calls.filter((call) => call.path.endsWith("/grade-report")).length,
-    1,
+    3,
   );
   current.state = "archived";
   current.archivedAt = stamp;

@@ -258,6 +258,11 @@ export function GradingReportPage({
     key: string;
     report: NonNullable<typeof cached>;
   } | null>(null);
+  const [historicalRead, setHistoricalRead] = useState<{
+    key: string;
+    phase: "loading" | "not-found" | "failed" | "ready";
+  } | null>(null);
+  const [historicalRetry, setHistoricalRetry] = useState(0);
   const historicalKey = JSON.stringify([
     accountId,
     sessionId,
@@ -288,6 +293,8 @@ export function GradingReportPage({
     )
       return;
     const controller = new AbortController();
+    setHistorical(null);
+    setHistoricalRead({ key: historicalKey, phase: "loading" });
     void createLearningClient({
       accountId,
       csrfToken,
@@ -295,16 +302,22 @@ export function GradingReportPage({
     })
       .originalGrade(sessionId, operationId)
       .then((session) => {
-        if (!controller.signal.aborted)
+        if (!controller.signal.aborted) {
           setHistorical(
             session
               ? { key: historicalKey, report: gradingReport(session) }
               : null,
           );
+          setHistoricalRead({
+            key: historicalKey,
+            phase: session ? "ready" : "not-found",
+          });
+        }
       })
       .catch((failure) => {
         if (controller.signal.aborted) return;
         setHistorical(null);
+        setHistoricalRead({ key: historicalKey, phase: "failed" });
         if (
           failure instanceof LearningIdentityMismatchError ||
           (failure instanceof LearningClientError &&
@@ -335,7 +348,7 @@ export function GradingReportPage({
     currentReport?.jobOperationId,
     archive?.phase,
     historicalKey,
-    retry,
+    historicalRetry,
     setLoaded,
     setReports,
   ]);
@@ -615,6 +628,7 @@ export function GradingReportPage({
         <p>题目来源由系统按原资料绑定，不代表模型逐句引用了该资料。</p>
         {report &&
           !historicalMode &&
+          (!operationId || report.jobOperationId === operationId) &&
           (report.state === "active" ||
             archive?.phase === "failed" ||
             archive?.phase === "conflict") &&
@@ -667,6 +681,35 @@ export function GradingReportPage({
           )}
         {archive?.message && <p role="alert">{archive.message}</p>}
         {archive?.phase === "complete" && <p role="status">此记录已删除。</p>}
+        {eligible &&
+          state === "ready" &&
+          currentReport &&
+          operationId &&
+          uuid.safeParse(operationId).success &&
+          currentReport.jobOperationId !== operationId &&
+          !archive &&
+          !historicalMode && (
+            <div role="status" aria-live="polite">
+              <p>
+                {historicalRead?.key !== historicalKey ||
+                historicalRead.phase === "loading"
+                  ? "正在读取本次提交的历史报告…"
+                  : historicalRead.phase === "not-found"
+                    ? "未找到本次提交的历史报告，当前显示的是另一轮批改状态。"
+                    : "历史报告暂时读取失败，当前显示的是另一轮批改状态。"}
+              </p>
+              {historicalRead?.key === historicalKey &&
+                (historicalRead.phase === "not-found" ||
+                  historicalRead.phase === "failed") && (
+                  <button
+                    type="button"
+                    onClick={() => setHistoricalRetry((n) => n + 1)}
+                  >
+                    重试读取历史报告
+                  </button>
+                )}
+            </div>
+          )}
         {historicalMode && (
           <p role="status">
             这是本次提交的历史报告，仅供查看。
