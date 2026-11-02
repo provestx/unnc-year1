@@ -215,10 +215,17 @@ const crcTable = Uint32Array.from({ length: 256 }, (_, value) => {
   for (let i = 0; i < 8; i++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1;
   return n >>> 0;
 });
-function crc32(bytes: Uint8Array): number {
-  let crc = 0xffffffff;
+function crc32Update(crc: number, bytes: Uint8Array): number {
   for (const n of bytes) crc = crcTable[(crc ^ n) & 255] ^ (crc >>> 8);
-  return (crc ^ 0xffffffff) >>> 0;
+  return crc;
+}
+function crc32(bytes: Uint8Array): number {
+  return (crc32Update(0xffffffff, bytes) ^ 0xffffffff) >>> 0;
+}
+// These package images are never interpreted by the text parser. Large ones
+// can be checked incrementally without retaining their decompressed bytes.
+function passiveOfficeImage(name: string): boolean {
+  return /^(?:word|ppt)\/media\/[^/]+\.(?:png|jpe?g)$/i.test(name);
 }
 function pngInspection(bytes: Uint8Array, limits: Limits) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -668,7 +675,8 @@ function unzipOffice(
       throw unsafe();
     total += expanded;
     if (
-      expanded > limits.maxZipEntryBytes ||
+      expanded > (passiveOfficeImage(normalizedName) && limits.maxZipEntryBytes === PARSING_LIMITS.maxZipEntryBytes
+        ? 20 * 1024 * 1024 : limits.maxZipEntryBytes) ||
       total > limits.maxZipExpandedBytes ||
       (expanded > Math.max(1, compressed) * limits.maxCompressionRatio &&
         (expanded > 256 * 1024 ||
@@ -762,19 +770,24 @@ function unzipOffice(
     )
       throw bad();
     ranges.push([p, end]);
+    const discardImage = passiveOfficeImage(entry.normalizedName) && entry.expanded > limits.maxZipEntryBytes;
+    let checksum = 0xffffffff;
     let data: Uint8Array;
     if (entry.method === 0) {
       if (entry.compressed !== entry.expanded) throw bad();
-      data = bytes.slice(start, end);
+      const contents = bytes.subarray(start, end);
+      checksum = crc32Update(checksum, contents);
+      data = discardImage ? new Uint8Array() : contents.slice();
     } else {
       const chunks: Uint8Array[] = [];
       let size = 0;
       // Check actual output incrementally, not only attacker-controlled headers.
       const stream = new Inflate((chunk) => {
         size += chunk.length;
-        if (size > entry.expanded || size > limits.maxZipEntryBytes)
+        if (size > entry.expanded || size > (discardImage ? 20 * 1024 * 1024 : limits.maxZipEntryBytes))
           throw tooLarge();
-        chunks.push(chunk);
+        checksum = crc32Update(checksum, chunk);
+        if (!discardImage) chunks.push(chunk);
       });
       for (let pos = start; pos < end; pos += 1024) {
         budget.check();
@@ -784,14 +797,14 @@ function unzipOffice(
         );
       }
       if (size !== entry.expanded) throw bad();
-      data = new Uint8Array(size);
+      data = new Uint8Array(discardImage ? 0 : size);
       let pos = 0;
       for (const chunk of chunks) {
         data.set(chunk, pos);
         pos += chunk.length;
       }
     }
-    if (crc32(data) !== entry.crc) throw bad();
+    if (((checksum ^ 0xffffffff) >>> 0) !== entry.crc) throw bad();
     parts.set(entry.normalizedName, data);
   }
   ranges.sort((a, b) => a[0] - b[0]);

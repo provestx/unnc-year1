@@ -468,6 +468,19 @@ test("Office embedded objects and altChunk stay inert while readable text and om
   assert.doesNotMatch(result.pages[0].text, /UNTRUSTED IMPORT/);
   assert.deepEqual(result.warnings, ["嵌入对象未提取，请对照原件。", "合并导入的片段未提取，请对照原件。"]);
 });
+test("large passive Office image is checked without retaining it and bad CRC is rejected", async () => {
+  const parts = officeParts("docx");
+  parts["word/media/photo.jpg"] = new Uint8Array(9 * 1024 * 1024).fill(37);
+  const bytes = officeFixture(parts, { level: 0 });
+  const result = await p.parseDocument(bytes, "synthetic.docx");
+  assert.match(result.pages[0].text, /Read & prepare/);
+  const altered = bytes.slice();
+  const name = strToU8("word/media/photo.jpg");
+  const offset = Buffer.from(altered).indexOf(Buffer.from(name));
+  assert.ok(offset >= 0);
+  altered[offset + name.length + 8] ^= 1;
+  await assert.rejects(p.parseDocument(altered, "synthetic.docx"), code("INVALID_INPUT"));
+});
 test("ordinary macroeconomics metadata is not an active Office declaration", async () => {
   const parts = officeParts("docx");
   parts["customXml/_rels/item1.xml.rels"] =
