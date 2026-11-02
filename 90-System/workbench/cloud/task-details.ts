@@ -1,3 +1,7 @@
+import {
+  manualLinkActive,
+  manualUnlinkTableAvailable,
+} from "./task-manual-material-state";
 import type { Task } from "../lib/workbench-types";
 import type {
   TaskContentBlock,
@@ -359,9 +363,10 @@ async function manualTaskMaterials(
 > {
   if (ownerId === "legacy:admin") return { materials: [], state: "ready" };
   try {
+    const hasManualUnlinks = await manualUnlinkTableAvailable(db);
     const result = await db
       .prepare(
-        `SELECT l.material_version_id, json_extract(v.payload,'$.version.courseId') AS course_id, json_extract(i.payload,'$.filename') AS filename, r.revoked_at, r.original_id FROM task_manual_material_links l JOIN material_upload_receipts r ON r.owner_id=l.owner_id AND r.version_id=l.material_version_id AND r.committed_at IS NOT NULL JOIN material_intakes i ON i.intake_id=r.intake_id AND i.owner_id=r.owner_id AND i.state='committed' JOIN material_originals o ON o.original_id=r.original_id AND o.owner_id=r.owner_id AND o.intake_id=r.intake_id JOIN material_versions v ON v.version_id=l.material_version_id WHERE l.owner_id=? AND l.task_id=? AND r.revoked_at IS NULL AND NOT EXISTS (SELECT 1 FROM material_lifecycle m WHERE m.owner_id=l.owner_id AND m.version_id=l.material_version_id AND m.state='withdrawn') ORDER BY l.material_version_id LIMIT 20`,
+        `SELECT l.material_version_id, json_extract(v.payload,'$.version.courseId') AS course_id, json_extract(i.payload,'$.filename') AS filename, r.revoked_at, r.original_id FROM task_manual_material_links l JOIN material_upload_receipts r ON r.owner_id=l.owner_id AND r.version_id=l.material_version_id AND r.committed_at IS NOT NULL JOIN material_intakes i ON i.intake_id=r.intake_id AND i.owner_id=r.owner_id AND i.state='committed' JOIN material_originals o ON o.original_id=r.original_id AND o.owner_id=r.owner_id AND o.intake_id=r.intake_id JOIN material_versions v ON v.version_id=l.material_version_id WHERE l.owner_id=? AND l.task_id=? ${hasManualUnlinks ? `AND ${manualLinkActive("l")}` : ""} AND r.revoked_at IS NULL AND NOT EXISTS (SELECT 1 FROM material_lifecycle m WHERE m.owner_id=l.owner_id AND m.version_id=l.material_version_id AND m.state='withdrawn') ORDER BY l.material_version_id LIMIT 20`,
       )
       .bind(ownerId, key)
       .all<{

@@ -1,3 +1,7 @@
+import {
+  manualLinkActive,
+  manualUnlinkTableAvailable,
+} from "./task-manual-material-state";
 import type { Data, Task } from "../lib/workbench-types";
 import { siteCourseIds, sitePatchValues } from "../lib/site-tasks.mjs";
 import { taskKey } from "./task-details";
@@ -390,6 +394,7 @@ export async function overlaySiteTasks(
       // Read lifecycle and links together, and fence the task snapshot. The
       // projection never changes task state, so restore reveals the same task
       // (including edits or completion) and shared-source tasks remain visible.
+      const hasManualUnlinks = await manualUnlinkTableAvailable(env.DB);
       let matched = false;
       for (let attempt = 0; attempt < 3; attempt++) {
         const requested = snapshot.state.tasks.map((task) => ({
@@ -409,7 +414,7 @@ export async function overlaySiteTasks(
                 (SELECT 1 FROM material_lifecycle m WHERE m.owner_id=l.owner_id
                   AND m.version_id=l.material_version_id AND m.state='withdrawn')) AS activeSources,
             (SELECT COUNT(*) FROM task_manual_material_links l WHERE l.owner_id=?
-              AND l.task_id=json_extract(j.value,'$.id') AND NOT EXISTS
+              AND l.task_id=json_extract(j.value,'$.id') ${hasManualUnlinks ? `AND ${manualLinkActive("l")}` : ""} AND NOT EXISTS
                 (SELECT 1 FROM material_lifecycle m WHERE m.owner_id=l.owner_id
                   AND m.version_id=l.material_version_id AND m.state='withdrawn')) AS activeManualSources
           FROM json_each(?) j
