@@ -74,6 +74,24 @@ export async function registrationInviteDigest(secret, token) {
   );
 }
 
+// A recovery proof is deterministic only for the same browser-held secret,
+// challenge and verified code. The raw browser secret is never stored server-side.
+export async function registrationRecoveryProof(secret, challenge, browserKey) {
+  if (typeof browserKey !== "string" || !/^[a-f0-9]{64}$/.test(browserKey))
+    throw new TypeError("Invalid registration recovery key");
+  const verified = message(challenge);
+  return keyedDigest(
+    secret,
+    encoder.encode(
+      JSON.stringify([
+        "unnc-registration-recovery-v1",
+        browserKey,
+        Buffer.from(verified).toString("hex"),
+      ]),
+    ),
+  );
+}
+
 export async function matchesEmailCode(secret, challenge, expectedDigest) {
   if (
     typeof expectedDigest !== "string" ||
