@@ -37,7 +37,7 @@ export function ocrImageRef(
     !sha256.safeParse(image.sha256).success
   )
     return invalid();
-  return `visual-ocr/${revision.ownerId}/${revision.revisionId}/${image.page}-${image.sha256}`;
+  return `visual/${revision.ownerId}/ocr/${revision.revisionId}/${image.page}-${image.sha256}`;
 }
 
 // The screenshot manifests are persisted in order. The caller must first stage

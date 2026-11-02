@@ -170,6 +170,12 @@ export const regenerateQuestionsSchema = z
     materialVersionId: uuid,
   })
   .strict();
+export const archivedOcrProgressSchema = z.object({
+  revisionId: uuid, operationId: uuid, materialVersionId: uuid,
+  state: z.enum(["preparing", "queued", "running", "unknown", "failed", "complete"]),
+  pageCount: z.number().int().min(1).max(2000), stagedPages: z.number().int().min(0).max(2000),
+}).strict();
+export type ArchivedOcrProgress = z.infer<typeof archivedOcrProgressSchema>;
 const revision = z.string().min(1).max(120);
 const shortText = z.string().min(1).max(200);
 const timestamp = z.string().datetime({ offset: true });
@@ -515,6 +521,9 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
     capability: "own:uploads:write",
     scope: "self",
   },
+  { method: "GET", path: "/api/local/v2/materials/archived-ocr", module: "B", capability: "own:uploads:write", scope: "self" },
+  { method: "POST", path: "/api/local/v2/materials/archived-ocr", module: "B", capability: "own:uploads:write", scope: "self" },
+  { method: "POST", path: "/api/local/v2/materials/archived-ocr-page", module: "B", capability: "own:uploads:write", scope: "self" },
   {
     method: "POST",
     path: "/api/local/v2/materials/regenerate-questions",
@@ -1052,6 +1061,9 @@ export interface DraftValidationPort {
   ): Promise<AiDraft>;
 }
 export interface IntakePort {
+  archivedOcrStatus?(principal: TrustedPrincipal, versionId: string): Promise<ArchivedOcrProgress | null>;
+  archivedOcrStart?(principal: TrustedPrincipal, versionId: string, operationId: string): Promise<ArchivedOcrProgress>;
+  archivedOcrPage?(principal: TrustedPrincipal, revisionId: string, page: number, bytes: Uint8Array): Promise<ArchivedOcrProgress>;
   enqueue?(
     principal: TrustedPrincipal,
     input: z.infer<typeof enqueueIntakeSchema>,

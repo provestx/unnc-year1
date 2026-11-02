@@ -41,6 +41,7 @@ const png = Uint8Array.from(
 async function fixture(checks = []) {
   const db = sqliteD1();
   db.db.exec(fixtureSchema);
+  db.db.exec("DROP TABLE material_ocr_artifacts");
   db.db.exec(
     "CREATE TABLE auth_users(id TEXT PRIMARY KEY); CREATE TABLE material_lifecycle(owner_id TEXT,version_id TEXT,state TEXT,revision TEXT); CREATE TABLE material_display_names(owner_id TEXT,version_id TEXT,display_name TEXT);",
   );

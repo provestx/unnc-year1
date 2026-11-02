@@ -1,7 +1,11 @@
 import { account, bytesHash, requestHash } from "../../lib/intake/primitives";
 import { IntakeError } from "../../lib/intake/errors";
 import { inspectDocument } from "../../lib/intake/parsing";
-import { uuid, type TrustedPrincipal } from "../../lib/stage2-contracts";
+import {
+  archivedOcrProgressSchema,
+  uuid,
+  type TrustedPrincipal,
+} from "../../lib/stage2-contracts";
 import type { PrivateStorage } from "../intake/ports";
 import type { Statement } from "../intake/repository";
 import { D1OcrRevisionStore, type OcrRevision } from "./ocr-revision";
@@ -130,9 +134,41 @@ export class ArchivedOcrPreparation {
         );
         return replay;
       }
+      if (await this.revisions.byVersion(owner, versionId))
+        throw new IntakeError("REVISION_CONFLICT", 409);
       throw error;
     }
     throw new IntakeError("REVISION_CONFLICT", 409);
+  }
+
+  async status(
+    principal: TrustedPrincipal,
+    versionId: string,
+  ): Promise<OcrRevision | null> {
+    const owner = account(principal, "own:uploads:write");
+    if (!uuid.safeParse(versionId).success)
+      throw new IntakeError("INVALID_INPUT", 422);
+    const source = await this.source(owner, versionId);
+    const revision = await this.revisions.byVersion(owner, versionId);
+    if (revision) await this.boundSource(revision);
+    await this.options.db.batch(
+      this.sourceChecks(source, await this.options.identityChecks(principal)),
+    );
+    return revision;
+  }
+
+  async progress(revision: OcrRevision) {
+    const state = revision.checkpoint as OcrVisualCheckpoint | null;
+    if (state && !(await verifyOcrVisualCheckpoint(revision, state)))
+      throw new IntakeError("UNAVAILABLE", 503);
+    return archivedOcrProgressSchema.parse({
+      revisionId: revision.revisionId,
+      operationId: revision.operationId,
+      materialVersionId: revision.versionId,
+      state: revision.state,
+      pageCount: revision.pageCount,
+      stagedPages: state?.images.length ?? 0,
+    });
   }
 
   private guard(check: Statement) {

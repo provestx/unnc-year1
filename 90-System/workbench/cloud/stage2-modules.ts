@@ -5,6 +5,7 @@ import { createCourseCreation } from "./materials/course-creation";
 import type { MaterialLifecyclePort } from "../lib/materials/lifecycle";
 import { MaterialLifecycleService } from "./materials/lifecycle";
 import { createD1PrivateLearningSource } from "./learning/private-source";
+import { ArchivedOcrPreparation } from "./learning/ocr-preparation";
 import { IntakeRepository, type Statement } from "./intake/repository";
 import { IntakeService } from "./intake/service";
 import { runAutomaticUploads } from "./intake/automatic-runner";
@@ -207,6 +208,10 @@ export function createStage2Modules(
     autoDraft: provider.mode !== "disabled",
     requestDrivenIntake: options.requestDrivenIntake,
     parseTimeoutMs: options.parseTimeoutMs,
+  });
+  const archivedOcr = new ArchivedOcrPreparation({
+    db, storage, materialLifecycle: Boolean(options.materialLifecycle),
+    identityChecks: (principal) => ports.identity.transactionChecks(principal),
   });
   const materials = new MaterialService(repository, storage);
   const privateSource =
@@ -419,6 +424,24 @@ export function createStage2Modules(
         return items;
       }),
     intake: {
+      archivedOcrStatus: (actor, versionId) => safe(async () => {
+        const fresh = await ports.identity.revalidate(actor);
+        const revision = await archivedOcr.status(fresh, versionId);
+        await ports.identity.revalidate(actor);
+        return revision ? archivedOcr.progress(revision) : null;
+      }),
+      archivedOcrStart: (actor, versionId, operationId) => safe(async () => {
+        const fresh = await ports.identity.revalidate(actor);
+        const revision = await archivedOcr.start(fresh, versionId, operationId);
+        await ports.identity.revalidate(actor);
+        return archivedOcr.progress(revision);
+      }),
+      archivedOcrPage: (actor, revisionId, page, bytes) => safe(async () => {
+        const fresh = await ports.identity.revalidate(actor);
+        const revision = await archivedOcr.stagePage(fresh, revisionId, page, bytes);
+        await ports.identity.revalidate(actor);
+        return archivedOcr.progress(revision);
+      }),
       enqueue: (actor, input) => safe(() => intake.enqueue(actor, input)),
       review: (actor, query) => safe(() => intake.review(actor, query)),
       legacy: (actor, query) => safe(() => intake.legacy(actor, query)),

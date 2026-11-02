@@ -55,6 +55,7 @@ export interface OcrRevisionStore {
     ownerId: string,
     operationId: string,
   ): Promise<OcrRevision | null>;
+  byVersion(ownerId: string, versionId: string): Promise<OcrRevision | null>;
   checkpoint(previous: OcrRevision, next: OcrRevision): Promise<boolean>;
 }
 
@@ -103,6 +104,13 @@ export class D1OcrRevisionStore implements OcrRevisionStore {
       "SELECT payload FROM material_ocr_revisions WHERE owner_id=? AND operation_id=?",
       ownerId,
       operationId,
+    );
+  }
+  byVersion(ownerId: string, versionId: string) {
+    return this.find(
+      "SELECT payload FROM material_ocr_revisions WHERE owner_id=? AND version_id=?",
+      ownerId,
+      versionId,
     );
   }
   async create(
