@@ -188,6 +188,11 @@ test("batch merge flags classification disagreement and reports whole-item limit
   const result = mergeValidatedBatchDrafts([make(0), make(1)]);
   assert.equal(result.classification.confidence, "low");
   assert.equal(result.recallQuestions.length, 8);
+  assert.ok(
+    result.recallQuestions.some((item) =>
+      item.prompt.startsWith("Question 1-"),
+    ),
+  );
   assert.ok(result.warnings.some((item) => item.includes("分类结果不一致")));
   assert.ok(result.warnings.some((item) => item.includes("8 道练习")));
 });
