@@ -481,6 +481,18 @@ test("Word includes only referenced internal footnotes in the original document 
   assert.match(result.pages[0].text, /Referenced footnote/);
   assert.doesNotMatch(result.pages[0].text, /Unreferenced note/);
 });
+test("Word explicit flat decimal list numbering is reconstructed only from verified definitions", async () => {
+  const parts = officeParts("docx");
+  const paragraph = (text) => `<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="3"/></w:numPr></w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`;
+  parts["word/document.xml"] = `<w:document xmlns:w="${wordNs}"><w:body>${paragraph("Demand")}${paragraph("Supply")}</w:body></w:document>`;
+  parts["word/_rels/document.xml.rels"] = `<Relationships xmlns="${relNs}"><Relationship Id="numbering" Type="${officeRelNs}/numbering" Target="numbering.xml"/></Relationships>`;
+  parts["word/numbering.xml"] = `<w:numbering xmlns:w="${wordNs}"><w:abstractNum w:abstractNumId="9"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:suff w:val="tab"/></w:lvl></w:abstractNum><w:num w:numId="3"><w:abstractNumId w:val="9"/></w:num></w:numbering>`;
+  const numbered = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
+  assert.equal(numbered.pages[0].text, "1.\tDemand\n2.\tSupply");
+  parts["word/numbering.xml"] = parts["word/numbering.xml"].replace('w:val="decimal"', 'w:val="upperRoman"');
+  const unknown = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
+  assert.equal(unknown.pages[0].text, "Demand\nSupply");
+});
 test("PowerPoint speaker notes are bound only to their related slide", async () => {
   const parts = officeParts("pptx");
   parts["ppt/slides/_rels/slide1.xml.rels"] = `<Relationships xmlns="${relNs}"><Relationship Id="notes" Type="${officeRelNs}/notesSlide" Target="../notesSlides/notesSlide1.xml"/></Relationships>`;
