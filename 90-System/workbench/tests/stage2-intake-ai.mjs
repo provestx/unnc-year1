@@ -644,6 +644,15 @@ test("active markup, obfuscated links, role delimiters and source-backed malicio
     );
   }
 });
+test("ordinary Data labels remain text while data URLs stay fenced", async () => {
+  const value = clone();
+  value.tasks[0].body = "Discuss Data: An Introduction.";
+  assert.equal((await validation.draftValidator.validate(value, input)).tasks[0].body, value.tasks[0].body);
+  for (const text of ["data:text/html;base64,AAAA", "data: text%2Fhtml,AAAA", "data: text.%2cpayload", "data:,payload"]) {
+    value.tasks[0].body = text;
+    await assert.rejects(validation.draftValidator.validate(value, input), codeIs("UNSAFE_OUTPUT"));
+  }
+});
 test("ordinary mathematical comparisons are not mistaken for HTML", async () => {
   const text = "When x < y and z > 0, compare the two quantities.";
   const value = clone();
