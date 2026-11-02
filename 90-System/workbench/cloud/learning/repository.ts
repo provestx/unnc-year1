@@ -923,6 +923,7 @@ export class D1LearningRepository implements LearningRepository {
     ownerId: string,
     limit: number,
     kind?: "practice" | "understanding",
+    before?: { updatedAt: string; sessionId: string },
   ): Promise<
     readonly Pick<
       LearningSession,
@@ -932,13 +933,28 @@ export class D1LearningRepository implements LearningRepository {
     owner(ownerId);
     if (!Number.isInteger(limit) || limit < 1 || limit > 100)
       throw new LearningError("INVALID_INPUT");
+    if (
+      before &&
+      (!uuid.safeParse(before.sessionId).success ||
+        !Number.isFinite(Date.parse(before.updatedAt)))
+    )
+      throw new LearningError("INVALID_INPUT");
     try {
       const result = await timeLearning("db_read", () =>
         this.db
           .prepare(
-            "SELECT owner_id,session_id,revision,state,created_at,updated_at,payload FROM private_learning_sessions WHERE owner_id=? AND json_extract(payload,'$.erased') IS NOT 1 AND (? IS NULL OR CASE WHEN json_extract(payload,'$.mode')='understanding' THEN 'understanding' ELSE 'practice' END=?) ORDER BY updated_at DESC,session_id LIMIT ?",
+            "SELECT owner_id,session_id,revision,state,created_at,updated_at,payload FROM private_learning_sessions WHERE owner_id=? AND json_extract(payload,'$.erased') IS NOT 1 AND (? IS NULL OR CASE WHEN json_extract(payload,'$.mode')='understanding' THEN 'understanding' ELSE 'practice' END=?) AND (? IS NULL OR updated_at<? OR (updated_at=? AND session_id>?)) ORDER BY updated_at DESC,session_id LIMIT ?",
           )
-          .bind(ownerId, kind ?? null, kind ?? null, limit)
+          .bind(
+            ownerId,
+            kind ?? null,
+            kind ?? null,
+            before?.updatedAt ?? null,
+            before?.updatedAt ?? null,
+            before?.updatedAt ?? null,
+            before?.sessionId ?? null,
+            limit,
+          )
           .all<SessionRow>(),
       );
       if (!result.success) throw unavailable();
@@ -966,6 +982,7 @@ export class D1LearningRepository implements LearningRepository {
       materialVersionId?: string;
       cursor?: import("../../lib/learning/domain").FollowupHistoryCursor;
       activeOnly?: boolean;
+      before?: { updatedAt: string; sessionId: string };
     },
   ): Promise<readonly LearningHistorySnapshot[]> {
     owner(ownerId);
@@ -979,6 +996,12 @@ export class D1LearningRepository implements LearningRepository {
     )
       throw new LearningError("INVALID_INPUT", 422);
     if (!Number.isInteger(limit) || limit < 1 || limit > 100)
+      throw new LearningError("INVALID_INPUT");
+    if (
+      before &&
+      (!uuid.safeParse(before.sessionId).success ||
+        !Number.isFinite(Date.parse(before.updatedAt)))
+    )
       throw new LearningError("INVALID_INPUT");
     try {
       const result = await timeLearning("db_read", () =>
@@ -1001,10 +1024,10 @@ export class D1LearningRepository implements LearningRepository {
             options?.activeOnly ? 1 : 0,
             options?.materialVersionId ?? null,
             options?.materialVersionId ?? null,
-            options?.cursor?.updatedAt ?? null,
-            options?.cursor?.updatedAt ?? null,
-            options?.cursor?.updatedAt ?? null,
-            options?.cursor?.sessionId ?? null,
+            options?.cursor?.updatedAt ?? options?.before?.updatedAt ?? null,
+            options?.cursor?.updatedAt ?? options?.before?.updatedAt ?? null,
+            options?.cursor?.updatedAt ?? options?.before?.updatedAt ?? null,
+            options?.cursor?.sessionId ?? options?.before?.sessionId ?? null,
             limit,
           )
           .all<SessionRow>(),

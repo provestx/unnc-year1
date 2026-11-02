@@ -664,3 +664,87 @@ test("review ranking considers an older due group before applying the 200 group 
   assert.ok(earlier);
   assert.equal(earlier.originalDate, "2026-10-02");
 });
+
+test("practice history keyset returns older same-time records without crossing owners", async (t) => {
+  const f = await setup(t);
+  const opened = await f.service.open(f.alice, {
+    operationId: op(),
+    source: { ...selection, questionIds: ["SYN-Q1"] },
+  });
+  const original = await f.repository.session(
+    f.alice.accountId,
+    opened.sessionId,
+  );
+  const insert = f.sql.prepare(
+    "INSERT INTO private_learning_sessions(owner_id,session_id,revision,state,created_at,updated_at,payload) VALUES(?,?,?,?,?,?,?)",
+  );
+  for (let i = 0; i < 55; i++) {
+    const record = structuredClone(original);
+    record.sessionId = op();
+    record.revision = op();
+    record.updatedAt = "2026-10-14T00:00:00.000Z";
+    insert.run(
+      record.ownerId,
+      record.sessionId,
+      record.revision,
+      record.state,
+      record.createdAt,
+      record.updatedAt,
+      JSON.stringify(record),
+    );
+  }
+  const foreign = structuredClone(original);
+  foreign.ownerId = f.bob.accountId;
+  foreign.sessionId = op();
+  foreign.revision = op();
+  foreign.updatedAt = "2026-10-14T00:00:00.000Z";
+  insert.run(
+    foreign.ownerId,
+    foreign.sessionId,
+    foreign.revision,
+    foreign.state,
+    foreign.createdAt,
+    foreign.updatedAt,
+    JSON.stringify(foreign),
+  );
+  const first = await f.service.readHistory(f.alice, 50, false, false);
+  const last = first.at(-1);
+  const second = await f.service.readHistory(f.alice, 50, false, false, {
+    updatedAt: last.updatedAt,
+    sessionId: last.sessionId,
+  });
+  assert.equal(first.length, 50);
+  assert.equal(second.length, 6);
+  assert.equal(
+    new Set([...first, ...second].map((entry) => entry.sessionId)).size,
+    56,
+  );
+  assert.ok(
+    [...first, ...second].every(
+      (entry) => entry.sessionId !== foreign.sessionId,
+    ),
+  );
+  const query = new URLSearchParams({
+    beforeUpdatedAt: last.updatedAt,
+    beforeSessionId: last.sessionId,
+  });
+  const request = new Request(
+    "https://synthetic.invalid/api/local/v2/learning/history?" + query,
+    {
+      headers: {
+        Cookie: "__Host-workbench=v2." + "1".repeat(64),
+        "X-Learning-History": "summary",
+      },
+    },
+  );
+  const response = await code.stage2Request(request, {
+    identity: f.identity,
+    learning: f.service,
+    mutationGuard: async (_request, principal) =>
+      f.identity.revalidate(principal),
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.history.length, 6);
+  assert.equal(new Set(body.history.map((entry) => entry.sessionId)).size, 6);
+});

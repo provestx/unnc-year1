@@ -1932,12 +1932,10 @@ export class PrivateLearningService {
     limit = 50,
     summaries = false,
     understanding = false,
-    page?: {
-      materialVersionId?: string;
-      cursor?: FollowupHistoryCursor;
-      nextCursor: FollowupHistoryCursor | null;
-    },
+    pagination?: { materialVersionId?: string; cursor?: FollowupHistoryCursor; nextCursor: FollowupHistoryCursor | null } | { updatedAt: string; sessionId: string },
   ) {
+    const page = pagination && "nextCursor" in pagination ? pagination : undefined;
+    const before = pagination && "updatedAt" in pagination ? pagination : undefined;
     if (!Number.isInteger(limit) || limit < 1 || limit > 100)
       throw new LearningError("INVALID_INPUT");
     const ownerId = await this.actor(principal);
@@ -1962,6 +1960,7 @@ export class PrivateLearningService {
         ownerId,
         limit,
         understanding ? "understanding" : "practice",
+        before,
       );
       await this.actor(principal);
       return history.filter(
@@ -1979,7 +1978,7 @@ export class PrivateLearningService {
               cursor: page.cursor,
               activeOnly: true,
             }
-          : undefined,
+          : before ? { before } : undefined,
       )
     ).filter((e) => (e.entry.mode === "understanding") === understanding);
     const rows = page ? fetched.slice(0, limit) : fetched;

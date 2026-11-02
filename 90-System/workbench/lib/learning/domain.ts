@@ -483,6 +483,7 @@ export interface LearningRepository {
     ownerId: string,
     limit: number,
     kind?: "practice" | "understanding",
+    before?: { updatedAt: string; sessionId: string },
   ): Promise<
     readonly Pick<
       LearningSession,
@@ -497,6 +498,7 @@ export interface LearningRepository {
       materialVersionId?: string;
       cursor?: FollowupHistoryCursor;
       activeOnly?: boolean;
+      before?: { updatedAt: string; sessionId: string };
     },
   ): Promise<readonly LearningHistorySnapshot[]>;
   operation(

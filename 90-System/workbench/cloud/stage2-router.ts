@@ -580,8 +580,9 @@ async function dispatch(
             followupPage: z.literal("1").optional(),
             materialVersionId: uuid.optional(),
             cursor: z.string().max(1024).optional(),
-          })
-          .strict(),
+            beforeUpdatedAt: z.string().datetime({ offset: true }).optional(),
+            beforeSessionId: uuid.optional(),
+          }).strict().refine((value) => Boolean(value.beforeUpdatedAt) === Boolean(value.beforeSessionId)),
       );
       if (!input.followupPage && (input.materialVersionId || input.cursor))
         throw new Stage2BoundaryError("INVALID_INPUT");
@@ -614,6 +615,12 @@ async function dispatch(
             request.headers.get("X-Learning-History") ?? "",
           ),
           request.headers.get("X-Learning-History") === "understanding-summary",
+          input.beforeUpdatedAt && input.beforeSessionId
+            ? {
+                updatedAt: input.beforeUpdatedAt,
+                sessionId: input.beforeSessionId,
+              }
+            : undefined,
         ),
       });
     }
