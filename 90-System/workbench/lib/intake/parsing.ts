@@ -1515,13 +1515,6 @@ function validateOffice(
       const namespace = expandedXmlName(node.name, node.namespaces).split(
         "\0",
       )[0];
-      if (namespace === compatibilityNs && localName === "AlternateContent" && /^(?:word\/(?:document|footnotes|endnotes)\.xml|ppt\/(?:slides|notesslides)\/[^/]+\.xml)$/i.test(name)) {
-        const branches = node.children.filter((child): child is XmlNode => typeof child !== "string");
-        const choices = branches.filter((child) => expandedXmlName(child.name, child.namespaces) === compatibilityNs + "\0Choice");
-        const fallback = branches.some((child) => expandedXmlName(child.name, child.namespaces) === compatibilityNs + "\0Fallback");
-        if (choices.length && fallback && !choices.some(supportsOfficeChoice))
-          omissions.add("兼容内容使用备用分支提取，原件显示可能不同，请对照原件。");
-      }
       // Custom XML is inert data, not an Office instruction merely because
       // its local name resembles one. Unknown unqualified and Office-family
       // elements retain the conservative activity checks.
@@ -1557,14 +1550,14 @@ function validateOffice(
   }
   return [...omissions];
 }
-function nodeText(root: XmlNode, name: string, namespace: string): string {
+function nodeText(root: XmlNode, name: string, namespace: string, onFallback?: () => void): string {
   const output: string[] = [];
   const visit = (node: XmlNode) => {
     if (omittedOfficeElement(node)) return;
     const expanded = expandedXmlName(node.name, node.namespaces);
     if (node !== root && expanded === drawingNs + "\0p") return;
     if (expanded === compatibilityNs + "\0AlternateContent") {
-      visit(selectedOfficeAlternative(node));
+      visit(selectedOfficeAlternative(node, onFallback));
       return;
     }
     if (expanded === namespace + "\0" + name.split(":").at(-1)) {
@@ -1582,22 +1575,24 @@ function omittedOfficeElement(node: XmlNode): boolean {
   return ["altChunk", "OLEObject", "embeddedObject"].includes(local) &&
     (!namespace || /^(?:https?:\/\/(?:schemas\.openxmlformats\.org|schemas\.microsoft\.com|purl\.oclc\.org\/ooxml)\/|urn:schemas-microsoft-com:)/i.test(namespace));
 }
-function selectedOfficeAlternative(node: XmlNode): XmlNode {
+function selectedOfficeAlternative(node: XmlNode, onFallback?: () => void): XmlNode {
   const children = node.children.filter((child): child is XmlNode => typeof child !== "string");
   const choices = children.filter((child) => expandedXmlName(child.name, child.namespaces) === compatibilityNs + "\0Choice");
   const fallback = children.filter((child) => expandedXmlName(child.name, child.namespaces) === compatibilityNs + "\0Fallback");
   if (!choices.length || fallback.length > 1 || children.length !== choices.length + fallback.length) throw bad();
-  const selected = choices.find(supportsOfficeChoice) ?? fallback[0];
+  const supported = choices.find(supportsOfficeChoice);
+  const selected = supported ?? fallback[0];
   if (!selected) throw bad();
+  if (!supported) onFallback?.();
   return selected;
 }
-function wordParagraphText(root: XmlNode): string {
+function wordParagraphText(root: XmlNode, onFallback?: () => void): string {
   const result: string[] = [];
   const visit = (node: XmlNode, nested: boolean) => {
     const name = expandedXmlName(node.name, node.namespaces);
     if (omittedOfficeElement(node)) return;
     if (name === compatibilityNs + "\0AlternateContent") {
-      const selected = selectedOfficeAlternative(node);
+      const selected = selectedOfficeAlternative(node, onFallback);
       for (const child of selected.children) if (typeof child !== "string") visit(child, true);
       return;
     }
@@ -1621,7 +1616,7 @@ function wordParagraphText(root: XmlNode): string {
   visit(root, false);
   return result.join("");
 }
-function officeBlocks(root: XmlNode, namespace: string): string[] {
+function officeBlocks(root: XmlNode, namespace: string, onFallback?: () => void): string[] {
   const expanded = (node: XmlNode) =>
     expandedXmlName(node.name, node.namespaces);
   const directTargets = (
@@ -1636,7 +1631,7 @@ function officeBlocks(root: XmlNode, namespace: string): string[] {
         if (omittedOfficeElement(child)) continue;
         const name = expanded(child);
         if (name === compatibilityNs + "\0AlternateContent") {
-          visit(selectedOfficeAlternative(child));
+          visit(selectedOfficeAlternative(child, onFallback));
           continue;
         }
         if (name === target) result.push(child);
@@ -1650,7 +1645,7 @@ function officeBlocks(root: XmlNode, namespace: string): string[] {
     const name = expanded(node);
     if (omittedOfficeElement(node)) return [];
     if (name === compatibilityNs + "\0AlternateContent") {
-      const selected = selectedOfficeAlternative(node);
+      const selected = selectedOfficeAlternative(node, onFallback);
       const selectedBlocks = selected.children.flatMap((child) =>
         typeof child === "string" ? [] : walk(child),
       );
@@ -1683,8 +1678,8 @@ function officeBlocks(root: XmlNode, namespace: string): string[] {
     if (name === namespace + "\0p") {
       const text =
         namespace === wordNs
-          ? wordParagraphText(node)
-          : nodeText(node, "a:t", drawingNs);
+          ? wordParagraphText(node, onFallback)
+          : nodeText(node, "a:t", drawingNs, onFallback);
       const nested: string[] = [];
       const visitNested = (parent: XmlNode) => {
         for (const child of parent.children) {
@@ -1692,7 +1687,7 @@ function officeBlocks(root: XmlNode, namespace: string): string[] {
           if (omittedOfficeElement(child)) continue;
           const childName = expanded(child);
           if (childName === compatibilityNs + "\0AlternateContent") {
-            visitNested(selectedOfficeAlternative(child));
+            visitNested(selectedOfficeAlternative(child, onFallback));
             continue;
           }
           if (
@@ -1802,12 +1797,14 @@ function officePages(
   context: OfficeContext,
   extension: "pptx" | "docx",
   budget: Budget,
+  warnings?: Set<string>,
 ): ParsedPage[] {
+  const onFallback = () => warnings?.add("兼容内容使用备用分支提取，原件显示可能不同，请对照原件。");
   if (extension === "docx") {
     const root = context.readXml("word/document.xml");
     if (expandedXmlName(root.name, root.namespaces) !== wordNs + "\0document")
       throw bad();
-    const extracted = officeBlocks(root, wordNs);
+    const extracted = officeBlocks(root, wordNs, onFallback);
     const blocks = numberedWordBlocks(context, root, extracted);
     // Only notes referenced from this document are source. Resolve the exact
     // internal relationship; never read external targets or invent page IDs.
@@ -1842,7 +1839,7 @@ function officePages(
       }
       for (const id of ids) {
         const note = byId.get(id);
-        if (note) blocks.push(...officeBlocks(note, wordNs));
+        if (note) blocks.push(...officeBlocks(note, wordNs, onFallback));
       }
     }
     return [
@@ -1907,7 +1904,7 @@ function officePages(
     const s = context.readXml(target);
     if (expandedXmlName(s.name, s.namespaces) !== presentationNs + "\0sld")
       throw bad();
-    const extracted = officeBlocks(s, drawingNs);
+    const extracted = officeBlocks(s, drawingNs, onFallback);
     const blocks = orderedSingleColumnSlides(s, extracted) ?? extracted;
     const slash = target.lastIndexOf("/");
     const slideRels = `${target.slice(0, slash)}/_rels/${target.slice(slash + 1)}.rels`;
@@ -1935,7 +1932,7 @@ function officePages(
         // placeholders. Only the speaker-notes body is source for this slide.
         for (const shape of nodes(notes, "sp", presentationNs))
           if (nodes(shape, "ph", presentationNs).some((ph) => ph.attributes.type === "body"))
-            blocks.push(...officeBlocks(shape, drawingNs));
+            blocks.push(...officeBlocks(shape, drawingNs, onFallback));
       }
     }
     return {
@@ -1973,8 +1970,8 @@ export async function parseDocument(
         starts(bytes, [80, 75, 3, 4])
       ) {
         const context = officeContext(unzipOffice(bytes, budget), budget, true);
-        const warnings = validateOffice(context, extension, budget);
-        const pages = officePages(context, extension, budget);
+        const warnings = new Set(validateOffice(context, extension, budget));
+        const pages = officePages(context, extension, budget, warnings);
         checkPages(pages, budget);
         return {
           mediaType:
@@ -1982,7 +1979,7 @@ export async function parseDocument(
               ? "application/vnd.openxmlformats-officedocument.presentationml.presentation"
               : "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
           pages,
-          ...(warnings.length ? { warnings } : {}),
+          ...(warnings.size ? { warnings: [...warnings] } : {}),
           unitKind: extension === "pptx" ? "slide" : "document",
           fidelity: [
             "ooxml_text_only",

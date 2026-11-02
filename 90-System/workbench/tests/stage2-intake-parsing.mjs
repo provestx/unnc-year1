@@ -438,6 +438,11 @@ test("Office alternate content selects one supported branch without skipping sec
   const nested = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
   assert.equal(nested.pages[0].text, "Selected branch");
   assert.equal(nested.warnings.length, 2);
+  parts["word/document.xml"] = officeParts("docx")["word/document.xml"];
+  parts["customXml/item.xml"] = `<mc:AlternateContent xmlns:mc="${mc}" xmlns:x="urn:unsupported"><mc:Choice Requires="x"><x:metadata/></mc:Choice><mc:Fallback><x:metadata/></mc:Fallback></mc:AlternateContent>`;
+  const unrelated = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
+  assert.equal(unrelated.warnings, undefined);
+  delete parts["customXml/item.xml"];
   parts["word/document.xml"] = xml("w").replace(
     "<mc:Fallback>",
     "<mc:Fallback><w:instrText>INCLUDETEXT</w:instrText>",
