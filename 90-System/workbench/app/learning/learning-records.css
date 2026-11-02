@@ -160,6 +160,12 @@
   .private-learning-panel .learning-history-card {
     padding: 16px;
   }
+  .private-learning-panel .learning-history-card h5,
+  .saved-practice-dialog h2 {
+    max-height: 6.4em;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
 }
 
 [data-slot="dialog-overlay"]:has(~ .saved-practice-dialog),

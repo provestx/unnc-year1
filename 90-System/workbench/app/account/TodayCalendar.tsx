@@ -572,17 +572,25 @@ export function TodayCalendar({
               {
                 kind: "ddl",
                 text: `DDL ${deadlines.length} 项${nextTime ? ` · ${nextTime}` : ""}`,
+                short: `截${deadlines.length}`,
               },
             ]
           : []),
         ...(reviewCount
-          ? [{ kind: "review", text: `复习 ${reviewCount} 项` }]
+          ? [
+              {
+                kind: "review",
+                text: `复习 ${reviewCount} 项`,
+                short: `复${reviewCount}`,
+              },
+            ]
           : []),
         ...(dayActivity && dayActivity.answered + dayActivity.guidedAnswered > 0
           ? [
               {
                 kind: "practice",
                 text: `已练 ${dayActivity.answered + dayActivity.guidedAnswered} 题`,
+                short: `练${dayActivity.answered + dayActivity.guidedAnswered}`,
               },
             ]
           : []),
@@ -605,7 +613,8 @@ export function TodayCalendar({
                 className={`calendar-pill calendar-pill-${pill.kind}`}
                 title={pill.text}
               >
-                {pill.text}
+                <span className="calendar-pill-full">{pill.text}</span>
+                <span className="calendar-pill-short">{pill.short}</span>
               </span>
             ))}
             {pills.length > 2 && (

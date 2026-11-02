@@ -1689,7 +1689,7 @@ function BoundPrivateLearningPanel({
           (visibleHistory.length ? (
             <p role="status">正在更新练习列表…</p>
           ) : (
-            <ContentLoading label="正在读取练习列表" />
+            <ContentLoading label="正在读取练习列表" layout="records" />
           ))}
         {Array.from(archives.items.values()).some(
           (item) => item.phase === "pending",
@@ -1706,7 +1706,16 @@ function BoundPrivateLearningPanel({
             {visibleHistory.map((entry) => (
               <li key={entry.sessionId} className="learning-history-card">
                 <div className="learning-history-card-heading">
-                  <h5>{entry.summary?.materialTitle ?? "已保存的练习"}</h5>
+                  <h5
+                    tabIndex={
+                      (entry.summary?.materialTitle?.length ?? 0) > 80
+                        ? 0
+                        : undefined
+                    }
+                    title={entry.summary?.materialTitle ?? undefined}
+                  >
+                    {entry.summary?.materialTitle ?? "已保存的练习"}
+                  </h5>
                   <span
                     className="learning-history-status"
                     data-status={entry.summary?.status}

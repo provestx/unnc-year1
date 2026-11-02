@@ -1366,6 +1366,14 @@ html[data-workbench-session-hidden]
   font-size: 12px;
   color: var(--academic-muted);
 }
+.pdf-keyboard-help summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+  color: var(--academic-muted);
+  font-size: 12px;
+}
 .pdf-pages {
   position: relative;
   overflow: auto;

@@ -109,7 +109,12 @@ export function SavedPracticeDialog({
             entryButton.current.focus({ preventScroll: true });
         }}
       >
-        <DialogTitle>
+        <DialogTitle
+          tabIndex={
+            (entry.summary?.materialTitle?.length ?? 0) > 80 ? 0 : undefined
+          }
+          title={entry.summary?.materialTitle ?? undefined}
+        >
           {entry.summary?.materialTitle ?? "已保存的练习"}
         </DialogTitle>
         <DialogDescription>

@@ -429,9 +429,12 @@ export function PdfReader({
         >
           放大
         </Button>
-        <span className="pdf-keyboard-hint">
-          聚焦阅读区后：← / →、PageUp / PageDown 或空格翻页
-        </span>
+        <details className="pdf-keyboard-help">
+          <summary>键盘操作</summary>
+          <span className="pdf-keyboard-hint">
+            聚焦阅读区后：← / →、PageUp / PageDown 或空格翻页
+          </span>
+        </details>
       </div>
       <form
         className="pdf-search"
