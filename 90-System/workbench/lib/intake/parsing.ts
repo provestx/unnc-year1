@@ -1679,7 +1679,7 @@ function officePages(
     relationRoot = context.readXml("ppt/_rels/presentation.xml.rels"),
     contentRoot = context.readXml("[Content_Types].xml"),
     slides = nodes(root, "p:sldId", presentationNs),
-    seen = new Set<string>();
+    seen = new Set<string>(), seenNotes = new Set<string>();
   if (slides.length > budget.limits.maxPages) throw tooLarge();
   return slides.map((slide, index) => {
     budget.check();
@@ -1724,9 +1724,30 @@ function officePages(
     const s = context.readXml(target);
     if (expandedXmlName(s.name, s.namespaces) !== presentationNs + "\0sld")
       throw bad();
+    const blocks = officeBlocks(s, drawingNs);
+    const slash = target.lastIndexOf("/");
+    const slideRels = `${target.slice(0, slash)}/_rels/${target.slice(slash + 1)}.rels`;
+    if (context.parts.has(slideRels)) {
+      const relation = context.readXml(slideRels);
+      const candidates = nodes(relation, "Relationship", relNs).filter((node) =>
+        [officeDocumentRelNs + "/notesSlide", "http://purl.oclc.org/ooxml/officeDocument/relationships/notesSlide"].includes(node.attributes.Type ?? ""));
+      if (candidates.length > 1) throw bad();
+      const notesTarget = candidates[0] && context.relationships(slideRels).get(candidates[0].attributes.Id);
+      if (notesTarget) {
+        if (seenNotes.has(notesTarget)) throw bad();
+        seenNotes.add(notesTarget);
+        const notes = context.readXml(notesTarget);
+        if (expandedXmlName(notes.name, notes.namespaces) !== presentationNs + "\0notes") throw bad();
+        // A notes page may also contain slide thumbnails and page-number
+        // placeholders. Only the speaker-notes body is source for this slide.
+        for (const shape of nodes(notes, "sp", presentationNs))
+          if (nodes(shape, "ph", presentationNs).some((ph) => ph.attributes.type === "body"))
+            blocks.push(...officeBlocks(shape, drawingNs));
+      }
+    }
     return {
       page: index + 1,
-      text: officeBlocks(s, drawingNs).join("\n").trim(),
+      text: blocks.join("\n").trim(),
     };
   });
 }
