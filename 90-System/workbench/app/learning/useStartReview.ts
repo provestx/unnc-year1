@@ -76,7 +76,6 @@ export function useStartReview({
           if (!attempt.ok) throw Error();
           const existing = z
             .object({ sessionId: uuid.nullable() })
-            .strict()
             .parse(await boundedLearningJson(attempt));
           if (existing.sessionId) {
             const current = await client.session(existing.sessionId);

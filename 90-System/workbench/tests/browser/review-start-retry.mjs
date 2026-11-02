@@ -64,7 +64,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname.endsWith("/review-attempt")) {
     res.setHeader("Content-Type", "application/json");
-    return res.end(JSON.stringify({ sessionId: existingAttempt ? opened : null }));
+    return res.end(JSON.stringify({ contractVersion: "unnc-stage2-v1", remaining: null, sessionId: existingAttempt ? opened : null }));
   }
   if (url.pathname.endsWith("/session")) {
     res.setHeader("Content-Type", "application/json");
