@@ -1625,10 +1625,47 @@ function officePages(
     const root = context.readXml("word/document.xml");
     if (expandedXmlName(root.name, root.namespaces) !== wordNs + "\0document")
       throw bad();
+    const blocks = officeBlocks(root, wordNs);
+    // Only notes referenced from this document are source. Resolve the exact
+    // internal relationship; never read external targets or invent page IDs.
+    const relationPath = "word/_rels/document.xml.rels";
+    for (const [reference, kind] of [["footnoteReference", "footnote"], ["endnoteReference", "endnote"]] as const) {
+      const found: string[] = [];
+      const collect = (node: XmlNode) => {
+        const expanded = expandedXmlName(node.name, node.namespaces);
+        if (expanded === "http://schemas.openxmlformats.org/markup-compatibility/2006\0AlternateContent" || ["altChunk", "OLEObject", "embeddedObject"].includes(node.name.split(":").at(-1)!)) return;
+        if (expanded === wordNs + "\0" + reference) {
+          const id = wordAttribute(node, "id");
+          if (id !== undefined && /^[0-9]{1,9}$/.test(id)) found.push(id);
+        }
+        for (const child of node.children) if (typeof child !== "string") collect(child);
+      };
+      collect(root);
+      const ids = [...new Set(found)];
+      if (!ids.length || !context.parts.has(relationPath)) continue;
+      const relationRoot = context.readXml(relationPath);
+      const candidates = nodes(relationRoot, "Relationship", relNs).filter((node) =>
+        [officeDocumentRelNs + "/" + kind + "s", "http://purl.oclc.org/ooxml/officeDocument/relationships/" + kind + "s"].includes(node.attributes.Type ?? ""));
+      if (candidates.length > 1) throw bad();
+      const target = candidates[0] && context.relationships(relationPath).get(candidates[0].attributes.Id);
+      if (!target) continue;
+      const notes = context.readXml(target);
+      if (expandedXmlName(notes.name, notes.namespaces) !== wordNs + "\0" + kind + "s") throw bad();
+      const byId = new Map<string, XmlNode>();
+      for (const note of nodes(notes, kind, wordNs)) {
+        const id = wordAttribute(note, "id");
+        if (id === undefined || byId.has(id)) throw bad();
+        byId.set(id, note);
+      }
+      for (const id of ids) {
+        const note = byId.get(id);
+        if (note) blocks.push(...officeBlocks(note, wordNs));
+      }
+    }
     return [
       {
         page: 1,
-        text: officeBlocks(root, wordNs).join("\n").trim(),
+        text: blocks.join("\n").trim(),
       },
     ];
   }
@@ -1696,7 +1733,7 @@ function officePages(
 
 /** Standalone multi-format adapter. Frozen IntakePort/MaterialVersion remain
  * PDF-only. DOCX evidence uses ONE document unit, not invented rendered pages.
- * Office extraction omits images, equations, notes/comments, hidden/review text
+ * Office extraction can omit images, equations, notes/comments, hidden/review text
  * distinctions and visual reading order; it is not rendering or shared cleanup. */
 export async function parseDocument(
   bytes: Uint8Array,

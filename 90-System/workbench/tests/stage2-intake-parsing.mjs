@@ -469,6 +469,16 @@ test("Office embedded objects and altChunk stay inert while readable text and om
   assert.doesNotMatch(result.pages[0].text, /UNTRUSTED IMPORT/);
   assert.deepEqual(result.warnings, ["嵌入对象未提取，请对照原件。", "合并导入的片段未提取，请对照原件。"]);
 });
+test("Word includes only referenced internal footnotes in the original document unit", async () => {
+  const parts = officeParts("docx");
+  parts["word/document.xml"] = parts["word/document.xml"].replace("</w:body>", '<w:p><w:r><w:footnoteReference w:id="1"/></w:r></w:p></w:body>');
+  parts["word/_rels/document.xml.rels"] = `<Relationships xmlns="${relNs}"><Relationship Id="footnotes" Type="${officeRelNs}/footnotes" Target="footnotes.xml"/></Relationships>`;
+  parts["word/footnotes.xml"] = `<w:footnotes xmlns:w="${wordNs}"><w:footnote w:id="1"><w:p><w:r><w:t>Referenced footnote.</w:t></w:r></w:p></w:footnote><w:footnote w:id="2"><w:p><w:r><w:t>Unreferenced note.</w:t></w:r></w:p></w:footnote></w:footnotes>`;
+  const result = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
+  assert.equal(result.pages.length, 1);
+  assert.match(result.pages[0].text, /Referenced footnote/);
+  assert.doesNotMatch(result.pages[0].text, /Unreferenced note/);
+});
 test("large passive Office image is checked without retaining it and bad CRC is rejected", async () => {
   const parts = officeParts("docx");
   parts["word/media/photo.jpg"] = new Uint8Array(9 * 1024 * 1024).fill(37);
