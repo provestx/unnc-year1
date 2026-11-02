@@ -24,10 +24,13 @@ export function createScopedMemoryReadCache({
     const entry = values.get(key);
     if (!entry) return;
     const age = Date.now() - entry.savedAt;
-    if (age < 0 || age >= Math.min(ttl, maxAge)) {
+    if (age < 0 || age >= ttl) {
       drop(key);
       return;
     }
+    // A value can be too old for direct reuse while still providing an ETag
+    // and a previous result for the subsequent conditional request.
+    if (age >= maxAge) return;
     values.delete(key);
     values.set(key, entry);
     return entry.value as T;
