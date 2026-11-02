@@ -349,3 +349,30 @@ test("legacy material ports remain compatible and stop between I/O on abort", as
   );
   assert.deepEqual(calls, ["availability"]);
 });
+
+test("repeated source text still validates every cited digest", async () => {
+  const bytes = new TextEncoder().encode("same excerpt");
+  const hash = Array.from(
+    new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+  )
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+  const reference = { page: 1, excerptHash: hash };
+  const question = {
+    questionId: "Q1",
+    prompt: "Question?",
+    sources: [reference, reference],
+    sourceText: [
+      { ...reference, text: "same excerpt" },
+      { ...reference, text: "same excerpt" },
+    ],
+  };
+  await code.assertLearningSourceText([question], true);
+  const wrong = "0".repeat(64);
+  const bad = structuredClone(question);
+  bad.sources[1].excerptHash = wrong;
+  bad.sourceText[1].excerptHash = wrong;
+  await assert.rejects(code.assertLearningSourceText([bad], true), {
+    code: "SOURCE_UNAVAILABLE",
+  });
+});

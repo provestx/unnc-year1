@@ -399,7 +399,7 @@ export async function overlaySiteTasks(
         const result = await env.DB.prepare(
           `
           SELECT json_extract(j.value,'$.id') AS taskId,
-            (SELECT payload FROM workbench_snapshot WHERE id=?) AS statePayload,
+            (SELECT payload FROM workbench_snapshot WHERE id=?) IS ? AS snapshotMatches,
             EXISTS(SELECT 1 FROM material_lifecycle m WHERE m.owner_id=?
               AND m.version_id=json_extract(j.value,'$.review') AND m.state='withdrawn') AS reviewWithdrawn,
             (SELECT COUNT(*) FROM material_task_links l
@@ -417,6 +417,7 @@ export async function overlaySiteTasks(
         )
           .bind(
             scope.stateId,
+            snapshot.payload,
             scope.ownerId,
             scope.ownerId,
             scope.ownerId,
@@ -425,7 +426,7 @@ export async function overlaySiteTasks(
           )
           .all<{
             taskId: string;
-            statePayload: string | null;
+            snapshotMatches: number;
             reviewWithdrawn: number;
             sources: number;
             activeSources: number;
@@ -433,9 +434,7 @@ export async function overlaySiteTasks(
           }>();
         if (!result.success || result.results.length !== requested.length)
           throw new SiteTaskUnavailable("任务来源暂时无法核对，请稍后重试");
-        if (
-          result.results.every((row) => row.statePayload === snapshot.payload)
-        ) {
+        if (result.results.every((row) => row.snapshotMatches === 1)) {
           const hidden = new Set(
             result.results
               .filter(
