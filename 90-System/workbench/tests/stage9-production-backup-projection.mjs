@@ -3113,3 +3113,35 @@ test("grading sweep cursor is a bounded backup-compatible hint, never a model jo
     await reject(projectTable(p, bad, "workbench_snapshot"));
   }
 });
+
+test("backup accepts only the exact optional trash paging index", async (t) => {
+  const f = fixture(t),
+    p = projection();
+  await p.inspectCoverage(f.snapshot());
+  f.sql.exec(
+    fs.readFileSync(
+      new URL(
+        "../cloud/migrations/stage3-drafts/lifecycle-trash-page-index.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  const image = f.snapshot();
+  await p.inspectCoverage(image);
+  const bad = clone(image);
+  const item = bad.schema.find(
+    (entry) => entry.name === "material_lifecycle_trash_cursor",
+  );
+  item.sql = item.sql.replace("version_id ASC", "version_id DESC");
+  await reject(p.inspectCoverage(bad));
+  const duplicate = clone(image);
+  duplicate.schema.push(
+    clone(
+      duplicate.schema.find(
+        (entry) => entry.name === "material_lifecycle_trash_cursor",
+      ),
+    ),
+  );
+  await reject(p.inspectCoverage(duplicate));
+});
