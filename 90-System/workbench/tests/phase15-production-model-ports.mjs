@@ -15,7 +15,7 @@ import { stage3Fixture } from "./fixtures/stage3-runtime-fixture.mjs";
 const apiFor = (t) =>
   stage2Api(t, {
     additionalExports:
-      'export {acceptedLearningPrincipal} from "./cloud/learning/background-authority.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {createDeepSeekDraftProvider} from "./cloud/intake/deepseek.ts";export {createD1PrivateLearningSource} from "./cloud/learning/private-source.ts";export {learningModelHash} from "./cloud/learning/model.ts";export {PrivateLearningService} from "./cloud/learning/service.ts";export {D1LearningRepository} from "./cloud/learning/repository.ts";export {createD1LearningCommitGuard} from "./cloud/learning/commit-guard.ts";export * from "./cloud/intake/daily-usage.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";',
+      'export {acceptedLearningPrincipal} from "./cloud/learning/background-authority.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {createDeepSeekDraftProvider} from "./cloud/intake/deepseek.ts";export {createD1PrivateLearningSource} from "./cloud/learning/private-source.ts";export {ArchivedOcrPreparation} from "./cloud/learning/ocr-preparation.ts";export {ArchivedOcrRunner} from "./cloud/learning/ocr-runner.ts";export {draftValidator} from "./lib/intake/validation.ts";export {learningModelHash} from "./cloud/learning/model.ts";export {PrivateLearningService} from "./cloud/learning/service.ts";export {D1LearningRepository} from "./cloud/learning/repository.ts";export {createD1LearningCommitGuard} from "./cloud/learning/commit-guard.ts";export * from "./cloud/intake/daily-usage.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";',
   });
 const draft = (input) => ({
   schemaVersion: "unnc-stage2-v1",
@@ -270,6 +270,45 @@ async function setup(
     },
   };
 }
+test("D1 archived OCR uses the reviewed executor, shared ledger and immutable original", async (t) => {
+  const f=await setup(t);
+  await f.run("CREATE TABLE IF NOT EXISTS material_display_names(owner_id TEXT,version_id TEXT,display_name TEXT)");
+  const uploaded=await f.upload(ALICE,textPdf("Synthetic archived page."));
+  const course=JSON.parse((await f.DB.prepare("SELECT payload FROM course_catalog").first()).payload);
+  const response=await f.call(ALICE,"/intake/confirm",{method:"POST",input:{contractVersion:"unnc-stage2-v1",operationId:crypto.randomUUID(),intakeId:uploaded.intakeId,
+    expectedRevision:uploaded.revision,draftRevision:uploaded.revision,classification:{courseId:course.courseId,academicYear:course.academicYear,term:course.term,officialWeek:null,materialType:"lecture",title:"Synthetic scan",confidence:"low",evidence:[]},tasks:[]}});
+  assert.equal(response.status,200,await response.clone().text());
+  const receipt=await response.json();
+  const row=await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(uploaded.intakeId).first();
+  const record=JSON.parse(row.payload);record.pages=record.pages.map((page)=>({...page,text:""}));
+  await f.run("UPDATE material_intakes SET payload=? WHERE intake_id=?",JSON.stringify(record),uploaded.intakeId);
+  const actor=(await f.api.readAccountAuthority(f.DB,ALICE)).principal;
+  const preparer=new f.api.ArchivedOcrPreparation({db:f.DB,storage:f.storage,materialLifecycle:true,identityChecks:async()=>[]});
+  const revision=await preparer.start(actor,receipt.materialVersionId,crypto.randomUUID());
+  await preparer.stagePage(actor,revision.revisionId,1,screenshotPng());
+  const sourceText="Synthetic recognized concept.";
+  const output={visualPages:[{page:1,unit:"page",text:sourceText}],draft:{schemaVersion:"unnc-stage2-v1",
+    classification:{courseId:null,academicYear:null,term:null,officialWeek:null,materialType:"lecture",title:"Synthetic scan",confidence:"low",evidence:[]},tasks:[],warnings:[],
+    recallQuestions:[{prompt:"What is the recognized concept?",sources:[{page:1,unit:"page",excerpt:sourceText}]}]}};
+  let sends=0;
+  const policy={...f.options.policy,maxInputBytes:11444908};await seedReviewedPool(f,{policy});
+  const bucket={async get(key){const bytes=f.objects.get(key);return bytes?{size:bytes.length,async arrayBuffer(){return bytes.slice().buffer;}}:null;}};
+  const pair=await f.api.createProductionModelDomainPorts({...f.env,MATERIAL_ORIGINALS:bucket},{...f.options,policy,async fetch(){sends++;return Response.json({model:"deepseek-flash",choices:[{finish_reason:"stop",message:{role:"assistant",content:JSON.stringify(output)}}],usage:{prompt_tokens:1000,completion_tokens:10,total_tokens:1010}});}});
+  const wrapper={provider:pair.draftProvider.provider,mode:"approved_live",async classify(input){await pair.draftProvider.classify(input);throw Error("synthetic response lost after capture");}};
+  f.api.bindReviewedIntakeRecovery(wrapper,pair,async()=>{});
+  const runner=new f.api.ArchivedOcrRunner({db:f.DB,storage:f.storage,provider:wrapper,validator:f.api.draftValidator,identityChecks:async()=>[]});
+  const uncertain=await runner.step(actor,revision.revisionId);
+  assert.equal(uncertain.state,"unknown");assert.equal(sends,1);
+  const recognized=await runner.step(actor,revision.revisionId);
+  assert.equal(recognized.state,"queued");assert.equal(sends,1);
+  const done=await runner.step(actor,revision.revisionId);
+  assert.equal(done.state,"complete");assert.equal(sends,1);
+  const questionSet=await f.api.createD1PrivateLearningSource(f.DB,f.storage,{materialLifecycle:true}).initialQuestions(actor,receipt.materialVersionId);
+  assert.match(questionSet.revision,/^private-ocr-v1:/);assert.equal(questionSet.questions[0].sourceText[0].text,sourceText);
+  assert.equal((await f.DB.prepare("SELECT count(*) n FROM material_model_calls WHERE intake_id=?").bind(uploaded.intakeId).first()).n,1);
+  assert.equal(JSON.parse((await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(uploaded.intakeId).first()).payload).pages[0].text,"");
+});
+
 test("D1 production root synthetic Luna intake uses real authorization, budget and ledger", async (t) => {
   const f = await setup(t);
   const record = await f.options.root.read(f.options.approvalId);

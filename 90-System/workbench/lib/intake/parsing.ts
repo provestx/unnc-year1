@@ -3,6 +3,7 @@ import type {
   DocumentParser,
   ParsedDocument,
   ParsedPage,
+  PdfAnnotations,
 } from "../../cloud/intake/ports";
 import { IntakeError } from "./errors";
 
@@ -41,12 +42,14 @@ export type ExtractedDocument = {
   unitKind: "page" | "slide" | "document" | "image";
   fidelity: readonly string[];
   warnings?: readonly string[];
+  pdfAnnotations?: PdfAnnotations;
   // Text extraction, no annotations, and zero detected scripts are NEVER
   // evidence that private handwriting or flattened notes have been removed.
   cleanliness: "unverified";
 };
 type PdfPage = {
   rotate?: number;
+  getAnnotations?(options: { intent: "display" }): Promise<unknown>;
   streamTextContent(): ReadableStream<{
     items: readonly PdfTextItem[];
   }>;
@@ -177,6 +180,7 @@ export type ParserOptions = {
   // Private client preparation may select a later bounded page range.
   mixedPdfProbeRange?: { start: number; end: number };
   allowEmptyPdf?: boolean;
+  extractPdfAnnotations?: boolean;
   limits?: Partial<ParsingLimits>;
 };
 type Limits = ParsingLimits;
@@ -653,10 +657,12 @@ export class PdfDocumentParser implements DocumentParser {
         if (!Number.isSafeInteger(doc.numPages) || doc.numPages < 1)
           throw bad();
         if (doc.numPages > limits.maxPages) throw tooLarge();
-        // Only extract page text. Do not read/evaluate document actions,
-        // annotations, embedded files or form/XFA structures. Their presence
-        // does not make passive text extraction an executable operation.
+        // Never read document actions, attachments or form/XFA values. When
+        // enabled, only passive annotation comment strings are copied into a
+        // separate channel; they are not page text or model evidence.
         const pages: ParsedPage[] = [], failedPages: number[] = [], uncertainOrderPages: number[] = [];
+        const pdfAnnotations: PdfAnnotations | undefined = this.options.extractPdfAnnotations ? {version:1,entries:[],handwritingPages:[],partial:false} : undefined;
+        let annotationCharacters=0,annotationSeen=0;
         let length = 0;
         for (let page = 1; page <= doc.numPages; page++) {
           budget.check();
@@ -665,6 +671,29 @@ export class PdfDocumentParser implements DocumentParser {
           const previousLength = length;
           try {
             const p = await doc.getPage(page);
+            if (pdfAnnotations) {
+              try {
+                const raw = await p.getAnnotations?.({intent:"display"});
+                budget.check();
+                if (!Array.isArray(raw)) pdfAnnotations.partial=true;
+                else for (const value of raw) {
+                  budget.check();
+                  if (++annotationSeen>2000) {pdfAnnotations.partial=true;break;}
+                  if (!value || typeof value!=="object" || Array.isArray(value)) {pdfAnnotations.partial=true;continue;}
+                  const item=value as Record<string,unknown>, subtype=item.subtype;
+                  if (subtype === "Ink" && !pdfAnnotations.handwritingPages.includes(page)) pdfAnnotations.handwritingPages.push(page);
+                  if (typeof subtype!=="string" || !["Text","FreeText","Highlight","Underline","StrikeOut","Squiggly","Caret","Stamp","Ink"].includes(subtype)) continue;
+                  const contents=item.contentsObj && typeof item.contentsObj==="object" && !Array.isArray(item.contentsObj) ? (item.contentsObj as Record<string,unknown>).str : undefined;
+                  const rich=item.richText && typeof item.richText==="object" && !Array.isArray(item.richText) ? (item.richText as Record<string,unknown>).str : undefined;
+                  const text=[contents,item.contents,rich].find((value):value is string=>typeof value==="string" && Boolean(value.trim()))?.trim() ?? "";
+                  if (!text) continue;
+                  if (pdfAnnotations.entries.length>=200 || annotationCharacters>=50000) {pdfAnnotations.partial=true;continue;}
+                  const remaining=Math.min(4000,50000-annotationCharacters), kept=text.slice(0,remaining);
+                  if (kept.length<text.length) pdfAnnotations.partial=true;
+                  pdfAnnotations.entries.push({page,text:kept});annotationCharacters+=kept.length;
+                }
+              } catch { pdfAnnotations.partial=true; }
+            }
             const segments: string[] = [];
             const geometry: PdfTextItem[] = [];
             let previousItem: PdfTextItem | undefined;
@@ -729,6 +758,7 @@ export class PdfDocumentParser implements DocumentParser {
             length = previousLength;
             pages.push({ page, text: "" });
             failedPages.push(page);
+            if (pdfAnnotations) pdfAnnotations.partial=true;
           }
         }
         const scanned = !pages.some((page) => page.text.trim());
@@ -756,7 +786,7 @@ export class PdfDocumentParser implements DocumentParser {
         const list = (numbers: number[]) => `${numbers.slice(0, 50).join("、")} 页${numbers.length > 50 ? `，另有 ${numbers.length - 50} 页` : ""}`;
         if (failedPages.length) notices.push(`PDF 页面文字提取失败（第 ${list(failedPages)}），请对照原件。`);
         if (uncertainOrderPages.length) notices.push(`PDF 页面阅读顺序可能与显示不同（第 ${list(uncertainOrderPages)}），请对照原件。`);
-        return { mediaType: "application/pdf", pages, ...(notices.length ? { warnings: notices } : {}) };
+        return { mediaType: "application/pdf", pages, ...(pdfAnnotations ? {pdfAnnotations} : {}), ...(notices.length ? { warnings: notices } : {}) };
       },
       destroy,
       this.options.signal,
@@ -2366,6 +2396,7 @@ export function createIntakeDocumentParser(
           unit: document.unitKind,
         })),
         ...(document.warnings?.length ? { warnings: document.warnings } : {}),
+        ...(document.pdfAnnotations ? {pdfAnnotations:document.pdfAnnotations} : {}),
       };
     },
   };

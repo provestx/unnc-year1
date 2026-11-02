@@ -215,6 +215,7 @@ const intakeSchema = z
       })
       .strict()
       .optional(),
+    archivedOcrRevisionId: uuid.optional(),
     courses,
     operationId: uuid,
   })
@@ -414,6 +415,7 @@ function bridge(
           "generationIntent",
           "textBatch",
           "visualBatch",
+          "archivedOcrRevisionId",
           "courses",
           "signal",
           "operationId",

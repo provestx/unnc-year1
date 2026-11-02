@@ -42,6 +42,10 @@ import { uuid, sha256, modelJobSchema } from "../lib/stage2-contracts";
 import { SYNTHETIC_CAPTURE } from "../lib/learning/synthetic-capture-scope";
 import { taskKey } from "./task-details";
 import type { Task } from "../lib/workbench-types";
+import { validateStoredOcrRevision } from "./learning/ocr-revision";
+import { ocrResultSchema } from "./learning/ocr-source";
+import { verifyOcrVisualCheckpoint, ocrImageRef, type OcrVisualCheckpoint } from "./learning/ocr-visual-state";
+import { requestHash } from "../lib/intake/primitives";
 
 export type ApplicationSchemaProfile =
   | "stage8-6264621"
@@ -156,19 +160,24 @@ export async function legacyAssetArtifactScope(input: {
 
 export type ApplicationBackupProjectionOptions = {
   schemaProfile: ApplicationSchemaProfile;
+  // Explicitly extend the chosen frozen profile; the release integrator must
+  // first add any intervening schema profile rather than bypassing its tables.
+  archivedOcr?: true;
   limits: ApplicationProjectionLimits;
   legacyAssets?: LegacyAssetCoveragePort;
-  // A pending original artifact can precede its indexed OriginalRef. Hashes
-  // then come from the actual captured scoped object manifest, never a guess.
+  // Resolve from an independently captured scoped object inventory. For a
+  // pending OCR image only, null proves that the intent predates the object;
+  // an unreadable or ambiguous inventory must throw rather than return null.
   resolveObjectHash?: (ref: {
     store: "originals" | "clean";
     key: string;
     rowSha256: string;
-  }) => Promise<string>;
+  }) => Promise<string | null>;
 };
 export type ApplicationBackupCoverage = {
   complete: boolean;
   schemaProfile: ApplicationSchemaProfile;
+  archivedOcr?: true;
   snapshotSha256: string;
   rows: number;
   jobs: number;
@@ -256,6 +265,8 @@ const jobTables = [
   "material_intake_artifacts",
   "material_intake_operations",
   "material_model_calls",
+  "material_ocr_revisions",
+  "material_ocr_artifacts",
   "private_learning_sessions",
   "private_learning_model_calls",
   "task_operations",
@@ -513,6 +524,7 @@ export function createApplicationBackupProjection(
       "scoped-email-0020-v1",
       "course-preferences-v1",
     ].includes(options?.schemaProfile) ||
+    (options.archivedOcr !== undefined && options.archivedOcr !== true) ||
     !options.limits ||
     Object.values(options.limits).some(
       (v) => !Number.isSafeInteger(v) || v < 1,
@@ -546,7 +558,7 @@ export function createApplicationBackupProjection(
     options.schemaProfile === "course-preferences-v1"
       ? "scoped-email-0020-v1"
       : options.schemaProfile;
-  const profileColumns =
+  const baseColumns =
     options.schemaProfile === "course-preferences-v1"
       ? coursePreferenceColumns
       : schemaProfile === "scoped-email-0020-v1"
@@ -575,7 +587,7 @@ export function createApplicationBackupProjection(
                                 frozenColumns[n],
                               ]),
                             );
-  const profileSchema =
+  const baseSchema =
     options.schemaProfile === "course-preferences-v1"
       ? coursePreferenceSchema
       : schemaProfile === "scoped-email-0020-v1"
@@ -604,6 +616,10 @@ export function createApplicationBackupProjection(
                                 frozenSchema[n],
                               ]),
                             );
+  if (options.archivedOcr && !["material_intakes", "material_originals", "material_upload_receipts", "material_versions"].every((name) => Object.hasOwn(baseColumns, name)))
+    throw new ProductionBackupError("INVALID_PORT");
+  const profileColumns = options.archivedOcr ? { ...baseColumns, ...archivedOcrColumns } : baseColumns;
+  const profileSchema = options.archivedOcr ? { ...baseSchema, ...archivedOcrSchema } : baseSchema;
   const profileJobTables = jobTables.filter((n) =>
     Object.hasOwn(profileColumns, n),
   );
@@ -1075,6 +1091,34 @@ export function createApplicationBackupProjection(
         }
       }
     }
+    if (table === "material_ocr_revisions") {
+      let revision:ReturnType<typeof validateStoredOcrRevision>;
+      try {revision=validateStoredOcrRevision(json(row.payload));} catch {return fail();}
+      match([revision.revisionId,revision.ownerId,revision.originalId,revision.originalSha256],
+        [row.revision_id,row.owner_id,row.original_id,row.original_sha256]);
+      add("originals",`original/${revision.ownerId}/${revision.originalId}`,revision.originalSha256);
+      const checkpoint=revision.checkpoint as OcrVisualCheckpoint | null;
+      if (checkpoint) {
+        if (!(await verifyOcrVisualCheckpoint(revision,checkpoint))) fail();
+        for (const image of checkpoint.images) add("originals",image.privateRef,image.sha256);
+      }
+    }
+    if (table === "material_ocr_artifacts") {
+      const owner=string(row.owner_id), revision=string(row.revision_id), page=Number(row.page), hash=string(row.sha256), key=string(row.private_ref);
+      if (!uuid.safeParse(owner).success || !uuid.safeParse(revision).success || !sha256.safeParse(hash).success ||
+          !Number.isSafeInteger(page) || page<1 || page>2000 || !Number.isSafeInteger(row.byte_length) || Number(row.byte_length)<1 || Number(row.byte_length)>8*1024*1024 ||
+          !z.string().datetime({offset:true}).safeParse(row.created_at).success ||
+          !["image/png","image/jpeg"].includes(string(row.media_type)) || !["pending","staged"].includes(string(row.state)) ||
+          key!==`visual/${owner}/ocr/${revision}/${page}-${hash}`) fail();
+      if (row.state === "pending") {
+        // Null must mean absent in the independently captured scoped inventory;
+        // an unavailable or unverifiable inventory must throw instead.
+        if (!resolveHash) fail();
+        const observed=await resolveHash!({store:"originals",key,rowSha256});
+        if (observed!==null && observed!==hash) fail();
+        if (observed!==null) add("originals",key,observed);
+      } else add("originals",key,hash);
+    }
     return { refs: [...refs.values()], assetKeys: [...assetKeys], rowSha256 };
   }
 
@@ -1468,6 +1512,18 @@ export function createApplicationBackupProjection(
         primary = row.artifact_id;
         if (["pending", "cleanup_pending"].includes(string(row.state)))
           add("artifact", row.state === "pending" ? "in-flight" : "pending");
+        break;
+      case "material_ocr_revisions": {
+        primary=row.revision_id;
+        const value=json(row.payload);
+        if (value.state!==row.state || value.rowRevision!==row.row_revision) fail();
+        if (["preparing","queued","running","unknown"].includes(string(row.state)))
+          add("ocr-revision",row.state==="preparing" || row.state==="queued" ? "pending" : "in-flight");
+        break;
+      }
+      case "material_ocr_artifacts":
+        primary=[row.revision_id,row.page];
+        if (row.state==="pending") add("ocr-artifact","in-flight");
         break;
       case "material_intake_operations":
         primary = [row.actor_id, row.route, row.operation_id];
@@ -1951,6 +2007,7 @@ export function createApplicationBackupProjection(
   ): Promise<ApplicationBackupCoverage> {
     const snapshot = structuredClone(raw),
       rows = await checkSnapshot(snapshot);
+    if (options.archivedOcr) await checkArchivedOcrRows(snapshot);
     if (
       [
         "personal-0013-v1",
@@ -2042,6 +2099,7 @@ export function createApplicationBackupProjection(
     return {
       complete: legacyAssets.state === "covered",
       schemaProfile: options.schemaProfile,
+      ...(options.archivedOcr ? {archivedOcr:true as const} : {}),
       snapshotSha256,
       rows,
       jobs,
@@ -3632,6 +3690,91 @@ const scopedEmailSchema: typeof frozenSchema = {
     sha256: "d42473192d2043484ae8415d32750b332f74dd2a23f479392a02b5a1e2efc6ff",
   },
 };
+// These exact draft definitions are additive to the selected frozen profile.
+// The final numbered migration and intervening release profile are owned by
+// the integrator; this extension never silently accepts unknown schema objects.
+const archivedOcrColumns: typeof frozenColumns = {
+  material_ocr_revisions: ["revision_id","owner_id","version_id","receipt_id","intake_id","original_id","original_sha256","operation_id","source_hash","state","row_revision","payload"],
+  material_ocr_artifacts: ["revision_id","owner_id","page","sha256","byte_length","media_type","private_ref","state","created_at"],
+};
+const archivedOcrSchema: typeof frozenSchema = {
+  material_ocr_revisions:{type:"table",tableName:"material_ocr_revisions",sha256:"e9d1cb273cf339b3a1487514981f9b12377114125b8160f41fbf679bc3a7a4a7"},
+  material_ocr_revisions_source:{type:"index",tableName:"material_ocr_revisions",sha256:"cc45caf6584290ca1ff22bf1b0f5f254b7dc57cb04d47e6a84ed28956b2c5a71"},
+  material_ocr_revisions_source_once:{type:"index",tableName:"material_ocr_revisions",sha256:"f20217dfb359ac5b7bc9601f3f37adeaeaba4ddb2d485be98484bfc95f5ae3aa"},
+  material_ocr_artifacts:{type:"table",tableName:"material_ocr_artifacts",sha256:"3f6097f35c794ae905297c5bc3b93ed2eb35a3aa65e521fbc5053382b383bdc8"},
+  material_ocr_artifacts_owner_day:{type:"index",tableName:"material_ocr_artifacts",sha256:"0b7b16e5e5ed6cdf977265698341ac00408bacd33c369452bae566b72cfbd82d"},
+};
+
+async function checkArchivedOcrRows(snapshot:D1ApplicationSnapshot) {
+  const rows=(name:string)=>snapshot.tables.find((table)=>table.name===name)?.rows ?? fail();
+  const revisions=rows("material_ocr_revisions"), artifacts=rows("material_ocr_artifacts");
+  const byRevision=new Map<string,ReturnType<typeof validateStoredOcrRevision>>();
+  for (const row of revisions) {
+    let revision:ReturnType<typeof validateStoredOcrRevision>;
+    try { revision=validateStoredOcrRevision(json(row.payload)); } catch { return fail(); }
+    match([revision.revisionId,revision.ownerId,revision.versionId,revision.receiptId,revision.intakeId,revision.originalId,
+      revision.originalSha256,revision.operationId,revision.sourceHash,revision.state,revision.rowRevision],
+      [row.revision_id,row.owner_id,row.version_id,row.receipt_id,row.intake_id,row.original_id,row.original_sha256,row.operation_id,row.source_hash,row.state,row.row_revision]);
+    if (byRevision.has(revision.revisionId) || (revision.state==="running")!==(revision.workDeadline!==null)) fail();
+    byRevision.set(revision.revisionId,revision);
+    const intake=rows("material_intakes").find((item)=>item.intake_id===revision.intakeId && item.owner_id===revision.ownerId);
+    const original=rows("material_originals").find((item)=>item.original_id===revision.originalId && item.owner_id===revision.ownerId && item.intake_id===revision.intakeId);
+    const receipt=rows("material_upload_receipts").find((item)=>item.receipt_id===revision.receiptId && item.owner_id===revision.ownerId && item.version_id===revision.versionId && item.intake_id===revision.intakeId && item.original_id===revision.originalId);
+    const version=rows("material_versions").find((item)=>item.version_id===revision.versionId);
+    if (!intake || !original || !receipt || !version || intake.state!=="committed" || receipt.committed_at===null) fail();
+    const intakeData=json(intake.payload), originalData=object(json(original.payload).original), receiptData=json(receipt.payload), versionData=object(json(version.payload).version);
+    const status=object(intakeData.status), statusReceipt=object(status.receipt), intakeOriginal=object(intakeData.original);
+    if (!Array.isArray(intakeData.pages) || intakeData.pages.length!==revision.pageCount ||
+        intakeData.pages.some((item,index)=>{const page=object(item);return page.page!==index+1 || typeof page.text!=="string" || Boolean(page.text.trim()) || (page.unit!==undefined && page.unit!=="page");}) ||
+        await requestHash(intakeData.pages)!==revision.sourceHash ||
+        intakeOriginal.ownerId!==revision.ownerId || intakeOriginal.originalId!==revision.originalId || intakeOriginal.serverSha256!==revision.originalSha256 ||
+        intakeOriginal.privateStorageKey!==originalData.privateStorageKey ||
+        statusReceipt.receiptId!==revision.receiptId || statusReceipt.intakeId!==revision.intakeId || statusReceipt.accountId!==revision.ownerId ||
+        statusReceipt.originalId!==revision.originalId || statusReceipt.materialVersionId!==revision.versionId ||
+        statusReceipt.serverSha256!==revision.originalSha256 || statusReceipt.byteLength!==revision.originalByteLength ||
+        statusReceipt.committedAt!==receipt.committed_at || receiptData.committedAt!==receipt.committed_at || receiptData.revokedAt!==receipt.revoked_at ||
+        receiptData.receiptId!==revision.receiptId || receiptData.intakeId!==revision.intakeId || receiptData.accountId!==revision.ownerId ||
+        receiptData.originalId!==revision.originalId || receiptData.materialVersionId!==revision.versionId ||
+        originalData.serverSha256!==revision.originalSha256 || receiptData.serverSha256!==revision.originalSha256 || version.server_hash!==revision.originalSha256 ||
+        receiptData.byteLength!==revision.originalByteLength || versionData.byteLength!==revision.originalByteLength || versionData.pageCount!==revision.pageCount ||
+        versionData.mediaType!=="application/pdf") fail();
+    const state=revision.checkpoint as (OcrVisualCheckpoint & {result?:unknown}) | null;
+    if (state===null) { if (!["preparing","failed"].includes(revision.state)) fail(); continue; }
+    if (!state || !exactKeys(state,["version","pageCount","originalByteLength","images","plan",...(state.result===undefined?[]:["result"])]) ||
+        !Array.isArray(state.images) || state.images.some((image)=>!exactKeys(object(image),["page","sha256","byteLength","mediaType","privateRef"]))) fail();
+    if (!(await verifyOcrVisualCheckpoint(revision,state))) fail();
+    if (state.plan && (!exactKeys(state.plan,["version","ownerId","intakeId","parentOperationId","workingRevision","originalSha256","originalByteLength","sourceHash","manifestHash","batches"]) ||
+        state.plan.batches.some((batch)=>!exactKeys(batch,["operationId","images","state",...(batch.retry===undefined?[]:["retry"]),...(batch.outputHash===undefined?[]:["outputHash"])])))) fail();
+    if (!state.plan && !["preparing","failed"].includes(revision.state)) fail();
+    if (state.plan && revision.state==="preparing") fail();
+    if (revision.state==="queued" && state.plan?.batches.some((batch)=>batch.state==="unknown" || batch.state==="not_sent")) fail();
+    if (revision.state==="unknown" && !state.plan?.batches.some((batch)=>batch.state==="unknown")) fail();
+    if (revision.state==="complete") {
+      const result=ocrResultSchema.safeParse(state.result);
+      if (!state.plan || state.plan.batches.some((batch)=>batch.state!=="complete") || !result.success ||
+          result.data.pages.length!==revision.pageCount || result.data.pages.some((page,index)=>page.page!==index+1) ||
+          !result.data.pages.some((page)=>page.text.trim()) || result.data.pages.reduce((sum,page)=>sum+page.text.length,0)>1_000_000) fail();
+      for (const question of result.data.draft.recallQuestions ?? []) for (const evidence of question.sources) {
+        const page=result.data.pages[evidence.page-1];
+        if (!page || (evidence.unit ?? "page")!=="page" || !evidence.excerpt.trim() || !page.text.includes(evidence.excerpt)) fail();
+      }
+    } else if (state.result!==undefined) fail();
+    for (const image of state.images) {
+      const artifact=artifacts.find((item)=>item.revision_id===revision.revisionId && item.page===image.page);
+      if (!artifact || artifact.owner_id!==revision.ownerId || artifact.state!=="staged" || artifact.sha256!==image.sha256 ||
+          artifact.byte_length!==image.byteLength || artifact.media_type!==image.mediaType || artifact.private_ref!==image.privateRef) fail();
+    }
+  }
+  for (const artifact of artifacts) {
+    const revision=byRevision.get(string(artifact.revision_id));
+    if (!revision || artifact.owner_id!==revision.ownerId || !Number.isSafeInteger(artifact.page) || Number(artifact.page)<1 || Number(artifact.page)>revision.pageCount ||
+        !["pending","staged"].includes(string(artifact.state))) fail();
+    const state=revision.checkpoint as OcrVisualCheckpoint | null;
+    const item=state?.images.find((image)=>image.page===artifact.page);
+    if ((artifact.state==="staged")!==Boolean(item)) fail();
+    if (artifact.private_ref!==ocrImageRef(revision,{page:Number(artifact.page),sha256:string(artifact.sha256),byteLength:Number(artifact.byte_length),mediaType:artifact.media_type as "image/png"|"image/jpeg"})) fail();
+  }
+}
 const coursePreferenceColumns: typeof frozenColumns = {
   ...scopedEmailColumns,
   private_course_preferences: ["owner_id", "course_id", "revision", "payload"],

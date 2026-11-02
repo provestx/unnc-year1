@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 export const fixtureSchema = `
 CREATE TABLE course_catalog(course_id TEXT PRIMARY KEY,payload TEXT NOT NULL);
 CREATE TABLE material_intakes(intake_id TEXT PRIMARY KEY,owner_id TEXT NOT NULL,state TEXT NOT NULL,revision TEXT NOT NULL,attempt INTEGER NOT NULL,retention_until TEXT NOT NULL,payload TEXT NOT NULL,confirm_gate TEXT);
+CREATE TABLE material_ocr_artifacts(owner_id TEXT NOT NULL,byte_length INTEGER NOT NULL,created_at TEXT NOT NULL);
 CREATE TABLE material_intake_operations(actor_id TEXT NOT NULL,route TEXT NOT NULL,operation_id TEXT NOT NULL,request_hash TEXT NOT NULL,state TEXT NOT NULL,receipt TEXT,intake_id TEXT,PRIMARY KEY(actor_id,route,operation_id));
 CREATE TABLE material_intake_artifacts(artifact_id TEXT PRIMARY KEY,intake_id TEXT,owner_id TEXT NOT NULL,private_ref TEXT NOT NULL,retention_until TEXT NOT NULL,state TEXT NOT NULL,formal_ref TEXT);
 CREATE TABLE material_versions(version_id TEXT PRIMARY KEY,material_id TEXT NOT NULL,course_id TEXT NOT NULL,server_hash TEXT NOT NULL,revision TEXT NOT NULL,payload TEXT NOT NULL);

@@ -188,8 +188,7 @@ const FILE_LIMIT = 20 * 1024 * 1024;
 const MULTIPART_LIMIT = 21 * 1024 * 1024;
 function requestLimit(request: Request) {
   const path = new URL(request.url).pathname;
-  return path === "/api/local/v2/intake/upload" ||
-    path === "/api/local/v2/intake/visual-batch"
+  return path === "/api/local/v2/intake/upload" || path === "/api/local/v2/intake/visual-batch" || path === "/api/local/v2/materials/archived-ocr-page"
     ? MULTIPART_LIMIT
     : path === "/api/local/v2/intake/confirm"
       ? CONFIRMATION_LIMIT
@@ -440,6 +439,20 @@ async function readVisualContinuation(request: Request) {
     throw new Stage2BoundaryError("INVALID_INPUT");
   return { ...fields, images };
 }
+async function readArchivedOcrPage(request: Request) {
+  if (!request.headers.get("Content-Type")?.startsWith("multipart/form-data;")) throw new Stage2BoundaryError("INVALID_INPUT", 415);
+  const bytes = await boundedBytes(request, 9 * 1024 * 1024);
+  let form: FormData;
+  try { form = await new Response(bytes, { headers: request.headers }).formData(); }
+  catch { throw new Stage2BoundaryError("INVALID_INPUT", 400); }
+  const entries = [...form.entries()];
+  if (new Set(entries.map(([key]) => key)).size !== entries.length) throw new Stage2BoundaryError("INVALID_INPUT");
+  const fields = parsed(z.object({contractVersion:z.literal(CONTRACT_VERSION),revisionId:uuid,page:z.coerce.number().int().min(1).max(2000)}).strict(),
+    Object.fromEntries(entries.filter(([key]) => key !== "image")));
+  const image = form.get("image");
+  if (!(image instanceof Blob) || image.size < 1 || image.size > 8 * 1024 * 1024) throw new Stage2BoundaryError("INVALID_INPUT", 413);
+  return { ...fields, bytes: new Uint8Array(await image.arrayBuffer()) };
+}
 function adapterAvailable(route: RouteSpec, adapters: Stage2Adapters) {
   if (route.path.endsWith("/admin/body-target"))
     requireAdapter(adapters.lookupBodyTarget);
@@ -468,6 +481,14 @@ function adapterAvailable(route: RouteSpec, adapters: Stage2Adapters) {
     requireAdapter(adapters.intake);
   else if (route.path.startsWith("/api/local/v2/learning/"))
     requireAdapter(adapters.learning);
+  else if (route.path.endsWith("/materials/pdf-annotations"))
+    requireAdapter(adapters.intake?.materialPdfAnnotations);
+  else if (route.path.endsWith("/materials/archived-ocr"))
+    requireAdapter(route.method === "GET" ? adapters.intake?.archivedOcrStatus : adapters.intake?.archivedOcrStart);
+  else if (route.path.endsWith("/materials/archived-ocr-page"))
+    requireAdapter(adapters.intake?.archivedOcrPage);
+  else if (route.path.endsWith("/materials/archived-ocr-advance"))
+    requireAdapter(adapters.intake?.archivedOcrAdvance);
   else if (route.path.endsWith("/materials/regenerate-questions"))
     requireAdapter(
       route.method === "GET"
@@ -1050,6 +1071,27 @@ async function dispatch(
       ),
     );
   }
+  if (path === "/api/local/v2/materials/pdf-annotations") {
+    const materialVersionId=query(url,queryVersion).materialVersionId;
+    return json({contractVersion:CONTRACT_VERSION,materialVersionId,annotations:await requireAdapter(adapters.intake?.materialPdfAnnotations)(principal,materialVersionId)});
+  }
+  if (path === "/api/local/v2/materials/archived-ocr") {
+    const progress = request.method === "GET"
+      ? await requireAdapter(adapters.intake?.archivedOcrStatus)(principal, query(url, queryVersion).materialVersionId)
+      : await (async () => { const input = parsed(regenerateQuestionsSchema, await readJson(request));
+          return requireAdapter(adapters.intake?.archivedOcrStart)(principal, input.materialVersionId, input.operationId); })();
+    return json({ contractVersion: CONTRACT_VERSION, progress });
+  }
+  if (path === "/api/local/v2/materials/archived-ocr-advance") {
+    const input = parsed(z.object({contractVersion:z.literal(CONTRACT_VERSION),revisionId:uuid,retryUnsent:z.boolean().optional()}).strict(), await readJson(request));
+    const progress = await requireAdapter(adapters.intake?.archivedOcrAdvance)(principal, input.revisionId, input.retryUnsent === true);
+    return json({ contractVersion: CONTRACT_VERSION, progress });
+  }
+  if (path === "/api/local/v2/materials/archived-ocr-page") {
+    const input = await readArchivedOcrPage(request);
+    const progress = await requireAdapter(adapters.intake?.archivedOcrPage)(principal, input.revisionId, input.page, input.bytes);
+    return json({ contractVersion: CONTRACT_VERSION, progress });
+  }
   if (path === "/api/local/v2/materials/regenerate-questions") {
     const status =
       request.method === "GET"
@@ -1152,12 +1194,11 @@ async function dispatch(
       });
     }
     if (path.endsWith("/visual-progress"))
-      return json(
-        await requireAdapter(intake.visualProgress)(
-          principal,
-          query(url, queryIntake).intakeId,
-        ),
-      );
+      return json(await requireAdapter(intake.visualProgress)(principal, query(url, queryIntake).intakeId));
+    if (path.endsWith("/pdf-annotations")) {
+      const intakeId=query(url,queryIntake).intakeId;
+      return json({contractVersion:CONTRACT_VERSION,intakeId,annotations:await requireAdapter(intake.pdfAnnotations)(principal,intakeId)});
+    }
     if (path.endsWith("/status"))
       return json(
         await intake.status(

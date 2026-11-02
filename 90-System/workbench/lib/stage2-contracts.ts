@@ -171,6 +171,21 @@ export const regenerateQuestionsSchema = z
     materialVersionId: uuid,
   })
   .strict();
+export const archivedOcrProgressSchema = z.object({
+  revisionId: uuid, operationId: uuid, materialVersionId: uuid,
+  state: z.enum(["preparing", "queued", "running", "unknown", "failed", "complete"]),
+  pageCount: z.number().int().min(1).max(2000), stagedPages: z.number().int().min(0).max(2000),
+  resumable: z.boolean(),
+  hasQuestions: z.boolean().optional(),
+}).strict();
+export type ArchivedOcrProgress = z.infer<typeof archivedOcrProgressSchema>;
+export const pdfAnnotationsSchema = z.object({
+  version:z.literal(1),
+  entries:z.array(z.object({page:z.number().int().min(1).max(2000),text:z.string().min(1).max(4000)}).strict()).max(200),
+  handwritingPages:z.array(z.number().int().min(1).max(2000)).max(2000),
+  partial:z.boolean(),
+}).strict().refine((value)=>value.entries.reduce((total,item)=>total+item.text.length,0)<=50000 &&
+  value.handwritingPages.every((page,index)=>index===0 || page>value.handwritingPages[index-1]));
 const revision = z.string().min(1).max(120);
 const shortText = z.string().min(1).max(200);
 const timestamp = z.string().datetime({ offset: true });
@@ -435,6 +450,7 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
     capability: "own:uploads:write",
     scope: "self",
   },
+  { method:"GET", path:"/api/local/v2/intake/pdf-annotations", module:"B", capability:"own:uploads:write", scope:"self" },
   {
     method: "POST",
     path: "/api/local/v2/intake/visual-resume",
@@ -540,6 +556,11 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
     capability: "own:uploads:write",
     scope: "self",
   },
+  { method: "GET", path: "/api/local/v2/materials/archived-ocr", module: "B", capability: "own:uploads:write", scope: "self" },
+  { method: "POST", path: "/api/local/v2/materials/archived-ocr", module: "B", capability: "own:uploads:write", scope: "self" },
+  { method: "POST", path: "/api/local/v2/materials/archived-ocr-page", module: "B", capability: "own:uploads:write", scope: "self" },
+  { method: "POST", path: "/api/local/v2/materials/archived-ocr-advance", module: "B", capability: "own:uploads:write", scope: "self" },
+  { method:"GET", path:"/api/local/v2/materials/pdf-annotations", module:"B", capability:"own:uploads:write", scope:"self" },
   {
     method: "POST",
     path: "/api/local/v2/materials/regenerate-questions",
@@ -912,7 +933,7 @@ export type InitialQuestionSet = {
   setId: string;
   materialVersionId: string;
   revision: string;
-  provenance: "existing_verified" | "generated_verified" | "private_original";
+  provenance: "existing_verified" | "generated_verified" | "private_original" | "private_ocr";
   questions: readonly {
     questionId: string;
     prompt: string;
@@ -1051,6 +1072,7 @@ export interface DraftProviderPort {
     generationIntent?: "recall_questions"; // Verified against the persisted regeneration job.
     textBatch?: { parentOperationId: string; index: number }; // Server-owned plan; resolved before dispatch.
     visualBatch?: { parentOperationId: string; index: number }; // Server-owned visual plan, never client authority.
+    archivedOcrRevisionId?: string; // Server-resolved archived OCR revision, never client authority.
   }): Promise<unknown>;
   // Server-owned recovery may return only an already captured, settled result.
   recoverCaptured?(
@@ -1077,6 +1099,12 @@ export interface DraftValidationPort {
   ): Promise<AiDraft>;
 }
 export interface IntakePort {
+  pdfAnnotations?(principal:TrustedPrincipal,intakeId:string):Promise<z.infer<typeof pdfAnnotationsSchema>|null>;
+  materialPdfAnnotations?(principal:TrustedPrincipal,versionId:string):Promise<z.infer<typeof pdfAnnotationsSchema>|null>;
+  archivedOcrStatus?(principal: TrustedPrincipal, versionId: string): Promise<ArchivedOcrProgress | null>;
+  archivedOcrStart?(principal: TrustedPrincipal, versionId: string, operationId: string): Promise<ArchivedOcrProgress>;
+  archivedOcrPage?(principal: TrustedPrincipal, revisionId: string, page: number, bytes: Uint8Array): Promise<ArchivedOcrProgress>;
+  archivedOcrAdvance?(principal: TrustedPrincipal, revisionId: string, retryUnsent: boolean): Promise<ArchivedOcrProgress>;
   enqueue?(
     principal: TrustedPrincipal,
     input: z.infer<typeof enqueueIntakeSchema>,

@@ -10,6 +10,7 @@ export function createWorkerDocumentParser(options = {}) {
   globalThis.pdfjsWorker = { WorkerMessageHandler };
   return createIntakeDocumentParser({
     ...options,
+    extractPdfAnnotations: true,
     loadPdfJs: async () => pdfjs,
   });
 }

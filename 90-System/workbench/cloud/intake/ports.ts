@@ -15,11 +15,13 @@ import type { AutomaticUploadIntent } from "./automatic-processing";
 import type { TextBatchState } from "./batch-state";
 
 export type ParsedPage = { page: number; text: string; unit?: SourceUnit };
+export type PdfAnnotations = { version: 1; entries: { page: number; text: string }[]; handwritingPages: number[]; partial: boolean };
 export type ParsedDocument = {
   mediaType: UploadMediaType;
   sourceUnit?: SourceUnit;
   pages: readonly ParsedPage[];
   warnings?: readonly string[];
+  pdfAnnotations?: PdfAnnotations;
 };
 export interface DocumentParser {
   parse(
@@ -38,6 +40,7 @@ export interface ParseDispatcher {
   enqueue(job: ParseJob): Promise<void>;
 }
 export type IntakeRecord = {
+  pdfAnnotations?: PdfAnnotations;
   sourceWarnings?: readonly string[];
   textBatches?: TextBatchState;
   visualBatches?: VisualBatchState;
