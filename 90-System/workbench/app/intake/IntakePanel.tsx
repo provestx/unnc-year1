@@ -1892,6 +1892,9 @@ function OwnedIntakePanel({
                 截图，服务器仅尝试提取原件中的文字；扫描页可能未识别，请对照原件。
               </p>
             )}
+            {statusDocument?.mediaType === "application/pdf" && (
+              <p className="intake-notice">PDF 中单独保存的文字批注和手写标记可能未纳入识别，请对照原件。</p>
+            )}
             {statusDocument?.mediaType &&
               /officedocument\.(?:wordprocessingml|presentationml)\./.test(
                 statusDocument.mediaType,
