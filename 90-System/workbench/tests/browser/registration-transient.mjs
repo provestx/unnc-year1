@@ -120,3 +120,136 @@ test("ordinary registration 503 preserves inputs, sends no automatic retry, and 
   );
   assert.deepEqual(errors, []);
 });
+
+test("verified registration retains proof after username conflict and retries with fresh challenge", async (t) => {
+  const fs = await import("node:fs");
+  let f,
+    delivered = "";
+  const server = http.createServer(async (incoming, outgoing) => {
+    try {
+      const chunks = [];
+      for await (const chunk of incoming) chunks.push(chunk);
+      const bytes = Buffer.concat(chunks);
+      const request = new Request(origin + incoming.url, {
+        method: incoming.method,
+        headers: incoming.headers,
+        ...(!["GET", "HEAD"].includes(incoming.method) ? { body: bytes } : {}),
+      });
+      const response = await f.api.withSiteMaintenanceRequest(
+        request,
+        f.env,
+        f.api.sessionRole,
+        () => f.api.cloudRequest(request, f.env),
+      );
+      if (!response) {
+        outgoing.writeHead(200, { "Content-Type": "text/html" });
+        return outgoing.end("<h1>Synthetic registration complete</h1>");
+      }
+      outgoing.writeHead(response.status, Object.fromEntries(response.headers));
+      outgoing.end(Buffer.from(await response.arrayBuffer()));
+    } catch {
+      outgoing.writeHead(500);
+      outgoing.end("Isolated transport failed");
+    }
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const origin = "http://localhost:" + server.address().port;
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  f = await fixture(t, { requestOrigin: origin });
+  await f.setMaintenance(false);
+  await f.run(
+    fs
+      .readFileSync(
+        new URL(
+          "../../cloud/migrations/0019-registration-email-verification.sql",
+          import.meta.url,
+        ),
+        "utf8",
+      )
+      .replace(/--[^\n]*/g, "")
+      .trim(),
+  );
+  await f.run(
+    "CREATE TABLE verified_account_emails(user_id TEXT PRIMARY KEY REFERENCES auth_users(id), email TEXT NOT NULL COLLATE NOCASE UNIQUE, revision TEXT NOT NULL UNIQUE, verified_at INTEGER NOT NULL)",
+  );
+  await f.run(
+    "INSERT INTO auth_users(id,username,password_hash,role,created_at) VALUES(?,?,?,'user',?)",
+    crypto.randomUUID(),
+    "taken_user",
+    "synthetic-hash",
+    Date.now(),
+  );
+  Object.assign(f.env, {
+    EMAIL_VERIFICATION_ENABLED: "true",
+    EMAIL_CODE_SECRET: "fixture-configuration-not-real-secret-123456",
+    EMAIL_FROM: "noreply@unncstudy.online",
+    EMAIL: {
+      async send(message) {
+        delivered = message.text;
+      },
+    },
+  });
+  const browser = await chromium.launch({
+    headless: true,
+    executablePath: process.env.CHROMIUM_EXECUTABLE,
+    args: ["--no-sandbox"],
+  });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(origin + "/auth/register");
+  await page.locator('[name="email"]').fill("l23fixture@nottingham.edu.cn");
+  const issued = page.waitForResponse(
+    (r) =>
+      r.request().method() === "POST" &&
+      new URL(r.url()).pathname === "/auth/registration-verification",
+  );
+  await page.getByRole("button", { name: "请求验证码" }).click();
+  await issued;
+  const code = delivered.match(/\b\d{6}\b/)?.[0];
+  assert.ok(
+    code,
+    `No fixture email; page: ${await page.locator("body").innerText()}`,
+  );
+  await page.locator('[name="code"]').fill(code);
+  await page.getByRole("button", { name: "验证后设置密码" }).click();
+  const proof = await page.locator('[name="ordinaryProof"]').inputValue();
+  assert.match(proof, /^[a-f0-9]{64}$/);
+  for (const [name, value] of Object.entries({
+    username: "taken_user",
+    password: "synthetic-password-only",
+    confirmPassword: "synthetic-password-only",
+    registrationPassword: "synthetic-registration",
+  }))
+    await page.locator(`[name="${name}"]`).fill(value);
+  const conflict = page.waitForResponse(
+    (r) =>
+      r.request().method() === "POST" &&
+      new URL(r.url()).pathname === "/auth/register",
+  );
+  await page.getByRole("button", { name: "创建账号并进入" }).click();
+  const rejected = await conflict;
+  assert.equal(rejected.status(), 409);
+  assert.equal(rejected.headers()["x-workbench-username-taken"], "1");
+  await page.getByText(/该用户名已被使用，请更换用户名后重试/).waitFor();
+  assert.equal(
+    await page.locator('[name="ordinaryProof"]').inputValue(),
+    proof,
+  );
+  await page.locator('[name="username"]').fill("new_l23_user");
+  const saved = page.waitForResponse(
+    (r) =>
+      r.request().method() === "POST" &&
+      new URL(r.url()).pathname === "/auth/register",
+  );
+  await page.getByRole("button", { name: "创建账号并进入" }).click();
+  const final = await saved;
+  assert.equal(final.status(), 303);
+  assert.equal(
+    (
+      await f.DB.prepare(
+        "SELECT count(*) AS n FROM auth_users WHERE username='new_l23_user'",
+      ).first()
+    ).n,
+    1,
+  );
+});
