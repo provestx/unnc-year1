@@ -528,17 +528,22 @@ export class D1LearningRepository implements LearningRepository {
   }
   async calendarActivity(ownerId: string, from: string, to: string) {
     owner(ownerId);
-    // Save receipts are immutable; only same-day snapshots are considered.
-    // This is a bounded historical reconstruction, not a full activity index.
+    // Preserve the latest snapshot per session/day before applying the bound.
+    // Repeated autosaves no longer crowd out a different day's activity. This
+    // remains bounded historical reconstruction, not a full activity index.
     const result = await this.db
       .prepare(
         `
-      WITH recent AS MATERIALIZED (
-        SELECT rowid AS seq,owner_id,session_id,route,evidence
+      WITH latest_day AS MATERIALIZED (
+        SELECT MAX(rowid) AS seq
         FROM private_learning_operations
         WHERE owner_id=? AND route='save'
           AND strftime('%Y-%m-%d',json_extract(evidence,'$.session.updatedAt'),'+08:00') BETWEEN ? AND ?
-        ORDER BY rowid DESC LIMIT 1000
+        GROUP BY session_id,strftime('%Y-%m-%d',json_extract(evidence,'$.session.updatedAt'),'+08:00')
+        ORDER BY seq DESC LIMIT 1000
+      ), recent AS MATERIALIZED (
+        SELECT o.rowid AS seq,o.owner_id,o.session_id,o.route,o.evidence
+        FROM latest_day d JOIN private_learning_operations o ON o.rowid=d.seq
       ), candidates AS MATERIALIZED (
       SELECT o.seq AS seq, CAST(a.key AS INTEGER) AS answerIndex,
         json_extract(o.evidence,'$.session.sessionId') AS sessionId,

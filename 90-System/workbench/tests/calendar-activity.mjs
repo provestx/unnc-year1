@@ -484,7 +484,7 @@ test("calendar and review-plan route validate and enforce authenticated account 
   }
 });
 
-test("bounded recent receipts report partial and preserve newer day grouping when older evidence is outside window", async (t) => {
+test("repeated saves do not displace a different day from bounded calendar activity", async (t) => {
   const f = await setup(t);
   let old = await f.service.open(f.alice, {
     operationId: op(),
@@ -542,7 +542,13 @@ test("bounded recent receipts report partial and preserve newer day grouping whe
     "2026-10-14",
   );
   assert.equal(activity.coverage, "partial");
-  assert.equal(activity.activity["2026-10-13"], undefined);
+  assert.deepEqual(activity.activity["2026-10-13"], {
+    answered: 0,
+    dontKnow: 1,
+    pending: 0,
+    guidedAnswered: 0,
+    guidedPending: 0,
+  });
   assert.deepEqual(activity.activity["2026-10-14"], {
     answered: 1,
     dontKnow: 0,
