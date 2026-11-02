@@ -45,9 +45,60 @@ export type ExtractedDocument = {
 };
 type PdfPage = {
   streamTextContent(): ReadableStream<{
-    items: readonly { str?: string; hasEOL?: boolean }[];
+    items: readonly PdfTextItem[];
   }>;
 };
+type PdfTextItem = {
+  str?: string;
+  hasEOL?: boolean;
+  transform?: readonly number[];
+  width?: number;
+  height?: number;
+  dir?: string;
+};
+function pdfTextSeparator(previous: PdfTextItem, current: PdfTextItem): string {
+  if (previous.hasEOL) return "\n";
+  if (/\s$/u.test(previous.str ?? "") || /^\s/u.test(current.str ?? ""))
+    return "";
+  const a = previous.transform,
+    b = current.transform;
+  if (
+    a?.length === 6 &&
+    b?.length === 6 &&
+    [
+      a[0],
+      a[1],
+      a[2],
+      a[3],
+      a[4],
+      a[5],
+      b[0],
+      b[1],
+      b[2],
+      b[3],
+      b[4],
+      b[5],
+      previous.width,
+      previous.height,
+    ].every((n) => typeof n === "number" && Number.isFinite(n)) &&
+    (!previous.dir || previous.dir === "ltr") &&
+    (!current.dir || current.dir === "ltr") &&
+    Math.abs(a[1]) < 0.01 &&
+    Math.abs(a[2]) < 0.01 &&
+    Math.abs(b[1]) < 0.01 &&
+    Math.abs(b[2]) < 0.01 &&
+    a[0] > 0 &&
+    b[0] > 0 &&
+    previous.width! >= 0 &&
+    previous.height! > 0 &&
+    Math.abs(a[5] - b[5]) <= previous.height! * 0.15
+  ) {
+    const gap = b[4] - (a[4] + previous.width!);
+    if (gap >= -previous.height! * 0.2 && gap <= previous.height! * 0.15)
+      return "";
+  }
+  return " ";
+}
 type PdfDocument = {
   numPages: number;
   getPage(page: number): Promise<PdfPage>;
@@ -448,6 +499,7 @@ export class PdfDocumentParser implements DocumentParser {
             throw new IntakeError("UNAVAILABLE", 503, true);
           const p = await doc.getPage(page);
           const segments: string[] = [];
+          let previousItem: PdfTextItem | undefined;
           // PDF.js getTextContent uses ReadableStream async iteration, which
           // is absent in some Safari versions. The standard reader works there
           // and lets us retain cancellation and text limits between chunks.
@@ -479,9 +531,13 @@ export class PdfDocumentParser implements DocumentParser {
               for (const item of chunk.value.items) {
                 if (item.str === undefined) continue;
                 if (typeof item.str !== "string") throw bad();
-                length += item.str.length + 1;
+                const separator = previousItem
+                  ? pdfTextSeparator(previousItem, item)
+                  : "";
+                length += item.str.length + separator.length;
                 if (length > limits.maxTextChars) throw tooLarge();
-                segments.push(item.str + (item.hasEOL ? "\n" : " "));
+                segments.push(separator, item.str);
+                previousItem = item;
               }
             }
           } finally {
@@ -519,6 +575,7 @@ export const createPdfDocumentParser = (
 
 type ZipEntry = {
   name: string;
+  normalizedName: string;
   flags: number;
   method: number;
   crc: number;
@@ -580,14 +637,17 @@ function unzipOffice(
       compressed = view.getUint32(cursor + 20, true),
       expanded = view.getUint32(cursor + 24, true),
       offset = view.getUint32(cursor + 42, true);
+    // Support encoded spaces only; encoded separators, dots, NUL and all
+    // other percent escapes remain rejected until independently supported.
+    const normalizedName = name.replace(/%20/gi, " ");
     if (
       !name ||
       name.length > 240 ||
-      /[\x00-\x1f\x7f\\:%?#]/.test(name) ||
-      name.startsWith("/") ||
-      name.split("/").some((p) => p === "." || p === "..") ||
+      /[\x00-\x1f\x7f\\:%?#]/.test(normalizedName) ||
+      normalizedName.startsWith("/") ||
+      normalizedName.split("/").some((p) => p === "." || p === "..") ||
       names.has(name) ||
-      folded.has(name.toLowerCase()) ||
+      folded.has(normalizedName.toLowerCase()) ||
       // DEFLATE bits 1/2 describe compression level; they do not encrypt or
       // authorize features. Stored entries still forbid those method-only bits.
       flags & ~(method === 8 ? 0x80e : 0x808) ||
@@ -601,7 +661,7 @@ function unzipOffice(
       // "macroeconomics" or passive media/printer settings. These extra parts
       // are never rendered, executed or passed to an external resolver.
       /(?:^|\/)(?:vbaProject(?:Signature)?\.bin|activeX|embeddings)(?:\/|$)|\.(?:exe|dll)$/i.test(
-        name,
+        normalizedName,
       )
     )
       throw unsafe();
@@ -609,7 +669,9 @@ function unzipOffice(
     if (
       expanded > limits.maxZipEntryBytes ||
       total > limits.maxZipExpandedBytes ||
-      expanded > Math.max(1, compressed) * limits.maxCompressionRatio
+      (expanded > Math.max(1, compressed) * limits.maxCompressionRatio &&
+        (expanded > 256 * 1024 ||
+          limits.maxCompressionRatio !== PARSING_LIMITS.maxCompressionRatio))
     )
       throw tooLarge();
     // ZIP64 extra fields are unsupported rather than guessed.
@@ -624,6 +686,7 @@ function unzipOffice(
     }
     entries.push({
       name,
+      normalizedName,
       flags,
       method,
       compressed,
@@ -632,7 +695,7 @@ function unzipOffice(
       crc: view.getUint32(cursor + 16, true),
     });
     names.add(name);
-    folded.add(name.toLowerCase());
+    folded.add(normalizedName.toLowerCase());
     cursor = end;
   }
   if (cursor !== eocd) throw bad();
@@ -657,11 +720,44 @@ function unzipOffice(
       utf8.decode(bytes.subarray(p + 30, p + 30 + nameSize)) !== entry.name
     )
       throw bad();
+    let localCompressed = view.getUint32(p + 18, true);
+    let localExpanded = view.getUint32(p + 22, true);
+    if (
+      !(entry.flags & 8) &&
+      (localCompressed === 0xffffffff || localExpanded === 0xffffffff)
+    ) {
+      let cursor = p + 30 + nameSize;
+      const extraEnd = cursor + extraSize;
+      let found = false;
+      while (cursor < extraEnd) {
+        if (cursor + 4 > extraEnd) throw bad();
+        const id = view.getUint16(cursor, true),
+          length = view.getUint16(cursor + 2, true);
+        cursor += 4;
+        if (cursor + length > extraEnd) throw bad();
+        if (id === 1) {
+          if (found) throw bad();
+          found = true;
+          let at = cursor;
+          const readSize = () => {
+            if (at + 8 > cursor + length) throw bad();
+            const value = view.getBigUint64(at, true);
+            at += 8;
+            if (value > BigInt(Number.MAX_SAFE_INTEGER)) throw tooLarge();
+            return Number(value);
+          };
+          if (localExpanded === 0xffffffff) localExpanded = readSize();
+          if (localCompressed === 0xffffffff) localCompressed = readSize();
+        }
+        cursor += length;
+      }
+      if (!found) throw bad();
+    }
     if (
       !(entry.flags & 8) &&
       (view.getUint32(p + 14, true) !== entry.crc ||
-        view.getUint32(p + 18, true) !== entry.compressed ||
-        view.getUint32(p + 22, true) !== entry.expanded)
+        localCompressed !== entry.compressed ||
+        localExpanded !== entry.expanded)
     )
       throw bad();
     ranges.push([p, end]);
@@ -695,7 +791,7 @@ function unzipOffice(
       }
     }
     if (crc32(data) !== entry.crc) throw bad();
-    parts.set(entry.name, data);
+    parts.set(entry.normalizedName, data);
   }
   ranges.sort((a, b) => a[0] - b[0]);
   for (let i = 1; i < ranges.length; i++)
@@ -711,7 +807,11 @@ type XmlNode = {
 };
 const xmlNamespace = "http://www.w3.org/XML/1998/namespace";
 const xmlnsNamespace = "http://www.w3.org/2000/xmlns/";
-const xmlName = /^[A-Za-z_][\w.-]*(?::[A-Za-z_][\w.-]*)?$/;
+const xmlNameStart =
+  "A-Z_a-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C-\\u200D\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD\\u{10000}-\\u{EFFFF}";
+const xmlNamePart = `[${xmlNameStart}][${xmlNameStart}0-9.\\-\\u00B7\\u0300-\\u036F\\u203F-\\u2040]*`;
+const xmlName = new RegExp(`^${xmlNamePart}(?::${xmlNamePart})?$`, "u");
+const xmlPrefix = new RegExp(`^${xmlNamePart}$`, "u");
 
 const strictOfficeNamespaces: Record<string, string> = {
   "http://purl.oclc.org/ooxml/wordprocessingml/main":
@@ -741,7 +841,8 @@ function xmlNamespaces(
     if (name !== "xmlns" && !name.startsWith("xmlns:")) continue;
     const prefix = name === "xmlns" ? "" : name.slice(6);
     if (
-      (prefix && (!/^[A-Za-z_][\w.-]*$/.test(prefix) || !uri)) ||
+      (name.startsWith("xmlns:") && !prefix) ||
+      (prefix && (!xmlPrefix.test(prefix) || !uri)) ||
       prefix === "xmlns" ||
       uri === xmlnsNamespace ||
       (prefix === "xml" ? uri !== xmlNamespace : uri === xmlNamespace)
@@ -807,7 +908,33 @@ function parseXml(
   budget?: Budget,
   onParsed?: (nodeCount: number) => void,
 ): XmlNode {
-  const source = utf8.decode(bytes).replace(/^\uFEFF/, "");
+  const encoding =
+    bytes[0] === 0xff && bytes[1] === 0xfe
+      ? "utf-16le"
+      : bytes[0] === 0xfe && bytes[1] === 0xff
+        ? "utf-16be"
+        : "utf-8";
+  let source: string;
+  try {
+    source = (
+      encoding === "utf-8" ? utf8 : new TextDecoder(encoding, { fatal: true })
+    )
+      .decode(bytes)
+      .replace(/^\uFEFF/, "");
+  } catch {
+    throw bad();
+  }
+  const declaration = /^<\?xml\s+([^?]*)\?>/i.exec(source)?.[1];
+  const declared =
+    declaration &&
+    /\bencoding\s*=\s*["']([^"']+)["']/i.exec(declaration)?.[1]?.toLowerCase();
+  if (
+    declared &&
+    !(encoding === "utf-8"
+      ? declared === "utf-8"
+      : declared === "utf-16" || declared === encoding)
+  )
+    throw bad();
   if (/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/.test(source)) throw bad();
   const tokens: string[] = [];
   let position = 0;
@@ -891,19 +1018,18 @@ function parseXml(
       continue;
     }
     if (token.startsWith("</")) {
-      const match = /^<\/([A-Za-z_][\w:.-]*)\s*>$/.exec(token);
+      const match = /^<\/([^\s>]+)\s*>$/.exec(token);
       if (!match || stack.pop()?.name !== match[1]) throw bad();
       continue;
     }
-    const match = /^<([A-Za-z_][\w:.-]*)([\s\S]*?)(\/?)>$/.exec(token);
+    const match = /^<([^\s/>]+)([\s\S]*?)(\/?)>$/.exec(token);
     if (!match) throw bad();
     const attributes: Record<string, string> = Object.create(null);
     let rest = match[2],
       attributeCount = 0;
     while (rest.trim()) {
       if (++attributeCount > 128) throw tooLarge();
-      const attr =
-        /^\s+([A-Za-z_][\w:.-]*)\s*=\s*(?:"([^"<]*)"|'([^'<]*)')/.exec(rest);
+      const attr = /^\s+([^\s=/>]+)\s*=\s*(?:"([^"<]*)"|'([^'<]*)')/.exec(rest);
       if (!attr || Object.hasOwn(attributes, attr[1])) throw bad();
       attributes[attr[1]] = xmlEntities(attr[2] ?? attr[3]);
       rest = rest.slice(attr[0].length);
@@ -964,10 +1090,17 @@ const contentTypesNs =
   "http://schemas.openxmlformats.org/package/2006/content-types";
 const officeDocumentRelNs =
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const asciiLower = (value: string) =>
+  value.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+// Active OOXML relationship/content-type tokens are delimited components.
+// Ordinary data words such as "macroeconomics" are not macro declarations.
+const activeOfficeType =
+  /(?:^|[\/.;+_-])(?:vba(?:project(?:signature)?|data)?|macro(?:enabled)?|oleobject|activex(?:control)?|attachedtemplate)(?=$|[\/.;+_-])/i;
 function relationships(
   root: XmlNode,
   part: string,
   parts: Map<string, Uint8Array>,
+  caseIndex: ReadonlyMap<string, string>,
 ) {
   if (expandedXmlName(root.name, root.namespaces) !== relNs + "\0Relationships")
     throw bad();
@@ -1011,33 +1144,34 @@ function relationships(
           "http://purl.oclc.org/ooxml/officeDocument/relationships/attachedTemplate")
     )
       continue;
-    if (/vba|macro|oleObject|activeX|attachedTemplate/i.test(type))
-      throw unsafe();
+    if (activeOfficeType.test(type)) throw unsafe();
     // External references are omitted from the internal resolution map. A
     // linked image/media resource is not needed for text extraction; no URL
     // scheme is resolved, fetched or converted to an executable action.
     if (mode === "External") continue;
+    const localTarget = target.replace(/%20/gi, " ");
     if (
       (mode !== undefined && mode !== "Internal") ||
-      /^(?:[A-Za-z][\w+.-]*:|\/\/|\\)|[\x00-\x1f\\%#?]/.test(target)
+      /^(?:[A-Za-z][\w+.-]*:|\/\/|\\)|[\x00-\x1f\\%#?]/.test(localTarget)
     )
       throw unsafe();
     // OPC permits a single leading slash for an internal package-root part.
     // It resets the relationship source directory, never names a filesystem
     // path; authority URLs, encoded paths and traversal above root stay denied.
     const base =
-      target.startsWith("/") || part === "_rels/.rels"
+      localTarget.startsWith("/") || part === "_rels/.rels"
         ? []
         : part.split("/").slice(0, -2);
-    for (const segment of target.split("/")) {
+    for (const segment of localTarget.split("/")) {
       if (segment === "..") {
         if (!base.length) throw unsafe();
         base.pop();
       } else if (segment && segment !== ".") base.push(segment);
     }
     const name = base.join("/");
-    if (!parts.has(name)) throw bad();
-    result.set(id, name);
+    const actual = parts.has(name) ? name : caseIndex.get(asciiLower(name));
+    if (!actual) throw bad();
+    result.set(id, actual);
   }
   return result;
 }
@@ -1050,6 +1184,9 @@ function officeContext(
 ) {
   const xml = new Map<string, XmlNode>();
   const rels = new Map<string, Map<string, string>>();
+  const caseIndex = new Map(
+    [...parts.keys()].map((name) => [asciiLower(name), name]),
+  );
   let cachedBytes = 0,
     cachedNodes = 0;
   const readXml = (name: string): XmlNode => {
@@ -1086,7 +1223,12 @@ function officeContext(
       budget.check();
       const hit = rels.get(name);
       if (hit) return hit;
-      const result = relationships(root ?? readXml(name), name, parts);
+      const result = relationships(
+        root ?? readXml(name),
+        name,
+        parts,
+        caseIndex,
+      );
       if (xml.has(name)) rels.set(name, result);
       return result;
     },
@@ -1211,15 +1353,18 @@ function validateOffice(
     extension === "pptx"
       ? "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"
       : "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
-  if (
-    !nodes(root, "Override", contentTypesNs).some(
-      (node) =>
-        node.attributes.PartName === expected &&
-        node.attributes.ContentType === expectedType,
-    ) ||
-    !parts.has(expected.slice(1))
-  )
-    throw bad();
+  const overrides = nodes(root, "Override", contentTypesNs).filter(
+    (node) =>
+      asciiLower(node.attributes.PartName ?? "") === asciiLower(expected),
+  );
+  const defaults = nodes(root, "Default", contentTypesNs).filter(
+    (node) => node.attributes.Extension?.toLowerCase() === "xml",
+  );
+  if (overrides.length > 1 || defaults.length > 1) throw bad();
+  const mainType = overrides.length
+    ? overrides[0].attributes.ContentType
+    : defaults[0]?.attributes.ContentType;
+  if (mainType !== expectedType || !parts.has(expected.slice(1))) throw bad();
   for (const name of parts.keys()) {
     budget.check();
     if (!/\.(?:xml|rels)$/i.test(name)) continue;
@@ -1227,9 +1372,7 @@ function validateOffice(
     for (const node of nodes(xml, "*").filter((node) =>
       ["Override", "Default"].includes(node.name.split(":").at(-1)!),
     ))
-      if (
-        /macro|vba|activex|oleObject/i.test(node.attributes.ContentType ?? "")
-      )
+      if (activeOfficeType.test(node.attributes.ContentType ?? ""))
         throw unsafe();
     if (/\.rels$/i.test(name)) context.relationships(name, xml);
     const all = nodes(xml, "*");
@@ -1237,10 +1380,22 @@ function validateOffice(
       extension === "docx" ? passiveWordFields(all, name) : new Set<XmlNode>();
     for (const node of all) {
       const localName = node.name.split(":").at(-1)!;
+      const namespace = expandedXmlName(node.name, node.namespaces).split(
+        "\0",
+      )[0];
+      // Custom XML is inert data, not an Office instruction merely because
+      // its local name resembles one. Unknown unqualified and Office-family
+      // elements retain the conservative activity checks.
+      const officeElement =
+        !namespace ||
+        /^(?:https?:\/\/(?:schemas\.openxmlformats\.org|schemas\.microsoft\.com|purl\.oclc\.org\/ooxml)\/|urn:schemas-microsoft-com:)/i.test(
+          namespace,
+        );
       if (
-        (["instrText", "fldSimple"].includes(localName) &&
+        officeElement &&
+        ((["instrText", "fldSimple"].includes(localName) &&
           !passive.has(node)) ||
-        ["altChunk", "OLEObject", "embeddedObject"].includes(localName)
+          ["altChunk", "OLEObject", "embeddedObject"].includes(localName))
       )
         throw unsafe();
       for (const [prefix, namespace] of [
@@ -1273,6 +1428,30 @@ function nodeText(root: XmlNode, name: string, namespace: string): string {
     })
     .join("");
 }
+function wordParagraphText(root: XmlNode): string {
+  const result: string[] = [];
+  const visit = (node: XmlNode, nested: boolean) => {
+    const name = expandedXmlName(node.name, node.namespaces);
+    if (nested && name === wordNs + "\0p") return;
+    if (name === wordNs + "\0t") {
+      if (node.children.some((child) => typeof child !== "string")) throw bad();
+      result.push(node.children.join(""));
+      return;
+    }
+    if (name === wordNs + "\0tab") {
+      result.push("\t");
+      return;
+    }
+    if (name === wordNs + "\0br" || name === wordNs + "\0cr") {
+      result.push("\n");
+      return;
+    }
+    for (const child of node.children)
+      if (typeof child !== "string") visit(child, true);
+  };
+  visit(root, false);
+  return result.join("");
+}
 function officePages(
   context: OfficeContext,
   extension: "pptx" | "docx",
@@ -1286,7 +1465,7 @@ function officePages(
       {
         page: 1,
         text: nodes(root, "w:p", wordNs)
-          .map((p) => nodeText(p, "w:t", wordNs))
+          .map(wordParagraphText)
           .join("\n")
           .trim(),
       },
@@ -1299,6 +1478,8 @@ function officePages(
   )
     throw bad();
   const rels = context.relationships("ppt/_rels/presentation.xml.rels"),
+    relationRoot = context.readXml("ppt/_rels/presentation.xml.rels"),
+    contentRoot = context.readXml("[Content_Types].xml"),
     slides = nodes(root, "p:sldId", presentationNs),
     seen = new Set<string>();
   if (slides.length > budget.limits.maxPages) throw tooLarge();
@@ -1312,12 +1493,35 @@ function officePages(
           officeDocumentRelNs + "\0id",
     )?.[1];
     const target = relId ? rels.get(relId) : undefined;
-    if (
-      !target ||
-      !/^ppt\/slides\/slide[0-9]+\.xml$/.test(target) ||
-      seen.has(target)
-    )
-      throw bad();
+    if (!target || seen.has(target)) throw bad();
+    if (!/^ppt\/slides\/slide[0-9]+\.xml$/.test(target)) {
+      const relation = nodes(relationRoot, "Relationship", relNs).find(
+        (node) => node.attributes.Id === relId,
+      );
+      const expectedSlide =
+        "application/vnd.openxmlformats-officedocument.presentationml.slide+xml";
+      const overrides = nodes(contentRoot, "Override", contentTypesNs).filter(
+        (node) =>
+          asciiLower(node.attributes.PartName ?? "") ===
+          asciiLower(`/${target}`),
+      );
+      const extension = target.split(".").at(-1)?.toLowerCase();
+      const defaults = nodes(contentRoot, "Default", contentTypesNs).filter(
+        (node) => node.attributes.Extension?.toLowerCase() === extension,
+      );
+      if (
+        overrides.length > 1 ||
+        defaults.length > 1 ||
+        (overrides.length
+          ? overrides[0].attributes.ContentType
+          : defaults[0]?.attributes.ContentType) !== expectedSlide ||
+        ![
+          officeDocumentRelNs + "/slide",
+          "http://purl.oclc.org/ooxml/officeDocument/relationships/slide",
+        ].includes(relation?.attributes.Type ?? "")
+      )
+        throw bad();
+    }
     seen.add(target);
     const s = context.readXml(target);
     if (expandedXmlName(s.name, s.namespaces) !== presentationNs + "\0sld")

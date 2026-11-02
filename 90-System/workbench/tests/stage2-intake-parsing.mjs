@@ -194,6 +194,55 @@ test("PDF text streams without Symbol.asyncIterator preserve chunk ordering and 
   assert.equal(stream.locked, false);
   assert.equal(fake.state.destroys, 1);
 });
+test("PDF adjacent text runs preserve words and retain visible gaps and line breaks", async () => {
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue({
+        items: [
+          {
+            str: "micro",
+            transform: [12, 0, 0, 12, 10, 100],
+            width: 30,
+            height: 12,
+            dir: "ltr",
+          },
+          {
+            str: "economics",
+            transform: [12, 0, 0, 12, 40, 100],
+            width: 50,
+            height: 12,
+            dir: "ltr",
+          },
+        ],
+      });
+      controller.enqueue({
+        items: [
+          {
+            str: "explains",
+            transform: [12, 0, 0, 12, 95, 100],
+            width: 40,
+            height: 12,
+            dir: "ltr",
+            hasEOL: true,
+          },
+          {
+            str: "choices",
+            transform: [12, 0, 0, 12, 10, 80],
+            width: 40,
+            height: 12,
+            dir: "ltr",
+          },
+        ],
+      });
+      controller.close();
+    },
+  });
+  const fake = fakePdf({ stream });
+  const result = await p
+    .createPdfDocumentParser(fake.options)
+    .parse(pdfFixture(), "synthetic.pdf");
+  assert.equal(result.pages[0].text, "microeconomics explains\nchoices");
+});
 
 test("PDF stream limits cancel and unlock even when cancellation rejects; read failures remain sanitized", async () => {
   let cancels = 0;
@@ -306,6 +355,196 @@ function officeFixture(parts = officeParts(), options = {}) {
     options,
   );
 }
+test("Word keeps in-paragraph tabs and breaks without duplicating nested paragraphs", async () => {
+  const parts = officeParts("docx");
+  parts["word/document.xml"] =
+    `<w:document xmlns:w="${wordNs}"><w:body><w:p><w:r><w:t>Demand</w:t><w:tab/><w:t>100</w:t><w:br/><w:t>Supply</w:t><w:tab/><w:t>50</w:t></w:r><w:r><w:drawing><w:txbxContent><w:p><w:r><w:t>Text box concept</w:t></w:r></w:p></w:txbxContent></w:drawing></w:r></w:p></w:body></w:document>`;
+  const result = await p.parseDocument(
+    officeFixture(parts, { level: 0 }),
+    "synthetic.docx",
+  );
+  assert.equal(
+    result.pages[0].text,
+    "Demand\t100\nSupply\t50\nText box concept",
+  );
+});
+test("custom XML names do not become Office instructions, while real Word instructions remain fenced", async () => {
+  const parts = officeParts("docx");
+  parts["customXml/item1.xml"] =
+    '<e:OLEObject xmlns:e="urn:education:metadata"><e:instrText>Plain course metadata</e:instrText></e:OLEObject>';
+  const result = await p.parseDocument(
+    officeFixture(parts, { level: 0 }),
+    "synthetic.docx",
+  );
+  assert.match(result.pages[0].text, /Read & prepare/);
+  parts["word/document.xml"] = parts["word/document.xml"].replace(
+    "</w:body>",
+    "<w:altChunk/></w:body>",
+  );
+  await assert.rejects(
+    p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx"),
+    code("UNSAFE_OUTPUT"),
+  );
+});
+test("ordinary macroeconomics metadata is not an active Office declaration", async () => {
+  const parts = officeParts("docx");
+  parts["customXml/_rels/item1.xml.rels"] =
+    `<Relationships xmlns="${relNs}"><Relationship Id="r1" Type="urn:education:macroeconomics" Target="https://example.invalid/data" TargetMode="External"/></Relationships>`;
+  parts["customXml/item1.xml"] = "<metadata/>";
+  parts["[Content_Types].xml"] = parts["[Content_Types].xml"].replace(
+    "</Types>",
+    '<Default Extension="metadata" ContentType="application/x-macroeconomics"/></Types>',
+  );
+  const result = await p.parseDocument(
+    officeFixture(parts, { level: 0 }),
+    "synthetic.docx",
+  );
+  assert.match(result.pages[0].text, /Read & prepare/);
+  parts["customXml/_rels/item1.xml.rels"] = parts[
+    "customXml/_rels/item1.xml.rels"
+  ].replace(
+    "urn:education:macroeconomics",
+    "http://schemas.microsoft.com/office/2006/relationships/vbaProject",
+  );
+  await assert.rejects(
+    p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx"),
+    code("UNSAFE_OUTPUT"),
+  );
+});
+test("custom XML supports valid Unicode names without accepting invalid qualified names", async () => {
+  const parts = officeParts("docx");
+  parts["customXml/item1.xml"] =
+    '<课程 xmlns:标签="urn:education"><标签:名称 语言="中文">经济学</标签:名称></课程>';
+  const result = await p.parseDocument(
+    officeFixture(parts, { level: 0 }),
+    "synthetic.docx",
+  );
+  assert.match(result.pages[0].text, /Read & prepare/);
+  for (const invalid of [
+    '<课程 xmlns:="urn:education"/>',
+    '<课程:坏:名称 xmlns:课程="urn:education"/>',
+    "<1课程/>",
+  ]) {
+    parts["customXml/item1.xml"] = invalid;
+    await assert.rejects(
+      p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx"),
+      code("INVALID_INPUT"),
+    );
+  }
+});
+test("Office XML accepts BOM-marked UTF-16 while rejecting mismatched encodings", async () => {
+  for (const endian of ["le", "be"]) {
+    const parts = officeParts("docx");
+    const xml = `<?xml version="1.0" encoding="UTF-16"?>${parts["word/document.xml"]}`;
+    const encoded = Buffer.from(xml, "utf16le");
+    if (endian === "be") encoded.swap16();
+    parts["word/document.xml"] = Buffer.concat([
+      Buffer.from(endian === "le" ? [255, 254] : [254, 255]),
+      encoded,
+    ]);
+    const result = await p.parseDocument(
+      officeFixture(parts, { level: 0 }),
+      "synthetic.docx",
+    );
+    assert.match(result.pages[0].text, /Read & prepare/);
+  }
+  const mismatch = officeParts("docx");
+  mismatch["word/document.xml"] =
+    `<?xml version="1.0" encoding="UTF-16"?>${mismatch["word/document.xml"]}`;
+  await assert.rejects(
+    p.parseDocument(officeFixture(mismatch, { level: 0 }), "synthetic.docx"),
+    code("INVALID_INPUT"),
+  );
+});
+test("Office main content type uses the XML default only when no override exists", async () => {
+  const parts = officeParts("docx");
+  const type =
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
+  parts["[Content_Types].xml"] =
+    `<Types xmlns="${contentNs}"><Default Extension="xml" ContentType="${type}"/></Types>`;
+  const result = await p.parseDocument(
+    officeFixture(parts, { level: 0 }),
+    "synthetic.docx",
+  );
+  assert.match(result.pages[0].text, /Read & prepare/);
+  parts["[Content_Types].xml"] = parts["[Content_Types].xml"].replace(
+    "</Types>",
+    '<Override PartName="/word/document.xml" ContentType="application/xml"/></Types>',
+  );
+  await assert.rejects(
+    p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx"),
+    code("INVALID_INPUT"),
+  );
+});
+test("PPTX accepts a safely related and typed nonstandard slide name", async () => {
+  const parts = officeParts();
+  parts["ppt/slides/lecture.xml"] = parts["ppt/slides/slide1.xml"];
+  delete parts["ppt/slides/slide1.xml"];
+  parts["ppt/_rels/presentation.xml.rels"] = parts[
+    "ppt/_rels/presentation.xml.rels"
+  ].replace("slides/slide1.xml", "slides/lecture.xml");
+  parts["[Content_Types].xml"] = parts["[Content_Types].xml"].replace(
+    "</Types>",
+    '<Override PartName="/ppt/slides/lecture.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/></Types>',
+  );
+  const result = await p.parseDocument(
+    officeFixture(parts, { level: 0 }),
+    "synthetic.pptx",
+  );
+  assert.equal(result.pages[1].text, "First file.");
+  parts["[Content_Types].xml"] = parts["[Content_Types].xml"].replace(
+    "presentationml.slide+xml",
+    "presentationml.notesSlide+xml",
+  );
+  await assert.rejects(
+    p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.pptx"),
+    code("INVALID_INPUT"),
+  );
+});
+test("OPC internal targets and main type overrides match ASCII case without accepting collisions", async () => {
+  const parts = officeParts();
+  parts["ppt/_rels/presentation.xml.rels"] = parts[
+    "ppt/_rels/presentation.xml.rels"
+  ].replace("slides/slide1.xml", "slides/SLIDE1.XML");
+  parts["[Content_Types].xml"] = parts["[Content_Types].xml"].replace(
+    "/ppt/presentation.xml",
+    "/PPT/PRESENTATION.XML",
+  );
+  const result = await p.parseDocument(
+    officeFixture(parts, { level: 0 }),
+    "synthetic.pptx",
+  );
+  assert.equal(result.pages[1].text, "First file.");
+  parts["ppt/slides/SLIDE1.XML"] = parts["ppt/slides/slide1.xml"];
+  await assert.rejects(
+    p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.pptx"),
+    code("INVALID_INPUT"),
+  );
+});
+test("OPC encoded spaces work inside the package without permitting encoded traversal or aliases", async () => {
+  const parts = officeParts("docx");
+  parts["customXml/item%201.xml"] = "<metadata/>";
+  parts["word/_rels/document.xml.rels"] =
+    `<Relationships xmlns="${relNs}"><Relationship Id="custom" Type="urn:education:metadata" Target="../customXml/item%201.xml"/></Relationships>`;
+  const result = await p.parseDocument(
+    officeFixture(parts, { level: 0 }),
+    "synthetic.docx",
+  );
+  assert.match(result.pages[0].text, /Read & prepare/);
+  parts["customXml/item 1.xml"] = "<metadata/>";
+  await assert.rejects(
+    p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx"),
+    code("INVALID_INPUT"),
+  );
+  delete parts["customXml/item 1.xml"];
+  parts["word/_rels/document.xml.rels"] = parts[
+    "word/_rels/document.xml.rels"
+  ].replace("item%201.xml", "%2e%2e%2fsecret.xml");
+  await assert.rejects(
+    p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx"),
+    code("UNSAFE_OUTPUT"),
+  );
+});
 
 function scopedOfficeParts() {
   const parts = officeParts();
@@ -964,7 +1203,7 @@ test("ZIP archive resource limits precede decompression and actual output exceed
   );
   const bomb = officeFixture({
     ...officeParts("docx"),
-    "word/bomb.xml": "a".repeat(50_000),
+    "word/bomb.xml": "a".repeat(300_000),
   });
   await assert.rejects(
     p.parseDocument(bomb, "x.docx"),
@@ -977,6 +1216,38 @@ test("ZIP archive resource limits precede decompression and actual output exceed
   await assert.rejects(
     p.parseDocument(lie, "x.docx"),
     code("INVALID_INPUT", 413),
+  );
+});
+test("bounded highly compressed Office XML remains readable without weakening explicit ratio limits", async () => {
+  const parts = officeParts("docx");
+  const text = "Synthetic lecture line. ".repeat(4500);
+  parts["word/document.xml"] =
+    `<w:document xmlns:w="${wordNs}"><w:body><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:body></w:document>`;
+  const bytes = officeFixture(parts);
+  const result = await p.parseDocument(bytes, "synthetic.docx");
+  assert.equal(result.pages[0].text, text.trim());
+  await assert.rejects(
+    p.parseDocument(bytes, "synthetic.docx", {
+      limits: { maxCompressionRatio: 10 },
+    }),
+    code("INVALID_INPUT", 413),
+  );
+});
+test("small ZIP64 local size metadata is verified against the ordinary central directory", async () => {
+  // Synthetic zipfile.force_zip64 sample; central directory remains non-ZIP64.
+  const bytes = Buffer.from(
+    "UEsDBBQAAAAIADBbYl2sbhJangAAANwAAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbF2PsQ7CMBBDf6XKitqrGBhQ24UdGPiBU3JtI5pLlBwF/p4EpA6Mlu1nubu9A6Xq5RZOvZpFwhEg6ZkcpsYH4uyMPjqULOMEAfUdJ4J92x5AexZiqaUw1NBdVorRGqquGOWMjnoFTx8NGK8fLiebTFPV6Vcry73CEBarUaxnWNn8bdZ+HK2mrV9oIXpNKVme3NJsjkPLu4KHoYPvqeEDUEsDBBQAAAAIADBbYl1LHr73hwAAAPAAAAALAAAAX3JlbHMvLnJlbHONzzsOAiEQBuCrEA6ws1pYGKCysTV7AQLDIy6PDBj19lJYrMbCcuaffH9GXHDVPZbcQqyNPdKam+Sh93oEaCZg0m0qFfNIXKGk+xjJQ9Xmqj3Cfp4PQFuDK7E12dlKTjvOlmfFf+TiXDR4KuaWMPcfBV8XQ9bksUt+L2TBvtfTYDkoAR8PqhdQSwMELQAAAAgAAAAhAN2ejMr//////////xEAFAB3b3JkL2RvY3VtZW50LnhtbAEAEACeAAAAAAAAAHsAAAAAAAAARc4xDsIwDAXQq1Q9AK4Q6hCF7GzMbCEJbaU6jmxXgdvTlIHlfdnWl2yriRQ2TFm7N65ZTL32s2oxABLmhF5OVFLeby9i9LqPPEEljoUpJJElT7jCeRhGQL/k3tlqnhQ/LUuDG+oet/t46YQ2DslC2zT5sBz+WvD/yH0BUEsBAhQDFAAAAAgAMFtiXaxuElqeAAAA3AAAABMAAAAAAAAAAAAAAIABAAAAAFtDb250ZW50X1R5cGVzXS54bWxQSwECFAMUAAAACAAwW2JdSx6+94cAAADwAAAACwAAAAAAAAAAAAAAgAHPAAAAX3JlbHMvLnJlbHNQSwECLQMtAAAACAAAACEA3Z6MynsAAACeAAAAEQAAAAAAAAAAAAAAgAF/AQAAd29yZC9kb2N1bWVudC54bWxQSwUGAAAAAAMAAwC5AAAAPQIAAAAA",
+    "base64",
+  );
+  const result = await p.parseDocument(bytes, "synthetic.docx");
+  assert.equal(result.pages[0].text, "ZIP64 source");
+  const corrupt = Buffer.from(bytes),
+    name = Buffer.from("word/document.xml"),
+    index = corrupt.indexOf(name);
+  corrupt[index + name.length + 4] ^= 1;
+  await assert.rejects(
+    p.parseDocument(corrupt, "synthetic.docx"),
+    code("INVALID_INPUT"),
   );
 });
 test("Office ignores external media relationships and rejects entity expansion, malformed XML and field execution", async () => {
