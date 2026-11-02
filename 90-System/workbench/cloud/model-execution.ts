@@ -801,6 +801,7 @@ function executor(
       if (
         (record?.state === "returned" ||
           (record?.state === "unknown" &&
+            control?.recoveryOnly === true &&
             record.result?.billing === "reported" &&
             record.returnedLearningCapture)) &&
         raw
