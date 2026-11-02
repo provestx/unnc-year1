@@ -1400,6 +1400,23 @@ test("bounded highly compressed Office XML remains readable without weakening ex
     code("INVALID_INPUT", 413),
   );
 });
+test("small ZIP64 directory retains single-disk and offset checks", async () => {
+  const original = Buffer.from(officeFixture(officeParts("docx"), { level: 0 }));
+  const eocd = original.length - 22;
+  const count = original.readUInt16LE(eocd + 10), size = original.readUInt32LE(eocd + 12), start = original.readUInt32LE(eocd + 16);
+  const directory = Buffer.alloc(56), locator = Buffer.alloc(20), end = Buffer.from(original.subarray(eocd));
+  directory.writeUInt32LE(0x06064b50, 0); directory.writeBigUInt64LE(44n, 4);
+  directory.writeUInt16LE(45, 12); directory.writeUInt16LE(45, 14);
+  directory.writeBigUInt64LE(BigInt(count), 24); directory.writeBigUInt64LE(BigInt(count), 32);
+  directory.writeBigUInt64LE(BigInt(size), 40); directory.writeBigUInt64LE(BigInt(start), 48);
+  locator.writeUInt32LE(0x07064b50, 0); locator.writeBigUInt64LE(BigInt(eocd), 8); locator.writeUInt32LE(1, 16);
+  end.writeUInt16LE(65535, 8); end.writeUInt16LE(65535, 10); end.writeUInt32LE(0xffffffff, 12); end.writeUInt32LE(0xffffffff, 16);
+  const zip64 = Buffer.concat([original.subarray(0, eocd), directory, locator, end]);
+  assert.match((await p.parseDocument(zip64, "synthetic.docx")).pages[0].text, /Read & prepare/);
+  const invalid = Buffer.from(zip64);
+  invalid.writeUInt32LE(2, eocd + 56 + 16);
+  await assert.rejects(p.parseDocument(invalid, "synthetic.docx"), code("INVALID_INPUT"));
+});
 test("small ZIP64 central entry values are checked against real bytes", async () => {
   const original = Buffer.from(officeFixture(officeParts("docx"), { level: 0 }));
   const eocd = original.length - 22;

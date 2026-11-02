@@ -658,14 +658,34 @@ function unzipOffice(
     view.getUint16(eocd + 6, true)
   )
     throw bad();
-  const count = view.getUint16(eocd + 10, true),
-    centralSize = view.getUint32(eocd + 12, true),
-    centralStart = view.getUint32(eocd + 16, true);
+  const ordinaryDiskCount = view.getUint16(eocd + 8, true),
+    ordinaryCount = view.getUint16(eocd + 10, true),
+    ordinarySize = view.getUint32(eocd + 12, true),
+    ordinaryStart = view.getUint32(eocd + 16, true);
+  let count = ordinaryCount, centralSize = ordinarySize, centralStart = ordinaryStart, centralEnd = eocd;
+  if (ordinaryDiskCount === 65535 || ordinaryCount === 65535 || ordinarySize === 0xffffffff || ordinaryStart === 0xffffffff) {
+    const locator = eocd - 20;
+    if (locator < 0 || view.getUint32(locator, true) !== 0x07064b50 || view.getUint32(locator + 4, true) !== 0 || view.getUint32(locator + 16, true) !== 1) throw bad();
+    const read64 = (position: number) => {
+      const value = view.getBigUint64(position, true);
+      if (value > BigInt(Number.MAX_SAFE_INTEGER)) throw tooLarge();
+      return Number(value);
+    };
+    const zip64 = read64(locator + 8);
+    if (zip64 + 56 > locator || view.getUint32(zip64, true) !== 0x06064b50) throw bad();
+    const size = read64(zip64 + 4);
+    if (size < 44 || zip64 + 12 + size !== locator || view.getUint32(zip64 + 16, true) || view.getUint32(zip64 + 20, true)) throw bad();
+    const diskCount = read64(zip64 + 24);
+    count = read64(zip64 + 32);
+    centralSize = read64(zip64 + 40);
+    centralStart = read64(zip64 + 48);
+    if (diskCount !== count || (ordinaryDiskCount !== 65535 && ordinaryDiskCount !== count) || (ordinaryCount !== 65535 && ordinaryCount !== count) || (ordinarySize !== 0xffffffff && ordinarySize !== centralSize) || (ordinaryStart !== 0xffffffff && ordinaryStart !== centralStart)) throw bad();
+    centralEnd = zip64;
+  }
   if (
     !count ||
-    count === 65535 ||
-    count !== view.getUint16(eocd + 8, true) ||
-    centralStart + centralSize !== eocd
+    (centralEnd === eocd && count !== ordinaryDiskCount) ||
+    centralStart + centralSize !== centralEnd
   )
     throw bad();
   if (count > limits.maxZipEntries) throw tooLarge();
@@ -676,13 +696,13 @@ function unzipOffice(
     folded = new Set<string>();
   for (let i = 0; i < count; i++) {
     budget.check();
-    if (cursor + 46 > eocd || view.getUint32(cursor, true) !== 0x02014b50)
+    if (cursor + 46 > centralEnd || view.getUint32(cursor, true) !== 0x02014b50)
       throw bad();
     const nameSize = view.getUint16(cursor + 28, true),
       extraSize = view.getUint16(cursor + 30, true),
       commentSize = view.getUint16(cursor + 32, true),
       end = cursor + 46 + nameSize + extraSize + commentSize;
-    if (end > eocd) throw bad();
+    if (end > centralEnd) throw bad();
     const name = utf8.decode(
         bytes.subarray(cursor + 46, cursor + 46 + nameSize),
       ),
@@ -768,7 +788,7 @@ function unzipOffice(
     folded.add(normalizedName.toLowerCase());
     cursor = end;
   }
-  if (cursor !== eocd) throw bad();
+  if (cursor !== centralEnd) throw bad();
   const parts = new Map<string, Uint8Array>(),
     ranges: [number, number][] = [];
   for (const entry of entries) {
