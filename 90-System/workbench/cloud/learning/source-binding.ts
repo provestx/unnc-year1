@@ -35,9 +35,12 @@ export function bindGradeSources(
   const root = value as Record<string, unknown>;
   if (!Array.isArray(root.items)) return value;
   const extraRoot = Object.fromEntries(Object.entries(root).filter(([key]) => !["schemaVersion", "items", "failures", "formatUnmatched"].includes(key)));
+  const formatUnmatched =
+    unparsedGradeDiagnostic(value) ??
+    (Object.keys(extraRoot).length ? rawModelFormat(extraRoot) : undefined);
   return {
     ...root,
-    formatUnmatched: unparsedGradeDiagnostic(value) ?? (Object.keys(extraRoot).length ? rawModelFormat(extraRoot) : undefined),
+    ...(formatUnmatched === undefined ? {} : { formatUnmatched }),
     items: root.items.map((entry: unknown) => {
       if (!entry || typeof entry !== "object" || Array.isArray(entry))
         return entry;
