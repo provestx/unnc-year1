@@ -24,7 +24,7 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
 await build({
   stdin: {
     contents:
-      'export * from "./cloud/learning/ocr-preparation.ts"; export * from "./cloud/learning/ocr-model-source.ts"; export * from "./cloud/learning/ocr-revision.ts";',
+      'export * from "./cloud/learning/ocr-preparation.ts"; export * from "./cloud/learning/ocr-model-source.ts"; export * from "./cloud/learning/ocr-revision.ts"; export * from "./cloud/learning/ocr-runner.ts"; export {draftValidator} from "./lib/intake/validation.ts"; export {ModelNotSentError} from "./lib/intake/errors.ts";',
     resolveDir: app,
     loader: "ts",
   },
@@ -37,6 +37,9 @@ const {
   ArchivedOcrPreparation,
   resolveArchivedOcrModelSource,
   D1OcrRevisionStore,
+  ArchivedOcrRunner,
+  draftValidator,
+  ModelNotSentError,
 } = await import(pathToFileURL(path.join(temp, "service.mjs")));
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const png = Uint8Array.from(
@@ -376,5 +379,124 @@ test("model source resolves only a live, bound screenshot batch and refuses alte
   );
   f.objects.set(running.checkpoint.images[0].privateRef, new Uint8Array([1]));
   await assert.rejects(resolveArchivedOcrModelSource(options));
+  f.db.db.close();
+});
+
+test("unknown delivery recovers the same captured batch without sending again", async () => {
+  const f = await fixture(),
+    actor = principal(),
+    captures = new Map();
+  const start = await f.service.start(actor, f.versionId, id(10));
+  await f.service.stagePage(actor, start.revisionId, 1, png);
+  await f.service.stagePage(actor, start.revisionId, 2, png);
+  let sends = 0,
+    recovering = 0;
+  const provider = {
+    provider: "openai",
+    mode: "synthetic",
+    async classify(input) {
+      sends++;
+      const output = {
+        visualPages: [
+          { page: 1, unit: "page", text: "Synthetic concept A." },
+          { page: 2, unit: "page", text: "Synthetic concept B." },
+        ],
+        draft: {
+          schemaVersion: "unnc-stage2-v1",
+          classification: {
+            courseId: null,
+            academicYear: null,
+            term: null,
+            officialWeek: null,
+            materialType: "lecture",
+            title: "Synthetic",
+            confidence: "low",
+            evidence: [],
+          },
+          tasks: [],
+          warnings: [],
+          recallQuestions: [
+            {
+              prompt: "What is concept A?",
+              sources: [
+                { page: 1, unit: "page", excerpt: "Synthetic concept A." },
+              ],
+            },
+          ],
+        },
+      };
+      captures.set(input.operationId, output);
+      throw Error("response lost after capture");
+    },
+  };
+  const runner = new ArchivedOcrRunner({
+    db: f.db,
+    storage: f.storage,
+    provider,
+    validator: draftValidator,
+    identityChecks: async () => [],
+    now: () => new Date("2026-10-12T12:00:00Z"),
+    recoverCapture: async (_provider, input) => {
+      recovering++;
+      const capture = captures.get(input.operationId);
+      if (!capture) throw Error("capture missing");
+      return capture;
+    },
+  });
+  const unknown = await runner.step(actor, start.revisionId);
+  assert.equal(unknown.state, "unknown");
+  assert.equal(sends, 1);
+  const queued = await runner.step(actor, start.revisionId);
+  assert.equal(queued.state, "queued");
+  assert.equal(sends, 1);
+  const complete = await runner.step(actor, start.revisionId);
+  assert.equal(complete.state, "complete");
+  assert.equal(sends, 1);
+  assert.equal(recovering, 2);
+  assert.equal(
+    complete.checkpoint.result.pages[0].text,
+    "Synthetic concept A.",
+  );
+  assert.equal(
+    f.db.db
+      .prepare(
+        "SELECT json_extract(payload,'$.pages[0].text') text FROM material_intakes WHERE intake_id=?",
+      )
+      .get(f.intakeId).text,
+    "",
+  );
+  f.db.db.close();
+});
+
+test("only a proven unsent child can receive a new child operation", async () => {
+  const f = await fixture(),
+    actor = principal();
+  const start = await f.service.start(actor, f.versionId, id(10));
+  await f.service.stagePage(actor, start.revisionId, 1, png);
+  const queued = await f.service.stagePage(actor, start.revisionId, 2, png);
+  const provider = {
+    provider: "openai",
+    mode: "synthetic",
+    async classify() {
+      throw new ModelNotSentError();
+    },
+  };
+  const runner = new ArchivedOcrRunner({
+    db: f.db,
+    storage: f.storage,
+    provider,
+    validator: draftValidator,
+    identityChecks: async () => [],
+    now: () => new Date("2026-10-12T12:00:00Z"),
+  });
+  const failed = await runner.step(actor, start.revisionId);
+  assert.equal(failed.state, "failed");
+  assert.equal(failed.checkpoint.plan.batches[0].state, "not_sent");
+  const retry = await runner.retryUnsent(actor, start.revisionId);
+  assert.equal(retry.state, "queued");
+  assert.notEqual(
+    retry.checkpoint.plan.batches[0].operationId,
+    queued.checkpoint.plan.batches[0].operationId,
+  );
   f.db.db.close();
 });

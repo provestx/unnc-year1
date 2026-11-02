@@ -6,6 +6,7 @@ import type { MaterialLifecyclePort } from "../lib/materials/lifecycle";
 import { MaterialLifecycleService } from "./materials/lifecycle";
 import { createD1PrivateLearningSource } from "./learning/private-source";
 import { ArchivedOcrPreparation } from "./learning/ocr-preparation";
+import { ArchivedOcrRunner } from "./learning/ocr-runner";
 import { IntakeRepository, type Statement } from "./intake/repository";
 import { IntakeService } from "./intake/service";
 import { runAutomaticUploads } from "./intake/automatic-runner";
@@ -213,6 +214,8 @@ export function createStage2Modules(
     db, storage, materialLifecycle: Boolean(options.materialLifecycle),
     identityChecks: (principal) => ports.identity.transactionChecks(principal),
   });
+  const archivedOcrRunner = new ArchivedOcrRunner({db,storage,provider,validator:draftValidator,
+    identityChecks:(principal)=>ports.identity.transactionChecks(principal)});
   const materials = new MaterialService(repository, storage);
   const privateSource =
     options.privateLearningSource ??
@@ -439,6 +442,12 @@ export function createStage2Modules(
       archivedOcrPage: (actor, revisionId, page, bytes) => safe(async () => {
         const fresh = await ports.identity.revalidate(actor);
         const revision = await archivedOcr.stagePage(fresh, revisionId, page, bytes);
+        await ports.identity.revalidate(actor);
+        return archivedOcr.progress(revision);
+      }),
+      archivedOcrAdvance: (actor, revisionId, retryUnsent) => safe(async () => {
+        const fresh = await ports.identity.revalidate(actor);
+        const revision = retryUnsent ? await archivedOcrRunner.retryUnsent(fresh, revisionId) : await archivedOcrRunner.step(fresh, revisionId);
         await ports.identity.revalidate(actor);
         return archivedOcr.progress(revision);
       }),

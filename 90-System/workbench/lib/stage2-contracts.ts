@@ -524,6 +524,7 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
   { method: "GET", path: "/api/local/v2/materials/archived-ocr", module: "B", capability: "own:uploads:write", scope: "self" },
   { method: "POST", path: "/api/local/v2/materials/archived-ocr", module: "B", capability: "own:uploads:write", scope: "self" },
   { method: "POST", path: "/api/local/v2/materials/archived-ocr-page", module: "B", capability: "own:uploads:write", scope: "self" },
+  { method: "POST", path: "/api/local/v2/materials/archived-ocr-advance", module: "B", capability: "own:uploads:write", scope: "self" },
   {
     method: "POST",
     path: "/api/local/v2/materials/regenerate-questions",
@@ -1065,6 +1066,7 @@ export interface IntakePort {
   archivedOcrStatus?(principal: TrustedPrincipal, versionId: string): Promise<ArchivedOcrProgress | null>;
   archivedOcrStart?(principal: TrustedPrincipal, versionId: string, operationId: string): Promise<ArchivedOcrProgress>;
   archivedOcrPage?(principal: TrustedPrincipal, revisionId: string, page: number, bytes: Uint8Array): Promise<ArchivedOcrProgress>;
+  archivedOcrAdvance?(principal: TrustedPrincipal, revisionId: string, retryUnsent: boolean): Promise<ArchivedOcrProgress>;
   enqueue?(
     principal: TrustedPrincipal,
     input: z.infer<typeof enqueueIntakeSchema>,

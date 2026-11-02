@@ -428,6 +428,8 @@ function adapterAvailable(route: RouteSpec, adapters: Stage2Adapters) {
     requireAdapter(route.method === "GET" ? adapters.intake?.archivedOcrStatus : adapters.intake?.archivedOcrStart);
   else if (route.path.endsWith("/materials/archived-ocr-page"))
     requireAdapter(adapters.intake?.archivedOcrPage);
+  else if (route.path.endsWith("/materials/archived-ocr-advance"))
+    requireAdapter(adapters.intake?.archivedOcrAdvance);
   else if (route.path.endsWith("/materials/regenerate-questions"))
     requireAdapter(
       route.method === "GET"
@@ -838,6 +840,11 @@ async function dispatch(
       ? await requireAdapter(adapters.intake?.archivedOcrStatus)(principal, query(url, queryVersion).materialVersionId)
       : await (async () => { const input = parsed(regenerateQuestionsSchema, await readJson(request));
           return requireAdapter(adapters.intake?.archivedOcrStart)(principal, input.materialVersionId, input.operationId); })();
+    return json({ contractVersion: CONTRACT_VERSION, progress });
+  }
+  if (path === "/api/local/v2/materials/archived-ocr-advance") {
+    const input = parsed(z.object({contractVersion:z.literal(CONTRACT_VERSION),revisionId:uuid,retryUnsent:z.boolean().optional()}).strict(), await readJson(request));
+    const progress = await requireAdapter(adapters.intake?.archivedOcrAdvance)(principal, input.revisionId, input.retryUnsent === true);
     return json({ contractVersion: CONTRACT_VERSION, progress });
   }
   if (path === "/api/local/v2/materials/archived-ocr-page") {

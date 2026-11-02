@@ -72,9 +72,9 @@ const transitions: Record<
 > = {
   preparing: ["preparing", "queued", "failed"],
   queued: ["running", "failed"],
-  running: ["queued", "unknown", "failed", "complete"],
+  running: ["running", "queued", "unknown", "failed", "complete"],
   unknown: ["running"],
-  failed: [],
+  failed: ["queued"],
   complete: [],
 };
 const invalid = (): never => {
