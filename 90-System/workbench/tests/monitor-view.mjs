@@ -141,6 +141,25 @@ test("a capped pending detail stays unknown without inheriting an old grade or c
   assert.equal(result.questions[0].feedback, null);
   assert.equal(result.questions[0].history[0].answerId, "old");
 });
+test("a capped unseen answer cannot be mistaken for pending feedback", () => {
+  const result = projectMonitorMaterial(
+    material({
+      evidenceLimited: true,
+      points: [
+        {
+          ...point,
+          state: "pending",
+          pending: false,
+          sessionId: "s",
+          answerId: "a",
+        },
+      ],
+    }),
+  );
+  assert.equal(result.questions[0].status, "unknown");
+  assert.equal(result.questions[0].target, null);
+  assert.equal(result.counts.pending, 0);
+});
 test("unpracticed, unknown, unavailable and explicit dont_know remain distinct", () => {
   assert.equal(
     projectMonitorMaterial(material()).questions[0].status,

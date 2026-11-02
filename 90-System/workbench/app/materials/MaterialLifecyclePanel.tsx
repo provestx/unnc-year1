@@ -12,6 +12,7 @@ import { uuid, type TrustedPrincipal } from "../../lib/stage2-contracts";
 import type {
   MaterialLifecycleAction,
   MaterialLifecycleView,
+  TrashCursor,
 } from "../../lib/materials/lifecycle";
 import {
   canUseMaterialLifecycle,
@@ -106,6 +107,7 @@ function BoundMaterialLifecyclePanel({
   const [backgroundWithdraw, setBackgroundWithdraw] = useState(false);
   const [current, setCurrent] = useState<MaterialLifecycleView | null>(null);
   const [trash, setTrash] = useState<MaterialLifecycleView[]>([]);
+  const [trashCursor, setTrashCursor] = useState<TrashCursor | null>(null);
   const [trashStatus, setTrashStatus] = useState<"loading" | "ready" | "error">(
     "loading",
   );
@@ -165,6 +167,9 @@ function BoundMaterialLifecyclePanel({
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
+    setTrash([]);
+    setTrashCursor(null);
+    if (!compact) setTrashStatus("loading");
     const client = createMaterialLifecycleClient({
       accountId,
       csrfToken,
@@ -180,10 +185,11 @@ function BoundMaterialLifecyclePanel({
     scopeRef.current = scope;
     if (!compact)
       void client
-        .trash()
-        .then((materials) => {
+        .trashPage(null)
+        .then((page) => {
           if (!signal.aborted && scope.trashRead === 0) {
-            setTrash(materials);
+            setTrash(page.materials);
+            setTrashCursor(page.nextCursor);
             setTrashStatus("ready");
           }
         })
@@ -230,9 +236,10 @@ function BoundMaterialLifecyclePanel({
     setError("");
     const read = ++scope.trashRead;
     try {
-      const materials = await scope.client.trash();
+      const page = await scope.client.trashPage(null);
       if (!scope.controller.signal.aborted && scope.trashRead === read) {
-        setTrash(materials);
+        setTrash(page.materials);
+        setTrashCursor(page.nextCursor);
         setTrashStatus("ready");
       }
     } catch {
@@ -240,6 +247,42 @@ function BoundMaterialLifecyclePanel({
         setTrashStatus("error");
         setError("本人回收站读取未完成，请重试。");
       }
+    } finally {
+      if (!scope.controller.signal.aborted) setBusy(false);
+    }
+  };
+  const loadMoreTrash = async () => {
+    const scope = scopeRef.current;
+    if (
+      !scope ||
+      !trashCursor ||
+      busy ||
+      pending ||
+      batchLocked ||
+      namesLocked ||
+      externallyLocked
+    )
+      return;
+    setBusy(true);
+    setError("");
+    const read = ++scope.trashRead;
+    try {
+      const page = await scope.client.trashPage(trashCursor);
+      if (!scope.controller.signal.aborted && scope.trashRead === read) {
+        setTrash((items) => {
+          const seen = new Set(items.map((item) => item.materialVersionId));
+          return [
+            ...items,
+            ...page.materials.filter(
+              (item) => !seen.has(item.materialVersionId),
+            ),
+          ];
+        });
+        setTrashCursor(page.nextCursor);
+      }
+    } catch {
+      if (!scope.controller.signal.aborted && scope.trashRead === read)
+        setError("更多回收站资料读取未完成，请重试。");
     } finally {
       if (!scope.controller.signal.aborted) setBusy(false);
     }
@@ -575,7 +618,7 @@ function BoundMaterialLifecyclePanel({
           {trashStatus === "error" && (
             <p>回收站完整列表尚未核对，请刷新重试。</p>
           )}
-          {trashStatus === "ready" && trash.length === 0 && (
+          {trashStatus === "ready" && trash.length === 0 && !trashCursor && (
             <p>暂无已撤回材料。</p>
           )}
           {trashStatus !== "ready" && trash.length > 0 && (
@@ -682,7 +725,8 @@ function BoundMaterialLifecyclePanel({
               </MaterialBatchList>
               <nav aria-label="回收站分页">
                 <p>
-                  共 {trash.length} 份 · 第 {currentTrashPage} / {trashPages} 页
+                  {trashCursor ? "已加载" : "共"} {trash.length} 份 · 第{" "}
+                  {currentTrashPage} / {trashPages} 页
                 </p>
                 <button
                   type="button"
@@ -700,6 +744,15 @@ function BoundMaterialLifecyclePanel({
                 </button>
               </nav>
             </>
+          )}
+          {trashCursor && (
+            <button
+              type="button"
+              disabled={locked}
+              onClick={() => void loadMoreTrash()}
+            >
+              加载更多资料
+            </button>
           )}
         </div>
       )}

@@ -3084,3 +3084,76 @@ for (const profile of [
       );
     }
   });
+
+test("grading sweep cursor is a bounded backup-compatible hint, never a model job", async (t) => {
+  const f = fixture(t),
+    image = f.snapshot(),
+    p = projection({ legacyAssets: assetCoverage().port });
+  const cursor = {
+    id: "learning-grade-sweep-cursor:v1",
+    payload: canonical({
+      updated_at: "2026-10-29T00:00:00.000Z",
+      session_id: id(),
+    }),
+  };
+  table(image, "workbench_snapshot").rows.push(cursor);
+  const jobs = await projectTable(p, image, "workbench_snapshot");
+  assert.equal(
+    jobs.some((job) => decode(job.payloadBytes).row.id === cursor.id),
+    false,
+  );
+  for (const invalid of [
+    { updated_at: "invalid", session_id: id() },
+    { updated_at: "2026-10-29T00:00:00.000Z", session_id: id(), extra: true },
+  ]) {
+    const bad = clone(image);
+    table(bad, "workbench_snapshot").rows.find(
+      (row) => row.id === cursor.id,
+    ).payload = canonical(invalid);
+    await reject(projectTable(p, bad, "workbench_snapshot"));
+  }
+});
+
+test("backup accepts only the exact optional paging and operation indexes", async (t) => {
+  const f = fixture(t),
+    p = projection();
+  await p.inspectCoverage(f.snapshot());
+  f.sql.exec(
+    fs.readFileSync(
+      new URL(
+        "../cloud/migrations/stage3-drafts/lifecycle-trash-page-index.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  const image = f.snapshot();
+  await p.inspectCoverage(image);
+  f.sql.exec(
+    fs.readFileSync(
+      new URL("../cloud/migrations/stage3-drafts/performance-operation-lookup.sql", import.meta.url),
+      "utf8",
+    ),
+  );
+  const both = f.snapshot();
+  await p.inspectCoverage(both);
+  const wrongOperation = clone(both);
+  wrongOperation.schema.find((entry) => entry.name === "private_learning_ops_owner_session_route").sql =
+    "CREATE INDEX private_learning_ops_owner_session_route ON private_learning_operations (session_id, owner_id, route)";
+  await reject(p.inspectCoverage(wrongOperation));
+  const bad = clone(image);
+  const item = bad.schema.find(
+    (entry) => entry.name === "material_lifecycle_trash_cursor",
+  );
+  item.sql = item.sql.replace("version_id ASC", "version_id DESC");
+  await reject(p.inspectCoverage(bad));
+  const duplicate = clone(image);
+  duplicate.schema.push(
+    clone(
+      duplicate.schema.find(
+        (entry) => entry.name === "material_lifecycle_trash_cursor",
+      ),
+    ),
+  );
+  await reject(p.inspectCoverage(duplicate));
+});

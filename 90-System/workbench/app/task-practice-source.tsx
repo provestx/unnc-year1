@@ -35,6 +35,11 @@ export function TaskPracticeSource({
     ) : null;
   return (
     <div>
+      {source.materialsLimited && (
+        <p role="status">
+          此处每类最多读取前 20 条关联记录，可能还有更多资料未显示。
+        </p>
+      )}
       {materials.map((material) => (
         <div
           className="task-source-item"

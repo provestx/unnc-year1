@@ -3,21 +3,27 @@ import { useShortFormPending } from "../../hooks/use-short-form-navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import {
   CONTRACT_VERSION,
+  uuid,
   type CourseIdentity,
 } from "../../lib/stage2-contracts";
 import { createCourse } from "../../lib/materials/course-client";
-import { type CourseCreation } from "../../lib/materials/courses";
+import {
+  courseCreationSchema,
+  type CourseCreation,
+} from "../../lib/materials/courses";
 import { IntakeClientError } from "../../lib/intake/client";
 import "./intake.css";
 
 export function CourseCreator({
   csrfToken = "",
+  accountId,
   disabled = false,
   suggestion,
   onCreated,
   onDraftChange,
 }: {
   csrfToken?: string;
+  accountId: string;
   disabled?: boolean;
   suggestion?: {
     name?: string;
@@ -42,6 +48,10 @@ export function CourseCreator({
   const [pending, setPending] = useState<CourseCreation | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [journalReady, setJournalReady] = useState(false);
+  const [journalBroken, setJournalBroken] = useState(false);
+  const [journalUnavailable, setJournalUnavailable] = useState(false);
+  const storageKey = `course-create:v1:${accountId}`;
   const lock = useRef(false);
   const alive = useRef(true);
   useEffect(() => {
@@ -51,6 +61,37 @@ export function CourseCreator({
     };
   }, []);
   useEffect(() => {
+    setJournalReady(false);
+    setJournalBroken(false);
+    setJournalUnavailable(false);
+    setPending(null);
+    setName(suggestion?.name ?? "");
+    setCode(suggestion?.code ?? "");
+    setAcademicYear(suggestion?.academicYear ?? `${year}-${year + 1}`);
+    setTerm(suggestion?.term ?? "other");
+    try {
+      const saved = sessionStorage.getItem(storageKey);
+      if (saved) {
+        const parsed = courseCreationSchema.safeParse(JSON.parse(saved));
+        if (!parsed.success) {
+          setJournalBroken(true);
+        } else {
+          setPending(parsed.data);
+          markPending(true);
+          setName(parsed.data.name);
+          setCode(parsed.data.code ?? "");
+          setAcademicYear(parsed.data.academicYear);
+          setTerm(parsed.data.term);
+          setMessage("上次创建结果尚未确认，请重试同一次创建。");
+        }
+      }
+    } catch (error) {
+      if (error instanceof SyntaxError) setJournalBroken(true);
+      else setJournalUnavailable(true);
+    }
+    setJournalReady(true);
+  }, [storageKey]);
+  useEffect(() => {
     onDraftChange?.(
       name || code || pending
         ? JSON.stringify({ name, code, academicYear, term, pending })
@@ -59,7 +100,15 @@ export function CourseCreator({
   }, [name, code, academicYear, term, pending, onDraftChange]);
   useEffect(() => () => onDraftChange?.(""), [onDraftChange]);
   const create = async () => {
-    if (lock.current || disabled || !name.trim()) return;
+    if (
+      lock.current ||
+      disabled ||
+      !uuid.safeParse(accountId).success ||
+      !journalReady ||
+      journalBroken ||
+      !name.trim()
+    )
+      return;
     lock.current = true;
     setBusy(true);
     setMessage("");
@@ -71,10 +120,69 @@ export function CourseCreator({
       academicYear,
       term,
     };
+    if (!courseCreationSchema.safeParse(input).success) {
+      setMessage("请填写课程名称，课程代码只用英文字母和数字，并核对学年。");
+      lock.current = false;
+      setBusy(false);
+      return;
+    }
+    try {
+      const raw = sessionStorage.getItem(storageKey);
+      if (raw) {
+        const existing = courseCreationSchema.safeParse(JSON.parse(raw));
+        if (!existing.success) {
+          setJournalBroken(true);
+          lock.current = false;
+          setBusy(false);
+          return;
+        }
+        if (existing.data.operationId !== input.operationId) {
+          setPending(existing.data);
+          markPending(true);
+          setName(existing.data.name);
+          setCode(existing.data.code ?? "");
+          setAcademicYear(existing.data.academicYear);
+          setTerm(existing.data.term);
+          setMessage("请先确认上一次课程创建，再创建新课程。");
+          lock.current = false;
+          setBusy(false);
+          return;
+        }
+        if (
+          existing.data.name !== input.name ||
+          existing.data.code !== input.code ||
+          existing.data.academicYear !== input.academicYear ||
+          existing.data.term !== input.term
+        ) {
+          setJournalBroken(true);
+          lock.current = false;
+          setBusy(false);
+          return;
+        }
+      }
+      sessionStorage.setItem(storageKey, JSON.stringify(input));
+    } catch (error) {
+      if (error instanceof SyntaxError) {
+        setJournalBroken(true);
+        lock.current = false;
+        setBusy(false);
+        return;
+      }
+      setJournalUnavailable(true);
+    }
     setPending(input);
     markPending(true);
     try {
       const course = await createCourse(input, csrfToken);
+      try {
+        const saved = courseCreationSchema.safeParse(
+          JSON.parse(sessionStorage.getItem(storageKey) ?? "null"),
+        );
+        if (saved.success && saved.data.operationId === input.operationId)
+          sessionStorage.removeItem(storageKey);
+      } catch {
+        /* Keep any unreadable record for later checking. */
+      }
       if (!alive.current) return;
       setPending(null);
       markPending(false);
@@ -85,10 +193,20 @@ export function CourseCreator({
     } catch (failure) {
       if (!alive.current) return;
       const retry =
-        failure instanceof IntakeClientError &&
-        (failure.retryable ||
-          ["NETWORK_ERROR", "INVALID_RESPONSE"].includes(failure.code));
+        pending !== null ||
+        (failure instanceof IntakeClientError &&
+          (failure.retryable ||
+            ["NETWORK_ERROR", "INVALID_RESPONSE"].includes(failure.code)));
       if (!retry) {
+        try {
+          const saved = courseCreationSchema.safeParse(
+            JSON.parse(sessionStorage.getItem(storageKey) ?? "null"),
+          );
+          if (saved.success && saved.data.operationId === input.operationId)
+            sessionStorage.removeItem(storageKey);
+        } catch {
+          /* Keep any unreadable record for later checking. */
+        }
         setPending(null);
         markPending(false);
       }
@@ -148,8 +266,10 @@ export function CourseCreator({
               />
             </label>
           </div>
-          <details>
-            <summary>学年与学期（可修改）</summary>
+          <div>
+            <p className="intake-help">
+              请核对学年与学期；默认学年可能不适用于这门课程。
+            </p>
             <div className="intake-fields">
               <label htmlFor={`${id}-year`}>
                 学年
@@ -176,12 +296,30 @@ export function CourseCreator({
                 </select>
               </label>
             </div>
-          </details>
+          </div>
         </fieldset>
-        <button type="submit" disabled={disabled || busy || !name.trim()}>
+        <button
+          type="submit"
+          disabled={
+            disabled ||
+            busy ||
+            !uuid.safeParse(accountId).success ||
+            !journalReady ||
+            journalBroken ||
+            !name.trim()
+          }
+        >
           {busy ? "正在创建…" : pending ? "重试同一次创建" : "创建课程"}
         </button>
         {!name.trim() && <p className="intake-help">先填写课程名称。</p>}
+        {journalBroken && (
+          <p role="alert">待确认的课程创建记录无法读取，请先核对课程列表。</p>
+        )}
+        {journalUnavailable && (
+          <p role="status">
+            此标签页无法保存创建恢复信息；若结果未确认，请保持页面打开并重试同一次创建。
+          </p>
+        )}
         {message && (
           <p role="status" className="intake-notice">
             {message}

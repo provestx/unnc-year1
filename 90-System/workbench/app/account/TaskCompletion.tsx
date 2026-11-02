@@ -86,13 +86,20 @@ export function TaskCompletion({
         response.status,
         await response.json(),
         input,
+        { acceptLaterTask: true },
       );
       if (!saved) throw Error();
       if (!controller.signal.aborted) {
         attempt.current = null;
         setUnconfirmed(false);
         setSettled({ task: saved, base: input.baseVersion });
-        setMessage(saved.completed ? "已完成，已保存到网站。" : "已重新打开。");
+        setMessage(
+          saved.completed !== input.patch.completed
+            ? "原操作已保存，任务随后又有更新，请核对当前状态。"
+            : saved.completed
+              ? "已完成，已保存到网站。"
+              : "已重新打开。",
+        );
         onSaved();
       }
     } catch {

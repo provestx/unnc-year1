@@ -173,6 +173,10 @@ test("cross-course filters and search must match the same item; drill subitems c
   const c = await historyApi(db, url("", "course=ECON&week=Week04"), true);
   assert.equal(c.total, 1);
   assert.equal(c.records[0].questionCount, 1);
+  assert.equal(c.records[0].itemCount, 1);
+  assert.equal(c.records[0].totalItemCount, 2);
+  assert.equal(c.records[0].totalQuestionCount, 2);
+  assert.deepEqual(c.records[0].courses, ["CALC", "ECON"]);
   assert.equal(c.records[0].totalQuestionCount, 2);
   assert.deepEqual(c.records[0].courses, ["CALC", "ECON"]);
   insert(
@@ -188,7 +192,20 @@ test("cross-course filters and search must match the same item; drill subitems c
   ).records.find((r) => r.id === id(201));
   assert.equal(drill.questionCount, 1);
   assert.equal(drill.itemCount, 2);
-  const meta = await historyApi(db, url("/meta"), true);
+  const facetQueries = [];
+  const facetDb = {
+    all: (sql, values) => db.all(sql, values),
+    first: (sql, values) => {
+      facetQueries.push(sql);
+      return db.first(sql, values);
+    },
+  };
+  const meta = await historyApi(facetDb, url("/meta"), true);
+  assert.equal(
+    facetQueries.filter((sql) => sql.includes("matched AS MATERIALIZED"))
+      .length,
+    1,
+  );
   assert.ok(meta.courses.find((c) => c.course === "CALC").count > 1);
   assert.equal(
     meta.weeks.filter((w) => w.course === "ECON" && w.week === "Week04").length,
@@ -322,11 +339,27 @@ test("question aggregation/timeline deduplicate parent IDs, page all attempts an
   const grouped = await historyApi(db, url("", "kind=questions"), true);
   const calc = grouped.questions.find((q) => q.id === "CALC-W03-RQ01");
   assert.equal(calc.attempts, 92);
+  const queries = [];
+  const countedDb = {
+    all: async (sql, values) => {
+      queries.push(sql);
+      return db.all(sql, values);
+    },
+    first: async (sql, values) => {
+      queries.push(sql);
+      return db.first(sql, values);
+    },
+  };
   const first = await historyApi(
-    db,
+    countedDb,
     url("/question", "question=CALC-W03-RQ01"),
     true,
   );
+  assert.equal(
+    queries.filter((sql) => /WHERE s\.id IN \(/.test(sql)).length,
+    1,
+  );
+  assert.equal(queries.filter((sql) => /WHERE s\.id=\?/.test(sql)).length, 0);
   assert.equal(first.total, 92);
   assert.equal(first.attempts[0].items.length, 2);
   assert.ok(
@@ -369,6 +402,15 @@ test("question cursors support legacy Unicode IDs and retain verified personal-o
   } while (cursor);
   assert.equal(new Set(seen).size, 17);
   assert.ok(seen.includes("历史题号-00"));
+  const lastPage = await historyApi(
+    db,
+    url("", "kind=questions&pageNumber=99"),
+    true,
+  );
+  assert.equal(lastPage.total, 17);
+  assert.equal(lastPage.pageNumber, 2);
+  assert.equal(lastPage.questions.length, 5);
+  assert.ok(lastPage.questions.every((q) => !("total" in q)));
   assert.equal(
     (await historyApi(db, url("/session", "id=" + id(200)), true)).session.id,
     id(200),

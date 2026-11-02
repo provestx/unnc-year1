@@ -647,6 +647,15 @@ export class D1LearningRepository implements LearningRepository {
       string,
       import("../../lib/learning/calendar-provenance").CalendarActivityDay
     > = {};
+    const sourcesByDay = new Map<
+      string,
+      Map<
+        string,
+        NonNullable<
+          import("../../lib/learning/calendar-provenance").CalendarActivityDay["sources"]
+        >[number]
+      >
+    >();
     for (const row of perQuestion.values()) {
       const zero = () => ({
         answered: 0,
@@ -656,11 +665,13 @@ export class D1LearningRepository implements LearningRepository {
         guidedPending: 0,
       });
       const day = (activity[row.day] ??= { ...zero(), sources: [] });
-      let source = day.sources!.find(
-        (s) =>
-          s.materialVersionId === row.materialVersionId &&
-          s.sessionId === row.sessionId,
-      );
+      const sourceKey = JSON.stringify([row.materialVersionId, row.sessionId]);
+      let daySources = sourcesByDay.get(row.day);
+      if (!daySources) {
+        daySources = new Map();
+        sourcesByDay.set(row.day, daySources);
+      }
+      let source = daySources.get(sourceKey);
       if (!source) {
         source = {
           ...zero(),
@@ -668,6 +679,7 @@ export class D1LearningRepository implements LearningRepository {
           sessionId: row.sessionId,
         };
         day.sources!.push(source);
+        daySources.set(sourceKey, source);
       }
       for (const target of [day, source]) {
         if (row.category === "guided") {
@@ -707,12 +719,12 @@ export class D1LearningRepository implements LearningRepository {
               json_extract(a.value,'$.savedAt') DESC,s.rowid DESC,CAST(a.key AS INTEGER) DESC
           ) AS rank
         FROM private_learning_sessions s, json_each(s.payload,'$.answers') a
-        WHERE s.owner_id=? AND COALESCE(json_extract(s.payload,'$.mode'),'recall') NOT IN ('drill','understanding')
+        WHERE s.owner_id=? AND s.state='active' AND COALESCE(json_extract(s.payload,'$.mode'),'recall') NOT IN ('drill','understanding')
           AND json_extract(a.value,'$.grade') IS NOT NULL
       )
       SELECT s.owner_id,s.session_id,s.revision,s.state,s.created_at,s.updated_at,s.payload,s.answerId
       FROM graded s WHERE s.rank=1 AND s.verdict IN ('partial','incorrect')
-        AND NOT EXISTS (SELECT 1 FROM private_learning_sessions done WHERE done.owner_id=s.owner_id
+        AND NOT EXISTS (SELECT 1 FROM private_learning_sessions done WHERE done.owner_id=s.owner_id AND done.state='active'
           AND json_extract(done.payload,'$.guided.state')='passed'
           AND json_extract(done.payload,'$.guided.basis.sessionId')=s.session_id
           AND json_extract(done.payload,'$.guided.basis.answerId')=s.answerId)
@@ -740,7 +752,7 @@ export class D1LearningRepository implements LearningRepository {
       this.db
         .prepare(
           `SELECT 1 found FROM private_learning_sessions
-      WHERE owner_id=? AND json_extract(payload,'$.mode')='drill'
+      WHERE owner_id=? AND state='active' AND json_extract(payload,'$.mode')='drill'
       AND json_extract(payload,'$.guided.basis.sessionId')=?
       AND json_extract(payload,'$.guided.basis.answerId')=?
       AND json_extract(payload,'$.guided.state')='passed' LIMIT 1`,
@@ -1055,6 +1067,25 @@ export class D1LearningRepository implements LearningRepository {
     try {
       const op = await this.storedOperation(ownerId, route, operationId);
       return op ? await this.readback(op, false) : null;
+    } catch (error) {
+      if (error instanceof LearningError && error.code === "NOT_FOUND")
+        throw error;
+      throw unavailable();
+    }
+  }
+  async operationSnapshot(
+    ownerId: string,
+    route: string,
+    operationId: string,
+  ): Promise<LearningSession | null> {
+    owner(ownerId);
+    if (!text.safeParse(route).success || !uuid.safeParse(operationId).success)
+      throw new LearningError("INVALID_INPUT");
+    try {
+      const op = await this.storedOperation(ownerId, route, operationId);
+      if (!op) return null;
+      await this.readback(op, false);
+      return structuredClone(op.evidence.session);
     } catch (error) {
       if (error instanceof LearningError && error.code === "NOT_FOUND")
         throw error;

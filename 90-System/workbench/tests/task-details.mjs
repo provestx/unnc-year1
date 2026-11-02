@@ -1693,11 +1693,18 @@ test("user HEAD/mutations, legacy preview and old body requests are refused befo
     assert.equal(response.status, 403, method);
     assert.equal(pulled, false);
   }
-  const preview = await authenticate(
-    "/auth/login",
-    "preview",
-    "synthetic-preview-password",
-  );
+  const form = await call("/auth/login", { cookie: "" });
+  const previewLogin = await call("/auth/login", {
+    cookie: cookieFor(form, "__Host-workbench-csrf"),
+    method: "POST",
+    body: new URLSearchParams({
+      username: "preview",
+      password: "synthetic-preview-password",
+      csrfToken: csrf(form.text),
+    }).toString(),
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+  });
+  assert.equal(previewLogin.status, 401);
   writeCalls = 0;
   const guarded = {
     ...env,
@@ -1714,14 +1721,12 @@ test("user HEAD/mutations, legacy preview and old body requests are refused befo
       },
     },
   };
-  for (const cookie of [
-    preview.cookie,
-    "__Host-workbench=" + (await sessionToken(env.SESSION_SECRET, "preview")),
-  ])
-    assert.equal(
-      (await call(undefined, { cookie, testEnv: guarded })).status,
-      403,
-    );
+  const legacyPreviewCookie =
+    "__Host-workbench=" + (await sessionToken(env.SESSION_SECRET, "preview"));
+  assert.equal(
+    (await call(undefined, { cookie: legacyPreviewCookie, testEnv: guarded })).status,
+    403,
+  );
   assert.equal((await call("/api/local/tasks/body?id=" + page)).status, 403);
   assert.equal((await call(undefined, { cookie: "" })).status, 401);
   const after = persisted();
@@ -1826,6 +1831,20 @@ test("task source links use only the current owner's committed upload receipts a
       (item) => item.origin === "selected" && item.originalId === version,
     ),
   );
+  // Different evidence for the same source can consume the raw query limit
+  // before deduplication; do not imply that the short display is complete.
+  for (let i = 1; i <= 19; i++)
+    sql
+      .prepare("INSERT INTO material_task_links VALUES(?,?,?,?)")
+      .run(
+        A.id,
+        page,
+        version,
+        JSON.stringify({ sources: [{ page: 100 + i }] }),
+      );
+  const bounded = (await call(undefined, { cookie: A.cookie })).body.source;
+  assert.equal(bounded.materials.length, 2);
+  assert.equal(bounded.materialsLimited, true);
   sql.exec("DROP TABLE material_originals");
   assert.equal(
     (await call(undefined, { cookie: A.cookie })).body.source.state,
@@ -1839,4 +1858,60 @@ test("task source links use only the current owner's committed upload receipts a
     "unavailable",
     "query/schema failures are distinct from no linked source",
   );
+});
+
+test("undated task stays unknown when same-owner original evidence is changed", async () => {
+  sql.exec(
+    `CREATE TABLE material_task_links(owner_id TEXT,task_id TEXT,material_version_id TEXT,draft_task_id TEXT,evidence_json TEXT);`,
+  );
+  const operation = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const draft = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const material = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  const id = `site_${operation}_${draft}`;
+  const imported = task("A", {
+    id,
+    key: id,
+    notion: "",
+    due: null,
+    version: `site:${operation}`,
+  });
+  setTasks(A.id, [imported]);
+  const evidence = (basis) =>
+    JSON.stringify({ deadline: { basis, value: null }, sources: [] });
+  sql
+    .prepare("INSERT INTO material_task_links VALUES(?,?,?,?,?)")
+    .run(A.id, id, material, draft, evidence("needs_confirmation"));
+  const receiptId = `site-task-confirm-op:${A.id}:${operation}`;
+  const receipt = JSON.stringify({
+    version: 1,
+    ownerId: A.id,
+    operationId: operation,
+    taskIds: [id],
+    evidenceVersionId: material,
+    intentHash: "a".repeat(64),
+  });
+  sql
+    .prepare("INSERT INTO workbench_snapshot VALUES(?,?)")
+    .run(receiptId, receipt);
+  const route = `/api/local/tasks/detail?id=${encodeURIComponent(id)}`;
+  const before = await call(route, { cookie: A.cookie });
+  assert.equal(before.status, 200);
+  assert.equal(before.body.task.due, null);
+  assert.equal(Object.hasOwn(before.body, "undatedDeadlineBasis"), false);
+  sql
+    .prepare(
+      "UPDATE material_task_links SET evidence_json=? WHERE owner_id=? AND task_id=?",
+    )
+    .run(evidence("none"), A.id, id);
+  assert.equal(
+    sql
+      .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+      .get(receiptId).payload,
+    receipt,
+  );
+  const after = await call(route, { cookie: A.cookie });
+  assert.equal(after.status, 200);
+  assert.equal(after.body.task.due, null);
+  assert.equal(Object.hasOwn(after.body, "undatedDeadlineBasis"), false);
+  assertNoWork();
 });

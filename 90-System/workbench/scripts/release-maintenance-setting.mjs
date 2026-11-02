@@ -7,14 +7,14 @@ export async function setReleaseMaintenance(query, enabled) {
   const previous = before.results?.[0]?.payload
     ? JSON.parse(before.results[0].payload)
     : {};
-  const gradeFix = ["grade-fix-once", "learning-email-20261102-once", "tutorial-guide-20261102-once", "fixes-1-20-20261102-once", "recall-followup-20261102-once", "guided-valid-feedback-20261102-once"].includes(process.env.RELEASE_VALIDATION_SCOPE);
+  const gradeFix = ["grade-fix-once", "learning-email-20261102-once", "tutorial-guide-20261102-once", "fixes-1-20-20261102-once", "recall-followup-20261102-once", "guided-valid-feedback-20261102-once", "learning-batch-20261102-once"].includes(process.env.RELEASE_VALIDATION_SCOPE);
   const eta = process.env.RELEASE_MAINTENANCE_ETA?.trim();
   if (enabled && gradeFix && (!eta || eta.length > 100))
     throw new Error("An estimated restoration time is required for this maintenance");
   const payload = JSON.stringify({
     enabled,
     message: enabled && gradeFix
-      ? (process.env.RELEASE_VALIDATION_SCOPE === "guided-valid-feedback-20261102-once" ? "正在修复精细追问结果，已保存的答案与资料保留。" : process.env.RELEASE_VALIDATION_SCOPE === "recall-followup-20261102-once" ? "正在更新回忆练习和精细追问，已保存的答案与资料保留。" : process.env.RELEASE_VALIDATION_SCOPE === "fixes-1-20-20261102-once" ? "正在更新学习功能，已保存的答案与资料保留。" : process.env.RELEASE_VALIDATION_SCOPE === "tutorial-guide-20261102-once" ? "正在更新新手引导，已保存的答案与资料保留。" : process.env.RELEASE_VALIDATION_SCOPE === "learning-email-20261102-once" ? "正在更新学习功能和邮箱找回，已保存的答案与资料保留。" : "正在更新邮箱登录和验证码功能，已保存的答案与资料保留。")
+      ? (process.env.RELEASE_VALIDATION_SCOPE === "learning-batch-20261102-once" ? "正在更新学习和资料功能，已保存的答案与资料保留。" : process.env.RELEASE_VALIDATION_SCOPE === "guided-valid-feedback-20261102-once" ? "正在修复精细追问结果，已保存的答案与资料保留。" : process.env.RELEASE_VALIDATION_SCOPE === "recall-followup-20261102-once" ? "正在更新回忆练习和精细追问，已保存的答案与资料保留。" : process.env.RELEASE_VALIDATION_SCOPE === "fixes-1-20-20261102-once" ? "正在更新学习功能，已保存的答案与资料保留。" : process.env.RELEASE_VALIDATION_SCOPE === "tutorial-guide-20261102-once" ? "正在更新新手引导，已保存的答案与资料保留。" : process.env.RELEASE_VALIDATION_SCOPE === "learning-email-20261102-once" ? "正在更新学习功能和邮箱找回，已保存的答案与资料保留。" : "正在更新邮箱登录和验证码功能，已保存的答案与资料保留。")
       : typeof previous.message === "string"
         ? previous.message
         : "正在更新，请稍后重试。你的草稿仍保留在当前页面。",

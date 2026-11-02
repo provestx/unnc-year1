@@ -64,9 +64,14 @@ export async function resolveLearningSource(
     parsed.data.revision !== selection.setRevision
   )
     throw new LearningError("SOURCE_UNAVAILABLE", 403);
-  const questions = selection.questionIds.map((id) =>
-    parsed.data.questions.find((q) => q.questionId === id),
-  );
+  const questionsById = new Map<
+    string,
+    (typeof parsed.data.questions)[number]
+  >();
+  for (const question of parsed.data.questions)
+    if (!questionsById.has(question.questionId))
+      questionsById.set(question.questionId, question);
+  const questions = selection.questionIds.map((id) => questionsById.get(id));
   if (questions.some((q) => !q))
     throw new LearningError("SOURCE_UNAVAILABLE", 403);
   const safeQuestions = questions as VerifiedSource["questions"];
@@ -105,6 +110,9 @@ export async function assertLearningSourceText(
   questions: VerifiedSource["questions"],
   required = false,
 ) {
+  // Repeated excerpts within this one verification share a digest. No content
+  // or authorization result is retained across requests or owners.
+  const digests = new Map<string, Promise<string>>();
   for (const question of questions) {
     const text = question.sourceText;
     if (!text) {
@@ -123,12 +131,15 @@ export async function assertLearningSourceText(
       })
     )
       throw new LearningError("SOURCE_UNAVAILABLE", 403);
-    for (const entry of text)
-      if (
-        (await bytesHash(new TextEncoder().encode(entry.text))) !==
-        entry.excerptHash
-      )
+    for (const entry of text) {
+      let digest = digests.get(entry.text);
+      if (!digest) {
+        digest = bytesHash(new TextEncoder().encode(entry.text));
+        digests.set(entry.text, digest);
+      }
+      if ((await digest) !== entry.excerptHash)
         throw new LearningError("SOURCE_UNAVAILABLE", 403);
+    }
   }
 }
 

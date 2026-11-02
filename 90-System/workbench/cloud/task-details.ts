@@ -258,7 +258,9 @@ async function taskMaterials(
   db: D1Database,
   ownerId: string,
   key: string,
-): Promise<Pick<TaskDetailResponse["source"], "materials" | "state">> {
+): Promise<
+  Pick<TaskDetailResponse["source"], "materials" | "state" | "materialsLimited">
+> {
   if (ownerId === "legacy:admin") return { materials: [], state: "ready" };
   try {
     const result = await db
@@ -329,7 +331,11 @@ async function taskMaterials(
         unavailable: row.revoked_at !== null,
       });
     }
-    return { materials, state: "ready" };
+    return {
+      materials,
+      state: "ready",
+      ...(result.results.length === 20 ? { materialsLimited: true } : {}),
+    };
   } catch (error) {
     // Historical snapshots predate native upload/task links. Other failures
     // remain distinguishable from a confirmed absence of linked sources.
@@ -348,7 +354,9 @@ async function manualTaskMaterials(
   db: D1Database,
   ownerId: string,
   key: string,
-): Promise<Pick<TaskDetailResponse["source"], "materials" | "state">> {
+): Promise<
+  Pick<TaskDetailResponse["source"], "materials" | "state" | "materialsLimited">
+> {
   if (ownerId === "legacy:admin") return { materials: [], state: "ready" };
   try {
     const result = await db
@@ -389,7 +397,11 @@ async function manualTaskMaterials(
         ...(item.revoked_at === null ? { originalId: item.original_id } : {}),
       });
     }
-    return { materials, state: "ready" };
+    return {
+      materials,
+      state: "ready",
+      ...(result.results.length === 20 ? { materialsLimited: true } : {}),
+    };
   } catch (error) {
     return {
       materials: [],
@@ -435,8 +447,10 @@ export async function readOwnTaskDetail(
           "网站暂未保存正文。以下摘要来自已有任务记录，不能代替完整正文。",
         ],
       };
-  const extracted = await taskMaterials(db, ownerId, key);
-  const selected = await manualTaskMaterials(db, ownerId, key);
+  const [extracted, selected] = await Promise.all([
+    taskMaterials(db, ownerId, key),
+    manualTaskMaterials(db, ownerId, key),
+  ]);
   return {
     ownerId,
     task: { ...task, notion: safeTaskLink(task.notion) || "" },
@@ -446,6 +460,9 @@ export async function readOwnTaskDetail(
         ...(extracted.materials ?? []),
         ...(selected.materials ?? []),
       ],
+      ...(extracted.materialsLimited || selected.materialsLimited
+        ? { materialsLimited: true }
+        : {}),
       state:
         extracted.state === "unavailable" || selected.state === "unavailable"
           ? "unavailable"

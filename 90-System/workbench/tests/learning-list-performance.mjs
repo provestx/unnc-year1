@@ -2,6 +2,7 @@
 // adapters. Every document, answer, provider and object-store byte is synthetic.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import {
   runtimeFixture,
   ALICE,
@@ -27,6 +28,7 @@ const questionPrompts = [
 async function setup(t, runtime, count = 1) {
   let identity, modules;
   const modelRequests = [];
+  let gradeVerdict = "incorrect";
   const f = await runtimeFixture(t, {
     runtime,
     api: code,
@@ -68,10 +70,13 @@ async function setup(t, runtime, count = 1) {
                 items: request.answers.map((answer) => ({
                   answerId: answer.answerId,
                   questionId: answer.questionId,
-                  verdict: "incorrect",
-                  errorKind: "core",
+                  verdict: gradeVerdict,
+                  errorKind: gradeVerdict === "correct" ? "none" : "core",
                   feedback: "The synthetic source condition is missing.",
                   nextPrompt: "Which synthetic condition was missing?",
+                  ...(request.guided
+                    ? { keyPoints: ["Synthetic source condition"] }
+                    : {}),
                   sources: structuredClone(
                     request.source.questions.find(
                       (q) => q.questionId === answer.questionId,
@@ -134,6 +139,9 @@ async function setup(t, runtime, count = 1) {
     privateSource,
     modules,
     modelRequests,
+    setGradeVerdict(value) {
+      gradeVerdict = value;
+    },
   };
 }
 function trace(f) {
@@ -431,6 +439,23 @@ for (const runtime of ["SQLite", "D1"]) {
   });
 }
 
+for (const runtime of ["SQLite", "D1"])
+  test(`${runtime}: archived feedback is hidden and restoration reveals the same followups`, async (t) => {
+    const f = await setup(t, runtime);
+    const before = await formalBasis(f);
+    assert.equal(before.length, 2);
+    const id = before[0].basis.sessionId;
+    const current = await f.modules.learning.readSession(f.actor, id);
+    const archived = await f.modules.learning.archive(
+      f.actor,
+      mutation(current),
+    );
+    assert.deepEqual(await f.modules.learning.readFollowups(f.actor), []);
+    await f.modules.learning.restore(f.actor, mutation(archived));
+    assert.deepEqual(await f.modules.learning.readFollowups(f.actor), before);
+    assert.equal(f.modelRequests.length, 1);
+  });
+
 test("material list course metadata requires explicit client opt-in; cached strict clients keep the old shape", async (t) => {
   const f = await setup(t, "SQLite");
   const legacy = await f.call(ALICE, "/materials/mine");
@@ -552,3 +577,294 @@ test("upgraded list includes material 51 while cached clients retain their 50-it
     ),
   );
 });
+
+test("SQLite: answer capacity has a specific pre-commit recovery marker", async (t) => {
+  const f = await setup(t, "SQLite");
+  const version = "unnc-stage2-v1";
+  const openedResponse = await f.call(ALICE, "/learning/open", {
+    method: "POST",
+    input: {
+      contractVersion: version,
+      operationId: crypto.randomUUID(),
+      source: f.selection,
+    },
+  });
+  assert.equal(openedResponse.status, 200, await openedResponse.clone().text());
+  const opened = (await openedResponse.json()).receipt;
+  const stored = await f.DB.prepare(
+    "SELECT payload FROM private_learning_sessions WHERE owner_id=? AND session_id=?",
+  )
+    .bind(ALICE, opened.sessionId)
+    .first();
+  const session = JSON.parse(stored.payload);
+  session.answers = Array.from({ length: 100 }, () => ({
+    answerId: crypto.randomUUID(),
+    questionId: f.selection.questionIds[0],
+    text: "synthetic",
+    savedAt: session.createdAt,
+    grade: null,
+  }));
+  await f.DB.prepare(
+    "UPDATE private_learning_sessions SET payload=? WHERE owner_id=? AND session_id=?",
+  )
+    .bind(JSON.stringify(session), ALICE, opened.sessionId)
+    .run();
+  const operationId = crypto.randomUUID();
+  const response = await f.call(ALICE, "/learning/answer", {
+    method: "POST",
+    input: {
+      contractVersion: version,
+      operationId,
+      sessionId: opened.sessionId,
+      expectedRevision: opened.revision,
+      questionId: f.selection.questionIds[0],
+      answer: "synthetic new answer",
+    },
+  });
+  assert.equal(response.status, 422);
+  assert.equal(response.headers.get("X-Learning-Answer-Limit"), "1");
+  assert.equal((await response.json()).error.code, "INVALID_INPUT");
+  const operation = await f.DB.prepare(
+    "SELECT 1 AS found FROM private_learning_operations WHERE owner_id=? AND operation_id=?",
+  )
+    .bind(ALICE, operationId)
+    .first();
+  assert.equal(operation, null);
+});
+
+test("SQLite: a withdrawn source keeps only the owner's exact operation receipt accessible", async (t) => {
+  const f = await setup(t, "SQLite");
+  const opened = await f.modules.learning.open(f.actor, {
+    operationId: crypto.randomUUID(),
+    source: f.selection,
+  });
+  const request = {
+    ...mutation(opened),
+    questionId: f.selection.questionIds[0],
+    answer: "SYNTHETIC_PRIVATE_ANSWER",
+  };
+  const saved = await f.modules.learning.saveAnswer(f.actor, request);
+  await withdraw(f);
+  const endpoint = `/learning/operation-receipt?route=answer&operationId=${request.operationId}`;
+  const ownResponse = await f.call(ALICE, endpoint);
+  assert.equal(ownResponse.status, 200);
+  const ownText = await ownResponse.text();
+  assert.equal(ownText.includes("SYNTHETIC_PRIVATE_ANSWER"), false);
+  assert.deepEqual(JSON.parse(ownText).receipt, saved);
+  const foreignResponse = await f.call(BOB, endpoint);
+  assert.equal(foreignResponse.status, 200);
+  assert.equal((await foreignResponse.json()).receipt, null);
+  await assert.rejects(
+    f.modules.learning.saveAnswer(f.actor, request),
+    (error) => error.code === "SOURCE_UNAVAILABLE",
+  );
+  assert.equal(f.modelRequests.length, 0);
+});
+
+test("SQLite: archiving a passed followup restores its original suggestion", async (t) => {
+  const f = await setup(t, "SQLite");
+  const candidates = await formalBasis(f);
+  const target = candidates[0];
+  const opened = await f.modules.learning.open(f.actor, {
+    operationId: crypto.randomUUID(),
+    mode: "drill",
+    source: target.source,
+    basis: target.basis,
+  });
+  const saved = await f.modules.learning.saveAnswer(f.actor, {
+    ...mutation(opened),
+    questionId: target.questionId,
+    answer: "A synthetic answer",
+  });
+  f.setGradeVerdict("correct");
+  const grade = mutation(saved);
+  const queued = await f.modules.learning.requestGrade(f.actor, grade);
+  assert.equal(
+    (
+      await f.modules.learning.executeGrade(
+        f.actor,
+        queued.sessionId,
+        grade.operationId,
+      )
+    ).state,
+    "complete",
+  );
+  const current = await f.modules.learning.readSession(
+    f.actor,
+    opened.sessionId,
+  );
+  assert.equal(current.guided.state, "passed");
+  assert.equal(
+    (await f.modules.learning.readFollowups(f.actor)).some(
+      (item) => item.basis.answerId === target.basis.answerId,
+    ),
+    false,
+  );
+  const archived = await f.modules.learning.archive(f.actor, mutation(current));
+  assert.equal(
+    (await f.modules.learning.readFollowups(f.actor)).some(
+      (item) => item.basis.answerId === target.basis.answerId,
+    ),
+    true,
+  );
+  await f.modules.learning.restore(f.actor, mutation(archived));
+  assert.equal(
+    (await f.modules.learning.readFollowups(f.actor)).some(
+      (item) => item.basis.answerId === target.basis.answerId,
+    ),
+    false,
+  );
+  assert.equal(f.modelRequests.length, 2);
+});
+
+for (const runtime of ["SQLite", "D1"])
+  test(`${runtime}: trash pages keep tied timestamps stable and remain owner scoped`, async (t) => {
+    const f = await setup(t, runtime, 3);
+    const index = fs.readFileSync(
+      new URL(
+        "../cloud/migrations/stage3-drafts/lifecycle-trash-page-index.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    await f.run(index);
+    await f.run(index);
+    const plan = await f.DB.prepare(
+      "EXPLAIN QUERY PLAN SELECT version_id FROM material_lifecycle WHERE owner_id=? AND state='withdrawn' ORDER BY withdrawn_at DESC,version_id LIMIT 3",
+    )
+      .bind(ALICE)
+      .all();
+    assert.ok(
+      plan.results.some((row) =>
+        row.detail.includes("material_lifecycle_trash_cursor"),
+      ),
+    );
+    for (const receipt of f.receipts) {
+      const response = await f.call(ALICE, "/materials/withdraw", {
+        method: "POST",
+        input: {
+          contractVersion: "unnc-stage2-v1",
+          operationId: crypto.randomUUID(),
+          materialVersionId: receipt.materialVersionId,
+          expectedRevision: null,
+        },
+      });
+      assert.equal(response.status, 200, await response.clone().text());
+    }
+    const stamp = "2026-10-01T00:00:00.000Z",
+      retention = "2026-10-31T00:00:00.000Z";
+    await f.run(
+      "UPDATE material_lifecycle SET withdrawn_at=?,retention_until=?,payload=json_set(payload,'$.withdrawnAt',?,'$.retentionUntil',?) WHERE owner_id=?",
+      stamp,
+      retention,
+      stamp,
+      retention,
+      ALICE,
+    );
+    const firstResponse = await f.call(
+      ALICE,
+      "/materials/trash?page=1&limit=2",
+    );
+    assert.equal(firstResponse.status, 200, await firstResponse.clone().text());
+    const first = await firstResponse.json();
+    assert.equal(first.materials.length, 2);
+    assert.ok(first.nextCursor);
+    const query = new URLSearchParams({
+      page: "1",
+      limit: "2",
+      afterAt: first.nextCursor.withdrawnAt,
+      afterId: first.nextCursor.materialVersionId,
+    });
+    const secondResponse = await f.call(ALICE, "/materials/trash?" + query);
+    assert.equal(
+      secondResponse.status,
+      200,
+      await secondResponse.clone().text(),
+    );
+    const second = await secondResponse.json();
+    assert.equal(second.materials.length, 1);
+    assert.equal(second.nextCursor, null);
+    assert.deepEqual(
+      [...first.materials, ...second.materials].map((v) => v.materialVersionId),
+      f.receipts.map((v) => v.materialVersionId).sort(),
+    );
+    const foreign = await f.call(BOB, "/materials/trash?page=1&limit=2");
+    assert.deepEqual((await foreign.json()).materials, []);
+    const legacy = await f.call(ALICE, "/materials/trash");
+    assert.equal(legacy.status, 200);
+    assert.deepEqual(Object.keys(await legacy.json()).sort(), [
+      "contractVersion",
+      "materials",
+    ]);
+  });
+
+for (const runtime of ["SQLite", "D1"])
+  test(`${runtime}: old grading report reads exact owned immutable evidence after a later grade`, async (t) => {
+    const f = await setup(t, runtime);
+    const service = f.modules.learning;
+    const opened = await service.open(f.actor, {
+      operationId: crypto.randomUUID(),
+      source: f.selection,
+    });
+    const firstAnswer = await service.saveAnswer(f.actor, {
+      ...mutation(opened),
+      questionId: f.selection.questionIds[0],
+      answer: "SYNTHETIC_FIRST_ANSWER",
+    });
+    const otherChoice = await service.saveAnswer(f.actor, {
+      ...mutation(firstAnswer),
+      questionId: f.selection.questionIds[1],
+      answer: "",
+      answerKind: "dont_know",
+    });
+    const firstRequest = mutation(otherChoice);
+    const firstQueued = await service.requestGrade(f.actor, firstRequest);
+    assert.equal(
+      (
+        await service.executeGrade(
+          f.actor,
+          firstQueued.sessionId,
+          firstRequest.operationId,
+        )
+      ).state,
+      "complete",
+    );
+    const firstComplete = await service.readSession(f.actor, opened.sessionId);
+    const secondAnswer = await service.saveAnswer(f.actor, {
+      ...mutation(firstComplete),
+      questionId: f.selection.questionIds[0],
+      answer: "SYNTHETIC_SECOND_ANSWER",
+    });
+    const secondRequest = mutation(secondAnswer);
+    const secondQueued = await service.requestGrade(f.actor, secondRequest);
+    assert.equal(
+      (
+        await service.executeGrade(
+          f.actor,
+          secondQueued.sessionId,
+          secondRequest.operationId,
+        )
+      ).state,
+      "complete",
+    );
+    const url = `/learning/grade-report?sessionId=${opened.sessionId}&operationId=${firstRequest.operationId}`;
+    const own = await f.call(ALICE, url);
+    assert.equal(own.status, 200, await own.clone().text());
+    const snapshot = (await own.json()).session;
+    assert.equal(snapshot.job.operationId, firstRequest.operationId);
+    assert.equal(snapshot.readOnly, true);
+    assert.equal(snapshot.answers.length, 1);
+    assert.equal(snapshot.answers.at(-1).text, "SYNTHETIC_FIRST_ANSWER");
+    assert.ok(snapshot.answers.at(-1).grade);
+    assert.equal(
+      (await service.readSession(f.actor, opened.sessionId)).job.operationId,
+      secondRequest.operationId,
+    );
+    assert.equal((await f.call(BOB, url)).status, 404);
+    await withdraw(f);
+    assert.equal(
+      (await (await f.call(ALICE, url)).json()).session.job.operationId,
+      firstRequest.operationId,
+    );
+    assert.equal(f.modelRequests.length, 2);
+  });

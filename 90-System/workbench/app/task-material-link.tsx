@@ -31,6 +31,7 @@ export function TaskMaterialLink({
     [items, setItems] = useState<z.infer<typeof ownedMaterialSchema>[]>([]),
     [selected, setSelected] = useState(""),
     [error, setError] = useState(""),
+    [journalUnavailable, setJournalUnavailable] = useState(false),
     [operation, setOperation] = useState<{
       opId: string;
       materialVersionId: string;
@@ -40,12 +41,21 @@ export function TaskMaterialLink({
     setOpen(true);
     setBusy(true);
     setError("");
+    setJournalUnavailable(false);
+    setOperation(null);
+    setSelected("");
     try {
-      const saved = localStorage.getItem(storageKey);
-      if (saved) {
-        const pending = attemptSchema.parse(JSON.parse(saved));
-        setOperation(pending);
-        setSelected(pending.materialVersionId);
+      try {
+        const saved = localStorage.getItem(storageKey);
+        if (saved) {
+          const pending = attemptSchema.parse(JSON.parse(saved));
+          setOperation(pending);
+          setSelected(pending.materialVersionId);
+        }
+      } catch {
+        // Preserve an unreadable journal: it may identify an operation whose
+        // response was lost. The material list remains useful in read-only mode.
+        setJournalUnavailable(true);
       }
       const response = await fetch("/api/local/v2/materials/mine", {
         credentials: "same-origin",
@@ -72,7 +82,7 @@ export function TaskMaterialLink({
     }
   };
   const save = async () => {
-    if (!selected || busy) return;
+    if (!selected || busy || journalUnavailable) return;
     const attempt = operation ?? {
       opId: crypto.randomUUID(),
       materialVersionId: selected,
@@ -166,6 +176,11 @@ export function TaskMaterialLink({
       <p>请选与任务对应的资料；此关联由你指定，不代表系统已核对题目或页码。</p>
       {busy && <p role="status">正在处理…</p>}
       {error && <p role="alert">{error}</p>}
+      {journalUnavailable && (
+        <p role="alert">
+          待确认关联记录无法读取。资料列表仍可查看，但暂时不能提交新关联；请先核对任务当前关联。
+        </p>
+      )}
       {!busy && items.length === 0 && (
         <p>
           没有可选择的本人资料。
@@ -193,7 +208,7 @@ export function TaskMaterialLink({
       </label>
       <button
         type="button"
-        disabled={busy || !selected}
+        disabled={busy || !selected || journalUnavailable}
         onClick={() => void save()}
       >
         {operation ? "重试确认" : "保存关联"}

@@ -93,15 +93,21 @@ try {
       status = 200;
       await page.getByRole("button", { name: "重试读取" }).click();
       await page.getByRole("button", { name: "开始复测" }).waitFor();
-    } else
+    } else {
+      await page
+        .getByText("无法确认这项旧复测的原题，未开启其他练习。")
+        .waitFor();
       assert.equal(
         await page.getByRole("button", { name: "开始复测" }).count(),
         0,
       );
+      await page.getByRole("button", { name: "查看练习记录" }).click();
+      assert.equal(await page.evaluate(() => window.__history), true);
+    }
     await page.close();
   }
   console.log(
-    `legacy entry 404 suppressed, 409/503 retry, verified enables: ${reads} reads`,
+    `legacy entry 404 explained, 409/503 retry, verified enables: ${reads} reads`,
   );
 } finally {
   await browser.close();

@@ -18,7 +18,10 @@ import {
   READ_SCOPE_OWNER,
   READ_SCOPE_GRANT,
 } from "../lib/private-read-scope";
-import type { MaterialLifecyclePort } from "../lib/materials/lifecycle";
+import {
+  trashCursorSchema,
+  type MaterialLifecyclePort,
+} from "../lib/materials/lifecycle";
 import { z } from "zod";
 import { LearningError } from "../lib/learning/domain";
 import { IntakeError, uploadResourceErrorHeaders } from "../lib/intake/errors";
@@ -232,7 +235,12 @@ function errorResponse(error: unknown, requestId: string) {
           : {}),
       },
       {
-        headers: uploadResourceErrorHeaders(error, requestId),
+        headers: {
+          ...uploadResourceErrorHeaders(error, requestId),
+          ...(error instanceof LearningError && error.answerLimit
+            ? { "X-Learning-Answer-Limit": "1" }
+            : {}),
+        },
         status: known
           ? error instanceof LearningError && error.code === "INVALID_INPUT"
             ? 422
@@ -530,6 +538,37 @@ async function dispatch(
             request.headers.get("X-Learning-History") ?? "",
           ),
           request.headers.get("X-Learning-History") === "understanding-summary",
+        ),
+      });
+    }
+    if (path.endsWith("/grade-report")) {
+      const input = query(
+        url,
+        z.object({ sessionId: uuid, operationId: uuid }).strict(),
+      );
+      return learningJson({
+        session: await learning.readOriginalGrade(
+          principal,
+          input.sessionId,
+          input.operationId,
+        ),
+      });
+    }
+    if (path.endsWith("/operation-receipt")) {
+      const input = query(
+        url,
+        z
+          .object({
+            route: z.enum(["open", "answer", "grade"]),
+            operationId: uuid,
+          })
+          .strict(),
+      );
+      return learningJson({
+        receipt: await learning.readOperationReceipt(
+          principal,
+          input.route,
+          input.operationId,
         ),
       });
     }
@@ -912,6 +951,35 @@ async function dispatch(
   ) {
     const lifecycle = requireAdapter(adapters.materialLifecycle);
     if (path.endsWith("/trash")) {
+      if (url.searchParams.has("page")) {
+        const input = query(
+          url,
+          z
+            .object({
+              page: z.literal("1"),
+              limit: z
+                .string()
+                .regex(/^(?:[1-9]|1[0-9]|20)$/)
+                .optional(),
+              afterAt: trashCursorSchema.shape.withdrawnAt.optional(),
+              afterId: uuid.optional(),
+            })
+            .strict()
+            .refine((value) => !!value.afterAt === !!value.afterId),
+        );
+        const cursor =
+          input.afterAt && input.afterId
+            ? { withdrawnAt: input.afterAt, materialVersionId: input.afterId }
+            : null;
+        return json({
+          contractVersion: CONTRACT_VERSION,
+          ...(await lifecycle.listTrashPage(
+            principal,
+            cursor,
+            Number(input.limit ?? "20"),
+          )),
+        });
+      }
       query(url, z.object({}).strict());
       return json({
         contractVersion: CONTRACT_VERSION,

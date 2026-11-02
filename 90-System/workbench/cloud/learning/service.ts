@@ -243,9 +243,13 @@ export class PrivateLearningService {
       throw new LearningError("INVALID_INPUT", 422);
     const ownerId = await this.actor(principal);
     account(principal, "own:learning:read");
-    const preferences = await this.readReviewPreferences(principal);
     if (!this.deps.reviewTasks) throw new LearningError("UNAVAILABLE", 503);
-    const taskSnapshot = await this.deps.reviewTasks(principal);
+    // These two independently authorized reads have no data dependency. Keep
+    // evidence and archive reads afterwards, and revalidate before returning.
+    const [preferences, taskSnapshot] = await Promise.all([
+      this.readReviewPreferences(principal),
+      this.deps.reviewTasks(principal),
+    ]);
     if (
       !this.deps.repository.reviewEvidence ||
       !this.deps.repository.archivedReviewOperationIds
@@ -420,10 +424,11 @@ export class PrivateLearningService {
         const plan = answer?.grade?.report?.review;
         if (!plan) return false;
         for (let choice = 0; choice < plan.options.length; choice++) {
-          const original = await this.reviewTaskInput(
+          const original = await this.reviewTaskInputFromSession(
             principal,
             { sessionId, answerId, choice },
             library,
+            session,
           );
           const matchesPatch = Object.entries(original.taskInput.patch).every(
             ([field, value]) =>
@@ -432,8 +437,14 @@ export class PrivateLearningService {
           if (
             (await requestHash(original.taskInput)) === recorded.requestHash &&
             matchesPatch
-          )
+          ) {
+            // A shared snapshot is only valid for this request. Recheck the
+            // source and revision after comparing the immutable receipt.
+            const fresh = await this.readSession(principal, sessionId);
+            if (fresh.readOnly || fresh.revision !== session.revision)
+              return false;
             return recorded;
+          }
         }
         return false;
       } catch (error) {
@@ -447,20 +458,42 @@ export class PrivateLearningService {
         throw error;
       }
     };
+    const linkedTasks = new Map<string, typeof taskSnapshot.state.tasks>();
+    const legacyTasks = new Map<
+      string,
+      (typeof taskSnapshot.state.tasks)[number]
+    >();
+    for (const task of taskSnapshot.state.tasks) {
+      const link = task.reviewLink;
+      if (link) {
+        const key = JSON.stringify([
+          link.materialVersionId,
+          link.setId,
+          link.setRevision,
+          link.questionId,
+          link.sessionId,
+          link.answerId,
+        ]);
+        const matches = linkedTasks.get(key) ?? [];
+        matches.push(task);
+        linkedTasks.set(key, matches);
+      } else {
+        for (const id of [task.id, task.pageId])
+          if (id && !legacyTasks.has(id)) legacyTasks.set(id, task);
+      }
+    }
     for (const item of candidates) {
       const matches =
-        taskSnapshot?.state.tasks.filter((task) => {
-          const link = task.reviewLink;
-          return (
-            link &&
-            link.materialVersionId === item.materialVersionId &&
-            link.setId === item.setId &&
-            link.setRevision === item.setRevision &&
-            link.questionId === item.questionId &&
-            link.sessionId === item.sessionId &&
-            link.answerId === item.answerId
-          );
-        }) ?? [];
+        linkedTasks.get(
+          JSON.stringify([
+            item.materialVersionId,
+            item.setId,
+            item.setRevision,
+            item.questionId,
+            item.sessionId,
+            item.answerId,
+          ]),
+        ) ?? [];
       if (matches.length > 1) throw new LearningError("UNAVAILABLE", 503);
       let task = matches[0];
       if (!task) {
@@ -472,12 +505,7 @@ export class PrivateLearningService {
         for (const row of oldRows) {
           if (seen.has(row.answerId)) continue;
           seen.add(row.answerId);
-          const old = taskSnapshot.state.tasks.find(
-            (t) =>
-              (t.id === `site_${row.answerId}` ||
-                t.pageId === `site_${row.answerId}`) &&
-              !t.reviewLink,
-          );
+          const old = legacyTasks.get(`site_${row.answerId}`);
           if (
             old &&
             (!(old.archived || old.completed) ||
@@ -640,6 +668,71 @@ export class PrivateLearningService {
       throw new LearningError("IDEMPOTENCY_CONFLICT", 409);
     return receipt;
   }
+  // Receipt metadata is independent of whether the source is currently
+  // writable. Ownership and immutable evidence are still checked by the
+  // repository; this never returns source text or starts a model request.
+  async readOperationReceipt(
+    principal: TrustedPrincipal,
+    route: "open" | "answer" | "grade",
+    operationId: string,
+  ) {
+    const ownerId = await this.actor(principal);
+    account(principal, "own:learning:read");
+    const receipt = await this.deps.repository.operation(
+      ownerId,
+      route === "answer" ? "save" : route,
+      parse(uuid, operationId),
+    );
+    await this.actor(principal);
+    return receipt;
+  }
+  async readOriginalGrade(
+    principal: TrustedPrincipal,
+    sessionId: string,
+    operationId: string,
+  ) {
+    const current = await this.readSession(principal, parse(uuid, sessionId));
+    const ownerId = await this.actor(principal);
+    account(principal, "own:learning:read");
+    if (!this.deps.repository.operationSnapshot)
+      throw new LearningError("UNAVAILABLE", 503);
+    const historical = await this.deps.repository.operationSnapshot(
+      ownerId,
+      "grade.complete",
+      parse(uuid, operationId),
+    );
+    if (!historical) {
+      await this.actor(principal);
+      return null;
+    }
+    if (
+      historical.ownerId !== ownerId ||
+      historical.sessionId !== current.sessionId ||
+      canonical(historical.source.selection) !==
+        canonical(current.source.selection) ||
+      canonical(historical.source.questions) !==
+        canonical(current.source.questions) ||
+      historical.job?.operationId !== operationId ||
+      historical.job.state !== "complete" ||
+      (await learningSourceFingerprint(
+        historical.source.selection,
+        historical.source.questions,
+        historical.source.qualificationRevision ?? null,
+      )) !== historical.source.fingerprint
+    )
+      throw new LearningError("UNAVAILABLE", 503);
+    await this.actor(principal);
+    // Expose only answers bound to this submitted operation. Other draft or
+    // later-replaced answers in the old snapshot are not this report's data.
+    const answerIds = new Set(historical.job.answerIds);
+    return {
+      ...historical,
+      answers: historical.answers.filter((answer) =>
+        answerIds.has(answer.answerId),
+      ),
+      readOnly: true,
+    };
+  }
   private async commit(
     principal: TrustedPrincipal,
     route: string,
@@ -750,7 +843,11 @@ export class PrivateLearningService {
     session: LearningSession,
     answerId: string,
   ): Promise<FollowupCandidate | null> {
-    if (session.mode === "drill" || session.mode === "understanding")
+    if (
+      session.state !== "active" ||
+      session.mode === "drill" ||
+      session.mode === "understanding"
+    )
       return null;
     const answer = session.answers.find((value) => value.answerId === answerId);
     const question = session.source.questions.find(
@@ -813,6 +910,7 @@ export class PrivateLearningService {
           (q) => q.questionId === answer?.questionId,
         );
         if (
+          session.state !== "active" ||
           !answer?.grade ||
           !question ||
           answer.grade.verdict === "correct" ||
@@ -1237,20 +1335,26 @@ export class PrivateLearningService {
             const evidence = learningEvidence(eligibleSessions);
             row.evidence = evidence.slice(0, 20);
             row.evidenceLimited = evidence.length > row.evidence.length;
+            const answersByQuestion = new Map<
+              string,
+              Array<{
+                session: LearningSession;
+                answer: LearningSession["answers"][number];
+              }>
+            >();
+            for (const session of eligibleSessions) {
+              for (const answer of session.answers.slice().reverse()) {
+                const records = answersByQuestion.get(answer.questionId) ?? [];
+                records.push({ session, answer });
+                answersByQuestion.set(answer.questionId, records);
+              }
+            }
             row.points = set.questions.map((question) => {
-              const records = eligibleSessions
-                .flatMap((session) =>
-                  session.answers
-                    .slice()
-                    .reverse()
-                    .filter(
-                      (answer) => answer.questionId === question.questionId,
-                    )
-                    .map((answer) => ({ session, answer })),
-                )
-                .sort((a, b) =>
-                  b.answer.savedAt.localeCompare(a.answer.savedAt),
-                );
+              const records = (
+                answersByQuestion.get(question.questionId) ?? []
+              ).sort((a, b) =>
+                b.answer.savedAt.localeCompare(a.answer.savedAt),
+              );
               const latest = records[0];
               const unanswered = Boolean(
                 latest &&
@@ -1630,6 +1734,19 @@ export class PrivateLearningService {
       input,
     );
     const session = await this.readSession(principal, request.sessionId);
+    return this.reviewTaskInputFromSession(
+      principal,
+      request,
+      library,
+      session,
+    );
+  }
+  private async reviewTaskInputFromSession(
+    principal: TrustedPrincipal,
+    request: { sessionId: string; answerId: string; choice: number },
+    library: readonly OwnedMaterial[],
+    session: LearningSession & { readOnly?: boolean },
+  ) {
     if (
       session.state !== "active" ||
       session.readOnly ||
@@ -1869,7 +1986,10 @@ export class PrivateLearningService {
       throw new LearningError("INVALID_INPUT", 422);
     // A delayed autosave is not consent to cancel submitted grading. Keep the
     // claimed answers/result and uncertain delivery intact until resolved.
-    if (request.draft === true && archiveBlockedByGrade(old.job))
+    if (
+      (request.draft === true && archiveBlockedByGrade(old.job)) ||
+      (old.job && ["queued", "running", "validated"].includes(old.job.state))
+    )
       throw new LearningError("REVISION_CONFLICT", 409);
     if (
       old.understanding &&
@@ -1893,7 +2013,7 @@ export class PrivateLearningService {
       !old.answers[draftIndex].grade &&
       !old.job?.answerIds.includes(old.answers[draftIndex].answerId);
     if (!replaceDraft && old.answers.length >= 100)
-      throw new LearningError("INVALID_INPUT", 413);
+      throw new LearningError("INVALID_INPUT", 413, false, true);
     const next = this.next(old);
     if (next.guided) next.guided.state = "answering";
     // A previous answer's feedback, or a guided question, is known assistance.
@@ -1920,8 +2040,6 @@ export class PrivateLearningService {
     };
     if (replaceDraft) next.answers[draftIndex] = answer;
     else next.answers.push(answer);
-    if (next.job && ["queued", "running", "validated"].includes(next.job.state))
-      next.job.state = "cancelled";
     const completion =
       request.answerKind === "dont_know"
         ? await this.prepareReviewCompletion(
@@ -1943,8 +2061,6 @@ export class PrivateLearningService {
         completion,
       )
     ).receipt;
-    if (old.job && next.job?.state === "cancelled")
-      this.controllers.get(old.job.attemptId)?.abort();
     return saved;
   }
   async requestGrade(
@@ -2303,7 +2419,9 @@ export class PrivateLearningService {
       hash,
     );
     if (receipt) return receipt;
-    if (!old.job || !["queued", "running", "validated"].includes(old.job.state))
+    // A validated job already owns a durable result. Let the existing
+    // projection path finish it; cancelling here would strand paid feedback.
+    if (!old.job || !["queued", "running"].includes(old.job.state))
       throw new LearningError("REVISION_CONFLICT", 409);
     const next = this.next(old);
     next.job!.state = "cancelled";

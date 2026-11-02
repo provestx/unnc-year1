@@ -4,7 +4,12 @@ import { useRef } from "react";
 import { ArrowUpRight, BookOpen, Check, ChevronDown } from "lucide-react";
 import "./course-picker.css";
 
-type CourseOption = { id: string; name: string; code?: string };
+type CourseOption = {
+  id: string;
+  name: string;
+  code?: string;
+  semester?: string;
+};
 
 export function CoursePicker({
   courses,
@@ -54,6 +59,7 @@ export function CoursePicker({
               code.toLowerCase() !== course.name.trim().toLowerCase() && (
                 <span className="course-picker-code">{code}</span>
               )}
+            {course.semester && <span>{course.semester}</span>}
             <span className="course-picker-action">
               {active ? "当前课程" : "进入课程"}
               <ArrowUpRight size={17} aria-hidden="true" />
