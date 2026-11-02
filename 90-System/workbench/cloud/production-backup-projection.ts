@@ -648,7 +648,10 @@ export function createApplicationBackupProjection(
       profileColumns[table.name] ??
       (table.name === "workbench_migration_journal"
         ? journalColumns
-        : undefined);
+        : table.name === "task_manual_material_unlinks" &&
+            Object.hasOwn(profileColumns, "task_manual_material_links")
+          ? manualUnlinkColumns
+          : undefined);
     if (
       !expected ||
       canonical(table.columns) !== canonical(expected) ||
@@ -670,9 +673,23 @@ export function createApplicationBackupProjection(
     const journalPresent = snapshot.tables.some(
       (t) => t.name === "workbench_migration_journal",
     );
+    const unlinkPresent = snapshot.tables.some(
+      (t) => t.name === "task_manual_material_unlinks",
+    );
+    if (
+      (unlinkPresent &&
+        !Object.hasOwn(profileColumns, "task_manual_material_links")) ||
+      snapshot.tables.filter((t) => t.name === "task_manual_material_unlinks")
+        .length > 1
+    )
+      fail();
     const names = snapshot.tables
       .map((t) => t.name)
-      .filter((n) => n !== "workbench_migration_journal")
+      .filter(
+        (n) =>
+          n !== "workbench_migration_journal" &&
+          n !== "task_manual_material_unlinks",
+      )
       .sort();
     if (canonical(names) !== canonical(Object.keys(profileColumns).sort()))
       fail();
@@ -700,7 +717,8 @@ export function createApplicationBackupProjection(
           .filter(
             (n) =>
               !Object.hasOwn(optionalJournalSchema, n) &&
-              !Object.hasOwn(optionalLifecycleIndexSchema, n),
+              !Object.hasOwn(optionalLifecycleIndexSchema, n) &&
+              n !== "task_manual_material_unlinks",
           )
           .sort(),
       ) !== canonical(Object.keys(profileSchema).sort())
@@ -710,7 +728,10 @@ export function createApplicationBackupProjection(
       const expected =
         profileSchema[item.name] ??
         optionalJournalSchema[item.name] ??
-        optionalLifecycleIndexSchema[item.name];
+        optionalLifecycleIndexSchema[item.name] ??
+        (unlinkPresent && item.name === "task_manual_material_unlinks"
+          ? manualUnlinkSchema
+          : undefined);
       const sqlHash = await digest(
         new TextEncoder().encode(normalizedSql(item.sql)),
       );
@@ -732,6 +753,12 @@ export function createApplicationBackupProjection(
       )
         fail();
     }
+    if (
+      snapshot.schema.filter(
+        (item) => item.name === "task_manual_material_unlinks",
+      ).length !== (unlinkPresent ? 1 : 0)
+    )
+      fail();
     if (
       canonical(
         snapshot.schema
@@ -1016,6 +1043,35 @@ export function createApplicationBackupProjection(
           )
             fail();
           object(p.task);
+          break;
+        }
+        if (id.startsWith("site-task-material-unlink-op:")) {
+          if (
+            !Object.hasOwn(profileColumns, "task_manual_material_links") ||
+            !exactKeys(p, [
+              "version",
+              "ownerId",
+              "operationId",
+              "requestHash",
+              "saved",
+              "taskId",
+              "materialVersionId",
+            ]) ||
+            p.version !== 1 ||
+            p.saved !== true ||
+            !uuid.safeParse(p.ownerId).success ||
+            !uuid.safeParse(p.operationId).success ||
+            !uuid.safeParse(p.materialVersionId).success ||
+            !sha256.safeParse(p.requestHash).success ||
+            !z
+              .string()
+              .min(1)
+              .max(120)
+              .regex(/^[A-Za-z0-9_-]+$/)
+              .safeParse(p.taskId).success ||
+            id !== `site-task-material-unlink-op:${p.ownerId}:${p.operationId}`
+          )
+            fail();
           break;
         }
         if (id.startsWith("site-task-material-op:")) {
@@ -2824,6 +2880,19 @@ const frozenSchema: Record<
   },
 };
 
+const manualUnlinkColumns = [
+  "owner_id",
+  "task_id",
+  "material_version_id",
+  "state",
+  "updated_at",
+  "operation_id",
+];
+const manualUnlinkSchema = {
+  type: "table",
+  tableName: "task_manual_material_unlinks",
+  sha256: "1525db01c1a931afdfdc170aee1998b16c2a1b653044275c061235dd480b176f",
+};
 const journalColumns = [
   "migration_id",
   "sql_hash",
@@ -3560,6 +3629,74 @@ function checkTaskMaterialRows(snapshot: D1ApplicationSnapshot) {
           receipt.version_id === row.material_version_id &&
           receipt.committed_at !== null,
       )
+    )
+      fail();
+  }
+  const unlinks = snapshot.tables.find(
+    (t) => t.name === "task_manual_material_unlinks",
+  )?.rows;
+  const unlinkReceipts = rows("workbench_snapshot").filter(
+    (row) =>
+      typeof row.id === "string" &&
+      row.id.startsWith("site-task-material-unlink-op:"),
+  );
+  if (!unlinks && unlinkReceipts.length) fail();
+  for (const row of unlinkReceipts) {
+    const receipt = object(json(row.payload));
+    const normalizedTaskId = taskKey({
+      id: receipt.taskId,
+      pageId: receipt.taskId,
+    } as Task);
+    if (
+      !rows("task_manual_material_links").some(
+        (link) =>
+          link.owner_id === receipt.ownerId &&
+          link.task_id === normalizedTaskId &&
+          link.material_version_id === receipt.materialVersionId,
+      )
+    )
+      fail();
+  }
+  const unlinkKeys = new Set<string>();
+  for (const unlink of unlinks ?? []) {
+    const unlinkKey = canonical([
+      unlink.owner_id,
+      unlink.task_id,
+      unlink.material_version_id,
+    ]);
+    if (unlinkKeys.has(unlinkKey)) fail();
+    unlinkKeys.add(unlinkKey);
+    if (
+      !uuid.safeParse(unlink.owner_id).success ||
+      !uuid.safeParse(unlink.material_version_id).success ||
+      !uuid.safeParse(unlink.operation_id).success ||
+      !["linked", "unlinked"].includes(String(unlink.state)) ||
+      !z.string().datetime({ offset: true }).safeParse(unlink.updated_at)
+        .success ||
+      !rows("task_manual_material_links").some(
+        (link) =>
+          link.owner_id === unlink.owner_id &&
+          link.task_id === unlink.task_id &&
+          link.material_version_id === unlink.material_version_id,
+      ) ||
+      !(
+        unlink.state === "unlinked"
+          ? unlinkReceipts
+          : rows("workbench_snapshot").filter(
+              (row) =>
+                typeof row.id === "string" &&
+                row.id.startsWith("site-task-material-op:"),
+            )
+      ).some((row) => {
+        const receipt = object(json(row.payload));
+        return (
+          receipt.ownerId === unlink.owner_id &&
+          receipt.operationId === unlink.operation_id &&
+          receipt.materialVersionId === unlink.material_version_id &&
+          taskKey({ id: receipt.taskId, pageId: receipt.taskId } as Task) ===
+            unlink.task_id
+        );
+      })
     )
       fail();
   }

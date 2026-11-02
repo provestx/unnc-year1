@@ -1,3 +1,7 @@
+import {
+  manualLinkActive,
+  manualUnlinkTableAvailable,
+} from "../task-manual-material-state";
 import { calendarProvenanceSchema } from "../../lib/learning/calendar-provenance";
 import type { OwnedMaterial } from "../../lib/materials/display";
 import { LearningError } from "../../lib/learning/domain";
@@ -7,6 +11,7 @@ export async function readCalendarProvenance(
   ownerId: string,
   loadMaterials: (ids: readonly string[]) => Promise<readonly OwnedMaterial[]>,
 ) {
+  const hasManualUnlinks = await manualUnlinkTableAvailable(db);
   const [sessions, links, manual] = await Promise.all([
     db
       .prepare(
@@ -22,7 +27,7 @@ export async function readCalendarProvenance(
       .all<{ task_id: string; material_version_id: string }>(),
     db
       .prepare(
-        "SELECT task_id,material_version_id FROM task_manual_material_links WHERE owner_id=? ORDER BY task_id,material_version_id LIMIT 10001",
+        `SELECT l.task_id,l.material_version_id FROM task_manual_material_links l WHERE l.owner_id=? ${hasManualUnlinks ? `AND ${manualLinkActive("l")}` : ""} ORDER BY l.task_id,l.material_version_id LIMIT 10001`,
       )
       .bind(ownerId)
       .all<{ task_id: string; material_version_id: string }>(),

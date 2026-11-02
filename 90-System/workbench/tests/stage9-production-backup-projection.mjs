@@ -960,6 +960,43 @@ test("plan C synthetic target remains valid under the exact 0016 application pro
   }
 });
 
+test("plan C preserves the additive empty manual-unlink table", async (t) => {
+  const f = fixture(t, { profile: "email-0016-v1" });
+  f.sql
+    .prepare("UPDATE auth_users SET username='fixture_alice' WHERE id=?")
+    .run(f.ids.owner);
+  f.sql.exec(
+    fs.readFileSync(
+      new URL(
+        "../cloud/migrations/stage3-drafts/task-manual-material-unlink.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  const current = new DatabaseSync(":memory:");
+  current.deserialize(f.sql.serialize());
+  current.exec("PRAGMA foreign_keys=ON");
+  t.after(() => current.close());
+  const { target } = await rehearseSyntheticPlanC({
+    backupProof: sealSyntheticPlanCSource(f.sql, "backup"),
+    currentIdentityProof: sealSyntheticPlanCSource(current, "current-identity"),
+  });
+  try {
+    await projection({ schemaProfile: "email-0016-v1" }).inspectCoverage(
+      snapshot(target),
+    );
+    assert.equal(
+      target
+        .prepare("SELECT count(*) AS n FROM task_manual_material_unlinks")
+        .get().n,
+      0,
+    );
+  } finally {
+    target.close();
+  }
+});
+
 test("plan C refuses material object references without independently verified asset recovery", async (t) => {
   const f = fixture(t, { profile: "email-0016-v1", materials: true });
   f.sql
@@ -1017,6 +1054,36 @@ test("plan C local R2 copy preserves both owners' data and verifies referenced b
       Buffer.from("synthetic bob content").toString("base64"),
       "text/plain",
     );
+  f.sql.exec(
+    fs.readFileSync(
+      new URL(
+        "../cloud/migrations/stage3-drafts/task-manual-material-unlink.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  seedPersonalName(f);
+  const unlinkOp = id(),
+    unlinkTask = "site_l25_restore";
+  f.sql
+    .prepare("INSERT INTO task_manual_material_links VALUES(?,?,?,?)")
+    .run(f.ids.owner, unlinkTask, f.ids.version, time);
+  f.sql
+    .prepare("INSERT INTO task_manual_material_unlinks VALUES(?,?,?,?,?,?)")
+    .run(f.ids.owner, unlinkTask, f.ids.version, "unlinked", time, unlinkOp);
+  f.sql.prepare("INSERT INTO workbench_snapshot VALUES(?,?)").run(
+    `site-task-material-unlink-op:${f.ids.owner}:${unlinkOp}`,
+    canonical({
+      version: 1,
+      ownerId: f.ids.owner,
+      operationId: unlinkOp,
+      requestHash: hash(bytes("synthetic-unlink")),
+      saved: true,
+      taskId: unlinkTask,
+      materialVersionId: f.ids.version,
+    }),
+  );
   const current = new DatabaseSync(":memory:");
   current.deserialize(f.sql.serialize());
   current.exec("PRAGMA foreign_keys=ON");
@@ -1127,6 +1194,19 @@ test("plan C local R2 copy preserves both owners' data and verifies referenced b
     assetProof,
   });
   try {
+    assert.equal(
+      target
+        .prepare(
+          "SELECT operation_id FROM task_manual_material_unlinks WHERE owner_id=? AND task_id=?",
+        )
+        .get(f.ids.owner, unlinkTask).operation_id,
+      unlinkOp,
+    );
+    assert.ok(
+      target
+        .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+        .get(`site-task-material-unlink-op:${f.ids.owner}:${unlinkOp}`),
+    );
     assert.equal(receipt.assetCoverage, "synthetic-memory-readback");
     assert.equal(receipt.grantsProductionAdmission, false);
     for (const [account, name] of [
@@ -2421,6 +2501,73 @@ for (const profile of [
         legacyAssets: assetCoverage().port,
       });
       assert.equal((await p.inspectCoverage(image)).complete, true);
+      const unlinkImage = clone(image),
+        unlinkOp = id();
+      const unlinkSql = fs
+        .readFileSync(
+          new URL(
+            "../cloud/migrations/stage3-drafts/task-manual-material-unlink.sql",
+            import.meta.url,
+          ),
+          "utf8",
+        )
+        .replace(/--[^\n]*/g, "")
+        .trim();
+      unlinkImage.schema.push({
+        type: "table",
+        name: "task_manual_material_unlinks",
+        tableName: "task_manual_material_unlinks",
+        sql: unlinkSql,
+      });
+      unlinkImage.tables.push({
+        name: "task_manual_material_unlinks",
+        columns: [
+          "owner_id",
+          "task_id",
+          "material_version_id",
+          "state",
+          "updated_at",
+          "operation_id",
+        ],
+        rows: [
+          {
+            owner_id: f.ids.owner,
+            task_id: f.manualTaskId.replaceAll("-", "").toLowerCase(),
+            material_version_id: f.ids.version,
+            state: "unlinked",
+            updated_at: time,
+            operation_id: unlinkOp,
+          },
+        ],
+      });
+      table(unlinkImage, "workbench_snapshot").rows.push({
+        id: `site-task-material-unlink-op:${f.ids.owner}:${unlinkOp}`,
+        payload: canonical({
+          version: 1,
+          ownerId: f.ids.owner,
+          operationId: unlinkOp,
+          requestHash: hash(bytes("unlink")),
+          saved: true,
+          taskId: f.manualTaskId,
+          materialVersionId: f.ids.version,
+        }),
+      });
+      assert.equal((await p.inspectCoverage(unlinkImage)).complete, true);
+      const relinkImage = clone(unlinkImage);
+      const linkedState = table(relinkImage, "task_manual_material_unlinks")
+        .rows[0];
+      linkedState.state = "linked";
+      linkedState.operation_id = operationId;
+      assert.equal((await p.inspectCoverage(relinkImage)).complete, true);
+      const badUnlink = clone(unlinkImage);
+      table(badUnlink, "task_manual_material_unlinks").rows[0].owner_id =
+        otherOwner;
+      await reject(p.inspectCoverage(badUnlink));
+      const badUnlinkSchema = clone(unlinkImage);
+      badUnlinkSchema.schema.find(
+        (entry) => entry.name === "task_manual_material_unlinks",
+      ).sql += " -- unexpected";
+      await reject(p.inspectCoverage(badUnlinkSchema));
       await reject(
         projection({ schemaProfile: "review-0014-v1" }).inspectCoverage(image),
       );
