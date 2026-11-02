@@ -3,6 +3,7 @@ import { z } from "zod";
 import { ownedMaterialSchema } from "@/lib/materials/display";
 import { boundedLearningJson } from "@/lib/learning/response-capacity";
 import { TaskMaterialLink } from "./task-material-link";
+import { TaskMaterialUnlink } from "./task-material-unlink";
 import { TaskPracticeSource } from "./task-practice-source";
 import { TaskCompletion } from "./account/TaskCompletion";
 import { ReviewTaskContext } from "./learning/ReviewTaskContext";
@@ -483,13 +484,14 @@ export function TaskDetailView({
             ) : <>
             <dl className="task-detail-properties">
               <div>
-                <dt>截止时间</dt>
+                <dt>任务日期</dt>
                 <dd>
                   {task.due
                     ? task.due + (task.due.length === 10 ? " · 全天" : "")
-                    : "无截止"}
+                    : "未设置或待确认"}
                 </dd>
               </div>
+              {task.due && <div><dt>日期依据</dt><dd>请核对原任务或资料，确认是否为正式截止。</dd></div>}
               <div>
                 <dt>开始时间</dt>
                 <dd>
@@ -511,7 +513,7 @@ export function TaskDetailView({
               </div>
               <div>
                 <dt>参加要求</dt>
-                <dd>{task.optional ? "按需参加" : "必须完成"}</dd>
+                <dd>{task.optional ? "按需参加" : "未标为按需，请核对原任务要求"}</dd>
               </div>
             </dl>
             <section className="task-detail-summary">
@@ -543,6 +545,16 @@ export function TaskDetailView({
                 />
               </section>
             ) : null}
+            {principal?.kind === "account" && csrfToken && task.version && (
+              <TaskMaterialUnlink
+                accountId={principal.accountId}
+                csrfToken={csrfToken}
+                taskId={taskId}
+                version={task.version}
+                materials={detail.source.state === "ready" ? (detail.source.materials ?? []) : []}
+                onSaved={() => read.refresh()}
+              />
+            )}
             <section className="task-detail-content" aria-label="原始任务正文">
               <div className="task-detail-section-heading">
                 <h2>任务正文</h2>

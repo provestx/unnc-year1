@@ -25,7 +25,8 @@
 .practice-root-picker {
   display: grid;
   gap: 8px;
-  margin-bottom: 18px;
+  max-width: 760px;
+  margin-bottom: 12px;
 }
 
 .practice-root-picker select {

@@ -31,6 +31,7 @@ type Props = {
   originalId?: string;
   initialOpen?: boolean;
   embedded?: boolean;
+  inRecord?: boolean;
   initialSessionId?: string;
   recordSelectionVersion?: number;
   onViewRecord?: (sessionId?: string) => void;
@@ -122,6 +123,7 @@ function BoundUnderstanding({
   originalId,
   initialOpen = false,
   embedded = false,
+  inRecord = false,
   initialSessionId,
   recordSelectionVersion,
   onViewRecord,
@@ -772,25 +774,27 @@ function BoundUnderstanding({
           帮我理解
         </Button>
       )}
-      <a
-        className="understanding-record-link"
-        href="/history?hmode=understanding"
-        onClick={(event) => {
-          if (
-            onViewRecord &&
-            event.button === 0 &&
-            !event.metaKey &&
-            !event.ctrlKey &&
-            !event.shiftKey &&
-            !event.altKey
-          ) {
-            event.preventDefault();
-            onViewRecord();
-          }
-        }}
-      >
-        理解记录
-      </a>
+      {!inRecord && (
+        <a
+          className="understanding-record-link"
+          href="/history?hmode=understanding"
+          onClick={(event) => {
+            if (
+              onViewRecord &&
+              event.button === 0 &&
+              !event.metaKey &&
+              !event.ctrlKey &&
+              !event.shiftKey &&
+              !event.altKey
+            ) {
+              event.preventDefault();
+              onViewRecord();
+            }
+          }}
+        >
+          理解记录
+        </a>
+      )}
       {draft.open && (
         <div className="understanding-content">
           <h3>{materialName ? `正在讲解：${materialName}` : "讲解当前资料"}</h3>
@@ -889,6 +893,9 @@ function BoundUnderstanding({
             <p role="alert">
               原资料片段或题集已变化，请重新选择片段；问题草稿仍保留。
             </p>
+          )}
+          {!session && draft.excerpt && !sourceChanged && (
+            <p>切换资料片段会清除当前选中的原文，问题会保留。</p>
           )}
           {!readBlocked && sourceQuestion?.sourceText?.length ? (
             <div aria-label="资料原文">
@@ -1008,24 +1015,35 @@ function BoundUnderstanding({
               </label>
             </>
           )}
-          {session && <p className="understanding-question">你的问题：{session.understanding?.question}</p>}
+          {session && (
+            <p className="understanding-question">
+              你的问题：{session.understanding?.question}
+            </p>
+          )}
           {!explanation && showQuestionControls && (
-            <Button
-              disabled={
-                locked ||
-                mode === "disabled" ||
-                !sourceQuestion?.sourceText?.length ||
-                (!session && !draft.question.trim() && !draft.excerpt) ||
-                !!scope.queue.hasPending
-              }
-              onClick={() => void generate()}
-            >
-              {mode === "synthetic"
-                ? "生成合成讲解"
-                : session
-                  ? "继续生成讲解"
-                  : "解释这段资料"}
-            </Button>
+            <>
+              {!session &&
+                !draft.excerpt &&
+                sourceQuestion?.sourceText?.length && (
+                  <p>本次使用上方当前资料片段，不代表整份资料。</p>
+                )}
+              <Button
+                disabled={
+                  locked ||
+                  mode === "disabled" ||
+                  !sourceQuestion?.sourceText?.length ||
+                  (!session && !draft.question.trim() && !draft.excerpt) ||
+                  !!scope.queue.hasPending
+                }
+                onClick={() => void generate()}
+              >
+                {mode === "synthetic"
+                  ? "生成合成讲解"
+                  : session
+                    ? "继续生成讲解"
+                    : "解释这段资料"}
+              </Button>
+            </>
           )}
           {mode === "disabled" && showQuestionControls && (
             <p>当前模型未启用，输入仍保留。</p>
@@ -1043,7 +1061,7 @@ function BoundUnderstanding({
                 </div>
               )}
               <p className="understanding-limitation">
-                资料可确认范围：{explanation.limitation}{" "}
+                资料可确认范围：<StudyText>{explanation.limitation}</StudyText>{" "}
                 请对照上方实际来源核对。
               </p>
               <div className="understanding-actions" aria-label="选择下一步">
@@ -1063,7 +1081,9 @@ function BoundUnderstanding({
               {channel === "followup" ? (
                 <>
                   <p>
-                    追问将以新讲解记录保存，并携带当前资料片段和本次讲解上下文；会占用一次讲解额度。
+                    追问将以新讲解记录保存，携带当前资料片段、上次问题前 300
+                    字和讲解前 600
+                    字；会占用一次讲解额度。可在追问中写明需要解释的内容。
                   </p>
                   <label>
                     你的追问

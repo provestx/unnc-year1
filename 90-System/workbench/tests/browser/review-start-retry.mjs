@@ -54,13 +54,38 @@ const canonical = (v) =>
 const calls = [];
 let failNext = true;
 let archived = false;
+let existingAttempt = false;
+let targetReads = 0;
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
   if (url.pathname === "/app.js") {
     res.setHeader("Content-Type", "text/javascript");
     return res.end(fs.readFileSync(path.join(dir, "app.js")));
   }
+  if (url.pathname.endsWith("/review-attempt")) {
+    res.setHeader("Content-Type", "application/json");
+    return res.end(JSON.stringify({ contractVersion: "unnc-stage2-v1", remaining: null, sessionId: existingAttempt ? opened : null }));
+  }
+  if (url.pathname.endsWith("/session")) {
+    res.setHeader("Content-Type", "application/json");
+    return res.end(JSON.stringify({
+      contractVersion: "unnc-stage2-v1",
+      session: {
+        ownerId: account, sessionId: opened, revision: rev,
+        source: {
+          selection: source, fingerprint: "a".repeat(64),
+          questions: [{ questionId: "Q1", prompt: "Synthetic question", sources: [{ page: 1, excerptHash: "b".repeat(64) }] }],
+        },
+        mode: "recall", reviewBasis: { sessionId: basis, answerId: answer },
+        answers: [], job: null, state: "active",
+        createdAt: "2026-10-29T00:00:00.000Z", updatedAt: "2026-10-29T00:00:00.000Z",
+        archivedAt: null, retentionUntil: null,
+      },
+      remaining: null,
+    }));
+  }
   if (url.pathname.endsWith("/review-target")) {
+    targetReads++;
     res.setHeader("Content-Type", "application/json");
     return res.end(JSON.stringify({ source }));
   }
@@ -159,6 +184,17 @@ try {
   await privatePage.locator("#opened").getByText(opened).waitFor();
   assert.deepEqual(calls[2], calls[3]);
   assert.deepEqual(calls[0], calls[2]);
+  // The original operation exists but storage and the old recommendation no
+  // longer do. Read the exact basis instead of creating another attempt.
+  existingAttempt = true;
+  const priorTargets = targetReads;
+  const priorPosts = calls.length;
+  await privatePage.reload();
+  await privatePage.getByRole("button", { name: "开始" }).click();
+  await privatePage.locator("#opened").getByText(opened).waitFor();
+  assert.equal(targetReads, priorTargets);
+  assert.equal(calls.length, priorPosts);
+  existingAttempt = false;
   archived = true;
   await page.reload();
   await page.getByRole("button", { name: "开始" }).click();

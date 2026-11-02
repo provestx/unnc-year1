@@ -598,3 +598,11 @@
   background: var(--background);
   box-shadow: 0 1px 6px #0002;
 }
+@media (max-width: 767px) {
+  .paper-workbench .workbench-nav-toggle {
+    position: static;
+    align-self: flex-end;
+    flex-shrink: 0;
+    margin: 8px 12px 0;
+  }
+}

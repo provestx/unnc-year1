@@ -4,6 +4,7 @@ import {
   emailCodeDigest,
   matchesEmailCode,
   registrationInviteDigest,
+  registrationRecoveryProof,
 } from "./email-code-crypto.mjs";
 
 const dbNow =
@@ -47,7 +48,7 @@ export async function issueRegistrationVerification(
 }
 export async function confirmRegistrationVerification(
   DB,
-  { secret, email, code, now = Date.now() },
+  { secret, email, code, recoveryKey, now = Date.now() },
 ) {
   const attempt = await DB.prepare(
     `UPDATE registration_email_challenges SET attempts=attempts+1 WHERE email=? COLLATE NOCASE AND issued_at<=? AND expires_at>MAX(?,${dbNow}) AND attempts<5 RETURNING id,challenge_id,code_digest`,
@@ -65,13 +66,32 @@ export async function confirmRegistrationVerification(
     ))
   )
     unavailable();
-  const proof = randomToken(),
+  const recoverable =
+    typeof recoveryKey === "string" && /^[a-f0-9]{64}$/.test(recoveryKey);
+  const proof = recoverable
+      ? await registrationRecoveryProof(
+          secret,
+          challenge(row.id, row.challenge_id, code),
+          recoveryKey,
+        )
+      : randomToken(),
     digest = await registrationInviteDigest(secret, proof);
   const result = await DB.prepare(
     `UPDATE registration_email_challenges SET proof_digest=?,proof_expires_at=? WHERE id=? AND challenge_id=? AND code_digest=? AND proof_digest IS NULL AND expires_at>MAX(?,${dbNow}) RETURNING id`,
   )
     .bind(digest, now + 600000, row.id, row.challenge_id, row.code_digest, now)
     .all();
-  if (result.success !== true || result.results?.length !== 1) unavailable();
+  if (result.success !== true) unavailable();
+  if (result.results?.length !== 1) {
+    if (!recoverable) unavailable();
+    // A prior response may have been lost. Only this browser secret plus the
+    // verified code reproduces the same proof; never extend its original TTL.
+    const previous = await DB.prepare(
+      `SELECT id FROM registration_email_challenges WHERE id=? AND challenge_id=? AND code_digest=? AND proof_digest=? AND claimed_user IS NULL AND expires_at>MAX(?,${dbNow}) AND proof_expires_at>MAX(?,${dbNow}) LIMIT 1`,
+    )
+      .bind(row.id, row.challenge_id, row.code_digest, digest, now, now)
+      .first();
+    if (!previous) unavailable();
+  }
   return { proof };
 }

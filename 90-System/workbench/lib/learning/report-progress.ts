@@ -24,6 +24,18 @@ export function reportProgress(
     active = false,
     canRetry = false,
   ) => ({ phase, title, detail, active, canRetry });
+  if (
+    confirmed &&
+    report &&
+    operationId &&
+    report.jobOperationId &&
+    report.jobOperationId !== operationId
+  )
+    return status(
+      "unconfirmed",
+      "当前练习显示的是另一轮批改",
+      "此链接对应的提交状态仍需核对；下方已有记录尚未确认属于本次提交。",
+    );
   if (!report || (operationId && report.jobOperationId !== operationId))
     return confirmed
       ? status(

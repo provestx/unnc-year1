@@ -233,6 +233,8 @@ const server = http.createServer(async (request, response) => {
       }),
     );
   }
+  if (url.pathname.endsWith("/history") && url.searchParams.has("followupPage"))
+    return json({ history: [], nextCursor: null });
   if (url.pathname.endsWith("/history"))
     return json({
       history: [
@@ -248,6 +250,7 @@ const server = http.createServer(async (request, response) => {
     });
   if (url.pathname.endsWith("/followups"))
     return json({
+      ...(url.searchParams.has("page") ? { nextCursor: null } : {}),
       candidates: current.guided.state === "passed" ? [] : [candidate],
     });
   if (url.pathname.endsWith("/session")) return json({ session: current });

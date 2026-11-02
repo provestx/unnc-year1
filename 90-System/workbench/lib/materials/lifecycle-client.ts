@@ -13,10 +13,12 @@ import {
   materialLifecycleReceiptSchema,
   materialLifecycleRequestHash,
   materialLifecycleViewSchema,
+  trashCursorSchema,
   type MaterialLifecycleAction,
   type MaterialLifecycleMutation,
   type MaterialLifecycleReceipt,
   type MaterialLifecycleView,
+  type TrashCursor,
 } from "./lifecycle";
 
 const lifecycleEnvelope = z
@@ -29,6 +31,13 @@ const trashEnvelope = z
   .object({
     contractVersion: z.literal(CONTRACT_VERSION),
     materials: z.array(materialLifecycleViewSchema).max(1000),
+  })
+  .strict();
+const trashPageEnvelope = z
+  .object({
+    contractVersion: z.literal(CONTRACT_VERSION),
+    materials: z.array(materialLifecycleViewSchema).max(20),
+    nextCursor: trashCursorSchema.nullable(),
   })
   .strict();
 const errorEnvelope = z
@@ -199,6 +208,65 @@ export function createMaterialLifecycleClient(options: {
       )
         throw invalid();
       return parsed.data.materials;
+    },
+    async trashPage(cursor: TrashCursor | null) {
+      const query = new URLSearchParams({ page: "1" });
+      if (cursor) {
+        const input = trashCursorSchema.parse(cursor);
+        query.set("afterAt", input.withdrawnAt);
+        query.set("afterId", input.materialVersionId);
+      }
+      let value: unknown;
+      try {
+        value = await request("trash?" + query);
+      } catch (error) {
+        // An old Worker has no paged query. Its unchanged legacy response is
+        // still usable when it can return the whole bounded list.
+        if (
+          cursor !== null ||
+          !(error instanceof MaterialLifecycleClientError) ||
+          error.code !== "INVALID_INPUT" ||
+          error.status !== 422
+        )
+          throw error;
+        const legacy = trashEnvelope.safeParse(await request("trash"));
+        if (
+          !legacy.success ||
+          legacy.data.materials.some((item) => item.state !== "withdrawn") ||
+          new Set(legacy.data.materials.map((item) => item.materialVersionId))
+            .size !== legacy.data.materials.length
+        )
+          throw invalid();
+        return { ...legacy.data, nextCursor: null };
+      }
+      const parsed = trashPageEnvelope.safeParse(value);
+      if (
+        !parsed.success ||
+        parsed.data.materials.some((item) => item.state !== "withdrawn") ||
+        new Set(parsed.data.materials.map((item) => item.materialVersionId))
+          .size !== parsed.data.materials.length
+      )
+        throw invalid();
+      const last = parsed.data.materials.at(-1);
+      const first = parsed.data.materials[0];
+      if (
+        cursor &&
+        first &&
+        (!first.withdrawnAt ||
+          first.withdrawnAt > cursor.withdrawnAt ||
+          (first.withdrawnAt === cursor.withdrawnAt &&
+            first.materialVersionId <= cursor.materialVersionId))
+      )
+        throw invalid();
+      if (
+        parsed.data.nextCursor &&
+        (!last ||
+          parsed.data.materials.length !== 20 ||
+          parsed.data.nextCursor.materialVersionId !== last.materialVersionId ||
+          parsed.data.nextCursor.withdrawnAt !== last.withdrawnAt)
+      )
+        throw invalid();
+      return parsed.data;
     },
     async mutate(
       action: MaterialLifecycleAction,

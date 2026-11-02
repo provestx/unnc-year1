@@ -1374,7 +1374,14 @@ export function FirstUseGuide({
       }
     };
     locate();
-    const observer = new MutationObserver(locate);
+    let locateFrame = 0;
+    const observer = new MutationObserver(() => {
+      if (locateFrame) return;
+      locateFrame = requestAnimationFrame(() => {
+        locateFrame = 0;
+        locate();
+      });
+    });
     observer.observe(document.body, {
       childList: true,
       subtree: true,
@@ -1392,6 +1399,7 @@ export function FirstUseGuide({
     });
     return () => {
       observer.disconnect();
+      cancelAnimationFrame(locateFrame);
       cancelLocate();
       clear();
       target.current = null;

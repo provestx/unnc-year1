@@ -36,7 +36,7 @@ const request = (overrides = {}) => ({
   reservedCostMicros: 1_000_000,
   ...overrides,
 });
-function fixture(t, initial = "2026-10-17T15:00:00Z") {
+function fixture(t, initial = "2026-11-02T15:00:00Z") {
   const db = sqliteD1(),
     trace = [];
   t.after(() => db.db.close());
@@ -122,7 +122,7 @@ function fixture(t, initial = "2026-10-17T15:00:00Z") {
     onFirst(fn) {
       beforeFirst = fn;
     },
-    async seed(r, state = "unknown", day = "2026-10-17") {
+    async seed(r, state = "unknown", day = "2026-11-02") {
       db.db
         .prepare(
           "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state) VALUES(?,?,?,?,?,?,?,?,?)",
@@ -150,8 +150,8 @@ const denied = (promise, value = "USAGE_LIMIT") =>
   assert.rejects(promise, { code: value });
 
 test("fixed window has exact start/end, no runtime extension, and normal constants stay intact", () => {
-  assert.equal(code.TEMPORARY_QUOTA_START, "2026-10-17T14:32:17.000Z");
-  assert.equal(code.TEMPORARY_QUOTA_UNTIL, "2026-10-18T00:00:00.000Z");
+  assert.equal(code.TEMPORARY_QUOTA_START, "2026-11-01T16:00:00.000Z");
+  assert.equal(code.TEMPORARY_QUOTA_UNTIL, "2026-11-03T16:00:00.000Z");
   for (const [time, expected] of [
     [start - 1, false],
     [start, true],
@@ -273,7 +273,7 @@ test("beforeSend atomic write and final synchronous transport gate both stop exp
   f.ledger.assertSendPeriod(r.attemptId);
   f.clock(code.TEMPORARY_QUOTA_UNTIL);
   assert.throws(() => f.ledger.markTransportStarted(r.attemptId), {
-    code: "USAGE_LIMIT",
+    code: "DAY_CHANGED",
   });
   await f.ledger.confirmNotSent(r);
   await f.ledger.settle(r, { billing: "not_sent" });
@@ -444,7 +444,7 @@ test("runtime guard cycle uses fresh single-row validation and never computes un
 test("concurrent window admission retains one attempt and account hundred-question rule returns at expiry", async (t) => {
   const f = fixture(t, new Date(until - 1000).toISOString()),
     old = request({ questions: 100, reservedCostMicros: 0 });
-  await f.seed(old, "settled", "2026-10-18");
+  await f.seed(old, "settled", "2026-11-04");
   const r = request();
   const receipts = await Promise.all([
     f.ledger.reserve(r),
@@ -488,7 +488,7 @@ test("write acknowledgement crossing expiry blocks transport while allowing prov
   await f.ledger.beforeSend(r, undefined, false);
   assert.equal(f.row(r).state, "sent");
   assert.throws(() => f.ledger.markTransportStarted(r.attemptId), {
-    code: "USAGE_LIMIT",
+    code: "DAY_CHANGED",
   });
   await f.ledger.confirmNotSent(r);
   await f.ledger.settle(r, { billing: "not_sent" });
@@ -513,4 +513,36 @@ test("abort after a sent-write ACK preserves the same zero-send proof and does n
   await f.ledger.confirmNotSent(r);
   await f.ledger.settle(r, { billing: "not_sent" });
   assert.equal(f.row(r).state, "not_sent");
+});
+
+test("USD cumulative limits are suspended only inside the window and remain recorded", async (t) => {
+  const f = fixture(t);
+  const makeUsd = () => {
+    const attemptId = crypto.randomUUID();
+    return request({
+      attemptId,
+      questions: 100,
+      reservedCostMicros: 5_000_000,
+      budgetBinding: code.encodeBudgetBinding({
+        attemptId,
+        intakeId: crypto.randomUUID(),
+        budgetStage: "standard",
+        model: "gpt-6-luna",
+        budgetCurrency: "USD",
+        quoteCostMicros: 5_000_000,
+        inputBytes: 1,
+        maxOutputTokens: 1,
+      }),
+    });
+  };
+  const first = makeUsd(),
+    second = makeUsd();
+  await f.ledger.reserve(first);
+  await f.ledger.reserve(second);
+  assert.equal(f.row(first).state, "reserved");
+  assert.equal(f.row(second).state, "reserved");
+  f.clock(code.TEMPORARY_QUOTA_UNTIL);
+  await denied(f.ledger.reserve(makeUsd()));
+  assert.equal(f.row(first).reserved_cost_micros, 5_000_000);
+  assert.equal(f.row(second).reserved_cost_micros, 5_000_000);
 });

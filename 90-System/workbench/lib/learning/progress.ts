@@ -129,7 +129,12 @@ export function learningProgress(
     return {
       phase: "not_sent",
       title: "本次批改未发送",
-      detail: "作答已保留，请核对状态和提示后再决定是否批改。",
+      detail:
+        job.failureCode === "USAGE_LIMIT"
+          ? "批改额度不足，本次未发送。作答已保留，请稍后再检查。"
+          : job.failureCode === "DAY_CHANGED"
+            ? "批改日期已变化，本次未发送。作答已保留，请核对后再检查。"
+            : "作答已保留，请核对状态和提示后再决定是否批改。",
     };
   if (job.delivery === "possibly_sent" || !job.delivery)
     return {

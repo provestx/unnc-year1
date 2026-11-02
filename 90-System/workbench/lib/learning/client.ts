@@ -11,10 +11,13 @@ import {
 } from "../stage2-contracts";
 import {
   gradeSchema,
+  isGuidedUnknownAnswer,
   guidedSchema,
   guidedBasisSchema,
   reviewLegacyProofSchema,
   followupCandidateSchema,
+  followupCursorSchema,
+  followupHistoryCursorSchema,
   initialSetSchema,
   mutationSchema,
   openSchema,
@@ -23,6 +26,8 @@ import {
   type LearningSession,
   type Receipt,
   type FollowupCandidate,
+  type FollowupCursor,
+  type FollowupHistoryCursor,
 } from "./domain";
 import { canonical, requestHash } from "../intake/primitives";
 import {
@@ -141,6 +146,7 @@ const historyEntry = z
         hasFeedback: z.boolean(),
         status: z.enum(learningHistoryStatuses).optional(),
         understandingQuestion: z.string().trim().min(1).max(2000).optional(),
+        followupPrompt: z.string().min(1).max(360).optional(),
         sourceAvailable: z.boolean(),
         readOnly: z.boolean(),
       })
@@ -236,6 +242,11 @@ export class LearningIdentityMismatchError extends LearningClientError {
 export class ConfirmedUnsentGrade extends LearningClientError {
   constructor(readonly session: LearningSession) {
     super("GRADE_NOT_SENT");
+  }
+}
+export class RejectedUnsentGrade extends LearningClientError {
+  constructor(code: "MODEL_DISABLED" | "INVALID_INPUT", status: number) {
+    super(code, status);
   }
 }
 // Only request() creates this after validating an actual HTTP error envelope.
@@ -383,16 +394,20 @@ export function createLearningClient(options: {
     includeSession = false,
     backgroundGrade = false,
     understandingHistory = false,
+    readSignal?: AbortSignal,
   ): Promise<unknown> => {
-    if (options.signal.aborted) throw new LearningClientError("ABORTED");
+    const signal = readSignal
+      ? AbortSignal.any([options.signal, readSignal])
+      : options.signal;
+    if (signal.aborted) throw new LearningClientError("ABORTED");
     // Material initial-question reads do not carry quota and must not suppress
     // a concurrent history/session quota update.
     const read = path.startsWith("learning/") ? ++remainingRead : 0;
     const response = await send("/api/local/v2/" + path, {
       credentials: "same-origin",
       cache: "no-store",
-      signal: options.signal,
-      ...(path === "learning/history"
+      signal,
+      ...(path === "learning/history" || path.startsWith("learning/history?")
         ? {
             headers: {
               "X-Learning-History": understandingHistory
@@ -408,6 +423,7 @@ export function createLearningClient(options: {
             headers: {
               "Content-Type": "application/json",
               "X-Workbench-CSRF": options.csrfToken,
+              "X-Guided-Answer-Contract": "2",
               ...(includeSession ? { "X-Learning-Readback": "session" } : {}),
               ...(backgroundGrade
                 ? { "X-Learning-Execution": "background" }
@@ -423,7 +439,7 @@ export function createLearningClient(options: {
       response,
       response.ok ? responseLimit : LEARNING_DEFAULT_RESPONSE_MAX_BYTES,
     );
-    if (options.signal.aborted) throw new LearningClientError("ABORTED");
+    if (signal.aborted) throw new LearningClientError("ABORTED");
     const remaining = practiceRemainingSchema
       .nullable()
       .safeParse((value as { remaining?: unknown } | null)?.remaining);
@@ -433,7 +449,10 @@ export function createLearningClient(options: {
       const parsed = errorEnvelope.safeParse(value);
       throw parsed.success
         ? new LearningResponseError(
-            parsed.data.error.code,
+            parsed.data.error.code === "INVALID_INPUT" &&
+              response.headers.get("X-Learning-Answer-Limit") === "1"
+              ? "ANSWER_LIMIT"
+              : parsed.data.error.code,
             response.status,
             parsed.data.error.retryable,
           )
@@ -454,15 +473,34 @@ export function createLearningClient(options: {
           : mutationSchema;
     const input = schema.parse(payload);
     const hash = await requestHash(input);
-    const parsed = receiptEnvelope.safeParse(
-      await request(
+    let value: unknown;
+    try {
+      value = await request(
         "learning/" + route,
         input,
         LEARNING_SESSION_RESPONSE_MAX_BYTES,
         true,
         backgroundGrade,
-      ),
-    );
+      );
+    } catch (error) {
+      if (
+        !(error instanceof LearningResponseError) ||
+        error.code !== "SOURCE_UNAVAILABLE" ||
+        !["open", "answer", "grade"].includes(route)
+      )
+        throw error;
+      const query = new URLSearchParams({
+        route,
+        operationId: input.operationId,
+      });
+      const found = z
+        .object({ ...envelope, receipt: receiptSchema.nullable() })
+        .strict()
+        .parse(await request("learning/operation-receipt?" + query));
+      if (!found.receipt) throw error;
+      value = { contractVersion: CONTRACT_VERSION, receipt: found.receipt };
+    }
+    const parsed = receiptEnvelope.safeParse(value);
     if (
       !parsed.success ||
       parsed.data.receipt.operationId !== input.operationId ||
@@ -495,6 +533,16 @@ export function createLearningClient(options: {
         )?.text !== input.answer) ||
       (route === "answer" &&
         "questionId" in input &&
+        !(
+          session.mode === "drill" &&
+          "answerKind" in input &&
+          input.answerKind === "dont_know" &&
+          isGuidedUnknownAnswer(
+            session.answers.findLast(
+              (answer) => answer.questionId === input.questionId,
+            ),
+          )
+        ) &&
         (session.answers.findLast(
           (answer) => answer.questionId === input.questionId,
         )?.kind ?? "text") !==
@@ -521,13 +569,22 @@ export function createLearningClient(options: {
         throw invalid();
       return parsed.data;
     },
-    async history(understanding = false): Promise<LearningHistory> {
+    async history(
+      understanding = false,
+      before?: { updatedAt: string; sessionId: string },
+    ): Promise<LearningHistory> {
       const parsed = z
         .object({ ...envelope, history: z.array(historyEntry).max(100) })
         .strict()
         .safeParse(
           await request(
-            "learning/history",
+            before
+              ? "learning/history?" +
+                  new URLSearchParams({
+                    beforeUpdatedAt: before.updatedAt,
+                    beforeSessionId: before.sessionId,
+                  }).toString()
+              : "learning/history",
             undefined,
             LEARNING_DEFAULT_RESPONSE_MAX_BYTES,
             false,
@@ -543,7 +600,15 @@ export function createLearningClient(options: {
         throw invalid();
       return parsed.data.history;
     },
-    async followups(): Promise<FollowupCandidate[]> {
+    async followups(
+      materialVersionId?: string,
+      sourceSessionId?: string,
+    ): Promise<FollowupCandidate[]> {
+      if (materialVersionId) uuid.parse(materialVersionId);
+      if (sourceSessionId) uuid.parse(sourceSessionId);
+      const query = new URLSearchParams();
+      if (materialVersionId) query.set("materialVersionId", materialVersionId);
+      if (sourceSessionId) query.set("sourceSessionId", sourceSessionId);
       const parsed = z
         .object({
           ...envelope,
@@ -552,7 +617,7 @@ export function createLearningClient(options: {
         .strict()
         .safeParse(
           await request(
-            "learning/followups",
+            "learning/followups" + (query.size ? "?" + query.toString() : ""),
             undefined,
             LEARNING_SESSION_RESPONSE_MAX_BYTES,
           ),
@@ -561,6 +626,10 @@ export function createLearningClient(options: {
         !parsed.success ||
         parsed.data.candidates.some(
           (candidate) =>
+            (materialVersionId &&
+              candidate.source.materialVersionId !== materialVersionId) ||
+            (sourceSessionId &&
+              candidate.basis.sessionId !== sourceSessionId) ||
             candidate.source.questionIds.length !== 1 ||
             candidate.source.questionIds[0] !== candidate.questionId,
         )
@@ -568,17 +637,170 @@ export function createLearningClient(options: {
         throw invalid();
       return parsed.data.candidates;
     },
-    async session(sessionId: string): Promise<LearningSession> {
+    async followupHistoryPage(
+      materialVersionId?: string,
+      cursor?: FollowupHistoryCursor,
+    ) {
+      if (materialVersionId) uuid.parse(materialVersionId);
+      if (
+        cursor &&
+        (!followupHistoryCursorSchema.safeParse(cursor).success ||
+          cursor.ownerId !== options.accountId ||
+          cursor.materialVersionId !== (materialVersionId ?? null))
+      )
+        throw invalid();
+      const query = new URLSearchParams({ followupPage: "1" });
+      if (materialVersionId) query.set("materialVersionId", materialVersionId);
+      if (cursor) query.set("cursor", JSON.stringify(cursor));
+      const parsed = z
+        .object({
+          ...envelope,
+          history: z.array(historyEntry).max(20),
+          nextCursor: followupHistoryCursorSchema.nullable(),
+        })
+        .strict()
+        .safeParse(
+          await request(
+            "learning/history?" + query.toString(),
+            undefined,
+            LEARNING_DEFAULT_RESPONSE_MAX_BYTES,
+          ),
+        );
+      if (
+        !parsed.success ||
+        parsed.data.history.some(
+          (entry) =>
+            entry.mode !== "drill" ||
+            entry.state !== "active" ||
+            !entry.summary ||
+            (materialVersionId &&
+              entry.summary.materialVersionId !== materialVersionId),
+        ) ||
+        new Set(parsed.data.history.map((entry) => entry.sessionId)).size !==
+          parsed.data.history.length ||
+        (parsed.data.nextCursor &&
+          (parsed.data.nextCursor.ownerId !== options.accountId ||
+            parsed.data.nextCursor.materialVersionId !==
+              (materialVersionId ?? null) ||
+            (cursor &&
+              canonical(parsed.data.nextCursor) === canonical(cursor))))
+      )
+        throw invalid();
+      return parsed.data;
+    },
+    async followupsPage(materialVersionId?: string, cursor?: FollowupCursor) {
+      if (materialVersionId) uuid.parse(materialVersionId);
+      if (
+        cursor &&
+        (!followupCursorSchema.safeParse(cursor).success ||
+          cursor.ownerId !== options.accountId ||
+          cursor.materialVersionId !== (materialVersionId ?? null))
+      )
+        throw invalid();
+      const query = new URLSearchParams({ page: "1" });
+      if (materialVersionId) query.set("materialVersionId", materialVersionId);
+      if (cursor) query.set("cursor", JSON.stringify(cursor));
+      const parsed = z
+        .object({
+          ...envelope,
+          candidates: z.array(followupCandidateSchema).max(20),
+          nextCursor: followupCursorSchema.nullable(),
+        })
+        .strict()
+        .safeParse(
+          await request(
+            "learning/followups?" + query.toString(),
+            undefined,
+            LEARNING_SESSION_RESPONSE_MAX_BYTES,
+          ),
+        );
+      if (
+        !parsed.success ||
+        parsed.data.candidates.some(
+          (candidate) =>
+            (materialVersionId &&
+              candidate.source.materialVersionId !== materialVersionId) ||
+            candidate.source.questionIds.length !== 1 ||
+            candidate.source.questionIds[0] !== candidate.questionId,
+        ) ||
+        (parsed.data.nextCursor &&
+          (parsed.data.nextCursor.ownerId !== options.accountId ||
+            parsed.data.nextCursor.materialVersionId !==
+              (materialVersionId ?? null) ||
+            (cursor &&
+              canonical(parsed.data.nextCursor) === canonical(cursor))))
+      )
+        throw invalid();
+      return parsed.data;
+    },
+    async session(
+      sessionId: string,
+      readSignal?: AbortSignal,
+    ): Promise<LearningSession> {
       uuid.parse(sessionId);
       return validatedLearningSession(
         await request(
           "learning/session?sessionId=" + encodeURIComponent(sessionId),
           undefined,
           LEARNING_SESSION_RESPONSE_MAX_BYTES,
+          false,
+          false,
+          false,
+          readSignal,
         ),
         options.accountId,
         sessionId,
       );
+    },
+    async originalGrade(
+      sessionId: string,
+      operationId: string,
+    ): Promise<LearningSession | null> {
+      uuid.parse(sessionId);
+      uuid.parse(operationId);
+      const query = new URLSearchParams({ sessionId, operationId });
+      const value = await request(
+        "learning/grade-report?" + query,
+        undefined,
+        LEARNING_SESSION_RESPONSE_MAX_BYTES,
+      );
+      const parsed = z
+        .object({ ...envelope, session: sessionSchema.nullable() })
+        .strict()
+        .safeParse(value);
+      if (!parsed.success) throw invalid();
+      if (!parsed.data.session) return null;
+      const session = validatedLearningSession(
+        value,
+        options.accountId,
+        sessionId,
+      );
+      if (
+        !session.readOnly ||
+        session.job?.operationId !== operationId ||
+        session.job.state !== "complete"
+      )
+        throw invalid();
+      return session;
+    },
+    async recoverGrade(
+      sessionId: string,
+      operationId: string,
+    ): Promise<LearningSession> {
+      uuid.parse(sessionId);
+      uuid.parse(operationId);
+      const value = await request(
+        "learning/recover-grade",
+        { sessionId, operationId },
+        LEARNING_SESSION_RESPONSE_MAX_BYTES,
+      );
+      const session = validatedLearningSession(
+        value,
+        options.accountId,
+        sessionId,
+      );
+      if (session.job?.operationId !== operationId) throw invalid();
+      return session;
     },
     async mutate(route: LearningRoute, payload: Payload): Promise<Receipt> {
       return (await mutateWithSession(route, payload)).receipt;
@@ -599,6 +821,8 @@ export class LearningMutationQueue {
     conflict?: boolean;
     gradeInputRejected?: boolean;
     backgroundGrade?: boolean;
+    recovery?: boolean;
+    attempts: number;
     onAccepted?: (receipt: Receipt) => void;
     acceptedNotified?: boolean;
   } | null = null;
@@ -613,12 +837,37 @@ export class LearningMutationQueue {
   get hasConflict() {
     return this.pending?.conflict === true;
   }
+  async confirmPendingGrade(): Promise<LearningSession | null> {
+    const pending = this.pending;
+    if (
+      !pending ||
+      pending.route !== "grade" ||
+      !("sessionId" in pending.payload) ||
+      this.inFlight
+    )
+      return null;
+    this.inFlight = true;
+    try {
+      const session = await this.client.session(
+        pending.payload.sessionId,
+        AbortSignal.timeout(15000),
+      );
+      if (session.job?.operationId !== pending.payload.operationId) return null;
+      if (this.pending !== pending) return null;
+      this.pending = null;
+      return session;
+    } finally {
+      this.inFlight = false;
+    }
+  }
   perform(
     route: LearningRoute,
     input: LearningMutationInput,
     options?: {
       backgroundGrade?: boolean;
       onAccepted?: (receipt: Receipt) => void;
+      operationId?: string;
+      recovery?: boolean;
     },
   ) {
     if (options?.backgroundGrade && route !== "grade")
@@ -633,10 +882,13 @@ export class LearningMutationQueue {
           : mutationSchema;
     this.pending = {
       route,
-      ...options,
+      backgroundGrade: options?.backgroundGrade,
+      recovery: options?.recovery,
+      attempts: 0,
+      onAccepted: options?.onAccepted,
       payload: schema.parse({
         ...structuredClone(input),
-        operationId: crypto.randomUUID(),
+        operationId: options?.operationId ?? crypto.randomUUID(),
       }),
     };
     return this.retry();
@@ -668,6 +920,7 @@ export class LearningMutationQueue {
       let receipt = pending.receipt;
       let confirmedSession: LearningSession | undefined;
       if (!receipt) {
+        const initialAttempt = pending.attempts++ === 0 && !pending.recovery;
         try {
           const confirmed = await this.client.mutateWithSession(
             pending.route,
@@ -677,6 +930,22 @@ export class LearningMutationQueue {
           receipt = confirmed.receipt;
           confirmedSession = confirmed.session;
         } catch (error) {
+          // Background grade admission checks model availability before the
+          // operation is committed. Only the validated HTTP response proves it.
+          if (
+            initialAttempt &&
+            pending.route === "grade" &&
+            pending.backgroundGrade &&
+            error instanceof LearningResponseError &&
+            ((error.code === "MODEL_DISABLED" && error.status === 503) ||
+              (error.code === "INVALID_INPUT" && error.status === 422))
+          ) {
+            this.pending = null;
+            throw new RejectedUnsentGrade(
+              error.code as "MODEL_DISABLED" | "INVALID_INPUT",
+              error.status!,
+            );
+          }
           // This exact server rejection precedes archive commit. It rejects
           // only this archive, never cancels/retries/refunds the grading job.
           if (
@@ -710,13 +979,27 @@ export class LearningMutationQueue {
           if (
             (pending.route === "answer" ||
               pending.route === "archive" ||
+              pending.route === "cancel" ||
               (pending.route === "grade" && pending.backgroundGrade)) &&
+            error instanceof LearningResponseError &&
+            ((error.code === "REVISION_CONFLICT" && error.status === 409) ||
+              (pending.route === "answer" &&
+                error.code === "ANSWER_LIMIT" &&
+                error.status === 422)) &&
+            error.retryable === false
+          )
+            pending.conflict = true;
+          // A definite open conflict is a rejected creation, not an unknown
+          // delivery. Release only this confirmed rejection so the user can
+          // browse existing sessions and choose the one to continue.
+          if (
+            pending.route === "open" &&
             error instanceof LearningResponseError &&
             error.code === "REVISION_CONFLICT" &&
             error.status === 409 &&
             error.retryable === false
           )
-            pending.conflict = true;
+            this.pending = null;
           throw error;
         }
         pending.receipt = receipt;
@@ -729,6 +1012,11 @@ export class LearningMutationQueue {
       // POST just because a subsequent GET response was lost or invalid.
       const session =
         confirmedSession ?? (await this.client.session(receipt.sessionId));
+      if (
+        pending.route === "grade" &&
+        session.job?.operationId !== receipt.operationId
+      )
+        throw invalid();
       if (
         "source" in pending.payload &&
         canonical(session.source.selection) !==
@@ -748,6 +1036,7 @@ export class LearningMutationQueue {
     if (
       (pending.route !== "answer" &&
         pending.route !== "archive" &&
+        pending.route !== "cancel" &&
         !(pending.route === "grade" && pending.backgroundGrade)) ||
       !("sessionId" in pending.payload)
     )

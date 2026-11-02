@@ -129,6 +129,261 @@ async function openGuided(f, candidate) {
   return { request, receipt, session };
 }
 
+test("an exact eligible followup can open beyond the global candidate preview", async (t) => {
+  const f = await fixture(t);
+  const { candidate, session } = await formalBasis(f);
+  const original = f.sql
+    .prepare("SELECT * FROM private_learning_sessions WHERE session_id=?")
+    .get(session.sessionId);
+  const insert = f.sql.prepare(
+    "INSERT INTO private_learning_sessions(owner_id,session_id,revision,state,created_at,updated_at,payload) VALUES(?,?,?,?,?,?,?)",
+  );
+  for (let i = 0; i < 21; i++) {
+    const later = structuredClone(session);
+    later.sessionId = op();
+    later.revision = op();
+    later.source.selection.materialVersionId = op();
+    later.updatedAt = "2099-01-01T00:00:00.000Z";
+    later.answers[0].answerId = op();
+    later.answers[0].grade.answerId = later.answers[0].answerId;
+    later.job = null;
+    insert.run(
+      original.owner_id,
+      later.sessionId,
+      later.revision,
+      later.state,
+      later.createdAt,
+      later.updatedAt,
+      JSON.stringify(later),
+    );
+  }
+  const preview = await f.dependencies.repository.followupCandidates(aliceId);
+  assert.equal(preview.length, 20);
+  assert.equal(
+    preview.some((value) => value.answerId === candidate.basis.answerId),
+    false,
+  );
+  const scoped = await f.service.readFollowups(
+    f.alice,
+    candidate.source.materialVersionId,
+  );
+  assert.deepEqual(
+    scoped.map((value) => value.basis),
+    [candidate.basis],
+  );
+  assert.deepEqual(
+    (
+      await f.service.readFollowups(
+        f.alice,
+        candidate.source.materialVersionId,
+        undefined,
+        session.sessionId,
+      )
+    ).map((value) => value.basis),
+    [candidate.basis],
+  );
+  assert.deepEqual(
+    await f.service.readFollowups(f.bob, candidate.source.materialVersionId),
+    [],
+  );
+  await rejects(
+    f.service.readFollowups(f.alice, "invalid-material"),
+    "INVALID_INPUT",
+    422,
+  );
+  const opened = await openGuided(f, candidate);
+  assert.deepEqual(opened.session.guided.basis, candidate.basis);
+  await rejects(
+    f.service.open(f.bob, {
+      operationId: op(),
+      mode: "drill",
+      source: candidate.source,
+      basis: candidate.basis,
+    }),
+    ["NOT_FOUND", "FORBIDDEN", "SOURCE_UNAVAILABLE"],
+    undefined,
+  );
+});
+
+test("followup pages skip stale candidates before the visible limit and keep owner/material cursors isolated", async (t) => {
+  const f = await fixture(t);
+  const { candidate, session } = await formalBasis(f);
+  const original = f.sql
+    .prepare("SELECT * FROM private_learning_sessions WHERE session_id=?")
+    .get(session.sessionId);
+  const insert = f.sql.prepare(
+    "INSERT INTO private_learning_sessions(owner_id,session_id,revision,state,created_at,updated_at,payload) VALUES(?,?,?,?,?,?,?)",
+  );
+  const expanded = structuredClone(initialSet);
+  for (let i = 0; i < 25; i++)
+    expanded.questions.push({
+      ...structuredClone(initialSet.questions[0]),
+      questionId: `PAGE-Q${i}`,
+      prompt: `Synthetic question ${i}?`,
+    });
+  f.source(expanded);
+  const add = (question, stale) => {
+    const value = structuredClone(session);
+    value.sessionId = op();
+    value.revision = op();
+    value.updatedAt = stale
+      ? "2099-01-01T00:00:00.000Z"
+      : "2098-01-01T00:00:00.000Z";
+    value.source.questions = [question];
+    value.source.selection.questionIds = [question.questionId];
+    if (stale) value.source.selection.setId = op();
+    value.answers[0].answerId = op();
+    value.answers[0].questionId = question.questionId;
+    value.answers[0].grade.answerId = value.answers[0].answerId;
+    value.answers[0].grade.questionId = question.questionId;
+    value.job = null;
+    insert.run(
+      original.owner_id,
+      value.sessionId,
+      value.revision,
+      value.state,
+      value.createdAt,
+      value.updatedAt,
+      JSON.stringify(value),
+    );
+  };
+  for (const question of expanded.questions.slice(2)) add(question, false);
+  for (let i = 0; i < 21; i++) add(expanded.questions[2], true);
+  assert.deepEqual(
+    (
+      await f.service.readFollowups(
+        f.alice,
+        candidate.source.materialVersionId,
+        undefined,
+        session.sessionId,
+      )
+    ).map((value) => value.basis),
+    [candidate.basis],
+  );
+  const first = await f.service.readFollowupsPage(
+    f.alice,
+    candidate.source.materialVersionId,
+  );
+  assert.equal(first.candidates.length, 20);
+  assert.ok(first.nextCursor);
+  const second = await f.service.readFollowupsPage(
+    f.alice,
+    candidate.source.materialVersionId,
+    first.nextCursor,
+  );
+  assert.equal(second.candidates.length, 6);
+  assert.equal(second.nextCursor, null);
+  const keys = [...first.candidates, ...second.candidates].map(
+    (item) => `${item.basis.sessionId}:${item.basis.answerId}`,
+  );
+  assert.equal(new Set(keys).size, 26);
+  await rejects(
+    f.service.readFollowupsPage(
+      f.bob,
+      candidate.source.materialVersionId,
+      first.nextCursor,
+    ),
+    "INVALID_INPUT",
+    422,
+  );
+  await rejects(
+    f.service.readFollowupsPage(f.alice, op(), first.nextCursor),
+    "INVALID_INPUT",
+    422,
+  );
+});
+
+test("followup history filters mode, owner and material before stable pagination", async (t) => {
+  const f = await fixture(t);
+  const { candidate, session } = await formalBasis(f);
+  const guided = await openGuided(f, candidate);
+  // Historical duplicate sessions may predate the guard against new duplicates.
+  const historical = f.sql
+    .prepare("SELECT * FROM private_learning_sessions WHERE session_id=?")
+    .get(guided.session.sessionId);
+  const insertHistorical = f.sql.prepare(
+    "INSERT INTO private_learning_sessions(owner_id,session_id,revision,state,created_at,updated_at,payload) VALUES(?,?,?,?,?,?,?)",
+  );
+  for (let i = 0; i < 24; i++) {
+    const value = structuredClone(guided.session);
+    value.sessionId = op();
+    value.revision = op();
+    insertHistorical.run(
+      historical.owner_id,
+      value.sessionId,
+      value.revision,
+      value.state,
+      value.createdAt,
+      value.updatedAt,
+      JSON.stringify(value),
+    );
+  }
+  await f.service.archive(f.alice, mutation(guided.receipt));
+  const original = f.sql
+    .prepare("SELECT * FROM private_learning_sessions WHERE session_id=?")
+    .get(session.sessionId);
+  const insert = f.sql.prepare(
+    "INSERT INTO private_learning_sessions(owner_id,session_id,revision,state,created_at,updated_at,payload) VALUES(?,?,?,?,?,?,?)",
+  );
+  for (let i = 0; i < 51; i++) {
+    const value = structuredClone(session);
+    value.sessionId = op();
+    value.revision = op();
+    value.updatedAt = "2099-01-01T00:00:00.000Z";
+    value.job = null;
+    insert.run(
+      original.owner_id,
+      value.sessionId,
+      value.revision,
+      value.state,
+      value.createdAt,
+      value.updatedAt,
+      JSON.stringify(value),
+    );
+  }
+  const first = await f.service.readFollowupHistoryPage(
+    f.alice,
+    candidate.source.materialVersionId,
+  );
+  assert.equal(first.history.length, 20);
+  assert.ok(first.nextCursor);
+  const second = await f.service.readFollowupHistoryPage(
+    f.alice,
+    candidate.source.materialVersionId,
+    first.nextCursor,
+  );
+  assert.equal(second.history.length, 4);
+  assert.equal(second.nextCursor, null);
+  assert.equal(
+    new Set(
+      [...first.history, ...second.history].map((entry) => entry.sessionId),
+    ).size,
+    24,
+  );
+  assert.ok(
+    [...first.history, ...second.history].every(
+      (entry) =>
+        entry.mode === "drill" &&
+        entry.state === "active" &&
+        entry.summary.followupPrompt === followupPrompt,
+    ),
+  );
+  await rejects(
+    f.service.readFollowupHistoryPage(
+      f.bob,
+      candidate.source.materialVersionId,
+      first.nextCursor,
+    ),
+    "INVALID_INPUT",
+    422,
+  );
+  await rejects(
+    f.service.readFollowupHistoryPage(f.alice, op(), first.nextCursor),
+    "INVALID_INPUT",
+    422,
+  );
+});
+
 test("guided candidates require an owned graded error and current non-mastered state", async (t) => {
   const f = await fixture(t);
   assert.deepEqual(await f.service.readFollowups(f.alice), []);
@@ -171,6 +426,16 @@ test("guided candidates require an owned graded error and current non-mastered s
     [],
     "a historical error cannot override the current independent mastery",
   );
+  assert.deepEqual(
+    await f.service.readFollowups(
+      f.alice,
+      candidate.source.materialVersionId,
+      undefined,
+      session.sessionId,
+    ),
+    [],
+    "session-scoped report lookup must not revive superseded feedback",
+  );
   await rejects(
     f.service.open(f.alice, {
       operationId: op(),
@@ -180,6 +445,216 @@ test("guided candidates require an owned graded error and current non-mastered s
     }),
     ["SOURCE_UNAVAILABLE", "INVALID_INPUT", "REVISION_CONFLICT"],
   );
+});
+
+test("guided creation fences newer feedback committed after eligibility was checked", async (t) => {
+  const f = await fixture(t);
+  const { candidate } = await formalBasis(f);
+  const commit = f.repository.commit.bind(f.repository);
+  let intervened = false;
+  f.repository.commit = async (plan) => {
+    if (!intervened && plan.route === "open" && plan.session.guided) {
+      intervened = true;
+      const later = await f.service.open(f.alice, {
+        operationId: op(),
+        source: oneQuestion,
+      });
+      const saved = await f.service.saveAnswer(f.alice, {
+        ...mutation(later),
+        questionId,
+        answer: "INDEPENDENT_CORRECT_ANSWER",
+      });
+      await gradeSaved(f, saved);
+    }
+    return commit(plan);
+  };
+  const request = {
+    operationId: op(),
+    mode: "drill",
+    source: candidate.source,
+    basis: candidate.basis,
+  };
+  await rejects(f.service.open(f.alice, request), "REVISION_CONFLICT", 409);
+  const rows = f.sql
+    .prepare(
+      "SELECT COUNT(*) AS n FROM private_learning_sessions WHERE owner_id=? AND json_extract(payload,'$.guided.basis.answerId')=?",
+    )
+    .get(aliceId, candidate.basis.answerId);
+  assert.equal(rows.n, 0);
+});
+
+test("concurrent guided opens with different operation IDs cannot both pass one qualification fence", async (t) => {
+  const f = await fixture(t);
+  const { candidate } = await formalBasis(f);
+  const request = () => ({
+    operationId: op(),
+    mode: "drill",
+    source: candidate.source,
+    basis: candidate.basis,
+  });
+  const attempts = await Promise.allSettled([
+    f.service.open(f.alice, request()),
+    f.service.open(f.alice, request()),
+  ]);
+  assert.equal(
+    attempts.filter((result) => result.status === "fulfilled").length,
+    1,
+  );
+  assert.equal(
+    attempts.filter(
+      (result) =>
+        result.status === "rejected" &&
+        result.reason.code === "REVISION_CONFLICT",
+    ).length,
+    1,
+  );
+});
+
+test("concurrent guided opens with one operation ID recover the same receipt", async (t) => {
+  const f = await fixture(t);
+  const { candidate } = await formalBasis(f);
+  const request = {
+    operationId: op(),
+    mode: "drill",
+    source: candidate.source,
+    basis: candidate.basis,
+  };
+  const [first, second] = await Promise.all([
+    f.service.open(f.alice, request),
+    f.service.open(f.alice, request),
+  ]);
+  assert.deepEqual(first, second);
+});
+
+for (const recoveredState of ["running", "failed"])
+  test(`explicit recovery uses the recovery-only port for the original ${recoveredState} operation`, async (t) => {
+    const f = await fixture(t);
+    const { candidate } = await formalBasis(f);
+    const opened = await openGuided(f, candidate);
+    const saved = await f.service.saveAnswer(f.alice, {
+      ...mutation(opened.receipt),
+      questionId,
+      answer: "SYNTHETIC_RECOVERY_ANSWER",
+    });
+    const request = mutation(saved);
+    await f.service.requestGrade(f.alice, request, true);
+    const row = f.sql
+      .prepare(
+        "SELECT payload FROM private_learning_sessions WHERE owner_id=? AND session_id=?",
+      )
+      .get(aliceId, saved.sessionId);
+    const payload = JSON.parse(row.payload);
+    payload.job.state = recoveredState;
+    payload.job.delivery =
+      recoveredState === "running" ? "possibly_sent" : "returned";
+    f.sql
+      .prepare(
+        "UPDATE private_learning_sessions SET payload=? WHERE owner_id=? AND session_id=?",
+      )
+      .run(JSON.stringify(payload), aliceId, saved.sessionId);
+    let sends = 0,
+      recoveries = 0;
+    const service = new code.PrivateLearningService({
+      ...f.dependencies,
+      model: {
+        enabled: true,
+        async grade() {
+          sends++;
+          throw Error("must not send");
+        },
+        async recover(input, _signal, authorize) {
+          recoveries++;
+          await authorize();
+          return outputFor(input);
+        },
+      },
+    });
+    const adapters = {
+      identity: {
+        ...f.identity,
+        resolve: (request) =>
+          f.principal(
+            request.headers.get("Cookie")?.includes("v2.1")
+              ? aliceId
+              : "22222222-2222-4222-8222-222222222222",
+            request,
+          ),
+      },
+      learning: service,
+      mutationGuard: async (_request, actor) => f.identity.revalidate(actor),
+    };
+    const invoke = async (digit) =>
+      code.stage2Request(
+        new Request(
+          "https://synthetic.invalid/api/local/v2/learning/recover-grade",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Origin: "https://synthetic.invalid",
+              "X-Workbench-CSRF": await code.tokenHash(
+                "csrf:v2." + digit.repeat(64),
+              ),
+              Cookie: "__Host-workbench=v2." + digit.repeat(64),
+            },
+            body: JSON.stringify({
+              contractVersion: "unnc-stage2-v1",
+              sessionId: saved.sessionId,
+              operationId: request.operationId,
+            }),
+          },
+        ),
+        adapters,
+      );
+    const foreign = await invoke("2");
+    assert.notEqual(foreign.status, 200);
+    const response = await invoke("1");
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.equal((await response.json()).session.job.state, "complete");
+    assert.equal(sends, 0);
+    assert.equal(recoveries, 1);
+    assert.equal(
+      (await service.readSession(f.alice, saved.sessionId)).job.operationId,
+      request.operationId,
+    );
+  });
+
+test("an active guided followup is not created twice in sequential opens", async (t) => {
+  const f = await fixture(t);
+  const { candidate } = await formalBasis(f);
+  const opened = await openGuided(f, candidate);
+  assert.deepEqual(
+    await f.service.open(f.alice, opened.request),
+    opened.receipt,
+  );
+  await rejects(
+    f.service.open(f.alice, { ...opened.request, operationId: op() }),
+    "REVISION_CONFLICT",
+    409,
+  );
+  await f.service.archive(f.alice, mutation(opened.receipt));
+  const reopened = await f.service.open(f.alice, {
+    ...opened.request,
+    operationId: op(),
+  });
+  assert.notEqual(reopened.sessionId, opened.receipt.sessionId);
+});
+
+test("a committed guided open receipt remains recoverable after source withdrawal", async (t) => {
+  const f = await fixture(t);
+  const { candidate } = await formalBasis(f);
+  const opened = await openGuided(f, candidate);
+  f.eligible(false);
+  assert.deepEqual(
+    await f.service.open(f.alice, opened.request),
+    opened.receipt,
+  );
+  await rejects(
+    f.service.open(f.alice, { ...opened.request, operationId: op() }),
+    "SOURCE_UNAVAILABLE",
+  );
+  await f.revoke();
+  await assert.rejects(f.service.open(f.alice, opened.request));
 });
 
 test("a formal partial answer with a minor gap also supplies a non-mastered candidate", async (t) => {
@@ -230,6 +705,60 @@ test("the real followups router returns only the cookie owner's candidates with 
     const body = await response.json();
     assert.equal(body.contractVersion, "unnc-stage2-v1");
     assert.deepEqual(body.candidates, expected);
+    const scoped = await code.stage2Request(
+      new Request(
+        origin +
+          "/api/local/v2/learning/followups?materialVersionId=" +
+          candidate.source.materialVersionId,
+        {
+          headers: { Cookie: "__Host-workbench=v2." + cookieDigit.repeat(64) },
+        },
+      ),
+      adapters,
+    );
+    assert.equal(scoped.status, 200);
+    assert.deepEqual((await scoped.json()).candidates, expected);
+    const forSession = await code.stage2Request(
+      new Request(
+        origin +
+          "/api/local/v2/learning/followups?sourceSessionId=" +
+          candidate.basis.sessionId,
+        {
+          headers: { Cookie: "__Host-workbench=v2." + cookieDigit.repeat(64) },
+        },
+      ),
+      adapters,
+    );
+    assert.equal(forSession.status, 200);
+    assert.deepEqual((await forSession.json()).candidates, expected);
+    const paged = await code.stage2Request(
+      new Request(
+        origin +
+          "/api/local/v2/learning/followups?page=1&materialVersionId=" +
+          candidate.source.materialVersionId,
+        {
+          headers: { Cookie: "__Host-workbench=v2." + cookieDigit.repeat(64) },
+        },
+      ),
+      adapters,
+    );
+    assert.equal(paged.status, 200);
+    const page = await paged.json();
+    assert.deepEqual(page.candidates, expected);
+    assert.equal(page.nextCursor, null);
+    const historyPage = await code.stage2Request(
+      new Request(
+        origin +
+          "/api/local/v2/learning/history?followupPage=1&materialVersionId=" +
+          candidate.source.materialVersionId,
+        {
+          headers: { Cookie: "__Host-workbench=v2." + cookieDigit.repeat(64) },
+        },
+      ),
+      adapters,
+    );
+    assert.equal(historyPage.status, 200);
+    assert.deepEqual((await historyPage.json()).history, []);
   }
   const extra = await code.stage2Request(
     new Request(
@@ -422,6 +951,124 @@ test("guided incorrect and don't-know answers require correction; passed feedbac
   assert.equal(f.counters.sends, 4);
 });
 
+test("guided draft updates replace only ungraded, unclaimed answers", async (t) => {
+  const f = await fixture(t);
+  const { candidate } = await formalBasis(f);
+  const opened = await openGuided(f, candidate);
+  let saved = await f.service.saveAnswer(f.alice, {
+    ...mutation(opened.receipt),
+    questionId,
+    answer: "FIRST_DRAFT",
+    draft: true,
+  });
+  saved = await f.service.saveAnswer(f.alice, {
+    ...mutation(saved),
+    questionId,
+    answer: "SECOND_DRAFT",
+    draft: true,
+  });
+  let session = await f.service.readSession(f.alice, saved.sessionId);
+  assert.equal(session.answers.length, 1);
+  assert.equal(session.answers[0].text, "SECOND_DRAFT");
+  session = (await gradeSaved(f, saved)).session;
+  const gradedId = session.answers[0].answerId;
+  saved = await f.service.saveAnswer(f.alice, {
+    ...mutation(session),
+    questionId,
+    answer: "CORRECTION_DRAFT",
+    draft: true,
+  });
+  session = await f.service.readSession(f.alice, saved.sessionId);
+  assert.equal(session.answers.length, 2);
+  assert.equal(session.answers[0].answerId, gradedId);
+  assert.ok(session.answers[0].grade);
+});
+
+test("guided unknown preserves old-readable state and only a restored answer can be checked", async (t) => {
+  const f = await fixture(t);
+  const { candidate } = await formalBasis(f);
+  const opened = await openGuided(f, candidate);
+  let saved = await f.service.saveAnswer(f.alice, {
+    ...mutation(opened.receipt),
+    questionId,
+    answer: "SAVED_DRAFT",
+    draft: true,
+  });
+  saved = await f.service.saveAnswer(f.alice, {
+    ...mutation(saved),
+    questionId,
+    answer: "",
+    answerKind: "dont_know",
+    draft: true,
+  });
+  let session = await f.service.readSession(f.alice, saved.sessionId);
+  assert.deepEqual(
+    session.answers.map((answer) => answer.text),
+    ["SAVED_DRAFT", ""],
+  );
+  assert.equal(session.answers.at(-1).kind, "text");
+  assert.equal(session.answers.at(-1).condition, "unknown");
+  assert.equal(
+    code
+      .validatedLearningSession(
+        { contractVersion: "unnc-stage2-v1", session },
+        aliceId,
+        session.sessionId,
+      )
+      .answers.at(-1).condition,
+    "unknown",
+  );
+  const day = (
+    await f.service.readCalendarActivity(f.alice, "2026-10-13", "2026-10-13")
+  ).activity["2026-10-13"];
+  assert.equal(day.dontKnow, 0);
+  assert.deepEqual(
+    (await f.reopenRepository().session(aliceId, session.sessionId)).answers,
+    session.answers,
+  );
+  await rejects(
+    f.service.requestGrade(f.alice, mutation(saved)),
+    "INVALID_INPUT",
+  );
+  saved = await f.service.saveAnswer(f.alice, {
+    ...mutation(saved),
+    questionId,
+    answer: "SAVED_DRAFT",
+    draft: true,
+  });
+  const request = mutation(saved);
+  const queued = await f.service.requestGrade(f.alice, request);
+  await rejects(
+    f.service.saveAnswer(f.alice, {
+      ...mutation(queued),
+      questionId,
+      answer: "",
+      answerKind: "dont_know",
+    }),
+    "REVISION_CONFLICT",
+  );
+  await f.service.executeGrade(f.alice, queued.sessionId, request.operationId);
+  assert.deepEqual(
+    f.requests.at(-1).answers.map((answer) => answer.text),
+    ["SAVED_DRAFT"],
+  );
+  session = await f.service.readSession(f.alice, saved.sessionId);
+  assert.deepEqual(
+    session.answers.map((answer) => answer.text),
+    ["SAVED_DRAFT", "", "SAVED_DRAFT"],
+  );
+  const typed = await f.service.saveAnswer(f.alice, {
+    ...mutation(session),
+    questionId,
+    answer: "不会",
+    draft: true,
+  });
+  const typedSession = await f.service.readSession(f.alice, typed.sessionId);
+  assert.equal(typedSession.answers.at(-1).text, "不会");
+  assert.notEqual(typedSession.answers.at(-1).condition, "unknown");
+  await f.service.requestGrade(f.alice, mutation(typed));
+});
+
 test("a guided result without current key points cannot unlock passed state", async (t) => {
   const f = await fixture(t, { omitPoints: true });
   const { candidate } = await formalBasis(f);
@@ -472,6 +1119,15 @@ test("ambiguous guided delivery persists unknown across service restart and neve
   assert.equal(current.answers[0].text, "SAVED_BEFORE_UNCERTAIN_SEND");
   assert.equal(current.answers[0].grade, null);
   assert.notEqual(current.guided.state, "passed");
+  await rejects(
+    f.service.saveAnswer(f.alice, {
+      ...mutation(current),
+      questionId,
+      answer: "",
+      answerKind: "dont_know",
+    }),
+    "REVISION_CONFLICT",
+  );
 
   const restarted = new code.PrivateLearningService({
     ...f.dependencies,

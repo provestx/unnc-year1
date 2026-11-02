@@ -138,6 +138,7 @@ type WorkspaceProps = {
   materialLifecycleEnabled?: boolean;
   learningMode?: "disabled" | "synthetic" | "approved_live";
   practiceMode?: RecallMode;
+  onPracticeHistory?: () => void;
   practiceSessionId?: string;
   practiceRequestId?: number;
   practiceMaterialVersionId?: string;
@@ -218,6 +219,7 @@ function WorkspaceSession({
   learningEnabled = false,
   learningMode = "disabled",
   practiceMode = "recall",
+  onPracticeHistory,
   practiceSessionId,
   practiceRequestId = 0,
   practiceMaterialVersionId,
@@ -1401,9 +1403,16 @@ function WorkspaceSession({
         >
           <h2>{practiceMode === "drill" ? "开始精细追问" : "开始回忆练习"}</h2>
           {practiceCoursePicker}
+          {practiceMode === "drill" &&
+            !libraryReadConfirmed &&
+            !libraryError &&
+            library.length === 0 && (
+              <p role="status">
+                <InlinePending>正在读取课程资料…</InlinePending>
+              </p>
+            )}
           {library.length > 0 && (
             <>
-              {practiceMode !== "drill" && practiceSearchPicker}
               <label className="practice-root-picker">
                 <span>练习课件</span>
                 <select
@@ -1427,7 +1436,7 @@ function WorkspaceSession({
                   ))}
                 </select>
               </label>
-              {practiceMode === "drill" && practiceSearchPicker}
+              {practiceSearchPicker}
               {searchTerms.length > 0 &&
                 matchingPracticeMaterials.length === 0 && (
                   <p role="status">没有匹配的课件，请换个关键词或清空搜索。</p>
@@ -1478,6 +1487,22 @@ function WorkspaceSession({
             </div>
           )}
           <div className="flex flex-wrap gap-2">
+            {practiceMode === "drill" &&
+              libraryReadConfirmed &&
+              coursesReady &&
+              !coursesError &&
+              !libraryError &&
+              practiceMaterials.length === 0 &&
+              onCourseMaterials && (
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    onCourseMaterials(resolvedPracticeCourse ?? undefined)
+                  }
+                >
+                  查看或上传课程资料
+                </Button>
+              )}
             {practiceMode === "recall" && (
               <Button
                 data-first-practice="choose-course-material"
@@ -1486,6 +1511,11 @@ function WorkspaceSession({
                 }
               >
                 选择课程资料
+              </Button>
+            )}
+            {practiceMode === "recall" && onPracticeHistory && (
+              <Button variant="outline" onClick={onPracticeHistory}>
+                练习记录
               </Button>
             )}
             {(practiceMode === "recall" ? recallTarget : drillTarget) && (
@@ -1683,6 +1713,7 @@ function WorkspaceSession({
         )}
       {presentation === "practice" &&
         practiceMode === "recall" &&
+        !practiceSessionId &&
         library.length > 0 && (
           <section
             className="practice-material-picker"
@@ -2346,7 +2377,9 @@ function WorkspaceSession({
                 {learningPurpose === "practice" ? "练习准备" : "资料讲解"}
               </h2>
               {selectedMaterial && (
-                <p>{selectedMaterial.displayName ?? selectedMaterial.filename}</p>
+                <p>
+                  {selectedMaterial.displayName ?? selectedMaterial.filename}
+                </p>
               )}
               <Button
                 variant="ghost"
@@ -2458,7 +2491,9 @@ function WorkspaceSession({
               principal={principal}
               csrfToken={csrfToken}
               materialVersionId={previewVersion}
-              materialName={selectedMaterial?.displayName ?? selectedMaterial?.filename}
+              materialName={
+                selectedMaterial?.displayName ?? selectedMaterial?.filename
+              }
               originalId={currentOriginal?.originalId}
               mode={learningMode}
               onViewRecord={onUnderstandingRecord}

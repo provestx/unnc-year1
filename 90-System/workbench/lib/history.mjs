@@ -138,14 +138,15 @@ const cursorFor = (at, id) =>
     ),
   );
 function summary(row) {
-  const items = JSON.parse(row.items).map((i) => ({
-    id: text(i.id),
-    course: text(i.course, "未标注"),
-    week: text(i.week, "未标注"),
-    question: text(i.question),
-    knowledgePoint: text(i.knowledgePoint),
-    subIndex: i.subIndex || undefined,
-  }));
+  const stats = JSON.parse(row.all_stats),
+    items = JSON.parse(row.items).map((i) => ({
+      id: text(i.id),
+      course: text(i.course, "未标注"),
+      week: text(i.week, "未标注"),
+      question: text(i.question),
+      knowledgePoint: text(i.knowledgePoint),
+      subIndex: i.subIndex || undefined,
+    }));
   return {
     id: row.id,
     createdAt: row.created_at,
@@ -156,9 +157,9 @@ function summary(row) {
     items,
     questionCount: new Set(items.map((i) => i.id || i.question)).size,
     itemCount: items.length,
-    totalQuestionCount: Number(row.total_question_count),
-    totalItemCount: Number(row.total_item_count),
-    courses: JSON.parse(row.courses),
+    totalQuestionCount: Number(stats.totalQuestionCount),
+    totalItemCount: Number(stats.totalItemCount),
+    courses: stats.courses,
   };
 }
 function session(row, cloud) {
@@ -276,18 +277,32 @@ export async function historyApi(
         ? " WHERE " + filters.clauses.join(" AND ")
         : "",
       values = [...owners, ...filters.values];
-    const courses = await db.all(
-      `${base} SELECT course,COUNT(DISTINCT id) count FROM entries${matching} GROUP BY course ORDER BY course`,
-      values,
-    );
-    const weeks = await db.all(
-      `${base} SELECT DISTINCT course,week FROM entries${matching} ORDER BY week,course`,
-      values,
-    );
-    const bad = await db.first(
-      `SELECT COUNT(*) count FROM ${cloud ? "cloud_sessions" : "sessions"} s WHERE ${cloud ? ownerClause + " AND " : ""}(json_type(${safePayload},'$.items') IS NOT 'array' OR json_array_length(${safeItems})=0 OR EXISTS(SELECT 1 FROM json_each(${safeItems}) i WHERE i.type!='object')) ${archives ? `AND ${trash ? "" : "NOT "}EXISTS(SELECT 1 FROM practice_archives a WHERE a.session_id=s.id AND a.restored_at IS NULL)` : ""}`,
-      owners,
-    );
+    const [facets, bad] = await Promise.all([
+      db.first(
+        `${base}, matched AS MATERIALIZED (
+          SELECT id,course,week FROM entries${matching}
+        ) SELECT
+          (SELECT json_group_array(json_object('course',course,'count',count)) FROM
+            (SELECT course,COUNT(DISTINCT id) count FROM matched GROUP BY course ORDER BY course)) courses,
+          (SELECT json_group_array(json_object('course',course,'week',week)) FROM
+            (SELECT DISTINCT course,week FROM matched ORDER BY week,course)) weeks`,
+        values,
+      ),
+      db.first(
+        `SELECT COUNT(*) count FROM ${cloud ? "cloud_sessions" : "sessions"} s WHERE ${cloud ? ownerClause + " AND " : ""}(json_type(${safePayload},'$.items') IS NOT 'array' OR json_array_length(${safeItems})=0 OR EXISTS(SELECT 1 FROM json_each(${safeItems}) i WHERE i.type!='object')) ${archives ? `AND ${trash ? "" : "NOT "}EXISTS(SELECT 1 FROM practice_archives a WHERE a.session_id=s.id AND a.restored_at IS NULL)` : ""}`,
+        owners,
+      ),
+    ]);
+    if (
+      !facets ||
+      typeof facets.courses !== "string" ||
+      typeof facets.weeks !== "string"
+    )
+      throw new Error("历史筛选信息不可用");
+    const courses = JSON.parse(facets.courses),
+      weeks = JSON.parse(facets.weeks);
+    if (!Array.isArray(courses) || !Array.isArray(weeks))
+      throw new Error("历史筛选信息不可用");
     return {
       courses: trash && !archives ? [] : courses,
       weeks: trash && !archives ? [] : weeks,
@@ -340,15 +355,6 @@ export async function historyApi(
     const grouped =
       matched +
       `, ranked AS (SELECT *,row_number() OVER(PARTITION BY question_id ORDER BY updated_at DESC,id DESC,item_key) rn FROM matched WHERE question_id!=''), grouped AS (SELECT question_id,COUNT(DISTINCT id) attempts,MAX(updated_at) last_at FROM matched WHERE question_id!='' GROUP BY question_id)`;
-    const count = await db.first(
-      grouped + " SELECT COUNT(*) total FROM grouped",
-      f.values,
-    );
-    const pageCount = Math.max(
-        1,
-        Math.ceil(Number(count?.total || 0) / pageSize),
-      ),
-      pageNumber = Math.min(f.pageNumber, pageCount);
     const values = [...f.values],
       after = f.cursor
         ? " WHERE (g.last_at<? OR (g.last_at=? AND g.question_id<?))"
@@ -356,19 +362,29 @@ export async function historyApi(
     if (f.cursor) values.push(f.cursor.at, f.cursor.at, f.cursor.id);
     const rows = await db.all(
       grouped +
-        ` SELECT g.question_id id,g.attempts,g.last_at lastAt,e.course,e.week,e.original_question originalQuestion,e.question,e.knowledge knowledgePoint FROM grouped g JOIN ranked e ON e.question_id=g.question_id AND e.rn=1${after} ORDER BY g.last_at DESC,g.question_id DESC LIMIT ?${f.cursor ? "" : " OFFSET ?"}`,
-      [
-        ...values,
-        pageSize + 1,
-        ...(f.cursor ? [] : [(pageNumber - 1) * pageSize]),
-      ],
+        `, totals AS (SELECT COUNT(*) total FROM grouped), page AS (
+          SELECT g.question_id id,g.attempts,g.last_at lastAt,e.course,e.week,e.original_question originalQuestion,e.question,e.knowledge knowledgePoint
+          FROM grouped g JOIN ranked e ON e.question_id=g.question_id AND e.rn=1${after}
+          ORDER BY g.last_at DESC,g.question_id DESC LIMIT ? OFFSET
+          ${f.cursor ? "0" : `MAX(0, MIN(?, CAST(((SELECT total FROM totals)-1)/${pageSize} AS INTEGER)))*${pageSize}`}
+        ) SELECT page.*,totals.total FROM totals LEFT JOIN page ON 1=1
+          ORDER BY page.lastAt DESC,page.id DESC`,
+      [...values, pageSize + 1, ...(f.cursor ? [] : [f.pageNumber - 1])],
     );
-    const more = rows.length > pageSize,
-      questions = rows.slice(0, pageSize),
+    const total = Number(rows[0]?.total || 0),
+      pageCount = Math.max(1, Math.ceil(total / pageSize)),
+      pageNumber = Math.min(f.pageNumber, pageCount),
+      results = rows.filter((row) => row.id !== null),
+      more = results.length > pageSize,
+      questions = results.slice(0, pageSize).map((row) => {
+        const result = { ...row };
+        delete result.total;
+        return result;
+      }),
       last = questions.at(-1);
     return {
       questions,
-      total: Number(count?.total || 0),
+      total,
       nextCursor: more && last ? cursorFor(last.lastAt, last.id) : null,
       pageNumber,
       pageCount,
@@ -392,9 +408,9 @@ export async function historyApi(
   const rows = await db.all(
     matched +
       ` SELECT m.id,m.created_at,m.updated_at,m.mode,m.state,json_extract(m.payload,'$.label') label,
-  (SELECT COUNT(*) FROM entries all_items WHERE all_items.id=m.id) total_item_count,
-  (SELECT COUNT(DISTINCT CASE WHEN question_id!='' THEN question_id ELSE question END) FROM entries all_items WHERE all_items.id=m.id) total_question_count,
-  (SELECT json_group_array(DISTINCT course) FROM entries all_items WHERE all_items.id=m.id) courses,
+  (SELECT json_object('totalItemCount',COUNT(*),
+    'totalQuestionCount',COUNT(DISTINCT CASE WHEN question_id!='' THEN question_id ELSE question END),
+    'courses',json_group_array(DISTINCT course)) FROM entries all_items WHERE all_items.id=m.id) all_stats,
   json_group_array(json_object('id',m.question_id,'course',m.course,'week',m.week,'question',m.question,'knowledgePoint',m.knowledge,'subIndex',json_extract(m.item,'$.subIndex'))) items
   FROM matched m${after} GROUP BY m.id ORDER BY m.updated_at DESC,m.id DESC LIMIT ?${f.cursor ? "" : " OFFSET ?"}`,
     [
@@ -411,19 +427,29 @@ export async function historyApi(
     if (!url.searchParams.get("question"))
       throw new HistoryInputError("题目 ID 无效");
     const attempts = [];
+    const ids = records.map((record) => record.id);
+    const details = ids.length
+      ? await db.all(
+          `SELECT s.*${cloud ? ",r.status review_status,r.started_at,r.graded_at,r.imported_at,r.model,r.result,r.error" : ""}${archives ? ",a.archived_at,a.restored_at,a.version archive_version" : ""}
+           FROM ${cloud ? "cloud_sessions" : "sessions"} s
+           ${cloud ? "LEFT JOIN cloud_reviews r ON r.session_id=s.id" : ""}
+           ${archives ? "LEFT JOIN practice_archives a ON a.session_id=s.id" : ""}
+           WHERE s.id IN (${ids.map(() => "?").join(",")}) ${cloud ? "AND " + ownerClause : ""}`,
+          [...ids, ...owners],
+        )
+      : [];
+    const detailsById = new Map(details.map((row) => [row.id, row]));
     for (const r of records) {
-      const result = await historyApi(
-        db,
-        new URL(
-          "/api/local/history/session?id=" + encodeURIComponent(r.id),
-          url,
-        ),
-        cloud,
-        archiveCapability,
-        scope,
-      );
-      const s = result.session;
-      if (s) {
+      const detail = detailsById.get(r.id);
+      if (detail) {
+        const s = {
+          ...session(detail, cloud),
+          archivedAt:
+            archives && detail.archived_at && !detail.restored_at
+              ? detail.archived_at
+              : null,
+          archiveVersion: archives ? detail.archive_version || "" : "",
+        };
         s.items = s.items.filter(
           (i) =>
             i.id === url.searchParams.get("question") &&

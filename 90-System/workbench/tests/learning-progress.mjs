@@ -106,6 +106,25 @@ test("not-sent, returned rejection and cancellation have separate retry semantic
   );
 });
 
+test("only confirmed unsent quota failures explain the applicable limit", () => {
+  for (const [code, reason] of [
+    ["USAGE_LIMIT", /额度不足/],
+    ["DAY_CHANGED", /日期已变化/],
+  ]) {
+    const unsent = learningProgress(
+      session("failed", "not_sent", { failureCode: code }),
+    );
+    assert.equal(unsent.phase, "not_sent");
+    assert.match(unsent.detail, reason);
+    assert.match(unsent.detail, /作答已保留/);
+    const unknown = learningProgress(
+      session("unknown", "possibly_sent", { failureCode: code }),
+    );
+    assert.equal(unknown.phase, "uncertain");
+    assert.doesNotMatch(unknown.detail, /本次未发送/);
+  }
+});
+
 test("returned model output failure names the feedback problem and preserves the saved answer", () => {
   const result = learningProgress(
     session("failed", "returned", { failureCode: "UNSAFE_OUTPUT" }),

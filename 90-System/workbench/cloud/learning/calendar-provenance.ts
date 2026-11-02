@@ -1,3 +1,7 @@
+import {
+  manualLinkActive,
+  manualUnlinkTableAvailable,
+} from "../task-manual-material-state";
 import { calendarProvenanceSchema } from "../../lib/learning/calendar-provenance";
 import type { OwnedMaterial } from "../../lib/materials/display";
 import { LearningError } from "../../lib/learning/domain";
@@ -7,6 +11,7 @@ export async function readCalendarProvenance(
   ownerId: string,
   loadMaterials: (ids: readonly string[]) => Promise<readonly OwnedMaterial[]>,
 ) {
+  const hasManualUnlinks = await manualUnlinkTableAvailable(db);
   const [sessions, links, manual] = await Promise.all([
     db
       .prepare(
@@ -22,7 +27,7 @@ export async function readCalendarProvenance(
       .all<{ task_id: string; material_version_id: string }>(),
     db
       .prepare(
-        "SELECT task_id,material_version_id FROM task_manual_material_links WHERE owner_id=? ORDER BY task_id,material_version_id LIMIT 10001",
+        `SELECT l.task_id,l.material_version_id FROM task_manual_material_links l WHERE l.owner_id=? ${hasManualUnlinks ? `AND ${manualLinkActive("l")}` : ""} ORDER BY l.task_id,l.material_version_id LIMIT 10001`,
       )
       .bind(ownerId)
       .all<{ task_id: string; material_version_id: string }>(),
@@ -56,6 +61,21 @@ export async function readCalendarProvenance(
   ];
   if (ids.length > 10000) throw new LearningError("UNAVAILABLE", 503);
   const materials = await loadMaterials(ids);
+  const available = new Set(materials.map((m) => m.materialVersionId));
+  const truncated = new Set<string>();
+  const boundedSources = (groups: Map<string, Set<string>>) =>
+    [...groups].map(([taskId, sourceIds]) => {
+      const ordered = [...sourceIds];
+      // Keep an active source when any exists, so the bounded display does
+      // not hide a task whose shared material is outside the first 100 rows.
+      ordered.sort(
+        (a, b) => Number(available.has(b)) - Number(available.has(a)),
+      );
+      if (ordered.length > 100) truncated.add(taskId);
+      return { taskId, materialVersionIds: ordered.slice(0, 100) };
+    });
+  const taskSources = boundedSources(grouped);
+  const taskManualSources = boundedSources(manualGrouped);
   const parsed = calendarProvenanceSchema.safeParse({
     ownerId,
     materials: materials.map((m) => ({
@@ -64,14 +84,9 @@ export async function readCalendarProvenance(
       courseId: m.courseId ?? null,
     })),
     activeSessionIds: sessions.results.map((s) => s.session_id),
-    taskSources: [...grouped].map(([taskId, ids]) => ({
-      taskId,
-      materialVersionIds: [...ids],
-    })),
-    taskManualSources: [...manualGrouped].map(([taskId, ids]) => ({
-      taskId,
-      materialVersionIds: [...ids],
-    })),
+    taskSources,
+    taskManualSources,
+    ...(truncated.size ? { truncatedTaskSources: [...truncated] } : {}),
   });
   if (!parsed.success) throw new LearningError("UNAVAILABLE", 503);
   return parsed.data;

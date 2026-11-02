@@ -50,6 +50,25 @@ export const followupCandidateSchema = z
   })
   .strict();
 export type FollowupCandidate = z.infer<typeof followupCandidateSchema>;
+export const followupCursorSchema = z
+  .object({
+    ownerId: uuid,
+    updatedAt: z.string().min(1).max(64),
+    sessionId: uuid,
+    answerId: uuid,
+    materialVersionId: uuid.nullable(),
+  })
+  .strict();
+export type FollowupCursor = z.infer<typeof followupCursorSchema>;
+export const followupHistoryCursorSchema = z
+  .object({
+    ownerId: uuid,
+    materialVersionId: uuid.nullable(),
+    updatedAt: z.string().min(1).max(64),
+    sessionId: uuid,
+  })
+  .strict();
+export type FollowupHistoryCursor = z.infer<typeof followupHistoryCursorSchema>;
 // Old nextPrompt strings are not automatically usable small questions. Retain
 // unavailable history instead of mechanically splitting or inventing prompts.
 export function usableGuidedPrompt(prompt: string, original: string): boolean {
@@ -272,6 +291,17 @@ export type Answer = {
   savedAt: string;
   grade: ValidatedGrade["items"][number] | null;
 };
+// Guided practice previously rejected empty text, so this combination is
+// reserved for an explicit "not yet" choice and remains readable by old code.
+export function isGuidedUnknownAnswer(answer: Answer | undefined): boolean {
+  return (
+    !!answer &&
+    answer.kind === "text" &&
+    answer.text === "" &&
+    answer.condition === "unknown" &&
+    answer.grade === null
+  );
+}
 export type GradeJob = {
   operationId: string;
   attemptId: string;
@@ -353,6 +383,7 @@ export type CommitPlan = {
   expectedRevision: string | null;
   session: LearningSession;
   checks: readonly SqlCheck[];
+  backgroundExecution?: true;
   reviewTaskCompletion?: {
     expectedPayload: string | null;
     nextPayload: string | null;
@@ -367,6 +398,7 @@ export type LearningHistoryEntry = Pick<
 export type LearningHistorySummary = {
   status?: LearningHistoryStatus;
   understandingQuestion?: string;
+  followupPrompt?: string;
   materialVersionId: string;
   materialTitle: string | null;
   answeredQuestions: number;
@@ -382,6 +414,7 @@ export type LearningHistorySummary = {
 export type LearningHistorySnapshot = {
   status?: LearningHistoryStatus;
   understandingQuestion?: string;
+  followupPrompt?: string;
   entry: LearningHistoryEntry;
   source: VerifiedSource;
   answeredQuestions: number;
@@ -417,6 +450,10 @@ export interface LearningRepository {
     now: string,
   ): Promise<import("./review-preferences").ReviewPreferenceReceipt>;
   reviewWatermark?(ownerId: string): Promise<number>;
+  hasActiveFollowup?(
+    ownerId: string,
+    basis: z.infer<typeof guidedBasisSchema>,
+  ): Promise<boolean>;
   archivedReviewOperationIds?(ownerId: string): Promise<readonly string[]>;
   legacyReviewReceiptHash?(
     ownerId: string,
@@ -462,6 +499,7 @@ export interface LearningRepository {
     ownerId: string,
     limit: number,
     kind?: "practice" | "understanding",
+    before?: { updatedAt: string; sessionId: string },
   ): Promise<
     readonly Pick<
       LearningSession,
@@ -471,13 +509,24 @@ export interface LearningRepository {
   historySummaries?(
     ownerId: string,
     limit: number,
-    kind?: "practice" | "understanding",
+    kind?: "practice" | "understanding" | "drill",
+    options?: {
+      materialVersionId?: string;
+      cursor?: FollowupHistoryCursor;
+      activeOnly?: boolean;
+      before?: { updatedAt: string; sessionId: string };
+    },
   ): Promise<readonly LearningHistorySnapshot[]>;
   operation(
     ownerId: string,
     route: string,
     operationId: string,
   ): Promise<Receipt | null>;
+  operationSnapshot?(
+    ownerId: string,
+    route: string,
+    operationId: string,
+  ): Promise<LearningSession | null>;
   commit(plan: CommitPlan): Promise<{ receipt: Receipt; applied: boolean }>;
   hasPassedFollowup?(
     ownerId: string,
@@ -503,6 +552,7 @@ export class LearningError extends Error {
       | "ARCHIVE_BLOCKED",
     readonly status = 400,
     readonly retryable = false,
+    readonly answerLimit = false,
   ) {
     super(code);
     this.name = "LearningError";

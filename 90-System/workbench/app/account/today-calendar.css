@@ -411,6 +411,9 @@
   font-size: 10px;
   line-height: 1.4;
 }
+.today-calendar .calendar-pill-short {
+  display: none;
+}
 .calendar-pill-ddl {
   color: var(--status-ddl, #be2444);
   background: var(--status-ddl-bg, #fff1f2);
@@ -459,7 +462,13 @@
     min-height: 94px;
   }
   .calendar-pill {
-    font-size: 9px;
+    font-size: 11px;
+  }
+  .today-calendar .calendar-pill-full {
+    display: none;
+  }
+  .today-calendar .calendar-pill-short {
+    display: inline;
   }
 }
 

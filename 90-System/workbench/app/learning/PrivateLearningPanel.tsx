@@ -239,6 +239,61 @@ function BoundPrivateLearningPanel({
   }, []);
   const [history, setHistory, beginHistoryRead] =
     useRetainedState<LearningHistory>("learning:history", []);
+  const [olderHistory, setOlderHistory] = useState<LearningHistory>([]);
+  const [olderCursor, setOlderCursor] = useState<{
+    updatedAt: string;
+    sessionId: string;
+  } | null>(null);
+  const [olderExhausted, setOlderExhausted] = useState(false);
+  const [olderLoading, setOlderLoading] = useState(false);
+  const [olderError, setOlderError] = useState("");
+  const historyBaseRef = useRef(history);
+  historyBaseRef.current = history;
+  useEffect(() => {
+    setOlderHistory([]);
+    setOlderCursor(null);
+    setOlderExhausted(false);
+    setOlderLoading(false);
+    setOlderError("");
+  }, [accountId, history]);
+  const loadOlderHistory = async () => {
+    const scope = scopeRef.current;
+    if (!scope || olderLoading || olderExhausted) return;
+    const last = olderCursor ?? history.at(-1);
+    if (!last) return;
+    const base = history;
+    setOlderLoading(true);
+    setOlderError("");
+    try {
+      const rows = await scope.client.history(false, {
+        updatedAt: last.updatedAt,
+        sessionId: last.sessionId,
+      });
+      if (scope.controller.signal.aborted || historyBaseRef.current !== base)
+        return;
+      setOlderHistory((previous) => {
+        const known = new Set(
+          [...base, ...previous].map((entry) => entry.sessionId),
+        );
+        return [
+          ...previous,
+          ...rows.filter((entry) => !known.has(entry.sessionId)),
+        ];
+      });
+      const tail = rows.at(-1);
+      if (tail)
+        setOlderCursor({
+          updatedAt: tail.updatedAt,
+          sessionId: tail.sessionId,
+        });
+      setOlderExhausted(rows.length < 50);
+    } catch {
+      if (!scope.controller.signal.aborted && historyBaseRef.current === base)
+        setOlderError("较早记录读取失败，请重试。已显示的记录仍保留。");
+    } finally {
+      if (!scope.controller.signal.aborted) setOlderLoading(false);
+    }
+  };
   const [historyState, setHistoryState] = useState<
     "loading" | "ready" | "failed" | "idle"
   >("loading");
@@ -812,23 +867,28 @@ function BoundPrivateLearningPanel({
         setConflict(scope.queue.hasConflict);
         setError(
           failure instanceof LearningClientError &&
-            failure.code === "ARCHIVE_BLOCKED"
-            ? learningArchiveBlockedMessage
-            : failure instanceof ConfirmedUnsentGrade
-              ? "本轮检查未发送，作答已保留。请调整作答或题数后重试。"
-              : failure instanceof LearningClientError &&
-                  failure.code === "MODEL_DISABLED"
-                ? "AI 批改暂未启用，回答已保存。请核对上次状态后再试。"
+            failure.code === "ANSWER_LIMIT"
+            ? "本次练习已达到作答数量上限。未保存的输入已保留，请刷新核对后开启新的练习。"
+            : failure instanceof LearningClientError &&
+                failure.code === "ARCHIVE_BLOCKED"
+              ? learningArchiveBlockedMessage
+              : failure instanceof ConfirmedUnsentGrade
+                ? "本轮检查未发送，作答已保留。请调整作答或题数后重试。"
                 : failure instanceof LearningClientError &&
-                    failure.code === "USAGE_LIMIT"
-                  ? "批改额度不足，此轮未发送。作答已保留，请在额度恢复后继续核对原操作。"
-                  : scope.queue.hasConflict
-                    ? operationRoute === "archive" || route === "archive"
-                      ? "练习状态已变化，删除未执行。请刷新当前练习，核对批改状态后再决定是否删除。"
-                      : "本题保存因练习状态变化被拒绝，未保存的作答已保留。请刷新当前练习，核对后再决定是否保存。"
-                    : scope.queue.hasPending
-                      ? "此次操作结果尚未确认。将按同一操作编号确认上次结果，不会创建新一轮批改；确认前暂不能改写答案。"
-                      : "操作未完成，请重试。",
+                    failure.code === "MODEL_DISABLED"
+                  ? "AI 批改暂未启用，回答已保存。请核对上次状态后再试。"
+                  : failure instanceof LearningClientError &&
+                      failure.code === "USAGE_LIMIT"
+                    ? "批改额度不足，此轮未发送。作答已保留，请在额度恢复后继续核对原操作。"
+                    : scope.queue.hasConflict
+                      ? operationRoute === "archive" || route === "archive"
+                        ? "练习状态已变化，删除未执行。请刷新当前练习，核对批改状态后再决定是否删除。"
+                        : operationRoute === "cancel" || route === "cancel"
+                          ? "批改状态已变化，取消未执行。请刷新当前练习，核对已有结果。"
+                          : "本题保存因练习状态变化被拒绝，未保存的作答已保留。请刷新当前练习，核对后再决定是否保存。"
+                      : scope.queue.hasPending
+                        ? "此次操作结果尚未确认。将按同一操作编号确认上次结果，不会创建新一轮批改；确认前暂不能改写答案。"
+                        : "操作未完成，请重试。",
         );
       }
     } finally {
@@ -1074,7 +1134,12 @@ function BoundPrivateLearningPanel({
     },
   );
   const historyOnly = presentation === "history";
-  const historyWithPending = [...history];
+  const historyWithPending = [
+    ...history,
+    ...olderHistory.filter(
+      (entry) => !history.some((item) => item.sessionId === entry.sessionId),
+    ),
+  ];
   for (const [id, operation] of archives.items) {
     if (
       (operation.phase === "failed" || operation.phase === "conflict") &&
@@ -1152,7 +1217,7 @@ function BoundPrivateLearningPanel({
     }
     const scope = scopeRef.current;
     if (scope) invalidateReads(scope);
-    const position = history.findIndex(
+    const position = historyWithPending.findIndex(
       (row) => row.sessionId === entry.sessionId,
     );
     void archives.start(
@@ -1312,7 +1377,7 @@ function BoundPrivateLearningPanel({
         {historyOnly
           ? historyMaterialVersionId
             ? "相关练习记录"
-            : "全部练习记录"
+            : "最近练习记录"
           : preparationManaged
             ? "选择本轮题目"
             : "我的练习"}
@@ -1362,7 +1427,7 @@ function BoundPrivateLearningPanel({
         {!historyOnly && (
           <>
             <p>
-              开始会建立新练习；原有练习可从记录续答。全部题目保存后才能批改。
+              开始会建立新练习；原有练习可从记录续答。已保存的文字作答可分批批改，空题和“不会”单独保留。
             </p>
             <p role="status" className="learning-quota">
               {temporaryQuota ||
@@ -1384,7 +1449,7 @@ function BoundPrivateLearningPanel({
       </details>
       {error && <p role="alert">{error}</p>}
       {sessionReadRecovery}
-      {historyError && <p role="alert">{historyError}</p>}
+      {!historyOnly && historyError && <p role="alert">{historyError}</p>}
       {notice && <p role="status">{notice}</p>}
       <LearningProgressStatus
         session={session}
@@ -1653,6 +1718,11 @@ function BoundPrivateLearningPanel({
         />
       )}
       <HistoryContainer aria-label="本人练习历史" className="learning-history">
+        {historyOnly && history.length >= 50 && (
+          <p role="status">
+            列表读取最多包含最近更新的 50 条记录，较早记录可能未列出。
+          </p>
+        )}
         {!historyOnly && <summary>最近保存的作答</summary>}
         <div className="learning-history-toolbar">
           <div>
@@ -1666,6 +1736,7 @@ function BoundPrivateLearningPanel({
             <p className="learning-history-note">按最近更新排序</p>
           </div>
           <div className="learning-history-controls">
+            {historyOnly && historyError && <p role="alert">{historyError}</p>}
             {presentation !== "practice" && (
               <label>
                 <input
@@ -1689,7 +1760,7 @@ function BoundPrivateLearningPanel({
           (visibleHistory.length ? (
             <p role="status">正在更新练习列表…</p>
           ) : (
-            <ContentLoading label="正在读取练习列表" />
+            <ContentLoading label="正在读取练习列表" layout="records" />
           ))}
         {Array.from(archives.items.values()).some(
           (item) => item.phase === "pending",
@@ -1706,7 +1777,16 @@ function BoundPrivateLearningPanel({
             {visibleHistory.map((entry) => (
               <li key={entry.sessionId} className="learning-history-card">
                 <div className="learning-history-card-heading">
-                  <h5>{entry.summary?.materialTitle ?? "已保存的练习"}</h5>
+                  <h5
+                    tabIndex={
+                      (entry.summary?.materialTitle?.length ?? 0) > 80
+                        ? 0
+                        : undefined
+                    }
+                    title={entry.summary?.materialTitle ?? undefined}
+                  >
+                    {entry.summary?.materialTitle ?? "已保存的练习"}
+                  </h5>
                   <span
                     className="learning-history-status"
                     data-status={entry.summary?.status}
@@ -1831,6 +1911,18 @@ function BoundPrivateLearningPanel({
             ))}
           </ul>
         )}
+        {presentation !== "practice" &&
+          history.length === 50 &&
+          !olderExhausted && (
+            <button
+              type="button"
+              disabled={locked || olderLoading}
+              onClick={() => void loadOlderHistory()}
+            >
+              {olderLoading ? "正在读取较早记录…" : "加载更早记录"}
+            </button>
+          )}
+        {olderError && <p role="alert">{olderError}</p>}
       </HistoryContainer>
       {session && !historyCard && presentation === "inline" && (
         <div
@@ -1998,6 +2090,14 @@ function BoundPrivateLearningPanel({
               材料资格已更新。这份历史作答只读，请从当前可靠题重新开设练习。
             </p>
           )}
+          {session.job?.state === "queued" &&
+            session.job.authorizationRevision &&
+            principal.grantRevision &&
+            session.job.authorizationRevision !== principal.grantRevision && (
+              <p role="status">
+                本次批改使用的账号授权已变化，原排队可能无法继续。可返回练习核对并取消当前排队，再按当前权限决定是否重新提交。
+              </p>
+            )}
           {!historyOnly && (
             <>
               <label>

@@ -1,0 +1,401 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { z } from "zod";
+import {
+  CONTRACT_VERSION,
+  uuid,
+  type CourseIdentity,
+} from "../../lib/stage2-contracts";
+import { IntakeClientError } from "../../lib/intake/client";
+import {
+  readCoursePreferences,
+  saveCoursePreference,
+  type CoursePreference,
+  type PreferenceRequest,
+} from "../../lib/materials/course-preferences-client";
+
+const journalSchema = z
+  .object({
+    contractVersion: z.literal(CONTRACT_VERSION),
+    operationId: uuid,
+    courseId: uuid,
+    expectedRevision: uuid.nullable(),
+    name: z.string().min(1).max(200),
+    code: z.string().max(40),
+    academicYear: z.string().max(9),
+    term: z.enum(["semester_1", "semester_2", "summer", "other"]),
+    hidden: z.boolean(),
+  })
+  .strict();
+export function CoursePreferencesPanel({
+  accountId,
+  csrfToken,
+  refreshKey,
+  onPreferences,
+  onSaved,
+}: {
+  accountId: string;
+  csrfToken: string;
+  refreshKey: string;
+  onPreferences: (value: CoursePreference[] | null) => void;
+  onSaved?: () => void;
+}) {
+  const [preferences, setPreferences] = useState<CoursePreference[] | null>(
+    null,
+  );
+  const [courses, setCourses] = useState<CourseIdentity[]>([]);
+  const [selected, setSelected] = useState("");
+  const [form, setForm] = useState<{
+    name: string;
+    code: string;
+    academicYear: string;
+    term: CourseIdentity["term"];
+  }>({ name: "", code: "", academicYear: "", term: "other" });
+  const [pending, setPending] = useState<PreferenceRequest | null>(null);
+  const [journalError, setJournalError] = useState(false);
+  const [journalReady, setJournalReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [needsReview, setNeedsReview] = useState(false);
+  const [reviewReady, setReviewReady] = useState(false);
+  const [message, setMessage] = useState("");
+  const [reload, setReload] = useState(0);
+  const alive = useRef(true),
+    lock = useRef(false),
+    readVersion = useRef(0);
+  const key = `course-preference-pending:${accountId}`;
+  useEffect(() => {
+    alive.current = true;
+    let current = true;
+    queueMicrotask(() => {
+      if (!current) return;
+      try {
+        const stored = sessionStorage.getItem(key);
+        if (stored) {
+          const parsed = journalSchema.safeParse(JSON.parse(stored));
+          if (!parsed.success) throw new Error();
+          setPending(parsed.data);
+          setSelected(parsed.data.courseId);
+          setForm(parsed.data);
+        }
+      } catch {
+        setJournalError(true);
+      }
+      setJournalReady(true);
+    });
+    return () => {
+      current = false;
+      alive.current = false;
+    };
+  }, [key]);
+  useEffect(() => {
+    let current = true;
+    const version = ++readVersion.current;
+    readCoursePreferences()
+      .then((value) => {
+        if (current && version === readVersion.current) {
+          setCourses(value.courses);
+          if (needsReview) setReviewReady(true);
+          setPreferences(value.preferences);
+          onPreferences(value.preferences);
+        }
+      })
+      .catch(() => {
+        if (current && version === readVersion.current) {
+          setPreferences(null);
+          onPreferences(null);
+          setMessage(
+            "课程管理状态读取失败，课程列表可能包含已隐藏项目；请重试读取。",
+          );
+        }
+      });
+    return () => {
+      current = false;
+    };
+  }, [accountId, onPreferences, reload, refreshKey, needsReview]);
+  const choose = (course: CourseIdentity) => {
+    const value =
+      preferences?.find((item) => item.course.courseId === course.courseId)
+        ?.course ?? course;
+    setSelected(course.courseId);
+    setNeedsReview(false);
+    setReviewReady(false);
+    setForm({
+      name: value.name,
+      code: value.code,
+      academicYear: value.academicYear,
+      term: value.term,
+    });
+    setMessage("");
+  };
+  const current = preferences?.find(
+    (value) => value.course.courseId === selected,
+  );
+  const send = async (hidden: boolean, useSaved = false) => {
+    if (
+      lock.current ||
+      !selected ||
+      !preferences ||
+      journalError ||
+      !journalReady
+    )
+      return;
+    const savedCourse =
+      current?.course ?? courses.find((course) => course.courseId === selected);
+    if (useSaved && !pending && !savedCourse) return;
+    const metadata =
+      useSaved && savedCourse
+        ? {
+            name: savedCourse.name,
+            code: savedCourse.code,
+            academicYear: savedCourse.academicYear,
+            term: savedCourse.term,
+          }
+        : form;
+    const input: PreferenceRequest = pending ?? {
+      contractVersion: CONTRACT_VERSION,
+      operationId: crypto.randomUUID(),
+      courseId: selected,
+      expectedRevision: current?.revision ?? null,
+      ...metadata,
+      hidden,
+    };
+    if (!pending) {
+      try {
+        sessionStorage.setItem(key, JSON.stringify(input));
+      } catch {
+        setMessage("无法保留操作状态，请启用浏览器存储后重试；本次没有发送。");
+        return;
+      }
+      setPending(input);
+    }
+    lock.current = true;
+    readVersion.current++;
+    setBusy(true);
+    setMessage("");
+    try {
+      const result = await saveCoursePreference(input, csrfToken);
+      if (!alive.current) return;
+      sessionStorage.removeItem(key);
+      setPending(null);
+      onSaved?.();
+      try {
+        const next = await readCoursePreferences();
+        if (!alive.current) return;
+        setCourses(next.courses);
+        setPreferences(next.preferences);
+        onPreferences(next.preferences);
+        const latest = next.preferences.find(
+          (value) => value.course.courseId === result.course.courseId,
+        );
+        setMessage(
+          latest?.revision === result.revision
+            ? result.hidden
+              ? "已在课程页隐藏，可在此恢复。"
+              : "已保存课程信息。"
+            : "操作已确认，课程后来又有更改；请核对当前信息。",
+        );
+      } catch {
+        if (!alive.current) return;
+        setPreferences(null);
+        onPreferences(null);
+        setMessage("操作已确认，但当前课程状态读取失败；请重新读取。");
+      }
+    } catch (error) {
+      if (!alive.current) return;
+      if (
+        error instanceof IntakeClientError &&
+        !error.retryable &&
+        !["NETWORK_ERROR", "INVALID_RESPONSE"].includes(error.code)
+      ) {
+        sessionStorage.removeItem(key);
+        setPending(null);
+        if (error.code === "REVISION_CONFLICT") {
+          setReviewReady(false);
+          setNeedsReview(true);
+        }
+        setMessage(
+          error.code === "REVISION_CONFLICT"
+            ? "课程信息已在别处更改，请重新读取后核对。"
+            : "本次更改未保存，请核对信息和登录状态。",
+        );
+      } else
+        setMessage(
+          "尚未确认更改结果，原操作已保留。请点击重试确认同一次操作。",
+        );
+    } finally {
+      lock.current = false;
+      if (alive.current) setBusy(false);
+    }
+  };
+  return (
+    <details className="course-create-disclosure">
+      <summary>管理课程信息与隐藏课程</summary>
+      <p>
+        课程信息会用于当前课程显示；隐藏只影响课程页面。资料、任务和练习记录保留，隐藏后可在这里恢复。
+      </p>
+      {preferences === null ? (
+        <button type="button" onClick={() => setReload((n) => n + 1)}>
+          重新读取课程管理状态
+        </button>
+      ) : (
+        <>
+          <label>
+            选择本人课程
+            <select
+              value={selected}
+              disabled={
+                busy ||
+                !!pending ||
+                journalError ||
+                !journalReady ||
+                (needsReview && !reviewReady)
+              }
+              onChange={(e) => {
+                const course = courses.find(
+                  (item) => item.courseId === e.target.value,
+                );
+                if (course) choose(course);
+              }}
+            >
+              <option value="">请选择</option>
+              {courses.map((course) => {
+                const pref = preferences.find(
+                  (value) => value.course.courseId === course.courseId,
+                );
+                return (
+                  <option key={course.courseId} value={course.courseId}>
+                    {pref?.course.name ?? course.name}
+                    {pref?.hidden ? "（已隐藏）" : ""}
+                  </option>
+                );
+              })}
+            </select>
+          </label>
+          {needsReview && (
+            <p role="alert">
+              请重新读取，然后选择课程加载最新信息再编辑；当前输入会被替换，请先复制需要保留的文字。
+            </p>
+          )}
+          {needsReview && (
+            <button
+              type="button"
+              disabled={busy || !reviewReady}
+              onClick={() => {
+                const course = courses.find(
+                  (value) => value.courseId === selected,
+                );
+                if (course) choose(course);
+              }}
+            >
+              加载读取到的课程信息
+            </button>
+          )}
+          {selected && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void send(current?.hidden ?? false);
+              }}
+            >
+              <fieldset
+                disabled={
+                  busy ||
+                  !!pending ||
+                  journalError ||
+                  !journalReady ||
+                  (needsReview && !reviewReady)
+                }
+              >
+                <legend>课程信息</legend>
+                <label>
+                  课程名称
+                  <input
+                    value={form.name}
+                    maxLength={200}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  />
+                </label>
+                <label>
+                  课程代码
+                  <input
+                    value={form.code}
+                    maxLength={40}
+                    onChange={(e) => setForm({ ...form, code: e.target.value })}
+                  />
+                </label>
+                <label>
+                  学年
+                  <input
+                    value={form.academicYear}
+                    maxLength={9}
+                    onChange={(e) =>
+                      setForm({ ...form, academicYear: e.target.value })
+                    }
+                  />
+                </label>
+                <label>
+                  学期
+                  <select
+                    value={form.term}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        term: e.target.value as CourseIdentity["term"],
+                      })
+                    }
+                  >
+                    <option value="other">暂不指定</option>
+                    <option value="semester_1">第一学期</option>
+                    <option value="semester_2">第二学期</option>
+                    <option value="summer">暑期</option>
+                  </select>
+                </label>
+              </fieldset>
+              {pending ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void send(pending.hidden)}
+                >
+                  重试确认同一次操作
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="submit"
+                    disabled={
+                      busy || journalError || needsReview || !form.name.trim()
+                    }
+                  >
+                    保存课程信息
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy || journalError || needsReview}
+                    onClick={() => void send(!(current?.hidden ?? false), true)}
+                  >
+                    {current?.hidden ? "恢复显示" : "在课程页隐藏"}
+                  </button>
+                </>
+              )}
+            </form>
+          )}
+        </>
+      )}
+      {preferences !== null && !pending && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => setReload((n) => n + 1)}
+        >
+          重新读取课程管理状态
+        </button>
+      )}
+      {!journalReady && <p role="status">正在读取待确认操作…</p>}
+      {journalError && (
+        <p role="alert">待确认的课程操作无法读取，本页暂不能发起新的更改。</p>
+      )}
+      {message && <p role="status">{message}</p>}
+    </details>
+  );
+}

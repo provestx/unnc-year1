@@ -57,6 +57,23 @@ test("resume position uses latest saved nonblank answers, including holes and cl
     "第 1/8 题",
   );
 });
+test("a saved don't-know choice counts as saved while unanswered questions remain resumable", () => {
+  const choice = { ...answer(1, ""), kind: "dont_know" };
+  const partial = session({ answers: [choice] });
+  const next = learningContinuation(partial);
+  assert.equal(next.detail, "已确认保存 1/8 题 · 不会 1 题");
+  assert.equal(next.position, "第 2/8 题");
+  assert.equal(next.action, "resume");
+  assert.equal(next.actionLabel, "继续作答");
+  const complete = session({
+    answers: questions.map((_, index) => ({
+      ...answer(index + 1, ""),
+      kind: "dont_know",
+    })),
+  });
+  assert.equal(learningContinuation(complete).action, "report");
+  assert.equal(learningContinuation(complete).actionLabel, "查看本轮结果");
+});
 test("unsubmitted, pending, uncertain, completed and superseded feedback have distinct next actions", () => {
   const full = session({ answers: questions.map((_, i) => answer(i + 1)) });
   assert.equal(learningContinuation(full).label, "待提交批改");
@@ -93,6 +110,20 @@ test("unsubmitted, pending, uncertain, completed and superseded feedback have di
     learningContinuation({ ...complete, guided: { state: "needs_correction" } })
       .label,
     "已批改 · 待补答",
+  );
+  const correction = learningContinuation({
+    ...complete,
+    guided: { state: "needs_correction" },
+  });
+  assert.equal(correction.action, "resume");
+  assert.equal(correction.actionLabel, "继续补答");
+  assert.equal(
+    learningContinuation({
+      ...complete,
+      guided: { state: "needs_correction" },
+      readOnly: true,
+    }).action,
+    "history",
   );
   assert.equal(
     learningContinuation({ ...full, readOnly: true }).action,

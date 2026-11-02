@@ -55,6 +55,66 @@ function checkOneTimeRepair(cwd, head) {
       "One-time repair source does not match the approved candidate and release-only changes",
     );
 }
+const recallFollowupScope = "recall-followup-20261102-once";
+const recallFollowupBase = "4d2eaa916f5f366e52d2cd613e0027c2c94c1ec2";
+function checkRecallFollowup(cwd, head) {
+  const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  const files = [".github/workflows/publish-site.yml", "90-System/workbench/scripts/prepare-openai-records.mjs", "90-System/workbench/scripts/release-1-1.mjs", "90-System/workbench/scripts/release-candidate-config.mjs", "90-System/workbench/scripts/release-ci-status.mjs", "90-System/workbench/scripts/release-maintenance-setting.mjs", "90-System/workbench/scripts/release-openai-records.mjs", "90-System/workbench/scripts/release-tested-build.mjs", "90-System/workbench/scripts/release-validation.mjs"].sort().join("\n");
+  if (git("rev-parse", `${head}^1`) !== "bd6048d0683d18685a4cd3687e3c5e806cb03ac0" ||
+      git("rev-parse", `${head}^2^`) !== recallFollowupBase ||
+      git("rev-parse", `${recallFollowupBase}^{tree}`) !== "2dcc4e355429eeca9837f67f2c001a239f7fb4f5" ||
+      git("rev-parse", `${head}^{tree}`) !== git("rev-parse", `${head}^2^{tree}`) ||
+      git("diff", "--name-only", recallFollowupBase, head).split("\n").sort().join("\n") !== files)
+    throw Error("Recall/followup source does not match the authorized candidate and release-only changes");
+}
+const guidedFeedbackScope = "guided-valid-feedback-20261102-once";
+const guidedFeedbackBase = "515a8d9a39919c543d8b55e22103f115e30a8991";
+function checkGuidedFeedback(cwd, head) {
+  const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  const files = [".github/workflows/publish-site.yml", "90-System/workbench/scripts/prepare-openai-records.mjs", "90-System/workbench/scripts/release-1-1.mjs", "90-System/workbench/scripts/release-candidate-config.mjs", "90-System/workbench/scripts/release-ci-status.mjs", "90-System/workbench/scripts/release-maintenance-setting.mjs", "90-System/workbench/scripts/release-openai-records.mjs", "90-System/workbench/scripts/release-tested-build.mjs", "90-System/workbench/scripts/release-validation.mjs"].sort().join("\n");
+  if (git("rev-parse", `${head}^1`) !== "8c1e3920b9b75588d5a46f68c33e4db4648938ec" ||
+      git("rev-parse", `${head}^2^`) !== guidedFeedbackBase ||
+      git("rev-parse", `${guidedFeedbackBase}^{tree}`) !== "7d04d6e77c15fb59d01215c4574aaefcb68060fc" ||
+      git("rev-parse", `${head}^{tree}`) !== git("rev-parse", `${head}^2^{tree}`) ||
+      git("diff", "--name-only", guidedFeedbackBase, head).split("\n").sort().join("\n") !== files)
+    throw Error("Guided feedback source does not match the authorized candidate and release-only changes");
+}
+const learningBatchScope = "learning-batch-20261102-once";
+const learningBatchBase = "231b715500fca2b95db8873960eb23315f29e157";
+function checkLearningBatch(cwd, head) {
+  const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  const files = [".github/workflows/publish-site.yml", "90-System/workbench/scripts/prepare-openai-records.mjs", "90-System/workbench/scripts/release-1-1.mjs", "90-System/workbench/scripts/release-candidate-config.mjs", "90-System/workbench/scripts/release-ci-status.mjs", "90-System/workbench/scripts/release-maintenance-setting.mjs", "90-System/workbench/scripts/release-openai-records.mjs", "90-System/workbench/scripts/release-tested-build.mjs", "90-System/workbench/scripts/release-validation.mjs"].sort().join("\n");
+  if (git("rev-parse", `${head}^1`) !== "74a889a1a2a2e8e0f0468eab0af876daa0bda034" ||
+      git("rev-parse", `${head}^2^`) !== learningBatchBase ||
+      git("rev-parse", `${learningBatchBase}^{tree}`) !== "055e158e7c6dbdc3f40fdd4f6c742ae731e44a16" ||
+      git("rev-parse", `${head}^{tree}`) !== git("rev-parse", `${head}^2^{tree}`) ||
+      git("diff", "--name-only", learningBatchBase, head).split("\n").sort().join("\n") !== files)
+    throw Error("Learning batch source does not match the authorized candidate and release-only changes");
+}
+const temporaryQuotaScope = "temporary-unlimited-20261102-once";
+const temporaryQuotaBase = "ebe2916f752a5b04a96f2a2a9d6bb8f22f6816cd";
+function checkTemporaryQuota(cwd, head) {
+  const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  const files = [".github/workflows/publish-site.yml", "90-System/workbench/scripts/prepare-openai-records.mjs", "90-System/workbench/scripts/release-1-1.mjs", "90-System/workbench/scripts/release-candidate-config.mjs", "90-System/workbench/scripts/release-ci-status.mjs", "90-System/workbench/scripts/release-maintenance-setting.mjs", "90-System/workbench/scripts/release-openai-records.mjs", "90-System/workbench/scripts/release-tested-build.mjs", "90-System/workbench/scripts/release-validation.mjs"].sort().join("\n");
+  if (git("rev-parse", `${head}^1`) !== "a0aa1d08b0d079f628795430f02846de6a271cb5" ||
+      git("rev-parse", `${head}^2^`) !== temporaryQuotaBase ||
+      git("rev-parse", `${temporaryQuotaBase}^{tree}`) !== "ad3cecda1092eeb218333e7dff52d37596dce6c5" ||
+      git("rev-parse", `${head}^{tree}`) !== git("rev-parse", `${head}^2^{tree}`) ||
+      git("diff", "--name-only", temporaryQuotaBase, head).split("\n").sort().join("\n") !== files)
+    throw Error("Learning batch source does not match the authorized candidate and release-only changes");
+}
+const auditFixesScope = "audit-fixes-20261102-once";
+const auditFixesBase = "6fecbe870dbbc709297bc276d2bf92c43b212a2e";
+function checkAuditFixes(cwd, head) {
+  const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  const files = [".github/workflows/publish-site.yml", "90-System/workbench/scripts/prepare-openai-records.mjs", "90-System/workbench/scripts/release-1-1.mjs", "90-System/workbench/scripts/release-candidate-config.mjs", "90-System/workbench/scripts/release-ci-status.mjs", "90-System/workbench/scripts/release-maintenance-setting.mjs", "90-System/workbench/scripts/release-openai-records.mjs", "90-System/workbench/scripts/release-tested-build.mjs", "90-System/workbench/scripts/release-validation.mjs"].sort().join("\n");
+  if (git("rev-parse", `${head}^1`) !== "15d9489d2f1884847fe75a16d9e3a8454b9957fc" ||
+      git("rev-parse", `${head}^2^`) !== auditFixesBase ||
+      git("rev-parse", `${auditFixesBase}^{tree}`) !== "fdc54706ac40470a9a2c8dc59de6831b06c4ff94" ||
+      git("rev-parse", `${head}^{tree}`) !== git("rev-parse", `${head}^2^{tree}`) ||
+      git("diff", "--name-only", auditFixesBase, head).split("\n").sort().join("\n") !== files)
+    throw Error("Audit fixes source does not match the authorized candidate and release-only changes");
+}
 const fixesScope = "fixes-1-20-20261102-once";
 const fixesBase = "90237bf30bc3df6b64c677912485d892cb3772ff";
 function checkFixes(cwd, head) {
@@ -317,6 +377,16 @@ export async function runReleaseValidation({
     const isEmail = env.RELEASE_VALIDATION_SCOPE === emailScope;
     const isCombined = env.RELEASE_VALIDATION_SCOPE === combinedScope;
     const isInvitation = env.RELEASE_VALIDATION_SCOPE === invitationScope;
+    const isAuditFixes = env.RELEASE_VALIDATION_SCOPE === auditFixesScope;
+    if (isAuditFixes) checkAuditFixes(cwd, head);
+    const isTemporaryQuota = env.RELEASE_VALIDATION_SCOPE === temporaryQuotaScope;
+    if (isTemporaryQuota) checkTemporaryQuota(cwd, head);
+    const isLearningBatch = env.RELEASE_VALIDATION_SCOPE === learningBatchScope;
+    if (isLearningBatch) checkLearningBatch(cwd, head);
+    const isGuidedFeedback = env.RELEASE_VALIDATION_SCOPE === guidedFeedbackScope;
+    if (isGuidedFeedback) checkGuidedFeedback(cwd, head);
+    const isRecallFollowup = env.RELEASE_VALIDATION_SCOPE === recallFollowupScope;
+    if (isRecallFollowup) checkRecallFollowup(cwd, head);
     const isFixes = env.RELEASE_VALIDATION_SCOPE === fixesScope;
     if (isFixes) checkFixes(cwd, head);
     const isTutorialGuide = env.RELEASE_VALIDATION_SCOPE === tutorialGuideScope;
@@ -324,7 +394,7 @@ export async function runReleaseValidation({
     const isLearningEmail = env.RELEASE_VALIDATION_SCOPE === learningEmailScope;
     if (isLearningEmail) checkLearningEmail(cwd, head);
     const isGradeFix = env.RELEASE_VALIDATION_SCOPE === gradeFixScope;
-    const oneTimeRepair = isRepair || isEmail || isCombined || isInvitation || isGradeFix || isLearningEmail || isTutorialGuide || isFixes;
+    const oneTimeRepair = isRepair || isEmail || isCombined || isInvitation || isGradeFix || isLearningEmail || isTutorialGuide || isFixes || isRecallFollowup || isGuidedFeedback || isLearningBatch || isTemporaryQuota || isAuditFixes;
     if (isGradeFix) checkGradeFix(cwd, head);
     if (isInvitation) checkInvitation(cwd, head);
     if (isCombined) checkCombined(cwd, head);
@@ -349,14 +419,14 @@ export async function runReleaseValidation({
           nodeFiles: [],
           browserFiles: [],
           fullRegression: false,
-          reason: isFixes ? "authorized fixes 1–20 candidate; no tests run in this release" : isTutorialGuide ? "authorized tutorial guide candidate; no tests run in this release" : isLearningEmail ? "authorized learning and email candidate; no tests run in this release" : isGradeFix ? "email login and 60-second resend build; no tests run" : isInvitation ? "one-time invitation build; no new tests; prior evidence remains scoped to original sources" : isCombined ? "one-time combined build; no new tests; previous evidence applies only to its original sources" : isEmail
+          reason: isAuditFixes ? "authorized audit fixes candidate; no tests run in this release" : isTemporaryQuota ? "authorized temporary quota candidate; no tests run in this release" : isLearningBatch ? "authorized learning batch candidate; no tests run in this release" : isGuidedFeedback ? "authorized guided feedback candidate; no tests run in this release" : isRecallFollowup ? "authorized recall/followup candidate; no tests run in this release" : isFixes ? "authorized fixes 1–20 candidate; no tests run in this release" : isTutorialGuide ? "authorized tutorial guide candidate; no tests run in this release" : isLearningEmail ? "authorized learning and email candidate; no tests run in this release" : isGradeFix ? "email login and 60-second resend build; no tests run" : isInvitation ? "one-time invitation build; no new tests; prior evidence remains scoped to original sources" : isCombined ? "one-time combined build; no new tests; previous evidence applies only to its original sources" : isEmail
             ? "one-time email build; reuse 11 local tests at " + emailBase
             : "one-time repair build; reuse the seven local tests at " +
               repairBase,
           priorEvidence: {
-            source: isFixes ? fixesBase : isTutorialGuide ? tutorialGuideBase : isLearningEmail ? learningEmailBase : isGradeFix ? "c9a481a8f8bfec9b7a226ef6c5015ee23e9f69f4" : isInvitation || isCombined ? "6f67419627c96874043c4061827b8c728a31f599" : isEmail ? emailBase : repairBase,
-            passed: isFixes || isTutorialGuide || isLearningEmail || isGradeFix ? 0 : isInvitation || isCombined || isEmail ? 11 : 7,
-            scope: isFixes ? "integration build only; production user flows not tested in this release" : isTutorialGuide ? "integration build only; tutorial interactions not tested in this release" : isLearningEmail ? "integration build only; no tests or production interaction in this release" : isGradeFix ? "previous candidate built locally; this release includes a later countdown change and runs no tests" : isInvitation ? "prior email tests only; invitation integration and release wiring not tested in this run" : isCombined ? "prior email tests only; API integration and release wiring not tested in this run" : isEmail
+            source: isAuditFixes ? auditFixesBase : isTemporaryQuota ? temporaryQuotaBase : isLearningBatch ? learningBatchBase : isGuidedFeedback ? guidedFeedbackBase : isRecallFollowup ? recallFollowupBase : isFixes ? fixesBase : isTutorialGuide ? tutorialGuideBase : isLearningEmail ? learningEmailBase : isGradeFix ? "c9a481a8f8bfec9b7a226ef6c5015ee23e9f69f4" : isInvitation || isCombined ? "6f67419627c96874043c4061827b8c728a31f599" : isEmail ? emailBase : repairBase,
+            passed: isAuditFixes || isTemporaryQuota || isLearningBatch || isGuidedFeedback || isRecallFollowup || isFixes || isTutorialGuide || isLearningEmail || isGradeFix ? 0 : isInvitation || isCombined || isEmail ? 11 : 7,
+            scope: isAuditFixes ? "integration build only; production interactions not tested in this release" : isTemporaryQuota ? "integration build only; production interactions not tested in this release" : isLearningBatch ? "integration build only; production interactions not tested in this release" : isGuidedFeedback ? "integration build only; production interactions not tested in this release" : isRecallFollowup ? "integration build only; production user flows not tested in this release" : isFixes ? "integration build only; production user flows not tested in this release" : isTutorialGuide ? "integration build only; tutorial interactions not tested in this release" : isLearningEmail ? "integration build only; no tests or production interaction in this release" : isGradeFix ? "previous candidate built locally; this release includes a later countdown change and runs no tests" : isInvitation ? "prior email tests only; invitation integration and release wiring not tested in this run" : isCombined ? "prior email tests only; API integration and release wiring not tested in this run" : isEmail
               ? "email migration, restricted binding, local Worker flows"
               : "manual material SQLite/D1, review receipt, isolated schema and followup actions",
             runInThisJob: false,

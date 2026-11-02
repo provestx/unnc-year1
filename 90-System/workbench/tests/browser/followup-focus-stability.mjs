@@ -184,8 +184,16 @@ const server = http.createServer(async (request, response) => {
         delay,
       );
     }
-    if (url.pathname.endsWith("/followups")) return send({ candidates: [] });
-    if (url.pathname.endsWith("/history")) return send({ history: [] });
+    if (url.pathname.endsWith("/followups"))
+      return send({
+        candidates: [],
+        ...(url.searchParams.has("page") ? { nextCursor: null } : {}),
+      });
+    if (url.pathname.endsWith("/history"))
+      return send({
+        history: [],
+        ...(url.searchParams.has("followupPage") ? { nextCursor: null } : {}),
+      });
     return send({});
   }
   response.setHeader("Content-Type", "text/html; charset=utf-8");

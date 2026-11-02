@@ -1374,8 +1374,17 @@ function OwnedIntakePanel({
       >
         {knownSummary && (
           <div className="intake-stored-summary">
-            <p>{knownSummary.filename}</p>
-            <p>归档课程：{knownSummary.courseName}</p>
+            {!compactReview && <p>{knownSummary.filename}</p>}
+            <p>
+              当前课程：
+              {exactCourses.find(
+                (course) => course.courseId === knownSummary.courseId,
+              )?.name ?? "名称暂不可用"}
+              {exactCourses.find(
+                (course) => course.courseId === knownSummary.courseId,
+              )?.name !== knownSummary.courseName &&
+                `（提交时：${knownSummary.courseName}）`}
+            </p>
             <span>
               {knownSummary.state === "needs_review"
                 ? "需要核对"
@@ -1390,18 +1399,18 @@ function OwnedIntakePanel({
             正在读取资料，请稍候…
           </p>
         ) : (
-          <p role="alert">资料暂时无法读取，已有记录仍保留。</p>
-        )}
-        {!storedReadBusy && (
-          <button
-            type="button"
-            onClick={() => {
-              setError(null);
-              setStoredReadRetry((value) => value + 1);
-            }}
-          >
-            重新读取
-          </button>
+          <div className="intake-local-error">
+            <p role="alert">资料暂时无法读取，已有记录仍保留。</p>
+            <button
+              type="button"
+              onClick={() => {
+                setError(null);
+                setStoredReadRetry((value) => value + 1);
+              }}
+            >
+              重新读取
+            </button>
+          </div>
         )}
       </section>
     );
@@ -1480,14 +1489,24 @@ function OwnedIntakePanel({
           >
             继续上传资料
           </button>
-          {upload?.reviewBeforeArchive && upload.intakeId && !upload.continuationPending && (
-            <button type="button" className="intake-primary" onClick={() => void run(async () => {
-              const next = await client.status(upload.intakeId!);
-              session.applyStatus(next);
-              setBackgroundUploadId(null);
-              onIntakeIdChange?.(upload.intakeId!);
-            })}>查看处理结果</button>
-          )}
+          {upload?.reviewBeforeArchive &&
+            upload.intakeId &&
+            !upload.continuationPending && (
+              <button
+                type="button"
+                className="intake-primary"
+                onClick={() =>
+                  void run(async () => {
+                    const next = await client.status(upload.intakeId!);
+                    session.applyStatus(next);
+                    setBackgroundUploadId(null);
+                    onIntakeIdChange?.(upload.intakeId!);
+                  })
+                }
+              >
+                查看处理结果
+              </button>
+            )}
           {upload && onQueued && (
             <button
               type="button"
@@ -1602,8 +1621,18 @@ function OwnedIntakePanel({
                 : await preparePdfUploadOrOriginal(file);
               if (!alive.current) return;
               if (prepared?.originalOnly) setPdfOriginalOnlyNotice(true);
-              if (!queueUploads && prepared?.continuationPages && background.available) {
-                const localId = background.start({ file, courseId: selectedCourse.courseId, generateExercises: true, reviewBeforeArchive: true, prepared });
+              if (
+                !queueUploads &&
+                prepared?.continuationPages &&
+                background.available
+              ) {
+                const localId = background.start({
+                  file,
+                  courseId: selectedCourse.courseId,
+                  generateExercises: true,
+                  reviewBeforeArchive: true,
+                  prepared,
+                });
                 setBackgroundUploadId(localId);
                 setFile(null);
                 setCourseChoiceTouched(false);
@@ -1762,7 +1791,8 @@ function OwnedIntakePanel({
             )}
             {(newCourse || !exactCourses.length) && (
               <CourseCreator
-                key={status?.intakeId ?? "new"}
+                key={`${accountId ?? "no-account"}:${status?.intakeId ?? "new"}`}
+                accountId={accountId ?? ""}
                 csrfToken={csrfToken}
                 disabled={busy || Boolean(pending) || Boolean(pendingOperation)}
                 suggestion={
@@ -1825,7 +1855,8 @@ function OwnedIntakePanel({
           <summary>文件限制与隐私</summary>
           <p>
             PDF、PPTX、DOCX 最多 20 MiB；PNG/JPEG 最多 8 MiB，且不超过 4,000
-            万像素。 {queueUploads
+            万像素。{" "}
+            {queueUploads
               ? "扫描 PDF 会分批识别，每批截图最多 8 页、合计最多 8 MiB；原件与所有截图合计最多 20 MiB。"
               : "扫描 PDF 最多识别前 8 页，截图合计最多 8 MiB；原件与截图合计最多 20 MiB。"}
             PNG 动图和部分 JPEG 动态照片只识别静态画面，原件完整保留。
@@ -1920,8 +1951,8 @@ function OwnedIntakePanel({
                 statusDocument.mediaType,
               ) && (
                 <p className="intake-notice">
-                  Office
-                  资料只提取原件内的文字；Word 脚注和 PPT 演讲者备注可能并入所属文档或幻灯片来源，兼容备用分支可能与原件显示不同。嵌入对象、合并片段、外部模板、图片、公式、部分列表编号、其他备注和布局可能未包含，请对照原件。
+                  Office 资料只提取原件内的文字；Word 脚注和 PPT
+                  演讲者备注可能并入所属文档或幻灯片来源，兼容备用分支可能与原件显示不同。嵌入对象、合并片段、外部模板、图片、公式、部分列表编号、其他备注和布局可能未包含，请对照原件。
                 </p>
               )}
             {status.modelJob?.state === "unknown" && (
@@ -2048,7 +2079,8 @@ function OwnedIntakePanel({
                     ? "只保存勾选的待办。"
                     : "所选待办会随资料一起保存；可以编辑或取消选择全部待办。"
                   : "自动草稿暂不可用。暂存有效时可填写标题保存原件，本次不会生成练习题或待办。"}
-                {!status.draft && status.document?.sourceUnit === "slide" &&
+                {!status.draft &&
+                  status.document?.sourceUnit === "slide" &&
                   " 课件中的图片可能尚未识别，请对照原件。"}
               </p>
               <fieldset disabled={!editable}>

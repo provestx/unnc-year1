@@ -19,20 +19,19 @@ export function learningContinuation(session: LearningSession) {
   const total = session.source.questions.length;
   const answers = latestAnswers(session);
   const answered = session.source.questions.filter((question) =>
-    answers.get(question.questionId)?.text.trim(),
+    hasSavedResponse(answers.get(question.questionId)),
   ).length;
   const report =
-    [
-      "queued",
-      "grading",
-      "unknown",
-      "graded",
-      "needs_correction",
-      "not_known",
-    ].includes(status) ||
+    ["queued", "grading", "unknown", "graded", "needs_correction"].includes(
+      status,
+    ) ||
+    (status === "not_known" && next < 0) ||
     (status === "partial" &&
       (Boolean(session.job?.validatedGrade?.failures?.length) ||
         gradableAnswers(session).length === 0));
+  const guidedCorrection =
+    session.guided?.state === "needs_correction" &&
+    status === "needs_correction";
   return {
     status,
     label: learningHistoryStatusLabels[status],
@@ -41,11 +40,15 @@ export function learningContinuation(session: LearningSession) {
     action:
       session.readOnly || session.state !== "active"
         ? "history"
-        : report
-          ? "report"
-          : "resume",
-    actionLabel:
-      status === "not_known"
+        : guidedCorrection
+          ? "resume"
+          : report
+            ? "report"
+            : "resume",
+    actionLabel: guidedCorrection
+      ? "继续补答"
+      : status === "not_known" && report
+
         ? "查看本轮结果"
         : report
           ? ["graded", "needs_correction"].includes(status)

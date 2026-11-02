@@ -2,6 +2,36 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { code, setup, op, selection } from "./stage3-learning-fixture.mjs";
 
+test("review plan overlaps independent reads and rejects a revoked account", async (t) => {
+  const f = await setup(t);
+  let releasePreferences, taskStarted;
+  const blocked = new Promise((resolve) => (releasePreferences = resolve));
+  const started = new Promise((resolve) => (taskStarted = resolve));
+  const preferences = f.repository.readReviewPreferences.bind(f.repository);
+  f.repository.readReviewPreferences = async (ownerId) => {
+    await blocked;
+    return preferences(ownerId);
+  };
+  const taskRead = f.dependencies.reviewTasks;
+  f.dependencies.reviewTasks = async (principal) => {
+    taskStarted();
+    return taskRead(principal);
+  };
+  const plan = f.service.readReviewPlan(f.alice, "2026-10-13", "2026-10-31");
+  try {
+    await Promise.race([
+      started,
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error("task read did not start")), 1000).unref(),
+      ),
+    ]);
+    await f.revoke();
+  } finally {
+    releasePreferences();
+  }
+  await assert.rejects(plan);
+});
+
 test("preferences persist per account and retry uses original receipt without overwriting newer revision", async (t) => {
   const f = await setup(t);
   assert.deepEqual(await f.service.readReviewPreferences(f.alice), {

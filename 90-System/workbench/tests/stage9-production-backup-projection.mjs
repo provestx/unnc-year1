@@ -961,6 +961,43 @@ test("plan C synthetic target remains valid under the exact 0016 application pro
   }
 });
 
+test("plan C preserves the additive empty manual-unlink table", async (t) => {
+  const f = fixture(t, { profile: "email-0016-v1" });
+  f.sql
+    .prepare("UPDATE auth_users SET username='fixture_alice' WHERE id=?")
+    .run(f.ids.owner);
+  f.sql.exec(
+    fs.readFileSync(
+      new URL(
+        "../cloud/migrations/stage3-drafts/task-manual-material-unlink.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  const current = new DatabaseSync(":memory:");
+  current.deserialize(f.sql.serialize());
+  current.exec("PRAGMA foreign_keys=ON");
+  t.after(() => current.close());
+  const { target } = await rehearseSyntheticPlanC({
+    backupProof: sealSyntheticPlanCSource(f.sql, "backup"),
+    currentIdentityProof: sealSyntheticPlanCSource(current, "current-identity"),
+  });
+  try {
+    await projection({ schemaProfile: "email-0016-v1" }).inspectCoverage(
+      snapshot(target),
+    );
+    assert.equal(
+      target
+        .prepare("SELECT count(*) AS n FROM task_manual_material_unlinks")
+        .get().n,
+      0,
+    );
+  } finally {
+    target.close();
+  }
+});
+
 test("plan C refuses material object references without independently verified asset recovery", async (t) => {
   const f = fixture(t, { profile: "email-0016-v1", materials: true });
   f.sql
@@ -1018,6 +1055,36 @@ test("plan C local R2 copy preserves both owners' data and verifies referenced b
       Buffer.from("synthetic bob content").toString("base64"),
       "text/plain",
     );
+  f.sql.exec(
+    fs.readFileSync(
+      new URL(
+        "../cloud/migrations/stage3-drafts/task-manual-material-unlink.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  seedPersonalName(f);
+  const unlinkOp = id(),
+    unlinkTask = "site_l25_restore";
+  f.sql
+    .prepare("INSERT INTO task_manual_material_links VALUES(?,?,?,?)")
+    .run(f.ids.owner, unlinkTask, f.ids.version, time);
+  f.sql
+    .prepare("INSERT INTO task_manual_material_unlinks VALUES(?,?,?,?,?,?)")
+    .run(f.ids.owner, unlinkTask, f.ids.version, "unlinked", time, unlinkOp);
+  f.sql.prepare("INSERT INTO workbench_snapshot VALUES(?,?)").run(
+    `site-task-material-unlink-op:${f.ids.owner}:${unlinkOp}`,
+    canonical({
+      version: 1,
+      ownerId: f.ids.owner,
+      operationId: unlinkOp,
+      requestHash: hash(bytes("synthetic-unlink")),
+      saved: true,
+      taskId: unlinkTask,
+      materialVersionId: f.ids.version,
+    }),
+  );
   const current = new DatabaseSync(":memory:");
   current.deserialize(f.sql.serialize());
   current.exec("PRAGMA foreign_keys=ON");
@@ -1128,6 +1195,19 @@ test("plan C local R2 copy preserves both owners' data and verifies referenced b
     assetProof,
   });
   try {
+    assert.equal(
+      target
+        .prepare(
+          "SELECT operation_id FROM task_manual_material_unlinks WHERE owner_id=? AND task_id=?",
+        )
+        .get(f.ids.owner, unlinkTask).operation_id,
+      unlinkOp,
+    );
+    assert.ok(
+      target
+        .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+        .get(`site-task-material-unlink-op:${f.ids.owner}:${unlinkOp}`),
+    );
     assert.equal(receipt.assetCoverage, "synthetic-memory-readback");
     assert.equal(receipt.grantsProductionAdmission, false);
     for (const [account, name] of [
@@ -1752,6 +1832,131 @@ test("budget reservations and account or legacy execution snapshots preserve unc
     assert.equal(payload.table, "workbench_snapshot");
   }
   assert.equal((await p.inspectCoverage(image)).jobs, 9);
+});
+
+test("backup validates bound returned learning captures and rejects altered bytes", async (t) => {
+  const f = fixture(t),
+    image = f.snapshot();
+  const owner = id(),
+    session = id(),
+    operation = id(),
+    attempt = id();
+  const requestHash = "a".repeat(64),
+    source = "b".repeat(64),
+    rawResponse = '{"synthetic":true}';
+  const start = {
+    attemptId: attempt,
+    resource: { kind: "learning_session", id: session },
+    ownerId: owner,
+    payloadHash: "c".repeat(64),
+    sourceFingerprint: source,
+    provider: "deepseek",
+    model: "deepseek-flash",
+    startedAt: time,
+    approvalId: "platform-ai-budget",
+    reservedCostMicros: 1000000,
+    operationId: operation,
+  };
+  const usage = {
+    provider: "deepseek",
+    model: "deepseek-flash",
+    promptTokens: 10,
+    completionTokens: 5,
+    totalTokens: 15,
+    cacheHitTokens: null,
+    cacheMissTokens: null,
+    reasoningTokens: null,
+  };
+  const payload = {
+    requestHash,
+    actorHash: "d".repeat(64),
+    attemptId: attempt,
+    state: "returned",
+    start,
+    returnedLearningCapture: {
+      requestHash,
+      attemptId: attempt,
+      requestBodySha256: "e".repeat(64),
+      sourceSha256: "f".repeat(64),
+      originalSha256: source,
+      responseSha256: hash(new TextEncoder().encode(rawResponse)),
+      rawResponse,
+      providerRequestId: null,
+      usage,
+      settlement: {
+        currency: "CNY",
+        chargedCostMicros: 10,
+        settlementRef: "synthetic-settlement",
+      },
+    },
+  };
+  const row = {
+    id: `stage2-budget:execution.${owner}.${operation}`,
+    payload: canonical(payload),
+  };
+  table(image, "workbench_snapshot").rows.push(row);
+  const p = projection({ legacyAssets: assetCoverage().port });
+  assert.ok(
+    (await projectTable(p, image, "workbench_snapshot")).some(
+      (job) => decode(job.payloadBytes).row.id === row.id,
+    ),
+  );
+  const completed = clone(image),
+    completedRow = table(completed, "workbench_snapshot").rows.find(
+      (r) => r.id === row.id,
+    ),
+    output = { synthetic: true };
+  const captured = payload.returnedLearningCapture;
+  completedRow.payload = canonical({
+    requestHash,
+    actorHash: payload.actorHash,
+    attemptId: attempt,
+    state: "complete",
+    start,
+    result: {
+      ...start,
+      finishedAt: later,
+      durationMs: 10,
+      outcome: "failed",
+      code: "UNSAFE_OUTPUT",
+      billing: "reported",
+      usage,
+      providerRequestId: null,
+    },
+    receipt: {
+      requestHash,
+      attemptId: attempt,
+      output,
+      realm: "reviewed",
+      capture: {
+        requestHash,
+        requestBodySha256: captured.requestBodySha256,
+        requestParameters: {
+          model: "deepseek-flash",
+          thinkingType: "enabled",
+          reasoningEffort: "low",
+        },
+        sourceSha256: captured.sourceSha256,
+        originalSha256: source,
+        responseSha256: captured.responseSha256,
+        rawResponse,
+        outputSha256: hash(bytes(output)),
+        providerRequestId: null,
+        evidenceRef: "synthetic-evidence",
+        settlementRef: "synthetic-settlement",
+        chargedCostMicros: 10,
+      },
+    },
+  });
+  await projectTable(p, completed, "workbench_snapshot");
+  const bad = clone(image),
+    changed = table(bad, "workbench_snapshot").rows.find(
+      (r) => r.id === row.id,
+    ),
+    altered = JSON.parse(changed.payload);
+  altered.returnedLearningCapture.rawResponse += " ";
+  changed.payload = canonical(altered);
+  await reject(projectTable(p, bad, "workbench_snapshot"));
 });
 
 test("backup accepts only bounded synthetic diagnostic captures", async (t) => {
@@ -2422,6 +2627,73 @@ for (const profile of [
         legacyAssets: assetCoverage().port,
       });
       assert.equal((await p.inspectCoverage(image)).complete, true);
+      const unlinkImage = clone(image),
+        unlinkOp = id();
+      const unlinkSql = fs
+        .readFileSync(
+          new URL(
+            "../cloud/migrations/stage3-drafts/task-manual-material-unlink.sql",
+            import.meta.url,
+          ),
+          "utf8",
+        )
+        .replace(/--[^\n]*/g, "")
+        .trim();
+      unlinkImage.schema.push({
+        type: "table",
+        name: "task_manual_material_unlinks",
+        tableName: "task_manual_material_unlinks",
+        sql: unlinkSql,
+      });
+      unlinkImage.tables.push({
+        name: "task_manual_material_unlinks",
+        columns: [
+          "owner_id",
+          "task_id",
+          "material_version_id",
+          "state",
+          "updated_at",
+          "operation_id",
+        ],
+        rows: [
+          {
+            owner_id: f.ids.owner,
+            task_id: f.manualTaskId.replaceAll("-", "").toLowerCase(),
+            material_version_id: f.ids.version,
+            state: "unlinked",
+            updated_at: time,
+            operation_id: unlinkOp,
+          },
+        ],
+      });
+      table(unlinkImage, "workbench_snapshot").rows.push({
+        id: `site-task-material-unlink-op:${f.ids.owner}:${unlinkOp}`,
+        payload: canonical({
+          version: 1,
+          ownerId: f.ids.owner,
+          operationId: unlinkOp,
+          requestHash: hash(bytes("unlink")),
+          saved: true,
+          taskId: f.manualTaskId,
+          materialVersionId: f.ids.version,
+        }),
+      });
+      assert.equal((await p.inspectCoverage(unlinkImage)).complete, true);
+      const relinkImage = clone(unlinkImage);
+      const linkedState = table(relinkImage, "task_manual_material_unlinks")
+        .rows[0];
+      linkedState.state = "linked";
+      linkedState.operation_id = operationId;
+      assert.equal((await p.inspectCoverage(relinkImage)).complete, true);
+      const badUnlink = clone(unlinkImage);
+      table(badUnlink, "task_manual_material_unlinks").rows[0].owner_id =
+        otherOwner;
+      await reject(p.inspectCoverage(badUnlink));
+      const badUnlinkSchema = clone(unlinkImage);
+      badUnlinkSchema.schema.find(
+        (entry) => entry.name === "task_manual_material_unlinks",
+      ).sql += " -- unexpected";
+      await reject(p.inspectCoverage(badUnlinkSchema));
       await reject(
         projection({ schemaProfile: "review-0014-v1" }).inspectCoverage(image),
       );
@@ -3086,21 +3358,115 @@ for (const profile of [
     }
   });
 
+test("grading sweep cursor is a bounded backup-compatible hint, never a model job", async (t) => {
+  const f = fixture(t),
+    image = f.snapshot(),
+    p = projection({ legacyAssets: assetCoverage().port });
+  const cursor = {
+    id: "learning-grade-sweep-cursor:v1",
+    payload: canonical({
+      updated_at: "2026-10-29T00:00:00.000Z",
+      session_id: id(),
+    }),
+  };
+  table(image, "workbench_snapshot").rows.push(cursor);
+  const jobs = await projectTable(p, image, "workbench_snapshot");
+  assert.equal(
+    jobs.some((job) => decode(job.payloadBytes).row.id === cursor.id),
+    false,
+  );
+  for (const invalid of [
+    { updated_at: "invalid", session_id: id() },
+    { updated_at: "2026-10-29T00:00:00.000Z", session_id: id(), extra: true },
+  ]) {
+    const bad = clone(image);
+    table(bad, "workbench_snapshot").rows.find(
+      (row) => row.id === cursor.id,
+    ).payload = canonical(invalid);
+    await reject(projectTable(p, bad, "workbench_snapshot"));
+  }
+});
+
+test("backup accepts only the exact optional paging and operation indexes", async (t) => {
+  const f = fixture(t),
+    p = projection();
+  await p.inspectCoverage(f.snapshot());
+  f.sql.exec(
+    fs.readFileSync(
+      new URL(
+        "../cloud/migrations/stage3-drafts/lifecycle-trash-page-index.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  const image = f.snapshot();
+  await p.inspectCoverage(image);
+  f.sql.exec(
+    fs.readFileSync(
+      new URL(
+        "../cloud/migrations/stage3-drafts/performance-operation-lookup.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  const both = f.snapshot();
+  await p.inspectCoverage(both);
+  const wrongOperation = clone(both);
+  wrongOperation.schema.find(
+    (entry) => entry.name === "private_learning_ops_owner_session_route",
+  ).sql =
+    "CREATE INDEX private_learning_ops_owner_session_route ON private_learning_operations (session_id, owner_id, route)";
+  await reject(p.inspectCoverage(wrongOperation));
+  const bad = clone(image);
+  const item = bad.schema.find(
+    (entry) => entry.name === "material_lifecycle_trash_cursor",
+  );
+  item.sql = item.sql.replace("version_id ASC", "version_id DESC");
+  await reject(p.inspectCoverage(bad));
+  const duplicate = clone(image);
+  duplicate.schema.push(
+    clone(
+      duplicate.schema.find(
+        (entry) => entry.name === "material_lifecycle_trash_cursor",
+      ),
+    ),
+  );
+  await reject(p.inspectCoverage(duplicate));
+});
+
 test("visual continuation artifacts are captured with owner, intake and content hash binding", async (t) => {
   const f = fixture(t, { materials: true });
   const imageBytes = new Uint8Array([1, 2, 3, 4]);
   const imageHash = hash(imageBytes);
   const key = `visual/${f.ids.owner}/${f.ids.intake}/continuation/9-${imageHash}`;
-  f.sql.prepare("INSERT INTO material_intake_artifacts VALUES(?,?,?,?,?,'temporary',NULL)")
+  f.sql
+    .prepare(
+      "INSERT INTO material_intake_artifacts VALUES(?,?,?,?,?,'temporary',NULL)",
+    )
     .run(id(), f.ids.intake, f.ids.owner, key, retention);
   const image = f.snapshot();
-  const p = projection({ legacyAssets: assetCoverage().port, async resolveObjectHash(request) {
-    return request.key === key ? imageHash : hash(f.originalBytes);
-  } });
+  const p = projection({
+    legacyAssets: assetCoverage().port,
+    async resolveObjectHash(request) {
+      return request.key === key ? imageHash : hash(f.originalBytes);
+    },
+  });
   const result = await p.referenceProjector(image);
-  assert.ok(result.objectReferences.some((ref) => ref.store === "originals" && ref.key === key && ref.sha256 === imageHash));
+  assert.ok(
+    result.objectReferences.some(
+      (ref) =>
+        ref.store === "originals" &&
+        ref.key === key &&
+        ref.sha256 === imageHash,
+    ),
+  );
   const wrong = clone(image);
-  table(wrong, "material_intake_artifacts").rows[0].private_ref = key.replace(imageHash, "f".repeat(64));
+  table(wrong, "material_intake_artifacts").rows[0].private_ref = key.replace(
+    imageHash,
+    "f".repeat(64),
+  );
   await reject(p.referenceProjector(wrong));
 });
 
@@ -3196,4 +3562,317 @@ test("OCR revision and screenshot survive independent D1/R2 restore without exec
   for(const item of await sourceR2.list(gate))await targetR2.put(item.key,await sourceR2.read(item.key,gate),item.metadata);
   assert.deepEqual(await targetR2.list(gate),await sourceR2.list(gate));
   assert.deepEqual(await targetR2.read(key,gate),imageBytes);
+});
+
+test("backup accepts both exact course preference tables and rejects partial schema", async (t) => {
+  const f = fixture(t),
+    p = projection();
+  f.sql.exec(
+    fs.readFileSync(
+      new URL(
+        "../cloud/migrations/stage3-drafts/private-course-preferences.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  const course = {
+    courseId: f.ids.course,
+    academicYear: "2026-2027",
+    term: "semester_1",
+    name: "Synthetic",
+    code: "SYN",
+    aliases: [],
+  };
+  const placeholder = {
+    ...course,
+    academicYear: "2000-2001",
+    term: "other",
+    name: "Private course",
+    code: "PRIVATE",
+  };
+  const revision = id(),
+    operation = id();
+  f.sql
+    .prepare("INSERT INTO course_catalog VALUES(?,?)")
+    .run(f.ids.course, canonical(placeholder));
+  f.sql.prepare("INSERT INTO workbench_snapshot VALUES(?,?)").run(
+    `private-course:${f.ids.course}`,
+    canonical({
+      courseId: f.ids.course,
+      ownerId: f.ids.owner,
+      requestHash: "a".repeat(64),
+      course,
+    }),
+  );
+  const payload = canonical({ course, hidden: false, revision });
+  f.sql
+    .prepare("INSERT INTO private_course_preferences VALUES(?,?,?,?)")
+    .run(f.ids.owner, f.ids.course, revision, payload);
+  f.sql
+    .prepare("INSERT INTO private_course_preference_receipts VALUES(?,?,?,?,?)")
+    .run(f.ids.owner, operation, f.ids.course, "b".repeat(64), payload);
+  const image = f.snapshot();
+  await p.inspectCoverage(image);
+  const foreign = clone(image);
+  table(foreign, "private_course_preferences").rows[0].owner_id = id();
+  await reject(p.inspectCoverage(foreign));
+  const partial = clone(image);
+  partial.tables = partial.tables.filter(
+    (x) => x.name !== "private_course_preference_receipts",
+  );
+  partial.schema = partial.schema.filter(
+    (x) => x.name !== "private_course_preference_receipts",
+  );
+  await reject(p.inspectCoverage(partial));
+  const bad = clone(image);
+  bad.schema.find((x) => x.name === "private_course_preferences").sql +=
+    " -- unexpected";
+  await reject(p.inspectCoverage(bad));
+});
+
+test("plan C preserves course preferences and their receipts", async (t) => {
+  const f = fixture(t, { profile: "email-0016-v1" });
+  f.sql
+    .prepare("UPDATE auth_users SET username='fixture_alice' WHERE id=?")
+    .run(f.ids.owner);
+  f.sql.exec(
+    fs.readFileSync(
+      new URL(
+        "../cloud/migrations/stage3-drafts/private-course-preferences.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  const course = {
+    courseId: f.ids.course,
+    academicYear: "2026-2027",
+    term: "semester_1",
+    name: "Synthetic",
+    code: "SYN",
+    aliases: [],
+  };
+  const placeholder = {
+    ...course,
+    academicYear: "2000-2001",
+    term: "other",
+    name: "Private course",
+    code: "PRIVATE",
+  };
+  const revision = id(),
+    operation = id(),
+    payload = canonical({ course, hidden: false, revision });
+  f.sql
+    .prepare("INSERT INTO course_catalog VALUES(?,?)")
+    .run(f.ids.course, canonical(placeholder));
+  f.sql.prepare("INSERT INTO workbench_snapshot VALUES(?,?)").run(
+    `private-course:${f.ids.course}`,
+    canonical({
+      courseId: f.ids.course,
+      ownerId: f.ids.owner,
+      requestHash: "a".repeat(64),
+      course,
+    }),
+  );
+  f.sql
+    .prepare("INSERT INTO private_course_preferences VALUES(?,?,?,?)")
+    .run(f.ids.owner, f.ids.course, revision, payload);
+  f.sql
+    .prepare("INSERT INTO private_course_preference_receipts VALUES(?,?,?,?,?)")
+    .run(f.ids.owner, operation, f.ids.course, "b".repeat(64), payload);
+  const current = new DatabaseSync(":memory:");
+  current.deserialize(f.sql.serialize());
+  current.exec("PRAGMA foreign_keys=ON");
+  t.after(() => current.close());
+  const { target } = await rehearseSyntheticPlanC({
+    backupProof: sealSyntheticPlanCSource(f.sql, "backup"),
+    currentIdentityProof: sealSyntheticPlanCSource(current, "current-identity"),
+  });
+  try {
+    assert.equal(
+      target.prepare("SELECT payload FROM private_course_preferences").get()
+        .payload,
+      payload,
+    );
+    assert.equal(
+      target
+        .prepare(
+          "SELECT result_payload FROM private_course_preference_receipts",
+        )
+        .get().result_payload,
+      payload,
+    );
+  } finally {
+    target.close();
+  }
+});
+
+test("plan C upgrades an older backup with empty current-only course preference tables", async (t) => {
+  const f = fixture(t, { profile: "email-0016-v1" });
+  f.sql
+    .prepare("UPDATE auth_users SET username='fixture_alice' WHERE id=?")
+    .run(f.ids.owner);
+  const current = new DatabaseSync(":memory:");
+  current.deserialize(f.sql.serialize());
+  current.exec("PRAGMA foreign_keys=ON");
+  current.exec(
+    fs.readFileSync(
+      new URL(
+        "../cloud/migrations/stage3-drafts/private-course-preferences.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  t.after(() => current.close());
+  const { target } = await rehearseSyntheticPlanC({
+    backupProof: sealSyntheticPlanCSource(f.sql, "backup"),
+    currentIdentityProof: sealSyntheticPlanCSource(current, "current-identity"),
+  });
+  try {
+    assert.equal(
+      target.prepare("SELECT count(*) n FROM private_course_preferences").get()
+        .n,
+      0,
+    );
+    assert.equal(
+      target
+        .prepare("SELECT count(*) n FROM private_course_preference_receipts")
+        .get().n,
+      0,
+    );
+  } finally {
+    target.close();
+  }
+});
+test("course preference backup profile preserves private course state and rejects mismatched ownership", async (t) => {
+  const f = fixture(t, { profile: "email-0016-v1" });
+  for (const name of [
+    "0017-invitation-verification.sql",
+    "0018-tutorial-completion.sql",
+    "0019-registration-email-verification.sql",
+    "0020-scoped-shared-email.sql",
+    "stage3-drafts/private-course-preferences.sql",
+  ])
+    f.sql.exec(
+      fs.readFileSync(path.join(app, "cloud/migrations", name), "utf8"),
+    );
+  f.sql.exec(
+    fs.readFileSync(
+      path.join(
+        app,
+        "cloud/migrations/stage3-drafts/private-course-preferences.sql",
+      ),
+      "utf8",
+    ),
+  );
+  const courseId = id(),
+    revision = id(),
+    operation = id(),
+    course = {
+      courseId,
+      academicYear: "2026-2027",
+      term: "other",
+      name: "Synthetic",
+      code: "",
+      aliases: [],
+    };
+  const placeholder = {
+    ...course,
+    academicYear: "2000-2001",
+    name: "Private course",
+    code: "PRIVATE",
+  };
+  insertRow(f.sql, "course_catalog", {
+    course_id: courseId,
+    payload: JSON.stringify(placeholder),
+  });
+  insertRow(f.sql, "workbench_snapshot", {
+    id: `private-course:${courseId}`,
+    payload: JSON.stringify({
+      courseId,
+      ownerId: f.ids.owner,
+      requestHash: "a".repeat(64),
+      course,
+    }),
+  });
+  const preference = JSON.stringify({ course, hidden: true, revision });
+  insertRow(f.sql, "private_course_preferences", {
+    owner_id: f.ids.owner,
+    course_id: courseId,
+    revision,
+    payload: preference,
+  });
+  insertRow(f.sql, "private_course_preference_receipts", {
+    owner_id: f.ids.owner,
+    operation_id: operation,
+    course_id: courseId,
+    request_hash: "b".repeat(64),
+    result_payload: preference,
+  });
+  const image = f.snapshot(),
+    p = projection({ schemaProfile: "course-preferences-v1" });
+  const result = await p.inspectCoverage(image);
+  assert.equal(result.schemaProfile, "course-preferences-v1");
+  // The exact pair is also accepted as an additive schema extension when
+  // reading older scoped-email profiles during migration and recovery.
+  await projection({ schemaProfile: "scoped-email-0020-v1" }).inspectCoverage(
+    image,
+  );
+  const damaged = clone(image);
+  table(damaged, "private_course_preference_receipts").rows[0].owner_id = id();
+  await reject(p.inspectCoverage(damaged));
+  const altered = clone(image);
+  table(altered, "private_course_preferences").rows[0].revision = id();
+  await reject(p.inspectCoverage(altered));
+  const covered = projection({
+    schemaProfile: "course-preferences-v1",
+    legacyAssets: assetCoverage().port,
+  });
+  const backupLimits = {
+    maxTables: 128,
+    maxRows: 1000,
+    maxSchemaEntries: 256,
+    maxDatabaseBytes: 1024 * 1024,
+    pageRows: 20,
+  };
+  const source = api.createD1BackupPort({
+    db: f.db,
+    resourceId: "synthetic-course-source",
+    limits: backupLimits,
+    referenceProjector: covered.referenceProjector,
+  });
+  const captured = await source.capture();
+  const target = database(t, false);
+  const destination = api.createD1BackupPort({
+    db: target.db,
+    resourceId: "synthetic-course-target",
+    limits: backupLimits,
+    referenceProjector: covered.referenceProjector,
+  });
+  await destination.restore(captured, { run: (work) => work() });
+  assert.deepEqual(
+    table(snapshot(target.sql), "private_course_preferences").rows,
+    table(image, "private_course_preferences").rows,
+  );
+  assert.deepEqual(
+    table(snapshot(target.sql), "private_course_preference_receipts").rows,
+    table(image, "private_course_preference_receipts").rows,
+  );  for (const name of [
+    "0021-learning-operation-and-lifecycle-indexes.sql",
+    "0022-private-course-and-manual-unlinks.sql",
+    "archived-ocr-revisions.sql",
+  ]) f.sql.exec(fs.readFileSync(path.join(app, "cloud/migrations/stage3-drafts", name), "utf8"));
+  const combined = projection({ schemaProfile: "course-preferences-v1", archivedOcr: true, legacyAssets: assetCoverage().port });
+  const combinedImage = f.snapshot();
+  const combinedCoverage = await combined.inspectCoverage(combinedImage);
+  assert.equal(combinedCoverage.schemaProfile, "course-preferences-v1");
+  assert.equal(combinedCoverage.archivedOcr, true);
+  const combinedSource = api.createD1BackupPort({ db: f.db, resourceId: "synthetic-combined-source", limits: backupLimits, referenceProjector: combined.referenceProjector });
+  const combinedTarget = database(t, false);
+  const combinedDestination = api.createD1BackupPort({ db: combinedTarget.db, resourceId: "synthetic-combined-target", limits: backupLimits, referenceProjector: combined.referenceProjector });
+  await combinedDestination.restore(await combinedSource.capture(), { run: (work) => work() });
+  for (const name of ["private_course_preferences", "private_course_preference_receipts", "task_manual_material_unlinks", "material_ocr_revisions", "material_ocr_artifacts"])
+    assert.deepEqual(table(snapshot(combinedTarget.sql), name).rows, table(combinedImage, name).rows);
 });

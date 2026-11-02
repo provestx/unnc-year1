@@ -84,6 +84,7 @@ test("withdrawal hides only exclusively associated tasks, restore reveals unchan
     "withdrawn",
   );
   let onProjection;
+  let projectionReads = 0;
   const env = {
     DB: {
       prepare(sql) {
@@ -102,7 +103,18 @@ test("withdrawal hides only exclusively associated tasks, restore reveals unchan
               onProjection = null;
               action();
             }
-            return { success: true, results: db.prepare(sql).all(...args) };
+            const results = db.prepare(sql).all(...args);
+            if (sql.includes("FROM json_each(?) j")) {
+              projectionReads++;
+              assert.ok(
+                results.every(
+                  (row) =>
+                    typeof row.snapshotMatches === "number" &&
+                    !Object.hasOwn(row, "statePayload"),
+                ),
+              );
+            }
+            return { success: true, results };
           },
         };
       },
@@ -142,9 +154,37 @@ test("withdrawal hides only exclusively associated tasks, restore reveals unchan
     restored.tasks.find((item) => item.id === "exclusive").completed,
     true,
   );
+  db.exec(
+    "CREATE TABLE task_manual_material_unlinks(owner_id TEXT,task_id TEXT,material_version_id TEXT,state TEXT,updated_at TEXT,operation_id TEXT,PRIMARY KEY(owner_id,task_id,material_version_id))",
+  );
+  db.prepare(
+    "INSERT INTO task_manual_material_unlinks VALUES(?,?,?,?,?,?)",
+  ).run(
+    alice,
+    "manual-shared",
+    second,
+    "unlinked",
+    "2026-11-02T00:00:00Z",
+    first,
+  );
   db.prepare(
     "UPDATE material_lifecycle SET state='withdrawn' WHERE owner_id=? AND version_id=?",
   ).run(alice, first);
+  const unlinked = data();
+  await overlaySiteTasks(env, unlinked, scope);
+  assert.equal(
+    unlinked.tasks.some((item) => item.id === "manual-shared"),
+    false,
+  );
+  db.prepare(
+    "DELETE FROM task_manual_material_unlinks WHERE owner_id=? AND task_id=? AND material_version_id=?",
+  ).run(alice, "manual-shared", second);
+  const relinked = data();
+  await overlaySiteTasks(env, relinked, scope);
+  assert.equal(
+    relinked.tasks.some((item) => item.id === "manual-shared"),
+    true,
+  );
   db.prepare("INSERT INTO material_lifecycle VALUES(?,?,?)").run(
     alice,
     second,
@@ -175,5 +215,6 @@ test("withdrawal hides only exclusively associated tasks, restore reveals unchan
     concurrent.tasks.map((item) => item.id),
     ["manual", "new-manual"],
   );
+  assert.ok(projectionReads > 0);
   db.close();
 });

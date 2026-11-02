@@ -20,7 +20,12 @@ export function projectMonitorMaterial(material: MonitorMaterial) {
         point.answerId &&
         latest.answerId !== point.answerId) ||
       (point.pending &&
-        (!latest || (latest.state === "graded" && latest.verdict))),
+        (!latest || (latest.state === "graded" && latest.verdict))) ||
+      (material.evidenceLimited &&
+        !latest &&
+        point.state === "pending" &&
+        !point.pending &&
+        point.answerId),
     );
     const currentBlank = Boolean(
       point.state === "untested" && !point.pending && point.answerId,

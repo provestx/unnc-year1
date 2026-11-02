@@ -7,6 +7,7 @@ import {
   ALICE,
   BOB,
 } from "./fixtures/stage3-runtime-fixture.mjs";
+import { stage2Api } from "./fixtures/stage2-api.mjs";
 const version = "unnc-stage2-v1";
 const deferred = () => {
   let resolve;
@@ -40,7 +41,10 @@ async function answeredGrade(f, owner = ALICE) {
   let envelope = await json(
     await f.call(owner, "/learning/open", {
       method: "POST",
-      headers: { "X-Learning-Readback": "session" },
+      headers: {
+        "X-Learning-Readback": "session",
+        "X-Guided-Answer-Contract": "2",
+      },
       input: {
         contractVersion: version,
         operationId: crypto.randomUUID(),
@@ -65,7 +69,10 @@ async function answeredGrade(f, owner = ALICE) {
   envelope = await json(
     await f.call(owner, "/learning/answer", {
       method: "POST",
-      headers: { "X-Learning-Readback": "session" },
+      headers: {
+        "X-Learning-Readback": "session",
+        "X-Guided-Answer-Contract": "2",
+      },
       input: answerInput,
     }),
   );
@@ -306,6 +313,239 @@ for (const runtime of ["SQLite", "D1"])
     );
     assert.equal(f.sendCount, 1);
   });
+test("guided background execution claims an explicitly accepted job and saves one result", async (t) => {
+  const api = await stage2Api(t, {
+    additionalExports:
+      'export {validatedLearningSession} from "./lib/learning/client.ts";',
+  });
+  const f = await ready(t, {
+    api,
+    runtime: "D1",
+    transport: async (request) => ({
+      output: {
+        schemaVersion: "unnc-private-grade-v1",
+        items: request.answers.map((answer) => ({
+          answerId: answer.answerId,
+          questionId: answer.questionId,
+          verdict: request.guided ? "correct" : "incorrect",
+          errorKind: request.guided ? "none" : "core",
+          feedback: "SYNTHETIC_FEEDBACK",
+          nextPrompt: "Which condition was missing?",
+          ...(request.guided ? { keyPoints: ["SYNTHETIC_KEY_POINT"] } : {}),
+          sources: request.source.questions[0].sources,
+        })),
+      },
+      usage: { inputTokens: 10, outputTokens: 20 },
+    }),
+  });
+  await json(await f.submit());
+  await f.instance.reconcileLearning(false);
+  const candidates = (await json(await f.call(ALICE, "/learning/followups")))
+    .candidates;
+  assert.equal(candidates.length, 1);
+  let drill = await json(
+    await f.call(ALICE, "/learning/open", {
+      method: "POST",
+      headers: {
+        "X-Learning-Readback": "session",
+        "X-Guided-Answer-Contract": "2",
+      },
+      input: {
+        contractVersion: version,
+        operationId: crypto.randomUUID(),
+        mode: "drill",
+        source: candidates[0].source,
+        basis: candidates[0].basis,
+      },
+    }),
+  );
+  drill = await json(
+    await f.call(ALICE, "/learning/answer", {
+      method: "POST",
+      headers: {
+        "X-Learning-Readback": "session",
+        "X-Guided-Answer-Contract": "2",
+      },
+      input: {
+        contractVersion: version,
+        operationId: crypto.randomUUID(),
+        sessionId: drill.receipt.sessionId,
+        expectedRevision: drill.receipt.revision,
+        questionId: candidates[0].questionId,
+        answer: "SYNTHETIC_GUIDED",
+        draft: true,
+      },
+    }),
+  );
+  const legacyInput = {
+    contractVersion: version,
+    operationId: crypto.randomUUID(),
+    sessionId: drill.receipt.sessionId,
+    expectedRevision: drill.receipt.revision,
+    questionId: candidates[0].questionId,
+    answer: "不会",
+    draft: true,
+  };
+  assert.equal(
+    (
+      await f.call(ALICE, "/learning/answer", {
+        method: "POST",
+        input: legacyInput,
+      })
+    ).status,
+    503,
+  );
+  let verified = (
+    await json(
+      await f.call(
+        ALICE,
+        "/learning/session?sessionId=" + drill.receipt.sessionId,
+      ),
+    )
+  ).session;
+  assert.deepEqual(
+    verified.answers.map((answer) => answer.text),
+    ["SYNTHETIC_GUIDED"],
+  );
+  drill = await json(
+    await f.call(ALICE, "/learning/answer", {
+      method: "POST",
+      headers: {
+        "X-Learning-Readback": "session",
+        "X-Guided-Answer-Contract": "2",
+      },
+      input: {
+        ...legacyInput,
+        operationId: crypto.randomUUID(),
+        answer: "",
+        answerKind: "dont_know",
+        draft: false,
+      },
+    }),
+  );
+  verified = (
+    await json(
+      await f.call(
+        ALICE,
+        "/learning/session?sessionId=" + drill.receipt.sessionId,
+      ),
+    )
+  ).session;
+  assert.equal(verified.answers.at(-1).condition, "unknown");
+  assert.equal(verified.answers.at(-1).kind, "text");
+  assert.equal(
+    api
+      .validatedLearningSession(
+        { contractVersion: version, session: verified },
+        ALICE,
+        verified.sessionId,
+      )
+      .answers.at(-1).condition,
+    "unknown",
+  );
+  assert.deepEqual(
+    verified.answers.map((answer) => answer.text),
+    ["SYNTHETIC_GUIDED", ""],
+  );
+  assert.equal(
+    (
+      await f.call(ALICE, "/learning/grade", {
+        method: "POST",
+        headers: {
+          "X-Guided-Answer-Contract": "2",
+          "X-Learning-Execution": "background",
+        },
+        input: {
+          contractVersion: version,
+          operationId: crypto.randomUUID(),
+          sessionId: drill.receipt.sessionId,
+          expectedRevision: drill.receipt.revision,
+        },
+      })
+    ).status,
+    422,
+  );
+  assert.equal(f.sendCount, 1);
+  drill = await json(
+    await f.call(ALICE, "/learning/answer", {
+      method: "POST",
+      headers: {
+        "X-Learning-Readback": "session",
+        "X-Guided-Answer-Contract": "2",
+      },
+      input: {
+        ...legacyInput,
+        operationId: crypto.randomUUID(),
+        expectedRevision: drill.receipt.revision,
+        answer: "SYNTHETIC_GUIDED",
+        draft: true,
+      },
+    }),
+  );
+  const input = {
+    contractVersion: version,
+    operationId: crypto.randomUUID(),
+    sessionId: drill.receipt.sessionId,
+    expectedRevision: drill.receipt.revision,
+  };
+  const submit = () =>
+    f.call(ALICE, "/learning/grade", {
+      method: "POST",
+      headers: {
+        "X-Learning-Readback": "session",
+        "X-Learning-Execution": "background",
+        "X-Guided-Answer-Contract": "2",
+      },
+      input,
+    });
+  const accepted = await json(await submit());
+  assert.equal(accepted.session.job.state, "queued");
+  assert.equal(f.sendCount, 1);
+  const evidence = await f.DB.prepare(
+    "SELECT json_extract(evidence,'$.mastery.followupExecution') AS flag FROM private_learning_operations WHERE route='grade' AND operation_id=?",
+  )
+    .bind(input.operationId)
+    .first();
+  assert.equal(evidence.flag, "background-v1");
+  const legacyId = crypto.randomUUID();
+  const legacy = structuredClone(accepted.session);
+  legacy.sessionId = legacyId;
+  legacy.job.operationId = crypto.randomUUID();
+  await f.DB.prepare(
+    "INSERT INTO private_learning_sessions(owner_id,session_id,revision,state,created_at,updated_at,payload) VALUES(?,?,?,?,?,?,?)",
+  )
+    .bind(
+      legacy.ownerId,
+      legacyId,
+      legacy.revision,
+      legacy.state,
+      legacy.createdAt,
+      legacy.updatedAt,
+      JSON.stringify(legacy),
+    )
+    .run();
+  const eligible = await f.instance.reconcileLearning(true);
+  assert.ok(
+    !eligible.includes(legacyId),
+    "an unmarked historical drill stays excluded",
+  );
+  await Promise.all([
+    f.instance.reconcileLearning(false),
+    f.instance.reconcileLearning(false),
+  ]);
+  const completed = (
+    await json(
+      await f.call(ALICE, "/learning/session?sessionId=" + input.sessionId),
+    )
+  ).session;
+  assert.equal(completed.job.state, "complete");
+  assert.equal(completed.guided.state, "passed");
+  assert.equal(f.sendCount, 2);
+  await f.instance.reconcileLearning(false);
+  await json(await submit());
+  assert.equal(f.sendCount, 2);
+});
+
 test("lost alarm notification retains durable acceptance and minute-style recovery; no client retry is needed", async (t) => {
   const f = await ready(t);
   f.env.ROUTINE_FIRE = {
@@ -506,6 +746,17 @@ for (const runtime of ["SQLite", "D1"]) {
       before = await savedEvidence(f, f.input.sessionId);
       await assertAnswerReplay(f, f);
       response = await autosave(f, running);
+      const explicit = await f.call(ALICE, "/learning/answer", {
+        method: "POST",
+        input: {
+          ...f.answerInput,
+          operationId: crypto.randomUUID(),
+          expectedRevision: running.revision,
+          answer: "SYNTHETIC_EXPLICIT_CHANGE",
+          draft: false,
+        },
+      });
+      assert.equal(explicit.status, 409);
       after = await savedEvidence(f, f.input.sessionId);
     } finally {
       release.resolve();
@@ -568,7 +819,23 @@ for (const runtime of ["SQLite", "D1"]) {
     );
     await f.instance.reconcileLearning(false);
     await f.run("DROP TRIGGER synthetic_interrupt_completion");
-    await blocked(validated, "validated");
+    const readyToApply = await blocked(validated, "validated");
+    const beforeCancel = await savedEvidence(f, readyToApply.sessionId);
+    const cancel = await f.call(ALICE, "/learning/cancel", {
+      method: "POST",
+      input: {
+        contractVersion: version,
+        operationId: crypto.randomUUID(),
+        sessionId: readyToApply.sessionId,
+        expectedRevision: readyToApply.revision,
+      },
+    });
+    assert.equal(cancel.status, 409);
+    assert.equal((await cancel.json()).error.code, "REVISION_CONFLICT");
+    assert.deepEqual(
+      await savedEvidence(f, readyToApply.sessionId),
+      beforeCancel,
+    );
     await f.instance.reconcileLearning(false);
     assert.equal(
       (await json(await validated.read())).session.job.state,
@@ -865,3 +1132,55 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.deepEqual(await budgetRow(), budgetBefore);
   });
 }
+
+for (const runtime of ["SQLite", "D1"])
+  test(`${runtime}: failed validated jobs cannot monopolize every later sweep`, async (t) => {
+    const f = await ready(t, { runtime });
+    await json(await f.submit());
+    await f.run(
+      "CREATE TRIGGER synthetic_interrupt_completion BEFORE INSERT ON private_learning_operations WHEN NEW.route='grade.complete' BEGIN SELECT RAISE(ABORT,'synthetic interruption'); END",
+    );
+    await f.instance.reconcileLearning(false);
+    const first = (await json(await f.read())).session;
+    assert.equal(first.job.state, "validated");
+    await f.run("DROP TRIGGER synthetic_interrupt_completion");
+    await seedValidatedBacklog(f, first, 1);
+    const blocked = (
+      await f.DB.prepare(
+        "SELECT session_id FROM private_learning_sessions WHERE owner_id=? AND json_extract(payload,'$.job.state')='validated' ORDER BY updated_at,session_id",
+      )
+        .bind(ALICE)
+        .all()
+    ).results.map((row) => row.session_id);
+    assert.equal(blocked.length, 2);
+    await f.run(
+      `CREATE TRIGGER synthetic_block_two BEFORE INSERT ON private_learning_operations WHEN NEW.route='grade.complete' AND NEW.session_id IN ('${blocked[0]}','${blocked[1]}') BEGIN SELECT RAISE(ABORT,'synthetic persistent failure'); END`,
+    );
+    const later = await answeredGrade(f, BOB);
+    await json(await later.submit());
+    // Start this scenario at the beginning of the ordered queue regardless of
+    // the cursor written while constructing the validated fixture.
+    await f.run(
+      "UPDATE workbench_snapshot SET payload='{}' WHERE id='learning-grade-sweep-cursor:v1'",
+    );
+    const sentBefore = f.sendCount;
+    await f.instance.reconcileLearning(false);
+    assert.equal((await json(await later.read())).session.job.state, "queued");
+    await Promise.all([
+      f.instance.reconcileLearning(false),
+      f.instance.reconcileLearning(false),
+    ]);
+    assert.equal(
+      (await json(await later.read())).session.job.state,
+      "complete",
+    );
+    assert.equal(f.sendCount, sentBefore + 1);
+    for (const id of blocked) {
+      const row = await f.DB.prepare(
+        "SELECT payload FROM private_learning_sessions WHERE owner_id=? AND session_id=?",
+      )
+        .bind(ALICE, id)
+        .first();
+      assert.equal(JSON.parse(row.payload).job.state, "validated");
+    }
+  });

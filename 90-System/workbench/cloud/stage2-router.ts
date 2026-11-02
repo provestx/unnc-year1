@@ -18,9 +18,16 @@ import {
   READ_SCOPE_OWNER,
   READ_SCOPE_GRANT,
 } from "../lib/private-read-scope";
-import type { MaterialLifecyclePort } from "../lib/materials/lifecycle";
+import {
+  trashCursorSchema,
+  type MaterialLifecyclePort,
+} from "../lib/materials/lifecycle";
 import { z } from "zod";
-import { LearningError } from "../lib/learning/domain";
+import {
+  LearningError,
+  followupCursorSchema,
+  followupHistoryCursorSchema,
+} from "../lib/learning/domain";
 import { IntakeError, uploadResourceErrorHeaders } from "../lib/intake/errors";
 import { DailyUsageError } from "./intake/daily-usage";
 import { AccessError } from "./access/grants";
@@ -101,6 +108,14 @@ export type Stage2Adapters = {
     input: z.infer<typeof adminBodyResourcesQuerySchema>,
   ) => Promise<unknown>;
   courses?: (principal: TrustedPrincipal) => Promise<readonly CourseIdentity[]>;
+  coursePreferences?: (principal: TrustedPrincipal) => Promise<{
+    preferences: readonly import("./materials/course-preferences").CoursePreference[];
+    courses: readonly CourseIdentity[];
+  }>;
+  saveCoursePreference?: (
+    principal: TrustedPrincipal,
+    input: unknown,
+  ) => Promise<import("./materials/course-preferences").CoursePreference>;
   createCourse?: (
     principal: TrustedPrincipal,
     input: unknown,
@@ -242,7 +257,12 @@ function errorResponse(error: unknown, requestId: string) {
           : {}),
       },
       {
-        headers: uploadResourceErrorHeaders(error, requestId),
+        headers: {
+          ...uploadResourceErrorHeaders(error, requestId),
+          ...(error instanceof LearningError && error.answerLimit
+            ? { "X-Learning-Answer-Limit": "1" }
+            : {}),
+        },
         status: known
           ? error instanceof LearningError && error.code === "INVALID_INPUT"
             ? 422
@@ -358,34 +378,65 @@ async function readUpload(request: Request) {
     filename: fields.filename,
     bytes: new Uint8Array(await file.arrayBuffer()),
     ...(images.length ? { images } : {}),
-    ...("visualContinuation" in fields && fields.visualContinuation === "true" ? { visualContinuation: true as const } : {}),
+    ...("visualContinuation" in fields && fields.visualContinuation === "true"
+      ? { visualContinuation: true as const }
+      : {}),
     ...("processingMode" in fields
       ? {
           autoProcess: {
             courseId: fields.courseId,
             generateExercises: fields.generateExercises === "true",
-            ...(fields.reviewBeforeArchive === "true" ? { reviewBeforeArchive: true as const } : {}),
+            ...(fields.reviewBeforeArchive === "true"
+              ? { reviewBeforeArchive: true as const }
+              : {}),
           },
         }
       : {}),
   };
 }
 async function readVisualContinuation(request: Request) {
-  if (!request.headers.get("Content-Type")?.startsWith("multipart/form-data;")) throw new Stage2BoundaryError("INVALID_INPUT", 415);
+  if (!request.headers.get("Content-Type")?.startsWith("multipart/form-data;"))
+    throw new Stage2BoundaryError("INVALID_INPUT", 415);
   const bytes = await boundedBytes(request, 9 * 1024 * 1024);
   let form: FormData;
-  try { form = await new Response(bytes, { headers: request.headers }).formData(); }
-  catch { throw new Stage2BoundaryError("INVALID_INPUT", 400); }
+  try {
+    form = await new Response(bytes, { headers: request.headers }).formData();
+  } catch {
+    throw new Stage2BoundaryError("INVALID_INPUT", 400);
+  }
   const entries = [...form.entries()];
-  if (new Set(entries.map(([key]) => key)).size !== entries.length) throw new Stage2BoundaryError("INVALID_INPUT");
-  const fields = parsed(z.object({ contractVersion: z.literal(CONTRACT_VERSION), operationId: uuid, intakeId: uuid, expectedRevision: uuid, firstPage: z.coerce.number().int().min(9).max(2000) }).strict(),
-    Object.fromEntries(entries.filter(([key]) => !/^image[1-8]$/.test(key))));
+  if (new Set(entries.map(([key]) => key)).size !== entries.length)
+    throw new Stage2BoundaryError("INVALID_INPUT");
+  const fields = parsed(
+    z
+      .object({
+        contractVersion: z.literal(CONTRACT_VERSION),
+        operationId: uuid,
+        intakeId: uuid,
+        expectedRevision: uuid,
+        firstPage: z.coerce.number().int().min(9).max(2000),
+      })
+      .strict(),
+    Object.fromEntries(entries.filter(([key]) => !/^image[1-8]$/.test(key))),
+  );
   const images: Uint8Array[] = [];
-  for (const [key, image] of entries.filter(([key]) => /^image[1-8]$/.test(key)).sort()) {
-    if (key !== `image${images.length + 1}` || !(image instanceof Blob) || image.size < 1 || image.size > 8 * 1024 * 1024) throw new Stage2BoundaryError("INVALID_INPUT");
+  for (const [key, image] of entries
+    .filter(([key]) => /^image[1-8]$/.test(key))
+    .sort()) {
+    if (
+      key !== `image${images.length + 1}` ||
+      !(image instanceof Blob) ||
+      image.size < 1 ||
+      image.size > 8 * 1024 * 1024
+    )
+      throw new Stage2BoundaryError("INVALID_INPUT");
     images.push(new Uint8Array(await image.arrayBuffer()));
   }
-  if (!images.length || images.reduce((sum, image) => sum + image.length, 0) > 8 * 1024 * 1024) throw new Stage2BoundaryError("INVALID_INPUT");
+  if (
+    !images.length ||
+    images.reduce((sum, image) => sum + image.length, 0) > 8 * 1024 * 1024
+  )
+    throw new Stage2BoundaryError("INVALID_INPUT");
   return { ...fields, images };
 }
 async function readArchivedOcrPage(request: Request) {
@@ -416,6 +467,12 @@ function adapterAvailable(route: RouteSpec, adapters: Stage2Adapters) {
     requireAdapter(adapters.bodyReader);
   } else if (route.path.endsWith("/tasks/save"))
     requireAdapter(adapters.saveTask);
+  else if (route.path.endsWith("/course-preferences"))
+    requireAdapter(
+      route.method === "POST"
+        ? adapters.saveCoursePreference
+        : adapters.coursePreferences,
+    );
   else if (route.path.endsWith("/courses"))
     requireAdapter(
       route.method === "POST" ? adapters.createCourse : adapters.courses,
@@ -571,9 +628,43 @@ async function dispatch(
       const input = query(
         url,
         z
-          .object({ limit: z.coerce.number().int().min(1).max(100).optional() })
-          .strict(),
+          .object({
+            limit: z.coerce.number().int().min(1).max(100).optional(),
+            followupPage: z.literal("1").optional(),
+            materialVersionId: uuid.optional(),
+            cursor: z.string().max(1024).optional(),
+            beforeUpdatedAt: z.string().datetime({ offset: true }).optional(),
+            beforeSessionId: uuid.optional(),
+          })
+          .strict()
+          .refine(
+            (value) =>
+              Boolean(value.beforeUpdatedAt) === Boolean(value.beforeSessionId),
+          ),
       );
+      if (!input.followupPage && (input.materialVersionId || input.cursor))
+        throw new Stage2BoundaryError("INVALID_INPUT");
+      if (input.followupPage) {
+        if (input.limit !== undefined)
+          throw new Stage2BoundaryError("INVALID_INPUT");
+        let cursor;
+        if (input.cursor) {
+          try {
+            cursor = followupHistoryCursorSchema.parse(
+              JSON.parse(input.cursor),
+            );
+          } catch {
+            throw new Stage2BoundaryError("INVALID_INPUT");
+          }
+        }
+        return learningJson(
+          await learning.readFollowupHistoryPage(
+            principal,
+            input.materialVersionId,
+            cursor,
+          ),
+        );
+      }
       return learningJson({
         history: await learning.readHistory(
           principal,
@@ -582,6 +673,43 @@ async function dispatch(
             request.headers.get("X-Learning-History") ?? "",
           ),
           request.headers.get("X-Learning-History") === "understanding-summary",
+          input.beforeUpdatedAt && input.beforeSessionId
+            ? {
+                updatedAt: input.beforeUpdatedAt,
+                sessionId: input.beforeSessionId,
+              }
+            : undefined,
+        ),
+      });
+    }
+    if (path.endsWith("/grade-report")) {
+      const input = query(
+        url,
+        z.object({ sessionId: uuid, operationId: uuid }).strict(),
+      );
+      return learningJson({
+        session: await learning.readOriginalGrade(
+          principal,
+          input.sessionId,
+          input.operationId,
+        ),
+      });
+    }
+    if (path.endsWith("/operation-receipt")) {
+      const input = query(
+        url,
+        z
+          .object({
+            route: z.enum(["open", "answer", "grade"]),
+            operationId: uuid,
+          })
+          .strict(),
+      );
+      return learningJson({
+        receipt: await learning.readOperationReceipt(
+          principal,
+          input.route,
+          input.operationId,
         ),
       });
     }
@@ -656,6 +784,24 @@ async function dispatch(
         }),
       );
     }
+    if (path.endsWith("/review-arrangement-receipt")) {
+      const input = query(
+        url,
+        z
+          .object({
+            operationId: uuid,
+            sessionId: uuid,
+            answerId: uuid,
+            date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+          })
+          .strict(),
+      );
+      const receipt = await requireAdapter(adapters.readReviewTaskReceipt)(
+        principal,
+        input,
+      );
+      return json(receipt ?? { saved: false });
+    }
     if (path.endsWith("/arrange-review")) {
       const { contractVersion: _contractVersion, ...input } = parsed(
         z
@@ -686,9 +832,45 @@ async function dispatch(
       );
     }
     if (path.endsWith("/followups")) {
-      query(url, z.object({}).strict());
+      const input = query(
+        url,
+        z
+          .object({
+            materialVersionId: uuid.optional(),
+            sourceSessionId: uuid.optional(),
+            page: z.literal("1").optional(),
+            cursor: z.string().max(1024).optional(),
+          })
+          .strict(),
+      );
+      if (input.cursor && !input.page)
+        throw new Stage2BoundaryError("INVALID_INPUT");
+      if (input.page && input.sourceSessionId)
+        throw new Stage2BoundaryError("INVALID_INPUT");
+      if (input.page) {
+        let cursor;
+        if (input.cursor) {
+          try {
+            cursor = followupCursorSchema.parse(JSON.parse(input.cursor));
+          } catch {
+            throw new Stage2BoundaryError("INVALID_INPUT");
+          }
+        }
+        return learningJson(
+          await learning.readFollowupsPage(
+            principal,
+            input.materialVersionId,
+            cursor,
+          ),
+        );
+      }
       return learningJson({
-        candidates: await learning.readFollowups(principal),
+        candidates: await learning.readFollowups(
+          principal,
+          input.materialVersionId,
+          undefined,
+          input.sourceSessionId,
+        ),
       });
     }
     const raw = await readJson(request);
@@ -701,6 +883,33 @@ async function dispatch(
       throw new Stage2BoundaryError("INVALID_INPUT");
     const input = { ...(raw as Record<string, unknown>) };
     delete input.contractVersion;
+    // Legacy guided pages cannot represent an explicit unknown choice.
+    // Keep their data readable, but reject their guided mutations before write.
+    if (request.headers.get("X-Guided-Answer-Contract") !== "2") {
+      const guidedOpen = path.endsWith("/open") && input.mode === "drill";
+      const existing =
+        !path.endsWith("/open") && typeof input.sessionId === "string"
+          ? await learning.readSession(principal, input.sessionId)
+          : null;
+      if (guidedOpen || existing?.mode === "drill")
+        throw new Stage2BoundaryError("UNAVAILABLE", 503);
+    }
+    if (path.endsWith("/recover-grade")) {
+      const parsed = z
+        .object({ sessionId: uuid, operationId: uuid })
+        .strict()
+        .safeParse(input);
+      if (!parsed.success) throw new Stage2BoundaryError("INVALID_INPUT");
+      await learning.executeGrade(
+        principal,
+        parsed.data.sessionId,
+        parsed.data.operationId,
+        true,
+      );
+      return learningJson({
+        session: await learning.readSession(principal, parsed.data.sessionId),
+      });
+    }
     let receipt;
     if (path.endsWith("/open")) receipt = await learning.open(principal, input);
     else if (path.endsWith("/answer"))
@@ -716,7 +925,7 @@ async function dispatch(
         request.headers.get("X-Learning-Execution") === "background";
       if (background && !adapters.learningBackground)
         throw new Stage2BoundaryError("UNAVAILABLE", 503);
-      receipt = await learning.requestGrade(principal, input);
+      receipt = await learning.requestGrade(principal, input, background);
       // Same authenticated principal remains in this HTTP request; never
       // reconstruct it from a queue/job or serialize the session credentials.
       if (!background)
@@ -732,7 +941,17 @@ async function dispatch(
       return learningJson({ receipt });
     // Keep the normal identity/source-validated readback in this request, so a
     // trusted mutation response can confirm saving without a second full GET.
-    const [session, remaining] = await sessionAndRemaining(receipt.sessionId);
+    // Draft saves do not consume AI quota. Keep the revision-bound session
+    // readback, but avoid an unrelated quota read on every autosave.
+    const draftAnswer = path.endsWith("/answer") && input.draft === true;
+    const [session, remaining] = draftAnswer
+      ? [
+          await timeLearning("readback", () =>
+            learning.readSession(principal, receipt.sessionId),
+          ),
+          undefined,
+        ]
+      : await sessionAndRemaining(receipt.sessionId);
     const bound = path.endsWith("/grade")
       ? session.job?.operationId === receipt.operationId
       : session.revision === receipt.revision;
@@ -740,7 +959,7 @@ async function dispatch(
       contractVersion: CONTRACT_VERSION,
       receipt,
       ...(bound ? { session } : {}),
-      remaining,
+      ...(draftAnswer ? {} : { remaining }),
     });
   }
   if (path === "/api/local/v2/me") {
@@ -754,6 +973,21 @@ async function dispatch(
       role: principal.role,
       capabilities: principal.capabilities,
       grantRevision: principal.grantRevision,
+    });
+  }
+  if (path === "/api/local/v2/course-preferences") {
+    if (request.method === "POST")
+      return json({
+        contractVersion: CONTRACT_VERSION,
+        preference: await requireAdapter(adapters.saveCoursePreference)(
+          principal,
+          await readJson(request),
+        ),
+      });
+    query(url, z.object({}).strict());
+    return json({
+      contractVersion: CONTRACT_VERSION,
+      ...(await requireAdapter(adapters.coursePreferences)(principal)),
     });
   }
   if (path === "/api/local/v2/courses") {
@@ -976,9 +1210,19 @@ async function dispatch(
     if (path.endsWith("/upload"))
       return json(await intake.upload(principal, await readUpload(request)));
     if (path.endsWith("/visual-batch"))
-      return json(await requireAdapter(intake.stageVisualContinuation)(principal, await readVisualContinuation(request)));
+      return json(
+        await requireAdapter(intake.stageVisualContinuation)(
+          principal,
+          await readVisualContinuation(request),
+        ),
+      );
     if (path.endsWith("/visual-resume"))
-      return json(await requireAdapter(intake.resumeVisual)(principal, parsed(intakeOperationSchema, await readJson(request))));
+      return json(
+        await requireAdapter(intake.resumeVisual)(
+          principal,
+          parsed(intakeOperationSchema, await readJson(request)),
+        ),
+      );
     if (path.endsWith("/confirm")) {
       const receipt = await intake.confirm(
         principal,
@@ -1010,6 +1254,35 @@ async function dispatch(
   ) {
     const lifecycle = requireAdapter(adapters.materialLifecycle);
     if (path.endsWith("/trash")) {
+      if (url.searchParams.has("page")) {
+        const input = query(
+          url,
+          z
+            .object({
+              page: z.literal("1"),
+              limit: z
+                .string()
+                .regex(/^(?:[1-9]|1[0-9]|20)$/)
+                .optional(),
+              afterAt: trashCursorSchema.shape.withdrawnAt.optional(),
+              afterId: uuid.optional(),
+            })
+            .strict()
+            .refine((value) => !!value.afterAt === !!value.afterId),
+        );
+        const cursor =
+          input.afterAt && input.afterId
+            ? { withdrawnAt: input.afterAt, materialVersionId: input.afterId }
+            : null;
+        return json({
+          contractVersion: CONTRACT_VERSION,
+          ...(await lifecycle.listTrashPage(
+            principal,
+            cursor,
+            Number(input.limit ?? "20"),
+          )),
+        });
+      }
       query(url, z.object({}).strict());
       return json({
         contractVersion: CONTRACT_VERSION,
@@ -1071,7 +1344,10 @@ async function dispatch(
     }
     if (path.endsWith("/mine")) {
       const page = query(url, z.object({ before: uuid.optional() }).strict());
-      const library = await requireAdapter(adapters.materialLibrary)(principal, page.before);
+      const library = await requireAdapter(adapters.materialLibrary)(
+        principal,
+        page.before,
+      );
       const valid = ownedMaterialSchema.array().max(1000).safeParse(library);
       if (!valid.success) throw new Stage2BoundaryError("UNAVAILABLE");
       // Cached clients already send Details/Course but require the retired

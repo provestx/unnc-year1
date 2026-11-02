@@ -139,6 +139,8 @@ function OwnedLearningCalendar({
   taskActions?: (task: Task) => ReactNode;
   reviewTarget?: { date: string; sessionId: string; answerId: string };
 }) {
+  const preservingReviewRefresh = useRef(false);
+  const [quietReviewRefresh, setQuietReviewRefresh] = useState(false);
   const {
     startReview,
     busy,
@@ -147,6 +149,9 @@ function OwnedLearningCalendar({
   const {
     arrange,
     retry: retryArrangement,
+    retryOriginal,
+    verification,
+    activity,
     pending: pendingArrangement,
     busy: scheduleBusy,
     error: scheduleError,
@@ -154,7 +159,13 @@ function OwnedLearningCalendar({
     accountId,
     csrfToken,
     onSaved: () => {
-      onTasksChanged();
+      preservingReviewRefresh.current = true;
+      setQuietReviewRefresh(true);
+      try {
+        onTasksChanged();
+      } finally {
+        preservingReviewRefresh.current = false;
+      }
       setRevision((value) => value + 1);
     },
   });
@@ -231,6 +242,14 @@ function OwnedLearningCalendar({
   }, [today]);
   const [error, setError] = useState(false);
   const [verified, setVerified] = useState({ calendar: false, reviews: false });
+  useEffect(() => {
+    if ((!verified.calendar || !verified.reviews) && !error) return;
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) setQuietReviewRefresh(false);
+    });
+    return () => { active = false; };
+  }, [verified.calendar, verified.reviews, error]);
   const [deadlineSnapshot, setDeadlineSnapshot] = useState<
     z.infer<typeof taskDeadlinesSchema>["taskDeadlines"] | null
   >(null);
@@ -249,6 +268,7 @@ function OwnedLearningCalendar({
   const onRangeChange = useCallback(
     (from: string, to: string) => {
       if (rangeRef.current?.from === from && rangeRef.current.to === to) return;
+      setQuietReviewRefresh(false);
       rangeRef.current = { from, to };
       actionProvenance.current = null;
       setVerified({ calendar: false, reviews: false });
@@ -514,12 +534,15 @@ function OwnedLearningCalendar({
         )
       )
         return;
+      const reviewArrangement = detail.writePath === "/api/local/v2/learning/arrange-review";
+      setQuietReviewRefresh(reviewArrangement);
       clearTimeout(timer);
       actionProvenance.current = null;
       setVerified({ calendar: false, reviews: false });
       monthReads.current.clear();
       readController.current?.abort();
-      if (detail.writePath !== "/api/local/v2/tasks/save") setResult(null);
+      if (detail.writePath !== "/api/local/v2/tasks/save" && !reviewArrangement)
+        setResult(null);
       setDeadlineSnapshot(null);
       if (calendarWriteBlocked(writeScope)) {
         writeBlockedRef.current = true;
@@ -544,11 +567,14 @@ function OwnedLearningCalendar({
         )
       )
         return;
+      const reviewArrangement = detail?.writePath === "/api/local/v2/learning/arrange-review" || preservingReviewRefresh.current;
+      if (!reviewArrangement) setQuietReviewRefresh(false);
       actionProvenance.current = null;
       setVerified({ calendar: false, reviews: false });
       monthReads.current.clear();
       readController.current?.abort();
-      if (detail?.writePath !== "/api/local/v2/tasks/save") setResult(null);
+      if (detail?.writePath !== "/api/local/v2/tasks/save" && !reviewArrangement)
+        setResult(null);
       setDeadlineSnapshot(null);
       update();
     };
@@ -663,7 +689,7 @@ function OwnedLearningCalendar({
   );
   return (
     <div className="learning-calendar-container">
-      {loaded && (!verified.calendar || !verified.reviews) && !error && (
+      {loaded && (!verified.calendar || !verified.reviews) && !error && !quietReviewRefresh && (
         <p role="status">正在核对上次读取的日历与复习安排…</p>
       )}
       <TodayCalendar
@@ -711,17 +737,34 @@ function OwnedLearningCalendar({
       {startError && <p role="alert">{startError}</p>}
       {pendingArrangement && (
         <section aria-label="待确认的复习安排">
-          <p>
-            原安排 {pendingArrangement.payload.date}{" "}
-            尚未确认；核对原操作后才能安排新的复习。任务当前状态以最新记录为准。
+          <p role="status">
+            {activity
+              ? activity === "saving"
+                ? "正在保存复习安排"
+                : "正在核对原复习安排"
+              : "复习安排结果尚未确认"}
+            （{pendingArrangement.payload.date}）。任务当前状态以最新记录为准。
           </p>
-          <button
-            type="button"
-            disabled={scheduleBusy}
-            onClick={() => void retryArrangement()}
-          >
-            核对原复习安排
-          </button>
+          {!activity && (
+            <>
+              <button
+                type="button"
+                disabled={scheduleBusy}
+                onClick={() => void retryArrangement()}
+              >
+                核对原复习安排
+              </button>
+              {verification === "absent" && (
+                <button
+                  type="button"
+                  disabled={scheduleBusy}
+                  onClick={() => void retryOriginal()}
+                >
+                  使用原操作重试
+                </button>
+              )}
+            </>
+          )}
           {onTasks && (
             <button type="button" onClick={onTasks}>
               查看任务中心

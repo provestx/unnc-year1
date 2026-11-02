@@ -43,10 +43,12 @@ export function GradingAnswerFeedback({
   answer,
   gradingIncomplete = false,
   failureRaw,
+  guided = false,
 }: {
   answer?: Answer;
   gradingIncomplete?: boolean;
   failureRaw?: { formatRaw?: string; formatTruncated?: boolean };
+  guided?: boolean;
 }) {
   const dontKnow = answer?.kind === "dont_know";
   const unanswered = !dontKnow && !answer?.text.trim();
@@ -66,7 +68,7 @@ export function GradingAnswerFeedback({
         </p>
       </section>
       <section className="report-section report-feedback">
-        <h4>针对回答的点评</h4>
+        <h4>{dontKnow ? "本题状态" : "针对回答的点评"}</h4>
         {grade ? (
           <>
             <strong
@@ -81,7 +83,7 @@ export function GradingAnswerFeedback({
         ) : (
           <p className="report-unavailable">
             {dontKnow
-              ? "已选择不会，未判断为答对。"
+              ? "已记录为暂时不会。可以查看资料后再试。"
               : unanswered
                 ? "未作答，本题没有提交批改。"
                 : gradingIncomplete
@@ -111,7 +113,7 @@ export function GradingAnswerFeedback({
           </div>
         </section>
       ) : null}
-      {grade && (
+      {grade && !guided && (
         <section className="report-section report-missing">
           <h4>遗漏要点</h4>
           {grade.report?.missingPoints == null ? (
@@ -140,9 +142,11 @@ export function GradingAnswerFeedback({
       {grade && (
         <section className="report-section report-points">
           <h4>
-            {grade.report?.allPointsIncomplete
-              ? "这道题可读取的要点"
-              : "这道题的完整要点"}
+            {guided
+              ? "当前小问题要点"
+              : grade.report?.allPointsIncomplete
+                ? "这道题可读取的要点"
+                : "这道题的完整要点"}
           </h4>
           {grade.report?.allPoints?.length ? (
             <ul>
@@ -154,7 +158,11 @@ export function GradingAnswerFeedback({
             </ul>
           ) : grade.keyPoints?.length ? (
             <>
-              <p>以下为旧反馈保存的部分要点，完整性未确认：</p>
+              <p>
+                {guided
+                  ? "以下是本次小问题的要点："
+                  : "以下为旧反馈保存的部分要点，完整性未确认："}
+              </p>
               <ul>
                 {grade.keyPoints.map((point, i) => (
                   <li key={i}>
@@ -215,7 +223,7 @@ export function GradingReportPage({
   onReturnReviewSource?: { label: string; onReturn: () => void };
   backLabel?: string;
   onDeleted?: () => void;
-  onResume?: () => void;
+  onResume?: (mode: "recall" | "drill") => void;
   onFollowup?: (basis: FollowupBasis) => void;
   onMaterial?: (materialVersionId: string) => void;
   onPractice?: (materialVersionId: string) => void;
@@ -245,7 +253,7 @@ export function GradingReportPage({
     `learning:reports:session:${sessionId}`,
     null,
   );
-  const report =
+  const currentReport =
     eligible && archive?.phase === "complete" && archive.session
       ? gradingReport(archive.session)
       : eligible &&
@@ -254,10 +262,104 @@ export function GradingReportPage({
         ? cachedGradingReport({ [sessionId]: loaded }, accountId, sessionId)
         : cached;
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
+  const [historical, setHistorical] = useState<{
+    key: string;
+    report: NonNullable<typeof cached>;
+  } | null>(null);
+  const [historicalRead, setHistoricalRead] = useState<{
+    key: string;
+    phase: "loading" | "not-found" | "failed" | "ready";
+  } | null>(null);
+  const [historicalRetry, setHistoricalRetry] = useState(0);
+  const historicalKey = JSON.stringify([
+    accountId,
+    sessionId,
+    operationId ?? "",
+  ]);
+  const historicalMode = Boolean(
+    eligible &&
+    !archive &&
+    operationId &&
+    currentReport &&
+    currentReport.jobOperationId !== operationId &&
+    historical?.key === historicalKey,
+  );
+  const report = historicalMode ? historical!.report : currentReport;
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [overviewQuestion, setOverviewQuestion] = useState<string | null>(null);
   const [needsReviewOnly, setNeedsReviewOnly] = useState(false);
+  useEffect(() => {
+    if (
+      !eligible ||
+      state !== "ready" ||
+      !currentReport ||
+      !operationId ||
+      !uuid.safeParse(operationId).success ||
+      currentReport.jobOperationId === operationId ||
+      archive
+    )
+      return;
+    const controller = new AbortController();
+    setHistorical(null);
+    setHistoricalRead({ key: historicalKey, phase: "loading" });
+    void createLearningClient({
+      accountId,
+      csrfToken,
+      signal: controller.signal,
+    })
+      .originalGrade(sessionId, operationId)
+      .then((session) => {
+        if (!controller.signal.aborted) {
+          setHistorical(
+            session
+              ? { key: historicalKey, report: gradingReport(session) }
+              : null,
+          );
+          setHistoricalRead({
+            key: historicalKey,
+            phase: session ? "ready" : "not-found",
+          });
+        }
+      })
+      .catch((failure) => {
+        if (controller.signal.aborted) return;
+        setHistorical(null);
+        setHistoricalRead({ key: historicalKey, phase: "failed" });
+        if (
+          failure instanceof LearningIdentityMismatchError ||
+          (failure instanceof LearningClientError &&
+            ["AUTH_REQUIRED", "FORBIDDEN", "SOURCE_UNAVAILABLE"].includes(
+              failure.code,
+            ))
+        ) {
+          removeResourceResults(accountId, sessionId);
+          setLoaded(null);
+          setReports((previous) =>
+            Object.fromEntries(
+              Object.entries(previous).filter(([id]) => id !== sessionId),
+            ),
+          );
+          setState("failed");
+          setError("这份报告暂不可访问，请核对登录账号和练习状态。");
+        }
+      });
+    return () => controller.abort();
+  }, [
+    eligible,
+    state,
+    accountId,
+    csrfToken,
+    sessionId,
+    operationId,
+    currentReport?.revision,
+    currentReport?.jobOperationId,
+    archive?.phase,
+    historicalKey,
+    historicalRetry,
+    setLoaded,
+    setReports,
+  ]);
   const heading = useRef<HTMLHeadingElement>(null);
   const reportMounted = useRef(false);
   useEffect(() => {
@@ -373,6 +475,7 @@ export function GradingReportPage({
   } | null>(null);
   const [followupRetry, setFollowupRetry] = useState(0);
   const reportRevision = report?.revision;
+  const reportMaterialVersionId = report?.materialVersionId;
   const followupAvailable = Boolean(onFollowup);
   useEffect(() => {
     if (!eligible || state !== "ready" || !reportRevision || !followupAvailable)
@@ -383,7 +486,7 @@ export function GradingReportPage({
       csrfToken,
       signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
     })
-      .followups()
+      .followups(reportMaterialVersionId, sessionId)
       .then(
         (candidates) => {
           if (!controller.signal.aborted)
@@ -409,6 +512,8 @@ export function GradingReportPage({
     csrfToken,
     state,
     reportRevision,
+    reportMaterialVersionId,
+    sessionId,
     followupAvailable,
     followupRetry,
   ]);
@@ -494,13 +599,23 @@ export function GradingReportPage({
     report?.questions.length &&
     report.questions.every((q) => q.answers.at(-1)?.grade),
   );
+  const guidedNeedsCorrection = Boolean(
+    report?.mode === "drill" &&
+    report.jobState === "complete" &&
+    report.jobDelivery === "returned" &&
+    (!operationId || report.jobOperationId === operationId) &&
+    report.questions.length === 1 &&
+    report.questions[0].answers.at(-1)?.grade &&
+    report.questions[0].answers.at(-1)?.grade?.verdict !== "correct",
+  );
   const canContinueCurrent = Boolean(
     onResume &&
-    report?.mode === "recall" &&
+    report &&
     report.state === "active" &&
     !report.readOnly &&
     !processing &&
-    !currentAnswersGraded,
+    ((report.mode === "recall" && !currentAnswersGraded) ||
+      guidedNeedsCorrection),
   );
   const canStartNextRound = Boolean(
     onPractice &&
@@ -534,6 +649,8 @@ export function GradingReportPage({
         <p>题目来源由系统按原资料绑定，不代表模型逐句引用了该资料。</p>
         {report?.sourceKind === "ocr" && <p>本次题目依据 AI 识别的页面文字生成，识别结果未经人工核实，请对照原件。</p>}
         {report &&
+          !historicalMode &&
+          (!operationId || report.jobOperationId === operationId) &&
           (report.state === "active" ||
             archive?.phase === "failed" ||
             archive?.phase === "conflict") &&
@@ -586,6 +703,45 @@ export function GradingReportPage({
           )}
         {archive?.message && <p role="alert">{archive.message}</p>}
         {archive?.phase === "complete" && <p role="status">此记录已删除。</p>}
+        {eligible &&
+          state === "ready" &&
+          currentReport &&
+          operationId &&
+          uuid.safeParse(operationId).success &&
+          currentReport.jobOperationId !== operationId &&
+          !archive &&
+          !historicalMode && (
+            <div role="status" aria-live="polite">
+              <p>
+                {historicalRead?.key !== historicalKey ||
+                historicalRead.phase === "loading"
+                  ? "正在读取本次提交的历史报告…"
+                  : historicalRead.phase === "not-found"
+                    ? "未找到本次提交的历史报告，当前显示的是另一轮批改状态。"
+                    : "历史报告暂时读取失败，当前显示的是另一轮批改状态。"}
+              </p>
+              {historicalRead?.key === historicalKey &&
+                (historicalRead.phase === "not-found" ||
+                  historicalRead.phase === "failed") && (
+                  <button
+                    type="button"
+                    onClick={() => setHistoricalRetry((n) => n + 1)}
+                  >
+                    重试读取历史报告
+                  </button>
+                )}
+            </div>
+          )}
+        {historicalMode && (
+          <p role="status">
+            这是本次提交的历史报告，仅供查看。
+            {currentReport?.state === "archived"
+              ? "当前练习已归档。"
+              : currentReport?.readOnly
+                ? "当前资料资格待核对。"
+                : "当前练习可能已有后续更新。"}
+          </p>
+        )}
       </header>
       {!eligible ? (
         <p role="alert">报告链接无效或当前账号无权读取。</p>
@@ -665,7 +821,7 @@ export function GradingReportPage({
                         <button
                           type="button"
                           className="report-action-primary"
-                          onClick={onResume}
+                          onClick={() => onResume("recall")}
                         >
                           返回本轮作答
                         </button>
@@ -699,9 +855,13 @@ export function GradingReportPage({
                     <button
                       className="report-action-primary"
                       type="button"
-                      onClick={onResume}
+                      onClick={() =>
+                        onResume?.(report.mode === "drill" ? "drill" : "recall")
+                      }
                     >
-                      继续本轮作答
+                      {guidedNeedsCorrection
+                        ? "继续补答当前追问"
+                        : "继续本轮作答"}
                     </button>
                   )}
                   {!canContinueCurrent && followup && onFollowup && (
@@ -794,7 +954,7 @@ export function GradingReportPage({
               report?.mode === "recall" &&
               report.state === "active" &&
               !report.readOnly && (
-                <button type="button" onClick={onResume}>
+                <button type="button" onClick={() => onResume("recall")}>
                   返回作答页核对后重试
                 </button>
               )}
@@ -851,10 +1011,17 @@ export function GradingReportPage({
                     ? undefined
                     : answerId,
                 );
+                const guidedPassed =
+                  report.mode === "drill" &&
+                  report.jobState === "complete" &&
+                  report.jobDelivery === "returned" &&
+                  question.answers.at(-1)?.answerId === answer?.answerId &&
+                  answer?.grade?.verdict === "correct";
                 if (
                   needsReviewOnly &&
                   answer?.grade?.verdict === "correct" &&
-                  answer.grade.report?.missingPoints?.length === 0 &&
+                  (guidedPassed ||
+                    answer.grade.report?.missingPoints?.length === 0) &&
                   answer.answerId !== answerId
                 )
                   return null;
@@ -899,7 +1066,7 @@ export function GradingReportPage({
                       </p>
                     )}
                     <section className="report-section report-prompt">
-                      <h4>原题</h4>
+                      <h4>{report.mode === "drill" ? "当前小问题" : "原题"}</h4>
                       <p>
                         <StudyText>{question.prompt}</StudyText>
                       </p>
@@ -931,11 +1098,12 @@ export function GradingReportPage({
                       <summary>
                         {answer?.grade?.verdict === "correct" &&
                         answer.grade.report?.missingPoints?.length === 0
-                          ? "已掌握 · 展开作答与解析"
+                          ? "本次答对 · 展开作答与解析"
                           : "作答与反馈"}
                       </summary>
                       <GradingAnswerFeedback
                         answer={answer}
+                        guided={report.mode === "drill"}
                         gradingIncomplete={failedFor(answer)}
                         failureRaw={report.failures?.find(
                           (item) =>
@@ -959,6 +1127,16 @@ export function GradingReportPage({
                           >
                             针对这题精细追问
                           </button>
+                        ) : report.mode === "recall" &&
+                          answer.grade &&
+                          answer.grade.verdict !== "correct" &&
+                          !usableGuidedPrompt(
+                            answer.grade.nextPrompt,
+                            question.prompt,
+                          ) ? (
+                          <span>
+                            这条反馈没有可用的小问题，原作答与反馈仍可回看。
+                          </span>
                         ) : followupRead?.revision !== report.revision ? (
                           <span role="status">正在核对追问资格…</span>
                         ) : null}
@@ -992,7 +1170,10 @@ export function GradingReportPage({
                         {earlier.map((item, i) => (
                           <div className="report-earlier" key={item.answerId}>
                             <h4>第 {i + 1} 次批改记录</h4>
-                            <GradingAnswerFeedback answer={item} />
+                            <GradingAnswerFeedback
+                              answer={item}
+                              guided={report.mode === "drill"}
+                            />
                           </div>
                         ))}
                       </details>

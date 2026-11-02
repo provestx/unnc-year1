@@ -332,9 +332,12 @@ export async function readPrivateOriginalSnapshot(
       )
         throw denied();
     }
+    const pagesByNumber = new Map(
+      record.pages.map((page) => [page.page, page]),
+    );
     for (const question of recallQuestions)
       for (const source of question.sources) {
-        const page = record.pages.find((page) => page.page === source.page);
+        const page = pagesByNumber.get(source.page);
         if (
           !page ||
           !page.text.includes(source.excerpt) ||

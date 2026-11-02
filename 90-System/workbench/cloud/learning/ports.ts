@@ -29,6 +29,12 @@ export interface LearningModelPort {
     request: LearningModelRequest,
     signal?: AbortSignal,
     authorizeExecution?: (signal?: AbortSignal) => Promise<void>,
+    options?: { recoveryOnly: boolean },
+  ): Promise<ValidatedGrade>;
+  recover?(
+    request: LearningModelRequest,
+    signal: AbortSignal,
+    authorizeExecution: (signal?: AbortSignal) => Promise<void>,
   ): Promise<ValidatedGrade>;
 }
 export type LearningBudgetRequest = {
@@ -74,7 +80,13 @@ export interface LearningEgressPort {
 export type LearningDependencies = {
   identity: LearningIdentityPort;
   repository: LearningRepository & {
-    followupCandidates?(ownerId: string): Promise<
+    followupCandidates?(
+      ownerId: string,
+      basis?: { sessionId: string; answerId: string },
+      materialVersionId?: string,
+      cursor?: import("../../lib/learning/domain").FollowupCursor,
+      sourceSessionId?: string,
+    ): Promise<
       readonly {
         session: LearningSession;
         answerId: string;

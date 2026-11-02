@@ -868,6 +868,9 @@ html[data-workbench-session-hidden]
   text-align: left;
   border-bottom: 1px solid #edf1f4;
 }
+.file-list {
+  max-width: 760px;
+}
 .file-row:hover {
   background: #f5f8f7;
 }
@@ -1349,9 +1352,27 @@ html[data-workbench-session-hidden]
   flex-wrap: wrap;
   font-size: 14px;
 }
+.pdf-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+}
+.pdf-search label {
+  flex: 1 1 180px;
+  min-width: 0;
+}
 .pdf-keyboard-hint {
   font-size: 12px;
   color: var(--academic-muted);
+}
+.pdf-keyboard-help summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+  color: var(--academic-muted);
+  font-size: 12px;
 }
 .pdf-pages {
   position: relative;
@@ -2078,13 +2099,15 @@ html[data-workbench-session-hidden]
     max-width: none;
   }
   .files-toolbar [data-slot="select-trigger"] {
-    flex: 1 1 140px;
+    flex: 1 1 calc(50% - 6px);
     min-width: 0;
   }
   .pdf-toolbar {
     gap: 6px;
   }
-  .pdf-toolbar button {
+  .pdf-toolbar button,
+  .pdf-search button {
+    min-height: 44px;
     padding-left: 9px;
     padding-right: 9px;
   }
@@ -2245,6 +2268,25 @@ a.task-open-main:hover h4,
 .task-detail-view {
   max-width: 1040px;
   margin: 0 auto;
+}
+.task-detail-view .task-completion > button:first-child {
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid var(--border, #cbd5e1);
+  border-radius: 8px;
+  background: var(--background, #fff);
+  color: var(--foreground, #17233d);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.task-detail-view .task-completion > button:first-child:focus-visible {
+  outline: 2px solid var(--ring, #2563eb);
+  outline-offset: 3px;
+}
+.task-detail-view .task-completion > button:first-child:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 .task-detail-back {
   display: flex;
@@ -2791,9 +2833,16 @@ a.task-open-main:hover h4,
   background: var(--card);
   overflow-wrap: anywhere;
 }
-.review-task-context h2 { margin: 0 0 12px; font-size: 18px; }
-.review-task-context h3 { margin: 20px 0 8px; font-size: 15px; }
-.review-task-context button, .task-detail-view:has(.review-task-context) > button {
+.review-task-context h2 {
+  margin: 0 0 12px;
+  font-size: 18px;
+}
+.review-task-context h3 {
+  margin: 20px 0 8px;
+  font-size: 15px;
+}
+.review-task-context button,
+.task-detail-view:has(.review-task-context) > button {
   min-height: 44px;
   padding: 8px 12px;
   border: 1px solid var(--border);

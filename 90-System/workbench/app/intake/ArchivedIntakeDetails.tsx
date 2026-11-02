@@ -46,7 +46,7 @@ export function ArchivedIntakeDetails({
           : "已归档课件"}
       </h3>
       <dl>
-        <dt>识别时建议课程</dt>
+        <dt>识别时关联课程（当前名称）</dt>
         <dd>{course?.name ?? "课程信息未提供"}</dd>
         <dt>归档时间</dt>
         <dd>

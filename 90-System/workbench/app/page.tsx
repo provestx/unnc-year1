@@ -2218,6 +2218,13 @@ function WorkbenchContent() {
                     hidden={
                       (view === "tasks" && !!location.troute) ||
                       view === "report" ||
+                      (view === "practice" &&
+                        practiceMode === "recall" &&
+                        !location.psid &&
+                        !location.mid &&
+                        !location.pbsid &&
+                        !location.pbinvalid &&
+                        learningOpen) ||
                       (view === "courses" && Boolean(location.course))
                     }
                   >
@@ -2592,6 +2599,16 @@ function WorkbenchContent() {
                             : []
                         }
                         onCourseCreated={courseCreated}
+                        onCoursePreferenceSaved={() => {
+                          const accountId =
+                            stage2?.principal.kind === "account"
+                              ? stage2.principal.accountId
+                              : "";
+                          if (accountId)
+                            invalidatePrivateReads(accountId, ["courses:"]);
+                          courseCreated();
+                          void refresh(false);
+                        }}
                         onChanged={() => void refreshTasks()}
                         onHistory={openHistory}
                         location={location}
@@ -2695,6 +2712,7 @@ function WorkbenchContent() {
                         }
                         learningMode={stage2.mode}
                         practiceMode={practiceMode}
+                        onPracticeHistory={() => openHistory()}
                         practiceRequestId={
                           nativeLearningTarget?.scope === stage2ScopeKey
                             ? nativeLearningTarget.sequence
@@ -2859,8 +2877,8 @@ function WorkbenchContent() {
                         "返回练习记录",
                       )}
                       onDeleted={backToHistory}
-                      onResume={() =>
-                        openNativePractice(location.rroute, "recall")
+                      onResume={(mode) =>
+                        openNativePractice(location.rroute, mode)
                       }
                       onPractice={(mid) =>
                         openNativePractice(undefined, "recall", mid)

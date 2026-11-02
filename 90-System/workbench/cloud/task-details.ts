@@ -1,3 +1,7 @@
+import {
+  manualLinkActive,
+  manualUnlinkTableAvailable,
+} from "./task-manual-material-state";
 import type { Task } from "../lib/workbench-types";
 import type {
   TaskContentBlock,
@@ -258,7 +262,9 @@ async function taskMaterials(
   db: D1Database,
   ownerId: string,
   key: string,
-): Promise<Pick<TaskDetailResponse["source"], "materials" | "state">> {
+): Promise<
+  Pick<TaskDetailResponse["source"], "materials" | "state" | "materialsLimited">
+> {
   if (ownerId === "legacy:admin") return { materials: [], state: "ready" };
   try {
     const result = await db
@@ -272,6 +278,11 @@ async function taskMaterials(
       JOIN material_originals o ON o.original_id=r.original_id AND o.intake_id=r.intake_id AND o.owner_id=r.owner_id
       JOIN material_versions v ON v.version_id=l.material_version_id
       WHERE l.owner_id=? AND l.task_id=? AND r.revoked_at IS NULL
+        AND r.receipt_id = (SELECT rr.receipt_id FROM material_upload_receipts rr
+          JOIN material_intakes ii ON ii.intake_id=rr.intake_id AND ii.owner_id=rr.owner_id AND ii.state='committed'
+          JOIN material_originals oo ON oo.original_id=rr.original_id AND oo.owner_id=rr.owner_id AND oo.intake_id=rr.intake_id
+          WHERE rr.owner_id=l.owner_id AND rr.version_id=l.material_version_id AND rr.committed_at IS NOT NULL AND rr.revoked_at IS NULL
+          ORDER BY rr.committed_at,rr.receipt_id LIMIT 1)
         AND NOT EXISTS (SELECT 1 FROM material_lifecycle m WHERE m.owner_id=l.owner_id
           AND m.version_id=l.material_version_id AND m.state='withdrawn')
       ORDER BY l.material_version_id LIMIT 20`,
@@ -329,7 +340,11 @@ async function taskMaterials(
         unavailable: row.revoked_at !== null,
       });
     }
-    return { materials, state: "ready" };
+    return {
+      materials,
+      state: "ready",
+      ...(result.results.length === 20 ? { materialsLimited: true } : {}),
+    };
   } catch (error) {
     // Historical snapshots predate native upload/task links. Other failures
     // remain distinguishable from a confirmed absence of linked sources.
@@ -348,12 +363,15 @@ async function manualTaskMaterials(
   db: D1Database,
   ownerId: string,
   key: string,
-): Promise<Pick<TaskDetailResponse["source"], "materials" | "state">> {
+): Promise<
+  Pick<TaskDetailResponse["source"], "materials" | "state" | "materialsLimited">
+> {
   if (ownerId === "legacy:admin") return { materials: [], state: "ready" };
   try {
+    const hasManualUnlinks = await manualUnlinkTableAvailable(db);
     const result = await db
       .prepare(
-        `SELECT l.material_version_id, json_extract(v.payload,'$.version.courseId') AS course_id, json_extract(i.payload,'$.filename') AS filename, r.revoked_at, r.original_id FROM task_manual_material_links l JOIN material_upload_receipts r ON r.owner_id=l.owner_id AND r.version_id=l.material_version_id AND r.committed_at IS NOT NULL JOIN material_intakes i ON i.intake_id=r.intake_id AND i.owner_id=r.owner_id AND i.state='committed' JOIN material_originals o ON o.original_id=r.original_id AND o.owner_id=r.owner_id AND o.intake_id=r.intake_id JOIN material_versions v ON v.version_id=l.material_version_id WHERE l.owner_id=? AND l.task_id=? AND r.revoked_at IS NULL AND NOT EXISTS (SELECT 1 FROM material_lifecycle m WHERE m.owner_id=l.owner_id AND m.version_id=l.material_version_id AND m.state='withdrawn') ORDER BY l.material_version_id LIMIT 20`,
+        `SELECT l.material_version_id, json_extract(v.payload,'$.version.courseId') AS course_id, json_extract(i.payload,'$.filename') AS filename, r.revoked_at, r.original_id FROM task_manual_material_links l JOIN material_upload_receipts r ON r.owner_id=l.owner_id AND r.version_id=l.material_version_id AND r.committed_at IS NOT NULL JOIN material_intakes i ON i.intake_id=r.intake_id AND i.owner_id=r.owner_id AND i.state='committed' JOIN material_originals o ON o.original_id=r.original_id AND o.owner_id=r.owner_id AND o.intake_id=r.intake_id JOIN material_versions v ON v.version_id=l.material_version_id WHERE l.owner_id=? AND l.task_id=? ${hasManualUnlinks ? `AND ${manualLinkActive("l")}` : ""} AND r.revoked_at IS NULL AND r.receipt_id=(SELECT rr.receipt_id FROM material_upload_receipts rr JOIN material_intakes ii ON ii.intake_id=rr.intake_id AND ii.owner_id=rr.owner_id AND ii.state='committed' JOIN material_originals oo ON oo.original_id=rr.original_id AND oo.owner_id=rr.owner_id AND oo.intake_id=rr.intake_id WHERE rr.owner_id=l.owner_id AND rr.version_id=l.material_version_id AND rr.committed_at IS NOT NULL AND rr.revoked_at IS NULL ORDER BY rr.committed_at,rr.receipt_id LIMIT 1) AND NOT EXISTS (SELECT 1 FROM material_lifecycle m WHERE m.owner_id=l.owner_id AND m.version_id=l.material_version_id AND m.state='withdrawn') ORDER BY l.material_version_id LIMIT 20`,
       )
       .bind(ownerId, key)
       .all<{
@@ -389,7 +407,11 @@ async function manualTaskMaterials(
         ...(item.revoked_at === null ? { originalId: item.original_id } : {}),
       });
     }
-    return { materials, state: "ready" };
+    return {
+      materials,
+      state: "ready",
+      ...(result.results.length === 20 ? { materialsLimited: true } : {}),
+    };
   } catch (error) {
     return {
       materials: [],
@@ -435,8 +457,10 @@ export async function readOwnTaskDetail(
           "网站暂未保存正文。以下摘要来自已有任务记录，不能代替完整正文。",
         ],
       };
-  const extracted = await taskMaterials(db, ownerId, key);
-  const selected = await manualTaskMaterials(db, ownerId, key);
+  const [extracted, selected] = await Promise.all([
+    taskMaterials(db, ownerId, key),
+    manualTaskMaterials(db, ownerId, key),
+  ]);
   return {
     ownerId,
     task: { ...task, notion: safeTaskLink(task.notion) || "" },
@@ -446,6 +470,9 @@ export async function readOwnTaskDetail(
         ...(extracted.materials ?? []),
         ...(selected.materials ?? []),
       ],
+      ...(extracted.materialsLimited || selected.materialsLimited
+        ? { materialsLimited: true }
+        : {}),
       state:
         extracted.state === "unavailable" || selected.state === "unavailable"
           ? "unavailable"

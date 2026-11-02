@@ -91,6 +91,20 @@ assert.equal(
   calendarTaskSource({ id: "manual" }, manuallyShared).visible,
   true,
 );
+assert.deepEqual(
+  calendarTaskSource(
+    { id: "manual" },
+    {
+      ...manuallyShared,
+      taskManualSources: [{ taskId: "manual", materialVersionIds: [m] }],
+    },
+  ),
+  { visible: true, label: "来源：Own material" },
+);
+assert.deepEqual(calendarTaskSource({ id: "manual" }, manuallyShared), {
+  visible: true,
+  label: "来源资料已不可用",
+});
 assert.equal(
   calendarTaskSource(
     {
@@ -157,6 +171,9 @@ const bindings = [];
 const db = {
   prepare(sql) {
     return {
+      async first() {
+        return null;
+      },
       bind(ownerId) {
         bindings.push({ sql, ownerId });
         return {
@@ -179,6 +196,42 @@ const projected = await readCalendarProvenance(db, owner, async (ids) => {
 });
 assert.equal(projected.ownerId, owner);
 assert.ok(bindings.every((b) => b.ownerId === owner));
+const inactive = Array.from({ length: 100 }, () => randomUUID());
+const manySourcesDb = {
+  prepare(sql) {
+    return {
+      async first() {
+        return null;
+      },
+      bind() {
+        return {
+          async all() {
+            return {
+              success: true,
+              results:
+                sql.includes("private_learning_sessions") ||
+                sql.includes("task_manual_material_links")
+                  ? []
+                  : [...inactive, m].map((id) => ({
+                      task_id: "multi",
+                      material_version_id: id,
+                    })),
+            };
+          },
+        };
+      },
+    };
+  },
+};
+const bounded = await readCalendarProvenance(manySourcesDb, owner, async () => [
+  { materialVersionId: m, filename: "Own material", courseId: null },
+]);
+assert.equal(bounded.taskSources[0].materialVersionIds.length, 100);
+assert.ok(bounded.taskSources[0].materialVersionIds.includes(m));
+assert.deepEqual(calendarTaskSource({ id: "multi" }, bounded), {
+  visible: true,
+  label: "来源：Own material（仅显示部分来源）",
+});
 await boundedLearningJson(
   new Response(wire, { headers: { "Content-Type": "application/json" } }),
   CALENDAR_RESPONSE_MAX_BYTES,
@@ -187,6 +240,9 @@ let capacityLoaderCalls = 0;
 const capacityDb = {
   prepare(sql) {
     return {
+      async first() {
+        return null;
+      },
       bind() {
         return {
           async all() {

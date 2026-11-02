@@ -589,7 +589,7 @@ try {
       await page
         .locator(".report-question")
         .nth(1)
-        .getByText("已掌握 · 展开作答与解析", { exact: true })
+        .getByText("本次答对 · 展开作答与解析", { exact: true })
         .click();
     await page.getByText(message, { exact: true }).waitFor();
     assert.equal(

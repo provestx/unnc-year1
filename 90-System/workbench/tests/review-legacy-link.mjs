@@ -9,7 +9,7 @@ import {
   syntheticGrade,
   code,
 } from "./stage3-learning-fixture.mjs";
-async function legacyFixture(t, forge = false) {
+async function legacyFixture(t, forge = false, choice = 0) {
   const f = await setup(t, {
     send: async (request) => {
       const output = syntheticGrade(request);
@@ -52,7 +52,7 @@ async function legacyFixture(t, forge = false) {
   f.dependencies.reviewMaterialLibrary = async () => library;
   const original = await f.service.reviewTaskInput(
     f.alice,
-    { sessionId: session.sessionId, answerId: answer.answerId, choice: 0 },
+    { sessionId: session.sessionId, answerId: answer.answerId, choice },
     library,
   );
   const taskInput = forge
@@ -68,6 +68,23 @@ async function legacyFixture(t, forge = false) {
 }
 const plan = async (f) =>
   (await f.service.readReviewPlan(f.alice, "2026-10-13", "2026-10-31")).reviews;
+test("legacy options share one snapshot but recheck source before verification", async (t) => {
+  const x = await legacyFixture(t, false, 1);
+  const readSession = x.f.service.readSession.bind(x.f.service);
+  let calls = 0,
+    withdraw = false;
+  x.f.service.readSession = async (...args) => {
+    calls++;
+    if (withdraw && calls === 2) x.f.eligible(false);
+    return readSession(...args);
+  };
+  assert.equal((await plan(x.f))[0].legacyStatus, "verified");
+  assert.equal(calls, 2);
+  calls = 0;
+  withdraw = true;
+  assert.equal((await plan(x.f))[0].legacyStatus, "uncertain");
+  assert.equal(calls, 2);
+});
 test("legacy recommendation requires exact immutable receipt and verified source, preserves later task edits", async (t) => {
   const x = await legacyFixture(t);
   let rows = await plan(x.f);

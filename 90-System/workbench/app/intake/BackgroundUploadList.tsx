@@ -28,7 +28,7 @@ export function BackgroundUploadList({
   if (!entries.length && !confirmations.length) return null;
   return (
     <section className="background-upload-list" aria-label="本页上传与保存">
-      <h3>正在交接的资料</h3>
+      <h3>资料处理进度</h3>
       {entries.map((entry) => (
         <article
           key={entry.localId}
@@ -38,13 +38,18 @@ export function BackgroundUploadList({
         >
           <div>
             <strong>{entry.filename}</strong>
-            <p role="status">{entry.message}</p>
+            <p role="status">
+              {entry.phase === "accepted"
+                ? "文件已上传，可查看处理进度。"
+                : entry.message}
+            </p>
           </div>
           <div className="background-upload-actions">
             {entry.intakeId && onOpen && (
               <Button
                 variant="outline"
                 data-guide-local-action
+                data-guide-upload-status={entry.intakeId}
                 onClick={(event) =>
                   onOpen(entry.intakeId!, event.currentTarget)
                 }
@@ -108,6 +113,7 @@ export function BackgroundUploadList({
           {onOpen && (
             <Button
               variant="outline"
+              data-guide-upload-status={entry.intakeId}
               onClick={(event) => onOpen(entry.intakeId, event.currentTarget)}
             >
               查看这份资料

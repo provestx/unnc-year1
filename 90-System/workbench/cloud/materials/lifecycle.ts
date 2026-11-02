@@ -13,11 +13,13 @@ import {
   materialLifecycleReceiptSchema,
   materialLifecycleRequestHash,
   materialLifecycleViewSchema,
+  trashCursorSchema,
   type MaterialLifecycleAction,
   type MaterialLifecycleMutation,
   type MaterialLifecyclePort,
   type MaterialLifecycleReceipt,
   type MaterialLifecycleView,
+  type TrashCursor,
 } from "../../lib/materials/lifecycle";
 import { IntakeError } from "../../lib/intake/errors";
 import {
@@ -446,6 +448,49 @@ export class MaterialLifecycleService implements MaterialLifecyclePort {
     const result = rows.results.map((row) => this.view(this.decodeRow(row)));
     await this.actor(principal);
     return result;
+  }
+  async listTrashPage(
+    principal: TrustedPrincipal,
+    cursor: TrashCursor | null,
+    limit: number,
+  ) {
+    if (
+      (cursor !== null && !trashCursorSchema.safeParse(cursor).success) ||
+      !Number.isInteger(limit) ||
+      limit < 1 ||
+      limit > 20
+    )
+      throw new IntakeError("INVALID_INPUT", 422);
+    const actor = await this.actor(principal);
+    const rows = await this.options.db
+      .prepare(
+        `SELECT owner_id,version_id,revision,state,withdrawn_at,retention_until,payload
+       FROM material_lifecycle WHERE owner_id=? AND state='withdrawn'
+       ${cursor ? "AND (withdrawn_at<? OR (withdrawn_at=? AND version_id>?))" : ""}
+       ORDER BY withdrawn_at DESC,version_id LIMIT ?`,
+      )
+      .bind(
+        actor.accountId,
+        ...(cursor
+          ? [cursor.withdrawnAt, cursor.withdrawnAt, cursor.materialVersionId]
+          : []),
+        limit + 1,
+      )
+      .all<LifecycleRow>();
+    if (!rows.success) throw unavailable();
+    const materials = rows.results
+      .slice(0, limit)
+      .map((row) => this.view(this.decodeRow(row)));
+    const last = materials.at(-1);
+    const nextCursor =
+      rows.results.length > limit && last?.withdrawnAt
+        ? {
+            withdrawnAt: last.withdrawnAt,
+            materialVersionId: last.materialVersionId,
+          }
+        : null;
+    await this.actor(principal);
+    return { materials, nextCursor };
   }
   withdraw(principal: TrustedPrincipal, input: MaterialLifecycleMutation) {
     return this.mutate(principal, "withdraw", input);
