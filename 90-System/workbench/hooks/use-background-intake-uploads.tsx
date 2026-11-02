@@ -12,7 +12,7 @@ import {
   IntakeClientError,
   type IntakeSession,
 } from "../lib/intake/client";
-import { preparePdfUploadOrOriginal } from "../lib/intake/pdf-upload";
+import { preparePdfUploadOrOriginal, preparePdfUploadBatch } from "../lib/intake/pdf-upload";
 import { uploadErrorMessage } from "../lib/intake/upload-error";
 import {
   uuid,
@@ -40,6 +40,7 @@ export type BackgroundUploadEntry = {
   hasFile: boolean;
   acknowledged?: boolean;
   outcomeUnconfirmed?: boolean;
+  continuationPending?: boolean;
 };
 type UploadInput = { file: File; courseId: string; generateExercises: boolean };
 type ConfirmationInput = {
@@ -158,10 +159,12 @@ function stored(accountId: string): Snapshot {
             return {
               ...e,
               hasFile: false,
-              acknowledged: Boolean(e.intakeId) && e.acknowledged === true,
+              acknowledged: Boolean(e.intakeId) && !e.continuationPending && e.acknowledged === true,
               outcomeUnconfirmed: !e.intakeId,
-              phase: e.intakeId ? "accepted" : "interrupted",
-              message: e.intakeId
+              phase: e.intakeId && !e.continuationPending ? "accepted" : "interrupted",
+              message: e.intakeId && e.continuationPending
+                ? "原件已接收，后续页面尚未全部交接；请重新选择同一原件继续。"
+                : e.intakeId
                 ? e.originalOnly
                   ? "原件已接收，服务器将尝试提取文字；扫描页可能无法识别，请对照原件。"
                   : "上传已接收，可在处理队列查看当前结果。"
@@ -425,7 +428,7 @@ class BackgroundIntakeStore {
     if (this.running.has(localId) || !this.scope) return;
     const file = this.files.get(localId),
       entry = this.get(localId);
-    if (!file || !entry || entry.intakeId) return;
+    if (!file || !entry || (entry.intakeId && !entry.continuationPending)) return;
     this.running.add(localId);
     const epoch = this.generation,
       signal = this.scope.signal;
@@ -459,59 +462,51 @@ class BackgroundIntakeStore {
         return;
       }
       this.update(localId, { sourceSha256: hash });
-      const prepared = await preparePdfUploadOrOriginal(
-        file,
-        entry.originalOnly === true,
-      );
-      if (!this.current(epoch)) return;
-      // An earlier request may already have included screenshots. Do not
-      // change its bound payload after a lost response, even on fallback.
-      if (
-        prepared.originalOnly &&
-        entry.outcomeUnconfirmed &&
-        !entry.originalOnly
-      )
-        throw new IntakeClientError(
-          "UNAVAILABLE",
-          true,
-          null,
-          "pdf_preparation",
-        );
-      if (prepared.originalOnly) this.update(localId, { originalOnly: true });
-      this.update(localId, { phase: "uploading", message: "正在上传…" });
       const client = createIntakeClient({
         accountId: this.accountId,
         csrfToken: this.csrfToken,
         fetch: (url, init) => {
-          // Persist delivery uncertainty before handing bytes to the transport.
-          // Refreshing or retrying cannot erase an earlier unconfirmed request.
-          if (this.current(epoch))
-            this.update(localId, { outcomeUnconfirmed: true });
-          sent = true;
-          return fetch(url, {
-            ...init,
-            signal: AbortSignal.any([
-              signal,
-              ...(init?.signal ? [init.signal] : []),
-            ]),
-          });
+          if (String(url).endsWith("/intake/upload")) {
+            if (this.current(epoch)) this.update(localId, { outcomeUnconfirmed: true });
+            sent = true;
+          }
+          return fetch(url, { ...init, signal: AbortSignal.any([signal, ...(init?.signal ? [init.signal] : [])]) });
         },
       });
-      const status = await client.upload({
-        operationId: entry.operationId,
-        file,
-        images: prepared.images,
-        autoProcess: {
-          courseId: entry.courseId,
-          generateExercises: entry.generateExercises,
-        },
-      });
+      let intakeId = entry.intakeId;
+      let originalOnly = entry.originalOnly === true;
+      let continuationPending = entry.continuationPending === true;
+      if (!intakeId) {
+        const prepared = await preparePdfUploadOrOriginal(file, originalOnly);
+        if (!this.current(epoch)) return;
+        if (prepared.originalOnly && entry.outcomeUnconfirmed && !entry.originalOnly)
+          throw new IntakeClientError("UNAVAILABLE", true, null, "pdf_preparation");
+        if (entry.continuationPending && !prepared.continuationPages)
+          throw new IntakeClientError("UNAVAILABLE", true, null, "pdf_preparation");
+        originalOnly = prepared.originalOnly;
+        continuationPending = Boolean(prepared.continuationPages);
+        this.update(localId, { originalOnly, continuationPending, phase: "uploading", message: "正在上传…" });
+        const status = await client.upload({ operationId: entry.operationId, file, images: prepared.images,
+          autoProcess: { courseId: entry.courseId, generateExercises: entry.generateExercises },
+          ...(continuationPending ? { visualContinuation: true as const } : {}) });
+        intakeId = status.intakeId;
+        if (!this.current(epoch)) return;
+        this.update(localId, { intakeId, outcomeUnconfirmed: false, continuationPending,
+          phase: continuationPending ? "uploading" : "accepted",
+          message: continuationPending ? "原件已接收，正在交接后续扫描页…" : "上传已接收，可在处理队列查看当前结果。" });
+      }
+      if (continuationPending) {
+        await this.continueVisualPages(client, file, intakeId, entry.operationId, hash, localId, epoch, signal);
+        if (!this.current(epoch)) return;
+        this.update(localId, { continuationPending: false });
+      }
+      const status = { intakeId };
       if (!this.current(epoch)) return;
       this.update(localId, {
         phase: "accepted",
         outcomeUnconfirmed: false,
         intakeId: status.intakeId,
-        message: prepared.originalOnly
+        message: originalOnly
           ? "原件已接收，服务器将尝试提取文字；扫描页可能无法识别，请对照原件。"
           : "上传已接收，可在处理队列查看当前结果。",
       });
@@ -539,16 +534,18 @@ class BackgroundIntakeStore {
       );
     } catch (failure) {
       if (!this.current(epoch)) return;
+      const currentEntry = this.get(localId);
+      const continuationPending = Boolean(currentEntry?.intakeId && currentEntry.continuationPending);
       const uncertain =
-        entry.outcomeUnconfirmed === true ||
+        !continuationPending && (entry.outcomeUnconfirmed === true ||
         (sent &&
           (!(failure instanceof IntakeClientError) ||
             failure.status === null ||
-            failure.status >= 500));
+            failure.status >= 500)));
       this.update(localId, {
-        phase: uncertain ? "unknown" : "failed",
+        phase: continuationPending ? "interrupted" : uncertain ? "unknown" : "failed",
         outcomeUnconfirmed: uncertain,
-        message: errorMessage(failure, uncertain),
+        message: continuationPending ? "原件已接收，后续页面尚未全部交接。请重试以继续处理。" : errorMessage(failure, uncertain),
         requestId:
           failure instanceof IntakeClientError ? failure.requestId : undefined,
       });
@@ -562,9 +559,46 @@ class BackgroundIntakeStore {
       if (this.current(epoch)) this.running.delete(localId);
     }
   }
+  private async continueVisualPages(client: ReturnType<typeof createIntakeClient>, file: File, intakeId: string,
+    uploadOperationId: string, originalSha256: string, localId: string, epoch: number, signal: AbortSignal) {
+    const stableId = async (label: string) => {
+      const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`visual-continuation:${uploadOperationId}:${label}`))), (value) => value.toString(16).padStart(2, "0")).join("");
+      return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-4${digest.slice(13, 16)}-8${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
+    };
+    for (let polls = 0; polls < 300; polls++) {
+      if (signal.aborted || !this.current(epoch)) throw new IntakeClientError("NETWORK_ERROR", true);
+      const progress = await client.visualProgress(intakeId);
+      if (progress.uploadOperationId !== uploadOperationId || progress.originalSha256 !== originalSha256)
+        throw new IntakeClientError("SOURCE_UNAVAILABLE");
+      if (progress.state === "ready" || progress.state === "unneeded") return;
+      if (progress.state === "failed") throw new IntakeClientError("UNAVAILABLE", true);
+      if (progress.state === "staged" || progress.state === "parsing") {
+        if (progress.state === "staged") {
+          try { await client.draft({ contractVersion: "unnc-stage2-v1", operationId: await stableId("parse"), intakeId, expectedRevision: progress.revision }); }
+          catch (error) { if (!(error instanceof IntakeClientError) || !["REVISION_CONFLICT", "UNAVAILABLE", "NETWORK_ERROR"].includes(error.code)) throw error; }
+        }
+        await new Promise<void>((resolve) => setTimeout(resolve, 1000));
+        continue;
+      }
+      if (!progress.totalPages || progress.stagedThrough >= progress.totalPages) throw new IntakeClientError("INVALID_RESPONSE", true);
+      const firstPage = progress.stagedThrough + 1;
+      this.update(localId, { message: `正在交接第 ${firstPage} 页起的扫描页…` });
+      const images = await preparePdfUploadBatch(file, firstPage);
+      if (images.length !== Math.min(8, progress.totalPages - firstPage + 1)) throw new IntakeClientError("INVALID_RESPONSE", true);
+      try {
+        await client.stageVisualContinuation({ operationId: await stableId(`pages:${firstPage}`), intakeId, expectedRevision: progress.revision, firstPage, images });
+      } catch (error) {
+        // The read is authoritative about staged ranges; never create a new
+        // model operation when a screenshot response is lost.
+        const checked = await client.visualProgress(intakeId);
+        if (checked.uploadOperationId !== uploadOperationId || checked.originalSha256 !== originalSha256 || checked.stagedThrough < firstPage + images.length - 1) throw error;
+      }
+    }
+    throw new IntakeClientError("UNAVAILABLE", true);
+  }
   retry = (localId: string, file?: File) => {
     const entry = this.get(localId);
-    if (!entry || entry.intakeId || this.running.has(localId)) return;
+    if (!entry || (entry.intakeId && !entry.continuationPending) || this.running.has(localId)) return;
     if (file) {
       if (
         file.name !== entry.filename ||
@@ -588,6 +622,7 @@ class BackgroundIntakeStore {
     const received = new Set(intakeIds);
     const matches = (entry: BackgroundUploadEntry) =>
       entry.phase === "accepted" &&
+      !entry.continuationPending &&
       !entry.acknowledged &&
       Boolean(entry.intakeId && received.has(entry.intakeId));
     if (!this.snapshot.entries.some(matches)) return;

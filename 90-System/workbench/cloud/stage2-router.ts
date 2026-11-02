@@ -914,6 +914,8 @@ async function dispatch(
         ),
       });
     }
+    if (path.endsWith("/visual-progress"))
+      return json(await requireAdapter(intake.visualProgress)(principal, query(url, queryIntake).intakeId));
     if (path.endsWith("/status"))
       return json(
         await intake.status(

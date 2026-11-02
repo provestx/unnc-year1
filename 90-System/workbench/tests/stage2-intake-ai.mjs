@@ -93,6 +93,19 @@ test("bounded visual pages and draft have separate character budgets", async () 
   await assert.rejects(validation.validateVisualDraft({ visualPages, draft: clone() }, context), codeIs("UNSAFE_OUTPUT"));
 });
 
+test("visual continuation validates citations against original page numbers", async () => {
+  const context = { ...input, visualBatch: { parentOperationId: intakeId, index: 4 }, document: { mediaType: "application/pdf", sourceUnit: "page", unitCount: 10, visualPageCount: 8 }, extractedPages: [{ page: 9, unit: "page", text: "" }, { page: 10, unit: "page", text: "" }] };
+  const value = clone();
+  value.classification.evidence[0].page = 9;
+  value.classification.evidence[0].unit = "page";
+  value.tasks[0].evidence[0].page = 9;
+  value.tasks[0].evidence[0].unit = "page";
+  const visualPages = [{ page: 9, unit: "page", text: sourceText }, { page: 10, unit: "page", text: "" }];
+  const result = await validation.validateVisualDraft({ visualPages, draft: value }, context);
+  assert.equal(result.visualPages[0].page, 9);
+  await assert.rejects(validation.validateVisualDraft({ visualPages: [{ ...visualPages[0], page: 1 }, visualPages[1]], draft: value }, context), codeIs("UNSAFE_OUTPUT"));
+});
+
 test("ten-page scanned PDF retains visual scope and leaves the two unrecognized pages empty", async () => {
   const context = {
     ...input,

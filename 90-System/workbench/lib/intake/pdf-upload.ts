@@ -75,9 +75,13 @@ export async function preparePdfUploadOrOriginal(
   file: File,
   originalOnly = false,
   prepare = preparePdfUpload,
-): Promise<{ images: File[]; originalOnly: boolean }> {
+): Promise<{ images: File[]; originalOnly: boolean; continuationPages?: number }> {
   if (originalOnly) return { images: [], originalOnly: true };
   try {
+    if (prepare === preparePdfUpload && /\.pdf$/i.test(file.name)) {
+      const prepared = await preparePdfUploadDetails(file, 1, true);
+      return { images: prepared.images, originalOnly: false, ...(prepared.totalPages > 8 && prepared.images.length === 8 ? { continuationPages: prepared.totalPages } : {}) };
+    }
     return { images: await prepare(file), originalOnly: false };
   } catch (error) {
     if (
@@ -91,15 +95,18 @@ export async function preparePdfUploadOrOriginal(
 }
 
 export async function preparePdfUpload(file: File): Promise<File[]> {
-  return preparePdfUploadBatch(file, 1);
+  return (await preparePdfUploadDetails(file, 1, false)).images;
 }
 
 // Prepare one bounded page range; transport and durable batch authorization
 // remain the caller's responsibility.
 export async function preparePdfUploadBatch(file: File, firstPage: number): Promise<File[]> {
+  return (await preparePdfUploadDetails(file, firstPage, false)).images;
+}
+async function preparePdfUploadDetails(file: File, firstPage: number, probeAll: boolean): Promise<{ images: File[]; totalPages: number }> {
   if (!Number.isSafeInteger(firstPage) || firstPage < 1 || firstPage > 2000)
     throw new IntakeClientError("INVALID_INPUT");
-  if (!/\.pdf$/i.test(file.name)) return [];
+  if (!/\.pdf$/i.test(file.name)) return { images: [], totalPages: 0 };
   try {
     let images: File[] = [];
     const renderPages = async (value: unknown, signal: AbortSignal) => {
@@ -163,10 +170,11 @@ export async function preparePdfUploadBatch(file: File, firstPage: number): Prom
       },
       onScannedPdf: renderPages,
       onMixedPdf: renderPages,
-      mixedPdfProbeRange: { start: firstPage - 1, end: firstPage + 7 },
+      ...(firstPage > 1 ? { onAnyPdf: renderPages } : {}),
+      mixedPdfProbeRange: { start: firstPage - 1, end: probeAll ? 2000 : firstPage + 7 },
     }).parse(new Uint8Array(await file.arrayBuffer()), file.name);
     if (firstPage > parsed.pages.length) throw new IntakeError("INVALID_INPUT");
-    return images;
+    return { images, totalPages: parsed.pages.length };
   } catch (error) {
     if (error instanceof IntakeError)
       throw new IntakeClientError(

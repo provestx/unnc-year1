@@ -240,9 +240,12 @@ export function validateDraftInput(
     metadata?.success &&
     metadata.data.unitCount !== null &&
     metadata.data.unitCount !== input.extractedPages.length &&
-    input.textBatch === undefined
+    input.textBatch === undefined && input.visualBatch === undefined
   )
     fail("INVALID_INPUT");
+  if (input.visualBatch && (input.textBatch || !uuid.safeParse(input.visualBatch.parentOperationId).success || !Number.isSafeInteger(input.visualBatch.index) || input.visualBatch.index < 0 || input.visualBatch.index > 999 || unit !== "page" || !metadata?.success || metadata.data.mediaType !== "application/pdf" ||
+      input.extractedPages.length > 2 || input.extractedPages.some((page, index) => page.page !== input.visualBatch!.index * 2 + index + 1) ||
+      input.extractedPages.at(-1)!.page > (metadata.data.unitCount ?? 0))) fail("INVALID_INPUT");
   let total = 0;
   for (const source of input.extractedPages) {
     if (
@@ -679,19 +682,20 @@ export async function validateVisualDraft(raw: unknown, input: DraftInput) {
     input.document?.mediaType === "application/pdf" &&
     input.document.visualPageCount ===
       Math.min(input.document.unitCount ?? 0, 8);
-  const count = scanned ? input.document!.visualPageCount! : 1;
+  const batched = Boolean(input.visualBatch);
+  const count = batched ? input.extractedPages.length : scanned ? input.document!.visualPageCount! : 1;
   const value = z
     .object({
       visualPages: z
         .array(
           z
             .object({
-              page: z.number().int().min(1).max(count),
-              unit: z.literal(scanned ? "page" : "image"),
+              page: z.number().int().min(1).max(batched ? 2000 : count),
+              unit: z.literal(scanned || batched ? "page" : "image"),
               text: z
                 .string()
                 .trim()
-                .min(scanned ? 0 : 1)
+                .min(scanned || batched ? 0 : 1)
                 .max(32000),
             })
             .strict(),
@@ -704,17 +708,17 @@ export async function validateVisualDraft(raw: unknown, input: DraftInput) {
   if (!value.success) unsafeModelSchema("visual_schema", value.error.issues);
   if (value.data.visualPages.reduce((total, page) => total + page.text.length, 0) > INTAKE_AI_LIMITS.screenshotTextCharacters)
     fail("UNSAFE_OUTPUT", "output_bound");
-  if (!scanned && input.document?.sourceUnit !== "image")
+  if (!scanned && !batched && input.document?.sourceUnit !== "image")
     fail("UNSAFE_OUTPUT", "visual_context");
   if (
     (!value.data.visualPages.some((page) => page.text) &&
       !input.extractedPages.some((page) => page.text.trim())) ||
-    value.data.visualPages.some((page, index) => page.page !== index + 1)
+    value.data.visualPages.some((page, index) => page.page !== (batched ? input.extractedPages[index].page : index + 1))
   )
     fail("UNSAFE_OUTPUT", "visual_pages");
   const context = {
     ...input,
-    extractedPages: scanned
+    extractedPages: scanned || batched
       ? input.extractedPages.map((page, index) =>
           page.text.trim() ? page : (value.data.visualPages[index] ?? page),
         )

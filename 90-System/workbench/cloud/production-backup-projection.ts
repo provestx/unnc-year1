@@ -917,16 +917,13 @@ export function createApplicationBackupProjection(
           );
         if (clean) add("clean", key, clean[4]);
         else {
-          if (
-            !/^original\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(key) ||
-            !resolveHash
-          )
-            fail();
-          add(
-            "originals",
-            key,
-            await resolveHash!({ store: "originals", key, rowSha256 }),
-          );
+          const visual = /^visual\/([a-f0-9-]{36})\/([a-f0-9-]{36})\/(?:([1-8])|continuation\/([1-9][0-9]{0,3})-([a-f0-9]{64}))$/.exec(key);
+          if (visual && (visual[1] !== row.owner_id || (row.intake_id !== null && visual[2] !== row.intake_id) ||
+              (visual[4] && (Number(visual[4]) < 9 || Number(visual[4]) > 2000)))) fail();
+          if ((!visual && !/^original\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(key)) || !resolveHash) fail();
+          const resolved = await resolveHash!({ store: "originals", key, rowSha256 });
+          if (visual?.[5] && resolved !== visual[5]) fail();
+          add("originals", key, resolved);
         }
       }
     }

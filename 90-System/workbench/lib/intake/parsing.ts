@@ -171,6 +171,7 @@ export type ParserOptions = {
   allowApprovedLiveScreenshot?: boolean;
   // Trusted assembly only: defer recognition to the intake's one visual draft.
   deferImageRecognition?: boolean;
+  onAnyPdf?(doc: unknown, signal: AbortSignal): Promise<void>;
   onScannedPdf?(doc: unknown, signal: AbortSignal): Promise<void>;
   onMixedPdf?(doc: unknown, signal: AbortSignal): Promise<void>;
   // Private client preparation may select a later bounded page range.
@@ -738,7 +739,9 @@ export class PdfDocumentParser implements DocumentParser {
           Boolean(this.options.onScannedPdf) ||
             this.options.allowEmptyPdf === true,
         );
-        if (scanned && this.options.onScannedPdf)
+        if (this.options.onAnyPdf)
+          await this.options.onAnyPdf(doc, budget.signal);
+        else if (scanned && this.options.onScannedPdf)
           await this.options.onScannedPdf(doc, budget.signal);
         else if (
           !scanned &&

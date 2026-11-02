@@ -114,7 +114,10 @@ export function intakeRecordFacts(record: IntakeRecord) {
             document.visualPageCount === undefined
               ? record.pages.filter((page) => !page.text.trim()).length
               : null,
-          visualPagesProvided: document.visualPageCount ?? null,
+          // The legacy coverage DTO can represent at most eight. Once all
+          // continuation images are durably staged, null avoids falsely
+          // claiming that only the first eight were supplied.
+          visualPagesProvided: record.visualPreparation?.state === "ready" ? null : document.visualPageCount ?? null,
         }
       : undefined;
   return {
@@ -212,8 +215,8 @@ export function automaticClaim(
 ): IntakeRecord | null {
   const intent = automaticIntent(record);
   const resumableBatch =
-    !!record.textBatches &&
-    record.textBatches.parentOperationId ===
+    !!(record.textBatches || record.visualBatches) &&
+    (record.textBatches ?? record.visualBatches)!.parentOperationId ===
       record.status.modelJob?.operationId &&
     (record.status.modelJob?.state === "unknown" ||
       (record.status.modelJob?.state === "running" &&

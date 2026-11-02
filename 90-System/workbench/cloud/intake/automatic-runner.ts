@@ -66,8 +66,8 @@ export async function runAutomaticUploads(
       const intent = automaticIntent(record),
         job = record.status.modelJob;
       const resumableBatch =
-        !!record.textBatches &&
-        record.textBatches.parentOperationId === job?.operationId &&
+        !!(record.textBatches || record.visualBatches) &&
+        (record.textBatches ?? record.visualBatches)!.parentOperationId === job?.operationId &&
         (job?.state === "unknown" ||
           (job?.state === "running" &&
             !!record.workDeadline &&
@@ -115,7 +115,7 @@ export async function runAutomaticUploads(
           : job?.state === "complete"
             ? "archive"
             : null;
-      if (stage !== "parse" && record.visualPreparation && record.visualPreparation.state !== "unneeded") break;
+      if (stage !== "parse" && record.visualPreparation?.state === "collecting") break;
       const claimed = automaticClaim(record, new Date());
       if (!claimed) break;
       claimed.autoProcess!.lease!.runnerToken = runner.token;
@@ -131,6 +131,8 @@ export async function runAutomaticUploads(
       else if (stage === "recognize") {
         if (resumableBatch)
           await service.recoverAutomaticBatches(authority, claimed);
+        else if (claimed.visualBatches && claimed.status.modelJob?.state === "queued")
+          await service.continueAutomaticVisualBatches(authority, claimed);
         else await service.recognizeAutomatic(authority, claimed);
       } else await service.confirmAutomatic(authority, claimed);
       const latest = await repository.load(id);

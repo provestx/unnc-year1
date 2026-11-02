@@ -69,6 +69,7 @@ import {
 
 export type IntakeModelContext = {
   committedQuestionGeneration?: true;
+  visualBatch?: true;
   recoveryOnly?: true;
   captureLookup?: true;
   generateExercises?: boolean;
@@ -207,6 +208,7 @@ const intakeSchema = z
       })
       .strict()
       .optional(),
+    visualBatch: z.object({ parentOperationId: uuid, index: z.number().int().min(0).max(999) }).strict().optional(),
     courses,
     operationId: uuid,
   })
@@ -401,6 +403,7 @@ function bridge(
           "generateExercises",
           "generationIntent",
           "textBatch",
+          "visualBatch",
           "courses",
           "signal",
           "operationId",
@@ -439,6 +442,8 @@ function bridge(
           resolveVerifiedOcrSource(resolved.upstreamOcr);
         const committedQuestions =
           resolved.committedQuestionGeneration === true;
+        if ((resolved.visualBatch === true) !== Boolean(input.visualBatch))
+          throw new IntakeError("FORBIDDEN", 403);
         if (
           committedQuestions &&
           (resolved.image || resolved.images || resolved.upstreamOcr)
@@ -470,7 +475,9 @@ function bridge(
             resolved.upstreamOcr ||
             (resolved.derivedStill
               ? input.document?.sourceUnit !== "image" || !["image/png", "image/jpeg"].includes(input.document.mediaType) || resolved.images.length !== 1 || input.document.visualPageCount !== undefined
-              : input.document?.mediaType !== "application/pdf" || input.document.visualPageCount !== resolved.images.length || input.document.visualPageCount !== Math.min(input.document.unitCount ?? 0, 8)))
+              : input.document?.mediaType !== "application/pdf" || (input.visualBatch
+                  ? resolved.images.length !== input.extractedPages.length || resolved.images.length < 1 || resolved.images.length > 2
+                  : input.document.visualPageCount !== resolved.images.length || input.document.visualPageCount !== Math.min(input.document.unitCount ?? 0, 8))))
         )
           throw new IntakeError("INVALID_INPUT");
         if (
@@ -528,7 +535,7 @@ function bridge(
                     text:
                       sourceText +
                       (resolved.images && !resolved.derivedStill
-                        ? `\nRead the attached pages in order. Return {"visualPages":[{"page":1,"unit":"page","text":"recognized text"},...],"draft":<draft JSON>}, one entry per page 1..${resolved.images.length}; blank pages may have empty text. For each page with nonempty extractedPages text, use that supplied text for evidence; use visualPages text only where the supplied page text is empty. Quote the appropriate page text literally. Every ${evidenceKinds} must include unit "page". ${reviewInstruction}`
+                        ? `\nRead the attached pages in order. Return {"visualPages":[{"page":<original page number>,"unit":"page","text":"recognized text"},...],"draft":<draft JSON>}, one entry for each original page number ${input.extractedPages.slice(0, resolved.images.length).map((page) => page.page).join(", ")}; blank pages may have empty text. For each page with nonempty extractedPages text, use that supplied text for evidence; use visualPages text only where the supplied page text is empty. Quote the appropriate page text literally. Every ${evidenceKinds} must include unit "page". ${reviewInstruction}`
                         : `\nRead the attached image. Return {"visualPages":[{"page":1,"unit":"image","text":"recognized text"}],"draft":<draft JSON>}. Draft evidence must quote visualPages text literally. Every ${evidenceKinds} must include unit "image", never omit unit or use "page". ${reviewInstruction}`),
                     originalSha256: resolved.originalSha256,
                   }

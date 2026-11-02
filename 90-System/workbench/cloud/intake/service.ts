@@ -16,6 +16,7 @@ import {
   uploadAutoProcessSchema,
   uploadQueueQuerySchema,
   intakeMetadataSchema,
+  visualProgressSchema,
   type IntakeMetadata,
   type LegacyIntakePage,
   type Confirmation,
@@ -67,6 +68,7 @@ import {
   verifyTextBatchState,
 } from "./batch-state";
 import { runTextBatchStep } from "./text-batch-runner";
+import { createVisualBatchState, resolveVisualBatch, advanceVisualBatch, verifyVisualBatchState } from "./visual-batch-state";
 import {
   mergeValidatedBatchDrafts,
   mergeValidatedBatchQuestions,
@@ -663,6 +665,22 @@ export class IntakeService implements IntakePort {
     }
     await this.dispatch(record);
     return clone(status);
+  }
+  async visualProgress(principal: TrustedPrincipal, intakeId: string) {
+    const owner = account(principal, "own:uploads:write");
+    const record = await this.own(principal, intakeId);
+    const preparation = record.visualPreparation;
+    const intent = automaticIntent(record);
+    if (!preparation || preparation.version !== 1 || !intent || intent.uploadOperationId !== preparation.uploadOperationId || intent.revokedAt ||
+        principal.kind !== "account" || principal.grantRevision !== intent.grantRevision || record.ownerId !== owner ||
+        !Array.isArray(preparation.images) || preparation.images.some((image, index) => image.page !== index + 9 || !sha256.safeParse(image.sha256).success))
+      throw new IntakeError("NOT_FOUND", 404);
+    this.unexpired(record);
+    const totalPages = record.status.document?.unitCount ?? null;
+    return visualProgressSchema.parse({ contractVersion: CONTRACT_VERSION, intakeId, revision: record.status.revision,
+      uploadOperationId: preparation.uploadOperationId, originalSha256: record.original.serverSha256,
+      state: record.status.state === "failed" ? "failed" : totalPages === null ? (record.status.state === "staged" ? "staged" : "parsing") : preparation.state,
+      stagedThrough: 8 + preparation.images.length, totalPages });
   }
   async stageVisualContinuation(principal: TrustedPrincipal, input: {
     contractVersion: typeof CONTRACT_VERSION; operationId: string; intakeId: string; expectedRevision: string; firstPage: number; images: Uint8Array[];
@@ -1862,6 +1880,22 @@ export class IntakeService implements IntakePort {
       authority,
     );
   }
+  async continueAutomaticVisualBatches(authority: AutomaticIntakeAuthority, record: IntakeRecord): Promise<IntakeStatus> {
+    const context = automaticAuthorityContext(authority, this.options.repository, record);
+    const job = record.status.modelJob, state = record.visualBatches;
+    if (!job || job.state !== "queued" || job.revision !== record.status.revision || job.attempt !== record.status.attempt ||
+        !state || state.ownerId !== record.ownerId || state.intakeId !== record.status.intakeId ||
+        state.parentOperationId !== job.operationId || state.originalSha256 !== record.original.serverSha256 ||
+        state.sourceHash !== await requestHash(record.pages) || !(await verifyVisualBatchState(state, record.byteLength)) ||
+        state.batches.some((batch) => batch.state === "unknown")) throw new IntakeError("REVISION_CONFLICT", 409);
+    const op = await this.options.repository.operation(record.ownerId, routes.draft, job.operationId);
+    if (!op || op.state !== "complete" || op.intakeId !== record.status.intakeId) throw new IntakeError("UNAVAILABLE", 503);
+    const next = this.next(record);
+    next.status.modelJob = { ...job, state: "running", revision: next.status.revision };
+    next.workDeadline = new Date(this.now().getTime() + this.timeoutMs).toISOString();
+    if (!(await this.options.repository.change(record, next, undefined, context.checks))) throw new IntakeError("REVISION_CONFLICT", 409);
+    return this.processVisualBatches(context.principal, next, op.requestHash, authority);
+  }
   async recoverAutomaticBatches(
     authority: AutomaticIntakeAuthority,
     record: IntakeRecord,
@@ -1872,7 +1906,8 @@ export class IntakeService implements IntakePort {
       record,
     );
     const job = record.status.modelJob;
-    const state = record.textBatches;
+    const state = record.textBatches ?? record.visualBatches;
+    const visual = Boolean(record.visualBatches);
     const expired =
       job?.state === "running" &&
       !!record.workDeadline &&
@@ -1885,7 +1920,8 @@ export class IntakeService implements IntakePort {
       state.intakeId !== record.status.intakeId ||
       state.parentOperationId !== job.operationId ||
       state.originalSha256 !== record.original.serverSha256 ||
-      !(await verifyTextBatchState(state, record.pages))
+      !(visual ? await verifyVisualBatchState(record.visualBatches!, record.byteLength) : await verifyTextBatchState(record.textBatches!, record.pages)) ||
+      (visual && record.visualBatches!.sourceHash !== await requestHash(record.pages))
     )
       throw new IntakeError("REVISION_CONFLICT", 409);
     const op = await this.options.repository.operation(
@@ -1914,6 +1950,7 @@ export class IntakeService implements IntakePort {
       ))
     )
       throw new IntakeError("REVISION_CONFLICT", 409);
+    if (visual) return this.processVisualBatches(context.principal, next, op.requestHash, authority, true);
     return this.processTextBatches(
       context.principal,
       next,
@@ -1924,6 +1961,105 @@ export class IntakeService implements IntakePort {
       false,
       true,
     );
+  }
+  private async processVisualBatches(
+    principal: TrustedPrincipal, initial: IntakeRecord, operationHash: string,
+    automatic: AutomaticIntakeAuthority, captureFirst = false,
+  ): Promise<IntakeStatus> {
+    let current = initial;
+    const owner = account(principal, "own:uploads:write");
+    const operationId = initial.status.modelJob!.operationId;
+    const controller = new AbortController();
+    const catalog = await this.options.repository.courses(owner);
+    const candidates = intakeCourseCandidates(catalog, automaticIntent(initial)?.courseId);
+    this.controllers.set(initial.status.intakeId, controller);
+    const checks = async () => automaticAuthorityContext(
+      await authorizeAutomaticIntake(this.options.repository, current, this.now()), this.options.repository, current,
+    ).checks;
+    const inputFor = (index: number, child: string) => {
+      const images = current.visualBatches!.batches[index].images;
+      return { intakeId: current.status.intakeId, extractedPages: images.map((image) => current.pages[image.page - 1]),
+        document: current.status.document, courses: candidates.courses, signal: controller.signal, operationId: child,
+        generateExercises: current.autoProcess?.generateExercises ?? true, visualBatch: { parentOperationId: operationId, index } };
+    };
+    try {
+      while (current.visualBatches!.batches.some((batch) => batch.state !== "complete")) {
+        const index = current.visualBatches!.batches.findIndex((batch) => batch.state !== "complete");
+        const previous = current.visualBatches!;
+        const capturedOnly = captureFirst || previous.batches[index].state === "unknown";
+        const batch = await resolveVisualBatch(previous, current.byteLength, index, capturedOnly);
+        const context = inputFor(index, batch.operationId);
+        let result: unknown;
+        try {
+          result = await this.withTimeout(capturedOnly ? recoverReviewedIntakeCapture(this.options.provider, context) : this.options.provider.classify(context), controller);
+        } catch (error) {
+          if (previous.batches[index].state === "pending" && (capturedOnly || !(error instanceof ModelNotSentError))) {
+            const next = this.next(current);
+            next.visualBatches = await advanceVisualBatch(previous, current.byteLength, index, { kind: "unknown" });
+            next.status.modelJob = { ...current.status.modelJob!, revision: next.status.revision };
+            if (!(await this.options.repository.change(current, next, undefined, await checks()))) throw new IntakeError("REVISION_CONFLICT", 409);
+            current = next;
+          }
+          throw error;
+        }
+        await validateVisualDraft(result, context);
+        const next = this.next(current);
+        next.visualBatches = await advanceVisualBatch(previous, current.byteLength, index, { kind: "complete", outputHash: await requestHash(result) });
+        const more = next.visualBatches.batches.some((item) => item.state !== "complete");
+        next.status.modelJob = { ...current.status.modelJob!, state: more ? "queued" : "running", revision: next.status.revision };
+        next.workDeadline = more ? null : new Date(this.now().getTime() + this.timeoutMs).toISOString();
+        const checkpointOp = more ? this.op(owner, routes.draft, operationId, operationHash, next.status) : undefined;
+        if (!(await this.options.repository.change(current, next, checkpointOp, await checks()))) throw new IntakeError("REVISION_CONFLICT", 409);
+        current = next;
+        if (more) return clone(next.status);
+        captureFirst = false;
+      }
+      const pages = current.pages.map((page) => ({ ...page }));
+      const drafts = [];
+      for (let index = 0; index < current.visualBatches!.batches.length; index++) {
+        const batch = await resolveVisualBatch(current.visualBatches!, current.byteLength, index, true);
+        const context = inputFor(index, batch.operationId);
+        const captured = await this.withTimeout(recoverReviewedIntakeCapture(this.options.provider, context), controller);
+        if (await requestHash(captured) !== batch.outputHash) throw new IntakeError("UNAVAILABLE", 503);
+        const checked = await validateVisualDraft(captured, context);
+        drafts.push(checked.draft);
+        for (const recognized of checked.visualPages) {
+          const position = recognized.page - 1;
+          if (!pages[position] || pages[position].page !== recognized.page) throw new IntakeError("UNAVAILABLE", 503);
+          if (!pages[position].text.trim()) pages[position] = recognized;
+        }
+      }
+      if (pages.reduce((sum, page) => sum + page.text.length, 0) > INTAKE_AI_LIMITS.parsedCharacters)
+        throw new IntakeError("INVALID_INPUT", 413, false, "parsed_characters");
+      let value = mergeValidatedBatchDrafts(drafts);
+      for (const warning of current.sourceWarnings ?? []) value = { ...value, warnings: withOptionalRecallWarning(value.warnings, warning) };
+      if (candidates.truncated) value = { ...value, warnings: withOptionalRecallWarning(value.warnings, "课程候选过多或别名过多，未全部提供给识别；请人工核对所选课程。") };
+      value = await this.options.validator.validate(value, { intakeId: current.status.intakeId, extractedPages: pages, document: current.status.document,
+        courses: candidates.courses, generateExercises: current.autoProcess?.generateExercises ?? true });
+      const next = this.next(current);
+      next.pages = pages;
+      next.draft = { revision: crypto.randomUUID(), value };
+      next.draftCompletion = { draftRevision: next.draft.revision, operationId, route: routes.draft, attempt: current.status.attempt };
+      next.status.draft = clone(next.draft);
+      next.status.failure = null;
+      next.status.modelJob = { ...current.status.modelJob!, state: "complete", revision: next.status.revision };
+      next.workDeadline = null;
+      const op = this.op(owner, routes.draft, operationId, operationHash, next.status);
+      if (!(await this.options.repository.change(current, next, op, await checks()))) throw new IntakeError("REVISION_CONFLICT", 409);
+      return clone(next.status);
+    } catch (error) {
+      const next = this.next(current);
+      const safe = error instanceof IntakeError ? error : new IntakeError("UNAVAILABLE", 503, true);
+      next.status.failure = { code: safe.code, retryable: safe.retryable };
+      next.status.modelJob = { ...current.status.modelJob!, state: current.visualBatches?.batches.some((batch) => batch.state === "unknown") ? "unknown" : "failed", revision: next.status.revision };
+      next.workDeadline = null;
+      const op = this.op(owner, routes.draft, operationId, operationHash, next.status);
+      if (!(await this.options.repository.change(current, next, op, await checks()))) throw new IntakeError("REVISION_CONFLICT", 409);
+      return clone(next.status);
+    } finally {
+      controller.abort();
+      if (this.controllers.get(initial.status.intakeId) === controller) this.controllers.delete(initial.status.intakeId);
+    }
   }
   private async processTextBatches(
     principal: TrustedPrincipal,
@@ -2262,6 +2398,10 @@ export class IntakeService implements IntakePort {
       validatedStatus(previous.status, owner, input.intakeId);
       this.validateOriginalLink(previous);
     }
+    // A collecting visual upload may be parsed, but neither foreground nor
+    // background may dispatch a partial model request while pages are missing.
+    if (!regenerate && previous.visualPreparation?.state === "collecting")
+      throw new IntakeError("UNAVAILABLE", 503, true);
     const automaticContext = automatic
       ? automaticAuthorityContext(automatic, this.options.repository, previous)
       : null;
@@ -2364,6 +2504,21 @@ export class IntakeService implements IntakePort {
           ? { authorizationRevision: principal.grantRevision }
           : {}),
       };
+    if (!regenerate && working.visualPreparation?.state === "ready") {
+      const preparation = working.visualPreparation;
+      if (!automatic || !hasReviewedIntakeRecovery(this.options.provider) || !working.images || working.images.length !== 8 ||
+          working.status.document?.mediaType !== "application/pdf" || working.pages.length !== working.status.document.unitCount ||
+          preparation.images.length + working.images.length !== working.pages.length)
+        throw new IntakeError("UNAVAILABLE", 503, false);
+      const images = [
+        ...working.images.map((image, index) => ({ page: index + 1, ...image })),
+        ...preparation.images.map(({ page, sha256, byteLength, mediaType }) => ({ page, sha256, byteLength, mediaType })),
+      ];
+      working.visualBatches = await createVisualBatchState({ ownerId: owner, intakeId: input.intakeId,
+        parentOperationId: input.operationId, workingRevision: working.status.revision,
+        originalSha256: working.original.serverSha256, originalByteLength: working.byteLength,
+        sourceHash: await requestHash(working.pages), images });
+    }
     if (
       hasReviewedIntakeRecovery(this.options.provider) &&
       working.status.document?.sourceUnit !== "image" &&
@@ -2418,6 +2573,8 @@ export class IntakeService implements IntakePort {
       ))
     )
       return this.replayConflict(principal, owner, route, input, hash, true);
+    if (working.visualBatches)
+      return this.processVisualBatches(principal, working, hash, automatic!);
     if (working.textBatches)
       return this.processTextBatches(
         principal,

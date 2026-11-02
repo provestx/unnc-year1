@@ -1,3 +1,4 @@
+import type { VisualBatchState } from "./visual-batch-state";
 import type {
   AiDraft,
   IntakeStatus,
@@ -39,6 +40,7 @@ export interface ParseDispatcher {
 export type IntakeRecord = {
   sourceWarnings?: readonly string[];
   textBatches?: TextBatchState;
+  visualBatches?: VisualBatchState;
   visualPreparation?: {
     version: 1;
     uploadOperationId: string;

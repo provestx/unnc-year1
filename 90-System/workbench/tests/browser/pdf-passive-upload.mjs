@@ -28,12 +28,16 @@ await build({
     loader: "ts",
     resolveDir: app,
     contents: `
-import {preparePdfUpload, preparePdfUploadBatch} from './lib/intake/pdf-upload.ts';
+import {preparePdfUpload, preparePdfUploadBatch, preparePdfUploadOrOriginal} from './lib/intake/pdf-upload.ts';
 import {uploadErrorMessage} from './lib/intake/upload-error.ts';
 window.runPdf = async (bytes, name) => {
  try { const images = await preparePdfUpload(new File([new Uint8Array(bytes)], name));
    return {code:'OK', images:images.length, bytes:images.reduce((n,f)=>n+f.size,0)};
  } catch(error) {return {code:error.code,message:uploadErrorMessage(error)};}
+};
+window.runPdfPlan = async (bytes) => {
+  const prepared = await preparePdfUploadOrOriginal(new File([new Uint8Array(bytes)], 'mixed.pdf'));
+  return { names: prepared.images.map(file => file.name), continuationPages: prepared.continuationPages };
 };
 window.runPdfBatch = async (bytes, first) => {
   const images = await preparePdfUploadBatch(new File([new Uint8Array(bytes)], 'mixed.pdf'), first);
@@ -126,6 +130,10 @@ test("a later PDF image range retains original page numbers", async () => {
     assert.deepEqual(names, ["page-2.png"]);
     const ninth = await page.evaluate((bytes) => window.runPdfBatch(bytes, 9), lateMixedPdf());
     assert.deepEqual(ninth, ["page-9.png"]);
+    const plan = await page.evaluate((bytes) => window.runPdfPlan(bytes), lateMixedPdf());
+    assert.equal(plan.continuationPages, 9);
+    assert.equal(plan.names.length, 8);
+    assert.equal(plan.names[0], "page-1.png");
   } finally { await context.close(); }
 });
 

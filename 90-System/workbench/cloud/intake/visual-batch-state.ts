@@ -69,9 +69,11 @@ export async function createVisualBatchState(input: {
   )
     reject();
   const groups: VisualBatchImage[][] = [];
-  for (let index = 0; index < input.images.length; index += 8) {
+  // Two pages keep OCR output bounded independently of the eight-image
+  // transport maximum and let dense pages finish without one giant response.
+  for (let index = 0; index < input.images.length; index += 2) {
     const group = input.images
-      .slice(index, index + 8)
+      .slice(index, index + 2)
       .map((image) => ({ ...image }));
     const bytes = group.reduce((sum, image) => sum + image.byteLength, 0);
     if (

@@ -3084,3 +3084,21 @@ for (const profile of [
       );
     }
   });
+
+test("visual continuation artifacts are captured with owner, intake and content hash binding", async (t) => {
+  const f = fixture(t, { materials: true });
+  const imageBytes = new Uint8Array([1, 2, 3, 4]);
+  const imageHash = hash(imageBytes);
+  const key = `visual/${f.ids.owner}/${f.ids.intake}/continuation/9-${imageHash}`;
+  f.sql.prepare("INSERT INTO material_intake_artifacts VALUES(?,?,?,?,?,'temporary',NULL)")
+    .run(id(), f.ids.intake, f.ids.owner, key, retention);
+  const image = f.snapshot();
+  const p = projection({ legacyAssets: assetCoverage().port, async resolveObjectHash(request) {
+    return request.key === key ? imageHash : hash(f.originalBytes);
+  } });
+  const result = await p.referenceProjector(image);
+  assert.ok(result.objectReferences.some((ref) => ref.store === "originals" && ref.key === key && ref.sha256 === imageHash));
+  const wrong = clone(image);
+  table(wrong, "material_intake_artifacts").rows[0].private_ref = key.replace(imageHash, "f".repeat(64));
+  await reject(p.referenceProjector(wrong));
+});

@@ -852,3 +852,73 @@ test("configured production regenerates missing questions from confirmed origina
     "missing capture must not resend the uncertain child",
   );
 });
+
+test("configured visual continuation stages nine pages, recovers a capture and merges the original page numbers", async (t) => {
+  const api = await apiFor(t);
+  const f = await runtimeFixture(t, { api, runtime: "D1", r2Buckets: ["MATERIAL_ORIGINALS", "MATERIAL_CLEAN"], enabled: false, origin: "https://runtime.example.invalid" });
+  await learningSchema(f);
+  await f.run("DELETE FROM course_catalog");
+  await f.run("INSERT INTO platform_owner(singleton,user_id,revision) VALUES(1,?,'synthetic-owner')", ALICE);
+  const monetary = { ...api.RUNTIME_PLATFORM_BUDGET_POLICY }; delete monetary.intakeIds; delete monetary.resourceScopes;
+  await f.run("INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)", "stage2-budget:platform-ai-budget", JSON.stringify({ schemaVersion: "platform-ai-budget-v2", policyHash: await api.requestHash(monetary), revision: 0, reservations: [] }));
+  Object.assign(f.env, { ACCOUNT_PREVIEW: undefined, ACCOUNT_PREVIEW_HTTP_ORIGIN: undefined, STAGE2_ACCESS_ENABLED: "true", MATERIAL_ORIGINALS: f.r2.MATERIAL_ORIGINALS, MATERIAL_CLEAN: f.r2.MATERIAL_CLEAN, GRADER_API_KEY: "SYNTHETIC_ONLY" });
+  const sends = [];
+  const previousFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = previousFetch; });
+  globalThis.fetch = async (_url, init) => {
+    const wire = JSON.parse(init.body);
+    const input = JSON.parse(JSON.parse(wire.messages[1].content[0].text).source.split("\n")[0]);
+    sends.push(input);
+    const visualPages = input.extractedPages.map(({ page }) => ({ page, unit: "page", text: `Synthetic recognized page ${page}.` }));
+    const first = visualPages[0];
+    const draft = { schemaVersion: "unnc-stage2-v1", classification: { courseId: input.courses[0].courseId, academicYear: input.courses[0].academicYear, term: input.courses[0].term, officialWeek: null, materialType: "lecture", title: "Synthetic scanned material", confidence: "medium", evidence: [{ page: first.page, unit: "page", excerpt: first.text }] }, tasks: [], warnings: [] };
+    return Response.json({ model: "deepseek-flash", choices: [{ finish_reason: "stop", message: { role: "assistant", content: JSON.stringify({ visualPages, draft }) } }], usage: { prompt_tokens: 1000, completion_tokens: 10, total_tokens: 1010 } });
+  };
+  const runtime = await api.ensureConfiguredProductionRuntime(f.env);
+  const call = async (actor, route, options) => {
+    const request = await f.request(actor, route, options); request.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(actor));
+    const response = await runtime.request(request); const data = await response.json(); assert.equal(response.status, 200, JSON.stringify(data)); return data;
+  };
+  await call(ALICE, "/courses", { method: "POST", input: { contractVersion: "unnc-stage2-v1", operationId: crypto.randomUUID(), name: COURSE.name, code: COURSE.code, academicYear: COURSE.academicYear, term: COURSE.term } });
+  const courses = await call(ALICE, "/courses");
+  const courseId = Array.isArray(courses) ? courses[0].courseId : courses.courses[0].courseId;
+  const objects = Array.from(new TextDecoder().decode(textPdf("")).matchAll(/\d+ 0 obj\n([\s\S]*?)\nendobj/g), (match) => match[1]);
+  const refs = [3, ...Array.from({ length: 8 }, (_, index) => index + 6)];
+  objects[1] = `<< /Type /Pages /Kids [${refs.map((id) => `${id} 0 R`).join(" ")}] /Count 9 >>`;
+  objects.push(...Array(8).fill(objects[2]));
+  let pdf = "%PDF-1.7\n"; const offsets = [];
+  objects.forEach((object, index) => { offsets.push(pdf.length); pdf += `${index + 1} 0 obj\n${object}\nendobj\n`; });
+  const xref = pdf.length; pdf += `xref\n0 ${offsets.length + 1}\n0000000000 65535 f \n${offsets.map((n) => `${String(n).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size ${offsets.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  const png = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC", "base64"));
+  const form = new FormData(); form.set("contractVersion", "unnc-stage2-v1"); form.set("operationId", crypto.randomUUID()); form.set("filename", "synthetic.pdf"); form.set("file", new Blob([pdf]), "synthetic.pdf"); form.set("processingMode", "automatic"); form.set("courseId", courseId); form.set("generateExercises", "false"); form.set("visualContinuation", "true");
+  for (let page = 1; page <= 8; page++) form.set(`image${page}`, new Blob([png]), `page-${page}.png`);
+  const upload = await call(ALICE, "/intake/upload", { method: "POST", form });
+  await runtime.automatic(false);
+  const parsed = await call(ALICE, `/intake/status?intakeId=${upload.intakeId}`);
+  assert.equal(parsed.document.unitCount, 9);
+  const continuation = new FormData(); continuation.set("contractVersion", "unnc-stage2-v1"); continuation.set("operationId", crypto.randomUUID()); continuation.set("intakeId", upload.intakeId); continuation.set("expectedRevision", parsed.revision); continuation.set("firstPage", "9"); continuation.set("image1", new Blob([png]), "page-9.png");
+  await call(ALICE, "/intake/visual-batch", { method: "POST", form: continuation });
+  const prepare = f.DB.prepare;
+  let injected = false;
+  f.DB.prepare = (sql) => {
+    const statement = prepare(sql);
+    if (!sql.startsWith("UPDATE material_model_calls SET state='complete'")) return statement;
+    return { bind(...bindings) { const bound = statement.bind(...bindings); return { async run() { if (!injected) { injected = true; throw Error("SYNTHETIC_CAPTURE_ACK_LOST"); } return bound.run(); } }; } };
+  };
+  try { await runtime.automatic(false); } finally { f.DB.prepare = prepare; }
+  assert.equal(injected, true);
+  const interrupted = JSON.parse((await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(upload.intakeId).first()).payload);
+  assert.equal(interrupted.status.modelJob.state, "unknown");
+  assert.equal(sends.length, 1);
+  let record;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    await runtime.automatic(false);
+    const row = await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(upload.intakeId).first();
+    record = JSON.parse(row.payload);
+    if (record.status.modelJob.state === "complete") break;
+  }
+  assert.equal(record.status.modelJob.state, "complete", JSON.stringify(record.status));
+  assert.equal(sends.length, 5);
+  assert.deepEqual(sends.map((item) => item.extractedPages.map((page) => page.page)), [[1,2],[3,4],[5,6],[7,8],[9]]);
+  assert.equal(record.pages[8].text, "Synthetic recognized page 9.");
+});

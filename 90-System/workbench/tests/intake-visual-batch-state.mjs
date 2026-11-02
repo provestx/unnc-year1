@@ -17,7 +17,7 @@ const images = Array.from({ length: 10 }, (_, i) => ({ page: i + 1, sha256: (i %
 const input = () => ({ ownerId: id(1), intakeId: id(2), parentOperationId: id(3), workingRevision: id(4), originalSha256: "c".repeat(64), sourceHash: "d".repeat(64), originalByteLength: 1000, images });
 test("visual plan binds owner, original, source, image sequence and bounded batches", async () => {
   const plan = await createVisualBatchState(input());
-  assert.deepEqual(plan.batches.map((batch) => batch.images.map((image) => image.page)), [[1,2,3,4,5,6,7,8],[9,10]]);
+  assert.deepEqual(plan.batches.map((batch) => batch.images.map((image) => image.page)), [[1,2],[3,4],[5,6],[7,8],[9,10]]);
   assert.equal(await verifyVisualBatchState(plan, 1000), true);
   assert.notEqual((await createVisualBatchState({ ...input(), ownerId: id(5) })).batches[0].operationId, plan.batches[0].operationId);
   const altered = structuredClone(plan); altered.batches[1].images[0].sha256 = "e".repeat(64);
@@ -36,5 +36,5 @@ test("unknown visual batches are fenced and captures advance in page order", asy
   await assert.rejects(resolveVisualBatch(unknown, 1000, 0, false));
   assert.equal((await resolveVisualBatch(unknown, 1000, 0, true)).operationId, initial.batches[0].operationId);
   const complete = await advanceVisualBatch(unknown, 1000, 0, { kind: "complete", outputHash: "a".repeat(64) });
-  assert.deepEqual((await resolveVisualBatch(complete, 1000, 1, false)).images.map((image) => image.page), [9, 10]);
+  assert.deepEqual((await resolveVisualBatch(complete, 1000, 1, false)).images.map((image) => image.page), [3, 4]);
 });

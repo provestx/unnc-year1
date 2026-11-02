@@ -157,6 +157,12 @@ export const stage2WorkJobSchema = z.discriminatedUnion("kind", [
 export type Stage2WorkJob = z.infer<typeof stage2WorkJobSchema>;
 export const taskIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,120}$/);
 export const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
+export const visualProgressSchema = z.object({
+  contractVersion: z.literal(CONTRACT_VERSION), intakeId: uuid, revision: uuid,
+  uploadOperationId: uuid, originalSha256: sha256,
+  state: z.enum(["staged", "parsing", "collecting", "ready", "unneeded", "failed"]),
+  stagedThrough: z.number().int().min(8).max(2000), totalPages: z.number().int().min(1).max(2000).nullable(),
+}).strict();
 export const regenerateQuestionsSchema = z
   .object({
     contractVersion: z.literal(CONTRACT_VERSION),
@@ -393,6 +399,13 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
   {
     method: "POST",
     path: "/api/local/v2/intake/upload",
+    module: "B",
+    capability: "own:uploads:write",
+    scope: "self",
+  },
+  {
+    method: "GET",
+    path: "/api/local/v2/intake/visual-progress",
     module: "B",
     capability: "own:uploads:write",
     scope: "self",
@@ -1005,6 +1018,7 @@ export interface DraftProviderPort {
     generateExercises?: boolean; // Server-persisted intent; absent preserves legacy generation.
     generationIntent?: "recall_questions"; // Verified against the persisted regeneration job.
     textBatch?: { parentOperationId: string; index: number }; // Server-owned plan; resolved before dispatch.
+    visualBatch?: { parentOperationId: string; index: number }; // Server-owned visual plan, never client authority.
   }): Promise<unknown>;
   // Server-owned recovery may return only an already captured, settled result.
   recoverCaptured?(
@@ -1074,6 +1088,7 @@ export interface IntakePort {
       visualContinuation?: true;
     },
   ): Promise<IntakeStatus>;
+  visualProgress?(principal: TrustedPrincipal, intakeId: string): Promise<z.infer<typeof visualProgressSchema>>;
   stageVisualContinuation?(principal: TrustedPrincipal, input: {
     contractVersion: typeof CONTRACT_VERSION; operationId: string; intakeId: string; expectedRevision: string; firstPage: number; images: Uint8Array[];
   }): Promise<IntakeStatus>;

@@ -1042,6 +1042,11 @@ for (const runtime of ["SQLite", "D1"]) test(`${runtime}: visual continuation wa
   assert.equal(record.status.modelJob.state, "queued");
   assert.equal(f.calls(), 0);
   assert.deepEqual(await f.runAutomatic(), []);
+  const beforeProgress = await f.call(ALICE, `/intake/visual-progress?intakeId=${upload.intakeId}`);
+  assert.equal(beforeProgress.status, 200);
+  assert.equal((await beforeProgress.json()).stagedThrough, 8);
+  const otherProgress = await f.call("22222222-2222-4222-8222-222222222222", `/intake/visual-progress?intakeId=${upload.intakeId}`);
+  assert.notEqual(otherProgress.status, 200);
   const operationId = crypto.randomUUID();
   const batch = () => {
     const body = new FormData();
@@ -1065,6 +1070,7 @@ for (const runtime of ["SQLite", "D1"]) test(`${runtime}: visual continuation wa
   assert.deepEqual(await simultaneous.json(), status);
   const staged = await f.repository.load(upload.intakeId);
   assert.equal(staged.visualPreparation.state, "ready");
+  assert.equal((await (await f.call(ALICE, `/intake/visual-progress?intakeId=${upload.intakeId}`)).json()).stagedThrough, 9);
   assert.equal(staged.visualPreparation.images[0].page, 9);
   assert.deepEqual(await f.storage.get(staged.visualPreparation.images[0].privateRef), png);
   assert.equal(staged.status.modelJob.revision, status.revision);
