@@ -31,7 +31,6 @@ import { IntakePanel } from "./intake/IntakePanel";
 import { MaterialBatchList } from "./materials/MaterialBatchList";
 import { canUseMaterialLifecycle } from "../lib/materials/lifecycle-client";
 import { MaterialActionsCard } from "./materials/MaterialActionsCard";
-import { ProcessingQueue } from "./intake/ProcessingQueue";
 import { MaterialUnderstanding } from "./materials/MaterialUnderstanding";
 import { MaterialPreview } from "./materials/material-preview";
 import { ConnectedAdminBodyView } from "./admin/connected-body-view";
@@ -544,7 +543,6 @@ function WorkspaceSession({
     setPagination({ scope: libraryPageScope, all: showAllCourses, page: 1 });
     if (actionMaterial) setActionMaterial(null);
   }
-  const [legacyOpen, setLegacyOpen] = useState(false);
   const [recycleOpen, setRecycleOpen] = useState(false);
   const [selectedMaterial, setSelectedMaterial] =
     useState<OwnedMaterial | null>(null);
@@ -557,7 +555,6 @@ function WorkspaceSession({
       if (!current) return;
       setActionMaterial(null);
       setRecycleOpen(false);
-      setLegacyOpen(false);
     });
     return () => {
       current = false;
@@ -2136,44 +2133,6 @@ function WorkspaceSession({
                 </Button>
               </div>
             </nav>
-            {directoryPresentation && (
-              <details
-                className="material-legacy-entry"
-                onToggle={(event) => {
-                  if (event.currentTarget.open) setLegacyOpen(true);
-                }}
-              >
-                <summary>待处理的上传名额</summary>
-                <p>查看仍占用名额的上传。</p>
-                {legacyOpen && (
-                  <ProcessingQueue
-                    legacyOnly
-                    principal={principal}
-                    csrfToken={csrfToken}
-                    courses={courses}
-                    onCourses={() => setLegacyOpen(false)}
-                    onPractice={(id) => onPractice?.(undefined, "recall", id)}
-                    onArchived={() => {
-                      setLibraryRevision((value) => value + 1);
-                      onChanged();
-                    }}
-                    getWithdrawWarning={getWithdrawWarning}
-                    onBeforeWithdraw={async () => true}
-                    onMaterialChange={({ materialVersionId, action }) => {
-                      if (action === "withdraw")
-                        setLibrary((items) =>
-                          items.filter(
-                            (item) =>
-                              item.materialVersionId !== materialVersionId,
-                          ),
-                        );
-                      setLibraryRevision((value) => value + 1);
-                    }}
-                    onProtectionChange={protectMaterials}
-                  />
-                )}
-              </details>
-            )}
             {directoryPresentation && directoryLifecycleMounted && (
               <details
                 className="material-legacy-entry"

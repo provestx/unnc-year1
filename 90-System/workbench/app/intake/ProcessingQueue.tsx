@@ -44,7 +44,6 @@ import type {
 import { useRetainedState } from "../../hooks/use-retained-state";
 import { ReviewReasons } from "./ReviewReasons";
 import { IntakePanel } from "./IntakePanel";
-import { LegacyIntakeList } from "./LegacyIntakeList";
 import { MaterialLifecyclePanel } from "../materials/MaterialLifecyclePanel";
 import "../../components/practice-upload-card.css";
 import "./processing-queue.css";
@@ -120,7 +119,6 @@ function focusReviewEntry(element: HTMLButtonElement | null) {
 }
 
 export function ProcessingQueue({
-  legacyOnly = false,
   principal,
   csrfToken,
   courses,
@@ -133,7 +131,6 @@ export function ProcessingQueue({
   onMaterialChange,
   targetIntakeId,
 }: {
-  legacyOnly?: boolean;
   targetIntakeId?: string;
   principal: TrustedPrincipal;
   csrfToken: string;
@@ -215,7 +212,6 @@ export function ProcessingQueue({
   }, [journalAccount]);
   const [cancelling, setCancelling] = useState<Record<string, boolean>>({});
   const [cancelErrors, setCancelErrors] = useState<Record<string, string>>({});
-  const [retainedRefresh, setRetainedRefresh] = useState(0);
   const [notice, setNotice] = useState("");
   const changeAttempt = (id: string, attempt: CancelAttempt | null) => {
     const next = { ...attemptsRef.current };
@@ -225,7 +221,6 @@ export function ProcessingQueue({
     setCancelAttempts(next);
     return writeCancelJournal(journalAccount, id, attempt);
   };
-  const firstAttempt = Object.values(cancelAttempts)[0];
   const reviewProtected = useRef(false),
     mounted = useRef(true),
     reading = useRef<number | null>(null),
@@ -253,7 +248,7 @@ export function ProcessingQueue({
   }, []);
   const refresh = useCallback(
     async (cursor?: string) => {
-      if (legacyOnly || reading.current !== null) return;
+      if (reading.current !== null) return;
       const request = ++revision.current;
       reading.current = request;
       setBusy(true);
@@ -335,7 +330,7 @@ export function ProcessingQueue({
         if (mounted.current && request === revision.current) setBusy(false);
       }
     },
-    [client, beginPageRead, legacyOnly],
+    [client, beginPageRead],
   );
   useEffect(() => {
     mounted.current = true;
@@ -386,12 +381,12 @@ export function ProcessingQueue({
     page?.items.some((item) => ["queued", "processing"].includes(item.state)) ??
     false;
   useEffect(() => {
-    if (legacyOnly || !hasRunningItems) return;
+    if (!hasRunningItems) return;
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") void refresh();
     }, 5000);
     return () => window.clearInterval(timer);
-  }, [hasRunningItems, refresh, legacyOnly]);
+  }, [hasRunningItems, refresh]);
   useLayoutEffect(() => {
     const element = reviewDialog.current;
     if (!element) return;
@@ -503,7 +498,6 @@ export function ProcessingQueue({
           setReviewOpen(false);
           setReview(null);
         }
-        setRetainedRefresh((value) => value + 1);
         invalidateReads();
         void refresh();
       } else if (attempt.confirmed) {
@@ -588,7 +582,6 @@ export function ProcessingQueue({
             ? "已移出待处理列表。原件按原暂存期限保留。"
             : "原移除已确认，但记录随后发生变化，请查看最新状态。",
         );
-        setRetainedRefresh((value) => value + 1);
         invalidateReads();
         void refresh();
       }
@@ -616,7 +609,6 @@ export function ProcessingQueue({
           if (current.state === "cancelled" && !current.draft) {
             changeAttempt(intakeId, null);
             setNotice("此条待处理记录已移除，原件按原暂存期限保留。");
-            setRetainedRefresh((value) => value + 1);
             invalidateReads();
             void refresh();
             return;
@@ -703,7 +695,6 @@ export function ProcessingQueue({
       setCancelling((previous) => ({ ...previous, [detail.intakeId]: false }));
       if (attempt?.input) void cancel(detail.intakeId, false, true);
       else {
-        setRetainedRefresh((value) => value + 1);
         invalidateReads();
         void refresh();
       }
@@ -792,75 +783,29 @@ export function ProcessingQueue({
       ),
     },
   ];
-  const LegacySection = legacyOnly ? "div" : "details";
-  const legacyLists = (
-    <>
-      <LegacySection className="processing-records-details">
-        {!legacyOnly && <summary>上传名额占用情况</summary>}
-        <LegacyIntakeList
-          pending
-          client={client}
-          isBlocked={privacyBlocked}
-          privacyAttributes={privacyAttributes}
-          onReturn={() => onCourses()}
-          onRemove={canCancel ? (id) => void cancel(id, true) : undefined}
-          removals={Object.fromEntries(
-            Object.keys(cancelAttempts).map((id) => [
-              id,
-              Boolean(cancelling[id]),
-            ]),
-          )}
-          removalErrors={cancelErrors}
-          refreshRevision={retainedRefresh}
-        />
-      </LegacySection>
-    </>
-  );
   return (
     <section className="processing-queue" aria-label="资料处理队列">
-      {!legacyOnly && (
-        <BackgroundUploadList
-          serverIntakeIds={page?.items.map((item) => item.intakeId) ?? []}
-          onOpen={(id, clickedEntry) => {
-            const item = page?.items.find((value) => value.intakeId === id);
-            const entry =
-              clickedEntry ??
-              (document.activeElement instanceof HTMLButtonElement
-                ? document.activeElement
-                : reviewEntry.current);
-            if (!entry) return;
-            openReview(
-              id,
-              entry,
-              item?.state !== "needs_review",
-              item?.state === "archived",
-              item?.state === "archived" ? "committed" : null,
-            );
-          }}
-        />
-      )}
+      <BackgroundUploadList
+        serverIntakeIds={page?.items.map((item) => item.intakeId) ?? []}
+        onOpen={(id, clickedEntry) => {
+          const item = page?.items.find((value) => value.intakeId === id);
+          const entry =
+            clickedEntry ??
+            (document.activeElement instanceof HTMLButtonElement
+              ? document.activeElement
+              : reviewEntry.current);
+          if (!entry) return;
+          openReview(
+            id,
+            entry,
+            item?.state !== "needs_review",
+            item?.state === "archived",
+            item?.state === "archived" ? "committed" : null,
+          );
+        }}
+      />
 
-      {legacyOnly && notice && <p role="status">{notice}</p>}
-      {legacyOnly &&
-        Object.entries(cancelErrors).map(
-          ([id, message]) =>
-            message && (
-              <p role="alert" key={id}>
-                {message}
-              </p>
-            ),
-        )}
-      {legacyOnly && firstAttempt && (
-        <Button
-          variant="outline"
-          disabled={Boolean(cancelling[firstAttempt.intakeId])}
-          onClick={() => void cancel(firstAttempt.intakeId)}
-        >
-          核对或重试移除
-        </Button>
-      )}
-      {!legacyOnly && (
-        <>
+      <>
           {archivedVersion &&
             !items.some(
               (item) => item.materialVersionId === archivedVersion,
@@ -1387,16 +1332,7 @@ export function ProcessingQueue({
               </Button>
             </div>
           )}
-        </>
-      )}
-      {legacyOnly ? (
-        legacyLists
-      ) : (
-        <section className="processing-legacy" aria-label="上传名额状态">
-          <h2>上传名额</h2>
-          {legacyLists}
-        </section>
-      )}
+      </>
       {review && (
         <dialog
           id={reviewRegionId}
