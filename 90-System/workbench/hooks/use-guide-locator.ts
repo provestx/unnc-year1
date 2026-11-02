@@ -159,7 +159,7 @@ export function useGuideLocator(scope: string) {
       const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
       scrolling = true;
       target.scrollIntoView({
-        block: "nearest",
+        block: "center",
         inline: "nearest",
         behavior: reduced ? "instant" : "smooth",
       });

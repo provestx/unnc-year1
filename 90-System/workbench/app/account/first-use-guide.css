@@ -63,6 +63,8 @@
 }
 [data-first-practice-target] {
   scroll-margin-block: 100px;
+  outline: 3px solid #e59020 !important;
+  outline-offset: 4px;
 }
 @media (max-width: 600px) {
   .paper-workbench .first-use-guide {
@@ -207,4 +209,15 @@
   .first-practice-progress span {
     transition: none;
   }
+}
+
+.paper-workbench .first-practice-complete {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.paper-workbench .first-practice-complete p {
+  margin: 4px 0 0;
 }

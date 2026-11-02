@@ -443,7 +443,9 @@ export function RecallAnswerPage(props: Props) {
     dirty: Boolean(dirty.length),
     saving,
     failed: saveFailed || props.conflict,
-    blocked: Boolean(blocked || props.pending),
+    blocked: Boolean(blocked),
+    pending: Boolean(props.pending),
+    gradeRequestPending: Boolean(props.gradeRequestPending),
     job: session.job?.state ?? null,
     gradeable:
       !ended &&

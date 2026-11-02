@@ -59,6 +59,8 @@ export type FirstPracticeEvidence = {
     saving: boolean;
     failed: boolean;
     blocked: boolean;
+    pending: boolean;
+    gradeRequestPending: boolean;
     job: string | null;
     gradeable: boolean;
     latestGraded: boolean;
