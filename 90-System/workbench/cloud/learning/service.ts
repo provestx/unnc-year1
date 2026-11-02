@@ -243,9 +243,13 @@ export class PrivateLearningService {
       throw new LearningError("INVALID_INPUT", 422);
     const ownerId = await this.actor(principal);
     account(principal, "own:learning:read");
-    const preferences = await this.readReviewPreferences(principal);
     if (!this.deps.reviewTasks) throw new LearningError("UNAVAILABLE", 503);
-    const taskSnapshot = await this.deps.reviewTasks(principal);
+    // These two independently authorized reads have no data dependency. Keep
+    // evidence and archive reads afterwards, and revalidate before returning.
+    const [preferences, taskSnapshot] = await Promise.all([
+      this.readReviewPreferences(principal),
+      this.deps.reviewTasks(principal),
+    ]);
     if (
       !this.deps.repository.reviewEvidence ||
       !this.deps.repository.archivedReviewOperationIds

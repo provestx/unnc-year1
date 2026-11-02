@@ -9,6 +9,7 @@ import {
 import type {
   PDFDocumentProxy,
   PDFDocumentLoadingTask,
+  PDFPageProxy,
   RenderTask,
   TextLayer,
 } from "pdfjs-dist";
@@ -65,6 +66,11 @@ export function PdfReader({
   expectedOwner?: string;
 }) {
   const textLayer = useRef<HTMLDivElement>(null);
+  const pageText = useRef<{
+    doc: PDFDocumentProxy;
+    page: number;
+    content: ReturnType<PDFPageProxy["getTextContent"]>;
+  } | null>(null);
   const pageSurface = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null),
     container = useRef<HTMLDivElement>(null);
@@ -91,6 +97,11 @@ export function PdfReader({
       failed?: boolean;
     } | null>(null),
     [width, setWidth] = useState(800);
+  useEffect(() => {
+    return () => {
+      if (pageText.current?.doc === doc) pageText.current = null;
+    };
+  }, [doc]);
   useEffect(() => {
     if (!doc || !searchQuery) return;
     let active = true;
@@ -268,7 +279,18 @@ export function PdfReader({
         pageSurface.current.style.height = `${viewport.height}px`;
         setLoading(false);
         try {
-          const content = await p.getTextContent();
+          let cached = pageText.current;
+          if (!cached || cached.doc !== doc || cached.page !== shownPage) {
+            cached = { doc, page: shownPage, content: p.getTextContent() };
+            pageText.current = cached;
+          }
+          let content: Awaited<ReturnType<PDFPageProxy["getTextContent"]>>;
+          try {
+            content = await cached.content;
+          } catch (error) {
+            if (pageText.current === cached) pageText.current = null;
+            throw error;
+          }
           const { TextLayer } = await import("pdfjs-dist");
           if (!active || !textLayer.current) return;
           const target = document.createElement("div");
