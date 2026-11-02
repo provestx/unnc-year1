@@ -276,18 +276,20 @@ export async function historyApi(
         ? " WHERE " + filters.clauses.join(" AND ")
         : "",
       values = [...owners, ...filters.values];
-    const courses = await db.all(
-      `${base} SELECT course,COUNT(DISTINCT id) count FROM entries${matching} GROUP BY course ORDER BY course`,
-      values,
-    );
-    const weeks = await db.all(
-      `${base} SELECT DISTINCT course,week FROM entries${matching} ORDER BY week,course`,
-      values,
-    );
-    const bad = await db.first(
-      `SELECT COUNT(*) count FROM ${cloud ? "cloud_sessions" : "sessions"} s WHERE ${cloud ? ownerClause + " AND " : ""}(json_type(${safePayload},'$.items') IS NOT 'array' OR json_array_length(${safeItems})=0 OR EXISTS(SELECT 1 FROM json_each(${safeItems}) i WHERE i.type!='object')) ${archives ? `AND ${trash ? "" : "NOT "}EXISTS(SELECT 1 FROM practice_archives a WHERE a.session_id=s.id AND a.restored_at IS NULL)` : ""}`,
-      owners,
-    );
+    const [courses, weeks, bad] = await Promise.all([
+      db.all(
+        `${base} SELECT course,COUNT(DISTINCT id) count FROM entries${matching} GROUP BY course ORDER BY course`,
+        values,
+      ),
+      db.all(
+        `${base} SELECT DISTINCT course,week FROM entries${matching} ORDER BY week,course`,
+        values,
+      ),
+      db.first(
+        `SELECT COUNT(*) count FROM ${cloud ? "cloud_sessions" : "sessions"} s WHERE ${cloud ? ownerClause + " AND " : ""}(json_type(${safePayload},'$.items') IS NOT 'array' OR json_array_length(${safeItems})=0 OR EXISTS(SELECT 1 FROM json_each(${safeItems}) i WHERE i.type!='object')) ${archives ? `AND ${trash ? "" : "NOT "}EXISTS(SELECT 1 FROM practice_archives a WHERE a.session_id=s.id AND a.restored_at IS NULL)` : ""}`,
+        owners,
+      ),
+    ]);
     return {
       courses: trash && !archives ? [] : courses,
       weeks: trash && !archives ? [] : weeks,

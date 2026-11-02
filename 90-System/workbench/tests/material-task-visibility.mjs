@@ -84,6 +84,7 @@ test("withdrawal hides only exclusively associated tasks, restore reveals unchan
     "withdrawn",
   );
   let onProjection;
+  let projectionReads = 0;
   const env = {
     DB: {
       prepare(sql) {
@@ -102,7 +103,18 @@ test("withdrawal hides only exclusively associated tasks, restore reveals unchan
               onProjection = null;
               action();
             }
-            return { success: true, results: db.prepare(sql).all(...args) };
+            const results = db.prepare(sql).all(...args);
+            if (sql.includes("FROM json_each(?) j")) {
+              projectionReads++;
+              assert.ok(
+                results.every(
+                  (row) =>
+                    typeof row.snapshotMatches === "number" &&
+                    !Object.hasOwn(row, "statePayload"),
+                ),
+              );
+            }
+            return { success: true, results };
           },
         };
       },
@@ -175,5 +187,6 @@ test("withdrawal hides only exclusively associated tasks, restore reveals unchan
     concurrent.tasks.map((item) => item.id),
     ["manual", "new-manual"],
   );
+  assert.ok(projectionReads > 0);
   db.close();
 });
