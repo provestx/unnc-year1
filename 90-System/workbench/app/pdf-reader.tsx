@@ -71,6 +71,11 @@ export function PdfReader({
     page: number;
     content: ReturnType<PDFPageProxy["getTextContent"]>;
   } | null>(null);
+  const searchPages = useRef<{
+    doc: PDFDocumentProxy;
+    characters: number;
+    pages: Map<number, string>;
+  } | null>(null);
   const pageSurface = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null),
     container = useRef<HTMLDivElement>(null);
@@ -100,6 +105,7 @@ export function PdfReader({
   useEffect(() => {
     return () => {
       if (pageText.current?.doc === doc) pageText.current = null;
+      if (searchPages.current?.doc === doc) searchPages.current = null;
     };
   }, [doc]);
   useEffect(() => {
@@ -107,6 +113,9 @@ export function PdfReader({
     let active = true;
     const controller = new AbortController();
     const pages: number[] = [];
+    if (searchPages.current?.doc !== doc)
+      searchPages.current = { doc, characters: 0, pages: new Map() };
+    const cachedPages = searchPages.current;
     void (async () => {
       let scanned = 0;
       try {
@@ -116,14 +125,30 @@ export function PdfReader({
           n <= Math.min(doc.numPages, 500) && pages.length < 100;
           n++
         ) {
-          const pdfPage = await doc.getPage(n);
-          const content = await pdfPage.getTextContent();
-          if (!active) return;
-          const pageText = content.items
-            .map((item) => ("str" in item ? item.str : ""))
-            .join(" ")
-            .toLocaleLowerCase();
-          if (pageText.includes(searchQuery.toLocaleLowerCase())) pages.push(n);
+          let normalized = cachedPages.pages.get(n);
+          if (normalized === undefined) {
+            const pdfPage = await doc.getPage(n);
+            const currentPage = pageText.current;
+            const content = await (currentPage?.doc === doc &&
+            currentPage.page === n
+              ? currentPage.content
+              : pdfPage.getTextContent());
+            if (!active) return;
+            normalized = content.items
+              .map((item) => ("str" in item ? item.str : ""))
+              .join(" ")
+              .toLocaleLowerCase();
+            // Bound private search text to this document and a small budget.
+            if (
+              cachedPages.pages.size < 100 &&
+              cachedPages.characters + normalized.length <= 512 * 1024
+            ) {
+              cachedPages.pages.set(n, normalized);
+              cachedPages.characters += normalized.length;
+            }
+          }
+          if (normalized.includes(searchQuery.toLocaleLowerCase()))
+            pages.push(n);
           scanned = n;
           if (n % 10 === 0)
             setSearchResult({
