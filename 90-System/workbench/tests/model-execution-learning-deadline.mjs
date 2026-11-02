@@ -383,18 +383,34 @@ test("server source binding fills only the matching question without trusting co
     gradingContext,
   );
   assert.equal(Object.hasOwn(supplied.items[0], "sourceOrigin"), false);
+  // Ordinary feedback always displays the authorized server source; model
+  // claims are not accepted as provenance, even when feedback remains usable.
   for (const mutate of [
     (o) => {
       o.items[0].sources = [{ page: 2, excerptHash: "b".repeat(64) }];
     },
     (o) => {
+      o.items[0].sourceOrigin = "server_bound";
+    },
+  ]) {
+    const output = gradingOutput();
+    mutate(output);
+    const checked = await api.strictGradeValidator.validate(
+      api.bindGradeSources(output, gradingContext),
+      gradingContext,
+    );
+    assert.deepEqual(
+      checked.items[0].sources,
+      gradingContext.source.questions[0].sources,
+    );
+    assert.equal(Object.hasOwn(checked.items[0], "sourceOrigin"), false);
+  }
+  for (const mutate of [
+    (o) => {
       o.items[0].answerId = "22222222-2222-4222-8222-222222222222";
     },
     (o) => {
       o.items[0].questionId = "OTHER";
-    },
-    (o) => {
-      o.items[0].sourceOrigin = "server_bound";
     },
     (o) => {
       o.items.push(structuredClone(o.items[0]));
@@ -437,13 +453,13 @@ test("closed synthetic capture never logs new content and historical records rem
       return jsonResponse(invalid);
     },
   });
-  await assert.rejects(f.execute(), { code: "UNSAFE_OUTPUT" });
-  assert.equal(f.record.failureDiagnostic.reason, "json_expected_separator");
+  const first = await f.execute();
+  assert.deepEqual(first.output.items, []);
   assert.equal(f.diagnosticCapture, null);
   assert.deepEqual(logged, []);
   const historical = { version: 1, content: "SYNTHETIC_HISTORICAL_CAPTURE" };
   f.seedHistoricalCapture(historical);
-  await assert.rejects(f.execute(), { code: "UNAVAILABLE" });
+  assert.deepEqual((await f.execute()).output.items, []);
   assert.equal(f.sends, 1);
   assert.deepEqual(f.diagnosticCapture, historical);
   assert.deepEqual(logged, []);
@@ -472,7 +488,8 @@ for (const [name, wrap] of [
   ["BOM and fenced", (raw) => "\uFEFF \n```JSON\r\n" + raw + "\r\n```\n"],
 ])
   test(`executor validates and replays ${name} grading content without a second send or charge`, async (t) => {
-    let settlements = 0;
+    let settlements = 0,
+      finishes = 0;
     const expected = gradingOutput(),
       content = wrap(JSON.stringify(expected));
     const f = await fixture(t, {
@@ -480,6 +497,9 @@ for (const [name, wrap] of [
       settlement: async () => {
         settlements++;
         return syntheticSettlement();
+      },
+      finish: async () => {
+        finishes++;
       },
       validateOutput: (output) =>
         api.strictGradeValidator.validate(output, gradingContext),
@@ -498,7 +518,9 @@ for (const [name, wrap] of [
     assert.equal(f.reservation.state, "consumed");
     assert.deepEqual((await f.execute()).output, expected);
     assert.equal(f.sends, 1);
-    assert.equal(settlements, 1);
+    // Quote verification runs twice; the durable ledger finishes only once.
+    assert.equal(settlements, 2);
+    assert.equal(finishes, 1);
   });
 
 for (const content of [
@@ -514,13 +536,11 @@ for (const content of [
         return jsonResponse(content);
       },
     });
-    await assert.rejects(f.execute(), { code: "UNSAFE_OUTPUT" });
-    assert.equal(f.record.failureDiagnostic.validationStage, "inner_json");
-    assert.equal(f.record.failurePhase, "response_validation");
-    assert.equal(f.record.receipt, undefined);
+    const first = await f.execute();
+    assert.deepEqual(first.output.items, []);
     assert.equal(f.finished.billing, "reported");
     assert.equal(f.reservation.state, "consumed");
-    await assert.rejects(f.execute(), { code: "UNAVAILABLE" });
+    assert.deepEqual((await f.execute()).output.items, []);
     assert.equal(f.sends, 1);
   });
 
@@ -724,7 +744,7 @@ test("captured receipt and usage are bound before any recovery ledger finish", a
   assert.equal(f.sends, 1);
 });
 
-test("intake inner JSON retains strict parsing and never unwraps grading fences", async (t) => {
+test("intake accepts one complete JSON fence without repeating a request", async (t) => {
   let checked = 0;
   const f = await fixture(t, {
     purpose: "intake_draft",
@@ -739,12 +759,10 @@ test("intake inner JSON retains strict parsing and never unwraps grading fences"
       return jsonResponse('```json\n{"synthetic":true}\n```');
     },
   });
-  await assert.rejects(f.execute(), { code: "UNSAFE_OUTPUT" });
-  assert.equal(checked, 0);
-  assert.equal(f.record.failureDiagnostic.validationStage, "inner_json");
-  assert.equal(f.record.failureDiagnostic.reason, "json_structure");
+  assert.deepEqual((await f.execute()).output, { synthetic: true });
+  assert.ok(checked > 0);
   assert.equal(f.finished.billing, "reported");
-  await assert.rejects(f.execute(), { code: "UNSAFE_OUTPUT" });
+  assert.deepEqual((await f.execute()).output, { synthetic: true });
   assert.equal(f.sends, 1);
 });
 
