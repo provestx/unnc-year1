@@ -2002,6 +2002,14 @@ function BoundPrivateLearningPanel({
               材料资格已更新。这份历史作答只读，请从当前可靠题重新开设练习。
             </p>
           )}
+          {session.job?.state === "queued" &&
+            session.job.authorizationRevision &&
+            principal.grantRevision &&
+            session.job.authorizationRevision !== principal.grantRevision && (
+              <p role="status">
+                本次批改使用的账号授权已变化，原排队可能无法继续。可返回练习核对并取消当前排队，再按当前权限决定是否重新提交。
+              </p>
+            )}
           {!historyOnly && (
             <>
               <label>
