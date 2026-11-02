@@ -134,6 +134,8 @@ type OperationRow = {
 type Evidence = {
   version: 1;
   session: LearningSession;
+  // This retired, opaque envelope field is accepted by older workers too.
+  mastery?: { followupExecution: "background-v1" };
 };
 type StoredOperation = {
   row: OperationRow;
@@ -1093,6 +1095,11 @@ export class D1LearningRepository implements LearningRepository {
     )
       throw new LearningError("INVALID_INPUT");
     if (
+      plan.backgroundExecution &&
+      (plan.route !== "grade" || session.data.job?.state !== "queued")
+    )
+      throw new LearningError("INVALID_INPUT");
+    if (
       plan.expectedRevision === null &&
       (session.data.answers.length || session.data.job)
     )
@@ -1203,6 +1210,9 @@ export class D1LearningRepository implements LearningRepository {
     const evidence: Evidence = {
       version: 1,
       session,
+      ...(plan.backgroundExecution
+        ? { mastery: { followupExecution: "background-v1" as const } }
+        : {}),
     };
     const payload = json(session),
       receiptPayload = json(receipt),

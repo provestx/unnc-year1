@@ -542,7 +542,14 @@ export function createStage2Modules(
         if (!modules.learning) return [];
         if (!dryRun) await assertMaintenanceOpen(db);
         const eligible = `FROM private_learning_sessions WHERE state='active'
-          AND json_extract(payload,'$.mode') IS NOT 'drill'
+          AND (json_extract(payload,'$.mode') IS NOT 'drill' OR EXISTS (
+            SELECT 1 FROM private_learning_operations o
+            WHERE o.owner_id=private_learning_sessions.owner_id
+              AND o.session_id=private_learning_sessions.session_id
+              AND o.route='grade'
+              AND o.operation_id=json_extract(private_learning_sessions.payload,'$.job.operationId')
+              AND json_extract(o.evidence,'$.mastery.followupExecution')='background-v1'
+          ))
           AND json_extract(payload,'$.job.state') IN ('queued','validated')
           AND json_type(payload,'$.job.authorizationRevision')='text'
           AND json_extract(payload,'$.job.authorizationRevision')=('g:'||COALESCE((SELECT revision FROM account_grant_state WHERE user_id=owner_id),'ungranted')||'.o:'||COALESCE((SELECT revision FROM platform_owner WHERE singleton=1 AND user_id=owner_id),'-'))`;

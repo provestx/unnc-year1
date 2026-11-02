@@ -473,6 +473,18 @@
   gap: 8px;
   margin-block: 12px;
 }
+.recall-view-switch[data-focus-mode] {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  padding: 8px;
+  border: 1px solid var(--border, #e3e1d9);
+  border-radius: 10px;
+  background: var(--card, #fff);
+}
+.recall-answer-page:has(.recall-view-switch[data-focus-mode]) {
+  overflow-anchor: none;
+}
 .recall-view-switch [aria-pressed="true"] {
   background: var(--accent);
   border-color: var(--primary);

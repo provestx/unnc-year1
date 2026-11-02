@@ -66,7 +66,7 @@ export function GradingAnswerFeedback({
         </p>
       </section>
       <section className="report-section report-feedback">
-        <h4>针对回答的点评</h4>
+        <h4>{dontKnow ? "本题状态" : "针对回答的点评"}</h4>
         {grade ? (
           <>
             <strong
@@ -81,7 +81,7 @@ export function GradingAnswerFeedback({
         ) : (
           <p className="report-unavailable">
             {dontKnow
-              ? "已选择不会，未判断为答对。"
+              ? "已记录为暂时不会。可以查看资料后再试。"
               : unanswered
                 ? "未作答，本题没有提交批改。"
                 : gradingIncomplete

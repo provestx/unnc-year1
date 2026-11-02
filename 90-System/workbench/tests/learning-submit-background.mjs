@@ -306,6 +306,122 @@ for (const runtime of ["SQLite", "D1"])
     );
     assert.equal(f.sendCount, 1);
   });
+test("guided background execution claims an explicitly accepted job and saves one result", async (t) => {
+  const f = await ready(t, {
+    runtime: "D1",
+    transport: async (request) => ({
+      output: {
+        schemaVersion: "unnc-private-grade-v1",
+        items: request.answers.map((answer) => ({
+          answerId: answer.answerId,
+          questionId: answer.questionId,
+          verdict: request.guided ? "correct" : "incorrect",
+          errorKind: request.guided ? "none" : "core",
+          feedback: "SYNTHETIC_FEEDBACK",
+          nextPrompt: "Which condition was missing?",
+          ...(request.guided ? { keyPoints: ["SYNTHETIC_KEY_POINT"] } : {}),
+          sources: request.source.questions[0].sources,
+        })),
+      },
+      usage: { inputTokens: 10, outputTokens: 20 },
+    }),
+  });
+  await json(await f.submit());
+  await f.instance.reconcileLearning(false);
+  const candidates = (await json(await f.call(ALICE, "/learning/followups")))
+    .candidates;
+  assert.equal(candidates.length, 1);
+  let drill = await json(
+    await f.call(ALICE, "/learning/open", {
+      method: "POST",
+      headers: { "X-Learning-Readback": "session" },
+      input: {
+        contractVersion: version,
+        operationId: crypto.randomUUID(),
+        mode: "drill",
+        source: candidates[0].source,
+        basis: candidates[0].basis,
+      },
+    }),
+  );
+  drill = await json(
+    await f.call(ALICE, "/learning/answer", {
+      method: "POST",
+      headers: { "X-Learning-Readback": "session" },
+      input: {
+        contractVersion: version,
+        operationId: crypto.randomUUID(),
+        sessionId: drill.receipt.sessionId,
+        expectedRevision: drill.receipt.revision,
+        questionId: candidates[0].questionId,
+        answer: "SYNTHETIC_GUIDED",
+        draft: true,
+      },
+    }),
+  );
+  const input = {
+    contractVersion: version,
+    operationId: crypto.randomUUID(),
+    sessionId: drill.receipt.sessionId,
+    expectedRevision: drill.receipt.revision,
+  };
+  const submit = () =>
+    f.call(ALICE, "/learning/grade", {
+      method: "POST",
+      headers: {
+        "X-Learning-Readback": "session",
+        "X-Learning-Execution": "background",
+      },
+      input,
+    });
+  const accepted = await json(await submit());
+  assert.equal(accepted.session.job.state, "queued");
+  assert.equal(f.sendCount, 1);
+  const evidence = await f.DB.prepare(
+      "SELECT json_extract(evidence,'$.mastery.followupExecution') AS flag FROM private_learning_operations WHERE route='grade' AND operation_id=?",
+  )
+    .bind(input.operationId)
+    .first();
+  assert.equal(evidence.flag, "background-v1");
+  const legacyId = crypto.randomUUID();
+  const legacy = structuredClone(accepted.session);
+  legacy.sessionId = legacyId;
+  legacy.job.operationId = crypto.randomUUID();
+  await f.DB.prepare(
+    "INSERT INTO private_learning_sessions(owner_id,session_id,revision,state,created_at,updated_at,payload) VALUES(?,?,?,?,?,?,?)",
+  )
+    .bind(
+      legacy.ownerId,
+      legacyId,
+      legacy.revision,
+      legacy.state,
+      legacy.createdAt,
+      legacy.updatedAt,
+      JSON.stringify(legacy),
+    )
+    .run();
+  const eligible = await f.instance.reconcileLearning(true);
+  assert.ok(
+    !eligible.includes(legacyId),
+    "an unmarked historical drill stays excluded",
+  );
+  await Promise.all([
+    f.instance.reconcileLearning(false),
+    f.instance.reconcileLearning(false),
+  ]);
+  const completed = (
+    await json(
+      await f.call(ALICE, "/learning/session?sessionId=" + input.sessionId),
+    )
+  ).session;
+  assert.equal(completed.job.state, "complete");
+  assert.equal(completed.guided.state, "passed");
+  assert.equal(f.sendCount, 2);
+  await f.instance.reconcileLearning(false);
+  await json(await submit());
+  assert.equal(f.sendCount, 2);
+});
+
 test("lost alarm notification retains durable acceptance and minute-style recovery; no client retry is needed", async (t) => {
   const f = await ready(t);
   f.env.ROUTINE_FIRE = {

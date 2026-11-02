@@ -138,6 +138,7 @@ type WorkspaceProps = {
   materialLifecycleEnabled?: boolean;
   learningMode?: "disabled" | "synthetic" | "approved_live";
   practiceMode?: RecallMode;
+  onPracticeHistory?: () => void;
   practiceSessionId?: string;
   practiceRequestId?: number;
   practiceMaterialVersionId?: string;
@@ -218,6 +219,7 @@ function WorkspaceSession({
   learningEnabled = false,
   learningMode = "disabled",
   practiceMode = "recall",
+  onPracticeHistory,
   practiceSessionId,
   practiceRequestId = 0,
   practiceMaterialVersionId,
@@ -1395,7 +1397,6 @@ function WorkspaceSession({
           {practiceCoursePicker}
           {library.length > 0 && (
             <>
-              {practiceMode !== "drill" && practiceSearchPicker}
               <label className="practice-root-picker">
                 <span>练习课件</span>
                 <select
@@ -1419,7 +1420,7 @@ function WorkspaceSession({
                   ))}
                 </select>
               </label>
-              {practiceMode === "drill" && practiceSearchPicker}
+              {practiceSearchPicker}
               {searchTerms.length > 0 &&
                 matchingPracticeMaterials.length === 0 && (
                   <p role="status">没有匹配的课件，请换个关键词或清空搜索。</p>
@@ -1446,6 +1447,11 @@ function WorkspaceSession({
                 }
               >
                 选择课程资料
+              </Button>
+            )}
+            {practiceMode === "recall" && onPracticeHistory && (
+              <Button variant="outline" onClick={onPracticeHistory}>
+                练习记录
               </Button>
             )}
             {(practiceMode === "recall" ? recallTarget : drillTarget) && (
@@ -1643,6 +1649,7 @@ function WorkspaceSession({
         )}
       {presentation === "practice" &&
         practiceMode === "recall" &&
+        !practiceSessionId &&
         library.length > 0 && (
           <section
             className="practice-material-picker"

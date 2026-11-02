@@ -165,6 +165,16 @@ export function ProcessingQueue({
   const currentIntakeId = targetIntakeId?.startsWith("local:")
     ? localTarget?.intakeId
     : targetIntakeId;
+  const currentInBackground = Boolean(
+    currentIntakeId &&
+      (background.entries.some(
+        (entry) => entry.intakeId === currentIntakeId && !entry.acknowledged,
+      ) ||
+        background.confirmations.some(
+          (entry) =>
+            entry.intakeId === currentIntakeId && entry.phase !== "confirmed",
+        )),
+  );
   const reviewCacheScope =
     principal.kind === "account"
       ? principal.accountId + ":" + principal.grantRevision
@@ -785,6 +795,63 @@ export function ProcessingQueue({
   ];
   return (
     <section className="processing-queue" aria-label="资料处理队列">
+      <div className="processing-toolbar">
+        <label>
+          查看状态
+          <select
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+          >
+            <option value="all">全部资料</option>
+            <option value="active">排队与处理中</option>
+            <option value="attention">需要处理</option>
+            <option value="archived">已归档</option>
+            <option value="deleted">已移入回收站</option>
+            <option value="cancelled">已取消处理</option>
+          </select>
+        </label>
+        <div className="processing-toolbar-actions">
+          <Button variant="ghost" onClick={() => onCourses()}>
+            <BookOpen size={16} aria-hidden="true" /> 课程资料
+          </Button>
+          <Button
+            variant="outline"
+            data-first-practice="queue-refresh"
+            disabled={busy}
+            onClick={() => void refresh()}
+          >
+            <RefreshCw
+              size={16}
+              aria-hidden="true"
+              className={busy ? "spin" : ""}
+            />
+            {busy ? "正在读取…" : "刷新进度"}
+          </Button>
+        </div>
+      </div>
+      <div className="processing-summary" aria-label="已读取的资料状态">
+        {[
+          [
+            "后台整理",
+            items.filter((item) =>
+              ["queued", "processing"].includes(item.state),
+            ).length,
+          ],
+          ["需处理", items.filter((item) => attention(item)).length],
+          [
+            "已归档",
+            items.filter((item) => item.state === "archived").length,
+          ],
+        ].map(([label, count]) => (
+          <div key={label}>
+            <span>{label}</span>
+            <strong>
+              {page ? count : "—"}
+              <small>份</small>
+            </strong>
+          </div>
+        ))}
+      </div>
       <BackgroundUploadList
         serverIntakeIds={page?.items.map((item) => item.intakeId) ?? []}
         onOpen={(id, clickedEntry) => {
@@ -832,10 +899,10 @@ export function ProcessingQueue({
                 </Button>
               </section>
             )}
-          {currentIntakeId &&
+          {currentIntakeId && !busy && !currentInBackground &&
             !items.some((item) => item.intakeId === currentIntakeId) && (
               <div className="processing-help">
-                <p role="status">当前队列尚未找到本次上传。</p>
+                <p role="status">已读取的列表中没有这份上传，可单独查看状态。</p>
                 <Button
                   variant="outline"
                   data-guide-upload-status={currentIntakeId}
@@ -845,75 +912,8 @@ export function ProcessingQueue({
                 >
                   查看本次上传
                 </Button>
-                <Button
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => void refresh()}
-                >
-                  刷新本次处理状态
-                </Button>
               </div>
             )}
-          <div className="processing-summary" aria-label="已读取的资料状态">
-            {[
-              [
-                "后台整理",
-                items.filter((item) =>
-                  ["queued", "processing"].includes(item.state),
-                ).length,
-              ],
-              ["需处理", items.filter((item) => attention(item)).length],
-              [
-                "已归档",
-                items.filter((item) => item.state === "archived").length,
-              ],
-            ].map(([label, count]) => (
-              <div key={label}>
-                <span>{label}</span>
-                <strong>
-                  {page ? count : "—"}
-                  <small>份</small>
-                </strong>
-              </div>
-            ))}
-          </div>
-          <div className="processing-toolbar">
-            <label>
-              查看状态
-              <select
-                value={filter}
-                onChange={(event) => setFilter(event.target.value)}
-              >
-                <option value="all">全部资料</option>
-                <option value="active">排队与处理中</option>
-                <option value="attention">需要关注</option>
-                <option value="archived">已归档</option>
-                <option value="deleted">已移入回收站</option>
-                <option value="cancelled">已取消处理</option>
-              </select>
-            </label>
-            <div className="processing-toolbar-actions">
-              <Button variant="ghost" onClick={() => onCourses()}>
-                <BookOpen size={16} aria-hidden="true" /> 课程与上传
-              </Button>
-              <Button
-                variant="outline"
-                data-first-practice="queue-refresh"
-                disabled={busy}
-                onClick={() => void refresh()}
-              >
-                <RefreshCw
-                  size={16}
-                  aria-hidden="true"
-                  className={busy ? "spin" : ""}
-                />
-                {busy ? "正在读取…" : "刷新进度"}
-              </Button>
-            </div>
-          </div>
-          <p className="processing-help">
-            仅统计已读取的队列资料；归档后请核对原件与整理内容。
-          </p>
           {error && (
             <p role="alert" className="processing-error">
               {error}

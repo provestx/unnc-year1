@@ -2218,6 +2218,13 @@ function WorkbenchContent() {
                     hidden={
                       (view === "tasks" && !!location.troute) ||
                       view === "report" ||
+                      (view === "practice" &&
+                        practiceMode === "recall" &&
+                        !location.psid &&
+                        !location.mid &&
+                        !location.pbsid &&
+                        !location.pbinvalid &&
+                        learningOpen) ||
                       (view === "courses" && Boolean(location.course))
                     }
                   >
@@ -2695,6 +2702,7 @@ function WorkbenchContent() {
                         }
                         learningMode={stage2.mode}
                         practiceMode={practiceMode}
+                        onPracticeHistory={() => openHistory()}
                         practiceRequestId={
                           nativeLearningTarget?.scope === stage2ScopeKey
                             ? nativeLearningTarget.sequence

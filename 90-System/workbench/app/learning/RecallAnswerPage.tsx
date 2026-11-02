@@ -646,7 +646,11 @@ export function RecallAnswerPage(props: Props) {
         ) : null}
         <p>可以分批保存。有文字作答的题可主动批改；空题和“不会”会单独保留。</p>
       </header>
-      <div className="recall-view-switch" aria-label="作答视图">
+      <div
+        className="recall-view-switch"
+        aria-label="作答视图"
+        data-focus-mode={focusMode || undefined}
+      >
         <button
           type="button"
           aria-pressed={!focusMode}
@@ -659,7 +663,6 @@ export function RecallAnswerPage(props: Props) {
           aria-pressed={focusMode}
           onClick={() => {
             setFocusMode(true);
-            jumpToQuestion(focusedQuestion);
           }}
         >
           单题聚焦
@@ -676,7 +679,7 @@ export function RecallAnswerPage(props: Props) {
                   (q) => q.questionId === focusedQuestion,
                 );
                 if (index > 0)
-                  jumpToQuestion(
+                  setFocusedQuestion(
                     session.source.questions[index - 1].questionId,
                   );
               }}
@@ -693,7 +696,7 @@ export function RecallAnswerPage(props: Props) {
                   (q) => q.questionId === focusedQuestion,
                 );
                 if (index < session.source.questions.length - 1)
-                  jumpToQuestion(
+                  setFocusedQuestion(
                     session.source.questions[index + 1].questionId,
                   );
               }}
@@ -798,7 +801,6 @@ export function RecallAnswerPage(props: Props) {
               disabled={Boolean(
                 blocked ||
                 props.pending ||
-                kinds[question.questionId] === "dont_know" ||
                 sourceRequest,
               )}
               onClick={() => {
@@ -933,7 +935,7 @@ export function RecallAnswerPage(props: Props) {
             </button>
             <span>
               {kinds[question.questionId] === "dont_know"
-                ? "已选不会，未判断为答对。"
+                ? "已选择暂时不会，可随时改为作答。"
                 : "可以写答案，或明确选择不会。"}
             </span>
           </div>
