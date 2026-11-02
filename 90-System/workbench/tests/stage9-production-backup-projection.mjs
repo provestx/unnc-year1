@@ -1054,6 +1054,38 @@ test("plan C local R2 copy preserves both owners' data and verifies referenced b
       Buffer.from("synthetic bob content").toString("base64"),
       "text/plain",
     );
+  f.sql.exec(
+    fs.readFileSync(
+      new URL(
+        "../cloud/migrations/stage3-drafts/task-manual-material-unlink.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  seedPersonalName(f);
+  const unlinkOp = id(),
+    unlinkTask = "site_l25_restore";
+  f.sql
+    .prepare("INSERT INTO task_manual_material_links VALUES(?,?,?,?)")
+    .run(f.ids.owner, unlinkTask, f.ids.version, time);
+  f.sql
+    .prepare("INSERT INTO task_manual_material_unlinks VALUES(?,?,?,?,?)")
+    .run(f.ids.owner, unlinkTask, f.ids.version, time, unlinkOp);
+  f.sql
+    .prepare("INSERT INTO workbench_snapshot VALUES(?,?)")
+    .run(
+      `site-task-material-unlink-op:${f.ids.owner}:${unlinkOp}`,
+      canonical({
+        version: 1,
+        ownerId: f.ids.owner,
+        operationId: unlinkOp,
+        requestHash: hash(bytes("synthetic-unlink")),
+        saved: true,
+        taskId: unlinkTask,
+        materialVersionId: f.ids.version,
+      }),
+    );
   const current = new DatabaseSync(":memory:");
   current.deserialize(f.sql.serialize());
   current.exec("PRAGMA foreign_keys=ON");
@@ -1164,6 +1196,19 @@ test("plan C local R2 copy preserves both owners' data and verifies referenced b
     assetProof,
   });
   try {
+    assert.equal(
+      target
+        .prepare(
+          "SELECT operation_id FROM task_manual_material_unlinks WHERE owner_id=? AND task_id=?",
+        )
+        .get(f.ids.owner, unlinkTask).operation_id,
+      unlinkOp,
+    );
+    assert.ok(
+      target
+        .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+        .get(`site-task-material-unlink-op:${f.ids.owner}:${unlinkOp}`),
+    );
     assert.equal(receipt.assetCoverage, "synthetic-memory-readback");
     assert.equal(receipt.grantsProductionAdmission, false);
     for (const [account, name] of [
