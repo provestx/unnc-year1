@@ -232,6 +232,7 @@ function validateContents(
   input: DraftInput,
   code: ErrorCode,
   confirming: boolean,
+  onRejectedTask?: () => void,
 ) {
   const c = selection.classification;
   if (c.academicYear !== null && !academicYear(c.academicYear))
@@ -295,28 +296,49 @@ function validateContents(
   if (!confirming && c.confidence === "high" && !c.evidence.length)
     fail(code, "business_confidence");
   const ids = new Set<string>();
+  const retainedTasks: DraftSelection["tasks"] = [];
   for (const task of selection.tasks) {
-    const id = task.draftTaskId.toLowerCase();
-    if (ids.has(id) || !task.title.trim()) fail(code, "business_task");
-    ids.add(id);
-    evidence(task.evidence, "tasks.[].evidence");
-    const { value, basis } = task.deadline;
-    if (
-      (basis === "none" || basis === "needs_confirmation") !==
-      (value === null)
-    )
-      fail(code, "business_deadline");
-    // A task can be saved before its deadline is known. Keep null and the
-    // unresolved basis; do not invent a date or require discarding the task.
-    // A source deadline must be literally supported, not an invented timestamp.
-    // Ambiguous/natural-language dates stay needs_confirmation; an edited plan
-    // may explicitly use proposed instead of claiming an official source date.
-    if (
-      basis === "source" &&
-      !task.evidence.some((item) => item.excerpt.includes(value!))
-    )
-      fail(code, "business_deadline");
+    try {
+      const id = task.draftTaskId.toLowerCase();
+      if (ids.has(id) || !task.title.trim()) fail(code, "business_task");
+      evidence(task.evidence, "tasks.[].evidence");
+      const { value, basis } = task.deadline;
+      if (
+        (basis === "none" || basis === "needs_confirmation") !==
+        (value === null)
+      )
+        fail(code, "business_deadline");
+      // A task can be saved before its deadline is known. Keep null and the
+      // unresolved basis; do not invent a date or require discarding the task.
+      // A source deadline must be literally supported, not an invented timestamp.
+      // Ambiguous/natural-language dates stay needs_confirmation; an edited plan
+      // may explicitly use proposed instead of claiming an official source date.
+      if (
+        basis === "source" &&
+        !task.evidence.some((item) => item.excerpt.includes(value!))
+      )
+        fail(code, "business_deadline");
+      ids.add(id);
+      retainedTasks.push(task);
+    } catch (error) {
+      const diagnostic = modelOutputDiagnostic(error);
+      if (
+        !onRejectedTask ||
+        !diagnostic ||
+        ![
+          "business_task",
+          "business_deadline",
+          "evidence_page",
+          "evidence_blank",
+          "evidence_excerpt",
+          "evidence_unit",
+        ].includes(diagnostic.reason)
+      )
+        throw error;
+      onRejectedTask();
+    }
   }
+  if (onRejectedTask) selection.tasks = retainedTasks;
   return evidence;
 }
 
@@ -372,12 +394,21 @@ export class StrictDraftValidator implements DraftValidationPort {
         );
       }
     }
+    let rejectedTask = false;
     const evidence = validateContents(
       parsed.data,
       input,
       "UNSAFE_OUTPUT",
       false,
+      () => {
+        rejectedTask = true;
+      },
     );
+    if (rejectedTask)
+      parsed.data.warnings = withOptionalRecallWarning(
+        parsed.data.warnings,
+        "部分自动生成的待办或引用未通过核对，未保留，请人工核对。",
+      );
     const prompts = new Set<string>();
     const retained: NonNullable<AiDraft["recallQuestions"]> = [];
     let discarded = false;

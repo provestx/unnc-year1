@@ -418,10 +418,9 @@ test("evidence must be literal on the cited page, never concatenated or invented
   ]) {
     const invalid = clone();
     invalid.tasks[0].evidence = [evidence];
-    await assert.rejects(
-      validation.draftValidator.validate(invalid, input),
-      codeIs("UNSAFE_OUTPUT"),
-    );
+    const recovered = await validation.draftValidator.validate(invalid, input);
+    assert.deepEqual(recovered.tasks, []);
+    assert.match(recovered.warnings.at(-1), /待办或引用未通过核对/);
   }
 });
 test("task IDs are unique including UUID case variants", async () => {
@@ -431,10 +430,23 @@ test("task IDs are unique including UUID case variants", async () => {
     ...structuredClone(invalid.tasks[0]),
     draftTaskId: "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA",
   });
-  await assert.rejects(
-    validation.draftValidator.validate(invalid, input),
-    codeIs("UNSAFE_OUTPUT"),
-  );
+  const recovered = await validation.draftValidator.validate(invalid, input);
+  assert.equal(recovered.tasks.length, 1);
+  assert.match(recovered.warnings.at(-1), /待办或引用未通过核对/);
+});
+test("a task with invented evidence is discarded while another valid task survives", async () => {
+  const raw = clone();
+  raw.tasks.push({
+    ...structuredClone(raw.tasks[0]),
+    draftTaskId: crypto.randomUUID(),
+    evidence: [{ page: 1, excerpt: "Invented source" }],
+  });
+  const result = await validation.draftValidator.validate(raw, input);
+  assert.equal(result.tasks.length, 1);
+  assert.equal(result.tasks[0].draftTaskId, taskId);
+  assert.equal(result.classification.evidence[0].excerpt, "Synthetic lecture.");
+  assert.match(result.warnings.at(-1), /待办或引用未通过核对/);
+  assert.equal(raw.tasks.length, 2);
 });
 test("deadline basis/value consistency and literal source date cannot be forged", async () => {
   for (const date of [
@@ -445,10 +457,9 @@ test("deadline basis/value consistency and literal source date cannot be forged"
   ]) {
     const invalid = clone();
     invalid.tasks[0].deadline = date;
-    await assert.rejects(
-      validation.draftValidator.validate(invalid, input),
-      codeIs("UNSAFE_OUTPUT"),
-    );
+    const recovered = await validation.draftValidator.validate(invalid, input);
+    assert.deepEqual(recovered.tasks, []);
+    assert.match(recovered.warnings.at(-1), /待办或引用未通过核对/);
   }
   const unverified = clone();
   unverified.tasks[0].deadline = {
