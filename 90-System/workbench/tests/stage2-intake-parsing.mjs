@@ -1400,6 +1400,38 @@ test("bounded highly compressed Office XML remains readable without weakening ex
     code("INVALID_INPUT", 413),
   );
 });
+test("small ZIP64 central entry values are checked against real bytes", async () => {
+  const original = Buffer.from(officeFixture(officeParts("docx"), { level: 0 }));
+  const eocd = original.length - 22;
+  const centralStart = original.readUInt32LE(eocd + 16);
+  let cursor = centralStart;
+  const records = [];
+  while (cursor < eocd) {
+    const nameLength = original.readUInt16LE(cursor + 28), extraLength = original.readUInt16LE(cursor + 30), commentLength = original.readUInt16LE(cursor + 32);
+    const end = cursor + 46 + nameLength + extraLength + commentLength;
+    let record = Buffer.from(original.subarray(cursor, end));
+    if (record.subarray(46, 46 + nameLength).toString() === "word/document.xml") {
+      const extra = Buffer.alloc(28);
+      extra.writeUInt16LE(1, 0); extra.writeUInt16LE(24, 2);
+      extra.writeBigUInt64LE(BigInt(record.readUInt32LE(24)), 4);
+      extra.writeBigUInt64LE(BigInt(record.readUInt32LE(20)), 12);
+      extra.writeBigUInt64LE(BigInt(record.readUInt32LE(42)), 20);
+      record.writeUInt32LE(0xffffffff, 20); record.writeUInt32LE(0xffffffff, 24); record.writeUInt32LE(0xffffffff, 42);
+      record.writeUInt16LE(extraLength + extra.length, 30);
+      record = Buffer.concat([record.subarray(0, 46 + nameLength + extraLength), extra, record.subarray(46 + nameLength + extraLength)]);
+    }
+    records.push(record); cursor = end;
+  }
+  const endRecord = Buffer.from(original.subarray(eocd));
+  endRecord.writeUInt32LE(original.readUInt32LE(eocd + 12) + 28, 12);
+  const zip64 = Buffer.concat([original.subarray(0, centralStart), ...records, endRecord]);
+  assert.match((await p.parseDocument(zip64, "synthetic.docx")).pages[0].text, /Read & prepare/);
+  const corrupt = Buffer.from(zip64);
+  const nameAt = corrupt.indexOf(Buffer.from("word/document.xml"), centralStart);
+  assert.ok(nameAt > centralStart);
+  corrupt.writeBigUInt64LE(999999n, nameAt + "word/document.xml".length + 4);
+  await assert.rejects(p.parseDocument(corrupt, "synthetic.docx"), code("INVALID_INPUT"));
+});
 test("small ZIP64 local size metadata is verified against the ordinary central directory", async () => {
   // Synthetic zipfile.force_zip64 sample; central directory remains non-ZIP64.
   const bytes = Buffer.from(

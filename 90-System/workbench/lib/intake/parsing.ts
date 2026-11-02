@@ -687,10 +687,36 @@ function unzipOffice(
         bytes.subarray(cursor + 46, cursor + 46 + nameSize),
       ),
       flags = view.getUint16(cursor + 8, true),
-      method = view.getUint16(cursor + 10, true),
-      compressed = view.getUint32(cursor + 20, true),
+      method = view.getUint16(cursor + 10, true);
+    let compressed = view.getUint32(cursor + 20, true),
       expanded = view.getUint32(cursor + 24, true),
       offset = view.getUint32(cursor + 42, true);
+    let extra = cursor + 46 + nameSize;
+    const extraEnd = extra + extraSize;
+    let foundZip64 = false;
+    while (extra < extraEnd) {
+      if (extra + 4 > extraEnd) throw bad();
+      const id = view.getUint16(extra, true), size = view.getUint16(extra + 2, true);
+      extra += 4;
+      if (extra + size > extraEnd) throw bad();
+      if (id === 1) {
+        if (foundZip64) throw bad();
+        foundZip64 = true;
+        let position = extra;
+        const readSize = () => {
+          if (position + 8 > extra + size) throw bad();
+          const value = view.getBigUint64(position, true);
+          position += 8;
+          if (value > BigInt(Number.MAX_SAFE_INTEGER)) throw tooLarge();
+          return Number(value);
+        };
+        if (expanded === 0xffffffff) expanded = readSize();
+        if (compressed === 0xffffffff) compressed = readSize();
+        if (offset === 0xffffffff) offset = readSize();
+        if (position !== extra + size) throw bad();
+      }
+      extra += size;
+    }
     const normalizedName = decodePackagePath(name);
     if (normalizedName === null) throw bad();
     if (
@@ -728,16 +754,6 @@ function unzipOffice(
           limits.maxCompressionRatio !== PARSING_LIMITS.maxCompressionRatio))
     )
       throw tooLarge();
-    // ZIP64 extra fields are unsupported rather than guessed.
-    let extra = cursor + 46 + nameSize;
-    while (extra < cursor + 46 + nameSize + extraSize) {
-      if (extra + 4 > end) throw bad();
-      const id = view.getUint16(extra, true),
-        size = view.getUint16(extra + 2, true);
-      if (id === 1 || extra + 4 + size > cursor + 46 + nameSize + extraSize)
-        throw bad();
-      extra += 4 + size;
-    }
     entries.push({
       name,
       normalizedName,
