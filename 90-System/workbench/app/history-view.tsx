@@ -83,63 +83,76 @@ const coursePath = (course: string) =>
       : "";
 const courseLabel = (course: string) =>
   course === "UNCLASSIFIED" ? "未标注" : course;
-function useResource<T>(url: string, enabled: boolean) {
+function useResource<T>(url: string, enabled: boolean, searchKey?: string) {
   const [value, setValue, beginValueRead] = useRetainedState<{
       url: string;
       data?: T;
       error?: string;
     }>(`history:${url}`, { url: "" }),
     [retry, setRetry] = useState(0);
+  const previousSearch = useRef(searchKey);
   useEffect(() => {
-    if (!enabled) return;
+    const searchChanged = previousSearch.current !== searchKey;
+    if (!enabled) {
+      previousSearch.current = searchKey;
+      return;
+    }
     const controller = new AbortController();
     let current = true;
-    const timeout = setTimeout(() => {
-      controller.abort();
-      if (current)
-        setValue((previous) => ({
-          ...previous,
-          url,
-          error: "读取记录超时，请重试。",
-        }));
-    }, 15000);
-    void (async () => {
-      try {
-        await reconcileRead(
-          beginValueRead,
-          async () => {
-            const r = await fetch(url, {
-              signal: controller.signal,
-              cache: "no-store",
-            });
-            if (r.status === 401) {
-              if (current && !controller.signal.aborted)
-                window.dispatchEvent(new Event("workbench-auth-expired"));
-              throw new Error("会话已失效，请重新登录");
-            }
-            const d = (await r.json()) as T & { error?: string };
-            if (!r.ok) throw new Error(d.error || "暂时无法读取记录");
-            return { url, data: d };
-          },
-          () => current && !controller.signal.aborted,
-        );
-      } catch (e) {
-        if (current && !controller.signal.aborted)
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const start = () => {
+      previousSearch.current = searchKey;
+      timeout = setTimeout(() => {
+        controller.abort();
+        if (current)
           setValue((previous) => ({
             ...previous,
             url,
-            error: e instanceof Error ? e.message : "暂时无法读取记录",
+            error: "读取记录超时，请重试。",
           }));
-      } finally {
-        clearTimeout(timeout);
-      }
-    })();
+      }, 15000);
+      void (async () => {
+        try {
+          await reconcileRead(
+            beginValueRead,
+            async () => {
+              const r = await fetch(url, {
+                signal: controller.signal,
+                cache: "no-store",
+              });
+              if (r.status === 401) {
+                if (current && !controller.signal.aborted)
+                  window.dispatchEvent(new Event("workbench-auth-expired"));
+                throw new Error("会话已失效，请重新登录");
+              }
+              const d = (await r.json()) as T & { error?: string };
+              if (!r.ok) throw new Error(d.error || "暂时无法读取记录");
+              return { url, data: d };
+            },
+            () => current && !controller.signal.aborted,
+          );
+        } catch (e) {
+          if (current && !controller.signal.aborted)
+            setValue((previous) => ({
+              ...previous,
+              url,
+              error: e instanceof Error ? e.message : "暂时无法读取记录",
+            }));
+        } finally {
+          clearTimeout(timeout);
+        }
+      })();
+    };
+    let delay: ReturnType<typeof setTimeout> | undefined;
+    if (searchChanged) delay = setTimeout(start, 200);
+    else start();
     return () => {
       current = false;
+      clearTimeout(delay);
       clearTimeout(timeout);
       controller.abort();
     };
-  }, [url, enabled, retry, beginValueRead, setValue]);
+  }, [url, enabled, retry, searchKey, beginValueRead, setValue]);
   return {
     data: enabled && value.url === url ? value.data : undefined,
     error: enabled && value.url === url ? value.error : undefined,
@@ -432,6 +445,7 @@ export function HistoryView({
         readAt: data.readAt,
       }),
     readable,
+    filters.q,
   );
   const params = new URLSearchParams({
     ...filters,
@@ -443,6 +457,7 @@ export function HistoryView({
   const list = useResource<HistoryPage>(
     "/api/local/history?" + params,
     readable,
+    filters.q,
   );
   useEffect(() => {
     if (!list.data || list.loading || !pendingHistoryScroll.current) return;
@@ -494,6 +509,7 @@ export function HistoryView({
         readAt: data.readAt,
       }),
     readable && !!questionId && !sessionId,
+    filters.q,
   );
   function change(next: Partial<Filters>) {
     const keys = {
