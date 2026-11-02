@@ -127,7 +127,7 @@
 .monitor-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
-  align-items: start;
+  align-items: stretch;
   gap: 16px;
 }
 .monitor-course,
@@ -157,6 +157,14 @@
 }
 .monitor-course p {
   margin: 8px 0;
+}
+.monitor-grid > .monitor-course {
+  display: flex;
+  flex-direction: column;
+}
+.monitor-grid > .monitor-course > button {
+  align-self: flex-start;
+  margin-top: auto;
 }
 .monitor-eyebrow,
 .monitor-course > .monitor-eyebrow {

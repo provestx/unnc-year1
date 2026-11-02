@@ -141,7 +141,9 @@ async function call(
   };
   if (body !== undefined)
     init.body =
-      typeof body === "string" || body instanceof ReadableStream
+      typeof body === "string" ||
+      body instanceof ReadableStream ||
+      body instanceof URLSearchParams
         ? body
         : JSON.stringify(body);
   if (body instanceof ReadableStream) init.duplex = "half";
@@ -340,8 +342,6 @@ beforeEach(async () => {
       },
     },
   };
-  A = await authenticate("/auth/register", "task_details_a");
-  B = await authenticate("/auth/register", "task_details_b");
   const empty = {
     today: "2026-10-11",
     courses: [],
@@ -364,6 +364,38 @@ beforeEach(async () => {
   sql
     .prepare("INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)")
     .run("personal", JSON.stringify(empty));
+  const makeAccount = async (id, username, digit) => {
+    const token = `v2.${digit.repeat(64)}`;
+    const now = Date.now();
+    sql
+      .prepare(
+        "INSERT INTO auth_users(id,username,password_hash,role,created_at,student_email) VALUES(?,?,'SYNTHETIC_ONLY','user',?,?)",
+      )
+      .run(id, username, now, `${username}@example.invalid`);
+    sql
+      .prepare("INSERT INTO auth_sessions VALUES(?,?,'user',?,?,?)")
+      .run(await digest(token), id, now, now, now + 3600000);
+    sql
+      .prepare(
+        "INSERT INTO user_workbench_snapshots(user_id,payload) VALUES(?,?)",
+      )
+      .run(id, JSON.stringify(empty));
+    return {
+      id,
+      cookie: `__Host-workbench=${token}`,
+      csrfToken: await digest(`csrf:${token}`),
+    };
+  };
+  A = await makeAccount(
+    "11111111-1111-4111-8111-111111111111",
+    "task_details_a",
+    "1",
+  );
+  B = await makeAccount(
+    "22222222-2222-4222-8222-222222222222",
+    "task_details_b",
+    "2",
+  );
   setTasks(A.id, [task("A")]);
   setTasks(B.id, [task("B")]);
   setTasks("legacy:admin", [task("Admin")]);
@@ -1700,6 +1732,8 @@ test("user HEAD/mutations, legacy preview and old body requests are refused befo
 
 test("task source links use only the current owner's committed upload receipts and retain recorded positions", async () => {
   sql.exec(`CREATE TABLE material_task_links(owner_id TEXT,task_id TEXT,material_version_id TEXT,evidence_json TEXT);
+    CREATE TABLE task_manual_material_links(owner_id TEXT,task_id TEXT,material_version_id TEXT);
+    CREATE TABLE material_lifecycle(owner_id TEXT,version_id TEXT,state TEXT);
     CREATE TABLE material_upload_receipts(owner_id TEXT,version_id TEXT,intake_id TEXT,original_id TEXT,committed_at TEXT,revoked_at TEXT);
     CREATE TABLE material_intakes(owner_id TEXT,intake_id TEXT,state TEXT,payload TEXT);
     CREATE TABLE material_originals(owner_id TEXT,intake_id TEXT,original_id TEXT);
@@ -1756,15 +1790,41 @@ test("task source links use only the current owner's committed upload receipts a
       "UPDATE material_upload_receipts SET revoked_at='2026-10-13' WHERE owner_id=?",
     )
     .run(A.id);
-  assert.equal(
-    (await call(undefined, { cookie: A.cookie })).body.source.materials[0]
-      .unavailable,
-    true,
+  assert.deepEqual(
+    (await call(undefined, { cookie: A.cookie })).body.source.materials,
+    [],
   );
-  assert.equal(
-    (await call(undefined, { cookie: A.cookie })).body.source.materials[0]
-      .originalId,
-    undefined,
+  sql
+    .prepare("INSERT INTO task_manual_material_links VALUES(?,?,?)")
+    .run(A.id, page, version);
+  assert.deepEqual(
+    (await call(undefined, { cookie: A.cookie })).body.source.materials,
+    [],
+  );
+  sql
+    .prepare(
+      "UPDATE material_upload_receipts SET revoked_at=NULL WHERE owner_id=?",
+    )
+    .run(A.id);
+  sql
+    .prepare("INSERT INTO material_lifecycle VALUES(?,?,?)")
+    .run(A.id, version, "withdrawn");
+  assert.deepEqual(
+    (await call(undefined, { cookie: A.cookie })).body.source.materials,
+    [],
+  );
+  sql
+    .prepare(
+      "UPDATE material_lifecycle SET state='active' WHERE owner_id=? AND version_id=?",
+    )
+    .run(A.id, version);
+  const restored = (await call(undefined, { cookie: A.cookie })).body.source
+    .materials;
+  assert.equal(restored.length, 2);
+  assert.ok(
+    restored.some(
+      (item) => item.origin === "selected" && item.originalId === version,
+    ),
   );
   sql.exec("DROP TABLE material_originals");
   assert.equal(

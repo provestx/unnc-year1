@@ -92,7 +92,7 @@ function BoundQuestionRegeneration(props: Props) {
         if (uuid.safeParse(id).success) {
           operation.current = id;
           setPending(true);
-          setMessage("上次生成结果待确认，请核对同一次生成。");
+          setMessage("上次生成的结果还不确定，请点击下方按钮查看进度。");
         }
       } catch {}
     });
@@ -198,6 +198,13 @@ function BoundQuestionRegeneration(props: Props) {
         ? await reconcileQuestionGeneration(input)
         : await regenerateQuestions(input).catch(async (failure) => {
             if (controller.signal.aborted) throw failure;
+            // This response is produced by the new-operation source checks
+            // before the service creates a job or dispatches the model.
+            if (
+              failure instanceof IntakeClientError &&
+              failure.code === "SOURCE_UNAVAILABLE"
+            )
+              throw failure;
             setPending(true);
             setMessage(
               "等待时间已结束，正在查看这次生成的结果，不会重复发送。",
@@ -212,7 +219,8 @@ function BoundQuestionRegeneration(props: Props) {
       if (status.modelJob?.intent === "recall_questions")
         rememberOperation(status.modelJob.operationId);
       if (
-        status.draft?.value.recallQuestions?.length &&
+        (status.draft?.value.recallQuestions?.length ||
+          status.generatedQuestions?.questions.length) &&
         (!status.modelJob || status.modelJob.state === "complete")
       ) {
         setPending(false);
@@ -233,16 +241,21 @@ function BoundQuestionRegeneration(props: Props) {
         setPending(true);
         setMessage(
           status.modelJob?.state === "unknown"
-            ? "本次发送结果不确定。仅可核对这次生成，请勿重复发起；已保存资料和待办保留。"
-            : "这次生成尚未完成，可稍后核对同一次生成。已保存资料和待办保留。",
+            ? "暂时无法确认是否已生成。点击下方按钮查看进度，不会重复生成。"
+            : "问题还在生成中，请稍后点击下方按钮查看进度。",
         );
       }
     } catch (failure) {
       if (!controller.signal.aborted) {
-        setPending(true);
+        const sourceRejected =
+          !checking &&
+          failure instanceof IntakeClientError &&
+          failure.code === "SOURCE_UNAVAILABLE";
+        if (sourceRejected) rememberOperation(null);
+        setPending(!sourceRejected);
         setMessage(
           (failure instanceof IntakeClientError && failures[failure.code]) ||
-            "尚未核对本次生成结果。请核对这次生成，已保存资料和待办保留。",
+            "暂时无法读取生成进度，请稍后再查看。",
         );
       }
     } finally {
@@ -300,12 +313,11 @@ function BoundQuestionRegeneration(props: Props) {
             ? "正在核对这次生成"
             : "正在生成练习题"
           : pending
-            ? "生成结果待确认"
+            ? "正在等待生成结果"
             : complete
               ? "正在读取生成的题目"
-              : "资料已就绪，先生成练习题"}
+              : "为这份课件生成练习题"}
       </h3>
-      {!busy && !pending && !complete && <p>资料已归档，无需重新上传。</p>}
       <Button
         ref={onControl}
         data-first-practice="generate-questions"
@@ -316,7 +328,7 @@ function BoundQuestionRegeneration(props: Props) {
         {busy
           ? "正在处理…"
           : pending
-            ? "核对这次生成"
+            ? "查看生成进度"
             : complete
               ? "重新读取练习题"
               : "生成练习题"}

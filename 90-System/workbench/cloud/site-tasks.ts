@@ -383,9 +383,89 @@ export async function overlaySiteTasks(
   inputScope: SiteTaskScope,
 ) {
   try {
-    const scope = storeScope(inputScope),
-      { state } = await current(env, data, scope);
-    data.tasks = state.tasks.map((task) => projected(task, data));
+    const scope = storeScope(inputScope);
+    let snapshot = await current(env, data, scope);
+    let visible = snapshot.state.tasks;
+    if (scope.source === "provided" && visible.length) {
+      // Read lifecycle and links together, and fence the task snapshot. The
+      // projection never changes task state, so restore reveals the same task
+      // (including edits or completion) and shared-source tasks remain visible.
+      let matched = false;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const requested = snapshot.state.tasks.map((task) => ({
+          id: taskKey(task),
+          review: task.reviewLink?.materialVersionId ?? null,
+        }));
+        const result = await env.DB.prepare(
+          `
+          SELECT json_extract(j.value,'$.id') AS taskId,
+            (SELECT payload FROM workbench_snapshot WHERE id=?) AS statePayload,
+            EXISTS(SELECT 1 FROM material_lifecycle m WHERE m.owner_id=?
+              AND m.version_id=json_extract(j.value,'$.review') AND m.state='withdrawn') AS reviewWithdrawn,
+            (SELECT COUNT(*) FROM material_task_links l
+              WHERE l.owner_id=? AND l.task_id=json_extract(j.value,'$.id')) AS sources,
+            (SELECT COUNT(*) FROM material_task_links l WHERE l.owner_id=?
+              AND l.task_id=json_extract(j.value,'$.id') AND NOT EXISTS
+                (SELECT 1 FROM material_lifecycle m WHERE m.owner_id=l.owner_id
+                  AND m.version_id=l.material_version_id AND m.state='withdrawn')) AS activeSources,
+            (SELECT COUNT(*) FROM task_manual_material_links l WHERE l.owner_id=?
+              AND l.task_id=json_extract(j.value,'$.id') AND NOT EXISTS
+                (SELECT 1 FROM material_lifecycle m WHERE m.owner_id=l.owner_id
+                  AND m.version_id=l.material_version_id AND m.state='withdrawn')) AS activeManualSources
+          FROM json_each(?) j
+        `,
+        )
+          .bind(
+            scope.stateId,
+            scope.ownerId,
+            scope.ownerId,
+            scope.ownerId,
+            scope.ownerId,
+            JSON.stringify(requested),
+          )
+          .all<{
+            taskId: string;
+            statePayload: string | null;
+            reviewWithdrawn: number;
+            sources: number;
+            activeSources: number;
+            activeManualSources: number;
+          }>();
+        if (!result.success || result.results.length !== requested.length)
+          throw new SiteTaskUnavailable("任务来源暂时无法核对，请稍后重试");
+        if (
+          result.results.every((row) => row.statePayload === snapshot.payload)
+        ) {
+          const hidden = new Set(
+            result.results
+              .filter(
+                (row) =>
+                  (row.reviewWithdrawn === 1 &&
+                    row.activeManualSources === 0) ||
+                  (row.sources > 0 &&
+                    row.activeSources === 0 &&
+                    row.activeManualSources === 0),
+              )
+              .map((row) => row.taskId),
+          );
+          visible = snapshot.state.tasks.filter(
+            (task) => !hidden.has(taskKey(task)),
+          );
+          matched = true;
+          break;
+        }
+        snapshot = await current(env, data, scope);
+        if (!snapshot.state.tasks.length) {
+          visible = [];
+          matched = true;
+          break;
+        }
+      }
+      if (!matched)
+        throw new SiteTaskUnavailable("任务状态正在变化，请稍后重试");
+    }
+    const { state } = snapshot;
+    data.tasks = visible.map((task) => projected(task, data));
     data.taskSync = {
       authority: "website",
       configured: true,

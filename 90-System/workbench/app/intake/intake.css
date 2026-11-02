@@ -317,14 +317,8 @@
 .intake-panel .intake-deadline-input[data-empty="true"]:not(:disabled) {
   color: #536276;
 }
-.intake-panel .intake-deadline-input[data-empty="true"]:disabled::-webkit-datetime-edit {
+.intake-panel
+  .intake-deadline-input[data-empty="true"]:disabled::-webkit-datetime-edit {
   color: transparent;
   -webkit-text-fill-color: transparent;
-}
-.intake-panel .intake-deadline-state {
-  display: block;
-  margin-top: 4px;
-  color: #536276;
-  font-size: 12px;
-  line-height: 1.4;
 }

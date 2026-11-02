@@ -147,13 +147,15 @@ const snapshotSql = `SELECT
  LEFT JOIN material_intakes i ON i.intake_id=r.intake_id AND i.owner_id=r.owner_id
  LEFT JOIN material_intake_operations done ON done.actor_id=r.owner_id AND done.intake_id=i.intake_id
    AND done.operation_id=COALESCE(json_extract(i.payload,'$.draftCompletion.operationId'),json_extract(i.payload,'$.status.modelJob.operationId'))
-   AND done.route=COALESCE(json_extract(i.payload,'$.draftCompletion.route'),'/intake/draft') AND done.state='complete'
+   AND done.route=COALESCE(json_extract(i.payload,'$.draftCompletion.route'),CASE WHEN json_type(i.payload,'$.status.generatedQuestions')='object' THEN '/materials/regenerate-questions' ELSE '/intake/draft' END) AND done.state='complete'
  WHERE r.owner_id=? AND r.version_id=? AND r.committed_at IS NOT NULL
    AND (? IS NULL OR i.intake_id=?) AND (? IS NULL OR r.receipt_id=?)
  ORDER BY (r.revoked_at IS NOT NULL),
-   CASE WHEN ?=1 THEN CASE WHEN json_array_length(i.payload,'$.draft.value.recallQuestions')>0
+   CASE WHEN ?=1 THEN CASE WHEN (json_array_length(i.payload,'$.draft.value.recallQuestions')>0
+     OR json_array_length(i.payload,'$.status.generatedQuestions.questions')>0)
      AND done.receipt IS NOT NULL AND json_extract(done.receipt,'$.modelJob.state')='complete'
-     AND json_extract(done.receipt,'$.draft.revision')=json_extract(i.payload,'$.draft.revision')
+     AND (json_extract(done.receipt,'$.draft.revision')=json_extract(i.payload,'$.draft.revision')
+       OR json_extract(done.receipt,'$.generatedQuestions.operationId')=json_extract(i.payload,'$.status.generatedQuestions.operationId'))
      THEN 0 ELSE 1 END ELSE 0 END,r.committed_at,r.receipt_id LIMIT 1`;
 
 const snapshotBindings = (
@@ -305,7 +307,10 @@ export async function readPrivateOriginalSnapshot(
         !uuid.safeParse(lifecycle.revision).success)
     )
       throw denied();
-    const recallQuestions = record.draft?.value.recallQuestions ?? [];
+    const recallQuestions =
+      record.draft?.value.recallQuestions ??
+      status.generatedQuestions?.questions ??
+      [];
     if (recallQuestions.length) {
       if (!row.completionPayload) throw denied();
       const completed = validatedStatus(
@@ -316,6 +321,8 @@ export async function readPrivateOriginalSnapshot(
       if (
         completed.modelJob?.state !== "complete" ||
         canonical(completed.draft) !== canonical(record.draft) ||
+        canonical(completed.generatedQuestions ?? null) !==
+          canonical(status.generatedQuestions ?? null) ||
         (record.draftCompletion &&
           (record.draftCompletion.draftRevision !== record.draft?.revision ||
             record.draftCompletion.operationId !==

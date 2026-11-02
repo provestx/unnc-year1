@@ -74,6 +74,33 @@ assert.deepEqual(calendarTaskSource({ id: "multi" }, live), {
   visible: true,
   label: "来源：Own material",
 });
+const manuallyShared = {
+  ...live,
+  taskSources: [{ taskId: "multi", materialVersionIds: [randomUUID()] }],
+  taskManualSources: [
+    { taskId: "multi", materialVersionIds: [m] },
+    { taskId: "manual", materialVersionIds: [randomUUID()] },
+    { taskId: "review", materialVersionIds: [m] },
+  ],
+};
+assert.deepEqual(calendarTaskSource({ id: "multi" }, manuallyShared), {
+  visible: true,
+  label: "来源：Own material",
+});
+assert.equal(
+  calendarTaskSource({ id: "manual" }, manuallyShared).visible,
+  true,
+);
+assert.equal(
+  calendarTaskSource(
+    {
+      id: "review",
+      reviewLink: { materialVersionId: randomUUID(), sessionId: s },
+    },
+    manuallyShared,
+  ).visible,
+  true,
+);
 assert.equal(
   calendarTaskSource(
     {

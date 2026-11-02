@@ -31,7 +31,6 @@ import { IntakePanel } from "./intake/IntakePanel";
 import { MaterialBatchList } from "./materials/MaterialBatchList";
 import { canUseMaterialLifecycle } from "../lib/materials/lifecycle-client";
 import { MaterialActionsCard } from "./materials/MaterialActionsCard";
-import { ProcessingQueue } from "./intake/ProcessingQueue";
 import { MaterialUnderstanding } from "./materials/MaterialUnderstanding";
 import { MaterialPreview } from "./materials/material-preview";
 import { ConnectedAdminBodyView } from "./admin/connected-body-view";
@@ -544,7 +543,6 @@ function WorkspaceSession({
     setPagination({ scope: libraryPageScope, all: showAllCourses, page: 1 });
     if (actionMaterial) setActionMaterial(null);
   }
-  const [legacyOpen, setLegacyOpen] = useState(false);
   const [recycleOpen, setRecycleOpen] = useState(false);
   const [selectedMaterial, setSelectedMaterial] =
     useState<OwnedMaterial | null>(null);
@@ -557,7 +555,6 @@ function WorkspaceSession({
       if (!current) return;
       setActionMaterial(null);
       setRecycleOpen(false);
-      setLegacyOpen(false);
     });
     return () => {
       current = false;
@@ -1364,6 +1361,23 @@ function WorkspaceSession({
       } else selectMaterial(item);
     });
   });
+  const practiceSearchPicker = (
+    <label className="practice-root-picker">
+      搜索练习课件
+      <input
+        type="search"
+        aria-label="搜索练习课件"
+        data-first-practice={
+          searchTerms.length > 0 && matchingPracticeMaterials.length === 0
+            ? "adjust-material-search"
+            : undefined
+        }
+        value={practiceSearch}
+        onChange={(event) => setPracticeSearch(event.target.value)}
+        placeholder="输入课件名称或文件名"
+      />
+    </label>
+  );
   return (
     <section
       className="stage2-workspace"
@@ -1378,26 +1392,10 @@ function WorkspaceSession({
           }
         >
           <h2>{practiceMode === "drill" ? "开始精细追问" : "开始回忆练习"}</h2>
-          <p>从课程资料选择本次练习。</p>
           {practiceCoursePicker}
           {library.length > 0 && (
             <>
-              <label className="practice-root-picker">
-                搜索练习课件
-                <input
-                  type="search"
-                  aria-label="搜索练习课件"
-                  data-first-practice={
-                    searchTerms.length > 0 &&
-                    matchingPracticeMaterials.length === 0
-                      ? "adjust-material-search"
-                      : undefined
-                  }
-                  value={practiceSearch}
-                  onChange={(event) => setPracticeSearch(event.target.value)}
-                  placeholder="输入课件名称或文件名"
-                />
-              </label>
+              {practiceMode !== "drill" && practiceSearchPicker}
               <label className="practice-root-picker">
                 <span>练习课件</span>
                 <select
@@ -1421,6 +1419,7 @@ function WorkspaceSession({
                   ))}
                 </select>
               </label>
+              {practiceMode === "drill" && practiceSearchPicker}
               {searchTerms.length > 0 &&
                 matchingPracticeMaterials.length === 0 && (
                   <p role="status">没有匹配的课件，请换个关键词或清空搜索。</p>
@@ -1651,16 +1650,6 @@ function WorkspaceSession({
           >
             {practiceCoursePicker}
             <label>
-              搜索练习课件
-              <input
-                type="search"
-                aria-label="搜索练习课件"
-                value={practiceSearch}
-                onChange={(event) => setPracticeSearch(event.target.value)}
-                placeholder="输入课件名称或文件名"
-              />
-            </label>
-            <label>
               练习课件
               <select
                 aria-label="练习课件"
@@ -1704,6 +1693,16 @@ function WorkspaceSession({
                   ))}
               </select>
             </label>
+            <label>
+              搜索练习课件
+              <input
+                type="search"
+                aria-label="搜索练习课件"
+                value={practiceSearch}
+                onChange={(event) => setPracticeSearch(event.target.value)}
+                placeholder="输入课件名称或文件名"
+              />
+            </label>
             {searchTerms.length > 0 &&
               matchingPracticeMaterials.length === 0 && (
                 <p role="status">没有匹配的课件，请换个关键词或清空搜索。</p>
@@ -1716,7 +1715,6 @@ function WorkspaceSession({
               practiceMaterials.length === 0 && (
                 <p>未在已读取的资料中找到课件，可前往课程资料查看。</p>
               )}
-            <p>选择课件开始新练习，或在下方继续已保存的练习。</p>
           </section>
         )}
       {(directoryPresentation || presentation !== "home") &&
@@ -2146,44 +2144,6 @@ function WorkspaceSession({
                 </Button>
               </div>
             </nav>
-            {directoryPresentation && (
-              <details
-                className="material-legacy-entry"
-                onToggle={(event) => {
-                  if (event.currentTarget.open) setLegacyOpen(true);
-                }}
-              >
-                <summary>待处理的上传名额</summary>
-                <p>查看仍占用名额的上传。</p>
-                {legacyOpen && (
-                  <ProcessingQueue
-                    legacyOnly
-                    principal={principal}
-                    csrfToken={csrfToken}
-                    courses={courses}
-                    onCourses={() => setLegacyOpen(false)}
-                    onPractice={(id) => onPractice?.(undefined, "recall", id)}
-                    onArchived={() => {
-                      setLibraryRevision((value) => value + 1);
-                      onChanged();
-                    }}
-                    getWithdrawWarning={getWithdrawWarning}
-                    onBeforeWithdraw={async () => true}
-                    onMaterialChange={({ materialVersionId, action }) => {
-                      if (action === "withdraw")
-                        setLibrary((items) =>
-                          items.filter(
-                            (item) =>
-                              item.materialVersionId !== materialVersionId,
-                          ),
-                        );
-                      setLibraryRevision((value) => value + 1);
-                    }}
-                    onProtectionChange={protectMaterials}
-                  />
-                )}
-              </details>
-            )}
             {directoryPresentation && directoryLifecycleMounted && (
               <details
                 className="material-legacy-entry"
@@ -2345,6 +2305,9 @@ function WorkspaceSession({
               <h2>
                 {learningPurpose === "practice" ? "练习准备" : "资料讲解"}
               </h2>
+              {selectedMaterial && (
+                <p>{selectedMaterial.displayName ?? selectedMaterial.filename}</p>
+              )}
               <Button
                 variant="ghost"
                 onClick={() =>
@@ -2455,6 +2418,7 @@ function WorkspaceSession({
               principal={principal}
               csrfToken={csrfToken}
               materialVersionId={previewVersion}
+              materialName={selectedMaterial?.displayName ?? selectedMaterial?.filename}
               originalId={currentOriginal?.originalId}
               mode={learningMode}
               onViewRecord={onUnderstandingRecord}

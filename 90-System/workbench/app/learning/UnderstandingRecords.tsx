@@ -116,13 +116,13 @@ function OwnedRecords({
       <h2 ref={heading} tabIndex={-1}>
         理解记录
       </h2>
-      <p>讲解和辅助检查单独保存，不计入无提示独立检测通过。</p>
+      <p>讲解和辅助检查单独保存，不计入独立检测。</p>
       {sessionId ? (
         <button type="button" onClick={() => onSelect("")}>
           返回理解记录
         </button>
       ) : (
-        <p>按最近更新排序，显示最近 50 条。选择一条回到原问题和已保存结果。</p>
+        <p>最近更新的 50 条记录。</p>
       )}
       {loading && <p role="status">正在读取理解记录…</p>}
       {error && <p role="alert">{error}</p>}
@@ -143,11 +143,11 @@ function OwnedRecords({
           {history.map((entry) => (
             <li key={entry.sessionId}>
               <strong>
-                {entry.summary?.materialTitle ?? "资料名称暂不可用"}
-              </strong>
-              <p>
                 {entry.summary?.understandingQuestion ??
                   "理解问题（提问摘要暂不可用）"}
+              </strong>
+              <p>
+                {entry.summary?.materialTitle ?? "资料名称暂不可用"}
               </p>
               <p>
                 <time dateTime={entry.updatedAt}>

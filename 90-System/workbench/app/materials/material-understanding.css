@@ -8,8 +8,35 @@
 }
 .understanding-content {
   max-width: 760px;
-  padding-block: 16px;
+  padding-block: 8px 24px;
   line-height: 1.65;
+}
+.understanding-content > h3 {
+  font-size: 1.1rem;
+  overflow-wrap: anywhere;
+}
+.understanding-empty-next,
+.understanding-result,
+.understanding-example,
+.understanding-question {
+  margin: 16px 0;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+}
+.understanding-empty-next h4,
+.understanding-result h4,
+.understanding-example h4 {
+  margin: 0 0 10px;
+}
+.understanding-example {
+  background: var(--muted, #f5f7fa);
+}
+.understanding-limitation {
+  padding: 12px 16px;
+  border-left: 3px solid var(--border);
+  color: var(--muted-foreground);
 }
 .understanding-content h3 {
   margin-top: 0;

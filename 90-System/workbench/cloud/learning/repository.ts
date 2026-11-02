@@ -255,7 +255,10 @@ export class D1LearningRepository implements LearningRepository {
       .prepare(
         `SELECT l.task_id AS taskId,l.evidence_json AS evidence
       FROM material_task_links l JOIN json_each(?) requested ON requested.value=l.task_id
-      WHERE l.owner_id=? ORDER BY l.task_id,l.material_version_id LIMIT 5001`,
+      WHERE l.owner_id=? AND NOT EXISTS
+        (SELECT 1 FROM material_lifecycle m WHERE m.owner_id=l.owner_id
+          AND m.version_id=l.material_version_id AND m.state='withdrawn')
+      ORDER BY l.task_id,l.material_version_id LIMIT 5001`,
       )
       .bind(JSON.stringify([...new Set(taskIds)]), ownerId)
       .all<{ taskId: string; evidence: string }>();

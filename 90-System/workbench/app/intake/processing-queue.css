@@ -654,9 +654,36 @@
 }
 
 .intake-stored-loading .intake-local-read {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   margin: 16px 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
   color: var(--muted-foreground);
   font-size: 14px;
+}
+.intake-stored-loading .intake-local-read::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border: 2px solid var(--border);
+  border-top-color: var(--primary);
+  border-radius: 50%;
+  animation: intake-read-spin 0.9s linear infinite;
+}
+@keyframes intake-read-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .intake-stored-loading .intake-local-read::before {
+    animation: none;
+  }
 }
 .intake-local-read > span {
   display: block;

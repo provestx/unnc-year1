@@ -360,7 +360,7 @@ function BoundMaterialLifecyclePanel({
         }
         if (
           !window.confirm(
-            `删除${materialName ? `“${materialName}”` : "此资料"}会从本人资料中移除，并隐藏 ${material.affectedQuestionCount} 道关联练习题。已保存的作答与评分历史、本人原件仍保留，可在 30 天内从回收站恢复。${getWithdrawWarning?.() || ""}确认移入回收站？`,
+            `删除${materialName ? `“${materialName}”` : "此资料"}会从本人资料中移除，并隐藏 ${material.affectedQuestionCount} 道关联练习题及仅属于此资料的任务和复测；有其他可用资料来源的任务仍保留。已保存的作答与评分历史、本人原件仍保留，可在 30 天内从回收站恢复。${getWithdrawWarning?.() || ""}确认移入回收站？`,
           )
         )
           return;
@@ -391,7 +391,7 @@ function BoundMaterialLifecyclePanel({
       showLifecycle(result.lifecycle);
       setNotice(
         result.receipt.action === "withdraw"
-          ? "资料已移入回收站，关联练习题已隐藏，作答与评分历史保留。可在 30 天内恢复。"
+          ? "资料已移入回收站，关联练习题及仅属于此资料的任务和复测已隐藏，作答与评分历史保留。可在 30 天内恢复。"
           : "恢复已确认，已刷新本人的材料状态。",
       );
       if (!delegated) {

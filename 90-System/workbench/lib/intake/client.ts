@@ -88,6 +88,13 @@ const statusSchema = z
     retentionExpired: z.boolean().optional(),
     modelJob: modelJobSchema.optional(),
     draft: z.object({ revision, value: aiDraftSchema }).strict().nullable(),
+    generatedQuestions: z
+      .object({
+        operationId: uuid,
+        questions: aiDraftSchema.shape.recallQuestions.unwrap().min(1),
+      })
+      .strict()
+      .optional(),
     failure: z
       .object({ code: stableCode, retryable: z.boolean() })
       .strict()
@@ -216,7 +223,13 @@ export function validatedIntakeStatus(
           (status.receipt.committedAt === null))) ||
     (status.state === "committed" &&
       (!status.receipt?.materialVersionId || !status.receipt.committedAt)) ||
-    (status.draft && !draftIsConsistent(status.draft.value))
+    (status.draft && !draftIsConsistent(status.draft.value)) ||
+    (status.generatedQuestions &&
+      (status.state !== "committed" ||
+        status.draft !== null ||
+        status.modelJob?.intent !== "recall_questions" ||
+        status.modelJob.state !== "complete" ||
+        status.modelJob.operationId !== status.generatedQuestions.operationId))
   )
     throw invalid();
   return status;

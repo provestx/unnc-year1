@@ -35,10 +35,19 @@ export const calendarProvenanceSchema = z
         }),
       )
       .max(10000),
+    taskManualSources: z
+      .array(
+        z.object({
+          taskId: z.string().min(1).max(120),
+          materialVersionIds: z.array(uuid).max(100),
+        }),
+      )
+      .max(10000)
+      .optional(),
   })
   .superRefine((value, context) => {
     if (
-      value.taskSources.reduce(
+      [...value.taskSources, ...(value.taskManualSources ?? [])].reduce(
         (sum, row) => sum + row.materialVersionIds.length,
         0,
       ) > 10000
@@ -96,6 +105,12 @@ export function calendarSourceIndex(provenance?: CalendarProvenance) {
     taskSources: new Map(
       provenance?.taskSources.map((s) => [s.taskId, s.materialVersionIds]),
     ),
+    taskManualSources: new Map(
+      provenance?.taskManualSources?.map((s) => [
+        s.taskId,
+        s.materialVersionIds,
+      ]),
+    ),
   };
 }
 export function calendarTaskSource(
@@ -104,12 +119,23 @@ export function calendarTaskSource(
   index?: ReturnType<typeof calendarSourceIndex>,
 ): { visible: boolean; label: string } {
   if (!provenance) return { visible: false, label: "来源待确认" };
-  const ids = task.reviewLink
-    ? [task.reviewLink.materialVersionId]
-    : index
-      ? (index.taskSources.get(taskRouteId(task)) ?? [])
-      : (provenance.taskSources.find((s) => s.taskId === taskRouteId(task))
-          ?.materialVersionIds ?? []);
+  const autoIds = index
+    ? (index.taskSources.get(taskRouteId(task)) ?? [])
+    : (provenance.taskSources.find((s) => s.taskId === taskRouteId(task))
+        ?.materialVersionIds ?? []);
+  const manualIds = index
+    ? (index.taskManualSources.get(taskRouteId(task)) ?? [])
+    : (provenance.taskManualSources?.find((s) => s.taskId === taskRouteId(task))
+        ?.materialVersionIds ?? []);
+  const ids = [
+    ...new Set(
+      task.reviewLink
+        ? [task.reviewLink.materialVersionId, ...manualIds]
+        : autoIds.length
+          ? [...autoIds, ...manualIds]
+          : [],
+    ),
+  ];
   if (
     task.reviewLink &&
     !(index

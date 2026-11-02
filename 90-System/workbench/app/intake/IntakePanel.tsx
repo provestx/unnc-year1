@@ -41,6 +41,7 @@ import {
 import "./intake.css";
 import { CourseCreator } from "./CourseCreator";
 import { TaskDeadlineEditor } from "./TaskDeadlineEditor";
+import { deadlineFields, deadlineValue } from "../../lib/intake/deadline-input";
 import {
   pendingAcceptance,
   retainAcceptance,
@@ -314,6 +315,7 @@ function OwnedIntakePanel({
   const [foregroundBusy, setForegroundBusy] = useState(false);
   const busy = actionBusy || foregroundBusy;
   const [error, setError] = useState<IntakeClientError | null>(null);
+  const [showDeadlineValidation, setShowDeadlineValidation] = useState(false);
   const [pollFailure, setPollFailure] = useState<{
     code: string;
     stopped: boolean;
@@ -350,7 +352,6 @@ function OwnedIntakePanel({
   const [storedReadBusy, setStoredReadBusy] = useState(Boolean(intakeId));
   const [storedReadRetry, setStoredReadRetry] = useState(0);
   const [storedReadVerified, setStoredReadVerified] = useState(!intakeId);
-  const [storedReadSlow, setStoredReadSlow] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const status = session.current;
   // Older status responses may provide PDF image counts without negotiated
@@ -370,6 +371,22 @@ function OwnedIntakePanel({
     status?.coverage ?? fallbackCoverage,
   );
   const draft = session.editedDraft;
+  const deadlineIssues = (draft?.tasks ?? []).flatMap((task, index) => {
+    if (
+      !session.isSelected(task.draftTaskId) ||
+      task.deadline.basis === "none" ||
+      task.deadline.basis === "needs_confirmation"
+    )
+      return [];
+    const fields = deadlineFields(task.deadline.value);
+    if (deadlineValue(fields)) return [];
+    const missing = [!fields.date && "截止日期", !fields.time && "截止时间"]
+      .filter(Boolean)
+      .join("和");
+    return [
+      `待办 ${index + 1}：${missing ? `请选择${missing}` : "请填写有效的截止日期和时间"}`,
+    ];
+  });
   const pending = session.pendingConfirmation;
   const backgroundConfirmation = intakeId
     ? background.getConfirmation(intakeId)
@@ -510,32 +527,24 @@ function OwnedIntakePanel({
     let active = true;
     const before = session.current;
     setStoredReadBusy(true);
-    setStoredReadSlow(false);
-    const slow = setTimeout(() => {
-      if (active) setStoredReadSlow(true);
-    }, 2500);
-    void client
-      .status(intakeId)
-      .then(
-        (next) => {
-          if (!active) return;
-          if (session.current === before) session.applyStatus(next);
-          setStoredReadVerified(true);
+    void client.status(intakeId).then(
+      (next) => {
+        if (!active) return;
+        if (session.current === before) session.applyStatus(next);
+        setStoredReadVerified(true);
+        setStoredReadBusy(false);
+        setError(null);
+        render((value) => value + 1);
+      },
+      (failure: unknown) => {
+        if (active) {
           setStoredReadBusy(false);
-          setError(null);
-          render((value) => value + 1);
-        },
-        (failure: unknown) => {
-          if (active) {
-            setStoredReadBusy(false);
-            setError(safeError(failure));
-          }
-        },
-      )
-      .finally(() => clearTimeout(slow));
+          setError(safeError(failure));
+        }
+      },
+    );
     return () => {
       active = false;
-      clearTimeout(slow);
     };
   }, [intakeId, accountId, session, client, storedReadRetry]);
   useEffect(() => {
@@ -830,6 +839,10 @@ function OwnedIntakePanel({
     )
       return;
     if (!pending) {
+      if (deadlineIssues.length) {
+        setShowDeadlineValidation(true);
+        return;
+      }
       if (!selectedCourse) {
         setError(new IntakeClientError("INVALID_INPUT"));
         return;
@@ -1239,6 +1252,11 @@ function OwnedIntakePanel({
                       : "核对上次整理结果"}
             </button>
           )}
+          {showDeadlineValidation && deadlineIssues.length > 0 && (
+            <p className="danger" role="alert">
+              {deadlineIssues.join("；")}
+            </p>
+          )}
           {!pendingOperation &&
             (status.state === "awaiting_confirmation" || pending) && (
               <button
@@ -1367,13 +1385,12 @@ function OwnedIntakePanel({
         )}
         {storedReadBusy ? (
           <p className="intake-local-read" role="status">
-            正在读取这份资料的核对内容…
-            {storedReadSlow && <span>读取较慢，可以先关闭窗口。</span>}
+            正在读取资料，请稍候…
           </p>
         ) : (
-          <p role="alert">这份资料暂未读完整，已知记录仍保留。</p>
+          <p role="alert">资料暂时无法读取，已有记录仍保留。</p>
         )}
-        {(!storedReadBusy || storedReadSlow) && (
+        {!storedReadBusy && (
           <button
             type="button"
             onClick={() => {
@@ -1491,7 +1508,7 @@ function OwnedIntakePanel({
               ? "正在更新这份资料，已显示上次记录。"
               : "这份资料暂未读完整，已显示上次记录。"}
           </p>
-          {(!storedReadBusy || storedReadSlow) && (
+          {!storedReadBusy && (
             <button
               type="button"
               onClick={() => setStoredReadRetry((value) => value + 1)}
@@ -2141,6 +2158,10 @@ function OwnedIntakePanel({
                       key={`${status.attempt}:${status.draft?.revision ?? status.revision}:${task.draftTaskId}`}
                       deadline={task.deadline}
                       compact={compactReview}
+                      showValidation={
+                        showDeadlineValidation &&
+                        session.isSelected(task.draftTaskId)
+                      }
                       original={
                         status.draft?.value.tasks.find(
                           (item) => item.draftTaskId === task.draftTaskId,
