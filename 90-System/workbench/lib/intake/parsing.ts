@@ -2267,7 +2267,10 @@ export async function parseDocument(
             warnings.add("脚注、尾注或演讲者备注超出处理范围，未完整提取，请对照原件。");
           }
         }
-        checkPages(pages, budget);
+        // A picture-only slide deck is still a valid original. Preserve it
+        // for manual classification while explicitly reporting that its images
+        // have not been recognized; never fabricate source text.
+        checkPages(pages, budget, extension === "pptx" && [...warnings].some((warning) => warning.startsWith("幻灯片图片未识别（第 ")));
         return {
           mediaType:
             extension === "pptx"

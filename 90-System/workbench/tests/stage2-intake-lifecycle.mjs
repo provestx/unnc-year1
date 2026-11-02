@@ -640,6 +640,37 @@ test("disabled/unsafe drafts never display or become tasks; validated manual zer
   const result = await service.confirm(principal(), confirmation(failed));
   assert.deepEqual(result.taskIds, []);
 });
+test("picture-only slides retain the original for manual archive without a model call", async () => {
+  const { zipSync, strToU8 } = require("fflate");
+  const content = "http://schemas.openxmlformats.org/package/2006/content-types";
+  const rel = "http://schemas.openxmlformats.org/package/2006/relationships";
+  const officeRel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  const presentation = "http://schemas.openxmlformats.org/presentationml/2006/main";
+  const parts = {
+    "[Content_Types].xml": `<Types xmlns="${content}"><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/></Types>`,
+    "_rels/.rels": `<Relationships xmlns="${rel}"><Relationship Id="root" Type="${officeRel}/officeDocument" Target="ppt/presentation.xml"/></Relationships>`,
+    "ppt/presentation.xml": `<p:presentation xmlns:p="${presentation}" xmlns:r="${officeRel}"><p:sldIdLst><p:sldId id="100" r:id="one"/></p:sldIdLst></p:presentation>`,
+    "ppt/_rels/presentation.xml.rels": `<Relationships xmlns="${rel}"><Relationship Id="one" Type="${officeRel}/slide" Target="slides/slide1.xml"/></Relationships>`,
+    "ppt/slides/slide1.xml": `<p:sld xmlns:p="${presentation}"><p:cSld><p:spTree><p:pic/></p:spTree></p:cSld></p:sld>`,
+  };
+  const bytes = zipSync(Object.fromEntries(Object.entries(parts).map(([name, text]) => [name, strToU8(text)])), { level: 0 });
+  parser = createIntakeDocumentParser(); service = create();
+  const uploaded = await service.upload(principal(), { operationId: crypto.randomUUID(), filename: "synthetic.pptx", bytes });
+  await service.process({ intakeId: uploaded.intakeId, revision: uploaded.revision, attempt: uploaded.attempt });
+  const ready = await service.status(principal(), uploaded.intakeId);
+  assert.equal(ready.state, "awaiting_confirmation");
+  assert.equal(ready.document.sourceUnit, "slide");
+  const failed = await service.draft(principal(), operation(ready));
+  assert.equal(failed.modelJob.state, "failed");
+  assert.equal(calls, 0);
+  const input = confirmation(failed); input.classification.evidence = [];
+  const result = await service.confirm(principal(), input);
+  assert.equal(result.saved, true);
+  assert.deepEqual(result.taskIds, []);
+  const stored = await repo.load(failed.intakeId);
+  assert.equal(stored.pages[0].text, "");
+  assert.match(stored.sourceWarnings[0], /幻灯片图片未识别/);
+});
 test("large parsed source rejected by recognition can still be manually archived without tasks", async () => {
   parser.parse = async () => ({
     mediaType: "application/pdf",

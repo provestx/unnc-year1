@@ -2655,6 +2655,11 @@ export class IntakeService implements IntakePort {
         : null;
       if (regenerate && !workingSource)
         throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+      if (!regenerate && working.status.document?.sourceUnit === "slide" &&
+          !working.pages.some((page) => page.text.trim()) && !working.images?.length)
+        // The original is retained for manual confirmation, but no text or
+        // bound visual input exists to send to the model.
+        throw new IntakeError("UNAVAILABLE", 503, false);
       if (
         !["deepseek", "openai"].includes(this.options.provider.provider) ||
         this.options.provider.mode === "disabled"

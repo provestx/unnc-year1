@@ -2047,6 +2047,8 @@ function OwnedIntakePanel({
                     ? "只保存勾选的待办。"
                     : "所选待办会随资料一起保存；可以编辑或取消选择全部待办。"
                   : "自动草稿暂不可用。暂存有效时可填写标题保存原件，本次不会生成练习题或待办。"}
+                {!status.draft && status.document?.sourceUnit === "slide" &&
+                  " 课件中的图片可能尚未识别，请对照原件。"}
               </p>
               <fieldset disabled={!editable}>
                 <legend>资料分类</legend>
