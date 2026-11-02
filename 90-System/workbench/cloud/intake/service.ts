@@ -1074,8 +1074,7 @@ export class IntakeService implements IntakePort {
       if (
         previous.images &&
         (document.mediaType !== "application/pdf" ||
-          previous.images.length !== Math.min(document.pages.length, 8) ||
-          document.pages.some((p) => p.text.trim()))
+          previous.images.length !== Math.min(document.pages.length, 8))
       )
         throw new IntakeError("INVALID_INPUT");
       const metadata = intakeDocumentSchema.parse({
@@ -2030,7 +2029,7 @@ export class IntakeService implements IntakePort {
           ...value,
           warnings: withOptionalRecallWarning(
             value.warnings,
-            "课程候选过多，未全部提供给识别；请人工核对所选课程。",
+            "课程候选过多或别名过多，未全部提供给识别；请人工核对所选课程。",
           ),
         };
       const next = this.next(current);
@@ -2390,8 +2389,8 @@ export class IntakeService implements IntakePort {
           ? await validateVisualDraft(rawDraft, context)
           : null;
       if (visual && !regenerate)
-        next.pages = working.pages.map(
-          (page, index) => visual.visualPages[index] ?? page,
+        next.pages = working.pages.map((page, index) =>
+          page.text.trim() ? page : (visual.visualPages[index] ?? page),
         );
       const checkedQuestions = regenerate
         ? await validateRecallQuestionsDraft(rawDraft, context)
@@ -2425,7 +2424,7 @@ export class IntakeService implements IntakePort {
           ...value,
           warnings: withOptionalRecallWarning(
             value.warnings,
-            "课程候选过多，未全部提供给识别；请人工核对所选课程。",
+            "课程候选过多或别名过多，未全部提供给识别；请人工核对所选课程。",
           ),
         };
       if (value) {

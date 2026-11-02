@@ -98,6 +98,7 @@ test("whitespace and canonical Unicode restore the actual same-page substring in
       "The ‘learner’s’ method is “active”.",
       `The 'learner's' method is "active".`,
     ],
+    ["The ﬁnal oﬀice uses a ﬂow.", "The final office uses a flow."],
   ]) {
     const raw = draft(quote);
     const before = structuredClone(raw);
@@ -122,7 +123,7 @@ test("whitespace and canonical Unicode restore the actual same-page substring in
     assert.equal(strict.recallQuestions[0].sources[0].excerpt, source);
   }
 });
-test("no fuzzy matching, compatibility folding, word joining or cross-page borrowing", async () => {
+test("no fuzzy matching, general compatibility folding, word joining or cross-page borrowing", async () => {
   for (const [source, quote, page = 1] of [
     ["Café evidence supports learning.", "Cafe evidence supports learning."],
     ["Café evidence supports learning.", "Café evidence prevents learning."],
@@ -133,7 +134,8 @@ test("no fuzzy matching, compatibility folding, word joining or cross-page borro
     ["Café evidence supports learning.", "Caféevidence supports learning."],
     ["x² = 4", "x2 = 4"],
     ["x − 4", "x - 4"],
-    ["oﬀice", "office"],
+    ["oﬀice", "ofice"],
+    ["ﬃ", "fi"],
     ["a\u0323\u0301", "ạ"],
     ["first fragment", "first fragment Other page only."],
     ["Café evidence supports learning.", "Other page only."],

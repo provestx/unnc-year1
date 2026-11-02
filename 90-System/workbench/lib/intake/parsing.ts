@@ -96,6 +96,7 @@ export type ParserOptions = {
   // Trusted assembly only: defer recognition to the intake's one visual draft.
   deferImageRecognition?: boolean;
   onScannedPdf?(doc: unknown, signal: AbortSignal): Promise<void>;
+  onMixedPdf?(doc: unknown, signal: AbortSignal): Promise<void>;
   allowEmptyPdf?: boolean;
   limits?: Partial<ParsingLimits>;
 };
@@ -499,6 +500,12 @@ export class PdfDocumentParser implements DocumentParser {
         );
         if (scanned && this.options.onScannedPdf)
           await this.options.onScannedPdf(doc, budget.signal);
+        else if (
+          !scanned &&
+          this.options.onMixedPdf &&
+          pages.slice(0, 8).some((page) => !page.text.trim())
+        )
+          await this.options.onMixedPdf(doc, budget.signal);
         return { mediaType: "application/pdf", pages };
       },
       destroy,

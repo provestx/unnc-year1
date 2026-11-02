@@ -127,6 +127,51 @@ test("ten-page scanned PDF retains visual scope and leaves the two unrecognized 
     codeIs("UNSAFE_OUTPUT"),
   );
 });
+test("mixed PDF keeps extracted source and uses visual text only for empty pages", async () => {
+  const context = {
+    ...input,
+    document: {
+      mediaType: "application/pdf",
+      sourceUnit: "page",
+      unitCount: 2,
+      visualPageCount: 2,
+    },
+    extractedPages: [
+      { page: 1, unit: "page", text: sourceText },
+      { page: 2, unit: "page", text: "" },
+    ],
+  };
+  const raw = clone();
+  raw.recallQuestions = [
+    {
+      prompt: "What is on page two?",
+      sources: [{ page: 2, unit: "page", excerpt: "Scanned second page." }],
+    },
+  ];
+  const visualPages = [
+    { page: 1, unit: "page", text: "OCR changed the first page." },
+    { page: 2, unit: "page", text: "Scanned second page." },
+  ];
+  const result = await validation.validateVisualDraft(
+    { visualPages, draft: raw },
+    context,
+  );
+  assert.equal(
+    result.draft.classification.evidence[0].excerpt,
+    "Synthetic lecture.",
+  );
+  assert.equal(
+    result.draft.recallQuestions[0].sources[0].excerpt,
+    "Scanned second page.",
+  );
+  raw.classification.evidence = [
+    { page: 1, unit: "page", excerpt: "OCR changed the first page." },
+  ];
+  await assert.rejects(
+    validation.validateVisualDraft({ visualPages, draft: raw }, context),
+    codeIs("UNSAFE_OUTPUT"),
+  );
+});
 test("optional exercise excerpt bounds preserve valid material with an explicit review warning", async () => {
   for (const excerpt of ["", "x".repeat(2001)]) {
     const raw = clone();
@@ -281,6 +326,46 @@ test("course metadata still refuses active markup, executable schemes and contro
       codeIs("INVALID_INPUT"),
     );
   }
+});
+test("bounded course aliases preserve the selected course and mark omitted hints for review", () => {
+  const many = Array.from({ length: 50 }, (_, index) => ({
+    ...input.courses[0],
+    courseId: String(index).padStart(8, "0") + "-1111-4111-8111-111111111111",
+    aliases: Array.from({ length: 100 }, (_, n) => ({
+      source: "legacy",
+      value: `${index}-${n}-` + "x".repeat(190),
+    })),
+  }));
+  const selected = many.at(-1);
+  const result = validation.intakeCourseCandidates(many, selected.courseId);
+  assert.equal(result.truncated, true);
+  assert.equal(result.courses.length, many.length);
+  assert.equal(result.courses.at(-1).courseId, selected.courseId);
+  assert.ok(result.courses.at(-1).aliases.length > 0);
+  assert.ok(
+    new TextEncoder().encode(JSON.stringify(result.courses)).length < 30_000,
+  );
+  assert.equal(many[0].aliases.length, 100);
+});
+test("course/year or term conflict retains valid content but requires manual classification", async () => {
+  for (const field of ["academicYear", "term"]) {
+    const raw = clone();
+    raw.classification[field] =
+      field === "academicYear" ? "2025-2026" : "semester_2";
+    const result = await validation.draftValidator.validate(raw, input);
+    assert.equal(result.classification.courseId, null);
+    assert.equal(result.classification.academicYear, null);
+    assert.equal(result.classification.term, null);
+    assert.equal(result.classification.confidence, "low");
+    assert.equal(result.tasks.length, 1);
+    assert.ok(result.warnings.some((warning) => warning.includes("不一致")));
+  }
+  const foreign = clone();
+  foreign.classification.courseId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  await assert.rejects(
+    validation.draftValidator.validate(foreign, input),
+    codeIs("UNSAFE_OUTPUT"),
+  );
 });
 test("valid source-backed drafts pass without mutation; unknown classification and zero tasks are allowed", async () => {
   const validated = await validation.draftValidator.validate(draft, input);

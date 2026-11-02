@@ -1325,6 +1325,28 @@ test("D1: nine-page scan sends all eight private images in one HTTP, preserves p
   assert.equal(ledger.billing, "reported");
   assert.equal(ledger.usage.totalTokens, 1010);
 });
+test("D1: mixed PDF preserves extracted text while visual text fills an empty page", async (t) => {
+  const f = await scanFixture(t);
+  f.input.extractedPages[0].text = "Original extracted lecture text.";
+  await f.alter(f.input, (record) => {
+    record.pages = structuredClone(f.input.extractedPages);
+  });
+  f.response.visualPages[0].text = "Different OCR text for first page.";
+  f.response.draft = draft({
+    ...f.input,
+    extractedPages: [
+      f.input.extractedPages[0],
+      ...f.response.visualPages.slice(1),
+    ],
+  });
+  const output = await f.pair.draftProvider.classify(f.input);
+  assert.equal(
+    output.draft.classification.evidence[0].excerpt,
+    "Original extracted lecture text.",
+  );
+  assert.equal(output.visualPages[1].text, "Synthetic recognized page 2.");
+  assert.equal(f.sends(), 1);
+});
 
 test("D1: trusted complete_encoder review uses the default text byte bound without a serialized callback", async (t) => {
   const f = await setup(t),

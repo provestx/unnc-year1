@@ -4,6 +4,13 @@
 const equivalentText = (text: string) =>
   text
     .normalize("NFC")
+    // Only standard Latin printing ligatures are expanded; the original
+    // contiguous source substring is restored before it is stored.
+    .replace(
+      /[\uFB00-\uFB04]/gu,
+      (ligature) =>
+        ({ ﬀ: "ff", ﬁ: "fi", ﬂ: "fl", ﬃ: "ffi", ﬄ: "ffl" })[ligature]!,
+    )
     .replace(/[\u2018\u2019]/gu, "'")
     .replace(/[\u201c\u201d]/gu, '"')
     .replace(/\s+/gu, " ");

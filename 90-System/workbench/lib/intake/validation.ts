@@ -46,8 +46,7 @@ export function intakeCourseCandidates(
   courses: DraftInput["courses"],
   selectedCourseId?: string,
 ) {
-  if (courses.length <= INTAKE_AI_LIMITS.courses)
-    return { courses, truncated: false };
+  let truncated = courses.length > INTAKE_AI_LIMITS.courses;
   const selected = selectedCourseId
     ? courses.find((course) => course.courseId === selectedCourseId)
     : undefined;
@@ -62,7 +61,36 @@ export function intakeCourseCandidates(
     );
     candidates.sort((a, b) => order.get(a.courseId)! - order.get(b.courseId)!);
   }
-  return { courses: candidates, truncated: true };
+  // Aliases are optional classification hints, not identity or access proof.
+  // Bound their combined escaped payload while preserving every selected
+  // course's ID/name/year/term and prioritizing the user's selected course.
+  const encoder = new TextEncoder();
+  let aliasBudget = 12_000;
+  const bounded = candidates.map((course) => ({
+    ...course,
+    aliases: [] as typeof course.aliases,
+  }));
+  const order = candidates
+    .map((_, index) => index)
+    .sort(
+      (a, b) =>
+        Number(candidates[b].courseId === selectedCourseId) -
+        Number(candidates[a].courseId === selectedCourseId),
+    );
+  for (const index of order) {
+    const aliases = [] as (typeof candidates)[number]["aliases"][number][];
+    for (const alias of candidates[index].aliases) {
+      const cost = encoder.encode(JSON.stringify(alias)).length;
+      if (cost > aliasBudget) {
+        truncated = true;
+        continue;
+      }
+      aliasBudget -= cost;
+      aliases.push(alias);
+    }
+    bounded[index].aliases = aliases;
+  }
+  return { courses: bounded, truncated };
 }
 const selectionSchema = z
   .object({
@@ -394,6 +422,30 @@ export class StrictDraftValidator implements DraftValidationPort {
       parsed.data.recallQuestions?.length
     )
       fail("UNSAFE_OUTPUT", "business_question");
+    const classification = parsed.data.classification;
+    const classifiedCourse =
+      classification.courseId === null
+        ? undefined
+        : input.courses.find(
+            (course) => course.courseId === classification.courseId,
+          );
+    if (
+      classifiedCourse &&
+      ((classification.academicYear !== null &&
+        classification.academicYear !== classifiedCourse.academicYear) ||
+        (classification.term !== null &&
+          classification.term !== classifiedCourse.term))
+    ) {
+      classification.courseId = null;
+      classification.academicYear = null;
+      classification.term = null;
+      classification.officialWeek = null;
+      classification.confidence = "low";
+      parsed.data.warnings = withOptionalRecallWarning(
+        parsed.data.warnings,
+        "识别课程与学年或学期不一致，请人工确认分类。",
+      );
+    }
     if (
       parsed.data.classification.confidence === "high" &&
       !parsed.data.classification.evidence.length
@@ -622,21 +674,19 @@ export async function validateVisualDraft(raw: unknown, input: DraftInput) {
     .strict()
     .safeParse(raw);
   if (!value.success) unsafeModelSchema("visual_schema", value.error.issues);
-  if (
-    (!scanned && input.document?.sourceUnit !== "image") ||
-    (scanned && input.extractedPages.some((page) => page.text.trim()))
-  )
+  if (!scanned && input.document?.sourceUnit !== "image")
     fail("UNSAFE_OUTPUT", "visual_context");
   if (
-    !value.data.visualPages.some((page) => page.text) ||
+    (!value.data.visualPages.some((page) => page.text) &&
+      !input.extractedPages.some((page) => page.text.trim())) ||
     value.data.visualPages.some((page, index) => page.page !== index + 1)
   )
     fail("UNSAFE_OUTPUT", "visual_pages");
   const context = {
     ...input,
     extractedPages: scanned
-      ? input.extractedPages.map(
-          (page, index) => value.data.visualPages[index] ?? page,
+      ? input.extractedPages.map((page, index) =>
+          page.text.trim() ? page : (value.data.visualPages[index] ?? page),
         )
       : value.data.visualPages,
   };

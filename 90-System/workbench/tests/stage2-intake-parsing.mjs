@@ -674,6 +674,33 @@ test("mixed blank and text pages remain distinct; a later page failure never yie
   assert.equal(broken.state.pageReads, 3);
   assert.equal(broken.state.destroys, 1);
 });
+test("mixed PDF visual hook runs only when an early page lacks extracted text", async () => {
+  const fake = fakePdf({ count: 3, text: ["First page", "", "Third page"] });
+  let calls = 0;
+  const result = await p
+    .createPdfDocumentParser({
+      ...fake.options,
+      onMixedPdf: async () => {
+        calls++;
+      },
+    })
+    .parse(pdfFixture(), "mixed.pdf");
+  assert.equal(calls, 1);
+  assert.deepEqual(
+    result.pages.map((page) => page.text),
+    ["First page", "", "Third page"],
+  );
+  const later = fakePdf({ count: 9, text: [...Array(8).fill("text"), ""] });
+  await p
+    .createPdfDocumentParser({
+      ...later.options,
+      onMixedPdf: async () => {
+        calls++;
+      },
+    })
+    .parse(pdfFixture(), "later.pdf");
+  assert.equal(calls, 1);
+});
 test("scanned PDF hooks remain passive when action/attachment metadata exists", async () => {
   for (const danger of [
     { scripts: { OpenAction: ["evil"] } },

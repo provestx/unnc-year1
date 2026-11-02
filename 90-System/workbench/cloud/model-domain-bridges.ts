@@ -466,8 +466,7 @@ function bridge(
             input.document?.mediaType !== "application/pdf" ||
             input.document.visualPageCount !== resolved.images.length ||
             input.document.visualPageCount !==
-              Math.min(input.document.unitCount ?? 0, 8) ||
-            input.extractedPages.some((page) => page.text.trim()))
+              Math.min(input.document.unitCount ?? 0, 8))
         )
           throw new IntakeError("INVALID_INPUT");
         if (
@@ -525,7 +524,7 @@ function bridge(
                     text:
                       sourceText +
                       (resolved.images
-                        ? `\nRead the attached pages in order. Return {"visualPages":[{"page":1,"unit":"page","text":"recognized text"},...],"draft":<draft JSON>}, one entry per page 1..${resolved.images.length}; blank pages may have empty text. Draft evidence must quote visualPages text literally. Every ${evidenceKinds} must include unit "page". ${reviewInstruction}`
+                        ? `\nRead the attached pages in order. Return {"visualPages":[{"page":1,"unit":"page","text":"recognized text"},...],"draft":<draft JSON>}, one entry per page 1..${resolved.images.length}; blank pages may have empty text. For each page with nonempty extractedPages text, use that supplied text for evidence; use visualPages text only where the supplied page text is empty. Quote the appropriate page text literally. Every ${evidenceKinds} must include unit "page". ${reviewInstruction}`
                         : `\nRead the attached image. Return {"visualPages":[{"page":1,"unit":"image","text":"recognized text"}],"draft":<draft JSON>}. Draft evidence must quote visualPages text literally. Every ${evidenceKinds} must include unit "image", never omit unit or use "page". ${reviewInstruction}`),
                     originalSha256: resolved.originalSha256,
                   }
