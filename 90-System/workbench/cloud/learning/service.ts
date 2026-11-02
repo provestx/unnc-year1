@@ -424,10 +424,11 @@ export class PrivateLearningService {
         const plan = answer?.grade?.report?.review;
         if (!plan) return false;
         for (let choice = 0; choice < plan.options.length; choice++) {
-          const original = await this.reviewTaskInput(
+          const original = await this.reviewTaskInputFromSession(
             principal,
             { sessionId, answerId, choice },
             library,
+            session,
           );
           const matchesPatch = Object.entries(original.taskInput.patch).every(
             ([field, value]) =>
@@ -436,8 +437,14 @@ export class PrivateLearningService {
           if (
             (await requestHash(original.taskInput)) === recorded.requestHash &&
             matchesPatch
-          )
+          ) {
+            // A shared snapshot is only valid for this request. Recheck the
+            // source and revision after comparing the immutable receipt.
+            const fresh = await this.readSession(principal, sessionId);
+            if (fresh.readOnly || fresh.revision !== session.revision)
+              return false;
             return recorded;
+          }
         }
         return false;
       } catch (error) {
@@ -1655,6 +1662,19 @@ export class PrivateLearningService {
       input,
     );
     const session = await this.readSession(principal, request.sessionId);
+    return this.reviewTaskInputFromSession(
+      principal,
+      request,
+      library,
+      session,
+    );
+  }
+  private async reviewTaskInputFromSession(
+    principal: TrustedPrincipal,
+    request: { sessionId: string; answerId: string; choice: number },
+    library: readonly OwnedMaterial[],
+    session: LearningSession & { readOnly?: boolean },
+  ) {
     if (
       session.state !== "active" ||
       session.readOnly ||
