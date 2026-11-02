@@ -50,6 +50,15 @@ function OwnedRecords({
 }: Props & { accountId: string }) {
   const [history, setHistory] = useState<LearningHistory>([]);
   const [record, setRecord] = useState<LearningSession | null>(null);
+  const [olderCursor, setOlderCursor] = useState<{
+    updatedAt: string;
+    sessionId: string;
+  } | null>(null);
+  const [olderAvailable, setOlderAvailable] = useState(false);
+  const [olderLoading, setOlderLoading] = useState(false);
+  const [olderError, setOlderError] = useState("");
+  const readEpoch = useRef(0);
+  const olderRequest = useRef<AbortController | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -74,6 +83,12 @@ function OwnedRecords({
       signal: controller.signal,
     });
     let active = true;
+    readEpoch.current++;
+    olderRequest.current?.abort();
+    setOlderLoading(false);
+    setOlderError("");
+    setOlderCursor(null);
+    setOlderAvailable(false);
     void (async () => {
       setLoading(true);
       setError("");
@@ -86,10 +101,12 @@ function OwnedRecords({
           if (active) setRecord(saved);
         } else {
           const entries = await client.history(true);
-          if (active)
+          if (active) {
             setHistory(
               entries.filter((entry) => entry.mode === "understanding"),
             );
+            setOlderAvailable(entries.length === 50);
+          }
         }
       } catch {
         if (active)
@@ -101,11 +118,57 @@ function OwnedRecords({
     return () => {
       active = false;
       controller.abort();
+      olderRequest.current?.abort();
     };
   }, [accountId, csrfToken, sessionId, retry]);
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
   }, [sessionId]);
+  const loadOlder = async () => {
+    if (olderLoading || !olderAvailable) return;
+    const last = olderCursor ?? history.at(-1);
+    if (!last) return;
+    const epoch = readEpoch.current;
+    const controller = new AbortController();
+    olderRequest.current = controller;
+    setOlderLoading(true);
+    setOlderError("");
+    try {
+      const client = createLearningClient({
+        accountId,
+        csrfToken,
+        signal: controller.signal,
+      });
+      const entries = await client.history(true, {
+        updatedAt: last.updatedAt,
+        sessionId: last.sessionId,
+      });
+      if (controller.signal.aborted || readEpoch.current !== epoch) return;
+      setHistory((previous) => {
+        const known = new Set(previous.map((entry) => entry.sessionId));
+        return [
+          ...previous,
+          ...entries.filter(
+            (entry) =>
+              entry.mode === "understanding" && !known.has(entry.sessionId),
+          ),
+        ];
+      });
+      const tail = entries.at(-1);
+      if (tail)
+        setOlderCursor({
+          updatedAt: tail.updatedAt,
+          sessionId: tail.sessionId,
+        });
+      setOlderAvailable(entries.length === 50);
+    } catch {
+      if (!controller.signal.aborted && readEpoch.current === epoch)
+        setOlderError("较早理解记录读取失败，请重试。已显示的记录仍保留。");
+    } finally {
+      if (!controller.signal.aborted && readEpoch.current === epoch)
+        setOlderLoading(false);
+    }
+  };
   const selected = record?.sessionId === sessionId ? record : null;
   return (
     <section
@@ -122,7 +185,7 @@ function OwnedRecords({
           返回理解记录
         </button>
       ) : (
-        <p>最近更新的 50 条记录。</p>
+        <p>按最近更新排序。</p>
       )}
       {loading && <p role="status">正在读取理解记录…</p>}
       {error && <p role="alert">{error}</p>}
@@ -146,9 +209,7 @@ function OwnedRecords({
                 {entry.summary?.understandingQuestion ??
                   "理解问题（提问摘要暂不可用）"}
               </strong>
-              <p>
-                {entry.summary?.materialTitle ?? "资料名称暂不可用"}
-              </p>
+              <p>{entry.summary?.materialTitle ?? "资料名称暂不可用"}</p>
               <p>
                 <time dateTime={entry.updatedAt}>
                   {new Date(entry.updatedAt).toLocaleString("zh-CN", {
@@ -185,6 +246,16 @@ function OwnedRecords({
           ))}
         </ul>
       )}
+      {!sessionId && olderAvailable && (
+        <button
+          type="button"
+          disabled={loading || olderLoading}
+          onClick={() => void loadOlder()}
+        >
+          {olderLoading ? "正在读取较早理解记录…" : "加载更早理解记录"}
+        </button>
+      )}
+      {olderError && <p role="alert">{olderError}</p>}
       {sessionId && selected && (
         <>
           <button
