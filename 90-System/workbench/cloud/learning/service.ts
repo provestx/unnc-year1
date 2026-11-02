@@ -680,6 +680,10 @@ export class PrivateLearningService {
     if (
       historical.ownerId !== ownerId ||
       historical.sessionId !== current.sessionId ||
+      canonical(historical.source.selection) !==
+        canonical(current.source.selection) ||
+      canonical(historical.source.questions) !==
+        canonical(current.source.questions) ||
       historical.job?.operationId !== operationId ||
       historical.job.state !== "complete" ||
       (await learningSourceFingerprint(
