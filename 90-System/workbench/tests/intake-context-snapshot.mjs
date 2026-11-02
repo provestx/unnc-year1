@@ -9,7 +9,11 @@ import {
   BOB,
   runtimeFixture,
 } from "./fixtures/stage2-runtime-fixture.mjs";
-import { syntheticProvider, textPdf } from "./fixtures/stage2-dataset.mjs";
+import {
+  COURSE,
+  syntheticProvider,
+  textPdf,
+} from "./fixtures/stage2-dataset.mjs";
 
 const operation = (status, operationId = crypto.randomUUID()) => ({
   contractVersion: "unnc-stage2-v1",
@@ -127,6 +131,25 @@ async function fixture(t) {
       }),
   };
 }
+
+test("configured recognition bounds a large course catalog and marks the result for review", async (t) => {
+  const f = await fixture(t);
+  const statements = Array.from({ length: 201 }, (_, index) => {
+    const courseId = `f0000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
+    return f.DB.prepare(
+      "INSERT INTO course_catalog(course_id,payload) VALUES(?,?)",
+    ).bind(courseId, JSON.stringify({ ...COURSE, courseId }));
+  });
+  await f.DB.batch(statements);
+  const response = await f.runModel();
+  assert.equal(response.status, 200, await response.clone().text());
+  const result = await response.json();
+  assert.equal(result.modelJob.state, "complete");
+  assert.ok(
+    result.draft.value.warnings.some((warning) => /课程候选过多/.test(warning)),
+  );
+  assert.equal(f.sends(), 1);
+});
 
 test("D1: each current intake context uses one row snapshot without a second payload round trip", async (t) => {
   const f = await fixture(t);

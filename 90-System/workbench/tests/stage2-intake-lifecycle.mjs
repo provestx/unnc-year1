@@ -6,6 +6,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { passwordPdf } from "./fixtures/pdf-passive-samples.mjs";
+import { textPdf } from "./fixtures/stage2-dataset.mjs";
 import {
   fixtureSchema,
   sqliteD1,
@@ -248,6 +249,32 @@ test("parsed source total remains bounded and rejected original is retained", as
     await storage.get(record.original.privateStorageKey),
     pdfBytes,
   );
+});
+
+test("confirmation remains available when unrelated catalog courses exceed the model candidate limit", async () => {
+  const recognized = await drafted();
+  const insert = d1.db.prepare("INSERT INTO course_catalog VALUES(?,?)");
+  for (let i = 0; i < 201; i++) {
+    const courseId = crypto.randomUUID();
+    insert.run(courseId, JSON.stringify({ ...course, courseId }));
+  }
+  const receipt = await service.confirm(principal(), confirmation(recognized));
+  assert.equal(receipt.saved, true);
+});
+
+test("server parses a text PDF when the client supplies no screenshots", async () => {
+  parser = createIntakeDocumentParser({
+    loadPdfJs: () =>
+      import(
+        pathToFileURL(require.resolve("pdfjs-dist/legacy/build/pdf.mjs")).href
+      ),
+  });
+  service = create();
+  const status = await ready(principal(), textPdf());
+  assert.equal(status.state, "awaiting_confirmation");
+  const record = await repo.load(status.intakeId);
+  assert.match(record.pages[0].text, /SYNTHETIC_SOURCE_ONLY/);
+  assert.equal(calls, 0);
 });
 
 test("staging is private, receipt follows validation, confirmation atomically writes material and own tasks", async () => {
@@ -613,6 +640,39 @@ test("disabled/unsafe drafts never display or become tasks; validated manual zer
   const result = await service.confirm(principal(), confirmation(failed));
   assert.deepEqual(result.taskIds, []);
 });
+test("picture-only slides retain the original for manual archive without a model call", async () => {
+  const { zipSync, strToU8 } = require("fflate");
+  const content = "http://schemas.openxmlformats.org/package/2006/content-types";
+  const rel = "http://schemas.openxmlformats.org/package/2006/relationships";
+  const officeRel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  const presentation = "http://schemas.openxmlformats.org/presentationml/2006/main";
+  const parts = {
+    "[Content_Types].xml": `<Types xmlns="${content}"><Default Extension="png" ContentType="image/png"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/></Types>`,
+    "_rels/.rels": `<Relationships xmlns="${rel}"><Relationship Id="root" Type="${officeRel}/officeDocument" Target="ppt/presentation.xml"/></Relationships>`,
+    "ppt/presentation.xml": `<p:presentation xmlns:p="${presentation}" xmlns:r="${officeRel}"><p:sldIdLst><p:sldId id="100" r:id="one"/></p:sldIdLst></p:presentation>`,
+    "ppt/_rels/presentation.xml.rels": `<Relationships xmlns="${rel}"><Relationship Id="one" Type="${officeRel}/slide" Target="slides/slide1.xml"/></Relationships>`,
+    "ppt/slides/slide1.xml": `<p:sld xmlns:p="${presentation}" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="${officeRel}"><p:cSld><p:spTree><p:pic><p:blipFill><a:blip r:embed="img"/></p:blipFill></p:pic></p:spTree></p:cSld></p:sld>`,
+    "ppt/slides/_rels/slide1.xml.rels": `<Relationships xmlns="${rel}"><Relationship Id="img" Type="${officeRel}/image" Target="../media/image1.png"/></Relationships>`,
+    "ppt/media/image1.png": Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC", "base64")),
+  };
+  const bytes = zipSync(Object.fromEntries(Object.entries(parts).map(([name, value]) => [name, typeof value === "string" ? strToU8(value) : value])), { level: 0 });
+  parser = createIntakeDocumentParser(); service = create();
+  const uploaded = await service.upload(principal(), { operationId: crypto.randomUUID(), filename: "synthetic.pptx", bytes });
+  await service.process({ intakeId: uploaded.intakeId, revision: uploaded.revision, attempt: uploaded.attempt });
+  const ready = await service.status(principal(), uploaded.intakeId);
+  assert.equal(ready.state, "awaiting_confirmation");
+  assert.equal(ready.document.sourceUnit, "slide");
+  const failed = await service.draft(principal(), operation(ready));
+  assert.equal(failed.modelJob.state, "failed");
+  assert.equal(calls, 0);
+  const input = confirmation(failed); input.classification.evidence = [];
+  const result = await service.confirm(principal(), input);
+  assert.equal(result.saved, true);
+  assert.deepEqual(result.taskIds, []);
+  const stored = await repo.load(failed.intakeId);
+  assert.equal(stored.pages[0].text, "");
+  assert.match(stored.sourceWarnings[0], /幻灯片图片未识别/);
+});
 test("large parsed source rejected by recognition can still be manually archived without tasks", async () => {
   parser.parse = async () => ({
     mediaType: "application/pdf",
@@ -720,6 +780,74 @@ test("cancel fences a late parser; resume revalidates bytes instead of restoring
     }),
     true,
   );
+});
+test("JPEG with video retains the original and records static-frame coverage", async () => {
+  const still = Uint8Array.from([255,216,255,192,0,11,8,0,1,0,1,1,1,17,0,255,218,0,8,1,1,0,0,63,0,1,255,217]);
+  const bytes = Uint8Array.from(Buffer.concat([Buffer.from(still), Buffer.from([0,0,0,16,102,116,121,112,105,115,111,109,0,0,0,0]), Buffer.from([0,0,0,12,109,100,97,116,1,2,3,4])]));
+  parser.parse = (...args) => createIntakeDocumentParser({ deferImageRecognition: true }).parse(...args);
+  const uploaded = await service.upload(principal(), { operationId: crypto.randomUUID(), filename: "synthetic.jpg", bytes });
+  assert.equal(await service.process({ intakeId: uploaded.intakeId, revision: uploaded.revision, attempt: uploaded.attempt }), true);
+  const record = await repo.load(uploaded.intakeId);
+  assert.deepEqual(await storage.get(record.original.privateStorageKey), bytes);
+  assert.deepEqual(record.sourceWarnings, ["动态图像仅使用静态默认画面，请对照原件。"]);
+  assert.equal(record.status.document.sourceUnit, "image");
+});
+test("animated PNG upload retains the original and records static-frame coverage", async () => {
+  const bytes = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAABAAAAAQAAAAAAAAAAAAEACgAAWn8w0AAAAA1JREFUeJxj+M/A8B8ABQAB/4mZPR0AAAAaZmNUTAAAAAEAAAABAAAAAQAAAAAAAAAAAAEACgAAwQzaBAAAABFmZEFUAAAAAnicY2Bg+P8fAAMCAf/1e6XXAAAAAElFTkSuQmCC", "base64"));
+  parser.parse = (...args) => createIntakeDocumentParser({ deferImageRecognition: true }).parse(...args);
+  const uploaded = await service.upload(principal(), { operationId: crypto.randomUUID(), filename: "synthetic.png", bytes });
+  assert.equal(await service.process({ intakeId: uploaded.intakeId, revision: uploaded.revision, attempt: uploaded.attempt }), true);
+  const record = await repo.load(uploaded.intakeId);
+  assert.deepEqual(await storage.get(record.original.privateStorageKey), bytes);
+  assert.deepEqual(record.sourceWarnings, ["动态图像仅使用静态默认画面，请对照原件。"]);
+  assert.equal(record.status.document.sourceUnit, "image");
+});
+test("explicit recovery after temporary parser exhaustion starts a new bounded parse cycle", async () => {
+  parser.parse = async () => {
+    throw Error("synthetic temporary failure");
+  };
+  const uploaded = await service.upload(principal(), {
+    operationId: crypto.randomUUID(),
+    filename: "synthetic.pdf",
+    bytes: pdfBytes,
+  });
+  await service.process({
+    intakeId: uploaded.intakeId,
+    revision: uploaded.revision,
+    attempt: uploaded.attempt,
+  });
+  const failed = await repo.load(uploaded.intakeId);
+  failed.parseAttempts = 3;
+  d1.db
+    .prepare("UPDATE material_intakes SET payload=? WHERE intake_id=?")
+    .run(JSON.stringify(failed), uploaded.intakeId);
+  const resumed = await service.resume(principal(), operation(failed.status));
+  assert.equal((await repo.load(uploaded.intakeId)).parseAttempts, 0);
+  parser.parse = async () => ({
+    mediaType: "application/pdf",
+    pages: [{ page: 1, text: source }],
+  });
+  assert.equal(
+    await service.process({
+      intakeId: resumed.intakeId,
+      revision: resumed.revision,
+      attempt: resumed.attempt,
+    }),
+    true,
+  );
+});
+test("explicit resume permits another bounded parse after prior format rejection", async () => {
+  parser.parse = async () => { throw Error("synthetic parser failure"); };
+  const uploaded = await service.upload(principal(), { operationId: crypto.randomUUID(), filename: "synthetic.pdf", bytes: pdfBytes });
+  await service.process({ intakeId: uploaded.intakeId, revision: uploaded.revision, attempt: uploaded.attempt });
+  const failed = await repo.load(uploaded.intakeId);
+  failed.parseAttempts = 3;
+  failed.status.failure = { code: "INVALID_INPUT", retryable: false };
+  d1.db.prepare("UPDATE material_intakes SET payload=? WHERE intake_id=?").run(JSON.stringify(failed), uploaded.intakeId);
+  const resumed = await service.resume(principal(), operation(failed.status));
+  assert.equal((await repo.load(uploaded.intakeId)).parseAttempts, 0);
+  parser.parse = async () => ({ mediaType: "application/pdf", pages: [{ page: 1, text: source }] });
+  assert.equal(await service.process({ intakeId: resumed.intakeId, revision: resumed.revision, attempt: resumed.attempt }), true);
 });
 test("cancel fences a late model and cannot commit; stale cancel replay stays the original receipt", async () => {
   let unblock;

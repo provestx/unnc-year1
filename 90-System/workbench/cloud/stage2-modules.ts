@@ -1,3 +1,7 @@
+import {
+  createCoursePreferenceReader,
+  createCoursePreferenceWriter,
+} from "./materials/course-preferences";
 import { readCalendarProvenance } from "./learning/calendar-provenance";
 import {
   LEARNING_SWEEP_CURSOR_KEY,
@@ -45,6 +49,7 @@ import type {
 import type { createStage2AccessAssembly } from "./stage2-access-assembly";
 import {
   assertModelDomainPorts,
+  bindReviewedIntakeRecovery,
   type ModelDomainPorts,
 } from "./model-domain-bridges";
 
@@ -86,6 +91,8 @@ type PrivateLearningSource = {
 } & Pick<MaterialPort, "learningSourceSnapshot" | "learningSourceMetadata"> & {
     library?(
       principal: Parameters<MaterialPort["availability"]>[0],
+      versionIds?: readonly string[],
+      beforeVersionId?: string,
     ): Promise<import("../lib/materials/display").OwnedMaterial[]>;
   };
 // Uses supplied bindings/adapters only. No resources/keys/live approval are
@@ -130,6 +137,10 @@ export function createStage2Modules(
       return value;
     },
   };
+  if (options.modelDomainPorts)
+    bindReviewedIntakeRecovery(provider, options.modelDomainPorts, () =>
+      assertMaintenanceOpen(db),
+    );
   const storage: PrivateStorage = {
     get: (key) => options.storage.get(key),
     async put(key, bytes) {
@@ -432,11 +443,11 @@ export function createStage2Modules(
         await ports.identity.revalidate(actor);
         return projection;
       }),
-    materialLibrary: (actor) =>
+    materialLibrary: (actor, beforeVersionId) =>
       safe(async () => {
         const fresh = await ports.identity.revalidate(actor);
         if (!privateSource.library) throw new IntakeError("UNAVAILABLE", 503);
-        const items = await privateSource.library(fresh);
+        const items = await privateSource.library(fresh, undefined, beforeVersionId);
         await ports.identity.revalidate(actor);
         return items;
       }),
@@ -449,6 +460,8 @@ export function createStage2Modules(
       queue: (actor, query) => safe(() => intake.queue(actor, query)),
       regenerateQuestions: (actor, input) =>
         safe(() => intake.regenerateQuestions(actor, input)),
+      recoverQuestions: (actor, input) =>
+        safe(() => intake.recoverQuestions(actor, input)),
       regenerateQuestionsStatus: (actor, input) =>
         safe(async () => {
           await ports.identity.revalidate(actor);
@@ -457,6 +470,9 @@ export function createStage2Modules(
           return result;
         }),
       upload: (actor, input) => safe(() => intake.upload(actor, input)),
+      visualProgress: (actor, id) => safe(() => intake.visualProgress(actor, id)),
+      resumeVisual: (actor, input) => safe(() => intake.resumeVisual(actor, input)),
+      stageVisualContinuation: (actor, input) => safe(() => intake.stageVisualContinuation(actor, input)),
       status: (actor, id, includeFacts) =>
         safe(() => intake.status(actor, id, includeFacts)),
       draft: (actor, input) =>
@@ -526,17 +542,24 @@ export function createStage2Modules(
       bodyReader,
     },
     createCourse: createCourseCreation(db, ports.identity),
+    coursePreferences: createCoursePreferenceReader(db, ports.identity),
+    saveCoursePreference: createCoursePreferenceWriter(db, ports.identity),
     courses: (actor) =>
       safe(async () => {
         const fresh = await ports.identity.revalidate(actor);
-        return (await repository.courses(fresh.accountId)).map(
+        const original = (await repository.courses(fresh.accountId)).map(
           validateCourseIdentity,
         );
+        await ports.identity.revalidate(actor);
+        return original;
       }),
     catalog: (accountId) =>
-      safe(async () =>
-        (await repository.courses(accountId)).map(validateCourseIdentity),
-      ),
+      safe(async () => {
+        const original = (await repository.courses(accountId)).map(
+          validateCourseIdentity,
+        );
+        return original;
+      }),
     background: {
       async learning(dryRun) {
         if (!modules.learning) return [];
@@ -700,8 +723,11 @@ export function createStage2Modules(
         }
         return completed;
       },
-      automatic: (dryRun = true) =>
-        runAutomaticUploads(repository, intake, dryRun),
+      async automatic(dryRun = true) {
+        const uploads = await runAutomaticUploads(repository, intake, dryRun);
+        const questions = await intake.runPendingQuestionBatches(dryRun);
+        return [...uploads, ...questions];
+      },
       async process(job) {
         if (options.requestDrivenIntake) return false;
         await assertMaintenanceOpen(db);

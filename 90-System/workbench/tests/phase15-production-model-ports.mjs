@@ -878,6 +878,52 @@ test("D1: automatic recognition rechecks consent, lease, grants and chosen cours
   );
 });
 
+async function verifyDerivedImage(t, originalBytes, expectedStill, mediaType, filename) {
+  const f = await setup(t), input = await f.input();
+  const hash = Buffer.from(await crypto.subtle.digest("SHA-256", originalBytes)).toString("hex");
+  input.document = { mediaType, sourceUnit: "image", unitCount: 1 };
+  input.extractedPages = [{ page: 1, unit: "image", text: "" }];
+  await f.alter(input, (r) => {
+    r.filename = filename; r.byteLength = originalBytes.length; r.original.serverSha256 = hash;
+    r.pages = input.extractedPages; r.status.document = input.document;
+    r.status.receipt.serverSha256 = hash; r.status.receipt.byteLength = originalBytes.length;
+  });
+  const record = JSON.parse((await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(input.intakeId).first()).payload);
+  const original = JSON.parse((await f.DB.prepare("SELECT payload FROM material_originals WHERE original_id=?").bind(record.original.originalId).first()).payload);
+  original.original = record.original; original.mediaType = mediaType;
+  await f.run("UPDATE material_originals SET payload=? WHERE original_id=?", JSON.stringify(original), record.original.originalId);
+  let stored = originalBytes, sends = 0;
+  const visualPages = [{ page: 1, unit: "image", text: "Synthetic recognized text." }];
+  const value = draft({ ...input, extractedPages: visualPages });
+  value.classification.evidence.forEach((item) => item.unit = "image");
+  value.tasks.forEach((task) => task.evidence.forEach((item) => item.unit = "image"));
+  const policy = { ...f.options.policy, maxInputBytes: 11444908 };
+  await seedReviewedPool(f, { policy });
+  const pair = await f.api.createProductionModelDomainPorts({ ...f.env, MATERIAL_ORIGINALS: { async get(key) {
+    assert.equal(key, record.original.privateStorageKey);
+    return { size: stored.length, async arrayBuffer() { return stored.slice().buffer; } };
+  } } }, { ...f.options, policy, fetch: async (_url, init) => {
+    sends++;
+    const wire = JSON.parse(init.body);
+    assert.equal(wire.messages[1].content[1].image_url.url, `data:${mediaType};base64,` + expectedStill);
+    return Response.json({ model: "deepseek-flash", choices: [{ finish_reason: "stop", message: { role: "assistant", content: JSON.stringify({ visualPages, draft: value }) } }], usage: { prompt_tokens: 1000, completion_tokens: 10, total_tokens: 1010 } });
+  } });
+  assert.deepEqual(await pair.draftProvider.classify(input), { visualPages, draft: value });
+  assert.deepEqual(await pair.draftProvider.classify(input), { visualPages, draft: value });
+  assert.equal(sends, 1);
+  stored = Uint8Array.from(originalBytes); stored[stored.length - 1] ^= 1;
+  await assert.rejects(pair.draftProvider.classify(input), (error) => error.code === "FORBIDDEN");
+  assert.equal(sends, 1);
+}
+test("D1: animated PNG sends only its verified default image and keeps the original bound", (t) => verifyDerivedImage(t,
+  Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAABAAAAAQAAAAAAAAAAAAEACgAAWn8w0AAAAA1JREFUeJxj+M/A8B8ABQAB/4mZPR0AAAAaZmNUTAAAAAEAAAABAAAAAQAAAAAAAAAAAAEACgAAwQzaBAAAABFmZEFUAAAAAnicY2Bg+P8fAAMCAf/1e6XXAAAAAElFTkSuQmCC", "base64")),
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==", "image/png", "synthetic.png"));
+test("D1: JPEG with video sends only its verified still and keeps the original bound", (t) => {
+  const still = Uint8Array.from([255,216,255,192,0,11,8,0,1,0,1,1,1,17,0,255,218,0,8,1,1,0,0,63,0,1,255,217]);
+  const original = Uint8Array.from(Buffer.concat([Buffer.from(still), Buffer.from([0,0,0,16,102,116,121,112,105,115,111,109,0,0,0,0]), Buffer.from([0,0,0,12,109,100,97,116,1,2,3,4])]));
+  return verifyDerivedImage(t, original, Buffer.from(still).toString("base64"), "image/jpeg", "synthetic.jpg");
+});
+
 for (const mode of ["manual", "automatic-off", "automatic-on"])
   test(`D1: ${mode} native visual classification captures the authorized review prompt and sends once`, async (t) => {
     const f = await setup(t),
@@ -1324,6 +1370,28 @@ test("D1: nine-page scan sends all eight private images in one HTTP, preserves p
   const ledger = JSON.parse(calls[0].payload);
   assert.equal(ledger.billing, "reported");
   assert.equal(ledger.usage.totalTokens, 1010);
+});
+test("D1: mixed PDF preserves extracted text while visual text fills an empty page", async (t) => {
+  const f = await scanFixture(t);
+  f.input.extractedPages[0].text = "Original extracted lecture text.";
+  await f.alter(f.input, (record) => {
+    record.pages = structuredClone(f.input.extractedPages);
+  });
+  f.response.visualPages[0].text = "Different OCR text for first page.";
+  f.response.draft = draft({
+    ...f.input,
+    extractedPages: [
+      f.input.extractedPages[0],
+      ...f.response.visualPages.slice(1),
+    ],
+  });
+  const output = await f.pair.draftProvider.classify(f.input);
+  assert.equal(
+    output.draft.classification.evidence[0].excerpt,
+    "Original extracted lecture text.",
+  );
+  assert.equal(output.visualPages[1].text, "Synthetic recognized page 2.");
+  assert.equal(f.sends(), 1);
 });
 
 test("D1: trusted complete_encoder review uses the default text byte bound without a serialized callback", async (t) => {

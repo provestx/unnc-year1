@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 // Pre-account invitation verification. The invite itself is the authority;
 // no account, password or session exists until the final registration batch.
 import { randomToken } from "./account-crypto.mjs";
@@ -6,6 +7,7 @@ import {
   emailCodeDigest,
   matchesEmailCode,
   registrationInviteDigest,
+  inviteRecoveryProof,
 } from "./email-code-crypto.mjs";
 const unavailable = () => {
   throw Error("Invitation verification unavailable");
@@ -65,9 +67,43 @@ export async function issueInviteVerification(
 }
 export async function confirmInviteVerification(
   DB,
-  { secret, token, code, now = Date.now() },
+  { secret, token, code, recoveryKey, now = Date.now() },
 ) {
   const invite = await lookup(DB, secret, token, now);
+  const recoverable =
+    typeof recoveryKey === "string" &&
+    /^[a-f0-9]{64}$/.test(recoveryKey) &&
+    /^\d{6}$/.test(code);
+  const recoverProof = recoverable
+    ? await inviteRecoveryProof(secret, invite.id, token, recoveryKey, code)
+    : null;
+  const recoverDigest = recoverProof
+    ? await registrationInviteDigest(secret, recoverProof)
+    : null;
+  // After successful verification the code digest is deliberately cleared.
+  // A matching keyed proof still requires the exact invitation, code and tab secret.
+  if (recoverDigest) {
+    const previous = await DB.prepare(
+      `UPDATE registration_email_invites SET verification_attempts=verification_attempts+1 WHERE id=? AND token_hash=? AND ${active} AND verification_proof_digest IS NOT NULL AND verification_proof_expires_at>MAX(?,${dbNow}) AND verification_attempts<5 RETURNING verification_proof_digest`,
+    )
+      .bind(invite.id, invite.tokenDigest, now, now, now)
+      .all();
+    if (previous.success !== true) unavailable();
+    if (previous.results?.length) {
+      const stored = previous.results[0]?.verification_proof_digest;
+      if (
+        previous.results.length !== 1 ||
+        typeof stored !== "string" ||
+        !/^[a-f0-9]{64}$/.test(stored) ||
+        !timingSafeEqual(
+          Buffer.from(stored, "hex"),
+          Buffer.from(recoverDigest, "hex"),
+        )
+      )
+        unavailable();
+      return { proof: recoverProof, email: invite.email };
+    }
+  }
   const attempt = await DB.prepare(
     `UPDATE registration_email_invites SET verification_attempts=verification_attempts+1 WHERE id=? AND token_hash=? AND ${active} AND verification_challenge_id IS NOT NULL AND verification_issued_at<=? AND verification_expires_at>MAX(?,${dbNow}) AND verification_attempts<5 RETURNING verification_challenge_id,verification_code_digest`,
   )
@@ -84,7 +120,7 @@ export async function confirmInviteVerification(
     ))
   )
     unavailable();
-  const proof = randomToken(),
+  const proof = recoverProof ?? randomToken(),
     proofDigest = await registrationInviteDigest(secret, proof),
     expires = Math.min(now + 600000, invite.expires_at);
   const result = await DB.prepare(
@@ -102,6 +138,16 @@ export async function confirmInviteVerification(
       now,
     )
     .all();
-  if (result.success !== true || result.results?.length !== 1) unavailable();
+  if (result.success !== true) unavailable();
+  if (result.results?.length !== 1) {
+    if (!recoverDigest) unavailable();
+    // Concurrent identical confirmations may have committed the same proof.
+    const previous = await DB.prepare(
+      `SELECT id FROM registration_email_invites WHERE id=? AND token_hash=? AND ${active} AND verification_proof_digest=? AND verification_proof_expires_at>MAX(?,${dbNow}) LIMIT 1`,
+    )
+      .bind(invite.id, invite.tokenDigest, now, now, recoverDigest, now)
+      .first();
+    if (!previous) unavailable();
+  }
   return { proof, email: invite.email };
 }

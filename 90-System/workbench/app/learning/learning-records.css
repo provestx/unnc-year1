@@ -91,6 +91,11 @@
   border-radius: 12px;
   background: var(--card, #fff);
 }
+.private-learning-panel .learning-history-empty {
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+}
 .private-learning-panel .learning-history-card-heading {
   align-items: flex-start;
 }
@@ -155,6 +160,12 @@
   .private-learning-panel .learning-history-card {
     padding: 16px;
   }
+  .private-learning-panel .learning-history-card h5,
+  .saved-practice-dialog h2 {
+    max-height: 6.4em;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
 }
 
 [data-slot="dialog-overlay"]:has(~ .saved-practice-dialog),
@@ -211,6 +222,13 @@
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
+}
+.saved-practice-dialog
+  .saved-practice-actions
+  .saved-practice-primary:not(:disabled) {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-foreground);
 }
 .saved-practice-dialog .learning-answer-history article {
   margin-top: 16px;

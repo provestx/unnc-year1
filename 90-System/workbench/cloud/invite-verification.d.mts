@@ -9,5 +9,11 @@ export function issueInviteVerification(
 ): Promise<{ state: "accepted" | "unknown" }>;
 export function confirmInviteVerification(
   db: D1Database,
-  args: { secret: string; token: string; code: string; now?: number },
+  args: {
+    secret: string;
+    token: string;
+    code: string;
+    recoveryKey?: string;
+    now?: number;
+  },
 ): Promise<{ proof: string; email: string }>;

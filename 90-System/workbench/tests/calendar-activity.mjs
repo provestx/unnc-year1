@@ -484,7 +484,7 @@ test("calendar and review-plan route validate and enforce authenticated account 
   }
 });
 
-test("bounded recent receipts report partial and preserve newer day grouping when older evidence is outside window", async (t) => {
+test("repeated saves do not displace a different day from bounded calendar activity", async (t) => {
   const f = await setup(t);
   let old = await f.service.open(f.alice, {
     operationId: op(),
@@ -542,7 +542,13 @@ test("bounded recent receipts report partial and preserve newer day grouping whe
     "2026-10-14",
   );
   assert.equal(activity.coverage, "partial");
-  assert.equal(activity.activity["2026-10-13"], undefined);
+  assert.deepEqual(activity.activity["2026-10-13"], {
+    answered: 0,
+    dontKnow: 1,
+    pending: 0,
+    guidedAnswered: 0,
+    guidedPending: 0,
+  });
   assert.deepEqual(activity.activity["2026-10-14"], {
     answered: 1,
     dontKnow: 0,
@@ -556,7 +562,8 @@ test("bounded recent receipts report partial and preserve newer day grouping whe
     "2026-10-31",
   );
   assert.equal(plan.coverage, "partial");
-  assert.deepEqual(plan.reviews, []);
+  assert.equal(plan.reviews.length, 1);
+  assert.equal(plan.reviews[0].questionId, "SYN-Q1");
 });
 
 test("review title is bounded even when real question prompt is long", async (t) => {
@@ -624,4 +631,120 @@ test("daily latest question state follows its own save, not a later snapshot for
     guidedAnswered: 0,
     guidedPending: 0,
   });
+});
+
+test("review ranking considers an older due group before applying the 200 group work limit", async (t) => {
+  const f = await setup(t);
+  const rows = Array.from({ length: 201 }, (_, i) => ({
+    order: 1000 - i,
+    route: "save",
+    sessionId: op(),
+    selection: { ...selection, questionIds: ["rank-" + i] },
+    fingerprint: "1".repeat(64),
+    questionId: "rank-" + i,
+    answerId: op(),
+    day: i === 200 ? "2026-10-01" : "2026-10-20",
+    result: "dont_know",
+    condition: "unknown",
+  }));
+  f.repository.reviewEvidence = async () => rows;
+  f.service.source = async (_principal, sel) => ({
+    selection: sel,
+    fingerprint: "1".repeat(64),
+    questions: [
+      { questionId: sel.questionIds[0], prompt: "Synthetic question" },
+    ],
+  });
+  const plan = await f.service.readReviewPlan(
+    f.alice,
+    "2026-10-13",
+    "2026-10-31",
+  );
+  const earlier = plan.reviews.find((item) => item.questionId === "rank-200");
+  assert.ok(earlier);
+  assert.equal(earlier.originalDate, "2026-10-02");
+});
+
+test("practice history keyset returns older same-time records without crossing owners", async (t) => {
+  const f = await setup(t);
+  const opened = await f.service.open(f.alice, {
+    operationId: op(),
+    source: { ...selection, questionIds: ["SYN-Q1"] },
+  });
+  const original = await f.repository.session(
+    f.alice.accountId,
+    opened.sessionId,
+  );
+  const insert = f.sql.prepare(
+    "INSERT INTO private_learning_sessions(owner_id,session_id,revision,state,created_at,updated_at,payload) VALUES(?,?,?,?,?,?,?)",
+  );
+  for (let i = 0; i < 55; i++) {
+    const record = structuredClone(original);
+    record.sessionId = op();
+    record.revision = op();
+    record.updatedAt = "2026-10-14T00:00:00.000Z";
+    insert.run(
+      record.ownerId,
+      record.sessionId,
+      record.revision,
+      record.state,
+      record.createdAt,
+      record.updatedAt,
+      JSON.stringify(record),
+    );
+  }
+  const foreign = structuredClone(original);
+  foreign.ownerId = f.bob.accountId;
+  foreign.sessionId = op();
+  foreign.revision = op();
+  foreign.updatedAt = "2026-10-14T00:00:00.000Z";
+  insert.run(
+    foreign.ownerId,
+    foreign.sessionId,
+    foreign.revision,
+    foreign.state,
+    foreign.createdAt,
+    foreign.updatedAt,
+    JSON.stringify(foreign),
+  );
+  const first = await f.service.readHistory(f.alice, 50, false, false);
+  const last = first.at(-1);
+  const second = await f.service.readHistory(f.alice, 50, false, false, {
+    updatedAt: last.updatedAt,
+    sessionId: last.sessionId,
+  });
+  assert.equal(first.length, 50);
+  assert.equal(second.length, 6);
+  assert.equal(
+    new Set([...first, ...second].map((entry) => entry.sessionId)).size,
+    56,
+  );
+  assert.ok(
+    [...first, ...second].every(
+      (entry) => entry.sessionId !== foreign.sessionId,
+    ),
+  );
+  const query = new URLSearchParams({
+    beforeUpdatedAt: last.updatedAt,
+    beforeSessionId: last.sessionId,
+  });
+  const request = new Request(
+    "https://synthetic.invalid/api/local/v2/learning/history?" + query,
+    {
+      headers: {
+        Cookie: "__Host-workbench=v2." + "1".repeat(64),
+        "X-Learning-History": "summary",
+      },
+    },
+  );
+  const response = await code.stage2Request(request, {
+    identity: f.identity,
+    learning: f.service,
+    mutationGuard: async (_request, principal) =>
+      f.identity.revalidate(principal),
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.history.length, 6);
+  assert.equal(new Set(body.history.map((entry) => entry.sessionId)).size, 6);
 });

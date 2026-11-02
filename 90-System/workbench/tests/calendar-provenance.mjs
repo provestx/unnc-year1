@@ -171,6 +171,9 @@ const bindings = [];
 const db = {
   prepare(sql) {
     return {
+      async first() {
+        return null;
+      },
       bind(ownerId) {
         bindings.push({ sql, ownerId });
         return {
@@ -197,6 +200,9 @@ const inactive = Array.from({ length: 100 }, () => randomUUID());
 const manySourcesDb = {
   prepare(sql) {
     return {
+      async first() {
+        return null;
+      },
       bind() {
         return {
           async all() {
@@ -234,6 +240,9 @@ let capacityLoaderCalls = 0;
 const capacityDb = {
   prepare(sql) {
     return {
+      async first() {
+        return null;
+      },
       bind() {
         return {
           async all() {

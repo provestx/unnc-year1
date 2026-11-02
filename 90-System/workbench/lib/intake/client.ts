@@ -21,6 +21,7 @@ import {
   uuid,
   intakeDocumentSchema,
   intakeCoverageSchema,
+  visualProgressSchema,
   intakeFailureDiagnosticSchema,
   taskIdSchema,
   modelJobSchema,
@@ -92,8 +93,14 @@ const statusSchema = z
       .object({
         operationId: uuid,
         questions: aiDraftSchema.shape.recallQuestions.unwrap().min(1),
+        discardedQuestionCount: z.number().int().min(1).max(7).optional(),
+        batchNotice: z.string().min(1).max(500).optional(),
       })
       .strict()
+      .refine(
+        (value) =>
+          value.questions.length + (value.discardedQuestionCount ?? 0) <= 8,
+      )
       .optional(),
     failure: z
       .object({ code: stableCode, retryable: z.boolean() })
@@ -299,8 +306,12 @@ export type IntakeClient = {
     operationId: string;
     file: File;
     images?: File[];
-    autoProcess?: { courseId: string; generateExercises: boolean };
+    autoProcess?: { courseId: string; generateExercises: boolean; reviewBeforeArchive?: true };
+    visualContinuation?: true;
   }): Promise<IntakeStatus>;
+  visualProgress(intakeId: string): Promise<z.infer<typeof visualProgressSchema>>;
+  resumeVisual(input: IntakeOperation): Promise<IntakeStatus>;
+  stageVisualContinuation(input: { operationId: string; intakeId: string; expectedRevision: string; firstPage: number; images: File[] }): Promise<IntakeStatus>;
   queue(cursor?: string): Promise<UploadQueuePage>;
   legacy(cursor?: string): Promise<LegacyIntakePage>;
   enqueue(input: z.infer<typeof enqueueIntakeSchema>): Promise<IntakeStatus>;
@@ -364,7 +375,7 @@ export function createIntakeClient(
       const parsed = errorSchema.safeParse(value);
       if (!parsed.success) throw invalid();
       const resource =
-        path === "upload"
+        path === "upload" || path === "visual-batch"
           ? parseUploadResourceDiagnostic(
               response.headers.get("X-Workbench-Upload-Reason"),
               response.headers.get("X-Workbench-Upload-Stage"),
@@ -404,7 +415,7 @@ export function createIntakeClient(
     );
   };
   return {
-    async upload({ operationId, file, images = [], autoProcess }) {
+    async upload({ operationId, file, images = [], autoProcess, visualContinuation }) {
       if (!uuid.safeParse(operationId).success) throw invalidInput();
       if (
         !file.name ||
@@ -425,9 +436,14 @@ export function createIntakeClient(
           typeof autoProcess.generateExercises !== "boolean")
       )
         throw invalidInput("course");
+      if (visualContinuation && (!autoProcess || images.length !== 8 || !/\.pdf$/i.test(file.name))) throw invalidInput("scan_images");
       if (
         images.length > 8 ||
-        images.some((image) => image.type !== "image/png" || image.size <= 0) ||
+        images.some(
+          (image) =>
+            !["image/png", "image/jpeg"].includes(image.type) ||
+            image.size <= 0,
+        ) ||
         images.reduce((sum, image) => sum + image.size, 0) > 8 * 1024 * 1024
       )
         throw invalidInput("scan_images");
@@ -445,6 +461,8 @@ export function createIntakeClient(
         form.set("processingMode", "automatic");
         form.set("courseId", autoProcess.courseId);
         form.set("generateExercises", String(autoProcess.generateExercises));
+        if (autoProcess.reviewBeforeArchive) form.set("reviewBeforeArchive", "true");
+        if (visualContinuation) form.set("visualContinuation", "true");
       }
       images.forEach((image, index) => form.set(`image${index + 1}`, image));
       return validatedIntakeStatus(
@@ -452,6 +470,28 @@ export function createIntakeClient(
         undefined,
         options.accountId,
       );
+    },
+    async resumeVisual(input) {
+      const parsed = intakeOperationSchema.safeParse(input);
+      if (!parsed.success) throw invalidInput();
+      return validatedIntakeStatus(await request("visual-resume", parsed.data), input.intakeId, options.accountId);
+    },
+    async visualProgress(intakeId) {
+      if (!uuid.safeParse(intakeId).success) throw invalidInput();
+      const value = visualProgressSchema.safeParse(await request("visual-progress?" + new URLSearchParams({ intakeId })));
+      if (!value.success || value.data.intakeId !== intakeId) throw new IntakeClientError("INVALID_RESPONSE", true);
+      return value.data;
+    },
+    async stageVisualContinuation(input) {
+      if (![input.operationId, input.intakeId, input.expectedRevision].every((value) => uuid.safeParse(value).success) ||
+          !Number.isSafeInteger(input.firstPage) || input.firstPage < 9 || input.firstPage > 2000 || input.images.length < 1 || input.images.length > 8 ||
+          input.images.some((image) => !["image/png", "image/jpeg"].includes(image.type) || image.size < 1) ||
+          input.images.reduce((sum, image) => sum + image.size, 0) > 8 * 1024 * 1024) throw invalidInput("scan_images");
+      const form = new FormData();
+      form.set("contractVersion", CONTRACT_VERSION); form.set("operationId", input.operationId); form.set("intakeId", input.intakeId);
+      form.set("expectedRevision", input.expectedRevision); form.set("firstPage", String(input.firstPage));
+      input.images.forEach((image, index) => form.set(`image${index + 1}`, image));
+      return validatedIntakeStatus(await request("visual-batch", form), input.intakeId, options.accountId);
     },
     async queue(cursor) {
       if (cursor !== undefined && (!cursor || cursor.length > 240))

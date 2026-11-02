@@ -965,7 +965,7 @@ export function HistoryView({
                 : "当前页未读取练习内容，请先重新检查状态。"}
             </p>
           ) : list.loading ? (
-            <ContentLoading label="正在读取练习记录" />
+            <ContentLoading label="正在读取练习记录" layout="table" />
           ) : list.error ? (
             <div className="history-error" role="alert">
               {list.error}

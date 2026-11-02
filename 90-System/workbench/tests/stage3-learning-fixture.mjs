@@ -30,6 +30,7 @@ await build({
       'export { stage2Request } from "./cloud/stage2-router.ts";',
       'export { DailyUsageError } from "./cloud/intake/daily-usage.ts";',
       'export * from "./lib/learning/validation.ts";',
+      'export { validatedLearningSession } from "./lib/learning/client.ts";',
       'export * from "./cloud/access/identity.ts";',
       'export { tokenHash } from "./cloud/accounts.ts";',
     ].join("\n"),

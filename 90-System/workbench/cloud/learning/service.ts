@@ -22,14 +22,19 @@ import {
   openSchema,
   saveSchema,
   mutationSchema,
+  followupCursorSchema,
+  followupHistoryCursorSchema,
   usableGuidedPrompt,
   archiveBlockedByGrade,
+  isGuidedUnknownAnswer,
   LearningError,
   type LearningSession,
   type SqlCheck,
   type Receipt,
   type VerifiedSource,
   type FollowupCandidate,
+  type FollowupCursor,
+  type FollowupHistoryCursor,
   type GuidedContext,
   type LearningHistorySummary,
 } from "../../lib/learning/domain";
@@ -295,7 +300,53 @@ export class PrivateLearningService {
     };
     const candidates: Item[] = [];
     const sourceCache = new Map<string, Promise<VerifiedSource | null>>();
-    const entries = [...groups].slice(0, 200);
+    // Rank the bounded evidence window before selecting groups. This ranking
+    // is only a work-order hint: every selected source is still verified below.
+    // It prevents recent, later-due groups from displacing an older due group.
+    const preliminary = ([key, rows]: [
+      string,
+      (typeof evidence)[number][],
+    ]) => {
+      const events = new Map<string, ReviewEvidenceEvent>();
+      for (const row of rows) {
+        const id = row.route + ":" + row.answerId;
+        const prior = events.get(id);
+        if (!prior || row.order < prior.order)
+          events.set(id, {
+            id,
+            day: row.day,
+            anchorDay: row.anchorDay,
+            order: row.order,
+            result: row.result,
+            condition: row.condition,
+          });
+      }
+      try {
+        const projected = projectReview([...events.values()]);
+        const priority =
+          projected?.reason.includes("不会") ||
+          projected?.reason.includes("没有答对")
+            ? 0
+            : projected?.reason.includes("遗漏")
+              ? 1
+              : 2;
+        return { key, rows, date: projected?.date ?? "9999-12-31", priority };
+      } catch {
+        // Keep invalid older evidence out of the fast ranking; selected rows
+        // still go through the existing validation and source checks.
+        return { key, rows, date: "9999-12-31", priority: 3 };
+      }
+    };
+    const entries = [...groups]
+      .map(preliminary)
+      .sort(
+        (a, b) =>
+          a.date.localeCompare(b.date) ||
+          a.priority - b.priority ||
+          a.key.localeCompare(b.key),
+      )
+      .slice(0, 200)
+      .map(({ key, rows }) => [key, rows] as const);
     let cursor = 0;
     await Promise.all(
       Array.from({ length: Math.min(4, entries.length) }, async () => {
@@ -864,6 +915,7 @@ export class PrivateLearningService {
     if (this.deps.repository.followupCandidates) {
       const eligible = await this.deps.repository.followupCandidates(
         session.ownerId,
+        basis,
       );
       if (
         !eligible.some(
@@ -891,87 +943,148 @@ export class PrivateLearningService {
   }
   async readFollowups(
     principal: TrustedPrincipal,
+    materialVersionId?: string,
+    page?: { cursor?: FollowupCursor; nextCursor: FollowupCursor | null },
+    sourceSessionId?: string,
   ): Promise<FollowupCandidate[]> {
+    if (materialVersionId && !uuid.safeParse(materialVersionId).success)
+      throw new LearningError("INVALID_INPUT", 422);
+    if (sourceSessionId && !uuid.safeParse(sourceSessionId).success)
+      throw new LearningError("INVALID_INPUT", 422);
     const ownerId = await this.actor(principal);
+    if (
+      page?.cursor &&
+      (!followupCursorSchema.safeParse(page.cursor).success ||
+        page.cursor.ownerId !== ownerId ||
+        page.cursor.materialVersionId !== (materialVersionId ?? null))
+    )
+      throw new LearningError("INVALID_INPUT", 422);
     const candidates: FollowupCandidate[] = [];
     if (this.deps.repository.followupCandidates) {
       // This map belongs only to this read. A single persisted source snapshot
       // serves questions from the same owner/version/set; opening a candidate
       // still performs the independent full original/hash validation.
       const sources = new Map<string, Promise<LearningSourceSnapshot | null>>();
-      for (const {
-        session,
-        answerId,
-      } of await this.deps.repository.followupCandidates(ownerId)) {
-        if (session.ownerId !== ownerId)
-          throw new LearningError("FORBIDDEN", 403);
-        const answer = session.answers.find((a) => a.answerId === answerId);
-        const question = session.source.questions.find(
-          (q) => q.questionId === answer?.questionId,
+      let cursor = page?.cursor;
+      let scanned = 0;
+      while (true) {
+        const rows = await this.deps.repository.followupCandidates(
+          ownerId,
+          undefined,
+          materialVersionId,
+          cursor,
+          sourceSessionId,
         );
-        if (
-          session.state !== "active" ||
-          !answer?.grade ||
-          !question ||
-          answer.grade.verdict === "correct" ||
-          !usableGuidedPrompt(answer.grade.nextPrompt, question.prompt)
-        )
-          continue;
-        const selection = {
-          ...session.source.selection,
-          questionIds: [question.questionId],
-        };
-        try {
-          const resolver = this.deps.materials.learningSourceMetadata;
-          let current: VerifiedSource;
-          if (resolver) {
-            const key = JSON.stringify([
-              ownerId,
-              selection.materialVersionId,
-              selection.setId,
-              selection.setRevision,
-            ]);
-            let snapshot = sources.get(key);
-            if (!snapshot) {
-              snapshot = resolver.call(
-                this.deps.materials,
-                principal,
-                selection.materialVersionId,
-              );
-              sources.set(key, snapshot);
-            }
-            const metadata = await snapshot;
-            current = await resolveLearningSource(
-              {
-                ...this.deps.materials,
-                learningSourceSnapshot: async () => metadata,
-              },
-              principal,
-              selection,
-            );
-          } else current = await this.source(principal, selection);
-          if (canonical(current.questions[0]) !== canonical(question)) continue;
-          candidates.push({
-            source: selection,
-            basis: { sessionId: session.sessionId, answerId },
-            questionId: question.questionId,
-            prompt: answer.grade.nextPrompt,
-            feedback: answer.grade.feedback,
-          });
-        } catch (error) {
+        let last: FollowupCursor | undefined;
+        for (const { session, answerId } of rows) {
+          scanned++;
+          last = {
+            ownerId,
+            updatedAt: session.updatedAt,
+            sessionId: session.sessionId,
+            answerId,
+            materialVersionId: materialVersionId ?? null,
+          };
+          if (session.ownerId !== ownerId)
+            throw new LearningError("FORBIDDEN", 403);
+          if (sourceSessionId && session.sessionId !== sourceSessionId)
+            continue;
+
           if (
-            !(error instanceof LearningError) ||
-            error.code !== "SOURCE_UNAVAILABLE"
+            materialVersionId &&
+            session.source.selection.materialVersionId !== materialVersionId
           )
-            throw error;
+            continue;
+          const answer = session.answers.find((a) => a.answerId === answerId);
+          const question = session.source.questions.find(
+            (q) => q.questionId === answer?.questionId,
+          );
+          if (
+            session.state !== "active" ||
+            !answer?.grade ||
+            !question ||
+            answer.grade.verdict === "correct" ||
+            !usableGuidedPrompt(answer.grade.nextPrompt, question.prompt)
+          )
+            continue;
+          const selection = {
+            ...session.source.selection,
+            questionIds: [question.questionId],
+          };
+          try {
+            const resolver = this.deps.materials.learningSourceMetadata;
+            let current: VerifiedSource;
+            if (resolver) {
+              const key = JSON.stringify([
+                ownerId,
+                selection.materialVersionId,
+                selection.setId,
+                selection.setRevision,
+              ]);
+              let snapshot = sources.get(key);
+              if (!snapshot) {
+                snapshot = resolver.call(
+                  this.deps.materials,
+                  principal,
+                  selection.materialVersionId,
+                );
+                sources.set(key, snapshot);
+              }
+              const metadata = await snapshot;
+              current = await resolveLearningSource(
+                {
+                  ...this.deps.materials,
+                  learningSourceSnapshot: async () => metadata,
+                },
+                principal,
+                selection,
+              );
+            } else current = await this.source(principal, selection);
+            if (canonical(current.questions[0]) !== canonical(question))
+              continue;
+            candidates.push({
+              source: selection,
+              basis: { sessionId: session.sessionId, answerId },
+              questionId: question.questionId,
+              prompt: answer.grade.nextPrompt,
+              feedback: answer.grade.feedback,
+            });
+            if (candidates.length === 20) break;
+          } catch (error) {
+            if (
+              !(error instanceof LearningError) ||
+              error.code !== "SOURCE_UNAVAILABLE"
+            )
+              throw error;
+          }
         }
+        if (rows.length < 20 && candidates.length < 20) {
+          if (page) page.nextCursor = null;
+          break;
+        }
+        if (!last) {
+          if (page) page.nextCursor = null;
+          break;
+        }
+        if (cursor && canonical(cursor) === canonical(last))
+          throw new LearningError("UNAVAILABLE", 503);
+        cursor = last;
+        if (page) page.nextCursor = last;
+        if (candidates.length >= 20 || scanned >= 100) break;
       }
       await this.actor(principal);
       return candidates;
     }
+    if (page) throw new LearningError("UNAVAILABLE", 503);
     if (this.deps.repository.followupBases) {
       for (const basis of await this.deps.repository.followupBases(ownerId)) {
         const session = await this.owned(principal, basis.sessionId);
+        if (sourceSessionId && session.sessionId !== sourceSessionId) continue;
+        if (
+          materialVersionId &&
+          session.source.selection.materialVersionId !== materialVersionId
+        )
+          continue;
         try {
           const candidate = await this.followup(
             principal,
@@ -992,6 +1105,12 @@ export class PrivateLearningService {
     }
     for (const entry of await this.deps.repository.history(ownerId, 100)) {
       const session = await this.owned(principal, entry.sessionId);
+      if (sourceSessionId && session.sessionId !== sourceSessionId) continue;
+      if (
+        materialVersionId &&
+        session.source.selection.materialVersionId !== materialVersionId
+      )
+        continue;
       if (session.mode === "drill" || session.mode === "understanding")
         continue;
       for (const question of session.source.questions) {
@@ -1019,6 +1138,20 @@ export class PrivateLearningService {
     await this.actor(principal);
     return candidates;
   }
+  async readFollowupsPage(
+    principal: TrustedPrincipal,
+    materialVersionId?: string,
+    cursor?: FollowupCursor,
+  ) {
+    const page: { cursor?: FollowupCursor; nextCursor: FollowupCursor | null } =
+      { cursor, nextCursor: null };
+    const candidates = await this.readFollowups(
+      principal,
+      materialVersionId,
+      page,
+    );
+    return { candidates, nextCursor: page.nextCursor };
+  }
   async open(principal: TrustedPrincipal, input: unknown): Promise<Receipt> {
     const request = parse(openSchema, input),
       ownerId = await this.actor(principal);
@@ -1033,13 +1166,6 @@ export class PrivateLearningService {
         ))
     )
       throw new LearningError("INVALID_INPUT", 422);
-    const source = await this.source(principal, request.source);
-    if (
-      request.understanding &&
-      (!source.questions.every((q) => q.sourceText?.length) ||
-        !understandingHasExcerpt(request.understanding, source.questions))
-    )
-      throw new LearningError("SOURCE_UNAVAILABLE", 403);
     const existing = await this.existing(
       ownerId,
       "open",
@@ -1047,12 +1173,19 @@ export class PrivateLearningService {
       hash,
     );
     if (existing) {
-      const stored = await this.owned(principal, existing.sessionId);
-      if (stored.source.fingerprint !== source.fingerprint)
-        throw new LearningError("SOURCE_UNAVAILABLE", 403);
+      // A stored, matching receipt confirms the original operation. Replaying
+      // it does not create a new session or disclose the withdrawn source.
+      await this.owned(principal, existing.sessionId);
       await this.actor(principal);
       return existing;
     }
+    const source = await this.source(principal, request.source);
+    if (
+      request.understanding &&
+      (!source.questions.every((q) => q.sourceText?.length) ||
+        !understandingHasExcerpt(request.understanding, source.questions))
+    )
+      throw new LearningError("SOURCE_UNAVAILABLE", 403);
     let reviewWatermark: number | undefined;
     let reviewPreferenceRevision: string | null | undefined;
     let reviewTaskPayload: string | null | undefined;
@@ -1100,7 +1233,33 @@ export class PrivateLearningService {
       }
     }
     let guided: GuidedContext | undefined;
+    let followupWatermark: number | undefined;
     if (request.mode === "drill" && request.basis) {
+      if (
+        !this.deps.repository.reviewWatermark ||
+        !this.deps.repository.hasActiveFollowup
+      )
+        throw new LearningError("UNAVAILABLE", 503);
+      // Qualification depends on the latest feedback and completed followups,
+      // including changes in other sessions. Fence the owner operation log
+      // before reading those inputs and recheck it in the creation batch.
+      followupWatermark = await this.deps.repository.reviewWatermark(ownerId);
+      if (
+        await this.deps.repository.hasActiveFollowup(ownerId, request.basis)
+      ) {
+        const receipt = await this.existing(
+          ownerId,
+          "open",
+          request.operationId,
+          hash,
+        );
+        if (receipt) {
+          await this.owned(principal, receipt.sessionId);
+          await this.actor(principal);
+          return receipt;
+        }
+        throw new LearningError("REVISION_CONFLICT", 409);
+      }
       const parent = await this.owned(principal, request.basis.sessionId);
       const candidate = await this.followup(
         principal,
@@ -1150,43 +1309,87 @@ export class PrivateLearningService {
           null,
           next,
           source,
-          reviewWatermark === undefined
-            ? []
-            : [
-                {
-                  sql: "SELECT CASE WHEN COALESCE((SELECT MAX(rowid) FROM private_learning_operations WHERE owner_id=?),0)=? THEN 1 ELSE 0 END",
-                  bindings: [ownerId, reviewWatermark],
-                },
-                {
-                  sql: "SELECT CASE WHEN (SELECT revision FROM private_learning_review_preferences WHERE owner_id=?) IS ? THEN 1 ELSE 0 END",
-                  bindings: [ownerId, reviewPreferenceRevision ?? null],
-                },
-                ...(reviewLegacyTask && request.reviewBasis
-                  ? [
-                      {
-                        sql: "SELECT CASE WHEN (SELECT payload FROM workbench_snapshot WHERE id=?) IS ? THEN 1 ELSE 0 END",
-                        bindings: [
-                          "site-task-op:" +
-                            ownerId +
-                            ":" +
-                            request.reviewBasis.answerId,
-                          reviewLegacyReceiptPayload!,
-                        ],
-                      },
-                    ]
-                  : []),
-                ...(reviewTaskPayload === undefined
-                  ? []
-                  : [
-                      {
-                        sql: "SELECT CASE WHEN (SELECT payload FROM workbench_snapshot WHERE id=?) IS ? THEN 1 ELSE 0 END",
-                        bindings: ["site-tasks:" + ownerId, reviewTaskPayload],
-                      },
-                    ]),
-              ],
+          [
+            ...(followupWatermark === undefined
+              ? []
+              : [
+                  {
+                    sql: "SELECT CASE WHEN COALESCE((SELECT MAX(rowid) FROM private_learning_operations WHERE owner_id=?),0)=? THEN 1 ELSE 0 END",
+                    bindings: [ownerId, followupWatermark],
+                  },
+                  {
+                    sql: "SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM private_learning_sessions WHERE owner_id=? AND state='active' AND json_extract(payload,'$.guided.basis.sessionId')=? AND json_extract(payload,'$.guided.basis.answerId')=? AND json_extract(payload,'$.guided.state') IN ('answering','needs_correction')) THEN 1 ELSE 0 END",
+                    bindings: [
+                      ownerId,
+                      request.basis!.sessionId,
+                      request.basis!.answerId,
+                    ],
+                  },
+                ]),
+            ...(reviewWatermark === undefined
+              ? []
+              : [
+                  {
+                    sql: "SELECT CASE WHEN COALESCE((SELECT MAX(rowid) FROM private_learning_operations WHERE owner_id=?),0)=? THEN 1 ELSE 0 END",
+                    bindings: [ownerId, reviewWatermark],
+                  },
+                  {
+                    sql: "SELECT CASE WHEN (SELECT revision FROM private_learning_review_preferences WHERE owner_id=?) IS ? THEN 1 ELSE 0 END",
+                    bindings: [ownerId, reviewPreferenceRevision ?? null],
+                  },
+                  ...(reviewLegacyTask && request.reviewBasis
+                    ? [
+                        {
+                          sql: "SELECT CASE WHEN (SELECT payload FROM workbench_snapshot WHERE id=?) IS ? THEN 1 ELSE 0 END",
+                          bindings: [
+                            "site-task-op:" +
+                              ownerId +
+                              ":" +
+                              request.reviewBasis.answerId,
+                            reviewLegacyReceiptPayload!,
+                          ],
+                        },
+                      ]
+                    : []),
+                  ...(reviewTaskPayload === undefined
+                    ? []
+                    : [
+                        {
+                          sql: "SELECT CASE WHEN (SELECT payload FROM workbench_snapshot WHERE id=?) IS ? THEN 1 ELSE 0 END",
+                          bindings: [
+                            "site-tasks:" + ownerId,
+                            reviewTaskPayload,
+                          ],
+                        },
+                      ]),
+                ]),
+          ],
         )
       ).receipt;
     } catch (error) {
+      if (
+        followupWatermark !== undefined &&
+        this.deps.repository.reviewWatermark
+      ) {
+        // A response can be lost after commit; never turn the same operation
+        // into a new creation just because its own write advanced the fence.
+        const receipt = await this.existing(
+          ownerId,
+          "open",
+          request.operationId,
+          hash,
+        );
+        if (receipt) {
+          await this.owned(principal, receipt.sessionId);
+          await this.actor(principal);
+          return receipt;
+        }
+        if (
+          (await this.deps.repository.reviewWatermark(ownerId)) !==
+          followupWatermark
+        )
+          throw new LearningError("REVISION_CONFLICT", 409);
+      }
       if (
         reviewWatermark !== undefined &&
         this.deps.repository.reviewWatermark
@@ -1799,30 +2002,75 @@ export class PrivateLearningService {
     limit = 50,
     summaries = false,
     understanding = false,
+    pagination?:
+      | {
+          materialVersionId?: string;
+          cursor?: FollowupHistoryCursor;
+          nextCursor: FollowupHistoryCursor | null;
+        }
+      | { updatedAt: string; sessionId: string },
   ) {
+    const page =
+      pagination && "nextCursor" in pagination ? pagination : undefined;
+    const before =
+      pagination && "updatedAt" in pagination ? pagination : undefined;
     if (!Number.isInteger(limit) || limit < 1 || limit > 100)
       throw new LearningError("INVALID_INPUT");
     const ownerId = await this.actor(principal);
+    if (
+      page?.materialVersionId &&
+      !uuid.safeParse(page.materialVersionId).success
+    )
+      throw new LearningError("INVALID_INPUT", 422);
+    if (
+      page?.cursor &&
+      (!followupHistoryCursorSchema.safeParse(page.cursor).success ||
+        page.cursor.ownerId !== ownerId ||
+        page.cursor.materialVersionId !== (page.materialVersionId ?? null))
+    )
+      throw new LearningError("INVALID_INPUT", 422);
     account(principal, "own:learning:read");
     const repository = this.deps.repository;
+    if (page && (!summaries || !repository.historySummaries || limit >= 100))
+      throw new LearningError("UNAVAILABLE", 503);
     if (!summaries || !repository.historySummaries) {
       const history = await repository.history(
         ownerId,
         limit,
         understanding ? "understanding" : "practice",
+        before,
       );
       await this.actor(principal);
       return history.filter(
         (e) => (e.mode === "understanding") === understanding,
       );
     }
-    const rows = (
+    const fetched = (
       await repository.historySummaries(
         ownerId,
-        limit,
-        understanding ? "understanding" : "practice",
+        page ? limit + 1 : limit,
+        page ? "drill" : understanding ? "understanding" : "practice",
+        page
+          ? {
+              materialVersionId: page.materialVersionId,
+              cursor: page.cursor,
+              activeOnly: true,
+            }
+          : before
+            ? { before }
+            : undefined,
       )
     ).filter((e) => (e.entry.mode === "understanding") === understanding);
+    const rows = page ? fetched.slice(0, limit) : fetched;
+    if (page && fetched.length > limit) {
+      const last = rows.at(-1)!.entry;
+      page.nextCursor = {
+        ownerId,
+        materialVersionId: page.materialVersionId ?? null,
+        updatedAt: last.updatedAt,
+        sessionId: last.sessionId,
+      };
+    }
     const resolver = this.deps.materials.learningSourceMetadata;
     const versions = [
       ...new Set(rows.map((row) => row.source.selection.materialVersionId)),
@@ -1859,6 +2107,9 @@ export class PrivateLearningService {
           metadata.get(row.source.selection.materialVersionId) ?? null;
         const summary: LearningHistorySummary = {
           ...(row.status ? { status: row.status } : {}),
+          ...(page && row.followupPrompt
+            ? { followupPrompt: row.followupPrompt }
+            : {}),
           ...(understanding && row.understandingQuestion
             ? { understandingQuestion: row.understandingQuestion }
             : {}),
@@ -1929,6 +2180,19 @@ export class PrivateLearningService {
     await this.actor(principal);
     return history;
   }
+  async readFollowupHistoryPage(
+    principal: TrustedPrincipal,
+    materialVersionId?: string,
+    cursor?: FollowupHistoryCursor,
+  ) {
+    const page: {
+      materialVersionId?: string;
+      cursor?: FollowupHistoryCursor;
+      nextCursor: FollowupHistoryCursor | null;
+    } = { materialVersionId, cursor, nextCursor: null };
+    const history = await this.readHistory(principal, 20, true, false, page);
+    return { history, nextCursor: page.nextCursor };
+  }
   async remaining(principal: TrustedPrincipal) {
     const ownerId = await this.actor(principal);
     const remaining = await this.deps.remaining?.(ownerId).catch(() => null);
@@ -1976,18 +2240,20 @@ export class PrivateLearningService {
     if (receipt) return receipt;
     if (old.state !== "active")
       throw new LearningError("REVISION_CONFLICT", 409);
+    const guidedUnknown =
+      old.mode === "drill" && request.answerKind === "dont_know";
     if (
       (request.answerKind === "dont_know" || request.answer.length === 0) &&
-      (old.mode === "drill" ||
-        old.mode === "understanding" ||
-        old.guided ||
-        old.understanding)
+      (old.mode === "understanding" ||
+        old.understanding ||
+        ((old.mode === "drill" || old.guided) && !guidedUnknown))
     )
       throw new LearningError("INVALID_INPUT", 422);
     // A delayed autosave is not consent to cancel submitted grading. Keep the
     // claimed answers/result and uncertain delivery intact until resolved.
     if (
-      (request.draft === true && archiveBlockedByGrade(old.job)) ||
+      ((request.draft === true || guidedUnknown) &&
+        archiveBlockedByGrade(old.job)) ||
       (old.job && ["queued", "running", "validated"].includes(old.job.state))
     )
       throw new LearningError("REVISION_CONFLICT", 409);
@@ -2009,8 +2275,12 @@ export class PrivateLearningService {
     );
     const replaceDraft =
       request.draft === true &&
+      !guidedUnknown &&
       draftIndex >= 0 &&
       !old.answers[draftIndex].grade &&
+      !(
+        old.mode === "drill" && isGuidedUnknownAnswer(old.answers[draftIndex])
+      ) &&
       !old.job?.answerIds.includes(old.answers[draftIndex].answerId);
     if (!replaceDraft && old.answers.length >= 100)
       throw new LearningError("INVALID_INPUT", 413, false, true);
@@ -2019,21 +2289,26 @@ export class PrivateLearningService {
     // A previous answer's feedback, or a guided question, is known assistance.
     // Never allow a later client declaration to erase that evidence within the
     // same session. Legacy answers with no declaration stay unknown.
-    const condition =
-      old.mode === "drill" ||
-      old.guided ||
-      old.answers.some(
-        (item) =>
-          item.questionId === request.questionId &&
-          (item.grade || item.condition === "hinted"),
-      )
+    const condition = guidedUnknown
+      ? "unknown"
+      : old.mode === "drill" ||
+          old.guided ||
+          old.answers.some(
+            (item) =>
+              item.questionId === request.questionId &&
+              (item.grade || item.condition === "hinted"),
+          )
         ? ("hinted" as const)
         : request.condition;
     const answer = {
       answerId: crypto.randomUUID(),
       questionId: request.questionId,
       text: request.answer,
-      ...(request.answerKind ? { kind: request.answerKind } : {}),
+      ...(guidedUnknown
+        ? { kind: "text" as const }
+        : request.answerKind
+          ? { kind: request.answerKind }
+          : {}),
       ...(condition ? { condition } : {}),
       savedAt: this.now(),
       grade: null,
@@ -2041,7 +2316,7 @@ export class PrivateLearningService {
     if (replaceDraft) next.answers[draftIndex] = answer;
     else next.answers.push(answer);
     const completion =
-      request.answerKind === "dont_know"
+      request.answerKind === "dont_know" && !guidedUnknown
         ? await this.prepareReviewCompletion(
             principal,
             next,
@@ -2181,6 +2456,7 @@ export class PrivateLearningService {
     principal: TrustedPrincipal,
     sessionId: string,
     operationId: string,
+    recoveryOnly = false,
   ) {
     parse(uuid, operationId);
     const old = await this.owned(principal, sessionId);
@@ -2188,7 +2464,16 @@ export class PrivateLearningService {
       throw new LearningError("NOT_FOUND", 404);
     if (old.job.state === "validated")
       return this.applyValidatedGrade(principal, sessionId, operationId);
-    if (old.job.state !== "queued") return { state: old.job.state };
+    if (
+      recoveryOnly &&
+      old.job.state !== "running" &&
+      !(old.job.state === "failed" && old.job.delivery === "returned")
+    )
+      return { state: old.job.state };
+    if (!recoveryOnly && old.job.state !== "queued")
+      return { state: old.job.state };
+    if (recoveryOnly && !this.deps.model?.recover)
+      throw new LearningError("UNAVAILABLE", 503);
     if (old.state !== "active")
       throw new LearningError("REVISION_CONFLICT", 409);
     if (old.mode === "understanding" && !allQuestionsAnswered(old))
@@ -2200,21 +2485,23 @@ export class PrivateLearningService {
     );
     if (verifiedSource.fingerprint !== old.source.fingerprint)
       throw new LearningError("SOURCE_UNAVAILABLE", 403);
-    const running = this.next(old);
-    running.job!.state = "running";
-    running.job!.delivery = "possibly_sent";
-    const claimed = await this.commit(
-      principal,
-      "grade.claim",
-      operationId,
-      old.job.requestHash,
-      old,
-      running,
-      verifiedSource,
-    );
-    if (!claimed.applied) return { state: "running" as const };
+    const running = recoveryOnly ? old : this.next(old);
+    if (!recoveryOnly) {
+      running.job!.state = "running";
+      running.job!.delivery = "possibly_sent";
+      const claimed = await this.commit(
+        principal,
+        "grade.claim",
+        operationId,
+        old.job.requestHash,
+        old,
+        running,
+        verifiedSource,
+      );
+      if (!claimed.applied) return { state: "running" as const };
+    }
     const controller = new AbortController();
-    this.controllers.set(old.job.attemptId, controller);
+    if (!recoveryOnly) this.controllers.set(old.job.attemptId, controller);
     const request: LearningModelRequest = {
       actor: principal,
       sessionId,
@@ -2236,26 +2523,32 @@ export class PrivateLearningService {
         const current = await this.owned(principal, sessionId, signal);
         if (
           current.revision !== running.revision ||
-          current.job?.state !== "running" ||
-          current.job.attemptId !== request.attemptId
+          current.job?.state !== running.job?.state ||
+          current.job?.attemptId !== request.attemptId
         )
           throw new LearningError("REVISION_CONFLICT", 409);
       };
       await authorizeExecution();
       const output = await timeLearning("model", () =>
-        (this.deps.model ?? disabledLearningModel).grade(
-          request,
-          controller.signal,
-          authorizeExecution,
-        ),
+        recoveryOnly
+          ? this.deps.model!.recover!(
+              request,
+              controller.signal,
+              authorizeExecution,
+            )
+          : (this.deps.model ?? disabledLearningModel).grade(
+              request,
+              controller.signal,
+              authorizeExecution,
+            ),
       );
       const grade = await strictGradeValidator.validate(output, request);
       await this.actor(principal);
       const current = await this.owned(principal, sessionId);
       if (
         current.revision !== running.revision ||
-        current.job?.state !== "running" ||
-        current.job.attemptId !== request.attemptId
+        current.job?.state !== running.job?.state ||
+        current.job?.attemptId !== request.attemptId
       )
         throw new LearningError("REVISION_CONFLICT", 409);
       const next = this.next(current);
@@ -2280,6 +2573,7 @@ export class PrivateLearningService {
         verifiedSource,
       );
     } catch (error) {
+      if (recoveryOnly) throw error;
       // A durable running claim survives auth/source/CAS failures; recovery can
       // mark it unknown, never infer no charge or rerun the provider blindly.
       try {
@@ -2319,7 +2613,7 @@ export class PrivateLearningService {
       }
       throw error;
     } finally {
-      this.controllers.delete(old.job.attemptId);
+      if (!recoveryOnly) this.controllers.delete(old.job.attemptId);
     }
   }
   async applyValidatedGrade(

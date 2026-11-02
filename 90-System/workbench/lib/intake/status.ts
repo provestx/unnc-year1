@@ -59,8 +59,14 @@ export const intakeStatusSchema = z
       .object({
         operationId: uuid,
         questions: aiDraftSchema.shape.recallQuestions.unwrap().min(1),
+        discardedQuestionCount: z.number().int().min(1).max(7).optional(),
+        batchNotice: z.string().min(1).max(500).optional(),
       })
       .strict()
+      .refine(
+        (value) =>
+          value.questions.length + (value.discardedQuestionCount ?? 0) <= 8,
+      )
       .optional(),
     failure: z
       .object({ code: codes, retryable: z.boolean() })

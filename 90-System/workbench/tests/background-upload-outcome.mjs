@@ -48,7 +48,7 @@ await build({
         }));
         builder.onLoad({ filter: /.*/, namespace: "synthetic-docx" }, () => ({
           contents:
-            "export async function preparePdfUpload(){if(globalThis.pdfGate)await globalThis.pdfGate;if(globalThis.pdfFailure)throw globalThis.pdfFailure;return []}",
+            "export async function preparePdfUploadOrOriginal(_file,originalOnly=false){if(globalThis.pdfGate)await globalThis.pdfGate;if(globalThis.pdfFailure)throw globalThis.pdfFailure;return {images:[],originalOnly}} export async function preparePdfUploadBatch(){return []}",
           loader: "js",
         }));
       },

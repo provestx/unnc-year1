@@ -283,7 +283,11 @@ async function open(t, respond, options = {}) {
   await page.goto(origin);
   await page
     .getByRole("button", {
-      name: options.initialReady ? "开始个人练习" : "重新生成回忆题",
+      name: options.newLabels
+        ? "生成练习题"
+        : options.initialReady
+          ? "开始个人练习"
+          : "重新生成回忆题",
       exact: true,
     })
     .waitFor();
@@ -307,6 +311,143 @@ const start = (page) =>
   page.getByRole("button", { name: "重新生成回忆题", exact: true }).click();
 const check = (page) =>
   page.getByRole("button", { name: "核对这次生成", exact: true }).click();
+
+test("only a bound not-sent proof enables a new explicit question operation", async (t) => {
+  const { page, requests } = await open(
+    t,
+    (body, count) => {
+      if (count === 1) return status(body.operationId, "failed");
+      if (count === 2)
+        return {
+          ...status(body.operationId, "failed"),
+          failureDiagnostic: "model_not_sent",
+        };
+      return status(body.operationId);
+    },
+    { newLabels: true },
+  );
+  await page.getByRole("button", { name: "生成练习题", exact: true }).click();
+  await page.getByRole("button", { name: "查看生成进度", exact: true }).click();
+  await page.getByText(/已确认这次请求未发送给模型/).waitFor();
+  assert.deepEqual(
+    requests.map((request) => request.method),
+    ["POST", "GET"],
+  );
+  assert.equal(requests[0].body.operationId, requests[1].body.operationId);
+  await page.getByRole("button", { name: "生成练习题", exact: true }).click();
+  await page.waitForFunction(() => window.__ready > 0);
+  assert.equal(requests[2].method, "POST");
+  assert.notEqual(requests[2].body.operationId, requests[0].body.operationId);
+});
+
+test("unknown question delivery remains on the same operation", async (t) => {
+  const { page, requests } = await open(
+    t,
+    (body) => status(body.operationId, "unknown"),
+    { newLabels: true },
+  );
+  await page.getByRole("button", { name: "生成练习题", exact: true }).click();
+  await page.getByRole("button", { name: "查看生成进度", exact: true }).click();
+  await page.getByText(/暂时无法确认是否已生成/).waitFor();
+  assert.deepEqual(
+    requests.map((request) => request.method),
+    ["POST", "GET", "POST"],
+  );
+  assert.equal(requests[0].body.operationId, requests[1].body.operationId);
+  assert.equal(requests[2].body.operationId, requests[0].body.operationId);
+  assert.equal(requests[2].headers["x-workbench-question-recovery"], "captured-v1");
+});
+test("a stalled progress request releases the button and retains the operation", async (t) => {
+  const { page, requests } = await open(t, (body) => status(body.operationId, "unknown"), { newLabels: true });
+  await page.getByRole("button", { name: "生成练习题", exact: true }).click();
+  await page.evaluate(() => {
+    const originalFetch = window.fetch;
+    window.fetch = (url, options) => options?.method === "GET" && String(url).includes("regenerate-questions")
+      ? new Promise(() => {}) : originalFetch(url, options);
+  });
+  await page.getByRole("button", { name: "查看生成进度", exact: true }).click();
+  await page.getByText(/已保留这次操作；请稍后再查看/).waitFor({ timeout: 20_000 });
+  assert.equal(await page.getByRole("button", { name: "查看生成进度", exact: true }).isEnabled(), true);
+  assert.equal(requests.length, 1);
+  assert.equal(await page.evaluate(([a, m]) => sessionStorage.getItem(`question-generation:${a}:${m}`), [account, material]), requests[0].body.operationId);
+});
+test("checking an unknown result reconnects a captured response without generating again", async (t) => {
+  const { page, requests } = await open(
+    t,
+    (body, count) => status(body.operationId, count < 3 ? "unknown" : "complete"),
+    { newLabels: true },
+  );
+  await page.getByRole("button", { name: "生成练习题", exact: true }).click();
+  await page.getByRole("button", { name: "查看生成进度", exact: true }).click();
+  await page.waitForFunction(() => window.__ready > 0);
+  assert.deepEqual(requests.map((request) => request.method), ["POST", "GET", "POST"]);
+  assert.ok(requests.every((request) => request.body.operationId === requests[0].body.operationId));
+  assert.equal(requests[2].headers["x-workbench-question-recovery"], "captured-v1");
+});
+test("explicit capture recovery uses the original operation and never starts a new one", async (t) => {
+  const { page, requests } = await open(
+    t,
+    (body, count) =>
+      count === 1
+        ? status(body.operationId, "unknown")
+        : status(body.operationId),
+    { newLabels: true },
+  );
+  await page.getByRole("button", { name: "生成练习题", exact: true }).click();
+  await page
+    .getByRole("button", { name: "尝试接回已生成结果", exact: true })
+    .click();
+  await page.waitForFunction(() => window.__ready > 0);
+  assert.deepEqual(
+    requests.map((request) => request.method),
+    ["POST", "POST"],
+  );
+  assert.equal(requests[0].body.operationId, requests[1].body.operationId);
+  assert.equal(
+    requests[1].headers["x-workbench-question-recovery"],
+    "captured-v1",
+  );
+});
+
+test("capture recovery reports queued remaining batches without another POST", async (t) => {
+  const { page, requests } = await open(
+    t,
+    (body, count) =>
+      status(body.operationId, count === 1 ? "unknown" : "queued"),
+    { newLabels: true },
+  );
+  await page.getByRole("button", { name: "生成练习题", exact: true }).click();
+  await page
+    .getByRole("button", { name: "尝试接回已生成结果", exact: true })
+    .click();
+  await page
+    .getByText("已接回这批结果，剩余批次将在后台继续处理；请稍后查看进度。", {
+      exact: true,
+    })
+    .waitFor();
+  assert.deepEqual(
+    requests.map((request) => request.method),
+    ["POST", "POST"],
+  );
+  assert.equal(requests[0].body.operationId, requests[1].body.operationId);
+});
+
+test("question discard notice remains visible after the saved questions load", async (t) => {
+  const { page } = await open(
+    t,
+    (body) => {
+      const result = status(body.operationId);
+      result.draft.value.warnings = ["本次生成有 1 道题未通过核对，未保留。"];
+      return result;
+    },
+    { newLabels: true },
+  );
+  await page.getByRole("button", { name: "生成练习题", exact: true }).click();
+  await page.waitForFunction(() => window.__ready > 0);
+  await page
+    .getByText("本次生成有 1 道题未通过核对，未保留。", { exact: true })
+    .waitFor();
+});
 
 test("lost response reuses the exact operation and refreshes questions without losing an answer", async (t) => {
   const view = await open(t, (body, count) =>

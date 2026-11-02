@@ -169,6 +169,16 @@ export function sanitizeModelJsonEscapes(raw: string): string {
   return out;
 }
 
+// Intake accepts only a complete JSON object, optionally enclosed in a single
+// JSON fence. All duplicate-key, depth, size and business checks still apply.
+export function parseIntakeModelJson(raw: string): Record<string, unknown> {
+  insist(typeof raw === "string");
+  insist(new TextEncoder().encode(raw).byteLength <= 128_000, "json_size");
+  const fence =
+    /^\s*```(?:json)?[\t ]*\r?\n([\s\S]*?)\r?\n```[\t ]*\s*$/iu.exec(raw);
+  return parseStrictModelJson(sanitizeModelJsonEscapes(fence ? fence[1] : raw));
+}
+
 // Select only one fully balanced top-level JSON candidate. Strings and escaped
 // quotes do not affect nesting; conflicting blocks are never silently chosen.
 export function extractModelJson(raw: string): string {
@@ -344,6 +354,7 @@ export function modelResponseContent(
   body: Record<string, unknown>,
   expectedModel: string,
   maxCharacters = 48_000,
+  allowLength = false,
 ): string {
   // Auxiliary non-streaming DeepSeek metadata (id/object/created/fingerprint)
   // is optional in synthetic fixtures; model is always required and exact.
@@ -384,7 +395,7 @@ export function modelResponseContent(
     ["index", "finish_reason", "message", "logprobs"],
     "envelope_choice_fields",
   );
-  insist(choice.finish_reason === "stop", "envelope_finish");
+  insist(choice.finish_reason === "stop" || (allowLength && choice.finish_reason === "length"), "envelope_finish");
   if ("index" in choice) insist(choice.index === 0, "envelope_choices");
   if ("logprobs" in choice)
     insist(choice.logprobs === null, "envelope_choices");

@@ -194,9 +194,17 @@ const server = http.createServer((req, res) => {
       session: url.searchParams.get("sessionId") === drillId ? drill : parent,
     });
   if (url.pathname.endsWith("/history"))
-    return json({ contractVersion: "unnc-stage2-v1", history: [] });
+    return json({
+      contractVersion: "unnc-stage2-v1",
+      history: [],
+      ...(url.searchParams.has("followupPage") ? { nextCursor: null } : {}),
+    });
   if (url.pathname.endsWith("/followups"))
-    return json({ contractVersion: "unnc-stage2-v1", candidates: [] });
+    return json({
+      contractVersion: "unnc-stage2-v1",
+      candidates: [],
+      ...(url.searchParams.has("page") ? { nextCursor: null } : {}),
+    });
   if (url.pathname.endsWith("/preview"))
     return json({
       contractVersion: "unnc-stage2-v1",

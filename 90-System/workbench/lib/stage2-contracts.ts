@@ -49,7 +49,7 @@ export const intakeDocumentSchema = z
 export type IntakeDocument = z.infer<typeof intakeDocumentSchema>;
 export const uuid = z.string().uuid();
 export const uploadAutoProcessSchema = z
-  .object({ courseId: uuid, generateExercises: z.boolean() })
+  .object({ courseId: uuid, generateExercises: z.boolean(), reviewBeforeArchive: z.literal(true).optional() })
   .strict();
 export type UploadAutoProcessInput = z.infer<typeof uploadAutoProcessSchema>;
 export const uploadQueueQuerySchema = z
@@ -64,6 +64,7 @@ export const intakeReviewReasonSchema = z.enum([
   "MODEL_NOTES",
   "SOURCE_EVIDENCE",
   "COURSE_CONFLICT",
+  "COURSE_DETAILS_CHANGED",
   "YEAR_CONFLICT",
   "TERM_CONFLICT",
   "TASK_SELECTION",
@@ -75,6 +76,7 @@ export const intakeFailureDiagnosticSchema = z.enum([
   "parsed_characters",
   "parser_limit",
   "parser_rejected",
+  "model_not_sent",
   "source_unavailable",
 ]);
 export const intakeCoverageSchema = z
@@ -156,6 +158,12 @@ export const stage2WorkJobSchema = z.discriminatedUnion("kind", [
 export type Stage2WorkJob = z.infer<typeof stage2WorkJobSchema>;
 export const taskIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,120}$/);
 export const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
+export const visualProgressSchema = z.object({
+  contractVersion: z.literal(CONTRACT_VERSION), intakeId: uuid, revision: uuid,
+  uploadOperationId: uuid, originalSha256: sha256,
+  state: z.enum(["staged", "parsing", "collecting", "ready", "unneeded", "failed"]),
+  stagedThrough: z.number().int().min(8).max(2000), totalPages: z.number().int().min(1).max(2000).nullable(), resumable: z.boolean(),
+}).strict();
 export const regenerateQuestionsSchema = z
   .object({
     contractVersion: z.literal(CONTRACT_VERSION),
@@ -267,6 +275,7 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
     "review-target",
     "review-result",
     "review-results",
+    "review-arrangement-receipt",
     "calendar",
     "task-deadlines",
     "review-plan",
@@ -317,6 +326,13 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
   {
     method: "POST",
     path: "/api/local/v2/learning/grade",
+    module: "B",
+    capability: "own:learning:grade",
+    scope: "self",
+  },
+  {
+    method: "POST",
+    path: "/api/local/v2/learning/recover-grade",
     module: "B",
     capability: "own:learning:grade",
     scope: "self",
@@ -392,8 +408,43 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
     scope: "self",
   },
   {
+    method: "GET",
+    path: "/api/local/v2/course-preferences",
+    module: "B",
+    capability: "authenticated",
+    scope: "self",
+  },
+  {
+    method: "POST",
+    path: "/api/local/v2/course-preferences",
+    module: "B",
+    capability: "own:uploads:write",
+    scope: "self",
+  },
+  {
     method: "POST",
     path: "/api/local/v2/intake/upload",
+    module: "B",
+    capability: "own:uploads:write",
+    scope: "self",
+  },
+  {
+    method: "GET",
+    path: "/api/local/v2/intake/visual-progress",
+    module: "B",
+    capability: "own:uploads:write",
+    scope: "self",
+  },
+  {
+    method: "POST",
+    path: "/api/local/v2/intake/visual-resume",
+    module: "B",
+    capability: "own:uploads:write",
+    scope: "self",
+  },
+  {
+    method: "POST",
+    path: "/api/local/v2/intake/visual-batch",
     module: "B",
     capability: "own:uploads:write",
     scope: "self",
@@ -829,6 +880,8 @@ export type IntakeStatus = {
   generatedQuestions?: {
     operationId: string;
     questions: NonNullable<AiDraft["recallQuestions"]>;
+    discardedQuestionCount?: number;
+    batchNotice?: string;
   };
   failure: { code: string; retryable: boolean } | null;
   coverage?: z.infer<typeof intakeCoverageSchema>;
@@ -996,7 +1049,13 @@ export interface DraftProviderPort {
     operationId?: string; // Server-owned model job/ledger linkage, never authority.
     generateExercises?: boolean; // Server-persisted intent; absent preserves legacy generation.
     generationIntent?: "recall_questions"; // Verified against the persisted regeneration job.
+    textBatch?: { parentOperationId: string; index: number }; // Server-owned plan; resolved before dispatch.
+    visualBatch?: { parentOperationId: string; index: number }; // Server-owned visual plan, never client authority.
   }): Promise<unknown>;
+  // Server-owned recovery may return only an already captured, settled result.
+  recoverCaptured?(
+    input: Parameters<DraftProviderPort["classify"]>[0],
+  ): Promise<unknown>;
 }
 export interface DraftValidationPort {
   // Schema + source/candidate validation + deterministic safety checks. No raw
@@ -1046,6 +1105,10 @@ export interface IntakePort {
     principal: TrustedPrincipal,
     input: z.infer<typeof regenerateQuestionsSchema>,
   ): Promise<IntakeStatus>;
+  recoverQuestions?(
+    principal: TrustedPrincipal,
+    input: z.infer<typeof regenerateQuestionsSchema>,
+  ): Promise<IntakeStatus>;
   upload(
     principal: TrustedPrincipal,
     input: {
@@ -1054,8 +1117,14 @@ export interface IntakePort {
       bytes: Uint8Array;
       images?: Uint8Array[];
       autoProcess?: UploadAutoProcessInput;
+      visualContinuation?: true;
     },
   ): Promise<IntakeStatus>;
+  visualProgress?(principal: TrustedPrincipal, intakeId: string): Promise<z.infer<typeof visualProgressSchema>>;
+  resumeVisual?(principal: TrustedPrincipal, input: Operation & { intakeId: string }): Promise<IntakeStatus>;
+  stageVisualContinuation?(principal: TrustedPrincipal, input: {
+    contractVersion: typeof CONTRACT_VERSION; operationId: string; intakeId: string; expectedRevision: string; firstPage: number; images: Uint8Array[];
+  }): Promise<IntakeStatus>;
   status(
     principal: TrustedPrincipal,
     intakeId: string,

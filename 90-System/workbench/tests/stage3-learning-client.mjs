@@ -78,6 +78,28 @@ function session(overrides = {}) {
     ...overrides,
   };
 }
+function queuedGradeSession(operationId, overrides = {}) {
+  return session({
+    answers: [
+      {
+        answerId: ids.answer,
+        questionId: "SYN-Q1",
+        text: "SYNTHETIC_SAVED_ANSWER",
+        savedAt: time,
+        grade: null,
+      },
+    ],
+    ...overrides,
+    job: {
+      operationId,
+      attemptId: ids.other,
+      requestHash: "c".repeat(64),
+      state: "queued",
+      delivery: "not_sent",
+      answerIds: [ids.answer],
+    },
+  });
+}
 const json = (value, status = 200) =>
   new Response(JSON.stringify(value), {
     status,
@@ -451,7 +473,14 @@ test("definite quota denial preserves the original grade operation and saved ans
     signal: new AbortController().signal,
     onRemaining: (value) => seen.push(value),
     fetch: async (url, init) => {
-      if (url.includes("/session?")) return json(envelope(saved));
+      if (url.includes("/session?"))
+        return json(
+          envelope(
+            queuedGradeSession(bodies.at(-1).operationId, {
+              answers: saved.answers,
+            }),
+          ),
+        );
       const body = JSON.parse(init.body);
       bodies.push(body);
       return bodies.length === 1
@@ -521,13 +550,19 @@ test("unbound receipts never advance queue and later retries reuse the original 
 });
 test("a receipt is followed by owned current readback, accepting an advanced grade revision", async () => {
   const urls = [];
+  let submitted;
   const api = client(async (url, init) => {
     urls.push(url);
     if (url.includes("/session?"))
-      return json(envelope(session({ revision: ids.newer })));
+      return json(
+        envelope(
+          queuedGradeSession(submitted.operationId, { revision: ids.newer }),
+        ),
+      );
+    submitted = JSON.parse(init.body);
     return json({
       contractVersion: version,
-      receipt: receipt(JSON.parse(init.body)),
+      receipt: receipt(submitted),
     });
   });
   const queue = new LearningMutationQueue(api);
@@ -540,6 +575,25 @@ test("a receipt is followed by owned current readback, accepting an advanced gra
   assert.equal(urls.length, 2);
   assert.ok(urls[1].includes("/session?"));
 });
+test("a different grade operation in readback does not confirm the pending request", async () => {
+  const queue = new LearningMutationQueue(
+    client(async (url, init) => {
+      if (url.includes("/session?"))
+        return json(envelope(queuedGradeSession(ids.operation)));
+      const body = JSON.parse(init.body);
+      assert.notEqual(body.operationId, ids.operation);
+      return json({ contractVersion: version, receipt: receipt(body) });
+    }),
+  );
+  await rejects(
+    queue.perform("grade", {
+      sessionId: ids.session,
+      expectedRevision: ids.revision,
+    }),
+  );
+  assert.equal(queue.hasPending, true);
+});
+
 test("another owner during readback retains the confirmed operation without rendering it", async () => {
   const bodies = [];
   const api = client(async (url, init) => {
@@ -554,6 +608,28 @@ test("another owner during readback retains the confirmed operation without rend
   assert.equal(queue.hasPending, true);
   await rejects(queue.retry());
   assert.equal(bodies.length, 1);
+});
+test("a confirmed open conflict releases the rejected operation for history recovery", async () => {
+  const queue = new LearningMutationQueue(
+    client(async () =>
+      json(
+        {
+          contractVersion: version,
+          error: {
+            code: "REVISION_CONFLICT",
+            retryable: false,
+            requestId: ids.operation,
+          },
+        },
+        409,
+      ),
+    ),
+  );
+  await rejects(
+    queue.perform("open", { source: selection }),
+    "REVISION_CONFLICT",
+  );
+  assert.equal(queue.hasPending, false);
 });
 test("initial questions bind exact version", async () => {
   const set = {
@@ -1140,7 +1216,7 @@ test("background grade acceptance notifies navigation before readback; a lost GE
         "navigation must be notified before waiting on GET",
       );
       if (gets === 1) throw Error("synthetic lost readback");
-      return json(envelope(session()));
+      return json(envelope(queuedGradeSession(submitted.operationId)));
     }),
   );
   await assert.rejects(
@@ -1234,4 +1310,76 @@ test("a rejected background submission revision is recovered only by owned GET, 
   assert.equal(posts, 1);
   assert.equal(gets, 1);
   assert.equal(accepted, 0);
+});
+
+test("pending grade confirmation times out read-only and can later confirm the same operation", async (t) => {
+  const originalTimeout = AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal, "timeout", () => originalTimeout(10));
+  let operationId,
+    posts = 0,
+    reads = 0;
+  const queue = new LearningMutationQueue(
+    client(async (_url, init) => {
+      if (init.method === "POST") {
+        posts++;
+        operationId = JSON.parse(init.body).operationId;
+        throw new Error("synthetic lost response");
+      }
+      reads++;
+      if (reads === 1)
+        return new Promise((_resolve, reject) => {
+          const keepAlive = setTimeout(
+            () => reject(new Error("read was not aborted")),
+            200,
+          );
+          init.signal.addEventListener(
+            "abort",
+            () => {
+              clearTimeout(keepAlive);
+              reject(new Error("synthetic read timeout"));
+            },
+            { once: true },
+          );
+        });
+      return json(
+        envelope(
+          session({
+            answers: [
+              {
+                answerId: ids.answer,
+                questionId: "SYN-Q1",
+                text: "SAVED",
+                savedAt: time,
+                grade: null,
+              },
+            ],
+            job: {
+              operationId,
+              attemptId: ids.operation,
+              requestHash: "a".repeat(64),
+              state: "unknown",
+              delivery: "possibly_sent",
+              answerIds: [ids.answer],
+            },
+          }),
+        ),
+      );
+    }),
+  );
+  await assert.rejects(
+    queue.perform(
+      "grade",
+      { sessionId: ids.session, expectedRevision: ids.revision },
+      { backgroundGrade: true },
+    ),
+  );
+  await assert.rejects(queue.confirmPendingGrade());
+  assert.equal(queue.hasPending, true);
+  assert.equal(
+    (await queue.confirmPendingGrade()).job.operationId,
+    operationId,
+  );
+  assert.equal(queue.hasPending, false);
+  assert.equal(posts, 1);
+  assert.equal(reads, 2);
 });

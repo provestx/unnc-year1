@@ -37,7 +37,8 @@ await build({
           namespace: "synthetic-docx",
         }));
         builder.onLoad({ filter: /.*/, namespace: "synthetic-docx" }, () => ({
-          contents: "export async function preparePdfUpload(){return []}",
+          contents:
+            "export async function preparePdfUploadOrOriginal(_file, originalOnly=false){globalThis.pdfPrepareModes?.push(originalOnly);if(globalThis.pdfContinuation)return {images:Array.from({length:8},(_,i)=>new File(['x'],`page-${i+1}.png`,{type:'image/png'})),originalOnly:false,continuationPages:9};return {images:[], originalOnly: originalOnly || Boolean(globalThis.pdfFallback)}} export async function preparePdfUploadBatch(_file,first){return [new File(['x'],`page-${first}.png`,{type:'image/png'})]}",
           loader: "js",
         }));
       },
@@ -80,6 +81,9 @@ function environment(t) {
     window: globalThis.window,
     sessionStorage: globalThis.sessionStorage,
     fetch: globalThis.fetch,
+    pdfFallback: globalThis.pdfFallback,
+    pdfPrepareModes: globalThis.pdfPrepareModes,
+    pdfContinuation: globalThis.pdfContinuation,
   };
   const storage = new Map();
   globalThis.window = new EventTarget();
@@ -95,6 +99,23 @@ function environment(t) {
   });
   return storage;
 }
+test("reload retains unresolved uploads after a long acknowledged history", (t) => {
+  const storage = environment(t);
+  const entries = Array.from({ length: 101 }, (_, index) => ({
+    localId: `local:${crypto.randomUUID()}`,
+    operationId: crypto.randomUUID(),
+    courseId: course,
+    filename: `${index}.docx`,
+    size: 1,
+    generateExercises: false,
+    ...(index < 100 ? { intakeId: intakeA, acknowledged: true } : {}),
+  }));
+  storage.set(`background-intake:${owner}`, JSON.stringify({ entries }));
+  const store = new BackgroundIntakeStore(owner, "synthetic-csrf", () => {});
+  const recovered = store.getSnapshot().entries;
+  assert.equal(recovered.at(-1).operationId, entries.at(-1).operationId);
+  assert.equal(recovered.at(-1).outcomeUnconfirmed, true);
+});
 test("uploads outlive the form, dedupe double click, and old A settlement cannot replace latest B guide", async (t) => {
   const storage = environment(t),
     sends = [],
@@ -177,6 +198,96 @@ test("unknown explicit retry reuses its operation; reload is interrupted and nev
   assert.equal(operations[0], operations[1]);
   store.deactivate();
   restored.deactivate();
+});
+test("reselection uses a persisted digest when file modification time changes", async (t) => {
+  environment(t);
+  const operations = [];
+  globalThis.fetch = async (_url, init) => {
+    operations.push(init.body.get("operationId"));
+    if (operations.length === 1) throw Error("synthetic lost response");
+    return response(intakeA);
+  };
+  const first = new BackgroundIntakeStore(owner, "csrf", () => {});
+  first.activate();
+  const id = first.start({
+    file: file("same.docx"),
+    courseId: course,
+    generateExercises: false,
+  });
+  await until(() => first.get(id).phase === "unknown");
+  first.deactivate();
+  const restored = new BackgroundIntakeStore(owner, "csrf", () => {});
+  restored.activate();
+  const wrong = new File(["X".repeat(file("same.docx").size)], "same.docx", {
+    lastModified: 99,
+  });
+  restored.retry(id, wrong);
+  await until(() => restored.get(id).message.includes("内容与原文件不一致"));
+  assert.equal(operations.length, 1);
+  const copy = new File(
+    ["SYNTHETIC_PRIVATE_BYTES_NOT_PERSISTED"],
+    "same.docx",
+    { lastModified: 99 },
+  );
+  restored.retry(id, copy);
+  await until(() => restored.get(id).phase === "accepted");
+  assert.deepEqual(operations, [operations[0], operations[0]]);
+  restored.deactivate();
+});
+test("original-only PDF fallback remains bound to the same retry after reload", async (t) => {
+  environment(t);
+  globalThis.pdfFallback = true;
+  globalThis.pdfPrepareModes = [];
+  const ops = [];
+  globalThis.fetch = async (_url, init) => {
+    ops.push(init.body.get("operationId"));
+    assert.equal(init.body.getAll("images").length, 0);
+    if (ops.length === 1) throw Error("synthetic lost response");
+    return response(intakeA);
+  };
+  const first = new BackgroundIntakeStore(owner, "csrf", () => {});
+  first.activate();
+  const original = file("source.pdf");
+  const id = first.start({
+    file: original,
+    courseId: course,
+    generateExercises: false,
+  });
+  await until(() => first.get(id).phase === "unknown");
+  assert.equal(first.get(id).originalOnly, true);
+  first.deactivate();
+  globalThis.pdfFallback = false;
+  const restored = new BackgroundIntakeStore(owner, "csrf", () => {});
+  restored.activate();
+  restored.retry(id, original);
+  await until(() => restored.get(id).phase === "accepted");
+  assert.deepEqual(globalThis.pdfPrepareModes, [false, true]);
+  assert.equal(ops[0], ops[1]);
+  assert.match(restored.get(id).message, /扫描页可能无法识别/);
+  restored.deactivate();
+});
+test("uncertain upload does not switch to original-only on retry", async (t) => {
+  environment(t);
+  globalThis.pdfFallback = false;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    throw Error("synthetic lost response");
+  };
+  const store = new BackgroundIntakeStore(owner, "csrf", () => {});
+  store.activate();
+  const id = store.start({
+    file: file("source.pdf"),
+    courseId: course,
+    generateExercises: false,
+  });
+  await until(() => store.get(id).phase === "unknown");
+  globalThis.pdfFallback = true;
+  store.retry(id);
+  await until(() => store.get(id).phase === "unknown");
+  assert.equal(calls, 1);
+  assert.notEqual(store.get(id).originalOnly, true);
+  store.deactivate();
 });
 test("scope cleanup/re-setup accepts new uploads and ignores the old scope's late reply", async (t) => {
   environment(t);
@@ -392,4 +503,121 @@ test("a validated conflict unlocks only after the same retained session discards
   assert.equal(store.releaseRejectedConfirmation(intakeB, session), false);
   store.deactivate();
   restored.deactivate();
+});
+
+test("background scanned upload stages later pages and reconciles a lost batch response", async (t) => {
+  environment(t);
+  globalThis.pdfContinuation = true;
+  const source = file("synthetic.pdf");
+  const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await source.arrayBuffer())), (value) => value.toString(16).padStart(2, "0")).join("");
+  const revision = crypto.randomUUID();
+  let parent, through = 8, batchPosts = 0, uploads = 0;
+  globalThis.fetch = async (url, init) => {
+    const path = String(url);
+    if (path.endsWith("/intake/upload")) {
+      uploads++; parent = init.body.get("operationId");
+      assert.equal(init.body.get("visualContinuation"), "true");
+      return response(intakeA);
+    }
+    if (path.includes("/intake/visual-progress?"))
+      return Response.json({ contractVersion: "unnc-stage2-v1", intakeId: intakeA, revision, uploadOperationId: parent, originalSha256: digest, state: through === 9 ? "ready" : "collecting", stagedThrough: through, totalPages: 9, resumable: false });
+    if (path.endsWith("/intake/visual-batch")) {
+      batchPosts++; assert.equal(init.body.get("firstPage"), "9");
+      through = 9; throw Error("SYNTHETIC_LOST_RESPONSE_AFTER_COMMIT");
+    }
+    throw Error(`Unexpected synthetic route ${path}`);
+  };
+  const store = new BackgroundIntakeStore(owner, "synthetic-csrf", () => {});
+  store.activate();
+  const localId = store.start({ file: source, courseId: course, generateExercises: false });
+  await until(() => store.getSnapshot().entries.find((entry) => entry.localId === localId)?.phase === "accepted");
+  const entry = store.getSnapshot().entries.find((value) => value.localId === localId);
+  assert.equal(entry.continuationPending, false);
+  assert.equal(uploads, 1);
+  assert.equal(batchPosts, 1);
+  store.deactivate();
+});
+
+test("after refresh a staged original resumes later pages without uploading it again", async (t) => {
+  const storage = environment(t);
+  const source = file("synthetic.pdf");
+  const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await source.arrayBuffer())), (value) => value.toString(16).padStart(2, "0")).join("");
+  const localId = `local:${crypto.randomUUID()}`;
+  const parent = crypto.randomUUID(), revision = crypto.randomUUID();
+  storage.set(`background-intake:${owner}`, JSON.stringify({ entries: [{ localId, operationId: parent, intakeId: intakeA, filename: source.name, size: source.size, lastModified: source.lastModified, sourceSha256: digest, courseId: course, generateExercises: false, continuationPending: true }] }));
+  let through = 8, batchPosts = 0, uploads = 0;
+  globalThis.fetch = async (url, init) => {
+    const path = String(url);
+    if (path.endsWith("/intake/upload")) { uploads++; throw Error("must not re-upload original"); }
+    if (path.includes("/intake/visual-progress?")) return Response.json({ contractVersion: "unnc-stage2-v1", intakeId: intakeA, revision, uploadOperationId: parent, originalSha256: digest, state: through === 9 ? "ready" : "collecting", stagedThrough: through, totalPages: 9, resumable: false });
+    if (path.endsWith("/intake/visual-batch")) { batchPosts++; through = 9; return Response.json(status(intakeA)); }
+    throw Error(`Unexpected synthetic route ${path}`);
+  };
+  const store = new BackgroundIntakeStore(owner, "synthetic-csrf", () => {});
+  store.activate();
+  assert.equal(store.getSnapshot().entries[0].phase, "interrupted");
+  store.retry(localId, source);
+  await until(() => store.getSnapshot().entries[0].phase === "accepted");
+  assert.equal(store.getSnapshot().entries[0].continuationPending, false);
+  assert.equal(uploads, 0);
+  assert.equal(batchPosts, 1);
+  store.deactivate();
+});
+
+test("a lost parse response waits for parsing rather than issuing a conflicting parse operation", async (t) => {
+  environment(t);
+  globalThis.pdfContinuation = true;
+  const source = file("synthetic.pdf");
+  const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await source.arrayBuffer())), (value) => value.toString(16).padStart(2, "0")).join("");
+  const revision = crypto.randomUUID();
+  let parent, state = "staged", through = 8, parsePosts = 0, parsingReads = 0;
+  globalThis.fetch = async (url, init) => {
+    const path = String(url);
+    if (path.endsWith("/intake/upload")) { parent = init.body.get("operationId"); return response(intakeA); }
+    if (path.includes("/intake/visual-progress?")) {
+      if (state === "parsing" && ++parsingReads === 2) state = "collecting";
+      return Response.json({ contractVersion: "unnc-stage2-v1", intakeId: intakeA, revision, uploadOperationId: parent, originalSha256: digest, state, stagedThrough: through, totalPages: state === "staged" || state === "parsing" ? null : 9, resumable: false });
+    }
+    if (path.endsWith("/intake/draft")) { parsePosts++; state = "parsing"; throw Error("SYNTHETIC_PARSE_RESPONSE_LOST"); }
+    if (path.endsWith("/intake/visual-batch")) { through = 9; state = "ready"; return Response.json(status(intakeA)); }
+    throw Error(`Unexpected synthetic route ${path}`);
+  };
+  const store = new BackgroundIntakeStore(owner, "synthetic-csrf", () => {}); store.activate();
+  const localId = store.start({ file: source, courseId: course, generateExercises: false });
+  await new Promise((resolve, reject) => {
+    const deadline = Date.now() + 6000;
+    const poll = () => store.getSnapshot().entries.find((entry) => entry.localId === localId)?.phase === "accepted" ? resolve() : Date.now() > deadline ? reject(Error("continuation did not settle")) : setTimeout(poll, 20);
+    poll();
+  });
+  assert.equal(parsePosts, 1);
+  store.deactivate();
+});
+
+test("a manually reviewed long scan keeps the original prepared pages and review intent", async (t) => {
+  environment(t);
+  globalThis.pdfPrepareModes = [];
+  const source = file("synthetic.pdf");
+  const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await source.arrayBuffer())), (value) => value.toString(16).padStart(2, "0")).join("");
+  const images = Array.from({ length: 8 }, (_, i) => new File(["x"], `page-${i + 1}.png`, { type: "image/png" }));
+  const revision = crypto.randomUUID();
+  let boundParent = "", through = 8;
+  globalThis.fetch = async (url, init) => {
+    const path = String(url);
+    if (path.endsWith("/intake/upload")) {
+      boundParent = init.body.get("operationId");
+      assert.equal(init.body.get("reviewBeforeArchive"), "true");
+      assert.equal(init.body.get("visualContinuation"), "true");
+      return response(intakeA);
+    }
+    if (path.includes("/intake/visual-progress?")) return Response.json({ contractVersion: "unnc-stage2-v1", intakeId: intakeA, revision, uploadOperationId: boundParent, originalSha256: digest, state: through === 9 ? "ready" : "collecting", stagedThrough: through, totalPages: 9, resumable: false });
+    if (path.endsWith("/intake/visual-batch")) { through = 9; return Response.json(status(intakeA)); }
+    throw Error(`Unexpected synthetic route ${path}`);
+  };
+  const store = new BackgroundIntakeStore(owner, "synthetic-csrf", () => {}); store.activate();
+  const localId = store.start({ file: source, courseId: course, generateExercises: true, reviewBeforeArchive: true, prepared: { images, originalOnly: false, continuationPages: 9 } });
+  await until(() => store.getSnapshot().entries.find((entry) => entry.localId === localId)?.phase === "accepted");
+  assert.equal(store.getSnapshot().entries[0].reviewBeforeArchive, true);
+  assert.deepEqual(globalThis.pdfPrepareModes, []);
+  assert.ok(boundParent);
+  store.deactivate();
 });

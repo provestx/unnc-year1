@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
@@ -148,6 +149,48 @@ test("the complete encoded model request accepts its byte limit and rejects the 
     prepare(chinese + "x".repeat(filler + 1)),
     rejected("INVALID_INPUT"),
   );
+});
+
+test("text batch envelope preview measures the exact encoded request", async () => {
+  for (const provider of ["deepseek", "openai"]) {
+    const a =
+      provider === "deepseek"
+        ? authority()
+        : api.createSyntheticModelProofAuthority(
+            { ...evidence(), provider },
+            templates,
+          );
+    const raw = input({
+      source: {
+        kind: "text",
+        text: '中"\\\n😀'.repeat(30),
+        originalSha256: "c".repeat(64),
+      },
+    });
+    const prepared = await api.prepareModelRequest(a, raw, epoch);
+    const preview = api.previewTextModelBody(
+      a,
+      {
+        templateId: raw.templateId,
+        purpose: raw.purpose,
+        maxOutputTokens: raw.maxOutputTokens,
+        text: raw.source.text,
+        originalSha256: raw.source.originalSha256,
+      },
+      epoch,
+    );
+    assert.equal(Buffer.byteLength(preview), prepared.inputBytes);
+    assert.equal(
+      createHash("sha256").update(preview).digest("hex"),
+      prepared.bodySha256,
+    );
+    assert.equal(
+      JSON.parse(preview).messages[1].content.includes(
+        "upstreamOcrCaptureSha256",
+      ),
+      true,
+    );
+  }
 });
 
 async function fixture(t, runtime = "SQLite") {
@@ -310,6 +353,53 @@ async function fixture(t, runtime = "SQLite") {
 }
 const execute = (runner, r) => runner.execute(r.prepared, r.quote, r.permit);
 
+test("fenced intake output is validated and replays without another send", async (t) => {
+  const f = await fixture(t);
+  const r = await f.prepare();
+  let sends = 0;
+  const runner = f.executor({
+    transport: async () => {
+      sends++;
+      return new Response(
+        JSON.stringify({
+          model: "deepseek-flash",
+          choices: [
+            {
+              finish_reason: "stop",
+              message: {
+                role: "assistant",
+                content: '```json\n{"text":"\\alpha"}\n```',
+              },
+            },
+          ],
+          usage: {
+            prompt_tokens: 1000,
+            completion_tokens: 2,
+            total_tokens: 1002,
+          },
+        }),
+      );
+    },
+  });
+  assert.equal((await execute(runner, r)).output.text, "\\alpha");
+  assert.equal((await execute(runner, r)).output.text, "\\alpha");
+  assert.equal(sends, 1);
+});
+
+test("intake capture permits validated output whose JSON escaping exceeds 48000 characters", async (t) => {
+  const f = await fixture(t);
+  const r = await f.prepare();
+  const text = '"'.repeat(25000);
+  const runner = f.executor({
+    transport: async () => response({ text: "synthetic source reference" }),
+    validateOutput: async () => ({ text }),
+  });
+  const receipt = await execute(runner, r);
+  assert.equal(receipt.output.text, text);
+  const replay = await execute(runner, r);
+  assert.equal(replay.output.text, text);
+});
+
 test("offline Luna proof cannot enter the DeepSeek budget or transport", async (t) => {
   const f = await fixture(t);
   const a = api.createSyntheticModelProofAuthority(
@@ -464,8 +554,15 @@ test("synthetic Luna intake executes through real proof, budget, ledger and rece
   assert.equal(saved.usage.cacheWriteTokens, 200);
   const other = await api.prepareModelRequest(authority(), r.raw, f.clock());
   const otherQuote = api.quoteModelRequest(other, f.clock());
-  const otherPermit = api.issueModelExecutionPermit(otherQuote, new Date(f.clock() + 60_000).toISOString(), f.clock());
-  await assert.rejects(() => runner.execute(other, otherQuote, otherPermit), rejected("IDEMPOTENCY_CONFLICT"));
+  const otherPermit = api.issueModelExecutionPermit(
+    otherQuote,
+    new Date(f.clock() + 60_000).toISOString(),
+    f.clock(),
+  );
+  await assert.rejects(
+    () => runner.execute(other, otherQuote, otherPermit),
+    rejected("IDEMPOTENCY_CONFLICT"),
+  );
   assert.equal(sends, 1);
 });
 
@@ -731,6 +828,191 @@ test("lost settlement acknowledgment restores exact result without provider rese
   );
   assert.equal(f.sends(), 1);
   assert.equal((await f.pool()).reservations.length, 1);
+});
+
+test("capture-only recovery never sends or reserves when missing and settles an existing capture once", async (t) => {
+  const f = await fixture(t);
+  const missing = await f.prepare();
+  const recover = (runner, r) =>
+    runner.execute(r.prepared, r.quote, r.permit, { capturedOnly: true });
+  await assert.rejects(recover(f.executor(), missing), rejected("UNAVAILABLE"));
+  assert.equal(f.sends(), 0);
+  assert.equal((await f.pool())?.reservations?.length ?? 0, 0);
+  const r = await f.prepare();
+  let failed = false;
+  const ledger = {
+    begin: (start) => f.intakeLedger.begin(start),
+    async finish(result) {
+      if (!failed) {
+        failed = true;
+        throw Error("SYNTHETIC_LEDGER_FAILURE");
+      }
+      return f.intakeLedger.finish(result);
+    },
+  };
+  await assert.rejects(
+    execute(f.executor({ intakeLedger: ledger }), r),
+    rejected("UNAVAILABLE"),
+  );
+  assert.equal(f.sends(), 1);
+  await assert.rejects(
+    recover(
+      f.executor({
+        revalidate: async () => {
+          throw Error("SYNTHETIC_SOURCE_REVOKED");
+        },
+      }),
+      r,
+    ),
+  );
+  assert.equal(f.sends(), 1);
+  const receipt = await recover(f.executor(), r);
+  assert.equal(receipt.output.text, "Synthetic verified output.");
+  assert.deepEqual(await recover(f.executor(), r), receipt);
+  assert.equal(f.sends(), 1);
+  assert.equal((await f.pool()).reservations.length, 1);
+  const changed = await api.prepareModelRequest(
+    authority(),
+    {
+      ...r.raw,
+      source: { ...r.raw.source, text: "Different synthetic source" },
+    },
+    f.clock(),
+  );
+  const quote = api.quoteModelRequest(changed, f.clock());
+  const permit = api.issueModelExecutionPermit(
+    quote,
+    new Date(f.clock() + 60000).toISOString(),
+    f.clock(),
+  );
+  await assert.rejects(
+    f.executor().execute(changed, quote, permit, { capturedOnly: true }),
+    rejected("IDEMPOTENCY_CONFLICT"),
+  );
+  assert.equal(f.sends(), 1);
+});
+
+test("capture recovery validates raw output and usage before settlement and concurrent recovery settles once", async (t) => {
+  const f = await fixture(t);
+  const r = await f.prepare();
+  let failFinish = true;
+  const ledger = {
+    begin: (start) => f.intakeLedger.begin(start),
+    async finish(result) {
+      if (failFinish) throw Error("SYNTHETIC_LEDGER_FAILURE");
+      return f.intakeLedger.finish(result);
+    },
+  };
+  await assert.rejects(
+    execute(f.executor({ intakeLedger: ledger }), r),
+    rejected("UNAVAILABLE"),
+  );
+  failFinish = false;
+  const key = `execution.${r.raw.actor.accountId}.${r.raw.operationId}`;
+  const original = await f.store.read(key);
+  assert.equal(JSON.parse(original).state, "captured");
+  const recover = () =>
+    f
+      .executor({ intakeLedger: ledger })
+      .execute(r.prepared, r.quote, r.permit, { capturedOnly: true });
+  for (const mutate of [
+    (entry) => {
+      entry.receipt.capture.rawResponse += " ";
+    },
+    (entry) => {
+      entry.receipt.output.text = "tampered";
+    },
+    (entry) => {
+      entry.result.usage.promptTokens--;
+      entry.result.usage.totalTokens--;
+    },
+    (entry) => {
+      entry.receipt.capture.chargedCostMicros++;
+    },
+  ]) {
+    const entry = JSON.parse(original);
+    mutate(entry);
+    const tampered = JSON.stringify(entry);
+    assert.equal(await f.store.compareAndSwap(key, original, tampered), true);
+    await assert.rejects(recover());
+    assert.equal(await f.store.read(key), tampered);
+    const call = await f.db
+      .prepare("SELECT state FROM material_model_calls WHERE attempt_id=?")
+      .bind(r.raw.attemptId)
+      .first();
+    assert.equal(call.state, "pending");
+    assert.equal((await f.pool()).reservations.length, 1);
+    assert.equal(await f.store.compareAndSwap(key, tampered, original), true);
+  }
+  const outcomes = await Promise.allSettled([recover(), recover()]);
+  assert.ok(outcomes.some((outcome) => outcome.status === "fulfilled"));
+  assert.equal(JSON.parse(await f.store.read(key)).state, "complete");
+  const call = await f.db
+    .prepare("SELECT state FROM material_model_calls WHERE attempt_id=?")
+    .bind(r.raw.attemptId)
+    .first();
+  assert.equal(call.state, "complete");
+  assert.equal((await f.pool()).reservations.length, 1);
+  assert.equal(f.sends(), 1);
+});
+
+test("batch ledger begins only the next child of its running parent", async (t) => {
+  const f = await fixture(t, "D1");
+  const r = await f.prepare();
+  const first = crypto.randomUUID(),
+    second = crypto.randomUUID();
+  const revision = crypto.randomUUID();
+  const payload = {
+    workDeadline: "2030-01-01T00:00:00Z",
+    status: {
+      revision,
+      attempt: 1,
+      modelJob: {
+        state: "running",
+        operationId: r.raw.operationId,
+        revision,
+        attempt: 1,
+      },
+    },
+    textBatches: {
+      parentOperationId: r.raw.operationId,
+      batches: [
+        { operationId: first, state: "pending" },
+        { operationId: second, state: "pending" },
+      ],
+    },
+  };
+  await f.db
+    .prepare("UPDATE material_intakes SET payload=? WHERE intake_id=?")
+    .bind(JSON.stringify(payload), r.raw.resource.id)
+    .run();
+  const selected = await f.db
+    .prepare(
+      "SELECT json_extract(payload,'$.textBatches.batches[' || CAST(? AS INTEGER) || '].operationId') AS operation FROM material_intakes WHERE intake_id=?",
+    )
+    .bind(0, r.raw.resource.id)
+    .first();
+  assert.equal(selected.operation, first);
+  const start = {
+    attemptId: crypto.randomUUID(),
+    intakeId: r.raw.resource.id,
+    provider: "deepseek",
+    model: "deepseek-flash",
+    startedAt: new Date(f.clock()).toISOString(),
+    approvalId: "synthetic",
+    reservedCostMicros: 1000,
+    operationId: second,
+  };
+  await assert.rejects(f.intakeLedger.begin(start));
+  await assert.rejects(
+    f.intakeLedger.begin({ ...start, operationId: crypto.randomUUID() }),
+  );
+  await f.intakeLedger.begin({ ...start, operationId: first });
+  const record = await f.db
+    .prepare("SELECT state FROM material_model_calls WHERE attempt_id=?")
+    .bind(start.attemptId)
+    .first();
+  assert.equal(record.state, "pending");
 });
 
 test("reserve/begin/capture/finish/complete failures preserve the fixed attempt without resend", async (t) => {
@@ -1050,4 +1332,27 @@ test("OCR source comes from actual synthetic returned text/capture bytes, reject
     ),
     rejected("INVALID_INPUT"),
   );
+});
+
+test("synthetic Luna intake accepts a bounded multibyte output and reuses its captured receipt", async (t) => {
+  const f = await fixture(t);
+  const e = evidence();
+  e.settlement.peakUncachedInputMicrosPerMillion = 5_000_000;
+  e.settlement.peakOutputMicrosPerMillion = 6_000_000;
+  const a = api.createSyntheticModelProofAuthority({ ...e, provider: "openai" }, templates);
+  const r = await f.prepare(input(), a);
+  const guard = f.guard(f.store, { priceRevision: e.priceVersion, syntheticCnyMicrosPerUsd: 7_000_000 });
+  const text = "字".repeat(18000);
+  let sends = 0;
+  const runner = f.executor({ guard,
+    transport: async () => { sends++; return new Response(JSON.stringify({
+      model: "gpt-6-luna", choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: JSON.stringify({ text }), refusal: null } }],
+      usage: { prompt_tokens: 1000, completion_tokens: 2, total_tokens: 1002, prompt_tokens_details: { cached_tokens: 100, cache_write_tokens: 200 } },
+    })); },
+    verifySettlement: async () => ({ currency: "CNY", chargedCostMicros: 3511, settlementRef: "synthetic-luna" }),
+  });
+  const receipt = await execute(runner, r);
+  assert.equal(receipt.output.text, text);
+  assert.equal((await execute(runner, r)).capture.responseSha256, receipt.capture.responseSha256);
+  assert.equal(sends, 1);
 });

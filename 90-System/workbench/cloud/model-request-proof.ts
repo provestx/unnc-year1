@@ -662,6 +662,92 @@ export type ModelRequestInput = {
         originalSha256: string;
       };
 };
+
+function modelBody(
+  state: AuthorityState,
+  template: ModelTemplate,
+  purpose: ModelPurpose,
+  maxOutputTokens: number,
+  content: unknown,
+  disablePromptCache?: true,
+) {
+  const isOpenAI = state.evidence.provider === "openai";
+  return JSON.stringify({
+    model: isOpenAI ? LUNA_MODEL : "deepseek-flash",
+    messages: [
+      { role: "system", content: template.text },
+      { role: "user", content },
+    ],
+    ...(isOpenAI
+      ? {
+          reasoning_effort:
+            purpose === "intake_draft" &&
+            template.id !== INTAKE_RECALL_ONLY_TEMPLATE_ID
+              ? "none"
+              : "low",
+        }
+      : deepSeekThinkingParameters(
+          purpose === "intake_draft"
+            ? template.id === INTAKE_RECALL_ONLY_TEMPLATE_ID
+              ? "recall_questions"
+              : "intake_recognition"
+            : purpose,
+        )),
+    response_format: { type: "json_object" },
+    ...(isOpenAI
+      ? {
+          max_completion_tokens: maxOutputTokens,
+          store: false,
+          ...(disablePromptCache
+            ? { prompt_cache_options: { mode: "explicit" } }
+            : {}),
+        }
+      : { max_tokens: maxOutputTokens }),
+    stream: false,
+  });
+}
+
+// Size the exact text-only provider envelope without producing an execution
+// permit, a reservation, a model request or a network call.
+export function previewTextModelBody(
+  authority: ModelProofAuthority,
+  input: {
+    templateId: string;
+    purpose: ModelPurpose;
+    maxOutputTokens: number;
+    text: string;
+    originalSha256: string;
+  },
+  now = Date.now(),
+): string {
+  const state = authorities.get(authority);
+  if (!state) return fail();
+  fresh(state, now);
+  const template = state.templates.get(input.templateId);
+  if (
+    !template ||
+    template.purpose !== input.purpose ||
+    !state.evidence.purposes.includes(input.purpose) ||
+    !Number.isSafeInteger(input.maxOutputTokens) ||
+    input.maxOutputTokens < 1 ||
+    input.maxOutputTokens > state.evidence.maxOutputTokens ||
+    typeof input.text !== "string" ||
+    !input.text.length ||
+    !hash.safeParse(input.originalSha256).success
+  )
+    return fail("INVALID_INPUT");
+  return modelBody(
+    state,
+    template,
+    input.purpose,
+    input.maxOutputTokens,
+    JSON.stringify({
+      source: input.text,
+      originalSha256: input.originalSha256,
+      upstreamOcrCaptureSha256: null,
+    }),
+  );
+}
 export async function prepareModelRequest(
   authority: ModelProofAuthority,
   input: ModelRequestInput,
@@ -825,39 +911,14 @@ export async function prepareModelRequest(
       !state.evidence.bound.imageCoverage)
   )
     return fail();
-  const body = JSON.stringify({
-    model: isOpenAI ? LUNA_MODEL : "deepseek-flash",
-    messages: [
-      { role: "system", content: template!.text },
-      { role: "user", content },
-    ],
-    ...(isOpenAI
-      ? {
-          reasoning_effort:
-            input.purpose === "intake_draft" &&
-            template!.id !== INTAKE_RECALL_ONLY_TEMPLATE_ID
-              ? "none"
-              : "low",
-        }
-      : deepSeekThinkingParameters(
-          input.purpose === "intake_draft"
-            ? template!.id === INTAKE_RECALL_ONLY_TEMPLATE_ID
-              ? "recall_questions"
-              : "intake_recognition"
-            : input.purpose,
-        )),
-    response_format: { type: "json_object" },
-    ...(isOpenAI
-      ? {
-          max_completion_tokens: input.maxOutputTokens,
-          store: false,
-          ...(input.disablePromptCache
-            ? { prompt_cache_options: { mode: "explicit" } }
-            : {}),
-        }
-      : { max_tokens: input.maxOutputTokens }),
-    stream: false,
-  });
+  const body = modelBody(
+    state,
+    template!,
+    input.purpose,
+    input.maxOutputTokens,
+    content,
+    input.disablePromptCache,
+  );
   const inputBytes = encoder.encode(body).length;
   if (
     inputBytes >

@@ -1,6 +1,12 @@
 import { CONTRACT_VERSION, uuid, type IntakeStatus } from "../stage2-contracts";
 import { IntakeClientError, validatedIntakeStatus } from "../intake/client";
 import { z } from "zod";
+import {
+  QUESTION_STATUS_FORMAT,
+  QUESTION_STATUS_FORMAT_HEADER,
+  QUESTION_RECOVERY_HEADER,
+  QUESTION_RECOVERY_FORMAT,
+} from "./wire-format";
 
 const publicFailure = z
   .object({
@@ -35,14 +41,47 @@ type QuestionGenerationInput = {
 export function regenerateQuestions(input: QuestionGenerationInput) {
   return questionGenerationRequest(input, "POST");
 }
+export function recoverCapturedQuestions(input: QuestionGenerationInput) {
+  return boundedStatusWait(input, 20_000, (signal) =>
+    questionGenerationRequest({ ...input, signal }, "POST", true),
+  );
+}
 
 export function readQuestionGenerationStatus(input: QuestionGenerationInput) {
-  return questionGenerationRequest(input, "GET");
+  return boundedStatusWait(input, 15_000, (signal) =>
+    questionGenerationRequest({ ...input, signal }, "GET"),
+  );
+}
+
+// Stop waiting even if a stalled transport or response body ignores abort.
+// This only abandons the read/recovery wait; the operation ID stays intact.
+async function boundedStatusWait<T>(input: QuestionGenerationInput, timeoutMs: number, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  if (input.signal.aborted) throw new IntakeClientError("NETWORK_ERROR", true);
+  const controller = new AbortController();
+  const signal = AbortSignal.any([input.signal, controller.signal]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let cancel: (() => void) | undefined;
+  const expired = new Promise<never>((_, reject) => {
+    cancel = () => reject(new IntakeClientError("NETWORK_ERROR", true));
+    if (input.signal.aborted) { cancel(); return; }
+    input.signal.addEventListener("abort", cancel, { once: true });
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new IntakeClientError("NETWORK_ERROR", true));
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([work(signal), expired]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    if (cancel) input.signal.removeEventListener("abort", cancel);
+  }
 }
 
 async function questionGenerationRequest(
   input: QuestionGenerationInput,
   method: "POST" | "GET",
+  recovery = false,
 ): Promise<IntakeStatus> {
   if (
     !input.csrfToken ||
@@ -73,6 +112,10 @@ async function questionGenerationRequest(
         redirect: "error",
         headers: {
           Accept: "application/json",
+          [QUESTION_STATUS_FORMAT_HEADER]: QUESTION_STATUS_FORMAT,
+          ...(recovery
+            ? { [QUESTION_RECOVERY_HEADER]: QUESTION_RECOVERY_FORMAT }
+            : {}),
           ...(method === "POST"
             ? {
                 "Content-Type": "application/json",
@@ -152,41 +195,10 @@ async function questionGenerationRequest(
   return status;
 }
 
-// At most three reads, never a replay of the paid POST. A 404 does not prove
+// One bounded read, never a replay of the paid POST. A 404 does not prove
 // that the original request cannot still persist, so the caller keeps its id.
 export async function reconcileQuestionGeneration(
   input: QuestionGenerationInput,
 ) {
-  let latest: IntakeStatus | undefined;
-  let failure: unknown;
-  for (let read = 0; read < 3; read++) {
-    if (input.signal.aborted)
-      throw new IntakeClientError("NETWORK_ERROR", true);
-    if (read)
-      await new Promise<void>((resolve, reject) => {
-        const cancel = () => {
-          clearTimeout(timer);
-          reject(new IntakeClientError("NETWORK_ERROR", true));
-        };
-        const timer = setTimeout(() => {
-          input.signal.removeEventListener("abort", cancel);
-          resolve();
-        }, 3000);
-        input.signal.addEventListener("abort", cancel, { once: true });
-      });
-    try {
-      latest = await readQuestionGenerationStatus(input);
-      if (!["queued", "running"].includes(latest.modelJob?.state ?? ""))
-        return latest;
-    } catch (error) {
-      failure = error;
-      if (
-        !(error instanceof IntakeClientError) ||
-        !["NETWORK_ERROR", "NOT_FOUND", "UNAVAILABLE"].includes(error.code)
-      )
-        throw error;
-    }
-  }
-  if (latest) return latest;
-  throw failure;
+  return readQuestionGenerationStatus(input);
 }

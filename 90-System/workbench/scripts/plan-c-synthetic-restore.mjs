@@ -5,7 +5,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { createHash, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -78,10 +78,13 @@ const learningTables = new Set([
   "private_learning_review_preference_ops",
   "private_learning_review_preferences",
   "private_learning_sessions",
+  "private_course_preferences",
+  "private_course_preference_receipts",
   "recall_followups",
   "task_cache",
   "task_checks",
   "task_manual_material_links",
+  "task_manual_material_unlinks",
   "task_sync_state",
   "task_versions",
   "user_files",
@@ -155,11 +158,35 @@ const tableNames = (schema) =>
     .filter((s) => s.type === "table")
     .map((s) => s.name)
     .sort();
-function baselineSchema(profile = "email-0016-v1") {
+function baselineSchema(
+  profile = "email-0016-v1",
+  withUnlinks = false,
+  withCoursePreferences = false,
+) {
   const db = new DatabaseSync(":memory:");
   try {
     db.exec(createTestSchema().sql);
     if (profile === "email-0016-v1") db.exec(emailVerificationSchemaPlan().sql);
+    if (withUnlinks)
+      db.exec(
+        readFileSync(
+          new URL(
+            "../cloud/migrations/stage3-drafts/task-manual-material-unlink.sql",
+            import.meta.url,
+          ),
+          "utf8",
+        ),
+      );
+    if (withCoursePreferences)
+      db.exec(
+        readFileSync(
+          new URL(
+            "../cloud/migrations/stage3-drafts/private-course-preferences.sql",
+            import.meta.url,
+          ),
+          "utf8",
+        ),
+      );
     return schemaOf(db);
   } finally {
     db.close();
@@ -175,7 +202,16 @@ function checkSynthetic(db, profile = "email-0016-v1") {
     )
       return fail("NON_SYNTHETIC_SOURCE");
     const schema = schemaOf(db);
-    if (canonical(schema) !== canonical(baselineSchema(profile)))
+    const withUnlinks = schema.some(
+      (item) => item.name === "task_manual_material_unlinks",
+    );
+    const withCoursePreferences = schema.some(
+      (item) => item.name === "private_course_preferences",
+    );
+    if (
+      canonical(schema) !==
+      canonical(baselineSchema(profile, withUnlinks, withCoursePreferences))
+    )
       return fail("SCHEMA_MISMATCH");
     if (db.prepare("PRAGMA foreign_key_check").all().length)
       return fail("SOURCE_INCONSISTENT");
@@ -220,6 +256,14 @@ function capture(db, profile = "email-0016-v1") {
     ...learningTables,
     "workbench_snapshot",
   ]);
+  // The unlink table is additive; older backups and current snapshots may
+  // legitimately predate the migration. It is classified when present.
+  if (!names.includes("task_manual_material_unlinks"))
+    expected.delete("task_manual_material_unlinks");
+  if (!names.includes("private_course_preferences")) {
+    expected.delete("private_course_preferences");
+    expected.delete("private_course_preference_receipts");
+  }
   if (profile === "task-material-0015-v1")
     for (const name of [
       "verified_account_emails",
@@ -491,9 +535,12 @@ function verifyOwnerMapping(backup, current) {
     for (const row of source.tables.workbench_snapshot) {
       const rowId = String(row.id);
       if (
-        ["site-tasks:", "site-task-op:", "site-task-material-op:"].some(
-          (prefix) => rowId.startsWith(prefix),
-        )
+        [
+          "site-tasks:",
+          "site-task-op:",
+          "site-task-material-op:",
+          "site-task-material-unlink-op:",
+        ].some((prefix) => rowId.startsWith(prefix))
       ) {
         let payload;
         try {
@@ -589,10 +636,16 @@ function verifyNoPendingWork(snapshot) {
 }
 function mixedWorkbench(backup, current) {
   const historic = backup.tables.workbench_snapshot.filter(
-    (r) => r.id === "personal" || String(r.id).startsWith("site-tasks:"),
+    (r) =>
+      r.id === "personal" ||
+      String(r.id).startsWith("site-tasks:") ||
+      String(r.id).startsWith("private-course:"),
   );
   const live = current.tables.workbench_snapshot.filter(
-    (r) => r.id !== "personal" && !String(r.id).startsWith("site-tasks:"),
+    (r) =>
+      r.id !== "personal" &&
+      !String(r.id).startsWith("site-tasks:") &&
+      !String(r.id).startsWith("private-course:"),
   );
   return [...historic, ...live];
 }
@@ -624,12 +677,40 @@ export async function rehearseSyntheticPlanC({
     backupEntry.profile,
   );
   let backup = originalBackup;
-  if (backupKind === "backup-0015") {
+  const has = (image, name) => tableNames(image.schema).includes(name);
+  const addUnlinks =
+    has(current, "task_manual_material_unlinks") &&
+    !has(backup, "task_manual_material_unlinks");
+  const addCourses =
+    has(current, "private_course_preferences") &&
+    !has(backup, "private_course_preferences");
+  if (backupKind === "backup-0015" || addUnlinks || addCourses) {
     const isolated = new DatabaseSync(":memory:");
     try {
       isolated.deserialize(backupEntry.db.serialize());
       isolated.exec("PRAGMA foreign_keys=ON");
-      isolated.exec(emailVerificationSchemaPlan().sql);
+      if (backupKind === "backup-0015")
+        isolated.exec(emailVerificationSchemaPlan().sql);
+      if (addUnlinks)
+        isolated.exec(
+          readFileSync(
+            new URL(
+              "../cloud/migrations/stage3-drafts/task-manual-material-unlink.sql",
+              import.meta.url,
+            ),
+            "utf8",
+          ),
+        );
+      if (addCourses)
+        isolated.exec(
+          readFileSync(
+            new URL(
+              "../cloud/migrations/stage3-drafts/private-course-preferences.sql",
+              import.meta.url,
+            ),
+            "utf8",
+          ),
+        );
       backup = capture(isolated);
     } finally {
       isolated.close();
@@ -640,7 +721,7 @@ export async function rehearseSyntheticPlanC({
   verifyNoPendingWork(backup);
   verifyNoPendingWork(current);
   const backupInspection =
-    backupKind === "backup-0015"
+    backupKind === "backup-0015" || addUnlinks || addCourses
       ? await verifyProjectedSnapshot(backup)
       : originalInspection;
   const currentInspection = await verifyProjectedSnapshot(current);

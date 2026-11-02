@@ -68,6 +68,8 @@ export const PRODUCTION_METADATA_EXTENSION_TABLES = Object.freeze([
   "material_personal_schema",
   "material_display_names",
   "material_name_operations",
+  "private_course_preferences",
+  "private_course_preference_receipts",
   "workbench_migration_journal",
 ] as const);
 export const PRODUCTION_METADATA_PREPARED_TABLES = Object.freeze([
@@ -103,6 +105,7 @@ const schemaProfileSchema = z
     catalogHash: sha,
     structureHash: sha,
     journal: z.boolean().optional(),
+    coursePreferences: z.boolean().optional(),
     tables: z.array(identifier).max(PRODUCTION_METADATA_TABLES.length),
   })
   .strict();
@@ -483,6 +486,8 @@ function validateProfiles(profiles: z.infer<typeof schemaProfileSchema>[]) {
   )
     return reject("INVALID_INPUT");
   for (const profile of profiles) {
+    if (profile.coursePreferences && profile.phase !== "personal")
+      return reject("INVALID_INPUT");
     const names = [...profile.tables].sort();
     const exact = [
       ...(profile.phase === "legacy"
@@ -499,6 +504,9 @@ function validateProfiles(profiles: z.infer<typeof schemaProfileSchema>[]) {
           ]
         : []),
       ...(profile.journal ? ["workbench_migration_journal"] : []),
+      ...(profile.coursePreferences
+        ? ["private_course_preferences", "private_course_preference_receipts"]
+        : []),
     ].sort();
     if (
       productionMetadataCanonicalJson(names) !==

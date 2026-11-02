@@ -131,8 +131,8 @@ function CrossPageState(){
   return <>
     <nav aria-label='合成跨页导航'>{['editor','report','home','records'].map(value=><button key={value} onClick={()=>setView(value)}>{value}</button>)}</nav>
     <div hidden={view!=='editor'}><PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='synthetic' presentation='practice' practiceSessionId={target} suspended={view!=='editor'} onViewReport={()=>setView('report')}/></div>
-    {view==='report'&&<GradingReportPage principal={principal} csrfToken='synthetic' sessionId={parent.sessionId} onBack={()=>setView('editor')}/>}
-    {view==='home'&&<ContinueLearning principal={principal} csrfToken='synthetic' onResume={()=>setView('editor')} onReport={()=>setView('report')} onHistory={()=>{}} onCourses={()=>{}}/>}
+    {view==='report'&&<GradingReportPage principal={principal} csrfToken='synthetic' sessionId={target} onBack={()=>setView('editor')} onResume={(mode)=>{window.__reportResume={id:target,mode};setView('editor')}}/>}
+    {view==='home'&&<ContinueLearning principal={principal} csrfToken='synthetic' onResume={(id,mode)=>{window.__continued={id,mode};setView('editor')}} onReport={()=>setView('report')} onHistory={()=>{}} onCourses={()=>{}}/>}
     {view==='records'&&<PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='synthetic' presentation='history' onViewReport={()=>setView('report')}/>}
   </>;
 }
@@ -154,7 +154,7 @@ function App(){
     <div hidden={view!=='recall'}><RecallAnswerPage session={parent} initialShowFeedback locked={false} pending={false} conflict={false} gradeable={false} grading={false} aiEnabled messages={null} onSave={async()=>parent} onGrade={()=>{}} onRefresh={()=>{}} onBack={()=>{}} onDraftChange={()=>{}} onFollowup={target} onViewReport={()=>report(parent.sessionId)}/></div>
     {view==='history'&&<PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='synthetic' presentation='history' onFollowup={target} onViewReport={report}/>}
     {view==='report'&&<GradingReportPage principal={principal} csrfToken='synthetic' sessionId={route.rroute} answerId={route.raid||undefined} onBack={()=>setView('history')} onFollowup={target}/>}
-    <NativeFollowupPanel principal={principal} csrfToken='synthetic' mode='synthetic' active={view==='drill'} practiceSessionId={route.psid||undefined} onBack={()=>report(parent.sessionId)} backLabel='返回批改报告'
+    <NativeFollowupPanel principal={principal} csrfToken='synthetic' mode='synthetic' active={view==='drill'} practiceSessionId={route.psid||undefined} materialVersionId={route.mid||undefined} onBack={()=>report(parent.sessionId)} backLabel='返回批改报告'
       followupBasis={route.pbsid&&route.pbaid?{sessionId:route.pbsid,answerId:route.pbaid}:undefined} invalidFollowupTarget={route.pbinvalid}
       onSessionOpen={id=>{window.__opened=id;update({...route,view:'practice',mode:'drill',psid:id,pbsid:'',pbaid:'',pbinvalid:false});}}
       onSessionClose={()=>update({...route,psid:'',pbsid:'',pbaid:'',pbinvalid:false})} onProtectionChange={(value)=>window.__protected=value}/>
@@ -225,9 +225,120 @@ const server = http.createServer(async (request, response) => {
     scenario,
     method: request.method,
     path: url.pathname,
+    material: url.searchParams.get("materialVersionId"),
     id: url.searchParams.get("sessionId"),
     execution: request.headers["x-learning-execution"],
   });
+  if (scenario === "paged-followup" && url.pathname.endsWith("/followups")) {
+    const later = url.searchParams.has("cursor");
+    return json({
+      candidates: later ? [candidate] : [],
+      nextCursor: later
+        ? null
+        : {
+            ownerId: owner,
+            materialVersionId: material,
+            updatedAt: date,
+            sessionId: parentId,
+            answerId: answers[0],
+          },
+    });
+  }
+  if (
+    scenario === "paged-followup" &&
+    url.pathname.endsWith("/history") &&
+    url.searchParams.has("followupPage")
+  ) {
+    const later = url.searchParams.has("cursor");
+    return json({
+      history: [
+        {
+          sessionId: later ? parentId : drillId,
+          revision: randomUUID(),
+          state: "active",
+          mode: "drill",
+          createdAt: date,
+          updatedAt: date,
+          summary: {
+            materialVersionId: material,
+            materialTitle: "Synthetic source",
+            answeredQuestions: 0,
+            totalQuestions: 1,
+            hasFeedback: false,
+            sourceAvailable: true,
+            readOnly: false,
+          },
+        },
+      ],
+      nextCursor: later
+        ? null
+        : {
+            ownerId: owner,
+            materialVersionId: material,
+            updatedAt: date,
+            sessionId: drillId,
+          },
+    });
+  }
+  if (
+    scenario.startsWith("today-guided-") &&
+    url.pathname.endsWith("/history")
+  ) {
+    const value = fresh();
+    const correct = scenario === "today-guided-correct";
+    const answer = {
+      answerId: randomUUID(),
+      questionId: "Q2",
+      text: "SYNTHETIC_SAVED",
+      savedAt: date,
+      grade: {
+        questionId: "Q2",
+        verdict: correct ? "correct" : "partial",
+        errorKind: correct ? "none" : "minor",
+        feedback: "Synthetic feedback",
+        keyPoints: ["Synthetic current point"],
+        nextPrompt: "Which condition was missing?",
+        sources,
+      },
+    };
+    answer.grade.answerId = answer.answerId;
+    value.answers = [answer];
+    value.guided.state = correct ? "passed" : "needs_correction";
+    value.job = {
+      operationId: randomUUID(),
+      attemptId: randomUUID(),
+      requestHash: "e".repeat(64),
+      answerIds: [answer.answerId],
+      state: "complete",
+      delivery: "returned",
+    };
+    state.session = value;
+    return json({
+      ...(url.searchParams.has("followupPage") ? { nextCursor: null } : {}),
+      history: [
+        {
+          sessionId: drillId,
+          revision: value.revision,
+          state: "active",
+          mode: "drill",
+          createdAt: date,
+          updatedAt: date,
+          summary: {
+            materialVersionId: material,
+            materialTitle: "Synthetic source",
+            answeredQuestions: 1,
+            totalQuestions: 1,
+            hasFeedback: true,
+            status: correct ? "graded" : "needs_correction",
+            sourceAvailable: true,
+            readOnly: false,
+          },
+        },
+      ],
+    });
+  }
+  if (url.pathname.endsWith("/history") && url.searchParams.has("followupPage"))
+    return json({ history: [], nextCursor: null });
   if (url.pathname.endsWith("/history"))
     return json({
       history: [
@@ -261,6 +372,7 @@ const server = http.createServer(async (request, response) => {
         state.releaseFollowups = resolve;
       });
     return json({
+      ...(url.searchParams.has("page") ? { nextCursor: null } : {}),
       candidates: [
         scenario === "ordinary" ||
         scenario.startsWith("entry-") ||
@@ -388,6 +500,24 @@ const server = http.createServer(async (request, response) => {
   delete body.contractVersion;
   const route = url.pathname.split("/").at(-1);
   state.posts.push({ route, body });
+  if (scenario === "recover-returned" && route === "recover-grade") {
+    assert.equal(body.sessionId, drillId);
+    assert.equal(body.operationId, state.session.job.operationId);
+    const answer = state.session.answers.at(-1);
+    answer.grade = {
+      answerId: answer.answerId,
+      questionId: "Q2",
+      verdict: "partial",
+      errorKind: "minor",
+      feedback: "SYNTHETIC_RECOVERED_FEEDBACK",
+      nextPrompt: "Which condition was missing?",
+      sources,
+    };
+    state.session.job.state = "complete";
+    state.session.job.delivery = "returned";
+    state.session.guided.state = "needs_correction";
+    return json({ session: state.session });
+  }
   if (scenario.startsWith("cross-state") && route === "answer") {
     const sample = structuredClone(state.snapshot ?? parent);
     sample.answers.forEach((answer) => (answer.grade = null));
@@ -431,6 +561,9 @@ const server = http.createServer(async (request, response) => {
       answerId: randomUUID(),
       questionId: "Q2",
       text: body.answer,
+      ...(body.answerKind === "dont_know"
+        ? { kind: "text", condition: "unknown" }
+        : {}),
       savedAt: date,
       grade: null,
     });
@@ -450,7 +583,10 @@ const server = http.createServer(async (request, response) => {
       operationId: body.operationId,
       attemptId: randomUUID(),
       requestHash: "d".repeat(64),
-      answerIds: state.session.answers.map((answer) => answer.answerId),
+      answerIds:
+        scenario === "automatic-unknown-draft"
+          ? [state.session.answers.at(-1).answerId]
+          : state.session.answers.map((answer) => answer.answerId),
       state: scenario === "unsent-preparation" ? "failed" : "unknown",
       delivery:
         scenario === "unsent-preparation" ? "not_sent" : "possibly_sent",
@@ -472,6 +608,9 @@ const server = http.createServer(async (request, response) => {
       state.session.job.state = "complete";
       state.session.job.delivery = "returned";
       state.session.guided.state = "needs_correction";
+    } else if (scenario === "recover-returned") {
+      state.session.job.state = "failed";
+      state.session.job.delivery = "returned";
     } else if (scenario === "polish" || scenario.startsWith("automatic-")) {
       state.session.job.state = "queued";
       state.session.job.delivery = "not_sent";
@@ -533,6 +672,218 @@ async function open(scenario, pathname = direct()) {
   await page.goto(origin + pathname);
   return { context, page, external, errors };
 }
+test("followup preparation requests candidates scoped to the selected material", async () => {
+  const scenario = "material-request";
+  const f = await open(scenario, `/practice/drill?mid=${material}`);
+  try {
+    await f.page
+      .getByText("本次读取到 1 个可练习的小问题。", { exact: true })
+      .waitFor();
+    const reads = requests.filter(
+      (entry) =>
+        entry.scenario === scenario && entry.path.endsWith("/followups"),
+    );
+    assert.ok(reads.some((entry) => entry.material === material));
+    assert.equal(posts(scenario, "grade").length, 0);
+    assert.deepEqual(f.external, []);
+  } finally {
+    await f.context.close();
+  }
+});
+test("followup preparation can advance past an empty candidate page and page its own saved history", async () => {
+  const scenario = "paged-followup";
+  const f = await open(scenario, `/practice/drill?mid=${material}`);
+  try {
+    await f.page
+      .getByRole("button", { name: "读取更多追问", exact: true })
+      .click();
+    await f.page
+      .getByText("本次读取到 1 个可练习的小问题。", { exact: true })
+      .waitFor();
+    await f.page.getByText("选择已读取的小问题", { exact: true }).click();
+    await f.page
+      .getByRole("button", { name: candidate.prompt, exact: true })
+      .waitFor();
+    await f.page.getByText("最近保存的追问", { exact: true }).click();
+    await f.page
+      .getByRole("button", { name: "读取更多追问记录", exact: true })
+      .click();
+    await f.page.getByRole("button", { name: /追问 2 ·/ }).waitFor();
+    assert.equal(
+      await f.page.getByRole("button", { name: /追问 [12] ·/ }).count(),
+      2,
+    );
+    assert.equal(posts(scenario, "grade").length, 0);
+    assert.deepEqual(f.external, []);
+  } finally {
+    await f.context.close();
+  }
+});
+test("history stays reachable when the recent mixed history has no drill entry", async () => {
+  const f = await open("history-entry-empty");
+  try {
+    const link = f.page.getByRole("link", {
+      name: "查看全部追问记录",
+      exact: true,
+    });
+    await link.waitFor();
+    assert.equal(await link.getAttribute("href"), "/history?hmode=drill");
+    assert.equal(posts("history-entry-empty", "grade").length, 0);
+    assert.deepEqual(f.external, []);
+  } finally {
+    await f.context.close();
+  }
+});
+test("an unreadable grade marker blocks a new check without deleting the original marker", async () => {
+  const scenario = "corrupt-grade-marker",
+    f = await open(scenario),
+    { page } = f;
+  try {
+    const key = `learning:followup-grade:${owner}:${drillId}`;
+    await page.evaluate((key) => sessionStorage.setItem(key, "{broken"), key);
+    await start(page).click();
+    await page
+      .getByText(
+        "本轮检查状态记录无法读取，作答仍保留。请先核对原操作，暂勿重新提交检查。",
+        { exact: true },
+      )
+      .waitFor();
+    await page
+      .getByRole("textbox", { name: "我的作答", exact: true })
+      .fill("SYNTHETIC_DRAFT");
+    assert.equal(
+      await page
+        .getByRole("button", { name: "提交并检查", exact: true })
+        .isDisabled(),
+      true,
+    );
+    assert.equal(
+      await page.evaluate((key) => sessionStorage.getItem(key), key),
+      "{broken",
+    );
+    assert.equal(posts(scenario, "grade").length, 0);
+  } finally {
+    await f.context.close();
+  }
+});
+test("a retained draft remains focusable and cannot be edited when the session becomes read-only", async () => {
+  const scenario = "readonly-draft-copy",
+    f = await open(scenario),
+    { page } = f;
+  try {
+    await start(page).click();
+    const input = page.getByRole("textbox", { name: "我的作答", exact: true });
+    await input.fill("SYNTHETIC_COPYABLE_DRAFT");
+    states.get(scenario).session.readOnly = true;
+    await page.reload();
+    await input.waitFor();
+    assert.equal(await input.inputValue(), "SYNTHETIC_COPYABLE_DRAFT");
+    assert.equal(await input.evaluate((element) => element.readOnly), true);
+    await input.focus();
+    assert.equal(
+      await input.evaluate((element) => document.activeElement === element),
+      true,
+    );
+    await page.keyboard.type("EXTRA");
+    assert.equal(await input.inputValue(), "SYNTHETIC_COPYABLE_DRAFT");
+    assert.equal(posts(scenario, "grade").length, 0);
+  } finally {
+    await f.context.close();
+  }
+});
+test("a matching saved answer does not discard a local draft during recovery", async () => {
+  const scenario = "same-text-local-draft",
+    f = await open(scenario),
+    { page } = f;
+  try {
+    await start(page).click();
+    await page
+      .getByRole("textbox", { name: "我的作答", exact: true })
+      .fill("SYNTHETIC_MATCHING_DRAFT");
+    states.get(scenario).session.answers.push({
+      answerId: randomUUID(),
+      questionId: "Q2",
+      text: "SYNTHETIC_MATCHING_DRAFT",
+      savedAt: date,
+      grade: null,
+    });
+    await page.reload();
+    const restored = page.getByRole("textbox", {
+      name: "我的补答",
+      exact: true,
+    });
+    await restored.waitFor();
+    assert.equal(await restored.inputValue(), "SYNTHETIC_MATCHING_DRAFT");
+    assert.equal(posts(scenario, "answer").length, 0);
+    assert.equal(posts(scenario, "grade").length, 0);
+  } finally {
+    await f.context.close();
+  }
+});
+test("today resumes a guided correction instead of treating the answered question as complete", async () => {
+  const f = await open("today-guided-correction", "/cross-state");
+  try {
+    await f.page.getByRole("button", { name: "home", exact: true }).click();
+    await f.page.getByRole("button", { name: /继续补答/ }).waitFor();
+    await f.page.locator("summary").filter({ hasText: "改选本次学习" }).click();
+    await f.page.getByText("当前追问仍需补答。", { exact: false }).waitFor();
+    await f.page.getByRole("button", { name: /继续补答/ }).click();
+    assert.deepEqual(await f.page.evaluate(() => window.__continued), {
+      id: drillId,
+      mode: "drill",
+    });
+    assert.equal(posts("today-guided-correction", "grade").length, 0);
+    assert.deepEqual(f.external, []);
+  } finally {
+    await f.context.close();
+  }
+});
+test("a passed guided report labels current points and excludes them from the needs-review filter", async () => {
+  const f = await open("today-guided-correct", "/cross-state");
+  try {
+    await f.page.getByRole("button", { name: "home", exact: true }).click();
+    await f.page.getByText("已批改完成", { exact: false }).first().waitFor();
+    await f.page.evaluate((id) => window.__selectCrossSession(id), drillId);
+    await f.page.getByRole("button", { name: "report", exact: true }).click();
+    const report = f.page.getByRole("region", { name: "批改报告" });
+    await report
+      .getByRole("heading", { name: "当前小问题", exact: true })
+      .waitFor();
+    await report
+      .getByText("Synthetic current point", { exact: true })
+      .waitFor();
+    assert.equal(
+      await report.getByText(/以下为旧反馈保存的部分要点/).count(),
+      0,
+    );
+    await report
+      .getByRole("button", { name: "需复习或未完成", exact: true })
+      .click();
+    assert.equal(await report.locator("article.report-question").count(), 0);
+    assert.equal(posts("today-guided-correct", "grade").length, 0);
+  } finally {
+    await f.context.close();
+  }
+});
+test("a guided correction report resumes its own session without a new grade", async () => {
+  const f = await open("today-guided-correction", "/cross-state");
+  try {
+    await f.page.getByRole("button", { name: "home", exact: true }).click();
+    await f.page.getByRole("button", { name: /继续补答/ }).waitFor();
+    await f.page.evaluate((id) => window.__selectCrossSession(id), drillId);
+    await f.page.getByRole("button", { name: "report", exact: true }).click();
+    await f.page
+      .getByRole("button", { name: "继续补答当前追问", exact: true })
+      .click();
+    assert.deepEqual(await f.page.evaluate(() => window.__reportResume), {
+      id: drillId,
+      mode: "drill",
+    });
+    assert.equal(posts("today-guided-correction", "grade").length, 0);
+  } finally {
+    await f.context.close();
+  }
+});
 const start = (page) =>
   page.getByRole("button", { name: "开始这题追问", exact: true });
 for (const width of [375, 390, 1280])
@@ -1160,7 +1511,10 @@ test("active followup can return directly to its report while preserving a local
     const input = page.getByRole("textbox", { name: "我的作答", exact: true });
     await input.fill("SYNTHETIC_DIRECT_RETURN_DRAFT");
     await page
-      .getByText("草稿已保留在本标签页，尚未保存到云端。", { exact: true })
+      .getByText(
+        "草稿仅保留在本标签页，最长 24 小时，可能因数量或存储限制提前清除；尚未保存到云端。",
+        { exact: true },
+      )
       .waitFor();
     const exit = page
       .locator(".followup-focus-header")
@@ -1199,6 +1553,14 @@ test("followup help and finish are visible and describe the submitted text", asy
     await page
       .getByRole("textbox", { name: "我的作答", exact: true })
       .waitFor();
+    assert.equal(
+      await page.getByText("精细追问 · 自己作答", { exact: true }).count(),
+      1,
+    );
+    assert.equal(
+      await page.getByText("精细追问 · 独立作答", { exact: true }).count(),
+      0,
+    );
     const help = page.getByRole("button", {
       name: "暂时不会",
       exact: true,
@@ -1211,7 +1573,7 @@ test("followup help and finish are visible and describe the submitted text", asy
       true,
     );
     await page
-      .getByText("选择后会保存当前状态，可以稍后再尝试。", { exact: true })
+      .getByText("选择后会保存当前状态，可以稍后再尝试。", { exact: false })
       .waitFor();
     await page
       .getByText("尚未取得剩余额度；作答仍可保存，检查时会核对额度。", {
@@ -1222,16 +1584,72 @@ test("followup help and finish are visible and describe the submitted text", asy
     assert.equal(posts(scenario, "grade").length, 0);
     await help.click();
     await page
-      .getByText("作答已保存并核对，可以稍后继续检查。", { exact: true })
+      .getByText("已记录暂时不会，可以继续作答。", { exact: true })
       .waitFor();
     assert.equal(posts(scenario, "answer").length, 1);
-    assert.equal(posts(scenario, "answer")[0].body.answer, "不会");
+    assert.equal(posts(scenario, "answer")[0].body.answer, "");
+    assert.equal(posts(scenario, "answer")[0].body.answerKind, "dont_know");
     assert.equal(posts(scenario, "grade").length, 0);
     assert.deepEqual(f.errors, []);
   } finally {
     await f.context.close();
   }
 });
+test("guided unknown preserves saved draft and checks only the restored text", async () => {
+  const scenario = "automatic-unknown-draft",
+    f = await open(scenario);
+  try {
+    await start(f.page).click();
+    await f.page
+      .getByRole("textbox", { name: "我的作答", exact: true })
+      .fill("SAVED_GUIDED_DRAFT");
+    await f.page.getByRole("button", { name: "保存草稿", exact: true }).click();
+    await f.page
+      .getByText("作答已保存并核对，可以稍后继续检查。", { exact: true })
+      .waitFor();
+    await f.page.getByRole("button", { name: "暂时不会", exact: true }).click();
+    await f.page
+      .getByText("已记录暂时不会，可以继续作答。", { exact: true })
+      .waitFor();
+    assert.equal(
+      await f.page
+        .getByRole("button", { name: "提交并检查", exact: true })
+        .isDisabled(),
+      true,
+    );
+    assert.equal(posts(scenario, "grade").length, 0);
+    assert.deepEqual(
+      states.get(scenario).session.answers.map((answer) => answer.text),
+      ["SAVED_GUIDED_DRAFT", ""],
+    );
+    await f.page
+      .getByRole("button", { name: "恢复之前的作答", exact: true })
+      .click();
+    assert.equal(
+      await f.page
+        .getByRole("textbox", { name: "我的补答", exact: true })
+        .inputValue(),
+      "SAVED_GUIDED_DRAFT",
+    );
+    await f.page
+      .getByRole("button", { name: "提交并检查", exact: true })
+      .click();
+    await f.page
+      .getByText("SYNTHETIC_FEEDBACK_CONFIRMED", { exact: true })
+      .waitFor();
+    assert.equal(posts(scenario, "grade").length, 1);
+    assert.equal(
+      states.get(scenario).session.answers.at(-1).text,
+      "SAVED_GUIDED_DRAFT",
+    );
+    assert.deepEqual(states.get(scenario).session.job.answerIds, [
+      states.get(scenario).session.answers.at(-1).answerId,
+    ]);
+  } finally {
+    await f.context.close();
+  }
+});
+
 test("visible finish saves the draft and ends without checking", async () => {
   const scenario = "visible-finish",
     f = await open(scenario);
@@ -2012,6 +2430,63 @@ test("leaving during a background read keeps preparation open and returning rest
   }
 });
 
+test("a stopped background read resumes when the network returns without a new grade", async () => {
+  const scenario = "automatic-online-recovery",
+    f = await open(scenario),
+    { page } = f;
+  try {
+    await start(page).click();
+    await page
+      .getByRole("textbox", { name: "我的作答", exact: true })
+      .fill("SYNTHETIC_ONLINE_RECOVERY");
+    const state = states.get(scenario);
+    state.failReads = true;
+    await page.getByRole("button", { name: "提交并检查", exact: true }).click();
+    await page
+      .getByText(
+        "批改状态读取中断，作答仍保留。请点击“读取已有批改结果”重试。",
+        { exact: true },
+      )
+      .waitFor();
+    state.failReads = false;
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await page
+      .getByText("SYNTHETIC_FEEDBACK_CORRECT_ONCE_MORE", { exact: true })
+      .waitFor();
+    assert.equal(posts(scenario, "grade").length, 1);
+    assert.equal(posts(scenario, "answer").length, 1);
+  } finally {
+    await f.context.close();
+  }
+});
+
+test("a returned failed check can be recovered without another grade submission", async () => {
+  const scenario = "recover-returned",
+    f = await open(scenario),
+    { page } = f;
+  try {
+    await start(page).click();
+    await page
+      .getByRole("textbox", { name: "我的作答", exact: true })
+      .fill("SYNTHETIC_RECOVERY_INPUT");
+    await page.getByRole("button", { name: "提交并检查", exact: true }).click();
+    await page
+      .getByRole("button", { name: "恢复已返回结果", exact: true })
+      .click();
+    await page
+      .getByText("SYNTHETIC_RECOVERED_FEEDBACK", { exact: true })
+      .waitFor();
+    assert.equal(posts(scenario, "grade").length, 1);
+    assert.equal(posts(scenario, "recover-grade").length, 1);
+    assert.equal(
+      posts(scenario, "recover-grade")[0].body.operationId,
+      posts(scenario, "grade")[0].body.operationId,
+    );
+  } finally {
+    await f.context.close();
+  }
+});
+
 test("repeated background read failures stop with a working recovery action and preserve the saved submission", async () => {
   const scenario = "automatic-read-failures";
   const f = await open(scenario);
@@ -2139,7 +2614,10 @@ test("polished flow retains a tab draft/position, distinguishes queued work from
     const input = page.getByRole("textbox", { name: "我的作答", exact: true });
     await input.fill("SYNTHETIC_LOCAL_DRAFT");
     await page
-      .getByText("草稿已保留在本标签页，尚未保存到云端。", { exact: true })
+      .getByText(
+        "草稿仅保留在本标签页，最长 24 小时，可能因数量或存储限制提前清除；尚未保存到云端。",
+        { exact: true },
+      )
       .waitFor();
     await page.locator('[data-followup-step="2"]').waitFor();
     assert.equal(

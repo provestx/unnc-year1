@@ -111,6 +111,20 @@ test("unsubmitted, pending, uncertain, completed and superseded feedback have di
       .label,
     "已批改 · 待补答",
   );
+  const correction = learningContinuation({
+    ...complete,
+    guided: { state: "needs_correction" },
+  });
+  assert.equal(correction.action, "resume");
+  assert.equal(correction.actionLabel, "继续补答");
+  assert.equal(
+    learningContinuation({
+      ...complete,
+      guided: { state: "needs_correction" },
+      readOnly: true,
+    }).action,
+    "history",
+  );
   assert.equal(
     learningContinuation({ ...full, readOnly: true }).action,
     "history",

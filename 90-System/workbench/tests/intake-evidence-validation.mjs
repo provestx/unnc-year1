@@ -94,6 +94,12 @@ test("whitespace and canonical Unicode restore the actual same-page substring in
       "한글 evidence supports learning.",
       "\u1112\u1161\u11ab글 evidence supports learning.",
     ],
+    [
+      "The ‘learner’s’ method is “active”.",
+      `The 'learner's' method is "active".`,
+    ],
+    ["The ﬁnal oﬀice uses a ﬂow.", "The final office uses a flow."],
+    ["The micro\u00adeconomics example is useful.", "The microeconomics example is useful."],
   ]) {
     const raw = draft(quote);
     const before = structuredClone(raw);
@@ -118,7 +124,7 @@ test("whitespace and canonical Unicode restore the actual same-page substring in
     assert.equal(strict.recallQuestions[0].sources[0].excerpt, source);
   }
 });
-test("no fuzzy matching, compatibility folding, word joining or cross-page borrowing", async () => {
+test("no fuzzy matching, general compatibility folding, word joining or cross-page borrowing", async () => {
   for (const [source, quote, page = 1] of [
     ["Café evidence supports learning.", "Cafe evidence supports learning."],
     ["Café evidence supports learning.", "Café evidence prevents learning."],
@@ -128,7 +134,9 @@ test("no fuzzy matching, compatibility folding, word joining or cross-page borro
     ["Café evi\ndence supports learning.", "Café evidence supports learning."],
     ["Café evidence supports learning.", "Caféevidence supports learning."],
     ["x² = 4", "x2 = 4"],
-    ["oﬀice", "office"],
+    ["x − 4", "x - 4"],
+    ["oﬀice", "ofice"],
+    ["ﬃ", "fi"],
     ["a\u0323\u0301", "ạ"],
     ["first fragment", "first fragment Other page only."],
     ["Café evidence supports learning.", "Other page only."],
@@ -183,7 +191,7 @@ test("optional excerpt bounds discard only the affected question", async () => {
   raw.recallQuestions.push(question("Too long?", evidence("x".repeat(501))));
   const result = await api.draftValidator.validate(raw, input());
   assert.deepEqual(result.recallQuestions, [question()]);
-  assert.match(result.warnings.at(-1), /练习引用长度/);
+  assert.match(result.warnings.at(-1), /未保留/);
 });
 test("full warning slots do not turn optional question rejection into material failure", async () => {
   for (const warning of ["Preserved note", "x".repeat(500)]) {
@@ -201,10 +209,9 @@ test("full warning slots do not turn optional question rejection into material f
     assert.equal(result.recallQuestions, undefined);
   }
 });
-test("required evidence errors carry only fixed field paths; optional failure cannot hide them", async () => {
+test("invalid classification evidence is rejected and invalid optional tasks are isolated", async () => {
   for (const [field, expected] of [
     ["classification", "classification.evidence.[].excerpt"],
-    ["tasks", "tasks.[].evidence.[].excerpt"],
   ]) {
     const raw = draft();
     const item = field === "tasks" ? raw.tasks[0] : raw.classification;
@@ -223,6 +230,10 @@ test("required evidence errors carry only fixed field paths; optional failure ca
       return true;
     });
   }
+  const taskDraft = draft();
+  taskDraft.tasks[0].evidence[0].excerpt = "PRIVATE_FALSE_QUOTATION";
+  const taskResult = await api.draftValidator.validate(taskDraft, input());
+  assert.deepEqual(taskResult.tasks, []);
   await assert.rejects(
     api.validateRecallQuestionsDraft(
       {
@@ -233,9 +244,7 @@ test("required evidence errors carry only fixed field paths; optional failure ca
     ),
     (error) => {
       assert.deepEqual(api.modelOutputDiagnostic(error), {
-        reason: "evidence_excerpt",
-        schemaPath: "recallQuestions.[].sources.[].excerpt",
-        schemaIssue: "other",
+        reason: "business_question",
       });
       return unsafe(error);
     },

@@ -41,6 +41,7 @@ export async function runAutomaticUploads(
     record: IntakeRecord,
     state: NonNullable<IntakeRecord["autoProcess"]>["state"],
     errorCode: string | null = null,
+    reviewReasons?: import("../../lib/stage2-contracts").IntakeReviewReason[],
   ) {
     if (
       record.autoProcess?.lease?.runnerToken !== runner!.token ||
@@ -53,6 +54,7 @@ export async function runAutomaticUploads(
       ...record.autoProcess,
       state,
       errorCode,
+      ...(reviewReasons ? { reviewReasons } : {}),
       lease: null,
     };
     if (await repository.compareAutomatic(record, next, await guards()))
@@ -65,6 +67,13 @@ export async function runAutomaticUploads(
       if (!record) break;
       const intent = automaticIntent(record),
         job = record.status.modelJob;
+      const resumableBatch =
+        !!(record.textBatches || record.visualBatches) &&
+        (record.textBatches ?? record.visualBatches)!.parentOperationId === job?.operationId &&
+        (job?.state === "unknown" ||
+          (job?.state === "running" &&
+            !!record.workDeadline &&
+            Date.parse(record.workDeadline) <= Date.now()));
       if (
         !intent ||
         intent.revokedAt ||
@@ -72,7 +81,11 @@ export async function runAutomaticUploads(
         record.status.state === "cancelled"
       )
         break;
-      if (job?.state === "running" || job?.state === "unknown") break;
+      if (
+        (job?.state === "running" || job?.state === "unknown") &&
+        !resumableBatch
+      )
+        break;
       if (record.status.state === "failed" || job?.state === "failed") {
         const claimed = automaticClaim(record, new Date());
         if (claimed) {
@@ -99,11 +112,12 @@ export async function runAutomaticUploads(
         break;
       const stage = parse
         ? "parse"
-        : job?.state === "queued"
+        : job?.state === "queued" || resumableBatch
           ? "recognize"
           : job?.state === "complete"
             ? "archive"
             : null;
+      if (stage !== "parse" && record.visualPreparation?.state === "collecting") break;
       const claimed = automaticClaim(record, new Date());
       if (!claimed) break;
       claimed.autoProcess!.lease!.runnerToken = runner.token;
@@ -116,9 +130,13 @@ export async function runAutomaticUploads(
       }
       const authority = await authorizeAutomaticIntake(repository, claimed);
       if (stage === "parse") await service.parseAutomatic(authority, claimed);
-      else if (stage === "recognize")
-        await service.recognizeAutomatic(authority, claimed);
-      else await service.confirmAutomatic(authority, claimed);
+      else if (stage === "recognize") {
+        if (resumableBatch)
+          await service.recoverAutomaticBatches(authority, claimed);
+        else if (claimed.visualBatches && claimed.status.modelJob?.state === "queued")
+          await service.continueAutomaticVisualBatches(authority, claimed);
+        else await service.recognizeAutomatic(authority, claimed);
+      } else await service.confirmAutomatic(authority, claimed);
       const latest = await repository.load(id);
       if (
         !latest ||
@@ -156,7 +174,7 @@ export async function runAutomaticUploads(
         !latest.autoProcess?.revokedAt
       ) {
         try {
-          await finish(latest, "needs_review");
+          await finish(latest, "needs_review", null, error.reasons);
         } catch {
           /* An expired/stolen lease still cannot write. */
         }

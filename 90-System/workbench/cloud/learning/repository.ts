@@ -10,6 +10,8 @@ import { z } from "zod";
 import { sha256, uuid } from "../../lib/stage2-contracts";
 import {
   gradeSchema,
+  followupCursorSchema,
+  followupHistoryCursorSchema,
   guidedSchema,
   guidedBasisSchema,
   reviewLegacyProofSchema,
@@ -417,6 +419,25 @@ export class D1LearningRepository implements LearningRepository {
       throw unavailable();
     return row.value;
   }
+  async hasActiveFollowup(
+    ownerId: string,
+    basis: { sessionId: string; answerId: string },
+  ): Promise<boolean> {
+    owner(ownerId);
+    uuid.parse(basis.sessionId);
+    uuid.parse(basis.answerId);
+    const row = await this.db
+      .prepare(
+        `SELECT 1 AS found FROM private_learning_sessions
+      WHERE owner_id=? AND state='active'
+        AND json_extract(payload,'$.guided.basis.sessionId')=?
+        AND json_extract(payload,'$.guided.basis.answerId')=?
+        AND json_extract(payload,'$.guided.state') IN ('answering','needs_correction') LIMIT 1`,
+      )
+      .bind(ownerId, basis.sessionId, basis.answerId)
+      .first<{ found: number }>();
+    return !!row;
+  }
   async archivedReviewOperationIds(
     ownerId: string,
   ): Promise<readonly string[]> {
@@ -441,11 +462,22 @@ export class D1LearningRepository implements LearningRepository {
     const result = await this.db
       .prepare(
         `
-      WITH recent AS MATERIALIZED (
-        SELECT rowid AS seq,owner_id,session_id,route,evidence
-        FROM private_learning_operations
-        WHERE owner_id=? AND route IN ('save','grade.complete')
-        ORDER BY rowid DESC LIMIT 1000
+      WITH saves_window AS MATERIALIZED (
+        SELECT rowid AS seq,session_id,evidence FROM private_learning_operations
+        WHERE owner_id=? AND route='save' ORDER BY rowid DESC LIMIT 10000
+      ), latest_saves AS MATERIALIZED (
+        SELECT MAX(seq) AS seq FROM saves_window
+        GROUP BY session_id,strftime('%Y-%m-%d',json_extract(evidence,'$.session.updatedAt'),'+08:00')
+      ), grades_window AS MATERIALIZED (
+        SELECT rowid AS seq FROM private_learning_operations
+        WHERE owner_id=? AND route='grade.complete' ORDER BY rowid DESC LIMIT 1000
+      ), recent_ids AS MATERIALIZED (
+        SELECT seq FROM latest_saves
+        UNION ALL SELECT seq FROM grades_window
+        ORDER BY seq DESC LIMIT 1000
+      ), recent AS MATERIALIZED (
+        SELECT o.rowid AS seq,o.owner_id,o.session_id,o.route,o.evidence
+        FROM recent_ids r JOIN private_learning_operations o ON o.rowid=r.seq
       )
       SELECT (SELECT MIN(saved.rowid) FROM private_learning_operations saved
         WHERE saved.owner_id=o.owner_id AND saved.session_id=o.session_id AND saved.route='save'
@@ -477,7 +509,7 @@ export class D1LearningRepository implements LearningRepository {
       ORDER BY o.seq DESC,CAST(a.key AS INTEGER) DESC LIMIT 10000
     `,
       )
-      .bind(ownerId, ownerId)
+      .bind(ownerId, ownerId, ownerId)
       .all<{
         sequence: number;
         route: string;
@@ -526,17 +558,24 @@ export class D1LearningRepository implements LearningRepository {
   }
   async calendarActivity(ownerId: string, from: string, to: string) {
     owner(ownerId);
-    // Save receipts are immutable; only same-day snapshots are considered.
-    // This is a bounded historical reconstruction, not a full activity index.
+    // Preserve the latest snapshot per session/day before applying the bound.
+    // Repeated autosaves no longer crowd out a different day's activity. This
+    // remains bounded historical reconstruction, not a full activity index.
     const result = await this.db
       .prepare(
         `
-      WITH recent AS MATERIALIZED (
-        SELECT rowid AS seq,owner_id,session_id,route,evidence
-        FROM private_learning_operations
+      WITH saves_window AS MATERIALIZED (
+        SELECT rowid AS seq,session_id,evidence FROM private_learning_operations
         WHERE owner_id=? AND route='save'
           AND strftime('%Y-%m-%d',json_extract(evidence,'$.session.updatedAt'),'+08:00') BETWEEN ? AND ?
-        ORDER BY rowid DESC LIMIT 1000
+        ORDER BY rowid DESC LIMIT 10000
+      ), latest_day AS MATERIALIZED (
+        SELECT MAX(seq) AS seq FROM saves_window
+        GROUP BY session_id,strftime('%Y-%m-%d',json_extract(evidence,'$.session.updatedAt'),'+08:00')
+        ORDER BY seq DESC LIMIT 1000
+      ), recent AS MATERIALIZED (
+        SELECT o.rowid AS seq,o.owner_id,o.session_id,o.route,o.evidence
+        FROM latest_day d JOIN private_learning_operations o ON o.rowid=d.seq
       ), candidates AS MATERIALIZED (
       SELECT o.seq AS seq, CAST(a.key AS INTEGER) AS answerIndex,
         json_extract(o.evidence,'$.session.sessionId') AS sessionId,
@@ -696,8 +735,27 @@ export class D1LearningRepository implements LearningRepository {
     }
     return activity;
   }
-  async followupCandidates(ownerId: string) {
+  async followupCandidates(
+    ownerId: string,
+    basis?: { sessionId: string; answerId: string },
+    materialVersionId?: string,
+    cursor?: import("../../lib/learning/domain").FollowupCursor,
+    sourceSessionId?: string,
+  ) {
     owner(ownerId);
+    if (basis) {
+      uuid.parse(basis.sessionId);
+      uuid.parse(basis.answerId);
+    }
+    if (materialVersionId) uuid.parse(materialVersionId);
+    if (sourceSessionId) uuid.parse(sourceSessionId);
+    if (
+      cursor &&
+      (!followupCursorSchema.safeParse(cursor).success ||
+        cursor.ownerId !== ownerId ||
+        cursor.materialVersionId !== (materialVersionId ?? null))
+    )
+      throw new LearningError("INVALID_INPUT", 422);
     const rows = await timeLearning("db_read", () =>
       this.db
         .prepare(
@@ -724,14 +782,35 @@ export class D1LearningRepository implements LearningRepository {
       )
       SELECT s.owner_id,s.session_id,s.revision,s.state,s.created_at,s.updated_at,s.payload,s.answerId
       FROM graded s WHERE s.rank=1 AND s.verdict IN ('partial','incorrect')
+        AND (? IS NULL OR (s.session_id=? AND s.answerId=?))
+        AND (? IS NULL OR json_extract(s.payload,'$.source.selection.materialVersionId')=?)
+        AND (? IS NULL OR s.session_id=?)
+        AND (? IS NULL OR s.updated_at < ? OR (s.updated_at = ? AND s.session_id > ?) OR (s.updated_at = ? AND s.session_id = ? AND s.answerId > ?))
         AND NOT EXISTS (SELECT 1 FROM private_learning_sessions done WHERE done.owner_id=s.owner_id AND done.state='active'
+
           AND json_extract(done.payload,'$.guided.state')='passed'
           AND json_extract(done.payload,'$.guided.basis.sessionId')=s.session_id
           AND json_extract(done.payload,'$.guided.basis.answerId')=s.answerId)
       ORDER BY s.updated_at DESC,s.session_id,s.answerId LIMIT 20
     `,
         )
-        .bind(ownerId)
+        .bind(
+          ownerId,
+          basis?.sessionId ?? null,
+          basis?.sessionId ?? null,
+          basis?.answerId ?? null,
+          materialVersionId ?? null,
+          materialVersionId ?? null,
+          sourceSessionId ?? null,
+          sourceSessionId ?? null,
+          cursor?.updatedAt ?? null,
+          cursor?.updatedAt ?? null,
+          cursor?.updatedAt ?? null,
+          cursor?.sessionId ?? null,
+          cursor?.updatedAt ?? null,
+          cursor?.sessionId ?? null,
+          cursor?.answerId ?? null,
+        )
         .all<SessionRow & { answerId: string }>(),
     );
     if (!rows.success) throw unavailable();
@@ -863,6 +942,7 @@ export class D1LearningRepository implements LearningRepository {
     ownerId: string,
     limit: number,
     kind?: "practice" | "understanding",
+    before?: { updatedAt: string; sessionId: string },
   ): Promise<
     readonly Pick<
       LearningSession,
@@ -872,13 +952,28 @@ export class D1LearningRepository implements LearningRepository {
     owner(ownerId);
     if (!Number.isInteger(limit) || limit < 1 || limit > 100)
       throw new LearningError("INVALID_INPUT");
+    if (
+      before &&
+      (!uuid.safeParse(before.sessionId).success ||
+        !Number.isFinite(Date.parse(before.updatedAt)))
+    )
+      throw new LearningError("INVALID_INPUT");
     try {
       const result = await timeLearning("db_read", () =>
         this.db
           .prepare(
-            "SELECT owner_id,session_id,revision,state,created_at,updated_at,payload FROM private_learning_sessions WHERE owner_id=? AND json_extract(payload,'$.erased') IS NOT 1 AND (? IS NULL OR CASE WHEN json_extract(payload,'$.mode')='understanding' THEN 'understanding' ELSE 'practice' END=?) ORDER BY updated_at DESC,session_id LIMIT ?",
+            "SELECT owner_id,session_id,revision,state,created_at,updated_at,payload FROM private_learning_sessions WHERE owner_id=? AND json_extract(payload,'$.erased') IS NOT 1 AND (? IS NULL OR CASE WHEN json_extract(payload,'$.mode')='understanding' THEN 'understanding' ELSE 'practice' END=?) AND (? IS NULL OR updated_at<? OR (updated_at=? AND session_id>?)) ORDER BY updated_at DESC,session_id LIMIT ?",
           )
-          .bind(ownerId, kind ?? null, kind ?? null, limit)
+          .bind(
+            ownerId,
+            kind ?? null,
+            kind ?? null,
+            before?.updatedAt ?? null,
+            before?.updatedAt ?? null,
+            before?.updatedAt ?? null,
+            before?.sessionId ?? null,
+            limit,
+          )
           .all<SessionRow>(),
       );
       if (!result.success) throw unavailable();
@@ -901,18 +996,59 @@ export class D1LearningRepository implements LearningRepository {
   async historySummaries(
     ownerId: string,
     limit: number,
-    kind?: "practice" | "understanding",
+    kind?: "practice" | "understanding" | "drill",
+    options?: {
+      materialVersionId?: string;
+      cursor?: import("../../lib/learning/domain").FollowupHistoryCursor;
+      activeOnly?: boolean;
+      before?: { updatedAt: string; sessionId: string };
+    },
   ): Promise<readonly LearningHistorySnapshot[]> {
     owner(ownerId);
+    if (options?.materialVersionId) uuid.parse(options.materialVersionId);
+    if (
+      options?.cursor &&
+      (!followupHistoryCursorSchema.safeParse(options.cursor).success ||
+        options.cursor.ownerId !== ownerId ||
+        options.cursor.materialVersionId !==
+          (options.materialVersionId ?? null))
+    )
+      throw new LearningError("INVALID_INPUT", 422);
     if (!Number.isInteger(limit) || limit < 1 || limit > 100)
+      throw new LearningError("INVALID_INPUT");
+    if (
+      options?.before &&
+      (!uuid.safeParse(options.before.sessionId).success ||
+        !Number.isFinite(Date.parse(options.before.updatedAt)))
+    )
       throw new LearningError("INVALID_INPUT");
     try {
       const result = await timeLearning("db_read", () =>
         this.db
           .prepare(
-            "SELECT owner_id,session_id,revision,state,created_at,updated_at,payload FROM private_learning_sessions WHERE owner_id=? AND json_extract(payload,'$.erased') IS NOT 1 AND (? IS NULL OR CASE WHEN json_extract(payload,'$.mode')='understanding' THEN 'understanding' ELSE 'practice' END=?) ORDER BY updated_at DESC,session_id LIMIT ?",
+            `SELECT owner_id,session_id,revision,state,created_at,updated_at,payload FROM private_learning_sessions
+             WHERE owner_id=? AND json_extract(payload,'$.erased') IS NOT 1
+             AND (? IS NULL OR (?='drill' AND json_extract(payload,'$.mode')='drill') OR (? IN ('practice','understanding') AND CASE WHEN json_extract(payload,'$.mode')='understanding' THEN 'understanding' ELSE 'practice' END=?))
+             AND (?=0 OR state='active')
+             AND (? IS NULL OR json_extract(payload,'$.source.selection.materialVersionId')=?)
+             AND (? IS NULL OR updated_at < ? OR (updated_at=? AND session_id>?))
+             ORDER BY updated_at DESC,session_id LIMIT ?`,
           )
-          .bind(ownerId, kind ?? null, kind ?? null, limit)
+          .bind(
+            ownerId,
+            kind ?? null,
+            kind ?? null,
+            kind ?? null,
+            kind ?? null,
+            options?.activeOnly ? 1 : 0,
+            options?.materialVersionId ?? null,
+            options?.materialVersionId ?? null,
+            options?.cursor?.updatedAt ?? options?.before?.updatedAt ?? null,
+            options?.cursor?.updatedAt ?? options?.before?.updatedAt ?? null,
+            options?.cursor?.updatedAt ?? options?.before?.updatedAt ?? null,
+            options?.cursor?.sessionId ?? options?.before?.sessionId ?? null,
+            limit,
+          )
           .all<SessionRow>(),
       );
       if (!result.success) throw unavailable();
@@ -934,6 +1070,13 @@ export class D1LearningRepository implements LearningRepository {
           },
           source: session.source,
           status: learningHistoryStatus(session),
+          ...(session.guided
+            ? {
+                followupPrompt: Array.from(session.guided.prompt)
+                  .slice(0, 180)
+                  .join(""),
+              }
+            : {}),
           ...(session.mode === "understanding" && session.understanding
             ? { understandingQuestion: session.understanding.question }
             : {}),

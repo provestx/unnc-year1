@@ -10,6 +10,7 @@ import { lunaResponseContent, lunaUsage } from "./openai-luna-offline";
 import { unparsedGradeOutput } from "../lib/learning/raw-model-format";
 import {
   parseStrictModelJson,
+  parseIntakeModelJson,
   parseGradeModelJson,
   modelResponseContent,
 } from "./model-response";
@@ -105,6 +106,24 @@ type ValidationStage =
 type FailureDiagnostic = NonNullable<
   ReturnType<typeof modelOutputDiagnostic>
 > & { validationStage: ValidationStage };
+// Private, unvalidated provider bytes. This record grants neither disclosure
+// nor permission to send again; recovery must recheck bindings and validation.
+type ReturnedLearningCapture = {
+  requestHash: string;
+  attemptId: string;
+  requestBodySha256: string;
+  sourceSha256: string;
+  originalSha256: string;
+  responseSha256: string;
+  rawResponse: string;
+  providerRequestId: string | null;
+  usage: ModelUsage;
+  settlement: {
+    currency: "CNY" | "USD";
+    chargedCostMicros: number;
+    settlementRef: string;
+  };
+};
 type RecordState = {
   requestHash: string;
   actorHash: string;
@@ -113,6 +132,7 @@ type RecordState = {
     | "claimed"
     | "reserved"
     | "dispatch_intent"
+    | "returned"
     | "captured"
     | "complete"
     | "not_sent"
@@ -120,6 +140,7 @@ type RecordState = {
   start?: Start;
   result?: Result;
   receipt?: ModelExecutionReceipt;
+  returnedLearningCapture?: ReturnedLearningCapture;
   failurePhase?: ExecutionPhase;
   // Optional private metadata only; never an execution or settlement proof.
   failureDiagnostic?: FailureDiagnostic;
@@ -169,7 +190,11 @@ export interface ModelExecutor {
     request: PreparedModelRequest,
     quote: ModelRequestQuote,
     permit: ModelExecutionPermit,
-    control?: { signal?: AbortSignal },
+    control?: {
+      signal?: AbortSignal;
+      capturedOnly?: boolean;
+      recoveryOnly?: boolean;
+    },
   ): Promise<ModelExecutionReceipt>;
 }
 const executors = new WeakMap<
@@ -423,6 +448,7 @@ function snapshot(raw: string | null): RecordState | null {
       "claimed",
       "reserved",
       "dispatch_intent",
+      "returned",
       "captured",
       "complete",
       "not_sent",
@@ -459,7 +485,11 @@ function executor(
       request: PreparedModelRequest,
       quote: ModelRequestQuote,
       permit: ModelExecutionPermit,
-      control?: { signal?: AbortSignal },
+      control?: {
+        signal?: AbortSignal;
+        capturedOnly?: boolean;
+        recoveryOnly?: boolean;
+      },
     ): Promise<ModelExecutionReceipt> {
       const state = requirePreparedModelRequest(request);
       // Realm lives in the opaque authority, never in a caller-controlled field.
@@ -505,8 +535,30 @@ function executor(
         : {};
       const contentOf = (value: Record<string, unknown>) =>
         isOpenAI
-          ? lunaResponseContent(value)
-          : modelResponseContent(value, model);
+          ? lunaResponseContent(value, state.purpose === "intake_draft")
+          : modelResponseContent(
+              value,
+              model,
+              state.purpose === "intake_draft" ? 128_000 : 48_000,
+              state.purpose === "intake_draft",
+            );
+      const usageOf = (value: Record<string, unknown>) => {
+        if (!isOpenAI) return reportedModelUsage(value);
+        const observed = lunaUsage(value);
+        return observed
+          ? {
+              provider: "openai" as const,
+              model: observed.model,
+              promptTokens: observed.promptTokens,
+              completionTokens: observed.completionTokens,
+              totalTokens: observed.totalTokens,
+              cacheHitTokens: observed.cacheReadTokens,
+              cacheMissTokens: null,
+              cacheWriteTokens: observed.cacheWriteTokens,
+              reasoningTokens: observed.reasoningTokens,
+            }
+          : null;
+      };
       const timeout =
         state.resource.kind === "intake" ? intakeTimeout : defaultTimeout;
       const separateLearningPreflight =
@@ -587,7 +639,10 @@ function executor(
             return uncertain();
         });
       const parseContent = (content: string) => {
-        if (state.purpose !== "private_learning_grade") return parseStrictModelJson(content);
+        if (state.purpose === "intake_draft")
+          return parseIntakeModelJson(content);
+        if (state.purpose !== "private_learning_grade")
+          return parseStrictModelJson(content);
         try {
           return parseGradeModelJson(content);
         } catch {
@@ -598,6 +653,7 @@ function executor(
       const registerReceipt = async (
         receipt: ModelExecutionReceipt,
         signal = executionSignal(timeout, control?.signal),
+        mark = true,
       ) => {
         if (
           receipt.realm !== realm ||
@@ -627,6 +683,10 @@ function executor(
           logExecutionFailure("receipt_identity", error);
           throw error;
         }
+        if (mark) markReceipt(receipt);
+        return receipt;
+      };
+      const markReceipt = (receipt: ModelExecutionReceipt) => {
         receipts.set(receipt, {
           purpose: state.purpose,
           realm,
@@ -634,7 +694,6 @@ function executor(
           captureHash: receipt.capture.responseSha256,
           originalSha256: request.originalSha256,
         });
-        return receipt;
       };
       if (record?.state === "complete") {
         if (
@@ -657,14 +716,273 @@ function executor(
           entry.receipt.requestHash !== request.requestHash
         )
           return uncertain();
-        await observed("ledger_finish", () => ledger.finish(entry.result!));
+        // Verify the captured response and source before settling. In
+        // particular, a stored result cannot supply usage unrelated to the
+        // captured provider envelope or alter the original reservation.
+        const receipt = structuredClone(entry.receipt);
+        await registerReceipt(receipt, signal, false);
+        if (!entry.start || !options.verifySettlement) return uncertain();
+        const result = entry.result;
+        const start = entry.start;
+        const envelope = parseStrictModelJson(
+          receipt.capture.rawResponse,
+          256000,
+        );
+        const usage = usageOf(envelope);
+        if (
+          start.attemptId !== state.attemptId ||
+          start.operationId !== state.operationId ||
+          start.provider !== (isOpenAI ? "openai" : "deepseek") ||
+          start.model !== model ||
+          (state.resource.kind === "intake"
+            ? !("intakeId" in start) || start.intakeId !== state.resource.id
+            : !("resource" in start) ||
+              start.resource.kind !== "learning_session" ||
+              start.resource.id !== state.resource.id ||
+              start.ownerId !==
+                (state.actor.kind === "account" ? state.actor.accountId : "") ||
+              start.payloadHash !==
+                (state.domainBinding?.requestHash ?? request.requestHash) ||
+              start.sourceFingerprint !==
+                (state.domainBinding?.sourceFingerprint ??
+                  request.sourceSha256)) ||
+          Object.entries(start).some(
+            ([key, value]) =>
+              JSON.stringify(
+                (result as unknown as Record<string, unknown>)[key],
+              ) !== JSON.stringify(value),
+          ) ||
+          !(
+            (result.outcome === "succeeded" && result.code === null) ||
+            (state.purpose === "private_learning_grade" &&
+              entry.failurePhase === "response_validation" &&
+              result.outcome === "failed" &&
+              typeof result.code === "string")
+          ) ||
+          result.providerRequestId !== receipt.capture.providerRequestId ||
+          !usage ||
+          (await requestHash(usage)) !== (await requestHash(result.usage)) ||
+          usage.promptTokens === null ||
+          usage.completionTokens === null ||
+          usage.totalTokens === null ||
+          !Number.isSafeInteger(usage.promptTokens + usage.completionTokens) ||
+          usage.promptTokens > quote.inputUpperTokens ||
+          usage.completionTokens > request.maxOutputTokens ||
+          usage.totalTokens !== usage.promptTokens + usage.completionTokens ||
+          (usage.reasoningTokens !== null &&
+            usage.reasoningTokens > usage.completionTokens) ||
+          receipt.capture.evidenceRef !== quote.evidenceRef
+        )
+          return uncertain();
+        const settled = await options.verifySettlement({
+          requestHash: request.requestHash,
+          captureHash: receipt.capture.responseSha256,
+          usage,
+          providerRequestId: receipt.capture.providerRequestId,
+          upperCostMicros: quote.costMicros,
+        });
+        if (
+          !settled ||
+          settled.currency !== state.authority.evidence.settlement.currency ||
+          settled.chargedCostMicros !== receipt.capture.chargedCostMicros ||
+          settled.settlementRef !== receipt.capture.settlementRef ||
+          !Number.isSafeInteger(settled.chargedCostMicros) ||
+          settled.chargedCostMicros < 0 ||
+          settled.chargedCostMicros > quote.costMicros
+        )
+          return uncertain();
+        await observed("ledger_finish", () => ledger.finish(result));
         const next = JSON.stringify({ ...entry, state: "complete" });
         await persistExecution(previous, next);
-        const receipt = structuredClone(entry.receipt);
         return registerReceipt(receipt, signal);
       };
       if (record?.state === "captured" && raw)
         return finishCaptured(record, raw);
+      if (
+        (record?.state === "returned" ||
+          (record?.state === "unknown" &&
+            control?.recoveryOnly === true &&
+            record.result?.billing === "reported" &&
+            record.returnedLearningCapture)) &&
+        raw
+      ) {
+        const capture = record.returnedLearningCapture;
+        const start = record.start;
+        if (
+          state.purpose !== "private_learning_grade" ||
+          !capture ||
+          !start ||
+          !("resource" in start) ||
+          start.resource.kind !== "learning_session" ||
+          start.resource.id !== state.resource.id ||
+          start.ownerId !==
+            (state.actor.kind === "account" ? state.actor.accountId : "") ||
+          start.operationId !== state.operationId ||
+          start.attemptId !== state.attemptId ||
+          start.payloadHash !==
+            (state.domainBinding?.requestHash ?? request.requestHash) ||
+          start.sourceFingerprint !==
+            (state.domainBinding?.sourceFingerprint ?? request.sourceSha256) ||
+          capture.requestHash !== request.requestHash ||
+          capture.attemptId !== state.attemptId ||
+          capture.requestBodySha256 !== request.bodySha256 ||
+          capture.sourceSha256 !== request.sourceSha256 ||
+          capture.originalSha256 !== request.originalSha256 ||
+          (capture.providerRequestId !== null &&
+            (typeof capture.providerRequestId !== "string" ||
+              !/^[a-z0-9_.:-]{1,120}$/i.test(capture.providerRequestId))) ||
+          typeof capture.rawResponse !== "string" ||
+          capture.rawResponse.length > 256000 ||
+          (await bytesHash(new TextEncoder().encode(capture.rawResponse))) !==
+            capture.responseSha256 ||
+          !options.verifySettlement
+        )
+          return uncertain();
+        const envelope = parseStrictModelJson(capture.rawResponse, 256000);
+        const observedUsage = isOpenAI
+          ? (() => {
+              const u = lunaUsage(envelope);
+              return u
+                ? {
+                    provider: "openai" as const,
+                    model: u.model,
+                    promptTokens: u.promptTokens,
+                    completionTokens: u.completionTokens,
+                    totalTokens: u.totalTokens,
+                    cacheHitTokens: u.cacheReadTokens,
+                    cacheMissTokens: null,
+                    cacheWriteTokens: u.cacheWriteTokens,
+                    reasoningTokens: u.reasoningTokens,
+                  }
+                : null;
+            })()
+          : reportedModelUsage(envelope);
+        if (
+          !observedUsage ||
+          (await requestHash(observedUsage)) !==
+            (await requestHash(capture.usage)) ||
+          observedUsage.promptTokens === null ||
+          observedUsage.completionTokens === null ||
+          observedUsage.totalTokens === null ||
+          !Number.isSafeInteger(
+            observedUsage.promptTokens + observedUsage.completionTokens,
+          ) ||
+          observedUsage.promptTokens > quote.inputUpperTokens ||
+          observedUsage.completionTokens > request.maxOutputTokens ||
+          observedUsage.totalTokens !==
+            observedUsage.promptTokens + observedUsage.completionTokens ||
+          (observedUsage.reasoningTokens !== null &&
+            observedUsage.reasoningTokens > observedUsage.completionTokens)
+        )
+          return uncertain();
+        if (record.state === "unknown") {
+          const prior = record.result;
+          if (
+            !prior ||
+            prior.billing !== "reported" ||
+            prior.providerRequestId !== capture.providerRequestId ||
+            !prior.usage ||
+            (await requestHash(prior.usage)) !==
+              (await requestHash(observedUsage)) ||
+            Object.entries(start).some(
+              ([key, value]) =>
+                JSON.stringify(
+                  (prior as unknown as Record<string, unknown>)[key],
+                ) !== JSON.stringify(value),
+            )
+          )
+            return uncertain();
+        }
+        const settlement = await options.verifySettlement({
+          requestHash: request.requestHash,
+          captureHash: capture.responseSha256,
+          usage: observedUsage,
+          providerRequestId: capture.providerRequestId,
+          upperCostMicros: quote.costMicros,
+        });
+        if (
+          !settlement ||
+          (await requestHash(settlement)) !==
+            (await requestHash(capture.settlement)) ||
+          settlement.currency !==
+            state.authority.evidence.settlement.currency ||
+          !Number.isSafeInteger(settlement.chargedCostMicros) ||
+          settlement.chargedCostMicros < 0 ||
+          settlement.chargedCostMicros > quote.costMicros ||
+          !/^[a-z0-9_.:-]{1,120}$/i.test(settlement.settlementRef)
+        )
+          return uncertain();
+        const output = await options.validateOutput(
+          parseContent(contentOf(envelope)),
+          request,
+        );
+        if (
+          !output ||
+          typeof output !== "object" ||
+          Array.isArray(output) ||
+          JSON.stringify(output).length > 64000
+        )
+          return uncertain();
+        const wire = JSON.parse(state.body);
+        const receipt: ModelExecutionReceipt = {
+          requestHash: request.requestHash,
+          attemptId: state.attemptId,
+          output: structuredClone(output),
+          realm,
+          capture: {
+            requestHash: request.requestHash,
+            requestBodySha256: request.bodySha256,
+            ...(!isOpenAI
+              ? {
+                  requestParameters: {
+                    model: wire.model,
+                    thinkingType: wire.thinking.type,
+                    ...(wire.reasoning_effort !== undefined
+                      ? { reasoningEffort: wire.reasoning_effort }
+                      : {}),
+                  },
+                }
+              : {}),
+            sourceSha256: request.sourceSha256,
+            originalSha256: request.originalSha256,
+            responseSha256: capture.responseSha256,
+            rawResponse: capture.rawResponse,
+            outputSha256: await requestHash(output),
+            providerRequestId: capture.providerRequestId,
+            evidenceRef: quote.evidenceRef,
+            settlementRef: settlement.settlementRef,
+            chargedCostMicros: settlement.chargedCostMicros,
+          },
+        };
+        const finishedAt = new Date(now()).toISOString();
+        const result: Result =
+          record.state === "unknown" && record.result
+            ? record.result
+            : {
+                ...start,
+                finishedAt,
+                durationMs: Math.max(
+                  0,
+                  Date.parse(finishedAt) - Date.parse(start.startedAt),
+                ),
+                outcome: "succeeded",
+                code: null,
+                billing: "reported",
+                usage: observedUsage,
+                providerRequestId: capture.providerRequestId,
+              };
+        const { returnedLearningCapture: _returned, ...rest } = record;
+        const entry: RecordState = {
+          ...rest,
+          state: "captured",
+          receipt,
+          result,
+        };
+        const saved = JSON.stringify(entry);
+        await persistExecution(raw, saved);
+        return finishCaptured(entry, saved);
+      }
+      if (control?.capturedOnly || control?.recoveryOnly) return uncertain();
       // A pre-send crash, lost reserve/dispatch acknowledgment or unknown charge
       // never authorizes another provider attempt on this operation.
       if (
@@ -683,6 +1001,7 @@ function executor(
         return uncertain();
       }
       if (record) return uncertain();
+      if (control?.recoveryOnly) return uncertain();
       if (!options.transport || !options.verifySettlement) return disabled();
       const wire = JSON.parse(state.body);
       const hasImages = Array.isArray(wire.messages[1].content);
@@ -803,6 +1122,7 @@ function executor(
       if (!separateLearningPreflight) await prepareDispatch();
       let receipt: ModelExecutionReceipt | undefined,
         usage: ModelUsage | null = null;
+      let providerRequestId: string | null = null;
       let usageSettled = false;
       let transportStarted = false;
       let interrupted = false;
@@ -885,22 +1205,7 @@ function executor(
         const rawText = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
         const envelope = parseStrictModelJson(rawText, 256000);
         validationStage = "usage";
-        if (isOpenAI) {
-          const observed = lunaUsage(envelope);
-          usage = observed
-            ? {
-                provider: "openai",
-                model: observed.model,
-                promptTokens: observed.promptTokens,
-                completionTokens: observed.completionTokens,
-                totalTokens: observed.totalTokens,
-                cacheHitTokens: observed.cacheReadTokens,
-                cacheMissTokens: null,
-                cacheWriteTokens: observed.cacheWriteTokens,
-                reasoningTokens: observed.reasoningTokens,
-              }
-            : null;
-        } else usage = reportedModelUsage(envelope);
+        usage = usageOf(envelope);
         if (
           usage &&
           hasImages &&
@@ -932,7 +1237,7 @@ function executor(
           return uncertain();
         const responseSha256 = await bytesHash(bytes);
         const candidateId = response.headers.get("x-request-id");
-        const providerRequestId =
+        providerRequestId =
           candidateId && /^[a-z0-9_.:-]{1,120}$/i.test(candidateId)
             ? candidateId
             : null;
@@ -956,6 +1261,28 @@ function executor(
         )
           return uncertain();
         usageSettled = true;
+        if (state.purpose === "private_learning_grade") {
+          const returned: RecordState = {
+            ...record!,
+            state: "returned",
+            returnedLearningCapture: {
+              requestHash: request.requestHash,
+              attemptId: state.attemptId,
+              requestBodySha256: request.bodySha256,
+              sourceSha256: request.sourceSha256,
+              originalSha256: request.originalSha256,
+              responseSha256,
+              rawResponse: rawText,
+              providerRequestId,
+              usage,
+              settlement: settled,
+            },
+          };
+          const savedReturned = JSON.stringify(returned);
+          await persistExecution(raw, savedReturned);
+          raw = savedReturned;
+          record = returned;
+        }
         validationStage = "envelope";
         const content = contentOf(envelope);
         validationStage = "inner_json";
@@ -967,8 +1294,11 @@ function executor(
           !output ||
           typeof output !== "object" ||
           Array.isArray(output) ||
-          JSON.stringify(output).length >
-            (state.purpose === "private_learning_grade" ? 64000 : 48000)
+          (state.purpose === "intake_draft"
+            ? new TextEncoder().encode(JSON.stringify(output)).byteLength >
+              128_000
+            : JSON.stringify(output).length >
+              (state.purpose === "private_learning_grade" ? 64000 : 48000))
         )
           unsafeModelOutput("output_bound");
         receipt = {
@@ -1072,14 +1402,17 @@ function executor(
               : "UNAVAILABLE"),
           billing: usageSettled ? "reported" : notSent ? "not_sent" : "unknown",
           usage: usageSettled ? usage : null,
-          providerRequestId: null,
+          providerRequestId,
           ...(error instanceof ProviderHttpError
             ? { providerHttpStatus: error.status }
             : {}),
         };
       }
+      // A successful receipt already carries the same raw bytes. Do not store
+      // two copies or double the bounded record size.
+      const { returnedLearningCapture: _returned, ...withoutReturned } = record;
       const entry: RecordState = {
-        ...record,
+        ...(receipt ? withoutReturned : record),
         result,
         ...(!receipt
           ? {

@@ -10,13 +10,18 @@ import {
 } from "../lib/stage2-contracts";
 import { account, requestHash } from "../lib/intake/primitives";
 import { IntakeError, ModelNotSentError } from "../lib/intake/errors";
+import { planSourceBatches } from "../lib/intake/batch-planning";
 import {
   validateDraftInput,
   validateVisualDraft,
   draftValidator,
   validateRecallQuestionsDraft,
+  restoreValidatedRecallReceipt,
+  markLimitedRecallOutput,
+  MODEL_LENGTH_WARNING,
   type DraftInput,
 } from "../lib/intake/validation";
+import { withOptionalRecallWarning } from "../lib/intake/optional-recall";
 import {
   selectionSchema,
   initialSetSchema,
@@ -44,6 +49,7 @@ import {
   modelProofProvider,
   modelProofAuthorityBinding,
   prepareModelRequest,
+  previewTextModelBody,
   quoteModelRequest,
   issueModelExecutionPermit,
   type ModelProofAuthority,
@@ -63,6 +69,9 @@ import {
 
 export type IntakeModelContext = {
   committedQuestionGeneration?: true;
+  visualBatch?: true;
+  recoveryOnly?: true;
+  captureLookup?: true;
   generateExercises?: boolean;
   automaticAuthorizationHash?: string;
   actor: TrustedPrincipal;
@@ -76,13 +85,17 @@ export type IntakeModelContext = {
     mediaType: "image/png" | "image/jpeg";
   }[];
   imagesSha256?: string;
+  derivedStill?: true;
 };
 export type ModelDomainBridgeOptions = {
   authority: ModelProofAuthority;
   execution: Omit<ModelExecutionOptions, "validateOutput" | "revalidate">;
   revalidatePrepared: ModelExecutionOptions["revalidate"];
   // Must resolve an authentic persisted server job/owner, not input.username.
-  resolveIntake(input: DraftInput): Promise<IntakeModelContext>;
+  resolveIntake(
+    input: DraftInput,
+    capturedOnly?: boolean,
+  ): Promise<IntakeModelContext>;
   authorizeIntake(
     context: IntakeModelContext,
     input: DraftInput,
@@ -135,6 +148,18 @@ const ports = new WeakMap<
     }>;
   }
 >();
+const reviewedCaptureRecoveries = new WeakMap<
+  DraftProviderPort,
+  (input: DraftInput) => Promise<unknown>
+>();
+const reviewedTextPlanners = new WeakMap<
+  DraftProviderPort,
+  (
+    input: DraftInput,
+    actor: TrustedPrincipal,
+    originalSha256: string,
+  ) => Promise<ReturnType<typeof planSourceBatches>>
+>();
 const courses = z
   .array(
     z
@@ -176,6 +201,20 @@ const intakeSchema = z
     document: intakeDocumentSchema.optional(),
     generateExercises: z.boolean().optional(),
     generationIntent: z.literal("recall_questions").optional(),
+    textBatch: z
+      .object({
+        parentOperationId: uuid,
+        index: z.number().int().min(0).max(4999),
+      })
+      .strict()
+      .optional(),
+    visualBatch: z
+      .object({
+        parentOperationId: uuid,
+        index: z.number().int().min(0).max(999),
+      })
+      .strict()
+      .optional(),
     courses,
     operationId: uuid,
   })
@@ -339,7 +378,11 @@ function bridge(
     },
   });
   assertModelExecutor(executor, realm, true);
-  const send = async (prepared: PreparedModelRequest, signal?: AbortSignal) => {
+  const send = async (
+    prepared: PreparedModelRequest,
+    signal?: AbortSignal,
+    recoveryOnly = false,
+  ) => {
     assertModelExecutor(executor, realm);
     const quote = quoteModelRequest(prepared, now());
     if (quote.realm !== realm) throw new IntakeError("MODEL_DISABLED", 503);
@@ -348,15 +391,19 @@ function bridge(
       new Date(now() + options.permitTtlMs).toISOString(),
       now(),
     );
-    return executor.execute(prepared, quote, permit, { signal });
+    return executor.execute(prepared, quote, permit, {
+      signal,
+      capturedOnly: recoveryOnly,
+      recoveryOnly,
+    });
   };
-  const draftProvider: DraftProviderPort = Object.freeze({
+  const draftProvider = Object.freeze({
     provider: modelProofProvider(options.authority),
     mode:
       realm === "reviewed"
         ? ("approved_live" as const)
         : ("synthetic" as const),
-    async classify(raw: DraftInput) {
+    async classify(raw: DraftInput, capturedOnly = false) {
       let executionEntered = false;
       try {
         dataRecord(raw, [
@@ -365,6 +412,8 @@ function bridge(
           "document",
           "generateExercises",
           "generationIntent",
+          "textBatch",
+          "visualBatch",
           "courses",
           "signal",
           "operationId",
@@ -374,7 +423,10 @@ function bridge(
         validateDraftInput(input);
         if (signal?.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
         const resolved = Object.freeze({
-          ...(await options.resolveIntake(structuredClone(input))),
+          ...(await options.resolveIntake(
+            structuredClone(input),
+            capturedOnly,
+          )),
         });
         account(resolved.actor, "own:uploads:write");
         if (
@@ -400,6 +452,8 @@ function bridge(
           resolveVerifiedOcrSource(resolved.upstreamOcr);
         const committedQuestions =
           resolved.committedQuestionGeneration === true;
+        if ((resolved.visualBatch === true) !== Boolean(input.visualBatch))
+          throw new IntakeError("FORBIDDEN", 403);
         if (
           committedQuestions &&
           (resolved.image || resolved.images || resolved.upstreamOcr)
@@ -415,6 +469,7 @@ function bridge(
           input.document?.sourceUnit === "image" &&
           !committedQuestions &&
           !resolved.image &&
+          !(resolved.derivedStill && resolved.images?.length === 1) &&
           (!upstream ||
             upstream.realm !== realm ||
             input.extractedPages.length !== 1 ||
@@ -425,14 +480,29 @@ function bridge(
         if (input.document?.sourceUnit !== "image" && resolved.upstreamOcr)
           throw new IntakeError("INVALID_INPUT");
         if (
+          resolved.derivedStill &&
+          (!resolved.images || resolved.image || resolved.upstreamOcr)
+        )
+          throw new IntakeError("INVALID_INPUT");
+        if (
           resolved.images &&
           (resolved.image ||
             resolved.upstreamOcr ||
-            input.document?.mediaType !== "application/pdf" ||
-            input.document.visualPageCount !== resolved.images.length ||
-            input.document.visualPageCount !==
-              Math.min(input.document.unitCount ?? 0, 8) ||
-            input.extractedPages.some((page) => page.text.trim()))
+            (resolved.derivedStill
+              ? input.document?.sourceUnit !== "image" ||
+                !["image/png", "image/jpeg"].includes(
+                  input.document.mediaType,
+                ) ||
+                resolved.images.length !== 1 ||
+                input.document.visualPageCount !== undefined
+              : input.document?.mediaType !== "application/pdf" ||
+                (input.visualBatch
+                  ? resolved.images.length !== input.extractedPages.length ||
+                    resolved.images.length < 1 ||
+                    resolved.images.length > 2
+                  : input.document.visualPageCount !== resolved.images.length ||
+                    input.document.visualPageCount !==
+                      Math.min(input.document.unitCount ?? 0, 8))))
         )
           throw new IntakeError("INVALID_INPUT");
         if (
@@ -489,8 +559,13 @@ function bridge(
                       : { kind: "images" as const, images: resolved.images! }),
                     text:
                       sourceText +
-                      (resolved.images
-                        ? `\nRead the attached pages in order. Return {"visualPages":[{"page":1,"unit":"page","text":"recognized text"},...],"draft":<draft JSON>}, one entry per page 1..${resolved.images.length}; blank pages may have empty text. Draft evidence must quote visualPages text literally. Every ${evidenceKinds} must include unit "page". ${reviewInstruction}`
+                      (resolved.images && !resolved.derivedStill
+                        ? `\nRead the attached pages in order. Return {"visualPages":[{"page":<original page number>,"unit":"page","text":"recognized text"},...],"draft":<draft JSON>}, one entry for each original page number ${input.extractedPages
+                            .slice(0, resolved.images.length)
+                            .map((page) => page.page)
+                            .join(
+                              ", ",
+                            )}; blank pages may have empty text. For each page with nonempty extractedPages text, use that supplied text for evidence; use visualPages text only where the supplied page text is empty. Quote the appropriate page text literally. Every ${evidenceKinds} must include unit "page". ${reviewInstruction}`
                         : `\nRead the attached image. Return {"visualPages":[{"page":1,"unit":"image","text":"recognized text"}],"draft":<draft JSON>}. Draft evidence must quote visualPages text literally. Every ${evidenceKinds} must include unit "image", never omit unit or use "page". ${reviewInstruction}`),
                     originalSha256: resolved.originalSha256,
                   }
@@ -509,12 +584,35 @@ function bridge(
           actorHash,
         });
         executionEntered = true;
-        const receipt = await send(prepared, signal);
-        return input.generationIntent === "recall_questions"
-          ? validateRecallQuestionsDraft(receipt.output, input)
-          : resolved.image || resolved.images
-            ? validateVisualDraft(receipt.output, input)
-            : draftValidator.validate(receipt.output, input);
+        const receipt = await send(prepared, signal, capturedOnly);
+        const captured = JSON.parse(receipt.capture.rawResponse) as {
+          choices?: { finish_reason?: unknown }[];
+        };
+        const limited = captured.choices?.[0]?.finish_reason === "length";
+        if (input.generationIntent === "recall_questions") {
+          const output = await restoreValidatedRecallReceipt(
+            receipt.output,
+            input,
+          );
+          if (limited) markLimitedRecallOutput(output);
+          return output;
+        }
+        if (resolved.image || resolved.images) {
+          const output = await validateVisualDraft(receipt.output, input);
+          if (limited)
+            output.draft.warnings = withOptionalRecallWarning(
+              output.draft.warnings,
+              MODEL_LENGTH_WARNING,
+            );
+          return output;
+        }
+        const output = await draftValidator.validate(receipt.output, input);
+        if (limited)
+          output.warnings = withOptionalRecallWarning(
+            output.warnings,
+            MODEL_LENGTH_WARNING,
+          );
+        return output;
       } catch (error) {
         // Preparation cannot have reserved money or entered transport. Once the
         // executor is entered, only its own typed proof can establish not-sent.
@@ -529,6 +627,9 @@ function bridge(
         throw new ModelNotSentError();
       }
     },
+    recoverCaptured(raw: DraftInput) {
+      return this.classify(raw, true);
+    },
   });
   const learningModel: LearningModelPort = Object.freeze({
     enabled: true,
@@ -536,6 +637,7 @@ function bridge(
       raw: LearningModelRequest,
       signal?: AbortSignal,
       authorizeExecution?: (signal?: AbortSignal) => Promise<void>,
+      control?: { recoveryOnly: boolean },
     ): Promise<ValidatedGrade> {
       // Only failures before entering the executor are proven unsent. Once
       // send() is entered, retain its typed outcomes and conservative UNKNOWN.
@@ -631,7 +733,11 @@ function bridge(
           actorHash,
         });
         executionEntered = true;
-        const receipt = await send(prepared, signal).catch((error) => {
+        const receipt = await send(
+          prepared,
+          signal,
+          control?.recoveryOnly,
+        ).catch((error) => {
           if (error instanceof ModelNotSentError)
             throw new LearningModelFailure("not_sent");
           const reported = consumeReportedModelFailure(
@@ -667,6 +773,15 @@ function bridge(
         }
         throw new LearningModelFailure("not_sent");
       }
+    },
+    async recover(
+      raw: LearningModelRequest,
+      signal: AbortSignal,
+      authorizeExecution: (signal?: AbortSignal) => Promise<void>,
+    ) {
+      return learningModel.grade(raw, signal, authorizeExecution, {
+        recoveryOnly: true,
+      });
     },
   });
   const pair = Object.freeze({ draftProvider, learningModel, executor });
@@ -705,6 +820,117 @@ export function assertModelDomainPorts(
   )
     throw new IntakeError("MODEL_DISABLED", 503);
   assertModelExecutor(pair.executor, realm, true);
+}
+export function bindReviewedIntakeRecovery(
+  wrapper: DraftProviderPort,
+  pair: ModelDomainPorts,
+  checkMaintenance: () => Promise<void>,
+) {
+  assertModelDomainPorts(pair, "reviewed");
+  if (wrapper.mode !== "approved_live" || !pair.draftProvider.recoverCaptured)
+    throw new IntakeError("MODEL_DISABLED", 503);
+  reviewedCaptureRecoveries.set(wrapper, async (input) => {
+    await checkMaintenance();
+    const output = await pair.draftProvider.recoverCaptured!(input);
+    await checkMaintenance();
+    return output;
+  });
+  reviewedTextPlanners.set(wrapper, async (input, actor, originalSha256) => {
+    await checkMaintenance();
+    return planIntakeTextBatches(pair, input, actor, originalSha256);
+  });
+}
+export async function planIntakeTextBatches(
+  pair: ModelDomainPorts,
+  input: DraftInput,
+  actor: TrustedPrincipal,
+  originalSha256: string,
+  now = Date.now(),
+) {
+  const registered = ports.get(pair);
+  if (!registered) throw new IntakeError("MODEL_DISABLED", 503);
+  assertModelDomainPorts(pair, registered.realm);
+  account(actor, "own:uploads:write");
+  if (
+    !input.operationId ||
+    !sha256.safeParse(originalSha256).success ||
+    input.document?.visualPageCount !== undefined ||
+    input.document?.sourceUnit === "image"
+  )
+    throw new IntakeError("INVALID_INPUT", 422);
+  const actorHash = await requestHash(actor);
+  const templateId =
+    input.generationIntent === "recall_questions"
+      ? registered.config.templates.intakeRecall
+      : input.generateExercises === false
+        ? registered.config.templates.intakeNoExercises
+        : registered.config.templates.intake;
+  if (!templateId) throw new IntakeError("MODEL_DISABLED", 503);
+  const maxOutputTokens =
+    input.generationIntent === "recall_questions"
+      ? Math.min(registered.config.outputTokens.intake, 4096)
+      : registered.config.outputTokens.intake;
+  const parentOperationId = input.operationId;
+  const { signal: _signal, ...wire } = input;
+  return planSourceBatches(
+    input.extractedPages,
+    {
+      maxCharacters: 160_000,
+      maxEncodedBytes: Math.min(256_000, registered.config.maxDomainBytes),
+      maxBatches: 5000,
+    },
+    (slices) => {
+      const candidate = intakeSchema.parse({
+        ...wire,
+        extractedPages: slices.map(({ page, unit, text }) => ({
+          page,
+          ...(unit ? { unit } : {}),
+          text,
+        })),
+        textBatch: { parentOperationId, index: 4999 },
+        operationId: "00000000-0000-4000-8000-000000000000",
+      });
+      const sourceText = JSON.stringify({
+        domain: "unnc-intake-model-v1",
+        actorHash,
+        ...candidate,
+      });
+      return previewTextModelBody(
+        registered.authority,
+        {
+          templateId,
+          purpose: "intake_draft",
+          maxOutputTokens,
+          text: sourceText,
+          originalSha256,
+        },
+        now,
+      );
+    },
+  );
+}
+export function planReviewedIntakeTextBatches(
+  provider: DraftProviderPort,
+  input: DraftInput,
+  actor: TrustedPrincipal,
+  originalSha256: string,
+) {
+  const plan = reviewedTextPlanners.get(provider);
+  if (!plan) throw new IntakeError("MODEL_DISABLED", 503);
+  return plan(input, actor, originalSha256);
+}
+export function hasReviewedIntakeRecovery(
+  provider: DraftProviderPort,
+): boolean {
+  return reviewedCaptureRecoveries.has(provider);
+}
+export function recoverReviewedIntakeCapture(
+  provider: DraftProviderPort,
+  input: DraftInput,
+): Promise<unknown> {
+  const recover = reviewedCaptureRecoveries.get(provider);
+  if (!recover) throw new IntakeError("MODEL_DISABLED", 503);
+  return recover(input);
 }
 export async function modelDomainPortsBinding(pair: ModelDomainPorts) {
   const registered = ports.get(pair);

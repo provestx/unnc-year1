@@ -1,3 +1,4 @@
+import type { VisualBatchState } from "./visual-batch-state";
 import type {
   AiDraft,
   IntakeStatus,
@@ -11,12 +12,14 @@ import type {
   SourceUnit,
 } from "../../lib/stage2-contracts";
 import type { AutomaticUploadIntent } from "./automatic-processing";
+import type { TextBatchState } from "./batch-state";
 
 export type ParsedPage = { page: number; text: string; unit?: SourceUnit };
 export type ParsedDocument = {
   mediaType: UploadMediaType;
   sourceUnit?: SourceUnit;
   pages: readonly ParsedPage[];
+  warnings?: readonly string[];
 };
 export interface DocumentParser {
   parse(
@@ -35,6 +38,21 @@ export interface ParseDispatcher {
   enqueue(job: ParseJob): Promise<void>;
 }
 export type IntakeRecord = {
+  sourceWarnings?: readonly string[];
+  textBatches?: TextBatchState;
+  visualBatches?: VisualBatchState;
+  visualPreparation?: {
+    version: 1;
+    uploadOperationId: string;
+    state: "collecting" | "ready" | "unneeded";
+    images: { page: number; sha256: string; byteLength: number; mediaType: "image/png" | "image/jpeg"; privateRef: string; artifactId: string; stagedAt: string }[];
+  };
+  questionRecovery?: {
+    operationId: string;
+    workingRevision: string;
+    attempt: number;
+    authorizationRevision?: string;
+  };
   failureDiagnostic?: {
     revision: string;
     reason: NonNullable<

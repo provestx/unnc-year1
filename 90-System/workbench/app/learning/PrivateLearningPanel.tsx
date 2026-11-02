@@ -239,6 +239,61 @@ function BoundPrivateLearningPanel({
   }, []);
   const [history, setHistory, beginHistoryRead] =
     useRetainedState<LearningHistory>("learning:history", []);
+  const [olderHistory, setOlderHistory] = useState<LearningHistory>([]);
+  const [olderCursor, setOlderCursor] = useState<{
+    updatedAt: string;
+    sessionId: string;
+  } | null>(null);
+  const [olderExhausted, setOlderExhausted] = useState(false);
+  const [olderLoading, setOlderLoading] = useState(false);
+  const [olderError, setOlderError] = useState("");
+  const historyBaseRef = useRef(history);
+  historyBaseRef.current = history;
+  useEffect(() => {
+    setOlderHistory([]);
+    setOlderCursor(null);
+    setOlderExhausted(false);
+    setOlderLoading(false);
+    setOlderError("");
+  }, [accountId, history]);
+  const loadOlderHistory = async () => {
+    const scope = scopeRef.current;
+    if (!scope || olderLoading || olderExhausted) return;
+    const last = olderCursor ?? history.at(-1);
+    if (!last) return;
+    const base = history;
+    setOlderLoading(true);
+    setOlderError("");
+    try {
+      const rows = await scope.client.history(false, {
+        updatedAt: last.updatedAt,
+        sessionId: last.sessionId,
+      });
+      if (scope.controller.signal.aborted || historyBaseRef.current !== base)
+        return;
+      setOlderHistory((previous) => {
+        const known = new Set(
+          [...base, ...previous].map((entry) => entry.sessionId),
+        );
+        return [
+          ...previous,
+          ...rows.filter((entry) => !known.has(entry.sessionId)),
+        ];
+      });
+      const tail = rows.at(-1);
+      if (tail)
+        setOlderCursor({
+          updatedAt: tail.updatedAt,
+          sessionId: tail.sessionId,
+        });
+      setOlderExhausted(rows.length < 50);
+    } catch {
+      if (!scope.controller.signal.aborted && historyBaseRef.current === base)
+        setOlderError("较早记录读取失败，请重试。已显示的记录仍保留。");
+    } finally {
+      if (!scope.controller.signal.aborted) setOlderLoading(false);
+    }
+  };
   const [historyState, setHistoryState] = useState<
     "loading" | "ready" | "failed" | "idle"
   >("loading");
@@ -1079,7 +1134,12 @@ function BoundPrivateLearningPanel({
     },
   );
   const historyOnly = presentation === "history";
-  const historyWithPending = [...history];
+  const historyWithPending = [
+    ...history,
+    ...olderHistory.filter(
+      (entry) => !history.some((item) => item.sessionId === entry.sessionId),
+    ),
+  ];
   for (const [id, operation] of archives.items) {
     if (
       (operation.phase === "failed" || operation.phase === "conflict") &&
@@ -1157,7 +1217,7 @@ function BoundPrivateLearningPanel({
     }
     const scope = scopeRef.current;
     if (scope) invalidateReads(scope);
-    const position = history.findIndex(
+    const position = historyWithPending.findIndex(
       (row) => row.sessionId === entry.sessionId,
     );
     void archives.start(
@@ -1388,7 +1448,7 @@ function BoundPrivateLearningPanel({
       </details>
       {error && <p role="alert">{error}</p>}
       {sessionReadRecovery}
-      {historyError && <p role="alert">{historyError}</p>}
+      {!historyOnly && historyError && <p role="alert">{historyError}</p>}
       {notice && <p role="status">{notice}</p>}
       <LearningProgressStatus
         session={session}
@@ -1675,6 +1735,7 @@ function BoundPrivateLearningPanel({
             <p className="learning-history-note">按最近更新排序</p>
           </div>
           <div className="learning-history-controls">
+            {historyOnly && historyError && <p role="alert">{historyError}</p>}
             {presentation !== "practice" && (
               <label>
                 <input
@@ -1698,7 +1759,7 @@ function BoundPrivateLearningPanel({
           (visibleHistory.length ? (
             <p role="status">正在更新练习列表…</p>
           ) : (
-            <ContentLoading label="正在读取练习列表" />
+            <ContentLoading label="正在读取练习列表" layout="records" />
           ))}
         {Array.from(archives.items.values()).some(
           (item) => item.phase === "pending",
@@ -1715,7 +1776,16 @@ function BoundPrivateLearningPanel({
             {visibleHistory.map((entry) => (
               <li key={entry.sessionId} className="learning-history-card">
                 <div className="learning-history-card-heading">
-                  <h5>{entry.summary?.materialTitle ?? "已保存的练习"}</h5>
+                  <h5
+                    tabIndex={
+                      (entry.summary?.materialTitle?.length ?? 0) > 80
+                        ? 0
+                        : undefined
+                    }
+                    title={entry.summary?.materialTitle ?? undefined}
+                  >
+                    {entry.summary?.materialTitle ?? "已保存的练习"}
+                  </h5>
                   <span
                     className="learning-history-status"
                     data-status={entry.summary?.status}
@@ -1840,6 +1910,18 @@ function BoundPrivateLearningPanel({
             ))}
           </ul>
         )}
+        {presentation !== "practice" &&
+          history.length === 50 &&
+          !olderExhausted && (
+            <button
+              type="button"
+              disabled={locked || olderLoading}
+              onClick={() => void loadOlderHistory()}
+            >
+              {olderLoading ? "正在读取较早记录…" : "加载更早记录"}
+            </button>
+          )}
+        {olderError && <p role="alert">{olderError}</p>}
       </HistoryContainer>
       {session && !historyCard && presentation === "inline" && (
         <div

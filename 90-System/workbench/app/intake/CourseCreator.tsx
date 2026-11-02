@@ -21,6 +21,7 @@ export function CourseCreator({
   suggestion,
   onCreated,
   onDraftChange,
+  onCancel,
 }: {
   csrfToken?: string;
   accountId: string;
@@ -33,6 +34,7 @@ export function CourseCreator({
   };
   onCreated: (course: CourseIdentity) => void;
   onDraftChange?: (content: string) => void;
+  onCancel?: () => void;
 }) {
   const id = useId();
   const markPending = useShortFormPending("course-create:" + id);
@@ -298,19 +300,26 @@ export function CourseCreator({
             </div>
           </div>
         </fieldset>
-        <button
-          type="submit"
-          disabled={
-            disabled ||
-            busy ||
-            !uuid.safeParse(accountId).success ||
-            !journalReady ||
-            journalBroken ||
-            !name.trim()
-          }
-        >
-          {busy ? "正在创建…" : pending ? "重试同一次创建" : "创建课程"}
-        </button>
+        <div className="course-create-actions">
+          <button
+            type="submit"
+            disabled={
+              disabled ||
+              busy ||
+              !uuid.safeParse(accountId).success ||
+              !journalReady ||
+              journalBroken ||
+              !name.trim()
+            }
+          >
+            {busy ? "正在创建…" : pending ? "重试同一次创建" : "创建课程"}
+          </button>
+          {onCancel && (
+            <button type="button" onClick={onCancel}>
+              取消新建
+            </button>
+          )}
+        </div>
         {!name.trim() && <p className="intake-help">先填写课程名称。</p>}
         {journalBroken && (
           <p role="alert">待确认的课程创建记录无法读取，请先核对课程列表。</p>

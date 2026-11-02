@@ -4,7 +4,7 @@
 
 .paper-workbench .workspace .learning-page .course-picker .course-picker-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
   gap: 14px;
   border: 0;
   padding: 0;
@@ -147,6 +147,15 @@
 
 .course-picker-disclosure > summary > span {
   font-size: 12px;
+}
+.course-selection-browser.has-selection .course-picker-disclosure:not([open]) {
+  flex: 0 1 auto;
+}
+.course-selection-browser.has-selection
+  .course-picker-disclosure:not([open])
+  summary
+  strong {
+  display: none;
 }
 
 .course-picker-disclosure > summary:focus-visible {

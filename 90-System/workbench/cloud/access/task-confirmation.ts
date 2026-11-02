@@ -13,6 +13,7 @@ import {
   readReviewTaskReceipt,
   saveSiteTask,
   linkSiteTaskMaterial,
+  unlinkSiteTaskMaterial,
   SiteTaskInputError,
   SiteTaskConflict,
   type SiteTaskSaveOptions,
@@ -683,8 +684,15 @@ export function createTaskConfirmationPort(
     async save(principal, input, data, saveOptions) {
       const actor = await identity.revalidate(principal, "own:tasks:write");
       try {
-        if (input.kind === "link-material") {
-          const result = await linkSiteTaskMaterial(
+        if (
+          input.kind === "link-material" ||
+          input.kind === "unlink-material"
+        ) {
+          const result = await (
+            input.kind === "unlink-material"
+              ? unlinkSiteTaskMaterial
+              : linkSiteTaskMaterial
+          )(
             env,
             data || (await load(actor.accountId)),
             input,
