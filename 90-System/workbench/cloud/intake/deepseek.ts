@@ -411,7 +411,7 @@ export function createDeepSeekDraftProvider(
           modelResponseContent(
             responseBody,
             DEEPSEEK_MODEL,
-            INTAKE_AI_LIMITS.outputCharacters,
+            INTAKE_AI_LIMITS.outputBytes,
           ),
           INTAKE_AI_LIMITS.outputBytes,
         );
