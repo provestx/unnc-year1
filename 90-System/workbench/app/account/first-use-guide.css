@@ -210,3 +210,14 @@
     transition: none;
   }
 }
+
+.paper-workbench .first-practice-complete {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.paper-workbench .first-practice-complete p {
+  margin: 4px 0 0;
+}

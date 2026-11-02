@@ -361,6 +361,7 @@ export function FirstUseGuide({
   const [choice, setChoice] = useState<Choice | null>(() => load(key));
   const [historyState, setHistoryState] = useState("loading");
   const [historyComplete, setHistoryComplete] = useState(false);
+  const [completionNotice, setCompletionNotice] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   const [locateTick, setLocateTick] = useState(0);
   const [targetElement, setTargetElement] = useState<HTMLElement | null>(null);
@@ -891,19 +892,38 @@ export function FirstUseGuide({
     if (answer) selector = `[data-guide-question="${answer.next}"]`;
     destination = () => onPractice(materialId || undefined, sessionId);
     action = "继续本轮作答";
-    if (answer?.failed || answer?.blocked || answer?.saving || answer?.dirty) {
-      detail = answer.blocked
-        ? "结果待确认或暂不可写，请打开“保存与恢复”核对原操作。"
-        : answer.failed
-          ? "保存未成功，输入仍保留。请重试或核对。"
-          : "作答正在保存，确认后再继续。";
-      if (answer.failed || answer.blocked)
+    if (
+      answer?.failed ||
+      answer?.blocked ||
+      answer?.pending ||
+      answer?.saving ||
+      answer?.dirty
+    ) {
+      detail = answer.failed
+        ? "保存未成功，输入仍保留。请重试或核对。"
+        : answer.saving || answer.dirty
+          ? "作答正在保存，确认后再继续。"
+          : answer.pending
+            ? "正在确认本次操作，请稍候；如需核对可打开“保存与恢复”。"
+            : "当前暂不可写，请打开“保存与恢复”核对原操作。";
+      if (
+        answer.failed ||
+        (answer.blocked && !answer.saving && !answer.pending)
+      )
         selector = '[data-first-practice="save-recovery"]';
     } else if (answer && answer.saved === answer.total && answer.gradeable) {
       step = 6;
       heading = "由你开始 AI 批改";
       detail = "本轮已确认保存。核对额度后，由你开始 AI 批改。";
       selector = '[data-first-practice="grade"]';
+    }
+    if (answer?.gradeRequestPending && !answer.job) {
+      step = 6;
+      heading = "正在提交批改";
+      detail = "正在确认批改请求，请稍候，不需要重复点击。";
+      selector = ".first-practice-no-target";
+      waitingForCurrentPage = true;
+      action = "正在确认…";
     }
     if (
       (answer?.job &&
@@ -912,7 +932,8 @@ export function FirstUseGuide({
             answer.latestGraded &&
             !answer.dirty &&
             !answer.saving &&
-            !answer.blocked) ||
+            !answer.blocked &&
+            !answer.pending) ||
           (["failed", "cancelled"].includes(answer.job) &&
             !answer.gradeable &&
             !answer.dirty))) ||
@@ -1009,7 +1030,8 @@ export function FirstUseGuide({
     !answer.job &&
     !answer.dirty &&
     !answer.saving &&
-    !answer.blocked
+    !answer.blocked &&
+    !answer.pending
   ) {
     step = 6;
     heading = "查看本轮结果";
@@ -1028,19 +1050,36 @@ export function FirstUseGuide({
       answer.revision !== practiceRead.revision),
   );
   if (waitingForSession) {
-    step = 5;
+    const gradePending =
+      evidence.answer?.sessionId === sessionId &&
+      evidence.answer.gradeRequestPending;
+    const gradeJob =
+      evidence.answer?.sessionId === sessionId &&
+      Boolean(
+        evidence.answer.job &&
+        ["queued", "running", "validated", "unknown"].includes(
+          evidence.answer.job,
+        ),
+      );
+    step = gradeJob ? 7 : gradePending ? 6 : 5;
     const unavailable = practiceRead?.state === "unavailable";
     const failed = practiceRead?.state === "failed";
     heading = unavailable
       ? "这轮练习暂不可用"
       : failed
         ? "本轮练习暂未读到"
-        : "正在读取本轮练习";
+        : gradeJob
+          ? "正在读取批改状态"
+          : gradePending
+            ? "正在提交批改"
+            : "正在读取本轮练习";
     detail = unavailable
       ? "请从课程资料选择可用练习，原有记录不会被删除。"
       : failed
         ? "尚未确认本轮状态，请重试读取。不会重新开始或提交批改。"
-        : "正在读取已保存的轮次，原有作答保留。";
+        : gradeJob || gradePending
+          ? "正在核对批改状态，请稍候，不需要重复点击。"
+          : "正在读取已保存的轮次，原有作答保留。";
     selector = failed
       ? '[data-first-practice="session-read-retry"], [data-practice-feedback-trigger]'
       : ".first-practice-no-target";
@@ -1069,6 +1108,7 @@ export function FirstUseGuide({
   useEffect(() => {
     if (!complete || !choice || choice.status === "done" || !sessionId) return;
     const next: Choice = { ...choice, sessionId, status: "done" };
+    if (choice.status === "active") setCompletionNotice(sessionId);
     // Only the confirmed current report completes the guide. Persist before a
     // later route/read can replace that evidence; answer text is never stored.
     try {
@@ -1246,6 +1286,7 @@ export function FirstUseGuide({
                   answer &&
                   !answer.failed &&
                   !answer.blocked &&
+                  !answer.pending &&
                   !answer.dirty &&
                   !answer.saving,
                 )
@@ -1748,6 +1789,13 @@ export function FirstUseGuide({
     observer.observe(floatingCard.current);
     return () => observer.disconnect();
   }, [spotlightTarget]);
+  useEffect(() => {
+    if (
+      completionNotice &&
+      (location.view !== "report" || location.rroute !== completionNotice)
+    )
+      setCompletionNotice(null);
+  }, [completionNotice, location.view, location.rroute]);
   const waitKey = `${queueItem?.intakeId}:${queueItem?.state}:${location.view}`;
   const waitIntakeId = queueItem?.intakeId;
   const showWaitingCard =
@@ -1915,6 +1963,28 @@ export function FirstUseGuide({
     if (details) details.open = true;
     locateControl(element);
   };
+  if (
+    completionNotice &&
+    location.view === "report" &&
+    location.rroute === completionNotice &&
+    complete
+  )
+    return (
+      <section
+        className="first-use-guide first-practice-guide first-practice-complete"
+        role="status"
+      >
+        <div>
+          <strong>新手引导已完成</strong>
+          <p>
+            本轮练习和批改已完成。你可以在下方查看报告，之后随时从练习记录回顾。
+          </p>
+        </div>
+        <button type="button" onClick={() => setCompletionNotice(null)}>
+          知道了
+        </button>
+      </section>
+    );
   if (historyState === "loading" || historyComplete) return null;
   if (choice?.status === "done" && !historyComplete)
     return (
