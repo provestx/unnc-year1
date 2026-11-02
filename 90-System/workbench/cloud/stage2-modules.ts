@@ -524,8 +524,40 @@ export function createStage2Modules(
           )
           .first<{ updated_at: string; session_id: string }>();
         if (!end) return [];
+        const cursorKey = "learning-grade-sweep-cursor:v1";
         let cursor = { updated_at: "", session_id: "" },
-          attempts = 0;
+          attempts = 0,
+          savedCursor: string | null = null,
+          cursorReadable = false;
+        try {
+          const saved = await db
+            .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+            .bind(cursorKey)
+            .first<{ payload: string }>();
+          savedCursor = saved?.payload ?? null;
+          cursorReadable = true;
+          const value = saved ? JSON.parse(saved.payload) : null;
+          if (
+            value &&
+            typeof value.updated_at === "string" &&
+            value.updated_at.length <= 64 &&
+            typeof value.session_id === "string" &&
+            /^[0-9a-f-]{36}$/.test(value.session_id)
+          ) {
+            cursor = {
+              updated_at: value.updated_at,
+              session_id: value.session_id,
+            };
+          }
+        } catch {
+          // A cursor is only a fairness hint, never permission to execute.
+        }
+        if (
+          cursor.updated_at > end.updated_at ||
+          (cursor.updated_at === end.updated_at &&
+            cursor.session_id >= end.session_id)
+        )
+          cursor = { updated_at: "", session_id: "" };
         const completed: string[] = [];
         while (attempts < 2) {
           const rows = await db
@@ -602,6 +634,39 @@ export function createStage2Modules(
                 }),
               );
             }
+          }
+        }
+        if (!dryRun && cursor.session_id && cursorReadable) {
+          try {
+            const payload = JSON.stringify({
+              updated_at: cursor.updated_at,
+              session_id: cursor.session_id,
+            });
+            // A concurrent sweep must not overwrite a newer cursor with its
+            // stale snapshot. A failed compare simply leaves the newer hint.
+            const written =
+              savedCursor === null
+                ? await db
+                    .prepare(
+                      "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?) ON CONFLICT(id) DO NOTHING",
+                    )
+                    .bind(cursorKey, payload)
+                    .run()
+                : await db
+                    .prepare(
+                      "UPDATE workbench_snapshot SET payload=? WHERE id=? AND payload=?",
+                    )
+                    .bind(payload, cursorKey, savedCursor)
+                    .run();
+            if (!written.success) throw new Error("cursor write failed");
+          } catch {
+            // Processing remains independently durable; a later sweep can retry.
+            console.warn(
+              JSON.stringify({
+                step: "learning_sweep_cursor",
+                code: "UNAVAILABLE",
+              }),
+            );
           }
         }
         return completed;

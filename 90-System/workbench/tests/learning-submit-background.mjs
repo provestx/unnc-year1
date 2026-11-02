@@ -892,3 +892,55 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.deepEqual(await budgetRow(), budgetBefore);
   });
 }
+
+for (const runtime of ["SQLite", "D1"])
+  test(`${runtime}: failed validated jobs cannot monopolize every later sweep`, async (t) => {
+    const f = await ready(t, { runtime });
+    await json(await f.submit());
+    await f.run(
+      "CREATE TRIGGER synthetic_interrupt_completion BEFORE INSERT ON private_learning_operations WHEN NEW.route='grade.complete' BEGIN SELECT RAISE(ABORT,'synthetic interruption'); END",
+    );
+    await f.instance.reconcileLearning(false);
+    const first = (await json(await f.read())).session;
+    assert.equal(first.job.state, "validated");
+    await f.run("DROP TRIGGER synthetic_interrupt_completion");
+    await seedValidatedBacklog(f, first, 1);
+    const blocked = (
+      await f.DB.prepare(
+        "SELECT session_id FROM private_learning_sessions WHERE owner_id=? AND json_extract(payload,'$.job.state')='validated' ORDER BY updated_at,session_id",
+      )
+        .bind(ALICE)
+        .all()
+    ).results.map((row) => row.session_id);
+    assert.equal(blocked.length, 2);
+    await f.run(
+      `CREATE TRIGGER synthetic_block_two BEFORE INSERT ON private_learning_operations WHEN NEW.route='grade.complete' AND NEW.session_id IN ('${blocked[0]}','${blocked[1]}') BEGIN SELECT RAISE(ABORT,'synthetic persistent failure'); END`,
+    );
+    const later = await answeredGrade(f, BOB);
+    await json(await later.submit());
+    // Start this scenario at the beginning of the ordered queue regardless of
+    // the cursor written while constructing the validated fixture.
+    await f.run(
+      "UPDATE workbench_snapshot SET payload='{}' WHERE id='learning-grade-sweep-cursor:v1'",
+    );
+    const sentBefore = f.sendCount;
+    await f.instance.reconcileLearning(false);
+    assert.equal((await json(await later.read())).session.job.state, "queued");
+    await Promise.all([
+      f.instance.reconcileLearning(false),
+      f.instance.reconcileLearning(false),
+    ]);
+    assert.equal(
+      (await json(await later.read())).session.job.state,
+      "complete",
+    );
+    assert.equal(f.sendCount, sentBefore + 1);
+    for (const id of blocked) {
+      const row = await f.DB.prepare(
+        "SELECT payload FROM private_learning_sessions WHERE owner_id=? AND session_id=?",
+      )
+        .bind(ALICE, id)
+        .first();
+      assert.equal(JSON.parse(row.payload).job.state, "validated");
+    }
+  });
