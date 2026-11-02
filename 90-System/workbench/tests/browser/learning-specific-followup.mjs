@@ -533,6 +533,21 @@ async function open(scenario, pathname = direct()) {
   await page.goto(origin + pathname);
   return { context, page, external, errors };
 }
+test("history stays reachable when the recent mixed history has no drill entry", async () => {
+  const f = await open("history-entry-empty");
+  try {
+    const link = f.page.getByRole("link", {
+      name: "查看全部追问记录",
+      exact: true,
+    });
+    await link.waitFor();
+    assert.equal(await link.getAttribute("href"), "/history?hmode=drill");
+    assert.equal(posts("history-entry-empty", "grade").length, 0);
+    assert.deepEqual(f.external, []);
+  } finally {
+    await f.context.close();
+  }
+});
 const start = (page) =>
   page.getByRole("button", { name: "开始这题追问", exact: true });
 for (const width of [375, 390, 1280])

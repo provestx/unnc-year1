@@ -684,8 +684,15 @@ export class D1LearningRepository implements LearningRepository {
     }
     return activity;
   }
-  async followupCandidates(ownerId: string) {
+  async followupCandidates(
+    ownerId: string,
+    basis?: { sessionId: string; answerId: string },
+  ) {
     owner(ownerId);
+    if (basis) {
+      uuid.parse(basis.sessionId);
+      uuid.parse(basis.answerId);
+    }
     const rows = await timeLearning("db_read", () =>
       this.db
         .prepare(
@@ -712,6 +719,7 @@ export class D1LearningRepository implements LearningRepository {
       )
       SELECT s.owner_id,s.session_id,s.revision,s.state,s.created_at,s.updated_at,s.payload,s.answerId
       FROM graded s WHERE s.rank=1 AND s.verdict IN ('partial','incorrect')
+        AND (? IS NULL OR (s.session_id=? AND s.answerId=?))
         AND NOT EXISTS (SELECT 1 FROM private_learning_sessions done WHERE done.owner_id=s.owner_id
           AND json_extract(done.payload,'$.guided.state')='passed'
           AND json_extract(done.payload,'$.guided.basis.sessionId')=s.session_id
@@ -719,7 +727,12 @@ export class D1LearningRepository implements LearningRepository {
       ORDER BY s.updated_at DESC,s.session_id,s.answerId LIMIT 20
     `,
         )
-        .bind(ownerId)
+        .bind(
+          ownerId,
+          basis?.sessionId ?? null,
+          basis?.sessionId ?? null,
+          basis?.answerId ?? null,
+        )
         .all<SessionRow & { answerId: string }>(),
     );
     if (!rows.success) throw unavailable();

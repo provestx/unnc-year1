@@ -767,6 +767,7 @@ export class PrivateLearningService {
     if (this.deps.repository.followupCandidates) {
       const eligible = await this.deps.repository.followupCandidates(
         session.ownerId,
+        basis,
       );
       if (
         !eligible.some(

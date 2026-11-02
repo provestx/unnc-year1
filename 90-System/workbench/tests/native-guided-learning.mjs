@@ -129,6 +129,54 @@ async function openGuided(f, candidate) {
   return { request, receipt, session };
 }
 
+test("an exact eligible followup can open beyond the global candidate preview", async (t) => {
+  const f = await fixture(t);
+  const { candidate, session } = await formalBasis(f);
+  const original = f.sql
+    .prepare("SELECT * FROM private_learning_sessions WHERE session_id=?")
+    .get(session.sessionId);
+  const insert = f.sql.prepare(
+    "INSERT INTO private_learning_sessions(owner_id,session_id,revision,state,created_at,updated_at,payload) VALUES(?,?,?,?,?,?,?)",
+  );
+  for (let i = 0; i < 21; i++) {
+    const later = structuredClone(session);
+    later.sessionId = op();
+    later.revision = op();
+    later.source.selection.materialVersionId = op();
+    later.updatedAt = "2099-01-01T00:00:00.000Z";
+    later.answers[0].answerId = op();
+    later.answers[0].grade.answerId = later.answers[0].answerId;
+    later.job = null;
+    insert.run(
+      original.owner_id,
+      later.sessionId,
+      later.revision,
+      later.state,
+      later.createdAt,
+      later.updatedAt,
+      JSON.stringify(later),
+    );
+  }
+  const preview = await f.dependencies.repository.followupCandidates(aliceId);
+  assert.equal(preview.length, 20);
+  assert.equal(
+    preview.some((value) => value.answerId === candidate.basis.answerId),
+    false,
+  );
+  const opened = await openGuided(f, candidate);
+  assert.deepEqual(opened.session.guided.basis, candidate.basis);
+  await rejects(
+    f.service.open(f.bob, {
+      operationId: op(),
+      mode: "drill",
+      source: candidate.source,
+      basis: candidate.basis,
+    }),
+    ["NOT_FOUND", "FORBIDDEN", "SOURCE_UNAVAILABLE"],
+    undefined,
+  );
+});
+
 test("guided candidates require an owned graded error and current non-mastered state", async (t) => {
   const f = await fixture(t);
   assert.deepEqual(await f.service.readFollowups(f.alice), []);

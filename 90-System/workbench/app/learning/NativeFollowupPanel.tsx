@@ -1555,6 +1555,11 @@ function BoundFollowupPanel({
           </p>
         </details>
       )}
+      {!immersive && canChoose && saved.length === 0 && (
+        <p className="followup-caption">
+          <a href="/history?hmode=drill">查看全部追问记录</a>
+        </p>
+      )}
       {(!session || refreshError) && (loaded || refreshError) && (
         <div className="followup-refresh-row">
           <button
