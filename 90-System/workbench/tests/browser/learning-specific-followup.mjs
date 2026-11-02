@@ -465,6 +465,7 @@ const server = http.createServer(async (request, response) => {
     } else if (scenario === "polish" || scenario.startsWith("automatic-")) {
       state.session.job.state = "queued";
       state.session.job.delivery = "not_sent";
+      if (scenario === "automatic-lost-receipt") return failure();
     } else
       return scenario === "unsent-preparation"
         ? failure("INVALID_INPUT", 400)
@@ -1692,6 +1693,29 @@ test("submitted followup displays background feedback without another action and
       )?.execution,
       "background",
     );
+    assert.deepEqual(f.errors, []);
+    assert.deepEqual(f.external, []);
+  } finally {
+    await f.context.close();
+  }
+});
+
+test("lost grade receipt is recovered by reading the matching job without resubmitting", async () => {
+  const scenario = "automatic-lost-receipt";
+  const f = await open(scenario);
+  try {
+    await start(f.page).click();
+    await f.page
+      .getByRole("textbox", { name: "我的作答", exact: true })
+      .fill("SYNTHETIC_LOST_RECEIPT");
+    await f.page
+      .getByRole("button", { name: "提交并检查", exact: true })
+      .click();
+    await f.page
+      .getByText("SYNTHETIC_FEEDBACK_CORRECT_ONCE_MORE", { exact: true })
+      .waitFor();
+    assert.equal(posts(scenario, "grade").length, 1);
+    assert.ok(states.get(scenario).sessionReads >= 1);
     assert.deepEqual(f.errors, []);
     assert.deepEqual(f.external, []);
   } finally {

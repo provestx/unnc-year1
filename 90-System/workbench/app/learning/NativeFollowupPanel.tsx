@@ -915,30 +915,19 @@ function BoundFollowupPanel({
         return;
       }
       if (pendingRoute.current === "grade" && session) {
+        const confirmed = await scope.queue.confirmPendingGrade();
+        if (confirmed) {
+          accept(confirmed, scope);
+          gradeUncertain.current = uncertain(confirmed);
+          if (live(scope)) setNotice("已找到本次检查，正在显示最新状态。");
+          return;
+        }
         const current = await readSession(scope, session.sessionId);
         accept(current, scope);
         if (!live(scope)) return;
-        const wasUncertain = gradeUncertain.current || uncertain(current);
-        const terminal =
-          current.job?.state === "complete" ||
-          (current.job?.state === "failed" &&
-            current.job.delivery === "not_sent") ||
-          current.job?.state === "cancelled";
         if (uncertain(current)) gradeUncertain.current = true;
-        else if (terminal) gradeUncertain.current = false;
-        if (
-          wasUncertain ||
-          gradeUncertain.current ||
-          grading(current) ||
-          scope.mode === "disabled"
-        ) {
-          setNotice(
-            terminal && !uncertain(current)
-              ? "已只读取得最终状态。请核对反馈；再次点击核对原操作时，只使用原操作 ID 核对回执。"
-              : "仅刷新了已有结果。发送状态尚不确定或检查不可用时，不会重发检查。",
-          );
-          return;
-        }
+        setNotice("尚未找到本次检查的确认记录，系统不会重复提交。请稍后再查看。");
+        return;
       }
       const result = await scope.queue.retry();
       accept(
@@ -952,6 +941,41 @@ function BoundFollowupPanel({
         setNotice("原操作已保存并核对；如需检查作答，请明确点击提交并检查。");
       void refresh(scope);
     });
+  useEffect(() => {
+    const scope = scopeRef.current;
+    if (!active || !scope || !pending || conflict || operationRoute !== "grade")
+      return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    let attempts = 0;
+    const check = async () => {
+      if (cancelled || !live(scope)) return;
+      if (document.visibilityState !== "visible" || working.current) {
+        timer = setTimeout(check, 3000);
+        return;
+      }
+      try {
+        const confirmed = await scope.queue.confirmPendingGrade();
+        if (!live(scope)) return;
+        if (confirmed) {
+          acceptLatest.current(confirmed, scope);
+          gradeUncertain.current = uncertain(confirmed);
+          setPending(false);
+          setError("");
+          setNotice("已找到本次检查，正在显示最新状态。");
+          return;
+        }
+      } catch {
+        // The outcome remains unknown; never send another grade request.
+      }
+      if (!cancelled && ++attempts < 3) timer = setTimeout(check, 3000);
+    };
+    timer = setTimeout(check, 1000);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [active, pending, conflict, operationRoute, live]);
   const materialCandidates = materialVersionId
     ? candidates.filter(
         (candidate) => candidate.source.materialVersionId === materialVersionId,

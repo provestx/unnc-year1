@@ -613,6 +613,26 @@ export class LearningMutationQueue {
   get hasConflict() {
     return this.pending?.conflict === true;
   }
+  async confirmPendingGrade(): Promise<LearningSession | null> {
+    const pending = this.pending;
+    if (
+      !pending ||
+      pending.route !== "grade" ||
+      !("sessionId" in pending.payload) ||
+      this.inFlight
+    )
+      return null;
+    this.inFlight = true;
+    try {
+      const session = await this.client.session(pending.payload.sessionId);
+      if (session.job?.operationId !== pending.payload.operationId) return null;
+      if (this.pending !== pending) return null;
+      this.pending = null;
+      return session;
+    } finally {
+      this.inFlight = false;
+    }
+  }
   perform(
     route: LearningRoute,
     input: LearningMutationInput,
