@@ -10,8 +10,10 @@ import {
   isPrivateOriginalSelection,
   readPrivateOriginalSnapshot,
   privateOriginalQuestionSet,
+  privateOcrQuestionSet,
   privateOriginalSnapshotChecks,
 } from "./private-source";
+import { isPrivateOcrSelection } from "./ocr-source";
 
 export function createD1LearningCommitGuard(
   db: D1Database,
@@ -40,7 +42,10 @@ export function createD1LearningCommitGuard(
       )
         throw new LearningError("SOURCE_UNAVAILABLE", 403);
 
-      if (isPrivateOriginalSelection(source.selection.setRevision)) {
+      if (
+        isPrivateOriginalSelection(source.selection.setRevision) ||
+        isPrivateOcrSelection(source.selection.setRevision)
+      ) {
         const snapshot = await readPrivateOriginalSnapshot(
           db,
           principal.accountId,
@@ -49,7 +54,12 @@ export function createD1LearningCommitGuard(
         );
         active();
         if (!snapshot) throw new LearningError("SOURCE_UNAVAILABLE", 403);
-        const set = await privateOriginalQuestionSet(snapshot);
+        const ocr = isPrivateOcrSelection(source.selection.setRevision)
+          ? await privateOcrQuestionSet(db, snapshot, signal)
+          : null;
+        const set = isPrivateOcrSelection(source.selection.setRevision)
+          ? (ocr?.set ?? null)
+          : await privateOriginalQuestionSet(snapshot);
         active();
         const verified = await resolveLearningSource(
           {
@@ -85,6 +95,7 @@ export function createD1LearningCommitGuard(
         return [
           ...identityChecks,
           ...privateOriginalSnapshotChecks(snapshot, options),
+          ...(ocr?.checks ?? []),
         ];
       }
 

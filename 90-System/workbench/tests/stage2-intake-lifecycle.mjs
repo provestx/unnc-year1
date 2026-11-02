@@ -673,6 +673,34 @@ test("picture-only slides retain the original for manual archive without a model
   assert.equal(stored.pages[0].text, "");
   assert.match(stored.sourceWarnings[0], /幻灯片图片未识别/);
 });
+test("PDF text annotations remain separate and owner-scoped through archive", async () => {
+  const annotations={version:1,entries:[{page:1,text:"Synthetic margin note."}],handwritingPages:[1],partial:false};
+  parser={async parse(){return {mediaType:"application/pdf",sourceUnit:"page",pages:[{page:1,unit:"page",text:source}],pdfAnnotations:annotations};}};
+  service=create();
+  const readyStatus=await ready();
+  assert.deepEqual(await service.pdfAnnotations(principal(),readyStatus.intakeId),annotations);
+  await assert.rejects(service.pdfAnnotations(principal(bobId),readyStatus.intakeId));
+  const receipt=await service.confirm(principal(),confirmation(readyStatus));
+  d1.db.exec("CREATE TABLE material_display_names(owner_id TEXT,version_id TEXT,display_name TEXT)");
+  assert.deepEqual(await service.materialPdfAnnotations(principal(),receipt.materialVersionId),annotations);
+  await assert.rejects(service.materialPdfAnnotations(principal(bobId),receipt.materialVersionId));
+  const stored=await repo.load(readyStatus.intakeId);
+  assert.equal(stored.pages[0].text,source);
+  assert.equal(stored.pages[0].text.includes("Synthetic margin note."),false);
+});
+test("legacy archived PDF comments are read from the original without rewriting its historic source", async () => {
+  const readyStatus=await ready();
+  const receipt=await service.confirm(principal(),confirmation(readyStatus));
+  d1.db.exec("CREATE TABLE material_display_names(owner_id TEXT,version_id TEXT,display_name TEXT)");
+  const before=await readPrivateOriginalSnapshot(d1,aliceId,receipt.materialVersionId);
+  const originalPayload=(await d1.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(readyStatus.intakeId).first()).payload;
+  const annotations={version:1,entries:[{page:1,text:"Legacy synthetic margin note."}],handwritingPages:[1],partial:false};
+  parser.parse=async()=>({mediaType:"application/pdf",sourceUnit:"page",pages:[{page:1,unit:"page",text:source}],pdfAnnotations:annotations});
+  assert.deepEqual(await service.materialPdfAnnotations(principal(),receipt.materialVersionId),annotations);
+  const after=await readPrivateOriginalSnapshot(d1,aliceId,receipt.materialVersionId);
+  assert.equal(after.sourceDigest,before.sourceDigest);
+  assert.equal((await d1.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(readyStatus.intakeId).first()).payload,originalPayload);
+});
 test("large parsed source rejected by recognition can still be manually archived without tasks", async () => {
   parser.parse = async () => ({
     mediaType: "application/pdf",

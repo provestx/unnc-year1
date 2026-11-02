@@ -22,6 +22,7 @@ import { projectCourseCatalog } from "../../lib/materials/courses";
 import { LearningError, type SqlCheck } from "../../lib/learning/domain";
 import type { PrivateStorage } from "../intake/ports";
 import { assertLearningSourceSignal } from "./source";
+import { readCompletedOcrSource } from "./ocr-source";
 import {
   ownedMaterialSchema,
   type OwnedMaterial,
@@ -432,6 +433,16 @@ export async function privateOriginalQuestionSet(
   };
 }
 
+export async function privateOcrQuestionSet(db:D1Database, snapshot:PrivateOriginalSnapshot, signal?:AbortSignal) {
+  assertLearningSourceSignal(signal);
+  const ocr=await readCompletedOcrSource(db,snapshot);
+  assertLearningSourceSignal(signal);
+  if (!ocr || !ocr.questions.length) return null;
+  const set=await privateOriginalQuestionSet({...snapshot,sourceDigest:ocr.digest,pages:ocr.pages,recallQuestions:ocr.questions},signal);
+  if (!set) return null;
+  return {set:{...set,revision:`private-ocr-v1:${ocr.digest}`,provenance:"private_ocr" as const},checks:ocr.checks};
+}
+
 export function privateOriginalSnapshotChecks(
   snapshot: PrivateOriginalSnapshot,
   options: { materialLifecycle?: boolean } = {},
@@ -498,7 +509,8 @@ export function createD1PrivateLearningSource(
   ): Promise<LearningSourceSnapshot | null> => {
     assertLearningSourceSignal(signal);
     if (!snapshot) return null;
-    const initialQuestions = await privateOriginalQuestionSet(snapshot, signal);
+    const initialQuestions = (await privateOriginalQuestionSet(snapshot, signal)) ??
+      (await privateOcrQuestionSet(db, snapshot, signal))?.set ?? null;
     assertLearningSourceSignal(signal);
     return {
       availability: {
@@ -775,21 +787,14 @@ export function createD1PrivateLearningSource(
     ): Promise<MaterialAvailability | null> {
       const snapshot = await load(principal, versionId);
       if (!snapshot) return null;
-      return {
-        materialVersionId: versionId,
-        receiptId: snapshot.receipt.receiptId,
-        available: true,
-        initialQuestions: (await privateOriginalQuestionSet(snapshot))
-          ? "ready"
-          : "unavailable",
-      };
+      return (await describe(snapshot))?.availability ?? null;
     },
     async initialQuestions(
       principal: TrustedPrincipal,
       versionId: string,
     ): Promise<InitialQuestionSet | null> {
       const snapshot = await load(principal, versionId);
-      return snapshot ? privateOriginalQuestionSet(snapshot) : null;
+      return snapshot ? (await describe(snapshot))?.initialQuestions ?? null : null;
     },
     async learningSourceRevision(
       principal: TrustedPrincipal,

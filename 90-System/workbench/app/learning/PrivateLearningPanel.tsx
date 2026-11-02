@@ -1382,6 +1382,7 @@ function BoundPrivateLearningPanel({
             ? "选择本轮题目"
             : "我的练习"}
       </h3>
+      {!historyOnly && initial?.provenance === "private_ocr" && <p>题目依据 AI 识别的页面文字生成，识别结果未经人工核实，请对照原件。</p>}
       {!historyOnly && initial?.questions.length && (
         <div className="learning-quota" role="status">
           {remaining && remainingReadAt ? (

@@ -17,6 +17,7 @@ import { readAccountAuthority } from "./access/grants";
 import type { AccessIdentityPort } from "./access/identity";
 import { assertMaintenanceOpen } from "./access/release-maintenance";
 import { IntakeRepository } from "./intake/repository";
+import { resolveArchivedOcrModelSource } from "./learning/ocr-model-source";
 import type { IntakeRecord } from "./intake/ports";
 import { resolveTextBatch } from "./intake/batch-state";
 import { resolveVisualBatch } from "./intake/visual-batch-state";
@@ -25,7 +26,7 @@ import {
   automaticConsent,
 } from "./intake/automatic-processing";
 import { automaticRunnerChecks } from "./intake/automatic-runner-lease";
-import { D1DraftAttemptLedger } from "./intake/ledger";
+import { D1DraftAttemptLedger, validateDraftAttemptStart } from "./intake/ledger";
 import { D1DailyUsage } from "./intake/daily-usage";
 import {
   APPROVED_PLATFORM_AI_LIMITS,
@@ -420,6 +421,13 @@ export async function createProductionModelDomainPorts(
     capturedOnly = false,
   ): Promise<IntakeModelContext> {
     await assertMaintenanceOpen(db);
+    if (input.archivedOcrRevisionId) {
+      if (!env.MATERIAL_ORIGINALS) return disabled();
+      const resolved = await resolveArchivedOcrModelSource({ db, storage: new R2PrivateStorage(env.MATERIAL_ORIGINALS), input, capturedOnly, now: now() });
+      intakeRequests.set(resolved.context.attemptId, input);
+      generationChecks.set(resolved.context.attemptId, resolved.checks);
+      return resolved.context;
+    }
     const row = await db
       .prepare(
         "SELECT owner_id,state,revision,attempt,payload FROM material_intakes WHERE intake_id=?",
@@ -911,6 +919,29 @@ export async function createProductionModelDomainPorts(
     guardOptions(policy.intakeIds, policy.resourceScopes),
   );
   class ProductionIntakeLedger extends D1DraftAttemptLedger {
+    async begin(raw: DraftAttemptStart) {
+      const start = validateDraftAttemptStart(raw);
+      const input = intakeRequests.get(start.attemptId);
+      if (!input?.archivedOcrRevisionId) return super.begin(start);
+      if (!input.visualBatch || input.intakeId !== start.intakeId || input.operationId !== start.operationId) return forbidden();
+      const context = await resolveIntake(input);
+      if (context.attemptId !== start.attemptId) return forbidden();
+      const checks = generationChecks.get(start.attemptId) ?? [];
+      const statements = [
+        ...checks.map((check) => db.prepare(`SELECT CASE WHEN ((${check.sql})=1) THEN 1 ELSE json('MODEL_OCR_SOURCE_REJECTED') END`).bind(...check.bindings)),
+        db.prepare(`INSERT INTO material_model_calls(attempt_id,intake_id,state,payload)
+          SELECT ?,?,'pending',? WHERE EXISTS(SELECT 1 FROM material_ocr_revisions WHERE revision_id=? AND owner_id=? AND intake_id=? AND state='running'
+            AND json_extract(payload,'$.workDeadline')>? AND json_extract(payload,'$.checkpoint.plan.parentOperationId')=?
+            AND json_extract(payload,'$.checkpoint.plan.batches[' || CAST(? AS INTEGER) || '].operationId')=?
+            AND json_extract(payload,'$.checkpoint.plan.batches[' || CAST(? AS INTEGER) || '].state')='pending'
+            AND NOT EXISTS(SELECT 1 FROM json_each(payload,'$.checkpoint.plan.batches') earlier WHERE CAST(earlier.key AS INTEGER)<? AND json_extract(earlier.value,'$.state')!='complete'))`)
+          .bind(start.attemptId,start.intakeId,JSON.stringify(start),input.archivedOcrRevisionId,account(context.actor),start.intakeId,
+            new Date(now()).toISOString(),input.visualBatch.parentOperationId,input.visualBatch.index,start.operationId ?? null,input.visualBatch.index,input.visualBatch.index),
+        db.prepare("SELECT CASE WHEN changes()=1 THEN 1 ELSE json('MODEL_OCR_BEGIN_REJECTED') END"),
+      ];
+      const results = await db.batch(statements);
+      if (results.some((result) => !result.success)) return forbidden();
+    }
     async beforeSend(start: DraftAttemptStart) {
       const input = intakeRequests.get(start.attemptId);
       if (
@@ -936,7 +967,17 @@ export async function createProductionModelDomainPorts(
       const sourceBatch = input.textBatch ?? input.visualBatch;
       const planKey = input.visualBatch ? "visualBatches" : "textBatches";
       const checks = [
-        {
+        ...(input.archivedOcrRevisionId ? [{
+          sql: `SELECT CASE WHEN EXISTS(SELECT 1 FROM material_ocr_revisions WHERE revision_id=? AND owner_id=? AND intake_id=? AND state='running'
+            AND json_extract(payload,'$.workDeadline')>? AND json_extract(payload,'$.checkpoint.plan.parentOperationId')=?
+            AND json_extract(payload,'$.checkpoint.plan.batches[' || CAST(? AS INTEGER) || '].operationId')=?
+            AND json_extract(payload,'$.checkpoint.plan.batches[' || CAST(? AS INTEGER) || '].state')='pending')
+            AND EXISTS(SELECT 1 FROM material_model_calls WHERE attempt_id=? AND intake_id=? AND state='pending' AND payload=?)
+            THEN 1 ELSE json('MODEL_OCR_SEND_REJECTED') END AS verified`,
+          bindings: [input.archivedOcrRevisionId, account(context.actor), start.intakeId, new Date(now()).toISOString(),
+            input.visualBatch?.parentOperationId ?? null, input.visualBatch?.index ?? null, start.operationId ?? null,
+            input.visualBatch?.index ?? null, start.attemptId, start.intakeId, pending.payload],
+        }] : [{
           sql: `SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intakes WHERE intake_id=? AND owner_id=? AND (state='awaiting_confirmation' AND json_extract(payload,'$.status.retentionUntil')>? OR state='committed' AND json_extract(payload,'$.status.modelJob.intent')='recall_questions') AND json_extract(payload,'$.status.modelJob.state')='running' AND json_extract(payload,'$.status.modelJob.operationId')=? AND (? IS NULL OR (json_extract(payload,'$.${planKey}.parentOperationId')=? AND json_extract(payload,'$.${planKey}.batches[' || CAST(? AS INTEGER) || '].operationId')=? AND json_extract(payload,'$.${planKey}.batches[' || CAST(? AS INTEGER) || '].state')='pending')) AND json_extract(payload,'$.status.modelJob.revision')=revision AND json_extract(payload,'$.status.modelJob.attempt')=attempt AND json_extract(payload,'$.workDeadline')>?) AND EXISTS(SELECT 1 FROM material_model_calls WHERE attempt_id=? AND intake_id=? AND state='pending' AND payload=?) THEN 1 ELSE json('MODEL_INTAKE_SEND_REJECTED') END AS verified`,
           bindings: [
             start.intakeId,
@@ -953,7 +994,7 @@ export async function createProductionModelDomainPorts(
             start.intakeId,
             pending.payload,
           ],
-        },
+        }]),
         ...(generationChecks.get(start.attemptId) ?? []),
       ];
       const results = await db.batch(
