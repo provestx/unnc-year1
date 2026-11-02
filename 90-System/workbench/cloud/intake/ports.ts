@@ -11,6 +11,7 @@ import type {
   SourceUnit,
 } from "../../lib/stage2-contracts";
 import type { AutomaticUploadIntent } from "./automatic-processing";
+import type { TextBatchState } from "./batch-state";
 
 export type ParsedPage = { page: number; text: string; unit?: SourceUnit };
 export type ParsedDocument = {
@@ -35,6 +36,7 @@ export interface ParseDispatcher {
   enqueue(job: ParseJob): Promise<void>;
 }
 export type IntakeRecord = {
+  textBatches?: TextBatchState;
   questionRecovery?: {
     operationId: string;
     workingRevision: string;

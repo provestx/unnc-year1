@@ -209,7 +209,8 @@ export function validateDraftInput(
   if (
     metadata?.success &&
     metadata.data.unitCount !== null &&
-    metadata.data.unitCount !== input.extractedPages.length
+    metadata.data.unitCount !== input.extractedPages.length &&
+    input.textBatch === undefined
   )
     fail("INVALID_INPUT");
   let total = 0;

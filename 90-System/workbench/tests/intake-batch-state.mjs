@@ -1,0 +1,137 @@
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+
+const app = path.resolve(import.meta.dirname, "..");
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), "intake-batch-state-"));
+after(() => fs.rmSync(temp, { recursive: true, force: true }));
+const require = createRequire(path.join(app, "package.json"));
+const { build } = createRequire(require.resolve("wrangler/package.json"))(
+  "esbuild",
+);
+await build({
+  entryPoints: [path.join(app, "cloud/intake/batch-state.ts")],
+  outfile: path.join(temp, "state.mjs"),
+  bundle: true,
+  platform: "node",
+  format: "esm",
+});
+const {
+  createTextBatchState,
+  verifyTextBatchState,
+  resolveTextBatch,
+  advanceTextBatch,
+} = await import(pathToFileURL(path.join(temp, "state.mjs")));
+const ids = [1, 2, 3, 4].map(
+  (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
+);
+const pages = [
+  { page: 1, unit: "page", text: "ab😀cd" },
+  { page: 2, unit: "page", text: "" },
+];
+const batches = [
+  [{ page: 1, unit: "page", start: 0, end: 4, text: "ab😀" }],
+  [
+    { page: 1, unit: "page", start: 4, end: 6, text: "cd" },
+    { page: 2, unit: "page", start: 0, end: 0, text: "" },
+  ],
+];
+const create = (overrides = {}) =>
+  createTextBatchState({
+    ownerId: ids[0],
+    intakeId: ids[1],
+    parentOperationId: ids[2],
+    workingRevision: ids[3],
+    originalSha256: "a".repeat(64),
+    pages,
+    batches,
+    ...overrides,
+  });
+
+test("batch identities bind parent, original, plan and immutable source", async () => {
+  const state = await create();
+  assert.equal(await verifyTextBatchState(state, pages), true);
+  assert.deepEqual(state, await create());
+  assert.notEqual(state.batches[0].operationId, state.batches[1].operationId);
+  assert.notEqual(
+    state.batches[0].operationId,
+    (await create({ ownerId: ids[1] })).batches[0].operationId,
+  );
+  assert.equal(
+    await verifyTextBatchState(state, [
+      { ...pages[0], text: "xx😀cd" },
+      pages[1],
+    ]),
+    false,
+  );
+  const tampered = structuredClone(state);
+  tampered.batches[0].slices[0].end--;
+  assert.equal(await verifyTextBatchState(tampered, pages), false);
+});
+
+test("checkpoints preserve source and require sequential recovery", async () => {
+  const initial = await create();
+  await assert.rejects(
+    advanceTextBatch(initial, pages, 1, {
+      kind: "complete",
+      outputHash: "a".repeat(64),
+    }),
+  );
+  const unknown = (
+    await advanceTextBatch(initial, pages, 0, { kind: "unknown" })
+  ).state;
+  assert.equal(initial.batches[0].state, "pending");
+  await assert.rejects(
+    advanceTextBatch(unknown, pages, 1, {
+      kind: "complete",
+      outputHash: "b".repeat(64),
+    }),
+  );
+  const recovered = (
+    await advanceTextBatch(unknown, pages, 0, {
+      kind: "complete",
+      outputHash: "a".repeat(64),
+    })
+  ).state;
+  assert.equal(recovered.batches[0].state, "complete");
+  assert.equal(
+    (await resolveTextBatch(recovered, pages, 1, false)).operationId,
+    recovered.batches[1].operationId,
+  );
+  await assert.rejects(
+    advanceTextBatch(recovered, pages, 0, {
+      kind: "complete",
+      outputHash: "a".repeat(64),
+    }),
+  );
+});
+
+test("coverage cannot omit, reorder or split source, and unknown blocks later completion", async () => {
+  await assert.rejects(create({ batches: [batches[1]] }), {
+    code: "INVALID_INPUT",
+  });
+  await assert.rejects(
+    create({
+      batches: [[{ ...batches[0][0], end: 3, text: "ab\ud83d" }], batches[1]],
+    }),
+    { code: "INVALID_INPUT" },
+  );
+  const state = await create();
+  state.batches[0].state = "unknown";
+  await assert.rejects(resolveTextBatch(state, pages, 0, false));
+  assert.equal(
+    (await resolveTextBatch(state, pages, 0, true)).operationId,
+    state.batches[0].operationId,
+  );
+  await assert.rejects(resolveTextBatch(state, pages, 1, true));
+  state.batches[1].state = "complete";
+  state.batches[1].outputHash = "b".repeat(64);
+  assert.equal(await verifyTextBatchState(state, pages), false);
+  state.batches[1].state = "pending";
+  delete state.batches[1].outputHash;
+  assert.equal(await verifyTextBatchState(state, pages), true);
+});

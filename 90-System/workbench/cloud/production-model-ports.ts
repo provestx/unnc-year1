@@ -18,6 +18,7 @@ import type { AccessIdentityPort } from "./access/identity";
 import { assertMaintenanceOpen } from "./access/release-maintenance";
 import { IntakeRepository } from "./intake/repository";
 import type { IntakeRecord } from "./intake/ports";
+import { resolveTextBatch } from "./intake/batch-state";
 import {
   automaticIntent,
   automaticConsent,
@@ -446,19 +447,47 @@ export async function createProductionModelDomainPorts(
       !!record.workDeadline &&
       Date.parse(record.workDeadline) > now();
     const marker = record.questionRecovery;
+    const batch = input.textBatch;
+    let batchPages: DraftInput["extractedPages"] | null = null;
+    if (batch) {
+      const plan = record.textBatches;
+      if (
+        !plan ||
+        status.document?.visualPageCount !== undefined ||
+        status.document?.sourceUnit === "image" ||
+        plan.ownerId !== row.owner_id ||
+        plan.intakeId !== input.intakeId ||
+        plan.parentOperationId !== batch.parentOperationId ||
+        plan.parentOperationId !== status.modelJob?.operationId ||
+        plan.originalSha256 !== record.original.serverSha256 ||
+        !uuid.safeParse(plan.workingRevision).success
+      )
+        return forbidden();
+      const resolvedBatch = await resolveTextBatch(
+        plan,
+        record.pages,
+        batch.index,
+        capturedOnly,
+      );
+      if (resolvedBatch.operationId !== input.operationId) return forbidden();
+      batchPages = resolvedBatch.pages;
+    }
     const recoveryOnly =
       capturedOnly &&
       !live &&
-      committedQuestions &&
       (status.modelJob?.state === "unknown" ||
         (status.modelJob?.state === "running" &&
           !!record.workDeadline &&
           Date.parse(record.workDeadline) <= now())) &&
-      !!marker &&
-      uuid.safeParse(marker.workingRevision).success &&
-      marker.operationId === input.operationId &&
-      marker.attempt === status.attempt;
+      ((committedQuestions &&
+        !!marker &&
+        uuid.safeParse(marker.workingRevision).success &&
+        marker.operationId ===
+          (batch?.parentOperationId ?? input.operationId) &&
+        marker.attempt === status.attempt) ||
+        (!!batch && status.state === "awaiting_confirmation"));
     if (
+      !input.operationId ||
       typeof generateExercises !== "boolean" ||
       generateExercises !== (input.generateExercises ?? true) ||
       committedQuestions !== (input.generationIntent === "recall_questions") ||
@@ -466,10 +495,12 @@ export async function createProductionModelDomainPorts(
       row.state !== status.state ||
       row.revision !== status.revision ||
       row.attempt !== status.attempt ||
+      (!batch && record.textBatches?.parentOperationId === input.operationId) ||
       (status.state !== "awaiting_confirmation" && !committedQuestions) ||
       !status.modelJob ||
       (!live && !recoveryOnly) ||
-      status.modelJob.operationId !== input.operationId ||
+      status.modelJob.operationId !==
+        (batch?.parentOperationId ?? input.operationId) ||
       status.modelJob.revision !== status.revision ||
       status.modelJob.attempt !== status.attempt ||
       !record.parsedRevision ||
@@ -478,7 +509,7 @@ export async function createProductionModelDomainPorts(
       status.receipt?.originalId !== record.original.originalId ||
       status.receipt.serverSha256 !== record.original.serverSha256 ||
       status.receipt.byteLength !== record.byteLength ||
-      (await requestHash(record.pages)) !==
+      (await requestHash(batchPages ?? record.pages)) !==
         (await requestHash(input.extractedPages)) ||
       (await requestHash(status.document ?? null)) !==
         (await requestHash(input.document ?? null)) ||
@@ -529,7 +560,11 @@ export async function createProductionModelDomainPorts(
       namespace: "unnc-production-intake-model-attempt-v1",
       intakeId: input.intakeId,
       operationId: input.operationId,
-      revision: recoveryOnly ? marker!.workingRevision : status.revision,
+      revision: batch
+        ? record.textBatches!.workingRevision
+        : recoveryOnly
+          ? marker!.workingRevision
+          : status.revision,
       attempt: status.attempt,
     });
     let checks: ReturnType<typeof privateOriginalSnapshotChecks> = [];
@@ -656,6 +691,7 @@ export async function createProductionModelDomainPorts(
         ? { committedQuestionGeneration: true as const }
         : {}),
       ...(recoveryOnly ? { recoveryOnly: true as const } : {}),
+      ...(batch && capturedOnly ? { captureLookup: true as const } : {}),
       ...(image ? { image } : {}),
       ...(images ? { images, imagesSha256 } : {}),
     };
@@ -855,12 +891,17 @@ export async function createProductionModelDomainPorts(
         return forbidden();
       const checks = [
         {
-          sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intakes WHERE intake_id=? AND owner_id=? AND (state='awaiting_confirmation' AND json_extract(payload,'$.status.retentionUntil')>? OR state='committed' AND json_extract(payload,'$.status.modelJob.intent')='recall_questions') AND json_extract(payload,'$.status.modelJob.state')='running' AND json_extract(payload,'$.status.modelJob.operationId')=? AND json_extract(payload,'$.status.modelJob.revision')=revision AND json_extract(payload,'$.status.modelJob.attempt')=attempt AND json_extract(payload,'$.workDeadline')>?) AND EXISTS(SELECT 1 FROM material_model_calls WHERE attempt_id=? AND intake_id=? AND state='pending' AND payload=?) THEN 1 ELSE json('MODEL_INTAKE_SEND_REJECTED') END AS verified",
+          sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intakes WHERE intake_id=? AND owner_id=? AND (state='awaiting_confirmation' AND json_extract(payload,'$.status.retentionUntil')>? OR state='committed' AND json_extract(payload,'$.status.modelJob.intent')='recall_questions') AND json_extract(payload,'$.status.modelJob.state')='running' AND json_extract(payload,'$.status.modelJob.operationId')=? AND (? IS NULL OR (json_extract(payload,'$.textBatches.parentOperationId')=? AND json_extract(payload,'$.textBatches.batches[' || ? || '].operationId')=? AND json_extract(payload,'$.textBatches.batches[' || ? || '].state')='pending')) AND json_extract(payload,'$.status.modelJob.revision')=revision AND json_extract(payload,'$.status.modelJob.attempt')=attempt AND json_extract(payload,'$.workDeadline')>?) AND EXISTS(SELECT 1 FROM material_model_calls WHERE attempt_id=? AND intake_id=? AND state='pending' AND payload=?) THEN 1 ELSE json('MODEL_INTAKE_SEND_REJECTED') END AS verified",
           bindings: [
             start.intakeId,
             account(context.actor),
             new Date(now()).toISOString(),
+            input.textBatch?.parentOperationId ?? start.operationId ?? null,
+            input.textBatch?.index ?? null,
+            input.textBatch?.parentOperationId ?? null,
+            input.textBatch?.index ?? null,
             start.operationId ?? null,
+            input.textBatch?.index ?? null,
             new Date(now()).toISOString(),
             start.attemptId,
             start.intakeId,
@@ -969,7 +1010,10 @@ export async function createProductionModelDomainPorts(
     },
     resolveIntake,
     async authorizeIntake(context, input) {
-      const current = await resolveIntake(input, context.recoveryOnly === true);
+      const current = await resolveIntake(
+        input,
+        context.recoveryOnly === true || context.captureLookup === true,
+      );
       if (
         current.attemptId !== context.attemptId ||
         current.originalSha256 !== context.originalSha256 ||
@@ -980,6 +1024,7 @@ export async function createProductionModelDomainPorts(
         current.committedQuestionGeneration !==
           context.committedQuestionGeneration ||
         current.recoveryOnly !== context.recoveryOnly ||
+        current.captureLookup !== context.captureLookup ||
         (await modelActorHash(current.actor)) !==
           (await modelActorHash(context.actor))
       )

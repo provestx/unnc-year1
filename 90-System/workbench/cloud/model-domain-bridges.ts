@@ -65,6 +65,7 @@ import {
 export type IntakeModelContext = {
   committedQuestionGeneration?: true;
   recoveryOnly?: true;
+  captureLookup?: true;
   generateExercises?: boolean;
   automaticAuthorizationHash?: string;
   actor: TrustedPrincipal;
@@ -185,6 +186,13 @@ const intakeSchema = z
     document: intakeDocumentSchema.optional(),
     generateExercises: z.boolean().optional(),
     generationIntent: z.literal("recall_questions").optional(),
+    textBatch: z
+      .object({
+        parentOperationId: uuid,
+        index: z.number().int().min(0).max(4999),
+      })
+      .strict()
+      .optional(),
     courses,
     operationId: uuid,
   })
@@ -378,6 +386,7 @@ function bridge(
           "document",
           "generateExercises",
           "generationIntent",
+          "textBatch",
           "courses",
           "signal",
           "operationId",

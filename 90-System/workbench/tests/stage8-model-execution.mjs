@@ -913,6 +913,58 @@ test("capture recovery validates raw output and usage before settlement and conc
   assert.equal(f.sends(), 1);
 });
 
+test("batch ledger begins only the next child of its running parent", async (t) => {
+  const f = await fixture(t);
+  const r = await f.prepare();
+  const first = crypto.randomUUID(),
+    second = crypto.randomUUID();
+  const revision = crypto.randomUUID();
+  const payload = {
+    workDeadline: "2030-01-01T00:00:00Z",
+    status: {
+      revision,
+      attempt: 1,
+      modelJob: {
+        state: "running",
+        operationId: r.raw.operationId,
+        revision,
+        attempt: 1,
+      },
+    },
+    textBatches: {
+      parentOperationId: r.raw.operationId,
+      batches: [
+        { operationId: first, state: "pending" },
+        { operationId: second, state: "pending" },
+      ],
+    },
+  };
+  await f.db
+    .prepare("UPDATE material_intakes SET payload=? WHERE intake_id=?")
+    .bind(JSON.stringify(payload), r.raw.resource.id)
+    .run();
+  const start = {
+    attemptId: crypto.randomUUID(),
+    intakeId: r.raw.resource.id,
+    provider: "deepseek",
+    model: "deepseek-flash",
+    startedAt: new Date(f.clock()).toISOString(),
+    approvalId: "synthetic",
+    reservedCostMicros: 1000,
+    operationId: second,
+  };
+  await assert.rejects(f.intakeLedger.begin(start));
+  await assert.rejects(
+    f.intakeLedger.begin({ ...start, operationId: crypto.randomUUID() }),
+  );
+  await f.intakeLedger.begin({ ...start, operationId: first });
+  const record = await f.db
+    .prepare("SELECT state FROM material_model_calls WHERE attempt_id=?")
+    .bind(start.attemptId)
+    .first();
+  assert.equal(record.state, "pending");
+});
+
 test("reserve/begin/capture/finish/complete failures preserve the fixed attempt without resend", async (t) => {
   for (const phase of ["reserve", "begin", "capture", "finish", "complete"]) {
     const f = await fixture(t),
