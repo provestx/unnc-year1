@@ -1,0 +1,157 @@
+import { requestHash } from "../../lib/intake/primitives";
+import { IntakeError } from "../../lib/intake/errors";
+import { sha256, uuid } from "../../lib/stage2-contracts";
+
+// Private candidate state. A plan is usable only after its source and every
+// image have been verified and durably staged by the owning intake service.
+export type VisualBatchImage = {
+  page: number;
+  sha256: string;
+  byteLength: number;
+  mediaType: "image/png" | "image/jpeg";
+};
+export type VisualBatchState = {
+  version: 1;
+  ownerId: string;
+  intakeId: string;
+  parentOperationId: string;
+  workingRevision: string;
+  originalSha256: string;
+  originalByteLength: number;
+  sourceHash: string;
+  manifestHash: string;
+  batches: Array<{
+    operationId: string;
+    images: VisualBatchImage[];
+    state: "pending" | "unknown" | "complete";
+    outputHash?: string;
+  }>;
+};
+const reject = (): never => {
+  throw new IntakeError("INVALID_INPUT", 422);
+};
+const childId = async (value: unknown) => {
+  const hash = await requestHash(value);
+  return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+};
+export async function createVisualBatchState(input: {
+  ownerId: string;
+  intakeId: string;
+  parentOperationId: string;
+  workingRevision: string;
+  originalSha256: string;
+  sourceHash: string;
+  originalByteLength: number;
+  images: readonly VisualBatchImage[];
+}): Promise<VisualBatchState> {
+  if (
+    ![
+      input.ownerId,
+      input.intakeId,
+      input.parentOperationId,
+      input.workingRevision,
+    ].every((id) => uuid.safeParse(id).success) ||
+    !sha256.safeParse(input.originalSha256).success ||
+    !sha256.safeParse(input.sourceHash).success ||
+    !Number.isSafeInteger(input.originalByteLength) ||
+    input.originalByteLength < 1 ||
+    input.originalByteLength >= 20 * 1024 * 1024 ||
+    input.images.length < 1 ||
+    input.images.length > 2000 ||
+    input.images.some(
+      (image, index) =>
+        image.page !== index + 1 ||
+        !sha256.safeParse(image.sha256).success ||
+        !Number.isSafeInteger(image.byteLength) ||
+        image.byteLength < 1 ||
+        !["image/png", "image/jpeg"].includes(image.mediaType),
+    )
+  )
+    reject();
+  const groups: VisualBatchImage[][] = [];
+  for (let index = 0; index < input.images.length; index += 8) {
+    const group = input.images
+      .slice(index, index + 8)
+      .map((image) => ({ ...image }));
+    const bytes = group.reduce((sum, image) => sum + image.byteLength, 0);
+    if (
+      bytes > 8 * 1024 * 1024 ||
+      bytes + input.originalByteLength > 20 * 1024 * 1024
+    )
+      reject();
+    groups.push(group);
+  }
+  const manifestHash = await requestHash(groups);
+  const binding = {
+    namespace: "unnc-intake-visual-batch-v1",
+    ownerId: input.ownerId,
+    intakeId: input.intakeId,
+    parentOperationId: input.parentOperationId,
+    workingRevision: input.workingRevision,
+    originalSha256: input.originalSha256,
+    originalByteLength: input.originalByteLength,
+    sourceHash: input.sourceHash,
+    manifestHash,
+  };
+  return {
+    version: 1,
+    ownerId: input.ownerId,
+    intakeId: input.intakeId,
+    parentOperationId: input.parentOperationId,
+    workingRevision: input.workingRevision,
+    originalSha256: input.originalSha256,
+    originalByteLength: input.originalByteLength,
+    sourceHash: input.sourceHash,
+    manifestHash,
+    batches: await Promise.all(
+      groups.map(async (images, index) => ({
+        operationId: await childId({ ...binding, index }),
+        images,
+        state: "pending" as const,
+      })),
+    ),
+  };
+}
+
+export async function verifyVisualBatchState(
+  state: VisualBatchState,
+  originalByteLength: number,
+): Promise<boolean> {
+  try {
+    if (state.version !== 1 || state.originalByteLength !== originalByteLength || !Array.isArray(state.batches)) return false;
+    const rebuilt = await createVisualBatchState({
+      ...state,
+      originalByteLength,
+      images: state.batches.flatMap((batch) => batch.images),
+    });
+    if (
+      state.manifestHash !== rebuilt.manifestHash ||
+      state.batches.length !== rebuilt.batches.length
+    )
+      return false;
+    let unfinished = false;
+    for (let index = 0; index < state.batches.length; index++) {
+      const batch = state.batches[index];
+      if (
+        batch.operationId !== rebuilt.batches[index].operationId ||
+        (await requestHash(batch.images)) !==
+          (await requestHash(rebuilt.batches[index].images))
+      )
+        return false;
+      if (batch.state === "complete") {
+        if (unfinished || !sha256.safeParse(batch.outputHash).success)
+          return false;
+      } else if (batch.state === "pending" || batch.state === "unknown") {
+        if (
+          batch.outputHash !== undefined ||
+          (unfinished && batch.state === "unknown")
+        )
+          return false;
+        unfinished = true;
+      } else return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
