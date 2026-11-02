@@ -21,6 +21,7 @@ on:
           - guided-valid-feedback-20261102-once
           - personal-preflight
           - email-migration
+          - learning-index-0021-once
           - trust-existing-email-once
           - inspect-shared-email-once
           - trust-saliii-email-once
@@ -125,7 +126,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node scripts/shared-verified-email-inspect.mjs
   email-migration:
-    if: github.ref == 'refs/heads/main' && (inputs.release_kind == 'email-migration' || inputs.release_kind == 'trust-existing-email-once' || inputs.release_kind == 'trust-saliii-email-once' || inputs.release_kind == 'adjust-three-account-emails-once')
+    if: github.ref == 'refs/heads/main' && (inputs.release_kind == 'email-migration' || inputs.release_kind == 'learning-index-0021-once' || inputs.release_kind == 'trust-existing-email-once' || inputs.release_kind == 'trust-saliii-email-once' || inputs.release_kind == 'adjust-three-account-emails-once')
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     concurrency:
@@ -175,6 +176,11 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node scripts/email-migration-workflow.mjs
+      - name: Apply the fixed 0021 indexes and record their receipt
+        if: inputs.release_kind == 'learning-index-0021-once'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/learning-index-0021-workflow.mjs
       - name: Freeze and trust eligible existing registered emails once
         if: inputs.release_kind == 'trust-existing-email-once'
         env:
