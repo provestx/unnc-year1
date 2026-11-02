@@ -83,6 +83,16 @@ const codeIs = (code) => (error) => {
   assert.equal(error.message, code);
   return true;
 };
+test("bounded visual pages and draft have separate character budgets", async () => {
+  const context = { ...input, document: { mediaType: "application/pdf", sourceUnit: "page", unitCount: 2, visualPageCount: 2 }, extractedPages: [{ page: 1, unit: "page", text: "" }, { page: 2, unit: "page", text: "" }] };
+  const visualPages = [{ page: 1, unit: "page", text: sourceText + "x".repeat(25000) }, { page: 2, unit: "page", text: "y".repeat(25000) }];
+  const result = await validation.validateVisualDraft({ visualPages, draft: clone() }, context);
+  assert.equal(result.visualPages[1].text.length, 25000);
+  visualPages[1].text = "y".repeat(32000);
+  visualPages[0].text = sourceText + "x".repeat(30000);
+  await assert.rejects(validation.validateVisualDraft({ visualPages, draft: clone() }, context), codeIs("UNSAFE_OUTPUT"));
+});
+
 test("ten-page scanned PDF retains visual scope and leaves the two unrecognized pages empty", async () => {
   const context = {
     ...input,

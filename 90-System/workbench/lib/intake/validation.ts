@@ -163,7 +163,7 @@ function safeText(
   )
     fail(code, "forbidden_text");
 }
-function boundedOutput(raw: unknown, code: ErrorCode) {
+function boundedOutput(raw: unknown, code: ErrorCode, maxCharacters: number = INTAKE_AI_LIMITS.outputCharacters) {
   let characters = 0;
   let nodes = 0;
   const seen = new Set<object>();
@@ -171,7 +171,7 @@ function boundedOutput(raw: unknown, code: ErrorCode) {
     if (++nodes > 6000 || depth > 8) fail(code, "output_bound");
     if (typeof value === "string") {
       characters += value.length;
-      if (characters > INTAKE_AI_LIMITS.outputCharacters)
+      if (characters > maxCharacters)
         fail(code, "output_bound");
       const sourceExcerpt =
         /^(?:draft\.)?(?:classification\.evidence\.\d+|tasks\.\d+\.evidence\.\d+|recallQuestions\.\d+\.sources\.\d+)\.excerpt$/.test(
@@ -652,7 +652,9 @@ export async function restoreValidatedRecallReceipt(
 // A single visual call returns its recognized source and draft together. The
 // source remains a draft requiring user review, never fabricated parser text.
 export async function validateVisualDraft(raw: unknown, input: DraftInput) {
-  boundedOutput(raw, "UNSAFE_OUTPUT");
+  // OCR text and generated draft are separate bounded products. The exact
+  // serialized response remains subject to the existing 128 kB byte limit.
+  boundedOutput(raw, "UNSAFE_OUTPUT", INTAKE_AI_LIMITS.outputCharacters + INTAKE_AI_LIMITS.screenshotTextCharacters);
   const scanned =
     input.document?.mediaType === "application/pdf" &&
     input.document.visualPageCount ===
@@ -680,6 +682,8 @@ export async function validateVisualDraft(raw: unknown, input: DraftInput) {
     .strict()
     .safeParse(raw);
   if (!value.success) unsafeModelSchema("visual_schema", value.error.issues);
+  if (value.data.visualPages.reduce((total, page) => total + page.text.length, 0) > INTAKE_AI_LIMITS.screenshotTextCharacters)
+    fail("UNSAFE_OUTPUT", "output_bound");
   if (!scanned && input.document?.sourceUnit !== "image")
     fail("UNSAFE_OUTPUT", "visual_context");
   if (
