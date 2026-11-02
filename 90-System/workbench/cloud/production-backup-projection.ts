@@ -687,9 +687,10 @@ export function createApplicationBackupProjection(
       Object.hasOwn(optionalLifecycleIndexSchema, item.name),
     );
     if (
-      lifecycleIndexes.length > 1 ||
-      (lifecycleIndexes.length &&
-        !Object.hasOwn(profileSchema, "material_lifecycle"))
+      new Set(lifecycleIndexes.map((item) => item.name)).size !== lifecycleIndexes.length ||
+      lifecycleIndexes.some((item) =>
+        !Object.hasOwn(profileSchema, optionalLifecycleIndexSchema[item.name].tableName),
+      )
     )
       fail();
     if (
@@ -2846,6 +2847,11 @@ const optionalLifecycleIndexSchema: Record<
     type: "index",
     tableName: "material_lifecycle",
     sha256: "b972a18da4f8bcfb5a04c9c1a3a170504a31cd3684610b4f21026c1fdd45186c",
+  },
+  private_learning_ops_owner_session_route: {
+    type: "index",
+    tableName: "private_learning_operations",
+    sha256: "8716fa50f5f478c1eff08d5bcf03b027f9ca4132531a460d6cfe8bd3bac3e876",
   },
 };
 const optionalJournalSchema: Record<

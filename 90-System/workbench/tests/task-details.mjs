@@ -1693,11 +1693,18 @@ test("user HEAD/mutations, legacy preview and old body requests are refused befo
     assert.equal(response.status, 403, method);
     assert.equal(pulled, false);
   }
-  const preview = await authenticate(
-    "/auth/login",
-    "preview",
-    "synthetic-preview-password",
-  );
+  const form = await call("/auth/login", { cookie: "" });
+  const previewLogin = await call("/auth/login", {
+    cookie: cookieFor(form, "__Host-workbench-csrf"),
+    method: "POST",
+    body: new URLSearchParams({
+      username: "preview",
+      password: "synthetic-preview-password",
+      csrfToken: csrf(form.text),
+    }).toString(),
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+  });
+  assert.equal(previewLogin.status, 401);
   writeCalls = 0;
   const guarded = {
     ...env,
@@ -1714,14 +1721,12 @@ test("user HEAD/mutations, legacy preview and old body requests are refused befo
       },
     },
   };
-  for (const cookie of [
-    preview.cookie,
-    "__Host-workbench=" + (await sessionToken(env.SESSION_SECRET, "preview")),
-  ])
-    assert.equal(
-      (await call(undefined, { cookie, testEnv: guarded })).status,
-      403,
-    );
+  const legacyPreviewCookie =
+    "__Host-workbench=" + (await sessionToken(env.SESSION_SECRET, "preview"));
+  assert.equal(
+    (await call(undefined, { cookie: legacyPreviewCookie, testEnv: guarded })).status,
+    403,
+  );
   assert.equal((await call("/api/local/tasks/body?id=" + page)).status, 403);
   assert.equal((await call(undefined, { cookie: "" })).status, 401);
   const after = persisted();
