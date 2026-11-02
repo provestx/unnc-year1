@@ -106,6 +106,8 @@ test("large prepared pages retry at bounded smaller dimensions under the same by
   );
   assert.deepEqual(calls, [1440, 1152]);
   assert.equal(files[0].size, 400);
+  const later = await fitPreparedPdfImages(100, async () => blobs(100), signal, 9);
+  assert.equal(later[0].name, "page-9.png");
   await assert.rejects(
     fitPreparedPdfImages(20 * 1024 * 1024 - 1, async () => blobs(100), signal),
     { code: "INVALID_INPUT", status: 413 },

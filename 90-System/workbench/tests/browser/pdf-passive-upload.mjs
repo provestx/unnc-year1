@@ -28,12 +28,16 @@ await build({
     loader: "ts",
     resolveDir: app,
     contents: `
-import {preparePdfUpload} from './lib/intake/pdf-upload.ts';
+import {preparePdfUpload, preparePdfUploadBatch} from './lib/intake/pdf-upload.ts';
 import {uploadErrorMessage} from './lib/intake/upload-error.ts';
 window.runPdf = async (bytes, name) => {
  try { const images = await preparePdfUpload(new File([new Uint8Array(bytes)], name));
    return {code:'OK', images:images.length, bytes:images.reduce((n,f)=>n+f.size,0)};
  } catch(error) {return {code:error.code,message:uploadErrorMessage(error)};}
+};
+window.runPdfBatch = async (bytes, first) => {
+  const images = await preparePdfUploadBatch(new File([new Uint8Array(bytes)], 'mixed.pdf'), first);
+  return images.map(file => file.name);
 };
 window.runOversized = () => window.runPdf(new Uint8Array(20*1024*1024+1), 'oversized.pdf');
 `,
@@ -84,6 +88,23 @@ function mixedPdf() {
     `trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return [...new TextEncoder().encode(pdf)];
 }
+function lateMixedPdf() {
+  const text = "BT /F1 12 Tf 20 100 Td (Synthetic text page) Tj ET";
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    `<< /Type /Pages /Kids [${Array.from({ length: 9 }, (_, i) => `${i + 3} 0 R`).join(" ")}] /Count 9 >>`,
+    ...Array.from({ length: 9 }, (_, i) => `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Resources << /Font << /F1 12 0 R >> >> /Contents ${i === 8 ? 14 : 13} 0 R >>`),
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Length ${text.length} >>\nstream\n${text}\nendstream`,
+    "<< /Length 0 >>\nstream\n\nendstream",
+  ];
+  let pdf = "%PDF-1.7\n";
+  const offsets = [0];
+  objects.forEach((object, index) => { offsets.push(pdf.length); pdf += `${index + 1} 0 obj\n${object}\nendobj\n`; });
+  const xref = pdf.length;
+  pdf += `xref\n0 ${offsets.length}\n0000000000 65535 f \n` + offsets.slice(1).map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("") + `trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return [...new TextEncoder().encode(pdf)];
+}
 const browser = await chromium.launch({
   headless: true,
   executablePath: process.env.CHROMIUM_EXECUTABLE ?? chromium.executablePath(),
@@ -93,6 +114,19 @@ after(async () => {
   await browser.close();
   await new Promise((resolve) => server.close(resolve));
   fs.rmSync(temp, { recursive: true, force: true });
+});
+
+test("a later PDF image range retains original page numbers", async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await page.goto(origin);
+    await page.waitForFunction(() => typeof window.runPdfBatch === "function");
+    const names = await page.evaluate((bytes) => window.runPdfBatch(bytes, 2), mixedPdf());
+    assert.deepEqual(names, ["page-2.png"]);
+    const ninth = await page.evaluate((bytes) => window.runPdfBatch(bytes, 9), lateMixedPdf());
+    assert.deepEqual(ninth, ["page-9.png"]);
+  } finally { await context.close(); }
 });
 
 test("browser accepts passive PDF features, ignores actions and shows an accurate password error", async () => {

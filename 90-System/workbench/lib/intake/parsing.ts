@@ -173,6 +173,8 @@ export type ParserOptions = {
   deferImageRecognition?: boolean;
   onScannedPdf?(doc: unknown, signal: AbortSignal): Promise<void>;
   onMixedPdf?(doc: unknown, signal: AbortSignal): Promise<void>;
+  // Private client preparation may select a later bounded page range.
+  mixedPdfProbeRange?: { start: number; end: number };
   allowEmptyPdf?: boolean;
   limits?: Partial<ParsingLimits>;
 };
@@ -741,7 +743,10 @@ export class PdfDocumentParser implements DocumentParser {
         else if (
           !scanned &&
           this.options.onMixedPdf &&
-          pages.slice(0, 8).some((page) => !page.text.trim())
+          pages.slice(
+            this.options.mixedPdfProbeRange?.start ?? 0,
+            this.options.mixedPdfProbeRange?.end ?? 8,
+          ).some((page) => !page.text.trim())
         )
           await this.options.onMixedPdf(doc, budget.signal);
         const notices: string[] = [];
