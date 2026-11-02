@@ -16,7 +16,7 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
 await build({
   stdin: {
     contents:
-      'export {preparePdfUploadOrOriginal} from "./lib/intake/pdf-upload.ts"; export {IntakeClientError} from "./lib/intake/client.ts";',
+      'export {preparePdfUploadOrOriginal,selectPreparedPdfImages} from "./lib/intake/pdf-upload.ts"; export {IntakeClientError} from "./lib/intake/client.ts";',
     resolveDir: app,
     loader: "ts",
   },
@@ -29,9 +29,11 @@ await build({
     "pdfjs-dist/legacy/build/pdf.worker.mjs",
   ],
 });
-const { preparePdfUploadOrOriginal, IntakeClientError } = await import(
-  pathToFileURL(path.join(temp, "pdf.mjs"))
-);
+const {
+  preparePdfUploadOrOriginal,
+  selectPreparedPdfImages,
+  IntakeClientError,
+} = await import(pathToFileURL(path.join(temp, "pdf.mjs")));
 
 test("unavailable browser PDF preparation falls back to the original and keeps that mode on retry", async () => {
   const file = new File(["synthetic"], "source.pdf");
@@ -61,4 +63,25 @@ test("unavailable browser PDF preparation falls back to the original and keeps t
     }),
     (error) => error === malformed,
   );
+});
+
+test("derived images use bounded JPEG alternatives only when needed to fit the original", () => {
+  const blob = (size, type) => new Blob([new Uint8Array(size)], { type });
+  const pages = [
+    { png: blob(1000, "image/png"), jpeg: blob(400, "image/jpeg") },
+    { png: blob(900, "image/png"), jpeg: blob(700, "image/jpeg") },
+  ];
+  const fits = selectPreparedPdfImages(20 * 1024 * 1024 - 1500, pages);
+  assert.deepEqual(
+    fits.map((file) => file.type),
+    ["image/jpeg", "image/png"],
+  );
+  assert.ok(fits.reduce((sum, file) => sum + file.size, 0) <= 1500);
+  assert.deepEqual(
+    selectPreparedPdfImages(100, pages).map((file) => file.type),
+    ["image/png", "image/png"],
+  );
+  assert.throws(() => selectPreparedPdfImages(20 * 1024 * 1024 - 100, pages), {
+    code: "INVALID_INPUT",
+  });
 });

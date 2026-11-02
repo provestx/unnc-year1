@@ -3,6 +3,42 @@ import { IntakeClientError } from "./client";
 import { PdfDocumentParser, type PdfJsAdapter } from "./parsing";
 import { IntakeError } from "./errors";
 
+export function selectPreparedPdfImages(
+  fileSize: number,
+  pages: readonly { png: Blob; jpeg: Blob | null }[],
+): File[] {
+  const available = Math.min(8 * 1024 * 1024, 20 * 1024 * 1024 - fileSize);
+  if (!Number.isSafeInteger(fileSize) || fileSize < 1 || available < 1)
+    throw new IntakeError("INVALID_INPUT", 413);
+  const chosen = pages.map(({ png }) => png);
+  if (chosen.some((blob) => blob.type !== "image/png" || !blob.size))
+    throw new IntakeError("INVALID_INPUT");
+  let total = chosen.reduce((sum, blob) => sum + blob.size, 0);
+  const alternatives = pages
+    .map(({ png, jpeg }, index) => ({
+      index,
+      jpeg,
+      saving:
+        jpeg?.type === "image/jpeg" && jpeg.size > 0 ? png.size - jpeg.size : 0,
+    }))
+    .filter((item) => item.saving > 0)
+    .sort((a, b) => b.saving - a.saving);
+  for (const item of alternatives) {
+    if (total <= available) break;
+    chosen[item.index] = item.jpeg!;
+    total -= item.saving;
+  }
+  if (total > available) throw new IntakeError("INVALID_INPUT", 413);
+  return chosen.map(
+    (blob, index) =>
+      new File(
+        [blob],
+        `page-${index + 1}.${blob.type === "image/jpeg" ? "jpg" : "png"}`,
+        { type: blob.type },
+      ),
+  );
+}
+
 export async function preparePdfUploadOrOriginal(
   file: File,
   originalOnly = false,
@@ -25,8 +61,7 @@ export async function preparePdfUploadOrOriginal(
 export async function preparePdfUpload(file: File): Promise<File[]> {
   if (!/\.pdf$/i.test(file.name)) return [];
   try {
-    const images: File[] = [];
-    let bytes = 0;
+    const pages: { png: Blob; jpeg: Blob | null }[] = [];
     await new PdfDocumentParser({
       loadPdfJs: async () => {
         // @ts-expect-error pdfjs's side-effect worker has no declarations.
@@ -65,11 +100,11 @@ export async function preparePdfUpload(file: File): Promise<File[]> {
               canvas.toBlob(resolve, "image/png"),
             );
             if (!blob || signal.aborted) throw new Error();
-            if ((bytes += blob.size) > 8 * 1024 * 1024)
-              throw new IntakeError("INVALID_INPUT", 413);
-            images.push(
-              new File([blob], `page-${number}.png`, { type: "image/png" }),
+            const jpeg = await new Promise<Blob | null>((resolve) =>
+              canvas.toBlob(resolve, "image/jpeg", 0.82),
             );
+            if (signal.aborted) throw new Error();
+            pages.push({ png: blob, jpeg });
           } finally {
             signal.removeEventListener("abort", cancel);
             canvas.width = canvas.height = 0;
@@ -77,7 +112,7 @@ export async function preparePdfUpload(file: File): Promise<File[]> {
         }
       },
     }).parse(new Uint8Array(await file.arrayBuffer()), file.name);
-    return images;
+    return pages.length ? selectPreparedPdfImages(file.size, pages) : [];
   } catch (error) {
     if (error instanceof IntakeError)
       throw new IntakeClientError(

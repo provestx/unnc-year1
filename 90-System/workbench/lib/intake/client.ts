@@ -433,7 +433,11 @@ export function createIntakeClient(
         throw invalidInput("course");
       if (
         images.length > 8 ||
-        images.some((image) => image.type !== "image/png" || image.size <= 0) ||
+        images.some(
+          (image) =>
+            !["image/png", "image/jpeg"].includes(image.type) ||
+            image.size <= 0,
+        ) ||
         images.reduce((sum, image) => sum + image.size, 0) > 8 * 1024 * 1024
       )
         throw invalidInput("scan_images");
