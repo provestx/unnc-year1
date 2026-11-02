@@ -289,7 +289,7 @@ function BoundQuestionRegeneration(props: Props) {
         setPending(!sourceRejected);
         setMessage(
           (failure instanceof IntakeClientError && failures[failure.code]) ||
-            "暂时无法读取生成进度，请稍后再查看。",
+            "暂时无法读取生成进度，已保留这次操作；请稍后再查看，不会重复生成。",
         );
       }
     } finally {

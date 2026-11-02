@@ -357,6 +357,20 @@ test("unknown question delivery remains on the same operation", async (t) => {
   assert.equal(requests[2].body.operationId, requests[0].body.operationId);
   assert.equal(requests[2].headers["x-workbench-question-recovery"], "captured-v1");
 });
+test("a stalled progress request releases the button and retains the operation", async (t) => {
+  const { page, requests } = await open(t, (body) => status(body.operationId, "unknown"), { newLabels: true });
+  await page.getByRole("button", { name: "生成练习题", exact: true }).click();
+  await page.evaluate(() => {
+    const originalFetch = window.fetch;
+    window.fetch = (url, options) => options?.method === "GET" && String(url).includes("regenerate-questions")
+      ? new Promise(() => {}) : originalFetch(url, options);
+  });
+  await page.getByRole("button", { name: "查看生成进度", exact: true }).click();
+  await page.getByText(/已保留这次操作；请稍后再查看/).waitFor({ timeout: 20_000 });
+  assert.equal(await page.getByRole("button", { name: "查看生成进度", exact: true }).isEnabled(), true);
+  assert.equal(requests.length, 1);
+  assert.equal(await page.evaluate(([a, m]) => sessionStorage.getItem(`question-generation:${a}:${m}`), [account, material]), requests[0].body.operationId);
+});
 test("checking an unknown result reconnects a captured response without generating again", async (t) => {
   const { page, requests } = await open(
     t,
