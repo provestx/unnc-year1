@@ -1059,7 +1059,7 @@ type OfficeContext = ReturnType<typeof officeContext>;
 function passiveWordInstruction(instruction: string): boolean {
   // Read cached w:t results only; never update/evaluate fields or resolve their
   // targets. Admit pagination and Word's standard, fixed TOC instruction and
-  // cached table-of-contents page references only.
+  // cached table-of-contents page references and local TOC anchors only.
   // Other fields and non-Word metadata remain rejected.
   return (
     instruction.length <= 256 &&
@@ -1069,7 +1069,10 @@ function passiveWordInstruction(instruction: string): boolean {
       /^[ \t\r\n]*TOC[ \t\r\n]+\\o[ \t\r\n]+"[1-9]-[1-9]"[ \t\r\n]+\\h[ \t\r\n]+\\z[ \t\r\n]+\\u[ \t\r\n]*$/i.test(
         instruction,
       ) ||
-      /^[ \t\r\n]*PAGEREF[ \t\r\n]+_Toc[0-9]{1,20}[ \t\r\n]+\\h[ \t\r\n]*$/i.test(
+      /^[ \t\r\n]*PAGEREF[ \t\r\n]+(?:"_Toc[A-Za-z0-9_]{1,64}"|_Toc[A-Za-z0-9_]{1,64})[ \t\r\n]+\\h[ \t\r\n]*$/i.test(
+        instruction,
+      ) ||
+      /^[ \t\r\n]*HYPERLINK[ \t\r\n]+\\l[ \t\r\n]+(?:"_Toc[A-Za-z0-9_]{1,64}"|_Toc[A-Za-z0-9_]{1,64})[ \t\r\n]*$/i.test(
         instruction,
       ))
   );

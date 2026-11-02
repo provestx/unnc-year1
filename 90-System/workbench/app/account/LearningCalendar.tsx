@@ -109,6 +109,7 @@ export function LearningCalendar(
   );
 }
 function OwnedLearningCalendar({
+  active = true,
   today,
   tasks,
   accountId,
@@ -123,6 +124,7 @@ function OwnedLearningCalendar({
   taskActions,
   reviewTarget,
 }: {
+  active?: boolean;
   today: string;
   tasks: Task[];
   accountId: string;
@@ -207,6 +209,9 @@ function OwnedLearningCalendar({
     range: Range;
     value: CalendarData;
   } | null>(null);
+  const calendarVisible = useRef(active);
+  const refreshAfterFocus = useRef(false);
+  calendarVisible.current = active;
   const lastToday = useRef(today);
   useEffect(() => {
     if (lastToday.current === today) return;
@@ -341,13 +346,16 @@ function OwnedLearningCalendar({
     const read = <T,>(path: string, parse: (value: unknown) => T) => {
       const key = `${path}:${range.from}:${range.to}`;
       return monthReads.current
-        .load(key, (signal) =>
-          conditionalRead(
-            key,
-            `/api/local/v2/learning/${path}?${params}`,
-            parse,
-            signal,
-          ),
+        .load(
+          key,
+          (signal) =>
+            conditionalRead(
+              key,
+              `/api/local/v2/learning/${path}?${params}`,
+              parse,
+              signal,
+            ),
+          15_000,
         )
         .then((result) => result.value);
     };
@@ -445,13 +453,16 @@ function OwnedLearningCalendar({
         }
       });
     void monthReads.current
-      .load("task-deadlines", (signal) =>
-        conditionalRead(
-          "task-deadlines",
-          "/api/local/v2/learning/task-deadlines",
-          (data) => taskDeadlinesSchema.parse(data).taskDeadlines,
-          signal,
-        ),
+      .load(
+        "task-deadlines",
+        (signal) =>
+          conditionalRead(
+            "task-deadlines",
+            "/api/local/v2/learning/task-deadlines",
+            (data) => taskDeadlinesSchema.parse(data).taskDeadlines,
+            signal,
+          ),
+        15_000,
       )
       .then((result) => result.value)
       .then((snapshot) => {
@@ -506,7 +517,7 @@ function OwnedLearningCalendar({
       clearTimeout(timer);
       actionProvenance.current = null;
       setVerified({ calendar: false, reviews: false });
-      monthReads.current.abort();
+      monthReads.current.clear();
       readController.current?.abort();
       if (detail.writePath !== "/api/local/v2/tasks/save") setResult(null);
       setDeadlineSnapshot(null);
@@ -535,7 +546,7 @@ function OwnedLearningCalendar({
         return;
       actionProvenance.current = null;
       setVerified({ calendar: false, reviews: false });
-      monthReads.current.abort();
+      monthReads.current.clear();
       readController.current?.abort();
       if (detail?.writePath !== "/api/local/v2/tasks/save") setResult(null);
       setDeadlineSnapshot(null);
@@ -561,6 +572,10 @@ function OwnedLearningCalendar({
       update();
     };
     const onVisible = () => {
+      if (document.visibilityState === "visible" && !calendarVisible.current) {
+        refreshAfterFocus.current = true;
+        return;
+      }
       if (document.visibilityState === "visible") {
         monthReads.current.abort();
         actionProvenance.current = null;
@@ -594,13 +609,22 @@ function OwnedLearningCalendar({
     };
   }, [accountId, writeScope]);
   useEffect(() => {
+    if (!active || !refreshAfterFocus.current) return;
+    refreshAfterFocus.current = false;
+    monthReads.current.abort();
+    actionProvenance.current = null;
+    setVerified({ calendar: false, reviews: false });
+    readController.current?.abort();
+    setRevision((value) => value + 1);
+  }, [active]);
+  useEffect(() => {
     if (
       !result ||
       !Object.values(result.value.activity).some((day) => day.pending)
     )
       return;
     const timer = setInterval(() => {
-      if (document.visibilityState === "visible")
+      if (calendarVisible.current && document.visibilityState === "visible")
         setRevision((value) => value + 1);
     }, 30000);
     return () => clearInterval(timer);
@@ -638,7 +662,7 @@ function OwnedLearningCalendar({
     [loaded, provenance, range],
   );
   return (
-    <>
+    <div className="learning-calendar-container">
       {loaded && (!verified.calendar || !verified.reviews) && !error && (
         <p role="status">正在核对上次读取的日历与复习安排…</p>
       )}
@@ -711,12 +735,15 @@ function OwnedLearningCalendar({
           学习日历记录读取失败。{" "}
           <button
             type="button"
-            onClick={() => setRevision((value) => value + 1)}
+            onClick={() => {
+              monthReads.current.clear();
+              setRevision((value) => value + 1);
+            }}
           >
             重试
           </button>
         </p>
       )}
-    </>
+    </div>
   );
 }

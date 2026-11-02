@@ -27,6 +27,7 @@ type Props = {
   principal: TrustedPrincipal;
   csrfToken: string;
   materialVersionId: string;
+  materialName?: string;
   originalId?: string;
   initialOpen?: boolean;
   embedded?: boolean;
@@ -117,6 +118,7 @@ function BoundUnderstanding({
   accountId,
   csrfToken,
   materialVersionId,
+  materialName,
   originalId,
   initialOpen = false,
   embedded = false,
@@ -791,7 +793,7 @@ function BoundUnderstanding({
       </a>
       {draft.open && (
         <div className="understanding-content">
-          {!embedded && <h3>理解当前资料</h3>}
+          <h3>{materialName ? `正在讲解：${materialName}` : "讲解当前资料"}</h3>
           {readBlocked && (
             <div
               className="understanding-read-state"
@@ -832,9 +834,9 @@ function BoundUnderstanding({
           )}
           {!readBlocked && (
             <details className="understanding-help">
-              <summary>讲解、保存与额度说明</summary>
+              <summary>讲解与额度说明</summary>
               <p>
-                围绕这份资料的可核对片段提问。讲解后回答一道小问；结果单独保存为有讲解辅助的学习记录，不计入独立检测通过。
+                选择资料片段并提出问题。讲解后可继续追问或回答小测；记录会单独保存，不计入独立检测。
               </p>
               <p className="understanding-muted">
                 内容会交给
@@ -852,7 +854,7 @@ function BoundUnderstanding({
               target="_blank"
               rel="noopener noreferrer"
             >
-              返回原资料
+              查看原资料
             </a>
           )}
           {!readBlocked &&
@@ -890,9 +892,9 @@ function BoundUnderstanding({
           )}
           {!readBlocked && sourceQuestion?.sourceText?.length ? (
             <div aria-label="资料原文">
-              <h4>资料原文 · 可核对来源</h4>
+              <h4>选择要讲解的原文</h4>
               <p className="understanding-muted">
-                仅使用下面已核对的片段；它们可能不覆盖整份资料。可选中一段文字，或使用整段。
+                选择部分文字或使用整段。以下内容可能不覆盖整份资料。
               </p>
               {sourceQuestion.sourceText.map((text, index) => (
                 <div key={index} className="understanding-source">
@@ -967,9 +969,10 @@ function BoundUnderstanding({
             !session &&
             sourceMissingConfirmed && (
               <div className="understanding-empty-next" role="status">
-                <p>暂无可核对的文字片段，暂不能生成讲解。</p>
+                <h4>还没有可讲解的文字</h4>
+                <p>可先前往练习准备，生成题目后再查看可用的原文。</p>
                 {onPrepareQuestions ? (
-                  <Button onClick={onPrepareQuestions}>前往准备资料片段</Button>
+                  <Button onClick={onPrepareQuestions}>前往生成练习题</Button>
                 ) : (
                   <p>当前没有可用的片段准备入口。</p>
                 )}
@@ -1005,7 +1008,7 @@ function BoundUnderstanding({
               </label>
             </>
           )}
-          {session && <p>你的问题：{session.understanding?.question}</p>}
+          {session && <p className="understanding-question">你的问题：{session.understanding?.question}</p>}
           {!explanation && showQuestionControls && (
             <Button
               disabled={
@@ -1029,17 +1032,17 @@ function BoundUnderstanding({
           )}
           {explanation && (
             <>
-              <div aria-label="AI解释">
+              <div className="understanding-result" aria-label="AI解释">
                 <h4>AI 解释</h4>
                 <StudyText>{explanation.explanation}</StudyText>
               </div>
               {explanation.example && (
-                <div aria-label="补充例子">
+                <div className="understanding-example" aria-label="补充例子">
                   <h4>补充例子 · AI 假设情境，非资料原文</h4>
                   <StudyText>{explanation.example}</StudyText>
                 </div>
               )}
-              <p className="understanding-muted">
+              <p className="understanding-limitation">
                 资料可确认范围：{explanation.limitation}{" "}
                 请对照上方实际来源核对。
               </p>

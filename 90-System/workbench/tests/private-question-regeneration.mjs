@@ -670,7 +670,7 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(f.control.sends, 2);
   });
 
-  test(`${runtime}: a manually confirmed null draft cannot replace confirmed content during generation`, async (t) => {
+  test(`${runtime}: manual confirmation can generate questions without replacing confirmed content`, async (t) => {
     const f = await fixture(t, runtime);
     f.control.failure = "MODEL_DISABLED";
     const status = await f.upload(ALICE);
@@ -702,15 +702,44 @@ for (const runtime of ["SQLite", "D1"]) {
       .first();
     f.control.failure = null;
     f.control.questions = true;
-    assert.equal((await f.regenerate(receipt)).status, 409);
-    assert.equal(f.control.sends, 1);
+    const operationId = op();
+    const response = await f.regenerate(receipt, operationId);
+    assert.equal(response.status, 200, await response.clone().text());
+    const generated = await response.json();
+    assert.equal(generated.modelJob.state, "complete");
+    assert.equal(generated.draft, null);
+    assert.ok(generated.generatedQuestions.questions.length > 0);
+    assert.equal(f.control.sends, 2);
     assert.deepEqual(
-      await f.DB.prepare(
-        "SELECT payload FROM material_intakes WHERE intake_id=?",
-      )
-        .bind(status.intakeId)
-        .first(),
-      before,
+      await (await f.regenerate(receipt, operationId)).json(),
+      generated,
     );
+    assert.equal(f.control.sends, 2);
+    const initial = await f.initial(receipt);
+    assert.equal(initial.status, 200);
+    assert.ok((await initial.json()).questions.length > 0);
+    const after = await f.DB.prepare(
+      "SELECT payload FROM material_intakes WHERE intake_id=?",
+    )
+      .bind(status.intakeId)
+      .first();
+    assert.equal(JSON.parse(before.payload).draft, null);
+    assert.equal(JSON.parse(after.payload).draft, null);
+    const version = await f.DB.prepare(
+      "SELECT payload FROM material_versions WHERE version_id=?",
+    )
+      .bind(receipt.materialVersionId)
+      .first();
+    assert.equal(
+      JSON.parse(version.payload).title,
+      "My manually confirmed title",
+    );
+    assert.notEqual((await f.initial(receipt, BOB)).status, 200);
+    await f.DB.prepare(
+      "UPDATE material_intake_operations SET receipt=json_set(receipt,'$.generatedQuestions.questions[0].prompt','tampered') WHERE operation_id=?",
+    )
+      .bind(operationId)
+      .run();
+    assert.notEqual((await f.initial(receipt)).status, 200);
   });
 }

@@ -470,7 +470,8 @@ export function TaskDetailView({
                 {principal?.kind === "account" && csrfToken ? (
                   <>
                     <ReviewTaskContext key={`${task.reviewLink.sessionId}:${task.reviewLink.answerId}`} task={task} accountId={principal.accountId} csrfToken={csrfToken} />
-                    {!task.completed && !task.archived && onOpenReview && <ReviewLinkedTaskStart accountId={principal.accountId} csrfToken={csrfToken} sessionId={task.reviewLink.sessionId} answerId={task.reviewLink.answerId} onOpen={onOpenReview} />}
+                    {!task.completed && !task.archived && onOpenReview && (ownedReviewMaterial || (reviewMaterial && !reviewMaterial.unavailable)) && <ReviewLinkedTaskStart accountId={principal.accountId} csrfToken={csrfToken} sessionId={task.reviewLink.sessionId} answerId={task.reviewLink.answerId} onOpen={onOpenReview} />}
+                    {reviewMaterials.value && !ownedReviewMaterial && !reviewMaterial && <p role="status">复测原资料暂不可用，恢复该资料后可继续复测。</p>}
                     {task.completed && <ReviewTaskRecords sessionId={task.reviewLink.sessionId} answerId={task.reviewLink.answerId} />}
                   </>
                 ) : <p role="status">登录后可查看复习题目和原作答。</p>}

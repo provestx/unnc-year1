@@ -409,14 +409,10 @@
   order: 1;
 }
 .course-browser > .course-create-disclosure {
-  order: 2;
+  order: 0;
 }
 .course-browser.has-selection > .files-panel {
   order: 1;
-}
-.course-browser.has-selection > .course-create-disclosure {
-  order: 3;
-  margin-top: 24px;
 }
 .course-create-disclosure .course-creator > h3 {
   display: none;

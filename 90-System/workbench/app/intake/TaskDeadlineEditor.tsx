@@ -4,7 +4,6 @@ import { useState } from "react";
 import type { TaskDraft } from "../../lib/stage2-contracts";
 import {
   deadlineFields,
-  deadlineOffsets,
   deadlineValue,
   deadlineEditValue,
   type DeadlineFields,
@@ -12,10 +11,10 @@ import {
 
 type Deadline = TaskDraft["deadline"];
 const basisLabels: Record<Deadline["basis"], string> = {
-  source: "材料中的截止",
-  proposed: "我的计划",
-  none: "无截止",
-  needs_confirmation: "尚待确认",
+  source: "资料中提供的截止时间",
+  proposed: "自己设定的截止时间",
+  none: "没有截止时间",
+  needs_confirmation: "截止时间待确认",
 };
 
 export function TaskDeadlineEditor({
@@ -23,10 +22,12 @@ export function TaskDeadlineEditor({
   original,
   onChange,
   compact = false,
+  showValidation = false,
 }: {
   deadline: Deadline;
   original?: Deadline;
   compact?: boolean;
+  showValidation?: boolean;
   onChange: (deadline: Deadline) => void;
 }) {
   const [fields, setFields] = useState(() => deadlineFields(deadline.value));
@@ -43,9 +44,9 @@ export function TaskDeadlineEditor({
   return (
     <>
       <label>
-        截止性质
+        截止时间如何确定
         <select
-          aria-label="截止性质"
+          aria-label="截止时间如何确定"
           value={deadline.basis}
           onChange={(event) => {
             const basis = event.target.value as Deadline["basis"];
@@ -61,58 +62,48 @@ export function TaskDeadlineEditor({
           }}
         >
           {original?.basis === "source" && (
-            <option value="source">材料中的截止</option>
+            <option value="source">资料中提供的截止时间</option>
           )}
-          <option value="proposed">我的计划</option>
-          <option value="none">无截止</option>
-          <option value="needs_confirmation">尚待确认</option>
+          <option value="proposed">自己设定的截止时间</option>
+          <option value="none">没有截止时间</option>
+          <option value="needs_confirmation">截止时间待确认</option>
         </select>
       </label>
       <label>
         截止日期
         <input
           type="date"
-          value={fields.date}
+          className="intake-deadline-input"
+          data-empty={disabled || !fields.date}
+          aria-invalid={showValidation && !disabled && !fields.date}
+          value={disabled ? "" : fields.date}
           disabled={disabled}
           onChange={(event) => update({ date: event.target.value })}
         />
+        {showValidation && !disabled && !fields.date && (
+          <span className="danger" role="alert">
+            请选择截止日期
+          </span>
+        )}
       </label>
       <label>
         截止时间
         <input
           type="time"
+          className="intake-deadline-input"
+          data-empty={disabled || !fields.time}
+          aria-invalid={showValidation && !disabled && !fields.time}
           step="60"
-          value={fields.time.slice(0, 5)}
+          value={disabled ? "" : fields.time.slice(0, 5)}
           disabled={disabled}
           onChange={(event) => update({ time: event.target.value })}
         />
+        {showValidation && !disabled && !fields.time && (
+          <span className="danger" role="alert">
+            请选择截止时间
+          </span>
+        )}
       </label>
-      <details className="intake-review-info intake-wide intake-deadline-zone">
-        <summary>时区：UTC{fields.offset}</summary>
-        <label>
-          截止时区（UTC 偏移）
-          <select
-            aria-label="截止时区（UTC 偏移）"
-            value={fields.offset}
-            disabled={disabled}
-            onChange={(event) => update({ offset: event.target.value })}
-          >
-            {!deadlineOffsets.includes(fields.offset) && (
-              <option value={fields.offset}>UTC{fields.offset}</option>
-            )}
-            {[
-              "+08:00",
-              ...deadlineOffsets.filter((offset) => offset !== "+08:00"),
-            ].map((offset) => (
-              <option key={offset} value={offset}>
-                UTC{offset}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <p className="intake-help">如有夏令时，请选择截止当天的偏移。</p>
-      </details>
       <p className="intake-help intake-wide" role="status">
         {changed
           ? `依据已变更：${basisLabels[original.basis]} → ${basisLabels[deadline.basis]}。`
@@ -120,11 +111,10 @@ export function TaskDeadlineEditor({
         {deadline.basis === "proposed" &&
           (compact
             ? "按个人计划保存，原材料引用保留。"
-            : "日期、时间或时区经你修改，按个人计划保存；原材料引用保留。")}
+            : "日期或时间经你修改，按个人计划保存；原材料引用保留。")}
         {deadline.basis === "proposed" &&
           !deadlineValue(fields) &&
           "请补全有效的日期与时间后保存。"}
-        {!disabled && !compact && "如有夏令时，请选择截止当天的偏移。"}
       </p>
     </>
   );

@@ -121,14 +121,6 @@ const secondaryPages = [
   { id: "monitor", label: "掌握情况" },
   { id: "processing", label: "处理队列" },
 ];
-const pageDescriptions: Record<string, string> = {
-  today: "先看今天的安排，再继续你的学习。",
-  processing: "资料自动排队整理，查看归档进度与需要核对的内容。",
-  practice: "先独立回忆并保存作答，再查看批改与反馈。",
-  tasks: "安排下一步，按截止时间逐项完成。",
-  history: "回看已保存的作答与反馈，找到下一次练习的重点。",
-  sync: "查看可用额度、AI 状态与账号设置。",
-};
 const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
 const SESSION_RECHECK_INTERVAL_MS = 60_000;
 const SILENT_SESSION_RETRY_MS = 1000;
@@ -779,6 +771,16 @@ function WorkbenchContent() {
     "processing",
     "report",
   ].includes(view);
+  const headingContext =
+    isLearningView || isAccountPreview
+      ? data?.week && data.week !== "未登记"
+        ? data.week
+        : view === "practice"
+          ? "回忆学习"
+          : view === "today"
+            ? "今日安排"
+            : ""
+      : data?.week || "";
   const stage2ScopeKey = stage2
     ? JSON.stringify([
         stage2.owner,
@@ -793,6 +795,27 @@ function WorkbenchContent() {
     accountSession?.csrfToken,
     stage2?.mode,
   ]);
+  // Retain an already visited Today view within this verified account scope.
+  const todayMemory = useRef({
+    scope: uploadScopeKey,
+    visited: false,
+    target: { crdate: "", crsid: "", craid: "" },
+  });
+  if (todayMemory.current.scope !== uploadScopeKey)
+    todayMemory.current = {
+      scope: uploadScopeKey,
+      visited: false,
+      target: { crdate: "", crsid: "", craid: "" },
+    };
+  if (view === "today" && isAccountPreview) {
+    todayMemory.current.visited = true;
+    todayMemory.current.target = {
+      crdate: location.crdate,
+      crsid: location.crsid,
+      craid: location.craid,
+    };
+  }
+  const todayTarget = todayMemory.current.target;
   const understandingMemoryScope = useRef(uploadScopeKey);
   useLayoutEffect(() => {
     understandingMemoryScope.current = uploadScopeKey;
@@ -1360,6 +1383,9 @@ function WorkbenchContent() {
     )
       invalidatePrivateReads(session.account.id, ["tasks:"]);
   }, [uploadScopeKey, accountSession]);
+  useEffect(() => {
+    if (materialChange?.scope === stage2ScopeKey) onReviewTasksChanged();
+  }, [materialChange, stage2ScopeKey, onReviewTasksChanged]);
   useEffect(() => {
     refreshReviewTasks();
     const revalidate = () => {
@@ -2200,24 +2226,10 @@ function WorkbenchContent() {
                         className="eyebrow"
                         hidden={view === "monitor" || view === "courses"}
                       >
-                        {isLearningView || isAccountPreview
-                          ? [
-                              data.week && data.week !== "未登记"
-                                ? data.week
-                                : view === "practice"
-                                  ? "回忆学习"
-                                  : view === "today"
-                                    ? "今日安排"
-                                    : "",
-                              data.today,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")
-                          : [data.week, data.today].filter(Boolean).join(" · ")}
+                        {headingContext}
                         {data.importedAt && (
                           <>
-                            {" "}
-                            ·{" "}
+                            {headingContext && " · "}
                             <span
                               className={
                                 Date.parse(data.readAt) -
@@ -2245,11 +2257,6 @@ function WorkbenchContent() {
                                   (n) => n.id === view,
                                 )?.label}
                       </h1>
-                      {pageDescriptions[view] && (
-                        <p className="page-description">
-                          {pageDescriptions[view]}
-                        </p>
-                      )}
                     </div>
                     {view === "practice" && (
                       <Button variant="outline" onClick={() => openHistory()}>
@@ -2373,8 +2380,9 @@ function WorkbenchContent() {
                         }
                       />
                     )}
-                  {view === "today" && isAccountPreview && (
+                  {todayMemory.current.visited && isAccountPreview && (
                     <AccountToday
+                      hidden={view !== "today"}
                       principal={stage2?.principal}
                       csrfToken={accountSession?.csrfToken}
                       onChanged={() => void refreshTasks()}
@@ -2384,6 +2392,7 @@ function WorkbenchContent() {
                         accountSession?.csrfToken &&
                         learningOpen ? (
                           <LearningCalendar
+                            active={view === "today"}
                             taskActions={(task) => (
                               <TaskCompletion
                                 checkbox
@@ -2395,9 +2404,9 @@ function WorkbenchContent() {
                             )}
                             key={
                               uploadScopeKey +
-                              location.crdate +
-                              location.crsid +
-                              location.craid
+                              todayTarget.crdate +
+                              todayTarget.crsid +
+                              todayTarget.craid
                             }
                             today={data.today}
                             tasks={data.tasks}
@@ -2407,28 +2416,28 @@ function WorkbenchContent() {
                               calendarView?.scope === uploadScopeKey &&
                               calendarView.target ===
                                 [
-                                  location.crdate,
-                                  location.crsid,
-                                  location.craid,
+                                  todayTarget.crdate,
+                                  todayTarget.crsid,
+                                  todayTarget.craid,
                                 ].join(":")
                                 ? calendarView.view
-                                : location.crdate &&
-                                    location.crsid &&
-                                    location.craid
+                                : todayTarget.crdate &&
+                                    todayTarget.crsid &&
+                                    todayTarget.craid
                                   ? {
-                                      selected: location.crdate,
+                                      selected: todayTarget.crdate,
                                       module: "review",
                                     }
                                   : undefined
                             }
                             reviewTarget={
-                              location.crdate &&
-                              location.crsid &&
-                              location.craid
+                              todayTarget.crdate &&
+                              todayTarget.crsid &&
+                              todayTarget.craid
                                 ? {
-                                    date: location.crdate,
-                                    sessionId: location.crsid,
-                                    answerId: location.craid,
+                                    date: todayTarget.crdate,
+                                    sessionId: todayTarget.crsid,
+                                    answerId: todayTarget.craid,
                                   }
                                 : undefined
                             }
@@ -2436,9 +2445,9 @@ function WorkbenchContent() {
                               setCalendarView({
                                 scope: uploadScopeKey,
                                 target: [
-                                  location.crdate,
-                                  location.crsid,
-                                  location.craid,
+                                  todayTarget.crdate,
+                                  todayTarget.crsid,
+                                  todayTarget.craid,
                                 ].join(":"),
                                 view: value,
                               })

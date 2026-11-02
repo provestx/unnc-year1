@@ -242,6 +242,8 @@
 }
 
 .workspace .practice-page .practice-material-picker {
+  display: grid;
+  gap: 14px;
   margin-bottom: 20px;
   padding: 20px;
   border: 1px solid var(--border);
@@ -249,10 +251,8 @@
   background: var(--card);
 }
 .workspace .practice-page .practice-material-picker label {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px 20px;
+  display: grid;
+  gap: 7px;
   font-size: 14px;
   font-weight: 500;
 }

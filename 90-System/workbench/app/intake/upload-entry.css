@@ -189,3 +189,31 @@
     width: 100%;
   }
 }
+
+/* The handoff status remains visible and separate from the next actions. */
+.practice-upload-card .intake-upload-started {
+  display: grid;
+  gap: 10px;
+}
+.practice-upload-card .intake-upload-started h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.practice-upload-card .intake-upload-filename {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--muted);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.practice-upload-card .intake-upload-status {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.practice-upload-card .intake-upload-started .intake-actions {
+  margin-top: 8px;
+}

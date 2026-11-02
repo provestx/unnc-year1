@@ -12,6 +12,7 @@ import type { Data, Task } from "@/lib/workbench-types";
 import type { ReactNode } from "react";
 
 export type AccountTodayProps = {
+  hidden?: boolean;
   data: Data;
   principal?: TrustedPrincipal | null;
   csrfToken?: string;
@@ -23,6 +24,7 @@ export type AccountTodayProps = {
 };
 
 export function AccountToday({
+  hidden = false,
   data,
   principal,
   csrfToken,
@@ -80,7 +82,7 @@ export function AccountToday({
   }, [data.tasks, data.today, data.readAt, hasCalendar]);
 
   return (
-    <section className="today-workspace" aria-label="今日学习">
+    <section className="today-workspace" aria-label="今日学习" hidden={hidden}>
       {calendar}
       <section
         className="today-surface today-current-learning"

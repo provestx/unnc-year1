@@ -55,6 +55,13 @@ export const intakeStatusSchema = z
     document: intakeDocumentSchema.optional(),
     modelJob: modelJobSchema.optional(),
     draft: z.object({ revision, value: aiDraftSchema }).strict().nullable(),
+    generatedQuestions: z
+      .object({
+        operationId: uuid,
+        questions: aiDraftSchema.shape.recallQuestions.unwrap().min(1),
+      })
+      .strict()
+      .optional(),
     failure: z
       .object({ code: codes, retryable: z.boolean() })
       .strict()
@@ -82,7 +89,13 @@ export function validatedStatus(
       (s.receipt?.committedAt === null) ||
     (s.state === "committed" &&
       (!s.receipt?.materialVersionId || !s.receipt.committedAt)) ||
-    (s.draft && !["awaiting_confirmation", "committed"].includes(s.state))
+    (s.draft && !["awaiting_confirmation", "committed"].includes(s.state)) ||
+    (s.generatedQuestions &&
+      (s.state !== "committed" ||
+        s.draft !== null ||
+        s.modelJob?.intent !== "recall_questions" ||
+        s.modelJob.state !== "complete" ||
+        s.modelJob.operationId !== s.generatedQuestions.operationId))
   )
     throw new IntakeError("UNAVAILABLE", 503, true);
   return s;

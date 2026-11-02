@@ -1386,10 +1386,12 @@ export class IntakeService implements IntakePort {
       await this.fail(previous, new IntakeError("UNAVAILABLE", 503, true));
       return clone((await this.own(principal, input.intakeId)).status);
     }
-    if (regenerate && previous.draft?.value.recallQuestions?.length)
+    if (
+      regenerate &&
+      (previous.draft?.value.recallQuestions?.length ||
+        previous.status.generatedQuestions?.questions.length)
+    )
       return clone(previous.status);
-    if (regenerate && !previous.draft)
-      throw new IntakeError("REVISION_CONFLICT", 409);
     const source = regenerate
       ? await readPrivateOriginalSnapshot(
           this.options.repository.db,
@@ -1529,25 +1531,37 @@ export class IntakeService implements IntakePort {
         next.pages = working.pages.map(
           (page, index) => visual.visualPages[index] ?? page,
         );
-      const value = regenerate
-        ? {
-            ...working.draft!.value,
-            recallQuestions: (
-              await validateRecallQuestionsDraft(rawDraft, context)
-            ).recallQuestions,
-          }
-        : await this.options.validator.validate(
-            visual?.draft ?? rawDraft,
-            visual ? { ...context, extractedPages: next.pages } : context,
-          );
-      next.draft = { revision: crypto.randomUUID(), value };
-      next.draftCompletion = {
-        draftRevision: next.draft.revision,
-        operationId: input.operationId,
-        route,
-        attempt: working.status.attempt,
-      };
-      next.status.draft = clone(next.draft);
+      const questions = regenerate
+        ? (await validateRecallQuestionsDraft(rawDraft, context))
+            .recallQuestions
+        : null;
+      const value =
+        regenerate && working.draft
+          ? {
+              ...working.draft!.value,
+              recallQuestions: questions!,
+            }
+          : regenerate
+            ? null
+            : await this.options.validator.validate(
+                visual?.draft ?? rawDraft,
+                visual ? { ...context, extractedPages: next.pages } : context,
+              );
+      if (value) {
+        next.draft = { revision: crypto.randomUUID(), value };
+        next.draftCompletion = {
+          draftRevision: next.draft.revision,
+          operationId: input.operationId,
+          route,
+          attempt: working.status.attempt,
+        };
+        next.status.draft = clone(next.draft);
+      } else if (questions) {
+        next.status.generatedQuestions = {
+          operationId: input.operationId,
+          questions,
+        };
+      }
       next.workDeadline = null;
       next.status.modelJob = {
         ...working.status.modelJob,

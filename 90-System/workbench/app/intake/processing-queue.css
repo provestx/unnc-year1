@@ -112,8 +112,8 @@
 .processing-item {
   display: flex;
   align-items: flex-start;
-  gap: 16px;
-  padding: 22px;
+  gap: 12px;
+  padding: 16px 18px;
   border: 1px solid var(--border);
   border-radius: 14px;
   background: var(--card);
@@ -158,7 +158,7 @@
   color: #a0443e;
 }
 .processing-course {
-  margin: 5px 0 10px;
+  margin: 3px 0 6px;
   color: var(--primary);
   font-size: 13px;
   overflow-wrap: anywhere;
@@ -176,7 +176,7 @@
   gap: 5px;
 }
 .processing-item-note {
-  margin: 14px 0 0;
+  margin: 8px 0 0;
 }
 .processing-code {
   display: block;
@@ -187,8 +187,8 @@
 .processing-item-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 14px;
+  gap: 8px;
+  margin-top: 10px;
 }
 .processing-item-actions:empty {
   display: none;
@@ -488,12 +488,12 @@
   font-size: 12px;
 }
 .processing-item-details {
-  margin-top: 14px;
+  margin-top: 8px;
   border-top: 1px solid var(--border);
 }
 .processing-item-details > summary {
   min-height: 44px;
-  padding: 12px 0;
+  padding: 9px 0;
   color: var(--muted-foreground);
   font-size: 13px;
   cursor: pointer;
@@ -654,9 +654,36 @@
 }
 
 .intake-stored-loading .intake-local-read {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   margin: 16px 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
   color: var(--muted-foreground);
   font-size: 14px;
+}
+.intake-stored-loading .intake-local-read::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border: 2px solid var(--border);
+  border-top-color: var(--primary);
+  border-radius: 50%;
+  animation: intake-read-spin 0.9s linear infinite;
+}
+@keyframes intake-read-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .intake-stored-loading .intake-local-read::before {
+    animation: none;
+  }
 }
 .intake-local-read > span {
   display: block;
@@ -715,4 +742,38 @@
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--card);
+}
+
+/* Review the destination first, then the editable classification. */
+.processing-review-dialog .intake-compact-review .intake-course-step {
+  margin: 8px 0 14px;
+  padding: 12px 16px;
+  border-color: color-mix(in srgb, var(--primary) 24%, var(--border));
+  background: color-mix(in srgb, var(--primary) 4%, var(--card));
+}
+.processing-review-dialog .intake-compact-review .intake-course-step legend,
+.processing-review-dialog .intake-compact-review .intake-draft legend {
+  color: var(--primary);
+  font-weight: 600;
+  font-size: 13px;
+}
+.processing-review-dialog .intake-compact-review .intake-draft > h3 {
+  margin: 14px 0 4px;
+  font-size: 16px;
+}
+.processing-review-dialog .intake-compact-review .intake-draft > .intake-help {
+  margin: 0 0 8px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+.processing-review-dialog .intake-compact-review .intake-draft fieldset {
+  margin: 8px 0 14px;
+  padding: 14px 16px;
+  background: var(--card);
+}
+.processing-review-dialog .intake-fields {
+  gap: 12px 16px;
+}
+.processing-review-footer .intake-actions > .intake-primary {
+  flex: 0 1 240px;
 }

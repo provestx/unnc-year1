@@ -824,6 +824,10 @@ export type IntakeStatus = {
   document?: IntakeDocument; // Missing only for legacy PDF status; server supplied.
   modelJob?: z.infer<typeof modelJobSchema>;
   draft: { revision: string; value: AiDraft } | null; // Validated + safety cleared only.
+  generatedQuestions?: {
+    operationId: string;
+    questions: NonNullable<AiDraft["recallQuestions"]>;
+  };
   failure: { code: string; retryable: boolean } | null;
   coverage?: z.infer<typeof intakeCoverageSchema>;
   failureDiagnostic?: z.infer<typeof intakeFailureDiagnosticSchema>;

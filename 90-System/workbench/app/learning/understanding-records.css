@@ -6,11 +6,16 @@
   padding: 0;
 }
 .understanding-records li {
-  padding: 16px;
+  padding: 20px;
   margin-block: 12px;
   border: 1px solid var(--border, #dce6df);
   border-radius: 10px;
   overflow-wrap: anywhere;
+  background: var(--card);
+}
+.understanding-records li p {
+  margin: 6px 0;
+  color: var(--muted-foreground);
 }
 .understanding-records button,
 .understanding-records a {
