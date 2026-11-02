@@ -257,3 +257,22 @@ test("a proved not-sent batch is checkpointed before one replacement", async () 
   assert.equal(count, 2);
   assert.equal(current.batches[0].state, "pending");
 });
+
+test("capture-only preparation failure cannot replace an uncertain child", async () => {
+  let current = await create();
+  const previous = current.batches[0].operationId;
+  let calls = 0;
+  await assert.rejects(runTextBatchStep({
+    state: current, pages, captureOnly: true,
+    checkpoint: async (before, after) => { current = after; return true; },
+    run: async ({ capturedOnly }) => {
+      calls++;
+      assert.equal(capturedOnly, true);
+      throw new ModelNotSentError();
+    },
+  }), ModelNotSentError);
+  assert.equal(calls, 1);
+  assert.equal(current.batches[0].operationId, previous);
+  assert.equal(current.batches[0].state, "unknown");
+  assert.equal(current.batches[0].retry, undefined);
+});

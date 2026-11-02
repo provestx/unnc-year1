@@ -16,6 +16,7 @@ import type { ParsedPage } from "./ports";
 export async function runTextBatchStep<T>(input: {
   state: TextBatchState;
   pages: readonly ParsedPage[];
+  captureOnly?: boolean;
   run: (batch: {
     operationId: string;
     index: number;
@@ -33,7 +34,7 @@ export async function runTextBatchStep<T>(input: {
     throw new IntakeError("INVALID_INPUT", 422);
   const index = state.batches.findIndex((batch) => batch.state !== "complete");
   if (index === -1) return { state, complete: true };
-  const capturedOnly = state.batches[index].state === "unknown";
+  const capturedOnly = input.captureOnly === true || state.batches[index].state === "unknown";
   const batch = await resolveTextBatch(state, pages, index, capturedOnly);
   let output: T;
   try {
@@ -48,7 +49,7 @@ export async function runTextBatchStep<T>(input: {
       return runTextBatchStep({ ...input, state: next });
     }
     // Anything uncertain stays fenced and can only use capture recovery.
-    if (!capturedOnly && !(error instanceof ModelNotSentError)) {
+    if (state.batches[index].state === "pending" && (capturedOnly || !(error instanceof ModelNotSentError))) {
       const next = (
         await advanceTextBatch(state, pages, index, { kind: "unknown" })
       ).state;

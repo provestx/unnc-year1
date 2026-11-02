@@ -1833,6 +1833,9 @@ export class IntakeService implements IntakePort {
       op.requestHash,
       undefined,
       authority,
+      false,
+      false,
+      true,
     );
   }
   private async processTextBatches(
@@ -1843,6 +1846,7 @@ export class IntakeService implements IntakePort {
     automatic?: AutomaticIntakeAuthority,
     recoveryOnly = false,
     background = false,
+    captureFirst = false,
   ): Promise<IntakeStatus> {
     let current = initial;
     const owner = account(principal, "own:uploads:write");
@@ -1920,6 +1924,7 @@ export class IntakeService implements IntakePort {
         await runTextBatchStep({
           state: current.textBatches!,
           pages: current.pages,
+          captureOnly: recoveryOnly || captureFirst,
           run: ({ index, operationId: child, pages, capturedOnly }) => {
             const context = inputFor(index, child, pages);
             return this.withTimeout(
@@ -1957,6 +1962,7 @@ export class IntakeService implements IntakePort {
             return true;
           },
         });
+        captureFirst = false;
         if (recoveryOnly) break;
       }
       if (
