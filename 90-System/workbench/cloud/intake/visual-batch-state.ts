@@ -23,7 +23,8 @@ export type VisualBatchState = {
   batches: Array<{
     operationId: string;
     images: VisualBatchImage[];
-    state: "pending" | "unknown" | "complete";
+    state: "pending" | "unknown" | "not_sent" | "complete";
+    retry?: number;
     outputHash?: string;
   }>;
 };
@@ -134,19 +135,18 @@ export async function verifyVisualBatchState(
     let unfinished = false;
     for (let index = 0; index < state.batches.length; index++) {
       const batch = state.batches[index];
-      if (
-        batch.operationId !== rebuilt.batches[index].operationId ||
-        (await requestHash(batch.images)) !==
-          (await requestHash(rebuilt.batches[index].images))
-      )
-        return false;
+      const retry = batch.retry ?? 0;
+      if (!Number.isSafeInteger(retry) || retry < 0 || retry > 100) return false;
+      const base = rebuilt.batches[index].operationId;
+      const expected = retry === 0 ? base : await childId({ namespace: "unnc-visual-not-sent-retry-v1", base, retry });
+      if (batch.operationId !== expected || (await requestHash(batch.images)) !== (await requestHash(rebuilt.batches[index].images))) return false;
       if (batch.state === "complete") {
         if (unfinished || !sha256.safeParse(batch.outputHash).success)
           return false;
-      } else if (batch.state === "pending" || batch.state === "unknown") {
+      } else if (batch.state === "pending" || batch.state === "unknown" || batch.state === "not_sent") {
         if (
           batch.outputHash !== undefined ||
-          (unfinished && batch.state === "unknown")
+          (unfinished && batch.state !== "pending")
         )
           return false;
         unfinished = true;
@@ -179,14 +179,28 @@ export async function advanceVisualBatch(
   state: VisualBatchState,
   originalByteLength: number,
   index: number,
-  outcome: { kind: "unknown" } | { kind: "complete"; outputHash: string },
+  outcome: { kind: "unknown" } | { kind: "not_sent" } | { kind: "complete"; outputHash: string },
 ): Promise<VisualBatchState> {
   await resolveVisualBatch(state, originalByteLength, index, outcome.kind === "complete");
   const current = state.batches[index];
-  if (current.state === "complete" || (outcome.kind === "unknown" && current.state !== "pending") ||
+  if (current.state === "complete" || (outcome.kind !== "complete" && current.state !== "pending") ||
       (outcome.kind === "complete" && !sha256.safeParse(outcome.outputHash).success)) reject();
   const next = structuredClone(state);
-  next.batches[index] = outcome.kind === "unknown" ? { ...current, state: "unknown" } : { ...current, state: "complete", outputHash: outcome.outputHash };
+  next.batches[index] = outcome.kind === "complete" ? { ...current, state: "complete", outputHash: outcome.outputHash } : { ...current, state: outcome.kind };
+  if (!(await verifyVisualBatchState(next, originalByteLength))) reject();
+  return next;
+}
+
+// Only a persisted, executor-proved zero-send child may be replaced. Earlier
+// completed children and their captured results remain bound to the same plan.
+export async function retryNotSentVisualBatch(state: VisualBatchState, originalByteLength: number, index: number): Promise<VisualBatchState> {
+  if (!(await verifyVisualBatchState(state, originalByteLength)) || !Number.isSafeInteger(index) || index < 0 || index >= state.batches.length ||
+      state.batches[index].state !== "not_sent" || state.batches.slice(0, index).some((batch) => batch.state !== "complete")) reject();
+  const rebuilt = await createVisualBatchState({ ...state, originalByteLength, images: state.batches.flatMap((batch) => batch.images) });
+  const retry = (state.batches[index].retry ?? 0) + 1;
+  if (retry > 100) reject();
+  const next = structuredClone(state);
+  next.batches[index] = { ...state.batches[index], state: "pending", retry, operationId: await childId({ namespace: "unnc-visual-not-sent-retry-v1", base: rebuilt.batches[index].operationId, retry }) };
   if (!(await verifyVisualBatchState(next, originalByteLength))) reject();
   return next;
 }

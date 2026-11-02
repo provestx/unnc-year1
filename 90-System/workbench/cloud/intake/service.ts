@@ -68,7 +68,7 @@ import {
   verifyTextBatchState,
 } from "./batch-state";
 import { runTextBatchStep } from "./text-batch-runner";
-import { createVisualBatchState, resolveVisualBatch, advanceVisualBatch, verifyVisualBatchState } from "./visual-batch-state";
+import { createVisualBatchState, resolveVisualBatch, advanceVisualBatch, verifyVisualBatchState, retryNotSentVisualBatch } from "./visual-batch-state";
 import {
   mergeValidatedBatchDrafts,
   mergeValidatedBatchQuestions,
@@ -677,10 +677,51 @@ export class IntakeService implements IntakePort {
       throw new IntakeError("NOT_FOUND", 404);
     this.unexpired(record);
     const totalPages = record.status.document?.unitCount ?? null;
+    const plan = record.visualBatches;
+    const resumable = Boolean(plan && record.status.modelJob?.state === "failed" && intent.state === "failed" && intent.lease === null &&
+      record.failureDiagnostic?.revision === record.status.revision && record.failureDiagnostic.reason === "model_not_sent" &&
+      plan.batches.some((batch) => batch.state === "not_sent") && !plan.batches.some((batch) => batch.state === "unknown") &&
+      plan.sourceHash === await requestHash(record.pages) && await verifyVisualBatchState(plan, record.byteLength));
     return visualProgressSchema.parse({ contractVersion: CONTRACT_VERSION, intakeId, revision: record.status.revision,
       uploadOperationId: preparation.uploadOperationId, originalSha256: record.original.serverSha256,
-      state: record.status.state === "failed" ? "failed" : totalPages === null ? (record.status.state === "staged" ? "staged" : "parsing") : preparation.state,
-      stagedThrough: 8 + preparation.images.length, totalPages });
+      state: record.status.state === "failed" || record.status.modelJob?.state === "failed" ? "failed" : totalPages === null ? (record.status.state === "staged" ? "staged" : "parsing") : preparation.state,
+      stagedThrough: 8 + preparation.images.length, totalPages, resumable });
+  }
+  async resumeVisual(principal: TrustedPrincipal, raw: Operation & { intakeId: string }): Promise<IntakeStatus> {
+    const owner = account(principal, "own:uploads:write"), input = this.parseOperation(raw);
+    const route = "/intake/visual-resume", hash = await requestHash(input);
+    const replay = await this.replayStatus(principal, owner, route, input, hash, true);
+    if (replay) return replay;
+    const previous = await this.own(principal, input.intakeId);
+    if (previous.status.revision !== input.expectedRevision) return this.replayConflict(principal, owner, route, input, hash);
+    this.unexpired(previous);
+    const progress = await this.visualProgress(principal, input.intakeId);
+    const intent = automaticIntent(previous), plan = previous.visualBatches, job = previous.status.modelJob;
+    if (!progress.resumable || !intent || !plan || !job || previous.visualPreparation?.state !== "ready" ||
+        plan.ownerId !== owner || plan.intakeId !== input.intakeId || plan.parentOperationId !== job.operationId ||
+        plan.originalSha256 !== previous.original.serverSha256 || previous.workDeadline ||
+        principal.kind !== "account" || principal.grantRevision !== intent.grantRevision)
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    const original = await this.options.repository.original(previous.original.originalId);
+    const bytes = await this.options.storage.get(previous.original.privateStorageKey);
+    const parent = await this.options.repository.operation(owner, routes.draft, job.operationId);
+    if (!original || original.intakeId !== input.intakeId || JSON.stringify(original.original) !== JSON.stringify(previous.original) ||
+        !bytes || bytes.length !== previous.byteLength || await bytesHash(bytes) !== previous.original.serverSha256 ||
+        !parent || parent.state !== "complete" || parent.intakeId !== input.intakeId) throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+    const index = plan.batches.findIndex((batch) => batch.state === "not_sent");
+    const next = this.next(previous);
+    next.visualBatches = await retryNotSentVisualBatch(plan, previous.byteLength, index);
+    next.status.failure = null;
+    delete next.failureDiagnostic;
+    next.status.modelJob = { ...job, state: "queued", revision: next.status.revision };
+    next.autoProcess = { ...intent, state: "queued", stage: "recognize", errorCode: null, lease: null };
+    const checks = [
+      ...((await this.options.confirmationIdentityChecks?.(principal)) ?? []),
+      { sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intake_operations WHERE actor_id=? AND route=? AND operation_id=? AND request_hash=? AND state='complete' AND intake_id=?) AND EXISTS(SELECT 1 FROM material_originals WHERE original_id=? AND owner_id=? AND intake_id=? AND payload=?) THEN 1 ELSE 0 END", bindings: [owner, routes.draft, job.operationId, parent.requestHash, input.intakeId, previous.original.originalId, owner, input.intakeId, JSON.stringify(original)] },
+    ];
+    if (!(await this.options.repository.change(previous, next, this.op(owner, route, input.operationId, hash, next.status), checks)))
+      return this.replayConflict(principal, owner, route, input, hash);
+    return clone(next.status);
   }
   async stageVisualContinuation(principal: TrustedPrincipal, input: {
     contractVersion: typeof CONTRACT_VERSION; operationId: string; intakeId: string; expectedRevision: string; firstPage: number; images: Uint8Array[];
@@ -1906,6 +1947,7 @@ export class IntakeService implements IntakePort {
       record,
     );
     const job = record.status.modelJob;
+    if (record.textBatches && record.visualBatches) throw new IntakeError("REVISION_CONFLICT", 409);
     const state = record.textBatches ?? record.visualBatches;
     const visual = Boolean(record.visualBatches);
     const expired =
@@ -1993,9 +2035,9 @@ export class IntakeService implements IntakePort {
         try {
           result = await this.withTimeout(capturedOnly ? recoverReviewedIntakeCapture(this.options.provider, context) : this.options.provider.classify(context), controller);
         } catch (error) {
-          if (previous.batches[index].state === "pending" && (capturedOnly || !(error instanceof ModelNotSentError))) {
+          if (previous.batches[index].state === "pending") {
             const next = this.next(current);
-            next.visualBatches = await advanceVisualBatch(previous, current.byteLength, index, { kind: "unknown" });
+            next.visualBatches = await advanceVisualBatch(previous, current.byteLength, index, { kind: !capturedOnly && error instanceof ModelNotSentError ? "not_sent" : "unknown" });
             next.status.modelJob = { ...current.status.modelJob!, revision: next.status.revision };
             if (!(await this.options.repository.change(current, next, undefined, await checks()))) throw new IntakeError("REVISION_CONFLICT", 409);
             current = next;
@@ -2051,6 +2093,8 @@ export class IntakeService implements IntakePort {
       const next = this.next(current);
       const safe = error instanceof IntakeError ? error : new IntakeError("UNAVAILABLE", 503, true);
       next.status.failure = { code: safe.code, retryable: safe.retryable };
+      if (current.visualBatches?.batches.some((batch) => batch.state === "not_sent"))
+        next.failureDiagnostic = { revision: next.status.revision, reason: "model_not_sent" };
       next.status.modelJob = { ...current.status.modelJob!, state: current.visualBatches?.batches.some((batch) => batch.state === "unknown") ? "unknown" : "failed", revision: next.status.revision };
       next.workDeadline = null;
       const op = this.op(owner, routes.draft, operationId, operationHash, next.status);
@@ -2402,6 +2446,11 @@ export class IntakeService implements IntakePort {
     // background may dispatch a partial model request while pages are missing.
     if (!regenerate && previous.visualPreparation?.state === "collecting")
       throw new IntakeError("UNAVAILABLE", 503, true);
+    // A failed visual plan can already contain paid, completed children. A new
+    // parent would lose their accounting and repeat work; it needs an explicit
+    // same-plan recovery path instead.
+    if (!regenerate && previous.visualBatches && previous.status.modelJob?.state === "failed")
+      throw new IntakeError("UNAVAILABLE", 503, false);
     const automaticContext = automatic
       ? automaticAuthorityContext(automatic, this.options.repository, previous)
       : null;

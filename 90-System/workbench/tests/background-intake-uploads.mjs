@@ -520,7 +520,7 @@ test("background scanned upload stages later pages and reconciles a lost batch r
       return response(intakeA);
     }
     if (path.includes("/intake/visual-progress?"))
-      return Response.json({ contractVersion: "unnc-stage2-v1", intakeId: intakeA, revision, uploadOperationId: parent, originalSha256: digest, state: through === 9 ? "ready" : "collecting", stagedThrough: through, totalPages: 9 });
+      return Response.json({ contractVersion: "unnc-stage2-v1", intakeId: intakeA, revision, uploadOperationId: parent, originalSha256: digest, state: through === 9 ? "ready" : "collecting", stagedThrough: through, totalPages: 9, resumable: false });
     if (path.endsWith("/intake/visual-batch")) {
       batchPosts++; assert.equal(init.body.get("firstPage"), "9");
       through = 9; throw Error("SYNTHETIC_LOST_RESPONSE_AFTER_COMMIT");
@@ -549,7 +549,7 @@ test("after refresh a staged original resumes later pages without uploading it a
   globalThis.fetch = async (url, init) => {
     const path = String(url);
     if (path.endsWith("/intake/upload")) { uploads++; throw Error("must not re-upload original"); }
-    if (path.includes("/intake/visual-progress?")) return Response.json({ contractVersion: "unnc-stage2-v1", intakeId: intakeA, revision, uploadOperationId: parent, originalSha256: digest, state: through === 9 ? "ready" : "collecting", stagedThrough: through, totalPages: 9 });
+    if (path.includes("/intake/visual-progress?")) return Response.json({ contractVersion: "unnc-stage2-v1", intakeId: intakeA, revision, uploadOperationId: parent, originalSha256: digest, state: through === 9 ? "ready" : "collecting", stagedThrough: through, totalPages: 9, resumable: false });
     if (path.endsWith("/intake/visual-batch")) { batchPosts++; through = 9; return Response.json(status(intakeA)); }
     throw Error(`Unexpected synthetic route ${path}`);
   };
@@ -576,7 +576,7 @@ test("a lost parse response waits for parsing rather than issuing a conflicting 
     if (path.endsWith("/intake/upload")) { parent = init.body.get("operationId"); return response(intakeA); }
     if (path.includes("/intake/visual-progress?")) {
       if (state === "parsing" && ++parsingReads === 2) state = "collecting";
-      return Response.json({ contractVersion: "unnc-stage2-v1", intakeId: intakeA, revision, uploadOperationId: parent, originalSha256: digest, state, stagedThrough: through, totalPages: state === "staged" || state === "parsing" ? null : 9 });
+      return Response.json({ contractVersion: "unnc-stage2-v1", intakeId: intakeA, revision, uploadOperationId: parent, originalSha256: digest, state, stagedThrough: through, totalPages: state === "staged" || state === "parsing" ? null : 9, resumable: false });
     }
     if (path.endsWith("/intake/draft")) { parsePosts++; state = "parsing"; throw Error("SYNTHETIC_PARSE_RESPONSE_LOST"); }
     if (path.endsWith("/intake/visual-batch")) { through = 9; state = "ready"; return Response.json(status(intakeA)); }
@@ -590,5 +590,34 @@ test("a lost parse response waits for parsing rather than issuing a conflicting 
     poll();
   });
   assert.equal(parsePosts, 1);
+  store.deactivate();
+});
+
+test("a manually reviewed long scan keeps the original prepared pages and review intent", async (t) => {
+  environment(t);
+  globalThis.pdfPrepareModes = [];
+  const source = file("synthetic.pdf");
+  const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await source.arrayBuffer())), (value) => value.toString(16).padStart(2, "0")).join("");
+  const images = Array.from({ length: 8 }, (_, i) => new File(["x"], `page-${i + 1}.png`, { type: "image/png" }));
+  const revision = crypto.randomUUID();
+  let boundParent = "", through = 8;
+  globalThis.fetch = async (url, init) => {
+    const path = String(url);
+    if (path.endsWith("/intake/upload")) {
+      boundParent = init.body.get("operationId");
+      assert.equal(init.body.get("reviewBeforeArchive"), "true");
+      assert.equal(init.body.get("visualContinuation"), "true");
+      return response(intakeA);
+    }
+    if (path.includes("/intake/visual-progress?")) return Response.json({ contractVersion: "unnc-stage2-v1", intakeId: intakeA, revision, uploadOperationId: boundParent, originalSha256: digest, state: through === 9 ? "ready" : "collecting", stagedThrough: through, totalPages: 9, resumable: false });
+    if (path.endsWith("/intake/visual-batch")) { through = 9; return Response.json(status(intakeA)); }
+    throw Error(`Unexpected synthetic route ${path}`);
+  };
+  const store = new BackgroundIntakeStore(owner, "synthetic-csrf", () => {}); store.activate();
+  const localId = store.start({ file: source, courseId: course, generateExercises: true, reviewBeforeArchive: true, prepared: { images, originalOnly: false, continuationPages: 9 } });
+  await until(() => store.getSnapshot().entries.find((entry) => entry.localId === localId)?.phase === "accepted");
+  assert.equal(store.getSnapshot().entries[0].reviewBeforeArchive, true);
+  assert.deepEqual(globalThis.pdfPrepareModes, []);
+  assert.ok(boundParent);
   store.deactivate();
 });

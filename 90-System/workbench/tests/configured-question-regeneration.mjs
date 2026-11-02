@@ -861,7 +861,13 @@ test("configured visual continuation stages nine pages, recovers a capture and m
   await f.run("INSERT INTO platform_owner(singleton,user_id,revision) VALUES(1,?,'synthetic-owner')", ALICE);
   const monetary = { ...api.RUNTIME_PLATFORM_BUDGET_POLICY }; delete monetary.intakeIds; delete monetary.resourceScopes;
   await f.run("INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)", "stage2-budget:platform-ai-budget", JSON.stringify({ schemaVersion: "platform-ai-budget-v2", policyHash: await api.requestHash(monetary), revision: 0, reservations: [] }));
-  Object.assign(f.env, { ACCOUNT_PREVIEW: undefined, ACCOUNT_PREVIEW_HTTP_ORIGIN: undefined, STAGE2_ACCESS_ENABLED: "true", MATERIAL_ORIGINALS: f.r2.MATERIAL_ORIGINALS, MATERIAL_CLEAN: f.r2.MATERIAL_CLEAN, GRADER_API_KEY: "SYNTHETIC_ONLY" });
+  let denyThird = false;
+  const originals = new Proxy(f.r2.MATERIAL_ORIGINALS, { get(target, key) {
+    if (key === "get") return async (name) => denyThird && /\/3$/.test(name) ? null : target.get(name);
+    const value = Reflect.get(target, key, target);
+    return typeof value === "function" ? value.bind(target) : value;
+  } });
+  Object.assign(f.env, { ACCOUNT_PREVIEW: undefined, ACCOUNT_PREVIEW_HTTP_ORIGIN: undefined, STAGE2_ACCESS_ENABLED: "true", MATERIAL_ORIGINALS: originals, MATERIAL_CLEAN: f.r2.MATERIAL_CLEAN, GRADER_API_KEY: "SYNTHETIC_ONLY" });
   const sends = [];
   const previousFetch = globalThis.fetch;
   t.after(() => { globalThis.fetch = previousFetch; });
@@ -910,6 +916,26 @@ test("configured visual continuation stages nine pages, recovers a capture and m
   const interrupted = JSON.parse((await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(upload.intakeId).first()).payload);
   assert.equal(interrupted.status.modelJob.state, "unknown");
   assert.equal(sends.length, 1);
+  denyThird = true;
+  await runtime.automatic(false);
+  let failed = JSON.parse((await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(upload.intakeId).first()).payload);
+  assert.equal(failed.status.modelJob.state, "failed");
+  assert.equal(failed.visualBatches.batches[0].state, "complete");
+  assert.equal(failed.visualBatches.batches[1].state, "not_sent");
+  assert.equal(sends.length, 1);
+  const progress = await call(ALICE, `/intake/visual-progress?intakeId=${upload.intakeId}`);
+  assert.equal(progress.resumable, true);
+  const resume = { contractVersion: "unnc-stage2-v1", operationId: crypto.randomUUID(), intakeId: upload.intakeId, expectedRevision: progress.revision };
+  const foreign = await f.request(BOB, "/intake/visual-resume", { method: "POST", input: resume });
+  foreign.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(BOB));
+  assert.notEqual((await runtime.request(foreign)).status, 200);
+  denyThird = false;
+  const resumed = await call(ALICE, "/intake/visual-resume", { method: "POST", input: resume });
+  assert.equal(resumed.modelJob.state, "queued");
+  assert.deepEqual(await call(ALICE, "/intake/visual-resume", { method: "POST", input: resume }), resumed);
+  const afterResume = JSON.parse((await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(upload.intakeId).first()).payload);
+  assert.equal(afterResume.visualBatches.batches[0].operationId, failed.visualBatches.batches[0].operationId);
+  assert.notEqual(afterResume.visualBatches.batches[1].operationId, failed.visualBatches.batches[1].operationId);
   let record;
   for (let attempt = 0; attempt < 5; attempt++) {
     await runtime.automatic(false);

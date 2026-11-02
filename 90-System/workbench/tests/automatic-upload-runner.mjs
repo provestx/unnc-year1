@@ -1089,6 +1089,14 @@ for (const runtime of ["SQLite", "D1"]) test(`${runtime}: visual continuation wa
   await f.persist(staged);
   const rollover = await f.repository.usage(ALICE, currentDay);
   assert.equal(rollover.bytes, png.length);
+  staged.visualBatches = { version: 1, batches: [{ state: "complete" }, { state: "pending" }] };
+  staged.status.modelJob.state = "failed";
+  staged.status.failure = { code: "UNAVAILABLE", retryable: false };
+  staged.autoProcess.state = "failed";
+  await f.persist(staged);
+  const restart = await f.call(ALICE, "/intake/draft", { method: "POST", input: { contractVersion: "unnc-stage2-v1", operationId: crypto.randomUUID(), intakeId: upload.intakeId, expectedRevision: staged.status.revision } });
+  assert.notEqual(restart.status, 200);
+  assert.equal(f.calls(), 0);
 });
 
 

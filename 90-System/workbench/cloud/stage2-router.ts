@@ -930,6 +930,8 @@ async function dispatch(
       return json(await intake.upload(principal, await readUpload(request)));
     if (path.endsWith("/visual-batch"))
       return json(await requireAdapter(intake.stageVisualContinuation)(principal, await readVisualContinuation(request)));
+    if (path.endsWith("/visual-resume"))
+      return json(await requireAdapter(intake.resumeVisual)(principal, parsed(intakeOperationSchema, await readJson(request))));
     if (path.endsWith("/confirm")) {
       const receipt = await intake.confirm(
         principal,

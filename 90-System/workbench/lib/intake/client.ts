@@ -310,6 +310,7 @@ export type IntakeClient = {
     visualContinuation?: true;
   }): Promise<IntakeStatus>;
   visualProgress(intakeId: string): Promise<z.infer<typeof visualProgressSchema>>;
+  resumeVisual(input: IntakeOperation): Promise<IntakeStatus>;
   stageVisualContinuation(input: { operationId: string; intakeId: string; expectedRevision: string; firstPage: number; images: File[] }): Promise<IntakeStatus>;
   queue(cursor?: string): Promise<UploadQueuePage>;
   legacy(cursor?: string): Promise<LegacyIntakePage>;
@@ -469,6 +470,11 @@ export function createIntakeClient(
         undefined,
         options.accountId,
       );
+    },
+    async resumeVisual(input) {
+      const parsed = intakeOperationSchema.safeParse(input);
+      if (!parsed.success) throw invalidInput();
+      return validatedIntakeStatus(await request("visual-resume", parsed.data), input.intakeId, options.accountId);
     },
     async visualProgress(intakeId) {
       if (!uuid.safeParse(intakeId).success) throw invalidInput();

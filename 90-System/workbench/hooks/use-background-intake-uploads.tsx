@@ -577,7 +577,10 @@ class BackgroundIntakeStore {
       if (progress.uploadOperationId !== uploadOperationId || progress.originalSha256 !== originalSha256)
         throw new IntakeClientError("SOURCE_UNAVAILABLE");
       if (progress.state === "ready" || progress.state === "unneeded") return;
-      if (progress.state === "failed") throw new IntakeClientError("UNAVAILABLE", true);
+      if (progress.state === "failed") {
+        if (progress.totalPages !== null && progress.stagedThrough === progress.totalPages) return;
+        throw new IntakeClientError("UNAVAILABLE", true);
+      }
       if (progress.state === "staged" || progress.state === "parsing") {
         if (progress.state === "staged") {
           try { await client.draft({ contractVersion: "unnc-stage2-v1", operationId: await stableId("parse"), intakeId, expectedRevision: progress.revision }); }

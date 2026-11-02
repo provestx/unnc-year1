@@ -161,7 +161,7 @@ export const visualProgressSchema = z.object({
   contractVersion: z.literal(CONTRACT_VERSION), intakeId: uuid, revision: uuid,
   uploadOperationId: uuid, originalSha256: sha256,
   state: z.enum(["staged", "parsing", "collecting", "ready", "unneeded", "failed"]),
-  stagedThrough: z.number().int().min(8).max(2000), totalPages: z.number().int().min(1).max(2000).nullable(),
+  stagedThrough: z.number().int().min(8).max(2000), totalPages: z.number().int().min(1).max(2000).nullable(), resumable: z.boolean(),
 }).strict();
 export const regenerateQuestionsSchema = z
   .object({
@@ -406,6 +406,13 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
   {
     method: "GET",
     path: "/api/local/v2/intake/visual-progress",
+    module: "B",
+    capability: "own:uploads:write",
+    scope: "self",
+  },
+  {
+    method: "POST",
+    path: "/api/local/v2/intake/visual-resume",
     module: "B",
     capability: "own:uploads:write",
     scope: "self",
@@ -1089,6 +1096,7 @@ export interface IntakePort {
     },
   ): Promise<IntakeStatus>;
   visualProgress?(principal: TrustedPrincipal, intakeId: string): Promise<z.infer<typeof visualProgressSchema>>;
+  resumeVisual?(principal: TrustedPrincipal, input: Operation & { intakeId: string }): Promise<IntakeStatus>;
   stageVisualContinuation?(principal: TrustedPrincipal, input: {
     contractVersion: typeof CONTRACT_VERSION; operationId: string; intakeId: string; expectedRevision: string; firstPage: number; images: Uint8Array[];
   }): Promise<IntakeStatus>;

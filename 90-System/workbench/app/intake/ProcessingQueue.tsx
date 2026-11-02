@@ -118,6 +118,41 @@ function focusReviewEntry(element: HTMLButtonElement | null) {
   element.focus({ preventScroll: true });
 }
 
+function VisualResumeButton({ client, intakeId, revision, onRefresh }: {
+  client: ReturnType<typeof createIntakeClient>; intakeId: string; revision: string; onRefresh: () => void;
+}) {
+  const [progress, setProgress] = useState<Awaited<ReturnType<typeof client.visualProgress>> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const operation = useRef<{ id: string; revision: string } | null>(null);
+  useEffect(() => {
+    let active = true;
+    void client.visualProgress(intakeId).then((value) => { if (active) setProgress(value); }).catch(() => {});
+    return () => { active = false; };
+  }, [client, intakeId, revision]);
+  if (!progress?.resumable) return message ? <span role="status">{message}</span> : null;
+  return <>
+    <Button type="button" variant="outline" disabled={busy} onClick={() => {
+      if (busy) return;
+      const attempt = operation.current?.revision === progress.revision ? operation.current : { id: crypto.randomUUID(), revision: progress.revision };
+      operation.current = attempt;
+      setBusy(true); setMessage("");
+      void client.resumeVisual({ contractVersion: "unnc-stage2-v1", operationId: attempt.id, intakeId, expectedRevision: attempt.revision })
+        .then(() => { setProgress(null); onRefresh(); })
+        .catch(async () => {
+          try {
+            const latest = await client.visualProgress(intakeId);
+            setProgress(latest);
+            setMessage(latest.resumable ? "尚未继续，请稍后重试同一次操作。" : "状态已变化，请查看最新进度。");
+            if (latest.revision !== attempt.revision) operation.current = null;
+            onRefresh();
+          } catch { setMessage("暂时无法确认是否已继续，请稍后查看进度。"); }
+        }).finally(() => setBusy(false));
+    }}>{busy ? "正在继续…" : "继续处理剩余扫描页"}</Button>
+    {message && <span role="status">{message}</span>}
+  </>;
+}
+
 export function ProcessingQueue({
   principal,
   csrfToken,
@@ -1102,6 +1137,9 @@ export function ProcessingQueue({
                                       : "查看处理状态"}
                                   </Button>
                                 )}
+                              {item.state === "failed" && item.failureDiagnostic === "model_not_sent" && (
+                                <VisualResumeButton client={client} intakeId={item.intakeId} revision={item.updatedAt} onRefresh={() => void refresh()} />
+                              )}
                               {item.state === "archived" && (
                                 <>
                                   <ArchivedPracticeButton
