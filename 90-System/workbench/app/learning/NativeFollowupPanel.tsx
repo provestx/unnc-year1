@@ -33,6 +33,7 @@ import {
   createLearningClient,
   LearningClientError,
   ConfirmedUnsentGrade,
+  RejectedUnsentGrade,
   LearningMutationQueue,
   validatedLearningSession,
   type LearningHistory,
@@ -131,6 +132,7 @@ function BoundFollowupPanel({
     sessionId: string;
     questionId: string;
     operationId: string;
+    expectedRevision: string;
   } | null>(null);
   const requested = useRef("");
   const previouslyActive = useRef(active);
@@ -519,7 +521,9 @@ function BoundFollowupPanel({
           stored.sessionId === value.sessionId &&
           stored.questionId === value.guided.questionId &&
           typeof stored.operationId === "string" &&
-          /^[0-9a-f-]{36}$/i.test(stored.operationId)
+          /^[0-9a-f-]{36}$/i.test(stored.operationId) &&
+          typeof stored.expectedRevision === "string" &&
+          /^[0-9a-f-]{36}$/i.test(stored.expectedRevision)
         ) {
           if (value.job?.operationId === stored.operationId)
             clearRetainedGrade(value.sessionId);
@@ -707,6 +711,10 @@ function BoundFollowupPanel({
         clearRetainedGrade(failure.session.sessionId);
         gradeUncertain.current = false;
       }
+      if (failure instanceof RejectedUnsentGrade && sessionRef.current) {
+        clearRetainedGrade(sessionRef.current.sessionId);
+        gradeUncertain.current = false;
+      }
       if (
         pendingRoute.current === "grade" &&
         failure instanceof LearningClientError &&
@@ -715,28 +723,32 @@ function BoundFollowupPanel({
         gradeUncertain.current = true;
       if (live(scope))
         setError(
-          failure instanceof Error &&
-            failure.message === "FOLLOWUP_STORAGE_UNAVAILABLE"
-            ? "无法保留检查状态，请启用浏览器存储后重试；本次检查尚未发送。"
-            : failure instanceof LearningClientError &&
-                failure.code === "ARCHIVE_BLOCKED"
-              ? learningArchiveBlockedMessage
-              : failure instanceof ConfirmedUnsentGrade
-                ? "本轮检查未发送，作答已保留。请调整作答后重试。"
-                : gradeUncertain.current
-                  ? "检查发送状态尚不确定，作答与原操作已保留。核对操作将只读取已有结果，不会重发检查。"
-                  : failure instanceof LearningClientError &&
-                      failure.code === "SOURCE_UNAVAILABLE" &&
-                      pendingRoute.current === "open"
-                    ? "这道题的追问当前不可用，可能已有更新反馈、已完成追问或来源已变化。原反馈与原操作仍保留，未改开其他题。"
-                    : scope.queue.hasConflict
-                      ? "练习状态已变化，草稿已保留。请只读刷新当前练习，核对后再保存。"
-                      : scope.queue.hasPending
-                        ? "操作结果尚未核对，原操作与草稿已保留。请核对原操作，暂勿重复提交。"
-                        : failure instanceof LearningClientError &&
-                            failure.code === "USAGE_LIMIT"
-                          ? "批改额度不足，已保存的作答仍会保留，请稍后再检查。"
-                          : "此次读取或操作未完成，当前作答已保留，请重试。",
+          failure instanceof RejectedUnsentGrade
+            ? failure.code === "MODEL_DISABLED"
+              ? "批改当前不可用，作答已保存；本次检查未发送。"
+              : "当前作答不能提交检查，已保存的内容仍保留；本次检查未发送。"
+            : failure instanceof Error &&
+                failure.message === "FOLLOWUP_STORAGE_UNAVAILABLE"
+              ? "无法保留检查状态，请启用浏览器存储后重试；本次检查尚未发送。"
+              : failure instanceof LearningClientError &&
+                  failure.code === "ARCHIVE_BLOCKED"
+                ? learningArchiveBlockedMessage
+                : failure instanceof ConfirmedUnsentGrade
+                  ? "本轮检查未发送，作答已保留。请调整作答后重试。"
+                  : gradeUncertain.current
+                    ? "检查发送状态尚不确定，作答与原操作已保留。核对操作将只读取已有结果，不会重发检查。"
+                    : failure instanceof LearningClientError &&
+                        failure.code === "SOURCE_UNAVAILABLE" &&
+                        pendingRoute.current === "open"
+                      ? "这道题的追问当前不可用，可能已有更新反馈、已完成追问或来源已变化。原反馈与原操作仍保留，未改开其他题。"
+                      : scope.queue.hasConflict
+                        ? "练习状态已变化，草稿已保留。请只读刷新当前练习，核对后再保存。"
+                        : scope.queue.hasPending
+                          ? "操作结果尚未核对，原操作与草稿已保留。请核对原操作，暂勿重复提交。"
+                          : failure instanceof LearningClientError &&
+                              failure.code === "USAGE_LIMIT"
+                            ? "批改额度不足，已保存的作答仍会保留，请稍后再检查。"
+                            : "此次读取或操作未完成，当前作答已保留，请重试。",
         );
     } finally {
       working.current = false;
@@ -768,6 +780,7 @@ function BoundFollowupPanel({
         sessionId: input.sessionId,
         questionId: current.guided.questionId,
         operationId,
+        expectedRevision: input.expectedRevision,
       };
       try {
         sessionStorage.setItem(
@@ -1007,10 +1020,27 @@ function BoundFollowupPanel({
         const current = await readSession(scope, session.sessionId);
         accept(current, scope);
         if (!live(scope)) return;
-        if (uncertain(current)) gradeUncertain.current = true;
-        setNotice(
-          "尚未找到本次检查的确认记录，系统不会重复提交。请稍后再查看。",
-        );
+        const record = retainedGrade.current;
+        if (!record || current.guided?.questionId !== record.questionId)
+          throw new LearningClientError("INVALID_RESPONSE");
+        const result = scope.queue.hasPending
+          ? await scope.queue.retry()
+          : await scope.queue.perform(
+              "grade",
+              {
+                sessionId: record.sessionId,
+                expectedRevision: record.expectedRevision,
+              },
+              {
+                backgroundGrade: true,
+                operationId: record.operationId,
+                recovery: true,
+              },
+            );
+        clearRetainedGrade(record.sessionId);
+        accept(result.session, scope);
+        gradeUncertain.current = uncertain(result.session);
+        if (live(scope)) setNotice("已确认本次检查，正在显示最新状态。");
         return;
       }
       const result = await scope.queue.retry();

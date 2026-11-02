@@ -441,6 +441,11 @@ const server = http.createServer(async (request, response) => {
     state.session.retentionUntil = "2026-11-16T04:00:00.000Z";
     state.session.revision = randomUUID();
   } else if (route === "grade") {
+    if (scenario === "model-disabled") return failure("MODEL_DISABLED", 503);
+    if (scenario === "unknown-then-disabled")
+      return posts(scenario, "grade").length === 1
+        ? failure()
+        : failure("MODEL_DISABLED", 503);
     state.session.job = {
       operationId: body.operationId,
       attemptId: randomUUID(),
@@ -1771,6 +1776,128 @@ test("a reload keeps an unknown grade blocked until its matching job appears", a
       false,
     );
     assert.deepEqual(f.errors, []);
+  } finally {
+    await f.context.close();
+  }
+});
+
+test("a rejected disabled model unlocks the saved answer without retaining a grade", async () => {
+  const scenario = "model-disabled";
+  const f = await open(scenario);
+  try {
+    await start(f.page).click();
+    await f.page
+      .getByRole("textbox", { name: "我的作答", exact: true })
+      .fill("SYNTHETIC_MODEL_DISABLED");
+    await f.page
+      .getByRole("button", { name: "提交并检查", exact: true })
+      .click();
+    await f.page
+      .getByText("批改当前不可用，作答已保存；本次检查未发送。", {
+        exact: true,
+      })
+      .waitFor();
+    assert.equal(
+      states.get(scenario).session.answers.at(-1).text,
+      "SYNTHETIC_MODEL_DISABLED",
+    );
+    assert.equal(
+      await f.page
+        .getByRole("button", { name: "提交并检查", exact: true })
+        .isEnabled(),
+      true,
+    );
+    assert.equal(
+      await f.page.evaluate(() =>
+        Object.keys(sessionStorage).some((key) =>
+          key.startsWith("learning:followup-grade:"),
+        ),
+      ),
+      false,
+    );
+    assert.equal(posts(scenario, "grade").length, 1);
+  } finally {
+    await f.context.close();
+  }
+});
+
+test("a grade interrupted before sending recovers with the original operation and request", async () => {
+  const scenario = "automatic-before-send";
+  const f = await open(scenario);
+  try {
+    await start(f.page).click();
+    await f.page
+      .getByRole("textbox", { name: "我的作答", exact: true })
+      .fill("SYNTHETIC_BEFORE_SEND");
+    await f.page.getByRole("button", { name: "保存草稿", exact: true }).click();
+    await f.page
+      .getByText("作答已保存并核对，可以稍后继续检查。", { exact: true })
+      .waitFor();
+    const session = states.get(scenario).session;
+    const operationId = randomUUID();
+    const record = {
+      sessionId: drillId,
+      questionId: session.guided.questionId,
+      operationId,
+      expectedRevision: session.revision,
+    };
+    await f.page.evaluate(
+      ({ key, record }) => sessionStorage.setItem(key, JSON.stringify(record)),
+      { key: `learning:followup-grade:${owner}:${drillId}`, record },
+    );
+    await f.page.reload();
+    await f.page
+      .getByRole("button", { name: "查看上次批改状态", exact: true })
+      .click();
+    await f.page
+      .getByText("SYNTHETIC_FEEDBACK_CORRECT_ONCE_MORE", { exact: true })
+      .waitFor();
+    assert.equal(posts(scenario, "grade").length, 1);
+    assert.equal(posts(scenario, "grade")[0].body.operationId, operationId);
+    assert.equal(
+      posts(scenario, "grade")[0].body.expectedRevision,
+      record.expectedRevision,
+    );
+  } finally {
+    await f.context.close();
+  }
+});
+
+test("a later rejection cannot prove an earlier unknown request was unsent", async () => {
+  const scenario = "unknown-then-disabled";
+  const f = await open(scenario);
+  try {
+    await start(f.page).click();
+    await f.page
+      .getByRole("textbox", { name: "我的作答", exact: true })
+      .fill("SYNTHETIC_UNKNOWN");
+    await f.page
+      .getByRole("button", { name: "提交并检查", exact: true })
+      .click();
+    const retry = f.page.getByRole("button", {
+      name: "查看上次批改状态",
+      exact: true,
+    });
+    await retry.waitFor();
+    await retry.click();
+    await f.page
+      .getByRole("alert")
+      .filter({ hasText: "操作结果尚未核对" })
+      .waitFor();
+    assert.equal(await retry.isVisible(), true);
+    assert.equal(posts(scenario, "grade").length, 2);
+    assert.equal(
+      posts(scenario, "grade")[0].body.operationId,
+      posts(scenario, "grade")[1].body.operationId,
+    );
+    assert.equal(
+      await f.page.evaluate(() =>
+        Object.keys(sessionStorage).some((key) =>
+          key.startsWith("learning:followup-grade:"),
+        ),
+      ),
+      true,
+    );
   } finally {
     await f.context.close();
   }
