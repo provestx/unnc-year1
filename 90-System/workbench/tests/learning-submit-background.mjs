@@ -7,6 +7,7 @@ import {
   ALICE,
   BOB,
 } from "./fixtures/stage3-runtime-fixture.mjs";
+import { stage2Api } from "./fixtures/stage2-api.mjs";
 const version = "unnc-stage2-v1";
 const deferred = () => {
   let resolve;
@@ -307,7 +308,12 @@ for (const runtime of ["SQLite", "D1"])
     assert.equal(f.sendCount, 1);
   });
 test("guided background execution claims an explicitly accepted job and saves one result", async (t) => {
+  const api = await stage2Api(t, {
+    additionalExports:
+      'export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";',
+  });
   const f = await ready(t, {
+    api,
     runtime: "D1",
     transport: async (request) => ({
       output: {
@@ -411,6 +417,26 @@ test("guided background execution claims an explicitly accepted job and saves on
   const accepted = await json(await submit());
   assert.equal(accepted.session.job.state, "queued");
   assert.equal(f.sendCount, 1);
+  api.bindSiteMaintenance(f.DB);
+  const maintenance = {
+    enabled: true,
+    message: "Synthetic maintenance",
+    estimatedRestoreAt: "稍后",
+    retryAfter: 60,
+  };
+  await f.run(
+    "INSERT INTO task_sync_state VALUES('site:maintenance',?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
+    JSON.stringify(maintenance),
+  );
+  await assert.rejects(
+    f.instance.reconcileLearning(false),
+    (error) => error.code === "MAINTENANCE_CLOSED",
+  );
+  assert.equal(f.sendCount, 1);
+  await f.run(
+    "UPDATE task_sync_state SET payload=? WHERE id='site:maintenance'",
+    JSON.stringify({ ...maintenance, enabled: false }),
+  );
   const evidence = await f.DB.prepare(
     "SELECT json_extract(evidence,'$.mastery.followupExecution') AS flag FROM private_learning_operations WHERE route='grade' AND operation_id=?",
   )
