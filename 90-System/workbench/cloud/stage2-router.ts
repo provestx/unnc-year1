@@ -1,3 +1,4 @@
+import { conditionalPrivateJson } from "./conditional-private-json";
 import { revalidatedPrivatePdf } from "./private-file-cache";
 import { projectCalendarActivity } from "../lib/learning/calendar-provenance";
 import { materialNameMutationSchema } from "../lib/materials/names";
@@ -1103,8 +1104,23 @@ export async function stage2Request(
         request.method === "GET" &&
         request.headers.get(READ_SCOPE_REQUEST) === "1" &&
         principal.kind === "account";
-      if (conditionalPdf || scopedRead)
+      const conditionalToday =
+        request.method === "GET" &&
+        principal.kind === "account" &&
+        response.status === 200 &&
+        [
+          "/api/local/v2/learning/calendar",
+          "/api/local/v2/learning/review-plan",
+          "/api/local/v2/learning/task-deadlines",
+        ].includes(url.pathname);
+      if (conditionalPdf || scopedRead || conditionalToday)
         await adapters.identity.authorize(principal, route);
+      if (conditionalToday && principal.kind === "account")
+        response = await conditionalPrivateJson(
+          request,
+          response,
+          `${principal.accountId}:${principal.grantRevision}:${url.pathname}:${url.search}`,
+        );
       if (conditionalPdf && principal.kind === "account")
         response = await revalidatedPrivatePdf(
           request,

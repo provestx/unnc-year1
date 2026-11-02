@@ -505,12 +505,11 @@ async function consumeResetLink(
 
 // Candidate service only. HTTP caller must enforce CSRF, anti-enumeration and
 // independent IP/account/email limits. Never pass client-controlled authority.
-async function createEmailReset(DB, { username, email, secret, send, now }) {
+async function createEmailReset(DB, { email, secret, send, now }) {
   const at = clock(now);
   if (
-    typeof username !== "string" ||
-    username.length > 32 ||
     typeof email !== "string" ||
+    !email.trim() ||
     email.length > 254 ||
     typeof send !== "function"
   )
@@ -527,9 +526,11 @@ async function createEmailReset(DB, { username, email, secret, send, now }) {
   await emailCodeDigest(secret, probe);
   const user = await DB.prepare(
     `SELECT u.id,u.username,u.password_hash,e.email,e.revision FROM auth_users u
-    JOIN verified_account_emails e ON e.user_id=u.id WHERE u.username=? COLLATE NOCASE AND e.email=? COLLATE NOCASE AND ${allowedUser("u")}`,
+    JOIN verified_account_emails e ON e.user_id=u.id WHERE e.email=? COLLATE NOCASE
+    AND NOT EXISTS(SELECT 1 FROM verified_account_emails other WHERE other.email=e.email COLLATE NOCASE AND other.user_id<>u.id)
+    AND NOT EXISTS(SELECT 1 FROM account_lifecycle l WHERE l.user_id=u.id AND l.state!='active') AND ${allowedUser("u")}`,
   )
-    .bind(username, email.trim())
+    .bind(email.trim())
     .first();
   if (!user) return { ok: true };
   const id = crypto.randomUUID(),
@@ -546,6 +547,8 @@ async function createEmailReset(DB, { username, email, secret, send, now }) {
     (id,user_id,purpose,email,email_revision,password_snapshot,code_digest,created_at,expires_at)
     SELECT ?,u.id,'reset-password',e.email,e.revision,u.password_hash,?,?,? FROM auth_users u JOIN verified_account_emails e ON e.user_id=u.id
     WHERE u.id=? AND u.password_hash=? AND e.revision=? AND ${allowedUser("u")}
+    AND NOT EXISTS(SELECT 1 FROM verified_account_emails other WHERE other.email=e.email COLLATE NOCASE AND other.user_id<>u.id)
+    AND NOT EXISTS(SELECT 1 FROM account_lifecycle l WHERE l.user_id=u.id AND l.state!='active')
     ON CONFLICT(user_id,purpose) DO UPDATE SET id=excluded.id,email=excluded.email,email_revision=excluded.email_revision,
       previous_revision=NULL,session_hash=NULL,password_snapshot=excluded.password_snapshot,code_digest=excluded.code_digest,created_at=excluded.created_at,expires_at=excluded.expires_at,attempts=0
     WHERE email_verification_challenges.created_at<=excluded.created_at-60000 RETURNING id`,
@@ -585,11 +588,13 @@ async function createEmailReset(DB, { username, email, secret, send, now }) {
 
 async function consumeEmailReset(
   DB,
-  { username, email, code, password, confirmPassword, secret, now },
+  { email, code, password, confirmPassword, secret, now },
   reservation,
   operation,
 ) {
   passwords(password, confirmPassword);
+  if (typeof email !== "string" || !email.trim() || email.length > 254)
+    throw new PasswordResetError();
   const at = clock(now);
   operation.databaseEntered = true;
   await ensureSchema(DB);
@@ -597,9 +602,11 @@ async function consumeEmailReset(
     `SELECT u.id,u.username,u.password_hash,c.id challenge_id,c.code_digest,c.email_revision
     FROM auth_users u JOIN verified_account_emails e ON e.user_id=u.id JOIN email_verification_challenges c
     ON c.user_id=u.id AND c.purpose='reset-password' AND c.email_revision=e.revision AND c.email=e.email COLLATE NOCASE
-    WHERE u.username=? COLLATE NOCASE AND e.email=? COLLATE NOCASE AND c.password_snapshot=u.password_hash AND c.created_at<=? AND c.expires_at>? AND c.attempts<5 AND ${allowedUser("u")}`,
+    WHERE e.email=? COLLATE NOCASE AND c.password_snapshot=u.password_hash AND c.created_at<=? AND c.expires_at>? AND c.attempts<5 AND ${allowedUser("u")}
+    AND NOT EXISTS(SELECT 1 FROM verified_account_emails other WHERE other.email=e.email COLLATE NOCASE AND other.user_id<>u.id)
+    AND NOT EXISTS(SELECT 1 FROM account_lifecycle l WHERE l.user_id=u.id AND l.state!='active')`,
   )
-    .bind(username, email, at, at)
+    .bind(email.trim(), at, at)
     .first();
   if (!row) throw new PasswordResetError();
   operation.user = row;
@@ -636,7 +643,7 @@ async function consumeEmailReset(
   const consumedAt = clock(now),
     previous = passwordGuard(row, row.password_hash);
   const ticket = {
-    sql: `EXISTS(SELECT 1 FROM email_verification_challenges c JOIN verified_account_emails e ON e.user_id=c.user_id AND e.revision=c.email_revision AND e.email=c.email COLLATE NOCASE WHERE c.id=? AND c.user_id=? AND c.purpose='reset-password' AND c.code_digest=? AND c.created_at<=? AND c.expires_at>MAX(?,(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))) AND c.attempts<=5)`,
+    sql: `EXISTS(SELECT 1 FROM email_verification_challenges c JOIN verified_account_emails e ON e.user_id=c.user_id AND e.revision=c.email_revision AND e.email=c.email COLLATE NOCASE WHERE c.id=? AND c.user_id=? AND c.purpose='reset-password' AND c.code_digest=? AND c.created_at<=? AND c.expires_at>MAX(?,(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))) AND c.attempts<=5 AND NOT EXISTS(SELECT 1 FROM verified_account_emails other WHERE other.email=e.email COLLATE NOCASE AND other.user_id<>c.user_id) AND NOT EXISTS(SELECT 1 FROM account_lifecycle l WHERE l.user_id=c.user_id AND l.state!='active'))`,
     bindings: [
       row.challenge_id,
       row.id,

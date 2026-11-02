@@ -77,6 +77,11 @@ export function createScopedMemoryReadCache({
       }
       return work;
     },
+    abort() {
+      epoch++;
+      for (const item of pending.values()) item.controller.abort();
+      pending.clear();
+    },
     clear() {
       epoch++;
       for (const item of pending.values()) item.controller.abort();

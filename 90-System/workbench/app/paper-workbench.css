@@ -563,3 +563,38 @@
 .paper-workbench .learning-records .learning-history-toolbar {
   margin-top: 16px;
 }
+
+.paper-workbench .history-workspace {
+  padding-top: 22px;
+}
+.paper-workbench .history-workspace .page-heading {
+  margin-bottom: 16px;
+}
+.paper-workbench .history-workspace .workbench-record-modes {
+  padding-bottom: 8px;
+  margin-bottom: 12px;
+}
+.paper-workbench .history-workspace .learning-records > h3 {
+  margin: 0 0 8px;
+}
+.paper-workbench
+  .history-workspace
+  .learning-records
+  > .learning-secondary-details {
+  margin: 0 0 4px;
+}
+.paper-workbench
+  .history-workspace
+  .learning-records
+  .learning-history-toolbar {
+  margin: 8px 0 12px;
+}
+
+.paper-workbench .workbench-nav-toggle {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  z-index: 40;
+  background: var(--background);
+  box-shadow: 0 1px 6px #0002;
+}

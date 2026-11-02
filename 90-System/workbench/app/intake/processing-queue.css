@@ -700,3 +700,19 @@
   min-height: 44px;
   white-space: normal;
 }
+
+.processing-queue {
+  gap: 12px;
+}
+.processing-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.processing-summary {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+}

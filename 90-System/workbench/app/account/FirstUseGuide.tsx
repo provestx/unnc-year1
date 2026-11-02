@@ -71,15 +71,6 @@ const visible = (element: HTMLElement) => {
     !element.closest("[hidden], [inert], [aria-hidden=true]")
   );
 };
-const roundedHole = (
-  rect: { left: number; top: number; width: number; height: number },
-  radius: number,
-) => {
-  const { left: x, top: y, width: w, height: h } = rect;
-  const r = Math.min(radius, w / 2, h / 2);
-  return `M${x + r} ${y} H${x + w - r} Q${x + w} ${y} ${x + w} ${y + r} V${y + h - r} Q${x + w} ${y + h} ${x + w - r} ${y + h} H${x + r} Q${x} ${y + h} ${x} ${y + h - r} V${y + r} Q${x} ${y} ${x + r} ${y} Z`;
-};
-
 type ScreenRect = { left: number; top: number; width: number; height: number };
 function compactMetrics(element: HTMLElement | null) {
   if (!element) return { rect: undefined, scale: 1 };
@@ -1461,7 +1452,8 @@ export function FirstUseGuide({
     spotlightReady &&
     !waitingForCurrentPage &&
     (!spotlight?.compact || !movingControls) &&
-    spotlight?.key === spotlightKey
+    spotlight?.key === spotlightKey &&
+    spotlight.target === targetElement
       ? spotlight
       : null;
   const trackingSpotlight = Boolean(shownSpotlight);
@@ -2063,27 +2055,16 @@ export function FirstUseGuide({
       {shownSpotlight
         ? createPortal(
             <>
-              <svg
+              <div
                 className="first-practice-overlay"
                 aria-hidden="true"
-                width={shownSpotlight.viewport.width}
-                height={shownSpotlight.viewport.height}
-                style={{ zoom: 1 / shownSpotlight.scale }}
-              >
-                <path
-                  fill="rgba(31, 39, 34, 0.66)"
-                  fillRule="evenodd"
-                  d={`M0 0 H${shownSpotlight.viewport.width} V${shownSpotlight.viewport.height} H0 Z ${roundedHole(shownSpotlight.card, 12)} ${roundedHole({ left: shownSpotlight.rect.left - 5, top: shownSpotlight.rect.top - 5, width: shownSpotlight.rect.width + 10, height: shownSpotlight.rect.height + 10 }, 8)}`}
-                />
-                <rect
-                  className="first-practice-spotlight"
-                  x={shownSpotlight.rect.left - 5}
-                  y={shownSpotlight.rect.top - 5}
-                  width={shownSpotlight.rect.width + 10}
-                  height={shownSpotlight.rect.height + 10}
-                  rx="8"
-                />
-              </svg>
+                style={{
+                  left: shownSpotlight.rect.left - 5,
+                  top: shownSpotlight.rect.top - 5,
+                  width: shownSpotlight.rect.width + 10,
+                  height: shownSpotlight.rect.height + 10,
+                }}
+              />
               {shownSpotlight.compact && (
                 <CompactGuide
                   cardRef={compactCard}

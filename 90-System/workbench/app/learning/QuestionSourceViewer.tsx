@@ -80,14 +80,20 @@ export function QuestionSourceViewer({
         onClose();
       }}
     >
-      <button type="button" onClick={onClose}>
-        关闭并返回题目
-      </button>
+      <header className="source-viewer-header">
+        <div>
+          <h2>查看原资料</h2>
+          <p>来源第 {page} 页</p>
+        </div>
+        <button type="button" onClick={onClose}>
+          关闭并返回题目
+        </button>
+      </header>
       {failed ? (
         <p role="alert">原资料暂时无法读取，请稍后重试。</p>
       ) : originalId ? (
         <>
-          <p>
+          <p className="source-viewer-original">
             <a
               href={`/api/local/v2/materials/original?originalId=${encodeURIComponent(originalId)}#page=${page}`}
               target="_blank"

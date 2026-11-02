@@ -385,3 +385,27 @@
     width: 100%;
   }
 }
+
+.monitor-breadcrumb {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.monitor-breadcrumb button {
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  padding: 6px 2px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.monitor-breadcrumb strong {
+  overflow-wrap: anywhere;
+}
+.monitor-level-title {
+  margin: 2px 0;
+  font-size: 18px;
+  font-weight: 600;
+}

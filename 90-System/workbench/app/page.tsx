@@ -246,6 +246,11 @@ function WorkbenchContent() {
     sessionIdentity = useRef(""),
     pendingWorkspace = useRef<Data | null>(null),
     confirmedWorkspace = useRef<Data | null>(null),
+    taskVersion = useRef<{
+      owner: string;
+      etag: string;
+      snapshot: Data;
+    } | null>(null),
     sessionEnded = useRef(false),
     authChannel = useRef<BroadcastChannel | null>(null),
     identityAnnounced = useRef(false),
@@ -1121,13 +1126,42 @@ function WorkbenchContent() {
       controller = new AbortController(),
       timeout = setTimeout(() => controller.abort(), 20000);
     try {
+      const checkedOwner = confirmedAccountSession.current?.account.id;
+      const version = taskVersion.current;
+      const mayReuse = Boolean(
+        checkedOwner &&
+        version?.owner === checkedOwner &&
+        version.snapshot === confirmedWorkspace.current,
+      );
       const r = await fetch("/api/local/tasks/data", {
         signal: controller.signal,
         cache: "no-store",
+        headers:
+          mayReuse && version ? { "If-None-Match": version.etag } : undefined,
       });
       if (r.status === 401) {
         if (sequence === readSequence.current) login();
         return false;
+      }
+      if (r.status === 304) {
+        if (
+          !mayReuse ||
+          !version ||
+          confirmedWorkspace.current !== version.snapshot ||
+          checkedOwner !== confirmedAccountSession.current?.account.id ||
+          sequence !== readSequence.current ||
+          sessionEnded.current
+        )
+          return false;
+        const readAt = r.headers.get("X-Workbench-Read-At");
+        if (readAt) {
+          const snapshot = { ...version.snapshot, readAt };
+          confirmedWorkspace.current = snapshot;
+          taskVersion.current = { ...version, snapshot };
+          setData((current) => (current ? { ...current, readAt } : current));
+        }
+        setTaskReadError("");
+        return true;
       }
       const d = (await r.json()) as Pick<
         Data,
@@ -1180,8 +1214,10 @@ function WorkbenchContent() {
             ...(typeof d.end === "string" ? { end: d.end } : {}),
           };
           confirmedWorkspace.current = next;
+          const etag = r.headers.get("ETag");
+          taskVersion.current = etag ? { owner, etag, snapshot: next } : null;
           cacheTaskWorkspace(owner, next);
-        }
+        } else taskVersion.current = null;
         setTaskReadError("");
         return true;
       }
@@ -1692,7 +1728,8 @@ function WorkbenchContent() {
         document.visibilityState === "visible" &&
         !validationController &&
         (emailReturnPending.current ||
-          Date.now() - lastSessionValidation.current >= SESSION_RECHECK_INTERVAL_MS)
+          Date.now() - lastSessionValidation.current >=
+            SESSION_RECHECK_INTERVAL_MS)
       ) {
         emailReturnPending.current = false;
         void validate(confirmedSession.current);
@@ -2012,15 +2049,25 @@ function WorkbenchContent() {
                   <a href="/auth/accounts">密码重置</a>
                 </Button>
               )}
-              {accountSession?.emailMockAvailable && !accountSession.verifiedEmail && (
-                <Button
-                  className="account-logout min-h-11"
-                  variant="ghost"
-                  asChild
-                >
-                  <a href="/auth/email-binding" target="_blank" rel="noopener noreferrer" onClick={() => { emailReturnPending.current = true; }}>验证邮箱</a>
-                </Button>
-              )}
+              {accountSession?.emailMockAvailable &&
+                !accountSession.verifiedEmail && (
+                  <Button
+                    className="account-logout min-h-11"
+                    variant="ghost"
+                    asChild
+                  >
+                    <a
+                      href="/auth/email-binding"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => {
+                        emailReturnPending.current = true;
+                      }}
+                    >
+                      验证邮箱
+                    </a>
+                  </Button>
+                )}
               {accountSession?.emailInvitesAvailable && (
                 <Button
                   className="account-logout min-h-11"
@@ -2030,6 +2077,18 @@ function WorkbenchContent() {
                   <a href="/auth/email-invites">指定邮箱邀请</a>
                 </Button>
               )}
+              <Button
+                variant="ghost"
+                className="account-logout"
+                disabled={busy}
+                onClick={() => {
+                  void refresh();
+                  if (view === "sync")
+                    setStatusRefreshRevision((value) => value + 1);
+                }}
+              >
+                <RefreshCw className={busy ? "spin" : ""} size={15} /> 刷新资料
+              </Button>
               {requiresLogin && (
                 <Button
                   className="account-logout"
@@ -2046,8 +2105,7 @@ function WorkbenchContent() {
                     (isPreview ? "预" : "P")}
                 </div>
                 <span>
-                  {account?.username ||
-                    (isPreview ? "预览账号" : "我的学习空间")}
+                  {account?.username || (isPreview ? "预览账号" : "个人账号")}
                   <small>
                     {isAccountPreview
                       ? "独立账号 · 内测"
@@ -2062,81 +2120,10 @@ function WorkbenchContent() {
             </SidebarFooter>
           </Sidebar>
           <SidebarInset>
-            <header className="topbar">
-              <div>
-                <SidebarTrigger aria-label="切换导航" />
-                <span>第一学期</span>
-                <span className="top-divider">/</span>
-                {view === "practice" ||
-                view === "history" ||
-                view === "report" ? (
-                  <>
-                    <span>回忆练习</span>
-                    <span className="top-divider">/</span>
-                    <strong>
-                      {view === "report"
-                        ? "批改报告"
-                        : view === "history"
-                          ? "练习记录"
-                          : practiceMode === "drill"
-                            ? "精细追问"
-                            : "回忆练习"}
-                    </strong>
-                  </>
-                ) : (
-                  <strong>
-                    {view === "sync" && isAccountPreview
-                      ? "我的状态"
-                      : [...nav, ...secondaryPages].find((n) => n.id === view)
-                          ?.label}
-                  </strong>
-                )}
-              </div>
-              {!data ? (
-                <div className="topbar-placeholder" aria-hidden="true" />
-              ) : isAccountPreview ? (
-                <div className="topbar-actions account-topbar">
-                  <span className="account-name" title={account?.username}>
-                    {account?.username}
-                  </span>
-                  <span className="preview-badge">内测账号</span>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => {
-                      void refresh();
-                      if (view === "sync")
-                        setStatusRefreshRevision((value) => value + 1);
-                    }}
-                    disabled={busy}
-                    aria-label={
-                      view === "sync"
-                        ? "重新读取我的额度与状态"
-                        : "刷新我的资料"
-                    }
-                  >
-                    <RefreshCw className={busy ? "spin" : ""} size={15} />
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void logout()}
-                    disabled={loggingOut}
-                  >
-                    {loggingOut ? "退出中…" : "退出"}
-                  </Button>
-                </div>
-              ) : (
-                <Button
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => void refresh()}
-                >
-                  <RefreshCw className={busy ? "spin" : ""} size={15} />
-                  刷新资料
-                </Button>
-              )}
-            </header>
+            <SidebarTrigger
+              className="workbench-nav-toggle"
+              aria-label="切换导航"
+            />
             <main
               id="workbench-main"
               onBlur={(event) => {
@@ -2153,7 +2140,9 @@ function WorkbenchContent() {
                       ? " processing-workspace"
                       : view === "monitor"
                         ? " monitor-workspace"
-                        : "")
+                        : view === "history"
+                          ? " history-workspace"
+                          : "")
               }
             >
               <SiteMaintenance
@@ -2219,7 +2208,7 @@ function WorkbenchContent() {
                                   ? "回忆学习"
                                   : view === "today"
                                     ? "今日安排"
-                                    : "我的学习空间",
+                                    : "",
                               data.today,
                             ]
                               .filter(Boolean)
@@ -2350,6 +2339,9 @@ function WorkbenchContent() {
                         materialVersionId={location.mid}
                         onCourseChange={(course) =>
                           navigate({ view: "monitor", course, mid: "" })
+                        }
+                        onSelectMaterial={(mid, course) =>
+                          navigate({ view: "monitor", course, mid })
                         }
                         onMaterial={openNativeMaterial}
                         onMaterials={(course) =>
@@ -2521,7 +2513,9 @@ function WorkbenchContent() {
                       }
                       taskId={location.troute}
                       onBack={backToTaskSource}
-                      onOpenReview={(sessionId) => openNativePractice(sessionId, "recall", undefined, true)}
+                      onOpenReview={(sessionId) =>
+                        openNativePractice(sessionId, "recall", undefined, true)
+                      }
                       onReviewCalendar={() => navigate({ view: "today" })}
                     />
                   )}{" "}
@@ -2749,7 +2743,7 @@ function WorkbenchContent() {
                           if (protections.current.practice) return false;
                           const moved = navigate({
                             view: "practice",
-                            mode: "recall",
+                            mode: practiceMode,
                             pcourse: courseId,
                             mid: "",
                             psid: "",
@@ -3000,7 +2994,16 @@ function WorkbenchContent() {
                     <section aria-label="已验证邮箱">
                       <p>已验证邮箱：{accountSession.verifiedEmail}</p>
                       {accountSession.emailMockAvailable && (
-                        <a href="/auth/email-binding" target="_blank" rel="noopener noreferrer" onClick={() => { emailReturnPending.current = true; }}>更改邮箱</a>
+                        <a
+                          href="/auth/email-binding"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() => {
+                            emailReturnPending.current = true;
+                          }}
+                        >
+                          更改邮箱
+                        </a>
                       )}
                     </section>
                   )}

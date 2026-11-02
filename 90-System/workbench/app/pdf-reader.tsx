@@ -70,7 +70,9 @@ export function PdfReader({
     container = useRef<HTMLDivElement>(null);
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null),
     [zoom, setZoom] = useState(1),
-    [error, setError] = useState(""),
+    [error, setError] = useState<"" | "document" | "page">(""),
+    [textWarning, setTextWarning] = useState(false),
+    [retry, setRetry] = useState(0),
     [loading, setLoading] = useState(true),
     [text, setText] = useState(""),
     [jump, setJump] = useState(String(page)),
@@ -218,7 +220,7 @@ export function PdfReader({
             window.dispatchEvent(new Event("workbench-auth-expired"));
             return;
           }
-          setError(e instanceof Error ? e.message : "课件读取失败");
+          setError("document");
           setLoading(false);
         }
       }
@@ -228,7 +230,7 @@ export function PdfReader({
       controller.abort();
       void task?.destroy();
     };
-  }, [url, expectedOwner]);
+  }, [url, expectedOwner, retry]);
   useEffect(() => {
     if (!doc) return;
     let active = true,
@@ -238,6 +240,7 @@ export function PdfReader({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoading(true);
     setError("");
+    setTextWarning(false);
     textLayer.current?.replaceChildren();
     void (async () => {
       try {
@@ -260,29 +263,37 @@ export function PdfReader({
           transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0],
         });
         await task.promise;
-        const content = await p.getTextContent();
-        const { TextLayer } = await import("pdfjs-dist");
-        if (!active || !textLayer.current || !pageSurface.current) return;
-        const target = document.createElement("div");
-        target.className = "pdf-text-layer";
-        target.style.setProperty(
-          "--total-scale-factor",
-          String(viewport.scale * viewport.userUnit),
-        );
-        layer = new TextLayer({
-          textContentSource: content,
-          container: target,
-          viewport,
-        });
-        await layer.render();
-        if (active) {
-          pageSurface.current.style.width = `${viewport.width}px`;
-          pageSurface.current.style.height = `${viewport.height}px`;
-          textLayer.current.replaceChildren(target);
-          setText(
-            content.items.map((i) => ("str" in i ? i.str : "")).join(" "),
+        if (!active || !pageSurface.current) return;
+        pageSurface.current.style.width = `${viewport.width}px`;
+        pageSurface.current.style.height = `${viewport.height}px`;
+        setLoading(false);
+        try {
+          const content = await p.getTextContent();
+          const { TextLayer } = await import("pdfjs-dist");
+          if (!active || !textLayer.current) return;
+          const target = document.createElement("div");
+          target.className = "pdf-text-layer";
+          target.style.setProperty(
+            "--total-scale-factor",
+            String(viewport.scale * viewport.userUnit),
           );
-          setLoading(false);
+          layer = new TextLayer({
+            textContentSource: content,
+            container: target,
+            viewport,
+          });
+          await layer.render();
+          if (active && textLayer.current) {
+            textLayer.current.replaceChildren(target);
+            setText(
+              content.items.map((i) => ("str" in i ? i.str : "")).join(" "),
+            );
+          }
+        } catch {
+          if (active) {
+            setText("");
+            setTextWarning(true);
+          }
         }
       } catch (e) {
         if (active) {
@@ -296,7 +307,7 @@ export function PdfReader({
             window.dispatchEvent(new Event("workbench-auth-expired"));
             return;
           }
-          setError(e instanceof Error ? e.message : "页面显示失败");
+          setError("page");
           setLoading(false);
         }
       }
@@ -498,7 +509,16 @@ export function PdfReader({
       )}
       {error && (
         <p role="alert" className="danger">
-          课件读取失败，请用下方入口打开原文件。
+          {error === "document" ? "原文件读取失败。" : "此页显示失败。"}{" "}
+          可重试，或使用原文件入口。
+          <button type="button" onClick={() => setRetry((value) => value + 1)}>
+            重新读取
+          </button>
+        </p>
+      )}
+      {textWarning && (
+        <p role="status">
+          页面已显示，但文字选择或无障碍文本暂不可用；可尝试重新读取。
         </p>
       )}
       <div

@@ -1,3 +1,4 @@
+import { conditionalPrivateJson } from "./conditional-private-json";
 import { revalidatedPrivatePdf } from "./private-file-cache";
 import {
   projectSnapshot,
@@ -694,7 +695,7 @@ async function cloudRequestInMaintenanceEpoch(
               )
                 .toISOString()
                 .slice(0, 10);
-              return accountJson(
+              const projectedResponse = accountJson(
                 url.pathname === "/api/local/tasks/data"
                   ? {
                       tasks: own.tasks,
@@ -707,6 +708,26 @@ async function cloudRequestInMaintenanceEpoch(
                     }
                   : own,
               );
+              if (url.pathname === "/api/local/tasks/data") {
+                const confirmed = await accountAuth(request, env, {
+                  legacyRole: sessionRole,
+                  destination: loginDestination,
+                  waitUntil,
+                });
+                if (confirmed.response) return confirmed.response;
+                if (
+                  !confirmed.identity ||
+                  confirmed.identity.id !== identity.id
+                )
+                  return accountJson({ error: "请重新登录" }, 401);
+                return conditionalPrivateJson(
+                  request,
+                  projectedResponse,
+                  `tasks:${identity.id}`,
+                  true,
+                );
+              }
+              return projectedResponse;
             }
           } catch (error) {
             if (error instanceof AccessError) return accessErrorResponse(error);
