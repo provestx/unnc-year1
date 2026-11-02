@@ -69,7 +69,10 @@ export class ViewReadCache {
         ),
       )
     )
-      this.operations.get("today:calendar-cache")?.dispose();
+      (
+        this.operations.get("today:calendar-cache")?.value as
+          { abort?: () => void } | undefined
+      )?.abort?.();
     for (const [key, entry] of this.memoryReads) {
       if (prefixes.length && !prefixes.some((prefix) => key.startsWith(prefix)))
         continue;

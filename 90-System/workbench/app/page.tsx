@@ -246,6 +246,11 @@ function WorkbenchContent() {
     sessionIdentity = useRef(""),
     pendingWorkspace = useRef<Data | null>(null),
     confirmedWorkspace = useRef<Data | null>(null),
+    taskVersion = useRef<{
+      owner: string;
+      etag: string;
+      snapshot: Data;
+    } | null>(null),
     sessionEnded = useRef(false),
     authChannel = useRef<BroadcastChannel | null>(null),
     identityAnnounced = useRef(false),
@@ -1121,13 +1126,42 @@ function WorkbenchContent() {
       controller = new AbortController(),
       timeout = setTimeout(() => controller.abort(), 20000);
     try {
+      const checkedOwner = confirmedAccountSession.current?.account.id;
+      const version = taskVersion.current;
+      const mayReuse = Boolean(
+        checkedOwner &&
+        version?.owner === checkedOwner &&
+        version.snapshot === confirmedWorkspace.current,
+      );
       const r = await fetch("/api/local/tasks/data", {
         signal: controller.signal,
         cache: "no-store",
+        headers:
+          mayReuse && version ? { "If-None-Match": version.etag } : undefined,
       });
       if (r.status === 401) {
         if (sequence === readSequence.current) login();
         return false;
+      }
+      if (r.status === 304) {
+        if (
+          !mayReuse ||
+          !version ||
+          confirmedWorkspace.current !== version.snapshot ||
+          checkedOwner !== confirmedAccountSession.current?.account.id ||
+          sequence !== readSequence.current ||
+          sessionEnded.current
+        )
+          return false;
+        const readAt = r.headers.get("X-Workbench-Read-At");
+        if (readAt) {
+          const snapshot = { ...version.snapshot, readAt };
+          confirmedWorkspace.current = snapshot;
+          taskVersion.current = { ...version, snapshot };
+          setData((current) => (current ? { ...current, readAt } : current));
+        }
+        setTaskReadError("");
+        return true;
       }
       const d = (await r.json()) as Pick<
         Data,
@@ -1180,8 +1214,10 @@ function WorkbenchContent() {
             ...(typeof d.end === "string" ? { end: d.end } : {}),
           };
           confirmedWorkspace.current = next;
+          const etag = r.headers.get("ETag");
+          taskVersion.current = etag ? { owner, etag, snapshot: next } : null;
           cacheTaskWorkspace(owner, next);
-        }
+        } else taskVersion.current = null;
         setTaskReadError("");
         return true;
       }

@@ -93,6 +93,7 @@ const taskDeadlinesSchema = z.object({
 });
 
 type Range = { from: string; to: string };
+type ConditionalValue<T> = { value: T; etag: string | null };
 const calendarWriteBlocked = (scope: string) =>
   ["tasks:", "materials:", "learning:", "courses:"].some((prefix) =>
     privateWriteCoordinator.blocks(scope, prefix),
@@ -246,12 +247,12 @@ function OwnedLearningCalendar({
       rangeRef.current = { from, to };
       actionProvenance.current = null;
       setVerified({ calendar: false, reviews: false });
-      const cached = monthReads.current.peek<z.infer<typeof responseSchema>>(
-        `calendar:${from}:${to}`,
-      )?.calendar;
+      const cached = monthReads.current.peek<
+        ConditionalValue<z.infer<typeof responseSchema>>
+      >(`calendar:${from}:${to}`)?.value.calendar;
       const reviews = monthReads.current.peek<
-        z.infer<typeof reviewResponseSchema>
-      >(`review-plan:${from}:${to}`)?.reviewPlan;
+        ConditionalValue<z.infer<typeof reviewResponseSchema>>
+      >(`review-plan:${from}:${to}`)?.value.reviewPlan;
       if (cached) {
         setResult({
           range: { from, to },
@@ -313,28 +314,43 @@ function OwnedLearningCalendar({
         );
       }
     };
-    const read = <T,>(path: string, parse: (value: unknown) => T) =>
-      monthReads.current.load(
-        `${path}:${range.from}:${range.to}`,
-        async (signal) => {
-          const response = await fetch(
-            `/api/local/v2/learning/${path}?${params}`,
-            {
-              credentials: "same-origin",
-              cache: "no-store",
-              signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
-            },
-          );
-          rejectAccess(response, signal);
-          if (!response.ok) throw Error();
-          return parse(
-            await boundedLearningJson(
-              response,
-              path === "calendar" ? CALENDAR_RESPONSE_MAX_BYTES : undefined,
-            ),
-          );
-        },
+    const conditionalRead = async <T,>(
+      key: string,
+      path: string,
+      parse: (value: unknown) => T,
+      signal: AbortSignal,
+    ): Promise<ConditionalValue<T>> => {
+      const cached = monthReads.current.peek<ConditionalValue<T>>(key);
+      const response = await fetch(path, {
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: cached?.etag ? { "If-None-Match": cached.etag } : undefined,
+        signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+      });
+      rejectAccess(response, signal);
+      if (response.status === 304 && cached?.etag) return cached;
+      if (!response.ok) throw Error();
+      const value = parse(
+        await boundedLearningJson(
+          response,
+          path.includes("/calendar?") ? CALENDAR_RESPONSE_MAX_BYTES : undefined,
+        ),
       );
+      return { value, etag: response.headers.get("ETag") };
+    };
+    const read = <T,>(path: string, parse: (value: unknown) => T) => {
+      const key = `${path}:${range.from}:${range.to}`;
+      return monthReads.current
+        .load(key, (signal) =>
+          conditionalRead(
+            key,
+            `/api/local/v2/learning/${path}?${params}`,
+            parse,
+            signal,
+          ),
+        )
+        .then((result) => result.value);
+    };
     void read("calendar", (data) => {
       const value = responseSchema.parse(data);
       if (
@@ -429,17 +445,15 @@ function OwnedLearningCalendar({
         }
       });
     void monthReads.current
-      .load("task-deadlines", async (signal) => {
-        const response = await fetch("/api/local/v2/learning/task-deadlines", {
-          credentials: "same-origin",
-          cache: "no-store",
-          signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
-        });
-        rejectAccess(response, signal);
-        if (!response.ok) throw Error();
-        return taskDeadlinesSchema.parse(await boundedLearningJson(response))
-          .taskDeadlines;
-      })
+      .load("task-deadlines", (signal) =>
+        conditionalRead(
+          "task-deadlines",
+          "/api/local/v2/learning/task-deadlines",
+          (data) => taskDeadlinesSchema.parse(data).taskDeadlines,
+          signal,
+        ),
+      )
+      .then((result) => result.value)
       .then((snapshot) => {
         if (!controller.signal.aborted && !calendarWriteBlocked(writeScope))
           setDeadlineSnapshot(snapshot);
@@ -491,7 +505,8 @@ function OwnedLearningCalendar({
         return;
       clearTimeout(timer);
       actionProvenance.current = null;
-      monthReads.current.clear();
+      setVerified({ calendar: false, reviews: false });
+      monthReads.current.abort();
       readController.current?.abort();
       if (detail.writePath !== "/api/local/v2/tasks/save") setResult(null);
       setDeadlineSnapshot(null);
@@ -519,7 +534,8 @@ function OwnedLearningCalendar({
       )
         return;
       actionProvenance.current = null;
-      monthReads.current.clear();
+      setVerified({ calendar: false, reviews: false });
+      monthReads.current.abort();
       readController.current?.abort();
       if (detail?.writePath !== "/api/local/v2/tasks/save") setResult(null);
       setDeadlineSnapshot(null);
@@ -546,7 +562,9 @@ function OwnedLearningCalendar({
     };
     const onVisible = () => {
       if (document.visibilityState === "visible") {
-        monthReads.current.clear();
+        monthReads.current.abort();
+        actionProvenance.current = null;
+        setVerified({ calendar: false, reviews: false });
         readController.current?.abort();
         update();
       }
@@ -638,10 +656,17 @@ function OwnedLearningCalendar({
           void startReview(review.sessionId, review.answerId)
         }
         reviewTarget={reviewTarget}
-        reviewBusy={busy || !verified.calendar || !verified.reviews}
+        reviewBusy={
+          busy || writeBlocked || !verified.calendar || !verified.reviews
+        }
         deadlineBasis={deadlineBasis}
         onSchedule={(review, date) => arrange(review, date)}
-        scheduleBusy={scheduleBusy || !verified.calendar || !verified.reviews}
+        scheduleBusy={
+          scheduleBusy ||
+          writeBlocked ||
+          !verified.calendar ||
+          !verified.reviews
+        }
         arrangePending={Boolean(pendingArrangement)}
         onScheduleTask={handleTaskSchedule}
         pendingReviews={saveTaskDeadline.pendingReviews()}
