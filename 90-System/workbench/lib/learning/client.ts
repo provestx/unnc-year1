@@ -602,6 +602,37 @@ export function createLearningClient(options: {
         sessionId,
       );
     },
+    async originalGrade(
+      sessionId: string,
+      operationId: string,
+    ): Promise<LearningSession | null> {
+      uuid.parse(sessionId);
+      uuid.parse(operationId);
+      const query = new URLSearchParams({ sessionId, operationId });
+      const value = await request(
+        "learning/grade-report?" + query,
+        undefined,
+        LEARNING_SESSION_RESPONSE_MAX_BYTES,
+      );
+      const parsed = z
+        .object({ ...envelope, session: sessionSchema.nullable() })
+        .strict()
+        .safeParse(value);
+      if (!parsed.success) throw invalid();
+      if (!parsed.data.session) return null;
+      const session = validatedLearningSession(
+        value,
+        options.accountId,
+        sessionId,
+      );
+      if (
+        !session.readOnly ||
+        session.job?.operationId !== operationId ||
+        session.job.state !== "complete"
+      )
+        throw invalid();
+      return session;
+    },
     async mutate(route: LearningRoute, payload: Payload): Promise<Receipt> {
       return (await mutateWithSession(route, payload)).receipt;
     },

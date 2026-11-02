@@ -797,3 +797,74 @@ for (const runtime of ["SQLite", "D1"])
       "materials",
     ]);
   });
+
+for (const runtime of ["SQLite", "D1"])
+  test(`${runtime}: old grading report reads exact owned immutable evidence after a later grade`, async (t) => {
+    const f = await setup(t, runtime);
+    const service = f.modules.learning;
+    const opened = await service.open(f.actor, {
+      operationId: crypto.randomUUID(),
+      source: f.selection,
+    });
+    const firstAnswer = await service.saveAnswer(f.actor, {
+      ...mutation(opened),
+      questionId: f.selection.questionIds[0],
+      answer: "SYNTHETIC_FIRST_ANSWER",
+    });
+    const otherChoice = await service.saveAnswer(f.actor, {
+      ...mutation(firstAnswer),
+      questionId: f.selection.questionIds[1],
+      answer: "",
+      answerKind: "dont_know",
+    });
+    const firstRequest = mutation(otherChoice);
+    const firstQueued = await service.requestGrade(f.actor, firstRequest);
+    assert.equal(
+      (
+        await service.executeGrade(
+          f.actor,
+          firstQueued.sessionId,
+          firstRequest.operationId,
+        )
+      ).state,
+      "complete",
+    );
+    const firstComplete = await service.readSession(f.actor, opened.sessionId);
+    const secondAnswer = await service.saveAnswer(f.actor, {
+      ...mutation(firstComplete),
+      questionId: f.selection.questionIds[0],
+      answer: "SYNTHETIC_SECOND_ANSWER",
+    });
+    const secondRequest = mutation(secondAnswer);
+    const secondQueued = await service.requestGrade(f.actor, secondRequest);
+    assert.equal(
+      (
+        await service.executeGrade(
+          f.actor,
+          secondQueued.sessionId,
+          secondRequest.operationId,
+        )
+      ).state,
+      "complete",
+    );
+    const url = `/learning/grade-report?sessionId=${opened.sessionId}&operationId=${firstRequest.operationId}`;
+    const own = await f.call(ALICE, url);
+    assert.equal(own.status, 200, await own.clone().text());
+    const snapshot = (await own.json()).session;
+    assert.equal(snapshot.job.operationId, firstRequest.operationId);
+    assert.equal(snapshot.readOnly, true);
+    assert.equal(snapshot.answers.length, 1);
+    assert.equal(snapshot.answers.at(-1).text, "SYNTHETIC_FIRST_ANSWER");
+    assert.ok(snapshot.answers.at(-1).grade);
+    assert.equal(
+      (await service.readSession(f.actor, opened.sessionId)).job.operationId,
+      secondRequest.operationId,
+    );
+    assert.equal((await f.call(BOB, url)).status, 404);
+    await withdraw(f);
+    assert.equal(
+      (await (await f.call(ALICE, url)).json()).session.job.operationId,
+      firstRequest.operationId,
+    );
+    assert.equal(f.modelRequests.length, 2);
+  });

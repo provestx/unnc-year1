@@ -477,6 +477,11 @@ export interface LearningRepository {
     route: string,
     operationId: string,
   ): Promise<Receipt | null>;
+  operationSnapshot?(
+    ownerId: string,
+    route: string,
+    operationId: string,
+  ): Promise<LearningSession | null>;
   commit(plan: CommitPlan): Promise<{ receipt: Receipt; applied: boolean }>;
   hasPassedFollowup?(
     ownerId: string,

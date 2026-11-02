@@ -962,6 +962,60 @@ for (const route of ["archive", "cancel"])
     assert.equal(gets, 2);
   });
 
+test("original grading report rejects wrong owner, operation or writable snapshots", async () => {
+  const answer = {
+    answerId: ids.answer,
+    questionId: "SYN-Q1",
+    text: "synthetic",
+    savedAt: time,
+    grade: {
+      answerId: ids.answer,
+      questionId: "SYN-Q1",
+      verdict: "correct",
+      errorKind: "none",
+      feedback: "synthetic",
+      nextPrompt: "synthetic",
+      sources: question.sources,
+    },
+  };
+  const original = session({
+    readOnly: true,
+    answers: [answer],
+    job: {
+      operationId: ids.operation,
+      attemptId: ids.newer,
+      requestHash: "c".repeat(64),
+      state: "complete",
+      delivery: "returned",
+      answerIds: [ids.answer],
+    },
+  });
+  assert.deepEqual(
+    await client(async () => json(envelope(original))).originalGrade(
+      ids.session,
+      ids.operation,
+    ),
+    original,
+  );
+  for (const value of [
+    { ...original, ownerId: ids.other },
+    { ...original, readOnly: false },
+    { ...original, job: { ...original.job, operationId: ids.newer } },
+  ])
+    await rejects(
+      client(async () => json(envelope(value))).originalGrade(
+        ids.session,
+        ids.operation,
+      ),
+    );
+  assert.equal(
+    await client(async () =>
+      json({ contractVersion: version, session: null }),
+    ).originalGrade(ids.session, ids.operation),
+    null,
+  );
+});
+
 test("withdrawn source recovers only an exact owned operation receipt", async () => {
   for (const valid of [true, false]) {
     let submitted,

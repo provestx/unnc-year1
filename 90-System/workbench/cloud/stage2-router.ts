@@ -541,6 +541,19 @@ async function dispatch(
         ),
       });
     }
+    if (path.endsWith("/grade-report")) {
+      const input = query(
+        url,
+        z.object({ sessionId: uuid, operationId: uuid }).strict(),
+      );
+      return learningJson({
+        session: await learning.readOriginalGrade(
+          principal,
+          input.sessionId,
+          input.operationId,
+        ),
+      });
+    }
     if (path.endsWith("/operation-receipt")) {
       const input = query(
         url,

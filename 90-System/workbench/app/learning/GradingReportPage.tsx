@@ -245,7 +245,7 @@ export function GradingReportPage({
     `learning:reports:session:${sessionId}`,
     null,
   );
-  const report =
+  const currentReport =
     eligible && archive?.phase === "complete" && archive.session
       ? gradingReport(archive.session)
       : eligible &&
@@ -254,10 +254,91 @@ export function GradingReportPage({
         ? cachedGradingReport({ [sessionId]: loaded }, accountId, sessionId)
         : cached;
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
+  const [historical, setHistorical] = useState<{
+    key: string;
+    report: NonNullable<typeof cached>;
+  } | null>(null);
+  const historicalKey = JSON.stringify([
+    accountId,
+    sessionId,
+    operationId ?? "",
+  ]);
+  const historicalMode = Boolean(
+    eligible &&
+    !archive &&
+    operationId &&
+    currentReport &&
+    currentReport.jobOperationId !== operationId &&
+    historical?.key === historicalKey,
+  );
+  const report = historicalMode ? historical!.report : currentReport;
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [overviewQuestion, setOverviewQuestion] = useState<string | null>(null);
   const [needsReviewOnly, setNeedsReviewOnly] = useState(false);
+  useEffect(() => {
+    if (
+      !eligible ||
+      state !== "ready" ||
+      !currentReport ||
+      !operationId ||
+      !uuid.safeParse(operationId).success ||
+      currentReport.jobOperationId === operationId ||
+      archive
+    )
+      return;
+    const controller = new AbortController();
+    void createLearningClient({
+      accountId,
+      csrfToken,
+      signal: controller.signal,
+    })
+      .originalGrade(sessionId, operationId)
+      .then((session) => {
+        if (!controller.signal.aborted)
+          setHistorical(
+            session
+              ? { key: historicalKey, report: gradingReport(session) }
+              : null,
+          );
+      })
+      .catch((failure) => {
+        if (controller.signal.aborted) return;
+        setHistorical(null);
+        if (
+          failure instanceof LearningIdentityMismatchError ||
+          (failure instanceof LearningClientError &&
+            ["AUTH_REQUIRED", "FORBIDDEN", "SOURCE_UNAVAILABLE"].includes(
+              failure.code,
+            ))
+        ) {
+          removeResourceResults(accountId, sessionId);
+          setLoaded(null);
+          setReports((previous) =>
+            Object.fromEntries(
+              Object.entries(previous).filter(([id]) => id !== sessionId),
+            ),
+          );
+          setState("failed");
+          setError("这份报告暂不可访问，请核对登录账号和练习状态。");
+        }
+      });
+    return () => controller.abort();
+  }, [
+    eligible,
+    state,
+    accountId,
+    csrfToken,
+    sessionId,
+    operationId,
+    currentReport?.revision,
+    currentReport?.jobOperationId,
+    archive?.phase,
+    historicalKey,
+    retry,
+    setLoaded,
+    setReports,
+  ]);
   const heading = useRef<HTMLHeadingElement>(null);
   const reportMounted = useRef(false);
   useEffect(() => {
@@ -533,6 +614,7 @@ export function GradingReportPage({
         <p>逐题回看原题、提交时的回答和已保存的批改结果。</p>
         <p>题目来源由系统按原资料绑定，不代表模型逐句引用了该资料。</p>
         {report &&
+          !historicalMode &&
           (report.state === "active" ||
             archive?.phase === "failed" ||
             archive?.phase === "conflict") &&
@@ -585,6 +667,11 @@ export function GradingReportPage({
           )}
         {archive?.message && <p role="alert">{archive.message}</p>}
         {archive?.phase === "complete" && <p role="status">此记录已删除。</p>}
+        {historicalMode && (
+          <p role="status">
+            这是本次提交的历史报告，仅供查看；当前练习可能已有后续更新。
+          </p>
+        )}
       </header>
       {!eligible ? (
         <p role="alert">报告链接无效或当前账号无权读取。</p>

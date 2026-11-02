@@ -1059,6 +1059,25 @@ export class D1LearningRepository implements LearningRepository {
       throw unavailable();
     }
   }
+  async operationSnapshot(
+    ownerId: string,
+    route: string,
+    operationId: string,
+  ): Promise<LearningSession | null> {
+    owner(ownerId);
+    if (!text.safeParse(route).success || !uuid.safeParse(operationId).success)
+      throw new LearningError("INVALID_INPUT");
+    try {
+      const op = await this.storedOperation(ownerId, route, operationId);
+      if (!op) return null;
+      await this.readback(op, false);
+      return structuredClone(op.evidence.session);
+    } catch (error) {
+      if (error instanceof LearningError && error.code === "NOT_FOUND")
+        throw error;
+      throw unavailable();
+    }
+  }
   private async validate(plan: CommitPlan): Promise<CommitPlan> {
     owner(plan.ownerId);
     if (plan.session?.ownerId !== plan.ownerId)

@@ -658,6 +658,49 @@ export class PrivateLearningService {
     await this.actor(principal);
     return receipt;
   }
+  async readOriginalGrade(
+    principal: TrustedPrincipal,
+    sessionId: string,
+    operationId: string,
+  ) {
+    const current = await this.readSession(principal, parse(uuid, sessionId));
+    const ownerId = await this.actor(principal);
+    account(principal, "own:learning:read");
+    if (!this.deps.repository.operationSnapshot)
+      throw new LearningError("UNAVAILABLE", 503);
+    const historical = await this.deps.repository.operationSnapshot(
+      ownerId,
+      "grade.complete",
+      parse(uuid, operationId),
+    );
+    if (!historical) {
+      await this.actor(principal);
+      return null;
+    }
+    if (
+      historical.ownerId !== ownerId ||
+      historical.sessionId !== current.sessionId ||
+      historical.job?.operationId !== operationId ||
+      historical.job.state !== "complete" ||
+      (await learningSourceFingerprint(
+        historical.source.selection,
+        historical.source.questions,
+        historical.source.qualificationRevision ?? null,
+      )) !== historical.source.fingerprint
+    )
+      throw new LearningError("UNAVAILABLE", 503);
+    await this.actor(principal);
+    // Expose only answers bound to this submitted operation. Other draft or
+    // later-replaced answers in the old snapshot are not this report's data.
+    const answerIds = new Set(historical.job.answerIds);
+    return {
+      ...historical,
+      answers: historical.answers.filter((answer) =>
+        answerIds.has(answer.answerId),
+      ),
+      readOnly: true,
+    };
+  }
   private async commit(
     principal: TrustedPrincipal,
     route: string,
