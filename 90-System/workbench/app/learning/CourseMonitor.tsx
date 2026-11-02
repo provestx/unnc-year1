@@ -63,6 +63,7 @@ export function CourseMonitor({
   onReport,
   onHistory,
   onCourseChange,
+  onSelectMaterial,
   onOpenReview,
 }: {
   principal: TrustedPrincipal;
@@ -75,9 +76,14 @@ export function CourseMonitor({
   onReport: (sessionId: string, answerId: string) => void;
   onHistory: () => void;
   onCourseChange?: (course: string) => void;
+  onSelectMaterial?: (material: string, course: string) => void;
   onOpenReview: (sessionId: string) => void;
 }) {
-  const [filter, setFilter] = useState("all");
+  const [filter, setFilter] = useState("review");
+  const [localMaterial, setLocalMaterial] = useState("");
+  const selectedMaterial = onSelectMaterial
+    ? materialVersionId
+    : materialVersionId || localMaterial;
   const [courseFilter, setCourseFilter] = useState({
     scope: courseId,
     value: courseId,
@@ -153,14 +159,51 @@ export function CourseMonitor({
   const loading = monitorRead.loading || courseRead.loading;
   const error =
     monitorRead.error || courseRead.error ? "掌握情况读取失败，请重试。" : "";
-  const materials =
-    result?.materials
-      .filter(
-        (m) =>
-          (!selectedCourse || m.courseId === selectedCourse) &&
-          (!materialVersionId || m.materialVersionId === materialVersionId),
-      )
-      .map(projectMonitorMaterial) ?? [];
+  const projected = result?.materials.map(projectMonitorMaterial) ?? [];
+  const unassigned = "UNASSIGNED";
+  const courseFor = (id: string | null) =>
+    id && courses.some((course) => course.courseId === id) ? id : unassigned;
+  const activeCourse =
+    selectedCourse ||
+    (selectedMaterial
+      ? courseFor(
+          result?.materials.find(
+            (m) => m.materialVersionId === selectedMaterial,
+          )?.courseId ?? null,
+        )
+      : "");
+  const courseName =
+    activeCourse === unassigned
+      ? "课程归属待确认"
+      : (courses.find((course) => course.courseId === activeCourse)?.name ??
+        "课程暂不可用");
+  const materials = projected.filter(
+    ({ material }) =>
+      (!activeCourse || courseFor(material.courseId) === activeCourse) &&
+      (!selectedMaterial || material.materialVersionId === selectedMaterial),
+  );
+  const openCourse = (course: string) => {
+    setLocalMaterial("");
+    if (onCourseChange) onCourseChange(course);
+    else setCourseFilter({ scope: courseId, value: course });
+    setFilter("review");
+  };
+  const openMaterial = (id: string, course: string) => {
+    setFilter("review");
+    if (onSelectMaterial) onSelectMaterial(id, course);
+    else setLocalMaterial(id);
+  };
+  const groups = [
+    ...courses.map((course) => ({
+      id: course.courseId,
+      title: `${course.code} · ${course.name}`,
+    })),
+    ...(projected.some(
+      ({ material }) => courseFor(material.courseId) === unassigned,
+    )
+      ? [{ id: unassigned, title: "课程归属待确认" }]
+      : []),
+  ];
   const counts = materials.reduce(
     (total, row) => ({
       practiced: total.practiced + row.counts.practiced,
@@ -194,39 +237,33 @@ export function CourseMonitor({
       aria-busy={loading}
     >
       <header className="monitor-toolbar">
-        <div className="monitor-scope">
-          <label htmlFor="monitor-course-filter">
-            {materialVersionId ? "当前资料" : "查看范围"}
-          </label>
-          <select
-            id="monitor-course-filter"
-            value={
-              materialVersionId
-                ? (result?.materials.find(
-                    (material) =>
-                      material.materialVersionId === materialVersionId,
-                  )?.courseId ?? courseId)
-                : selectedCourse
-            }
-            disabled={
-              (!courseRead.value && courseRead.loading) ||
-              (Boolean(materialVersionId) && !onCourseChange)
-            }
-            onChange={(event) => {
-              if (onCourseChange) onCourseChange(event.target.value);
-              else
-                setCourseFilter({ scope: courseId, value: event.target.value });
-              setFilter("all");
-            }}
-          >
-            <option value="">全部课程</option>
-            {courses.map((course) => (
-              <option key={course.courseId} value={course.courseId}>
-                {course.code} · {course.name}
-              </option>
-            ))}
-          </select>
-        </div>
+        <nav className="monitor-breadcrumb" aria-label="掌握情况路径">
+          {activeCourse || selectedMaterial ? (
+            <button type="button" onClick={() => openCourse("")}>
+              全部课程
+            </button>
+          ) : (
+            <strong>全部课程</strong>
+          )}
+          {activeCourse && (
+            <>
+              <span aria-hidden="true">/</span>
+              {selectedMaterial ? (
+                <button type="button" onClick={() => openCourse(activeCourse)}>
+                  {courseName}
+                </button>
+              ) : (
+                <strong>{courseName}</strong>
+              )}
+            </>
+          )}
+          {selectedMaterial && (
+            <>
+              <span aria-hidden="true">/</span>
+              <strong>{materials[0]?.material.title ?? "课件详情"}</strong>
+            </>
+          )}
+        </nav>
         <Button
           variant="outline"
           disabled={loading}
@@ -245,8 +282,123 @@ export function CourseMonitor({
           {result ? "正在更新练习情况…" : "正在读取练习情况…"}
         </p>
       )}
-      {error && <p role="alert">{error}</p>}
-      {result && (
+      {error && (
+        <p role="alert">
+          {error}
+          {result || courseRead.value
+            ? " 当前显示上次读取的结果，可能不是最新状态。"
+            : ""}
+        </p>
+      )}
+      {result && !selectedMaterial && courseRead.value && (
+        <>
+          {(result.historyLimited || result.materialsLimited) && (
+            <p className="monitor-unavailable" role="status">
+              这里只显示部分记录，其他记录的情况暂不清楚。
+            </p>
+          )}
+          {!activeCourse ? (
+            <>
+              <h2 className="monitor-level-title">按课程查看</h2>
+              {groups.length ? (
+                <div className="monitor-grid">
+                  {groups.map((group) => {
+                    const rows = projected.filter(
+                      ({ material }) =>
+                        courseFor(material.courseId) === group.id,
+                    );
+                    const summary = rows.reduce(
+                      (total, row) => ({
+                        practiced: total.practiced + row.counts.practiced,
+                        review: total.review + row.counts.review,
+                        pending: total.pending + row.counts.pending,
+                      }),
+                      { practiced: 0, review: 0, pending: 0 },
+                    );
+                    return (
+                      <article className="monitor-course" key={group.id}>
+                        <h2>{group.title}</h2>
+                        <p>
+                          {rows.length} 份课件 · 练过 {summary.practiced} 题 ·
+                          需复习 {summary.review} 题 · 待反馈 {summary.pending}{" "}
+                          题
+                        </p>
+                        {rows.some((row) => !row.material.available) && (
+                          <p>部分课件暂不可用，其题目情况无法判断。</p>
+                        )}
+                        <Button onClick={() => openCourse(group.id)}>
+                          查看课程情况
+                        </Button>
+                      </article>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="monitor-empty">
+                  <BookOpen aria-hidden="true" />
+                  <h2>暂无课程</h2>
+                  <p>添加课程和资料后，可在这里查看练习情况。</p>
+                  <Button onClick={() => onMaterials("")}>查看课程资料</Button>
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <h2 className="monitor-level-title">{courseName} · 课件情况</h2>
+              {materials.length ? (
+                <div className="monitor-grid">
+                  {materials.map(
+                    ({ material, questions, counts: itemCounts }) => (
+                      <article
+                        className="monitor-course"
+                        key={material.materialVersionId}
+                      >
+                        <h2>{material.title}</h2>
+                        <p>
+                          {material.available
+                            ? `共 ${questions.length} 题 · 练过 ${itemCounts.practiced} 题 · 需复习 ${itemCounts.review} 题 · 待反馈 ${itemCounts.pending} 题`
+                            : "题目暂不可用"}
+                        </p>
+                        {material.sourceExcluded && (
+                          <p>来源已变更，旧记录保留在练习记录中。</p>
+                        )}
+                        <Button
+                          onClick={() =>
+                            openMaterial(
+                              material.materialVersionId,
+                              activeCourse,
+                            )
+                          }
+                        >
+                          查看课件情况
+                        </Button>
+                      </article>
+                    ),
+                  )}
+                </div>
+              ) : (
+                <div className="monitor-empty">
+                  <h2>这门课程暂无可展示的课件</h2>
+                  <p>可先查看课程资料。</p>
+                  <Button
+                    onClick={() =>
+                      onMaterials(
+                        activeCourse === unassigned ? "" : activeCourse,
+                      )
+                    }
+                  >
+                    查看课程资料
+                  </Button>
+                </div>
+              )}
+            </>
+          )}
+          <p className="monitor-note">
+            “需复习”按当前课件题目和已保存的反馈统计，尚未练习不代表不会。
+          </p>
+        </>
+      )}
+      {result && selectedMaterial && (
         <>
           {principal.kind === "account" && (
             <DueReviewSummary
@@ -350,12 +502,16 @@ export function CourseMonitor({
             <div className="monitor-empty">
               <BookOpen aria-hidden="true" />
               <h2>
-                {materialVersionId || selectedCourse
+                {selectedMaterial || activeCourse
                   ? "当前范围暂无可展示资料"
                   : "从一份课程资料开始"}
               </h2>
               <p>先选择资料练习，保存作答后再查看反馈。</p>
-              <Button onClick={() => onMaterials(selectedCourse)}>
+              <Button
+                onClick={() =>
+                  onMaterials(activeCourse === unassigned ? "" : activeCourse)
+                }
+              >
                 查看课程资料
               </Button>
             </div>

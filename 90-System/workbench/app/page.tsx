@@ -2304,6 +2304,9 @@ function WorkbenchContent() {
                         onCourseChange={(course) =>
                           navigate({ view: "monitor", course, mid: "" })
                         }
+                        onSelectMaterial={(mid, course) =>
+                          navigate({ view: "monitor", course, mid })
+                        }
                         onMaterial={openNativeMaterial}
                         onMaterials={(course) =>
                           navigate({
