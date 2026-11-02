@@ -625,3 +625,35 @@ test("daily latest question state follows its own save, not a later snapshot for
     guidedPending: 0,
   });
 });
+
+test("review ranking considers an older due group before applying the 200 group work limit", async (t) => {
+  const f = await setup(t);
+  const rows = Array.from({ length: 201 }, (_, i) => ({
+    order: 1000 - i,
+    route: "save",
+    sessionId: op(),
+    selection: { ...selection, questionIds: ["rank-" + i] },
+    fingerprint: "1".repeat(64),
+    questionId: "rank-" + i,
+    answerId: op(),
+    day: i === 200 ? "2026-10-01" : "2026-10-20",
+    result: "dont_know",
+    condition: "unknown",
+  }));
+  f.repository.reviewEvidence = async () => rows;
+  f.service.source = async (_principal, sel) => ({
+    selection: sel,
+    fingerprint: "1".repeat(64),
+    questions: [
+      { questionId: sel.questionIds[0], prompt: "Synthetic question" },
+    ],
+  });
+  const plan = await f.service.readReviewPlan(
+    f.alice,
+    "2026-10-13",
+    "2026-10-31",
+  );
+  const earlier = plan.reviews.find((item) => item.questionId === "rank-200");
+  assert.ok(earlier);
+  assert.equal(earlier.originalDate, "2026-10-02");
+});
