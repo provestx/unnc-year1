@@ -1722,7 +1722,7 @@ function officeBlocks(root: XmlNode, namespace: string, onFallback?: () => void,
   };
   return walk(root);
 }
-function orderedSingleColumnSlides(root: XmlNode, original: readonly string[]): string[] | null {
+function orderedSingleColumnSlides(root: XmlNode, original: readonly string[], onAmbiguous?: () => void): string[] | null {
   const trees = nodes(root, "spTree", presentationNs);
   if (trees.length !== 1) return null;
   const shapes = trees[0].children.filter((node): node is XmlNode =>
@@ -1742,11 +1742,13 @@ function orderedSingleColumnSlides(root: XmlNode, original: readonly string[]): 
     entries.push({ shape, x: Number(x), y: Number(y), height: Number(height), blocks: officeBlocks(shape, drawingNs) });
   }
   if (JSON.stringify(entries.flatMap((entry) => entry.blocks)) !== JSON.stringify(original)) return null;
+  const inversion = entries.some((entry, index) => index > 0 && entry.y + entry.height <= entries[index - 1].y);
+  const ambiguous = () => { if (inversion) onAmbiguous?.(); return null; };
   const xs = entries.map((entry) => entry.x);
-  if (Math.max(...xs) - Math.min(...xs) > 38100) return null;
+  if (Math.max(...xs) - Math.min(...xs) > 38100) return ambiguous();
   const sorted = [...entries].sort((a, b) => a.y - b.y);
   for (let i = 1; i < sorted.length; i++)
-    if (sorted[i - 1].y + sorted[i - 1].height > sorted[i].y) return null;
+    if (sorted[i - 1].y + sorted[i - 1].height > sorted[i].y) return ambiguous();
   if (sorted.every((entry, index) => entry.shape === entries[index].shape)) return null;
   return sorted.flatMap((entry) => entry.blocks);
 }
@@ -1917,7 +1919,8 @@ function officePages(
     slides = nodes(root, "p:sldId", presentationNs),
     seen = new Set<string>(), seenNotes = new Set<string>();
   if (slides.length > budget.limits.maxPages) throw tooLarge();
-  return slides.map((slide, index) => {
+  const ambiguousSlides: number[] = [];
+  const pages = slides.map((slide, index) => {
     budget.check();
     const relId = Object.entries(slide.attributes).find(
       ([key]) =>
@@ -1961,7 +1964,7 @@ function officePages(
     if (expandedXmlName(s.name, s.namespaces) !== presentationNs + "\0sld")
       throw bad();
     const extracted = officeBlocks(s, drawingNs, onFallback, onMergedTable);
-    const blocks = orderedSingleColumnSlides(s, extracted) ?? extracted;
+    const blocks = orderedSingleColumnSlides(s, extracted, () => ambiguousSlides.push(index + 1)) ?? extracted;
     const slash = target.lastIndexOf("/");
     const slideRels = `${target.slice(0, slash)}/_rels/${target.slice(slash + 1)}.rels`;
     if (context.hasPart(slideRels)) {
@@ -1996,6 +1999,8 @@ function officePages(
       text: blocks.join("\n").trim(),
     };
   });
+  if (ambiguousSlides.length) warnings?.add(`幻灯片阅读顺序可能与显示不同（第 ${ambiguousSlides.slice(0, 50).join("、")} 张${ambiguousSlides.length > 50 ? `，另有 ${ambiguousSlides.length - 50} 张` : ""}），请对照原件。`);
+  return pages;
 }
 
 /** Standalone multi-format adapter. Frozen IntakePort/MaterialVersion remain

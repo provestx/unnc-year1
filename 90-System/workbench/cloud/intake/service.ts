@@ -1065,7 +1065,7 @@ export class IntakeService implements IntakePort {
       )
         throw new IntakeError("INVALID_INPUT");
       const sourceWarnings = document.warnings ?? [];
-      if (!Array.isArray(sourceWarnings) || sourceWarnings.length > 5 || sourceWarnings.some((warning) => !["嵌入对象未提取，请对照原件。", "合并导入的片段未提取，请对照原件。", "兼容内容使用备用分支提取，原件显示可能不同，请对照原件。", "列表编号可能未完整，请对照原件。", "表格合并单元格关系可能未完整保留，请对照原件。"].includes(warning) && !(typeof warning === "string" && warning.length <= 500 && /^PDF 页面(?:文字提取失败|阅读顺序可能与显示不同)（第 [1-9][0-9]*(?:、[1-9][0-9]*){0,49} 页(?:，另有 [1-9][0-9]* 页)?），请对照原件。$/.test(warning))))
+      if (!Array.isArray(sourceWarnings) || sourceWarnings.length > 6 || sourceWarnings.some((warning) => !["嵌入对象未提取，请对照原件。", "合并导入的片段未提取，请对照原件。", "兼容内容使用备用分支提取，原件显示可能不同，请对照原件。", "列表编号可能未完整，请对照原件。", "表格合并单元格关系可能未完整保留，请对照原件。"].includes(warning) && !(typeof warning === "string" && warning.length <= 500 && (/^PDF 页面(?:文字提取失败|阅读顺序可能与显示不同)（第 [1-9][0-9]*(?:、[1-9][0-9]*){0,49} 页(?:，另有 [1-9][0-9]* 页)?），请对照原件。$/.test(warning) || /^幻灯片阅读顺序可能与显示不同（第 [1-9][0-9]*(?:、[1-9][0-9]*){0,49} 张(?:，另有 [1-9][0-9]* 张)?），请对照原件。$/.test(warning)))))
         throw new IntakeError("INVALID_INPUT");
       if (
         document.pages.reduce((n, p) => n + p.text.length, 0) >

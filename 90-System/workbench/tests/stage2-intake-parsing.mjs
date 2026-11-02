@@ -554,7 +554,9 @@ test("PowerPoint only reorders unambiguous aligned nonoverlapping shapes", async
   parts["ppt/slides/slide1.xml"] = slide(100000);
   assert.equal((await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.pptx")).pages[1].text, "Question\nAnswer");
   parts["ppt/slides/slide1.xml"] = slide(400000);
-  assert.equal((await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.pptx")).pages[1].text, "Answer\nQuestion");
+  const ambiguous = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.pptx");
+  assert.equal(ambiguous.pages[1].text, "Answer\nQuestion");
+  assert.ok(ambiguous.warnings.includes("幻灯片阅读顺序可能与显示不同（第 2 张），请对照原件。"));
 });
 test("large passive Office image is checked without retaining it and bad CRC is rejected", async () => {
   const parts = officeParts("docx");
