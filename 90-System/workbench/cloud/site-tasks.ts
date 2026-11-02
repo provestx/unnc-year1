@@ -729,6 +729,14 @@ export async function linkSiteTaskMaterial(
     };
     const replay = await readReceipt();
     if (replay) return replay;
+    const hasUnlinks = await manualUnlinkTableAvailable(env.DB);
+    const previousUnlink = hasUnlinks
+      ? await env.DB.prepare(
+          "SELECT operation_id FROM task_manual_material_unlinks WHERE owner_id=? AND task_id=? AND material_version_id=?",
+        )
+          .bind(scope.ownerId, key, material)
+          .first<{ operation_id: string }>()
+      : null;
     const { state, payload } = await current(env, data, scope);
     const matches = state.tasks.filter(
       (t) => taskKey(t) === key || t.id === key,
@@ -769,8 +777,23 @@ export async function linkSiteTaskMaterial(
           `SELECT CASE WHEN (SELECT * FROM (${check.sql}))=1 THEN 1 ELSE json('manual-link-authority-rejected') END`,
         ).bind(...check.bindings),
       );
+      const unlinkGuard = hasUnlinks
+        ? [
+            env.DB.prepare(
+              `SELECT CASE WHEN (${previousUnlink ? "EXISTS(SELECT 1 FROM task_manual_material_unlinks WHERE owner_id=? AND task_id=? AND material_version_id=? AND operation_id=?)" : "NOT EXISTS(SELECT 1 FROM task_manual_material_unlinks WHERE owner_id=? AND task_id=? AND material_version_id=?)"}) OR EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=?) THEN 1 ELSE json('manual-link-state-conflict') END`,
+            ).bind(
+              scope.ownerId,
+              key,
+              material,
+              ...(previousUnlink ? [previousUnlink.operation_id] : []),
+              receiptId,
+              JSON.stringify(result),
+            ),
+          ]
+        : [];
       const committed = await commitSiteWrites(env.DB, [
         ...authority,
+        ...unlinkGuard,
         guard,
         env.DB.prepare(
           "INSERT INTO task_manual_material_links(owner_id,task_id,material_version_id,created_at) SELECT ?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=?) ON CONFLICT(owner_id,task_id,material_version_id) DO NOTHING",
@@ -781,6 +804,13 @@ export async function linkSiteTaskMaterial(
           new Date().toISOString(),
           receiptId,
         ),
+        ...(hasUnlinks
+          ? [
+              env.DB.prepare(
+                "DELETE FROM task_manual_material_unlinks WHERE owner_id=? AND task_id=? AND material_version_id=? AND NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=?)",
+              ).bind(scope.ownerId, key, material, receiptId),
+            ]
+          : []),
         env.DB.prepare(
           "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?) ON CONFLICT(id) DO NOTHING",
         ).bind(receiptId, JSON.stringify(result)),
@@ -790,7 +820,7 @@ export async function linkSiteTaskMaterial(
         ...authority,
       ]);
       if (
-        committed.length !== 4 + authority.length * 2 ||
+        committed.length !== 4 + authority.length * 2 + (hasUnlinks ? 2 : 0) ||
         committed.some((item) => item.success !== true)
       )
         throw new SiteTaskUnavailable("关联结果未确认，请重试");
@@ -806,6 +836,151 @@ export async function linkSiteTaskMaterial(
     }
     const confirmed = await readReceipt();
     if (!confirmed) throw new SiteTaskUnavailable("关联结果未确认，请重试");
+    return confirmed;
+  } catch (error) {
+    available(error);
+  }
+}
+
+// Unlink only the selected association. Original links and receipts are retained.
+export async function unlinkSiteTaskMaterial(
+  env: SiteEnv,
+  data: Data,
+  input: Record<string, unknown>,
+  inputScope: SiteTaskScope,
+  authorityChecks: readonly ReviewTaskCheck[],
+) {
+  try {
+    if (!authorityChecks.length)
+      throw new SiteTaskUnavailable("账号状态无法确认");
+    const scope = storeScope(inputScope);
+    if (
+      scope.source !== "provided" ||
+      Object.keys(input).some(
+        (k) =>
+          ![
+            "kind",
+            "opId",
+            "pageId",
+            "baseVersion",
+            "materialVersionId",
+          ].includes(k),
+      ) ||
+      input.kind !== "unlink-material" ||
+      !uuid(input.opId) ||
+      !identifier(input.pageId) ||
+      typeof input.baseVersion !== "string" ||
+      !input.baseVersion ||
+      input.baseVersion.length > 200 ||
+      !uuid(input.materialVersionId)
+    )
+      throw new SiteTaskInputError("撤销关联请求无效");
+    const opId = input.opId.toLowerCase(),
+      material = input.materialVersionId.toLowerCase(),
+      key = pageKey(input.pageId),
+      requestHash = await hash({ ...input, opId, materialVersionId: material }),
+      receiptId = `site-task-material-unlink-op:${scope.ownerId}:${opId}`;
+    const readReceipt = async () => {
+      const saved = await row(env, receiptId);
+      if (!saved) return null;
+      const value = JSON.parse(saved.payload);
+      if (
+        !object(value) ||
+        value.version !== 1 ||
+        value.ownerId !== scope.ownerId ||
+        value.operationId !== opId ||
+        value.saved !== true ||
+        typeof value.requestHash !== "string"
+      )
+        throw new SiteTaskUnavailable("撤销关联回执异常");
+      if (value.requestHash !== requestHash)
+        throw new SiteTaskConflict("同一操作 ID 的内容不能改变");
+      if (value.taskId !== input.pageId || value.materialVersionId !== material)
+        throw new SiteTaskUnavailable("撤销关联回执异常");
+      return value;
+    };
+    const replay = await readReceipt();
+    if (replay) return replay;
+    if (!(await manualUnlinkTableAvailable(env.DB)))
+      throw new SiteTaskUnavailable("撤销关联暂不可用");
+    const { state, payload } = await current(env, data, scope);
+    const matches = state.tasks.filter(
+      (t) => taskKey(t) === key || t.id === key,
+    );
+    if (matches.length !== 1)
+      throw new SiteTaskInputError("任务不存在或不属于此空间");
+    if (matches[0].version !== input.baseVersion)
+      throw new SiteTaskConflict("任务已改变，请刷新后重试");
+    const result = {
+      version: 1,
+      ownerId: scope.ownerId,
+      operationId: opId,
+      requestHash,
+      saved: true,
+      taskId: input.pageId,
+      materialVersionId: material,
+    };
+    const serialized = JSON.stringify(result);
+    const authority = authorityChecks.map((check) =>
+      env.DB.prepare(
+        `SELECT CASE WHEN (SELECT * FROM (${check.sql}))=1 THEN 1 ELSE json('manual-unlink-authority-rejected') END`,
+      ).bind(...check.bindings),
+    );
+    const guard = env.DB.prepare(
+      `SELECT CASE WHEN ((${payload === null ? "NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=?)" : "EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=?)"}) AND EXISTS(SELECT 1 FROM task_manual_material_links WHERE owner_id=? AND task_id=? AND material_version_id=?) AND NOT EXISTS(SELECT 1 FROM task_manual_material_unlinks WHERE owner_id=? AND task_id=? AND material_version_id=?)) OR EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=?) THEN 1 ELSE json('manual-unlink-conflict') END`,
+    ).bind(
+      ...(payload === null ? [scope.stateId] : [scope.stateId, payload]),
+      scope.ownerId,
+      key,
+      material,
+      scope.ownerId,
+      key,
+      material,
+      receiptId,
+      serialized,
+    );
+    try {
+      const writes = await commitSiteWrites(env.DB, [
+        ...authority,
+        guard,
+        env.DB.prepare(
+          "INSERT INTO task_manual_material_unlinks(owner_id,task_id,material_version_id,unlinked_at,operation_id) SELECT ?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=?)",
+        ).bind(
+          scope.ownerId,
+          key,
+          material,
+          new Date().toISOString(),
+          opId,
+          receiptId,
+        ),
+        env.DB.prepare(
+          "INSERT INTO workbench_snapshot(id,payload) SELECT ?,? WHERE EXISTS(SELECT 1 FROM task_manual_material_unlinks WHERE owner_id=? AND task_id=? AND material_version_id=? AND operation_id=?) ON CONFLICT(id) DO NOTHING",
+        ).bind(receiptId, serialized, scope.ownerId, key, material, opId),
+        env.DB.prepare(
+          "SELECT CASE WHEN EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=?) THEN 1 ELSE json('manual-unlink-not-committed') END",
+        ).bind(receiptId, serialized),
+        ...authority,
+      ]);
+      if (
+        writes.length !== 4 + authority.length * 2 ||
+        writes.some((item) => item.success !== true)
+      )
+        throw new SiteTaskUnavailable("撤销关联结果未确认，请重试");
+    } catch (error) {
+      const existing = await readReceipt();
+      if (existing) return existing;
+      const fresh = await current(env, data, scope);
+      const nowUnlinked = await env.DB.prepare(
+        "SELECT operation_id FROM task_manual_material_unlinks WHERE owner_id=? AND task_id=? AND material_version_id=?",
+      )
+        .bind(scope.ownerId, key, material)
+        .first();
+      if (fresh.payload !== payload || nowUnlinked)
+        throw new SiteTaskConflict("关联状态已变化，请刷新后重试");
+      throw error;
+    }
+    const confirmed = await readReceipt();
+    if (!confirmed) throw new SiteTaskUnavailable("撤销关联结果未确认，请重试");
     return confirmed;
   } catch (error) {
     available(error);

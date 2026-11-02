@@ -151,7 +151,13 @@ for (const runtime of ["SQLite", "D1"])
     await f.DB.prepare(
       "INSERT INTO task_manual_material_unlinks(owner_id,task_id,material_version_id,unlinked_at,operation_id) VALUES(?,?,?,?,?)",
     )
-      .bind(ALICE, task.id, material, "2026-11-02T00:00:00Z", crypto.randomUUID())
+      .bind(
+        ALICE,
+        task.id,
+        material,
+        "2026-11-02T00:00:00Z",
+        crypto.randomUUID(),
+      )
       .run();
     const hiddenDetail = await api.readOwnTaskDetail(f.DB, ALICE, task, null);
     assert.equal(hiddenDetail.source.materials.length, 0);
@@ -176,6 +182,52 @@ for (const runtime of ["SQLite", "D1"])
     assert.equal(
       restoredDetail.source.materials[0].materialVersionId,
       material,
+    );
+    const unlink = {
+      ...input,
+      kind: "unlink-material",
+      opId: crypto.randomUUID(),
+    };
+    const [removed, repeated] = await Promise.all([
+      send(ALICE, unlink),
+      send(ALICE, unlink),
+    ]);
+    assert.equal(removed.status, 200, await removed.clone().text());
+    assert.equal(repeated.status, 200, await repeated.clone().text());
+    assert.equal(
+      (await api.readOwnTaskDetail(f.DB, ALICE, task, null)).source.materials
+        .length,
+      0,
+    );
+    assert.equal((await send(ALICE, input)).status, 200);
+    assert.equal(
+      (await api.readOwnTaskDetail(f.DB, ALICE, task, null)).source.materials
+        .length,
+      0,
+      "old link replay must not restore the link",
+    );
+    assert.equal(
+      (await send(ALICE, { ...unlink, materialVersionId: crypto.randomUUID() }))
+        .status,
+      409,
+    );
+    const relink = { ...input, opId: crypto.randomUUID() };
+    assert.equal((await send(ALICE, relink)).status, 200);
+    assert.equal(
+      (await api.readOwnTaskDetail(f.DB, ALICE, task, null)).source.materials
+        .length,
+      1,
+    );
+    assert.equal((await send(ALICE, unlink)).status, 200);
+    assert.equal(
+      (await api.readOwnTaskDetail(f.DB, ALICE, task, null)).source.materials
+        .length,
+      1,
+      "old unlink replay must not undo the later relink",
+    );
+    assert.equal(
+      (await send(BOB, { ...unlink, opId: crypto.randomUUID() })).status,
+      422,
     );
     const foreign = await api.readOwnTaskDetail(f.DB, BOB, task, null);
     assert.equal(foreign.source.materials.length, 0);
