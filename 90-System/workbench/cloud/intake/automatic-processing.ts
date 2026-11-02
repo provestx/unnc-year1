@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   uploadQueueItemSchema,
+  intakeReviewReasonSchema,
   intakeFailureDiagnosticSchema,
   type IntakeReviewReason,
   type CourseIdentity,
@@ -20,6 +21,8 @@ export const automaticUploadIntentSchema = z
     grantRevision: z.string().min(1).max(200),
     courseId: uuid,
     courseName: z.string().min(1).max(200),
+    coursePreferenceRevision: uuid.nullable().optional(),
+    coursePreferencePayload: z.string().max(10000).nullable().optional(),
     generateExercises: z.boolean(),
     requestedAt: timestamp,
     uploadOperationId: uuid,
@@ -34,6 +37,7 @@ export const automaticUploadIntentSchema = z
     state: uploadQueueItemSchema.shape.state,
     stage: uploadQueueItemSchema.shape.stage,
     errorCode: uploadQueueItemSchema.shape.errorCode,
+    reviewReasons: z.array(intakeReviewReasonSchema).max(8).optional(),
     lease: z
       .object({ token: uuid, until: timestamp, runnerToken: uuid.optional() })
       .strict()
@@ -44,6 +48,16 @@ export const automaticUploadIntentSchema = z
     (value) =>
       Boolean(value.authorizationRoute) === Boolean(value.consentBaseRevision),
     "Enqueue consent route and base revision must be paired",
+  )
+  .refine(
+    (value) =>
+      (value.coursePreferenceRevision === undefined &&
+        value.coursePreferencePayload === undefined) ||
+      (value.coursePreferenceRevision === null &&
+        value.coursePreferencePayload === null) ||
+      (typeof value.coursePreferenceRevision === "string" &&
+        typeof value.coursePreferencePayload === "string"),
+    "Course preference snapshot must be complete",
   );
 export class AutomaticReviewRequired extends Error {
   constructor(readonly reasons: IntakeReviewReason[]) {
@@ -173,7 +187,7 @@ export function automaticQueueItem(
     state = "failed";
     errorCode = record.status.failure?.code ?? "UNAVAILABLE";
   }
-  const reviewReasons =
+  const derivedReasons =
     state === "needs_review" &&
     record.status.modelJob?.state === "complete" &&
     record.draft
@@ -182,6 +196,10 @@ export function automaticQueueItem(
           selectedCourse ?? { courseId: intent.courseId },
         )
       : [];
+  const reviewReasons =
+    state === "needs_review"
+      ? [...new Set([...derivedReasons, ...(intent.reviewReasons ?? [])])]
+      : derivedReasons;
   // Old workers stored this normal review gate as INVALID_INPUT. Project the
   // known reasons without rewriting the record or hiding other input failures.
   if (reviewReasons.length && errorCode === "INVALID_INPUT") errorCode = null;
@@ -243,11 +261,20 @@ export function automaticClaim(
 }
 
 export function automaticConsent(intent: AutomaticUploadIntent): string {
-  const { state, stage, errorCode, lease, revokedAt, ...consent } = intent;
+  const {
+    state,
+    stage,
+    errorCode,
+    lease,
+    revokedAt,
+    reviewReasons,
+    ...consent
+  } = intent;
   void state;
   void stage;
   void errorCode;
   void lease;
   void revokedAt;
+  void reviewReasons;
   return JSON.stringify(consent);
 }

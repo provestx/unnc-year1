@@ -41,6 +41,7 @@ export async function runAutomaticUploads(
     record: IntakeRecord,
     state: NonNullable<IntakeRecord["autoProcess"]>["state"],
     errorCode: string | null = null,
+    reviewReasons?: import("../../lib/stage2-contracts").IntakeReviewReason[],
   ) {
     if (
       record.autoProcess?.lease?.runnerToken !== runner!.token ||
@@ -53,6 +54,7 @@ export async function runAutomaticUploads(
       ...record.autoProcess,
       state,
       errorCode,
+      ...(reviewReasons ? { reviewReasons } : {}),
       lease: null,
     };
     if (await repository.compareAutomatic(record, next, await guards()))
@@ -156,7 +158,7 @@ export async function runAutomaticUploads(
         !latest.autoProcess?.revokedAt
       ) {
         try {
-          await finish(latest, "needs_review");
+          await finish(latest, "needs_review", null, error.reasons);
         } catch {
           /* An expired/stolen lease still cannot write. */
         }

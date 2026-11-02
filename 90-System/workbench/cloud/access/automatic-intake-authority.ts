@@ -1,4 +1,5 @@
 import { IntakeError } from "../../lib/intake/errors";
+import { coursePreferenceCheck } from "../materials/course-preferences";
 import {
   CONTRACT_VERSION,
   type TrustedPrincipal,
@@ -173,6 +174,12 @@ export async function authorizeAutomaticIntake(
         record.ownerId,
       ],
     },
+    coursePreferenceCheck(
+      record.ownerId,
+      intent.courseId,
+      course.preferenceRevision,
+      course.preferencePayload,
+    ),
   ];
   const token = Object.freeze({}) as AutomaticIntakeAuthority;
   const leaseCheck: Statement = {

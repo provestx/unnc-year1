@@ -64,6 +64,7 @@ export const intakeReviewReasonSchema = z.enum([
   "MODEL_NOTES",
   "SOURCE_EVIDENCE",
   "COURSE_CONFLICT",
+  "COURSE_DETAILS_CHANGED",
   "YEAR_CONFLICT",
   "TERM_CONFLICT",
   "TASK_SELECTION",

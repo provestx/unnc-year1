@@ -1373,7 +1373,16 @@ function OwnedIntakePanel({
         {knownSummary && (
           <div className="intake-stored-summary">
             <p>{knownSummary.filename}</p>
-            <p>归档课程：{knownSummary.courseName}</p>
+            <p>
+              当前课程：
+              {exactCourses.find(
+                (course) => course.courseId === knownSummary.courseId,
+              )?.name ?? "名称暂不可用"}
+              {exactCourses.find(
+                (course) => course.courseId === knownSummary.courseId,
+              )?.name !== knownSummary.courseName &&
+                `（提交时：${knownSummary.courseName}）`}
+            </p>
             <span>
               {knownSummary.state === "needs_review"
                 ? "需要核对"

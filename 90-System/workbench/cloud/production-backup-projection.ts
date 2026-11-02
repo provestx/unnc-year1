@@ -31,6 +31,12 @@ import { reviewPreferencesSchema } from "../lib/learning/review-preferences";
 import { uuid, sha256, modelJobSchema } from "../lib/stage2-contracts";
 import { SYNTHETIC_CAPTURE } from "../lib/learning/synthetic-capture-scope";
 import { taskKey } from "./task-details";
+import { parseCoursePreference } from "./materials/course-preferences";
+import {
+  privateCourseScopeSchema,
+  validateCourseIdentity,
+  isPrivateCourseCatalog,
+} from "../lib/materials/courses";
 import type { Task } from "../lib/workbench-types";
 
 export type ApplicationSchemaProfile =
@@ -44,7 +50,8 @@ export type ApplicationSchemaProfile =
   | "invite-0017-v1"
   | "tutorial-0018-v1"
   | "registration-0019-v1"
-  | "scoped-email-0020-v1";
+  | "scoped-email-0020-v1"
+  | "course-preferences-v1";
 
 // Frozen local schema authority only. Actual resources/keys/ASSETS and closed
 // epoch authority must be supplied independently by the production integrator.
@@ -469,6 +476,7 @@ export function createApplicationBackupProjection(
       "tutorial-0018-v1",
       "registration-0019-v1",
       "scoped-email-0020-v1",
+      "course-preferences-v1",
     ].includes(options?.schemaProfile) ||
     !options.limits ||
     Object.values(options.limits).some(
@@ -499,55 +507,68 @@ export function createApplicationBackupProjection(
   )
     throw new ProductionBackupError("INVALID_PORT");
   const limits = { ...options.limits };
-  const schemaProfile = options.schemaProfile;
+  const schemaProfile =
+    options.schemaProfile === "course-preferences-v1"
+      ? "scoped-email-0020-v1"
+      : options.schemaProfile;
   const profileColumns =
-    schemaProfile === "scoped-email-0020-v1"
-      ? scopedEmailColumns
-      : schemaProfile === "registration-0019-v1"
-        ? registrationColumns
-        : schemaProfile === "tutorial-0018-v1"
-          ? tutorialColumns
-          : schemaProfile === "invite-0017-v1"
-            ? inviteColumns
-            : schemaProfile === "email-0016-v1"
-              ? emailColumns
-              : schemaProfile === "task-material-0015-v1"
-                ? taskMaterialColumns
-                : schemaProfile === "review-0014-v1"
-                  ? reviewColumns
-                  : schemaProfile === "personal-0013-v1"
-                    ? personalColumns
-                    : schemaProfile === "daily-0012-v1"
-                      ? dailyColumns
-                      : schemaProfile === "stage8-6264621"
-                        ? frozenColumns
-                        : Object.fromEntries(
-                            legacyTableNames.map((n) => [n, frozenColumns[n]]),
-                          );
+    options.schemaProfile === "course-preferences-v1"
+      ? coursePreferenceColumns
+      : schemaProfile === "scoped-email-0020-v1"
+        ? scopedEmailColumns
+        : schemaProfile === "registration-0019-v1"
+          ? registrationColumns
+          : schemaProfile === "tutorial-0018-v1"
+            ? tutorialColumns
+            : schemaProfile === "invite-0017-v1"
+              ? inviteColumns
+              : schemaProfile === "email-0016-v1"
+                ? emailColumns
+                : schemaProfile === "task-material-0015-v1"
+                  ? taskMaterialColumns
+                  : schemaProfile === "review-0014-v1"
+                    ? reviewColumns
+                    : schemaProfile === "personal-0013-v1"
+                      ? personalColumns
+                      : schemaProfile === "daily-0012-v1"
+                        ? dailyColumns
+                        : schemaProfile === "stage8-6264621"
+                          ? frozenColumns
+                          : Object.fromEntries(
+                              legacyTableNames.map((n) => [
+                                n,
+                                frozenColumns[n],
+                              ]),
+                            );
   const profileSchema =
-    schemaProfile === "scoped-email-0020-v1"
-      ? scopedEmailSchema
-      : schemaProfile === "registration-0019-v1"
-        ? registrationSchema
-        : schemaProfile === "tutorial-0018-v1"
-          ? tutorialSchema
-          : schemaProfile === "invite-0017-v1"
-            ? inviteSchema
-            : schemaProfile === "email-0016-v1"
-              ? emailSchema
-              : schemaProfile === "task-material-0015-v1"
-                ? taskMaterialSchema
-                : schemaProfile === "review-0014-v1"
-                  ? reviewSchema
-                  : schemaProfile === "personal-0013-v1"
-                    ? personalSchema
-                    : schemaProfile === "daily-0012-v1"
-                      ? dailySchema
-                      : schemaProfile === "stage8-6264621"
-                        ? frozenSchema
-                        : Object.fromEntries(
-                            legacySchemaNames.map((n) => [n, frozenSchema[n]]),
-                          );
+    options.schemaProfile === "course-preferences-v1"
+      ? coursePreferenceSchema
+      : schemaProfile === "scoped-email-0020-v1"
+        ? scopedEmailSchema
+        : schemaProfile === "registration-0019-v1"
+          ? registrationSchema
+          : schemaProfile === "tutorial-0018-v1"
+            ? tutorialSchema
+            : schemaProfile === "invite-0017-v1"
+              ? inviteSchema
+              : schemaProfile === "email-0016-v1"
+                ? emailSchema
+                : schemaProfile === "task-material-0015-v1"
+                  ? taskMaterialSchema
+                  : schemaProfile === "review-0014-v1"
+                    ? reviewSchema
+                    : schemaProfile === "personal-0013-v1"
+                      ? personalSchema
+                      : schemaProfile === "daily-0012-v1"
+                        ? dailySchema
+                        : schemaProfile === "stage8-6264621"
+                          ? frozenSchema
+                          : Object.fromEntries(
+                              legacySchemaNames.map((n) => [
+                                n,
+                                frozenSchema[n],
+                              ]),
+                            );
   const profileJobTables = jobTables.filter((n) =>
     Object.hasOwn(profileColumns, n),
   );
@@ -959,6 +980,13 @@ export function createApplicationBackupProjection(
         const id = string(row.id),
           p = json(row.payload);
         if (id === "personal") break;
+        if (id.startsWith("private-course:")) {
+          if (options.schemaProfile !== "course-preferences-v1") fail();
+          const scope = privateCourseScopeSchema.safeParse(p);
+          if (!scope.success || id !== `private-course:${scope.data.courseId}`)
+            fail();
+          break;
+        }
         if (id.startsWith("site-tasks:")) {
           if (
             !exactKeys(p, [
@@ -1790,6 +1818,8 @@ export function createApplicationBackupProjection(
       checkRegistrationRows(snapshot);
     if (schemaProfile === "scoped-email-0020-v1")
       checkScopedEmailRows(snapshot);
+    if (options.schemaProfile === "course-preferences-v1")
+      checkCoursePreferenceRows(snapshot);
     const refs = new Map<string, BackupObjectReference>(),
       assetKeys = new Set<string>();
     let jobs = 0;
@@ -1810,7 +1840,7 @@ export function createApplicationBackupProjection(
     const legacyAssets = await verifyAssets(snapshotSha256, assetKeys);
     return {
       complete: legacyAssets.state === "covered",
-      schemaProfile,
+      schemaProfile: options.schemaProfile,
       snapshotSha256,
       rows,
       jobs,
@@ -3291,6 +3321,80 @@ const scopedEmailSchema: typeof frozenSchema = {
     sha256: "d42473192d2043484ae8415d32750b332f74dd2a23f479392a02b5a1e2efc6ff",
   },
 };
+const coursePreferenceColumns: typeof frozenColumns = {
+  ...scopedEmailColumns,
+  private_course_preferences: ["owner_id", "course_id", "revision", "payload"],
+  private_course_preference_receipts: [
+    "owner_id",
+    "operation_id",
+    "course_id",
+    "request_hash",
+    "result_payload",
+  ],
+};
+const coursePreferenceSchema: typeof frozenSchema = {
+  ...scopedEmailSchema,
+  private_course_preferences: {
+    type: "table",
+    tableName: "private_course_preferences",
+    sha256: "d4394313f8634076e7317fa3cf5fe3bdff9dcf9876956d0b63d5cab582ea250b",
+  },
+  private_course_preference_receipts: {
+    type: "table",
+    tableName: "private_course_preference_receipts",
+    sha256: "2818e374925a2e12be66ac2acb8205b6b4fa6174ba2774add2c7da961b7e6267",
+  },
+};
+function checkCoursePreferenceRows(snapshot: D1ApplicationSnapshot) {
+  const rows = (name: string) =>
+    snapshot.tables.find((table) => table.name === name)!.rows;
+  const preferences = rows("private_course_preferences"),
+    receipts = rows("private_course_preference_receipts");
+  const seen = new Set<string>();
+  for (const row of [...preferences, ...receipts]) {
+    try {
+      const owner = uuid.parse(row.owner_id),
+        courseId = uuid.parse(row.course_id);
+      const scopeRow = rows("workbench_snapshot").find(
+        (item) => item.id === `private-course:${courseId}`,
+      );
+      const catalogRow = rows("course_catalog").find(
+        (item) => item.course_id === courseId,
+      );
+      if (
+        !rows("auth_users").some((item) => item.id === owner) ||
+        !scopeRow ||
+        !catalogRow
+      )
+        fail();
+      const scope = privateCourseScopeSchema.parse(json(scopeRow.payload));
+      const catalog = validateCourseIdentity(json(catalogRow.payload));
+      if (
+        scope.ownerId !== owner ||
+        scope.courseId !== courseId ||
+        catalog.courseId !== courseId ||
+        !isPrivateCourseCatalog(catalog)
+      )
+        fail();
+      if (Object.hasOwn(row, "revision")) {
+        const revision = uuid.parse(row.revision);
+        parseCoursePreference(String(row.payload), courseId, revision);
+        const key = `current:${owner}:${courseId}`;
+        if (seen.has(key)) fail();
+        seen.add(key);
+      } else {
+        const operation = uuid.parse(row.operation_id);
+        sha256.parse(row.request_hash);
+        parseCoursePreference(String(row.result_payload), courseId);
+        const key = `receipt:${owner}:${operation}`;
+        if (seen.has(key)) fail();
+        seen.add(key);
+      }
+    } catch {
+      fail();
+    }
+  }
+}
 function checkScopedEmailRows(snapshot: D1ApplicationSnapshot) {
   const rows = (name: string) =>
     snapshot.tables.find((table) => table.name === name)!.rows;

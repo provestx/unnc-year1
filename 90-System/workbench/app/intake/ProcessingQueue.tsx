@@ -74,6 +74,7 @@ function reviewSummary(item: UploadQueueItem) {
     CONFIDENCE_LOW: "分类把握较低",
     SOURCE_EVIDENCE: "分类依据不足",
     COURSE_CONFLICT: "课程与所选课程不同",
+    COURSE_DETAILS_CHANGED: "上传后课程设置已更改",
     YEAR_CONFLICT: "学年与所选课程不同",
     TERM_CONFLICT: "学期与所选课程不同",
     TASK_SELECTION: "含待办建议",
@@ -1000,7 +1001,8 @@ export function ProcessingQueue({
                               </span>
                             </div>
                             <p className="processing-course">
-                              {item.courseName}
+                              {courses.find((course) => course.courseId === item.courseId)?.name ?? "当前课程名称暂不可用"}
+                              {courses.find((course) => course.courseId === item.courseId)?.name !== item.courseName && `（提交时：${item.courseName}）`}
                             </p>
                             {!(
                               item.state === "needs_review" &&

@@ -1,5 +1,6 @@
 import { intakeReviewReasons } from "../../lib/intake/review";
 import { z } from "zod";
+import { coursePreferenceCheck } from "../materials/course-preferences";
 import { createHash } from "node:crypto";
 import {
   CONTRACT_VERSION,
@@ -410,6 +411,12 @@ export class IntakeService implements IntakePort {
                 selectedCourse.scopePayload ?? "null",
               ],
             },
+            coursePreferenceCheck(
+              owner,
+              selectedCourse.course.courseId,
+              selectedCourse.preferenceRevision,
+              selectedCourse.preferencePayload,
+            ),
           ]
         : [];
     return {
@@ -525,6 +532,8 @@ export class IntakeService implements IntakePort {
               grantRevision: authority.principal.grantRevision,
               ...input.autoProcess,
               courseName: selectedCourse.course.name,
+              coursePreferenceRevision: selectedCourse.preferenceRevision,
+              coursePreferencePayload: selectedCourse.preferencePayload,
               requestedAt: stamp,
               uploadOperationId: input.operationId,
               uploadRequestHash: hash,
@@ -1694,6 +1703,14 @@ export class IntakeService implements IntakePort {
       record.ownerId,
       intent.courseId,
     );
+    if (
+      (intent.coursePreferenceRevision === undefined &&
+        course.preferenceRevision !== null) ||
+      (intent.coursePreferenceRevision !== undefined &&
+        (intent.coursePreferenceRevision !== course.preferenceRevision ||
+          intent.coursePreferencePayload !== course.preferencePayload))
+    )
+      throw new AutomaticReviewRequired(["COURSE_DETAILS_CHANGED"]);
     // Preserve the existing automatic gate; review is a successful recognition
     // outcome, not a malformed upload or an instruction to repeat the model.
     const reasons = intakeReviewReasons(record.draft.value, course.course);
@@ -2042,6 +2059,8 @@ export class IntakeService implements IntakePort {
       grantRevision: authority.principal.grantRevision,
       ...input.autoProcess,
       courseName: selectedCourse.course.name,
+      coursePreferenceRevision: selectedCourse.preferenceRevision,
+      coursePreferencePayload: selectedCourse.preferencePayload,
       requestedAt: this.timestamp(),
       uploadOperationId: input.operationId,
       uploadRequestHash: hash,
