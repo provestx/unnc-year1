@@ -663,6 +663,14 @@ test("OPC encoded spaces work inside the package without permitting encoded trav
     code("UNSAFE_OUTPUT"),
   );
 });
+test("OPC encoded Unicode package names resolve while decoded aliases stay rejected", async () => {
+  const parts = officeParts("docx");
+  parts["customXml/%E8%AF%BE%E7%A8%8B.xml"] = "<metadata/>";
+  parts["word/_rels/document.xml.rels"] = `<Relationships xmlns="${relNs}"><Relationship Id="custom" Type="urn:education:metadata" Target="../customXml/%E8%AF%BE%E7%A8%8B.xml"/></Relationships>`;
+  assert.match((await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx")).pages[0].text, /Read & prepare/);
+  parts["customXml/课程.xml"] = "<metadata/>";
+  await assert.rejects(p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx"), code("INVALID_INPUT"));
+});
 
 function scopedOfficeParts() {
   const parts = officeParts();

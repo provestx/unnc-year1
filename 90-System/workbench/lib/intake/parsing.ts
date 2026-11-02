@@ -227,6 +227,11 @@ function crc32(bytes: Uint8Array): number {
 function passiveOfficeImage(name: string): boolean {
   return /^(?:word|ppt)\/media\/[^/]+\.(?:png|jpe?g)$/i.test(name);
 }
+function decodePackagePath(value: string): string | null {
+  // Never reinterpret encoded traversal, delimiters or another escape.
+  if (/%(?:00|0[0-9a-f]|1[0-9a-f]|25|2e|2f|3a|3f|23|5c|7f)/i.test(value)) return null;
+  try { return decodeURIComponent(value); } catch { return null; }
+}
 function pngInspection(bytes: Uint8Array, limits: Limits) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let offset = 8,
@@ -659,9 +664,8 @@ function unzipOffice(
       compressed = view.getUint32(cursor + 20, true),
       expanded = view.getUint32(cursor + 24, true),
       offset = view.getUint32(cursor + 42, true);
-    // Support encoded spaces only; encoded separators, dots, NUL and all
-    // other percent escapes remain rejected until independently supported.
-    const normalizedName = name.replace(/%20/gi, " ");
+    const normalizedName = decodePackagePath(name);
+    if (normalizedName === null) throw bad();
     if (
       !name ||
       name.length > 240 ||
@@ -1181,7 +1185,8 @@ function relationships(
     // linked image/media resource is not needed for text extraction; no URL
     // scheme is resolved, fetched or converted to an executable action.
     if (mode === "External") continue;
-    const localTarget = target.replace(/%20/gi, " ");
+    const localTarget = decodePackagePath(target);
+    if (localTarget === null) throw unsafe();
     if (
       (mode !== undefined && mode !== "Internal") ||
       /^(?:[A-Za-z][\w+.-]*:|\/\/|\\)|[\x00-\x1f\\%#?]/.test(localTarget)
