@@ -1,0 +1,218 @@
+import { z } from "zod";
+import { sha256, uuid } from "../../lib/stage2-contracts";
+import { IntakeError } from "../../lib/intake/errors";
+import { requestHash } from "../../lib/intake/primitives";
+import type { PrivateOriginalSnapshot } from "./private-source";
+
+// This row is independent of material_intakes: existing reports continue to
+// resolve the exact parse they used when they were created.
+const schema = z
+  .object({
+    revisionId: uuid,
+    ownerId: uuid,
+    versionId: uuid,
+    receiptId: uuid,
+    intakeId: uuid,
+    originalId: uuid,
+    originalSha256: sha256,
+    operationId: uuid,
+    sourceHash: sha256,
+    rowRevision: uuid,
+    state: z.enum([
+      "preparing",
+      "queued",
+      "running",
+      "unknown",
+      "failed",
+      "complete",
+    ]),
+    createdAt: z.string().datetime({ offset: true }),
+    // Opaque checkpoint is bounded and reserved for the visual batch ledger.
+    // The caller must validate the ledger and capture before any model send or
+    // publication; this repository alone never authorizes either action.
+    checkpoint: z.unknown().nullable(),
+  })
+  .strict();
+export type OcrRevision = z.infer<typeof schema>;
+
+export interface OcrRevisionStore {
+  create(
+    source: PrivateOriginalSnapshot,
+    operationId: string,
+    revisionId: string,
+    now: string,
+  ): Promise<OcrRevision | null>;
+  read(ownerId: string, revisionId: string): Promise<OcrRevision | null>;
+  byOperation(
+    ownerId: string,
+    operationId: string,
+  ): Promise<OcrRevision | null>;
+  checkpoint(previous: OcrRevision, next: OcrRevision): Promise<boolean>;
+}
+
+const transitions: Record<
+  OcrRevision["state"],
+  readonly OcrRevision["state"][]
+> = {
+  preparing: ["preparing", "queued", "failed"],
+  queued: ["running", "failed"],
+  running: ["queued", "unknown", "failed", "complete"],
+  unknown: ["running"],
+  failed: [],
+  complete: [],
+};
+const invalid = (): never => {
+  throw new IntakeError("INVALID_INPUT", 422);
+};
+const validate = (value: unknown): OcrRevision => {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success || JSON.stringify(parsed.data).length > 4 * 1024 * 1024)
+    return invalid();
+  return parsed.data;
+};
+
+export class D1OcrRevisionStore implements OcrRevisionStore {
+  constructor(readonly db: D1Database) {}
+
+  private async find(sql: string, ownerId: string, id: string) {
+    if (!uuid.safeParse(ownerId).success || !uuid.safeParse(id).success)
+      return invalid();
+    const row = await this.db
+      .prepare(sql)
+      .bind(ownerId, id)
+      .first<{ payload: string }>();
+    return row ? validate(JSON.parse(row.payload)) : null;
+  }
+  read(ownerId: string, revisionId: string) {
+    return this.find(
+      "SELECT payload FROM material_ocr_revisions WHERE owner_id=? AND revision_id=?",
+      ownerId,
+      revisionId,
+    );
+  }
+  byOperation(ownerId: string, operationId: string) {
+    return this.find(
+      "SELECT payload FROM material_ocr_revisions WHERE owner_id=? AND operation_id=?",
+      ownerId,
+      operationId,
+    );
+  }
+  async create(
+    source: PrivateOriginalSnapshot,
+    operationId: string,
+    revisionId: string,
+    now: string,
+  ) {
+    const item = validate({
+      revisionId,
+      ownerId: source.ownerId,
+      versionId: source.version.materialVersionId,
+      receiptId: source.receipt.receiptId,
+      intakeId: source.row.intakeId,
+      originalId: source.original.original.originalId,
+      originalSha256: source.original.original.serverSha256,
+      operationId,
+      sourceHash: await requestHash(source.pages),
+      rowRevision: crypto.randomUUID(),
+      state: "preparing",
+      createdAt: now,
+      checkpoint: null,
+    });
+    if (
+      source.version.mediaType !== "application/pdf" ||
+      source.pages.some((page) => page.text.trim())
+    )
+      return invalid();
+    // Exact source payloads fence a concurrent archive, revocation or parse
+    // change between the authenticated snapshot read and the insert.
+    const result = await this.db
+      .prepare(
+        `INSERT INTO material_ocr_revisions
+      (revision_id,owner_id,version_id,receipt_id,intake_id,original_id,original_sha256,operation_id,source_hash,state,row_revision,payload)
+      SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (
+        SELECT 1 FROM material_upload_receipts r
+        JOIN material_versions v ON v.version_id=r.version_id
+        JOIN material_originals o ON o.original_id=r.original_id AND o.owner_id=r.owner_id AND o.intake_id=r.intake_id
+        JOIN material_intakes i ON i.intake_id=r.intake_id AND i.owner_id=r.owner_id
+        WHERE r.receipt_id=? AND r.owner_id=? AND r.version_id=? AND r.original_id=? AND r.intake_id=?
+        AND r.revoked_at IS NULL AND r.committed_at IS NOT NULL AND r.payload=? AND v.payload=? AND o.payload=?
+        AND i.state='committed' AND i.payload=? AND v.server_hash=?
+        AND json_extract(o.payload,'$.original.serverSha256')=?
+        AND json_extract(r.payload,'$.serverSha256')=?
+        AND json_extract(i.payload,'$.pages')=json(?)
+      )`,
+      )
+      .bind(
+        item.revisionId,
+        item.ownerId,
+        item.versionId,
+        item.receiptId,
+        item.intakeId,
+        item.originalId,
+        item.originalSha256,
+        item.operationId,
+        item.sourceHash,
+        item.state,
+        item.rowRevision,
+        JSON.stringify(item),
+        item.receiptId,
+        item.ownerId,
+        item.versionId,
+        item.originalId,
+        item.intakeId,
+        source.row.receiptPayload,
+        source.row.versionPayload,
+        source.row.originalPayload,
+        source.row.intakePayload,
+        item.originalSha256,
+        item.originalSha256,
+        item.originalSha256,
+        JSON.stringify(source.pages),
+      )
+      .run();
+    if (!result.success) throw new IntakeError("UNAVAILABLE", 503, true);
+    return result.meta.changes === 1 ? item : null;
+  }
+  async checkpoint(
+    previousInput: OcrRevision,
+    nextInput: OcrRevision,
+  ): Promise<boolean> {
+    const previous = validate(previousInput),
+      next = validate(nextInput);
+    const identity = (value: OcrRevision) => ({
+      revisionId: value.revisionId,
+      ownerId: value.ownerId,
+      versionId: value.versionId,
+      receiptId: value.receiptId,
+      intakeId: value.intakeId,
+      originalId: value.originalId,
+      originalSha256: value.originalSha256,
+      operationId: value.operationId,
+      sourceHash: value.sourceHash,
+      createdAt: value.createdAt,
+    });
+    if (
+      JSON.stringify(identity(previous)) !== JSON.stringify(identity(next)) ||
+      previous.rowRevision === next.rowRevision ||
+      !transitions[previous.state].includes(next.state)
+    )
+      return invalid();
+    const result = await this.db
+      .prepare(
+        `UPDATE material_ocr_revisions SET state=?,row_revision=?,payload=?
+      WHERE owner_id=? AND revision_id=? AND row_revision=? AND payload=?`,
+      )
+      .bind(
+        next.state,
+        next.rowRevision,
+        JSON.stringify(next),
+        previous.ownerId,
+        previous.revisionId,
+        previous.rowRevision,
+        JSON.stringify(previous),
+      )
+      .run();
+    if (!result.success) throw new IntakeError("UNAVAILABLE", 503, true);
+    return result.meta.changes === 1;
+  }
+}
