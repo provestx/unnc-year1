@@ -163,6 +163,21 @@ test("PDF failed-page notice survives persistence and requires review", async (t
   assert.notEqual(record.status.state, "committed");
 });
 
+test("omitted picture-only slides survive parsing and require review", async (t) => {
+  let f;
+  const warning = "幻灯片图片未识别（第 2 张），请对照原件。";
+  f = await setup(t, "SQLite", {
+    parser: { async parse(...args) {
+      const result = await f.api.createIntakeDocumentParser().parse(...args);
+      return { ...result, warnings: [warning] };
+    } },
+  });
+  const uploaded = await f.upload();
+  await f.runAutomatic();
+  const record = await f.repository.load(uploaded.intakeId);
+  assert.equal(record.autoProcess.state, "needs_review");
+  assert.ok(record.draft.value.warnings.includes(warning));
+});
 test("Office fallback branch notice requires review", async (t) => {
   let f;
   const warning = "兼容内容使用备用分支提取，原件显示可能不同，请对照原件。";
