@@ -2421,6 +2421,65 @@ for (const profile of [
         legacyAssets: assetCoverage().port,
       });
       assert.equal((await p.inspectCoverage(image)).complete, true);
+      const unlinkImage = clone(image),
+        unlinkOp = id();
+      const unlinkSql = fs
+        .readFileSync(
+          new URL(
+            "../cloud/migrations/stage3-drafts/task-manual-material-unlink.sql",
+            import.meta.url,
+          ),
+          "utf8",
+        )
+        .replace(/--[^\n]*/g, "")
+        .trim();
+      unlinkImage.schema.push({
+        type: "table",
+        name: "task_manual_material_unlinks",
+        tableName: "task_manual_material_unlinks",
+        sql: unlinkSql,
+      });
+      unlinkImage.tables.push({
+        name: "task_manual_material_unlinks",
+        columns: [
+          "owner_id",
+          "task_id",
+          "material_version_id",
+          "unlinked_at",
+          "operation_id",
+        ],
+        rows: [
+          {
+            owner_id: f.ids.owner,
+            task_id: f.manualTaskId.replaceAll("-", "").toLowerCase(),
+            material_version_id: f.ids.version,
+            unlinked_at: time,
+            operation_id: unlinkOp,
+          },
+        ],
+      });
+      table(unlinkImage, "workbench_snapshot").rows.push({
+        id: `site-task-material-unlink-op:${f.ids.owner}:${unlinkOp}`,
+        payload: canonical({
+          version: 1,
+          ownerId: f.ids.owner,
+          operationId: unlinkOp,
+          requestHash: hash(bytes("unlink")),
+          saved: true,
+          taskId: f.manualTaskId,
+          materialVersionId: f.ids.version,
+        }),
+      });
+      assert.equal((await p.inspectCoverage(unlinkImage)).complete, true);
+      const badUnlink = clone(unlinkImage);
+      table(badUnlink, "task_manual_material_unlinks").rows[0].owner_id =
+        otherOwner;
+      await reject(p.inspectCoverage(badUnlink));
+      const badUnlinkSchema = clone(unlinkImage);
+      badUnlinkSchema.schema.find(
+        (entry) => entry.name === "task_manual_material_unlinks",
+      ).sql += " -- unexpected";
+      await reject(p.inspectCoverage(badUnlinkSchema));
       await reject(
         projection({ schemaProfile: "review-0014-v1" }).inspectCoverage(image),
       );

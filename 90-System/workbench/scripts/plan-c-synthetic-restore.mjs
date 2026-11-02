@@ -82,6 +82,7 @@ const learningTables = new Set([
   "task_cache",
   "task_checks",
   "task_manual_material_links",
+  "task_manual_material_unlinks",
   "task_sync_state",
   "task_versions",
   "user_files",
@@ -491,9 +492,12 @@ function verifyOwnerMapping(backup, current) {
     for (const row of source.tables.workbench_snapshot) {
       const rowId = String(row.id);
       if (
-        ["site-tasks:", "site-task-op:", "site-task-material-op:"].some(
-          (prefix) => rowId.startsWith(prefix),
-        )
+        [
+          "site-tasks:",
+          "site-task-op:",
+          "site-task-material-op:",
+          "site-task-material-unlink-op:",
+        ].some((prefix) => rowId.startsWith(prefix))
       ) {
         let payload;
         try {
