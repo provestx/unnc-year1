@@ -16,7 +16,7 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
 await build({
   stdin: {
     contents:
-      'export {preparePdfUploadOrOriginal,selectPreparedPdfImages} from "./lib/intake/pdf-upload.ts"; export {IntakeClientError} from "./lib/intake/client.ts";',
+      'export {preparePdfUploadOrOriginal,selectPreparedPdfImages,fitPreparedPdfImages} from "./lib/intake/pdf-upload.ts"; export {IntakeClientError} from "./lib/intake/client.ts";',
     resolveDir: app,
     loader: "ts",
   },
@@ -30,6 +30,7 @@ await build({
   ],
 });
 const {
+  fitPreparedPdfImages,
   preparePdfUploadOrOriginal,
   selectPreparedPdfImages,
   IntakeClientError,
@@ -84,4 +85,29 @@ test("derived images use bounded JPEG alternatives only when needed to fit the o
   assert.throws(() => selectPreparedPdfImages(20 * 1024 * 1024 - 100, pages), {
     code: "INVALID_INPUT",
   });
+});
+
+test("large prepared pages retry at bounded smaller dimensions under the same byte limit", async () => {
+  const calls = [];
+  const blobs = (size) => [
+    {
+      png: new Blob([new Uint8Array(size)], { type: "image/png" }),
+      jpeg: null,
+    },
+  ];
+  const signal = new AbortController().signal;
+  const files = await fitPreparedPdfImages(
+    20 * 1024 * 1024 - 500,
+    async (dimension) => {
+      calls.push(dimension);
+      return blobs(dimension === 1440 ? 600 : 400);
+    },
+    signal,
+  );
+  assert.deepEqual(calls, [1440, 1152]);
+  assert.equal(files[0].size, 400);
+  await assert.rejects(
+    fitPreparedPdfImages(20 * 1024 * 1024 - 1, async () => blobs(100), signal),
+    { code: "INVALID_INPUT", status: 413 },
+  );
 });

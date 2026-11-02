@@ -39,6 +39,32 @@ export function selectPreparedPdfImages(
   );
 }
 
+// Retry at bounded, still-readable page dimensions only when the combined
+// derived images exceed the unchanged upload byte limit.
+export async function fitPreparedPdfImages(
+  fileSize: number,
+  render: (
+    maxDimension: number,
+  ) => Promise<readonly { png: Blob; jpeg: Blob | null }[]>,
+  signal: AbortSignal,
+): Promise<File[]> {
+  for (const dimension of [1440, 1152, 922]) {
+    if (signal.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
+    const pages = await render(dimension);
+    try {
+      return selectPreparedPdfImages(fileSize, pages);
+    } catch (error) {
+      if (
+        !(error instanceof IntakeError) ||
+        error.status !== 413 ||
+        dimension === 922
+      )
+        throw error;
+    }
+  }
+  throw new IntakeError("INVALID_INPUT", 413);
+}
+
 export async function preparePdfUploadOrOriginal(
   file: File,
   originalOnly = false,
@@ -61,49 +87,57 @@ export async function preparePdfUploadOrOriginal(
 export async function preparePdfUpload(file: File): Promise<File[]> {
   if (!/\.pdf$/i.test(file.name)) return [];
   try {
-    const pages: { png: Blob; jpeg: Blob | null }[] = [];
+    let images: File[] = [];
     const renderPages = async (value: unknown, signal: AbortSignal) => {
       const pdf = value as PDFDocumentProxy;
-      for (let number = 1; number <= Math.min(8, pdf.numPages); number++) {
-        if (signal.aborted) throw new Error();
-        const page = await pdf.getPage(number);
-        const base = page.getViewport({ scale: 1 });
-        const viewport = page.getViewport({
-          scale: Math.min(2, 1440 / Math.max(base.width, base.height)),
-        });
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.ceil(viewport.width);
-        canvas.height = Math.ceil(viewport.height);
-        if (
-          !canvas.width ||
-          !canvas.height ||
-          canvas.width * canvas.height > 40_000_000
-        )
-          throw new Error();
-        const task = page.render({
-          canvas,
-          viewport,
-          background: "#fff",
-          annotationMode: 0,
-        });
-        const cancel = () => task.cancel();
-        signal.addEventListener("abort", cancel, { once: true });
-        try {
-          await task.promise;
-          const blob = await new Promise<Blob | null>((resolve) =>
-            canvas.toBlob(resolve, "image/png"),
-          );
-          if (!blob || signal.aborted) throw new Error();
-          const jpeg = await new Promise<Blob | null>((resolve) =>
-            canvas.toBlob(resolve, "image/jpeg", 0.82),
-          );
-          if (signal.aborted) throw new Error();
-          pages.push({ png: blob, jpeg });
-        } finally {
-          signal.removeEventListener("abort", cancel);
-          canvas.width = canvas.height = 0;
-        }
-      }
+      images = await fitPreparedPdfImages(
+        file.size,
+        async (dimension) => {
+          const pages: { png: Blob; jpeg: Blob | null }[] = [];
+          for (let number = 1; number <= Math.min(8, pdf.numPages); number++) {
+            if (signal.aborted) throw new Error();
+            const page = await pdf.getPage(number);
+            const base = page.getViewport({ scale: 1 });
+            const viewport = page.getViewport({
+              scale: Math.min(2, dimension / Math.max(base.width, base.height)),
+            });
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.ceil(viewport.width);
+            canvas.height = Math.ceil(viewport.height);
+            if (
+              !canvas.width ||
+              !canvas.height ||
+              canvas.width * canvas.height > 40_000_000
+            )
+              throw new Error();
+            const task = page.render({
+              canvas,
+              viewport,
+              background: "#fff",
+              annotationMode: 0,
+            });
+            const cancel = () => task.cancel();
+            signal.addEventListener("abort", cancel, { once: true });
+            try {
+              await task.promise;
+              const blob = await new Promise<Blob | null>((resolve) =>
+                canvas.toBlob(resolve, "image/png"),
+              );
+              if (!blob || signal.aborted) throw new Error();
+              const jpeg = await new Promise<Blob | null>((resolve) =>
+                canvas.toBlob(resolve, "image/jpeg", 0.82),
+              );
+              if (signal.aborted) throw new Error();
+              pages.push({ png: blob, jpeg });
+            } finally {
+              signal.removeEventListener("abort", cancel);
+              canvas.width = canvas.height = 0;
+            }
+          }
+          return pages;
+        },
+        signal,
+      );
     };
     await new PdfDocumentParser({
       loadPdfJs: async () => {
@@ -114,7 +148,7 @@ export async function preparePdfUpload(file: File): Promise<File[]> {
       onScannedPdf: renderPages,
       onMixedPdf: renderPages,
     }).parse(new Uint8Array(await file.arrayBuffer()), file.name);
-    return pages.length ? selectPreparedPdfImages(file.size, pages) : [];
+    return images;
   } catch (error) {
     if (error instanceof IntakeError)
       throw new IntakeClientError(
