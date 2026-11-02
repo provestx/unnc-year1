@@ -43,10 +43,12 @@ export function GradingAnswerFeedback({
   answer,
   gradingIncomplete = false,
   failureRaw,
+  guided = false,
 }: {
   answer?: Answer;
   gradingIncomplete?: boolean;
   failureRaw?: { formatRaw?: string; formatTruncated?: boolean };
+  guided?: boolean;
 }) {
   const dontKnow = answer?.kind === "dont_know";
   const unanswered = !dontKnow && !answer?.text.trim();
@@ -111,7 +113,7 @@ export function GradingAnswerFeedback({
           </div>
         </section>
       ) : null}
-      {grade && (
+      {grade && !guided && (
         <section className="report-section report-missing">
           <h4>遗漏要点</h4>
           {grade.report?.missingPoints == null ? (
@@ -140,9 +142,11 @@ export function GradingAnswerFeedback({
       {grade && (
         <section className="report-section report-points">
           <h4>
-            {grade.report?.allPointsIncomplete
-              ? "这道题可读取的要点"
-              : "这道题的完整要点"}
+            {guided
+              ? "当前小问题要点"
+              : grade.report?.allPointsIncomplete
+                ? "这道题可读取的要点"
+                : "这道题的完整要点"}
           </h4>
           {grade.report?.allPoints?.length ? (
             <ul>
@@ -154,7 +158,11 @@ export function GradingAnswerFeedback({
             </ul>
           ) : grade.keyPoints?.length ? (
             <>
-              <p>以下为旧反馈保存的部分要点，完整性未确认：</p>
+              <p>
+                {guided
+                  ? "以下是本次小问题的要点："
+                  : "以下为旧反馈保存的部分要点，完整性未确认："}
+              </p>
               <ul>
                 {grade.keyPoints.map((point, i) => (
                   <li key={i}>
@@ -850,10 +858,17 @@ export function GradingReportPage({
                     ? undefined
                     : answerId,
                 );
+                const guidedPassed =
+                  report.mode === "drill" &&
+                  report.jobState === "complete" &&
+                  report.jobDelivery === "returned" &&
+                  question.answers.at(-1)?.answerId === answer?.answerId &&
+                  answer?.grade?.verdict === "correct";
                 if (
                   needsReviewOnly &&
                   answer?.grade?.verdict === "correct" &&
-                  answer.grade.report?.missingPoints?.length === 0 &&
+                  (guidedPassed ||
+                    answer.grade.report?.missingPoints?.length === 0) &&
                   answer.answerId !== answerId
                 )
                   return null;
@@ -898,7 +913,7 @@ export function GradingReportPage({
                       </p>
                     )}
                     <section className="report-section report-prompt">
-                      <h4>原题</h4>
+                      <h4>{report.mode === "drill" ? "当前小问题" : "原题"}</h4>
                       <p>
                         <StudyText>{question.prompt}</StudyText>
                       </p>
@@ -935,6 +950,7 @@ export function GradingReportPage({
                       </summary>
                       <GradingAnswerFeedback
                         answer={answer}
+                        guided={report.mode === "drill"}
                         gradingIncomplete={failedFor(answer)}
                         failureRaw={report.failures?.find(
                           (item) =>
@@ -991,7 +1007,10 @@ export function GradingReportPage({
                         {earlier.map((item, i) => (
                           <div className="report-earlier" key={item.answerId}>
                             <h4>第 {i + 1} 次批改记录</h4>
-                            <GradingAnswerFeedback answer={item} />
+                            <GradingAnswerFeedback
+                              answer={item}
+                              guided={report.mode === "drill"}
+                            />
                           </div>
                         ))}
                       </details>

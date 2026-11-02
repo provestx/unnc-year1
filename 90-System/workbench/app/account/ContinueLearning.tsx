@@ -71,7 +71,9 @@ export function ContinueLearning({
             entry.summary &&
             !entry.summary.readOnly &&
             entry.summary.sourceAvailable &&
-            entry.summary.answeredQuestions < entry.summary.totalQuestions
+            (entry.summary.answeredQuestions < entry.summary.totalQuestions ||
+              (entry.mode === "drill" &&
+                entry.summary.status === "needs_correction"))
               ? 1
               : 0;
           return (
@@ -275,7 +277,10 @@ export function ContinueLearning({
                   {entry.summary?.materialTitle || "资料暂不可用"} ·{" "}
                   {entry.updatedAt.slice(0, 10)} ·{" "}
                   {state === "ready" && entry.summary
-                    ? `上次保存剩余 ${entry.summary.totalQuestions - entry.summary.answeredQuestions} 题`
+                    ? entry.mode === "drill" &&
+                      entry.summary.status === "needs_correction"
+                      ? "待补答"
+                      : `上次保存剩余 ${entry.summary.totalQuestions - entry.summary.answeredQuestions} 题`
                     : "进度待核对"}
                 </option>
               ))}
@@ -283,7 +288,10 @@ export function ContinueLearning({
           </label>
           {state === "ready" && result && (
             <p>
-              剩余 {result.session.remaining} 题待作答。
+              {result.session.mode === "drill" &&
+              result.session.continuation.status === "needs_correction"
+                ? "当前追问仍需补答。"
+                : `剩余 ${result.session.remaining} 题待作答。`}
               {effectiveChosen
                 ? "按你的改选显示本次学习。"
                 : "优先继续未完成且资料可用的练习，同类按最近保存日期排序。"}

@@ -1365,7 +1365,7 @@ function BoundFollowupPanel({
             )}
           <span data-followup-step={step}>
             精细追问 ·{" "}
-            {step === 4 ? "已完成" : step === 3 ? "看反馈" : "独立作答"}
+            {step === 4 ? "已完成" : step === 3 ? "看反馈" : "自己作答"}
           </span>
         </header>
       ) : (
@@ -1382,7 +1382,7 @@ function BoundFollowupPanel({
             <p>先自己解释，再看反馈、补答。每次只专注当前一问。</p>
           </header>
           <ol className="followup-steps" aria-label="追问流程">
-            {["看问题", "独立作答", "看反馈", "继续追问"].map(
+            {["看问题", "自己作答", "看反馈", "继续追问"].map(
               (label, index) => (
                 <li
                   key={label}

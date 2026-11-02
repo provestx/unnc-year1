@@ -131,8 +131,8 @@ function CrossPageState(){
   return <>
     <nav aria-label='合成跨页导航'>{['editor','report','home','records'].map(value=><button key={value} onClick={()=>setView(value)}>{value}</button>)}</nav>
     <div hidden={view!=='editor'}><PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='synthetic' presentation='practice' practiceSessionId={target} suspended={view!=='editor'} onViewReport={()=>setView('report')}/></div>
-    {view==='report'&&<GradingReportPage principal={principal} csrfToken='synthetic' sessionId={parent.sessionId} onBack={()=>setView('editor')}/>}
-    {view==='home'&&<ContinueLearning principal={principal} csrfToken='synthetic' onResume={()=>setView('editor')} onReport={()=>setView('report')} onHistory={()=>{}} onCourses={()=>{}}/>}
+    {view==='report'&&<GradingReportPage principal={principal} csrfToken='synthetic' sessionId={target} onBack={()=>setView('editor')}/>}
+    {view==='home'&&<ContinueLearning principal={principal} csrfToken='synthetic' onResume={(id,mode)=>{window.__continued={id,mode};setView('editor')}} onReport={()=>setView('report')} onHistory={()=>{}} onCourses={()=>{}}/>}
     {view==='records'&&<PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='synthetic' presentation='history' onViewReport={()=>setView('report')}/>}
   </>;
 }
@@ -228,6 +228,62 @@ const server = http.createServer(async (request, response) => {
     id: url.searchParams.get("sessionId"),
     execution: request.headers["x-learning-execution"],
   });
+  if (
+    scenario.startsWith("today-guided-") &&
+    url.pathname.endsWith("/history")
+  ) {
+    const value = fresh();
+    const correct = scenario === "today-guided-correct";
+    const answer = {
+      answerId: randomUUID(),
+      questionId: "Q2",
+      text: "SYNTHETIC_SAVED",
+      savedAt: date,
+      grade: {
+        questionId: "Q2",
+        verdict: correct ? "correct" : "partial",
+        errorKind: correct ? "none" : "minor",
+        feedback: "Synthetic feedback",
+        keyPoints: ["Synthetic current point"],
+        nextPrompt: "Which condition was missing?",
+        sources,
+      },
+    };
+    answer.grade.answerId = answer.answerId;
+    value.answers = [answer];
+    value.guided.state = correct ? "passed" : "needs_correction";
+    value.job = {
+      operationId: randomUUID(),
+      attemptId: randomUUID(),
+      requestHash: "e".repeat(64),
+      answerIds: [answer.answerId],
+      state: "complete",
+      delivery: "returned",
+    };
+    state.session = value;
+    return json({
+      history: [
+        {
+          sessionId: drillId,
+          revision: value.revision,
+          state: "active",
+          mode: "drill",
+          createdAt: date,
+          updatedAt: date,
+          summary: {
+            materialVersionId: material,
+            materialTitle: "Synthetic source",
+            answeredQuestions: 1,
+            totalQuestions: 1,
+            hasFeedback: true,
+            status: correct ? "graded" : "needs_correction",
+            sourceAvailable: true,
+            readOnly: false,
+          },
+        },
+      ],
+    });
+  }
   if (url.pathname.endsWith("/history"))
     return json({
       history: [
@@ -544,6 +600,51 @@ test("history stays reachable when the recent mixed history has no drill entry",
     assert.equal(await link.getAttribute("href"), "/history?hmode=drill");
     assert.equal(posts("history-entry-empty", "grade").length, 0);
     assert.deepEqual(f.external, []);
+  } finally {
+    await f.context.close();
+  }
+});
+test("today resumes a guided correction instead of treating the answered question as complete", async () => {
+  const f = await open("today-guided-correction", "/cross-state");
+  try {
+    await f.page.getByRole("button", { name: "home", exact: true }).click();
+    await f.page.getByRole("button", { name: /继续补答/ }).waitFor();
+    await f.page.locator("summary").filter({ hasText: "改选本次学习" }).click();
+    await f.page.getByText("当前追问仍需补答。", { exact: false }).waitFor();
+    await f.page.getByRole("button", { name: /继续补答/ }).click();
+    assert.deepEqual(await f.page.evaluate(() => window.__continued), {
+      id: drillId,
+      mode: "drill",
+    });
+    assert.equal(posts("today-guided-correction", "grade").length, 0);
+    assert.deepEqual(f.external, []);
+  } finally {
+    await f.context.close();
+  }
+});
+test("a passed guided report labels current points and excludes them from the needs-review filter", async () => {
+  const f = await open("today-guided-correct", "/cross-state");
+  try {
+    await f.page.getByRole("button", { name: "home", exact: true }).click();
+    await f.page.getByText("已批改完成", { exact: false }).first().waitFor();
+    await f.page.evaluate((id) => window.__selectCrossSession(id), drillId);
+    await f.page.getByRole("button", { name: "report", exact: true }).click();
+    const report = f.page.getByRole("region", { name: "批改报告" });
+    await report
+      .getByRole("heading", { name: "当前小问题", exact: true })
+      .waitFor();
+    await report
+      .getByText("Synthetic current point", { exact: true })
+      .waitFor();
+    assert.equal(
+      await report.getByText(/以下为旧反馈保存的部分要点/).count(),
+      0,
+    );
+    await report
+      .getByRole("button", { name: "需复习或未完成", exact: true })
+      .click();
+    assert.equal(await report.locator("article.report-question").count(), 0);
+    assert.equal(posts("today-guided-correct", "grade").length, 0);
   } finally {
     await f.context.close();
   }
@@ -1214,6 +1315,14 @@ test("followup help and finish are visible and describe the submitted text", asy
     await page
       .getByRole("textbox", { name: "我的作答", exact: true })
       .waitFor();
+    assert.equal(
+      await page.getByText("精细追问 · 自己作答", { exact: true }).count(),
+      1,
+    );
+    assert.equal(
+      await page.getByText("精细追问 · 独立作答", { exact: true }).count(),
+      0,
+    );
     const help = page.getByRole("button", {
       name: "暂时不会",
       exact: true,

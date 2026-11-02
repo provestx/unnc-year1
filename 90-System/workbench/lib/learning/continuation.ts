@@ -33,6 +33,9 @@ export function learningContinuation(session: LearningSession) {
     (status === "partial" &&
       (Boolean(session.job?.validatedGrade?.failures?.length) ||
         gradableAnswers(session).length === 0));
+  const guidedCorrection =
+    session.guided?.state === "needs_correction" &&
+    status === "needs_correction";
   return {
     status,
     label: learningHistoryStatusLabels[status],
@@ -41,11 +44,14 @@ export function learningContinuation(session: LearningSession) {
     action:
       session.readOnly || session.state !== "active"
         ? "history"
-        : report
-          ? "report"
-          : "resume",
-    actionLabel:
-      status === "not_known"
+        : guidedCorrection
+          ? "resume"
+          : report
+            ? "report"
+            : "resume",
+    actionLabel: guidedCorrection
+      ? "继续补答"
+      : status === "not_known"
         ? "查看本轮结果"
         : report
           ? ["graded", "needs_correction"].includes(status)
