@@ -35,14 +35,16 @@ async function setup(t, runtime, { classify, parser, beforeArchive } = {}) {
     async classify(input) {
       calls++;
       const value = await (classify ? classify(input) : trustedDraft(input));
-      if (input.generateExercises && !value.recallQuestions)
+      if (input.generateExercises && !value.recallQuestions?.length)
         value.recallQuestions = [
           {
             prompt: "What is the synthetic source?",
             sources: value.classification.evidence,
           },
         ];
-      return value;
+      return input.generationIntent === "recall_questions"
+        ? { schemaVersion: value.schemaVersion, recallQuestions: value.recallQuestions }
+        : value;
     },
   };
   const f = await runtimeFixture(t, {
@@ -974,3 +976,28 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(f.calls(), 1);
   });
 }
+
+test("an automatically archived upload without exercises can generate them later", async (t) => {
+  const f = await setup(t, "SQLite");
+  const uploaded = await f.upload(false);
+  await f.runAutomatic();
+  const record = await f.repository.load(uploaded.intakeId);
+  assert.equal(record.status.state, "committed");
+  assert.equal(record.autoProcess.generateExercises, false);
+  assert.equal(record.draft.value.recallQuestions?.length ?? 0, 0);
+  const before = f.calls();
+  const response = await f.call(ALICE, "/materials/regenerate-questions", {
+    method: "POST",
+    headers: { "X-Workbench-Question-Status": "question-status-v3" },
+    input: {
+      contractVersion: "unnc-stage2-v1",
+      operationId: crypto.randomUUID(),
+      materialVersionId: record.status.receipt.materialVersionId,
+    },
+  });
+  assert.equal(response.status, 200, await response.clone().text());
+  const status = await response.json();
+  assert.equal(status.modelJob.state, "complete", JSON.stringify(status));
+  assert.ok(status.draft.value.recallQuestions.length);
+  assert.equal(f.calls(), before + 1);
+});
