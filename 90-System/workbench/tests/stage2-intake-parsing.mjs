@@ -1096,11 +1096,15 @@ test("PDF only reorders clearly aligned single-column lines", async () => {
     ];
     const stream = new ReadableStream({ start(controller) { controller.enqueue({ items }); controller.close(); } });
     const fake = fakePdf({ stream, rotation });
-    return (await p.createPdfDocumentParser(fake.options).parse(pdfFixture(), "synthetic.pdf")).pages[0].text;
+    return p.createPdfDocumentParser(fake.options).parse(pdfFixture(), "synthetic.pdf");
   };
-  assert.equal(await run(40), "Question\nAnswer");
-  assert.equal(await run(200), "Answer Question");
-  assert.equal(await run(40, 90), "Answer Question");
+  const aligned = await run(40);
+  assert.equal(aligned.pages[0].text, "Question\nAnswer");
+  assert.equal(aligned.warnings, undefined);
+  const ambiguous = await run(200);
+  assert.equal(ambiguous.pages[0].text, "Answer Question");
+  assert.ok(ambiguous.warnings.includes("PDF 页面阅读顺序可能与显示不同（第 1 页），请对照原件。"));
+  assert.equal((await run(40, 90)).pages[0].text, "Answer Question");
 });
 test("PDF page failure preserves other pages and marks the failed page", async () => {
   const texts = ["First page", "", "Third page"];

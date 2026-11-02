@@ -119,6 +119,10 @@ function reorderedSingleColumn(items: readonly PdfTextItem[]): string | null {
   if (ordered.every((item, index) => item === items[index])) return null;
   return ordered.map((item) => item.str!).join("\n");
 }
+function hasUncertainPdfOrder(items: readonly PdfTextItem[]): boolean {
+  if (items.length < 2 || items.length > 1000 || items.some((item) => !item.transform || item.transform.length !== 6 || !item.transform.every(Number.isFinite) || !Number.isFinite(item.height) || item.height! <= 0)) return false;
+  return items.some((item, index) => index > 0 && item.transform![5] - items[index - 1].transform![5] > Math.max(item.height!, items[index - 1].height!) * 0.75);
+}
 type PdfDocument = {
   numPages: number;
   getPage(page: number): Promise<PdfPage>;
@@ -523,7 +527,7 @@ export class PdfDocumentParser implements DocumentParser {
         // Only extract page text. Do not read/evaluate document actions,
         // annotations, embedded files or form/XFA structures. Their presence
         // does not make passive text extraction an executable operation.
-        const pages: ParsedPage[] = [], failedPages: number[] = [];
+        const pages: ParsedPage[] = [], failedPages: number[] = [], uncertainOrderPages: number[] = [];
         let length = 0;
         for (let page = 1; page <= doc.numPages; page++) {
           budget.check();
@@ -583,6 +587,7 @@ export class PdfDocumentParser implements DocumentParser {
             }
             const text = segments.join("");
             const ordered = p.rotate === 0 ? reorderedSingleColumn(geometry) : null;
+            if (p.rotate === 0 && ordered === null && hasUncertainPdfOrder(geometry)) uncertainOrderPages.push(page);
             if (ordered !== null) {
               length += ordered.length - text.length;
               if (length > limits.maxTextChars) throw tooLarge();
@@ -613,10 +618,11 @@ export class PdfDocumentParser implements DocumentParser {
           pages.slice(0, 8).some((page) => !page.text.trim())
         )
           await this.options.onMixedPdf(doc, budget.signal);
-        const shown = failedPages.slice(0, 50);
-        return { mediaType: "application/pdf", pages, ...(failedPages.length ? {
-          warnings: [`PDF 页面文字提取失败（第 ${shown.join("、")} 页${failedPages.length > shown.length ? `，另有 ${failedPages.length - shown.length} 页` : ""}），请对照原件。`],
-        } : {}) };
+        const notices: string[] = [];
+        const list = (numbers: number[]) => `${numbers.slice(0, 50).join("、")} 页${numbers.length > 50 ? `，另有 ${numbers.length - 50} 页` : ""}`;
+        if (failedPages.length) notices.push(`PDF 页面文字提取失败（第 ${list(failedPages)}），请对照原件。`);
+        if (uncertainOrderPages.length) notices.push(`PDF 页面阅读顺序可能与显示不同（第 ${list(uncertainOrderPages)}），请对照原件。`);
+        return { mediaType: "application/pdf", pages, ...(notices.length ? { warnings: notices } : {}) };
       },
       destroy,
       this.options.signal,
