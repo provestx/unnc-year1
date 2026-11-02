@@ -76,6 +76,7 @@ test("withdrawal hides only exclusively associated tasks, restore reveals unchan
   manualLink.run(alice, "manual-shared", second);
   manualLink.run(alice, "manual-review", second);
   manualLink.run(alice, "manual", first);
+  manualLink.run(bob, "exclusive", second);
   link.run(bob, "manual", first);
   db.prepare("INSERT INTO material_lifecycle VALUES(?,?,?)").run(
     alice,
