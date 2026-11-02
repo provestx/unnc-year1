@@ -10,7 +10,7 @@ import {
 } from "./ocr-visual-state";
 import type { PrivateOriginalSnapshot } from "./private-source";
 
-const resultSchema = z
+export const ocrResultSchema = z
   .object({
     pages: z
       .array(
@@ -39,7 +39,7 @@ export async function readCompletedOcrSource(
 ): Promise<{
   revision: OcrRevision;
   digest: string;
-  pages: z.infer<typeof resultSchema>["pages"];
+  pages: z.infer<typeof ocrResultSchema>["pages"];
   questions: NonNullable<z.infer<typeof aiDraftSchema>["recallQuestions"]>;
   checks: SqlCheck[];
 } | null> {
@@ -65,7 +65,7 @@ export async function readCompletedOcrSource(
     (await requestHash(source.pages)) !== revision.sourceHash
   )
     return denied();
-  const result = resultSchema.safeParse(state.result);
+  const result = ocrResultSchema.safeParse(state.result);
   if (
     !result.success ||
     result.data.pages.length !== revision.pageCount ||

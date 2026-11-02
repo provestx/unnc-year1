@@ -69,7 +69,7 @@ async function fixture(checks = [], pageCount = 2) {
     .run(aliceId, "alice1", "user");
   db.db.exec(
     fs.readFileSync(
-      path.join(app, "cloud/migrations/0022-archived-ocr-revisions.sql"),
+      path.join(app, "cloud/migrations/stage3-drafts/archived-ocr-revisions.sql"),
       "utf8",
     ),
   );

@@ -86,6 +86,7 @@ const validate = (value: unknown): OcrRevision => {
     return invalid();
   return parsed.data;
 };
+export const validateStoredOcrRevision = validate;
 
 export class D1OcrRevisionStore implements OcrRevisionStore {
   constructor(readonly db: D1Database) {}
