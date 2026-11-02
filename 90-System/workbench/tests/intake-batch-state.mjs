@@ -276,3 +276,15 @@ test("capture-only preparation failure cannot replace an uncertain child", async
   assert.equal(current.batches[0].state, "unknown");
   assert.equal(current.batches[0].retry, undefined);
 });
+
+test("a failed retry checkpoint cannot dispatch a replacement child", async () => {
+  const state = await create();
+  let calls = 0;
+  await assert.rejects(runTextBatchStep({
+    state, pages,
+    checkpoint: async () => false,
+    run: async () => { calls++; throw new ModelNotSentError(); },
+  }), { code: "REVISION_CONFLICT" });
+  assert.equal(calls, 1);
+  assert.equal(state.batches[0].retry, undefined);
+});
