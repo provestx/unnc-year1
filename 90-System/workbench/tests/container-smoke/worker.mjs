@@ -23,7 +23,34 @@ export class PdfContainer extends DurableObject {
     }
     if (!ready) return new Response("container unavailable", { status: 503 });
     if (request.method === "GET") return new Response("ready");
-    return port.fetch(new Request("http://container/parse", request));
+    const length = Number(request.headers.get("content-length"));
+    if (
+      !request.body ||
+      !Number.isSafeInteger(length) ||
+      length < 1 ||
+      length > 100_000_000
+    )
+      return new Response("invalid length", { status: 400 });
+    const bridge = new FixedLengthStream(length);
+    const abort = new AbortController();
+    const piping = request.body.pipeTo(bridge.writable, {
+      signal: abort.signal,
+    });
+    void piping.catch(() => {});
+    try {
+      const response = await port.fetch("http://container/parse", {
+        method: "POST",
+        headers: request.headers,
+        body: bridge.readable,
+      });
+      if (!response.ok) abort.abort();
+      await piping;
+      return response;
+    } catch {
+      abort.abort();
+      await piping.catch(() => {});
+      return new Response("container forwarding failed", { status: 503 });
+    }
   }
 }
 
