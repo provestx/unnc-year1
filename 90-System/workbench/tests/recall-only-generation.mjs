@@ -155,6 +155,14 @@ test("long literal recall evidence is preserved in compatible source segments", 
     joined.recallQuestions[0].sources[3].excerpt,
     "Different source one. Different source two.",
   );
+  const overlapping = structuredClone(tooManySources);
+  overlapping.recallQuestions[0].sources[2].excerpt = "one. Different source two.";
+  const overlapResult = await api.validateRecallQuestionsDraft(overlapping, context);
+  assert.equal(overlapResult.recallQuestions[0].sources.length, 4);
+  assert.equal(overlapResult.recallQuestions[0].sources[3].excerpt, "Different source one. Different source two.");
+  const inventedOverlap = structuredClone(overlapping);
+  inventedOverlap.recallQuestions[0].sources[2].excerpt = "one. invented";
+  await assert.rejects(api.validateRecallQuestionsDraft(inventedOverlap, context), unsafe);
   context.extractedPages[1].text = source;
   const differentPage = structuredClone(draft);
   differentPage.recallQuestions[0].sources.push({
