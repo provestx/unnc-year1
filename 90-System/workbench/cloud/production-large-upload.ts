@@ -1,5 +1,30 @@
 import { R2LargeUploadStorage } from "./intake/large-upload-storage";
 
+// Internal health probe: only trusted server code can supply the namespaces.
+// It sends no user documents, exercises the actual cold-start /ready route,
+// and remains usable while the public upload switches are disabled.
+export async function probeLargeUploadContainers(env: {
+  LARGE_PDF_CONTAINER?: DurableObjectNamespace;
+  LARGE_OFFICE_CONTAINER?: DurableObjectNamespace;
+  LARGE_IMAGE_CONTAINER?: DurableObjectNamespace;
+}, signal?: AbortSignal): Promise<true> {
+  const bindings = [
+    [env.LARGE_PDF_CONTAINER, "large-pdf-parser-v1"],
+    [env.LARGE_OFFICE_CONTAINER, "large-office-parser-v1"],
+    [env.LARGE_IMAGE_CONTAINER, "large-image-parser-v1"],
+  ] as const;
+  for (const [namespace, name] of bindings) {
+    if (!namespace || typeof namespace.idFromName !== "function" || typeof namespace.get !== "function" || signal?.aborted)
+      throw new Error("Large container health unavailable");
+    const deadline = AbortSignal.timeout(125_000);
+    const requestSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+    const response = await namespace.get(namespace.idFromName(name)).fetch(new Request("https://large-container.internal/ready", { signal: requestSignal }));
+    if (response.status !== 200 || (await response.text()) !== "ready")
+      throw new Error("Large container health unavailable");
+  }
+  return true;
+}
+
 // This capability requires the schema and private parser bindings to be
 // deployed and verified with the matching release.
 export function configuredLargeUpload(env: {

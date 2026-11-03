@@ -2,6 +2,20 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { stage2Api } from "./fixtures/stage2-api.mjs";
 
+test("internal health checks exercise all actual container ready routes without enabling uploads", async (t) => {
+  const api = await stage2Api(t, { additionalExports: 'export {probeLargeUploadContainers} from "./cloud/production-large-upload.ts";' });
+  const calls = [];
+  const namespace = { idFromName(name) { return name; }, get(name) { return { async fetch(request) {
+    calls.push([name, new URL(request.url).pathname, request.method]); return new Response("ready");
+  } }; } };
+  const env = { LARGE_PDF_CONTAINER: namespace, LARGE_OFFICE_CONTAINER: namespace, LARGE_IMAGE_CONTAINER: namespace };
+  assert.equal(await api.probeLargeUploadContainers(env), true);
+  assert.deepEqual(calls, [["large-pdf-parser-v1", "/ready", "GET"], ["large-office-parser-v1", "/ready", "GET"], ["large-image-parser-v1", "/ready", "GET"]]);
+  await assert.rejects(api.probeLargeUploadContainers({ ...env, LARGE_IMAGE_CONTAINER: undefined }), /health unavailable/);
+  const failing = { ...namespace, get() { return { async fetch() { return new Response("unavailable", { status: 503 }); } }; } };
+  await assert.rejects(api.probeLargeUploadContainers({ ...env, LARGE_OFFICE_CONTAINER: failing }), /health unavailable/);
+});
+
 test("production large uploads require explicit enablement and a private parser binding", async (t) => {
   const api = await stage2Api(t, {
     additionalExports:

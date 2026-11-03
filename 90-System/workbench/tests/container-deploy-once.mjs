@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { deployContainersOnce } from "../scripts/container-deploy-once.mjs";
 import { releaseVariables } from "../scripts/release-candidate-config.mjs";
+import { createContainerCheckpoint } from "../scripts/container-deploy-checkpoint.mjs";
 
 function fixture({ migration = "already-applied-readback-confirmed", lost = false, mismatch = false, flagChanged = false, ready = true } = {}) {
   const sha = "a".repeat(40), tree = "b".repeat(40), old = "00000000-0000-0000-0000-000000000001", next = "00000000-0000-0000-0000-000000000002";
@@ -50,4 +51,22 @@ test("lost response, changed resources or unready images never trigger another d
     assert.equal(f.calls, 1); assert.equal(f.cleaned, true);
     assert.deepEqual(f.events, ["container-deploy-started"]);
   }
+});
+test("durable checkpoint blocks a second deployment after a lost response", async () => {
+  const first = fixture({ lost: true }); let saved = null;
+  const query = async (sql, params) => {
+    if (sql.startsWith("SELECT")) return { results: saved === null ? [] : [{ payload: saved }] };
+    if (sql.startsWith("INSERT")) saved ??= params[1];
+    else if (sql.startsWith("UPDATE") && saved === params[2]) saved = params[0];
+    else if (!sql.startsWith("UPDATE")) throw Error("unexpected SQL");
+    return { results: [] };
+  };
+  const checkpoint = () => createContainerCheckpoint({ query, assertLease: async () => {}, runId: "123-1", source: first.options.sha, tree: first.options.tree });
+  first.options.checkpoint = checkpoint();
+  await assert.rejects(deployContainersOnce(first.options), /outcome unconfirmed/);
+  assert.equal(first.calls, 1);
+  const second = fixture(); second.options.checkpoint = checkpoint();
+  await assert.rejects(deployContainersOnce(second.options), /inspect state/);
+  assert.equal(second.calls, 0);
+  assert.equal(JSON.parse(saved).phase, "container-deploy-started");
 });

@@ -126,7 +126,7 @@ jobs:
       - name: Verify isolated container release preparation
         run: node scripts/verify-container-release-isolated.mjs
       - name: Verify one-shot deployment and unknown-result handling
-        run: node --test tests/container-deploy-once.mjs
+        run: node --test tests/container-deploy-once.mjs tests/container-deploy-checkpoint.mjs
   personal-preflight:
     if: github.ref == 'refs/heads/main' && inputs.release_kind == 'personal-preflight'
     runs-on: ubuntu-24.04
