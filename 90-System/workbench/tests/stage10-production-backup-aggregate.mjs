@@ -799,7 +799,7 @@ for (const present of [true, false]) test(`aggregate ${present ? "restores" : "r
   assert.ok(Number.isSafeInteger(requestedBytes) && requestedBytes > 0 && requestedBytes <= 100_000_000);
   const content = new Uint8Array(requestedBytes).fill(72), originalSha256 = hash(content), requestHash = "a".repeat(64), key = `upload-staging/${owner}/${operation}/${attempt}`;
   const kind = process.env.LARGE_AGGREGATE_TEST_KIND ?? "pdf";
-  assert.ok(["pdf", "docx", "pptx"].includes(kind));
+  assert.ok(["pdf", "docx", "pptx", "png", "jpeg"].includes(kind));
   const partBytes = 5 * 1024 * 1024;
   const parts = Array.from({ length: Math.ceil(content.length / partBytes) }, (_, index) => {
     const bytes = content.subarray(index * partBytes, Math.min(content.length, (index + 1) * partBytes));

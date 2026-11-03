@@ -74,4 +74,9 @@ test("production large uploads require explicit enablement and a private parser 
   const office = api.configuredLargeUpload({ LARGE_UPLOADS_ENABLED: "true", LARGE_OFFICE_UPLOADS_ENABLED: "true", MATERIAL_ORIGINALS: bucket, LARGE_PDF_CONTAINER: namespace, LARGE_OFFICE_CONTAINER: namespace });
   assert.equal(await (await office.largeOfficeParser.fetch(new Request("https://large-office.internal/parse"))).text(), "ok");
   assert.ok(calls.includes("large-office-parser-v1"));
+  assert.equal(configured.largeImageParser, undefined);
+  assert.throws(() => api.configuredLargeUpload({ LARGE_UPLOADS_ENABLED: "true", LARGE_IMAGE_UPLOADS_ENABLED: "true", MATERIAL_ORIGINALS: bucket, LARGE_PDF_CONTAINER: namespace }), /Large image binding unavailable/);
+  const images = api.configuredLargeUpload({ LARGE_UPLOADS_ENABLED: "true", LARGE_IMAGE_UPLOADS_ENABLED: "true", MATERIAL_ORIGINALS: bucket, LARGE_PDF_CONTAINER: namespace, LARGE_IMAGE_CONTAINER: namespace });
+  assert.equal(await (await images.largeImageParser.fetch(new Request("https://large-image.internal/parse"))).text(), "ok");
+  assert.ok(calls.includes("large-image-parser-v1"));
 });

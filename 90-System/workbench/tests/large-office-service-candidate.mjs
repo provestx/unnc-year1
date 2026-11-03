@@ -94,7 +94,7 @@ test("range adapter and durable object stream a verified Office source and rejec
   const old = globalThis.FixedLengthStream;
   globalThis.FixedLengthStream = class extends TransformStream { constructor() { super(); } };
   let starts = 0;
-  const container = { running: false, start(options) { assert.deepEqual(options, { enableInternet: false }); starts++; this.running = true; }, getTcpPort(port) {
+  const container = { running: false, start(options) { assert.deepEqual(options, { enableInternet: false }); starts++; this.running = true; }, async setInactivityTimeout(ms) { assert.equal(ms, 60_000); }, getTcpPort(port) {
     assert.equal(port, 8080);
     return { async fetch(url, options = {}) {
       const target = `http://127.0.0.1:${server.address().port}${new URL(url).pathname}`;

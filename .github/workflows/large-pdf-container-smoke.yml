@@ -5,6 +5,7 @@ on:
     branches: [fix/file-limit-100mb]
     paths:
       - "90-System/workbench/services/large-pdf/**"
+      - "90-System/workbench/cloud/large-pdf-container.ts"
       - "90-System/workbench/tests/container-smoke/**"
       - ".github/workflows/large-pdf-container-smoke.yml"
 

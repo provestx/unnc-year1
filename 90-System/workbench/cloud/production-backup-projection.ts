@@ -3737,7 +3737,7 @@ function checkLargeUploadRows(snapshot: D1ApplicationSnapshot) {
       [row.owner_id, row.operation_id, row.request_hash, row.revision, row.state]);
     // A completed staging object is readable and is explicitly included in the
     // protected object graph. Unfinished multipart parts are not readable.
-    if (!/\.(?:pdf|docx|pptx)$/i.test(state.filename)) fail();
+    if (!/\.(?:pdf|docx|pptx|png|jpe?g)$/i.test(state.filename)) fail();
     if (state.state === "complete") continue;
     if (state.state !== "published") fail();
     const intake = intakes.find((item) => item.intake_id === state.publishedIntakeId && item.owner_id === state.ownerId);

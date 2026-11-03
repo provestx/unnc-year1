@@ -4,7 +4,7 @@ import { DurableObject } from "cloudflare:workers";
 // source twice after a failed or uncertain request.
 export class LargePdfContainer extends DurableObject {
   private busy = false;
-  protected get office(): boolean { return false; }
+  protected get sourceKinds(): readonly string[] | null { return null; }
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -22,7 +22,7 @@ export class LargePdfContainer extends DurableObject {
         length > 100_000_000 ||
         !hash ||
         !/^[a-f0-9]{64}$/.test(hash) ||
-        (this.office && kind !== "docx" && kind !== "pptx"))
+        (this.sourceKinds !== null && (!kind || !this.sourceKinds.includes(kind))))
     )
       return new Response("invalid input", { status: 400 });
     if (this.busy) return new Response("unavailable", { status: 503 });
@@ -37,6 +37,9 @@ export class LargePdfContainer extends DurableObject {
       const container = this.ctx.container;
       if (!container || abort.signal.aborted) throw new Error("unavailable");
       if (!container.running) container.start({ enableInternet: false });
+      // Retain a warm instance briefly, then stop billing after inactivity.
+      // The timeout is per DO instance, so set it on every request as well.
+      await container.setInactivityTimeout(60_000);
       const port = container.getTcpPort(8080);
       let ready = false;
       for (let attempt = 0; attempt < 100 && !abort.signal.aborted; attempt++) {
@@ -61,10 +64,10 @@ export class LargePdfContainer extends DurableObject {
       const response = await port.fetch("http://container/parse", {
         method: "POST",
         headers: {
-          "Content-Type": this.office ? "application/octet-stream" : "application/pdf",
+          "Content-Type": this.sourceKinds ? "application/octet-stream" : "application/pdf",
           "Content-Length": String(length),
           "X-Source-Sha256": hash!,
-          ...(this.office ? { "X-Source-Kind": kind! } : {}),
+          ...(this.sourceKinds ? { "X-Source-Kind": kind! } : {}),
         },
         body: bridge.readable,
         signal: abort.signal,
@@ -91,5 +94,8 @@ export class LargePdfContainer extends DurableObject {
 // Separate private namespace and image. It shares the same serial admission,
 // bounded forwarding and no-internet container startup as the PDF service.
 export class LargeOfficeContainer extends LargePdfContainer {
-  protected override get office(): boolean { return true; }
+  protected override get sourceKinds(): readonly string[] { return ["docx", "pptx"]; }
+}
+export class LargeImageContainer extends LargePdfContainer {
+  protected override get sourceKinds(): readonly string[] { return ["png", "jpeg"]; }
 }

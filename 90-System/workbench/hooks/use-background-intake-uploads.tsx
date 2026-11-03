@@ -79,6 +79,8 @@ const empty: Snapshot = { entries: [], confirmations: [] };
 // deployed together with the matching server capability.
 const LARGE_UPLOADS_READY: boolean = false;
 const LEGACY_FILE_BYTES = 20 * 1024 * 1024;
+const requiresLargeUpload = (file: File) => file.size > LEGACY_FILE_BYTES ||
+  (/\.(?:png|jpe?g)$/i.test(file.name) && file.size > 8 * 1024 * 1024);
 
 function selectedFile(input: UploadInput) {
   const { file, courseId, generateExercises } = input;
@@ -91,9 +93,9 @@ function selectedFile(input: UploadInput) {
     throw new IntakeClientError("INVALID_INPUT", false, null, "filename");
   if (!file.size)
     throw new IntakeClientError("INVALID_INPUT", false, null, "empty");
-  if (file.size > LEGACY_FILE_BYTES && (!LARGE_UPLOADS_READY || file.size > 100_000_000 || !/\.pdf$/i.test(file.name)))
+  if (file.size > LEGACY_FILE_BYTES && (!LARGE_UPLOADS_READY || file.size > 100_000_000))
     throw new IntakeClientError("INVALID_INPUT", false, null, "file_size");
-  if (/\.(png|jpe?g)$/i.test(file.name) && file.size > 8 * 1024 * 1024)
+  if (/\.(png|jpe?g)$/i.test(file.name) && file.size > 8 * 1024 * 1024 && !LARGE_UPLOADS_READY)
     throw new IntakeClientError("INVALID_INPUT", false, null, "image_size");
   if (
     !uuid.safeParse(courseId).success ||
@@ -455,7 +457,7 @@ class BackgroundIntakeStore {
         state: "uploading",
       });
     try {
-      const hash = file.size > LEGACY_FILE_BYTES
+      const hash = requiresLargeUpload(file)
         ? await hashLargeUploadFile(file, signal)
         : Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer())),
           (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -485,7 +487,7 @@ class BackgroundIntakeStore {
       let originalOnly = entry.originalOnly === true;
       let continuationPending = entry.continuationPending === true;
       if (!intakeId) {
-        if (LARGE_UPLOADS_READY && file.size > LEGACY_FILE_BYTES) {
+        if (LARGE_UPLOADS_READY && requiresLargeUpload(file)) {
           this.update(localId, { originalOnly: true, phase: "uploading", message: "正在分批上传…", outcomeUnconfirmed: true });
           sent = true;
           const progress = await stageLargeUpload(file, { operationId: entry.operationId, courseId: entry.courseId,
@@ -530,7 +532,9 @@ class BackgroundIntakeStore {
         outcomeUnconfirmed: false,
         intakeId: status.intakeId,
         message: originalOnly
-          ? "原件已接收，服务器将尝试提取文字；扫描页可能无法识别，请对照原件。"
+          ? /\.(?:png|jpe?g)$/i.test(file.name)
+            ? "图片原件已接收，服务器将生成识别预览，请对照原件。"
+            : "原件已接收，服务器将尝试提取文字；图片及排版可能无法完整识别，请对照原件。"
           : "上传已接收，可在处理队列查看当前结果。",
       });
       if (this.trackedLocalId === localId) {

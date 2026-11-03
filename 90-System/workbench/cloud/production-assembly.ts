@@ -126,8 +126,10 @@ export async function ensureConfiguredProductionRuntime(
     OPENAI_API_KEY?: string;
     LARGE_UPLOADS_ENABLED?: string;
     LARGE_OFFICE_UPLOADS_ENABLED?: string;
+    LARGE_IMAGE_UPLOADS_ENABLED?: string;
     LARGE_PDF_CONTAINER?: DurableObjectNamespace;
     LARGE_OFFICE_CONTAINER?: DurableObjectNamespace;
+    LARGE_IMAGE_CONTAINER?: DurableObjectNamespace;
   },
   buildCommit?: string | null,
 ): Promise<Stage2Runtime | undefined> {
@@ -265,6 +267,7 @@ export async function ensureConfiguredProductionRuntime(
                 largeUploadBucket: largeUpload.largeUploadBucket,
                 largePdfParser: largeUpload.largePdfParser,
                 ...(largeUpload.largeOfficeParser ? { largeOfficeParser: largeUpload.largeOfficeParser } : {}),
+                ...(largeUpload.largeImageParser ? { largeImageParser: largeUpload.largeImageParser } : {}),
               }
             : {}),
         });

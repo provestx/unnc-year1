@@ -157,6 +157,7 @@ type Options = {
   parser: DocumentParser;
   largeOriginalStorage?: R2LargeUploadStorage;
   allowLargeOffice?: boolean;
+  allowLargeImages?: boolean;
   provider: DraftProviderPort;
   validator: DraftValidationPort;
   tasks: TaskConfirmationPort &
@@ -479,14 +480,15 @@ export class IntakeService implements IntakePort {
   }
   // Candidate internal handoff only. Do not expose until the large-file parser
   // and backup path support the original; staged completion alone is not intake.
-  async adoptLargePdf(principal: TrustedPrincipal, raw: LargeUploadState, largeStorage: R2LargeUploadStorage, allowOffice = false): Promise<IntakeStatus> {
+  async adoptLargePdf(principal: TrustedPrincipal, raw: LargeUploadState, largeStorage: R2LargeUploadStorage, allowOffice = false, allowImages = false): Promise<IntakeStatus> {
     const owner = account(principal, "own:uploads:write"), state = validateLargeUploadState(raw);
     const officeKind = allowOffice ? /\.(docx|pptx)$/i.exec(state.filename)?.[1].toLowerCase() : undefined;
+    const imageKind = allowImages ? /\.(png|jpe?g)$/i.exec(state.filename)?.[1].toLowerCase() : undefined;
     if (!this.options.repository.options.largeUploads || state.ownerId !== owner || !state.uploadId ||
-        !["complete", "published"].includes(state.state) || (!/\.pdf$/i.test(state.filename) && !officeKind))
+        !["complete", "published"].includes(state.state) || (!/\.pdf$/i.test(state.filename) && !officeKind && !imageKind))
       throw new IntakeError("INVALID_INPUT", 422);
-    const mediaType = officeKind === "docx" ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : officeKind === "pptx" ? "application/vnd.openxmlformats-officedocument.presentationml.presentation" : "application/pdf";
-    const sourceUnit = officeKind === "docx" ? "document" : officeKind === "pptx" ? "slide" : "page";
+    const mediaType = officeKind === "docx" ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : officeKind === "pptx" ? "application/vnd.openxmlformats-officedocument.presentationml.presentation" : imageKind ? (imageKind === "png" ? "image/png" : "image/jpeg") : "application/pdf";
+    const sourceUnit = officeKind === "docx" ? "document" : officeKind === "pptx" ? "slide" : imageKind ? "image" : "page";
     const autoProcess = { courseId: state.courseId, generateExercises: state.generateExercises,
       ...(state.reviewBeforeArchive ? { reviewBeforeArchive: true as const } : {}) };
     const hash = await requestHash({ contractVersion: CONTRACT_VERSION, operationId: state.operationId, filename: state.filename,
@@ -1587,10 +1589,11 @@ export class IntakeService implements IntakePort {
     this.controllers.set(job.intakeId, controller);
     try {
       let parse: () => Promise<import("./ports").ParsedDocument>;
-      if (previous.byteLength > MAX_BYTES) {
+      if (previous.byteLength > MAX_BYTES || (this.options.allowLargeImages && previous.byteLength > 8 * 1024 * 1024 && /\.(?:png|jpe?g)$/i.test(previous.filename))) {
         const storage = this.options.largeOriginalStorage, parser = this.options.parser.parseRange;
         if (!this.options.repository.options.largeUploads || !storage || !parser ||
-            (!/\.pdf$/i.test(previous.filename) && !(this.options.allowLargeOffice && /\.(?:docx|pptx)$/i.test(previous.filename))))
+            (!/\.pdf$/i.test(previous.filename) && !(this.options.allowLargeOffice && /\.(?:docx|pptx)$/i.test(previous.filename)) &&
+              !(this.options.allowLargeImages && /\.(?:png|jpe?g)$/i.test(previous.filename))))
           throw new IntakeError("UNAVAILABLE", 503, false);
         const source = { ownerId: previous.ownerId, originalId: previous.original.originalId, byteLength: previous.byteLength, serverSha256: previous.original.serverSha256 };
         const proof = await this.withTimeout(storage.verifyOriginal(source, controller.signal), controller);
@@ -1663,6 +1666,7 @@ export class IntakeService implements IntakePort {
               "脚注、尾注或演讲者备注可能未完整提取，请对照原件。",
               "脚注、尾注或演讲者备注超出处理范围，未完整提取，请对照原件。",
               "动态图像仅使用静态默认画面，请对照原件。",
+              "大图片已转换为预览用于识别，请对照原件。",
               "部分公式结构未提取，请对照原件。",
               "PDF 批注未提取，请对照原件。",
               "PDF 没有可用文字，可归档后补做识别。",
@@ -1724,7 +1728,8 @@ export class IntakeService implements IntakePort {
         materialVersionId: null,
         committedAt: null,
       };
-      if (this.options.autoDraft && (previous.byteLength <= MAX_BYTES || document.pages.some((p) => p.text.trim())))
+      if (this.options.autoDraft && (previous.byteLength <= MAX_BYTES || document.pages.some((p) => p.text.trim()) ||
+          (this.options.allowLargeImages && document.sourceUnit === "image")))
         ready.status.modelJob = {
           operationId: crypto.randomUUID(),
           state: "queued",

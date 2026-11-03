@@ -3,7 +3,7 @@ import handler from "vinext/server/fetch-handler";
 import appVersion, { appCommit } from "virtual:workbench-version";
 import { cloudRequest, sessionRole, type CloudEnv } from "./handler";
 export { RoutineFire } from "./routine-fire";
-export { LargePdfContainer, LargeOfficeContainer } from "./large-pdf-container";
+export { LargePdfContainer, LargeOfficeContainer, LargeImageContainer } from "./large-pdf-container";
 import { isolatedAccountMode } from "./accounts";
 import {
   consumeStage2ParseBatch,

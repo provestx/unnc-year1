@@ -223,7 +223,8 @@ export class MaterialService {
     if (this.largeStorage) {
       const length = await this.largeStorage.originalLength(original.original.ownerId, original.original.originalId);
       if (length === null) throw new IntakeError("RECLAIMED", 410);
-      if (length > 20 * 1024 * 1024) {
+      if (length > 20 * 1024 * 1024 ||
+          (length > 8 * 1024 * 1024 && ["image/png", "image/jpeg"].includes(original.mediaType))) {
         const storage = this.largeStorage, source = { ownerId: original.original.ownerId, originalId: original.original.originalId,
           byteLength: length, serverSha256: original.original.serverSha256 };
         const proof = await storage.verifyOriginal(source);

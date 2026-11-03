@@ -143,5 +143,13 @@ test("authorized multipart staging persists claims, rejects cross-owner access, 
       assert.equal((await officeService.finish(who, officeInput)).state, "complete");
     }
     await assert.rejects(officeService.start(who, { ...input, operationId: randomUUID(), filename: "synthetic.png" }), { code: "INVALID_INPUT" });
+    const imageService = new LargeUploadService(repo, new R2LargeUploadStorage(bucket), undefined, false, true);
+    for (const filename of ["synthetic.png", "synthetic.jpg", "synthetic.jpeg"]) {
+      const imageInput = { ...input, operationId: randomUUID(), filename };
+      assert.equal((await imageService.start(who, imageInput)).state, "uploading");
+      await imageService.part(who, imageInput, 1, hash, data);
+      assert.equal((await imageService.finish(who, imageInput)).state, "complete");
+    }
+    await assert.rejects(imageService.start(who, { ...input, operationId: randomUUID(), filename: "synthetic.docx" }), { code: "INVALID_INPUT" });
   } finally { d1.db.close(); }
 });

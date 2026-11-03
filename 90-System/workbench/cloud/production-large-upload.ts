@@ -5,8 +5,10 @@ import { R2LargeUploadStorage } from "./intake/large-upload-storage";
 export function configuredLargeUpload(env: {
   LARGE_UPLOADS_ENABLED?: string;
   LARGE_OFFICE_UPLOADS_ENABLED?: string;
+  LARGE_IMAGE_UPLOADS_ENABLED?: string;
   LARGE_PDF_CONTAINER?: DurableObjectNamespace;
   LARGE_OFFICE_CONTAINER?: DurableObjectNamespace;
+  LARGE_IMAGE_CONTAINER?: DurableObjectNamespace;
   MATERIAL_ORIGINALS?: R2Bucket;
 }) {
   if (env.LARGE_UPLOADS_ENABLED !== "true") return undefined;
@@ -19,6 +21,9 @@ export function configuredLargeUpload(env: {
   if (env.LARGE_OFFICE_UPLOADS_ENABLED === "true" &&
       (typeof env.LARGE_OFFICE_CONTAINER?.get !== "function" || typeof env.LARGE_OFFICE_CONTAINER?.idFromName !== "function"))
     throw new Error("Large Office binding unavailable");
+  if (env.LARGE_IMAGE_UPLOADS_ENABLED === "true" &&
+      (typeof env.LARGE_IMAGE_CONTAINER?.get !== "function" || typeof env.LARGE_IMAGE_CONTAINER?.idFromName !== "function"))
+    throw new Error("Large image binding unavailable");
   return {
     largeUploads: true as const,
     largeUploadBucket: env.MATERIAL_ORIGINALS,
@@ -34,6 +39,12 @@ export function configuredLargeUpload(env: {
       fetch(request: Request) {
         const namespace = env.LARGE_OFFICE_CONTAINER!;
         return namespace.get(namespace.idFromName("large-office-parser-v1")).fetch(request);
+      },
+    } } : {}),
+    ...(env.LARGE_IMAGE_UPLOADS_ENABLED === "true" ? { largeImageParser: {
+      fetch(request: Request) {
+        const namespace = env.LARGE_IMAGE_CONTAINER!;
+        return namespace.get(namespace.idFromName("large-image-parser-v1")).fetch(request);
       },
     } } : {}),
     largeOriginalStorage: new R2LargeUploadStorage(env.MATERIAL_ORIGINALS),
