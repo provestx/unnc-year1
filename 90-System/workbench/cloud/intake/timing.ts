@@ -1,7 +1,8 @@
 // Fixed labels and bounded durations only: never log source, identifiers,
 // filenames, errors, or model output. Timing is observational, never authority.
 type Stage = "queue_wait" | "parse_total" | "original_read" | "original_hash" |
-  "parser" | "parse_save" | "recognize_total" | "archive_total";
+  "parser" | "parse_save" | "recognize_total" | "archive_total" |
+  "guard_read" | "record_read";
 type Timing = { step: "intake_timing"; stage: Stage; durationMs: number; outcome: "returned" | "error" };
 
 function emit(stage: Stage, durationMs: number, outcome: Timing["outcome"]) {
