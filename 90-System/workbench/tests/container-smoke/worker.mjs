@@ -49,8 +49,9 @@ export class PdfContainer extends DurableObject {
     } catch (error) {
       abort.abort();
       await piping.catch(() => {});
-      console.error("SYNTHETIC_FORWARD_FAILURE", String(error));
-      return new Response("container forwarding failed", { status: 503 });
+      return new Response(`synthetic forwarding failure: ${String(error)}`, {
+        status: 503,
+      });
     }
   }
 }
