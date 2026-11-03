@@ -1,34 +1,28 @@
-name: 只读比较资料和批改的模型调用元数据
+name: 只读核对补题历史与来源元数据
 on:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   diagnose:
-    if: github.repository == 'provestx/unnc-year1' && github.ref == 'refs/heads/diagnostic/compare-model-paths'
+    if: github.repository == 'provestx/unnc-year1' && github.ref == 'refs/heads/diagnostic/question-history'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Compare fixed accounts recent sanitized model records
+      - name: Read fixed account aggregates and source counts only
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           node --input-type=module <<'NODE'
-          const account='b47e61f0f5f8d4c78c85f941a07ffa50', db='9ff1205b-a4b4-4462-8b10-1c04bdb70fe6';
+          const account='b47e61f0f5f8d4c78c85f941a07ffa50',db='9ff1205b-a4b4-4462-8b10-1c04bdb70fe6';
           const queries=[
-            ['grading', `SELECT u.username,c.state,json_extract(c.payload,'$.start.provider') AS provider,json_extract(c.payload,'$.start.model') AS model,json_extract(c.payload,'$.start.startedAt') AS started_at,json_extract(c.payload,'$.result.outcome') AS outcome,json_extract(c.payload,'$.result.billing') AS billing,json_extract(c.payload,'$.result.providerHttpStatus') AS http_status FROM private_learning_model_calls c JOIN auth_users u ON u.id=c.owner_id WHERE u.username IN ('provest','provestx') AND json_valid(c.payload) ORDER BY json_extract(c.payload,'$.start.startedAt') DESC LIMIT 20`],
-            ['intake', `SELECT u.username,c.state,json_extract(c.payload,'$.provider') AS provider,json_extract(c.payload,'$.model') AS model,json_extract(c.payload,'$.startedAt') AS started_at,json_extract(c.payload,'$.outcome') AS outcome,json_extract(c.payload,'$.billing') AS billing,json_extract(c.payload,'$.providerHttpStatus') AS http_status FROM material_model_calls c JOIN material_intakes i ON i.intake_id=c.intake_id JOIN auth_users u ON u.id=i.owner_id WHERE u.username IN ('provest','provestx') AND json_valid(c.payload) ORDER BY json_extract(c.payload,'$.startedAt') DESC LIMIT 20`]
+            ['history', `SELECT u.username,COUNT(*) AS operations,SUM(CASE WHEN o.state='pending' THEN 1 ELSE 0 END) AS pending,SUM(CASE WHEN json_extract(o.receipt,'$.modelJob.state')='complete' AND (COALESCE(json_array_length(o.receipt,'$.generatedQuestions.questions'),0)>0 OR COALESCE(json_array_length(o.receipt,'$.draft.value.recallQuestions'),0)>0) THEN 1 ELSE 0 END) AS completed_with_questions,SUM(CASE WHEN json_extract(o.receipt,'$.modelJob.state')='unknown' THEN 1 ELSE 0 END) AS unknown FROM material_intake_operations o JOIN auth_users u ON u.id=o.actor_id WHERE u.username IN ('provest','provestx') AND o.route='/materials/regenerate-questions' GROUP BY u.username`],
+            ['source', `SELECT i.state,i.attempt,json_array_length(i.payload,'$.pages') AS page_count,(SELECT COUNT(*) FROM json_each(i.payload,'$.pages') p WHERE length(trim(COALESCE(json_extract(p.value,'$.text'),'')))>0) AS pages_with_text,(SELECT SUM(length(COALESCE(json_extract(p.value,'$.text'),''))) FROM json_each(i.payload,'$.pages') p) AS text_characters,json_type(i.payload,'$.draft') AS draft_type,json_array_length(i.payload,'$.draft.value.recallQuestions') AS draft_questions,json_array_length(i.payload,'$.status.generatedQuestions.questions') AS generated_questions,json_extract(i.payload,'$.status.modelJob.state') AS job_state,json_extract(i.payload,'$.status.modelJob.intent') AS job_intent FROM auth_users u JOIN material_upload_receipts r ON r.owner_id=u.id JOIN material_versions v ON v.version_id=r.version_id JOIN material_intakes i ON i.intake_id=r.intake_id AND i.owner_id=u.id WHERE u.username='provestx' COLLATE NOCASE AND v.version_id='2f26b4f5-26a8-4564-812a-5a94ded3ada6' AND v.course_id='75568077-a1ab-4280-8697-b4410af350bc' AND r.committed_at IS NOT NULL AND r.revoked_at IS NULL LIMIT 2`]
           ];
-          try {
-            if(process.env.GITHUB_REPOSITORY!=='provestx/unnc-year1'||process.env.GITHUB_REF!=='refs/heads/diagnostic/compare-model-paths'||!process.env.CLOUDFLARE_API_TOKEN)throw Error('CONTEXT_UNAVAILABLE');
-            for(const [label,sql] of queries){
-              const r=await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/d1/database/${db}/query`,{method:'POST',redirect:'error',signal:AbortSignal.timeout(30000),headers:{Authorization:`Bearer ${process.env.CLOUDFLARE_API_TOKEN}`,'Content-Type':'application/json'},body:JSON.stringify({sql,params:[]})});
-              if(!r.ok)throw Error('D1_HTTP_'+r.status);const data=await r.json(), q=data?.result?.[0];
-              if(data?.success!==true||q?.success!==true||q.meta?.rows_written!==0||q.meta?.changed_db!==false||!Array.isArray(q.results))throw Error('READ_ONLY_UNCONFIRMED');
-              console.log(JSON.stringify({label,state:'READ_ONLY_CONFIRMED',rows:q.results}));
-            }
-          } catch(e){console.log(JSON.stringify({state:'UNAVAILABLE',reason:/^(CONTEXT_UNAVAILABLE|D1_HTTP_[0-9]+|READ_ONLY_UNCONFIRMED)$/.test(e.message)?e.message:'QUERY_FAILED'}));process.exitCode=1;}
+          try{if(process.env.GITHUB_REPOSITORY!=='provestx/unnc-year1'||process.env.GITHUB_REF!=='refs/heads/diagnostic/question-history'||!process.env.CLOUDFLARE_API_TOKEN)throw Error('CONTEXT_UNAVAILABLE');
+            for(const [label,sql] of queries){const r=await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/d1/database/${db}/query`,{method:'POST',redirect:'error',signal:AbortSignal.timeout(30000),headers:{Authorization:`Bearer ${process.env.CLOUDFLARE_API_TOKEN}`,'Content-Type':'application/json'},body:JSON.stringify({sql,params:[]})});if(!r.ok)throw Error('D1_HTTP_'+r.status);const data=await r.json(),q=data?.result?.[0];if(data?.success!==true||q?.success!==true||q.meta?.rows_written!==0||q.meta?.changed_db!==false||!Array.isArray(q.results)||(label==='source'&&q.results.length!==1))throw Error('READ_ONLY_UNCONFIRMED');console.log(JSON.stringify({label,state:'READ_ONLY_CONFIRMED',rows:q.results}));}
+          }catch(e){console.log(JSON.stringify({state:'UNAVAILABLE',reason:/^(CONTEXT_UNAVAILABLE|D1_HTTP_[0-9]+|READ_ONLY_UNCONFIRMED)$/.test(e.message)?e.message:'QUERY_FAILED'}));process.exitCode=1;}
           NODE
