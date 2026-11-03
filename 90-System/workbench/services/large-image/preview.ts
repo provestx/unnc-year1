@@ -1,4 +1,5 @@
 import sharp from "sharp";
+import { crc32 } from "node:zlib";
 import { prepareLargeImageForContainer } from "../../lib/intake/parsing";
 import { IntakeError } from "../../lib/intake/errors";
 
@@ -6,7 +7,9 @@ import { IntakeError } from "../../lib/intake/errors";
 // It derives a bounded visual input; callers must retain and separately bind
 // the verified original, obtain consent and enforce model quotas.
 export async function createLargeStaticImagePreview(bytes: Uint8Array, filename: string) {
-  const { inspection, image } = prepareLargeImageForContainer(bytes, filename);
+  // Only this Node container uses its native implementation; browser and
+  // Worker parsing retain the original portable CRC validation.
+  const { inspection, image } = prepareLargeImageForContainer(bytes, filename, crc32);
   sharp.cache(false);
   sharp.concurrency(1);
   const preview = await sharp(image, { limitInputPixels: 40_000_000, limitInputChannels: 4, failOn: "warning", sequentialRead: true, pages: 1 })

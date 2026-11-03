@@ -280,7 +280,7 @@ function decodePackagePath(value: string): string | null {
   if (/%(?:00|0[0-9a-f]|1[0-9a-f]|25|2e|2f|3a|3f|23|5c|7f)/i.test(value)) return null;
   try { return decodeURIComponent(value); } catch { return null; }
 }
-function pngInspection(bytes: Uint8Array, limits: Limits) {
+function pngInspection(bytes: Uint8Array, limits: Limits, checksum = crc32) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let offset = 8,
     width = 0,
@@ -294,7 +294,7 @@ function pngInspection(bytes: Uint8Array, limits: Limits) {
     const type = latin.decode(bytes.subarray(offset + 4, offset + 8));
     if (
       !/^[A-Za-z]{4}$/.test(type) ||
-      crc32(bytes.subarray(offset + 4, end - 4)) !== view.getUint32(end - 4)
+      checksum(bytes.subarray(offset + 4, end - 4)) !== view.getUint32(end - 4)
     )
       throw bad();
     if (offset === 8 && (type !== "IHDR" || size !== 13)) throw bad();
@@ -324,7 +324,7 @@ function pngInspection(bytes: Uint8Array, limits: Limits) {
 }
 // Derive the PNG default image without decoding pixels or trusting client
 // screenshots. Original bytes are retained separately and remain the source.
-function deriveAnimatedPngStillBounded(bytes: Uint8Array, maxBytes: number): Uint8Array | null {
+function deriveAnimatedPngStillBounded(bytes: Uint8Array, maxBytes: number, checksum = crc32): Uint8Array | null {
   if (bytes.length < 8 || bytes.length > maxBytes || !starts(bytes, [137, 80, 78, 71, 13, 10, 26, 10])) return null;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const kept: Uint8Array[] = [bytes.subarray(0, 8)];
@@ -336,7 +336,7 @@ function deriveAnimatedPngStillBounded(bytes: Uint8Array, maxBytes: number): Uin
     const size = view.getUint32(offset), end = offset + 12 + size;
     if (end > bytes.length || end < offset) throw bad();
     const type = latin.decode(bytes.subarray(offset + 4, offset + 8));
-    if (!/^[A-Za-z]{4}$/.test(type) || crc32(bytes.subarray(offset + 4, end - 4)) !== view.getUint32(end - 4)) throw bad();
+    if (!/^[A-Za-z]{4}$/.test(type) || checksum(bytes.subarray(offset + 4, end - 4)) !== view.getUint32(end - 4)) throw bad();
     if (seenIdat && type !== "IDAT") idatEnded = true;
     if (type === "IHDR") {
       if (offset !== 8 || size !== 13) throw bad();
@@ -369,7 +369,7 @@ function deriveAnimatedPngStillBounded(bytes: Uint8Array, maxBytes: number): Uin
   const result = new Uint8Array(kept.reduce((sum, chunk) => sum + chunk.length, 0));
   let position = 0;
   for (const chunk of kept) { result.set(chunk, position); position += chunk.length; }
-  pngInspection(result, PARSING_LIMITS);
+  pngInspection(result, PARSING_LIMITS, checksum);
   return result;
 }
 export function deriveAnimatedPngStill(bytes: Uint8Array): Uint8Array | null {
@@ -2431,19 +2431,25 @@ export function inspectLargeStaticImageForContainer(bytes: Uint8Array, filename:
 }
 // Derive the same default still used by the small-image path; the unmodified
 // original remains the archival source. Invoke only in the isolated process.
-export function prepareLargeImageForContainer(bytes: Uint8Array, filename: string): { inspection: DocumentInspection; image: Uint8Array } {
+export function prepareLargeImageForContainer(bytes: Uint8Array, filename: string, checksum = crc32): { inspection: DocumentInspection; image: Uint8Array } {
   if (!/\.(?:png|jpe?g)$/i.test(filename) || bytes.byteLength > 100_000_000) throw bad();
   const options: ParserOptions = {};
   isolatedImageOptions.add(options);
   try {
+    const inspect = (input: Uint8Array): DocumentInspection => {
+      if (!/\.png$/i.test(filename)) return inspectDocument(input, filename, options);
+      const limits = limitsFor(options); checkBytes(input, filename, limits);
+      if (!starts(input, [137, 80, 78, 71, 13, 10, 26, 10])) throw bad();
+      return { mediaType: "image/png", byteLength: input.byteLength, ...pngInspection(input, limits, checksum) };
+    };
     const still = /\.jpe?g$/i.test(filename) ? deriveMotionJpegStillBounded(bytes, 100_000_000) : null;
-    if (still) return { inspection: { ...inspectDocument(still, filename, options), byteLength: bytes.length, defaultImageDerived: true }, image: still };
-    try { return { inspection: inspectDocument(bytes, filename, options), image: bytes }; }
+    if (still) return { inspection: { ...inspect(still), byteLength: bytes.length, defaultImageDerived: true }, image: still };
+    try { return { inspection: inspect(bytes), image: bytes }; }
     catch (error) {
       if (!/\.png$/i.test(filename)) throw error;
-      const stillPng = deriveAnimatedPngStillBounded(bytes, 100_000_000);
+      const stillPng = deriveAnimatedPngStillBounded(bytes, 100_000_000, checksum);
       if (!stillPng) throw error;
-      return { inspection: { ...inspectDocument(stillPng, filename, options), byteLength: bytes.length, defaultImageDerived: true }, image: stillPng };
+      return { inspection: { ...inspect(stillPng), byteLength: bytes.length, defaultImageDerived: true }, image: stillPng };
     }
   } finally { isolatedImageOptions.delete(options); }
 }

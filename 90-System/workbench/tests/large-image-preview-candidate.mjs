@@ -67,6 +67,9 @@ test("bounded preview decodes actual synthetic pixels and preserves the original
   const sourceHash = digest(input), result = await createLargeStaticImagePreview(input, "synthetic.png");
   syntheticPng = input;
   assert.equal(digest(input), sourceHash); assert.equal(result.inspection.width, width); assert.equal(result.inspection.height, height);
+  input[input.length - 1] ^= 1;
+  await assert.rejects(createLargeStaticImagePreview(input, "synthetic.png"), { code: "INVALID_INPUT" });
+  input[input.length - 1] ^= 1; assert.equal(digest(input), sourceHash);
   assert.equal(result.mediaType, "image/jpeg"); assert.ok(result.bytes.length > 0 && result.bytes.length <= 3 * 1024 * 1024);
   const metadata = await sharp(result.bytes).metadata();
   assert.equal(metadata.format, "jpeg"); assert.ok(metadata.width <= 1600 && metadata.height <= 1600);
