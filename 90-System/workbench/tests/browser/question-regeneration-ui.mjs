@@ -714,4 +714,9 @@ test("provider 403 is shown without attempting capture recovery or resending", a
   await page.getByText(/费用状态仍待核对/).waitFor();
   assert.deepEqual(requests.map((request) => request.method), ["POST", "GET"]);
   assert.equal(requests[0].body.operationId, requests[1].body.operationId);
+  await page.getByRole("button", { name: "重新生成练习题", exact: true }).click();
+  await page.getByText(/费用状态仍待核对/).waitFor();
+  assert.equal(requests.length, 3);
+  assert.equal(requests[2].method, "POST");
+  assert.notEqual(requests[2].body.operationId, requests[0].body.operationId);
 });
