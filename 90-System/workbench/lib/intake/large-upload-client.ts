@@ -13,7 +13,7 @@ const progressSchema = z.object({
   filename: z.string().min(1).max(200), courseId: uuid, generateExercises: z.boolean(), reviewBeforeArchive: z.boolean(),
 }).strict().refine((value) => value.completedParts <= value.totalParts && value.totalParts === Math.ceil(value.byteLength / PART_BYTES));
 export type LargeUploadProgress = z.infer<typeof progressSchema>;
-type Options = { operationId: string; courseId: string; generateExercises: boolean; reviewBeforeArchive: boolean; csrfToken: string; signal: AbortSignal };
+type Options = { operationId: string; courseId: string; generateExercises: boolean; reviewBeforeArchive: boolean; csrfToken: string; signal: AbortSignal; restartUnknown?: boolean };
 
 // The caller must persist operationId before calling; never mint a new one to
 // recover a lost response. A verified result is staging only, not publication.
@@ -69,6 +69,10 @@ export async function stageLargeUpload(file: File, options: Options): Promise<La
       courseId: options.courseId, generateExercises: options.generateExercises, reviewBeforeArchive: options.reviewBeforeArchive }, { "Content-Type": "application/json" });
   } catch (failure) {
     try { current = await status(); } catch { throw failure; }
+  }
+  if (options.restartUnknown && ["starting", "writing", "unknown"].includes(current.state)) {
+    try { current = await request("large-restart", "POST", operation, { "Content-Type": "application/json" }); }
+    catch (failure) { try { current = await status(); } catch { throw failure; } }
   }
   while (current.state === "uploading" && current.completedParts < current.totalParts) {
     const number = current.completedParts + 1, bytes = await read((number - 1) * PART_BYTES);

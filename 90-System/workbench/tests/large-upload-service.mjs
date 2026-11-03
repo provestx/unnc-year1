@@ -100,6 +100,14 @@ test("authorized multipart staging persists claims, rejects cross-owner access, 
       const different = new File([new Uint8Array(file.size).fill(9)], file.name, { type: "application/pdf" });
       await assert.rejects(stageLargeUpload(different, opts));
       assert.equal(writes - before, 2, "same operation cannot accept a different file");
+      const retryOptions = { ...opts, operationId: randomUUID() };
+      const small = new File([Uint8Array.of(4, 5, 6)], "retry-synthetic.pdf", { type: "application/pdf" });
+      loseNextWrite = true;
+      const uncertain = await stageLargeUpload(small, retryOptions);
+      assert.equal(uncertain.state, "unknown");
+      const restart = await stageLargeUpload(small, { ...retryOptions, restartUnknown: true });
+      assert.equal(restart.state, "verified");
+      assert.equal(restart.operationId, uncertain.operationId);
     } finally { globalThis.fetch = originalFetch; }
   } finally { d1.db.close(); }
 });
