@@ -637,3 +637,8 @@
 
 - PR #295 候选／实际 checkout `20b876b56897bcb57eeb3ee2d0b37fab08d461b3`：格式 run [41682139139](https://github.com/provestx/unnc-year1/actions/runs/41682139139) 报告 103 个文件；功能 run [41682139077](https://github.com/provestx/unnc-year1/actions/runs/41682139077) 在 lint 阶段报告 40 errors / 46 warnings，后续选择的回归未运行。
 - 已核对该 PR 的任务详情文件：主线该文件格式检查也失败；候选和主线该文件单独 lint 均无报告。不能据此认定所有其他失败均为旧问题。本地 TypeScript 和资料格式定向用例通过，不代表 CI 后续回归通过。
+
+## 2026-11-03：重叠题目来源候选的全仓检查失败
+
+- PR #296 候选 `ad6428a7e705f72ebbdb86297bc2e2f89e062fb2`：格式 run [41682462747](https://github.com/provestx/unnc-year1/actions/runs/41682462747) 报告 103 个文件；功能 run [41682466177](https://github.com/provestx/unnc-year1/actions/runs/41682466177) 在 lint 阶段报告 40 errors / 46 warnings，后续 Node 和浏览器回归未运行。
+- 与主线同树 `09c6043c` 比较，103 个格式失败文件完全相同；本 PR 修改的验证和测试文件单独 lint 在主线和候选均无报告，其余受检代码未变化。已运行定向来源校验和 TypeScript；不将 CI 后续回归记为通过。
