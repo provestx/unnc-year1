@@ -758,8 +758,24 @@ export function createStage2Modules(
         return completed;
       },
       async automatic(dryRun = true) {
-        const uploads = await runAutomaticUploads(repository, intake, dryRun);
-        const questions = await intake.runPendingQuestionBatches(dryRun);
+        // Both paths acquire the same bounded runner slots. Await both even if
+        // one fails so in-flight work retains its normal cleanup and fences.
+        const results = await Promise.allSettled([
+          runAutomaticUploads(repository, intake, dryRun),
+          intake.runPendingQuestionBatches(dryRun),
+        ]);
+        const failure = results.find((result) => result.status === "rejected");
+        if (failure?.status === "rejected") throw failure.reason;
+        let uploads =
+          results[0].status === "fulfilled" ? results[0].value : [];
+        let questions =
+          results[1].status === "fulfilled" ? results[1].value : [];
+        // If one category occupied both slots, give the other one a chance
+        // after those slots are released instead of starving it each wake.
+        if (!dryRun && uploads.length && !questions.length)
+          questions = await intake.runPendingQuestionBatches(false);
+        else if (!dryRun && questions.length && !uploads.length)
+          uploads = await runAutomaticUploads(repository, intake, false);
         return [...uploads, ...questions];
       },
       async process(job) {
