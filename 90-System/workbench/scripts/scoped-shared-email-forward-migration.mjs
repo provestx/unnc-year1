@@ -77,13 +77,23 @@ export async function migrateScopedSharedEmail(
     } catch {
       fail();
     }
-    const priorOperation = migrationDigest({ migration: "0020", sourceRevision: receipt.sourceRevision, sqlHash: plan.sha256, before: done.before_schema_hash, after: done.after_schema_hash });
+    const priorOperation = migrationDigest({
+      migration: "0020",
+      sourceRevision: receipt.sourceRevision,
+      sqlHash: plan.sha256,
+      before: done.before_schema_hash,
+      after: done.after_schema_hash,
+    });
     if (
       !/^[a-f0-9]{40}$/.test(receipt.sourceRevision ?? "") ||
-      done.sql_hash !== plan.sha256 || done.operation_hash !== priorOperation || done.approval_hash !== priorOperation ||
+      done.sql_hash !== plan.sha256 ||
+      done.operation_hash !== priorOperation ||
+      done.approval_hash !== priorOperation ||
       done.after_schema_hash !== migrationSchemaHash(actual) ||
-      receipt.migrationId !== "0020" || receipt.operationHash !== priorOperation ||
-      receipt.beforeSchemaHash !== done.before_schema_hash || receipt.afterSchemaHash !== done.after_schema_hash ||
+      receipt.migrationId !== "0020" ||
+      receipt.operationHash !== priorOperation ||
+      receipt.beforeSchemaHash !== done.before_schema_hash ||
+      receipt.afterSchemaHash !== done.after_schema_hash ||
       receipt.sqlHash !== plan.sha256 ||
       owner.verified_email?.toLowerCase() !== "hmyzx13@nottingham.edu.cn"
     )
@@ -302,7 +312,9 @@ export async function migrateScopedSharedEmail(
   if (
     !confirmed ||
     confirmed.sql_hash !== plan.sha256 ||
-    confirmed.operation_hash !== op || confirmed.approval_hash !== op || confirmed.receipt !== receipt ||
+    confirmed.operation_hash !== op ||
+    confirmed.approval_hash !== op ||
+    confirmed.receipt !== receipt ||
     confirmed.before_schema_hash !== before ||
     confirmed.after_schema_hash !== after ||
     migrationSchemaHash(await migrationCatalog(db)) !== after
@@ -317,9 +329,15 @@ export async function migrateScopedSharedEmail(
     !afterRows.success ||
     afterRows.results?.length !== 3 ||
     afterRows.results.some((r) => r.account_state !== "active") ||
-    afterRows.results.find((r) => r.username === "provest")?.registered_email?.toLowerCase() !== "hmyzx13@nottingham.edu.cn" ||
-    afterRows.results.find((r) => r.username === "provestx")?.registered_email?.toLowerCase() !== "provestx@gmail.com" ||
-    afterRows.results.find((r) => r.username === "saliii")?.registered_email?.toLowerCase() !== "provestx@gmail.com" ||
+    afterRows.results
+      .find((r) => r.username === "provest")
+      ?.registered_email?.toLowerCase() !== "hmyzx13@nottingham.edu.cn" ||
+    afterRows.results
+      .find((r) => r.username === "provestx")
+      ?.registered_email?.toLowerCase() !== "provestx@gmail.com" ||
+    afterRows.results
+      .find((r) => r.username === "saliii")
+      ?.registered_email?.toLowerCase() !== "provestx@gmail.com" ||
     afterRows.results
       .find((r) => r.username === "provest")
       ?.verified_email?.toLowerCase() !== "hmyzx13@nottingham.edu.cn" ||

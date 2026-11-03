@@ -361,24 +361,36 @@ function officeFixture(parts = officeParts(), options = {}) {
 test("linear Word math retains literal runs without flattening structured fractions", async () => {
   const parts = officeParts("docx");
   const mathNs = "http://schemas.openxmlformats.org/officeDocument/2006/math";
-  parts["word/document.xml"] = `<w:document xmlns:w="${wordNs}" xmlns:m="${mathNs}"><w:body><w:p><m:oMath><m:r><m:t>x + y = 2</m:t></m:r></m:oMath></w:p><w:p><w:r><w:t>Fraction omitted: </w:t></w:r><m:oMath><m:f><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den><m:r><m:t>2</m:t></m:r></m:den></m:f></m:oMath></w:p></w:body></w:document>`;
-  const result = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
+  parts["word/document.xml"] =
+    `<w:document xmlns:w="${wordNs}" xmlns:m="${mathNs}"><w:body><w:p><m:oMath><m:r><m:t>x + y = 2</m:t></m:r></m:oMath></w:p><w:p><w:r><w:t>Fraction omitted: </w:t></w:r><m:oMath><m:f><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den><m:r><m:t>2</m:t></m:r></m:den></m:f></m:oMath></w:p></w:body></w:document>`;
+  const result = await p.parseDocument(
+    officeFixture(parts, { level: 0 }),
+    "synthetic.docx",
+  );
   assert.equal(result.pages[0].text, "x + y = 2\nFraction omitted:");
   assert.ok(result.warnings.includes("部分公式结构未提取，请对照原件。"));
 });
 test("linear slide math remains bound to its original slide", async () => {
   const parts = officeParts("pptx");
   const mathNs = "http://schemas.openxmlformats.org/officeDocument/2006/math";
-  parts["ppt/slides/slide2.xml"] = `<p:sld xmlns:p="${presentationNs}" xmlns:a="${drawingNs}" xmlns:m="${mathNs}"><a:p><m:oMath><m:r><m:t>x + y = 2</m:t></m:r></m:oMath></a:p></p:sld>`;
-  const result = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.pptx");
+  parts["ppt/slides/slide2.xml"] =
+    `<p:sld xmlns:p="${presentationNs}" xmlns:a="${drawingNs}" xmlns:m="${mathNs}"><a:p><m:oMath><m:r><m:t>x + y = 2</m:t></m:r></m:oMath></a:p></p:sld>`;
+  const result = await p.parseDocument(
+    officeFixture(parts, { level: 0 }),
+    "synthetic.pptx",
+  );
   assert.equal(result.pages[0].text, "x + y = 2");
   assert.equal(result.pages[1].text, "First file.");
 });
 test("standalone linear Office math is retained without treating fraction structure as text", async () => {
   const parts = officeParts("docx");
   const mathNs = "http://schemas.openxmlformats.org/officeDocument/2006/math";
-  parts["word/document.xml"] = `<w:document xmlns:w="${wordNs}" xmlns:m="${mathNs}"><w:body><m:oMathPara><m:oMath><m:r><m:t>a = b</m:t></m:r></m:oMath></m:oMathPara><m:oMathPara><m:oMath><m:f><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den><m:r><m:t>2</m:t></m:r></m:den></m:f></m:oMath></m:oMathPara></w:body></w:document>`;
-  const result = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
+  parts["word/document.xml"] =
+    `<w:document xmlns:w="${wordNs}" xmlns:m="${mathNs}"><w:body><m:oMathPara><m:oMath><m:r><m:t>a = b</m:t></m:r></m:oMath></m:oMathPara><m:oMathPara><m:oMath><m:f><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den><m:r><m:t>2</m:t></m:r></m:den></m:f></m:oMath></m:oMathPara></w:body></w:document>`;
+  const result = await p.parseDocument(
+    officeFixture(parts, { level: 0 }),
+    "synthetic.docx",
+  );
   assert.equal(result.pages[0].text, "a = b");
   assert.ok(result.warnings.includes("部分公式结构未提取，请对照原件。"));
 });
@@ -431,10 +443,16 @@ test("Word and PowerPoint tables retain row and cell boundaries", async () => {
 });
 test("merged Office table cells retain text with an explicit coverage warning", async () => {
   const parts = officeParts("docx");
-  parts["word/document.xml"] = `<w:document xmlns:w="${wordNs}"><w:body><w:tbl><w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>Merged heading</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>`;
-  const result = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
+  parts["word/document.xml"] =
+    `<w:document xmlns:w="${wordNs}"><w:body><w:tbl><w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>Merged heading</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>`;
+  const result = await p.parseDocument(
+    officeFixture(parts, { level: 0 }),
+    "synthetic.docx",
+  );
   assert.equal(result.pages[0].text, "Merged heading");
-  assert.ok(result.warnings.includes("表格合并单元格关系可能未完整保留，请对照原件。"));
+  assert.ok(
+    result.warnings.includes("表格合并单元格关系可能未完整保留，请对照原件。"),
+  );
 });
 test("Office alternate content selects one supported branch without skipping security checks", async () => {
   const parts = officeParts("docx");
@@ -462,16 +480,31 @@ test("Office alternate content selects one supported branch without skipping sec
     "Choice text",
   );
   parts["word/document.xml"] = xml("x");
-  const fallback = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
+  const fallback = await p.parseDocument(
+    officeFixture(parts, { level: 0 }),
+    "synthetic.docx",
+  );
   assert.equal(fallback.pages[0].text, "Fallback text");
-  assert.ok(fallback.warnings.includes("兼容内容使用备用分支提取，原件显示可能不同，请对照原件。"));
-  parts["word/document.xml"] = `<w:document xmlns:w="${wordNs}" xmlns:mc="${mc}" xmlns:x="urn:unsupported"><w:body><w:p><mc:AlternateContent><mc:Choice Requires="x"><w:r><w:t>Hidden branch</w:t></w:r></mc:Choice><mc:Fallback><w:r><w:t>Selected branch</w:t></w:r></mc:Fallback></mc:AlternateContent><w:altChunk><w:p><w:r><w:t>Untrusted nested import</w:t></w:r></w:p></w:altChunk></w:p></w:body></w:document>`;
-  const nested = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
+  assert.ok(
+    fallback.warnings.includes(
+      "兼容内容使用备用分支提取，原件显示可能不同，请对照原件。",
+    ),
+  );
+  parts["word/document.xml"] =
+    `<w:document xmlns:w="${wordNs}" xmlns:mc="${mc}" xmlns:x="urn:unsupported"><w:body><w:p><mc:AlternateContent><mc:Choice Requires="x"><w:r><w:t>Hidden branch</w:t></w:r></mc:Choice><mc:Fallback><w:r><w:t>Selected branch</w:t></w:r></mc:Fallback></mc:AlternateContent><w:altChunk><w:p><w:r><w:t>Untrusted nested import</w:t></w:r></w:p></w:altChunk></w:p></w:body></w:document>`;
+  const nested = await p.parseDocument(
+    officeFixture(parts, { level: 0 }),
+    "synthetic.docx",
+  );
   assert.equal(nested.pages[0].text, "Selected branch");
   assert.equal(nested.warnings.length, 2);
   parts["word/document.xml"] = officeParts("docx")["word/document.xml"];
-  parts["customXml/item.xml"] = `<mc:AlternateContent xmlns:mc="${mc}" xmlns:x="urn:unsupported"><mc:Choice Requires="x"><x:metadata/></mc:Choice><mc:Fallback><x:metadata/></mc:Fallback></mc:AlternateContent>`;
-  const unrelated = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
+  parts["customXml/item.xml"] =
+    `<mc:AlternateContent xmlns:mc="${mc}" xmlns:x="urn:unsupported"><mc:Choice Requires="x"><x:metadata/></mc:Choice><mc:Fallback><x:metadata/></mc:Fallback></mc:AlternateContent>`;
+  const unrelated = await p.parseDocument(
+    officeFixture(parts, { level: 0 }),
+    "synthetic.docx",
+  );
   assert.equal(unrelated.warnings, undefined);
   delete parts["customXml/item.xml"];
   parts["word/document.xml"] = xml("w").replace(
@@ -504,116 +537,269 @@ test("custom XML names do not become Office instructions, while real Word instru
 test("Office embedded objects and altChunk stay inert while readable text and omission notices survive", async () => {
   const parts = officeParts("docx");
   parts["word/embeddings/object.bin"] = new Uint8Array([0, 1, 2, 3]);
-  parts["word/document.xml"] = parts["word/document.xml"].replace("</w:body>", '<w:altChunk><w:p><w:r><w:t>UNTRUSTED IMPORT</w:t></w:r></w:p></w:altChunk></w:body>');
-  const result = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
+  parts["word/document.xml"] = parts["word/document.xml"].replace(
+    "</w:body>",
+    "<w:altChunk><w:p><w:r><w:t>UNTRUSTED IMPORT</w:t></w:r></w:p></w:altChunk></w:body>",
+  );
+  const result = await p.parseDocument(
+    officeFixture(parts, { level: 0 }),
+    "synthetic.docx",
+  );
   assert.match(result.pages[0].text, /Read & prepare/);
   assert.doesNotMatch(result.pages[0].text, /UNTRUSTED IMPORT/);
-  assert.deepEqual(result.warnings, ["嵌入对象未提取，请对照原件。", "合并导入的片段未提取，请对照原件。"]);
+  assert.deepEqual(result.warnings, [
+    "嵌入对象未提取，请对照原件。",
+    "合并导入的片段未提取，请对照原件。",
+  ]);
 });
 test("Word includes only referenced internal footnotes in the original document unit", async () => {
   const parts = officeParts("docx");
-  parts["word/document.xml"] = parts["word/document.xml"].replace("</w:body>", '<w:p><w:r><w:footnoteReference w:id="1"/></w:r></w:p></w:body>');
-  parts["word/_rels/document.xml.rels"] = `<Relationships xmlns="${relNs}"><Relationship Id="footnotes" Type="${officeRelNs}/footnotes" Target="footnotes.xml"/></Relationships>`;
-  parts["word/footnotes.xml"] = `<w:footnotes xmlns:w="${wordNs}"><w:footnote w:id="1"><w:p><w:r><w:t>Referenced footnote.</w:t></w:r></w:p></w:footnote><w:footnote w:id="2"><w:p><w:r><w:t>Unreferenced note.</w:t></w:r></w:p></w:footnote></w:footnotes>`;
-  const result = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
+  parts["word/document.xml"] = parts["word/document.xml"].replace(
+    "</w:body>",
+    '<w:p><w:r><w:footnoteReference w:id="1"/></w:r></w:p></w:body>',
+  );
+  parts["word/_rels/document.xml.rels"] =
+    `<Relationships xmlns="${relNs}"><Relationship Id="footnotes" Type="${officeRelNs}/footnotes" Target="footnotes.xml"/></Relationships>`;
+  parts["word/footnotes.xml"] =
+    `<w:footnotes xmlns:w="${wordNs}"><w:footnote w:id="1"><w:p><w:r><w:t>Referenced footnote.</w:t></w:r></w:p></w:footnote><w:footnote w:id="2"><w:p><w:r><w:t>Unreferenced note.</w:t></w:r></w:p></w:footnote></w:footnotes>`;
+  const result = await p.parseDocument(
+    officeFixture(parts, { level: 0 }),
+    "synthetic.docx",
+  );
   assert.equal(result.pages.length, 1);
   assert.match(result.pages[0].text, /Referenced footnote/);
   assert.doesNotMatch(result.pages[0].text, /Unreferenced note/);
-  const bounded = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx", { limits: { maxTextChars: 35 } });
+  const bounded = await p.parseDocument(
+    officeFixture(parts, { level: 0 }),
+    "synthetic.docx",
+    { limits: { maxTextChars: 35 } },
+  );
   assert.match(bounded.pages[0].text, /Read & prepare/);
   assert.doesNotMatch(bounded.pages[0].text, /Referenced footnote/);
-  assert.ok(bounded.warnings.includes("脚注、尾注或演讲者备注超出处理范围，未完整提取，请对照原件。"));
+  assert.ok(
+    bounded.warnings.includes(
+      "脚注、尾注或演讲者备注超出处理范围，未完整提取，请对照原件。",
+    ),
+  );
 });
 test("repetitive Office text uses a bounded high-ratio allowance", async () => {
   const parts = officeParts("docx");
-  parts["word/document.xml"] = `<w:document xmlns:w="${wordNs}"><w:body><w:p><w:r><w:t>${"x".repeat(512 * 1024)}</w:t></w:r></w:p></w:body></w:document>`;
-  const result = await p.parseDocument(officeFixture(parts, { level: 9 }), "synthetic.docx");
+  parts["word/document.xml"] =
+    `<w:document xmlns:w="${wordNs}"><w:body><w:p><w:r><w:t>${"x".repeat(512 * 1024)}</w:t></w:r></w:p></w:body></w:document>`;
+  const result = await p.parseDocument(
+    officeFixture(parts, { level: 9 }),
+    "synthetic.docx",
+  );
   assert.equal(result.pages[0].text.length, 512 * 1024);
   parts["customXml/a.xml"] = `<data>${"x".repeat(1024 * 1024 - 100)}</data>`;
   parts["customXml/b.xml"] = parts["customXml/a.xml"];
   parts["customXml/c.xml"] = parts["customXml/a.xml"];
-  await assert.rejects(p.parseDocument(officeFixture(parts, { level: 9 }), "synthetic.docx"), code("INVALID_INPUT", 413));
+  await assert.rejects(
+    p.parseDocument(officeFixture(parts, { level: 9 }), "synthetic.docx"),
+    code("INVALID_INPUT", 413),
+  );
 });
 test("fragmented bold Word runs stay bounded without hiding active instructions", async () => {
   const parts = officeParts("docx");
-  const runs = Array.from({ length: 17000 }, (_, index) => `<w:r><w:rPr><w:b${index % 2 ? ' w:val="0"' : ""}/></w:rPr><w:t>x</w:t></w:r>`).join("");
-  parts["word/document.xml"] = `<w:document xmlns:w="${wordNs}"><w:body><w:p>${runs}</w:p></w:body></w:document>`;
-  const result = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
+  const runs = Array.from(
+    { length: 17000 },
+    (_, index) =>
+      `<w:r><w:rPr><w:b${index % 2 ? ' w:val="0"' : ""}/></w:rPr><w:t>x</w:t></w:r>`,
+  ).join("");
+  parts["word/document.xml"] =
+    `<w:document xmlns:w="${wordNs}"><w:body><w:p>${runs}</w:p></w:body></w:document>`;
+  const result = await p.parseDocument(
+    officeFixture(parts, { level: 0 }),
+    "synthetic.docx",
+  );
   assert.equal(result.pages[0].text.length, 17000);
-  parts["word/document.xml"] = `<w:document xmlns:w="${wordNs}"><w:body><w:p><w:r><w:rPr><w:instrText>INCLUDETEXT</w:instrText></w:rPr><w:t>Safe</w:t></w:r></w:p></w:body></w:document>`;
-  await assert.rejects(p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx"), code("UNSAFE_OUTPUT"));
+  parts["word/document.xml"] =
+    `<w:document xmlns:w="${wordNs}"><w:body><w:p><w:r><w:rPr><w:instrText>INCLUDETEXT</w:instrText></w:rPr><w:t>Safe</w:t></w:r></w:p></w:body></w:document>`;
+  await assert.rejects(
+    p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx"),
+    code("UNSAFE_OUTPUT"),
+  );
 });
 test("Word explicit flat decimal list numbering is reconstructed only from verified definitions", async () => {
   const parts = officeParts("docx");
-  const paragraph = (text) => `<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="3"/></w:numPr></w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`;
-  parts["word/document.xml"] = `<w:document xmlns:w="${wordNs}"><w:body>${paragraph("Demand")}${paragraph("Supply")}</w:body></w:document>`;
-  parts["word/_rels/document.xml.rels"] = `<Relationships xmlns="${relNs}"><Relationship Id="numbering" Type="${officeRelNs}/numbering" Target="numbering.xml"/></Relationships>`;
-  parts["word/numbering.xml"] = `<w:numbering xmlns:w="${wordNs}"><w:abstractNum w:abstractNumId="9"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:suff w:val="tab"/></w:lvl></w:abstractNum><w:num w:numId="3"><w:abstractNumId w:val="9"/></w:num></w:numbering>`;
+  const paragraph = (text) =>
+    `<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="3"/></w:numPr></w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`;
+  parts["word/document.xml"] =
+    `<w:document xmlns:w="${wordNs}"><w:body>${paragraph("Demand")}${paragraph("Supply")}</w:body></w:document>`;
+  parts["word/_rels/document.xml.rels"] =
+    `<Relationships xmlns="${relNs}"><Relationship Id="numbering" Type="${officeRelNs}/numbering" Target="numbering.xml"/></Relationships>`;
+  parts["word/numbering.xml"] =
+    `<w:numbering xmlns:w="${wordNs}"><w:abstractNum w:abstractNumId="9"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:suff w:val="tab"/></w:lvl></w:abstractNum><w:num w:numId="3"><w:abstractNumId w:val="9"/></w:num></w:numbering>`;
   const decimalNumbering = parts["word/numbering.xml"];
-  parts["word/numbering.xml"] = decimalNumbering.replace('w:val="decimal"', 'w:val="bullet"').replace('w:val="%1."', 'w:val="•"');
-  assert.equal((await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx")).pages[0].text, "•\tDemand\n•\tSupply");
-  parts["word/numbering.xml"] = parts["word/numbering.xml"].replace('</w:lvl>', '<w:rPr><w:rFonts w:ascii="Symbol"/></w:rPr></w:lvl>');
-  const fontDependent = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
+  parts["word/numbering.xml"] = decimalNumbering
+    .replace('w:val="decimal"', 'w:val="bullet"')
+    .replace('w:val="%1."', 'w:val="•"');
+  assert.equal(
+    (
+      await p.parseDocument(
+        officeFixture(parts, { level: 0 }),
+        "synthetic.docx",
+      )
+    ).pages[0].text,
+    "•\tDemand\n•\tSupply",
+  );
+  parts["word/numbering.xml"] = parts["word/numbering.xml"].replace(
+    "</w:lvl>",
+    '<w:rPr><w:rFonts w:ascii="Symbol"/></w:rPr></w:lvl>',
+  );
+  const fontDependent = await p.parseDocument(
+    officeFixture(parts, { level: 0 }),
+    "synthetic.docx",
+  );
   assert.equal(fontDependent.pages[0].text, "Demand\nSupply");
-  assert.ok(fontDependent.warnings.includes("列表编号可能未完整，请对照原件。"));
+  assert.ok(
+    fontDependent.warnings.includes("列表编号可能未完整，请对照原件。"),
+  );
   parts["word/numbering.xml"] = decimalNumbering;
-  const numbered = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
+  const numbered = await p.parseDocument(
+    officeFixture(parts, { level: 0 }),
+    "synthetic.docx",
+  );
   assert.equal(numbered.pages[0].text, "1.\tDemand\n2.\tSupply");
-  const tight = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx", { limits: { maxTextChars: 13 } });
+  const tight = await p.parseDocument(
+    officeFixture(parts, { level: 0 }),
+    "synthetic.docx",
+    { limits: { maxTextChars: 13 } },
+  );
   assert.equal(tight.pages[0].text, "Demand\nSupply");
   assert.ok(tight.warnings.includes("列表编号可能未完整，请对照原件。"));
-  parts["word/numbering.xml"] = parts["word/numbering.xml"].replace('<w:suff w:val="tab"/>', "");
-  assert.equal((await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx")).pages[0].text, "1.\tDemand\n2.\tSupply");
-  parts["word/numbering.xml"] = parts["word/numbering.xml"].replace('w:val="decimal"', 'w:val="upperRoman"');
-  const unknown = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
+  parts["word/numbering.xml"] = parts["word/numbering.xml"].replace(
+    '<w:suff w:val="tab"/>',
+    "",
+  );
+  assert.equal(
+    (
+      await p.parseDocument(
+        officeFixture(parts, { level: 0 }),
+        "synthetic.docx",
+      )
+    ).pages[0].text,
+    "1.\tDemand\n2.\tSupply",
+  );
+  parts["word/numbering.xml"] = parts["word/numbering.xml"].replace(
+    'w:val="decimal"',
+    'w:val="upperRoman"',
+  );
+  const unknown = await p.parseDocument(
+    officeFixture(parts, { level: 0 }),
+    "synthetic.docx",
+  );
   assert.equal(unknown.pages[0].text, "Demand\nSupply");
   assert.ok(unknown.warnings.includes("列表编号可能未完整，请对照原件。"));
-  parts["word/document.xml"] = `<w:document xmlns:w="${wordNs}"><w:body><w:p><w:pPr><w:pStyle w:val="ListNumber"/></w:pPr><w:r><w:t>Demand</w:t></w:r></w:p></w:body></w:document>`;
-  parts["word/_rels/document.xml.rels"] = `<Relationships xmlns="${relNs}"><Relationship Id="styles" Type="${officeRelNs}/styles" Target="styles.xml"/></Relationships>`;
-  parts["word/styles.xml"] = `<w:styles xmlns:w="${wordNs}"><w:style w:styleId="ListNumber"><w:pPr><w:numPr><w:numId w:val="3"/></w:numPr></w:pPr></w:style></w:styles>`;
-  const styled = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
+  parts["word/document.xml"] =
+    `<w:document xmlns:w="${wordNs}"><w:body><w:p><w:pPr><w:pStyle w:val="ListNumber"/></w:pPr><w:r><w:t>Demand</w:t></w:r></w:p></w:body></w:document>`;
+  parts["word/_rels/document.xml.rels"] =
+    `<Relationships xmlns="${relNs}"><Relationship Id="styles" Type="${officeRelNs}/styles" Target="styles.xml"/></Relationships>`;
+  parts["word/styles.xml"] =
+    `<w:styles xmlns:w="${wordNs}"><w:style w:styleId="ListNumber"><w:pPr><w:numPr><w:numId w:val="3"/></w:numPr></w:pPr></w:style></w:styles>`;
+  const styled = await p.parseDocument(
+    officeFixture(parts, { level: 0 }),
+    "synthetic.docx",
+  );
   assert.equal(styled.pages[0].text, "Demand");
   assert.ok(styled.warnings.includes("列表编号可能未完整，请对照原件。"));
-  parts["word/styles.xml"] = parts["word/styles.xml"].replace('w:styleId="ListNumber"', 'w:type="paragraph" w:styleId="ListNumber"');
-  parts["word/styles.xml"] = parts["word/styles.xml"].replace("</w:styles>", '<w:style w:type="paragraph" w:styleId="Unrelated"><w:pPr><w:numPr><w:ilvl w:val="0"/></w:numPr></w:pPr></w:style></w:styles>');
-  parts["word/_rels/document.xml.rels"] = parts["word/_rels/document.xml.rels"].replace("</Relationships>", `<Relationship Id="numbering" Type="${officeRelNs}/numbering" Target="numbering.xml"/></Relationships>`);
-  parts["word/numbering.xml"] = parts["word/numbering.xml"].replace('w:val="upperRoman"', 'w:val="decimal"').replace('<w:lvlText w:val="%1."/>', '<w:pStyle w:val="ListNumber"/><w:lvlText w:val="%1."/>');
-  const styledNumber = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx");
+  parts["word/styles.xml"] = parts["word/styles.xml"].replace(
+    'w:styleId="ListNumber"',
+    'w:type="paragraph" w:styleId="ListNumber"',
+  );
+  parts["word/styles.xml"] = parts["word/styles.xml"].replace(
+    "</w:styles>",
+    '<w:style w:type="paragraph" w:styleId="Unrelated"><w:pPr><w:numPr><w:ilvl w:val="0"/></w:numPr></w:pPr></w:style></w:styles>',
+  );
+  parts["word/_rels/document.xml.rels"] = parts[
+    "word/_rels/document.xml.rels"
+  ].replace(
+    "</Relationships>",
+    `<Relationship Id="numbering" Type="${officeRelNs}/numbering" Target="numbering.xml"/></Relationships>`,
+  );
+  parts["word/numbering.xml"] = parts["word/numbering.xml"]
+    .replace('w:val="upperRoman"', 'w:val="decimal"')
+    .replace(
+      '<w:lvlText w:val="%1."/>',
+      '<w:pStyle w:val="ListNumber"/><w:lvlText w:val="%1."/>',
+    );
+  const styledNumber = await p.parseDocument(
+    officeFixture(parts, { level: 0 }),
+    "synthetic.docx",
+  );
   assert.equal(styledNumber.pages[0].text, "1.\tDemand");
   assert.equal(styledNumber.warnings, undefined);
 });
 test("PowerPoint speaker notes are bound only to their related slide", async () => {
   const parts = officeParts("pptx");
-  parts["ppt/slides/_rels/slide1.xml.rels"] = `<Relationships xmlns="${relNs}"><Relationship Id="notes" Type="${officeRelNs}/notesSlide" Target="../notesSlides/notesSlide1.xml"/></Relationships>`;
-  parts["ppt/notesSlides/_rels/notesSlide1.xml.rels"] = `<Relationships xmlns="${relNs}"><Relationship Id="slide" Type="${officeRelNs}/slide" Target="../slides/slide1.xml"/></Relationships>`;
-  parts["ppt/notesSlides/notesSlide1.xml"] = `<p:notes xmlns:p="${presentationNs}" xmlns:a="${drawingNs}"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:nvPr><p:ph type="body"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>Speaker note.</a:t></a:r></a:p></p:txBody></p:sp><p:sp><p:nvSpPr><p:nvPr><p:ph type="sldNum"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>Page placeholder.</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:notes>`;
-  const result = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.pptx");
+  parts["ppt/slides/_rels/slide1.xml.rels"] =
+    `<Relationships xmlns="${relNs}"><Relationship Id="notes" Type="${officeRelNs}/notesSlide" Target="../notesSlides/notesSlide1.xml"/></Relationships>`;
+  parts["ppt/notesSlides/_rels/notesSlide1.xml.rels"] =
+    `<Relationships xmlns="${relNs}"><Relationship Id="slide" Type="${officeRelNs}/slide" Target="../slides/slide1.xml"/></Relationships>`;
+  parts["ppt/notesSlides/notesSlide1.xml"] =
+    `<p:notes xmlns:p="${presentationNs}" xmlns:a="${drawingNs}"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:nvPr><p:ph type="body"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>Speaker note.</a:t></a:r></a:p></p:txBody></p:sp><p:sp><p:nvSpPr><p:nvPr><p:ph type="sldNum"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>Page placeholder.</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:notes>`;
+  const result = await p.parseDocument(
+    officeFixture(parts, { level: 0 }),
+    "synthetic.pptx",
+  );
   assert.doesNotMatch(result.pages[0].text, /Speaker note/);
   assert.match(result.pages[1].text, /Speaker note/);
   assert.doesNotMatch(result.pages[1].text, /Page placeholder/);
-  parts["ppt/notesSlides/_rels/notesSlide1.xml.rels"] = parts["ppt/notesSlides/_rels/notesSlide1.xml.rels"].replace("slide1.xml", "slide2.xml");
-  const mismatched = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.pptx");
+  parts["ppt/notesSlides/_rels/notesSlide1.xml.rels"] = parts[
+    "ppt/notesSlides/_rels/notesSlide1.xml.rels"
+  ].replace("slide1.xml", "slide2.xml");
+  const mismatched = await p.parseDocument(
+    officeFixture(parts, { level: 0 }),
+    "synthetic.pptx",
+  );
   assert.doesNotMatch(mismatched.pages[1].text, /Speaker note/);
-  assert.ok(mismatched.warnings.includes("脚注、尾注或演讲者备注可能未完整提取，请对照原件。"));
+  assert.ok(
+    mismatched.warnings.includes(
+      "脚注、尾注或演讲者备注可能未完整提取，请对照原件。",
+    ),
+  );
 });
 test("PowerPoint identifies picture-only slides omitted from mixed sources", async () => {
   const parts = officeParts("pptx");
-  parts["ppt/slides/slide1.xml"] = `<p:sld xmlns:p="${presentationNs}" xmlns:a="${drawingNs}"><p:cSld><p:spTree><p:pic/></p:spTree></p:cSld></p:sld>`;
-  const parsed = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.pptx");
+  parts["ppt/slides/slide1.xml"] =
+    `<p:sld xmlns:p="${presentationNs}" xmlns:a="${drawingNs}"><p:cSld><p:spTree><p:pic/></p:spTree></p:cSld></p:sld>`;
+  const parsed = await p.parseDocument(
+    officeFixture(parts, { level: 0 }),
+    "synthetic.pptx",
+  );
   assert.equal(parsed.pages[1].text, "");
   assert.ok(parsed.pages[0].text);
-  assert.ok(parsed.warnings.includes("幻灯片图片未识别（第 2 张），请对照原件。"));
+  assert.ok(
+    parsed.warnings.includes("幻灯片图片未识别（第 2 张），请对照原件。"),
+  );
 });
 test("PowerPoint only reorders unambiguous aligned nonoverlapping shapes", async () => {
   const parts = officeParts("pptx");
-  const shape = (text, x, y) => `<p:sp><p:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="100000" cy="100000"/></a:xfrm></p:spPr><p:txBody><a:p><a:r><a:t>${text}</a:t></a:r></a:p></p:txBody></p:sp>`;
-  const slide = (x) => `<p:sld xmlns:p="${presentationNs}" xmlns:a="${drawingNs}"><p:cSld><p:spTree>${shape("Answer", x, 400000)}${shape("Question", 100000, 100000)}</p:spTree></p:cSld></p:sld>`;
+  const shape = (text, x, y) =>
+    `<p:sp><p:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="100000" cy="100000"/></a:xfrm></p:spPr><p:txBody><a:p><a:r><a:t>${text}</a:t></a:r></a:p></p:txBody></p:sp>`;
+  const slide = (x) =>
+    `<p:sld xmlns:p="${presentationNs}" xmlns:a="${drawingNs}"><p:cSld><p:spTree>${shape("Answer", x, 400000)}${shape("Question", 100000, 100000)}</p:spTree></p:cSld></p:sld>`;
   parts["ppt/slides/slide1.xml"] = slide(100000);
-  assert.equal((await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.pptx")).pages[1].text, "Question\nAnswer");
+  assert.equal(
+    (
+      await p.parseDocument(
+        officeFixture(parts, { level: 0 }),
+        "synthetic.pptx",
+      )
+    ).pages[1].text,
+    "Question\nAnswer",
+  );
   parts["ppt/slides/slide1.xml"] = slide(400000);
-  const ambiguous = await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.pptx");
+  const ambiguous = await p.parseDocument(
+    officeFixture(parts, { level: 0 }),
+    "synthetic.pptx",
+  );
   assert.equal(ambiguous.pages[1].text, "Answer\nQuestion");
-  assert.ok(ambiguous.warnings.includes("幻灯片阅读顺序可能与显示不同（第 2 张），请对照原件。"));
+  assert.ok(
+    ambiguous.warnings.includes(
+      "幻灯片阅读顺序可能与显示不同（第 2 张），请对照原件。",
+    ),
+  );
 });
 test("large passive Office image is checked without retaining it and bad CRC is rejected", async () => {
   const parts = officeParts("docx");
@@ -626,10 +812,16 @@ test("large passive Office image is checked without retaining it and bad CRC is 
   const offset = Buffer.from(altered).indexOf(Buffer.from(name));
   assert.ok(offset >= 0);
   altered[offset + name.length + 8] ^= 1;
-  await assert.rejects(p.parseDocument(altered, "synthetic.docx"), code("INVALID_INPUT"));
+  await assert.rejects(
+    p.parseDocument(altered, "synthetic.docx"),
+    code("INVALID_INPUT"),
+  );
   parts["word/media/photo.jpg"] = randomBytes(9 * 1024 * 1024);
   const compressed = officeFixture(parts, { level: 1 });
-  assert.match((await p.parseDocument(compressed, "synthetic.docx")).pages[0].text, /Read & prepare/);
+  assert.match(
+    (await p.parseDocument(compressed, "synthetic.docx")).pages[0].text,
+    /Read & prepare/,
+  );
 });
 test("ordinary macroeconomics metadata is not an active Office declaration", async () => {
   const parts = officeParts("docx");
@@ -793,24 +985,52 @@ test("OPC encoded spaces work inside the package without permitting encoded trav
 test("OPC encoded Unicode package names resolve while decoded aliases stay rejected", async () => {
   const parts = officeParts("docx");
   parts["customXml/%E8%AF%BE%E7%A8%8B.xml"] = "<metadata/>";
-  parts["word/_rels/document.xml.rels"] = `<Relationships xmlns="${relNs}"><Relationship Id="custom" Type="urn:education:metadata" Target="../customXml/%E8%AF%BE%E7%A8%8B.xml"/></Relationships>`;
-  assert.match((await p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx")).pages[0].text, /Read & prepare/);
+  parts["word/_rels/document.xml.rels"] =
+    `<Relationships xmlns="${relNs}"><Relationship Id="custom" Type="urn:education:metadata" Target="../customXml/%E8%AF%BE%E7%A8%8B.xml"/></Relationships>`;
+  assert.match(
+    (
+      await p.parseDocument(
+        officeFixture(parts, { level: 0 }),
+        "synthetic.docx",
+      )
+    ).pages[0].text,
+    /Read & prepare/,
+  );
   parts["customXml/课程.xml"] = "<metadata/>";
-  await assert.rejects(p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx"), code("INVALID_INPUT"));
+  await assert.rejects(
+    p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx"),
+    code("INVALID_INPUT"),
+  );
 });
 test("Office main parts resolve ASCII case differences without duplicate aliases", async () => {
   const word = officeParts("docx");
   word["WORD/DOCUMENT.XML"] = word["word/document.xml"];
   delete word["word/document.xml"];
-  assert.match((await p.parseDocument(officeFixture(word, { level: 0 }), "synthetic.docx")).pages[0].text, /Read & prepare/);
+  assert.match(
+    (await p.parseDocument(officeFixture(word, { level: 0 }), "synthetic.docx"))
+      .pages[0].text,
+    /Read & prepare/,
+  );
   const slides = officeParts("pptx");
   slides["PPT/PRESENTATION.XML"] = slides["ppt/presentation.xml"];
   delete slides["ppt/presentation.xml"];
-  slides["PPT/_RELS/PRESENTATION.XML.RELS"] = slides["ppt/_rels/presentation.xml.rels"];
+  slides["PPT/_RELS/PRESENTATION.XML.RELS"] =
+    slides["ppt/_rels/presentation.xml.rels"];
   delete slides["ppt/_rels/presentation.xml.rels"];
-  assert.equal((await p.parseDocument(officeFixture(slides, { level: 0 }), "synthetic.pptx")).pages.length, 2);
+  assert.equal(
+    (
+      await p.parseDocument(
+        officeFixture(slides, { level: 0 }),
+        "synthetic.pptx",
+      )
+    ).pages.length,
+    2,
+  );
   slides["ppt/presentation.xml"] = slides["PPT/PRESENTATION.XML"];
-  await assert.rejects(p.parseDocument(officeFixture(slides, { level: 0 }), "synthetic.pptx"), code("INVALID_INPUT"));
+  await assert.rejects(
+    p.parseDocument(officeFixture(slides, { level: 0 }), "synthetic.pptx"),
+    code("INVALID_INPUT"),
+  );
 });
 
 function scopedOfficeParts() {
@@ -885,19 +1105,44 @@ function pngFixture(width = 1, height = 1) {
 }
 function animatedPngFixture() {
   const chunk = (name, data) => {
-    const out = new Uint8Array(data.length + 12), view = new DataView(out.buffer);
-    view.setUint32(0, data.length); out.set(enc.encode(name), 4); out.set(data, 8);
+    const out = new Uint8Array(data.length + 12),
+      view = new DataView(out.buffer);
+    view.setUint32(0, data.length);
+    out.set(enc.encode(name), 4);
+    out.set(data, 8);
     view.setUint32(out.length - 4, crc(out.subarray(4, out.length - 4)));
     return out;
   };
-  const original = pngFixture(), control = new Uint8Array(8), frame1 = new Uint8Array(26), frame2 = new Uint8Array(26);
+  const original = pngFixture(),
+    control = new Uint8Array(8),
+    frame1 = new Uint8Array(26),
+    frame2 = new Uint8Array(26);
   new DataView(control.buffer).setUint32(0, 2);
-  for (const [frame, sequence] of [[frame1, 0], [frame2, 1]]) {
-    const view = new DataView(frame.buffer); view.setUint32(0, sequence); view.setUint32(4, 1); view.setUint32(8, 1);
+  for (const [frame, sequence] of [
+    [frame1, 0],
+    [frame2, 1],
+  ]) {
+    const view = new DataView(frame.buffer);
+    view.setUint32(0, sequence);
+    view.setUint32(4, 1);
+    view.setUint32(8, 1);
   }
-  const extra = new Uint8Array(4 + zlibSync(Uint8Array.from([0, 255, 255, 255, 255])).length);
-  new DataView(extra.buffer).setUint32(0, 2); extra.set(zlibSync(Uint8Array.from([0, 255, 255, 255, 255])), 4);
-  return Uint8Array.from(Buffer.concat([Buffer.from(original.subarray(0, 33)), Buffer.from(chunk("acTL", control)), Buffer.from(chunk("fcTL", frame1)), Buffer.from(original.subarray(33, original.length - 12)), Buffer.from(chunk("fcTL", frame2)), Buffer.from(chunk("fdAT", extra)), Buffer.from(original.subarray(original.length - 12))]));
+  const extra = new Uint8Array(
+    4 + zlibSync(Uint8Array.from([0, 255, 255, 255, 255])).length,
+  );
+  new DataView(extra.buffer).setUint32(0, 2);
+  extra.set(zlibSync(Uint8Array.from([0, 255, 255, 255, 255])), 4);
+  return Uint8Array.from(
+    Buffer.concat([
+      Buffer.from(original.subarray(0, 33)),
+      Buffer.from(chunk("acTL", control)),
+      Buffer.from(chunk("fcTL", frame1)),
+      Buffer.from(original.subarray(33, original.length - 12)),
+      Buffer.from(chunk("fcTL", frame2)),
+      Buffer.from(chunk("fdAT", extra)),
+      Buffer.from(original.subarray(original.length - 12)),
+    ]),
+  );
 }
 
 test("real existing pdfjs legacy reads a generated PDF without touching private files", async () => {
@@ -1166,19 +1411,42 @@ test("scanned PDF opt-in runs only after every page check and before destroying 
 test("PDF only reorders clearly aligned single-column lines", async () => {
   const run = async (answerX, rotation = 0) => {
     const items = [
-      { str: "Answer", transform: [12, 0, 0, 12, answerX, 50], height: 12, width: 35, dir: "ltr" },
-      { str: "Question", transform: [12, 0, 0, 12, 40, 100], height: 12, width: 45, dir: "ltr" },
+      {
+        str: "Answer",
+        transform: [12, 0, 0, 12, answerX, 50],
+        height: 12,
+        width: 35,
+        dir: "ltr",
+      },
+      {
+        str: "Question",
+        transform: [12, 0, 0, 12, 40, 100],
+        height: 12,
+        width: 45,
+        dir: "ltr",
+      },
     ];
-    const stream = new ReadableStream({ start(controller) { controller.enqueue({ items }); controller.close(); } });
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue({ items });
+        controller.close();
+      },
+    });
     const fake = fakePdf({ stream, rotation });
-    return p.createPdfDocumentParser(fake.options).parse(pdfFixture(), "synthetic.pdf");
+    return p
+      .createPdfDocumentParser(fake.options)
+      .parse(pdfFixture(), "synthetic.pdf");
   };
   const aligned = await run(40);
   assert.equal(aligned.pages[0].text, "Question\nAnswer");
   assert.equal(aligned.warnings, undefined);
   const ambiguous = await run(200);
   assert.equal(ambiguous.pages[0].text, "Answer Question");
-  assert.ok(ambiguous.warnings.includes("PDF 页面阅读顺序可能与显示不同（第 1 页），请对照原件。"));
+  assert.ok(
+    ambiguous.warnings.includes(
+      "PDF 页面阅读顺序可能与显示不同（第 1 页），请对照原件。",
+    ),
+  );
   assert.equal((await run(40, 90)).pages[0].text, "Answer Question");
 });
 test("PDF page failure preserves other pages and marks the failed page", async () => {
@@ -1207,9 +1475,16 @@ test("PDF page failure preserves other pages and marks the failed page", async (
     text: texts,
     error: (page) => page === 3,
   });
-  const partial = await p.createPdfDocumentParser(broken.options).parse(pdfFixture(), "mixed.pdf");
-  assert.deepEqual(partial.pages.map((page) => page.text), ["First page", "", ""]);
-  assert.deepEqual(partial.warnings, ["PDF 页面文字提取失败（第 3 页），请对照原件。"]);
+  const partial = await p
+    .createPdfDocumentParser(broken.options)
+    .parse(pdfFixture(), "mixed.pdf");
+  assert.deepEqual(
+    partial.pages.map((page) => page.text),
+    ["First page", "", ""],
+  );
+  assert.deepEqual(partial.warnings, [
+    "PDF 页面文字提取失败（第 3 页），请对照原件。",
+  ]);
   assert.equal(broken.state.pageReads, 3);
   assert.equal(broken.state.destroys, 1);
 });
@@ -1409,12 +1684,7 @@ test("Office rooted relationship support retains internal URI, traversal and act
       ),
       code(mode === "External" ? "INVALID_INPUT" : "UNSAFE_OUTPUT"),
     );
-  for (const type of [
-    "vbaProject",
-    "macro",
-    "activeX",
-    "attachedTemplate",
-  ])
+  for (const type of ["vbaProject", "macro", "activeX", "attachedTemplate"])
     await assert.rejects(
       p.parseDocument(
         officeFixture({
@@ -1533,53 +1803,106 @@ test("bounded highly compressed Office XML remains readable without weakening ex
   );
 });
 test("small ZIP64 directory retains single-disk and offset checks", async () => {
-  const original = Buffer.from(officeFixture(officeParts("docx"), { level: 0 }));
+  const original = Buffer.from(
+    officeFixture(officeParts("docx"), { level: 0 }),
+  );
   const eocd = original.length - 22;
-  const count = original.readUInt16LE(eocd + 10), size = original.readUInt32LE(eocd + 12), start = original.readUInt32LE(eocd + 16);
-  const directory = Buffer.alloc(56), locator = Buffer.alloc(20), end = Buffer.from(original.subarray(eocd));
-  directory.writeUInt32LE(0x06064b50, 0); directory.writeBigUInt64LE(44n, 4);
-  directory.writeUInt16LE(45, 12); directory.writeUInt16LE(45, 14);
-  directory.writeBigUInt64LE(BigInt(count), 24); directory.writeBigUInt64LE(BigInt(count), 32);
-  directory.writeBigUInt64LE(BigInt(size), 40); directory.writeBigUInt64LE(BigInt(start), 48);
-  locator.writeUInt32LE(0x07064b50, 0); locator.writeBigUInt64LE(BigInt(eocd), 8); locator.writeUInt32LE(1, 16);
-  end.writeUInt16LE(65535, 8); end.writeUInt16LE(65535, 10); end.writeUInt32LE(0xffffffff, 12); end.writeUInt32LE(0xffffffff, 16);
-  const zip64 = Buffer.concat([original.subarray(0, eocd), directory, locator, end]);
-  assert.match((await p.parseDocument(zip64, "synthetic.docx")).pages[0].text, /Read & prepare/);
+  const count = original.readUInt16LE(eocd + 10),
+    size = original.readUInt32LE(eocd + 12),
+    start = original.readUInt32LE(eocd + 16);
+  const directory = Buffer.alloc(56),
+    locator = Buffer.alloc(20),
+    end = Buffer.from(original.subarray(eocd));
+  directory.writeUInt32LE(0x06064b50, 0);
+  directory.writeBigUInt64LE(44n, 4);
+  directory.writeUInt16LE(45, 12);
+  directory.writeUInt16LE(45, 14);
+  directory.writeBigUInt64LE(BigInt(count), 24);
+  directory.writeBigUInt64LE(BigInt(count), 32);
+  directory.writeBigUInt64LE(BigInt(size), 40);
+  directory.writeBigUInt64LE(BigInt(start), 48);
+  locator.writeUInt32LE(0x07064b50, 0);
+  locator.writeBigUInt64LE(BigInt(eocd), 8);
+  locator.writeUInt32LE(1, 16);
+  end.writeUInt16LE(65535, 8);
+  end.writeUInt16LE(65535, 10);
+  end.writeUInt32LE(0xffffffff, 12);
+  end.writeUInt32LE(0xffffffff, 16);
+  const zip64 = Buffer.concat([
+    original.subarray(0, eocd),
+    directory,
+    locator,
+    end,
+  ]);
+  assert.match(
+    (await p.parseDocument(zip64, "synthetic.docx")).pages[0].text,
+    /Read & prepare/,
+  );
   const invalid = Buffer.from(zip64);
   invalid.writeUInt32LE(2, eocd + 56 + 16);
-  await assert.rejects(p.parseDocument(invalid, "synthetic.docx"), code("INVALID_INPUT"));
+  await assert.rejects(
+    p.parseDocument(invalid, "synthetic.docx"),
+    code("INVALID_INPUT"),
+  );
 });
 test("small ZIP64 central entry values are checked against real bytes", async () => {
-  const original = Buffer.from(officeFixture(officeParts("docx"), { level: 0 }));
+  const original = Buffer.from(
+    officeFixture(officeParts("docx"), { level: 0 }),
+  );
   const eocd = original.length - 22;
   const centralStart = original.readUInt32LE(eocd + 16);
   let cursor = centralStart;
   const records = [];
   while (cursor < eocd) {
-    const nameLength = original.readUInt16LE(cursor + 28), extraLength = original.readUInt16LE(cursor + 30), commentLength = original.readUInt16LE(cursor + 32);
+    const nameLength = original.readUInt16LE(cursor + 28),
+      extraLength = original.readUInt16LE(cursor + 30),
+      commentLength = original.readUInt16LE(cursor + 32);
     const end = cursor + 46 + nameLength + extraLength + commentLength;
     let record = Buffer.from(original.subarray(cursor, end));
-    if (record.subarray(46, 46 + nameLength).toString() === "word/document.xml") {
+    if (
+      record.subarray(46, 46 + nameLength).toString() === "word/document.xml"
+    ) {
       const extra = Buffer.alloc(28);
-      extra.writeUInt16LE(1, 0); extra.writeUInt16LE(24, 2);
+      extra.writeUInt16LE(1, 0);
+      extra.writeUInt16LE(24, 2);
       extra.writeBigUInt64LE(BigInt(record.readUInt32LE(24)), 4);
       extra.writeBigUInt64LE(BigInt(record.readUInt32LE(20)), 12);
       extra.writeBigUInt64LE(BigInt(record.readUInt32LE(42)), 20);
-      record.writeUInt32LE(0xffffffff, 20); record.writeUInt32LE(0xffffffff, 24); record.writeUInt32LE(0xffffffff, 42);
+      record.writeUInt32LE(0xffffffff, 20);
+      record.writeUInt32LE(0xffffffff, 24);
+      record.writeUInt32LE(0xffffffff, 42);
       record.writeUInt16LE(extraLength + extra.length, 30);
-      record = Buffer.concat([record.subarray(0, 46 + nameLength + extraLength), extra, record.subarray(46 + nameLength + extraLength)]);
+      record = Buffer.concat([
+        record.subarray(0, 46 + nameLength + extraLength),
+        extra,
+        record.subarray(46 + nameLength + extraLength),
+      ]);
     }
-    records.push(record); cursor = end;
+    records.push(record);
+    cursor = end;
   }
   const endRecord = Buffer.from(original.subarray(eocd));
   endRecord.writeUInt32LE(original.readUInt32LE(eocd + 12) + 28, 12);
-  const zip64 = Buffer.concat([original.subarray(0, centralStart), ...records, endRecord]);
-  assert.match((await p.parseDocument(zip64, "synthetic.docx")).pages[0].text, /Read & prepare/);
+  const zip64 = Buffer.concat([
+    original.subarray(0, centralStart),
+    ...records,
+    endRecord,
+  ]);
+  assert.match(
+    (await p.parseDocument(zip64, "synthetic.docx")).pages[0].text,
+    /Read & prepare/,
+  );
   const corrupt = Buffer.from(zip64);
-  const nameAt = corrupt.indexOf(Buffer.from("word/document.xml"), centralStart);
+  const nameAt = corrupt.indexOf(
+    Buffer.from("word/document.xml"),
+    centralStart,
+  );
   assert.ok(nameAt > centralStart);
   corrupt.writeBigUInt64LE(999999n, nameAt + "word/document.xml".length + 4);
-  await assert.rejects(p.parseDocument(corrupt, "synthetic.docx"), code("INVALID_INPUT"));
+  await assert.rejects(
+    p.parseDocument(corrupt, "synthetic.docx"),
+    code("INVALID_INPUT"),
+  );
 });
 test("small ZIP64 local size metadata is verified against the ordinary central directory", async () => {
   // Synthetic zipfile.force_zip64 sample; central directory remains non-ZIP64.
@@ -1729,14 +2052,29 @@ test("OOXML nesting, node and attribute counts have independent resource limits"
     );
 });
 test("animated PNG keeps its original and derives only the checked default image", async () => {
-  const original = animatedPngFixture(), still = p.deriveAnimatedPngStill(original);
+  const original = animatedPngFixture(),
+    still = p.deriveAnimatedPngStill(original);
   assert.deepEqual(still, pngFixture());
-  assert.throws(() => p.inspectDocument(original, "synthetic.png"), code("INVALID_INPUT"));
-  assert.equal(p.inspectOriginalDocument(original, "synthetic.png").defaultImageDerived, true);
-  const deferred = await p.parseDocument(original, "synthetic.png", { deferImageRecognition: true });
-  assert.ok(deferred.warnings.includes("动态图像仅使用静态默认画面，请对照原件。"));
-  const corrupted = Uint8Array.from(original); corrupted[corrupted.length - 14] ^= 1;
-  assert.throws(() => p.inspectOriginalDocument(corrupted, "synthetic.png"), code("INVALID_INPUT"));
+  assert.throws(
+    () => p.inspectDocument(original, "synthetic.png"),
+    code("INVALID_INPUT"),
+  );
+  assert.equal(
+    p.inspectOriginalDocument(original, "synthetic.png").defaultImageDerived,
+    true,
+  );
+  const deferred = await p.parseDocument(original, "synthetic.png", {
+    deferImageRecognition: true,
+  });
+  assert.ok(
+    deferred.warnings.includes("动态图像仅使用静态默认画面，请对照原件。"),
+  );
+  const corrupted = Uint8Array.from(original);
+  corrupted[corrupted.length - 14] ^= 1;
+  assert.throws(
+    () => p.inspectOriginalDocument(corrupted, "synthetic.png"),
+    code("INVALID_INPUT"),
+  );
 });
 test("PNG structure/dimensions are validated; screenshot recognition remains disabled by default", async () => {
   const bytes = pngFixture(),
@@ -1816,17 +2154,38 @@ test("JPEG inspection is structural only and unsupported or truncated images do 
   assert.equal(calls, 0);
 });
 test("JPEG followed by bounded video keeps only the verified JPEG for recognition", async () => {
-  const jpeg = Uint8Array.from([255,216,255,225,0,6,255,217,17,34,255,192,0,11,8,0,1,0,1,1,1,17,0,255,218,0,8,1,1,0,0,63,0,1,255,217]);
-  const ftyp = Uint8Array.from([0,0,0,16,102,116,121,112,105,115,111,109,0,0,0,0]);
-  const mdat = Uint8Array.from([0,0,0,12,109,100,97,116,1,2,3,4]);
-  const original = Uint8Array.from(Buffer.concat([Buffer.from(jpeg), Buffer.from(ftyp), Buffer.from(mdat)]));
+  const jpeg = Uint8Array.from([
+    255, 216, 255, 225, 0, 6, 255, 217, 17, 34, 255, 192, 0, 11, 8, 0, 1, 0, 1,
+    1, 1, 17, 0, 255, 218, 0, 8, 1, 1, 0, 0, 63, 0, 1, 255, 217,
+  ]);
+  const ftyp = Uint8Array.from([
+    0, 0, 0, 16, 102, 116, 121, 112, 105, 115, 111, 109, 0, 0, 0, 0,
+  ]);
+  const mdat = Uint8Array.from([0, 0, 0, 12, 109, 100, 97, 116, 1, 2, 3, 4]);
+  const original = Uint8Array.from(
+    Buffer.concat([Buffer.from(jpeg), Buffer.from(ftyp), Buffer.from(mdat)]),
+  );
   assert.deepEqual(p.deriveMotionJpegStill(original), jpeg);
-  assert.throws(() => p.inspectDocument(original, "synthetic.jpg"), code("INVALID_INPUT"));
-  assert.equal(p.inspectOriginalDocument(original, "synthetic.jpg").defaultImageDerived, true);
-  const deferred = await p.parseDocument(original, "synthetic.jpg", { deferImageRecognition: true });
-  assert.ok(deferred.warnings.includes("动态图像仅使用静态默认画面，请对照原件。"));
-  const corrupt = Uint8Array.from(original); corrupt[jpeg.length + ftyp.length + 3] = 100;
-  assert.throws(() => p.inspectOriginalDocument(corrupt, "synthetic.jpg"), code("INVALID_INPUT"));
+  assert.throws(
+    () => p.inspectDocument(original, "synthetic.jpg"),
+    code("INVALID_INPUT"),
+  );
+  assert.equal(
+    p.inspectOriginalDocument(original, "synthetic.jpg").defaultImageDerived,
+    true,
+  );
+  const deferred = await p.parseDocument(original, "synthetic.jpg", {
+    deferImageRecognition: true,
+  });
+  assert.ok(
+    deferred.warnings.includes("动态图像仅使用静态默认画面，请对照原件。"),
+  );
+  const corrupt = Uint8Array.from(original);
+  corrupt[jpeg.length + ftyp.length + 3] = 100;
+  assert.throws(
+    () => p.inspectOriginalDocument(corrupt, "synthetic.jpg"),
+    code("INVALID_INPUT"),
+  );
 });
 test("screenshot adapter input/output is strict, gated and bounded, with timeout cancellation", async () => {
   let calls = 0;

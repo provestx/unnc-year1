@@ -7,7 +7,12 @@ import { createRequire } from "node:module";
 
 export async function startParserWorker(
   t,
-  { rssMiB = 256, cpuSeconds = 30, heapMiB = 128, includeAnnotations = false } = {},
+  {
+    rssMiB = 256,
+    cpuSeconds = 30,
+    heapMiB = 128,
+    includeAnnotations = false,
+  } = {},
 ) {
   const app = path.resolve(import.meta.dirname, "../..");
   const require = createRequire(path.join(app, "package.json"));

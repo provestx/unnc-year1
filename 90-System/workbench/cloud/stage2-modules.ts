@@ -219,11 +219,18 @@ export function createStage2Modules(
     parseTimeoutMs: options.parseTimeoutMs,
   });
   const archivedOcr = new ArchivedOcrPreparation({
-    db, storage, materialLifecycle: Boolean(options.materialLifecycle),
+    db,
+    storage,
+    materialLifecycle: Boolean(options.materialLifecycle),
     identityChecks: (principal) => ports.identity.transactionChecks(principal),
   });
-  const archivedOcrRunner = new ArchivedOcrRunner({db,storage,provider,validator:draftValidator,
-    identityChecks:(principal)=>ports.identity.transactionChecks(principal)});
+  const archivedOcrRunner = new ArchivedOcrRunner({
+    db,
+    storage,
+    provider,
+    validator: draftValidator,
+    identityChecks: (principal) => ports.identity.transactionChecks(principal),
+  });
   const materials = new MaterialService(repository, storage);
   const privateSource =
     options.privateLearningSource ??
@@ -455,37 +462,68 @@ export function createStage2Modules(
       safe(async () => {
         const fresh = await ports.identity.revalidate(actor);
         if (!privateSource.library) throw new IntakeError("UNAVAILABLE", 503);
-        const items = await privateSource.library(fresh, undefined, beforeVersionId);
+        const items = await privateSource.library(
+          fresh,
+          undefined,
+          beforeVersionId,
+        );
         await ports.identity.revalidate(actor);
         return items;
       }),
     intake: {
-      pdfAnnotations:(actor,id)=>safe(async()=>{const fresh=await ports.identity.revalidate(actor);const value=await intake.pdfAnnotations(fresh,id);await ports.identity.revalidate(actor);return value;}),
-      materialPdfAnnotations:(actor,id)=>safe(async()=>{const fresh=await ports.identity.revalidate(actor);const value=await intake.materialPdfAnnotations(fresh,id);await ports.identity.revalidate(actor);return value;}),
-      archivedOcrStatus: (actor, versionId) => safe(async () => {
-        const fresh = await ports.identity.revalidate(actor);
-        const revision = await archivedOcr.status(fresh, versionId);
-        await ports.identity.revalidate(actor);
-        return revision ? archivedOcr.progress(revision) : null;
-      }),
-      archivedOcrStart: (actor, versionId, operationId) => safe(async () => {
-        const fresh = await ports.identity.revalidate(actor);
-        const revision = await archivedOcr.start(fresh, versionId, operationId);
-        await ports.identity.revalidate(actor);
-        return archivedOcr.progress(revision);
-      }),
-      archivedOcrPage: (actor, revisionId, page, bytes) => safe(async () => {
-        const fresh = await ports.identity.revalidate(actor);
-        const revision = await archivedOcr.stagePage(fresh, revisionId, page, bytes);
-        await ports.identity.revalidate(actor);
-        return archivedOcr.progress(revision);
-      }),
-      archivedOcrAdvance: (actor, revisionId, retryUnsent) => safe(async () => {
-        const fresh = await ports.identity.revalidate(actor);
-        const revision = retryUnsent ? await archivedOcrRunner.retryUnsent(fresh, revisionId) : await archivedOcrRunner.step(fresh, revisionId);
-        await ports.identity.revalidate(actor);
-        return archivedOcr.progress(revision);
-      }),
+      pdfAnnotations: (actor, id) =>
+        safe(async () => {
+          const fresh = await ports.identity.revalidate(actor);
+          const value = await intake.pdfAnnotations(fresh, id);
+          await ports.identity.revalidate(actor);
+          return value;
+        }),
+      materialPdfAnnotations: (actor, id) =>
+        safe(async () => {
+          const fresh = await ports.identity.revalidate(actor);
+          const value = await intake.materialPdfAnnotations(fresh, id);
+          await ports.identity.revalidate(actor);
+          return value;
+        }),
+      archivedOcrStatus: (actor, versionId) =>
+        safe(async () => {
+          const fresh = await ports.identity.revalidate(actor);
+          const revision = await archivedOcr.status(fresh, versionId);
+          await ports.identity.revalidate(actor);
+          return revision ? archivedOcr.progress(revision) : null;
+        }),
+      archivedOcrStart: (actor, versionId, operationId) =>
+        safe(async () => {
+          const fresh = await ports.identity.revalidate(actor);
+          const revision = await archivedOcr.start(
+            fresh,
+            versionId,
+            operationId,
+          );
+          await ports.identity.revalidate(actor);
+          return archivedOcr.progress(revision);
+        }),
+      archivedOcrPage: (actor, revisionId, page, bytes) =>
+        safe(async () => {
+          const fresh = await ports.identity.revalidate(actor);
+          const revision = await archivedOcr.stagePage(
+            fresh,
+            revisionId,
+            page,
+            bytes,
+          );
+          await ports.identity.revalidate(actor);
+          return archivedOcr.progress(revision);
+        }),
+      archivedOcrAdvance: (actor, revisionId, retryUnsent) =>
+        safe(async () => {
+          const fresh = await ports.identity.revalidate(actor);
+          const revision = retryUnsent
+            ? await archivedOcrRunner.retryUnsent(fresh, revisionId)
+            : await archivedOcrRunner.step(fresh, revisionId);
+          await ports.identity.revalidate(actor);
+          return archivedOcr.progress(revision);
+        }),
       enqueue: (actor, input) => safe(() => intake.enqueue(actor, input)),
       review: (actor, query) => safe(() => intake.review(actor, query)),
       legacy: (actor, query) => safe(() => intake.legacy(actor, query)),
@@ -504,9 +542,12 @@ export function createStage2Modules(
           return result;
         }),
       upload: (actor, input) => safe(() => intake.upload(actor, input)),
-      visualProgress: (actor, id) => safe(() => intake.visualProgress(actor, id)),
-      resumeVisual: (actor, input) => safe(() => intake.resumeVisual(actor, input)),
-      stageVisualContinuation: (actor, input) => safe(() => intake.stageVisualContinuation(actor, input)),
+      visualProgress: (actor, id) =>
+        safe(() => intake.visualProgress(actor, id)),
+      resumeVisual: (actor, input) =>
+        safe(() => intake.resumeVisual(actor, input)),
+      stageVisualContinuation: (actor, input) =>
+        safe(() => intake.stageVisualContinuation(actor, input)),
       status: (actor, id, includeFacts) =>
         safe(() => intake.status(actor, id, includeFacts)),
       draft: (actor, input) =>

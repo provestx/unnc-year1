@@ -60,7 +60,10 @@ test("intake wire allowance accounts for escaped content while retaining byte bo
   const body = envelope();
   body.choices[0].message.content = payload;
   assert.throws(() => modelResponseContent(body, model), unsafe);
-  assert.deepEqual(parseIntakeModelJson(modelResponseContent(body, model, 128_000)), { text: "\\".repeat(25_000) });
+  assert.deepEqual(
+    parseIntakeModelJson(modelResponseContent(body, model, 128_000)),
+    { text: "\\".repeat(25_000) },
+  );
   body.choices[0].message.content = "x".repeat(128_001);
   assert.throws(() => modelResponseContent(body, model, 128_000), unsafe);
 });
@@ -69,9 +72,16 @@ test("length finish permits only intake parsing of a complete object", () => {
   const body = envelope();
   body.choices[0].finish_reason = "length";
   assert.throws(() => modelResponseContent(body, model), unsafe);
-  assert.deepEqual(parseIntakeModelJson(modelResponseContent(body, model, 128_000, true)), { synthetic: true });
+  assert.deepEqual(
+    parseIntakeModelJson(modelResponseContent(body, model, 128_000, true)),
+    { synthetic: true },
+  );
   body.choices[0].message.content = '{"synthetic":';
-  assert.throws(() => parseIntakeModelJson(modelResponseContent(body, model, 128_000, true)), unsafe);
+  assert.throws(
+    () =>
+      parseIntakeModelJson(modelResponseContent(body, model, 128_000, true)),
+    unsafe,
+  );
 });
 
 test("intake accepts only a single fenced object and narrowly repairs illegal math escapes", () => {

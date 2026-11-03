@@ -19,7 +19,13 @@ import { unzipSync, zipSync, strToU8 } from "fflate";
 
 const op = () => crypto.randomUUID();
 async function fixture(t, runtime, mode = "synthetic") {
-  const control = { questions: false, sends: 0, hook: null, failure: null, limited: false };
+  const control = {
+    questions: false,
+    sends: 0,
+    hook: null,
+    failure: null,
+    limited: false,
+  };
   const api = await stage2Api(t, {
     additionalExports:
       'export * from "./cloud/learning/private-source.ts"; export {IntakeError} from "./lib/intake/errors.ts"; export {markLimitedRecallOutput} from "./lib/intake/validation.ts";',
@@ -57,7 +63,10 @@ async function fixture(t, runtime, mode = "synthetic") {
                       ? [10, 200, 400].map((start) => ({
                           page: 1,
                           unit: input.extractedPages[0].unit ?? "page",
-                          excerpt: input.extractedPages[0].text.slice(start, start + 80),
+                          excerpt: input.extractedPages[0].text.slice(
+                            start,
+                            start + 80,
+                          ),
                         }))
                       : []),
                   ],
@@ -71,12 +80,22 @@ async function fixture(t, runtime, mode = "synthetic") {
                     ]
                   : []),
                 ...(control.questions === "overflow"
-                  ? Array.from({ length: 8 }, (_, index) => ({ prompt: `Additional question ${index + 1}?`, sources: [{ page: 1, unit: "page", excerpt: input.extractedPages[0].text }] }))
+                  ? Array.from({ length: 8 }, (_, index) => ({
+                      prompt: `Additional question ${index + 1}?`,
+                      sources: [
+                        {
+                          page: 1,
+                          unit: "page",
+                          excerpt: input.extractedPages[0].text,
+                        },
+                      ],
+                    }))
                   : []),
               ]
             : [],
         };
-        if (control.limited && input.generationIntent === "recall_questions") api.markLimitedRecallOutput(output);
+        if (control.limited && input.generationIntent === "recall_questions")
+          api.markLimitedRecallOutput(output);
         return output;
       },
     },
@@ -132,12 +151,27 @@ async function fixture(t, runtime, mode = "synthetic") {
 
 test("SQLite: long exact evidence survives regeneration, replay, and question reading", async (t) => {
   const f = await fixture(t, "SQLite");
-  const text = "SYNTHETIC_SOURCE_ONLY. " + "Literal source evidence. ".repeat(150);
+  const text =
+    "SYNTHETIC_SOURCE_ONLY. " + "Literal source evidence. ".repeat(150);
   const office = unzipSync(officeSample("docx"));
-  office["word/document.xml"] = strToU8(`<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:body></w:document>`);
-  const status = await f.upload(ALICE, zipSync(office, { level: 0 }), "synthetic.docx");
+  office["word/document.xml"] = strToU8(
+    `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:body></w:document>`,
+  );
+  const status = await f.upload(
+    ALICE,
+    zipSync(office, { level: 0 }),
+    "synthetic.docx",
+  );
   const receipt = await f.confirm(status);
-  const stored = JSON.parse((await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(status.intakeId).first()).payload);
+  const stored = JSON.parse(
+    (
+      await f.DB.prepare(
+        "SELECT payload FROM material_intakes WHERE intake_id=?",
+      )
+        .bind(status.intakeId)
+        .first()
+    ).payload,
+  );
   const expected = stored.pages[0].text;
   assert.ok(expected.length > 2000 && expected.length <= 8000);
   f.control.questions = "redundant";
@@ -146,11 +180,24 @@ test("SQLite: long exact evidence survives regeneration, replay, and question re
   assert.equal(response.status, 200, await response.clone().text());
   const completed = await response.json();
   assert.equal(completed.modelJob.state, "complete");
-  assert.equal(completed.draft.value.recallQuestions[0].sources.map((part) => part.excerpt).join(""), expected);
-  assert.deepEqual(await (await f.regenerate(receipt, operationId)).json(), completed);
+  assert.equal(
+    completed.draft.value.recallQuestions[0].sources
+      .map((part) => part.excerpt)
+      .join(""),
+    expected,
+  );
+  assert.deepEqual(
+    await (await f.regenerate(receipt, operationId)).json(),
+    completed,
+  );
   const initial = await f.initial(receipt);
   assert.equal(initial.status, 200);
-  assert.equal((await initial.json()).questions[0].sourceText.map((part) => part.text).join(""), expected);
+  assert.equal(
+    (await initial.json()).questions[0].sourceText
+      .map((part) => part.text)
+      .join(""),
+    expected,
+  );
   assert.equal(f.control.sends, 2);
 });
 
@@ -159,21 +206,52 @@ test("extra valid questions are retained up to the limit with a visible notice",
   f.control.failure = "MODEL_DISABLED";
   const status = await f.upload(ALICE);
   const saved = await f.post(ALICE, "/intake/confirm", {
-    contractVersion: "unnc-stage2-v1", operationId: op(), intakeId: status.intakeId,
-    expectedRevision: status.revision, draftRevision: status.revision,
-    classification: { courseId: COURSE_ID, academicYear: "2026-2027", term: "semester_1", officialWeek: null, materialType: "lecture", title: "Synthetic", confidence: "medium", evidence: [] }, tasks: [],
+    contractVersion: "unnc-stage2-v1",
+    operationId: op(),
+    intakeId: status.intakeId,
+    expectedRevision: status.revision,
+    draftRevision: status.revision,
+    classification: {
+      courseId: COURSE_ID,
+      academicYear: "2026-2027",
+      term: "semester_1",
+      officialWeek: null,
+      materialType: "lecture",
+      title: "Synthetic",
+      confidence: "medium",
+      evidence: [],
+    },
+    tasks: [],
   });
   assert.equal(saved.status, 200);
   const receipt = await saved.json();
   f.control.failure = null;
   f.control.questions = "overflow";
-  const request = { method: "POST", input: { contractVersion: "unnc-stage2-v1", operationId: op(), materialVersionId: receipt.materialVersionId }, headers: { "X-Workbench-Question-Status": "question-status-v3" } };
-  const response = await f.call(ALICE, "/materials/regenerate-questions", request);
+  const request = {
+    method: "POST",
+    input: {
+      contractVersion: "unnc-stage2-v1",
+      operationId: op(),
+      materialVersionId: receipt.materialVersionId,
+    },
+    headers: { "X-Workbench-Question-Status": "question-status-v3" },
+  };
+  const response = await f.call(
+    ALICE,
+    "/materials/regenerate-questions",
+    request,
+  );
   assert.equal(response.status, 200);
   const result = await response.json();
   assert.equal(result.generatedQuestions.questions.length, 8);
-  assert.match(result.generatedQuestions.batchNotice, /1 道题因核对或数量限制未保留/);
-  const old = await f.call(ALICE, "/materials/regenerate-questions", { ...request, headers: { "X-Workbench-Question-Status": "question-status-v2" } });
+  assert.match(
+    result.generatedQuestions.batchNotice,
+    /1 道题因核对或数量限制未保留/,
+  );
+  const old = await f.call(ALICE, "/materials/regenerate-questions", {
+    ...request,
+    headers: { "X-Workbench-Question-Status": "question-status-v2" },
+  });
   assert.equal(old.status, 503);
   assert.equal(f.control.sends, 2);
 });
@@ -182,9 +260,22 @@ test("length-limited recovered questions require a client able to display the no
   f.control.failure = "MODEL_DISABLED";
   const status = await f.upload(ALICE);
   const saved = await f.post(ALICE, "/intake/confirm", {
-    contractVersion: "unnc-stage2-v1", operationId: op(), intakeId: status.intakeId,
-    expectedRevision: status.revision, draftRevision: status.revision,
-    classification: { courseId: COURSE_ID, academicYear: "2026-2027", term: "semester_1", officialWeek: null, materialType: "lecture", title: "Synthetic", confidence: "medium", evidence: [] }, tasks: [],
+    contractVersion: "unnc-stage2-v1",
+    operationId: op(),
+    intakeId: status.intakeId,
+    expectedRevision: status.revision,
+    draftRevision: status.revision,
+    classification: {
+      courseId: COURSE_ID,
+      academicYear: "2026-2027",
+      term: "semester_1",
+      officialWeek: null,
+      materialType: "lecture",
+      title: "Synthetic",
+      confidence: "medium",
+      evidence: [],
+    },
+    tasks: [],
   });
   assert.equal(saved.status, 200);
   const receipt = await saved.json();
@@ -192,14 +283,29 @@ test("length-limited recovered questions require a client able to display the no
   f.control.questions = true;
   f.control.limited = true;
   const operationId = op();
-  const payload = { contractVersion: "unnc-stage2-v1", operationId, materialVersionId: receipt.materialVersionId };
-  const request = { method: "POST", input: payload, headers: { "X-Workbench-Question-Status": "question-status-v3" } };
-  const response = await f.call(ALICE, "/materials/regenerate-questions", request);
+  const payload = {
+    contractVersion: "unnc-stage2-v1",
+    operationId,
+    materialVersionId: receipt.materialVersionId,
+  };
+  const request = {
+    method: "POST",
+    input: payload,
+    headers: { "X-Workbench-Question-Status": "question-status-v3" },
+  };
+  const response = await f.call(
+    ALICE,
+    "/materials/regenerate-questions",
+    request,
+  );
   assert.equal(response.status, 200);
   const result = await response.json();
   assert.equal(result.modelJob.state, "complete");
   assert.match(result.generatedQuestions.batchNotice, /输出长度上限/);
-  const old = await f.call(ALICE, "/materials/regenerate-questions", { ...request, headers: { "X-Workbench-Question-Status": "question-status-v2" } });
+  const old = await f.call(ALICE, "/materials/regenerate-questions", {
+    ...request,
+    headers: { "X-Workbench-Question-Status": "question-status-v2" },
+  });
   assert.equal(old.status, 503);
   assert.equal(f.control.sends, 2);
 });
@@ -903,40 +1009,112 @@ test("provider 403 diagnosis is owner-bound, optional, and hidden from older cli
   assert.equal(generated.status, 200);
   const done = await generated.json();
   assert.equal(done.modelJob.state, "failed");
-  await f.run("UPDATE material_intakes SET payload=json_remove(json_set(payload,'$.status.modelJob.state','unknown'),'$.status.generatedQuestions') WHERE intake_id=?", receipt.intakeId);
-  await f.run("UPDATE material_intake_operations SET receipt=json_remove(json_set(receipt,'$.modelJob.state','unknown'),'$.generatedQuestions') WHERE intake_id=? AND operation_id=?", receipt.intakeId, operationId);
+  await f.run(
+    "UPDATE material_intakes SET payload=json_remove(json_set(payload,'$.status.modelJob.state','unknown'),'$.status.generatedQuestions') WHERE intake_id=?",
+    receipt.intakeId,
+  );
+  await f.run(
+    "UPDATE material_intake_operations SET receipt=json_remove(json_set(receipt,'$.modelJob.state','unknown'),'$.generatedQuestions') WHERE intake_id=? AND operation_id=?",
+    receipt.intakeId,
+    operationId,
+  );
   const key = `stage2-budget:execution.${ALICE}.${operationId}`;
-  const entry = { state: "unknown", failurePhase: "transport", result: { providerHttpStatus: 403, billing: "unknown" } };
-  await f.run("INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)", key, JSON.stringify(entry));
-  const route = "/materials/regenerate-questions?" + new URLSearchParams({ contractVersion: "unnc-stage2-v1", operationId, materialVersionId: receipt.materialVersionId });
-  const checked = await f.call(ALICE, route, {headers:{"X-Workbench-Question-Status":"question-status-v4"}});
+  const entry = {
+    state: "unknown",
+    failurePhase: "transport",
+    result: { providerHttpStatus: 403, billing: "unknown" },
+  };
+  await f.run(
+    "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)",
+    key,
+    JSON.stringify(entry),
+  );
+  const route =
+    "/materials/regenerate-questions?" +
+    new URLSearchParams({
+      contractVersion: "unnc-stage2-v1",
+      operationId,
+      materialVersionId: receipt.materialVersionId,
+    });
+  const checked = await f.call(ALICE, route, {
+    headers: { "X-Workbench-Question-Status": "question-status-v4" },
+  });
   assert.equal(checked.status, 200, await checked.clone().text());
   assert.equal((await checked.json()).providerRejection, "access_denied");
-  const legacy = await f.call(ALICE, route, {headers:{"X-Workbench-Question-Status":"question-status-v3"}});
+  const legacy = await f.call(ALICE, route, {
+    headers: { "X-Workbench-Question-Status": "question-status-v3" },
+  });
   assert.equal((await legacy.json()).providerRejection, undefined);
-  const foreign = await f.call(BOB, route, {headers:{"X-Workbench-Question-Status":"question-status-v4"}});
+  const foreign = await f.call(BOB, route, {
+    headers: { "X-Workbench-Question-Status": "question-status-v4" },
+  });
   assert.notEqual(foreign.status, 200);
-  await f.run("UPDATE workbench_snapshot SET payload=? WHERE id=?", JSON.stringify({...entry, result:{providerHttpStatus:500,billing:"unknown"}}), key);
-  const other = await f.call(ALICE, route, {headers:{"X-Workbench-Question-Status":"question-status-v4"}});
+  await f.run(
+    "UPDATE workbench_snapshot SET payload=? WHERE id=?",
+    JSON.stringify({
+      ...entry,
+      result: { providerHttpStatus: 500, billing: "unknown" },
+    }),
+    key,
+  );
+  const other = await f.call(ALICE, route, {
+    headers: { "X-Workbench-Question-Status": "question-status-v4" },
+  });
   assert.equal((await other.json()).providerRejection, undefined);
   f.control.failure = null;
   f.control.questions = true;
   const blocked = await (await f.regenerate(receipt, op())).json();
   assert.equal(blocked.modelJob.state, "unknown");
   assert.equal(f.control.sends, 2);
-  await f.run("UPDATE workbench_snapshot SET payload=? WHERE id=?", JSON.stringify({...entry, receipt:{}}), key);
-  assert.equal((await (await f.regenerate(receipt, op())).json()).modelJob.state, "unknown");
+  await f.run(
+    "UPDATE workbench_snapshot SET payload=? WHERE id=?",
+    JSON.stringify({ ...entry, receipt: {} }),
+    key,
+  );
+  assert.equal(
+    (await (await f.regenerate(receipt, op())).json()).modelJob.state,
+    "unknown",
+  );
   assert.equal(f.control.sends, 2);
-  await f.run("UPDATE workbench_snapshot SET payload=? WHERE id=?", JSON.stringify(entry), key);
+  await f.run(
+    "UPDATE workbench_snapshot SET payload=? WHERE id=?",
+    JSON.stringify(entry),
+    key,
+  );
   const retryId = op();
   const concurrentId = op();
-  const retries = await Promise.all([f.regenerate(receipt, retryId), f.regenerate(receipt, concurrentId)]);
-  const statuses = await Promise.all(retries.map(async (response) => response.ok ? response.json() : null));
-  const completed = statuses.find((status) => status?.modelJob?.state === "complete");
+  const retries = await Promise.all([
+    f.regenerate(receipt, retryId),
+    f.regenerate(receipt, concurrentId),
+  ]);
+  const statuses = await Promise.all(
+    retries.map(async (response) => (response.ok ? response.json() : null)),
+  );
+  const completed = statuses.find(
+    (status) => status?.modelJob?.state === "complete",
+  );
   assert.ok(completed);
   assert.equal(f.control.sends, 3);
-  assert.equal((await (await f.call(ALICE, route, {headers:{"X-Workbench-Question-Status":"question-status-v4"}})).json()).modelJob.state, "unknown");
-  assert.deepEqual(JSON.parse((await f.DB.prepare("SELECT payload FROM workbench_snapshot WHERE id=?").bind(key).first()).payload), entry);
+  assert.equal(
+    (
+      await (
+        await f.call(ALICE, route, {
+          headers: { "X-Workbench-Question-Status": "question-status-v4" },
+        })
+      ).json()
+    ).modelJob.state,
+    "unknown",
+  );
+  assert.deepEqual(
+    JSON.parse(
+      (
+        await f.DB.prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+          .bind(key)
+          .first()
+      ).payload,
+    ),
+    entry,
+  );
   await f.regenerate(receipt, completed.modelJob.operationId);
   assert.equal(f.control.sends, 3);
 });

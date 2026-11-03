@@ -271,42 +271,179 @@ async function setup(
   };
 }
 test("D1 archived OCR uses the reviewed executor, shared ledger and immutable original", async (t) => {
-  const f=await setup(t);
-  await f.run("CREATE TABLE IF NOT EXISTS material_display_names(owner_id TEXT,version_id TEXT,display_name TEXT)");
-  const uploaded=await f.upload(ALICE,textPdf("Synthetic archived page."));
-  const course=JSON.parse((await f.DB.prepare("SELECT payload FROM course_catalog").first()).payload);
-  const response=await f.call(ALICE,"/intake/confirm",{method:"POST",input:{contractVersion:"unnc-stage2-v1",operationId:crypto.randomUUID(),intakeId:uploaded.intakeId,
-    expectedRevision:uploaded.revision,draftRevision:uploaded.revision,classification:{courseId:course.courseId,academicYear:course.academicYear,term:course.term,officialWeek:null,materialType:"lecture",title:"Synthetic scan",confidence:"low",evidence:[]},tasks:[]}});
-  assert.equal(response.status,200,await response.clone().text());
-  const receipt=await response.json();
-  const row=await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(uploaded.intakeId).first();
-  const record=JSON.parse(row.payload);record.pages=record.pages.map((page)=>({...page,text:""}));
-  await f.run("UPDATE material_intakes SET payload=? WHERE intake_id=?",JSON.stringify(record),uploaded.intakeId);
-  const actor=(await f.api.readAccountAuthority(f.DB,ALICE)).principal;
-  const preparer=new f.api.ArchivedOcrPreparation({db:f.DB,storage:f.storage,materialLifecycle:true,identityChecks:async()=>[]});
-  const revision=await preparer.start(actor,receipt.materialVersionId,crypto.randomUUID());
-  await preparer.stagePage(actor,revision.revisionId,1,screenshotPng());
-  const sourceText="Synthetic recognized concept.";
-  const output={visualPages:[{page:1,unit:"page",text:sourceText}],draft:{schemaVersion:"unnc-stage2-v1",
-    classification:{courseId:null,academicYear:null,term:null,officialWeek:null,materialType:"lecture",title:"Synthetic scan",confidence:"low",evidence:[]},tasks:[],warnings:[],
-    recallQuestions:[{prompt:"What is the recognized concept?",sources:[{page:1,unit:"page",excerpt:sourceText}]}]}};
-  let sends=0;
-  const policy={...f.options.policy,maxInputBytes:11444908};await seedReviewedPool(f,{policy});
-  const bucket={async get(key){const bytes=f.objects.get(key);return bytes?{size:bytes.length,async arrayBuffer(){return bytes.slice().buffer;}}:null;}};
-  const pair=await f.api.createProductionModelDomainPorts({...f.env,MATERIAL_ORIGINALS:bucket},{...f.options,policy,async fetch(){sends++;return Response.json({model:"deepseek-flash",choices:[{finish_reason:"stop",message:{role:"assistant",content:JSON.stringify(output)}}],usage:{prompt_tokens:1000,completion_tokens:10,total_tokens:1010}});}});
-  const wrapper={provider:pair.draftProvider.provider,mode:"approved_live",async classify(input){await pair.draftProvider.classify(input);throw Error("synthetic response lost after capture");}};
-  f.api.bindReviewedIntakeRecovery(wrapper,pair,async()=>{});
-  const runner=new f.api.ArchivedOcrRunner({db:f.DB,storage:f.storage,provider:wrapper,validator:f.api.draftValidator,identityChecks:async()=>[]});
-  const uncertain=await runner.step(actor,revision.revisionId);
-  assert.equal(uncertain.state,"unknown");assert.equal(sends,1);
-  const recognized=await runner.step(actor,revision.revisionId);
-  assert.equal(recognized.state,"queued");assert.equal(sends,1);
-  const done=await runner.step(actor,revision.revisionId);
-  assert.equal(done.state,"complete");assert.equal(sends,1);
-  const questionSet=await f.api.createD1PrivateLearningSource(f.DB,f.storage,{materialLifecycle:true}).initialQuestions(actor,receipt.materialVersionId);
-  assert.match(questionSet.revision,/^private-ocr-v1:/);assert.equal(questionSet.questions[0].sourceText[0].text,sourceText);
-  assert.equal((await f.DB.prepare("SELECT count(*) n FROM material_model_calls WHERE intake_id=?").bind(uploaded.intakeId).first()).n,1);
-  assert.equal(JSON.parse((await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(uploaded.intakeId).first()).payload).pages[0].text,"");
+  const f = await setup(t);
+  await f.run(
+    "CREATE TABLE IF NOT EXISTS material_display_names(owner_id TEXT,version_id TEXT,display_name TEXT)",
+  );
+  const uploaded = await f.upload(ALICE, textPdf("Synthetic archived page."));
+  const course = JSON.parse(
+    (await f.DB.prepare("SELECT payload FROM course_catalog").first()).payload,
+  );
+  const response = await f.call(ALICE, "/intake/confirm", {
+    method: "POST",
+    input: {
+      contractVersion: "unnc-stage2-v1",
+      operationId: crypto.randomUUID(),
+      intakeId: uploaded.intakeId,
+      expectedRevision: uploaded.revision,
+      draftRevision: uploaded.revision,
+      classification: {
+        courseId: course.courseId,
+        academicYear: course.academicYear,
+        term: course.term,
+        officialWeek: null,
+        materialType: "lecture",
+        title: "Synthetic scan",
+        confidence: "low",
+        evidence: [],
+      },
+      tasks: [],
+    },
+  });
+  assert.equal(response.status, 200, await response.clone().text());
+  const receipt = await response.json();
+  const row = await f.DB.prepare(
+    "SELECT payload FROM material_intakes WHERE intake_id=?",
+  )
+    .bind(uploaded.intakeId)
+    .first();
+  const record = JSON.parse(row.payload);
+  record.pages = record.pages.map((page) => ({ ...page, text: "" }));
+  await f.run(
+    "UPDATE material_intakes SET payload=? WHERE intake_id=?",
+    JSON.stringify(record),
+    uploaded.intakeId,
+  );
+  const actor = (await f.api.readAccountAuthority(f.DB, ALICE)).principal;
+  const preparer = new f.api.ArchivedOcrPreparation({
+    db: f.DB,
+    storage: f.storage,
+    materialLifecycle: true,
+    identityChecks: async () => [],
+  });
+  const revision = await preparer.start(
+    actor,
+    receipt.materialVersionId,
+    crypto.randomUUID(),
+  );
+  await preparer.stagePage(actor, revision.revisionId, 1, screenshotPng());
+  const sourceText = "Synthetic recognized concept.";
+  const output = {
+    visualPages: [{ page: 1, unit: "page", text: sourceText }],
+    draft: {
+      schemaVersion: "unnc-stage2-v1",
+      classification: {
+        courseId: null,
+        academicYear: null,
+        term: null,
+        officialWeek: null,
+        materialType: "lecture",
+        title: "Synthetic scan",
+        confidence: "low",
+        evidence: [],
+      },
+      tasks: [],
+      warnings: [],
+      recallQuestions: [
+        {
+          prompt: "What is the recognized concept?",
+          sources: [{ page: 1, unit: "page", excerpt: sourceText }],
+        },
+      ],
+    },
+  };
+  let sends = 0;
+  const policy = { ...f.options.policy, maxInputBytes: 11444908 };
+  await seedReviewedPool(f, { policy });
+  const bucket = {
+    async get(key) {
+      const bytes = f.objects.get(key);
+      return bytes
+        ? {
+            size: bytes.length,
+            async arrayBuffer() {
+              return bytes.slice().buffer;
+            },
+          }
+        : null;
+    },
+  };
+  const pair = await f.api.createProductionModelDomainPorts(
+    { ...f.env, MATERIAL_ORIGINALS: bucket },
+    {
+      ...f.options,
+      policy,
+      async fetch() {
+        sends++;
+        return Response.json({
+          model: "deepseek-flash",
+          choices: [
+            {
+              finish_reason: "stop",
+              message: { role: "assistant", content: JSON.stringify(output) },
+            },
+          ],
+          usage: {
+            prompt_tokens: 1000,
+            completion_tokens: 10,
+            total_tokens: 1010,
+          },
+        });
+      },
+    },
+  );
+  const wrapper = {
+    provider: pair.draftProvider.provider,
+    mode: "approved_live",
+    async classify(input) {
+      await pair.draftProvider.classify(input);
+      throw Error("synthetic response lost after capture");
+    },
+  };
+  f.api.bindReviewedIntakeRecovery(wrapper, pair, async () => {});
+  const runner = new f.api.ArchivedOcrRunner({
+    db: f.DB,
+    storage: f.storage,
+    provider: wrapper,
+    validator: f.api.draftValidator,
+    identityChecks: async () => [],
+  });
+  const uncertain = await runner.step(actor, revision.revisionId);
+  assert.equal(uncertain.state, "unknown");
+  assert.equal(sends, 1);
+  const recognized = await runner.step(actor, revision.revisionId);
+  assert.equal(recognized.state, "queued");
+  assert.equal(sends, 1);
+  const done = await runner.step(actor, revision.revisionId);
+  assert.equal(done.state, "complete");
+  assert.equal(sends, 1);
+  const questionSet = await f.api
+    .createD1PrivateLearningSource(f.DB, f.storage, { materialLifecycle: true })
+    .initialQuestions(actor, receipt.materialVersionId);
+  assert.match(questionSet.revision, /^private-ocr-v1:/);
+  assert.equal(questionSet.questions[0].sourceText[0].text, sourceText);
+  assert.equal(
+    (
+      await f.DB.prepare(
+        "SELECT count(*) n FROM material_model_calls WHERE intake_id=?",
+      )
+        .bind(uploaded.intakeId)
+        .first()
+    ).n,
+    1,
+  );
+  assert.equal(
+    JSON.parse(
+      (
+        await f.DB.prepare(
+          "SELECT payload FROM material_intakes WHERE intake_id=?",
+        )
+          .bind(uploaded.intakeId)
+          .first()
+      ).payload,
+    ).pages[0].text,
+    "",
+  );
 });
 
 test("D1 production root synthetic Luna intake uses real authorization, budget and ledger", async (t) => {
@@ -917,50 +1054,162 @@ test("D1: automatic recognition rechecks consent, lease, grants and chosen cours
   );
 });
 
-async function verifyDerivedImage(t, originalBytes, expectedStill, mediaType, filename) {
-  const f = await setup(t), input = await f.input();
-  const hash = Buffer.from(await crypto.subtle.digest("SHA-256", originalBytes)).toString("hex");
+async function verifyDerivedImage(
+  t,
+  originalBytes,
+  expectedStill,
+  mediaType,
+  filename,
+) {
+  const f = await setup(t),
+    input = await f.input();
+  const hash = Buffer.from(
+    await crypto.subtle.digest("SHA-256", originalBytes),
+  ).toString("hex");
   input.document = { mediaType, sourceUnit: "image", unitCount: 1 };
   input.extractedPages = [{ page: 1, unit: "image", text: "" }];
   await f.alter(input, (r) => {
-    r.filename = filename; r.byteLength = originalBytes.length; r.original.serverSha256 = hash;
-    r.pages = input.extractedPages; r.status.document = input.document;
-    r.status.receipt.serverSha256 = hash; r.status.receipt.byteLength = originalBytes.length;
+    r.filename = filename;
+    r.byteLength = originalBytes.length;
+    r.original.serverSha256 = hash;
+    r.pages = input.extractedPages;
+    r.status.document = input.document;
+    r.status.receipt.serverSha256 = hash;
+    r.status.receipt.byteLength = originalBytes.length;
   });
-  const record = JSON.parse((await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(input.intakeId).first()).payload);
-  const original = JSON.parse((await f.DB.prepare("SELECT payload FROM material_originals WHERE original_id=?").bind(record.original.originalId).first()).payload);
-  original.original = record.original; original.mediaType = mediaType;
-  await f.run("UPDATE material_originals SET payload=? WHERE original_id=?", JSON.stringify(original), record.original.originalId);
-  let stored = originalBytes, sends = 0;
-  const visualPages = [{ page: 1, unit: "image", text: "Synthetic recognized text." }];
+  const record = JSON.parse(
+    (
+      await f.DB.prepare(
+        "SELECT payload FROM material_intakes WHERE intake_id=?",
+      )
+        .bind(input.intakeId)
+        .first()
+    ).payload,
+  );
+  const original = JSON.parse(
+    (
+      await f.DB.prepare(
+        "SELECT payload FROM material_originals WHERE original_id=?",
+      )
+        .bind(record.original.originalId)
+        .first()
+    ).payload,
+  );
+  original.original = record.original;
+  original.mediaType = mediaType;
+  await f.run(
+    "UPDATE material_originals SET payload=? WHERE original_id=?",
+    JSON.stringify(original),
+    record.original.originalId,
+  );
+  let stored = originalBytes,
+    sends = 0;
+  const visualPages = [
+    { page: 1, unit: "image", text: "Synthetic recognized text." },
+  ];
   const value = draft({ ...input, extractedPages: visualPages });
-  value.classification.evidence.forEach((item) => item.unit = "image");
-  value.tasks.forEach((task) => task.evidence.forEach((item) => item.unit = "image"));
+  value.classification.evidence.forEach((item) => (item.unit = "image"));
+  value.tasks.forEach((task) =>
+    task.evidence.forEach((item) => (item.unit = "image")),
+  );
   const policy = { ...f.options.policy, maxInputBytes: 11444908 };
   await seedReviewedPool(f, { policy });
-  const pair = await f.api.createProductionModelDomainPorts({ ...f.env, MATERIAL_ORIGINALS: { async get(key) {
-    assert.equal(key, record.original.privateStorageKey);
-    return { size: stored.length, async arrayBuffer() { return stored.slice().buffer; } };
-  } } }, { ...f.options, policy, fetch: async (_url, init) => {
-    sends++;
-    const wire = JSON.parse(init.body);
-    assert.equal(wire.messages[1].content[1].image_url.url, `data:${mediaType};base64,` + expectedStill);
-    return Response.json({ model: "deepseek-flash", choices: [{ finish_reason: "stop", message: { role: "assistant", content: JSON.stringify({ visualPages, draft: value }) } }], usage: { prompt_tokens: 1000, completion_tokens: 10, total_tokens: 1010 } });
-  } });
-  assert.deepEqual(await pair.draftProvider.classify(input), { visualPages, draft: value });
-  assert.deepEqual(await pair.draftProvider.classify(input), { visualPages, draft: value });
+  const pair = await f.api.createProductionModelDomainPorts(
+    {
+      ...f.env,
+      MATERIAL_ORIGINALS: {
+        async get(key) {
+          assert.equal(key, record.original.privateStorageKey);
+          return {
+            size: stored.length,
+            async arrayBuffer() {
+              return stored.slice().buffer;
+            },
+          };
+        },
+      },
+    },
+    {
+      ...f.options,
+      policy,
+      fetch: async (_url, init) => {
+        sends++;
+        const wire = JSON.parse(init.body);
+        assert.equal(
+          wire.messages[1].content[1].image_url.url,
+          `data:${mediaType};base64,` + expectedStill,
+        );
+        return Response.json({
+          model: "deepseek-flash",
+          choices: [
+            {
+              finish_reason: "stop",
+              message: {
+                role: "assistant",
+                content: JSON.stringify({ visualPages, draft: value }),
+              },
+            },
+          ],
+          usage: {
+            prompt_tokens: 1000,
+            completion_tokens: 10,
+            total_tokens: 1010,
+          },
+        });
+      },
+    },
+  );
+  assert.deepEqual(await pair.draftProvider.classify(input), {
+    visualPages,
+    draft: value,
+  });
+  assert.deepEqual(await pair.draftProvider.classify(input), {
+    visualPages,
+    draft: value,
+  });
   assert.equal(sends, 1);
-  stored = Uint8Array.from(originalBytes); stored[stored.length - 1] ^= 1;
-  await assert.rejects(pair.draftProvider.classify(input), (error) => error.code === "FORBIDDEN");
+  stored = Uint8Array.from(originalBytes);
+  stored[stored.length - 1] ^= 1;
+  await assert.rejects(
+    pair.draftProvider.classify(input),
+    (error) => error.code === "FORBIDDEN",
+  );
   assert.equal(sends, 1);
 }
-test("D1: animated PNG sends only its verified default image and keeps the original bound", (t) => verifyDerivedImage(t,
-  Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAABAAAAAQAAAAAAAAAAAAEACgAAWn8w0AAAAA1JREFUeJxj+M/A8B8ABQAB/4mZPR0AAAAaZmNUTAAAAAEAAAABAAAAAQAAAAAAAAAAAAEACgAAwQzaBAAAABFmZEFUAAAAAnicY2Bg+P8fAAMCAf/1e6XXAAAAAElFTkSuQmCC", "base64")),
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==", "image/png", "synthetic.png"));
+test("D1: animated PNG sends only its verified default image and keeps the original bound", (t) =>
+  verifyDerivedImage(
+    t,
+    Uint8Array.from(
+      Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAABAAAAAQAAAAAAAAAAAAEACgAAWn8w0AAAAA1JREFUeJxj+M/A8B8ABQAB/4mZPR0AAAAaZmNUTAAAAAEAAAABAAAAAQAAAAAAAAAAAAEACgAAwQzaBAAAABFmZEFUAAAAAnicY2Bg+P8fAAMCAf/1e6XXAAAAAElFTkSuQmCC",
+        "base64",
+      ),
+    ),
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+    "image/png",
+    "synthetic.png",
+  ));
 test("D1: JPEG with video sends only its verified still and keeps the original bound", (t) => {
-  const still = Uint8Array.from([255,216,255,192,0,11,8,0,1,0,1,1,1,17,0,255,218,0,8,1,1,0,0,63,0,1,255,217]);
-  const original = Uint8Array.from(Buffer.concat([Buffer.from(still), Buffer.from([0,0,0,16,102,116,121,112,105,115,111,109,0,0,0,0]), Buffer.from([0,0,0,12,109,100,97,116,1,2,3,4])]));
-  return verifyDerivedImage(t, original, Buffer.from(still).toString("base64"), "image/jpeg", "synthetic.jpg");
+  const still = Uint8Array.from([
+    255, 216, 255, 192, 0, 11, 8, 0, 1, 0, 1, 1, 1, 17, 0, 255, 218, 0, 8, 1, 1,
+    0, 0, 63, 0, 1, 255, 217,
+  ]);
+  const original = Uint8Array.from(
+    Buffer.concat([
+      Buffer.from(still),
+      Buffer.from([
+        0, 0, 0, 16, 102, 116, 121, 112, 105, 115, 111, 109, 0, 0, 0, 0,
+      ]),
+      Buffer.from([0, 0, 0, 12, 109, 100, 97, 116, 1, 2, 3, 4]),
+    ]),
+  );
+  return verifyDerivedImage(
+    t,
+    original,
+    Buffer.from(still).toString("base64"),
+    "image/jpeg",
+    "synthetic.jpg",
+  );
 });
 
 for (const mode of ["manual", "automatic-off", "automatic-on"])

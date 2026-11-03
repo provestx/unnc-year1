@@ -22,7 +22,10 @@ test("review plan overlaps independent reads and rejects a revoked account", asy
     await Promise.race([
       started,
       new Promise((_, reject) =>
-        setTimeout(() => reject(new Error("task read did not start")), 1000).unref(),
+        setTimeout(
+          () => reject(new Error("task read did not start")),
+          1000,
+        ).unref(),
       ),
     ]);
     await f.revoke();

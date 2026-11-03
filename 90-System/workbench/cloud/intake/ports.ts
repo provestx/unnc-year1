@@ -15,7 +15,12 @@ import type { AutomaticUploadIntent } from "./automatic-processing";
 import type { TextBatchState } from "./batch-state";
 
 export type ParsedPage = { page: number; text: string; unit?: SourceUnit };
-export type PdfAnnotations = { version: 1; entries: { page: number; text: string }[]; handwritingPages: number[]; partial: boolean };
+export type PdfAnnotations = {
+  version: 1;
+  entries: { page: number; text: string }[];
+  handwritingPages: number[];
+  partial: boolean;
+};
 export type ParsedDocument = {
   mediaType: UploadMediaType;
   sourceUnit?: SourceUnit;
@@ -48,7 +53,15 @@ export type IntakeRecord = {
     version: 1;
     uploadOperationId: string;
     state: "collecting" | "ready" | "unneeded";
-    images: { page: number; sha256: string; byteLength: number; mediaType: "image/png" | "image/jpeg"; privateRef: string; artifactId: string; stagedAt: string }[];
+    images: {
+      page: number;
+      sha256: string;
+      byteLength: number;
+      mediaType: "image/png" | "image/jpeg";
+      privateRef: string;
+      artifactId: string;
+      stagedAt: string;
+    }[];
   };
   questionRecovery?: {
     operationId: string;

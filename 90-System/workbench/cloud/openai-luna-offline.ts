@@ -222,7 +222,8 @@ export function lunaResponseContent(body: unknown, intake = false) {
     message.refusal != null ||
     message.tool_calls != null ||
     typeof message.content !== "string" ||
-    new TextEncoder().encode(message.content).length > (intake ? 128_000 : 48_000)
+    new TextEncoder().encode(message.content).length >
+      (intake ? 128_000 : 48_000)
   )
     return invalid();
   return message.content;

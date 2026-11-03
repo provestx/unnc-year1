@@ -144,9 +144,13 @@ export async function verifyTextBatchState(
     for (let i = 0; i < state.batches.length; i++) {
       const batch = state.batches[i];
       if (batch.retry !== undefined && batch.retry !== 1) return false;
-      const expected = batch.retry === 1
-        ? await childId({ namespace: "unnc-text-batch-not-sent-retry-v1", previous: rebuilt.batches[i].operationId })
-        : rebuilt.batches[i].operationId;
+      const expected =
+        batch.retry === 1
+          ? await childId({
+              namespace: "unnc-text-batch-not-sent-retry-v1",
+              previous: rebuilt.batches[i].operationId,
+            })
+          : rebuilt.batches[i].operationId;
       if (batch.operationId !== expected) return false;
       if (batch.state === "complete") {
         if (unfinished || !sha256.safeParse(batch.outputHash).success)
@@ -233,15 +237,22 @@ export async function advanceTextBatch(
 // transport and has finished its reservation. The CAS must persist this before
 // the replacement child can be dispatched. A second failure stops the batch.
 export async function retryNotSentTextBatch(
-  state: TextBatchState, pages: readonly ParsedPage[], index: number,
+  state: TextBatchState,
+  pages: readonly ParsedPage[],
+  index: number,
 ): Promise<TextBatchState> {
   await resolveTextBatch(state, pages, index, false);
   const batch = state.batches[index];
   if (batch.state !== "pending" || batch.retry !== undefined) reject();
   const next = structuredClone(state);
-  next.batches[index] = { ...batch, retry: 1, operationId: await childId({
-    namespace: "unnc-text-batch-not-sent-retry-v1", previous: batch.operationId,
-  }) };
+  next.batches[index] = {
+    ...batch,
+    retry: 1,
+    operationId: await childId({
+      namespace: "unnc-text-batch-not-sent-retry-v1",
+      previous: batch.operationId,
+    }),
+  };
   if (!(await verifyTextBatchState(next, pages))) reject();
   return next;
 }

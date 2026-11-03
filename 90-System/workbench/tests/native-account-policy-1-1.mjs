@@ -97,13 +97,22 @@ test("auth me preserves native identity and rejects invalid sessions", async (t)
   const f = await configured(t);
   const token = f.tokens.get(ALICE);
   assert.ok(token);
-  const response = await f.call("/auth/me", { cookie: "__Host-workbench=" + token });
+  const response = await f.call("/auth/me", {
+    cookie: "__Host-workbench=" + token,
+  });
   assert.equal(response.status, 200);
   const value = await response.json();
   assert.equal(value.account.id, ALICE);
   assert.equal(value.account.role, "user");
   assert.equal(typeof value.csrfToken, "string");
-  assert.equal((await f.call("/auth/me", { cookie: "__Host-workbench=v2." + "f".repeat(64) })).status, 401);
+  assert.equal(
+    (
+      await f.call("/auth/me", {
+        cookie: "__Host-workbench=v2." + "f".repeat(64),
+      })
+    ).status,
+    401,
+  );
 });
 
 test("configured 1.1 rejects new preview login and both historical signed and opaque preview sessions", async (t) => {

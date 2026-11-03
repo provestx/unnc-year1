@@ -2,11 +2,14 @@ import { createLearningClient, type LearningHistory } from "./client";
 
 // Only coalesce concurrent reads for the exact authenticated browser scope.
 // A completed result is never retained here and mutations do not use it.
-const pending = new Map<string, {
-  controller: AbortController;
-  work: Promise<LearningHistory>;
-  consumers: number;
-}>();
+const pending = new Map<
+  string,
+  {
+    controller: AbortController;
+    work: Promise<LearningHistory>;
+    consumers: number;
+  }
+>();
 
 export function readSharedLearningHistory(input: {
   accountId: string;
@@ -30,8 +33,12 @@ export function readSharedLearningHistory(input: {
     entry = created;
     pending.set(key, created);
     void created.work.then(
-      () => { if (pending.get(key) === created) pending.delete(key); },
-      () => { if (pending.get(key) === created) pending.delete(key); },
+      () => {
+        if (pending.get(key) === created) pending.delete(key);
+      },
+      () => {
+        if (pending.get(key) === created) pending.delete(key);
+      },
     );
   }
   const current = entry;
@@ -49,12 +56,18 @@ export function readSharedLearningHistory(input: {
       }
       return true;
     };
-    const abort = () => { if (finish()) reject(new Error("Read aborted")); };
+    const abort = () => {
+      if (finish()) reject(new Error("Read aborted"));
+    };
     input.signal.addEventListener("abort", abort, { once: true });
     if (input.signal.aborted) return abort();
     current.work.then(
-      (history) => { if (finish()) resolve(history); },
-      (error) => { if (finish()) reject(error); },
+      (history) => {
+        if (finish()) resolve(history);
+      },
+      (error) => {
+        if (finish()) reject(error);
+      },
     );
   });
 }

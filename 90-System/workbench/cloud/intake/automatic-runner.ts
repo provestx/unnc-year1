@@ -84,7 +84,8 @@ export async function runAutomaticUploads(
       ]);
       if (!record) break;
       if (
-        phase === 0 && stagedOnly &&
+        phase === 0 &&
+        stagedOnly &&
         (record.status.state !== "staged" ||
           record.autoProcess?.state !== "queued" ||
           record.status.modelJob != null)
@@ -94,7 +95,8 @@ export async function runAutomaticUploads(
         job = record.status.modelJob;
       const resumableBatch =
         !!(record.textBatches || record.visualBatches) &&
-        (record.textBatches ?? record.visualBatches)!.parentOperationId === job?.operationId &&
+        (record.textBatches ?? record.visualBatches)!.parentOperationId ===
+          job?.operationId &&
         (job?.state === "unknown" ||
           (job?.state === "running" &&
             !!record.workDeadline &&
@@ -142,7 +144,8 @@ export async function runAutomaticUploads(
           : job?.state === "complete"
             ? "archive"
             : null;
-      if (stage !== "parse" && record.visualPreparation?.state === "collecting") break;
+      if (stage !== "parse" && record.visualPreparation?.state === "collecting")
+        break;
       const claimed = automaticClaim(record, new Date());
       if (!claimed) break;
       claimed.autoProcess!.lease!.runnerToken = runner.token;
@@ -156,14 +159,30 @@ export async function runAutomaticUploads(
         break;
       }
       const authority = await authorizeAutomaticIntake(repository, claimed);
-      if (stage === "parse") await measureIntake("parse_total", true, () => service.parseAutomatic(authority, claimed));
+      if (stage === "parse")
+        await measureIntake("parse_total", true, () =>
+          service.parseAutomatic(authority, claimed),
+        );
       else if (stage === "recognize") {
         if (resumableBatch)
-          await measureIntake("recognize_total", true, () => service.recoverAutomaticBatches(authority, claimed));
-        else if (claimed.visualBatches && claimed.status.modelJob?.state === "queued")
-          await measureIntake("recognize_total", true, () => service.continueAutomaticVisualBatches(authority, claimed));
-        else await measureIntake("recognize_total", true, () => service.recognizeAutomatic(authority, claimed));
-      } else await measureIntake("archive_total", true, () => service.confirmAutomatic(authority, claimed));
+          await measureIntake("recognize_total", true, () =>
+            service.recoverAutomaticBatches(authority, claimed),
+          );
+        else if (
+          claimed.visualBatches &&
+          claimed.status.modelJob?.state === "queued"
+        )
+          await measureIntake("recognize_total", true, () =>
+            service.continueAutomaticVisualBatches(authority, claimed),
+          );
+        else
+          await measureIntake("recognize_total", true, () =>
+            service.recognizeAutomatic(authority, claimed),
+          );
+      } else
+        await measureIntake("archive_total", true, () =>
+          service.confirmAutomatic(authority, claimed),
+        );
       const latest = await repository.load(id);
       if (
         !latest ||

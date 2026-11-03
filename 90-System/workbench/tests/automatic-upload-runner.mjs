@@ -64,14 +64,19 @@ async function setup(
     runtimeOptions: { requestDrivenIntake: true },
     async beforeRuntime({ DB, run }) {
       if (!withoutPreferences) {
-        const sql = fs.readFileSync(
+        const sql = fs
+          .readFileSync(
             path.resolve(
               import.meta.dirname,
               "../cloud/migrations/stage3-drafts/private-course-preferences.sql",
             ),
             "utf8",
-          ).replace(/^--.*$/gm, "");
-        for (const statement of sql.split(";").map((part) => part.trim()).filter(Boolean))
+          )
+          .replace(/^--.*$/gm, "");
+        for (const statement of sql
+          .split(";")
+          .map((part) => part.trim())
+          .filter(Boolean))
           await run(statement);
       }
       for (const sql of stage3SchemaPlan("0010-owner-material-lifecycle.sql")
@@ -599,37 +604,90 @@ for (const runtime of ["SQLite", "D1"]) {
   });
 
   test(`${runtime}: one staged follow-up advances the next upload serially and skips uncertain work`, async (t) => {
-    let active = 0, peak = 0;
-    const f = await setup(t, runtime, { classify: async (input) => {
-      active++;
-      peak = Math.max(peak, active);
-      try { return await trustedDraft(input); } finally { active--; }
-    } });
-    const first = await f.upload(false), second = await f.upload(false);
-    await f.api.reconcileScheduledStage2(f.env, "* * * * *", "automatic_upload");
-    assert.equal((await f.repository.load(first.intakeId)).status.state, "committed");
-    assert.equal((await f.repository.load(second.intakeId)).status.state, "staged");
-    await f.api.reconcileScheduledStage2(f.env, "* * * * *", "automatic_upload_staged");
-    assert.equal((await f.repository.load(second.intakeId)).status.state, "committed");
+    let active = 0,
+      peak = 0;
+    const f = await setup(t, runtime, {
+      classify: async (input) => {
+        active++;
+        peak = Math.max(peak, active);
+        try {
+          return await trustedDraft(input);
+        } finally {
+          active--;
+        }
+      },
+    });
+    const first = await f.upload(false),
+      second = await f.upload(false);
+    await f.api.reconcileScheduledStage2(
+      f.env,
+      "* * * * *",
+      "automatic_upload",
+    );
+    assert.equal(
+      (await f.repository.load(first.intakeId)).status.state,
+      "committed",
+    );
+    assert.equal(
+      (await f.repository.load(second.intakeId)).status.state,
+      "staged",
+    );
+    await f.api.reconcileScheduledStage2(
+      f.env,
+      "* * * * *",
+      "automatic_upload_staged",
+    );
+    assert.equal(
+      (await f.repository.load(second.intakeId)).status.state,
+      "committed",
+    );
     assert.equal(f.calls(), 2);
     assert.equal(peak, 1);
     for (const candidate of [
-      { status: { state: "awaiting_confirmation", modelJob: { state: "unknown" } }, autoProcess: { state: "unknown" } },
-      { status: { state: "staged", modelJob: { state: "unknown" } }, autoProcess: { state: "queued" } },
+      {
+        status: {
+          state: "awaiting_confirmation",
+          modelJob: { state: "unknown" },
+        },
+        autoProcess: { state: "unknown" },
+      },
+      {
+        status: { state: "staged", modelJob: { state: "unknown" } },
+        autoProcess: { state: "queued" },
+      },
     ]) {
-      const repo = { automaticCandidates: async () => [candidate], get db() { throw Error("must not acquire lease"); } };
-      assert.deepEqual(await f.api.runAutomaticUploads(repo, {}, false, true), []);
+      const repo = {
+        automaticCandidates: async () => [candidate],
+        get db() {
+          throw Error("must not acquire lease");
+        },
+      };
+      assert.deepEqual(
+        await f.api.runAutomaticUploads(repo, {}, false, true),
+        [],
+      );
     }
     const third = await f.upload(false);
     const snapshot = await f.repository.load(third.intakeId);
     f.repository.automaticCandidates = async () => {
       const changed = structuredClone(snapshot);
-      changed.status.modelJob = { operationId: crypto.randomUUID(), state: "unknown", revision: changed.status.revision, attempt: changed.status.attempt };
+      changed.status.modelJob = {
+        operationId: crypto.randomUUID(),
+        state: "unknown",
+        revision: changed.status.revision,
+        attempt: changed.status.attempt,
+      };
       await f.persist(changed);
       return [snapshot];
     };
-    assert.deepEqual(await f.api.runAutomaticUploads(f.repository, f.direct, false, true), [third.intakeId]);
-    assert.equal((await f.repository.load(third.intakeId)).status.modelJob.state, "unknown");
+    assert.deepEqual(
+      await f.api.runAutomaticUploads(f.repository, f.direct, false, true),
+      [third.intakeId],
+    );
+    assert.equal(
+      (await f.repository.load(third.intakeId)).status.modelJob.state,
+      "unknown",
+    );
     assert.equal(f.calls(), 2);
   });
 
@@ -932,7 +990,8 @@ for (const runtime of ["SQLite", "D1"]) {
   });
 
   test(`${runtime}: maintenance closing after concurrent reads still prevents the claim`, async (t) => {
-    const f = await setup(t, runtime), staged = await f.upload();
+    const f = await setup(t, runtime),
+      staged = await f.upload();
     f.api.bindSiteMaintenance(f.DB);
     const before = await f.repository.load(staged.intakeId);
     const compare = f.repository.compareAutomatic.bind(f.repository);
@@ -942,7 +1001,12 @@ for (const runtime of ["SQLite", "D1"]) {
         closed = true;
         await f.run(
           "INSERT INTO task_sync_state(id,payload) VALUES('site:maintenance',?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
-          JSON.stringify({ enabled: true, message: "维护中", estimatedRestoreAt: "稍后", retryAfter: 60 }),
+          JSON.stringify({
+            enabled: true,
+            message: "维护中",
+            estimatedRestoreAt: "稍后",
+            retryAfter: 60,
+          }),
         );
       }
       return compare(...args);

@@ -230,8 +230,16 @@ try {
     assert.equal(await page.locator(".recall-question:visible").count(), 1);
     const beforePrevious = await page.evaluate(() => window.scrollY);
     await page.getByRole("button", { name: "上一题", exact: true }).click();
-    assert.ok(Math.abs((await page.evaluate(() => window.scrollY)) - beforePrevious) <= 2);
-    assert.equal(await page.getByRole("button", { name: "上一题", exact: true }).evaluate((node) => node === document.activeElement), true);
+    assert.ok(
+      Math.abs((await page.evaluate(() => window.scrollY)) - beforePrevious) <=
+        2,
+    );
+    assert.equal(
+      await page
+        .getByRole("button", { name: "上一题", exact: true })
+        .evaluate((node) => node === document.activeElement),
+      true,
+    );
     await page.getByRole("button", { name: "下一题", exact: true }).click();
     await page.getByRole("button", { name: "全景滚动", exact: true }).click();
     assert.equal(await page.locator(".recall-question:visible").count(), 20);

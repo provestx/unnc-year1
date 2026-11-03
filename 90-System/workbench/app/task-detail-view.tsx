@@ -321,13 +321,32 @@ export function TaskDetailView({
     `review:materials:${expectedOwner}:${reviewMaterialId ?? "none"}`,
     async (signal) => {
       const response = await fetch("/api/local/v2/materials/mine", {
-        credentials: "same-origin", cache: "no-store", signal,
-        headers: { "X-Workbench-Material-Course": "1", "X-Workbench-Material-Details": "1" },
+        credentials: "same-origin",
+        cache: "no-store",
+        signal,
+        headers: {
+          "X-Workbench-Material-Course": "1",
+          "X-Workbench-Material-Details": "1",
+        },
       });
       if (!response.ok) throw new Error("资料暂时无法读取");
-      return z.object({ contractVersion: z.literal("unnc-stage2-v1"), materials: ownedMaterialSchema.array().max(1000) }).strict().parse(await boundedLearningJson(response));
+      return z
+        .object({
+          contractVersion: z.literal("unnc-stage2-v1"),
+          materials: ownedMaterialSchema.array().max(1000),
+        })
+        .strict()
+        .parse(await boundedLearningJson(response));
     },
-    { enabled: Boolean(reviewMaterialId && principal?.kind === "account" && principal.accountId === expectedOwner), timeoutMs: 15000, discardOnError: () => true },
+    {
+      enabled: Boolean(
+        reviewMaterialId &&
+        principal?.kind === "account" &&
+        principal.accountId === expectedOwner,
+      ),
+      timeoutMs: 15000,
+      discardOnError: () => true,
+    },
   );
   const error = read.error instanceof Error ? read.error : undefined;
   const loading = !preview && !detail && !error;
@@ -373,8 +392,14 @@ export function TaskDetailView({
     coursePending = ["unresolved", "unmapped"].includes(
       task?.courseMapping || "",
     ),
-    reviewMaterial = task?.reviewLink && detail?.source.materials?.find((item) => item.materialVersionId === task.reviewLink?.materialVersionId),
-    ownedReviewMaterial = reviewMaterials.value?.materials.find((item) => item.materialVersionId === reviewMaterialId),
+    reviewMaterial =
+      task?.reviewLink &&
+      detail?.source.materials?.find(
+        (item) => item.materialVersionId === task.reviewLink?.materialVersionId,
+      ),
+    ownedReviewMaterial = reviewMaterials.value?.materials.find(
+      (item) => item.materialVersionId === reviewMaterialId,
+    ),
     reviewTitle = `复测 · ${ownedReviewMaterial?.displayName ?? ownedReviewMaterial?.filename ?? reviewMaterial?.filename ?? "资料名称暂不可用"}`,
     href = safeLink(detail?.source.url),
     blocks = detail?.body.blocks || [],
@@ -448,10 +473,16 @@ export function TaskDetailView({
             <header className="task-detail-heading">
               <div>
                 <span className="eyebrow">
-                  {task.reviewLink ? "复习" : `${taskPublicId(task) || "任务详情"} · ${task.type || "事务"}`}
+                  {task.reviewLink
+                    ? "复习"
+                    : `${taskPublicId(task) || "任务详情"} · ${task.type || "事务"}`}
                 </span>
                 <h1 tabIndex={-1} ref={heading}>
-                  {task.reviewLink ? <span title={reviewTitle}>{reviewTitle}</span> : task.title}
+                  {task.reviewLink ? (
+                    <span title={reviewTitle}>{reviewTitle}</span>
+                  ) : (
+                    task.title
+                  )}
                 </h1>
               </div>
               <span
@@ -465,182 +496,299 @@ export function TaskDetailView({
             {task.reviewLink ? (
               <>
                 <dl className="task-detail-properties review-task-properties">
-                  <div><dt>复习日期</dt><dd>{task.due ? task.due + (task.due.length === 10 ? " · 全天" : "") : "尚未安排"}</dd></div>
-                  <div><dt>关联课程</dt><dd>{taskCourseLabel(task, data.courses)}{coursePending && <small>部分课程名称尚未导入</small>}</dd></div>
+                  <div>
+                    <dt>复习日期</dt>
+                    <dd>
+                      {task.due
+                        ? task.due + (task.due.length === 10 ? " · 全天" : "")
+                        : "尚未安排"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>关联课程</dt>
+                    <dd>
+                      {taskCourseLabel(task, data.courses)}
+                      {coursePending && <small>部分课程名称尚未导入</small>}
+                    </dd>
+                  </div>
                 </dl>
                 {principal?.kind === "account" && csrfToken ? (
                   <>
-                    <ReviewTaskContext key={`${task.reviewLink.sessionId}:${task.reviewLink.answerId}`} task={task} accountId={principal.accountId} csrfToken={csrfToken} />
-                    {!task.completed && !task.archived && onOpenReview && (ownedReviewMaterial || (reviewMaterial && !reviewMaterial.unavailable)) && <ReviewLinkedTaskStart accountId={principal.accountId} csrfToken={csrfToken} sessionId={task.reviewLink.sessionId} answerId={task.reviewLink.answerId} onOpen={onOpenReview} />}
-                    {reviewMaterials.value && !ownedReviewMaterial && !reviewMaterial && <p role="status">复测原资料暂不可用，恢复该资料后可继续复测。</p>}
-                    {task.completed && <ReviewTaskRecords sessionId={task.reviewLink.sessionId} answerId={task.reviewLink.answerId} />}
+                    <ReviewTaskContext
+                      key={`${task.reviewLink.sessionId}:${task.reviewLink.answerId}`}
+                      task={task}
+                      accountId={principal.accountId}
+                      csrfToken={csrfToken}
+                    />
+                    {!task.completed &&
+                      !task.archived &&
+                      onOpenReview &&
+                      (ownedReviewMaterial ||
+                        (reviewMaterial && !reviewMaterial.unavailable)) && (
+                        <ReviewLinkedTaskStart
+                          accountId={principal.accountId}
+                          csrfToken={csrfToken}
+                          sessionId={task.reviewLink.sessionId}
+                          answerId={task.reviewLink.answerId}
+                          onOpen={onOpenReview}
+                        />
+                      )}
+                    {reviewMaterials.value &&
+                      !ownedReviewMaterial &&
+                      !reviewMaterial && (
+                        <p role="status">
+                          复测原资料暂不可用，恢复该资料后可继续复测。
+                        </p>
+                      )}
+                    {task.completed && (
+                      <ReviewTaskRecords
+                        sessionId={task.reviewLink.sessionId}
+                        answerId={task.reviewLink.answerId}
+                      />
+                    )}
                   </>
-                ) : <p role="status">登录后可查看复习题目和原作答。</p>}
-                <section className="task-detail-summary" aria-label="关联资料"><h2>关联资料</h2>
-                  {ownedReviewMaterial && !ownedReviewMaterial.originalId && !ownedReviewMaterial.courseId ? <p>{ownedReviewMaterial.displayName ?? ownedReviewMaterial.filename} · 资料入口暂不可用</p> : ownedReviewMaterial ? <TaskPracticeSource title={task.title} source={{...detail.source, state: "ready", materials: [{ materialVersionId: ownedReviewMaterial.materialVersionId, courseId: ownedReviewMaterial.courseId ?? null, filename: ownedReviewMaterial.displayName ?? ownedReviewMaterial.filename, originalId: ownedReviewMaterial.originalId, pages: [], unavailable: false }]}} hasReview /> : reviewMaterial ? <TaskPracticeSource title={task.title} source={{...detail.source, materials: [reviewMaterial]}} hasReview /> : <p>关联资料暂时无法确认。</p>}
-                </section>
-                {onReviewCalendar && !task.archived && <button type="button" onClick={() => { if (sourceView === "today") onBack(); else onReviewCalendar(); }}>在日历调整日期</button>}
-              </>
-            ) : <>
-            <dl className="task-detail-properties">
-              <div>
-                <dt>任务日期</dt>
-                <dd>
-                  {task.due
-                    ? task.due + (task.due.length === 10 ? " · 全天" : "")
-                    : "未设置或待确认"}
-                </dd>
-              </div>
-              {task.due && <div><dt>日期依据</dt><dd>请核对原任务或资料，确认是否为正式截止。</dd></div>}
-              <div>
-                <dt>开始时间</dt>
-                <dd>
-                  {task.start
-                    ? task.start + (task.start.length === 10 ? " · 全天" : "")
-                    : "未设置"}
-                </dd>
-              </div>
-              <div>
-                <dt>关联课程</dt>
-                <dd>
-                  {taskCourseLabel(task, data.courses)}
-                  {coursePending && (
-                    <small className="task-course-unresolved">
-                      部分课程名称尚未导入
-                    </small>
-                  )}
-                </dd>
-              </div>
-              <div>
-                <dt>参加要求</dt>
-                <dd>{task.optional ? "按需参加" : "未标为按需，请核对原任务要求"}</dd>
-              </div>
-            </dl>
-            <section className="task-detail-summary">
-              <h2>任务摘要</h2>
-              <p>{task.next || "尚无任务摘要。"}</p>
-            </section>
-            {principal?.kind === "account" && csrfToken && task.version && (
-              <TaskMaterialLink
-                key={taskId + task.version}
-                accountId={principal.accountId}
-                csrfToken={csrfToken}
-                taskId={taskId}
-                version={task.version}
-                onSaved={() => read.refresh()}
-              />
-            )}
-            {detail.source.state === "unavailable" ||
-            detail.source.materials?.length ||
-            (!task.reviewLink && /^\s*practice\s*[:：]/i.test(task.title)) ? (
-              <section
-                className="task-detail-summary"
-                aria-label="练习与关联资料"
-              >
-                <h2>练习与关联资料</h2>
-                <TaskPracticeSource
-                  title={task.title}
-                  source={detail.source}
-                  hasReview={Boolean(task.reviewLink)}
-                />
-              </section>
-            ) : null}
-            {principal?.kind === "account" && csrfToken && task.version && (
-              <TaskMaterialUnlink
-                accountId={principal.accountId}
-                csrfToken={csrfToken}
-                taskId={taskId}
-                version={task.version}
-                materials={detail.source.state === "ready" ? (detail.source.materials ?? []) : []}
-                onSaved={() => read.refresh()}
-              />
-            )}
-            <section className="task-detail-content" aria-label="原始任务正文">
-              <div className="task-detail-section-heading">
-                <h2>任务正文</h2>
-                <span>只读内容</span>
-              </div>
-              {detail.body.state === "unavailable" ? (
-                <div className="task-detail-body-notice" role="status">
-                  <h3>暂无已保存的任务正文</h3>
-                  <p>当前可查看任务属性和摘要；已有来源链接保留在下方。</p>
-                </div>
-              ) : (
-                <>
-                  {partial && (
-                    <p className="task-detail-body-notice" role="status">
-                      正文展示可能不完整；请结合来源页面确认。
+                ) : (
+                  <p role="status">登录后可查看复习题目和原作答。</p>
+                )}
+                <section className="task-detail-summary" aria-label="关联资料">
+                  <h2>关联资料</h2>
+                  {ownedReviewMaterial &&
+                  !ownedReviewMaterial.originalId &&
+                  !ownedReviewMaterial.courseId ? (
+                    <p>
+                      {ownedReviewMaterial.displayName ??
+                        ownedReviewMaterial.filename}{" "}
+                      · 资料入口暂不可用
                     </p>
-                  )}
-                  {blocks.length ? (
-                    <div className="task-rich-body">
-                      <Blocks blocks={blocks} />
-                    </div>
-                  ) : detail.body.markdown?.trim() ? (
-                    <div className="task-rich-body">
-                      <ReactMarkdown
-                        skipHtml
-                        remarkPlugins={[remarkGfm]}
-                        urlTransform={(url) => safeLink(url) || ""}
-                        components={{
-                          a: ({ href, children }) => {
-                            const url = safeLink(href);
-                            return url ? (
-                              <a
-                                href={url}
-                                target="_blank"
-                                rel="noreferrer noopener"
-                              >
-                                {children}
-                              </a>
-                            ) : (
-                              <span>{children}</span>
-                            );
+                  ) : ownedReviewMaterial ? (
+                    <TaskPracticeSource
+                      title={task.title}
+                      source={{
+                        ...detail.source,
+                        state: "ready",
+                        materials: [
+                          {
+                            materialVersionId:
+                              ownedReviewMaterial.materialVersionId,
+                            courseId: ownedReviewMaterial.courseId ?? null,
+                            filename:
+                              ownedReviewMaterial.displayName ??
+                              ownedReviewMaterial.filename,
+                            originalId: ownedReviewMaterial.originalId,
+                            pages: [],
+                            unavailable: false,
                           },
-                          img: ({ alt }) => (
-                            <span className="task-content-unsupported">
-                              图片暂无法显示{alt ? "：" + alt : ""}
-                              ，请查看原任务来源。
-                            </span>
-                          ),
-                        }}
-                      >
-                        {detail.body.markdown}
-                      </ReactMarkdown>
+                        ],
+                      }}
+                      hasReview
+                    />
+                  ) : reviewMaterial ? (
+                    <TaskPracticeSource
+                      title={task.title}
+                      source={{ ...detail.source, materials: [reviewMaterial] }}
+                      hasReview
+                    />
+                  ) : (
+                    <p>关联资料暂时无法确认。</p>
+                  )}
+                </section>
+                {onReviewCalendar && !task.archived && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (sourceView === "today") onBack();
+                      else onReviewCalendar();
+                    }}
+                  >
+                    在日历调整日期
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <dl className="task-detail-properties">
+                  <div>
+                    <dt>任务日期</dt>
+                    <dd>
+                      {task.due
+                        ? task.due + (task.due.length === 10 ? " · 全天" : "")
+                        : "未设置或待确认"}
+                    </dd>
+                  </div>
+                  {task.due && (
+                    <div>
+                      <dt>日期依据</dt>
+                      <dd>请核对原任务或资料，确认是否为正式截止。</dd>
+                    </div>
+                  )}
+                  <div>
+                    <dt>开始时间</dt>
+                    <dd>
+                      {task.start
+                        ? task.start +
+                          (task.start.length === 10 ? " · 全天" : "")
+                        : "未设置"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>关联课程</dt>
+                    <dd>
+                      {taskCourseLabel(task, data.courses)}
+                      {coursePending && (
+                        <small className="task-course-unresolved">
+                          部分课程名称尚未导入
+                        </small>
+                      )}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>参加要求</dt>
+                    <dd>
+                      {task.optional
+                        ? "按需参加"
+                        : "未标为按需，请核对原任务要求"}
+                    </dd>
+                  </div>
+                </dl>
+                <section className="task-detail-summary">
+                  <h2>任务摘要</h2>
+                  <p>{task.next || "尚无任务摘要。"}</p>
+                </section>
+                {principal?.kind === "account" && csrfToken && task.version && (
+                  <TaskMaterialLink
+                    key={taskId + task.version}
+                    accountId={principal.accountId}
+                    csrfToken={csrfToken}
+                    taskId={taskId}
+                    version={task.version}
+                    onSaved={() => read.refresh()}
+                  />
+                )}
+                {detail.source.state === "unavailable" ||
+                detail.source.materials?.length ||
+                (!task.reviewLink &&
+                  /^\s*practice\s*[:：]/i.test(task.title)) ? (
+                  <section
+                    className="task-detail-summary"
+                    aria-label="练习与关联资料"
+                  >
+                    <h2>练习与关联资料</h2>
+                    <TaskPracticeSource
+                      title={task.title}
+                      source={detail.source}
+                      hasReview={Boolean(task.reviewLink)}
+                    />
+                  </section>
+                ) : null}
+                {principal?.kind === "account" && csrfToken && task.version && (
+                  <TaskMaterialUnlink
+                    accountId={principal.accountId}
+                    csrfToken={csrfToken}
+                    taskId={taskId}
+                    version={task.version}
+                    materials={
+                      detail.source.state === "ready"
+                        ? (detail.source.materials ?? [])
+                        : []
+                    }
+                    onSaved={() => read.refresh()}
+                  />
+                )}
+                <section
+                  className="task-detail-content"
+                  aria-label="原始任务正文"
+                >
+                  <div className="task-detail-section-heading">
+                    <h2>任务正文</h2>
+                    <span>只读内容</span>
+                  </div>
+                  {detail.body.state === "unavailable" ? (
+                    <div className="task-detail-body-notice" role="status">
+                      <h3>暂无已保存的任务正文</h3>
+                      <p>当前可查看任务属性和摘要；已有来源链接保留在下方。</p>
                     </div>
                   ) : (
-                    <p className="task-detail-empty">已保存的任务正文为空。</p>
+                    <>
+                      {partial && (
+                        <p className="task-detail-body-notice" role="status">
+                          正文展示可能不完整；请结合来源页面确认。
+                        </p>
+                      )}
+                      {blocks.length ? (
+                        <div className="task-rich-body">
+                          <Blocks blocks={blocks} />
+                        </div>
+                      ) : detail.body.markdown?.trim() ? (
+                        <div className="task-rich-body">
+                          <ReactMarkdown
+                            skipHtml
+                            remarkPlugins={[remarkGfm]}
+                            urlTransform={(url) => safeLink(url) || ""}
+                            components={{
+                              a: ({ href, children }) => {
+                                const url = safeLink(href);
+                                return url ? (
+                                  <a
+                                    href={url}
+                                    target="_blank"
+                                    rel="noreferrer noopener"
+                                  >
+                                    {children}
+                                  </a>
+                                ) : (
+                                  <span>{children}</span>
+                                );
+                              },
+                              img: ({ alt }) => (
+                                <span className="task-content-unsupported">
+                                  图片暂无法显示{alt ? "：" + alt : ""}
+                                  ，请查看原任务来源。
+                                </span>
+                              ),
+                            }}
+                          >
+                            {detail.body.markdown}
+                          </ReactMarkdown>
+                        </div>
+                      ) : (
+                        <p className="task-detail-empty">
+                          已保存的任务正文为空。
+                        </p>
+                      )}
+                    </>
                   )}
-                </>
-              )}
-              {detail.body.warnings?.length > 0 && (
-                <ul className="task-detail-warnings" aria-label="正文读取提示">
-                  {detail.body.warnings.map((warning, index) => (
-                    <li key={index}>{warning}</li>
-                  ))}
-                </ul>
-              )}
-            </section>
-            <footer className="task-detail-source">
-              <div>
-                <h2>来源</h2>
-                {href ? (
-                  <a href={href} target="_blank" rel="noreferrer noopener">
-                    打开原任务来源
-                    <ExternalLink size={14} />
-                  </a>
-                ) : (
-                  <p>尚无可打开的来源链接。</p>
-                )}
-              </div>
-              <dl>
-                <div>
-                  <dt>来源最后编辑</dt>
-                  <dd>{readTime(detail.source.editedAt)}</dd>
-                </div>
-              </dl>
-            </footer>
-            </>}
+                  {detail.body.warnings?.length > 0 && (
+                    <ul
+                      className="task-detail-warnings"
+                      aria-label="正文读取提示"
+                    >
+                      {detail.body.warnings.map((warning, index) => (
+                        <li key={index}>{warning}</li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+                <footer className="task-detail-source">
+                  <div>
+                    <h2>来源</h2>
+                    {href ? (
+                      <a href={href} target="_blank" rel="noreferrer noopener">
+                        打开原任务来源
+                        <ExternalLink size={14} />
+                      </a>
+                    ) : (
+                      <p>尚无可打开的来源链接。</p>
+                    )}
+                  </div>
+                  <dl>
+                    <div>
+                      <dt>来源最后编辑</dt>
+                      <dd>{readTime(detail.source.editedAt)}</dd>
+                    </div>
+                  </dl>
+                </footer>
+              </>
+            )}
           </>
         )
       )}

@@ -509,44 +509,274 @@ test("actual D1/R2/ASSETS aggregate persists one record and cold-start recovers 
   }
 });
 
-for (const pendingPresent of [false,true]) test(`aggregate restores a pending OCR intent when the screenshot is ${pendingPresent?"present":"absent"}`,async(t)=>{
-  const f=await fixture(t,{profile:"daily-0012-v1"});
-  f.sourceSql.exec(fs.readFileSync(path.join(app,"cloud/migrations/stage3-drafts/0023-archived-ocr-revisions.sql"),"utf8"));
-  const owner=crypto.randomUUID(),course=crypto.randomUUID(),material=crypto.randomUUID(),version=crypto.randomUUID(),intake=crypto.randomUUID(),original=crypto.randomUUID(),receipt=crypto.randomUUID(),revision=crypto.randomUUID(),operation=crypto.randomUUID(),rowRevision=crypto.randomUUID();
-  const originalBytes=new Uint8Array([11,22,33]), originalHash=hash(originalBytes), imageHash=hash(new Uint8Array([44,55]));
-  const originalKey=`original/${owner}/${original}`,imageKey=`visual/${owner}/ocr/${revision}/1-${imageHash}`,stamp="2026-10-13T12:00:00.000Z",retention="2026-10-20T12:00:00.000Z";
-  f.sourceSql.prepare("INSERT INTO auth_users(id,username,password_hash,role,created_at,student_email) VALUES(?,?,'SYNTHETIC','user',1,NULL)").run(owner,"fixture_ocr");
-  f.sourceSql.prepare("INSERT INTO course_catalog VALUES(?,?)").run(course,canonical({courseId:course,academicYear:"2026-2027",term:"semester_1",name:"Synthetic",code:"SYN",aliases:[]}));
-  const v={materialId:material,materialVersionId:version,courseId:course,serverSha256:originalHash,canonicalSha256:null,byteLength:originalBytes.length,mediaType:"application/pdf",sourceUnit:"page",pageCount:1,revision:"synthetic-v1"};
-  const manifest={materialVersionId:version,revision:v.revision,sanitizerVersion:"synthetic-v1",state:"pending",pages:[{page:1,state:"pending",cleanRef:null,reason:"synthetic only"}]};
-  f.sourceSql.prepare("INSERT INTO material_versions VALUES(?,?,?,?,?,?)").run(version,material,course,originalHash,v.revision,canonical({version:v,manifest}));
-  const originalRef={originalId:original,ownerId:owner,serverSha256:originalHash,privateStorageKey:originalKey};
-  f.sourceSql.prepare("INSERT INTO material_originals VALUES(?,?,?,?,?)").run(original,owner,intake,"synthetic-original-v1",canonical({original:originalRef,intakeId:intake,revision:"synthetic-original-v1"}));
-  const receiptValue={receiptId:receipt,intakeId:intake,accountId:owner,serverSha256:originalHash,byteLength:originalBytes.length,originalId:original,verifiedAt:stamp,materialVersionId:version,committedAt:stamp,revokedAt:null};
-  f.sourceSql.prepare("INSERT INTO material_upload_receipts VALUES(?,?,?,?,?,?,?,?)").run(receipt,owner,intake,original,version,stamp,null,canonical(receiptValue));
-  const statusReceipt={...receiptValue};delete statusReceipt.revokedAt;
-  const pages=[{page:1,unit:"page",text:""}],status={contractVersion:"unnc-stage2-v1",intakeId:intake,revision:"synthetic-intake-v1",state:"committed",attempt:0,receipt:statusReceipt,draft:null,failure:null,retentionUntil:retention,document:{mediaType:"application/pdf",sourceUnit:"page",unitCount:1}};
-  f.sourceSql.prepare("INSERT INTO material_intakes VALUES(?,?,?,?,?,?,?,NULL)").run(intake,owner,"committed",status.revision,0,retention,canonical({ownerId:owner,original:originalRef,byteLength:originalBytes.length,pages,status}));
-  const sourceHash=hash(bytes(pages)), value={revisionId:revision,ownerId:owner,versionId:version,receiptId:receipt,intakeId:intake,originalId:original,originalSha256:originalHash,originalByteLength:originalBytes.length,pageCount:1,operationId:operation,grantRevision:"g:ungranted.o:-",sourceHash,rowRevision,state:"preparing",createdAt:stamp,workDeadline:null,checkpoint:null};
-  f.sourceSql.prepare("INSERT INTO material_ocr_revisions VALUES(?,?,?,?,?,?,?,?,?,?,?,?)").run(revision,owner,version,receipt,intake,original,originalHash,operation,sourceHash,"preparing",rowRevision,canonical(value));
-  f.sourceSql.prepare("INSERT INTO material_ocr_artifacts VALUES(?,?,?,?,?,?,?,?,?)").run(revision,owner,1,imageHash,2,"image/png",imageKey,"pending",stamp);
-  const mf=new Miniflare({modules:true,compatibilityDate:"2026-05-15",script:"export default {fetch(){return new Response('synthetic')}}",r2Buckets:["OCR_SOURCE","OCR_TARGET"],outboundService:()=>{throw Error("network disabled");}});
-  t.after(()=>mf.dispose());const source=await mf.getR2Bucket("OCR_SOURCE"),target=await mf.getR2Bucket("OCR_TARGET");
-  await source.put(originalKey,originalBytes,privateMetadata);
-  if(pendingPresent) await source.put(imageKey,new Uint8Array([44,55]),privateMetadata);
-  const limits={...r2Limits},makePort=(bucket,resourceId)=>api.createR2BackupStoragePort({bucket,resourceId,scope:"bucket",prefix:"",evidenceRef:"synthetic:complete-bucket",limits});
-  f.options.source.originals=makePort(source,"r2:ocr:source");f.options.target.originals=makePort(target,"r2:ocr:target");
-  f.options.projection.archivedOcr=true;
-  const aggregate=api.createProductionBackupAggregate(f.options),proof=await aggregate.captureAndRestore(f.input),summary=api.productionBackupAggregateProofSummary(proof);
-  assert.equal(summary.application.archivedOcr,true);assert.equal(summary.core.jobCount,2);
-  const restored=JSON.parse(f.targetSql.prepare("SELECT payload FROM material_ocr_revisions WHERE revision_id=?").get(revision).payload);
-  assert.equal(restored.operationId,operation);assert.equal(restored.state,"preparing");
-  assert.equal(f.targetSql.prepare("SELECT state FROM material_ocr_artifacts WHERE revision_id=?").get(revision).state,"pending");
-  const restoredImage=await target.get(imageKey);
-  if(pendingPresent) assert.deepEqual(new Uint8Array(await restoredImage.arrayBuffer()),new Uint8Array([44,55]));
-  else assert.equal(restoredImage,null);
-  assert.deepEqual(new Uint8Array(await (await target.get(originalKey)).arrayBuffer()),originalBytes);
-});
+for (const pendingPresent of [false, true])
+  test(`aggregate restores a pending OCR intent when the screenshot is ${pendingPresent ? "present" : "absent"}`, async (t) => {
+    const f = await fixture(t, { profile: "daily-0012-v1" });
+    f.sourceSql.exec(
+      fs.readFileSync(
+        path.join(
+          app,
+          "cloud/migrations/stage3-drafts/0023-archived-ocr-revisions.sql",
+        ),
+        "utf8",
+      ),
+    );
+    const owner = crypto.randomUUID(),
+      course = crypto.randomUUID(),
+      material = crypto.randomUUID(),
+      version = crypto.randomUUID(),
+      intake = crypto.randomUUID(),
+      original = crypto.randomUUID(),
+      receipt = crypto.randomUUID(),
+      revision = crypto.randomUUID(),
+      operation = crypto.randomUUID(),
+      rowRevision = crypto.randomUUID();
+    const originalBytes = new Uint8Array([11, 22, 33]),
+      originalHash = hash(originalBytes),
+      imageHash = hash(new Uint8Array([44, 55]));
+    const originalKey = `original/${owner}/${original}`,
+      imageKey = `visual/${owner}/ocr/${revision}/1-${imageHash}`,
+      stamp = "2026-10-13T12:00:00.000Z",
+      retention = "2026-10-20T12:00:00.000Z";
+    f.sourceSql
+      .prepare(
+        "INSERT INTO auth_users(id,username,password_hash,role,created_at,student_email) VALUES(?,?,'SYNTHETIC','user',1,NULL)",
+      )
+      .run(owner, "fixture_ocr");
+    f.sourceSql
+      .prepare("INSERT INTO course_catalog VALUES(?,?)")
+      .run(
+        course,
+        canonical({
+          courseId: course,
+          academicYear: "2026-2027",
+          term: "semester_1",
+          name: "Synthetic",
+          code: "SYN",
+          aliases: [],
+        }),
+      );
+    const v = {
+      materialId: material,
+      materialVersionId: version,
+      courseId: course,
+      serverSha256: originalHash,
+      canonicalSha256: null,
+      byteLength: originalBytes.length,
+      mediaType: "application/pdf",
+      sourceUnit: "page",
+      pageCount: 1,
+      revision: "synthetic-v1",
+    };
+    const manifest = {
+      materialVersionId: version,
+      revision: v.revision,
+      sanitizerVersion: "synthetic-v1",
+      state: "pending",
+      pages: [
+        { page: 1, state: "pending", cleanRef: null, reason: "synthetic only" },
+      ],
+    };
+    f.sourceSql
+      .prepare("INSERT INTO material_versions VALUES(?,?,?,?,?,?)")
+      .run(
+        version,
+        material,
+        course,
+        originalHash,
+        v.revision,
+        canonical({ version: v, manifest }),
+      );
+    const originalRef = {
+      originalId: original,
+      ownerId: owner,
+      serverSha256: originalHash,
+      privateStorageKey: originalKey,
+    };
+    f.sourceSql
+      .prepare("INSERT INTO material_originals VALUES(?,?,?,?,?)")
+      .run(
+        original,
+        owner,
+        intake,
+        "synthetic-original-v1",
+        canonical({
+          original: originalRef,
+          intakeId: intake,
+          revision: "synthetic-original-v1",
+        }),
+      );
+    const receiptValue = {
+      receiptId: receipt,
+      intakeId: intake,
+      accountId: owner,
+      serverSha256: originalHash,
+      byteLength: originalBytes.length,
+      originalId: original,
+      verifiedAt: stamp,
+      materialVersionId: version,
+      committedAt: stamp,
+      revokedAt: null,
+    };
+    f.sourceSql
+      .prepare("INSERT INTO material_upload_receipts VALUES(?,?,?,?,?,?,?,?)")
+      .run(
+        receipt,
+        owner,
+        intake,
+        original,
+        version,
+        stamp,
+        null,
+        canonical(receiptValue),
+      );
+    const statusReceipt = { ...receiptValue };
+    delete statusReceipt.revokedAt;
+    const pages = [{ page: 1, unit: "page", text: "" }],
+      status = {
+        contractVersion: "unnc-stage2-v1",
+        intakeId: intake,
+        revision: "synthetic-intake-v1",
+        state: "committed",
+        attempt: 0,
+        receipt: statusReceipt,
+        draft: null,
+        failure: null,
+        retentionUntil: retention,
+        document: {
+          mediaType: "application/pdf",
+          sourceUnit: "page",
+          unitCount: 1,
+        },
+      };
+    f.sourceSql
+      .prepare("INSERT INTO material_intakes VALUES(?,?,?,?,?,?,?,NULL)")
+      .run(
+        intake,
+        owner,
+        "committed",
+        status.revision,
+        0,
+        retention,
+        canonical({
+          ownerId: owner,
+          original: originalRef,
+          byteLength: originalBytes.length,
+          pages,
+          status,
+        }),
+      );
+    const sourceHash = hash(bytes(pages)),
+      value = {
+        revisionId: revision,
+        ownerId: owner,
+        versionId: version,
+        receiptId: receipt,
+        intakeId: intake,
+        originalId: original,
+        originalSha256: originalHash,
+        originalByteLength: originalBytes.length,
+        pageCount: 1,
+        operationId: operation,
+        grantRevision: "g:ungranted.o:-",
+        sourceHash,
+        rowRevision,
+        state: "preparing",
+        createdAt: stamp,
+        workDeadline: null,
+        checkpoint: null,
+      };
+    f.sourceSql
+      .prepare(
+        "INSERT INTO material_ocr_revisions VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+      )
+      .run(
+        revision,
+        owner,
+        version,
+        receipt,
+        intake,
+        original,
+        originalHash,
+        operation,
+        sourceHash,
+        "preparing",
+        rowRevision,
+        canonical(value),
+      );
+    f.sourceSql
+      .prepare("INSERT INTO material_ocr_artifacts VALUES(?,?,?,?,?,?,?,?,?)")
+      .run(
+        revision,
+        owner,
+        1,
+        imageHash,
+        2,
+        "image/png",
+        imageKey,
+        "pending",
+        stamp,
+      );
+    const mf = new Miniflare({
+      modules: true,
+      compatibilityDate: "2026-05-15",
+      script: "export default {fetch(){return new Response('synthetic')}}",
+      r2Buckets: ["OCR_SOURCE", "OCR_TARGET"],
+      outboundService: () => {
+        throw Error("network disabled");
+      },
+    });
+    t.after(() => mf.dispose());
+    const source = await mf.getR2Bucket("OCR_SOURCE"),
+      target = await mf.getR2Bucket("OCR_TARGET");
+    await source.put(originalKey, originalBytes, privateMetadata);
+    if (pendingPresent)
+      await source.put(imageKey, new Uint8Array([44, 55]), privateMetadata);
+    const limits = { ...r2Limits },
+      makePort = (bucket, resourceId) =>
+        api.createR2BackupStoragePort({
+          bucket,
+          resourceId,
+          scope: "bucket",
+          prefix: "",
+          evidenceRef: "synthetic:complete-bucket",
+          limits,
+        });
+    f.options.source.originals = makePort(source, "r2:ocr:source");
+    f.options.target.originals = makePort(target, "r2:ocr:target");
+    f.options.projection.archivedOcr = true;
+    const aggregate = api.createProductionBackupAggregate(f.options),
+      proof = await aggregate.captureAndRestore(f.input),
+      summary = api.productionBackupAggregateProofSummary(proof);
+    assert.equal(summary.application.archivedOcr, true);
+    assert.equal(summary.core.jobCount, 2);
+    const restored = JSON.parse(
+      f.targetSql
+        .prepare(
+          "SELECT payload FROM material_ocr_revisions WHERE revision_id=?",
+        )
+        .get(revision).payload,
+    );
+    assert.equal(restored.operationId, operation);
+    assert.equal(restored.state, "preparing");
+    assert.equal(
+      f.targetSql
+        .prepare("SELECT state FROM material_ocr_artifacts WHERE revision_id=?")
+        .get(revision).state,
+      "pending",
+    );
+    const restoredImage = await target.get(imageKey);
+    if (pendingPresent)
+      assert.deepEqual(
+        new Uint8Array(await restoredImage.arrayBuffer()),
+        new Uint8Array([44, 55]),
+      );
+    else assert.equal(restoredImage, null);
+    assert.deepEqual(
+      new Uint8Array(await (await target.get(originalKey)).arrayBuffer()),
+      originalBytes,
+    );
+  });
 
 test("CAS lost acknowledgment uses durable native receipt and exact readback without a second CAS", async (t) => {
   const f = await fixture(t);

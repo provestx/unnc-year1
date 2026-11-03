@@ -419,15 +419,24 @@ export function createDeepSeekDraftProvider(
           ),
           INTAKE_AI_LIMITS.outputBytes,
         );
-        const choice = (responseBody.choices as { finish_reason?: unknown }[])[0];
+        const choice = (
+          responseBody.choices as { finish_reason?: unknown }[]
+        )[0];
         const limited = choice.finish_reason === "length";
         if (input.generationIntent === "recall_questions") {
-          const value = await restoreValidatedRecallReceipt(await validateRecallQuestionsDraft(result, input), input);
+          const value = await restoreValidatedRecallReceipt(
+            await validateRecallQuestionsDraft(result, input),
+            input,
+          );
           if (limited) markLimitedRecallOutput(value);
           result = value;
         } else {
           const value = await draftValidator.validate(result, input);
-          if (limited) value.warnings = withOptionalRecallWarning(value.warnings, MODEL_LENGTH_WARNING);
+          if (limited)
+            value.warnings = withOptionalRecallWarning(
+              value.warnings,
+              MODEL_LENGTH_WARNING,
+            );
           result = value;
         }
         outcome = "succeeded";
