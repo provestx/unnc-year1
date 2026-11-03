@@ -63,7 +63,7 @@ async function bundle(t, native = false) {
                     ? "export class DurableObject {constructor(ctx,env){this.ctx=ctx;this.env=env;}}"
                     : name === "assembly"
                       ? 'export async function ensureConfiguredProductionRuntime(env){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind("assembly", "").run();}'
-                      : 'export async function reconcileScheduledStage2(env,cron){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind("automatic",cron).run();return env.syntheticProcessed;} export async function reconcileAcceptedLearning(env){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind("learning", "").run();}',
+                      : 'export async function reconcileScheduledStage2(env,cron,scope){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind(scope==="automatic_upload_staged"?"automatic-staged":"automatic",cron).run();return scope==="automatic_upload_staged"?env.syntheticStagedProcessed:env.syntheticProcessed;} export async function reconcileAcceptedLearning(env){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind("learning", "").run();}',
             }),
           );
         },
@@ -221,6 +221,26 @@ test("dedicated instance coalesces durable alarms and reconstruction invokes onl
   await assert.rejects(proxy.scheduleAutomaticUploads(), /unavailable/);
   await proxy.alarm();
   assert.equal(events.length, 2);
+});
+
+test("an upload alarm runs at most one additional staged pass after the first pass", async (t) => {
+  const { api } = await bundle(t);
+  const events = [];
+  const env = {
+    ROUTINE_FIRE: { idFromName: (name) => name },
+    syntheticProcessed: ["synthetic"],
+    syntheticStagedProcessed: ["next"],
+    DB: { prepare() { return { bind(...args) { return {
+      async run() { events.push(args); },
+      async first() { return null; },
+    }; } }; } },
+  };
+  const ctx = {
+    id: { equals: (name) => name === api.AUTOMATIC_UPLOAD_WAKEUP },
+    storage: { async getAlarm() { return null; }, async setAlarm() { assert.fail("no queued batch"); } },
+  };
+  await new api.RoutineFire(ctx, env).alarm();
+  assert.deepEqual(events, [["assembly", ""], ["automatic", "* * * * *"], ["automatic-staged", "* * * * *"]]);
 });
 
 test("actual authenticated upload notifies only after durable save; rejected upload and status GET never wake work", async (t) => {

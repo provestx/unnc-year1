@@ -29,7 +29,7 @@ async function setup(
 ) {
   const api = await stage2Api(t, {
     additionalExports:
-      'export {IntakeRepository} from "./cloud/intake/repository.ts";export {IntakeService} from "./cloud/intake/service.ts";export {draftValidator} from "./lib/intake/validation.ts";export * from "./cloud/intake/automatic-processing.ts";export * from "./cloud/intake/automatic-runner-lease.ts";export * from "./cloud/access/automatic-intake-authority.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";',
+      'export {IntakeRepository} from "./cloud/intake/repository.ts";export {IntakeService} from "./cloud/intake/service.ts";export {draftValidator} from "./lib/intake/validation.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export * from "./cloud/intake/automatic-processing.ts";export * from "./cloud/intake/automatic-runner-lease.ts";export * from "./cloud/access/automatic-intake-authority.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";',
   });
   let modules,
     direct,
@@ -596,6 +596,41 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(f.api.automaticQueueItem(a).state, "archived");
     assert.equal(a.autoProcess.reviewRequired, true);
     assert.equal(f.jobs.length, 0);
+  });
+
+  test(`${runtime}: one staged follow-up advances the next upload serially and skips uncertain work`, async (t) => {
+    let active = 0, peak = 0;
+    const f = await setup(t, runtime, { classify: async (input) => {
+      active++;
+      peak = Math.max(peak, active);
+      try { return await trustedDraft(input); } finally { active--; }
+    } });
+    const first = await f.upload(false), second = await f.upload(false);
+    await f.api.reconcileScheduledStage2(f.env, "* * * * *", "automatic_upload");
+    assert.equal((await f.repository.load(first.intakeId)).status.state, "committed");
+    assert.equal((await f.repository.load(second.intakeId)).status.state, "staged");
+    await f.api.reconcileScheduledStage2(f.env, "* * * * *", "automatic_upload_staged");
+    assert.equal((await f.repository.load(second.intakeId)).status.state, "committed");
+    assert.equal(f.calls(), 2);
+    assert.equal(peak, 1);
+    for (const candidate of [
+      { status: { state: "awaiting_confirmation", modelJob: { state: "unknown" } }, autoProcess: { state: "unknown" } },
+      { status: { state: "staged", modelJob: { state: "unknown" } }, autoProcess: { state: "queued" } },
+    ]) {
+      const repo = { automaticCandidates: async () => [candidate], get db() { throw Error("must not acquire lease"); } };
+      assert.deepEqual(await f.api.runAutomaticUploads(repo, {}, false, true), []);
+    }
+    const third = await f.upload(false);
+    const snapshot = await f.repository.load(third.intakeId);
+    f.repository.automaticCandidates = async () => {
+      const changed = structuredClone(snapshot);
+      changed.status.modelJob = { operationId: crypto.randomUUID(), state: "unknown", revision: changed.status.revision, attempt: changed.status.attempt };
+      await f.persist(changed);
+      return [snapshot];
+    };
+    assert.deepEqual(await f.api.runAutomaticUploads(f.repository, f.direct, false, true), [third.intakeId]);
+    assert.equal((await f.repository.load(third.intakeId)).status.modelJob.state, "unknown");
+    assert.equal(f.calls(), 2);
   });
 
   test(`${runtime}: extracted tasks wait for explicit user confirmation and never auto-create tasks`, async (t) => {
