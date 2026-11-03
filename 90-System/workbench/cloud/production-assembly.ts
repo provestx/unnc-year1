@@ -125,7 +125,7 @@ export async function ensureConfiguredProductionRuntime(
     GRADER_API_KEY?: string;
     OPENAI_API_KEY?: string;
     LARGE_UPLOADS_ENABLED?: string;
-    LARGE_PDF_PARSER?: { fetch(request: Request): Promise<Response> };
+    LARGE_PDF_CONTAINER?: DurableObjectNamespace;
   },
   buildCommit?: string | null,
 ): Promise<Stage2Runtime | undefined> {

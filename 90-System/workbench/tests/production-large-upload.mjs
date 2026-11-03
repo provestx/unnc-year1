@@ -8,17 +8,26 @@ test("production large uploads require explicit enablement and a private parser 
       'export {configuredLargeUpload} from "./cloud/production-large-upload.ts";',
   });
   const bucket = {};
-  let calls = 0;
-  const parser = {
-    async fetch() {
-      calls++;
-      throw Error("unexpected request");
+  const calls = [];
+  const namespace = {
+    idFromName(name) {
+      calls.push(name);
+      return "id";
+    },
+    get(id) {
+      calls.push(id);
+      return {
+        async fetch(request) {
+          calls.push(request.url);
+          return new Response("ok");
+        },
+      };
     },
   };
   assert.equal(
     api.configuredLargeUpload({
       MATERIAL_ORIGINALS: bucket,
-      LARGE_PDF_PARSER: parser,
+      LARGE_PDF_CONTAINER: namespace,
     }),
     undefined,
   );
@@ -34,18 +43,30 @@ test("production large uploads require explicit enablement and a private parser 
     () =>
       api.configuredLargeUpload({
         LARGE_UPLOADS_ENABLED: "true",
-        LARGE_PDF_PARSER: parser,
+        LARGE_PDF_CONTAINER: namespace,
       }),
     /bindings unavailable/,
   );
   const configured = api.configuredLargeUpload({
     LARGE_UPLOADS_ENABLED: "true",
     MATERIAL_ORIGINALS: bucket,
-    LARGE_PDF_PARSER: parser,
+    LARGE_PDF_CONTAINER: namespace,
   });
   assert.equal(configured.largeUploads, true);
   assert.equal(configured.largeUploadBucket, bucket);
-  assert.equal(configured.largePdfParser, parser);
   assert.ok(configured.largeOriginalStorage);
-  assert.equal(calls, 0);
+  assert.deepEqual(calls, []);
+  assert.equal(
+    await (
+      await configured.largePdfParser.fetch(
+        new Request("https://large-pdf.internal/parse"),
+      )
+    ).text(),
+    "ok",
+  );
+  assert.deepEqual(calls, [
+    "large-pdf-parser-v1",
+    "id",
+    "https://large-pdf.internal/parse",
+  ]);
 });

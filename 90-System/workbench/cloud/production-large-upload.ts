@@ -4,19 +4,27 @@ import { R2LargeUploadStorage } from "./intake/large-upload-storage";
 // and protected backup/restore have been deployed and verified together.
 export function configuredLargeUpload(env: {
   LARGE_UPLOADS_ENABLED?: string;
-  LARGE_PDF_PARSER?: { fetch(request: Request): Promise<Response> };
+  LARGE_PDF_CONTAINER?: DurableObjectNamespace;
   MATERIAL_ORIGINALS?: R2Bucket;
 }) {
   if (env.LARGE_UPLOADS_ENABLED !== "true") return undefined;
   if (
     !env.MATERIAL_ORIGINALS ||
-    typeof env.LARGE_PDF_PARSER?.fetch !== "function"
+    typeof env.LARGE_PDF_CONTAINER?.get !== "function" ||
+    typeof env.LARGE_PDF_CONTAINER?.idFromName !== "function"
   )
     throw new Error("Large upload bindings unavailable");
   return {
     largeUploads: true as const,
     largeUploadBucket: env.MATERIAL_ORIGINALS,
-    largePdfParser: env.LARGE_PDF_PARSER,
+    largePdfParser: {
+      fetch(request: Request) {
+        const namespace = env.LARGE_PDF_CONTAINER!;
+        return namespace
+          .get(namespace.idFromName("large-pdf-parser-v1"))
+          .fetch(request);
+      },
+    },
     largeOriginalStorage: new R2LargeUploadStorage(env.MATERIAL_ORIGINALS),
   };
 }
