@@ -13,6 +13,7 @@ import {
   type IntakeSession,
 } from "../lib/intake/client";
 import { preparePdfUploadOrOriginal, preparePdfUploadBatch } from "../lib/intake/pdf-upload";
+import { hashLargeUploadFile, stageLargeUpload } from "../lib/intake/large-upload-client";
 import { uploadErrorMessage } from "../lib/intake/upload-error";
 import {
   uuid,
@@ -74,6 +75,10 @@ type Snapshot = {
 };
 type Publish = ReturnType<typeof useFirstPracticePublisher>;
 const empty: Snapshot = { entries: [], confirmations: [] };
+// Keep disabled until large-file parsing and protected backup/restore are
+// deployed together with the matching server capability.
+const LARGE_UPLOADS_READY: boolean = false;
+const LEGACY_FILE_BYTES = 20 * 1024 * 1024;
 
 function selectedFile(input: UploadInput) {
   const { file, courseId, generateExercises } = input;
@@ -86,7 +91,7 @@ function selectedFile(input: UploadInput) {
     throw new IntakeClientError("INVALID_INPUT", false, null, "filename");
   if (!file.size)
     throw new IntakeClientError("INVALID_INPUT", false, null, "empty");
-  if (file.size > 20 * 1024 * 1024)
+  if (file.size > LEGACY_FILE_BYTES && (!LARGE_UPLOADS_READY || file.size > 100_000_000 || !/\.pdf$/i.test(file.name)))
     throw new IntakeClientError("INVALID_INPUT", false, null, "file_size");
   if (/\.(png|jpe?g)$/i.test(file.name) && file.size > 8 * 1024 * 1024)
     throw new IntakeClientError("INVALID_INPUT", false, null, "image_size");
@@ -450,12 +455,10 @@ class BackgroundIntakeStore {
         state: "uploading",
       });
     try {
-      const hash = Array.from(
-        new Uint8Array(
-          await crypto.subtle.digest("SHA-256", await file.arrayBuffer()),
-        ),
-        (byte) => byte.toString(16).padStart(2, "0"),
-      ).join("");
+      const hash = file.size > LEGACY_FILE_BYTES
+        ? await hashLargeUploadFile(file, signal)
+        : Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer())),
+          (byte) => byte.toString(16).padStart(2, "0")).join("");
       if (!this.current(epoch)) return;
       if (entry.sourceSha256 && entry.sourceSha256 !== hash) {
         this.update(localId, {
@@ -482,6 +485,19 @@ class BackgroundIntakeStore {
       let originalOnly = entry.originalOnly === true;
       let continuationPending = entry.continuationPending === true;
       if (!intakeId) {
+        if (LARGE_UPLOADS_READY && file.size > LEGACY_FILE_BYTES) {
+          this.update(localId, { originalOnly: true, phase: "uploading", message: "正在分批上传…", outcomeUnconfirmed: true });
+          sent = true;
+          const progress = await stageLargeUpload(file, { operationId: entry.operationId, courseId: entry.courseId,
+            generateExercises: entry.generateExercises, reviewBeforeArchive: Boolean(entry.reviewBeforeArchive),
+            csrfToken: this.csrfToken, signal });
+          if (progress.state !== "verified" && progress.state !== "published") throw new IntakeClientError("UNAVAILABLE", true);
+          const status = await client.publishLarge(entry.operationId);
+          intakeId = status.intakeId;
+          originalOnly = true;
+          if (!this.current(epoch)) return;
+          this.update(localId, { intakeId, outcomeUnconfirmed: false, phase: "accepted", message: "上传已接收，可在处理队列查看当前结果。" });
+        } else {
         const prepared = this.prepared.get(localId) ?? await preparePdfUploadOrOriginal(file, originalOnly);
         if (!this.current(epoch)) return;
         if (prepared.originalOnly && entry.outcomeUnconfirmed && !entry.originalOnly)
@@ -500,6 +516,7 @@ class BackgroundIntakeStore {
         this.update(localId, { intakeId, outcomeUnconfirmed: false, continuationPending,
           phase: continuationPending ? "uploading" : "accepted",
           message: continuationPending ? "原件已接收，正在交接后续扫描页…" : "上传已接收，可在处理队列查看当前结果。" });
+        }
       }
       if (continuationPending) {
         await this.continueVisualPages(client, file, intakeId, entry.operationId, hash, localId, epoch, signal);

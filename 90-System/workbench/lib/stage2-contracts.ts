@@ -443,7 +443,7 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
     capability: "own:uploads:write",
     scope: "self",
   },
-  ...(["large-start", "large-part", "large-finish", "large-restart"] as const).map((name): RouteSpec => ({ method: "POST", path: `/api/local/v2/intake/${name}`, module: "B", capability: "own:uploads:write", scope: "self" })),
+  ...(["large-start", "large-part", "large-finish", "large-restart", "large-publish"] as const).map((name): RouteSpec => ({ method: "POST", path: `/api/local/v2/intake/${name}`, module: "B", capability: "own:uploads:write", scope: "self" })),
   { method: "GET", path: "/api/local/v2/intake/large-status", module: "B", capability: "own:uploads:write", scope: "self" },
   {
     method: "GET",

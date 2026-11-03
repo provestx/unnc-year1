@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { Miniflare, NoOpLog } from "miniflare";
 import { runtimeFixture, ALICE, BOB } from "./fixtures/stage2-runtime-fixture.mjs";
-import { COURSE, COURSE_ID } from "./fixtures/stage2-dataset.mjs";
+import { COURSE, COURSE_ID, textPdf } from "./fixtures/stage2-dataset.mjs";
 import { stage2Api } from "./fixtures/stage2-api.mjs";
 
 test("large staging route enforces real account and private course checks", async (t) => {
@@ -65,4 +65,51 @@ test("100 MB synthetic file passes client, authenticated routes, D1 and local R2
     assert.equal(progress.byteLength, bytes);
     assert.equal(progress.completedParts, 20);
   } finally { globalThis.fetch = originalFetch; }
+});
+
+test("verified staged PDF publishes once and preserves the owner and operation", async (t) => {
+  const mf = new Miniflare({ modules: true, script: "export default {fetch(){return new Response('synthetic')}}", compatibilityDate: "2026-05-15", host: "127.0.0.1", port: 0, inspectorPort: 0, cf: false, log: new NoOpLog(), r2Buckets: ["ORIGINALS"], r2Persist: false, outboundService: () => { throw Error("external requests forbidden"); } });
+  t.after(() => mf.dispose());
+  const r2 = await mf.getR2Bucket("ORIGINALS");
+  // This small fixture crosses the Node-to-Miniflare proxy, which does not
+  // preserve FixedLengthStream metadata. Production streaming is tested in
+  // a Worker separately; buffer only this synthetic fixture at the proxy.
+  const bucket = {
+    get: (...args) => r2.get(...args),
+    createMultipartUpload: (...args) => r2.createMultipartUpload(...args),
+    resumeMultipartUpload: (...args) => r2.resumeMultipartUpload(...args),
+    put: async (key, stream, options) => r2.put(key, await new Response(stream).arrayBuffer(), options),
+  };
+  const api = await stage2Api(t, { additionalExports: 'export {stageLargeUpload} from "./lib/intake/large-upload-client.ts"; export {createIntakeClient} from "./lib/intake/client.ts";' });
+  const f = await runtimeFixture(t, {
+    runtime: "SQLite", api,
+    beforeRuntime: ({ DB }) => DB.exec(fs.readFileSync(new URL("../cloud/migrations/stage2-drafts/0024-large-upload.sql", import.meta.url), "utf8")),
+    extendModules(ports, options, { api: assembly, DB }) { return assembly.createStage2Modules(DB, ports, { ...options, largeUploads: true, largeUploadBucket: bucket }); },
+  });
+  const file = new File([textPdf()], "synthetic.pdf", { type: "application/pdf" });
+  const operationId = crypto.randomUUID(), originalFetch = globalThis.fetch, originalFixed = globalThis.FixedLengthStream;
+  globalThis.FixedLengthStream = class extends TransformStream { constructor() { super(); } };
+  try {
+    globalThis.fetch = async (url, init) => {
+      const headers = { ...init.headers }; delete headers["X-Workbench-CSRF"];
+      return api.cloudRequest(await f.request(ALICE, String(url), { method: init.method, form: init.body, headers }), f.env);
+    };
+    const progress = await api.stageLargeUpload(file, { operationId, courseId: COURSE_ID, generateExercises: false, reviewBeforeArchive: true, csrfToken: "fixture", signal: new AbortController().signal });
+    assert.equal(progress.state, "verified");
+    const input = { contractVersion: "unnc-stage2-v1", operationId };
+    const foreign = await f.call(BOB, "/intake/large-publish", { method: "POST", input });
+    assert.equal(foreign.status, 404);
+    const client = api.createIntakeClient({ accountId: ALICE, csrfToken: "fixture", fetch: async (url, init) => {
+      const headers = Object.fromEntries(new Headers(init.headers)); delete headers["x-workbench-csrf"];
+      return api.cloudRequest(await f.request(ALICE, String(url), { method: init.method, form: init.body, headers }), f.env);
+    } });
+    const status = await client.publishLarge(operationId);
+    assert.equal(status.state, "staged");
+    const again = await f.call(ALICE, "/intake/large-publish", { method: "POST", input });
+    assert.equal(again.status, 200, await again.clone().text());
+    assert.equal((await again.json()).intakeId, status.intakeId);
+    const rows = await f.DB.prepare("SELECT payload FROM material_intakes WHERE owner_id=?").bind(ALICE).all();
+    assert.equal(rows.results.length, 1);
+    assert.equal(JSON.parse(rows.results[0].payload).original.serverSha256, progress.originalSha256);
+  } finally { globalThis.fetch = originalFetch; globalThis.FixedLengthStream = originalFixed; }
 });

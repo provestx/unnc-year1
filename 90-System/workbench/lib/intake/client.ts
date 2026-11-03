@@ -303,6 +303,7 @@ async function boundedJson(response: Response): Promise<unknown> {
 
 type IntakeOperation = z.infer<typeof intakeOperationSchema>;
 export type IntakeClient = {
+  publishLarge(operationId: string): Promise<IntakeStatus>;
   upload(input: {
     operationId: string;
     file: File;
@@ -419,6 +420,10 @@ export function createIntakeClient(
     );
   };
   return {
+    async publishLarge(operationId) {
+      if (!uuid.safeParse(operationId).success) throw invalidInput();
+      return validatedIntakeStatus(await request("large-publish", { contractVersion: CONTRACT_VERSION, operationId }), undefined, options.accountId);
+    },
     async upload({ operationId, file, images = [], autoProcess, visualContinuation }) {
       if (!uuid.safeParse(operationId).success) throw invalidInput();
       if (

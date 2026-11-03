@@ -479,7 +479,7 @@ export function createStage2Modules(
         return new LargeUploadService(largeRepository, new R2LargeUploadStorage(options.largeUploadBucket!, async () => {
           await ports.identity.revalidate(fresh);
           await assertMaintenanceOpen(db);
-        }));
+        }), (principal, state, largeStorage) => intake.adoptLargePdf(principal, state, largeStorage));
       },
     } : {}),
     intake: {

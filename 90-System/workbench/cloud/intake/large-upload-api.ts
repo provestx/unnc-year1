@@ -70,6 +70,7 @@ export async function dispatchLargeUpload(request: Request, principal: TrustedPr
     return progress(await service.partByOperation(principal, operationId, Number(rawNumber), hash, await boundedBody(request, LARGE_UPLOAD_PART_BYTES)));
   }
   const input = checked(operation, await jsonBody(request));
+  if (url.pathname.endsWith("/large-publish")) return service.publishByOperation(principal, input.operationId);
   if (url.pathname.endsWith("/large-finish")) return progress(await service.finishByOperation(principal, input.operationId));
   if (url.pathname.endsWith("/large-restart")) return progress(await service.restartByOperation(principal, input.operationId));
   throw new IntakeError("NOT_FOUND", 404);

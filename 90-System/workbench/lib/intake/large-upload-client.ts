@@ -15,6 +15,18 @@ const progressSchema = z.object({
 export type LargeUploadProgress = z.infer<typeof progressSchema>;
 type Options = { operationId: string; courseId: string; generateExercises: boolean; reviewBeforeArchive: boolean; csrfToken: string; signal: AbortSignal; restartUnknown?: boolean };
 
+export async function hashLargeUploadFile(file: File, signal: AbortSignal): Promise<string> {
+  const digest = newSha256.create();
+  for (let offset = 0; offset < file.size; offset += PART_BYTES) {
+    if (signal.aborted) throw new IntakeClientError("NETWORK_ERROR", true);
+    const bytes = new Uint8Array(await file.slice(offset, Math.min(offset + PART_BYTES, file.size)).arrayBuffer());
+    if (signal.aborted) throw new IntakeClientError("NETWORK_ERROR", true);
+    if (bytes.length !== Math.min(PART_BYTES, file.size - offset)) throw new IntakeClientError("INVALID_INPUT");
+    digest.update(bytes);
+  }
+  return bytesToHex(digest.digest());
+}
+
 // The caller must persist operationId before calling; never mint a new one to
 // recover a lost response. A verified result is staging only, not publication.
 export async function stageLargeUpload(file: File, options: Options): Promise<LargeUploadProgress> {
@@ -28,9 +40,7 @@ export async function stageLargeUpload(file: File, options: Options): Promise<La
     if (bytes.length !== Math.min(PART_BYTES, file.size - offset)) throw new IntakeClientError("INVALID_INPUT");
     return bytes;
   };
-  const digest = newSha256.create();
-  for (let offset = 0; offset < file.size; offset += PART_BYTES) digest.update(await read(offset));
-  const originalSha256 = bytesToHex(digest.digest());
+  const originalSha256 = await hashLargeUploadFile(file, options.signal);
   const request = async (path: string, method: "GET" | "POST", payload?: object | Uint8Array, headers: Record<string, string> = {}): Promise<LargeUploadProgress> => {
     checkAbort();
     let response: Response;
