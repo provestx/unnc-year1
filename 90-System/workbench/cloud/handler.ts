@@ -59,6 +59,9 @@ import {
 } from "./access/release-maintenance";
 export type CloudEnv = GraderEnv & {
   DB: D1Database;
+  LARGE_PDF_CONTAINER?: DurableObjectNamespace;
+  LARGE_OFFICE_CONTAINER?: DurableObjectNamespace;
+  LARGE_IMAGE_CONTAINER?: DurableObjectNamespace;
   MODEL_PROVIDER?: string;
   ASSETS: Fetcher;
   ACCOUNTS_ENABLED?: string;

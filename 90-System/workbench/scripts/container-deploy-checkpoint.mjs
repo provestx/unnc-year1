@@ -7,7 +7,7 @@ const closed = () => { throw Error("Container deployment checkpoint unavailable;
 export function createContainerCheckpoint({ query, assertLease, runId, source, tree }) {
   if (typeof query !== "function" || typeof assertLease !== "function" ||
       !/^\d+-\d+$/.test(runId ?? "") || !sha.test(source ?? "") || !sha.test(tree ?? "")) closed();
-  let started;
+  let started, probe;
   const read = async () => {
     await assertLease();
     const response = await query("SELECT payload FROM task_sync_state WHERE id=?", [key]);
@@ -28,12 +28,36 @@ export function createContainerCheckpoint({ query, assertLease, runId, source, t
       started = payload;
       return;
     }
-    if (value.phase !== "container-deploy-verified" || !started || !uuid.test(value.candidateVersionId ?? "") ||
+    if (!["container-probe-requested", "container-deploy-verified"].includes(value.phase) || !started || !uuid.test(value.candidateVersionId ?? "") ||
         Object.keys(value).sort().join(",") !== "candidateVersionId,phase,previousVersionId,sha,tree" ||
-        JSON.parse(started).previousVersionId !== value.previousVersionId || await read() !== started) closed();
+        JSON.parse(started).previousVersionId !== value.previousVersionId ||
+        (value.phase === "container-probe-requested" && probe) ||
+        (value.phase === "container-deploy-verified" && (!probe || JSON.parse(probe).candidateVersionId !== value.candidateVersionId))) closed();
+    const previous = value.phase === "container-probe-requested" ? started : probe;
+    if (await read() !== previous) closed();
     await assertLease();
-    try { await query("UPDATE task_sync_state SET payload=? WHERE id=? AND payload=?", [payload, key, started]); }
+    try { await query("UPDATE task_sync_state SET payload=? WHERE id=? AND payload=?", [payload, key, previous]); }
     catch { /* A lost response is resolved by exact durable readback. */ }
     if (await read() !== payload) closed();
+    if (value.phase === "container-probe-requested") probe = payload;
   };
+}
+
+// Read only: a missing/pending receipt is not health success. The workflow
+// can wait while an authenticated owner uses the existing maintenance route.
+export async function readContainerHealthProof({ query, assertLease, runId, source, tree, candidateVersionId }) {
+  if (typeof query !== "function" || typeof assertLease !== "function" || !/^\d+-\d+$/.test(runId ?? "") ||
+      !sha.test(source ?? "") || !sha.test(tree ?? "") || !uuid.test(candidateVersionId ?? "")) closed();
+  await assertLease();
+  const result = await query("SELECT payload FROM task_sync_state WHERE id=?", ["release:large-container-health:v1"]);
+  if (!Array.isArray(result?.results) || result.results.length > 1) closed();
+  if (!result.results.length) return false;
+  let proof;
+  try { proof = JSON.parse(result.results[0].payload); } catch { return closed(); }
+  if (!proof || Object.keys(proof).sort().join(",") !== "candidateVersionId,runId,sha,state,tree,version" ||
+      proof.version !== 1 || proof.runId !== runId || proof.sha !== source || proof.tree !== tree ||
+      proof.candidateVersionId !== candidateVersionId || !["pending", "ready", "failed"].includes(proof.state)) closed();
+  if (proof.state === "failed") closed();
+  await assertLease();
+  return proof.state === "ready";
 }

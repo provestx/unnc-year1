@@ -37,11 +37,11 @@ export function verifyContainerBindings(before, after) {
 }
 
 export async function deployContainersOnce({
-  sha, tree, assertLease, assertMain, assertMaintenance, inspectMigration,
+  sha, tree, assertLease, assertMain, assertMaintenance, assertOperationalConfiguration, inspectMigration,
   readActive, readLatest, prepare, deploy, verifyImages, readPublic, checkpoint,
 }) {
   if (!/^[a-f0-9]{40}$/.test(sha ?? "") || !/^[a-f0-9]{40}$/.test(tree ?? "") ||
-      [assertLease, assertMain, assertMaintenance, inspectMigration, readActive, readLatest, prepare,
+      [assertLease, assertMain, assertMaintenance, assertOperationalConfiguration, inspectMigration, readActive, readLatest, prepare,
         deploy, verifyImages, readPublic, checkpoint].some((fn) => typeof fn !== "function")) closed();
   await assertLease(); await assertMain({ sha, tree }); await assertMaintenance();
   const migration = await inspectMigration();
@@ -52,6 +52,9 @@ export async function deployContainersOnce({
   try {
     prepared = await prepare({ active, latestVersionId: latest });
     if (!prepared || typeof prepared.cleanup !== "function") closed();
+    // Full deploy can also change non-versioned routes, schedules and
+    // settings. The trusted workflow must compare these to live metadata.
+    await assertOperationalConfiguration({ active, prepared });
     await assertLease(); await assertMain({ sha, tree }); await assertMaintenance();
     if ((await readActive()).id !== active.id || (await readLatest()) !== latest ||
         !isDeepStrictEqual(await inspectMigration(), migration)) closed();
@@ -74,6 +77,7 @@ export async function deployContainersOnce({
     if (!uuid.test(current?.id ?? "") || current.id === active.id ||
         current.version?.annotations?.["workers/message"] !== `UNNC Study 1.1 ${sha}`) closed();
     verifyContainerBindings(active.version, current.version);
+    await checkpoint({ phase: "container-probe-requested", previousVersionId: active.id, candidateVersionId: current.id, sha, tree });
     // Platform deployment success alone does not establish image readiness.
     if ((await verifyImages({ active: current, prepared })) !== true) closed();
     const visible = await readPublic({ expectedCommit: sha });

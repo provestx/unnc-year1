@@ -58,6 +58,8 @@ try {
   assert.equal(result.migrations.length, 3);
   assert.equal(result.unsafe.metadata.keep_assets, true);
   assert.equal(result.unsafe.metadata.assets.config.run_worker_first, true);
+  assert.equal(result.routes, undefined);
+  assert.equal(result.triggers, undefined);
   assert.equal(result.vars.LARGE_UPLOADS_ENABLED, undefined);
   for (const name of ["DB", "MATERIAL_ORIGINALS", "MATERIAL_CLEAN", "SESSION_SECRET"])
     assert(result.unsafe.bindings.some((row) => row.name === name && row.type === "inherit"));

@@ -23,7 +23,7 @@ function fixture({ migration = "already-applied-readback-confirmed", lost = fals
   if (mismatch) after.resources.bindings.find((row) => row.name === "DB").id = "different";
   after.annotations = { "workers/message": `UNNC Study 1.1 ${sha}` };
   const events = []; let deployed = false, calls = 0, cleaned = false;
-  const options = { sha, tree, assertLease: async () => {}, assertMain: async () => {}, assertMaintenance: async () => {},
+  const options = { sha, tree, assertLease: async () => {}, assertMain: async () => {}, assertMaintenance: async () => {}, assertOperationalConfiguration: async () => {},
     inspectMigration: async () => ({ migration: "0024", state: migration }),
     readActive: async () => deployed ? { id: next, version: after } : { id: old, version: before },
     readLatest: async () => old,
@@ -37,19 +37,24 @@ test("container deploy verifies migration and retained resources before returnin
   const f = fixture();
   assert.equal((await deployContainersOnce(f.options)).status, "containers-verified-maintenance-retained");
   assert.equal(f.calls, 1); assert.equal(f.cleaned, true);
-  assert.deepEqual(f.events, ["container-deploy-started", "container-deploy-verified"]);
+  assert.deepEqual(f.events, ["container-deploy-started", "container-probe-requested", "container-deploy-verified"]);
 });
 test("unknown migration never starts deployment", async () => {
   const f = fixture({ migration: "not-applied-readback-confirmed" });
   await assert.rejects(deployContainersOnce(f.options), /outcome unconfirmed/);
   assert.equal(f.calls, 0); assert.deepEqual(f.events, []);
 });
+test("unconfirmed production routes or schedules prevent deployment", async () => {
+  const f = fixture(); f.options.assertOperationalConfiguration = async () => { throw Error("configuration mismatch"); };
+  await assert.rejects(deployContainersOnce(f.options), /configuration mismatch/);
+  assert.equal(f.calls, 0); assert.equal(f.cleaned, true); assert.deepEqual(f.events, []);
+});
 test("lost response, changed resources or unready images never trigger another deploy or success", async () => {
   for (const options of [{ lost: true }, { mismatch: true }, { flagChanged: true }, { ready: false }]) {
     const f = fixture(options);
     await assert.rejects(deployContainersOnce(f.options), /outcome unconfirmed/);
     assert.equal(f.calls, 1); assert.equal(f.cleaned, true);
-    assert.deepEqual(f.events, ["container-deploy-started"]);
+    assert.deepEqual(f.events, options.ready === false ? ["container-deploy-started", "container-probe-requested"] : ["container-deploy-started"]);
   }
 });
 test("durable checkpoint blocks a second deployment after a lost response", async () => {

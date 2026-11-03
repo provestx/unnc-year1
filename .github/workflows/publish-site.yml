@@ -123,10 +123,14 @@ jobs:
         env:
           EXPECTED_RELEASE_SHA: ${{ inputs.expected_sha }}
         run: test "$GITHUB_SHA" = "$EXPECTED_RELEASE_SHA"
+      - name: Install locked dependencies for isolated container health checks
+        run: npm ci --ignore-scripts --workspaces=false --include=dev --include=optional --no-audit --no-fund
       - name: Verify isolated container release preparation
         run: node scripts/verify-container-release-isolated.mjs
       - name: Verify one-shot deployment and unknown-result handling
         run: node --test tests/container-deploy-once.mjs tests/container-deploy-checkpoint.mjs
+      - name: Verify owner-only one-shot container health
+        run: node --test tests/container-release-health.mjs tests/container-health-maintenance-auth.mjs tests/production-large-upload.mjs
   personal-preflight:
     if: github.ref == 'refs/heads/main' && inputs.release_kind == 'personal-preflight'
     runs-on: ubuntu-24.04

@@ -259,6 +259,7 @@ export async function withSiteMaintenanceRequest<T>(
     secret: string,
   ) => Promise<"admin" | "preview" | null>,
   work: () => Promise<T>,
+  containerHealth?: () => Promise<true>,
 ): Promise<T | Response> {
   if (!hasSiteMaintenance(env.DB)) return work();
   const path = new URL(request.url).pathname;
@@ -286,7 +287,21 @@ export async function withSiteMaintenanceRequest<T>(
       authority?.principal.role !== "platform_owner"
     )
       return Response.json({ error: "没有管理权限" }, { status: 403, headers });
-    if (request.method === "GET") return Response.json(state, { headers });
+    if (request.method === "GET") {
+      const health = request.headers.get("X-Workbench-Container-Health");
+      if (health !== null) {
+        const origin = request.headers.get("Origin");
+        if (health !== "ready-v1" || !state.enabled || !containerHealth || (origin !== null && origin !== new URL(request.url).origin))
+          return Response.json({ error: "容器检查不可用" }, { status: 403, headers });
+        try {
+          if ((await containerHealth()) !== true) throw new Error("unavailable");
+          return Response.json({ ...state, containerHealth: "ready" }, { headers });
+        } catch {
+          return Response.json({ error: "容器检查未完成" }, { status: 503, headers });
+        }
+      }
+      return Response.json(state, { headers });
+    }
     if (request.method !== "POST")
       return Response.json(
         { error: "请求方法不允许" },

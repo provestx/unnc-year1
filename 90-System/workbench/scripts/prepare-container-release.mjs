@@ -85,6 +85,8 @@ export async function prepareContainerRelease({
   active,
   latestVersionId,
 } = {}) {
+  const wrangler = JSON.parse(fs.readFileSync(new URL("../node_modules/wrangler/package.json", import.meta.url), "utf8"));
+  if (wrangler.version !== "4.92.0") stop();
   // The first patch is the existing release baseline; compare it separately to
   // observed production resources before considering any actual deployment.
   patch();
@@ -102,6 +104,12 @@ export async function prepareContainerRelease({
     patch({ prepareLargePdfContainer: true, largeOfficeContext: officeContext, largeImageContext: imageContext });
     const containerConfig = parse(file);
     verifyContainerPreparation(baseline, containerConfig);
+    // Wrangler 4.92 only publishes custom domains/routes when supplied and
+    // replaces the complete schedule list when `triggers.crons` is supplied.
+    // Leave existing routing and cron schedules untouched in this code deploy.
+    delete containerConfig.route;
+    delete containerConfig.routes;
+    delete containerConfig.triggers;
     // The retained-asset wrapper uses Wrangler's Data module rules. Match the
     // existing retained-version serializer so Wrangler does not rebundle it.
     containerConfig.no_bundle = true;

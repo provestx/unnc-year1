@@ -20,6 +20,8 @@ import { logIntakeFailure } from "../lib/intake/errors";
 import { ReleaseMaintenanceError } from "../lib/access/release-maintenance";
 import { runFixedErasure } from "./learning/fixed-erasure";
 import { cleanupExpiredInviteVerification } from "./invite-verification-cleanup";
+import { confirmContainerReleaseHealth } from "./container-release-health";
+import { probeLargeUploadContainers } from "./production-large-upload";
 function versioned(response: Response) {
   const headers = new Headers(response.headers);
   headers.set("X-Workbench-Version", appVersion);
@@ -160,6 +162,7 @@ export default {
               new Response(result.body, { status: result.status, headers }),
             );
           },
+          () => confirmContainerReleaseHealth(env.DB, appCommit ?? undefined, () => probeLargeUploadContainers(env, request.signal)),
         ),
       );
     } catch (error) {
