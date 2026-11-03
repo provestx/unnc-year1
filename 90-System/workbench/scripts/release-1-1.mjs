@@ -319,7 +319,7 @@ export async function publishRelease({
     if (!unvalidated) {
       phase = readOnly ? "read-only-release-smoke" : "ordinary-account-smoke";
       smokeResult = readOnly
-        ? await readOnlySmoke({ expectedCommit: sha, maintenance: true, versionOnly: ["grade-fix-once", "learning-email-20261102-once", "tutorial-guide-20261102-once", "fixes-1-20-20261102-once", "recall-followup-20261102-once", "guided-valid-feedback-20261102-once", "learning-batch-20261102-once", "temporary-unlimited-20261102-once", "audit-fixes-20261102-once", "archived-ocr-20261102-once", "regeneration-denied-20261103-once", "provider-diagnostic-20261103-once", "one-time-openai-diagnostic-20261103-once", "scheduled-openai-diagnostic-20261103-once", "cleanup-openai-diagnostic-20261103-once"].includes(process.env.RELEASE_VALIDATION_SCOPE) })
+        ? await readOnlySmoke({ expectedCommit: sha, maintenance: true, versionOnly: ["grade-fix-once", "learning-email-20261102-once", "tutorial-guide-20261102-once", "fixes-1-20-20261102-once", "recall-followup-20261102-once", "guided-valid-feedback-20261102-once", "learning-batch-20261102-once", "temporary-unlimited-20261102-once", "audit-fixes-20261102-once", "archived-ocr-20261102-once", "regeneration-denied-20261103-once", "provider-diagnostic-20261103-once", "one-time-openai-diagnostic-20261103-once", "scheduled-openai-diagnostic-20261103-once", "cleanup-openai-diagnostic-20261103-once", "rejected-question-retry-20261103-once"].includes(process.env.RELEASE_VALIDATION_SCOPE) })
         : await smoke({
             credentials,
             expectedCommit: sha,
@@ -343,7 +343,7 @@ export async function publishRelease({
       phase = "reopen-maintenance";
       await maintenance(guardedQuery, false);
       phase = "verify-reopened-access";
-      await readOnlySmoke({ expectedCommit: sha, maintenance: false, versionOnly: ["grade-fix-once", "learning-email-20261102-once", "tutorial-guide-20261102-once", "fixes-1-20-20261102-once", "recall-followup-20261102-once", "guided-valid-feedback-20261102-once", "learning-batch-20261102-once", "temporary-unlimited-20261102-once", "audit-fixes-20261102-once", "archived-ocr-20261102-once", "regeneration-denied-20261103-once", "provider-diagnostic-20261103-once", "one-time-openai-diagnostic-20261103-once", "scheduled-openai-diagnostic-20261103-once", "cleanup-openai-diagnostic-20261103-once"].includes(process.env.RELEASE_VALIDATION_SCOPE) });
+      await readOnlySmoke({ expectedCommit: sha, maintenance: false, versionOnly: ["grade-fix-once", "learning-email-20261102-once", "tutorial-guide-20261102-once", "fixes-1-20-20261102-once", "recall-followup-20261102-once", "guided-valid-feedback-20261102-once", "learning-batch-20261102-once", "temporary-unlimited-20261102-once", "audit-fixes-20261102-once", "archived-ocr-20261102-once", "regeneration-denied-20261103-once", "provider-diagnostic-20261103-once", "one-time-openai-diagnostic-20261103-once", "scheduled-openai-diagnostic-20261103-once", "cleanup-openai-diagnostic-20261103-once", "rejected-question-retry-20261103-once"].includes(process.env.RELEASE_VALIDATION_SCOPE) });
       await assertLease();
       await assertMain();
       if ((await readActive()).id !== candidate)
@@ -362,7 +362,7 @@ export async function publishRelease({
             prHeadSha: promotion?.prHeadSha,
             ...validation,
           }
-        : ["grade-fix-once", "learning-email-20261102-once", "tutorial-guide-20261102-once", "fixes-1-20-20261102-once", "recall-followup-20261102-once", "guided-valid-feedback-20261102-once", "learning-batch-20261102-once", "temporary-unlimited-20261102-once", "audit-fixes-20261102-once", "archived-ocr-20261102-once", "regeneration-denied-20261103-once", "provider-diagnostic-20261103-once", "one-time-openai-diagnostic-20261103-once", "scheduled-openai-diagnostic-20261103-once", "cleanup-openai-diagnostic-20261103-once"].includes(process.env.RELEASE_VALIDATION_SCOPE)
+        : ["grade-fix-once", "learning-email-20261102-once", "tutorial-guide-20261102-once", "fixes-1-20-20261102-once", "recall-followup-20261102-once", "guided-valid-feedback-20261102-once", "learning-batch-20261102-once", "temporary-unlimited-20261102-once", "audit-fixes-20261102-once", "archived-ocr-20261102-once", "regeneration-denied-20261103-once", "provider-diagnostic-20261103-once", "one-time-openai-diagnostic-20261103-once", "scheduled-openai-diagnostic-20261103-once", "cleanup-openai-diagnostic-20261103-once", "rejected-question-retry-20261103-once"].includes(process.env.RELEASE_VALIDATION_SCOPE)
           ? { buildSourceSha: sha, testsRunInRelease: false, integrationTestedInRelease: false }
           : process.env.RELEASE_VALIDATION_SCOPE === "invite-openai-once"
           ? { buildSourceSha: sha, testsRunInRelease: false, invitationChangesTestedInRelease: false }
@@ -535,7 +535,7 @@ if (
         process.env.GITHUB_STEP_SUMMARY,
         unvalidated
           ? `1.1 已发布但未经验证，等待 owner 验收：本次构建 main ${result.buildSourceSha}，PR head ${result.prHeadSha}，tree ${result.sourceTree}；validationScope=unvalidated，testsRun=false，fullRegression=false；未运行 GitHub CI 或学术/AI smoke；${preserveMaintenance ? "完整维护设置只读核对，未改动；真实样本另行验证。" : "维护全程开启。验收后由 owner 本人开放网站。"}\n`
-          : ["grade-fix-once", "learning-email-20261102-once", "tutorial-guide-20261102-once", "fixes-1-20-20261102-once", "recall-followup-20261102-once", "guided-valid-feedback-20261102-once", "learning-batch-20261102-once", "temporary-unlimited-20261102-once", "audit-fixes-20261102-once", "archived-ocr-20261102-once", "regeneration-denied-20261103-once", "provider-diagnostic-20261103-once", "one-time-openai-diagnostic-20261103-once", "scheduled-openai-diagnostic-20261103-once", "cleanup-openai-diagnostic-20261103-once"].includes(process.env.RELEASE_VALIDATION_SCOPE)
+          : ["grade-fix-once", "learning-email-20261102-once", "tutorial-guide-20261102-once", "fixes-1-20-20261102-once", "recall-followup-20261102-once", "guided-valid-feedback-20261102-once", "learning-batch-20261102-once", "temporary-unlimited-20261102-once", "audit-fixes-20261102-once", "archived-ocr-20261102-once", "regeneration-denied-20261103-once", "provider-diagnostic-20261103-once", "one-time-openai-diagnostic-20261103-once", "scheduled-openai-diagnostic-20261103-once", "cleanup-openai-diagnostic-20261103-once", "rejected-question-retry-20261103-once"].includes(process.env.RELEASE_VALIDATION_SCOPE)
             ? `Learning and email release ${result.commit}; no tests run in release; only version and maintenance read back; maintenance ${result.maintenance}. No AI or email sent.\n`
             : process.env.RELEASE_VALIDATION_SCOPE === "invite-openai-once"
             ? `Invitation release ${result.commit}; no tests run in release; earlier evidence remains scoped to original sources; maintenance ${result.maintenance}. No email or AI sent.\n`
