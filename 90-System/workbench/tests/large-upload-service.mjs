@@ -1,0 +1,66 @@
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+import { sqliteD1, principal } from "./stage2-intake-storage-helper.mjs";
+const app = path.resolve(import.meta.dirname, "..");
+const require = createRequire(path.join(app, "package.json"));
+const { build } = createRequire(require.resolve("wrangler/package.json"))("esbuild");
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), "large-upload-service-"));
+after(() => fs.rmSync(temp, { recursive: true, force: true }));
+const entry = path.join(temp, "entry.mjs");
+fs.writeFileSync(entry, ["large-upload-service", "large-upload-storage", "large-upload-repository"].map((name) => `export * from ${JSON.stringify(path.join(app, `cloud/intake/${name}.ts`))};`).join("\n"));
+await build({ entryPoints: [entry], outfile: path.join(temp, "bundle.mjs"), bundle: true, platform: "node", format: "esm" });
+const { LargeUploadService, R2LargeUploadStorage, D1LargeUploadRepository } = await import(pathToFileURL(path.join(temp, "bundle.mjs")));
+const digest = (value) => createHash("sha256").update(value).digest("hex");
+
+test("authorized multipart staging persists claims, rejects cross-owner access, and verifies before completion", async () => {
+  const d1 = sqliteD1(), sessions = new Map(), objects = new Map();
+  try {
+    d1.db.exec("CREATE TABLE auth_users(id TEXT PRIMARY KEY)");
+    d1.db.exec(fs.readFileSync(path.join(app, "cloud/migrations/stage2-drafts/0021-large-upload.sql"), "utf8"));
+    const who = principal(), other = principal(randomUUID());
+    d1.db.prepare("INSERT INTO auth_users(id) VALUES(?)").run(who.accountId);
+    d1.db.prepare("INSERT INTO auth_users(id) VALUES(?)").run(other.accountId);
+    let writes = 0, loseNextWrite = false;
+    const bucket = {
+      async createMultipartUpload(key) { const id = randomUUID(); sessions.set(id, { key, parts: new Map() }); return { uploadId: id }; },
+      resumeMultipartUpload(key, id) { return {
+        async uploadPart(n, bytes) { const s = sessions.get(id); assert.equal(s.key, key); writes++; s.parts.set(n, bytes); if (loseNextWrite) { loseNextWrite = false; throw Error("synthetic lost response"); } return { partNumber: n, etag: digest(bytes) }; },
+        async complete(parts) { const s = sessions.get(id); assert.equal(s.key, key); const chunks = parts.map((part) => { const data = s.parts.get(part.partNumber); assert.equal(part.etag, digest(data)); return data; }); objects.set(key, chunks); sessions.delete(id); return { key }; },
+      }; },
+      async get(key) { const chunks = objects.get(key); if (!chunks) return null; let index = 0; return { size: chunks.reduce((n, part) => n + part.length, 0), body: new ReadableStream({ pull(controller) { if (index === chunks.length) controller.close(); else controller.enqueue(chunks[index++]); } }) }; },
+    };
+    const repo = new D1LargeUploadRepository(d1, async () => [{ sql: "SELECT 1", bindings: [] }]);
+    const service = new LargeUploadService(repo, new R2LargeUploadStorage(bucket));
+    const data = Uint8Array.of(1, 2, 3), hash = digest(data);
+    const input = { operationId: randomUUID(), filename: "synthetic.pdf", byteLength: data.length, originalSha256: hash, courseId: randomUUID(), generateExercises: true, reviewBeforeArchive: true };
+    const started = await service.start(who, input);
+    assert.equal(started.state, "uploading");
+    assert.deepEqual(await service.start(who, input), started);
+    await assert.rejects(service.status(other, input), (error) => error.code === "NOT_FOUND");
+    await assert.rejects(service.part(who, input, 1, "a".repeat(64), data));
+    const stored = await service.part(who, input, 1, hash, data);
+    assert.equal(stored.parts.length, 1);
+    assert.deepEqual(await service.part(who, input, 1, hash, data), stored);
+    assert.equal(writes, 1);
+    const finished = await service.finish(who, input);
+    assert.equal(finished.state, "complete");
+    assert.deepEqual(await service.finish(who, input), finished);
+    assert.equal(writes, 1);
+    const retryInput = { ...input, operationId: randomUUID() };
+    const firstAttempt = await service.start(who, retryInput);
+    loseNextWrite = true;
+    await assert.rejects(service.part(who, retryInput, 1, hash, data));
+    assert.equal((await service.status(who, retryInput)).state, "unknown");
+    const restarted = await service.restart(who, retryInput);
+    assert.equal(restarted.operationId, firstAttempt.operationId);
+    assert.notEqual(restarted.attemptId, firstAttempt.attemptId);
+    await service.part(who, retryInput, 1, hash, data);
+    assert.equal((await service.finish(who, retryInput)).state, "complete");
+  } finally { d1.db.close(); }
+});

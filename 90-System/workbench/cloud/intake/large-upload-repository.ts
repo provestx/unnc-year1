@@ -39,15 +39,18 @@ export class D1LargeUploadRepository {
   }
 
   async create(input: Pick<LargeUploadState, "ownerId" | "operationId" | "requestHash" | "originalSha256" | "byteLength">): Promise<LargeUploadState> {
+    return (await this.createOrRead(input)).state;
+  }
+  async createOrRead(input: Pick<LargeUploadState, "ownerId" | "operationId" | "requestHash" | "originalSha256" | "byteLength">): Promise<{ state: LargeUploadState; created: boolean }> {
     const created = createLargeUploadState(input);
     const result = await this.guardedWrite(created.ownerId, this.db.prepare("INSERT OR IGNORE INTO material_large_upload_operations(owner_id,operation_id,request_hash,revision,state,payload) VALUES(?,?,?,?,?,?)")
       .bind(created.ownerId, created.operationId, created.requestHash, created.revision, created.state, JSON.stringify(created)));
     if (!result.success) throw new IntakeError("UNAVAILABLE", 503, true);
-    if (result.meta.changes === 1) return created;
+    if (result.meta.changes === 1) return { state: created, created: true };
     const current = await this.read(created.ownerId, created.operationId);
     if (!current || current.requestHash !== created.requestHash || current.originalSha256 !== created.originalSha256 || current.byteLength !== created.byteLength)
       throw new IntakeError("IDEMPOTENCY_CONFLICT", 409);
-    return current;
+    return { state: current, created: false };
   }
 
   private async change(previous: LargeUploadState, next: LargeUploadState): Promise<LargeUploadState> {
