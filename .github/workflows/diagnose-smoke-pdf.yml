@@ -5,7 +5,7 @@ permissions:
   contents: read
 jobs:
   diagnose:
-    if: github.repository == 'provestx/unnc-year1' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/diagnostic/one-material-questions'
+    if: github.repository == 'provestx/unnc-year1' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/diagnostic/regeneration-failure-detail'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -30,15 +30,15 @@ jobs:
             json_extract(payload,'$.status.modelJob.intent') AS job_intent,
             json_extract(payload,'$.status.failure.code') AS failure_code,
             json_array_length(json_extract(payload,'$.status.generatedQuestions.questions')) AS generated_count,
-            (SELECT json_group_array(json_object('operation_state',o.state,'execution_state',json_extract(w.payload,'$.state'),'capture_present',CASE WHEN json_type(w.payload,'$.receipt.capture')='object' THEN 1 ELSE 0 END,'settled',CASE WHEN json_type(w.payload,'$.receipt.settlement')='object' THEN 1 ELSE 0 END))
+            (SELECT json_group_array(json_object('operation_state',o.state,'execution_state',json_extract(w.payload,'$.state'),'failure_phase',json_extract(w.payload,'$.failurePhase'),'validation_stage',json_extract(w.payload,'$.failureDiagnostic.validationStage'),'validation_reason',json_extract(w.payload,'$.failureDiagnostic.reason'),'result_code',json_extract(w.payload,'$.result.code'),'http_status',json_extract(w.payload,'$.result.providerHttpStatus'),'duration_ms',json_extract(w.payload,'$.result.durationMs'),'capture_present',CASE WHEN json_type(w.payload,'$.receipt.capture')='object' THEN 1 ELSE 0 END,'settled',CASE WHEN json_type(w.payload,'$.receipt.settlement')='object' THEN 1 ELSE 0 END))
              FROM material_intake_operations o LEFT JOIN workbench_snapshot w ON w.id='stage2-budget:execution.'||o.actor_id||'.'||o.operation_id
              WHERE o.actor_id=target.owner_id AND o.intake_id=target.intake_id AND o.route='/materials/regenerate-questions') AS operations,
-            (SELECT json_group_array(json_object('call_state',c.state,'outcome',json_extract(c.payload,'$.outcome'),'billing',json_extract(c.payload,'$.billing'),'usage_state',a.state,'sent',CASE WHEN a.sent_at IS NULL THEN 0 ELSE 1 END,'settled',CASE WHEN a.settled_at IS NULL THEN 0 ELSE 1 END))
+            (SELECT json_group_array(json_object('call_state',c.state,'outcome',json_extract(c.payload,'$.outcome'),'billing',json_extract(c.payload,'$.billing'),'code',json_extract(c.payload,'$.code'),'http_status',json_extract(c.payload,'$.providerHttpStatus'),'duration_ms',json_extract(c.payload,'$.durationMs'),'usage_state',a.state,'sent',CASE WHEN a.sent_at IS NULL THEN 0 ELSE 1 END,'settled',CASE WHEN a.settled_at IS NULL THEN 0 ELSE 1 END))
              FROM material_model_calls c LEFT JOIN ai_daily_usage a ON a.attempt_id=c.attempt_id WHERE c.intake_id=target.intake_id) AS model_calls
             FROM target`;
           const params=['provestx','2f26b4f5-26a8-4564-812a-5a94ded3ada6','75568077-a1ab-4280-8697-b4410af350bc'];
           try {
-            if(process.env.GITHUB_REPOSITORY!=='provestx/unnc-year1'||process.env.GITHUB_REF!=='refs/heads/diagnostic/one-material-questions'||!process.env.CLOUDFLARE_API_TOKEN) throw Error('CONTEXT_UNAVAILABLE');
+            if(process.env.GITHUB_REPOSITORY!=='provestx/unnc-year1'||process.env.GITHUB_REF!=='refs/heads/diagnostic/regeneration-failure-detail'||!process.env.CLOUDFLARE_API_TOKEN) throw Error('CONTEXT_UNAVAILABLE');
             const r=await fetch('https://api.cloudflare.com/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/d1/database/9ff1205b-a4b4-4462-8b10-1c04bdb70fe6/query',{method:'POST',redirect:'error',signal:AbortSignal.timeout(30000),headers:{Authorization:`Bearer ${process.env.CLOUDFLARE_API_TOKEN}`,'Content-Type':'application/json'},body:JSON.stringify({sql,params})});
             if(!r.ok) throw Error('D1_HTTP_'+r.status);const body=await r.json();const result=body?.result?.[0];
             if(body?.success!==true||result?.success!==true||result.meta?.rows_written!==0||result.meta?.changed_db!==false||!Array.isArray(result.results)) throw Error('READ_ONLY_UNCONFIRMED');
