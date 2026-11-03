@@ -1011,9 +1011,12 @@ function createBackupCoordinator(
     async function largeContext(object: BackupObjectMetadata, expected: ReleaseMaintenanceSnapshot, sourceRevision: string, gate: BackupMutationGate) {
       if (!artifact?.largeOriginals || !object.metadata) return failure("CAPTURE_INCOMPLETE");
       const parts = /^original\/([0-9a-f-]{36})\/([0-9a-f-]{36})$/i.exec(object.key);
-      if (!parts || !z.string().uuid().safeParse(parts[1]).success || !z.string().uuid().safeParse(parts[2]).success || object.bytes > 100_000_000)
+      const staging = /^upload-staging\/([0-9a-f-]{36})\/([0-9a-f-]{36})\/([0-9a-f-]{36})$/i.exec(object.key);
+      const ids = parts ?? staging;
+      if (!ids || !ids.slice(1).every((id) => z.string().uuid().safeParse(id).success) || object.bytes > 100_000_000)
         return failure("CAPTURE_INCOMPLETE");
-      const original = { ownerId: parts[1], originalId: parts[2], byteLength: object.bytes, serverSha256: object.sha256 };
+      const original = { ownerId: ids[1], originalId: ids[2], byteLength: object.bytes, serverSha256: object.sha256,
+        ...(staging ? { stagingAttemptId: staging[3] } : {}) };
       const scoped = (items: BackupResourceIdentity[]) => items.map((v) => ({ resourceId: v.resourceId, namespace: v.namespace ?? null }))
         .sort((a, b) => productionBackupCanonicalJson(a) < productionBackupCanonicalJson(b) ? -1 : productionBackupCanonicalJson(a) > productionBackupCanonicalJson(b) ? 1 : 0);
       const scope = await productionBackupDigest(encode({ epoch: expected, sourceRevision, source: scoped(sourceIdentities), target: scoped(targetIdentities),

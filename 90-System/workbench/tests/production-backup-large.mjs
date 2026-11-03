@@ -15,7 +15,9 @@ test("encrypted large-original backup restores bounded chunks and refuses tamper
   fs.writeFileSync(entry, ["cloud/production-backup-large.ts", "cloud/production-backup-adapters.ts", "cloud/intake/large-upload-storage.ts"].map((file) => `export * from ${JSON.stringify(path.join(app, file))};`).join("\n"));
   await build({ entryPoints: [entry], outfile: path.join(temp, "bundle.mjs"), bundle: true, platform: "node", format: "esm" });
   const { captureLargeOriginal, verifyLargeOriginalBackup, verifyLargeOriginalRestored, restoreLargeOriginal, createWebCryptoBackupSealer, R2LargeUploadStorage } = await import(pathToFileURL(path.join(temp, "bundle.mjs")));
-  const bytes = new Uint8Array(2 * 1024 * 1024 + 37); for (let i = 0; i < bytes.length; i++) bytes[i] = i % 251;
+  const targetBytes = process.env.LARGE_BACKUP_TEST_BYTES ? Number(process.env.LARGE_BACKUP_TEST_BYTES) : 2 * 1024 * 1024 + 37;
+  assert.ok(Number.isSafeInteger(targetBytes) && targetBytes > 1024 * 1024 && targetBytes <= 100_000_000);
+  const bytes = new Uint8Array(targetBytes); for (let i = 0; i < bytes.length; i++) bytes[i] = i % 251;
   const hash = createHash("sha256").update(bytes).digest("hex");
   const original = { ownerId: randomUUID(), originalId: randomUUID(), byteLength: bytes.length, serverSha256: hash };
   const key = `original/${original.ownerId}/${original.originalId}`, objects = new Map([[key, bytes]]);
@@ -39,7 +41,7 @@ test("encrypted large-original backup restores bounded chunks and refuses tamper
   const context = { scope: "closed-synthetic-epoch", ref: "synthetic/backup-1", repository, crypto: sealer, gate: { run: (fn) => fn() } };
   const source = new R2LargeUploadStorage(bucket(objects, new Map([[key, { httpMetadata: metadata.http, customMetadata: metadata.custom }]])));
   await captureLargeOriginal(context, source, original, metadata);
-  assert.equal(records.size, 4);
+  assert.equal(records.size, Math.ceil(bytes.length / (1024 * 1024)) + 1);
   await captureLargeOriginal(context, source, original, metadata);
   await verifyLargeOriginalBackup(context, original);
   const saved = records.get("synthetic/backup-1/chunk-1"); records.delete("synthetic/backup-1/chunk-1");
@@ -58,5 +60,18 @@ test("encrypted large-original backup restores bounded chunks and refuses tamper
     await assert.rejects(restoreLargeOriginal(context, target, original));
     destination.set(key, Uint8Array.of(1, 2, 3));
     await assert.rejects(verifyLargeOriginalRestored(context, target, original));
+    const staged = { ...original, originalId: randomUUID(), stagingAttemptId: randomUUID() };
+    const stagedKey = `upload-staging/${staged.ownerId}/${staged.originalId}/${staged.stagingAttemptId}`;
+    const stagedObjects = new Map([[stagedKey, bytes]]);
+    const stagedSource = new R2LargeUploadStorage(bucket(stagedObjects, new Map([[stagedKey, { httpMetadata: metadata.http, customMetadata: metadata.custom }]])));
+    const stagedContext = { ...context, ref: "synthetic/backup-staging" };
+    await captureLargeOriginal(stagedContext, stagedSource, staged, metadata);
+    await verifyLargeOriginalBackup(stagedContext, staged);
+    const stagedDestination = new Map(), stagedTarget = bucket(stagedDestination);
+    await restoreLargeOriginal(stagedContext, stagedTarget, staged);
+    assert.deepEqual(stagedDestination.get(stagedKey), bytes);
+    await verifyLargeOriginalRestored(stagedContext, stagedTarget, staged);
+    await assert.rejects(verifyLargeOriginalBackup(stagedContext, { ...staged, stagingAttemptId: randomUUID() }));
+    await assert.rejects(restoreLargeOriginal(stagedContext, stagedTarget, staged));
   } finally { globalThis.FixedLengthStream = old; }
 });

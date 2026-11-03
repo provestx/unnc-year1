@@ -5,7 +5,7 @@ import {
   type BackupCryptoPort, type BackupMutationGate, type BackupObjectMetadata, type ProtectedArtifactRecord,
   type ProtectedArtifactRepository,
 } from "./production-backup";
-import { R2LargeUploadStorage, type LargeOriginal } from "./intake/large-upload-storage";
+import { largeOriginalKey, R2LargeUploadStorage, type LargeOriginal } from "./intake/large-upload-storage";
 
 // Candidate sidecar for a protected backup. It is not a replacement for the
 // database/manifest backup or its maintenance guard; the coordinator must bind
@@ -146,7 +146,7 @@ export async function restoreLargeOriginal(context: Context, target: R2Bucket, o
   const record = await context.gate.run(() => context.repository.read(`${context.ref}/manifest`, context.gate));
   if (!record) return fail("CAPTURE_INCOMPLETE");
   const manifest = parseManifest(await open(context, record, aad(context, original, -1)), context, original);
-  const key = `original/${original.ownerId}/${original.originalId}`;
+  const key = largeOriginalKey(original);
   const { cacheExpiry, ...http } = manifest.metadata.http;
   const bridge = new FixedLengthStream(original.byteLength), abort = new AbortController(), whole = newSha256.create();
   let index = 0;

@@ -760,9 +760,10 @@ test("aliased aggregate control or overlapping target namespaces and missing nat
   );
 });
 
-test("aggregate fences protected chunked original restoration", async (t) => {
+for (const prefix of ["original/", "upload-staging/"]) test(`aggregate fences protected chunked ${prefix} restoration`, async (t) => {
   const f = await fixture(t);
-  const key = `original/${crypto.randomUUID()}/${crypto.randomUUID()}`;
+  const key = prefix === "original/" ? `original/${crypto.randomUUID()}/${crypto.randomUUID()}`
+    : `upload-staging/${crypto.randomUUID()}/${crypto.randomUUID()}/${crypto.randomUUID()}`;
   const content = new Uint8Array(512).fill(43);
   await f.sourceBucket.put(key, content, privateMetadata);
   const target = {
@@ -770,8 +771,10 @@ test("aggregate fences protected chunked original restoration", async (t) => {
     head: f.targetBucket.head.bind(f.targetBucket), delete: f.targetBucket.delete.bind(f.targetBucket),
     async put(name, data, options) { return f.targetBucket.put(name, data instanceof ReadableStream ? await new Response(data).arrayBuffer() : data, options); },
   };
+  f.options.source.originals = api.createR2BackupStoragePort({ bucket: f.sourceBucket,
+    resourceId: f.options.source.originals.identity.resourceId, prefix, scope: "prefix", evidenceRef: `synthetic:source:${prefix}`, limits: r2Limits });
   f.options.target.originals = api.createR2BackupStoragePort({ bucket: target,
-    resourceId: f.options.target.originals.identity.resourceId, prefix: "original/", scope: "prefix", evidenceRef: "synthetic:target:original/", limits: r2Limits });
+    resourceId: f.options.target.originals.identity.resourceId, prefix, scope: "prefix", evidenceRef: `synthetic:target:${prefix}`, limits: r2Limits });
   f.options.artifact.limits = { maxObjectBytes: 128 };
   f.options.artifact.largeOriginals = { source: f.sourceBucket, target, maxTotalBytes: 1024 };
   const old = globalThis.FixedLengthStream;
@@ -779,7 +782,7 @@ test("aggregate fences protected chunked original restoration", async (t) => {
   try {
     const aggregate = api.createProductionBackupAggregate(f.options);
     const proof = await aggregate.captureAndRestore(f.input);
-    assert.equal(api.productionBackupAggregateProofSummary(proof).core.objectCount, 3);
+    assert.equal(api.productionBackupAggregateProofSummary(proof).core.objectCount, prefix === "original/" ? 3 : 2);
     assert.deepEqual(new Uint8Array(await (await f.targetBucket.get(key)).arrayBuffer()), content);
     const receipts = f.control.prepare("SELECT key FROM records WHERE tenant='fence/receipts/'").all().map((row) => row.key);
     assert.ok(receipts.some((id) => id.startsWith("restore-large-original:")));

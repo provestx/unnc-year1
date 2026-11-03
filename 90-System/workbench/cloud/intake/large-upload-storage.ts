@@ -25,15 +25,20 @@ const verifiedUploads = new WeakMap<object, { binding: string; version: string; 
 const promotedUploads = new WeakMap<object, string>();
 declare const originalBrand: unique symbol;
 export type VerifiedOriginal = { readonly [originalBrand]: true };
-export type LargeOriginal = { ownerId: string; originalId: string; byteLength: number; serverSha256: string };
+// For backup only, originalId is the operation ID when stagingAttemptId is
+// present. This names one completed staging object, never an unfinished part.
+export type LargeOriginal = { ownerId: string; originalId: string; byteLength: number; serverSha256: string; stagingAttemptId?: string };
 const verifiedOriginals = new WeakMap<object, { binding: string; version: string; bucket: R2Bucket }>();
-function originalKey(value: LargeOriginal): string {
+export function largeOriginalKey(value: LargeOriginal): string {
   if (!uuid.safeParse(value.ownerId).success || !uuid.safeParse(value.originalId).success ||
+      (value.stagingAttemptId !== undefined && !uuid.safeParse(value.stagingAttemptId).success) ||
       !Number.isSafeInteger(value.byteLength) || value.byteLength < 1 || value.byteLength > LARGE_UPLOAD_MAX_BYTES ||
       !sha256.safeParse(value.serverSha256).success) invalid();
-  return `original/${value.ownerId}/${value.originalId}`;
+  return value.stagingAttemptId === undefined
+    ? `original/${value.ownerId}/${value.originalId}`
+    : `upload-staging/${value.ownerId}/${value.originalId}/${value.stagingAttemptId}`;
 }
-const originalBinding = (value: LargeOriginal) => JSON.stringify([value.ownerId, value.originalId, value.byteLength, value.serverSha256]);
+const originalBinding = (value: LargeOriginal) => JSON.stringify([value.ownerId, value.originalId, value.byteLength, value.serverSha256, value.stagingAttemptId ?? null]);
 const verificationBinding = (session: LargeUploadSession) => JSON.stringify([
   session.ownerId, session.operationId, session.attemptId, session.uploadId,
   session.byteLength, session.originalSha256,
@@ -167,7 +172,7 @@ export class R2LargeUploadStorage {
   // material record first. Proofs are local to this adapter and R2 version.
   async verifyOriginal(original: LargeOriginal, signal?: AbortSignal): Promise<VerifiedOriginal | null> {
     if (signal?.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
-    const object = await this.bucket.get(originalKey(original));
+    const object = await this.bucket.get(largeOriginalKey(original));
     if (!object) return null;
     if (object.size !== original.byteLength || typeof object.version !== "string" || !object.version) {
       await object.body.cancel(); return null;
@@ -193,7 +198,7 @@ export class R2LargeUploadStorage {
     } finally { signal?.removeEventListener("abort", cancel); reader.releaseLock(); }
   }
   async readOriginalRange(original: LargeOriginal, proof: VerifiedOriginal, offset: number, length: number, signal?: AbortSignal): Promise<Uint8Array> {
-    const key = originalKey(original), binding = verifiedOriginals.get(proof);
+    const key = largeOriginalKey(original), binding = verifiedOriginals.get(proof);
     if (!binding || binding.bucket !== this.bucket || binding.binding !== originalBinding(original) ||
         !Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 || length < 1 || length > 1024 * 1024 || offset + length > original.byteLength) invalid();
     if (signal?.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
@@ -220,7 +225,7 @@ export class R2LargeUploadStorage {
     } finally { signal?.removeEventListener("abort", cancel); reader.releaseLock(); }
   }
   async readOriginalMetadata(original: LargeOriginal, proof: VerifiedOriginal): Promise<{ http: Record<string, string>; custom: Record<string, string> }> {
-    const key = originalKey(original), binding = verifiedOriginals.get(proof);
+    const key = largeOriginalKey(original), binding = verifiedOriginals.get(proof);
     if (!binding || binding.bucket !== this.bucket || binding.binding !== originalBinding(original)) invalid();
     const object = await this.bucket.get(key);
     if (!object) throw new IntakeError("SOURCE_UNAVAILABLE", 403);
