@@ -632,3 +632,8 @@
 - 最小修复仅更新该集成夹具：旧接口404、本人原件描述与字节完整、他人描述不可读、贡献者零新增；保留模型结算、原件隔离、历史快照不变和幂等断言。不恢复已取消的共享功能、不修改产品权限或测试预算。新候选的受影响用例与正式构建结果分别以实际运行记录为准。
 
 - 后续最终 main run [40292437993](https://github.com/provestx/unnc-year1/actions/runs/40292437993)，实际 checkout `04718280fb0a464800e63bb3763f652a08d85173`：199项 Node、类型、lint、格式及 Worker 构建通过，但真实本地 PDF 冒烟在 confirm 返回503。已确认其自建一次性数据库仅初始化到0012，遗漏新版资料确认依赖的0013个人资料表；共用 native fixture 已正确追加0013，这个独立 smoke fixture 未同步。最小修复仅为本地 smoke schema 追加既有 personalMaterialsSchemaPlan，保留实际上传、隔离、维护和幂等原断言，绝不在该测试远程迁移。原失败 run 不记成功；后续焦点检查尚未运行，发布构建产物尚未上传，生产尚未备份/迁移/部署。
+
+## 2026-11-03：合成大 PDF 容器测试的运行器缺少 rg
+
+- Run [41627911927](https://github.com/provestx/unnc-year1/actions/runs/41627911927)，候选及 checkout `b9f49b7aba5e286ed5c7f99e4d4c2dcf77b69ab0`。镜像构建和本地 Worker 启动完成，测试脚本因 GitHub ubuntu-24.04 运行器没有 `rg`，无法识别就绪日志而退出；容器请求与断言没有执行，不计为通过。
+- 修复仅将固定字符串就绪检查改用标准 `grep -Fq`；保留超时、100 MB 合成文件和结果断言。新候选重新运行以确认 Worker、Durable Object、容器链路，旧 run 不重跑冒充新证据。
