@@ -628,6 +628,7 @@ test("Luna synthetic initial questions preserve literal source evidence", async 
   );
   const opts = f.options();
   const source = f.intake.extractedPages[0];
+  source.text = "Literal source evidence. ".repeat(520).slice(0, 12330);
   const expected = {
     schemaVersion: "unnc-stage2-v1",
     recallQuestions: [
@@ -636,7 +637,7 @@ test("Luna synthetic initial questions preserve literal source evidence", async 
         sources: [
           {
             page: source.page,
-            excerpt: source.text,
+            excerpt: source.text.slice(0, 6000),
             ...(source.unit ? { unit: source.unit } : {}),
           },
         ],
@@ -690,7 +691,7 @@ test("Luna synthetic initial questions preserve literal source evidence", async 
     ...f.intake,
     generationIntent: "recall_questions",
   });
-  assert.equal(output.recallQuestions[0].sources[0].excerpt, source.text);
+  assert.equal(output.recallQuestions[0].sources.map((part) => part.excerpt).join(""), source.text.slice(0, 6000));
   assert.deepEqual(
     await pair.draftProvider.classify({
       ...f.intake,

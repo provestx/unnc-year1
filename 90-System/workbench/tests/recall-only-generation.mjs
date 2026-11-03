@@ -97,6 +97,35 @@ test("recall-only uses its trusted prompt and strict minimal output with bounded
   assert.equal(entries[0].outcome, "succeeded");
 });
 
+test("long literal recall evidence is preserved in compatible source segments", async () => {
+  const source = "a".repeat(1999) + "😀" + "b".repeat(2100);
+  const context = input();
+  context.extractedPages[0].text = source;
+  const draft = output();
+  draft.recallQuestions[0].sources[0].excerpt = source;
+  const checked = await api.validateRecallQuestionsDraft(draft, context);
+  const pieces = checked.recallQuestions[0].sources;
+  assert.equal(pieces.map((part) => part.excerpt).join(""), source);
+  assert.equal(pieces.length, 3);
+  assert.ok(pieces.every((part) => part.excerpt.length <= 2000));
+  assert.ok(pieces.every((part) => !/[\uD800-\uDBFF]$/.test(part.excerpt)));
+  const fabricated = structuredClone(draft);
+  fabricated.recallQuestions[0].sources[0].excerpt = source.slice(0, -1) + "c";
+  await assert.rejects(api.validateRecallQuestionsDraft(fabricated, context), unsafe);
+  const tooManySources = structuredClone(draft);
+  tooManySources.recallQuestions[0].sources.push({ page: 1, unit: "page", excerpt: source });
+  await assert.rejects(api.validateRecallQuestionsDraft(tooManySources, context), unsafe);
+  const longest = "c".repeat(8000);
+  context.extractedPages[0].text = longest;
+  draft.recallQuestions[0].sources[0].excerpt = longest;
+  const four = await api.validateRecallQuestionsDraft(draft, context);
+  assert.equal(four.recallQuestions[0].sources.length, 4);
+  assert.equal(four.recallQuestions[0].sources.map((part) => part.excerpt).join(""), longest);
+  context.extractedPages[0].text += "c";
+  draft.recallQuestions[0].sources[0].excerpt += "c";
+  await assert.rejects(api.validateRecallQuestionsDraft(draft, context), unsafe);
+});
+
 for (const [name, mutate] of [
   [
     "unrequested classification",
@@ -129,12 +158,6 @@ for (const [name, mutate] of [
     },
   ],
   [
-    "duplicate questions",
-    (draft) => {
-      draft.recallQuestions.push(structuredClone(draft.recallQuestions[0]));
-    },
-  ],
-  [
     "empty questions",
     (draft) => {
       draft.recallQuestions = [];
@@ -156,6 +179,14 @@ for (const [name, mutate] of [
     );
   });
 }
+
+test("recall-only retains one copy of a duplicate question", async () => {
+  const draft = output();
+  draft.recallQuestions.push(structuredClone(draft.recallQuestions[0]));
+  const result = await api.validateRecallQuestionsDraft(draft, input());
+  assert.equal(result.recallQuestions.length, 1);
+  assert.equal(result.discardedQuestionCount, 1);
+});
 
 test("recall-only cannot be combined with no-exercises intent", async () => {
   await assert.rejects(
