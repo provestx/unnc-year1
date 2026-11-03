@@ -27,7 +27,9 @@ jobs:
               MAX(julianday(json_extract(payload,'$.finishedAt'))) AS last_finish, COUNT(*) AS calls
             FROM recent GROUP BY intake_id
           ), intervals AS (
-            SELECT (julianday(json_extract(i.payload,'$.status.receipt.verifiedAt'))-julianday(json_extract(i.payload,'$.uploadedAt')))*86400.0 AS before_verified_s,
+            SELECT (julianday(json_extract(i.payload,'$.autoProcess.requestedAt'))-julianday(json_extract(i.payload,'$.uploadedAt')))*86400.0 AS uploaded_to_requested_s,
+              (julianday(json_extract(i.payload,'$.status.receipt.verifiedAt'))-julianday(json_extract(i.payload,'$.autoProcess.requestedAt')))*86400.0 AS requested_to_verified_s,
+              (julianday(json_extract(i.payload,'$.status.receipt.verifiedAt'))-julianday(json_extract(i.payload,'$.uploadedAt')))*86400.0 AS before_verified_s,
               (t.first_start-julianday(json_extract(i.payload,'$.status.receipt.verifiedAt')))*86400.0 AS verified_to_model_s,
               (t.first_start-julianday(json_extract(i.payload,'$.uploadedAt')))*86400.0 AS before_model_s,
               (julianday(json_extract(i.payload,'$.status.receipt.committedAt'))-t.last_finish)*86400.0 AS after_model_s
@@ -40,7 +42,10 @@ jobs:
             (SELECT COALESCE(ROUND(AVG(before_model_s),1),0) FROM intervals WHERE before_model_s>=0 AND before_model_s<86400) AS before_model_average_seconds,
             (SELECT COUNT(*) FROM intervals WHERE before_verified_s>=0 AND verified_to_model_s>=0 AND before_model_s<86400) AS split_count,
             (SELECT COALESCE(ROUND(AVG(before_verified_s),1),0) FROM intervals WHERE before_verified_s>=0 AND verified_to_model_s>=0 AND before_model_s<86400) AS upload_to_verified_average_seconds,
-            (SELECT COALESCE(ROUND(AVG(verified_to_model_s),1),0) FROM intervals WHERE before_verified_s>=0 AND verified_to_model_s>=0 AND before_model_s<86400) AS verified_to_model_average_seconds
+            (SELECT COALESCE(ROUND(AVG(verified_to_model_s),1),0) FROM intervals WHERE before_verified_s>=0 AND verified_to_model_s>=0 AND before_model_s<86400) AS verified_to_model_average_seconds,
+            (SELECT COUNT(*) FROM intervals WHERE uploaded_to_requested_s>=0 AND requested_to_verified_s>=0 AND before_model_s<86400) AS auto_split_count,
+            (SELECT COALESCE(ROUND(AVG(uploaded_to_requested_s),1),0) FROM intervals WHERE uploaded_to_requested_s>=0 AND requested_to_verified_s>=0 AND before_model_s<86400) AS uploaded_to_requested_average_seconds,
+            (SELECT COALESCE(ROUND(AVG(requested_to_verified_s),1),0) FROM intervals WHERE uploaded_to_requested_s>=0 AND requested_to_verified_s>=0 AND before_model_s<86400) AS requested_to_verified_average_seconds
           `;
           try {
             if (!process.env.CLOUDFLARE_API_TOKEN) throw Error('missing credential');
@@ -54,7 +59,7 @@ jobs:
             const result = body?.result?.[0];
             if (body?.success !== true || body.result.length !== 1 || result?.success !== true || result.meta?.rows_written !== 0 || result.meta?.changed_db !== false || result.results?.length !== 1) throw Error('invalid result');
             const row = result.results[0];
-            const keys = ['calls_count','model_average_seconds','sample_count','before_model_average_seconds','split_count','upload_to_verified_average_seconds','verified_to_model_average_seconds'];
+            const keys = ['calls_count','model_average_seconds','sample_count','before_model_average_seconds','split_count','upload_to_verified_average_seconds','verified_to_model_average_seconds','auto_split_count','uploaded_to_requested_average_seconds','requested_to_verified_average_seconds'];
             if (Object.keys(row).length !== keys.length || !keys.every(k => typeof row[k] === "number" && Number.isFinite(row[k]) && row[k] >= 0)) throw Error('invalid counts');
             console.log(JSON.stringify({status:'ok',counts:row,meaning:'last 24h aggregates; verification follows parsing, so upload-to-verified combines queue and parsing; verified-to-model may include manual wait'}));
           } catch { console.log(JSON.stringify({status:'failed',code:'READ_ONLY_DIAGNOSTIC_UNAVAILABLE'})); process.exitCode=1; }
