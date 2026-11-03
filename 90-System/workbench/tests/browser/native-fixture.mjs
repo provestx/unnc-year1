@@ -18,7 +18,7 @@ export async function startNativeFixture({
   gradeFault = "none",
   emptyAccounts = [],
   manualTaskLinks = false,
-  emailLoginFixture = false,
+  emailLoginFixture = true,
 } = {}) {
   assert.ok(
     ["none", "second-feedback-bounds"].includes(gradeFault),
