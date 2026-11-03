@@ -53,6 +53,13 @@ async function fixture(t, runtime, mode = "synthetic") {
                           ? "Invented text"
                           : input.extractedPages[0].text,
                     },
+                    ...(control.questions === "redundant"
+                      ? [10, 200, 400].map((start) => ({
+                          page: 1,
+                          unit: input.extractedPages[0].unit ?? "page",
+                          excerpt: input.extractedPages[0].text.slice(start, start + 80),
+                        }))
+                      : []),
                   ],
                 },
                 ...(control.questions === "mixed"
@@ -133,7 +140,7 @@ test("SQLite: long exact evidence survives regeneration, replay, and question re
   const stored = JSON.parse((await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(status.intakeId).first()).payload);
   const expected = stored.pages[0].text;
   assert.ok(expected.length > 2000 && expected.length <= 8000);
-  f.control.questions = true;
+  f.control.questions = "redundant";
   const operationId = op();
   const response = await f.regenerate(receipt, operationId);
   assert.equal(response.status, 200, await response.clone().text());
