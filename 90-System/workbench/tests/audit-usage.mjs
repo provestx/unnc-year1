@@ -38,6 +38,16 @@ await build({
 const learningModel = await import(
   pathToFileURL(path.join(temp, "learning-model.mjs"))
 );
+await build({
+  entryPoints: [path.join(app, "lib/learning/validation.ts")],
+  outfile: path.join(temp, "learning-validation.mjs"),
+  bundle: true,
+  platform: "node",
+  format: "esm",
+});
+const { strictGradeValidator } = await import(
+  pathToFileURL(path.join(temp, "learning-validation.mjs"))
+);
 after(() => {
   fs.rmSync(temp, { recursive: true, force: true });
 });
@@ -252,11 +262,7 @@ async function currentLearningHarness({
         return usage === null ? { output } : { output, usage };
       },
     },
-    validator: {
-      async validate(value) {
-        return value;
-      },
-    },
+    validator: strictGradeValidator,
   };
   return {
     request,
@@ -326,4 +332,19 @@ test("current partial feedback preserves the difference between core and minor e
     assert.equal(result.items[0].errorKind, errorKind);
     assert.equal(h.calls.sends.length, 1);
   }
+});
+
+test("current validation marks an inconsistent correct/core result invalid", async () => {
+  const h = await currentLearningHarness({
+    verdict: "correct",
+    errorKind: "core",
+  });
+  const result = await h.run();
+  assert.equal(result.items.length, 0);
+  assert.equal(result.failures.length, 1);
+  assert.equal(result.failures[0].reason, "invalid");
+  assert.equal(h.calls.sends.length, 1);
+  assert.deepEqual(h.calls.settlements, [
+    { state: "reported", usage: { inputTokens: 120, outputTokens: 20 } },
+  ]);
 });
