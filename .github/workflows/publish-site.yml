@@ -50,6 +50,7 @@ on:
           - learning-tables-0022-once
           - learning-ocr-0023-once
           - large-upload-0024-once
+          - large-upload-container-prepare
           - trust-existing-email-once
           - inspect-shared-email-once
           - trust-saliii-email-once
@@ -102,6 +103,28 @@ permissions:
   actions: read
   pull-requests: read
 jobs:
+  large-upload-container-prepare:
+    # Offline preparation only: this does not use production credentials,
+    # migrate the database, publish images, deploy a Worker or enable uploads.
+    if: github.ref == 'refs/heads/main' && inputs.release_kind == 'large-upload-container-prepare'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: 90-System/workbench
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Verify exact selected source
+        env:
+          EXPECTED_RELEASE_SHA: ${{ inputs.expected_sha }}
+        run: test "$GITHUB_SHA" = "$EXPECTED_RELEASE_SHA"
+      - name: Verify isolated container release preparation
+        run: node scripts/verify-container-release-isolated.mjs
   personal-preflight:
     if: github.ref == 'refs/heads/main' && inputs.release_kind == 'personal-preflight'
     runs-on: ubuntu-24.04
