@@ -16,7 +16,8 @@ const fail = (code: ConstructorParameters<typeof ProductionBackupError>[0]): nev
 type Chunk = { ref: string; bytes: number; sha256: string };
 type ObjectMetadata = NonNullable<BackupObjectMetadata["metadata"]>;
 type Manifest = { format: "unnc-large-original-v1"; scope: string; original: LargeOriginal; metadata: ObjectMetadata; chunks: Chunk[] };
-type Context = { scope: string; ref: string; repository: ProtectedArtifactRepository; crypto: BackupCryptoPort; gate: BackupMutationGate };
+export type LargeOriginalBackupContext = { scope: string; ref: string; repository: ProtectedArtifactRepository; crypto: BackupCryptoPort; gate: BackupMutationGate };
+type Context = LargeOriginalBackupContext;
 function check(context: Context, original: LargeOriginal) {
   if (!context || typeof context.scope !== "string" || !context.scope || context.scope.length > 512 ||
       typeof context.ref !== "string" || !context.ref || context.ref.length > 800 ||

@@ -12,9 +12,10 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))("esbui
 test("encrypted large-original backup restores bounded chunks and refuses tampering", async (t) => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "large-backup-")); t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
   const entry = path.join(temp, "entry.mjs");
-  fs.writeFileSync(entry, ["cloud/production-backup-large.ts", "cloud/production-backup-adapters.ts", "cloud/intake/large-upload-storage.ts"].map((file) => `export * from ${JSON.stringify(path.join(app, file))};`).join("\n"));
+  fs.writeFileSync(entry, ["cloud/production-backup.ts", "cloud/production-backup-large.ts", "cloud/production-backup-original-verifier.ts", "cloud/production-backup-adapters.ts", "cloud/intake/large-upload-storage.ts"].map((file) => `export * from ${JSON.stringify(path.join(app, file))};`).join("\n"));
   await build({ entryPoints: [entry], outfile: path.join(temp, "bundle.mjs"), bundle: true, platform: "node", format: "esm" });
-  const { captureLargeOriginal, verifyLargeOriginalBackup, verifyLargeOriginalRestored, restoreLargeOriginal, createWebCryptoBackupSealer, R2LargeUploadStorage } = await import(pathToFileURL(path.join(temp, "bundle.mjs")));
+  const { captureLargeOriginal, verifyLargeOriginalBackup, verifyLargeOriginalRestored, restoreLargeOriginal, createWebCryptoBackupSealer, R2LargeUploadStorage,
+    createProductionBackupOriginalVerifier, productionBackupCanonicalJson } = await import(pathToFileURL(path.join(temp, "bundle.mjs")));
   const targetBytes = process.env.LARGE_BACKUP_TEST_BYTES ? Number(process.env.LARGE_BACKUP_TEST_BYTES) : 2 * 1024 * 1024 + 37;
   assert.ok(Number.isSafeInteger(targetBytes) && targetBytes > 1024 * 1024 && targetBytes <= 100_000_000);
   const bytes = new Uint8Array(targetBytes); for (let i = 0; i < bytes.length; i++) bytes[i] = i % 251;
@@ -23,6 +24,7 @@ test("encrypted large-original backup restores bounded chunks and refuses tamper
   const key = `original/${original.ownerId}/${original.originalId}`, objects = new Map([[key, bytes]]);
   const metadata = { http: { contentType: "application/pdf", cacheControl: "private, no-store" }, custom: { kind: "synthetic" } };
   function bucket(map, initial = new Map()) { const metadata = new Map(initial); return {
+    async head(name) { return map.has(name) ? { size: map.get(name).length } : null; },
     async get(name, options) {
       const value = map.get(name); if (!value) return null;
       const body = options?.range ? value.subarray(options.range.offset, options.range.offset + options.range.length) : value;
@@ -52,14 +54,31 @@ test("encrypted large-original backup restores bounded chunks and refuses tamper
   records.set("synthetic/backup-1/chunk-1", saved);
   await assert.rejects(verifyLargeOriginalBackup({ ...context, scope: "other-epoch" }, original));
   const destination = new Map(), target = bucket(destination), old = globalThis.FixedLengthStream;
+  let epoch = { state: "closed", revision: randomUUID(), manifestHash: "b".repeat(64), deploymentRevision: "synthetic_restore" };
+  const scope = { operationId: randomUUID(), epoch, resources: [{ role: "target-originals", resourceId: "synthetic-target", namespace: null }] };
+  const hashJson = (v) => createHash("sha256").update(productionBackupCanonicalJson(v)).digest("hex");
+  const requestHash = hashJson({ key, sha256: hash });
+  const input = { scope, scopeHash: hashJson(scope), write: { writeId: `restore-large-original:${requestHash}`, resourceId: "synthetic-target", namespace: null,
+    requestHash, condition: "create-only" } };
+  const verifier = createProductionBackupOriginalVerifier({ target: { bucket: target, resourceId: "synthetic-target", namespace: null },
+    async epoch() { return epoch; }, gate: context.gate, async resolve() { return { original, context }; } });
+  const intent = await verifier.prepare(input);
+  await assert.rejects(verifier.prepare({ ...input, write: { ...input.write, requestHash: "a".repeat(64) } }));
   globalThis.FixedLengthStream = class extends TransformStream { constructor() { super(); } };
   try {
     await restoreLargeOriginal(context, target, original);
     assert.deepEqual(destination.get(key), bytes);
     await verifyLargeOriginalRestored(context, target, original);
+    assert.equal((await verifier.verify(intent, input)).grantsProductionAdmission, false);
+    await assert.rejects(verifier.prepare(input));
+    await assert.rejects(verifier.verify({ ...intent, backupRef: "different" }, input));
+    epoch = { ...epoch, revision: randomUUID() };
+    await assert.rejects(verifier.verify(intent, input));
+    epoch = scope.epoch;
     await assert.rejects(restoreLargeOriginal(context, target, original));
     destination.set(key, Uint8Array.of(1, 2, 3));
     await assert.rejects(verifyLargeOriginalRestored(context, target, original));
+    await assert.rejects(verifier.verify(intent, input));
     const staged = { ...original, originalId: randomUUID(), stagingAttemptId: randomUUID() };
     const stagedKey = `upload-staging/${staged.ownerId}/${staged.originalId}/${staged.stagingAttemptId}`;
     const stagedObjects = new Map([[stagedKey, bytes]]);

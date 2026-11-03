@@ -182,6 +182,8 @@ export async function buildPhase13(t) {
         'export * from "./cloud/production-backup-projection.ts";',
         'export * from "./cloud/production-legacy-assets-producer.ts";',
         'export * from "./cloud/production-legacy-assets-providers.ts";',
+        'export * from "./cloud/production-backup-large.ts";',
+        'export * from "./cloud/intake/large-upload-storage.ts";',
       ].join("\n"),
       resolveDir: app,
       loader: "ts",
@@ -196,6 +198,8 @@ export async function buildPhase13(t) {
     import {createProductionBackupGuardClass,createProductionBackupGuardRpcClient,withProductionBackupGuardWriter} from "./cloud/production-backup-guard.ts";
     import {withLargeUploadWriter,createGuardedLargeUploadDispatch} from "./cloud/intake/large-upload-writer-guard.ts";
     import {createProductionBackupD1Verifier} from "./cloud/production-backup-d1-verifier.ts";
+    import {createProductionBackupOriginalVerifier} from "./cloud/production-backup-original-verifier.ts";
+    import {createWebCryptoBackupSealer} from "./cloud/production-backup-adapters.ts";
     import {productionBackupCanonicalJson as canonical,productionBackupDigest as digest,ProductionBackupError} from "./cloud/production-backup.ts";
     const boundedR2Reader=${boundedR2Reader.toString()};
     const dto=${dto.toString()},undto=${undto.toString()};
@@ -204,7 +208,7 @@ export async function buildPhase13(t) {
       const c=JSON.parse(env.SERVER_CONFIG);
       const sourceAssets=boundedR2Reader(env.SOURCE,{resourceId:c.source.resourceId,handle:env.SOURCE,namespace:c.source.namespace},c.source.version,canonical,digest,ProductionBackupError);
       const epoch=async()=>{const o=await env.SOURCE.get("control/epoch.json");if(!o)throw new ProductionBackupError("OPEN_OR_CHANGED_EPOCH");return JSON.parse(await o.text());};
-      return {...c,sourceAssets,r2:c.r2.map(b=>({...b,bucket:env[b.bucket]})),epoch,...(c.enableD1?{createD1Verifier:gate=>createProductionBackupD1Verifier({
+      return {...c,sourceAssets,r2:c.r2.map(b=>({...b,bucket:env[b.bucket]})),epoch,...(c.originalVerifier?{createOriginalVerifier:gate=>createProductionBackupOriginalVerifier({target:{bucket:env.TARGET,resourceId:c.originalVerifier.resourceId,namespace:c.originalVerifier.namespace},epoch,gate,async resolve(){const key=await crypto.subtle.importKey("raw",new Uint8Array(c.originalVerifier.key),{name:"AES-GCM"},false,["encrypt","decrypt"]);const sealer=createWebCryptoBackupSealer({key,limits:{maxPlaintextBytes:2097152,maxCiphertextBytes:2098176,maxAadBytes:4096}});const repository={async read(ref){const o=await env.SOURCE.get(ref);if(!o)return null;const v=await o.json();return {metadata:v.metadata,ciphertext:new Uint8Array(v.ciphertext)}},async put(){throw Error("read only")}};return {original:c.originalVerifier.original,context:{scope:c.originalVerifier.scope,ref:c.originalVerifier.ref,repository,crypto:sealer}};}})}:{}),...(c.enableD1?{createD1Verifier:gate=>createProductionBackupD1Verifier({
         source:{db:env.SOURCE_DB,resourceId:c.sourceDatabaseId,limits:c.d1Limits},target:{db:env.TARGET_DB,resourceId:c.targetDatabaseId,limits:c.d1Limits},
         referenceProjector:d1Projector,epoch,gate})}:{})};
     });
@@ -570,6 +574,7 @@ export async function nativeFixture(t, built, overrides = {}) {
       "reconcileMutation",
       "release",
       "prepareD1Restore",
+      "prepareOriginalRestore",
       "readRelease",
     ].map((method) => [method, (input) => rpc(method, input)]),
   );

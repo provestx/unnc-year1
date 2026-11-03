@@ -6,6 +6,7 @@ import {
   buildPhase13,
   nativeFixture,
   hash,
+  id,
 } from "./phase13-native-backup-guard-helper.mjs";
 
 const built = await buildPhase13({ after });
@@ -101,6 +102,41 @@ test("native guard persists and verifies prepared and completed aggregate journa
     assert.equal(await store.compareAndSwap(f.operationId, null, completed), "conflict");
     assert.equal(commitCalls, 2, "lost response must not redispatch the R2 mutation");
   });
+});
+
+test("native guard independently verifies encrypted backup and streamed restored original", { timeout: 60000 }, async (t) => {
+  const bytes = new Uint8Array(1024 * 1024 + 23).fill(71), keyBytes = new Uint8Array(32).fill(23);
+  const original = { ownerId: id(), originalId: id(), byteLength: bytes.length, serverSha256: hash(bytes) };
+  const key = `original/${original.ownerId}/${original.originalId}`, backupScope = "synthetic-closed-scope", backupRef = `synthetic-original-backup/${id()}`;
+  const f = await fixture(t, { config(config) { config.originalVerifier = { original, scope: backupScope, ref: backupRef,
+    key: [...keyBytes], resourceId: config.target.resourceId, namespace: config.resources.find((r) => r.role === "target-originals").namespace }; } });
+  const cryptoKey = await crypto.subtle.importKey("raw", keyBytes, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+  const sealer = built.api.createWebCryptoBackupSealer({ key: cryptoKey, limits: { maxPlaintextBytes: 2097152, maxCiphertextBytes: 2098176, maxAadBytes: 4096 } });
+  const repository = { async read(ref) { const o = await f.sourceBucket().get(ref); if (!o) return null; const v = await o.json(); return { metadata: v.metadata, ciphertext: Uint8Array.from(v.ciphertext) }; },
+    async put(ref, record) { await f.sourceBucket().put(ref, JSON.stringify({ metadata: record.metadata, ciphertext: [...record.ciphertext] })); } };
+  const metadata = { http: { contentType: "application/octet-stream", cacheControl: "private, no-store" }, custom: {} };
+  const source = new built.api.R2LargeUploadStorage({ async get(requested, options) { if (requested !== key) return null;
+    const part = options?.range ? bytes.subarray(options.range.offset, options.range.offset + options.range.length) : bytes;
+    return { size: bytes.length, version: "synthetic-source-version", httpMetadata: metadata.http, customMetadata: metadata.custom,
+      body: new ReadableStream({ start(c) { c.enqueue(part); c.close(); } }) }; } });
+  const backup = { scope: backupScope, ref: backupRef, repository, crypto: sealer, gate: { run: (work) => work() } };
+  await built.api.captureLargeOriginal(backup, source, original, metadata);
+  let loseCommit = true, writes = 0;
+  const client = adapter(f, { ...f.service, async commitMutation(input) { const result = await f.service.commitMutation(input);
+    if (loseCommit) { loseCommit = false; throw Error("synthetic lost original receipt"); } return result; } });
+  const resource = f.resources.find((r) => r.role === "target-originals"), requestHash = hash(f.encode({ key, sha256: original.serverSha256 }));
+  const write = { writeId: `restore-large-original:${requestHash}`, resourceId: resource.resourceId, namespace: resource.namespace, requestHash, condition: "create-only" };
+  const target = { get: f.targetBucket().get.bind(f.targetBucket()), head: f.targetBucket().head.bind(f.targetBucket()),
+    async put(name, stream, options) { writes++; return f.targetBucket().put(name, await new Response(stream).arrayBuffer(), options); } };
+  const previous = globalThis.FixedLengthStream; globalThis.FixedLengthStream = class extends TransformStream { constructor() { super(); } };
+  try {
+    await scope(f, client, async (native) => {
+      await assert.rejects(native.mutate(write, () => built.api.restoreLargeOriginal({ ...backup, gate: nativeGate(native) }, target, original)), /synthetic lost original receipt/);
+      assert.equal((await native.readMutation(write)).outcome, "applied");
+      assert.equal(writes, 1);
+      assert.equal(hash(new Uint8Array(await (await f.targetBucket().get(key)).arrayBuffer())), original.serverSha256);
+    });
+  } finally { globalThis.FixedLengthStream = previous; }
 });
 
 test(

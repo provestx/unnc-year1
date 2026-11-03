@@ -24,6 +24,7 @@ import type {
   NativeD1RestoreIntent,
   ProductionBackupD1Verifier,
 } from "./production-backup-d1-verifier";
+import type { NativeOriginalRestoreIntent, createProductionBackupOriginalVerifier } from "./production-backup-original-verifier";
 import {
   releaseSnapshotSchema,
   type ReleaseMaintenanceSnapshot,
@@ -61,6 +62,7 @@ export type ProductionBackupGuardResources = {
   sourceAssets: LegacyAssetBytesPort;
   r2: readonly ProductionBackupGuardR2Binding[];
   createD1Verifier?: (gate: BackupMutationGate) => ProductionBackupD1Verifier;
+  createOriginalVerifier?: (gate: BackupMutationGate) => ReturnType<typeof createProductionBackupOriginalVerifier>;
   // Installed trusted runtime actors only; this is not a user authorization API.
   writerIds: readonly string[];
   limits: {
@@ -89,11 +91,12 @@ export interface ProductionBackupGuardService extends ServerOwnedAssetsGuardServ
     intent: NativeD1RestoreIntent;
     intentSha256: string;
   }>;
+  prepareOriginalRestore(input: { leaseId: string; mutationId: string }): Promise<{ mutationId: string; intent: NativeOriginalRestoreIntent; intentSha256: string }>;
   readRelease(leaseId: string): Promise<ProductionBackupGuardRelease | null>;
   readMutationStatus(input: { leaseId: string; mutationId: string }): Promise<{
     state: "pending" | "terminal";
     receipt: NativeAssetsMutationReceipt | null;
-    effectKind: "r2" | "d1" | null;
+    effectKind: "r2" | "d1" | "original" | null;
   }>;
   admitWriter(input: {
     writerId: string;
@@ -244,6 +247,7 @@ export function createProductionBackupGuardRpcClient(stub: {
     reconcileMutation: (input) => call("reconcileMutation", input),
     release: (input) => call("release", input),
     prepareD1Restore: (input) => call("prepareD1Restore", input),
+    prepareOriginalRestore: (input) => call("prepareOriginalRestore", input),
     readRelease: (input) => call("readRelease", input),
     readMutationStatus: (input) => call("readMutationStatus", input),
     admitWriter: (input) => call("admitWriter", input),
@@ -398,7 +402,8 @@ type StoredMutation = {
         sha256: string;
         beforeBytes: number[] | null;
       }
-    | { kind: "d1"; value: NativeD1RestoreIntent; sha256: string };
+    | { kind: "d1"; value: NativeD1RestoreIntent; sha256: string }
+    | { kind: "original"; value: NativeOriginalRestoreIntent; sha256: string };
   receipt: NativeAssetsMutationReceipt | null;
 };
 type Group = {
@@ -611,6 +616,7 @@ export function createProductionBackupGuardClass<Env>(
                 "reconcileMutation",
                 "release",
                 "prepareD1Restore",
+                "prepareOriginalRestore",
                 "readRelease",
                 "readMutationStatus",
                 "admitWriter",
@@ -658,6 +664,7 @@ export function createProductionBackupGuardClass<Env>(
           commitMutation: leaseMutation,
           reconcileMutation: leaseMutation,
           prepareD1Restore: leaseMutation,
+          prepareOriginalRestore: leaseMutation,
           readMutationStatus: leaseMutation,
           readMutation: z
             .object({ leaseId: uuid, write: writeSchema })
@@ -991,7 +998,9 @@ export function createProductionBackupGuardClass<Env>(
         write.condition === "create-only" &&
         write.writeId === `restore-database:${write.requestHash}` &&
         !!this.#config.createD1Verifier;
-      if (!binding && !isD1) fail("INVALID_PORT");
+      const isOriginal = role.role === "target-originals" && write.condition === "create-only" &&
+        write.writeId === `restore-large-original:${write.requestHash}` && !!this.#config.createOriginalVerifier;
+      if (!binding && !isD1 && !isOriginal) fail("INVALID_PORT");
       if (binding && !this.#supportedWrite(binding, write))
         fail("INVALID_PORT");
       const inputSha256 = await digest(encode(write));
@@ -1277,6 +1286,21 @@ export function createProductionBackupGuardClass<Env>(
       });
       return { mutationId: m.mutationId, intent, intentSha256 };
     }
+    async prepareOriginalRestore(raw: { leaseId: string; mutationId: string }) {
+      const l = this.#held(raw.leaseId), m = this.#mutation(raw.mutationId, l.leaseId);
+      await this.#checkEpoch(l);
+      if (m.state !== "pending" || m.effect || !this.#config.createOriginalVerifier ||
+          !this.#config.resources.some((r) => r.role === "target-originals" && r.resourceId === m.write.resourceId && canonical(r.namespace) === canonical(m.write.namespace)))
+        fail("INVALID_PORT");
+      const verifier = this.#config.createOriginalVerifier(this.#gate(l.leaseId));
+      const intent = await verifier.prepare({ write: m.write, scope: l.scope, scopeHash: l.scopeHash }), intentSha256 = await digest(encode(intent));
+      await this.#checkEpoch(l);
+      this.ctx.storage.transactionSync(() => {
+        same(this.#mutation(m.mutationId, l.leaseId), m); same(this.#held(l.leaseId), l);
+        this.#set(`mutation:${m.mutationId}`, { ...m, effect: { kind: "original", value: intent, sha256: intentSha256 } });
+      });
+      return { mutationId: m.mutationId, intent, intentSha256 };
+    }
     #gate(id: string): BackupMutationGate {
       return {
         run: async <T>(io: () => Promise<T>) => {
@@ -1376,7 +1400,12 @@ export function createProductionBackupGuardClass<Env>(
       if (m.state === "terminal") return this.#terminal(l, m);
       if (!m.effect) fail("CAPTURE_INCOMPLETE");
       let outcome: "applied" | "conflict";
-      if (m.effect.kind === "d1") {
+      if (m.effect.kind === "original") {
+        if (!this.#config.createOriginalVerifier) fail("INVALID_PORT");
+        same(await digest(encode(m.effect.value)), m.effect.sha256);
+        await this.#config.createOriginalVerifier(this.#gate(l.leaseId)).verify(m.effect.value, { write: m.write, scope: l.scope, scopeHash: l.scopeHash });
+        outcome = "applied";
+      } else if (m.effect.kind === "d1") {
         if (!this.#config.createD1Verifier) fail("INVALID_PORT");
         same(await digest(encode(m.effect.value)), m.effect.sha256);
         await this.#config

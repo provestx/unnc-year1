@@ -24,6 +24,7 @@ import type {
 import { sha256, uuid } from "../lib/stage2-contracts";
 import { releaseSnapshotSchema } from "../lib/access/release-maintenance";
 import type { NativeD1RestoreIntent } from "./production-backup-d1-verifier";
+import type { NativeOriginalRestoreIntent } from "./production-backup-original-verifier";
 
 // Existing handles only. No binding discovery, key generation, provisioning,
 // migration, activation or production admission occurs in these adapters.
@@ -108,6 +109,7 @@ export interface ServerOwnedAssetsGuardService {
     intent: NativeD1RestoreIntent;
     intentSha256: string;
   }>;
+  prepareOriginalRestore?(input: { leaseId: string; mutationId: string }): Promise<{ mutationId: string; intent: NativeOriginalRestoreIntent; intentSha256: string }>;
   readRelease?(leaseId: string): Promise<{
     leaseId: string;
     acquireId: string;
@@ -154,6 +156,13 @@ const namespace = z
     evidenceRef: z.string().min(1).max(500),
   })
   .strict();
+const originalIntentSchema = z.object({
+  format: z.literal("unnc-original-restore-intent-v1"), operationId: uuid, scopeHash: sha256,
+  writeId: z.string().min(1).max(1024), resourceId: label, namespace: namespace.nullable(), requestHash: sha256,
+  key: z.string().min(1).max(1024), sha256, byteLength: z.number().int().min(1).max(100_000_000),
+  backupScope: z.string().min(1).max(512), backupRef: z.string().min(1).max(800), epoch: releaseSnapshotSchema,
+}).strict();
+const originalPreparationSchema = z.object({ mutationId: uuid, intent: originalIntentSchema, intentSha256: sha256 }).strict();
 const metadata = z
   .object({
     format: z.literal("unnc-protected-backup-v1"),
@@ -1047,7 +1056,8 @@ export function createGuardedLegacyAssetsConsistencyAdapter(config: {
                 r.resourceId === write.resourceId &&
                 canonical(r.namespace) === canonical(write.namespace),
             );
-            const d1 = write.namespace === null;
+            const d1 = matchingResources.length === 1 && matchingResources[0].role === "target-database";
+            const original = matchingResources.length === 1 && matchingResources[0].role === "target-originals";
             const supportedRoles = [
               "operation-store",
               "artifact-repository",
@@ -1064,7 +1074,9 @@ export function createGuardedLegacyAssetsConsistencyAdapter(config: {
                   write.condition !== "create-only" ||
                   write.writeId !== `restore-database:${write.requestHash}` ||
                   typeof service.prepareD1Restore !== "function"
-                : !matchingResources.every((r) =>
+                : original
+                  ? write.condition !== "create-only" || write.writeId !== `restore-large-original:${write.requestHash}` || typeof service.prepareOriginalRestore !== "function"
+                : write.namespace === null || !matchingResources.every((r) =>
                     supportedRoles.includes(r.role) && (r.role !== "aggregate-store" ||
                       (write.condition === "cas" && /^aggregate:(prepared|complete):[a-f0-9-]{36}$/.test(write.writeId))),
                   ))
@@ -1135,6 +1147,19 @@ export function createGuardedLegacyAssetsConsistencyAdapter(config: {
                   await c.check();
                   if (!c.active || current !== c || pending.revoked)
                     fail("GATE_REVOKED");
+                } else if (original) {
+                  if (!service.prepareOriginalRestore) fail("INVALID_PORT");
+                  const prepared = parse(originalPreparationSchema, structuredClone(await service.prepareOriginalRestore({ leaseId, mutationId })));
+                  const intent = prepared.intent;
+                  if (prepared.mutationId !== mutationId || encode(intent).byteLength > 4096 || prepared.intentSha256 !== await digest(encode(intent)) ||
+                      intent.operationId !== saved.operationId || intent.scopeHash !== scopeHash || intent.writeId !== write.writeId ||
+                      intent.resourceId !== write.resourceId || canonical(intent.namespace) !== canonical(write.namespace) || intent.requestHash !== write.requestHash ||
+                      canonical(intent.epoch) !== canonical(saved.epoch) || !validKey(intent.key) ||
+                      (write.namespace !== null && !intent.key.startsWith(write.namespace.prefix)) ||
+                      await digest(encode({ key: intent.key, sha256: intent.sha256 })) !== write.requestHash) fail("ARTIFACT_MISMATCH");
+                  pending.effects++;
+                  await c.check();
+                  if (!c.active || current !== c || pending.revoked) fail("GATE_REVOKED");
                 }
                 const value = await mutation();
                 pending.accepting = false;
