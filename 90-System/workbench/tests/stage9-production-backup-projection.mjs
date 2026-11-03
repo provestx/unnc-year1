@@ -3875,4 +3875,55 @@ test("course preference backup profile preserves private course state and reject
   await combinedDestination.restore(await combinedSource.capture(), { run: (work) => work() });
   for (const name of ["private_course_preferences", "private_course_preference_receipts", "task_manual_material_unlinks", "material_ocr_revisions", "material_ocr_artifacts"])
     assert.deepEqual(table(snapshot(combinedTarget.sql), name).rows, table(combinedImage, name).rows);
+  f.sql.exec(fs.readFileSync(path.join(app, "cloud/migrations/stage2-drafts/0024-large-upload.sql"), "utf8"));
+  const large = projection({ schemaProfile: "course-preferences-v1", archivedOcr: true, largeUploads: true, legacyAssets: assetCoverage().port });
+  const emptyLarge = f.snapshot();
+  await reject(combined.inspectCoverage(emptyLarge));
+  assert.equal((await large.inspectCoverage(emptyLarge)).largeUploads, true);
+  const restoreTarget = database(t, false);
+  const sourceLarge = api.createD1BackupPort({ db: f.db, resourceId: "synthetic-large-source", limits: backupLimits, referenceProjector: large.referenceProjector });
+  const targetLarge = api.createD1BackupPort({ db: restoreTarget.db, resourceId: "synthetic-large-target", limits: backupLimits, referenceProjector: large.referenceProjector });
+  await targetLarge.restore(await sourceLarge.capture(), { run: (work) => work() });
+  assert.deepEqual(table(snapshot(restoreTarget.sql), "material_large_upload_operations").rows, []);
+  const largeOperation = id(), largeRequestHash = "a".repeat(64), largeRevision = id();
+  const state = { ownerId: f.ids.owner, operationId: largeOperation, requestHash: largeRequestHash, revision: largeRevision, originalSha256: "b".repeat(64), filename: "synthetic.pdf",
+    courseId, generateExercises: false, reviewBeforeArchive: true, createdAt: time, byteLength: 1024, attemptId: id(),
+    uploadId: null, state: "starting", publishedIntakeId: null, parts: [], pending: null };
+  insertRow(f.sql, "material_large_upload_operations", { owner_id: state.ownerId, operation_id: largeOperation, request_hash: largeRequestHash,
+    revision: largeRevision, state: state.state, payload: canonical(state) });
+  await reject(large.inspectCoverage(f.snapshot()));
+  state.state = "unknown";
+  f.sql.prepare("UPDATE material_large_upload_operations SET state=?,payload=? WHERE operation_id=?").run(state.state, canonical(state), largeOperation);
+  await reject(large.inspectCoverage(f.snapshot()));
+  state.state = "complete"; state.uploadId = "synthetic-upload";
+  state.parts = [{ partNumber: 1, etag: "synthetic", sha256: "b".repeat(64), byteLength: state.byteLength }];
+  f.sql.prepare("UPDATE material_large_upload_operations SET state=?,payload=? WHERE operation_id=?").run(state.state, canonical(state), largeOperation);
+  await reject(large.inspectCoverage(f.snapshot()));
+});
+
+test("large-upload backup preserves a published operation and rejects an unbound original", async (t) => {
+  const f = fixture(t, { profile: "email-0016-v1", materials: true });
+  for (const name of ["0017-invitation-verification.sql", "0018-tutorial-completion.sql", "0019-registration-email-verification.sql", "0020-scoped-shared-email.sql", "stage3-drafts/private-course-preferences.sql", "stage3-drafts/0021-learning-operation-and-lifecycle-indexes.sql", "stage3-drafts/0022-private-course-and-manual-unlinks.sql", "stage3-drafts/0023-archived-ocr-revisions.sql", "stage2-drafts/0024-large-upload.sql"])
+    f.sql.exec(fs.readFileSync(path.join(app, "cloud/migrations", name), "utf8"));
+  const intake = JSON.parse(f.sql.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").get(f.ids.intake).payload);
+  intake.byteLength = f.originalBytes.length;
+  intake.original = { ownerId: f.ids.owner, originalId: f.ids.original, serverSha256: hash(f.originalBytes), privateStorageKey: f.originalKey };
+  f.sql.prepare("UPDATE material_intakes SET payload=? WHERE intake_id=?").run(canonical(intake), f.ids.intake);
+  const state = { ownerId: f.ids.owner, operationId: id(), requestHash: "a".repeat(64), revision: id(), originalSha256: hash(f.originalBytes),
+    filename: "synthetic.pdf", courseId: f.ids.course, generateExercises: false, reviewBeforeArchive: true, createdAt: time,
+    byteLength: f.originalBytes.length, attemptId: id(), uploadId: "synthetic-upload", state: "published", publishedIntakeId: f.ids.intake,
+    parts: [{ partNumber: 1, etag: "synthetic", sha256: hash(f.originalBytes), byteLength: f.originalBytes.length }], pending: null };
+  insertRow(f.sql, "material_large_upload_operations", { owner_id: state.ownerId, operation_id: state.operationId, request_hash: state.requestHash,
+    revision: state.revision, state: state.state, payload: canonical(state) });
+  const p = projection({ schemaProfile: "course-preferences-v1", archivedOcr: true, largeUploads: true, legacyAssets: assetCoverage().port });
+  const image = f.snapshot();
+  assert.equal((await p.inspectCoverage(image)).largeUploads, true);
+  const target = database(t, false), backupLimits = { maxTables: 128, maxRows: 1000, maxSchemaEntries: 256, maxDatabaseBytes: 1024 * 1024, pageRows: 20 };
+  const sourcePort = api.createD1BackupPort({ db: f.db, resourceId: "synthetic-published-source", limits: backupLimits, referenceProjector: p.referenceProjector });
+  const targetPort = api.createD1BackupPort({ db: target.db, resourceId: "synthetic-published-target", limits: backupLimits, referenceProjector: p.referenceProjector });
+  await targetPort.restore(await sourcePort.capture(), { run: (work) => work() });
+  assert.deepEqual(table(snapshot(target.sql), "material_large_upload_operations").rows, table(image, "material_large_upload_operations").rows);
+  const forged = clone(image), row = table(forged, "material_large_upload_operations").rows[0], payload = JSON.parse(row.payload);
+  payload.originalSha256 = "c".repeat(64); row.payload = canonical(payload);
+  await reject(p.inspectCoverage(forged));
 });
