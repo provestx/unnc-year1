@@ -37,6 +37,42 @@ function isPublicAssetPath(url) {
   );
 }
 
+// Only files from this exact public build manifest can bypass the application.
+// The retained upstream asset namespace may also contain private files.
+export function publicFingerprintedAsset(request, entries) {
+  const url = new URL(request.url);
+  if (
+    url.protocol !== "https:" ||
+    !["GET", "HEAD"].includes(request.method) ||
+    url.search ||
+    request.headers.has("Range")
+  )
+    return null;
+  if (
+    !/^\/_next\/static\/(?:chunks|css)\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_.-]+[-.][A-Za-z0-9_-]{8,}\.(?:js|css)$/.test(
+      url.pathname,
+    )
+  )
+    return null;
+  const entry = entries.get(url.pathname);
+  if (
+    !entry ||
+    !(url.pathname.endsWith(".css")
+      ? entry.contentType.startsWith("text/css")
+      : entry.contentType.startsWith("text/javascript"))
+  )
+    return null;
+  return new Response(request.method === "HEAD" ? null : entry.body, {
+    headers: {
+      "Content-Type": entry.contentType,
+      "Content-Length": String(entry.body.byteLength),
+      "Cache-Control": "public, max-age=31536000, immutable",
+      "X-Content-Type-Options": "nosniff",
+      "X-Robots-Tag": "noindex, nofollow",
+    },
+  });
+}
+
 // This proxy is passed into the original Worker; its authentication and private
 // file handlers still run before any ASSETS.fetch call. Unknown/private paths
 // are delegated without changing the request or the upstream binding.
@@ -220,14 +256,14 @@ export function prepareRetainedAssets(configPath) {
         `[${JSON.stringify(url)}, {body: asset${index}, contentType: ${JSON.stringify(contentType)}}]`,
     )
     .join(",\n");
-  const runtime = `${imports}\nconst publicStaticFiles = ${JSON.stringify(STATIC_FILES)};\n${isPublicAssetPath.toString()}\nexport const frontendAssets = new Map([${entries}]);\nexport ${createRetainedAssetProxy.toString()}\n`;
+  const runtime = `${imports}\nconst publicStaticFiles = ${JSON.stringify(STATIC_FILES)};\n${isPublicAssetPath.toString()}\nexport ${publicFingerprintedAsset.toString()}\nexport const frontendAssets = new Map([${entries}]);\nexport ${createRetainedAssetProxy.toString()}\n`;
   const originalImport =
     "./" +
     path
       .relative(serverDirectory, path.resolve(serverDirectory, originalMain))
       .split(path.sep)
       .join("/");
-  const wrapper = `// Retain production ASSETS; serve only this build's public frontend modules.\nimport worker from ${JSON.stringify(originalImport)};\nexport * from ${JSON.stringify(originalImport)};\nimport {createRetainedAssetProxy, frontendAssets} from "./${directoryName}/runtime.mjs";\nexport default {...worker, fetch(request, env, ctx) {\n  return worker.fetch(request, {...env, ASSETS: createRetainedAssetProxy(env.ASSETS, frontendAssets)}, ctx);\n}};\n`;
+  const wrapper = `// Retain production ASSETS; serve only this build's public frontend modules.\nimport worker from ${JSON.stringify(originalImport)};\nexport * from ${JSON.stringify(originalImport)};\nimport {createRetainedAssetProxy, publicFingerprintedAsset, frontendAssets} from "./${directoryName}/runtime.mjs";\nexport default {...worker, fetch(request, env, ctx) {\n  return publicFingerprintedAsset(request, frontendAssets) ?? worker.fetch(request, {...env, ASSETS: createRetainedAssetProxy(env.ASSETS, frontendAssets)}, ctx);\n}};\n`;
   // All input checks complete before writing generated build output/config.
   if (previous) fs.rmSync(generatedDirectory, { recursive: true });
   fs.mkdirSync(generatedDirectory);

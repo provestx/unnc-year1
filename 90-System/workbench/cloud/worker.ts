@@ -150,29 +150,10 @@ export default {
                 : await handler.fetch(pageRequest, env, ctx);
             const headers = new Headers(result.headers);
             headers.set("X-Robots-Tag", "noindex, nofollow");
-            // Only immutable build-generated JS/CSS are shared. HTML, API,
-            // error responses, unversioned assets and anything setting a
-            // cookie remain private and cannot enter a shared cache.
-            const fingerprinted =
-              ["GET", "HEAD"].includes(request.method) &&
-              result.status === 200 && !url.search &&
-              /^\/_next\/static\/(?:chunks|css)\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_.-]+[-.][A-Za-z0-9_-]{8,}\.(?:js|css)$/.test(path) &&
-              (path.endsWith(".css")
-                ? /^text\/css(?:;|$)/i.test(headers.get("Content-Type") ?? "")
-                : /^(?:text\/javascript|application\/(?:javascript|x-javascript))(?:;|$)/i.test(headers.get("Content-Type") ?? "")) &&
-              !headers.has("Set-Cookie") &&
-              !/(?:^|,)\s*(?:private|no-store|no-cache)(?:\s|,|=|$)/i.test(headers.get("Cache-Control") ?? "");
-            if (fingerprinted) {
-              headers.set("Cache-Control", "public, max-age=31536000, immutable");
-              const vary = (headers.get("Vary") ?? "").split(",")
-                .map((value) => value.trim())
-                .filter((value) => value && value.toLowerCase() !== "cookie");
-              if (vary.length) headers.set("Vary", vary.join(", "));
-              else headers.delete("Vary");
-            } else {
-              headers.set("Cache-Control", "private, no-store");
-              headers.set("Vary", "Cookie");
-            }
+            // Only the retained-build wrapper can prove a public asset's
+            // provenance. All fallback responses remain private.
+            headers.set("Cache-Control", "private, no-store");
+            headers.set("Vary", "Cookie");
             headers.set("X-Content-Type-Options", "nosniff");
             return versioned(
               new Response(result.body, { status: result.status, headers }),
