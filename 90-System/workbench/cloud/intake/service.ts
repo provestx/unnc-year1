@@ -1844,10 +1844,29 @@ export class IntakeService implements IntakePort {
     )
       throw new IntakeError("REVISION_CONFLICT", 409);
     this.validateOriginalLink({ ...current, status });
+    // Read only bounded execution metadata for this already-authorized owner
+    // and operation. A provider rejection is not evidence of zero billing.
+    let providerRejection: "access_denied" | undefined;
+    if (job.state === "unknown") {
+      try {
+        const result = await this.options.repository.db.prepare(
+          `SELECT json_extract(payload,'$.state') AS state,
+                  json_extract(payload,'$.failurePhase') AS phase,
+                  json_extract(payload,'$.result.providerHttpStatus') AS http_status,
+                  json_type(payload,'$.receipt') AS receipt_type
+             FROM workbench_snapshot WHERE id=? AND json_valid(payload)`,
+        ).bind(`stage2-budget:execution.${owner}.${input.operationId}`).first<{state:string;phase:string;http_status:number;receipt_type:string|null}>();
+        if (result?.state === "unknown" && result.phase === "transport" && result.http_status === 403 && result.receipt_type == null)
+          providerRejection = "access_denied";
+      } catch {
+        // An unavailable diagnostic never changes the underlying job state.
+      }
+    }
     // Reading an expired running job never claims cancellation or not-sent.
     // Only the original POST may finish it; this path cannot resume model work.
     return {
       ...clone(status),
+      ...(providerRejection ? { providerRejection } : {}),
       ...(operation.state === "complete" &&
       job.state === "failed" &&
       current.status.revision === status.revision &&
