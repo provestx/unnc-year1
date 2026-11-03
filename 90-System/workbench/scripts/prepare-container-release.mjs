@@ -13,16 +13,45 @@ const tags = ["v2-large-pdf", "v3-large-office", "v4-large-image"];
 const stop = () => { throw Error("Container release preparation failed closed"); };
 const parse = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
 
+// The caller must obtain these metadata from the existing read-only release
+// reader under the release lease and recheck immediately before deployment.
+// Copy names only: secret and plaintext values are never copied or logged.
+export function inheritActiveBindings(config, active, latestVersionId) {
+  const rows = active?.version?.resources?.bindings;
+  if (!/^[a-f0-9-]{36}$/.test(active?.id ?? "") || active.id !== latestVersionId ||
+      !Array.isArray(rows) || !rows.length || !config ||
+      (config.unsafe?.bindings?.length ?? 0) !== 0 ||
+      (config.d1_databases?.length ?? 0) !== 0 || (config.r2_buckets?.length ?? 0) !== 0 ||
+      (config.durable_objects?.bindings?.length ?? 0) !== 0 ||
+      ["send_email", "kv_namespaces", "services", "workflows", "vectorize", "analytics_engine_datasets"].some((key) => (config[key]?.length ?? 0) !== 0) ||
+      (config.queues?.producers?.length ?? 0) !== 0 || (config.queues?.consumers?.length ?? 0) !== 0 ||
+      config.ai || config.browser) stop();
+  const seen = new Set();
+  for (const row of rows) {
+    if (typeof row?.name !== "string" || !/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(row.name) ||
+        typeof row.type !== "string" || seen.has(row.name) || names.includes(row.name)) stop();
+    seen.add(row.name);
+  }
+  const has = (name, type) => rows.some((r) => r.name === name && r.type === type);
+  if (!has("ASSETS", "assets") || !has("DB", "d1") ||
+      !has("MATERIAL_ORIGINALS", "r2_bucket") || !has("MATERIAL_CLEAN", "r2_bucket") ||
+      !rows.some((r) => r.name === "ACCOUNTS_ENABLED" && r.type === "plain_text" && r.text === "true") ||
+      config.vars?.ACCOUNTS_ENABLED !== "true" || config.keep_vars !== true ||
+      ["LARGE_UPLOADS_ENABLED", "LARGE_OFFICE_UPLOADS_ENABLED", "LARGE_IMAGE_UPLOADS_ENABLED"].some((name) =>
+        rows.some((r) => r.name === name && (r.type !== "plain_text" || r.text !== "false")))) stop();
+  if (Object.keys(config.vars ?? {}).some((name) => name !== "ACCOUNTS_ENABLED")) stop();
+  config.unsafe = { ...config.unsafe, bindings: rows.filter((r) => !["ASSETS", "ACCOUNTS_ENABLED"].includes(r.name)).map((r) => ({ name: r.name, type: "inherit" })) };
+  return config;
+}
+
 // Compare the full normalized configuration, not just selected private fields.
 // An independent production observation is still required before deployment.
 export function verifyContainerPreparation(before, after) {
   if (!before || !after || !Array.isArray(before.durable_objects?.bindings) ||
       !Array.isArray(after.durable_objects?.bindings) || !Array.isArray(before.migrations) ||
       !Array.isArray(after.migrations) || !Array.isArray(after.containers) ||
-      !Array.isArray(before.d1_databases) ||
-      !before.d1_databases.some((b) => b.binding === "DB" && typeof b.database_id === "string" && b.database_id.length > 0) ||
-      !Array.isArray(before.r2_buckets) ||
-      !["MATERIAL_ORIGINALS", "MATERIAL_CLEAN"].every((name) => before.r2_buckets.some((b) => b.binding === name && typeof b.bucket_name === "string" && b.bucket_name.length > 0)) ||
+      !(before.d1_databases?.some((b) => b.binding === "DB" && typeof b.database_id === "string" && b.database_id.length > 0) || before.unsafe?.bindings?.some((b) => b.name === "DB" && b.type === "inherit")) ||
+      !["MATERIAL_ORIGINALS", "MATERIAL_CLEAN"].every((name) => before.r2_buckets?.some((b) => b.binding === name && typeof b.bucket_name === "string" && b.bucket_name.length > 0) || before.unsafe?.bindings?.some((b) => b.name === name && b.type === "inherit")) ||
       (before.containers?.length ?? 0) !== 0 ||
       before.durable_objects.bindings.some((b) => names.includes(b.name) || classes.includes(b.class_name)) ||
       before.migrations.some((m) => tags.includes(m.tag) || m.new_sqlite_classes?.some((c) => classes.includes(c))) ||
@@ -53,12 +82,19 @@ export async function prepareContainerRelease({
   office = prepareLargeOfficeContext,
   image = prepareLargeImageContext,
   retain = prepareRetainedAssets,
+  active,
+  latestVersionId,
 } = {}) {
   // The first patch is the existing release baseline; compare it separately to
   // observed production resources before considering any actual deployment.
   patch();
+  const originalText = fs.readFileSync(file, "utf8");
+  const baseline = JSON.parse(originalText);
+  if (active) {
+    inheritActiveBindings(baseline, active, latestVersionId);
+    fs.writeFileSync(file, JSON.stringify(baseline, null, 2));
+  }
   const baselineText = fs.readFileSync(file, "utf8");
-  const baseline = JSON.parse(baselineText);
   let officeContext, imageContext;
   try {
     officeContext = await office();
@@ -76,7 +112,7 @@ export async function prepareContainerRelease({
     if (retained.keepAssets !== true || retained.assetsUpload !== false ||
         ready.unsafe?.metadata?.keep_assets !== true ||
         ready.unsafe?.metadata?.assets?.config?.run_worker_first !== true ||
-        !ready.unsafe?.bindings?.some((b) => b.name === "ASSETS" && b.type === "assets") ||
+        !isDeepStrictEqual(ready.unsafe?.bindings, [...(containerConfig.unsafe?.bindings ?? []), { name: "ASSETS", type: "assets" }]) ||
         !isDeepStrictEqual(ready.durable_objects, containerConfig.durable_objects) ||
         !isDeepStrictEqual(ready.migrations, containerConfig.migrations) ||
         !isDeepStrictEqual(ready.containers, containerConfig.containers) ||
