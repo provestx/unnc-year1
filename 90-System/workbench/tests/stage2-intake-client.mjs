@@ -92,6 +92,35 @@ test("automatic upload binds course/exercise intent while legacy upload stays fi
   assert.equal(forms.length, sent);
 });
 
+test("a stalled queue read stops waiting without starting any processing", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let calls = 0;
+  let signal;
+  const client = createIntakeClient({
+    fetch: (_url, init) => {
+      calls++;
+      signal = init.signal;
+      return new Promise(() => {});
+    },
+  });
+  const result = client.queue();
+  t.mock.timers.tick(15_000);
+  await assert.rejects(result, { code: "NETWORK_ERROR" });
+  assert.equal(signal.aborted, true);
+  assert.equal(calls, 1);
+
+  const bodyClient = createIntakeClient({
+    fetch: async () =>
+      new Response(new ReadableStream({ pull: () => new Promise(() => {}) }), {
+        headers: { "Content-Type": "application/json" },
+      }),
+  });
+  const bodyResult = bodyClient.queue();
+  await Promise.resolve();
+  t.mock.timers.tick(15_000);
+  await assert.rejects(bodyResult, { code: "NETWORK_ERROR" });
+});
+
 test("queue reads are bounded GETs and reject malformed or duplicate task states", async () => {
   const item = {
     intakeId: ID.intake,
