@@ -46,6 +46,7 @@ test("an unknown outcome can only restart with the same request and a new stagin
   value = state.recordMultipartStarted(value, "upload-id");
   value = state.claimLargeUploadPart(value, { partNumber: 1, byteLength: 3, sha256: hash });
   const unknown = state.markLargeUploadUnknown(value);
+  assert.deepEqual(unknown.pending, { partNumber: 1, byteLength: 3, sha256: hash });
   assert.throws(() => state.recordLargeUploadPart(unknown, { partNumber: 1, byteLength: 3, sha256: hash, etag: "etag" }));
   const restarted = state.restartLargeUpload(unknown);
   assert.equal(restarted.operationId, unknown.operationId);
@@ -53,5 +54,6 @@ test("an unknown outcome can only restart with the same request and a new stagin
   assert.equal(restarted.originalSha256, unknown.originalSha256);
   assert.notEqual(restarted.attemptId, unknown.attemptId);
   assert.equal(restarted.uploadId, null);
+  assert.equal(restarted.pending, null);
   assert.deepEqual(restarted.parts, []);
 });

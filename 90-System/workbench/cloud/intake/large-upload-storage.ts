@@ -26,19 +26,23 @@ const promotedUploads = new WeakMap<object, string>();
 declare const originalBrand: unique symbol;
 export type VerifiedOriginal = { readonly [originalBrand]: true };
 // For backup only, originalId is the operation ID when stagingAttemptId is
-// present. This names one completed staging object, never an unfinished part.
-export type LargeOriginal = { ownerId: string; originalId: string; byteLength: number; serverSha256: string; stagingAttemptId?: string };
+// present. A partNumber names a separately persisted immutable mirror, not an
+// inaccessible R2 multipart part.
+export type LargeOriginal = { ownerId: string; originalId: string; byteLength: number; serverSha256: string; stagingAttemptId?: string; partNumber?: number };
 const verifiedOriginals = new WeakMap<object, { binding: string; version: string; bucket: R2Bucket }>();
 export function largeOriginalKey(value: LargeOriginal): string {
   if (!uuid.safeParse(value.ownerId).success || !uuid.safeParse(value.originalId).success ||
       (value.stagingAttemptId !== undefined && !uuid.safeParse(value.stagingAttemptId).success) ||
+      (value.partNumber !== undefined && (value.stagingAttemptId === undefined || !Number.isSafeInteger(value.partNumber) || value.partNumber < 1 || value.partNumber > 20 || value.byteLength > LARGE_UPLOAD_PART_BYTES)) ||
       !Number.isSafeInteger(value.byteLength) || value.byteLength < 1 || value.byteLength > LARGE_UPLOAD_MAX_BYTES ||
       !sha256.safeParse(value.serverSha256).success) invalid();
   return value.stagingAttemptId === undefined
     ? `original/${value.ownerId}/${value.originalId}`
-    : `upload-staging/${value.ownerId}/${value.originalId}/${value.stagingAttemptId}`;
+    : value.partNumber === undefined
+      ? `upload-staging/${value.ownerId}/${value.originalId}/${value.stagingAttemptId}`
+      : `upload-parts/${value.ownerId}/${value.originalId}/${value.stagingAttemptId}/${value.partNumber}`;
 }
-const originalBinding = (value: LargeOriginal) => JSON.stringify([value.ownerId, value.originalId, value.byteLength, value.serverSha256, value.stagingAttemptId ?? null]);
+const originalBinding = (value: LargeOriginal) => JSON.stringify([value.ownerId, value.originalId, value.byteLength, value.serverSha256, value.stagingAttemptId ?? null, ...(value.partNumber === undefined ? [] : [value.partNumber])]);
 const verificationBinding = (session: LargeUploadSession) => JSON.stringify([
   session.ownerId, session.operationId, session.attemptId, session.uploadId,
   session.byteLength, session.originalSha256,
@@ -69,7 +73,7 @@ function expectedPartLength(session: LargeUploadSession, number: number): number
   if (!Number.isSafeInteger(number) || number < 1 || number > count) invalid();
   return Math.min(LARGE_UPLOAD_PART_BYTES, session.byteLength - (number - 1) * LARGE_UPLOAD_PART_BYTES);
 }
-function partMirrorKey(session: LargeUploadSession, number: number): string {
+export function largeUploadPartMirrorKey(session: LargeUploadSession, number: number): string {
   checkSession(session);
   expectedPartLength(session, number);
   return `upload-parts/${session.ownerId}/${session.operationId}/${session.attemptId}/${number}`;
@@ -87,7 +91,7 @@ export class R2LargeUploadStorage {
   // into uploads until the database snapshot and restore transitions can also
   // preserve and reconcile all pending states. Never overwrite a prior part.
   async mirrorPart(session: LargeUploadSession, number: number, bytes: Uint8Array, expectedSha256: string): Promise<void> {
-    const key = partMirrorKey(session, number);
+    const key = largeUploadPartMirrorKey(session, number);
     if (!(bytes instanceof Uint8Array) || bytes.length !== expectedPartLength(session, number) ||
         !sha256.safeParse(expectedSha256).success || bytesToHex(newSha256(bytes)) !== expectedSha256) invalid();
     await this.beforeWrite?.();
@@ -98,7 +102,7 @@ export class R2LargeUploadStorage {
     await this.readMirroredPart(session, number, expectedSha256);
   }
   async readMirroredPart(session: LargeUploadSession, number: number, expectedSha256: string): Promise<Uint8Array> {
-    const key = partMirrorKey(session, number), expectedLength = expectedPartLength(session, number);
+    const key = largeUploadPartMirrorKey(session, number), expectedLength = expectedPartLength(session, number);
     if (!sha256.safeParse(expectedSha256).success) invalid();
     const object = await this.bucket.get(key);
     if (!object || object.size !== expectedLength || typeof object.version !== "string" || !object.version) {

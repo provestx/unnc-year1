@@ -3915,6 +3915,19 @@ test("course preference backup profile preserves private course state and reject
   state.filename = "synthetic.gif";
   f.sql.prepare("UPDATE material_large_upload_operations SET payload=? WHERE operation_id=?").run(canonical(state), largeOperation);
   await reject(large.inspectCoverage(f.snapshot()));
+  state.filename = "synthetic.pdf"; state.byteLength = 5 * 1024 * 1024 + 512;
+  state.state = "writing"; state.parts = [{ partNumber: 1, etag: "synthetic", sha256: "a".repeat(64), byteLength: 5 * 1024 * 1024 }];
+  state.pending = { partNumber: 2, sha256: "b".repeat(64), byteLength: 512 };
+  f.sql.prepare("UPDATE material_large_upload_operations SET state=?,payload=? WHERE operation_id=?").run(state.state, canonical(state), largeOperation);
+  await reject(large.inspectCoverage(f.snapshot()));
+  const mirrored = projection({ schemaProfile: "course-preferences-v1", archivedOcr: true, largeUploads: true, mirroredUploads: true, legacyAssets: assetCoverage().port });
+  const mirroredRefs = (await mirrored.referenceProjector(f.snapshot())).objectReferences;
+  for (const part of [...state.parts, state.pending]) assert.ok(mirroredRefs.some((ref) => ref.key === `upload-parts/${state.ownerId}/${largeOperation}/${state.attemptId}/${part.partNumber}` && ref.sha256 === part.sha256));
+  assert.equal((await mirrored.inspectCoverage(f.snapshot())).mirroredUploads, true);
+  state.state = "unknown"; f.sql.prepare("UPDATE material_large_upload_operations SET state=?,payload=? WHERE operation_id=?").run(state.state, canonical(state), largeOperation);
+  assert.equal((await mirrored.inspectCoverage(f.snapshot())).mirroredUploads, true);
+  state.pending = null; f.sql.prepare("UPDATE material_large_upload_operations SET payload=? WHERE operation_id=?").run(canonical(state), largeOperation);
+  await reject(mirrored.inspectCoverage(f.snapshot()));
 });
 
 test("large-upload backup preserves a published operation and rejects an unbound original", async (t) => {

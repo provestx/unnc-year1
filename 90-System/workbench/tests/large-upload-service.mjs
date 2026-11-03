@@ -13,9 +13,9 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))("esbui
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "large-upload-service-"));
 after(() => fs.rmSync(temp, { recursive: true, force: true }));
 const entry = path.join(temp, "entry.mjs");
-fs.writeFileSync(entry, ["large-upload-service", "large-upload-storage", "large-upload-repository", "large-upload-api"].map((name) => `export * from ${JSON.stringify(path.join(app, `cloud/intake/${name}.ts`))};`).join("\n") + `\nexport * from ${JSON.stringify(path.join(app, "lib/intake/large-upload-client.ts"))};`);
+fs.writeFileSync(entry, ["large-upload-service", "large-upload-storage", "large-upload-repository", "large-upload-api", "large-upload-mirror-snapshot", "large-upload-mirror-recovery"].map((name) => `export * from ${JSON.stringify(path.join(app, `cloud/intake/${name}.ts`))};`).join("\n") + `\nexport * from ${JSON.stringify(path.join(app, "lib/intake/large-upload-client.ts"))};`);
 await build({ entryPoints: [entry], outfile: path.join(temp, "bundle.mjs"), bundle: true, platform: "node", format: "esm" });
-const { LargeUploadService, R2LargeUploadStorage, D1LargeUploadRepository, dispatchLargeUpload, stageLargeUpload } = await import(pathToFileURL(path.join(temp, "bundle.mjs")));
+const { LargeUploadService, R2LargeUploadStorage, D1LargeUploadRepository, dispatchLargeUpload, stageLargeUpload, inspectMirroredUploadSnapshot, rebuildRestoredMirroredUpload } = await import(pathToFileURL(path.join(temp, "bundle.mjs")));
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 
 test("authorized multipart staging persists claims, rejects cross-owner access, and verifies before completion", async () => {
@@ -33,6 +33,7 @@ test("authorized multipart staging persists claims, rejects cross-owner access, 
         async uploadPart(n, bytes) { const s = sessions.get(id); assert.equal(s.key, key); writes++; s.parts.set(n, bytes); if (loseNextWrite) { loseNextWrite = false; throw Error("synthetic lost response"); } return { partNumber: n, etag: digest(bytes) }; },
         async complete(parts) { const s = sessions.get(id); assert.equal(s.key, key); const chunks = parts.map((part) => { const data = s.parts.get(part.partNumber); assert.equal(part.etag, digest(data)); return data; }); objects.set(key, chunks); sessions.delete(id); return { key }; },
       }; },
+      async put(key, bytes) { if (objects.has(key)) return null; objects.set(key, [Uint8Array.from(bytes)]); return { size: bytes.length }; },
       async get(key) { const chunks = objects.get(key); if (!chunks) return null; let index = 0; return { version: "synthetic-version", size: chunks.reduce((n, part) => n + part.length, 0), body: new ReadableStream({ pull(controller) { if (index === chunks.length) controller.close(); else controller.enqueue(chunks[index++]); } }) }; },
     };
     const courseId = randomUUID();
@@ -151,5 +152,50 @@ test("authorized multipart staging persists claims, rejects cross-owner access, 
       assert.equal((await imageService.finish(who, imageInput)).state, "complete");
     }
     await assert.rejects(imageService.start(who, { ...input, operationId: randomUUID(), filename: "synthetic.docx" }), { code: "INVALID_INPUT" });
+    const mirrorStorage = new R2LargeUploadStorage(bucket), mirrored = new LargeUploadService(repo, mirrorStorage, undefined, false, false, true);
+    const mirrorInput = { ...input, operationId: randomUUID() }, mirrorState = await mirrored.start(who, mirrorInput);
+    loseNextWrite = true; const writesBefore = writes;
+    await assert.rejects(mirrored.part(who, mirrorInput, 1, hash, data));
+    const uncertain = await mirrored.status(who, mirrorInput);
+    assert.equal(uncertain.state, "unknown"); assert.deepEqual(uncertain.pending, { partNumber: 1, sha256: hash, byteLength: data.length });
+    assert.deepEqual(await mirrorStorage.readMirroredPart({ ownerId: uncertain.ownerId, operationId: uncertain.operationId, attemptId: uncertain.attemptId,
+      uploadId: uncertain.uploadId, byteLength: uncertain.byteLength, originalSha256: uncertain.originalSha256 }, 1, hash), data);
+    assert.equal(writes, writesBefore + 1, "readback must not resend the uncertain multipart write");
+    assert.equal(uncertain.attemptId, mirrorState.attemptId);
+    const snapshot = await inspectMirroredUploadSnapshot(uncertain, mirrorStorage);
+    const mirrorKey = `upload-parts/${uncertain.ownerId}/${uncertain.operationId}/${uncertain.attemptId}/1`;
+    assert.deepEqual(snapshot.references, [{ key: mirrorKey, sha256: hash, byteLength: data.length }]);
+    assert.equal(snapshot.state.revision, uncertain.revision);
+    const recoveryD1 = sqliteD1(), restoredObjects = new Map([[mirrorKey, [Uint8Array.from(data)]]]), restoredSessions = new Map();
+    try {
+      recoveryD1.db.exec("CREATE TABLE auth_users(id TEXT PRIMARY KEY); CREATE TABLE material_intakes(owner_id TEXT,payload TEXT); CREATE TABLE material_ocr_artifacts(owner_id TEXT,byte_length INTEGER,created_at TEXT)");
+      recoveryD1.db.exec(fs.readFileSync(path.join(app, "cloud/migrations/stage2-drafts/0024-large-upload.sql"), "utf8"));
+      recoveryD1.db.prepare("INSERT INTO auth_users VALUES(?)").run(who.accountId);
+      const saved = d1.db.prepare("SELECT * FROM material_large_upload_operations WHERE owner_id=? AND operation_id=?").get(who.accountId, uncertain.operationId);
+      recoveryD1.db.prepare("INSERT INTO material_large_upload_operations VALUES(?,?,?,?,?,?)").run(saved.owner_id, saved.operation_id, saved.request_hash, saved.revision, saved.state, saved.payload);
+      const target = {
+        async createMultipartUpload(key) { const id = randomUUID(); restoredSessions.set(id, { key, parts: new Map() }); return { uploadId: id }; },
+        resumeMultipartUpload(key, id) { assert.notEqual(id, uncertain.uploadId, "restored target must never reuse the old multipart ID"); return {
+          async uploadPart(number, bytes) { const entry = restoredSessions.get(id); assert.equal(entry.key, key); entry.parts.set(number, Uint8Array.from(bytes)); return { partNumber: number, etag: digest(bytes) }; },
+          async complete(parts) { const entry = restoredSessions.get(id); restoredObjects.set(key, parts.map((part) => entry.parts.get(part.partNumber))); return { key }; },
+        }; },
+        async put(key, bytes) { if (restoredObjects.has(key)) return null; restoredObjects.set(key, [Uint8Array.from(bytes)]); return { size: bytes.length }; },
+        async get(key) { const chunks = restoredObjects.get(key); if (!chunks) return null; let index = 0; return { version: "restored-version", size: chunks.reduce((n, part) => n + part.length, 0), body: new ReadableStream({ pull(c) { if (index === chunks.length) c.close(); else c.enqueue(chunks[index++]); } }) }; },
+      };
+      let fenceChecks = 0; const fence = async () => { fenceChecks++; };
+      const recoveredRepo = new D1LargeUploadRepository(recoveryD1, async () => [{ sql: "SELECT 1", bindings: [] }]);
+      const recoveredStorage = new R2LargeUploadStorage(target, fence), recoveredService = new LargeUploadService(recoveredRepo, recoveredStorage, undefined, false, false, true);
+      await assert.rejects(rebuildRestoredMirroredUpload({ principal: other, snapshot: uncertain, repository: recoveredRepo, storage: recoveredStorage, service: recoveredService, assertRestoreFence: fence }), { code: "FORBIDDEN" });
+      await assert.rejects(rebuildRestoredMirroredUpload({ principal: who, snapshot: uncertain, repository: recoveredRepo, storage: recoveredStorage, service: recoveredService, async assertRestoreFence() { throw Error("synthetic fence lost"); } }), /fence lost/);
+      assert.equal((await recoveredRepo.read(who.accountId, uncertain.operationId)).revision, uncertain.revision);
+      const recovered = await rebuildRestoredMirroredUpload({ principal: who, snapshot: uncertain, repository: recoveredRepo, storage: recoveredStorage, service: recoveredService, assertRestoreFence: fence });
+      assert.equal(recovered.state, "complete"); assert.notEqual(recovered.attemptId, uncertain.attemptId); assert.notEqual(recovered.uploadId, uncertain.uploadId);
+      assert.equal(recovered.originalSha256, uncertain.originalSha256); assert.ok(fenceChecks >= 4);
+      assert.deepEqual(restoredObjects.get(mirrorKey)[0], data, "source backup mirror must be retained");
+      await assert.rejects(rebuildRestoredMirroredUpload({ principal: who, snapshot: uncertain, repository: recoveredRepo, storage: recoveredStorage, service: recoveredService, assertRestoreFence: fence }), { code: "REVISION_CONFLICT" });
+    } finally { recoveryD1.db.close(); }
+    objects.delete(mirrorKey);
+    await assert.rejects(inspectMirroredUploadSnapshot(uncertain, mirrorStorage), { code: "SOURCE_UNAVAILABLE" });
+    await assert.rejects(inspectMirroredUploadSnapshot({ ...uncertain, pending: null }, mirrorStorage), { code: "UNAVAILABLE" });
   } finally { d1.db.close(); }
 });

@@ -20,7 +20,11 @@ export type LargeUploadInput = z.infer<typeof inputSchema>;
 export class LargeUploadService {
   constructor(private readonly repository: D1LargeUploadRepository, private readonly storage: R2LargeUploadStorage,
     private readonly adopt?: (principal: TrustedPrincipal, state: LargeUploadState, storage: R2LargeUploadStorage) => Promise<IntakeStatus>,
-    private readonly allowOffice = false, private readonly allowImages = false) {}
+    private readonly allowOffice = false, private readonly allowImages = false,
+    private readonly mirrorParts = false) {}
+  matchesRecoveryPorts(repository: D1LargeUploadRepository, storage: R2LargeUploadStorage): boolean {
+    return this.repository === repository && this.storage === storage && this.mirrorParts;
+  }
   private async bound(principal: TrustedPrincipal, raw: LargeUploadInput) {
     const ownerId = account(principal, "own:uploads:write"), parsed = inputSchema.safeParse(raw);
     if (!parsed.success) throw new IntakeError("INVALID_INPUT");
@@ -97,6 +101,9 @@ export class LargeUploadService {
     }
     const claimed = await this.repository.claimPart(state, { partNumber, sha256: expectedHash, byteLength: bytes.length });
     try {
+      // Candidate only. Do not enable until the backup graph, restoration
+      // fence, retention and cost controls have been reviewed and deployed.
+      if (this.mirrorParts) await this.storage.mirrorPart(this.session(claimed), partNumber, bytes, expectedHash);
       const part = await this.storage.uploadPart(this.session(claimed), partNumber, bytes, expectedHash);
       return await this.repository.recordPart(claimed, part);
     } catch (error) {

@@ -3,6 +3,7 @@ import { uuid } from "../../lib/stage2-contracts";
 import {
   claimLargeUploadCompletion, claimLargeUploadPart, createLargeUploadState,
   markLargeUploadUnknown, recordLargeUploadCompletion, recordLargeUploadPart,
+  quarantineRestoredLargeUpload,
   recordLargeUploadVerification, recordLargeUploadVerificationFailure,
   recordMultipartStarted, restartLargeUpload, validateLargeUploadState,
   type LargeUploadState,
@@ -82,5 +83,6 @@ export class D1LargeUploadRepository {
   verified(s: LargeUploadState, proof: VerifiedLargeUpload) { return this.change(s, recordLargeUploadVerification(s, proof)); }
   verificationFailed(s: LargeUploadState) { return this.change(s, recordLargeUploadVerificationFailure(s)); }
   unknown(s: LargeUploadState) { return this.change(s, markLargeUploadUnknown(s)); }
+  quarantineRestored(s: LargeUploadState) { return this.change(s, quarantineRestoredLargeUpload(s)); }
   restart(s: LargeUploadState) { return this.change(s, restartLargeUpload(s)); }
 }

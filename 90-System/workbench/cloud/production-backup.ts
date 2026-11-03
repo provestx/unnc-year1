@@ -1012,11 +1012,12 @@ function createBackupCoordinator(
       if (!artifact?.largeOriginals || !object.metadata) return failure("CAPTURE_INCOMPLETE");
       const parts = /^original\/([0-9a-f-]{36})\/([0-9a-f-]{36})$/i.exec(object.key);
       const staging = /^upload-staging\/([0-9a-f-]{36})\/([0-9a-f-]{36})\/([0-9a-f-]{36})$/i.exec(object.key);
-      const ids = parts ?? staging;
-      if (!ids || !ids.slice(1).every((id) => z.string().uuid().safeParse(id).success) || object.bytes > 100_000_000)
+      const mirror = /^upload-parts\/([0-9a-f-]{36})\/([0-9a-f-]{36})\/([0-9a-f-]{36})\/([1-9]|1[0-9]|20)$/i.exec(object.key);
+      const ids = parts ?? staging ?? mirror;
+      if (!ids || !ids.slice(1, mirror ? 4 : undefined).every((id) => z.string().uuid().safeParse(id).success) || object.bytes > 100_000_000 || (mirror && object.bytes > 5 * 1024 * 1024))
         return failure("CAPTURE_INCOMPLETE");
       const original = { ownerId: ids[1], originalId: ids[2], byteLength: object.bytes, serverSha256: object.sha256,
-        ...(staging ? { stagingAttemptId: staging[3] } : {}) };
+        ...(staging || mirror ? { stagingAttemptId: ids[3] } : {}), ...(mirror ? { partNumber: Number(mirror[4]) } : {}) };
       const scoped = (items: BackupResourceIdentity[]) => items.map((v) => ({ resourceId: v.resourceId, namespace: v.namespace ?? null }))
         .sort((a, b) => productionBackupCanonicalJson(a) < productionBackupCanonicalJson(b) ? -1 : productionBackupCanonicalJson(a) > productionBackupCanonicalJson(b) ? 1 : 0);
       const scope = await productionBackupDigest(encode({ epoch: expected, sourceRevision, source: scoped(sourceIdentities), target: scoped(targetIdentities),

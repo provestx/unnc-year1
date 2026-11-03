@@ -67,6 +67,7 @@ test("private mirrored parts are immutable and verified before recovery", async 
   const key = `upload-parts/${session.ownerId}/${session.operationId}/${session.attemptId}/1`;
   await store.mirrorPart(session, 1, bytes, sha);
   const first = await bucket.head(key); assert.equal(first.size, bytes.length); assert.equal(first.httpMetadata.cacheControl, "private, no-store");
+  assert.deepEqual(first.customMetadata, {});
   await store.mirrorPart(session, 1, bytes, sha); assert.equal((await bucket.head(key)).version, first.version);
   assert.deepEqual(await store.readMirroredPart(session, 1, sha), bytes);
   const different = Uint8Array.of(4, 5, 6);

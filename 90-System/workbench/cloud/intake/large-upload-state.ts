@@ -35,7 +35,8 @@ export function validateLargeUploadState(value: unknown): LargeUploadState {
       (s.state === "starting" && (s.uploadId !== null || s.parts.length !== 0 || s.pending !== null)) ||
       (["uploading", "writing", "completing", "verifying", "complete", "published"].includes(s.state) && s.uploadId === null) ||
       (s.state === "published") !== (s.publishedIntakeId !== null) ||
-      (s.state === "writing") !== (s.pending !== null) ||
+      (s.state === "writing" && s.pending === null) ||
+      (!['writing', 'unknown'].includes(s.state) && s.pending !== null) ||
       (["completing", "verifying", "complete", "published"].includes(s.state) && s.parts.length !== count)) invalid();
   return s;
 }
@@ -83,7 +84,16 @@ export function recordLargeUploadPublication(raw: LargeUploadState, intakeId: st
 }
 export function markLargeUploadUnknown(raw: LargeUploadState): LargeUploadState {
   const s = validateLargeUploadState(raw); if (!["starting", "writing", "completing", "verifying"].includes(s.state)) invalid();
-  return next(s, { state: "unknown", pending: null });
+  // Retain a claimed part's identity after an uncertain write so a protected
+  // mirror can later be checked without replaying the multipart operation.
+  return next(s, { state: "unknown", pending: s.state === "writing" ? s.pending : null });
+}
+// Restore-only transition: a backed-up R2 multipart ID must never be assumed
+// valid in a restored bucket. The caller must hold the restoration fence.
+export function quarantineRestoredLargeUpload(raw: LargeUploadState): LargeUploadState {
+  const s = validateLargeUploadState(raw);
+  if (!["starting", "uploading", "writing", "completing", "verifying", "unknown"].includes(s.state)) invalid();
+  return next(s, { state: "unknown", pending: s.state === "writing" || s.state === "unknown" ? s.pending : null });
 }
 export function restartLargeUpload(raw: LargeUploadState): LargeUploadState {
   const s = validateLargeUploadState(raw); if (s.state !== "unknown") invalid();
