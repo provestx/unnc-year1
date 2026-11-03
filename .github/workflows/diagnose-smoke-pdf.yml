@@ -28,7 +28,10 @@ jobs:
             (SELECT COUNT(*) FROM target t, json_each(t.payload,'$.job.validatedGrade.items') i WHERE json_extract(i.value,'$.answerId')='04d5ec19-55bb-462f-8704-f4f278fc200f' AND json_extract(i.value,'$.questionId')='PRIVATE-58201ed512dfab-1') AS validated_item_match,
             (SELECT COUNT(*) FROM target t, json_each(t.payload,'$.answers') a WHERE json_extract(a.value,'$.answerId')='04d5ec19-55bb-462f-8704-f4f278fc200f' AND json_extract(a.value,'$.grade.questionId')='PRIVATE-58201ed512dfab-1' AND json_extract(a.value,'$.grade.answerId')='04d5ec19-55bb-462f-8704-f4f278fc200f') AS saved_grade_match,
             (SELECT COUNT(*) FROM target t, json_each(t.payload,'$.job.validatedGrade.failures') f WHERE json_extract(f.value,'$.answerId')='04d5ec19-55bb-462f-8704-f4f278fc200f' AND json_extract(f.value,'$.questionId')='PRIVATE-58201ed512dfab-1') AS target_failure_match,
-            (SELECT COUNT(*) FROM target t WHERE json_type(t.payload,'$.job.validatedGrade.formatUnmatched.raw')='text' AND instr(json_extract(t.payload,'$.job.validatedGrade.formatUnmatched.raw'),'04d5ec19-55bb-462f-8704-f4f278fc200f')>0 AND instr(json_extract(t.payload,'$.job.validatedGrade.formatUnmatched.raw'),'PRIVATE-58201ed512dfab-1')>0) AS unmatched_raw_contains_both
+            (SELECT COUNT(*) FROM target t WHERE json_type(t.payload,'$.job.validatedGrade.formatUnmatched.raw')='text' AND instr(json_extract(t.payload,'$.job.validatedGrade.formatUnmatched.raw'),'04d5ec19-55bb-462f-8704-f4f278fc200f')>0 AND instr(json_extract(t.payload,'$.job.validatedGrade.formatUnmatched.raw'),'PRIVATE-58201ed512dfab-1')>0) AS unmatched_raw_contains_both,
+            (SELECT COUNT(*) FROM target t, json_each(t.payload,'$.answers') a WHERE json_extract(a.value,'$.answerId')='04d5ec19-55bb-462f-8704-f4f278fc200f' AND EXISTS (SELECT 1 FROM json_each(t.payload,'$.source.questions') q WHERE json_extract(q.value,'$.questionId')=json_extract(a.value,'$.questionId'))) AS saved_answer_in_source,
+            (SELECT COUNT(*) FROM target t, json_each(t.payload,'$.job.validatedGrade.failures') f WHERE json_extract(f.value,'$.answerId')='04d5ec19-55bb-462f-8704-f4f278fc200f') AS failure_by_answer,
+            (SELECT COUNT(*) FROM target t, json_each(t.payload,'$.answers') a WHERE json_extract(a.value,'$.answerId')='04d5ec19-55bb-462f-8704-f4f278fc200f' AND json_type(a.value,'$.grade')='object') AS has_saved_grade
           `;
           try {
             if (!process.env.CLOUDFLARE_API_TOKEN) throw Error('missing credential');
@@ -42,7 +45,7 @@ jobs:
             const result = body?.result?.[0];
             if (body?.success !== true || body.result.length !== 1 || result?.success !== true || result.meta?.rows_written !== 0 || result.meta?.changed_db !== false || result.results?.length !== 1) throw Error('invalid result');
             const row = result.results[0];
-            const keys = ['session_count','answer_question_match','source_question_match','job_target_match','validated_item_match','saved_grade_match','target_failure_match','unmatched_raw_contains_both'];
+            const keys = ['session_count','answer_question_match','source_question_match','job_target_match','validated_item_match','saved_grade_match','target_failure_match','unmatched_raw_contains_both','saved_answer_in_source','failure_by_answer','has_saved_grade'];
             if (Object.keys(row).length !== keys.length || !keys.every(k => Number.isSafeInteger(row[k]) && row[k] >= 0)) throw Error('invalid counts');
             console.log(JSON.stringify({status:'ok',counts:row,meaning:'structural counts only; no answer text, raw model output or account identifier'}));
           } catch { console.log(JSON.stringify({status:'failed',code:'READ_ONLY_DIAGNOSTIC_UNAVAILABLE'})); process.exitCode=1; }
