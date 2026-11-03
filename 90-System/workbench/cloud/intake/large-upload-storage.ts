@@ -69,6 +69,11 @@ function expectedPartLength(session: LargeUploadSession, number: number): number
   if (!Number.isSafeInteger(number) || number < 1 || number > count) invalid();
   return Math.min(LARGE_UPLOAD_PART_BYTES, session.byteLength - (number - 1) * LARGE_UPLOAD_PART_BYTES);
 }
+function partMirrorKey(session: LargeUploadSession, number: number): string {
+  checkSession(session);
+  expectedPartLength(session, number);
+  return `upload-parts/${session.ownerId}/${session.operationId}/${session.attemptId}/${number}`;
+}
 export async function largeUploadOriginalId(session: LargeUploadSession): Promise<string> {
   checkSession(session);
   const hash = await requestHash({ namespace: "large-upload-original-v1", ownerId: session.ownerId, operationId: session.operationId });
@@ -77,6 +82,40 @@ export async function largeUploadOriginalId(session: LargeUploadSession): Promis
 
 export class R2LargeUploadStorage {
   constructor(private readonly bucket: R2Bucket, private readonly beforeWrite?: () => Promise<void>) {}
+
+  // Candidate building block for protected in-flight backup. It is not wired
+  // into uploads until the database snapshot and restore transitions can also
+  // preserve and reconcile all pending states. Never overwrite a prior part.
+  async mirrorPart(session: LargeUploadSession, number: number, bytes: Uint8Array, expectedSha256: string): Promise<void> {
+    const key = partMirrorKey(session, number);
+    if (!(bytes instanceof Uint8Array) || bytes.length !== expectedPartLength(session, number) ||
+        !sha256.safeParse(expectedSha256).success || bytesToHex(newSha256(bytes)) !== expectedSha256) invalid();
+    await this.beforeWrite?.();
+    await this.bucket.put(key, bytes, { onlyIf: { etagDoesNotMatch: "*" },
+      httpMetadata: { contentType: "application/octet-stream", cacheControl: "private, no-store" } });
+    // A conditional conflict may be a prior identical write or a conflicting
+    // object. Read and verify; neither response loss nor an ETag proves content.
+    await this.readMirroredPart(session, number, expectedSha256);
+  }
+  async readMirroredPart(session: LargeUploadSession, number: number, expectedSha256: string): Promise<Uint8Array> {
+    const key = partMirrorKey(session, number), expectedLength = expectedPartLength(session, number);
+    if (!sha256.safeParse(expectedSha256).success) invalid();
+    const object = await this.bucket.get(key);
+    if (!object || object.size !== expectedLength || typeof object.version !== "string" || !object.version) {
+      if (object) await object.body.cancel();
+      throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+    }
+    const result = new Uint8Array(expectedLength), reader = object.body.getReader(), digest = newSha256.create(); let count = 0;
+    try {
+      for (;;) {
+        const item = await reader.read(); if (item.done) break;
+        if (count + item.value.length > expectedLength) { await reader.cancel(); throw new IntakeError("SOURCE_UNAVAILABLE", 403); }
+        result.set(item.value, count); count += item.value.length; digest.update(item.value);
+      }
+      if (count !== expectedLength || bytesToHex(digest.digest()) !== expectedSha256) throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+      return result;
+    } finally { reader.releaseLock(); }
+  }
 
   async originalLength(ownerId: string, originalId: string): Promise<number | null> {
     if (!uuid.safeParse(ownerId).success || !uuid.safeParse(originalId).success) invalid();

@@ -54,3 +54,36 @@ test("synthetic 100 MB staging works with the local R2 multipart runtime", async
   assert.notEqual(conflict.status, 200);
   assert.deepEqual(new Uint8Array(await (await bucket.get(tinyOriginal.privateStorageKey)).arrayBuffer()), changed);
 });
+
+test("private mirrored parts are immutable and verified before recovery", async (t) => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "large-part-mirror-"));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  await build({ entryPoints: [path.join(app, "cloud/intake/large-upload-storage.ts")], outfile: path.join(temp, "storage.mjs"), bundle: true, platform: "node", format: "esm" });
+  const { R2LargeUploadStorage } = await import(pathToFileURL(path.join(temp, "storage.mjs")));
+  const mf = new Miniflare({ modules: true, script: "export default {fetch(){return new Response('synthetic')}}", compatibilityDate: "2026-05-15", host: "127.0.0.1", port: 0, inspectorPort: 0, cf: false, log: new NoOpLog(), r2Buckets: ["ORIGINALS"], r2Persist: false, outboundService: () => { throw Error("external requests forbidden"); } });
+  t.after(() => mf.dispose());
+  const bucket = await mf.getR2Bucket("ORIGINALS"), store = new R2LargeUploadStorage(bucket), bytes = Uint8Array.of(1, 2, 3), sha = digest(bytes);
+  const session = await store.begin({ ownerId: randomUUID(), operationId: randomUUID(), attemptId: randomUUID(), byteLength: bytes.length, originalSha256: sha });
+  const key = `upload-parts/${session.ownerId}/${session.operationId}/${session.attemptId}/1`;
+  await store.mirrorPart(session, 1, bytes, sha);
+  const first = await bucket.head(key); assert.equal(first.size, bytes.length); assert.equal(first.httpMetadata.cacheControl, "private, no-store");
+  await store.mirrorPart(session, 1, bytes, sha); assert.equal((await bucket.head(key)).version, first.version);
+  assert.deepEqual(await store.readMirroredPart(session, 1, sha), bytes);
+  const different = Uint8Array.of(4, 5, 6);
+  await assert.rejects(store.mirrorPart(session, 1, different, digest(different)), { code: "SOURCE_UNAVAILABLE" });
+  assert.deepEqual(new Uint8Array(await (await bucket.get(key)).arrayBuffer()), bytes);
+  await assert.rejects(store.readMirroredPart({ ...session, ownerId: randomUUID() }, 1, sha), { code: "SOURCE_UNAVAILABLE" });
+  await assert.rejects(store.mirrorPart(session, 2, bytes, sha), { code: "INVALID_INPUT" });
+  await bucket.put(key, different);
+  await assert.rejects(store.readMirroredPart(session, 1, sha), { code: "SOURCE_UNAVAILABLE" });
+  let calls = 0;
+  const uncertainSession = { ...session, attemptId: randomUUID() };
+  const uncertain = new R2LargeUploadStorage({
+    async put(...args) { calls++; await bucket.put(...args); throw Error("synthetic lost response"); },
+    get: (...args) => bucket.get(...args),
+  });
+  await assert.rejects(uncertain.mirrorPart(uncertainSession, 1, bytes, sha), /lost response/);
+  assert.equal(calls, 1);
+  assert.deepEqual(await uncertain.readMirroredPart(uncertainSession, 1, sha), bytes);
+  assert.equal(calls, 1, "readback must not repeat an uncertain write");
+});
