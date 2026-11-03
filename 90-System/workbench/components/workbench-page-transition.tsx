@@ -130,6 +130,7 @@ export function WorkbenchPageTransition({
         scope={cacheScope}
         accountId={cacheAccountId}
         sessionToken={cacheSessionToken}
+        navigationKey={pageKey(location)}
       >
         {cacheAccountId && onUnderstandingMemoryProtection && (
           <UnderstandingMemoryGuard
