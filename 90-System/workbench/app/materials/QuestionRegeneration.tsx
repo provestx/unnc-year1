@@ -84,6 +84,10 @@ function BoundQuestionRegeneration(props: Props) {
     (id: string | null) => {
       operation.current = id;
       try {
+        if (id) localStorage.setItem(operationKey, id);
+        else localStorage.removeItem(operationKey);
+      } catch {}
+      try {
         if (id) sessionStorage.setItem(operationKey, id);
         else sessionStorage.removeItem(operationKey);
       } catch {}
@@ -94,14 +98,14 @@ function BoundQuestionRegeneration(props: Props) {
     let active = true;
     void Promise.resolve().then(() => {
       if (!active) return;
-      try {
-        const id = sessionStorage.getItem(operationKey);
-        if (uuid.safeParse(id).success) {
-          operation.current = id;
-          setPending(true);
-          setMessage("上次生成的结果还不确定，请点击下方按钮查看进度。");
-        }
-      } catch {}
+      let id: string | null = null;
+      try { id = localStorage.getItem(operationKey); } catch {}
+      if (!id) try { id = sessionStorage.getItem(operationKey); } catch {}
+      if (uuid.safeParse(id).success) {
+        operation.current = id;
+        setPending(true);
+        setMessage("上次生成的结果还不确定，请点击下方按钮查看进度。");
+      }
     });
     return () => {
       active = false;
@@ -290,7 +294,9 @@ function BoundQuestionRegeneration(props: Props) {
         setMessage(
           status.modelJob?.state === "unknown"
             ? "暂时无法确认是否已生成。查看进度不会重复生成；若多次仍未确认，请保留记录并联系支持核对。"
-            : "问题还在生成中，请稍后点击下方按钮查看进度。",
+            : status.modelJob?.state === "queued"
+              ? "生成任务已排队，可以离开页面，稍后回来查看进度。"
+              : "问题正在后台生成，可以离开页面，稍后回来查看进度。",
         );
       }
     } catch (failure) {

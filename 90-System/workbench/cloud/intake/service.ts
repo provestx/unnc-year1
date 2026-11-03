@@ -1810,11 +1810,12 @@ export class IntakeService implements IntakePort {
     operationId: string,
     revision: string,
     attempt: number,
+    executionOperationId = operationId,
   ): Statement {
     return {
       sql: `SELECT CASE WHEN EXISTS(
         SELECT 1 FROM material_intake_operations o
-        JOIN workbench_snapshot w ON w.id='stage2-budget:execution.'||o.actor_id||'.'||o.operation_id
+        JOIN workbench_snapshot w ON w.id='stage2-budget:execution.'||o.actor_id||'.'||?
         WHERE o.actor_id=? AND o.intake_id=? AND o.route='/materials/regenerate-questions'
           AND o.operation_id=? AND o.state='complete' AND json_valid(o.receipt)
           AND json_extract(o.receipt,'$.modelJob.operationId')=o.operation_id
@@ -1827,8 +1828,24 @@ export class IntakeService implements IntakePort {
           AND json_extract(w.payload,'$.result.providerHttpStatus')=403
           AND json_type(w.payload,'$.receipt') IS NULL
       ) THEN 1 ELSE 0 END`,
-      bindings: [owner, intakeId, operationId, revision, attempt],
+      bindings: [executionOperationId, owner, intakeId, operationId, revision, attempt],
     };
+  }
+
+  private async singleRejectedQuestionChild(record: IntakeRecord): Promise<string | null> {
+    const state = record.textBatches;
+    const marker = record.questionRecovery;
+    const job = record.status.modelJob;
+    if (
+      !state || !marker || !job || state.batches.length !== 1 ||
+      state.batches[0].state !== "unknown" ||
+      state.ownerId !== record.ownerId || state.intakeId !== record.status.intakeId ||
+      state.parentOperationId !== job.operationId || marker.operationId !== job.operationId ||
+      state.workingRevision !== marker.workingRevision || marker.attempt !== job.attempt ||
+      state.originalSha256 !== record.original.serverSha256 ||
+      !(await verifyTextBatchState(state, record.pages))
+    ) return null;
+    return state.batches[0].operationId;
   }
 
   async regenerateQuestionsStatus(
@@ -1879,16 +1896,20 @@ export class IntakeService implements IntakePort {
       current.status.modelJob?.operationId === input.operationId &&
       current.status.modelJob.state === "unknown" &&
       !current.workDeadline &&
-      !current.textBatches &&
       !current.visualBatches
     ) {
       try {
+        const child = current.textBatches
+          ? await this.singleRejectedQuestionChild(current)
+          : undefined;
+        if (current.textBatches && !child) return clone(status);
         const check = this.rejectedQuestionAttemptCheck(
           owner,
           operation.intakeId,
           input.operationId,
           current.status.revision,
           current.status.attempt,
+          child ?? input.operationId,
         );
         const result = await this.options.repository.db
           .prepare(check.sql)
@@ -3202,17 +3223,21 @@ export class IntakeService implements IntakePort {
       // Only a complete, single-call operation with a recorded provider 403
       // and no capture may be superseded. Keep its receipt and unknown charge.
       if (
-        previous.textBatches ||
         previous.visualBatches ||
         previous.workDeadline
       )
         return clone(previous.status);
+      const child = previous.textBatches
+        ? await this.singleRejectedQuestionChild(previous)
+        : undefined;
+      if (previous.textBatches && !child) return clone(previous.status);
       const check = this.rejectedQuestionAttemptCheck(
         owner,
         input.intakeId,
         previous.status.modelJob.operationId,
         previous.status.revision,
         previous.status.attempt,
+        child ?? previous.status.modelJob.operationId,
       );
       const proof = await this.options.repository.db
         .prepare(check.sql)
@@ -3296,6 +3321,15 @@ export class IntakeService implements IntakePort {
       return this.replayConflict(principal, owner, route, input, hash, true);
     const working = this.next(previous);
     delete working.textBatches;
+    const queueQuestion = Boolean(
+      regenerate && this.options.requestDrivenIntake &&
+        hasReviewedIntakeRecovery(this.options.provider),
+    );
+    if (
+      queueQuestion &&
+      (principal.kind !== "account" || !principal.grantRevision)
+    )
+      throw new IntakeError("UNAVAILABLE", 503, false);
     working.status.attempt += 1;
     working.workDeadline = new Date(
       this.now().getTime() + this.timeoutMs,
@@ -3303,7 +3337,7 @@ export class IntakeService implements IntakePort {
     working.status.failure = null;
     working.status.modelJob = {
       operationId: input.operationId,
-      state: "running",
+      state: queueQuestion ? "queued" : "running",
       revision: working.status.revision,
       attempt: working.status.attempt,
       ...(regenerate ? { intent: "recall_questions" as const } : {}),
@@ -3357,9 +3391,11 @@ export class IntakeService implements IntakePort {
     }
     if (
       hasReviewedIntakeRecovery(this.options.provider) &&
-      working.status.document?.sourceUnit !== "image" &&
-      working.status.document?.visualPageCount === undefined &&
-      working.pages.reduce((sum, page) => sum + page.text.length, 0) > 10_000
+      (queueQuestion ||
+        (working.status.document?.sourceUnit !== "image" &&
+          working.status.document?.visualPageCount === undefined)) &&
+      (queueQuestion ||
+        working.pages.reduce((sum, page) => sum + page.text.length, 0) > 10_000)
     ) {
       const catalog = regenerate
         ? []
@@ -3386,7 +3422,7 @@ export class IntakeService implements IntakePort {
         principal,
         working.original.serverSha256,
       );
-      if (batches.length > 1)
+      if (queueQuestion || batches.length > 1)
         working.textBatches = await createTextBatchState({
           ownerId: owner,
           intakeId: input.intakeId,
@@ -3397,12 +3433,18 @@ export class IntakeService implements IntakePort {
           batches,
         });
     }
+    if (queueQuestion) {
+      if (!working.textBatches) throw new IntakeError("UNAVAILABLE", 503, false);
+      working.workDeadline = null;
+    }
     if (
       !(await this.options.repository.change(
         previous,
         working,
         {
-          ...this.op(owner, route, input.operationId, hash, null, "pending"),
+          ...this.op(owner, route, input.operationId, hash,
+            queueQuestion ? working.status : null,
+            queueQuestion ? "complete" : "pending"),
           intakeId: input.intakeId,
         },
         rejectedAttemptCheck
@@ -3411,6 +3453,7 @@ export class IntakeService implements IntakePort {
       ))
     )
       return this.replayConflict(principal, owner, route, input, hash, true);
+    if (queueQuestion) return clone(working.status);
     if (working.visualBatches)
       return this.processVisualBatches(principal, working, hash, automatic!);
     if (working.textBatches)

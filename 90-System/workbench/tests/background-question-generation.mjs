@@ -1,0 +1,314 @@
+// Disposable local D1 regression coverage. Live production checks are recorded
+// separately by the read-only GitHub diagnosis workflow.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { stage2Api } from "./fixtures/stage2-api.mjs";
+import {
+  runtimeFixture,
+  ALICE,
+  BOB,
+} from "./fixtures/stage2-runtime-fixture.mjs";
+import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
+import { COURSE, textPdf, officeSample } from "./fixtures/stage2-dataset.mjs";
+import { unzipSync, zipSync, strToU8 } from "fflate";
+
+const apiFor = (t) =>
+  stage2Api(t, {
+    additionalExports:
+      'export * from "./cloud/access/site-maintenance.ts";export * from "./cloud/production-assembly.ts";export * from "./cloud/production-deepseek.ts";export * from "./cloud/model-request-proof.ts";export {hasNativeAccountPolicy} from "./cloud/accounts.ts";export {sessionRole} from "./cloud/handler.ts";export {temporaryQuotaActive} from "./cloud/intake/quota-window.ts";',
+  });
+async function learningSchema(f) {
+  for (const name of [
+    "0009-private-learning.sql",
+    "0010-owner-material-lifecycle.sql",
+    "0011-release-maintenance.sql",
+    "0012-ai-daily-usage.sql",
+  ])
+    for (const sql of stage3SchemaPlan(name).statements) await f.run(sql);
+}
+
+test("queued regeneration stays account-scoped and completes in background", async (t) => {
+  // Use the same live clock as D1 session fences. During the explicitly
+  // authorized temporary unlimited window, the finite-cap subcase is skipped;
+  // the remaining source, recovery and replay assertions still run.
+  const api = await apiFor(t);
+  const f = await runtimeFixture(t, {
+    api,
+    runtime: "D1",
+    r2Buckets: ["MATERIAL_ORIGINALS", "MATERIAL_CLEAN"],
+    enabled: false,
+    origin: "https://runtime.example.invalid",
+  });
+  await learningSchema(f);
+  // Remove the fixture's shared synthetic course to start both accounts empty.
+  await f.run("DELETE FROM course_catalog");
+  await f.run(
+    "INSERT INTO platform_owner(singleton,user_id,revision) VALUES(1,?,'synthetic-owner')",
+    ALICE,
+  );
+  const monetaryPolicy = { ...api.RUNTIME_PLATFORM_BUDGET_POLICY };
+  delete monetaryPolicy.intakeIds;
+  delete monetaryPolicy.resourceScopes;
+  await f.run(
+    "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)",
+    "stage2-budget:platform-ai-budget",
+    JSON.stringify({
+      schemaVersion: "platform-ai-budget-v2",
+      policyHash: await api.requestHash(monetaryPolicy),
+      revision: 0,
+      reservations: [],
+    }),
+  );
+  const sends = [];
+  let omitRecallQuestions = false,
+    loseResponse = false,
+    rejectRecall = false,
+    addUnrelatedCourse = false,
+    includeInvalidQuestion = false;
+  const previousFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = previousFetch;
+  });
+  globalThis.fetch = async (url, init) => {
+    assert.equal(url, "https://api.deepseek.com/chat/completions");
+    const body = JSON.parse(init.body);
+    const input = JSON.parse(JSON.parse(body.messages[1].content).source);
+    const recallOnly = input.generationIntent === "recall_questions";
+    assert.deepEqual(body.thinking, {
+      type: recallOnly ? "enabled" : "disabled",
+    });
+    assert.equal(body.reasoning_effort, recallOnly ? "low" : undefined);
+    sends.push(input);
+    if (recallOnly && rejectRecall)
+      return Response.json({ error: { code: "synthetic_rejection" } }, { status: 403 });
+    if (recallOnly && addUnrelatedCourse) {
+      addUnrelatedCourse = false;
+      const courseId = crypto.randomUUID();
+      await f.run(
+        "INSERT INTO course_catalog(course_id,payload) VALUES(?,?)",
+        courseId,
+        JSON.stringify({ ...COURSE, courseId }),
+      );
+    }
+    if (loseResponse) throw new Error("SYNTHETIC_RESPONSE_LOST_AFTER_FETCH");
+    let output =
+      input.domain === "unnc-intake-model-v1"
+        ? {
+            schemaVersion: "unnc-stage2-v1",
+            classification: {
+              courseId: input.courses[0]?.courseId ?? null,
+              academicYear: input.courses[0]?.academicYear ?? null,
+              term: input.courses[0]?.term ?? null,
+              officialWeek: null,
+              materialType: "lecture",
+              title: "Synthetic private source",
+              confidence: "high",
+              evidence: [
+                {
+                  page: 1,
+                  unit: input.document?.sourceUnit ?? "page",
+                  excerpt: input.extractedPages[0].text.slice(0, 200),
+                },
+              ],
+            },
+            tasks: [],
+            warnings: [],
+            recallQuestions: omitRecallQuestions
+              ? undefined
+              : [
+                  "opportunity cost",
+                  "scarcity",
+                  "alternative uses",
+                  "benefits",
+                  "allocation",
+                ].map((concept) => ({
+                  prompt: `Explain ${concept} using the source.`,
+                  sources: [
+                    {
+                      page: 1,
+                      unit: input.document?.sourceUnit ?? "page",
+                      excerpt: input.extractedPages[0].text.slice(0, 200),
+                    },
+                  ],
+                })),
+          }
+        : {
+            schemaVersion: "unnc-private-grade-v1",
+            items: input.answers.map((answer) => ({
+              answerId: answer.answerId,
+              questionId: answer.questionId,
+              verdict: "correct",
+              errorKind: "none",
+              feedback: "Synthetic controlled HTTP grade",
+              nextPrompt: "Apply this concept to another choice.",
+              sources: input.source.questions.find(
+                (q) => q.questionId === answer.questionId,
+              ).sources,
+            })),
+          };
+    if (input.generationIntent === "recall_questions") {
+      assert.match(
+        body.messages[0].content,
+        /intake-recall-only-v1|Generate active recall questions/,
+      );
+      assert.equal(body.max_tokens, 4096);
+      output = {
+        schemaVersion: output.schemaVersion,
+        recallQuestions: includeInvalidQuestion
+          ? [
+              ...output.recallQuestions,
+              {
+                prompt: "Unsupported question?",
+                sources: [{ page: 1, excerpt: "Invented source" }],
+              },
+            ]
+          : output.recallQuestions,
+      };
+      includeInvalidQuestion = false;
+    }
+    return Response.json({
+      model: "deepseek-flash",
+      choices: [
+        {
+          finish_reason: "stop",
+          message: { role: "assistant", content: JSON.stringify(output) },
+        },
+      ],
+      usage: { prompt_tokens: 1000, completion_tokens: 10, total_tokens: 1010 },
+    });
+  };
+  Object.assign(f.env, {
+    ACCOUNT_PREVIEW: undefined,
+    ACCOUNT_PREVIEW_HTTP_ORIGIN: undefined,
+    STAGE2_ACCESS_ENABLED: "true",
+    MATERIAL_ORIGINALS: f.r2.MATERIAL_ORIGINALS,
+    MATERIAL_CLEAN: f.r2.MATERIAL_CLEAN,
+    GRADER_API_KEY: "SYNTHETIC_ONLY",
+  });
+  const runtime = await api.ensureConfiguredProductionRuntime(f.env);
+  const call = async (actor, route, options) => {
+    const request = await f.request(actor, route, options);
+    request.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(actor));
+    const response = await runtime.request(request);
+    const json = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(json));
+    return json;
+  };
+  const prose =
+    "Opportunity cost is the value of the next best alternative forgone when a choice is made. Scarcity requires choices because resources have alternative uses. Comparing benefits with opportunity costs explains the allocation of scarce resources.";
+  assert.equal((await call(ALICE, "/me")).role, "platform_owner");
+  assert.equal((await call(BOB, "/me")).role, "user");
+  await call(ALICE, "/courses", {
+    method: "POST",
+    input: {
+      contractVersion: "unnc-stage2-v1",
+      operationId: crypto.randomUUID(),
+      name: COURSE.name,
+      code: COURSE.code,
+      academicYear: COURSE.academicYear,
+      term: COURSE.term,
+    },
+  });
+  const form = new FormData();
+  form.set("contractVersion", "unnc-stage2-v1");
+  form.set("operationId", crypto.randomUUID());
+  form.set("filename", "synthetic-private.pdf");
+  form.set("file", new Blob([textPdf(prose)]), "synthetic-private.pdf");
+  // Confirmed originals with no AI questions can explicitly generate them once.
+  // This uses the same configured executor, original bucket and actual PDF parse.
+  const uploadWithoutQuestions = async (label) => {
+    omitRecallQuestions = true;
+    form.set("operationId", crypto.randomUUID());
+    form.set(
+      "file",
+      new Blob([textPdf(label + " " + prose)]),
+      "synthetic-private.pdf",
+    );
+    const upload = await call(ALICE, "/intake/upload", {
+      method: "POST",
+      form,
+    });
+    const parsed = await call(ALICE, "/intake/draft", {
+      method: "POST",
+      input: {
+        contractVersion: "unnc-stage2-v1",
+        operationId: crypto.randomUUID(),
+        intakeId: upload.intakeId,
+        expectedRevision: upload.revision,
+      },
+    });
+    assert.equal(parsed.modelJob.state, "queued");
+    const draft = await call(ALICE, "/intake/draft", {
+      method: "POST",
+      input: {
+        contractVersion: "unnc-stage2-v1",
+        operationId: parsed.modelJob.operationId,
+        intakeId: upload.intakeId,
+        expectedRevision: parsed.revision,
+      },
+    });
+    assert.equal(draft.modelJob.state, "complete");
+    assert.equal(draft.draft.value.recallQuestions, undefined);
+    const receipt = await call(ALICE, "/intake/confirm", {
+      method: "POST",
+      input: f.confirmation(draft),
+    });
+    omitRecallQuestions = false;
+    return { receipt, draft };
+  };
+  const missing = await uploadWithoutQuestions("Background question generation");
+  const input = {
+    contractVersion: "unnc-stage2-v1",
+    operationId: crypto.randomUUID(),
+    materialVersionId: missing.receipt.materialVersionId,
+  };
+  const before = sends.length;
+  const queued = await call(ALICE, "/materials/regenerate-questions", { method: "POST", input });
+  assert.equal(queued.modelJob.state, "queued");
+  assert.equal(sends.length, before, "admission must not send a model request");
+  const duplicate = await call(ALICE, "/materials/regenerate-questions", { method: "POST", input: { ...input, operationId: crypto.randomUUID() } });
+  assert.equal(duplicate.modelJob.operationId, input.operationId);
+  assert.equal(sends.length, before);
+  const foreign = await f.request(BOB, "/materials/regenerate-questions?" + new URLSearchParams(input), { headers: { "X-Workbench-Question-Status": "question-status-v4" } });
+  foreign.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(BOB));
+  assert.notEqual((await runtime.request(foreign)).status, 200);
+  await runtime.automatic(false);
+  const status = await call(ALICE, "/materials/regenerate-questions?" + new URLSearchParams(input), { headers: { "X-Workbench-Question-Status": "question-status-v3" } });
+  assert.equal(status.modelJob.state, "complete");
+  assert.equal(sends.length, before + 1);
+  assert.ok(status.draft.value.recallQuestions.length);
+
+  const rejectedSource = await uploadWithoutQuestions("Rejected background question generation");
+  const rejectedInput = { ...input, operationId: crypto.randomUUID(), materialVersionId: rejectedSource.receipt.materialVersionId };
+  rejectRecall = true;
+  await call(ALICE, "/materials/regenerate-questions", { method: "POST", input: rejectedInput });
+  const beforeRejection = sends.length;
+  await runtime.automatic(false);
+  const rejected = await call(ALICE, "/materials/regenerate-questions?" + new URLSearchParams(rejectedInput), { headers: { "X-Workbench-Question-Status": "question-status-v4" } });
+  assert.equal(rejected.modelJob.state, "unknown");
+  assert.equal(rejected.providerRejection, "access_denied");
+  assert.equal(sends.length, beforeRejection + 1);
+  rejectRecall = false;
+  const retry = { ...rejectedInput, operationId: crypto.randomUUID() };
+  const readmitted = await call(ALICE, "/materials/regenerate-questions", { method: "POST", input: retry });
+  assert.equal(readmitted.modelJob.state, "queued");
+  assert.equal(sends.length, beforeRejection + 1, "explicit retry only queues work");
+  await runtime.automatic(false);
+  const retried = await call(ALICE, "/materials/regenerate-questions?" + new URLSearchParams(retry), { headers: { "X-Workbench-Question-Status": "question-status-v4" } });
+  assert.equal(retried.modelJob.state, "complete");
+
+  const unknownSource = await uploadWithoutQuestions("Unknown background question generation");
+  const unknownInput = { ...input, operationId: crypto.randomUUID(), materialVersionId: unknownSource.receipt.materialVersionId };
+  await call(ALICE, "/materials/regenerate-questions", { method: "POST", input: unknownInput });
+  loseResponse = true;
+  const beforeUnknown = sends.length;
+  await runtime.automatic(false);
+  const unknown = await call(ALICE, "/materials/regenerate-questions?" + new URLSearchParams(unknownInput), { headers: { "X-Workbench-Question-Status": "question-status-v4" } });
+  assert.equal(unknown.modelJob.state, "unknown");
+  assert.equal(unknown.providerRejection, undefined);
+  assert.equal(sends.length, beforeUnknown + 1);
+  await runtime.automatic(false);
+  const blocked = await call(ALICE, "/materials/regenerate-questions", { method: "POST", input: { ...unknownInput, operationId: crypto.randomUUID() } });
+  assert.equal(blocked.modelJob.operationId, unknownInput.operationId);
+  assert.equal(sends.length, beforeUnknown + 1, "unknown work must not be resent");
+});

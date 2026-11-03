@@ -465,8 +465,9 @@ export async function createProductionModelDomainPorts(
       const plan = record.textBatches;
       if (
         !plan ||
-        status.document?.visualPageCount !== undefined ||
-        status.document?.sourceUnit === "image" ||
+        (!committedQuestions &&
+          (status.document?.visualPageCount !== undefined ||
+            status.document?.sourceUnit === "image")) ||
         plan.ownerId !== row.owner_id ||
         plan.intakeId !== input.intakeId ||
         plan.parentOperationId !== batch.parentOperationId ||
