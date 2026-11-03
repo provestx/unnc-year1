@@ -430,7 +430,7 @@ export function ProcessingQueue({
     if (!hasRunningItems) return;
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") void refresh();
-    }, 5000);
+    }, 3000);
     return () => window.clearInterval(timer);
   }, [hasRunningItems, refresh]);
   useLayoutEffect(() => {
