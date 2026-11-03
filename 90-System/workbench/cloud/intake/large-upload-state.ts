@@ -75,6 +75,12 @@ export function recordLargeUploadVerificationFailure(raw: LargeUploadState): Lar
   const s = validateLargeUploadState(raw); if (s.state !== "verifying") invalid();
   return next(s, { state: "failed" });
 }
+// Call only in the transaction that creates the corresponding intake; this
+// transfers the quota reservation instead of counting the same bytes twice.
+export function recordLargeUploadPublication(raw: LargeUploadState, intakeId: string): LargeUploadState {
+  const s = validateLargeUploadState(raw); if (s.state !== "complete") invalid();
+  return next(s, { state: "published", publishedIntakeId: intakeId });
+}
 export function markLargeUploadUnknown(raw: LargeUploadState): LargeUploadState {
   const s = validateLargeUploadState(raw); if (!["starting", "writing", "completing", "verifying"].includes(s.state)) invalid();
   return next(s, { state: "unknown", pending: null });

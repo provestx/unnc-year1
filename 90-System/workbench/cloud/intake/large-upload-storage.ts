@@ -2,6 +2,7 @@ import { sha256 as newSha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { sha256, uuid } from "../../lib/stage2-contracts";
 import { IntakeError } from "../../lib/intake/errors";
+import { requestHash } from "../../lib/intake/primitives";
 
 // This adapter is not an authorization or durable-operation boundary. Its
 // caller must load a server-owned session and serialize part claims before use.
@@ -18,7 +19,10 @@ export type LargeUploadSession = {
 export type LargeUploadPart = { partNumber: number; etag: string; sha256: string; byteLength: number };
 declare const verifiedBrand: unique symbol;
 export type VerifiedLargeUpload = { readonly [verifiedBrand]: true };
+declare const promotedBrand: unique symbol;
+export type PromotedLargeUpload = { originalId: string; privateStorageKey: string; serverSha256: string; byteLength: number; readonly [promotedBrand]: true };
 const verifiedUploads = new WeakMap<object, { binding: string; version: string; bucket: R2Bucket }>();
+const promotedUploads = new WeakMap<object, string>();
 const verificationBinding = (session: LargeUploadSession) => JSON.stringify([
   session.ownerId, session.operationId, session.attemptId, session.uploadId,
   session.byteLength, session.originalSha256,
@@ -26,6 +30,10 @@ const verificationBinding = (session: LargeUploadSession) => JSON.stringify([
 export function verifiedLargeUploadMatches(proof: VerifiedLargeUpload, session: LargeUploadSession): boolean {
   checkSession(session);
   return typeof proof === "object" && proof !== null && verifiedUploads.get(proof)?.binding === verificationBinding(session);
+}
+export function promotedLargeUploadMatches(proof: PromotedLargeUpload, session: LargeUploadSession): boolean {
+  checkSession(session);
+  return typeof proof === "object" && proof !== null && promotedUploads.get(proof) === verificationBinding(session);
 }
 
 function invalid(): never { throw new IntakeError("INVALID_INPUT", 422); }
@@ -128,5 +136,62 @@ export class R2LargeUploadStorage {
       if (count !== length) throw new IntakeError("UNAVAILABLE", 503);
       return result;
     } finally { reader.releaseLock(); }
+  }
+
+  // The caller must first persist a publication intent and later atomically
+  // bind the returned original to the intake. Never overwrite an existing key.
+  async promote(session: LargeUploadSession, proof: VerifiedLargeUpload): Promise<PromotedLargeUpload> {
+    const key = checkSession(session), binding = verifiedUploads.get(proof);
+    if (!binding || binding.bucket !== this.bucket || binding.binding !== verificationBinding(session)) invalid();
+    const hash = await requestHash({ namespace: "large-upload-original-v1", ownerId: session.ownerId, operationId: session.operationId });
+    const originalId = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+    const privateStorageKey = `original/${session.ownerId}/${originalId}`;
+    const source = await this.bucket.get(key);
+    if (!source || source.version !== binding.version || source.size !== session.byteLength) {
+      if (source) await source.body.cancel();
+      throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+    }
+    try { await this.beforeWrite?.(); } catch (error) { await source.body.cancel(); throw error; }
+    // R2 accepts a streamed PUT only when its length is known. Keep the copy
+    // bounded using the runtime's fixed-length stream rather than buffering it.
+    const bridge = new FixedLengthStream(session.byteLength), abort = new AbortController();
+    const piping = source.body.pipeTo(bridge.writable, { signal: abort.signal });
+    let written: R2Object | null;
+    try {
+      written = await this.bucket.put(privateStorageKey, bridge.readable, {
+        onlyIf: { etagDoesNotMatch: "*" }, sha256: session.originalSha256,
+        httpMetadata: { contentType: "application/octet-stream", cacheControl: "private, no-store" },
+      });
+      if (!written) abort.abort();
+      await piping.catch((error) => { if (written) throw error; });
+    } catch (error) {
+      abort.abort();
+      await piping.catch(() => {});
+      throw error;
+    }
+    if (!written) {
+      try { await source.body.cancel(); } catch { /* The conditional put may already own the stream. */ }
+      // A previous attempt may have committed but lost its response. Re-read
+      // and hash the destination; same key alone is never proof of identity.
+      const existing = await this.bucket.get(privateStorageKey);
+      if (!existing || existing.size !== session.byteLength) throw new IntakeError("IDEMPOTENCY_CONFLICT", 409);
+      const reader = existing.body.getReader(), digest = newSha256.create();
+      let count = 0;
+      try {
+        for (;;) {
+          const item = await reader.read(); if (item.done) break;
+          count += item.value.byteLength;
+          if (count > session.byteLength) { await reader.cancel(); throw new IntakeError("IDEMPOTENCY_CONFLICT", 409); }
+          digest.update(item.value);
+        }
+        if (count !== session.byteLength || bytesToHex(digest.digest()) !== session.originalSha256)
+          throw new IntakeError("IDEMPOTENCY_CONFLICT", 409);
+      } finally { reader.releaseLock(); }
+    } else if (written.size !== session.byteLength) {
+      throw new IntakeError("UNAVAILABLE", 503);
+    }
+    const promoted = Object.freeze({ originalId, privateStorageKey, serverSha256: session.originalSha256, byteLength: session.byteLength }) as PromotedLargeUpload;
+    promotedUploads.set(promoted, verificationBinding(session));
+    return promoted;
   }
 }

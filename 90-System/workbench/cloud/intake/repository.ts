@@ -8,6 +8,8 @@ import type {
 } from "../../lib/stage2-contracts";
 import { IntakeError } from "../../lib/intake/errors";
 import { largeUploadReservationSql } from "./large-upload-quota";
+import { recordLargeUploadPublication, validateLargeUploadState, type LargeUploadState } from "./large-upload-state";
+import { promotedLargeUploadMatches, type PromotedLargeUpload } from "./large-upload-storage";
 import {
   coursePreferenceCheck,
   parseCoursePreference,
@@ -586,8 +588,27 @@ export class IntakeRepository implements MaterialReadRepository {
     op: IntakeOperation,
     visualArtifacts: readonly VisualUploadArtifact[] = [],
     checks: readonly Statement[] = [],
+    largePublication?: { state: LargeUploadState; proof: PromotedLargeUpload },
   ): Promise<void> {
     const s = record.status;
+    let publication: Statement[] = [];
+    if (largePublication) {
+      const previous = validateLargeUploadState(largePublication.state), proof = largePublication.proof;
+      if (!this.options.largeUploads || previous.state !== "complete" || !previous.uploadId ||
+          previous.ownerId !== record.ownerId || previous.operationId !== op.operationId || op.actorId !== record.ownerId || op.route !== "/intake/upload" ||
+          previous.originalSha256 !== record.original.serverSha256 || previous.byteLength !== record.byteLength || previous.filename !== record.filename ||
+          !record.autoProcess || previous.courseId !== record.autoProcess.courseId || previous.generateExercises !== record.autoProcess.generateExercises ||
+          previous.reviewBeforeArchive !== Boolean(record.autoProcess.reviewBeforeArchive) ||
+          proof.originalId !== record.original.originalId || proof.privateStorageKey !== record.original.privateStorageKey || proof.serverSha256 !== previous.originalSha256 || proof.byteLength !== previous.byteLength ||
+          !promotedLargeUploadMatches(proof, { ownerId: previous.ownerId, operationId: previous.operationId, attemptId: previous.attemptId, uploadId: previous.uploadId, byteLength: previous.byteLength, originalSha256: previous.originalSha256 }))
+        throw new IntakeError("INVALID_INPUT", 422);
+      const published = recordLargeUploadPublication(previous, s.intakeId);
+      publication = [
+        { sql: "UPDATE material_large_upload_operations SET revision=?,state=?,payload=? WHERE owner_id=? AND operation_id=? AND request_hash=? AND revision=? AND state='complete' AND payload=?",
+          bindings: [published.revision, published.state, JSON.stringify(published), previous.ownerId, previous.operationId, previous.requestHash, previous.revision, JSON.stringify(previous)] },
+        checkpoint("changes()=1", []),
+      ];
+    }
     const expected = await this.visualUploadArtifacts(record);
     if (
       expected.length !== visualArtifacts.length ||
@@ -601,6 +622,7 @@ export class IntakeRepository implements MaterialReadRepository {
     const prefix = `visual/${record.ownerId}/${s.intakeId}/`;
     await this.batch([
       ...checks.map((check) => checkpoint(`(${check.sql})=1`, check.bindings)),
+      ...publication,
       {
         sql: "INSERT INTO material_intakes(intake_id,owner_id,state,revision,attempt,retention_until,payload,confirm_gate) VALUES(?,?,?,?,?,?,?,NULL)",
         bindings: [
