@@ -632,3 +632,8 @@
 - 最小修复仅更新该集成夹具：旧接口404、本人原件描述与字节完整、他人描述不可读、贡献者零新增；保留模型结算、原件隔离、历史快照不变和幂等断言。不恢复已取消的共享功能、不修改产品权限或测试预算。新候选的受影响用例与正式构建结果分别以实际运行记录为准。
 
 - 后续最终 main run [40292437993](https://github.com/provestx/unnc-year1/actions/runs/40292437993)，实际 checkout `04718280fb0a464800e63bb3763f652a08d85173`：199项 Node、类型、lint、格式及 Worker 构建通过，但真实本地 PDF 冒烟在 confirm 返回503。已确认其自建一次性数据库仅初始化到0012，遗漏新版资料确认依赖的0013个人资料表；共用 native fixture 已正确追加0013，这个独立 smoke fixture 未同步。最小修复仅为本地 smoke schema 追加既有 personalMaterialsSchemaPlan，保留实际上传、隔离、维护和幂等原断言，绝不在该测试远程迁移。原失败 run 不记成功；后续焦点检查尚未运行，发布构建产物尚未上传，生产尚未备份/迁移/部署。
+
+## 2026-11-03：PR297 相关测试阶段失败，详细回执不可读取
+
+- PR #297 候选／实际 checkout `62d371f9d2b73af296c2e43d74d9bd78feb7a566`：格式 run [41688768854](https://github.com/provestx/unnc-year1/actions/runs/41688768854) 成功；功能 run [41688768828](https://github.com/provestx/unnc-year1/actions/runs/41688768828) 的 TypeScript、lint 和构建成功，选定 Node 测试步骤失败，浏览器步骤跳过。公开作业日志未显示具体断言；下载该运行的相关回执返回 HTTP 403，未重试，CI 的具体失败原因未确认。
+- 独立本地检查选定首批时，`audit-backend.mjs` 与 `audit-usage.mjs` 共 7 个用例失败；主线同树 `09c6043c` 单独重现相同 7 个失败：3 个仍期望已退役接口接受请求，4 个调用已不存在的 `gradeItem`。首批诊断在确认失败后主动停止，其他用例和未执行尾部不计通过；不能推断这 7 项就是该 CI 的失败原因，也不能仅靠删除断言或恢复旧接口使其变绿。
