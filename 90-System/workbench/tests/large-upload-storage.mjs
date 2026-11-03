@@ -1,0 +1,72 @@
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+
+const app = path.resolve(import.meta.dirname, "..");
+const require = createRequire(path.join(app, "package.json"));
+const { build } = createRequire(require.resolve("wrangler/package.json"))("esbuild");
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), "large-upload-"));
+after(() => fs.rmSync(temp, { recursive: true, force: true }));
+await build({ entryPoints: [path.join(app, "cloud/intake/large-upload-storage.ts")], outfile: path.join(temp, "storage.mjs"), bundle: true, platform: "node", format: "esm" });
+const { R2LargeUploadStorage, LARGE_UPLOAD_MAX_BYTES, LARGE_UPLOAD_PART_BYTES } = await import(pathToFileURL(path.join(temp, "storage.mjs")));
+const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
+
+function fakeBucket() {
+  const sessions = new Map(), objects = new Map();
+  const resume = (key, id) => ({
+    async uploadPart(partNumber, bytes) {
+      const state = sessions.get(id); assert.equal(state.key, key);
+      state.parts.set(partNumber, bytes); return { partNumber, etag: digest(bytes) };
+    },
+    async complete(parts) {
+      const state = sessions.get(id); assert.equal(state.key, key);
+      const data = parts.map(({ partNumber, etag }) => { const bytes = state.parts.get(partNumber); assert.equal(digest(bytes), etag); return bytes; });
+      objects.set(key, data); sessions.delete(id); return { key };
+    },
+  });
+  return {
+    async createMultipartUpload(key) { const id = randomUUID(); sessions.set(id, { key, parts: new Map() }); return { uploadId: id }; },
+    resumeMultipartUpload: resume,
+    async get(key) {
+      const parts = objects.get(key); if (!parts) return null;
+      let index = 0;
+      return { size: parts.reduce((n, part) => n + part.length, 0), body: new ReadableStream({ pull(controller) { if (index === parts.length) controller.close(); else controller.enqueue(parts[index++]); } }) };
+    },
+  };
+}
+
+test("100 MB staging uploads bounded parts and verifies the complete stream", async () => {
+  const bucket = fakeBucket(), store = new R2LargeUploadStorage(bucket);
+  const bytes = new Uint8Array(LARGE_UPLOAD_PART_BYTES).fill(0x63);
+  const total = LARGE_UPLOAD_MAX_BYTES, hash = createHash("sha256");
+  for (let offset = 0; offset < total; offset += bytes.length) hash.update(bytes.subarray(0, Math.min(bytes.length, total - offset)));
+  const session = await store.begin({ ownerId: randomUUID(), operationId: randomUUID(), byteLength: total, originalSha256: hash.digest("hex") });
+  const parts = [];
+  for (let offset = 0; offset < total; offset += bytes.length) {
+    const part = bytes.subarray(0, Math.min(bytes.length, total - offset));
+    parts.push(await store.uploadPart(session, parts.length + 1, part, digest(part)));
+  }
+  assert.equal(await store.verify(session), false);
+  await assert.rejects(store.complete(session, parts.slice(1)));
+  await store.complete(session, parts);
+  assert.equal(await store.verify(session), true);
+  assert.equal(await store.verify({ ...session, ownerId: randomUUID() }), false);
+  assert.equal(await store.verify({ ...session, originalSha256: "a".repeat(64) }), false);
+});
+
+test("invalid part lengths and mismatched hashes are rejected before R2 writes", async () => {
+  const store = new R2LargeUploadStorage(fakeBucket());
+  const bytes = new Uint8Array(3).fill(7);
+  const session = await store.begin({ ownerId: randomUUID(), operationId: randomUUID(), byteLength: bytes.length, originalSha256: digest(bytes) });
+  await assert.rejects(store.uploadPart(session, 1, bytes.subarray(0, 2), digest(bytes.subarray(0, 2))));
+  await assert.rejects(store.uploadPart(session, 1, bytes, "0".repeat(64)));
+  const part = await store.uploadPart(session, 1, bytes, digest(bytes));
+  await store.complete(session, [part]);
+  assert.equal(await store.verify(session), true);
+  await assert.rejects(store.begin({ ...session, byteLength: LARGE_UPLOAD_MAX_BYTES + 1 }));
+});
