@@ -74,6 +74,7 @@ export type IntakeModelContext = {
   captureLookup?: true;
   generateExercises?: boolean;
   automaticAuthorizationHash?: string;
+  questionRunnerHash?: string;
   actor: TrustedPrincipal;
   operationId: string;
   attemptId: string;
@@ -437,6 +438,8 @@ function bridge(
           !sha256.safeParse(resolved.originalSha256).success ||
           (resolved.automaticAuthorizationHash !== undefined &&
             !sha256.safeParse(resolved.automaticAuthorizationHash).success) ||
+          (resolved.questionRunnerHash !== undefined &&
+            !sha256.safeParse(resolved.questionRunnerHash).success) ||
           (resolved.generateExercises ?? true) !==
             (input.generateExercises ?? true) ||
           (resolved.committedQuestionGeneration === true) !==

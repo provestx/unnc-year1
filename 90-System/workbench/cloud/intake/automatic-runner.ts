@@ -18,19 +18,51 @@ import type { IntakeRepository } from "./repository";
 import type { IntakeService } from "./service";
 import type { IntakeRecord } from "./ports";
 
-// One opted-in upload per scheduled invocation. Legacy outboxes and every
-// sent/uncertain model job stay outside this executor, even after a lost worker.
+// Two distinct opted-in uploads at most. Each still requires its own slot,
+// intake claim and durable model-send fences.
 export async function runAutomaticUploads(
   repository: IntakeRepository,
   service: IntakeService,
   dryRun = true,
 ): Promise<readonly string[]> {
-  const [candidate] = await repository.automaticCandidates(new Date(), 1);
-  if (!candidate) return [];
-  const id = candidate.status.intakeId;
-  if (dryRun) return [id];
+  const candidates = await repository.automaticCandidates(new Date(), 2);
+  if (!candidates.length) return [];
+  if (dryRun) return [candidates[0].status.intakeId];
   await assertMaintenanceOpen(repository.db);
-  const runner = await acquireAutomaticRunner(repository.db);
+  const results = await Promise.allSettled(
+    candidates.map((candidate) =>
+      runOneAutomaticUpload(repository, service, candidate),
+    ),
+  );
+  const failure = results.find((result) => result.status === "rejected");
+  if (failure?.status === "rejected") throw failure.reason;
+  // A secondary slot may have deferred confirmation because confirmations
+  // share a task snapshot. Once recognition has joined, finish those same
+  // records one at a time, using the normal claim and authorization again.
+  for (const candidate of candidates) {
+    const latest = await repository.load(candidate.status.intakeId);
+    if (
+      latest?.status.state === "awaiting_confirmation" &&
+      latest.status.modelJob?.state === "complete" &&
+      latest.autoProcess?.state === "queued" &&
+      !latest.autoProcess.lease
+    )
+      await runOneAutomaticUpload(repository, service, latest);
+  }
+  return results.flatMap((result) =>
+    result.status === "fulfilled" ? result.value : [],
+  );
+}
+
+async function runOneAutomaticUpload(
+  repository: IntakeRepository,
+  service: IntakeService,
+  candidate: IntakeRecord,
+): Promise<readonly string[]> {
+  const id = candidate.status.intakeId;
+  const primary = await acquireAutomaticRunner(repository.db);
+  const runner =
+    primary ?? (await acquireAutomaticRunner(repository.db, new Date(), 1));
   if (!runner) return [];
   const guards = async () => [
     ...(await maintenanceOpenChecks(repository.db)),
@@ -69,7 +101,8 @@ export async function runAutomaticUploads(
         job = record.status.modelJob;
       const resumableBatch =
         !!(record.textBatches || record.visualBatches) &&
-        (record.textBatches ?? record.visualBatches)!.parentOperationId === job?.operationId &&
+        (record.textBatches ?? record.visualBatches)!.parentOperationId ===
+          job?.operationId &&
         (job?.state === "unknown" ||
           (job?.state === "running" &&
             !!record.workDeadline &&
@@ -117,7 +150,13 @@ export async function runAutomaticUploads(
           : job?.state === "complete"
             ? "archive"
             : null;
-      if (stage !== "parse" && record.visualPreparation?.state === "collecting") break;
+      // Confirmation updates a shared per-account task snapshot. Only the
+      // primary slot may archive, while either slot may parse or recognize.
+      // Leave the other record queued for a later wake; never turn this
+      // scheduling conflict into a user-visible review or a repeated send.
+      if (stage === "archive" && !primary) break;
+      if (stage !== "parse" && record.visualPreparation?.state === "collecting")
+        break;
       const claimed = automaticClaim(record, new Date());
       if (!claimed) break;
       claimed.autoProcess!.lease!.runnerToken = runner.token;
@@ -133,7 +172,10 @@ export async function runAutomaticUploads(
       else if (stage === "recognize") {
         if (resumableBatch)
           await service.recoverAutomaticBatches(authority, claimed);
-        else if (claimed.visualBatches && claimed.status.modelJob?.state === "queued")
+        else if (
+          claimed.visualBatches &&
+          claimed.status.modelJob?.state === "queued"
+        )
           await service.continueAutomaticVisualBatches(authority, claimed);
         else await service.recognizeAutomatic(authority, claimed);
       } else await service.confirmAutomatic(authority, claimed);
