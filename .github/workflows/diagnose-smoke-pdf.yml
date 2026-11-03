@@ -1,42 +1,33 @@
-name: 只读核对固定资料的脱敏运行日志
+name: 只读检查队列与进度响应
 on:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   diagnose:
-    if: github.repository == 'provestx/unnc-year1' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/diagnostic/retry-observability'
+    if: github.repository == 'provestx/unnc-year1' && github.ref == 'refs/heads/diagnostic/queue-status-query'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Read fixed operation and bounded sanitized error only
+      - name: Read bounded response status metadata
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           node --input-type=module <<'NODE'
-          const account='b47e61f0f5f8d4c78c85f941a07ffa50', db='9ff1205b-a4b4-4462-8b10-1c04bdb70fe6';
-          const sql=`SELECT json_extract(i.payload,'$.status.modelJob.operationId') AS operation_id, json_extract(w.payload,'$.result.finishedAt') AS finished_at FROM auth_users u JOIN material_upload_receipts r ON r.owner_id=u.id JOIN material_versions v ON v.version_id=r.version_id JOIN material_intakes i ON i.intake_id=r.intake_id AND i.owner_id=u.id JOIN workbench_snapshot w ON w.id='stage2-budget:execution.'||u.id||'.'||json_extract(i.payload,'$.status.modelJob.operationId') WHERE u.username=? COLLATE NOCASE AND v.version_id=? AND v.course_id=? AND r.committed_at IS NOT NULL AND r.revoked_at IS NULL AND json_extract(w.payload,'$.state')='unknown' AND json_extract(w.payload,'$.failurePhase')='transport' AND json_extract(w.payload,'$.result.providerHttpStatus')=403 LIMIT 2`;
-          const token=process.env.CLOUDFLARE_API_TOKEN;
-          const headers={Authorization:`Bearer ${token}`,'Content-Type':'application/json'};
+          const token=process.env.CLOUDFLARE_API_TOKEN, account='b47e61f0f5f8d4c78c85f941a07ffa50';
           try {
-            if(process.env.GITHUB_REPOSITORY!=='provestx/unnc-year1'||process.env.GITHUB_REF!=='refs/heads/diagnostic/retry-observability'||!token) throw Error('CONTEXT_UNAVAILABLE');
-            const d=await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/d1/database/${db}/query`,{method:'POST',headers,redirect:'error',signal:AbortSignal.timeout(30000),body:JSON.stringify({sql,params:['provestx','2f26b4f5-26a8-4564-812a-5a94ded3ada6','75568077-a1ab-4280-8697-b4410af350bc']})});
-            if(!d.ok) throw Error('D1_HTTP_'+d.status);
-            const raw=await d.json(), q=raw?.result?.[0];
-            if(raw?.success!==true||q?.success!==true||q.meta?.rows_written!==0||q.meta?.changed_db!==false||q.results?.length!==1) throw Error('TARGET_UNCONFIRMED');
-            const id=q.results[0].operation_id, end=Date.parse(q.results[0].finished_at);
-            if(!/^[a-f0-9-]{36}$/.test(id)||!Number.isFinite(end)) throw Error('TARGET_INVALID');
-            const query={queryId:'diagnostic-one-operation',dry:true,view:'events',limit:100,timeframe:{from:end-120000,to:end+60000},parameters:{filters:[{key:'$metadata.service',operation:'eq',type:'string',value:'unncstudy-workbench'},{key:'$metadata.message',operation:'includes',type:'string',value:id}],filterCombination:'and'}};
-            const r=await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/workers/observability/telemetry/query`,{method:'POST',headers,redirect:'error',signal:AbortSignal.timeout(30000),body:JSON.stringify(query)});
-            if(!r.ok) throw Error('OBSERVABILITY_HTTP_'+r.status);
-            const data=await r.json(); if(data?.success!==true) throw Error('OBSERVABILITY_QUERY_FAILED');
-            const found=[]; function scan(v,depth=0){if(depth>15||v==null)return;if(typeof v==='string'){if(v.length<=4096&&v.includes('model_execution')&&v.includes(id)){try{scan(JSON.parse(v),depth+1)}catch{}}return;}if(typeof v!=='object')return;if(v.step==='model_execution'&&v.operationId===id&&v.phase==='transport'&&v.status===403){const allowed=['model_not_found','permission_denied','unsupported_country_region_territory','insufficient_quota','invalid_api_key','account_deactivated','invalid_request_error','other'];found.push({category:allowed.includes(v.providerCategory)?v.providerCategory:'unavailable',requestId:typeof v.providerRequestId==='string'&&/^req_[A-Za-z0-9]{10,80}$/.test(v.providerRequestId)?v.providerRequestId:null});}for(const x of Object.values(v))scan(x,depth+1)};scan(data.result);
-            const locations=[];const events=Array.isArray(data?.result?.events)?data.result.events:[];
-            function locate(v,path='',depth=0){if(depth>12||!v||typeof v!=='object')return;for(const [k,x] of Object.entries(v)){const p=path?path+'.'+k:k;if(typeof x==='string'&&/(^|\.)(colo|country|region|regionCode|datacenter)$/i.test(p)&&/^[A-Za-z0-9_-]{2,24}$/.test(x))locations.push({field:p,value:x});else if(x&&typeof x==='object')locate(x,p,depth+1)}}
-            for(const event of events)if(JSON.stringify(event).includes(id))locate(event);
-            console.log(JSON.stringify({state:found.length?'MATCHED':'NO_MATCH',matches:found,finishedAt:new Date(end).toISOString(),locationMetadata:locations}));
-          } catch(e) {console.log(JSON.stringify({state:'UNAVAILABLE',reason:/^(CONTEXT_UNAVAILABLE|D1_HTTP_[0-9]+|TARGET_UNCONFIRMED|TARGET_INVALID|OBSERVABILITY_HTTP_[0-9]+|OBSERVABILITY_QUERY_FAILED)$/.test(e.message)?e.message:'QUERY_FAILED'}));process.exitCode=1;}
+            if(process.env.GITHUB_REPOSITORY!=='provestx/unnc-year1'||process.env.GITHUB_REF!=='refs/heads/diagnostic/queue-status-query'||!token)throw Error('CONTEXT_UNAVAILABLE');
+            for(const [label,path] of [['queue','/api/local/v2/intake/queue'],['question_status','/api/local/v2/materials/regenerate-questions']]) {
+              const query={queryId:'bounded-response-'+label,dry:true,view:'events',limit:100,timeframe:{from:Date.parse('2026-11-03T05:30:00Z'),to:Date.now()},parameters:{filters:[{key:'$metadata.service',operation:'eq',type:'string',value:'unncstudy-workbench'},{key:'$metadata.trigger',operation:'includes',type:'string',value:path}],filterCombination:'and'}};
+              const r=await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/workers/observability/telemetry/query`,{method:'POST',redirect:'error',signal:AbortSignal.timeout(30000),headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify(query)});
+              if(!r.ok)throw Error('OBSERVABILITY_HTTP_'+r.status);
+              const data=await r.json();if(data?.success!==true)throw Error('QUERY_FAILED');
+              const events=Array.isArray(data?.result?.events)?data.result.events:[];const statusCounts={}, outcomes={};
+              for(const e of events){const root=e?.source??e;let status=root?.$workers?.event?.response?.status??root?.$metadata?.statusCode??root?.$workers?.event?.response?.statusCode;const out=root?.$workers?.outcome;if(Number.isInteger(status)&&status>=100&&status<=599)statusCounts[status]=(statusCounts[status]??0)+1;if(typeof out==='string'&&/^[a-z_]{1,40}$/.test(out))outcomes[out]=(outcomes[out]??0)+1;}
+              console.log(JSON.stringify({label,state:'READ_ONLY',matched:events.length,statusCounts,outcomes}));
+            }
+          } catch(e){console.log(JSON.stringify({state:'UNAVAILABLE',reason:/^(CONTEXT_UNAVAILABLE|OBSERVABILITY_HTTP_[0-9]+|QUERY_FAILED)$/.test(e.message)?e.message:'QUERY_FAILED'}));process.exitCode=1;}
           NODE
