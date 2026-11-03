@@ -46,7 +46,7 @@ test("real Poppler extracts a page from a streamed 100 MB synthetic PDF", async 
 
 test("synthetic 100 MB PDF reaches real Poppler through staged intake and bounded source reads", async (t) => {
   const { Miniflare, NoOpLog } = await import("miniflare");
-  const { runtimeFixture, ALICE } = await import("./fixtures/stage2-runtime-fixture.mjs");
+  const { runtimeFixture, ALICE, BOB } = await import("./fixtures/stage2-runtime-fixture.mjs");
   const { COURSE_ID } = await import("./fixtures/stage2-dataset.mjs");
   const { stage2Api } = await import("./fixtures/stage2-api.mjs");
   const { openAsBlob } = await import("node:fs");
@@ -56,7 +56,7 @@ test("synthetic 100 MB PDF reaches real Poppler through staged intake and bounde
   const mf = new Miniflare({ modules: true, script: "export default {fetch(){return new Response('synthetic')}}", compatibilityDate: "2026-05-15", host: "127.0.0.1", port: 0, inspectorPort: 0, cf: false, log: new NoOpLog(), r2Buckets: ["ORIGINALS"], r2Persist: false, outboundService: () => { throw Error("external requests forbidden"); } });
   t.after(() => mf.dispose());
   const r2 = await mf.getR2Bucket("ORIGINALS");
-  const bucket = { get: (...args) => r2.get(...args), createMultipartUpload: (...args) => r2.createMultipartUpload(...args),
+  const bucket = { get: (...args) => r2.get(...args), head: (...args) => r2.head(...args), createMultipartUpload: (...args) => r2.createMultipartUpload(...args),
     resumeMultipartUpload: (...args) => r2.resumeMultipartUpload(...args),
     // Miniflare's Node proxy does not preserve FixedLengthStream metadata.
     // Only this local synthetic bridge buffers; real Worker promotion streams.
@@ -81,8 +81,24 @@ test("synthetic 100 MB PDF reaches real Poppler through staged intake and bounde
     assert.equal(f.jobs.length, 1); await f.instance.process(f.jobs.shift());
     const result = await f.call(ALICE, "/intake/status?intakeId=" + intakeId);
     assert.equal(result.status, 200, await result.clone().text());
-    assert.equal((await result.json()).state, "awaiting_confirmation");
+    const ready = await result.json();
+    assert.equal(ready.state, "awaiting_confirmation");
     const row = await f.DB.prepare("SELECT payload FROM material_intakes WHERE owner_id=?").bind(ALICE).first();
     assert.match(JSON.parse(row.payload).pages[0].text, /Large synthetic sample/);
+    const confirm = await f.call(ALICE, "/intake/confirm", { method: "POST", input: {
+      contractVersion: "unnc-stage2-v1", operationId: crypto.randomUUID(), intakeId, expectedRevision: ready.revision, draftRevision: ready.revision,
+      classification: { courseId: COURSE_ID, academicYear: "2026-2027", term: "semester_1", officialWeek: null,
+        materialType: "lecture", title: "Synthetic material", confidence: "low", evidence: [] }, tasks: [],
+    } });
+    assert.equal(confirm.status, 200, await confirm.clone().text());
+    assert.equal((await confirm.json()).saved, true);
+    const originalId = ready.receipt.originalId;
+    const blocked = await f.call(BOB, "/materials/original?originalId=" + originalId);
+    assert.equal(blocked.status, 404);
+    const original = await f.call(ALICE, "/materials/original?originalId=" + originalId);
+    assert.equal(original.status, 200, "large original retrieval failed");
+    const digest = (await import("node:crypto")).createHash("sha256"), reader = original.body.getReader(); let count = 0;
+    for (;;) { const part = await reader.read(); if (part.done) break; count += part.value.length; digest.update(part.value); }
+    assert.equal(count, 100_000_000); assert.equal(digest.digest("hex"), staged.originalSha256);
   } finally { globalThis.fetch = nativeFetch; globalThis.FixedLengthStream = oldFixed; }
 });
