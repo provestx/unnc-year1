@@ -436,7 +436,7 @@ class BackgroundIntakeStore {
     void this.send(localId);
     return localId;
   };
-  private async send(localId: string) {
+  private async send(localId: string, restartRestored = false) {
     if (this.running.has(localId) || !this.scope) return;
     const file = this.files.get(localId),
       entry = this.get(localId);
@@ -492,7 +492,13 @@ class BackgroundIntakeStore {
           sent = true;
           const progress = await stageLargeUpload(file, { operationId: entry.operationId, courseId: entry.courseId,
             generateExercises: entry.generateExercises, reviewBeforeArchive: Boolean(entry.reviewBeforeArchive),
-            csrfToken: this.csrfToken, signal });
+            csrfToken: this.csrfToken, signal, restartRestored });
+          if (progress.restartRequired) {
+            if (!this.current(epoch)) return;
+            this.update(localId, { phase: "interrupted", outcomeUnconfirmed: false,
+              message: "此前上传尚未完成，恢复后需要重新上传。请选择同一文件并点击重试。" });
+            return;
+          }
           if (progress.state !== "verified" && progress.state !== "published") throw new IntakeClientError("UNAVAILABLE", true);
           const status = await client.publishLarge(entry.operationId);
           intakeId = status.intakeId;
@@ -646,7 +652,7 @@ class BackgroundIntakeStore {
     }
     if (!this.files.has(localId)) return;
     this.trackedLocalId = localId;
-    void this.send(localId);
+    void this.send(localId, true);
   };
   acknowledge = (intakeIds: readonly string[]) => {
     const received = new Set(intakeIds);

@@ -46,7 +46,7 @@ import { validateStoredOcrRevision } from "./learning/ocr-revision";
 import { ocrResultSchema } from "./learning/ocr-source";
 import { verifyOcrVisualCheckpoint, ocrImageRef, type OcrVisualCheckpoint } from "./learning/ocr-visual-state";
 import { requestHash } from "../lib/intake/primitives";
-import { validateLargeUploadState } from "./intake/large-upload-state";
+import { canRestartRestoredLargeUpload, validateLargeUploadState } from "./intake/large-upload-state";
 
 export type ApplicationSchemaProfile =
   | "stage8-6264621"
@@ -170,6 +170,9 @@ export type ApplicationBackupProjectionOptions = {
   // Candidate only: a restored target must remain closed until stale R2
   // multipart IDs have been quarantined and mirrored parts reconstructed.
   mirroredUploads?: true;
+  // Candidate: incomplete uploads are restored only as restart-required and
+  // require the original client file. Completed originals remain protected.
+  restartIncompleteUploads?: true;
   limits: ApplicationProjectionLimits;
   legacyAssets?: LegacyAssetCoveragePort;
   // Resolve from an independently captured scoped object inventory. For a
@@ -187,6 +190,7 @@ export type ApplicationBackupCoverage = {
   archivedOcr?: true;
   largeUploads?: true;
   mirroredUploads?: true;
+  restartIncompleteUploads?: true;
   snapshotSha256: string;
   rows: number;
   jobs: number;
@@ -536,6 +540,7 @@ export function createApplicationBackupProjection(
     (options.archivedOcr !== undefined && options.archivedOcr !== true) ||
     (options.largeUploads !== undefined && options.largeUploads !== true) ||
     (options.mirroredUploads !== undefined && (options.mirroredUploads !== true || options.largeUploads !== true)) ||
+    (options.restartIncompleteUploads !== undefined && (options.restartIncompleteUploads !== true || options.largeUploads !== true || options.mirroredUploads === true)) ||
     (options.largeUploads === true && (options.archivedOcr !== true || options.schemaProfile !== "course-preferences-v1")) ||
     !options.limits ||
     Object.values(options.limits).some(
@@ -2029,7 +2034,7 @@ export function createApplicationBackupProjection(
     const snapshot = structuredClone(raw),
       rows = await checkSnapshot(snapshot);
     if (options.archivedOcr) await checkArchivedOcrRows(snapshot);
-    if (options.largeUploads) checkLargeUploadRows(snapshot, options.mirroredUploads === true);
+    if (options.largeUploads) checkLargeUploadRows(snapshot, options.mirroredUploads === true, options.restartIncompleteUploads === true);
     if (
       [
         "personal-0013-v1",
@@ -2124,6 +2129,7 @@ export function createApplicationBackupProjection(
       ...(options.archivedOcr ? {archivedOcr:true as const} : {}),
       ...(options.largeUploads ? {largeUploads:true as const} : {}),
       ...(options.mirroredUploads ? {mirroredUploads:true as const} : {}),
+      ...(options.restartIncompleteUploads ? {restartIncompleteUploads:true as const} : {}),
       snapshotSha256,
       rows,
       jobs,
@@ -3736,7 +3742,7 @@ const largeUploadSchema: typeof frozenSchema = {
   material_large_upload_operations: { type: "table", tableName: "material_large_upload_operations", sha256: "35bdcd0082eaa7bdda08b4b1dfb180cddb8b734a876fb70cf744713196e584e2" },
 };
 
-function checkLargeUploadRows(snapshot: D1ApplicationSnapshot, mirroredUploads: boolean) {
+function checkLargeUploadRows(snapshot: D1ApplicationSnapshot, mirroredUploads: boolean, restartIncompleteUploads: boolean) {
   const rows = snapshot.tables.find((table) => table.name === "material_large_upload_operations")?.rows ?? fail();
   const intakes = snapshot.tables.find((table) => table.name === "material_intakes")?.rows ?? fail();
   for (const row of rows) {
@@ -3748,6 +3754,7 @@ function checkLargeUploadRows(snapshot: D1ApplicationSnapshot, mirroredUploads: 
     // protected object graph. Unfinished multipart parts are not readable.
     if (!/\.(?:pdf|docx|pptx|png|jpe?g)$/i.test(state.filename)) fail();
     if (state.state === "complete") continue;
+    if (restartIncompleteUploads && canRestartRestoredLargeUpload(state)) continue;
     if (mirroredUploads && ["starting", "uploading", "writing", "completing", "verifying"].includes(state.state)) continue;
     if (mirroredUploads && state.state === "unknown" && state.pending) continue;
     if (state.state !== "published") fail();

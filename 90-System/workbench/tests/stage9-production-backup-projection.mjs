@@ -3892,6 +3892,8 @@ test("course preference backup profile preserves private course state and reject
   insertRow(f.sql, "material_large_upload_operations", { owner_id: state.ownerId, operation_id: largeOperation, request_hash: largeRequestHash,
     revision: largeRevision, state: state.state, payload: canonical(state) });
   await reject(large.inspectCoverage(f.snapshot()));
+  const restartable = projection({ schemaProfile: "course-preferences-v1", archivedOcr: true, largeUploads: true, restartIncompleteUploads: true, legacyAssets: assetCoverage().port });
+  assert.equal((await restartable.inspectCoverage(f.snapshot())).restartIncompleteUploads, true);
   state.state = "unknown";
   f.sql.prepare("UPDATE material_large_upload_operations SET state=?,payload=? WHERE operation_id=?").run(state.state, canonical(state), largeOperation);
   await reject(large.inspectCoverage(f.snapshot()));
@@ -3901,6 +3903,12 @@ test("course preference backup profile preserves private course state and reject
   const completeImage = f.snapshot();
   const completeRefs = await large.referenceProjector(completeImage);
   assert.ok(completeRefs.objectReferences.some((ref) => ref.key === `upload-staging/${state.ownerId}/${largeOperation}/${state.attemptId}` && ref.sha256 === state.originalSha256));
+  assert.ok((await restartable.referenceProjector(completeImage)).objectReferences.some((ref) => ref.key === `upload-staging/${state.ownerId}/${largeOperation}/${state.attemptId}` && ref.sha256 === state.originalSha256));
+  state.state = "unknown";
+  f.sql.prepare("UPDATE material_large_upload_operations SET state=?,payload=? WHERE operation_id=?").run(state.state, canonical(state), largeOperation);
+  await reject(restartable.inspectCoverage(f.snapshot()));
+  state.state = "complete";
+  f.sql.prepare("UPDATE material_large_upload_operations SET state=?,payload=? WHERE operation_id=?").run(state.state, canonical(state), largeOperation);
   const completeTarget = database(t, false);
   const completeDestination = api.createD1BackupPort({ db: completeTarget.db, resourceId: "synthetic-complete-target", limits: backupLimits, referenceProjector: large.referenceProjector });
   await completeDestination.restore(await sourceLarge.capture(), { run: (work) => work() });
@@ -3920,6 +3928,13 @@ test("course preference backup profile preserves private course state and reject
   state.pending = { partNumber: 2, sha256: "b".repeat(64), byteLength: 512 };
   f.sql.prepare("UPDATE material_large_upload_operations SET state=?,payload=? WHERE operation_id=?").run(state.state, canonical(state), largeOperation);
   await reject(large.inspectCoverage(f.snapshot()));
+  assert.equal((await restartable.inspectCoverage(f.snapshot())).restartIncompleteUploads, true);
+  assert.equal((await restartable.referenceProjector(f.snapshot())).objectReferences.some((ref) => ref.key.startsWith("upload-parts/")), false);
+  state.state = "completing"; state.parts.push({ partNumber: 2, etag: "synthetic-last", sha256: "b".repeat(64), byteLength: 512 }); state.pending = null;
+  f.sql.prepare("UPDATE material_large_upload_operations SET state=?,payload=? WHERE operation_id=?").run(state.state, canonical(state), largeOperation);
+  await reject(restartable.inspectCoverage(f.snapshot()));
+  state.state = "writing"; state.parts.pop(); state.pending = { partNumber: 2, sha256: "b".repeat(64), byteLength: 512 };
+  f.sql.prepare("UPDATE material_large_upload_operations SET state=?,payload=? WHERE operation_id=?").run(state.state, canonical(state), largeOperation);
   const mirrored = projection({ schemaProfile: "course-preferences-v1", archivedOcr: true, largeUploads: true, mirroredUploads: true, legacyAssets: assetCoverage().port });
   const mirroredRefs = (await mirrored.referenceProjector(f.snapshot())).objectReferences;
   for (const part of [...state.parts, state.pending]) assert.ok(mirroredRefs.some((ref) => ref.key === `upload-parts/${state.ownerId}/${largeOperation}/${state.attemptId}/${part.partNumber}` && ref.sha256 === part.sha256));

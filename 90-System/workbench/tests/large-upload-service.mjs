@@ -135,6 +135,19 @@ test("authorized multipart staging persists claims, rejects cross-owner access, 
       const restart = await stageLargeUpload(small, { ...retryOptions, restartUnknown: true });
       assert.equal(restart.state, "verified");
       assert.equal(restart.operationId, uncertain.operationId);
+      const restoredOptions = { ...opts, operationId: randomUUID() };
+      const restoredInput = { operationId: restoredOptions.operationId, filename: small.name, byteLength: small.size,
+        originalSha256: digest(Uint8Array.of(4, 5, 6)), courseId, generateExercises: true, reviewBeforeArchive: true };
+      const oldAttempt = await service.start(who, restoredInput);
+      await repo.requireRestoredRestart(oldAttempt);
+      const beforeRestart = writes;
+      const prompt = await stageLargeUpload(small, restoredOptions);
+      assert.equal(prompt.restartRequired, true);
+      assert.equal(writes, beforeRestart, "status alone must not restart a restored upload");
+      const reuploaded = await stageLargeUpload(small, { ...restoredOptions, restartRestored: true });
+      assert.equal(reuploaded.state, "verified");
+      assert.equal(writes, beforeRestart + 1);
+      assert.notEqual((await service.status(who, restoredInput)).attemptId, oldAttempt.attemptId);
     } finally { globalThis.fetch = originalFetch; }
     const officeService = new LargeUploadService(repo, new R2LargeUploadStorage(bucket), undefined, true);
     for (const filename of ["synthetic.docx", "synthetic.pptx"]) {

@@ -17,6 +17,7 @@ const schema = z.object({
   byteLength: z.number().int().min(1).max(LARGE_UPLOAD_MAX_BYTES),
   attemptId: uuid, revision: uuid, uploadId: z.string().min(1).max(1024).nullable(),
   state: z.enum(["starting", "uploading", "writing", "completing", "verifying", "complete", "published", "unknown", "failed"]),
+  restartRequired: z.literal(true).optional(),
   publishedIntakeId: uuid.nullable(),
   parts: z.array(partSchema).max(20),
   pending: z.object({ partNumber: z.number().int().positive(), sha256, byteLength: z.number().int().positive().max(LARGE_UPLOAD_PART_BYTES) }).strict().nullable(),
@@ -30,6 +31,7 @@ export function validateLargeUploadState(value: unknown): LargeUploadState {
   const result = schema.safeParse(value);
   if (!result.success) return invalid();
   const s = result.data, count = Math.ceil(s.byteLength / LARGE_UPLOAD_PART_BYTES);
+  if (s.restartRequired && (s.state !== "unknown" || s.pending !== null)) invalid();
   if (s.parts.length > count || s.parts.some((part, index) => part.partNumber !== index + 1 || part.byteLength !== partLength(s, index + 1)) ||
       (s.pending && (s.pending.partNumber !== s.parts.length + 1 || s.pending.partNumber > count || s.pending.byteLength !== partLength(s, s.pending.partNumber))) ||
       (s.state === "starting" && (s.uploadId !== null || s.parts.length !== 0 || s.pending !== null)) ||
@@ -95,7 +97,18 @@ export function quarantineRestoredLargeUpload(raw: LargeUploadState): LargeUploa
   if (!["starting", "uploading", "writing", "completing", "verifying", "unknown"].includes(s.state)) invalid();
   return next(s, { state: "unknown", pending: s.state === "writing" || s.state === "unknown" ? s.pending : null });
 }
+// A completed or possibly completed multipart object must be reconciled and
+// protected, not silently discarded as an incomplete client upload.
+export function canRestartRestoredLargeUpload(raw: LargeUploadState): boolean {
+  const s = validateLargeUploadState(raw);
+  if (["starting", "uploading", "writing"].includes(s.state) || s.restartRequired) return true;
+  return s.state === "unknown" && s.parts.length < Math.ceil(s.byteLength / LARGE_UPLOAD_PART_BYTES);
+}
+export function markRestoredUploadRestartRequired(raw: LargeUploadState): LargeUploadState {
+  const s = validateLargeUploadState(raw); if (!canRestartRestoredLargeUpload(s)) invalid();
+  return next(s, { state: "unknown", pending: null, restartRequired: true });
+}
 export function restartLargeUpload(raw: LargeUploadState): LargeUploadState {
   const s = validateLargeUploadState(raw); if (s.state !== "unknown") invalid();
-  return next(s, { attemptId: crypto.randomUUID(), uploadId: null, state: "starting", parts: [], pending: null });
+  return next(s, { attemptId: crypto.randomUUID(), uploadId: null, state: "starting", parts: [], pending: null, restartRequired: undefined });
 }

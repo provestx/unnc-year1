@@ -43,6 +43,38 @@ test("restore D1 fence atomically guards state transitions with closed epoch and
   assert.equal((await fence.repository.read(f.who.accountId, f.state.operationId)).revision, next.revision);
   await assert.rejects(f.db.prepare("UPDATE material_large_upload_operations SET state='failed'").run());
 });
+test("restored incomplete upload requires a new attempt and refuses ambiguous completion", async (t) => {
+  const f = await fixture(t), fence = await f.create();
+  const quarantined = await fence.quarantineForClientRestart(f.state);
+  assert.equal(quarantined.state, "unknown"); assert.equal(quarantined.restartRequired, true);
+  assert.equal(quarantined.originalSha256, f.state.originalSha256);
+  const restarted = await fence.repository.restart(quarantined);
+  assert.equal(restarted.state, "starting");
+  assert.notEqual(restarted.attemptId, f.state.attemptId);
+  assert.equal(restarted.uploadId, null);
+  assert.equal(restarted.parts.length, 0);
+  await assert.rejects(fence.quarantineForClientRestart(f.state), { code: "REVISION_CONFLICT" });
+  const allParts = api.recordLargeUploadPart(api.claimLargeUploadPart(f.state, { partNumber: 1, sha256: "b".repeat(64), byteLength: 3 }),
+    { partNumber: 1, sha256: "b".repeat(64), byteLength: 3, etag: "synthetic" });
+  const completing = api.claimLargeUploadCompletion(allParts);
+  assert.equal(api.canRestartRestoredLargeUpload(completing), false);
+  assert.equal(api.canRestartRestoredLargeUpload(api.markLargeUploadUnknown(completing)), false);
+});
+test("restore scans all rows and blocks ambiguous completion before quarantining any", async (t) => {
+  const f = await fixture(t), fence = await f.create();
+  const other = api.createLargeUploadState({ ...f.state, operationId: randomUUID() });
+  const started = api.recordMultipartStarted(other, "other-upload");
+  const part = api.recordLargeUploadPart(api.claimLargeUploadPart(started, { partNumber: 1, sha256: "b".repeat(64), byteLength: 3 }),
+    { partNumber: 1, sha256: "b".repeat(64), byteLength: 3, etag: "synthetic" });
+  const ambiguous = api.claimLargeUploadCompletion(part);
+  f.sql.prepare("INSERT INTO material_large_upload_operations VALUES(?,?,?,?,?,?)").run(ambiguous.ownerId, ambiguous.operationId,
+    ambiguous.requestHash, ambiguous.revision, ambiguous.state, JSON.stringify(ambiguous));
+  await assert.rejects(fence.quarantineAllForClientRestart());
+  assert.equal((await fence.repository.read(f.state.ownerId, f.state.operationId)).revision, f.state.revision);
+  f.sql.prepare("DELETE FROM material_large_upload_operations WHERE operation_id=?").run(ambiguous.operationId);
+  assert.deepEqual(await fence.quarantineAllForClientRestart(), { restartRequired: 1, grantsProductionAdmission: false });
+  assert.equal((await fence.repository.read(f.state.ownerId, f.state.operationId)).restartRequired, true);
+});
 test("expired lease between precheck and transaction rolls back the D1 write", async (t) => {
   const f = await fixture(t), fence = await f.create();
   f.sabotage(() => f.sql.prepare("UPDATE study_writer_lease SET expires_at=0 WHERE id='study'").run());

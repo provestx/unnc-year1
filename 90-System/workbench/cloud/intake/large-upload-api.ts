@@ -42,6 +42,7 @@ function progress(state: LargeUploadState) {
     state: state.state === "complete" ? "verified" : state.state,
     byteLength: state.byteLength, originalSha256: state.originalSha256, completedParts: state.parts.length,
     filename: state.filename, courseId: state.courseId, generateExercises: state.generateExercises, reviewBeforeArchive: state.reviewBeforeArchive,
+    ...(state.restartRequired ? { restartRequired: true } : {}),
     totalParts: Math.ceil(state.byteLength / LARGE_UPLOAD_PART_BYTES) };
 }
 

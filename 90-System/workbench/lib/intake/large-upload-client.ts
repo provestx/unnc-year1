@@ -9,11 +9,13 @@ const MAX_BYTES = 100_000_000;
 const progressSchema = z.object({
   contractVersion: z.literal(CONTRACT_VERSION), operationId: uuid, revision: uuid,
   state: z.enum(["starting", "uploading", "writing", "completing", "verifying", "verified", "published", "unknown", "failed"]),
+  restartRequired: z.literal(true).optional(),
   byteLength: z.number().int().min(1).max(MAX_BYTES), originalSha256: sha256, completedParts: z.number().int().min(0).max(20), totalParts: z.number().int().min(1).max(20),
   filename: z.string().min(1).max(200), courseId: uuid, generateExercises: z.boolean(), reviewBeforeArchive: z.boolean(),
-}).strict().refine((value) => value.completedParts <= value.totalParts && value.totalParts === Math.ceil(value.byteLength / PART_BYTES));
+}).strict().refine((value) => value.completedParts <= value.totalParts && value.totalParts === Math.ceil(value.byteLength / PART_BYTES) &&
+  (!value.restartRequired || value.state === "unknown"));
 export type LargeUploadProgress = z.infer<typeof progressSchema>;
-type Options = { operationId: string; courseId: string; generateExercises: boolean; reviewBeforeArchive: boolean; csrfToken: string; signal: AbortSignal; restartUnknown?: boolean };
+type Options = { operationId: string; courseId: string; generateExercises: boolean; reviewBeforeArchive: boolean; csrfToken: string; signal: AbortSignal; restartUnknown?: boolean; restartRestored?: boolean };
 
 export async function hashLargeUploadFile(file: File, signal: AbortSignal): Promise<string> {
   const digest = newSha256.create();
@@ -80,7 +82,7 @@ export async function stageLargeUpload(file: File, options: Options): Promise<La
   } catch (failure) {
     try { current = await status(); } catch { throw failure; }
   }
-  if (options.restartUnknown && ["starting", "writing", "unknown"].includes(current.state)) {
+  if ((options.restartUnknown && ["starting", "writing", "unknown"].includes(current.state)) || (options.restartRestored && current.state === "unknown" && current.restartRequired === true)) {
     try { current = await request("large-restart", "POST", operation, { "Content-Type": "application/json" }); }
     catch (failure) { try { current = await status(); } catch { throw failure; } }
   }
