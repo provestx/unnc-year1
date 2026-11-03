@@ -306,6 +306,7 @@ function OwnedLearningCalendar({
   useEffect(() => {
     if (!range || writeBlocked || calendarWriteBlocked(writeScope)) return;
     const controller = new AbortController();
+    let sourceReceived = false;
     readController.current = controller;
     void Promise.resolve().then(() => {
       if (controller.signal.aborted) return;
@@ -359,10 +360,7 @@ function OwnedLearningCalendar({
       const response = await fetch(path, {
         credentials: "same-origin",
         cache: "no-store",
-        headers: {
-          ...(cached?.etag ? { "If-None-Match": cached.etag } : {}),
-          ...(path.includes("/learning/calendar?") ? { "X-Calendar-Activity": "separate-provenance-v1" } : {}),
-        },
+        headers: cached?.etag ? { "If-None-Match": cached.etag } : undefined,
         signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
       });
       rejectAccess(response, signal);
@@ -415,7 +413,7 @@ function OwnedLearningCalendar({
         if (controller.signal.aborted) return;
         const value = data.calendar;
         if (!controller.signal.aborted && !calendarWriteBlocked(writeScope)) {
-          if (value.provenance) actionProvenance.current = value.provenance;
+          if (!sourceReceived && value.provenance) actionProvenance.current = value.provenance;
           setVerified((current) => ({ ...current, calendar: true }));
           setResult((current) =>
             current?.range === range
@@ -424,7 +422,9 @@ function OwnedLearningCalendar({
                   value: {
                     ...current.value,
                     activity: value.activity,
-                    provenance: value.provenance ?? current.value.provenance,
+                    provenance: sourceReceived
+                      ? current.value.provenance
+                      : value.provenance ?? current.value.provenance,
                     coverage: value.coverage,
                   },
                 }
@@ -469,6 +469,7 @@ function OwnedLearningCalendar({
       15_000,
     ).then(({ value }) => {
       if (controller.signal.aborted || calendarWriteBlocked(writeScope)) return;
+      sourceReceived = true;
       setSourceError(false);
       actionProvenance.current = value.provenance;
       setResult((current) => current?.range === range

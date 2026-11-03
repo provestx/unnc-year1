@@ -584,8 +584,6 @@ async function dispatch(
         url,
         z.object({ from: z.string(), to: z.string() }).strict(),
       );
-      if (request.headers.get("X-Calendar-Activity") === "separate-provenance-v1")
-        return learningJson({ calendar: await learning.readCalendarActivity(principal, input.from, input.to) });
       const [calendar, provenance] = await Promise.all([
         learning.readCalendarActivity(principal, input.from, input.to),
         requireAdapter(adapters.calendarProvenance)(principal),

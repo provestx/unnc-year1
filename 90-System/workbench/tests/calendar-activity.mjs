@@ -489,7 +489,7 @@ test("calendar and review-plan route validate and enforce authenticated account 
   assert.equal(deniedSource.status, 401);
   const separate = await code.stage2Request(new Request(`${origin}/api/local/v2/learning/calendar?from=2026-10-01&to=2026-10-31`, { headers: { ...headers, "X-Calendar-Activity": "separate-provenance-v1" } }), adapters);
   assert.equal(separate.status, 200);
-  assert.equal((await separate.json()).calendar.provenance, undefined);
+  assert.equal((await separate.json()).calendar.provenance.ownerId, f.alice.accountId);
 });
 
 test("calendar activity and source provenance start independently", async (t) => {
