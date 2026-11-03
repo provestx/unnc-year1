@@ -1376,3 +1376,28 @@ test("a completed grade with missing usage can archive despite an unresolved fin
   await f.service.restore(f.alice, mutation(archived));
   assert.deepEqual(f.counters, counters);
 });
+
+test("partial core and minor feedback survives validation and persisted readback", async (t) => {
+  for (const errorKind of ["core", "minor"]) {
+    const f = await setup(t, {
+      send: async (request) => {
+        const output = syntheticGrade(request);
+        output.items[0].verdict = "partial";
+        output.items[0].errorKind = errorKind;
+        return { output, usage: { inputTokens: 10, outputTokens: 20 } };
+      },
+    });
+    const { receipt } = await queued(f);
+    const result = await f.service.executeGrade(
+      f.alice,
+      receipt.sessionId,
+      receipt.operationId,
+    );
+    assert.equal(result.state, "complete");
+    const persisted = await f.service.readSession(f.alice, receipt.sessionId);
+    assert.equal(persisted.answers[0].grade.verdict, "partial");
+    assert.equal(persisted.answers[0].grade.errorKind, errorKind);
+    assert.equal(f.counters.sends, 1);
+    assert.equal(f.counters.settlements.length, 1);
+  }
+});
