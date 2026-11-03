@@ -30,6 +30,16 @@ export type VerifiedOriginal = { readonly [originalBrand]: true };
 // inaccessible R2 multipart part.
 export type LargeOriginal = { ownerId: string; originalId: string; byteLength: number; serverSha256: string; stagingAttemptId?: string; partNumber?: number; isolated?: true };
 const verifiedOriginals = new WeakMap<object, { binding: string; version: string; bucket: R2Bucket }>();
+export function isolatedLargeOriginalKey(ownerId: string, originalId: string): string {
+  if (!uuid.safeParse(ownerId).success || !uuid.safeParse(originalId).success) invalid();
+  return `original/large/${ownerId}/${originalId}`;
+}
+export function isIsolatedLargeOriginal(ownerId: string, originalId: string, key: string): boolean {
+  return key === isolatedLargeOriginalKey(ownerId, originalId);
+}
+export function largeOriginalIsolation(ref: { ownerId: string; originalId: string; privateStorageKey: string }): { isolated?: true } {
+  return isIsolatedLargeOriginal(ref.ownerId, ref.originalId, ref.privateStorageKey) ? { isolated: true } : {};
+}
 export function largeOriginalKey(value: LargeOriginal): string {
   if (!uuid.safeParse(value.ownerId).success || !uuid.safeParse(value.originalId).success ||
       (value.stagingAttemptId !== undefined && !uuid.safeParse(value.stagingAttemptId).success) ||
@@ -90,6 +100,11 @@ export class R2LargeUploadStorage {
     private readonly writeGate?: { run<T>(work: () => Promise<T>): Promise<T> },
     private readonly isolatedOriginals = false) {}
 
+  originalKey(ownerId: string, originalId: string): string {
+    if (!uuid.safeParse(ownerId).success || !uuid.safeParse(originalId).success) invalid();
+    return this.isolatedOriginals ? isolatedLargeOriginalKey(ownerId, originalId) : `original/${ownerId}/${originalId}`;
+  }
+
   // The gate must hold a native writer ticket for the entire operation, not
   // merely check a lease before dispatch. The caller owns the ticket lifetime.
   private async write<T>(work: () => Promise<T>): Promise<T> {
@@ -130,9 +145,9 @@ export class R2LargeUploadStorage {
     } finally { reader.releaseLock(); }
   }
 
-  async originalLength(ownerId: string, originalId: string): Promise<number | null> {
+  async originalLength(ownerId: string, originalId: string, isolated = false): Promise<number | null> {
     if (!uuid.safeParse(ownerId).success || !uuid.safeParse(originalId).success) invalid();
-    const key = `original/${ownerId}/${originalId}`, object = await this.bucket.head(key);
+    const key = isolated ? isolatedLargeOriginalKey(ownerId, originalId) : `original/${ownerId}/${originalId}`, object = await this.bucket.head(key);
     if (!object) return null;
     if (object.key !== key || !Number.isSafeInteger(object.size) || object.size < 1 || object.size > LARGE_UPLOAD_MAX_BYTES)
       throw new IntakeError("UNAVAILABLE", 503);
@@ -293,7 +308,7 @@ export class R2LargeUploadStorage {
     const key = checkSession(session), binding = verifiedUploads.get(proof);
     if (!binding || binding.bucket !== this.bucket || binding.binding !== verificationBinding(session)) invalid();
     const originalId = await largeUploadOriginalId(session);
-    const privateStorageKey = `original/${this.isolatedOriginals ? "large/" : ""}${session.ownerId}/${originalId}`;
+    const privateStorageKey = this.originalKey(session.ownerId, originalId);
     const source = await this.bucket.get(key);
     if (!source || source.version !== binding.version || source.size !== session.byteLength) {
       if (source) await source.body.cancel();

@@ -24,7 +24,7 @@ import type {
   StoredReceipt,
   StoredVersion,
 } from "../intake/ports";
-import { R2LargeUploadStorage } from "../intake/large-upload-storage";
+import { largeOriginalIsolation, R2LargeUploadStorage } from "../intake/large-upload-storage";
 
 const revision = z.string().min(1).max(120);
 const instant = z.string().datetime({ offset: true });
@@ -221,12 +221,13 @@ export class MaterialService {
 
   private async readOriginal(original: StoredOriginal): Promise<Response> {
     if (this.largeStorage) {
-      const length = await this.largeStorage.originalLength(original.original.ownerId, original.original.originalId);
+      const isolation = largeOriginalIsolation(original.original);
+      const length = await this.largeStorage.originalLength(original.original.ownerId, original.original.originalId, isolation.isolated);
       if (length === null) throw new IntakeError("RECLAIMED", 410);
       if (length > 20 * 1024 * 1024 ||
           (length > 8 * 1024 * 1024 && ["image/png", "image/jpeg"].includes(original.mediaType))) {
         const storage = this.largeStorage, source = { ownerId: original.original.ownerId, originalId: original.original.originalId,
-          byteLength: length, serverSha256: original.original.serverSha256 };
+          byteLength: length, serverSha256: original.original.serverSha256, ...isolation };
         const proof = await storage.verifyOriginal(source);
         if (!proof) throw new IntakeError("UNAVAILABLE", 503);
         let offset = 0; const abort = new AbortController();

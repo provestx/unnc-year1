@@ -31,7 +31,7 @@ import {
 import { initialSetSchema } from "../../lib/learning/domain";
 import type { AccessIdentityPort } from "../access/identity";
 import type { PrivateStorage } from "../intake/ports";
-import type { R2LargeUploadStorage } from "../intake/large-upload-storage";
+import { largeOriginalIsolation, type R2LargeUploadStorage } from "../intake/large-upload-storage";
 
 type Statement = {
   sql: string;
@@ -654,7 +654,7 @@ export class MaterialLifecycleService implements MaterialLifecyclePort {
         const ref = verified.original.original;
         if (snapshot.version.byteLength > 20 * 1024 * 1024) {
           if (!this.options.largeOriginalStorage || !(await this.options.largeOriginalStorage.verifyOriginal({ ownerId: ref.ownerId, originalId: ref.originalId,
-            byteLength: snapshot.version.byteLength, serverSha256: snapshot.version.serverSha256 }))) throw new IntakeError("RECLAIMED", 410);
+            byteLength: snapshot.version.byteLength, serverSha256: snapshot.version.serverSha256, ...largeOriginalIsolation(ref) }))) throw new IntakeError("RECLAIMED", 410);
         } else {
           const bytes = await this.options.storage.get(ref.privateStorageKey);
           if (!(bytes instanceof Uint8Array) || bytes.byteLength !== snapshot.version.byteLength || (await bytesHash(bytes)) !== snapshot.version.serverSha256)

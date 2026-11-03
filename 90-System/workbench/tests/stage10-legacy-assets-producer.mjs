@@ -1167,7 +1167,7 @@ test("exclusive producer session cannot be forged or used after scope release", 
 
 test("restore quarantine runs only inside the matching live exclusive session", async (t) => {
   const f = await fixture(t), db = sqliteD1(), owner = id(); t.after(() => db.db.close());
-  db.db.exec("CREATE TABLE auth_users(id TEXT PRIMARY KEY); CREATE TABLE material_intakes(owner_id TEXT,payload TEXT); CREATE TABLE material_ocr_artifacts(owner_id TEXT,byte_length INTEGER,created_at TEXT); CREATE TABLE study_writer_lease(id TEXT PRIMARY KEY,owner TEXT,expires_at INTEGER)");
+  db.db.exec("CREATE TABLE auth_users(id TEXT PRIMARY KEY); CREATE TABLE material_intakes(intake_id TEXT PRIMARY KEY,owner_id TEXT,payload TEXT); CREATE TABLE material_ocr_artifacts(owner_id TEXT,byte_length INTEGER,created_at TEXT); CREATE TABLE study_writer_lease(id TEXT PRIMARY KEY,owner TEXT,expires_at INTEGER)");
   db.db.exec(fs.readFileSync(path.join(app, "cloud/migrations/0011-release-maintenance.sql"), "utf8").split("CREATE UNIQUE INDEX owner_rollback_revoke_once")[0]);
   db.db.exec(fs.readFileSync(path.join(app, "cloud/migrations/stage2-drafts/0024-large-upload.sql"), "utf8"));
   db.db.prepare("INSERT INTO auth_users VALUES(?)").run(owner);
@@ -1187,6 +1187,7 @@ test("restore quarantine runs only inside the matching live exclusive session", 
   db.db.prepare("INSERT INTO material_large_upload_operations VALUES(?,?,?,?,?,?)").run(owner, published.operationId, published.requestHash, published.revision, published.state, JSON.stringify(published));
   const publishedId = await api.largeUploadOriginalId({ ownerId: owner, operationId: published.operationId, attemptId: published.attemptId,
     uploadId: published.uploadId, byteLength: published.byteLength, originalSha256: published.originalSha256 });
+  db.db.prepare("INSERT INTO material_intakes VALUES(?,?,?)").run(published.publishedIntakeId, owner, JSON.stringify({ original: { ownerId: owner, originalId: publishedId, serverSha256: completedSha, privateStorageKey: `original/large/${owner}/${publishedId}` } }));
   const fence = await api.createLargeUploadRestoreDbFence({ db, authority, epoch, leaseOwner: "synthetic-restore", async authorizationChecks() { return [{ sql: "SELECT 1", bindings: [] }]; } });
   const isolated = new Miniflare({ modules: true, script: "export default {fetch(){return new Response('synthetic')}}", compatibilityDate: "2026-05-15",
     host: "127.0.0.1", port: 0, inspectorPort: 0, cf: false, log: new NoOpLog(), r2Buckets: { ORIGINALS: `isolated-originals-${id()}` }, r2Persist: false });
@@ -1210,7 +1211,13 @@ test("restore quarantine runs only inside the matching live exclusive session", 
       assert.equal((await fence.repository.read(owner, state.operationId)).revision, state.revision);
       await originalsBucket.put(key, completedBytes);
       await assert.rejects(fence.verifyOriginalsInExclusiveScope(session, target));
-      await originalsBucket.put(`original/${owner}/${publishedId}`, completedBytes);
+      await originalsBucket.put(`original/large/${owner}/${publishedId}`, completedBytes);
+      const correct = db.db.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").get(published.publishedIntakeId).payload;
+      const forged = JSON.parse(correct); forged.original.privateStorageKey = `original/large/${id()}/${publishedId}`;
+      db.db.prepare("UPDATE material_intakes SET payload=? WHERE intake_id=?").run(JSON.stringify(forged), published.publishedIntakeId);
+      await assert.rejects(fence.verifyOriginalsInExclusiveScope(session, target));
+      assert.equal((await fence.repository.read(owner, state.operationId)).revision, state.revision);
+      db.db.prepare("UPDATE material_intakes SET payload=? WHERE intake_id=?").run(correct, published.publishedIntakeId);
       assert.deepEqual(await fence.verifyOriginalsInExclusiveScope(session, target), { restartRequired: 1, verifiedOriginals: 2, grantsProductionAdmission: false });
     });
   await assert.rejects(fence.verifyOriginalsInExclusiveScope(retained, target), { code: "GATE_REVOKED" });

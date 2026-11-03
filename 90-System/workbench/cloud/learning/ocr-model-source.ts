@@ -8,7 +8,7 @@ import {
 } from "../../lib/intake/validation";
 import { readAccountAuthority } from "../access/grants";
 import type { PrivateStorage } from "../intake/ports";
-import type { R2LargeUploadStorage } from "../intake/large-upload-storage";
+import { largeOriginalIsolation, type R2LargeUploadStorage } from "../intake/large-upload-storage";
 import { IntakeRepository } from "../intake/repository";
 import { resolveVisualBatch } from "../intake/visual-batch-state";
 import type { IntakeModelContext } from "../model-domain-bridges";
@@ -115,7 +115,7 @@ export async function resolveArchivedOcrModelSource(options: {
   const ref = source.original.original;
   if (revision.originalByteLength > 20 * 1024 * 1024) {
     if (!options.largeOriginalStorage || !(await options.largeOriginalStorage.verifyOriginal({ ownerId: ref.ownerId, originalId: ref.originalId,
-      byteLength: revision.originalByteLength, serverSha256: revision.originalSha256 }))) return denied();
+      byteLength: revision.originalByteLength, serverSha256: revision.originalSha256, ...largeOriginalIsolation(ref) }))) return denied();
   } else {
     const original = await storage.get(ref.privateStorageKey);
     if (!original || original.length !== revision.originalByteLength || (await bytesHash(original)) !== revision.originalSha256) return denied();

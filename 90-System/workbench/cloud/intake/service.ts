@@ -74,7 +74,7 @@ import {
 } from "./batch-state";
 import { runTextBatchStep } from "./text-batch-runner";
 import { validateLargeUploadState, type LargeUploadState } from "./large-upload-state";
-import { LARGE_UPLOAD_MAX_BYTES, largeUploadOriginalId, R2LargeUploadStorage } from "./large-upload-storage";
+import { LARGE_UPLOAD_MAX_BYTES, largeUploadOriginalId, isIsolatedLargeOriginal, R2LargeUploadStorage } from "./large-upload-storage";
 import {
   createVisualBatchState,
   resolveVisualBatch,
@@ -203,7 +203,7 @@ export class IntakeService implements IntakePort {
     if (byteLength > MAX_BYTES) {
       if (!this.options.repository.options.largeUploads || !this.options.largeOriginalStorage) return false;
       return Boolean(await this.options.largeOriginalStorage.verifyOriginal({ ownerId: original.ownerId, originalId: original.originalId,
-        byteLength, serverSha256: original.serverSha256 }));
+        byteLength, serverSha256: original.serverSha256, ...(isIsolatedLargeOriginal(original.ownerId, original.originalId, original.privateStorageKey) ? { isolated: true as const } : {}) }));
     }
     const bytes = await this.options.storage.get(original.privateStorageKey);
     return Boolean(bytes && bytes.length === byteLength && await bytesHash(bytes) === original.serverSha256);
@@ -243,8 +243,8 @@ export class IntakeService implements IntakePort {
       !uuid.safeParse(record.ownerId).success ||
       !uuid.safeParse(record.original.originalId).success ||
       record.original.ownerId !== record.ownerId ||
-      record.original.privateStorageKey !==
-        `original/${record.ownerId}/${record.original.originalId}` ||
+      (record.original.privateStorageKey !== `original/${record.ownerId}/${record.original.originalId}` &&
+        !(this.options.repository.options.largeUploads && isIsolatedLargeOriginal(record.ownerId, record.original.originalId, record.original.privateStorageKey))) ||
       !sha256.safeParse(record.original.serverSha256).success ||
       !Number.isInteger(record.byteLength) ||
       record.byteLength < 1 ||
@@ -514,7 +514,7 @@ export class IntakeService implements IntakePort {
         courseName: selectedCourse.course.name, coursePreferenceRevision: selectedCourse.preferenceRevision, coursePreferencePayload: selectedCourse.preferencePayload,
         requestedAt: stamp, uploadOperationId: state.operationId, uploadRequestHash: hash, sourceSha256: state.originalSha256,
         parseOperationId: crypto.randomUUID(), archiveOperationId: crypto.randomUUID(), revokedAt: null, reviewRequired: true, state: "queued", stage: "parse", errorCode: null, lease: null },
-      status, ownerId: owner, filename: state.filename, original: { originalId, ownerId: owner, serverSha256: state.originalSha256, privateStorageKey: `original/${owner}/${originalId}` },
+      status, ownerId: owner, filename: state.filename, original: { originalId, ownerId: owner, serverSha256: state.originalSha256, privateStorageKey: largeStorage.originalKey(owner, originalId) },
       byteLength: state.byteLength, pages: [], parsedRevision: null, draft: null, touchedAt: stamp, uploadedAt: stamp, parseAttempts: 0, workDeadline: null,
     };
     beforeDatabaseDispatch?.();
@@ -1596,7 +1596,8 @@ export class IntakeService implements IntakePort {
             (!/\.pdf$/i.test(previous.filename) && !(this.options.allowLargeOffice && /\.(?:docx|pptx)$/i.test(previous.filename)) &&
               !(this.options.allowLargeImages && /\.(?:png|jpe?g)$/i.test(previous.filename))))
           throw new IntakeError("UNAVAILABLE", 503, false);
-        const source = { ownerId: previous.ownerId, originalId: previous.original.originalId, byteLength: previous.byteLength, serverSha256: previous.original.serverSha256 };
+        const source = { ownerId: previous.ownerId, originalId: previous.original.originalId, byteLength: previous.byteLength, serverSha256: previous.original.serverSha256,
+          ...(isIsolatedLargeOriginal(previous.ownerId, previous.original.originalId, previous.original.privateStorageKey) ? { isolated: true as const } : {}) };
         const proof = await this.withTimeout(storage.verifyOriginal(source, controller.signal), controller);
         if (!proof) throw new IntakeError("INVALID_INPUT", 422, false, "source_unavailable");
         let calls = 0, total = 0;

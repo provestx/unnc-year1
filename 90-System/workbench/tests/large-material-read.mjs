@@ -9,14 +9,14 @@ import { pathToFileURL } from "node:url";
 const app = path.resolve(import.meta.dirname, ".."), require = createRequire(path.join(app, "package.json"));
 const { build } = createRequire(require.resolve("wrangler/package.json"))("esbuild");
 
-test("owner can stream a verified large original; another owner and changed versions fail", async (t) => {
+for (const isolated of [false, true]) test(`owner can stream a verified ${isolated ? "isolated" : "legacy"} large original; another owner and changed versions fail`, async (t) => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "large-material-read-")); t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
   const entry = path.join(temp, "entry.mjs");
   fs.writeFileSync(entry, ['export { MaterialService } from ' + JSON.stringify(path.join(app, "cloud/materials/service.ts")) + ';',
     'export { R2LargeUploadStorage } from ' + JSON.stringify(path.join(app, "cloud/intake/large-upload-storage.ts")) + ';'].join("\n"));
   await build({ entryPoints: [entry], outfile: path.join(temp, "bundle.mjs"), bundle: true, platform: "node", format: "esm" });
   const { MaterialService, R2LargeUploadStorage } = await import(pathToFileURL(path.join(temp, "bundle.mjs")));
-  const ownerId = randomUUID(), originalId = randomUUID(), intakeId = randomUUID(), key = `original/${ownerId}/${originalId}`;
+  const ownerId = randomUUID(), originalId = randomUUID(), intakeId = randomUUID(), key = `original/${isolated ? "large/" : ""}${ownerId}/${originalId}`;
   const data = new Uint8Array(21 * 1024 * 1024).fill(18), hash = createHash("sha256").update(data).digest("hex");
   let version = "v1";
   const bucket = { async head(ref) { return ref === key ? { key, size: data.length } : null; }, async get(ref, options) {

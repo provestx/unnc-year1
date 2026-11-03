@@ -12,7 +12,7 @@ import type {
   TrustedPrincipal,
 } from "../../lib/stage2-contracts";
 import type { PrivateStorage } from "../intake/ports";
-import type { R2LargeUploadStorage } from "../intake/large-upload-storage";
+import { largeOriginalIsolation, type R2LargeUploadStorage } from "../intake/large-upload-storage";
 import { IntakeRepository, type Statement } from "../intake/repository";
 import {
   advanceVisualBatch,
@@ -90,7 +90,7 @@ export class ArchivedOcrRunner {
     const ref = source.original.original;
     if (revision.originalByteLength > 20 * 1024 * 1024) {
       if (!this.options.largeOriginalStorage || !(await this.options.largeOriginalStorage.verifyOriginal({ ownerId: ref.ownerId, originalId: ref.originalId,
-        byteLength: revision.originalByteLength, serverSha256: revision.originalSha256 }))) throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+        byteLength: revision.originalByteLength, serverSha256: revision.originalSha256, ...largeOriginalIsolation(ref) }))) throw new IntakeError("SOURCE_UNAVAILABLE", 403);
     } else {
       const original = await this.options.storage.get(ref.privateStorageKey);
       if (!original || original.length !== revision.originalByteLength || (await bytesHash(original)) !== revision.originalSha256) throw new IntakeError("SOURCE_UNAVAILABLE", 403);

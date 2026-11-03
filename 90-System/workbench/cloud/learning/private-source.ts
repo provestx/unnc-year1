@@ -21,7 +21,7 @@ import { INTAKE_AI_LIMITS } from "../../lib/intake/validation";
 import { projectCourseCatalog } from "../../lib/materials/courses";
 import { LearningError, type SqlCheck } from "../../lib/learning/domain";
 import type { PrivateStorage } from "../intake/ports";
-import type { R2LargeUploadStorage } from "../intake/large-upload-storage";
+import { isIsolatedLargeOriginal, largeOriginalIsolation, type R2LargeUploadStorage } from "../intake/large-upload-storage";
 import { assertLearningSourceSignal } from "./source";
 import { readCompletedOcrSource } from "./ocr-source";
 import {
@@ -270,8 +270,8 @@ export async function readPrivateOriginalSnapshot(
       original.revision !== row.originalRevision ||
       original.original.serverSha256 !== version.serverSha256 ||
       original.mediaType !== version.mediaType ||
-      original.original.privateStorageKey !==
-        `original/${ownerId}/${row.originalId}` ||
+      (original.original.privateStorageKey !== `original/${ownerId}/${row.originalId}` &&
+        !isIsolatedLargeOriginal(ownerId, row.originalId, original.original.privateStorageKey)) ||
       record.ownerId !== ownerId ||
       canonical(record.original) !== canonical(original.original) ||
       record.byteLength !== version.byteLength ||
@@ -541,7 +541,7 @@ export function createD1PrivateLearningSource(
     if (snapshot.receipt.byteLength > 20 * 1024 * 1024) {
       const ref = snapshot.original.original;
       if (!options.largeOriginalStorage || !(await options.largeOriginalStorage.verifyOriginal({ ownerId: ref.ownerId, originalId: ref.originalId,
-        byteLength: snapshot.receipt.byteLength, serverSha256: snapshot.receipt.serverSha256 }, signal))) throw denied();
+        byteLength: snapshot.receipt.byteLength, serverSha256: snapshot.receipt.serverSha256, ...largeOriginalIsolation(ref) }, signal))) throw denied();
     } else {
       const bytes = await storage.get(snapshot.original.original.privateStorageKey);
       assertLearningSourceSignal(signal);
@@ -705,8 +705,8 @@ export function createD1PrivateLearningSource(
               receipt.byteLength !== version.byteLength ||
               intake.byteLength !== version.byteLength ||
               original.mediaType !== version.mediaType ||
-              original.original.privateStorageKey !==
-                `original/${ownerId}/${String(row.originalId)}` ||
+              (original.original.privateStorageKey !== `original/${ownerId}/${String(row.originalId)}` &&
+                !isIsolatedLargeOriginal(ownerId, String(row.originalId), original.original.privateStorageKey)) ||
               canonical(intake.original) !== canonical(original.original) ||
               intake.revision !== row.intakeRevision ||
               canonical(intake.receipt) !== canonical(statusReceipt)

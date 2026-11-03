@@ -79,7 +79,7 @@ import {
   INTAKE_RECALL_ONLY_SYSTEM_PROMPT,
 } from "./intake/deepseek";
 import { R2PrivateStorage } from "./intake/adapters";
-import { R2LargeUploadStorage } from "./intake/large-upload-storage";
+import { largeOriginalIsolation, R2LargeUploadStorage } from "./intake/large-upload-storage";
 import { readLargeImagePreview } from "./intake/large-image-parser";
 import { inspectDocument, inspectOriginalDocument, deriveAnimatedPngStill, deriveMotionJpegStill } from "../lib/intake/parsing";
 import { bindReviewedLegacyCompletion } from "./model-egress";
@@ -631,7 +631,7 @@ export async function createProductionModelDomainPorts(
       if (snapshot.receipt.byteLength > 20 * 1024 * 1024) {
         const ref = snapshot.original.original;
         if (!(await new R2LargeUploadStorage(env.MATERIAL_ORIGINALS).verifyOriginal({ ownerId: ref.ownerId, originalId: ref.originalId,
-          byteLength: snapshot.receipt.byteLength, serverSha256: snapshot.receipt.serverSha256 }))) return forbidden();
+          byteLength: snapshot.receipt.byteLength, serverSha256: snapshot.receipt.serverSha256, ...largeOriginalIsolation(ref) }))) return forbidden();
       } else {
         const bytes = await new R2PrivateStorage(env.MATERIAL_ORIGINALS).get(snapshot.original.original.privateStorageKey);
         if (!bytes || bytes.byteLength !== snapshot.receipt.byteLength || (await bytesHash(bytes)) !== snapshot.receipt.serverSha256) return forbidden();
@@ -654,7 +654,7 @@ export async function createProductionModelDomainPorts(
           if (env.LARGE_UPLOADS_ENABLED !== "true" || env.LARGE_IMAGE_UPLOADS_ENABLED !== "true" ||
               typeof namespace?.get !== "function" || typeof namespace.idFromName !== "function") return disabled();
           const large = new R2LargeUploadStorage(env.MATERIAL_ORIGINALS), original = { ownerId: record.ownerId, originalId: record.original.originalId,
-            byteLength: record.byteLength, serverSha256: record.original.serverSha256 };
+            byteLength: record.byteLength, serverSha256: record.original.serverSha256, ...largeOriginalIsolation(record.original) };
           const imageSignal = signal ?? new AbortController().signal;
           const proof = await large.verifyOriginal(original, imageSignal);
           if (!proof) return forbidden();

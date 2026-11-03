@@ -31,6 +31,7 @@ export async function withLargeUploadWriter<T>(input: {
 export function createGuardedLargeUploadDispatch(input: {
   guard: ProductionBackupGuardService;
   bucket: R2Bucket;
+  isolatedOriginals?: boolean;
   admission(principal: TrustedPrincipal): Promise<ProductionBackupGuardWriterInput>;
   beforeWrite(principal: TrustedPrincipal): Promise<void>;
   service(principal: TrustedPrincipal, storage: R2LargeUploadStorage, beforeDatabaseDispatch?: () => void): Promise<LargeUploadService>;
@@ -41,7 +42,7 @@ export function createGuardedLargeUploadDispatch(input: {
   return async (request: Request, principal: TrustedPrincipal): Promise<unknown> => {
     const beforeWrite = () => input.beforeWrite(principal);
     if (request.method === "GET") {
-      const storage = new R2LargeUploadStorage(input.bucket, beforeWrite);
+      const storage = new R2LargeUploadStorage(input.bucket, beforeWrite, undefined, input.isolatedOriginals);
       return dispatchLargeUpload(request, principal, await input.service(principal, storage));
     }
     if (request.method !== "POST") throw new IntakeError("INVALID_INPUT");
@@ -52,7 +53,7 @@ export function createGuardedLargeUploadDispatch(input: {
       if (!currentGate) throw new IntakeError("UNAVAILABLE", 503);
       return currentGate.run(work);
     } };
-    const storage = new R2LargeUploadStorage(input.bucket, beforeWrite, deferredGate);
+    const storage = new R2LargeUploadStorage(input.bucket, beforeWrite, deferredGate, input.isolatedOriginals);
     const marker = () => { if (!currentGate) throw new IntakeError("UNAVAILABLE", 503); currentGate.markExternalDispatch(); };
     const service = await input.service(principal, storage, marker);
     const admission = await input.admission(principal);

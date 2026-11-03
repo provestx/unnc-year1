@@ -5,7 +5,7 @@ import {
 } from "../access/release-maintenance";
 import { D1LargeUploadRepository } from "./large-upload-repository";
 import { canRestartRestoredLargeUpload, validateLargeUploadState, type LargeUploadState } from "./large-upload-state";
-import { largeUploadOriginalId, R2LargeUploadStorage } from "./large-upload-storage";
+import { largeUploadOriginalId, isIsolatedLargeOriginal, R2LargeUploadStorage } from "./large-upload-storage";
 import { assertActiveLegacyAssetsProducerSession, assertLegacyAssetsSessionResource, type LegacyAssetsProducerSession } from "../production-legacy-assets-producer";
 import type { Statement } from "./repository";
 
@@ -106,11 +106,22 @@ export async function createLargeUploadRestoreDbFence(input: {
       if (!state.uploadId) throw new IntakeError("UNAVAILABLE", 503);
       const session = { ownerId: state.ownerId, operationId: state.operationId, attemptId: state.attemptId,
         uploadId: state.uploadId, byteLength: state.byteLength, originalSha256: state.originalSha256 };
+      const originalId = await largeUploadOriginalId(session);
+      let isolated = false;
+      if (state.state === "published") {
+        const row = await db.prepare("SELECT owner_id,payload FROM material_intakes WHERE intake_id=?").bind(state.publishedIntakeId).first<{ owner_id: string; payload: string }>();
+        let ref: { ownerId: string; originalId: string; serverSha256: string; privateStorageKey: string };
+        try { ref = JSON.parse(row?.payload ?? "").original; } catch { throw new IntakeError("UNAVAILABLE", 503); }
+        if (!row || row.owner_id !== state.ownerId || !ref || ref.ownerId !== state.ownerId || ref.originalId !== originalId || ref.serverSha256 !== state.originalSha256)
+          throw new IntakeError("UNAVAILABLE", 503);
+        isolated = isIsolatedLargeOriginal(ref.ownerId, ref.originalId, ref.privateStorageKey);
+        if (!isolated && ref.privateStorageKey !== `original/${ref.ownerId}/${ref.originalId}`) throw new IntakeError("UNAVAILABLE", 503);
+      }
       const original = state.state === "complete"
         ? { ownerId: state.ownerId, originalId: state.operationId, stagingAttemptId: state.attemptId,
             byteLength: state.byteLength, serverSha256: state.originalSha256 }
-        : { ownerId: state.ownerId, originalId: await largeUploadOriginalId(session),
-            byteLength: state.byteLength, serverSha256: state.originalSha256 };
+        : { ownerId: state.ownerId, originalId,
+            byteLength: state.byteLength, serverSha256: state.originalSha256, ...(isolated ? { isolated: true as const } : {}) };
       if (!await storage.verifyOriginal(original)) throw new IntakeError("SOURCE_UNAVAILABLE", 503);
       verified++;
     }

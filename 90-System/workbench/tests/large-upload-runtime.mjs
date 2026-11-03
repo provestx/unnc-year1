@@ -6,6 +6,12 @@ import { runtimeFixture, ALICE, BOB } from "./fixtures/stage2-runtime-fixture.mj
 import { COURSE, COURSE_ID, textPdf } from "./fixtures/stage2-dataset.mjs";
 import { stage2Api } from "./fixtures/stage2-api.mjs";
 
+test("isolated upload assembly fails closed without a write guard", async (t) => {
+  const api = await stage2Api(t);
+  assert.throws(() => api.createStage2Modules({}, {}, { largeUploads: true, largeUploadBucket: {}, isolatedLargeOriginals: true }),
+    { code: "UNAVAILABLE" });
+});
+
 test("large-upload runtime dispatches writes through its installed guard", async (t) => {
   let active = false, admissions = 0, finishes = 0, starts = 0, loseWrite = false;
   const bucket = { async createMultipartUpload() { assert.equal(active, true); starts++; if (loseWrite) throw Error("synthetic uncertain R2 write"); return { uploadId: "synthetic-upload" }; } };
@@ -119,7 +125,7 @@ test("verified staged PDF publishes once and preserves the owner and operation",
   const f = await runtimeFixture(t, {
     runtime: "SQLite", api,
     beforeRuntime: ({ DB }) => DB.exec(fs.readFileSync(new URL("../cloud/migrations/stage2-drafts/0024-large-upload.sql", import.meta.url), "utf8")),
-    extendModules(ports, options, { api: assembly, DB }) { return assembly.createStage2Modules(DB, ports, { ...options, largeUploads: true, largeUploadBucket: bucket,
+    extendModules(ports, options, { api: assembly, DB }) { return assembly.createStage2Modules(DB, ports, { ...options, largeUploads: true, largeUploadBucket: bucket, isolatedLargeOriginals: true,
       largeUploadGuard: { createDispatch(dependencies) { return api.createGuardedLargeUploadDispatch({ ...dependencies, guard,
         async admission() { return { writerId: "synthetic", requestId: crypto.randomUUID(), resources: [{ role: "source-database" }, { role: "source-originals" }], epoch: {} }; } }); } } }); },
   });
@@ -142,6 +148,8 @@ test("verified staged PDF publishes once and preserves the owner and operation",
     } });
     const status = await client.publishLarge(operationId);
     assert.equal(status.state, "staged");
+    const isolatedObjects = await r2.list({ prefix: `original/large/${ALICE}/` });
+    assert.equal(isolatedObjects.objects.length, 1);
     const again = await f.call(ALICE, "/intake/large-publish", { method: "POST", input });
     assert.equal(again.status, 200, await again.clone().text());
     assert.equal((await again.json()).intakeId, status.intakeId);
@@ -188,10 +196,13 @@ test("large intake process uses the verified bounded reader when a trusted range
     await assert.rejects(source.read(0, 1024 * 1024 + 1));
     return { mediaType: "application/pdf", sourceUnit: "page", pages: [{ page: 1, text: "synthetic bounded reader result" }] };
   } };
-  const api = await stage2Api(t, { additionalExports: 'export {stageLargeUpload} from "./lib/intake/large-upload-client.ts";' });
+  const api = await stage2Api(t, { additionalExports: 'export {stageLargeUpload} from "./lib/intake/large-upload-client.ts"; export {createGuardedLargeUploadDispatch} from "./cloud/intake/large-upload-writer-guard.ts";' });
   const f = await runtimeFixture(t, { runtime: "SQLite", api, parser,
     beforeRuntime: ({ DB }) => DB.exec(fs.readFileSync(new URL("../cloud/migrations/stage2-drafts/0024-large-upload.sql", import.meta.url), "utf8")),
-    extendModules(ports, options, { api: assembly, DB }) { return assembly.createStage2Modules(DB, ports, { ...options, largeUploads: true, largeUploadBucket: bucket }); } });
+    extendModules(ports, options, { api: assembly, DB }) { return assembly.createStage2Modules(DB, ports, { ...options, largeUploads: true, largeUploadBucket: bucket, isolatedLargeOriginals: true,
+      largeUploadGuard: { createDispatch(dependencies) { return api.createGuardedLargeUploadDispatch({ ...dependencies,
+        guard: { async admitWriter() { return {}; }, async checkWriter() {}, async finishWriter() {} },
+        async admission() { return { writerId: "synthetic", requestId: crypto.randomUUID(), resources: [{ role: "source-database" }, { role: "source-originals" }], epoch: {} }; } }); } } }); } });
   const file = new File([new Uint8Array(21 * 1024 * 1024).fill(42)], "synthetic.pdf", { type: "application/pdf" });
   const operationId = crypto.randomUUID(), originalFetch = globalThis.fetch, oldFixed = globalThis.FixedLengthStream;
   globalThis.FixedLengthStream = class extends TransformStream { constructor() { super(); } };

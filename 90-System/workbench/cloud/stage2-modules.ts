@@ -119,9 +119,11 @@ export function createStage2Modules(
     materialLifecycle?: boolean | { now?: () => Date };
     largeUploads?: boolean;
     largeUploadBucket?: R2Bucket;
+    isolatedLargeOriginals?: boolean;
     largeUploadGuard?: {
       createDispatch(input: {
         bucket: R2Bucket;
+        isolatedOriginals?: boolean;
         beforeWrite(actor: import("../lib/stage2-contracts").TrustedPrincipal): Promise<void>;
         service(actor: import("../lib/stage2-contracts").TrustedPrincipal, storage: R2LargeUploadStorage, beforeDatabaseDispatch?: () => void): Promise<LargeUploadService>;
       }): NonNullable<import("./stage2-router").Stage2Adapters["largeUploadDispatch"]>;
@@ -135,6 +137,7 @@ export function createStage2Modules(
   },
 ): Stage2Package {
   if (options.largeUploads && !options.largeUploadBucket) throw new IntakeError("UNAVAILABLE", 503);
+  if (options.isolatedLargeOriginals && !options.largeUploadGuard) throw new IntakeError("UNAVAILABLE", 503);
   if (options.largeUploadGuard && (!options.largeUploads || !options.largeUploadBucket || typeof options.largeUploadGuard.createDispatch !== "function"))
     throw new IntakeError("UNAVAILABLE", 503);
   const repository = new IntakeRepository(db, {
@@ -355,13 +358,13 @@ export function createStage2Modules(
       const current = await ports.identity.revalidate(fresh);
       return intake.largeUploadConsentChecks(current, courseId);
     }, undefined, beforeDatabaseDispatch);
-    const storage = supplied ?? new R2LargeUploadStorage(options.largeUploadBucket, () => beforeLargeUploadWrite(fresh));
+    const storage = supplied ?? new R2LargeUploadStorage(options.largeUploadBucket, () => beforeLargeUploadWrite(fresh), undefined, options.isolatedLargeOriginals);
     return new LargeUploadService(largeRepository, storage,
       (principal, state, largeStorage) => intake.adoptLargePdf(principal, state, largeStorage, Boolean(options.largeOfficeParser), Boolean(options.largeImageParser), beforeDatabaseDispatch),
       Boolean(options.largeOfficeParser), Boolean(options.largeImageParser), false, beforeDatabaseDispatch);
   };
   const guardedLargeUploadDispatch = options.largeUploadGuard && options.largeUploadBucket
-    ? options.largeUploadGuard.createDispatch({ bucket: options.largeUploadBucket, beforeWrite: beforeLargeUploadWrite, service: makeLargeUpload })
+    ? options.largeUploadGuard.createDispatch({ bucket: options.largeUploadBucket, isolatedOriginals: options.isolatedLargeOriginals, beforeWrite: beforeLargeUploadWrite, service: makeLargeUpload })
     : undefined;
   if (options.largeUploadGuard && typeof guardedLargeUploadDispatch !== "function") throw new IntakeError("UNAVAILABLE", 503);
   const modules: Stage2Package = {
