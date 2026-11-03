@@ -56,8 +56,8 @@ try {
     format: "esm",
     logLevel: "silent",
   });
-  const module = await import(pathToFileURL(bundle));
-  templates = module
+  const modelTemplatesModule = await import(pathToFileURL(bundle));
+  templates = modelTemplatesModule
     .managedProductionModelTemplates()
     .map(({ id, purpose, text }) => ({ id, purpose, sha256: hash(text) }));
 } finally {

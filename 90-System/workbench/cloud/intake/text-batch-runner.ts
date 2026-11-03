@@ -28,7 +28,7 @@ export async function runTextBatchStep<T>(input: {
     next: TextBatchState,
   ) => Promise<boolean>;
 }): Promise<{ state: TextBatchState; complete: boolean; output?: T }> {
-  let { state } = input;
+  const { state } = input;
   const { pages } = input;
   if (!(await verifyTextBatchState(state, pages)))
     throw new IntakeError("INVALID_INPUT", 422);
