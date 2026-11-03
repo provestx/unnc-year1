@@ -13,9 +13,9 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))("esbui
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "large-upload-service-"));
 after(() => fs.rmSync(temp, { recursive: true, force: true }));
 const entry = path.join(temp, "entry.mjs");
-fs.writeFileSync(entry, ["large-upload-service", "large-upload-storage", "large-upload-repository", "large-upload-api"].map((name) => `export * from ${JSON.stringify(path.join(app, `cloud/intake/${name}.ts`))};`).join("\n"));
+fs.writeFileSync(entry, ["large-upload-service", "large-upload-storage", "large-upload-repository", "large-upload-api"].map((name) => `export * from ${JSON.stringify(path.join(app, `cloud/intake/${name}.ts`))};`).join("\n") + `\nexport * from ${JSON.stringify(path.join(app, "lib/intake/large-upload-client.ts"))};`);
 await build({ entryPoints: [entry], outfile: path.join(temp, "bundle.mjs"), bundle: true, platform: "node", format: "esm" });
-const { LargeUploadService, R2LargeUploadStorage, D1LargeUploadRepository, dispatchLargeUpload } = await import(pathToFileURL(path.join(temp, "bundle.mjs")));
+const { LargeUploadService, R2LargeUploadStorage, D1LargeUploadRepository, dispatchLargeUpload, stageLargeUpload } = await import(pathToFileURL(path.join(temp, "bundle.mjs")));
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 
 test("authorized multipart staging persists claims, rejects cross-owner access, and verifies before completion", async () => {
@@ -75,6 +75,31 @@ test("authorized multipart staging persists claims, rejects cross-owner access, 
     assert.equal(apiPart.completedParts, 1);
     const apiDone = await dispatchLargeUpload(jsonRequest("large-finish", { contractVersion: "unnc-stage2-v1", operationId: apiInput.operationId }), who, service);
     assert.equal(apiDone.state, "verified");
-    assert.equal(Object.hasOwn(apiDone, "originalSha256"), false);
+    assert.equal(apiDone.originalSha256, hash);
+    const originalFetch = globalThis.fetch;
+    try {
+      let losePartResponse = true;
+      globalThis.fetch = async (url, options) => {
+        const request = new Request(new URL(String(url), "https://example.invalid"), options);
+        try {
+          const result = await dispatchLargeUpload(request, who, service);
+          if (losePartResponse && request.url.endsWith("/large-part")) { losePartResponse = false; throw Error("synthetic lost response"); }
+          return Response.json(result);
+        } catch (error) {
+          if (error.message === "synthetic lost response") throw error;
+          return Response.json({ code: error.code ?? "UNAVAILABLE" }, { status: error.status ?? 503 });
+        }
+      };
+      const file = new File([new Uint8Array(5 * 1024 * 1024).fill(8), Uint8Array.of(1, 2, 3)], "large-synthetic.pdf", { type: "application/pdf" });
+      const opts = { operationId: randomUUID(), courseId, generateExercises: true, reviewBeforeArchive: true, csrfToken: "synthetic", signal: new AbortController().signal };
+      const before = writes;
+      const uploaded = await stageLargeUpload(file, opts);
+      assert.equal(uploaded.state, "verified");
+      assert.equal(uploaded.completedParts, 2);
+      assert.equal(writes - before, 2, "lost response must not resend the stored part");
+      const different = new File([new Uint8Array(file.size).fill(9)], file.name, { type: "application/pdf" });
+      await assert.rejects(stageLargeUpload(different, opts));
+      assert.equal(writes - before, 2, "same operation cannot accept a different file");
+    } finally { globalThis.fetch = originalFetch; }
   } finally { d1.db.close(); }
 });

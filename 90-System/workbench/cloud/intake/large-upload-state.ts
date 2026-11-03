@@ -11,7 +11,7 @@ const partSchema = z.object({
 }).strict();
 const schema = z.object({
   ownerId: uuid, operationId: uuid, requestHash: sha256, originalSha256: sha256,
-  filename: z.string().min(1).max(200).regex(/^[^\x00-\x1f]+$/), courseId: uuid,
+  filename: z.string().min(1).max(200).regex(/^[^\x00-\x1f\x7f/\\]+$/).regex(/\.(?:pdf|pptx|docx|png|jpe?g)$/i), courseId: uuid,
   generateExercises: z.boolean(), reviewBeforeArchive: z.boolean(),
   createdAt: z.string().datetime({ offset: true }),
   byteLength: z.number().int().min(1).max(LARGE_UPLOAD_MAX_BYTES),

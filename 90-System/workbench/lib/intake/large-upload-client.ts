@@ -1,0 +1,89 @@
+import { sha256 as newSha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
+import { z } from "zod";
+import { CONTRACT_VERSION, sha256, uuid } from "../stage2-contracts";
+import { IntakeClientError } from "./client";
+
+const PART_BYTES = 5 * 1024 * 1024;
+const MAX_BYTES = 100_000_000;
+const progressSchema = z.object({
+  contractVersion: z.literal(CONTRACT_VERSION), operationId: uuid, revision: uuid,
+  state: z.enum(["starting", "uploading", "writing", "completing", "verifying", "verified", "published", "unknown", "failed"]),
+  byteLength: z.number().int().min(1).max(MAX_BYTES), originalSha256: sha256, completedParts: z.number().int().min(0).max(20), totalParts: z.number().int().min(1).max(20),
+  filename: z.string().min(1).max(200), courseId: uuid, generateExercises: z.boolean(), reviewBeforeArchive: z.boolean(),
+}).strict().refine((value) => value.completedParts <= value.totalParts && value.totalParts === Math.ceil(value.byteLength / PART_BYTES));
+export type LargeUploadProgress = z.infer<typeof progressSchema>;
+type Options = { operationId: string; courseId: string; generateExercises: boolean; reviewBeforeArchive: boolean; csrfToken: string; signal: AbortSignal };
+
+// The caller must persist operationId before calling; never mint a new one to
+// recover a lost response. A verified result is staging only, not publication.
+export async function stageLargeUpload(file: File, options: Options): Promise<LargeUploadProgress> {
+  if (!uuid.safeParse(options.operationId).success || !uuid.safeParse(options.courseId).success || !options.csrfToken ||
+      !file.name || file.name.length > 200 || !/^[^\x00-\x1f\x7f/\\]+$/.test(file.name) || !/\.(?:pdf|pptx|docx|png|jpe?g)$/i.test(file.name) || file.size < 1 || file.size > MAX_BYTES) throw new IntakeClientError("INVALID_INPUT");
+  const checkAbort = () => { if (options.signal.aborted) throw new IntakeClientError("NETWORK_ERROR", true); };
+  const read = async (offset: number) => {
+    checkAbort();
+    const bytes = new Uint8Array(await file.slice(offset, Math.min(offset + PART_BYTES, file.size)).arrayBuffer());
+    checkAbort();
+    if (bytes.length !== Math.min(PART_BYTES, file.size - offset)) throw new IntakeClientError("INVALID_INPUT");
+    return bytes;
+  };
+  const digest = newSha256.create();
+  for (let offset = 0; offset < file.size; offset += PART_BYTES) digest.update(await read(offset));
+  const originalSha256 = bytesToHex(digest.digest());
+  const request = async (path: string, method: "GET" | "POST", payload?: object | Uint8Array, headers: Record<string, string> = {}): Promise<LargeUploadProgress> => {
+    checkAbort();
+    let response: Response;
+    try {
+      response = await fetch(`/api/local/v2/intake/${path}`, { method, credentials: "same-origin", cache: "no-store", redirect: "error", signal: AbortSignal.any([options.signal, AbortSignal.timeout(method === "GET" ? 15_000 : 120_000)]),
+        headers: { Accept: "application/json", ...(method === "POST" ? { "X-Workbench-CSRF": options.csrfToken } : {}), ...headers },
+        ...(payload instanceof Uint8Array ? { body: Uint8Array.from(payload).buffer } : payload ? { body: JSON.stringify(payload) } : {}) });
+    } catch { throw new IntakeClientError("NETWORK_ERROR", true); }
+    if (!response.ok) throw new IntakeClientError("UNAVAILABLE", true, response.status);
+    const reader = response.body?.getReader(); if (!reader) throw new IntakeClientError("INVALID_RESPONSE", true);
+    const chunks: Uint8Array[] = []; let count = 0;
+    try {
+      for (;;) {
+        const item = await reader.read(); if (item.done) break;
+        count += item.value.length;
+        if (count > 16 * 1024) { await reader.cancel(); throw new IntakeClientError("INVALID_RESPONSE", true); }
+        chunks.push(item.value);
+      }
+    } finally { reader.releaseLock(); }
+    const bytes = new Uint8Array(count); let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+    let raw: unknown;
+    try { raw = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
+    catch { throw new IntakeClientError("INVALID_RESPONSE", true); }
+    const result = progressSchema.safeParse(raw);
+    if (!result.success || result.data.operationId !== options.operationId || result.data.byteLength !== file.size || result.data.originalSha256 !== originalSha256 ||
+        result.data.filename !== file.name || result.data.courseId !== options.courseId || result.data.generateExercises !== options.generateExercises || result.data.reviewBeforeArchive !== options.reviewBeforeArchive)
+      throw new IntakeClientError("INVALID_RESPONSE", true);
+    return result.data;
+  };
+  const status = () => request(`large-status?${new URLSearchParams({ operationId: options.operationId })}`, "GET");
+  const operation = { contractVersion: CONTRACT_VERSION, operationId: options.operationId };
+  let current: LargeUploadProgress;
+  try {
+    current = await request("large-start", "POST", { ...operation, filename: file.name, byteLength: file.size, originalSha256,
+      courseId: options.courseId, generateExercises: options.generateExercises, reviewBeforeArchive: options.reviewBeforeArchive }, { "Content-Type": "application/json" });
+  } catch (failure) {
+    try { current = await status(); } catch { throw failure; }
+  }
+  while (current.state === "uploading" && current.completedParts < current.totalParts) {
+    const number = current.completedParts + 1, bytes = await read((number - 1) * PART_BYTES);
+    try {
+      current = await request("large-part", "POST", bytes, { "Content-Type": "application/octet-stream", "X-Upload-Operation": options.operationId,
+        "X-Upload-Part-Number": String(number), "X-Upload-Part-Sha256": bytesToHex(newSha256(bytes)) });
+    } catch (failure) {
+      try { current = await status(); } catch { throw failure; }
+      // Only continue when the durable status proves this exact part completed.
+      if (current.completedParts < number) return current;
+    }
+  }
+  if (current.state === "uploading" && current.completedParts === current.totalParts || ["completing", "verifying"].includes(current.state)) {
+    try { return await request("large-finish", "POST", operation, { "Content-Type": "application/json" }); }
+    catch (failure) { try { return await status(); } catch { throw failure; } }
+  }
+  return current;
+}

@@ -9,7 +9,7 @@ import { LARGE_UPLOAD_MAX_BYTES, LARGE_UPLOAD_PART_BYTES, R2LargeUploadStorage, 
 import type { LargeUploadState } from "./large-upload-state";
 
 const inputSchema = z.object({
-  operationId: uuid, filename: z.string().min(1).max(200).regex(/^[^\x00-\x1f]+$/),
+  operationId: uuid, filename: z.string().min(1).max(200).regex(/^[^\x00-\x1f\x7f/\\]+$/).regex(/\.(?:pdf|pptx|docx|png|jpe?g)$/i),
   byteLength: z.number().int().min(1).max(LARGE_UPLOAD_MAX_BYTES), originalSha256: sha256,
   courseId: uuid, generateExercises: z.boolean(), reviewBeforeArchive: z.boolean(),
 }).strict();

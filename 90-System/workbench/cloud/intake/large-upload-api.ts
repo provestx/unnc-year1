@@ -40,7 +40,8 @@ async function jsonBody(request: Request): Promise<unknown> {
 function progress(state: LargeUploadState) {
   return { contractVersion: CONTRACT_VERSION, operationId: state.operationId, revision: state.revision,
     state: state.state === "complete" ? "verified" : state.state,
-    byteLength: state.byteLength, completedParts: state.parts.length,
+    byteLength: state.byteLength, originalSha256: state.originalSha256, completedParts: state.parts.length,
+    filename: state.filename, courseId: state.courseId, generateExercises: state.generateExercises, reviewBeforeArchive: state.reviewBeforeArchive,
     totalParts: Math.ceil(state.byteLength / LARGE_UPLOAD_PART_BYTES) };
 }
 
