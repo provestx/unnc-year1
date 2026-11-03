@@ -185,6 +185,9 @@ export type ParserOptions = {
 };
 type Limits = ParsingLimits;
 type Budget = { limits: Limits; check(): void; signal: AbortSignal };
+// Only the isolated Office entrypoint below receives this fixed budget. Normal
+// caller-supplied options can still only tighten PARSING_LIMITS.
+const isolatedOfficeOptions = new WeakSet<object>();
 const bad = () => new IntakeError("INVALID_INPUT", 422);
 const unsafe = () => new IntakeError("UNSAFE_OUTPUT", 422);
 const tooLarge = () => new IntakeError("INVALID_INPUT", 413);
@@ -192,7 +195,13 @@ const utf8 = new TextDecoder("utf-8", { fatal: true });
 const latin = new TextDecoder("latin1");
 
 function limitsFor(options: ParserOptions): Limits {
-  const limits: Limits = { ...PARSING_LIMITS };
+  const limits: Limits = isolatedOfficeOptions.has(options)
+    ? {
+        ...PARSING_LIMITS,
+        maxBytes: 100_000_000,
+        maxZipExpandedBytes: 256 * 1024 * 1024,
+      }
+    : { ...PARSING_LIMITS };
   for (const key of Object.keys(limits) as (keyof Limits)[]) {
     const requested = options.limits?.[key];
     if (requested === undefined) continue;
@@ -2376,6 +2385,25 @@ export async function parseDocument(
     undefined,
     options.signal,
   );
+}
+
+// Candidate for an isolated, resource-limited server process only. It is not
+// wired into intake routes. It preserves the ZIP/active-content checks and
+// text limits while bounding large Office input and total expanded bytes.
+export async function parseLargeOfficeForContainer(
+  bytes: Uint8Array,
+  filename: string,
+  signal?: AbortSignal,
+): Promise<ExtractedDocument> {
+  if (!/\.(?:docx|pptx)$/i.test(filename) || bytes.byteLength > 100_000_000)
+    throw bad();
+  const options: ParserOptions = { signal };
+  isolatedOfficeOptions.add(options);
+  try {
+    return await parseDocument(bytes, filename, options);
+  } finally {
+    isolatedOfficeOptions.delete(options);
+  }
 }
 
 export function createIntakeDocumentParser(
