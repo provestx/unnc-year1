@@ -22,7 +22,13 @@ async function open(t, { maintenance = false } = {}) {
       for await (const chunk of incoming) chunks.push(chunk);
       const bytes = Buffer.concat(chunks);
       const url = new URL(incoming.url, origin);
-      calls.push({ method: incoming.method, path: url.pathname });
+      calls.push({
+        method: incoming.method,
+        path: url.pathname,
+        hasSessionCookie: /(?:^|;\s*)__Host-workbench=/.test(
+          incoming.headers.cookie || "",
+        ),
+      });
       if (
         url.pathname === "/auth/login" &&
         incoming.method === "GET" &&
@@ -308,4 +314,27 @@ test("maintenance keeps native provest login working with an old signed admin co
   assert.equal(me.account.canResetPasswords, true);
   assert.equal(x.posts().length, 1);
   assert.equal((await x.f.api.readSiteMaintenance(x.f.DB)).enabled, true);
+});
+
+test("retired preview cookie cannot authenticate or read private learning history", async (t) => {
+  const x = await open(t);
+  await x.context.addCookies([
+    {
+      name: "__Host-workbench",
+      value: await x.f.api.sessionToken(x.f.env.SESSION_SECRET, "preview"),
+      url: x.origin.replace("http:", "https:"),
+      secure: true,
+      httpOnly: true,
+      sameSite: "Strict",
+    },
+  ]);
+  const me = await x.context.request.get(x.origin + "/auth/me");
+  assert.equal(me.status(), 401);
+  const history = await x.context.request.get(x.origin + "/api/local/history");
+  const historyCall = x.calls.find(
+    (call) => call.path === "/api/local/history",
+  );
+  assert.equal(historyCall?.hasSessionCookie, true);
+  assert.ok([401, 403].includes(history.status()));
+  assert.doesNotMatch(await history.text(), /ALICE_ONLY_SYNTHETIC/);
 });
