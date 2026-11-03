@@ -30,6 +30,14 @@ test("durable multipart operations enforce owner, replay and atomic claim confli
     assert.deepEqual(await repo.create(input), created);
     await assert.rejects(repo.create({ ...input, originalSha256: "b".repeat(64) }), (error) => error.code === "IDEMPOTENCY_CONFLICT");
     assert.equal(await repo.read(other, operationId), null);
+    const originalPayload = d1.db.prepare("SELECT payload FROM material_large_upload_operations WHERE owner_id=? AND operation_id=?").get(ownerId, operationId).payload;
+    const sortedPayload = JSON.stringify(JSON.parse(originalPayload), Object.keys(JSON.parse(originalPayload)).sort());
+    d1.db.prepare("UPDATE material_large_upload_operations SET payload=? WHERE owner_id=? AND operation_id=?").run(sortedPayload, ownerId, operationId);
+    const conflicting = new D1LargeUploadRepository(d1, async () => {
+      d1.db.prepare("UPDATE material_large_upload_operations SET payload=? WHERE owner_id=? AND operation_id=?").run(originalPayload, ownerId, operationId);
+      return [{ sql: "SELECT 1", bindings: [] }];
+    });
+    await assert.rejects(conflicting.started(created, "synthetic-upload-id"), { code: "REVISION_CONFLICT" });
     const started = await repo.started(created, "synthetic-upload-id");
     const denied = new D1LargeUploadRepository(d1, async () => [{ sql: "SELECT 0", bindings: [] }]);
     await assert.rejects(denied.claimPart(started, { partNumber: 1, byteLength: 3, sha256: hash }));

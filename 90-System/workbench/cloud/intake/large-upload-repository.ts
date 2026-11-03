@@ -69,8 +69,16 @@ export class D1LargeUploadRepository {
     if (old.ownerId !== value.ownerId || old.operationId !== value.operationId || old.requestHash !== value.requestHash ||
         old.originalSha256 !== value.originalSha256 || old.byteLength !== value.byteLength || old.filename !== value.filename || old.courseId !== value.courseId || old.generateExercises !== value.generateExercises || old.reviewBeforeArchive !== value.reviewBeforeArchive || old.createdAt !== value.createdAt || old.revision === value.revision)
       throw new IntakeError("INVALID_INPUT");
+    // Backups preserve payload bytes, including valid JSON key ordering from
+    // older writers. Compare the parsed state, but CAS the exact stored bytes.
+    const raw = await this.db.prepare("SELECT payload FROM material_large_upload_operations WHERE owner_id=? AND operation_id=?")
+      .bind(old.ownerId, old.operationId).first<{ payload: string }>();
+    let stored: LargeUploadState;
+    try { stored = validateLargeUploadState(JSON.parse(raw?.payload ?? "")); }
+    catch { throw new IntakeError("REVISION_CONFLICT", 409); }
+    if (JSON.stringify(stored) !== JSON.stringify(old)) throw new IntakeError("REVISION_CONFLICT", 409);
     const result = await this.guardedWrite(old.ownerId, old.courseId, this.db.prepare("UPDATE material_large_upload_operations SET revision=?,state=?,payload=? WHERE owner_id=? AND operation_id=? AND request_hash=? AND revision=? AND state=? AND payload=?")
-      .bind(value.revision, value.state, JSON.stringify(value), old.ownerId, old.operationId, old.requestHash, old.revision, old.state, JSON.stringify(old)));
+      .bind(value.revision, value.state, JSON.stringify(value), old.ownerId, old.operationId, old.requestHash, old.revision, old.state, raw!.payload));
     if (!result.success) throw new IntakeError("UNAVAILABLE", 503, true);
     if (result.meta.changes !== 1) throw new IntakeError("REVISION_CONFLICT", 409);
     return value;
