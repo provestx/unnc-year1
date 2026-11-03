@@ -5,6 +5,7 @@ import {
 } from "../access/release-maintenance";
 import { D1LargeUploadRepository } from "./large-upload-repository";
 import { canRestartRestoredLargeUpload, validateLargeUploadState, type LargeUploadState } from "./large-upload-state";
+import { largeUploadOriginalId, R2LargeUploadStorage } from "./large-upload-storage";
 import type { Statement } from "./repository";
 
 // Database portion only. This supplies closed-epoch and live-lease checks in
@@ -77,5 +78,36 @@ export async function createLargeUploadRestoreDbFence(input: {
     await assertRestoreFence();
     return { restartRequired: pending.length, grantsProductionAdmission: false as const };
   };
-  return Object.freeze({ repository, assertRestoreFence, quarantineForClientRestart, quarantineAllForClientRestart });
+  // Caller must hold the native exclusive R2 scope for the whole operation.
+  // This checks completed large-upload originals only; the aggregate backup
+  // verifier must independently cover all other application objects.
+  const verifyOriginalsAndQuarantine = async (storage: R2LargeUploadStorage) => {
+    if (!(storage instanceof R2LargeUploadStorage)) throw new IntakeError("INVALID_INPUT");
+    await assertRestoreFence();
+    const rows = await db.prepare("SELECT owner_id,operation_id FROM material_large_upload_operations ORDER BY owner_id,operation_id LIMIT 100001")
+      .all<{ owner_id: string; operation_id: string }>();
+    if (!rows.success || !Array.isArray(rows.results) || rows.results.length > 100000) throw new IntakeError("UNAVAILABLE", 503);
+    let verified = 0;
+    for (const row of rows.results) {
+      const state = await repository.read(row.owner_id, row.operation_id);
+      if (!state) throw new IntakeError("UNAVAILABLE", 503);
+      if (!["complete", "published"].includes(state.state)) {
+        if (!canRestartRestoredLargeUpload(state)) throw new IntakeError("UNAVAILABLE", 503);
+        continue;
+      }
+      if (!state.uploadId) throw new IntakeError("UNAVAILABLE", 503);
+      const session = { ownerId: state.ownerId, operationId: state.operationId, attemptId: state.attemptId,
+        uploadId: state.uploadId, byteLength: state.byteLength, originalSha256: state.originalSha256 };
+      const original = state.state === "complete"
+        ? { ownerId: state.ownerId, originalId: state.operationId, stagingAttemptId: state.attemptId,
+            byteLength: state.byteLength, serverSha256: state.originalSha256 }
+        : { ownerId: state.ownerId, originalId: await largeUploadOriginalId(session),
+            byteLength: state.byteLength, serverSha256: state.originalSha256 };
+      if (!await storage.verifyOriginal(original)) throw new IntakeError("SOURCE_UNAVAILABLE", 503);
+      verified++;
+    }
+    const result = await quarantineAllForClientRestart();
+    return { ...result, verifiedOriginals: verified };
+  };
+  return Object.freeze({ repository, assertRestoreFence, quarantineForClientRestart, quarantineAllForClientRestart, verifyOriginalsAndQuarantine });
 }
