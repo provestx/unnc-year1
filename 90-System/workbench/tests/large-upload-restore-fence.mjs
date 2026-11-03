@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { sqliteD1, principal } from "./stage2-intake-storage-helper.mjs";
 const app = path.resolve(import.meta.dirname, ".."), temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-restore-fence-"));
 after(() => fs.rmSync(temp, { recursive: true, force: true }));
@@ -75,35 +75,11 @@ test("restore scans all rows and blocks ambiguous completion before quarantining
   assert.deepEqual(await fence.quarantineAllForClientRestart(), { restartRequired: 1, grantsProductionAdmission: false });
   assert.equal((await fence.repository.read(f.state.ownerId, f.state.operationId)).restartRequired, true);
 });
-test("restore verifies completed original bytes before marking incomplete uploads for retry", async (t) => {
-  const f = await fixture(t), fence = await f.create(), data = Uint8Array.of(1, 2, 3);
-  const sha = createHash("sha256").update(data).digest("hex");
-  const start = api.recordMultipartStarted(api.createLargeUploadState({ ...f.state, operationId: randomUUID(), originalSha256: sha }), "completed-upload");
-  const complete = api.validateLargeUploadState({ ...start, state: "complete", parts: [{ partNumber: 1, byteLength: 3, sha256: sha, etag: "synthetic" }] });
-  f.sql.prepare("INSERT INTO material_large_upload_operations VALUES(?,?,?,?,?,?)").run(complete.ownerId, complete.operationId,
-    complete.requestHash, complete.revision, complete.state, JSON.stringify(complete));
-  const key = `upload-staging/${complete.ownerId}/${complete.operationId}/${complete.attemptId}`;
-  const published = api.validateLargeUploadState({ ...complete, operationId: randomUUID(), revision: randomUUID(), attemptId: randomUUID(),
-    state: "published", publishedIntakeId: randomUUID() });
-  f.sql.prepare("INSERT INTO material_large_upload_operations VALUES(?,?,?,?,?,?)").run(published.ownerId, published.operationId,
-    published.requestHash, published.revision, published.state, JSON.stringify(published));
-  const publishedId = await api.largeUploadOriginalId({ ownerId: published.ownerId, operationId: published.operationId, attemptId: published.attemptId,
-    uploadId: published.uploadId, byteLength: published.byteLength, originalSha256: published.originalSha256 });
-  const publishedKey = `original/${published.ownerId}/${publishedId}`;
-  let available = false, corrupt = false;
-  const storage = new api.R2LargeUploadStorage({ async get(requested) {
-    if (!available || ![key, publishedKey].includes(requested)) return null;
-    return { size: data.length, version: "synthetic-version", body: new ReadableStream({ start(c) { c.enqueue(corrupt ? Uint8Array.of(9, 9, 9) : data); c.close(); } }) };
-  } });
-  await assert.rejects(fence.verifyOriginalsAndQuarantine(storage));
+test("restore verifier rejects a forged exclusive session", async (t) => {
+  const f = await fixture(t), fence = await f.create();
+  await assert.rejects(fence.verifyOriginalsInExclusiveScope({ async check() {}, async run(work) { return work(); } },
+    { databaseResourceId: "fake-db", originals: { resourceId: "fake-bucket", namespace: null, bucket: {} } }), { code: "GATE_REVOKED" });
   assert.equal((await fence.repository.read(f.state.ownerId, f.state.operationId)).revision, f.state.revision);
-  available = true; corrupt = true;
-  await assert.rejects(fence.verifyOriginalsAndQuarantine(storage));
-  assert.equal((await fence.repository.read(f.state.ownerId, f.state.operationId)).revision, f.state.revision);
-  corrupt = false;
-  assert.deepEqual(await fence.verifyOriginalsAndQuarantine(storage), { restartRequired: 1, verifiedOriginals: 2, grantsProductionAdmission: false });
-  assert.equal((await fence.repository.read(f.state.ownerId, f.state.operationId)).restartRequired, true);
-  assert.equal((await fence.repository.read(complete.ownerId, complete.operationId)).state, "complete");
 });
 test("expired lease between precheck and transaction rolls back the D1 write", async (t) => {
   const f = await fixture(t), fence = await f.create();

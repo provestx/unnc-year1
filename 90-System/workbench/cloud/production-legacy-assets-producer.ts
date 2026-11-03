@@ -74,6 +74,20 @@ export type LegacyAssetsProducerSession = BackupMutationGate & {
     mutation: () => Promise<unknown>,
   ): Promise<void>;
 };
+// A session is usable only within its native exclusive-scope callback. This
+// witness cannot be fabricated from a matching scope object or retained after
+// the callback returns. The native provider still must be genuinely installed.
+const activeProducerSessions = new WeakMap<object, ReadonlyMap<string, BackupResourceIdentity>>();
+export async function assertActiveLegacyAssetsProducerSession(session: LegacyAssetsProducerSession): Promise<void> {
+  if (!session || !activeProducerSessions.has(session)) fail("GATE_REVOKED");
+  await session.check();
+  if (!activeProducerSessions.has(session)) fail("GATE_REVOKED");
+}
+export async function assertLegacyAssetsSessionResource(session: LegacyAssetsProducerSession, role: string, resourceId: string, handle: object): Promise<void> {
+  await assertActiveLegacyAssetsProducerSession(session);
+  const bound = activeProducerSessions.get(session)?.get(role);
+  if (!bound || bound.resourceId !== resourceId || bound.handle !== handle) fail("INVALID_PORT");
+}
 export type NativeAssetsFenceEvidence = {
   recordBytes: Uint8Array;
   sha256: string;
@@ -1160,6 +1174,7 @@ export function createProductionLegacyAssetsProducer(
                 }
               },
             });
+            let issuedSession: LegacyAssetsProducerSession | undefined;
             try {
               await check();
               const session: LegacyAssetsProducerSession = Object.freeze({
@@ -1175,10 +1190,13 @@ export function createProductionLegacyAssetsProducer(
                 },
                 mutate: write,
               });
+              issuedSession = session;
+              activeProducerSessions.set(session, new Map(declared.map(({ role, identity }) => [role, identity])));
               const result = await work(port, session);
               await check();
               return result;
             } finally {
+              if (issuedSession) activeProducerSessions.delete(issuedSession);
               active = false;
             }
           },

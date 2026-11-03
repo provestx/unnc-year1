@@ -6,6 +6,7 @@ import {
 import { D1LargeUploadRepository } from "./large-upload-repository";
 import { canRestartRestoredLargeUpload, validateLargeUploadState, type LargeUploadState } from "./large-upload-state";
 import { largeUploadOriginalId, R2LargeUploadStorage } from "./large-upload-storage";
+import { assertActiveLegacyAssetsProducerSession, assertLegacyAssetsSessionResource, type LegacyAssetsProducerSession } from "../production-legacy-assets-producer";
 import type { Statement } from "./repository";
 
 // Database portion only. This supplies closed-epoch and live-lease checks in
@@ -109,5 +110,26 @@ export async function createLargeUploadRestoreDbFence(input: {
     const result = await quarantineAllForClientRestart();
     return { ...result, verifiedOriginals: verified };
   };
-  return Object.freeze({ repository, assertRestoreFence, quarantineForClientRestart, quarantineAllForClientRestart, verifyOriginalsAndQuarantine });
+  // Server-owned caller must bind these identities to the actual target DB and
+  // bucket; this method requires the matching live native exclusive session.
+  const verifyOriginalsInExclusiveScope = async (session: LegacyAssetsProducerSession, target: {
+    databaseResourceId: string;
+    originals: { resourceId: string; namespace: { prefix: string; evidenceRef: string } | null; bucket: R2Bucket };
+  }) => {
+    await assertActiveLegacyAssetsProducerSession(session);
+    const scope = session.scope;
+    if (scope.epoch.state !== "closed" || scope.epoch.revision !== epoch.revision || scope.epoch.manifestHash !== epoch.manifestHash ||
+        scope.epoch.deploymentRevision !== epoch.deploymentRevision || !target?.originals?.bucket || target.originals.namespace !== null ||
+        !scope.resources.some((r) => r.role === "target-database" && r.resourceId === target.databaseResourceId && r.namespace == null) ||
+        !scope.resources.some((r) => r.role === "target-originals" && r.resourceId === target.originals.resourceId &&
+          (r.namespace == null ? target.originals.namespace === null :
+            r.namespace.prefix === target.originals.namespace?.prefix && r.namespace.evidenceRef === target.originals.namespace?.evidenceRef))) throw new IntakeError("UNAVAILABLE", 503);
+    await assertLegacyAssetsSessionResource(session, "target-database", target.databaseResourceId, db);
+    await assertLegacyAssetsSessionResource(session, "target-originals", target.originals.resourceId, target.originals.bucket);
+    return session.run(async () => {
+      await assertActiveLegacyAssetsProducerSession(session);
+      return verifyOriginalsAndQuarantine(new R2LargeUploadStorage(target.originals.bucket));
+    });
+  };
+  return Object.freeze({ repository, assertRestoreFence, quarantineForClientRestart, quarantineAllForClientRestart, verifyOriginalsInExclusiveScope });
 }
