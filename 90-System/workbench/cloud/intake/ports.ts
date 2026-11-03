@@ -31,7 +31,7 @@ export interface DocumentParser {
   ): Promise<ParsedDocument>;
   // Optional trusted server parser. The supplied reader is owner-bound,
   // version-verified and bounded; implementations must honor cancellation.
-  parseRange?(source: { byteLength: number; read(offset: number, length: number): Promise<Uint8Array> },
+  parseRange?(source: { byteLength: number; serverSha256: string; read(offset: number, length: number): Promise<Uint8Array> },
     filename: string, options: { signal: AbortSignal; allowEmptyPdf: boolean }): Promise<ParsedDocument>;
 }
 export interface PrivateStorage {

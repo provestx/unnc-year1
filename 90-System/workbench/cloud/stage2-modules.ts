@@ -19,6 +19,7 @@ import { IntakeRepository, type Statement } from "./intake/repository";
 import { D1LargeUploadRepository } from "./intake/large-upload-repository";
 import { R2LargeUploadStorage } from "./intake/large-upload-storage";
 import { LargeUploadService } from "./intake/large-upload-service";
+import { withLargePdfParser } from "./intake/large-pdf-parser";
 import { IntakeService } from "./intake/service";
 import { runAutomaticUploads } from "./intake/automatic-runner";
 import { MaterialService } from "./materials/service";
@@ -116,6 +117,7 @@ export function createStage2Modules(
     materialLifecycle?: boolean | { now?: () => Date };
     largeUploads?: boolean;
     largeUploadBucket?: R2Bucket;
+    largePdfParser?: { fetch(request: Request): Promise<Response> };
     parseTimeoutMs?: number;
     requestDrivenIntake?: boolean;
     enqueueWork?: (job: Stage2WorkJob) => Promise<void>;
@@ -202,7 +204,7 @@ export function createStage2Modules(
   const intake = new IntakeService({
     repository,
     storage,
-    parser: options.parser,
+    parser: options.largePdfParser ? withLargePdfParser(options.parser, options.largePdfParser) : options.parser,
     ...(options.largeUploads && options.largeUploadBucket ? { largeOriginalStorage: new R2LargeUploadStorage(options.largeUploadBucket) } : {}),
     provider,
     validator: draftValidator,
@@ -233,11 +235,12 @@ export function createStage2Modules(
   });
   const archivedOcrRunner = new ArchivedOcrRunner({db,storage,provider,validator:draftValidator,
     identityChecks:(principal)=>ports.identity.transactionChecks(principal)});
-  const materials = new MaterialService(repository, storage);
+  const materials = new MaterialService(repository, storage, options.largeUploads && options.largeUploadBucket ? new R2LargeUploadStorage(options.largeUploadBucket) : undefined);
   const privateSource =
     options.privateLearningSource ??
     createD1PrivateLearningSource(db, storage, {
       materialLifecycle: Boolean(options.materialLifecycle),
+      ...(options.largeUploads && options.largeUploadBucket ? { largeOriginalStorage: new R2LargeUploadStorage(options.largeUploadBucket) } : {}),
     });
   const learningMaterials = {
     learningSourceMetadata:
@@ -331,6 +334,7 @@ export function createStage2Modules(
               db,
               identity: ports.identity,
               storage,
+              ...(options.largeUploads && options.largeUploadBucket ? { largeOriginalStorage: new R2LargeUploadStorage(options.largeUploadBucket) } : {}),
               initialQuestions: (actor, id) =>
                 learningMaterials.initialQuestions(actor, id),
               ...(typeof options.materialLifecycle === "object"

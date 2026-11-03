@@ -21,6 +21,7 @@ import { INTAKE_AI_LIMITS } from "../../lib/intake/validation";
 import { projectCourseCatalog } from "../../lib/materials/courses";
 import { LearningError, type SqlCheck } from "../../lib/learning/domain";
 import type { PrivateStorage } from "../intake/ports";
+import type { R2LargeUploadStorage } from "../intake/large-upload-storage";
 import { assertLearningSourceSignal } from "./source";
 import { readCompletedOcrSource } from "./ocr-source";
 import {
@@ -34,7 +35,7 @@ const byteLength = z
   .number()
   .int()
   .min(1)
-  .max(20 * 1024 * 1024);
+  .max(100_000_000);
 const originalRef = z
   .object({
     originalId: uuid,
@@ -501,7 +502,7 @@ export function privateOriginalSnapshotChecks(
 export function createD1PrivateLearningSource(
   db: D1Database,
   storage: PrivateStorage,
-  options: { materialLifecycle?: boolean } = {},
+  options: { materialLifecycle?: boolean; largeOriginalStorage?: R2LargeUploadStorage } = {},
 ) {
   const describe = async (
     snapshot: PrivateOriginalSnapshot | null,
@@ -537,16 +538,15 @@ export function createD1PrivateLearningSource(
     });
     assertLearningSourceSignal(signal);
     if (!snapshot) return null;
-    const bytes = await storage.get(
-      snapshot.original.original.privateStorageKey,
-    );
-    assertLearningSourceSignal(signal);
-    if (
-      !(bytes instanceof Uint8Array) ||
-      bytes.byteLength !== snapshot.receipt.byteLength ||
-      (await bytesHash(bytes)) !== snapshot.receipt.serverSha256
-    )
-      throw denied();
+    if (snapshot.receipt.byteLength > 20 * 1024 * 1024) {
+      const ref = snapshot.original.original;
+      if (!options.largeOriginalStorage || !(await options.largeOriginalStorage.verifyOriginal({ ownerId: ref.ownerId, originalId: ref.originalId,
+        byteLength: snapshot.receipt.byteLength, serverSha256: snapshot.receipt.serverSha256 }, signal))) throw denied();
+    } else {
+      const bytes = await storage.get(snapshot.original.original.privateStorageKey);
+      assertLearningSourceSignal(signal);
+      if (!(bytes instanceof Uint8Array) || bytes.byteLength !== snapshot.receipt.byteLength || (await bytesHash(bytes)) !== snapshot.receipt.serverSha256) throw denied();
+    }
     assertLearningSourceSignal(signal);
     // Metadata may have been revoked while the object read was in flight.
     const current = await readPrivateOriginalSnapshot(db, ownerId, versionId, {

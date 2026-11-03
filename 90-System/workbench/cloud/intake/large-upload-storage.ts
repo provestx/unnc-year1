@@ -73,6 +73,15 @@ export async function largeUploadOriginalId(session: LargeUploadSession): Promis
 export class R2LargeUploadStorage {
   constructor(private readonly bucket: R2Bucket, private readonly beforeWrite?: () => Promise<void>) {}
 
+  async originalLength(ownerId: string, originalId: string): Promise<number | null> {
+    if (!uuid.safeParse(ownerId).success || !uuid.safeParse(originalId).success) invalid();
+    const key = `original/${ownerId}/${originalId}`, object = await this.bucket.head(key);
+    if (!object) return null;
+    if (object.key !== key || !Number.isSafeInteger(object.size) || object.size < 1 || object.size > LARGE_UPLOAD_MAX_BYTES)
+      throw new IntakeError("UNAVAILABLE", 503);
+    return object.size;
+  }
+
   async begin(input: Omit<LargeUploadSession, "uploadId">): Promise<LargeUploadSession> {
     const key = objectKey(input.ownerId, input.operationId, input.attemptId);
     if (!Number.isSafeInteger(input.byteLength) || input.byteLength < 1 || input.byteLength > LARGE_UPLOAD_MAX_BYTES ||
