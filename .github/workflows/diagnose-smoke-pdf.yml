@@ -37,6 +37,6 @@ jobs:
             const locations=[];const events=Array.isArray(data?.result?.events)?data.result.events:[];
             function locate(v,path='',depth=0){if(depth>12||!v||typeof v!=='object')return;for(const [k,x] of Object.entries(v)){const p=path?path+'.'+k:k;if(typeof x==='string'&&/(^|\.)(colo|country|region|regionCode|datacenter)$/i.test(p)&&/^[A-Za-z0-9_-]{2,24}$/.test(x))locations.push({field:p,value:x});else if(x&&typeof x==='object')locate(x,p,depth+1)}}
             for(const event of events)if(JSON.stringify(event).includes(id))locate(event);
-            console.log(JSON.stringify({state:found.length?'MATCHED':'NO_MATCH',matches:found,locationMetadata:locations}));
+            console.log(JSON.stringify({state:found.length?'MATCHED':'NO_MATCH',matches:found,finishedAt:new Date(end).toISOString(),locationMetadata:locations}));
           } catch(e) {console.log(JSON.stringify({state:'UNAVAILABLE',reason:/^(CONTEXT_UNAVAILABLE|D1_HTTP_[0-9]+|TARGET_UNCONFIRMED|TARGET_INVALID|OBSERVABILITY_HTTP_[0-9]+|OBSERVABILITY_QUERY_FAILED)$/.test(e.message)?e.message:'QUERY_FAILED'}));process.exitCode=1;}
           NODE
