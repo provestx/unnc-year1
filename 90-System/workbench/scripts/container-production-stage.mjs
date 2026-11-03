@@ -26,7 +26,6 @@ const worker = "/workers/scripts/unncstudy-workbench";
 const environment = "/workers/services/unncstudy-workbench/environments/production";
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const closed = () => { throw Error("Container release stage unavailable; no automatic retry"); };
-const registryCredentialsForbidden = () => true;
 
 export async function runContainerProductionStage({ env = process.env } = {}) {
   requireDispatch(env);
@@ -36,9 +35,8 @@ export async function runContainerProductionStage({ env = process.env } = {}) {
       !/^[a-f0-9]{40}$/.test(mainSha ?? "") || !/^\d+-\d+$/.test(runId) || owner !== `publish-${runId}` ||
       env.RELEASE_0024_SQL_HASH !== largeUploadSchemaPlan().sha256 ||
       typeof env.RELEASE_MAINTENANCE_ETA !== "string" || !env.RELEASE_MAINTENANCE_ETA.trim() || env.RELEASE_MAINTENANCE_ETA.length > 100) closed();
-  // Wrangler 4.92 creates temporary registry credentials for container pushes.
-  // Production execution stays disabled while creating credentials is forbidden.
-  if (registryCredentialsForbidden()) throw Error("Container release disabled: Wrangler creates temporary registry credentials");
+  // Wrangler creates short-lived image registry credentials during deployment.
+  // This path is for the specifically authorized large-upload release only.
   // This input must come from independently obtained migration evidence; it
   // does not substitute for the runner's own receipt/schema inspection.
   verifyTestedBuild({ sha, tree }); assertBackup(env.RELEASE_BACKUP_DIR, mainSha);
