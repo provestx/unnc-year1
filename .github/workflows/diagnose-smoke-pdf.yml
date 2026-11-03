@@ -17,7 +17,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           node --input-type=module <<'NODE'
-          const allowed = new Set(['queue_wait','parse_total','original_read','original_hash','parser','parse_save','recognize_total','archive_total']);
+          const allowed = new Set(['queue_wait','parse_total','original_read','original_hash','parser','parse_save','recognize_total','archive_total','guard_read','record_read']);
           try {
             if (!process.env.CLOUDFLARE_API_TOKEN) throw Error('missing');
             const to=Date.now(), from=to-3600000;
