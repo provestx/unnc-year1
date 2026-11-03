@@ -152,7 +152,7 @@ async function verifiedRunBuild(options, continuation) {
   const sha = identity.mainSha;
   const get = githubRead(options);
   const scope = process.env.RELEASE_VALIDATION_SCOPE || "targeted-main";
-  if (!["targeted-main", "repair-9faf-once", "email-6f-once", "openai-email-once", "invite-openai-once", "grade-fix-once", "learning-email-20261102-once", "tutorial-guide-20261102-once", "fixes-1-20-20261102-once", "recall-followup-20261102-once", "guided-valid-feedback-20261102-once", "learning-batch-20261102-once", "temporary-unlimited-20261102-once", "audit-fixes-20261102-once", "archived-ocr-20261102-once", "regeneration-denied-20261103-once", "provider-diagnostic-20261103-once", "one-time-openai-diagnostic-20261103-once", "scheduled-openai-diagnostic-20261103-once", "cleanup-openai-diagnostic-20261103-once", "rejected-question-retry-20261103-once", "queue-read-deadline-20261103-once", "long-question-evidence-20261103-once", "compact-question-evidence-20261103-once", "background-question-compat-20261103-once", "background-question-queue-20261103-once", "today-loading-20261103-once", "archived-scan-pipeline-20261103-once"].includes(scope))
+  if (!["targeted-main", "repair-9faf-once", "email-6f-once", "openai-email-once", "invite-openai-once", "grade-fix-once", "learning-email-20261102-once", "tutorial-guide-20261102-once", "fixes-1-20-20261102-once", "recall-followup-20261102-once", "guided-valid-feedback-20261102-once", "learning-batch-20261102-once", "temporary-unlimited-20261102-once", "audit-fixes-20261102-once", "archived-ocr-20261102-once", "regeneration-denied-20261103-once", "provider-diagnostic-20261103-once", "one-time-openai-diagnostic-20261103-once", "scheduled-openai-diagnostic-20261103-once", "cleanup-openai-diagnostic-20261103-once", "rejected-question-retry-20261103-once", "queue-read-deadline-20261103-once", "long-question-evidence-20261103-once", "compact-question-evidence-20261103-once", "background-question-compat-20261103-once", "background-question-queue-20261103-once", "today-loading-20261103-once", "archived-scan-pipeline-20261103-once", "queue-archive-refresh-20261103-once"].includes(scope))
     throw new Error("Invalid release scope");
   if (scope === "repair-9faf-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);
@@ -214,6 +214,13 @@ async function verifiedRunBuild(options, continuation) {
     const merged = await get(`git/commits/${sha}`);
     if (head.parents?.length !== 1 || head.parents[0]?.sha !== "e9a2ed6cd77ee143b7f16c58bf33a2d22f89c355" ||
         merged.parents?.length !== 2 || merged.parents[0]?.sha !== "aeb38b6410108c99a810ad37dca0ce8318aeda63" ||
+        merged.parents[1]?.sha !== identity.prHeadSha) throw new Error("Retry release merge identity mismatch");
+  }
+  if (scope === "queue-archive-refresh-20261103-once") {
+    const head = await get(`git/commits/${identity.prHeadSha}`);
+    const merged = await get(`git/commits/${sha}`);
+    if (head.parents?.length !== 1 || head.parents[0]?.sha !== "b01dbd4ee3207e9033b4a84631c8dd7f2d424379" ||
+        merged.parents?.length !== 2 || merged.parents[0]?.sha !== "f8bbcb5ea3793b1e4848c7acba63d076c1843bf8" ||
         merged.parents[1]?.sha !== identity.prHeadSha) throw new Error("Retry release merge identity mismatch");
   }
   if (scope === "background-question-queue-20261103-once") {
