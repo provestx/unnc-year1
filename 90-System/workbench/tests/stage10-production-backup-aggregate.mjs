@@ -543,19 +543,17 @@ for (const pendingPresent of [false, true])
         "INSERT INTO auth_users(id,username,password_hash,role,created_at,student_email) VALUES(?,?,'SYNTHETIC','user',1,NULL)",
       )
       .run(owner, "fixture_ocr");
-    f.sourceSql
-      .prepare("INSERT INTO course_catalog VALUES(?,?)")
-      .run(
-        course,
-        canonical({
-          courseId: course,
-          academicYear: "2026-2027",
-          term: "semester_1",
-          name: "Synthetic",
-          code: "SYN",
-          aliases: [],
-        }),
-      );
+    f.sourceSql.prepare("INSERT INTO course_catalog VALUES(?,?)").run(
+      course,
+      canonical({
+        courseId: course,
+        academicYear: "2026-2027",
+        term: "semester_1",
+        name: "Synthetic",
+        code: "SYN",
+        aliases: [],
+      }),
+    );
     const v = {
       materialId: material,
       materialVersionId: version,
@@ -593,19 +591,17 @@ for (const pendingPresent of [false, true])
       serverSha256: originalHash,
       privateStorageKey: originalKey,
     };
-    f.sourceSql
-      .prepare("INSERT INTO material_originals VALUES(?,?,?,?,?)")
-      .run(
-        original,
-        owner,
-        intake,
-        "synthetic-original-v1",
-        canonical({
-          original: originalRef,
-          intakeId: intake,
-          revision: "synthetic-original-v1",
-        }),
-      );
+    f.sourceSql.prepare("INSERT INTO material_originals VALUES(?,?,?,?,?)").run(
+      original,
+      owner,
+      intake,
+      "synthetic-original-v1",
+      canonical({
+        original: originalRef,
+        intakeId: intake,
+        revision: "synthetic-original-v1",
+      }),
+    );
     const receiptValue = {
       receiptId: receipt,
       intakeId: intake,
