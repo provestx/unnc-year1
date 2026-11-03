@@ -637,3 +637,5 @@
 
 - PR #297 候选／实际 checkout `62d371f9d2b73af296c2e43d74d9bd78feb7a566`：格式 run [41688768854](https://github.com/provestx/unnc-year1/actions/runs/41688768854) 成功；功能 run [41688768828](https://github.com/provestx/unnc-year1/actions/runs/41688768828) 的 TypeScript、lint 和构建成功，选定 Node 测试步骤失败，浏览器步骤跳过。公开作业日志未显示具体断言；下载该运行的相关回执返回 HTTP 403，未重试，CI 的具体失败原因未确认。
 - 独立本地检查选定首批时，`audit-backend.mjs` 与 `audit-usage.mjs` 共 7 个用例失败；主线同树 `09c6043c` 单独重现相同 7 个失败：3 个仍期望已退役接口接受请求，4 个调用已不存在的 `gradeItem`。首批诊断在确认失败后主动停止，其他用例和未执行尾部不计通过；不能推断这 7 项就是该 CI 的失败原因，也不能仅靠删除断言或恢复旧接口使其变绿。
+
+- 后续候选 `a2776b41740b7aeaaf7c3cf0f94fcc9495552360` 的格式 run [41701241561](https://github.com/provestx/unnc-year1/actions/runs/41701241561) 成功；功能 run [41701241581](https://github.com/provestx/unnc-year1/actions/runs/41701241581) 中 TypeScript、lint 与构建成功，选定 Node 步骤失败，浏览器步骤未运行。此次状态页面未提供具体失败用例，不能据此认定七项测试修正就是此前或本次失败的原因；此前被拒的回执下载未重试。需通过获准方式取得该次具体失败记录，再做对应的最小修复。
