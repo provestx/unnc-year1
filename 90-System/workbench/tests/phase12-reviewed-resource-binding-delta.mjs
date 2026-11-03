@@ -894,6 +894,29 @@ test("candidate config requires explicit opt-in and only adds reviewed R2 and in
   }
 });
 
+test("large PDF container configuration is explicit, private, serial, and conflict checked", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-container-config-")), cwd = process.cwd();
+  const input = { vars: { ORIGINAL: "keep" }, durable_objects: { bindings: [{ name: "ROUTINE_FIRE", class_name: "RoutineFire" }] },
+    migrations: [{ tag: "v1-routine-fire", new_sqlite_classes: ["RoutineFire"] }] };
+  try {
+    process.chdir(dir); fs.mkdirSync("dist/server", { recursive: true }); fs.mkdirSync("data");
+    fs.writeFileSync("data/cloud-settings.json", JSON.stringify({ domain: "synthetic.invalid", database_id: "synthetic" }));
+    const reset = () => fs.writeFileSync("dist/server/wrangler.json", JSON.stringify(input));
+    const read = () => JSON.parse(fs.readFileSync("dist/server/wrangler.json", "utf8"));
+    reset(); patchConfig(); assert.equal(read().containers, undefined);
+    assert.throws(() => patchConfig({ prepareLargePdfContainer: "true" }), /opt-in/);
+    reset(); patchConfig({ prepareLargePdfContainer: true });
+    const result = read();
+    assert.deepEqual(result.durable_objects.bindings, [...input.durable_objects.bindings, { name: "LARGE_PDF_CONTAINER", class_name: "LargePdfContainer" }]);
+    assert.deepEqual(result.migrations, [...input.migrations, { tag: "v2-large-pdf", new_sqlite_classes: ["LargePdfContainer"] }]);
+    assert.equal(result.containers[0].instance_type, "basic"); assert.equal(result.containers[0].max_instances, 1);
+    assert.equal(result.vars.LARGE_UPLOADS_ENABLED, undefined);
+    patchConfig({ prepareLargePdfContainer: true }); assert.deepEqual(read(), result);
+    result.containers[0].max_instances = 2; fs.writeFileSync("dist/server/wrangler.json", JSON.stringify(result));
+    assert.throws(() => patchConfig({ prepareLargePdfContainer: true }), /conflicts/);
+  } finally { process.chdir(cwd); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 for (const name of ["STAGE2_ACCESS_ENABLED", "STAGE2_MAINTENANCE_ENABLED"]) {
   test(`candidate rejects unapproved ${name} value even with recomputed fingerprint`, async () => {
     const f = fixture();
