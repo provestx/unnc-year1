@@ -5,8 +5,14 @@ import {
   stage2VariableAdditions,
 } from "./reviewed-resource-binding-delta.mjs";
 // Points the built wrangler.json at the personal Worker, D1 and domain.
-export function patchConfig({ approve1_0Bindings = false, prepareLargePdfContainer = false } = {}) {
-  if (typeof approve1_0Bindings !== "boolean" || typeof prepareLargePdfContainer !== "boolean")
+export function patchConfig({
+  approve1_0Bindings = false,
+  prepareLargePdfContainer = false,
+} = {}) {
+  if (
+    typeof approve1_0Bindings !== "boolean" ||
+    typeof prepareLargePdfContainer !== "boolean"
+  )
     throw new Error("Explicit 1.0 binding opt-in required");
   const config = JSON.parse(
     fs.readFileSync("dist/server/wrangler.json", "utf8"),
@@ -54,23 +60,67 @@ export function patchConfig({ approve1_0Bindings = false, prepareLargePdfContain
     const bindings = config.durable_objects?.bindings;
     const migrations = config.migrations;
     const containers = config.containers ?? [];
-    if (!Array.isArray(bindings) || !Array.isArray(migrations) || !Array.isArray(containers))
+    if (
+      !Array.isArray(bindings) ||
+      !Array.isArray(migrations) ||
+      !Array.isArray(containers)
+    )
       throw new Error("Large PDF container baseline unavailable");
-    const expectedBinding = { name: "LARGE_PDF_CONTAINER", class_name: "LargePdfContainer" };
-    const expectedMigration = { tag: "v2-large-pdf", new_sqlite_classes: ["LargePdfContainer"] };
-    const expectedContainer = { class_name: "LargePdfContainer", image: "../../services/large-pdf/Dockerfile",
-      image_build_context: "../../services/large-pdf", instance_type: "basic", max_instances: 1 };
-    const canonical = (value) => Array.isArray(value) ? value.map(canonical) : value && typeof value === "object"
-      ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonical(value[key])])) : value;
+    const expectedBinding = {
+      name: "LARGE_PDF_CONTAINER",
+      class_name: "LargePdfContainer",
+    };
+    const expectedMigration = {
+      tag: "v2-large-pdf",
+      new_sqlite_classes: ["LargePdfContainer"],
+    };
+    const expectedContainer = {
+      class_name: "LargePdfContainer",
+      image: "../../services/large-pdf/Dockerfile",
+      image_build_context: "../../services/large-pdf",
+      instance_type: "basic",
+      max_instances: 1,
+    };
+    const canonical = (value) =>
+      Array.isArray(value)
+        ? value.map(canonical)
+        : value && typeof value === "object"
+          ? Object.fromEntries(
+              Object.keys(value)
+                .sort()
+                .map((key) => [key, canonical(value[key])]),
+            )
+          : value;
     const addExact = (list, expected, conflicts) => {
       const existing = list.filter(conflicts);
-      if (existing.length > 1 || (existing.length && JSON.stringify(canonical(existing[0])) !== JSON.stringify(canonical(expected))))
+      if (
+        existing.length > 1 ||
+        (existing.length &&
+          JSON.stringify(canonical(existing[0])) !==
+            JSON.stringify(canonical(expected)))
+      )
         throw new Error("Large PDF container configuration conflicts");
       if (!existing.length) list.push(expected);
     };
-    addExact(bindings, expectedBinding, (row) => row.name === expectedBinding.name || row.class_name === expectedBinding.class_name);
-    addExact(migrations, expectedMigration, (row) => row.tag === expectedMigration.tag || row.new_sqlite_classes?.includes(expectedBinding.class_name));
-    addExact(containers, expectedContainer, (row) => row.class_name === expectedBinding.class_name);
+    addExact(
+      bindings,
+      expectedBinding,
+      (row) =>
+        row.name === expectedBinding.name ||
+        row.class_name === expectedBinding.class_name,
+    );
+    addExact(
+      migrations,
+      expectedMigration,
+      (row) =>
+        row.tag === expectedMigration.tag ||
+        row.new_sqlite_classes?.includes(expectedBinding.class_name),
+    );
+    addExact(
+      containers,
+      expectedContainer,
+      (row) => row.class_name === expectedBinding.class_name,
+    );
     config.containers = containers;
     // Do not enable uploads: schema, recovery, cost and deployment are separate.
   }
