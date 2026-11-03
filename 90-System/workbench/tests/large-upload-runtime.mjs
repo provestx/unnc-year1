@@ -7,8 +7,8 @@ import { COURSE, COURSE_ID, textPdf } from "./fixtures/stage2-dataset.mjs";
 import { stage2Api } from "./fixtures/stage2-api.mjs";
 
 test("large-upload runtime dispatches writes through its installed guard", async (t) => {
-  let active = false, admissions = 0, finishes = 0, starts = 0;
-  const bucket = { async createMultipartUpload() { assert.equal(active, true); starts++; return { uploadId: "synthetic-upload" }; } };
+  let active = false, admissions = 0, finishes = 0, starts = 0, loseWrite = false;
+  const bucket = { async createMultipartUpload() { assert.equal(active, true); starts++; if (loseWrite) throw Error("synthetic uncertain R2 write"); return { uploadId: "synthetic-upload" }; } };
   const guard = { async admitWriter() { assert.equal(active, false); active = true; admissions++; return {}; },
     async checkWriter() { assert.equal(active, true); }, async finishWriter() { assert.equal(active, true); active = false; finishes++; } };
   const api = await stage2Api(t, { additionalExports: 'export {createGuardedLargeUploadDispatch} from "./cloud/intake/large-upload-writer-guard.ts";' });
@@ -26,6 +26,16 @@ test("large-upload runtime dispatches writes through its installed guard", async
   assert.equal(response.status, 200, await response.clone().text());
   assert.equal((await response.json()).state, "uploading");
   assert.equal(admissions, 1); assert.equal(finishes, 1); assert.equal(starts, 1); assert.equal(active, false);
+  const invalid = await f.call(ALICE, "/intake/large-start", { method: "POST", input: { ...input, operationId: crypto.randomUUID(), filename: "invalid.exe" } });
+  assert.notEqual(invalid.status, 200);
+  assert.equal(admissions, 2); assert.equal(finishes, 2); assert.equal(starts, 1); assert.equal(active, false);
+  const incompletePublish = await f.call(ALICE, "/intake/large-publish", { method: "POST", input: { contractVersion: "unnc-stage2-v1", operationId: input.operationId } });
+  assert.notEqual(incompletePublish.status, 200);
+  assert.equal(admissions, 3); assert.equal(finishes, 3); assert.equal(starts, 1); assert.equal(active, false);
+  loseWrite = true;
+  const uncertain = await f.call(ALICE, "/intake/large-start", { method: "POST", input: { ...input, operationId: crypto.randomUUID() } });
+  assert.notEqual(uncertain.status, 200);
+  assert.equal(admissions, 4); assert.equal(finishes, 3); assert.equal(starts, 2); assert.equal(active, true);
 });
 
 test("large staging route enforces real account and private course checks", async (t) => {
@@ -93,6 +103,9 @@ test("verified staged PDF publishes once and preserves the owner and operation",
   const mf = new Miniflare({ modules: true, script: "export default {fetch(){return new Response('synthetic')}}", compatibilityDate: "2026-05-15", host: "127.0.0.1", port: 0, inspectorPort: 0, cf: false, log: new NoOpLog(), r2Buckets: ["ORIGINALS"], r2Persist: false, outboundService: () => { throw Error("external requests forbidden"); } });
   t.after(() => mf.dispose());
   const r2 = await mf.getR2Bucket("ORIGINALS");
+  let guarded = false, admissions = 0, completions = 0, failPut = false;
+  const guard = { async admitWriter() { assert.equal(guarded, false); guarded = true; admissions++; return {}; },
+    async checkWriter() { assert.equal(guarded, true); }, async finishWriter() { assert.equal(guarded, true); guarded = false; completions++; } };
   // This small fixture crosses the Node-to-Miniflare proxy, which does not
   // preserve FixedLengthStream metadata. Production streaming is tested in
   // a Worker separately; buffer only this synthetic fixture at the proxy.
@@ -100,13 +113,15 @@ test("verified staged PDF publishes once and preserves the owner and operation",
     get: (...args) => r2.get(...args),
     createMultipartUpload: (...args) => r2.createMultipartUpload(...args),
     resumeMultipartUpload: (...args) => r2.resumeMultipartUpload(...args),
-    put: async (key, stream, options) => r2.put(key, await new Response(stream).arrayBuffer(), options),
+    put: async (key, stream, options) => { assert.equal(guarded, true); if (failPut) throw Error("synthetic uncertain publish"); return r2.put(key, await new Response(stream).arrayBuffer(), options); },
   };
-  const api = await stage2Api(t, { additionalExports: 'export {stageLargeUpload} from "./lib/intake/large-upload-client.ts"; export {createIntakeClient, validatedIntakeStatus} from "./lib/intake/client.ts"; export {validatedStatus} from "./lib/intake/status.ts";' });
+  const api = await stage2Api(t, { additionalExports: 'export {stageLargeUpload} from "./lib/intake/large-upload-client.ts"; export {createGuardedLargeUploadDispatch} from "./cloud/intake/large-upload-writer-guard.ts"; export {createIntakeClient, validatedIntakeStatus} from "./lib/intake/client.ts"; export {validatedStatus} from "./lib/intake/status.ts";' });
   const f = await runtimeFixture(t, {
     runtime: "SQLite", api,
     beforeRuntime: ({ DB }) => DB.exec(fs.readFileSync(new URL("../cloud/migrations/stage2-drafts/0024-large-upload.sql", import.meta.url), "utf8")),
-    extendModules(ports, options, { api: assembly, DB }) { return assembly.createStage2Modules(DB, ports, { ...options, largeUploads: true, largeUploadBucket: bucket }); },
+    extendModules(ports, options, { api: assembly, DB }) { return assembly.createStage2Modules(DB, ports, { ...options, largeUploads: true, largeUploadBucket: bucket,
+      largeUploadGuard: { createDispatch(dependencies) { return api.createGuardedLargeUploadDispatch({ ...dependencies, guard,
+        async admission() { return { writerId: "synthetic", requestId: crypto.randomUUID(), resources: [{ role: "source-database" }, { role: "source-originals" }], epoch: {} }; } }); } } }); },
   });
   const file = new File([textPdf()], "synthetic.pdf", { type: "application/pdf" });
   const operationId = crypto.randomUUID(), originalFetch = globalThis.fetch, originalFixed = globalThis.FixedLengthStream;
@@ -132,6 +147,7 @@ test("verified staged PDF publishes once and preserves the owner and operation",
     assert.equal((await again.json()).intakeId, status.intakeId);
     const rows = await f.DB.prepare("SELECT payload FROM material_intakes WHERE owner_id=?").bind(ALICE).all();
     assert.equal(rows.results.length, 1);
+    assert.equal(guarded, false); assert.equal(admissions, completions);
     assert.equal(JSON.parse(rows.results[0].payload).original.serverSha256, progress.originalSha256);
     // Isolated database fixture: exercise status validation at the exact size
     // boundary without fabricating a 100 MB original or claiming it parses.
@@ -144,6 +160,14 @@ test("verified staged PDF publishes once and preserves the owner and operation",
     assert.equal(api.validatedStatus({ ...status, receipt }, ALICE).receipt.byteLength, 100_000_000);
     assert.equal(api.validatedIntakeStatus({ ...status, receipt }, status.intakeId, ALICE).receipt.byteLength, 100_000_000);
     assert.throws(() => api.validatedStatus({ ...status, receipt: { ...receipt, byteLength: 100_000_001 } }, ALICE));
+    await f.run("UPDATE material_intakes SET payload=json_set(payload,'$.byteLength',?) WHERE owner_id=?", file.size, ALICE);
+    const pendingOperation = crypto.randomUUID();
+    const pending = await api.stageLargeUpload(file, { operationId: pendingOperation, courseId: COURSE_ID, generateExercises: false,
+      reviewBeforeArchive: true, csrfToken: "fixture", signal: new AbortController().signal });
+    assert.equal(pending.state, "verified");
+    failPut = true;
+    await assert.rejects(client.publishLarge(pendingOperation));
+    assert.equal(guarded, true); assert.equal(admissions, completions + 1);
   } finally { globalThis.fetch = originalFetch; globalThis.FixedLengthStream = originalFixed; }
 });
 

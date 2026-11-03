@@ -16,13 +16,16 @@ import { largeUploadReservationSql } from "./large-upload-quota";
 // This repository persists a server-owned operation; the route must still
 // authenticate the principal and check current authorization on every action.
 export class D1LargeUploadRepository {
-  constructor(private readonly db: D1Database, private readonly authorizationChecks: (ownerId: string, courseId: string) => Promise<readonly Statement[]>, private readonly now: () => Date = () => new Date()) {}
+  constructor(private readonly db: D1Database, private readonly authorizationChecks: (ownerId: string, courseId: string) => Promise<readonly Statement[]>,
+    private readonly now: () => Date = () => new Date(), private readonly beforeDispatch?: () => void) {}
+  tracksDispatch(callback: () => void): boolean { return this.beforeDispatch === callback; }
 
   private async guardedWrite(ownerId: string, courseId: string, write: D1PreparedStatement, postChecks: readonly Statement[] = []): Promise<D1Result> {
     const checks = await this.authorizationChecks(ownerId, courseId);
     if (!checks.length) throw new IntakeError("FORBIDDEN", 403);
     const statements = checks.map((check) => this.db.prepare(`SELECT CASE WHEN ((${check.sql})=1) THEN 1 ELSE json('large-upload-authorization-failed') END`).bind(...check.bindings));
     const post = postChecks.map((check) => this.db.prepare(`SELECT CASE WHEN ((${check.sql})=1) THEN 1 ELSE json('large-upload-resource-limit') END`).bind(...check.bindings));
+    this.beforeDispatch?.();
     const results = await this.db.batch([...statements, write, ...post]);
     const result = results[statements.length];
     if (!result || results.some((entry) => !entry.success)) throw new IntakeError("UNAVAILABLE", 503, true);

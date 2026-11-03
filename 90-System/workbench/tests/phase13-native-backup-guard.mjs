@@ -35,6 +35,19 @@ const findRecord = (records, key) =>
 const byPrefix = (records, prefix) =>
   records.filter((row) => row.key.startsWith(prefix)).map((row) => row.value);
 
+test("tracked no-write failure closes the durable ticket but dispatched failure remains pending", { timeout: 30000 }, async (t) => {
+  const f = await fixture(t), open = { ...f.epoch, state: "open", manifestHash: null };
+  await f.setEpoch(open);
+  const admission = { writerId: f.config.writerIds[0], requestId: id(),
+    resources: f.resources.filter((r) => ["source-originals", "source-database"].includes(r.role)), epoch: open };
+  await assert.rejects(f.rpc("syntheticNoWriteFailure", { admission, dispatched: false }));
+  assert.equal(findRecord(await f.inspect(), `writer:${admission.requestId}`).state, "complete");
+  const unknown = { ...admission, requestId: id() };
+  await assert.rejects(f.rpc("syntheticNoWriteFailure", { admission: unknown, dispatched: true }));
+  assert.equal(findRecord(await f.inspect(), `writer:${unknown.requestId}`).state, "pending");
+  await assert.rejects(f.rpc("syntheticNoWriteFailure", { admission: unknown, dispatched: true }), code("CAPTURE_INCOMPLETE"));
+});
+
 test("native writer tickets cover actual R2 multipart and keep interrupted writes pending", { timeout: 30000 }, async (t) => {
   const f = await fixture(t), open = { ...f.epoch, state: "open", manifestHash: null };
   await f.setEpoch(open);
@@ -58,6 +71,9 @@ test("guarded large-upload dispatch holds a durable ticket across D1 and R2", { 
   const admission = { writerId: f.config.writerIds[0], requestId: id(),
     resources: f.resources.filter((r) => ["source-originals", "source-database"].includes(r.role)), epoch: open };
   const session = { ownerId: id(), operationId: id(), attemptId: id(), byteLength: 3, originalSha256: hash(Uint8Array.of(1, 2, 3)) };
+  const rejected = { ...admission, requestId: id() };
+  await assert.rejects(f.rpc("syntheticGuardedDispatch", { admission: rejected, session, failFactory: true }));
+  assert.equal(findRecord(await f.inspect(), `writer:${rejected.requestId}`), undefined);
   assert.equal((await f.rpc("syntheticGuardedDispatch", { admission, session, interrupt: false })).state, "starting");
   assert.equal(findRecord(await f.inspect(), `writer:${admission.requestId}`).state, "complete");
   const interrupted = { ...admission, requestId: id() };

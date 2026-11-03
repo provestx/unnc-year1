@@ -91,8 +91,8 @@ export class R2LargeUploadStorage {
   // The gate must hold a native writer ticket for the entire operation, not
   // merely check a lease before dispatch. The caller owns the ticket lifetime.
   private async write<T>(work: () => Promise<T>): Promise<T> {
-    const dispatch = async () => { await this.beforeWrite?.(); return work(); };
-    return this.writeGate ? this.writeGate.run(dispatch) : dispatch();
+    await this.beforeWrite?.();
+    return this.writeGate ? this.writeGate.run(work) : work();
   }
 
   // Candidate building block for protected in-flight backup. It is not wired

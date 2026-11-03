@@ -123,7 +123,7 @@ export function createStage2Modules(
       createDispatch(input: {
         bucket: R2Bucket;
         beforeWrite(actor: import("../lib/stage2-contracts").TrustedPrincipal): Promise<void>;
-        service(actor: import("../lib/stage2-contracts").TrustedPrincipal, storage: R2LargeUploadStorage): Promise<LargeUploadService>;
+        service(actor: import("../lib/stage2-contracts").TrustedPrincipal, storage: R2LargeUploadStorage, beforeDatabaseDispatch?: () => void): Promise<LargeUploadService>;
       }): NonNullable<import("./stage2-router").Stage2Adapters["largeUploadDispatch"]>;
     };
     largePdfParser?: { fetch(request: Request): Promise<Response> };
@@ -347,18 +347,18 @@ export function createStage2Modules(
     await ports.identity.revalidate(actor);
     await assertMaintenanceOpen(db);
   };
-  const makeLargeUpload = async (actor: import("../lib/stage2-contracts").TrustedPrincipal, supplied?: R2LargeUploadStorage) => {
+  const makeLargeUpload = async (actor: import("../lib/stage2-contracts").TrustedPrincipal, supplied?: R2LargeUploadStorage, beforeDatabaseDispatch?: () => void) => {
     const fresh = await ports.identity.revalidate(actor);
     if (fresh.kind !== "account" || fresh.dataOwner !== fresh.accountId || !options.largeUploadBucket) throw new AccessError("FORBIDDEN");
     const largeRepository = new D1LargeUploadRepository(db, async (ownerId, courseId) => {
       if (ownerId !== fresh.accountId) throw new IntakeError("FORBIDDEN", 403);
       const current = await ports.identity.revalidate(fresh);
       return intake.largeUploadConsentChecks(current, courseId);
-    });
+    }, undefined, beforeDatabaseDispatch);
     const storage = supplied ?? new R2LargeUploadStorage(options.largeUploadBucket, () => beforeLargeUploadWrite(fresh));
     return new LargeUploadService(largeRepository, storage,
-      (principal, state, largeStorage) => intake.adoptLargePdf(principal, state, largeStorage, Boolean(options.largeOfficeParser), Boolean(options.largeImageParser)),
-      Boolean(options.largeOfficeParser), Boolean(options.largeImageParser));
+      (principal, state, largeStorage) => intake.adoptLargePdf(principal, state, largeStorage, Boolean(options.largeOfficeParser), Boolean(options.largeImageParser), beforeDatabaseDispatch),
+      Boolean(options.largeOfficeParser), Boolean(options.largeImageParser), false, beforeDatabaseDispatch);
   };
   const guardedLargeUploadDispatch = options.largeUploadGuard && options.largeUploadBucket
     ? options.largeUploadGuard.createDispatch({ bucket: options.largeUploadBucket, beforeWrite: beforeLargeUploadWrite, service: makeLargeUpload })

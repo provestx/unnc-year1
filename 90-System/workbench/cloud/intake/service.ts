@@ -480,7 +480,7 @@ export class IntakeService implements IntakePort {
   }
   // Candidate internal handoff only. Do not expose until the large-file parser
   // and backup path support the original; staged completion alone is not intake.
-  async adoptLargePdf(principal: TrustedPrincipal, raw: LargeUploadState, largeStorage: R2LargeUploadStorage, allowOffice = false, allowImages = false): Promise<IntakeStatus> {
+  async adoptLargePdf(principal: TrustedPrincipal, raw: LargeUploadState, largeStorage: R2LargeUploadStorage, allowOffice = false, allowImages = false, beforeDatabaseDispatch?: () => void): Promise<IntakeStatus> {
     const owner = account(principal, "own:uploads:write"), state = validateLargeUploadState(raw);
     const officeKind = allowOffice ? /\.(docx|pptx)$/i.exec(state.filename)?.[1].toLowerCase() : undefined;
     const imageKind = allowImages ? /\.(png|jpe?g)$/i.exec(state.filename)?.[1].toLowerCase() : undefined;
@@ -494,7 +494,7 @@ export class IntakeService implements IntakePort {
     const hash = await requestHash({ contractVersion: CONTRACT_VERSION, operationId: state.operationId, filename: state.filename,
       serverSha256: state.originalSha256, byteLength: state.byteLength, autoProcess });
     const old = await this.replay(owner, routes.upload, state.operationId, hash);
-    if (old?.state === "complete") return this.recoveredUpload(old, owner, state.originalSha256, state.byteLength);
+    if (old?.state === "complete") { beforeDatabaseDispatch?.(); return this.recoveredUpload(old, owner, state.originalSha256, state.byteLength); }
     if (state.state !== "complete") throw new IntakeError("REVISION_CONFLICT", 409);
     const expires = new Date(Date.parse(state.createdAt) + 7 * 86400000);
     if (!Number.isFinite(expires.getTime()) || expires.getTime() <= this.now().getTime()) throw new IntakeError("RECLAIMED", 409);
@@ -517,6 +517,7 @@ export class IntakeService implements IntakePort {
       status, ownerId: owner, filename: state.filename, original: { originalId, ownerId: owner, serverSha256: state.originalSha256, privateStorageKey: `original/${owner}/${originalId}` },
       byteLength: state.byteLength, pages: [], parsedRevision: null, draft: null, touchedAt: stamp, uploadedAt: stamp, parseAttempts: 0, workDeadline: null,
     };
+    beforeDatabaseDispatch?.();
     await this.options.repository.stageLargeArtifact(record);
     const promoted = await largeStorage.promote(session, proof);
     try {

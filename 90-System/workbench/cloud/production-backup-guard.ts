@@ -116,12 +116,17 @@ export type ProductionBackupGuardRpcRequest = {
 export type ProductionBackupGuardWriterInput = Parameters<
   ProductionBackupGuardService["admitWriter"]
 >[0];
+export type ProductionBackupWriterGate = BackupMutationGate & {
+  // Only server code that tracks EVERY possible write may enable this.
+  allowNoWriteRelease(): void;
+  markExternalDispatch(): void;
+};
 // Install this at actual ordinary mutation boundaries. A failed/uncertain flow
 // leaves its durable ticket pending; no cleanup path grants a timeout unlock.
 export async function withProductionBackupGuardWriter<T>(
   service: ProductionBackupGuardService,
   input: ProductionBackupGuardWriterInput,
-  work: (gate: BackupMutationGate) => Promise<T>,
+  work: (gate: ProductionBackupWriterGate) => Promise<T>,
   maxDispatches = 64,
 ): Promise<T> {
   if (
@@ -133,16 +138,19 @@ export async function withProductionBackupGuardWriter<T>(
   )
     fail("INVALID_PORT");
   const ticket = await service.admitWriter(input);
-  let accepting = true;
+  let accepting = true, dispatched = false, allowNoWriteRelease = false;
   const tasks: Promise<unknown>[] = [],
     errors: unknown[] = [];
-  const gate: BackupMutationGate = {
+  const gate: ProductionBackupWriterGate = {
+    allowNoWriteRelease() { if (!accepting) fail("GATE_REVOKED"); allowNoWriteRelease = true; },
+    markExternalDispatch() { if (!accepting) fail("GATE_REVOKED"); dispatched = true; },
     run<T>(io: () => Promise<T>): Promise<T> {
       if (!accepting || typeof io !== "function") fail("GATE_REVOKED");
       if (tasks.length >= maxDispatches) fail("CAPTURE_LIMIT");
       const task = (async () => {
         await service.checkWriter(ticket);
         if (!accepting) fail("GATE_REVOKED");
+        dispatched = true;
         const value = await io();
         await service.checkWriter(ticket);
         return value;
@@ -165,7 +173,10 @@ export async function withProductionBackupGuardWriter<T>(
   }
   accepting = false;
   await Promise.allSettled(tasks);
-  if (failed) throw failure;
+  if (failed) {
+    if (allowNoWriteRelease && !dispatched) await service.finishWriter(ticket);
+    throw failure;
+  }
   if (errors.length)
     throw (
       errors.find((error) => error instanceof ProductionBackupError) ??

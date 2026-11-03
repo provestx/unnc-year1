@@ -21,9 +21,13 @@ export class LargeUploadService {
   constructor(private readonly repository: D1LargeUploadRepository, private readonly storage: R2LargeUploadStorage,
     private readonly adopt?: (principal: TrustedPrincipal, state: LargeUploadState, storage: R2LargeUploadStorage) => Promise<IntakeStatus>,
     private readonly allowOffice = false, private readonly allowImages = false,
-    private readonly mirrorParts = false) {}
+    private readonly mirrorParts = false, private readonly adoptionDispatch?: () => void) {}
   matchesRecoveryPorts(repository: D1LargeUploadRepository, storage: R2LargeUploadStorage): boolean {
     return this.repository === repository && this.storage === storage && this.mirrorParts;
+  }
+  tracksDispatch(storage: R2LargeUploadStorage, beforeDispatch: () => void, includeAdoption = false): boolean {
+    return this.storage === storage && this.repository.tracksDispatch(beforeDispatch) &&
+      (!includeAdoption || this.adoptionDispatch === beforeDispatch);
   }
   private async bound(principal: TrustedPrincipal, raw: LargeUploadInput) {
     const ownerId = account(principal, "own:uploads:write"), parsed = inputSchema.safeParse(raw);
