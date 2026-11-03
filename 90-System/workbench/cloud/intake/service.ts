@@ -3195,6 +3195,9 @@ export class IntakeService implements IntakePort {
       : null;
     if (!regenerate) this.unexpired(previous);
     let rejectedAttemptCheck: Statement | undefined;
+    // A queued job has no lease yet; never replace it with a second request.
+    if (regenerate && previous.status.modelJob?.intent === "recall_questions" && previous.status.modelJob.state === "queued")
+      return clone(previous.status);
     if (regenerate && previous.status.modelJob?.state === "unknown") {
       // Only a complete, single-call operation with a recorded provider 403
       // and no capture may be superseded. Keep its receipt and unknown charge.
