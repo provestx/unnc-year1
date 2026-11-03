@@ -1,0 +1,74 @@
+import { IntakeError } from "../../lib/intake/errors";
+import { uuid } from "../../lib/stage2-contracts";
+import {
+  claimLargeUploadCompletion, claimLargeUploadPart, createLargeUploadState,
+  markLargeUploadUnknown, recordLargeUploadCompletion, recordLargeUploadPart,
+  recordLargeUploadVerification, recordLargeUploadVerificationFailure,
+  recordMultipartStarted, restartLargeUpload, validateLargeUploadState,
+  type LargeUploadState,
+} from "./large-upload-state";
+import type { LargeUploadPart, VerifiedLargeUpload } from "./large-upload-storage";
+import type { Statement } from "./repository";
+
+// This repository persists a server-owned operation; the route must still
+// authenticate the principal and check current authorization on every action.
+export class D1LargeUploadRepository {
+  constructor(private readonly db: D1Database, private readonly authorizationChecks: (ownerId: string) => Promise<readonly Statement[]>) {}
+
+  private async guardedWrite(ownerId: string, write: D1PreparedStatement): Promise<D1Result> {
+    const checks = await this.authorizationChecks(ownerId);
+    if (!checks.length) throw new IntakeError("FORBIDDEN", 403);
+    const statements = checks.map((check) => this.db.prepare(`SELECT CASE WHEN ((${check.sql})=1) THEN 1 ELSE json('large-upload-authorization-failed') END`).bind(...check.bindings));
+    const results = await this.db.batch([...statements, write]);
+    const result = results.at(-1);
+    if (!result || results.some((entry) => !entry.success)) throw new IntakeError("UNAVAILABLE", 503, true);
+    return result;
+  }
+
+  async read(ownerId: string, operationId: string): Promise<LargeUploadState | null> {
+    if (!uuid.safeParse(ownerId).success || !uuid.safeParse(operationId).success) throw new IntakeError("INVALID_INPUT");
+    const row = await this.db.prepare("SELECT owner_id,operation_id,request_hash,revision,state,payload FROM material_large_upload_operations WHERE owner_id=? AND operation_id=?")
+      .bind(ownerId, operationId).first<{ owner_id: string; operation_id: string; request_hash: string; revision: string; state: string; payload: string }>();
+    if (!row) return null;
+    let value: LargeUploadState;
+    try { value = validateLargeUploadState(JSON.parse(row.payload)); }
+    catch { throw new IntakeError("UNAVAILABLE", 503); }
+    if (value.ownerId !== row.owner_id || value.operationId !== row.operation_id || value.requestHash !== row.request_hash || value.revision !== row.revision || value.state !== row.state)
+      throw new IntakeError("UNAVAILABLE", 503);
+    return value;
+  }
+
+  async create(input: Pick<LargeUploadState, "ownerId" | "operationId" | "requestHash" | "originalSha256" | "byteLength">): Promise<LargeUploadState> {
+    const created = createLargeUploadState(input);
+    const result = await this.guardedWrite(created.ownerId, this.db.prepare("INSERT OR IGNORE INTO material_large_upload_operations(owner_id,operation_id,request_hash,revision,state,payload) VALUES(?,?,?,?,?,?)")
+      .bind(created.ownerId, created.operationId, created.requestHash, created.revision, created.state, JSON.stringify(created)));
+    if (!result.success) throw new IntakeError("UNAVAILABLE", 503, true);
+    if (result.meta.changes === 1) return created;
+    const current = await this.read(created.ownerId, created.operationId);
+    if (!current || current.requestHash !== created.requestHash || current.originalSha256 !== created.originalSha256 || current.byteLength !== created.byteLength)
+      throw new IntakeError("IDEMPOTENCY_CONFLICT", 409);
+    return current;
+  }
+
+  private async change(previous: LargeUploadState, next: LargeUploadState): Promise<LargeUploadState> {
+    const old = validateLargeUploadState(previous), value = validateLargeUploadState(next);
+    if (old.ownerId !== value.ownerId || old.operationId !== value.operationId || old.requestHash !== value.requestHash ||
+        old.originalSha256 !== value.originalSha256 || old.byteLength !== value.byteLength || old.revision === value.revision)
+      throw new IntakeError("INVALID_INPUT");
+    const result = await this.guardedWrite(old.ownerId, this.db.prepare("UPDATE material_large_upload_operations SET revision=?,state=?,payload=? WHERE owner_id=? AND operation_id=? AND request_hash=? AND revision=? AND state=? AND payload=?")
+      .bind(value.revision, value.state, JSON.stringify(value), old.ownerId, old.operationId, old.requestHash, old.revision, old.state, JSON.stringify(old)));
+    if (!result.success) throw new IntakeError("UNAVAILABLE", 503, true);
+    if (result.meta.changes !== 1) throw new IntakeError("REVISION_CONFLICT", 409);
+    return value;
+  }
+
+  started(s: LargeUploadState, uploadId: string) { return this.change(s, recordMultipartStarted(s, uploadId)); }
+  claimPart(s: LargeUploadState, part: NonNullable<LargeUploadState["pending"]>) { return this.change(s, claimLargeUploadPart(s, part)); }
+  recordPart(s: LargeUploadState, part: LargeUploadPart) { return this.change(s, recordLargeUploadPart(s, part)); }
+  claimCompletion(s: LargeUploadState) { return this.change(s, claimLargeUploadCompletion(s)); }
+  completed(s: LargeUploadState) { return this.change(s, recordLargeUploadCompletion(s)); }
+  verified(s: LargeUploadState, proof: VerifiedLargeUpload) { return this.change(s, recordLargeUploadVerification(s, proof)); }
+  verificationFailed(s: LargeUploadState) { return this.change(s, recordLargeUploadVerificationFailure(s)); }
+  unknown(s: LargeUploadState) { return this.change(s, markLargeUploadUnknown(s)); }
+  restart(s: LargeUploadState) { return this.change(s, restartLargeUpload(s)); }
+}
