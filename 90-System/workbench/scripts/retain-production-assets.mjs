@@ -48,15 +48,10 @@ export function publicFingerprintedAsset(request, entries) {
     request.headers.has("Range")
   )
     return null;
-  if (
-    !/^\/_next\/static\/(?:chunks|css)\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_.-]+[-.][A-Za-z0-9_-]{8,}\.(?:js|css)$/.test(
-      url.pathname,
-    )
-  )
-    return null;
   const entry = entries.get(url.pathname);
   if (
     !entry ||
+    entry.verifiedContentHash !== true ||
     !(url.pathname.endsWith(".css")
       ? entry.contentType.startsWith("text/css")
       : entry.contentType.startsWith("text/javascript"))
@@ -125,7 +120,19 @@ function publicAssets(clientDirectory) {
     const contentType = contentTypes[path.extname(relative).toLowerCase()];
     if (!contentType) throw new Error("未确认公共资源类型，停止：" + url);
     const body = fs.readFileSync(checkedFile(clientDirectory, relative));
-    assets.push({ url, body, contentType, sha256: sha256(body) });
+    const digest = sha256(body);
+    // A filename is immutable only if it contains this exact file's full
+    // SHA-256. Vite's shorter bundler hashes are not byte-verifiable here.
+    const verifiedContentHash = new RegExp(
+      `^/_next/static/(?:chunks|css)/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+-${digest}\\.(?:js|css)$`,
+    ).test(url);
+    assets.push({
+      url,
+      body,
+      contentType,
+      sha256: digest,
+      verifiedContentHash,
+    });
   }
   function walk(relative) {
     const dir = checkedFile(clientDirectory, relative, "directory");
@@ -252,8 +259,8 @@ export function prepareRetainedAssets(configPath) {
     .join("\n");
   const entries = assets
     .map(
-      ({ url, contentType }, index) =>
-        `[${JSON.stringify(url)}, {body: asset${index}, contentType: ${JSON.stringify(contentType)}}]`,
+      ({ url, contentType, verifiedContentHash }, index) =>
+        `[${JSON.stringify(url)}, {body: asset${index}, contentType: ${JSON.stringify(contentType)}, verifiedContentHash: ${verifiedContentHash}}]`,
     )
     .join(",\n");
   const runtime = `${imports}\nconst publicStaticFiles = ${JSON.stringify(STATIC_FILES)};\n${isPublicAssetPath.toString()}\nexport ${publicFingerprintedAsset.toString()}\nexport const frontendAssets = new Map([${entries}]);\nexport ${createRetainedAssetProxy.toString()}\n`;

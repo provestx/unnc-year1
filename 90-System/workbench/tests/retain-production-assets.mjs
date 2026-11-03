@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import crypto from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { Miniflare, kCurrentWorker } from "miniflare";
@@ -316,8 +317,17 @@ test("generated Worker keeps authentication, response headers and named exports 
 
 test("only exact fingerprinted public build entries bypass authentication", async (t) => {
   const f = fixture(t);
-  const asset = "/_next/static/chunks/page-AbCd1234.js";
   const content = "public synthetic bundle";
+  const digest = crypto.createHash("sha256").update(content).digest("hex");
+  const asset = `/_next/static/chunks/page-${digest}.js`;
+  fs.writeFileSync(
+    path.join(f.client, "_next/static/chunks/page-overview.js"),
+    "not fingerprinted",
+  );
+  fs.writeFileSync(
+    path.join(f.client, `_next/static/chunks/wrong-${digest}.js`),
+    "different bytes",
+  );
   fs.writeFileSync(path.join(f.client, asset.slice(1)), content);
   fs.writeFileSync(
     path.join(f.server, "index.js"),
@@ -361,6 +371,8 @@ test("only exact fingerprinted public build entries bypass authentication", asyn
     [asset, { method: "POST" }],
     [asset, { headers: { Range: "bytes=0-1" } }],
     ["/_next/static/chunks/unknown-AbCd1234.js", {}],
+    ["/_next/static/chunks/page-overview.js", {}],
+    [`/_next/static/chunks/wrong-${digest}.js`, {}],
     ["/__private/files/study.md", {}],
     ["/api/local/file", {}],
     ["/auth/login", {}],
