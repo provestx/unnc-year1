@@ -200,6 +200,19 @@ export class R2LargeUploadStorage {
       return result;
     } finally { reader.releaseLock(); }
   }
+  async readOriginalMetadata(original: LargeOriginal, proof: VerifiedOriginal): Promise<{ http: Record<string, string>; custom: Record<string, string> }> {
+    const key = originalKey(original), binding = verifiedOriginals.get(proof);
+    if (!binding || binding.bucket !== this.bucket || binding.binding !== originalBinding(original)) invalid();
+    const object = await this.bucket.get(key);
+    if (!object) throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+    try {
+      if (object.version !== binding.version || object.size !== original.byteLength || !object.httpMetadata || !object.customMetadata)
+        throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+      const http = Object.fromEntries(Object.entries(object.httpMetadata).filter(([, value]) => value !== undefined)
+        .map(([name, value]) => [name, value instanceof Date ? value.toISOString() : value])) as Record<string, string>;
+      return { http, custom: { ...object.customMetadata } };
+    } finally { await object.body.cancel(); }
+  }
 
   // The caller must first persist a publication intent and later atomically
   // bind the returned original to the intake. Never overwrite an existing key.
