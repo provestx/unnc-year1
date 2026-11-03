@@ -2257,40 +2257,49 @@ export class IntakeService implements IntakePort {
     const row = await this.options.repository.db
       .prepare(
         `SELECT intake_id,owner_id,payload FROM material_intakes
-      WHERE state='committed' AND json_type(payload,'$.textBatches')='object'
+      WHERE state='committed' AND json_valid(payload) AND json_type(payload,'$.textBatches')='object'
       AND json_extract(payload,'$.status.modelJob.intent')='recall_questions'
       AND (json_extract(payload,'$.status.modelJob.state') IN ('queued','unknown') OR
         (json_extract(payload,'$.status.modelJob.state')='running' AND json_extract(payload,'$.workDeadline')<=?))
-      ORDER BY CASE WHEN json_extract(payload,'$.status.modelJob.state')='queued' THEN 0 ELSE 1 END,
-        json_extract(payload,'$.touchedAt'), intake_id LIMIT 1`,
+      ORDER BY json_extract(payload,'$.touchedAt'), intake_id LIMIT 1`,
       )
       .bind(this.timestamp())
       .first<{ intake_id: string; owner_id: string; payload: string }>();
     if (!row) return [];
     if (dryRun) return [row.intake_id];
-    const record = this.ownedRecord(
-      row.owner_id,
-      row.intake_id,
-      JSON.parse(row.payload) as IntakeRecord,
-    );
-    const job = record.status.modelJob;
-    const versionId = record.status.receipt?.materialVersionId;
-    const actor = await readAccountAuthority(
-      this.options.repository.db,
-      row.owner_id,
-    );
-    if (!job || !versionId || !actor) return [];
-    const input = {
-      contractVersion: CONTRACT_VERSION,
-      operationId: job.operationId,
-      materialVersionId: versionId,
-    };
     try {
+      const record = this.ownedRecord(
+        row.owner_id,
+        row.intake_id,
+        JSON.parse(row.payload) as IntakeRecord,
+      );
+      const job = record.status.modelJob;
+      const versionId = record.status.receipt?.materialVersionId;
+      const actor = await readAccountAuthority(this.options.repository.db, row.owner_id);
+      if (!job || !versionId || !actor) return [row.intake_id];
+      const input = {
+        contractVersion: CONTRACT_VERSION,
+        operationId: job.operationId,
+        materialVersionId: versionId,
+      };
       if (job.state === "queued")
         await this.continueQuestionBatches(actor.principal, input);
       else await this.recoverQuestions(actor.principal, input, true);
     } catch (error) {
       logIntakeFailure("intake_background", error, row.intake_id);
+    } finally {
+      // Rotate an unmodified row behind other work. The full-payload CAS
+      // preserves concurrent progress, receipts and leases; it changes no
+      // operation state and never authorizes a model resend.
+      try {
+        const prior = Date.parse((JSON.parse(row.payload) as IntakeRecord).touchedAt);
+        const next = Math.max(this.now().getTime(), Number.isFinite(prior) ? prior + 1 : 0);
+        await this.options.repository.db.prepare(
+          "UPDATE material_intakes SET payload=json_set(payload,'$.touchedAt',?) WHERE intake_id=? AND owner_id=? AND payload=?",
+        ).bind(new Date(next).toISOString(), row.intake_id, row.owner_id, row.payload).run();
+      } catch (error) {
+        logIntakeFailure("intake_background", error, row.intake_id);
+      }
     }
     return [row.intake_id];
   }

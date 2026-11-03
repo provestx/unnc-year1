@@ -697,6 +697,11 @@ test("configured production regenerates missing questions from confirmed origina
         input: longQuestionInput,
       },
     );
+    // Other older unknown jobs may receive a fair scan first.
+    for (let i = 0; i < 8 && interruptedQuestions.modelJob.state === "queued"; i++) {
+      await runtime.automatic(false);
+      interruptedQuestions = await call(ALICE, "/materials/regenerate-questions?" + new URLSearchParams(longQuestionInput), { headers: { "X-Workbench-Question-Status": "question-status-v3" } });
+    }
   } finally {
     f.DB.prepare = originalPrepare;
   }
@@ -750,11 +755,15 @@ test("configured production regenerates missing questions from confirmed origina
     longReceipt.materialVersionId,
   );
   await runtime.automatic(false);
-  const longQuestions = await call(
+  let longQuestions = await call(
     ALICE,
     "/materials/regenerate-questions?" + new URLSearchParams(longQuestionInput),
     { headers: { "X-Workbench-Question-Status": "question-status-v3" } },
   );
+  for (let i = 0; i < 8 && longQuestions.modelJob.state === "queued"; i++) {
+    await runtime.automatic(false);
+    longQuestions = await call(ALICE, "/materials/regenerate-questions?" + new URLSearchParams(longQuestionInput), { headers: { "X-Workbench-Question-Status": "question-status-v3" } });
+  }
   assert.equal(longQuestions.modelJob.state, "complete");
   assert.ok(sends.length > beforeLongQuestions + 1);
   assert.ok(longQuestions.draft.value.recallQuestions.length > 0);

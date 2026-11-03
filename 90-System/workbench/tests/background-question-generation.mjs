@@ -343,7 +343,11 @@ test("queued regeneration stays account-scoped and completes in background", asy
   loseResponse = true;
   const beforeUnknown = sends.length;
   await runtime.automatic(false);
-  const unknown = await call(ALICE, "/materials/regenerate-questions?" + new URLSearchParams(unknownInput), { headers: { "X-Workbench-Question-Status": "question-status-v4" } });
+  let unknown = await call(ALICE, "/materials/regenerate-questions?" + new URLSearchParams(unknownInput), { headers: { "X-Workbench-Question-Status": "question-status-v4" } });
+  if (unknown.modelJob.state === "queued") {
+    await runtime.automatic(false);
+    unknown = await call(ALICE, "/materials/regenerate-questions?" + new URLSearchParams(unknownInput), { headers: { "X-Workbench-Question-Status": "question-status-v4" } });
+  }
   assert.equal(unknown.modelJob.state, "unknown");
   assert.equal(unknown.providerRejection, undefined);
   assert.equal(sends.length, beforeUnknown + 1);
@@ -351,4 +355,30 @@ test("queued regeneration stays account-scoped and completes in background", asy
   const blocked = await call(ALICE, "/materials/regenerate-questions", { method: "POST", input: { ...unknownInput, operationId: crypto.randomUUID() } });
   assert.equal(blocked.modelJob.operationId, unknownInput.operationId);
   assert.equal(sends.length, beforeUnknown + 1, "unknown work must not be resent");
+
+  loseResponse = false;
+  const staleSource = await uploadWithoutQuestions("Revoked source queue fairness");
+  const validSource = await uploadWithoutQuestions("Valid source queue fairness");
+  const staleInput = { ...input, operationId: crypto.randomUUID(), materialVersionId: staleSource.receipt.materialVersionId };
+  const validInput = { ...input, operationId: crypto.randomUUID(), materialVersionId: validSource.receipt.materialVersionId };
+  await call(ALICE, "/materials/regenerate-questions", { method: "POST", input: staleInput });
+  await call(ALICE, "/materials/regenerate-questions", { method: "POST", input: validInput });
+  await f.run("UPDATE material_intakes SET payload=json_set(payload,'$.touchedAt','2999-01-01T00:00:00.000Z') WHERE json_extract(payload,'$.status.modelJob.state')='unknown'");
+  await f.run("UPDATE material_intakes SET payload=json_set(payload,'$.touchedAt','2000-01-01T00:00:00.000Z') WHERE intake_id=?", staleSource.receipt.intakeId);
+  await f.run("UPDATE material_intakes SET payload=json_set(payload,'$.touchedAt','2001-01-01T00:00:00.000Z') WHERE intake_id=?", validSource.receipt.intakeId);
+  const revokedAt = new Date().toISOString();
+  await f.run("UPDATE material_upload_receipts SET revoked_at=?, payload=json_set(payload,'$.revokedAt',?) WHERE version_id=?", revokedAt, revokedAt, staleInput.materialVersionId);
+  const beforeSkip = sends.length;
+  const staleBefore = JSON.parse((await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(staleSource.receipt.intakeId).first()).payload);
+  await runtime.automatic(false);
+  assert.equal(sends.length, beforeSkip, "revoked source must not invoke the provider");
+  const staleAfter = JSON.parse((await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(staleSource.receipt.intakeId).first()).payload);
+  assert.ok(staleAfter.touchedAt > staleBefore.touchedAt);
+  delete staleAfter.touchedAt;
+  delete staleBefore.touchedAt;
+  assert.deepEqual(staleAfter, staleBefore, "skipping cannot alter status, source, batches or receipts");
+  await runtime.automatic(false);
+  const validStatus = await call(ALICE, "/materials/regenerate-questions?" + new URLSearchParams(validInput), { headers: { "X-Workbench-Question-Status": "question-status-v5" } });
+  assert.equal(validStatus.modelJob.state, "complete", "a blocked task cannot starve a later task");
+  assert.equal(sends.length, beforeSkip + 1);
 });
