@@ -86,7 +86,7 @@ const statusSchema = z
     document: intakeDocumentSchema.optional(),
     coverage: intakeCoverageSchema.optional(),
     failureDiagnostic: intakeFailureDiagnosticSchema.optional(),
-    providerRejection: z.literal("access_denied").optional(),
+    providerRejection: z.enum(["access_denied", "access_denied_partial"]).optional(),
     retentionExpired: z.boolean().optional(),
     modelJob: modelJobSchema.optional(),
     draft: z.object({ revision, value: aiDraftSchema }).strict().nullable(),
