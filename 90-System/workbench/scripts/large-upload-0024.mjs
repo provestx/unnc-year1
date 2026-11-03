@@ -21,9 +21,10 @@ function verifiedReceipt(row, id, hash, before, after) {
       receipt.beforeSchemaHash !== before || receipt.afterSchemaHash !== after || receipt.operationHash !== operation) return fail();
   return receipt;
 }
-export async function migrateLargeUploads(db, { leaseOwner, sourceRevision, requireNew = false } = {}) {
+export async function migrateLargeUploads(db, { leaseOwner, sourceRevision, requireNew = false, inspectOnly = false } = {}) {
   if (!db || typeof db.prepare !== "function" || typeof db.batch !== "function" ||
-      !/^[a-zA-Z0-9_:.-]{1,120}$/.test(leaseOwner ?? "") || !/^[a-f0-9]{40}$/.test(sourceRevision ?? "")) fail();
+      !/^[a-zA-Z0-9_:.-]{1,120}$/.test(leaseOwner ?? "") || !/^[a-f0-9]{40}$/.test(sourceRevision ?? "") ||
+      typeof inspectOnly !== "boolean" || (inspectOnly && requireNew)) fail();
   const plan = largeUploadSchemaPlan(), journal = await db.prepare("SELECT * FROM workbench_migration_journal ORDER BY migration_id").all();
   if (!journal.success || !Array.isArray(journal.results)) fail();
   const entries = journal.results, original = entries.filter((row) => row.migration_id < "0022");
@@ -57,6 +58,8 @@ export async function migrateLargeUploads(db, { leaseOwner, sourceRevision, requ
     return { state: "already-applied-readback-confirmed", migration: "0024", sourceRevision: receipt.sourceRevision };
   }
   if (migrationSchemaHash(catalog) !== before || catalog.some((row) => row.name === plan.table)) fail();
+  // An inspection never invokes the D1 batch or applies the migration.
+  if (inspectOnly) return { state: "not-applied-readback-confirmed", migration: "0024" };
   const operation = migrationDigest({ migration: "0024", sourceRevision, sqlHash: plan.sha256, before, after });
   const receipt = JSON.stringify({ migrationId: "0024", sqlHash: plan.sha256, sourceRevision, beforeSchemaHash: before, afterSchemaHash: after, operationHash: operation });
   const fence = () => guard(db, "EXISTS(SELECT 1 FROM study_writer_lease WHERE id='study' AND owner=? AND expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER))", [leaseOwner]);

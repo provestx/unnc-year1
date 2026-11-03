@@ -57,6 +57,18 @@ test("initial-only workflow refuses an existing 0024 and does not dispatch a new
   assert.equal(batches, 0);
   assert.equal(f.sql.prepare("SELECT id FROM auth_users").get().id, "synthetic-preserved");
 });
+test("0024 inspection is read-only before and after a confirmed migration", async (t) => {
+  const f = await fixture(t); let batches = 0;
+  const observed = { prepare: f.db.prepare, async batch() { batches++; throw Error("inspection must not write"); } };
+  assert.equal((await f.migrateLargeUploads(observed, { ...f.options, inspectOnly: true })).state, "not-applied-readback-confirmed");
+  assert.equal(batches, 0);
+  await f.migrateLargeUploads(f.db, f.options);
+  assert.equal((await f.migrateLargeUploads(observed, { ...f.options, inspectOnly: true })).state, "already-applied-readback-confirmed");
+  assert.equal(batches, 0);
+  f.sql.exec("UPDATE workbench_migration_journal SET operation_hash='tampered' WHERE migration_id='0024'");
+  await assert.rejects(f.migrateLargeUploads(observed, { ...f.options, inspectOnly: true }), /outcome unconfirmed/);
+  assert.equal(batches, 0);
+});
 test("0024 candidate rejects a bad lease, changed schema and predecessor receipt", async (t) => {
   const f = await fixture(t);
   await assert.rejects(f.migrateLargeUploads(f.db, { ...f.options, leaseOwner: "other" }), /outcome unconfirmed/);
