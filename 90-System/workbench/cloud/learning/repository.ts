@@ -1510,11 +1510,19 @@ export class D1LearningRepository implements LearningRepository {
       throw unavailable();
     }
     try {
-      if (plan.route === "save") {
+      if (
+        [
+          "save",
+          "grade",
+          "grade.claim",
+          "grade.validated",
+          "grade.complete",
+        ].includes(plan.route)
+      ) {
         // The write transaction has already asserted the exact operation and
         // session rows. A single joined read observes both in one SQLite
         // snapshot, retaining the same exact-byte and decoded-session checks
-        // without three sequential database round trips for every autosave.
+        // without three sequential database round trips for these writes.
         const row = await timeLearning("db_read", () =>
           this.db
             .prepare(
