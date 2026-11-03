@@ -18,6 +18,7 @@ const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 function fakeBucket() {
   const sessions = new Map(), objects = new Map();
+  let version = "synthetic-object-version";
   const resume = (key, id) => ({
     async uploadPart(partNumber, bytes) {
       const state = sessions.get(id); assert.equal(state.key, key);
@@ -30,12 +31,17 @@ function fakeBucket() {
     },
   });
   return {
+    replaceVersion() { version = "replacement-version"; },
     async createMultipartUpload(key) { const id = randomUUID(); sessions.set(id, { key, parts: new Map() }); return { uploadId: id }; },
     resumeMultipartUpload: resume,
-    async get(key) {
+    async get(key, options) {
       const parts = objects.get(key); if (!parts) return null;
+      const size = parts.reduce((n, part) => n + part.length, 0);
+      let position = 0;
+      const start = options?.range?.offset ?? 0, end = start + (options?.range?.length ?? size);
+      const selected = parts.flatMap((part) => { const from = Math.max(start - position, 0), to = Math.min(end - position, part.length); position += part.length; return from < to ? [part.subarray(from, to)] : []; });
       let index = 0;
-      return { size: parts.reduce((n, part) => n + part.length, 0), body: new ReadableStream({ pull(controller) { if (index === parts.length) controller.close(); else controller.enqueue(parts[index++]); } }) };
+      return { size, version, body: new ReadableStream({ pull(controller) { if (index === selected.length) controller.close(); else controller.enqueue(selected[index++]); } }) };
     },
   };
 }
@@ -54,7 +60,12 @@ test("100 MB staging uploads bounded parts and verifies the complete stream", as
   assert.equal(await store.verify(session), null);
   await assert.rejects(store.complete(session, parts.slice(1)));
   await store.complete(session, parts);
-  assert.ok(await store.verify(session));
+  const proof = await store.verify(session);
+  assert.ok(proof);
+  assert.deepEqual(await store.readVerifiedRange(session, proof, LARGE_UPLOAD_PART_BYTES - 2, 5), new Uint8Array(5).fill(0x63));
+  await assert.rejects(store.readVerifiedRange(session, proof, 0, 1024 * 1024 + 1));
+  bucket.replaceVersion();
+  await assert.rejects(store.readVerifiedRange(session, proof, 0, 1));
   assert.equal(await store.verify({ ...session, ownerId: randomUUID() }), null);
   assert.equal(await store.verify({ ...session, attemptId: randomUUID() }), null);
   assert.equal(await store.verify({ ...session, originalSha256: "a".repeat(64) }), null);

@@ -33,7 +33,7 @@ test("authorized multipart staging persists claims, rejects cross-owner access, 
         async uploadPart(n, bytes) { const s = sessions.get(id); assert.equal(s.key, key); writes++; s.parts.set(n, bytes); if (loseNextWrite) { loseNextWrite = false; throw Error("synthetic lost response"); } return { partNumber: n, etag: digest(bytes) }; },
         async complete(parts) { const s = sessions.get(id); assert.equal(s.key, key); const chunks = parts.map((part) => { const data = s.parts.get(part.partNumber); assert.equal(part.etag, digest(data)); return data; }); objects.set(key, chunks); sessions.delete(id); return { key }; },
       }; },
-      async get(key) { const chunks = objects.get(key); if (!chunks) return null; let index = 0; return { size: chunks.reduce((n, part) => n + part.length, 0), body: new ReadableStream({ pull(controller) { if (index === chunks.length) controller.close(); else controller.enqueue(chunks[index++]); } }) }; },
+      async get(key) { const chunks = objects.get(key); if (!chunks) return null; let index = 0; return { version: "synthetic-version", size: chunks.reduce((n, part) => n + part.length, 0), body: new ReadableStream({ pull(controller) { if (index === chunks.length) controller.close(); else controller.enqueue(chunks[index++]); } }) }; },
     };
     const repo = new D1LargeUploadRepository(d1, async () => [{ sql: "SELECT 1", bindings: [] }]);
     const service = new LargeUploadService(repo, new R2LargeUploadStorage(bucket));

@@ -33,7 +33,7 @@ test("multipart state requires a persisted claim and matching part before comple
   value = state.recordLargeUploadCompletion(value);
   assert.equal(state.recordLargeUploadVerificationFailure(value).state, "failed");
   assert.throws(() => state.recordLargeUploadVerification(value, {}));
-  const bucket = { async get() { return { size: 3, body: new ReadableStream({ start(controller) { controller.enqueue(bytes); controller.close(); } }) }; } };
+  const bucket = { async get() { return { size: 3, version: "synthetic-version", body: new ReadableStream({ start(controller) { controller.enqueue(bytes); controller.close(); } }) }; } };
   const proof = await new state.R2LargeUploadStorage(bucket).verify({ ownerId: value.ownerId, operationId: value.operationId, attemptId: value.attemptId, uploadId: value.uploadId, byteLength: value.byteLength, originalSha256: value.originalSha256 });
   assert.ok(proof);
   assert.throws(() => state.recordLargeUploadVerification({ ...value, attemptId: randomUUID() }, proof));

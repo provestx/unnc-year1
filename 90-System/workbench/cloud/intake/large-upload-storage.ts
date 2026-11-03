@@ -18,14 +18,14 @@ export type LargeUploadSession = {
 export type LargeUploadPart = { partNumber: number; etag: string; sha256: string; byteLength: number };
 declare const verifiedBrand: unique symbol;
 export type VerifiedLargeUpload = { readonly [verifiedBrand]: true };
-const verifiedUploads = new WeakMap<object, string>();
+const verifiedUploads = new WeakMap<object, { binding: string; version: string; bucket: R2Bucket }>();
 const verificationBinding = (session: LargeUploadSession) => JSON.stringify([
   session.ownerId, session.operationId, session.attemptId, session.uploadId,
   session.byteLength, session.originalSha256,
 ]);
 export function verifiedLargeUploadMatches(proof: VerifiedLargeUpload, session: LargeUploadSession): boolean {
   checkSession(session);
-  return typeof proof === "object" && proof !== null && verifiedUploads.get(proof) === verificationBinding(session);
+  return typeof proof === "object" && proof !== null && verifiedUploads.get(proof)?.binding === verificationBinding(session);
 }
 
 function invalid(): never { throw new IntakeError("INVALID_INPUT", 422); }
@@ -82,7 +82,7 @@ export class R2LargeUploadStorage {
   // A missing object or failed verification must not be treated as completion.
   async verify(session: LargeUploadSession): Promise<VerifiedLargeUpload | null> {
     const object = await this.bucket.get(checkSession(session));
-    if (!object || object.size !== session.byteLength) return null;
+    if (!object || object.size !== session.byteLength || typeof object.version !== "string" || !object.version) return null;
     const reader = object.body.getReader();
     const digest = newSha256.create();
     let count = 0;
@@ -96,8 +96,34 @@ export class R2LargeUploadStorage {
       }
       if (count !== session.byteLength || bytesToHex(digest.digest()) !== session.originalSha256) return null;
       const proof = Object.freeze({}) as VerifiedLargeUpload;
-      verifiedUploads.set(proof, verificationBinding(session));
+      verifiedUploads.set(proof, { binding: verificationBinding(session), version: object.version, bucket: this.bucket });
       return proof;
+    } finally { reader.releaseLock(); }
+  }
+
+  // Bounded random access for a parser. A proof is bound to one object version;
+  // a replacement after verification cannot be read through that proof.
+  async readVerifiedRange(session: LargeUploadSession, proof: VerifiedLargeUpload, offset: number, length: number): Promise<Uint8Array> {
+    const key = checkSession(session), binding = verifiedUploads.get(proof);
+    if (!binding || binding.bucket !== this.bucket || binding.binding !== verificationBinding(session) ||
+        !Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 || length < 1 || length > 1024 * 1024 || offset + length > session.byteLength)
+      invalid();
+    const object = await this.bucket.get(key, { range: { offset, length } });
+    if (!object || object.version !== binding.version || object.size !== session.byteLength) {
+      if (object) await object.body.cancel();
+      throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+    }
+    const result = new Uint8Array(length), reader = object.body.getReader();
+    let count = 0;
+    try {
+      for (;;) {
+        const item = await reader.read();
+        if (item.done) break;
+        if (count + item.value.byteLength > length) { await reader.cancel(); throw new IntakeError("UNAVAILABLE", 503); }
+        result.set(item.value, count); count += item.value.byteLength;
+      }
+      if (count !== length) throw new IntakeError("UNAVAILABLE", 503);
+      return result;
     } finally { reader.releaseLock(); }
   }
 }
