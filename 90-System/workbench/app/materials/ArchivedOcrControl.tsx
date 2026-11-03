@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { prepareArchivedPdfBatch } from "../../lib/intake/pdf-upload";
 import { IntakeClientError } from "../../lib/intake/client";
+import { stageArchivedPdfPages } from "../../lib/materials/archived-ocr-preparation";
 import {
   archivedOcrStatus,
   startArchivedOcr,
@@ -65,25 +66,20 @@ export function ArchivedOcrControl({
       if (state.state === "preparing") {
         setMessage("正在读取原件并准备页面截图。原资料会保留。");
         const file = await archivedPdfOriginal(ctx);
-        while (state.stagedPages < state.pageCount) {
-          const first = state.stagedPages + 1,
-            images = await prepareArchivedPdfBatch(file, first);
-          if (images.length !== Math.min(8, state.pageCount - first + 1))
-            throw new IntakeClientError("INVALID_RESPONSE", true);
-          for (const [index, image] of images.entries()) {
-            if (controller.signal.aborted) return;
-            state = await stageArchivedOcrPage(
-              ctx,
-              state.revisionId,
-              first + index,
-              image,
-            );
+        state = await stageArchivedPdfPages({
+          initial: state,
+          signal: controller.signal,
+          prepare: (first, signal) =>
+            prepareArchivedPdfBatch(file, first, signal),
+          stage: (revisionId, page, image) =>
+            stageArchivedOcrPage(ctx, revisionId, page, image),
+          progress: (state) => {
             setProgress(state);
             setMessage(
               `正在准备页面：${state.stagedPages}/${state.pageCount}。`,
             );
-          }
-        }
+          },
+        });
       }
       if (state.state === "failed" && state.resumable)
         state = await advanceArchivedOcr(ctx, state.revisionId, true);

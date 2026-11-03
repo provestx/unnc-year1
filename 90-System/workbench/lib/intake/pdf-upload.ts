@@ -52,7 +52,11 @@ export async function fitPreparedPdfImages(
   signal: AbortSignal,
   firstPage = 1,
 ): Promise<File[]> {
-  if (!Number.isSafeInteger(fileSize) || fileSize < 1 || fileSize >= 20 * 1024 * 1024)
+  if (
+    !Number.isSafeInteger(fileSize) ||
+    fileSize < 1 ||
+    fileSize >= 20 * 1024 * 1024
+  )
     throw new IntakeError("INVALID_INPUT", 413);
   for (const dimension of [1440, 1152, 922]) {
     if (signal.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
@@ -75,12 +79,22 @@ export async function preparePdfUploadOrOriginal(
   file: File,
   originalOnly = false,
   prepare = preparePdfUpload,
-): Promise<{ images: File[]; originalOnly: boolean; continuationPages?: number }> {
+): Promise<{
+  images: File[];
+  originalOnly: boolean;
+  continuationPages?: number;
+}> {
   if (originalOnly) return { images: [], originalOnly: true };
   try {
     if (prepare === preparePdfUpload && /\.pdf$/i.test(file.name)) {
       const prepared = await preparePdfUploadDetails(file, 1, true);
-      return { images: prepared.images, originalOnly: false, ...(prepared.totalPages > 8 && prepared.images.length === 8 ? { continuationPages: prepared.totalPages } : {}) };
+      return {
+        images: prepared.images,
+        originalOnly: false,
+        ...(prepared.totalPages > 8 && prepared.images.length === 8
+          ? { continuationPages: prepared.totalPages }
+          : {}),
+      };
     }
     return { images: await prepare(file), originalOnly: false };
   } catch (error) {
@@ -100,13 +114,27 @@ export async function preparePdfUpload(file: File): Promise<File[]> {
 
 // Prepare one bounded page range; transport and durable batch authorization
 // remain the caller's responsibility.
-export async function preparePdfUploadBatch(file: File, firstPage: number): Promise<File[]> {
+export async function preparePdfUploadBatch(
+  file: File,
+  firstPage: number,
+): Promise<File[]> {
   return (await preparePdfUploadDetails(file, firstPage, false)).images;
 }
-export async function prepareArchivedPdfBatch(file: File, firstPage: number): Promise<File[]> {
-  return (await preparePdfUploadDetails(file, firstPage, false, true)).images;
+export async function prepareArchivedPdfBatch(
+  file: File,
+  firstPage: number,
+  signal?: AbortSignal,
+): Promise<File[]> {
+  return (await preparePdfUploadDetails(file, firstPage, false, true, signal))
+    .images;
 }
-async function preparePdfUploadDetails(file: File, firstPage: number, probeAll: boolean, forceRender = false): Promise<{ images: File[]; totalPages: number }> {
+async function preparePdfUploadDetails(
+  file: File,
+  firstPage: number,
+  probeAll: boolean,
+  forceRender = false,
+  signal?: AbortSignal,
+): Promise<{ images: File[]; totalPages: number }> {
   if (!Number.isSafeInteger(firstPage) || firstPage < 1 || firstPage > 2000)
     throw new IntakeClientError("INVALID_INPUT");
   if (!/\.pdf$/i.test(file.name)) return { images: [], totalPages: 0 };
@@ -119,7 +147,11 @@ async function preparePdfUploadDetails(file: File, firstPage: number, probeAll: 
         async (dimension) => {
           const pages: { png: Blob; jpeg: Blob | null }[] = [];
           if (firstPage > pdf.numPages) throw new IntakeError("INVALID_INPUT");
-          for (let number = firstPage; number <= Math.min(firstPage + 7, pdf.numPages); number++) {
+          for (
+            let number = firstPage;
+            number <= Math.min(firstPage + 7, pdf.numPages);
+            number++
+          ) {
             if (signal.aborted) throw new Error();
             const page = await pdf.getPage(number);
             const base = page.getViewport({ scale: 1 });
@@ -166,6 +198,7 @@ async function preparePdfUploadDetails(file: File, firstPage: number, probeAll: 
       );
     };
     const parsed = await new PdfDocumentParser({
+      signal,
       loadPdfJs: async () => {
         // @ts-expect-error pdfjs's side-effect worker has no declarations.
         await import("pdfjs-dist/legacy/build/pdf.worker.mjs");
@@ -174,7 +207,10 @@ async function preparePdfUploadDetails(file: File, firstPage: number, probeAll: 
       onScannedPdf: renderPages,
       onMixedPdf: renderPages,
       ...(firstPage > 1 || forceRender ? { onAnyPdf: renderPages } : {}),
-      mixedPdfProbeRange: { start: firstPage - 1, end: probeAll ? 2000 : firstPage + 7 },
+      mixedPdfProbeRange: {
+        start: firstPage - 1,
+        end: probeAll ? 2000 : firstPage + 7,
+      },
     }).parse(new Uint8Array(await file.arrayBuffer()), file.name);
     if (firstPage > parsed.pages.length) throw new IntakeError("INVALID_INPUT");
     return { images, totalPages: parsed.pages.length };
