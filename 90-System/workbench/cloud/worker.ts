@@ -1,3 +1,4 @@
+import { oneTimeProviderDiagnostic } from "./one-time-provider-diagnostic";
 import { isAppPage, STATIC_FILES } from "../lib/app-routes.mjs";
 import handler from "vinext/server/fetch-handler";
 import appVersion, { appCommit } from "virtual:workbench-version";
@@ -134,6 +135,8 @@ export default {
           env,
           sessionRole,
           async () => {
+            if (url.pathname === "/api/local/v2/diagnostics/openai-once")
+              return versioned(await oneTimeProviderDiagnostic(request, env));
             const response = await cloudRequest(
               request,
               env,
