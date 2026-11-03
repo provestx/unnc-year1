@@ -3898,7 +3898,13 @@ test("course preference backup profile preserves private course state and reject
   state.state = "complete"; state.uploadId = "synthetic-upload";
   state.parts = [{ partNumber: 1, etag: "synthetic", sha256: "b".repeat(64), byteLength: state.byteLength }];
   f.sql.prepare("UPDATE material_large_upload_operations SET state=?,payload=? WHERE operation_id=?").run(state.state, canonical(state), largeOperation);
-  await reject(large.inspectCoverage(f.snapshot()));
+  const completeImage = f.snapshot();
+  const completeRefs = await large.referenceProjector(completeImage);
+  assert.ok(completeRefs.objectReferences.some((ref) => ref.key === `upload-staging/${state.ownerId}/${largeOperation}/${state.attemptId}` && ref.sha256 === state.originalSha256));
+  const completeTarget = database(t, false);
+  const completeDestination = api.createD1BackupPort({ db: completeTarget.db, resourceId: "synthetic-complete-target", limits: backupLimits, referenceProjector: large.referenceProjector });
+  await completeDestination.restore(await sourceLarge.capture(), { run: (work) => work() });
+  assert.deepEqual(table(snapshot(completeTarget.sql), "material_large_upload_operations").rows, table(completeImage, "material_large_upload_operations").rows);
 });
 
 test("large-upload backup preserves a published operation and rejects an unbound original", async (t) => {

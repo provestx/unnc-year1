@@ -164,8 +164,8 @@ export type ApplicationBackupProjectionOptions = {
   // Explicitly extend the chosen frozen profile; the release integrator must
   // first add any intervening schema profile rather than bypassing its tables.
   archivedOcr?: true;
-  // Until multipart recovery is implemented, non-published uploads must block
-  // capture: an R2 multipart upload ID cannot be restored in another bucket.
+  // Unfinished multipart uploads block capture: their parts cannot be read and
+  // an R2 multipart upload ID cannot be restored in another bucket.
   largeUploads?: true;
   limits: ApplicationProjectionLimits;
   legacyAssets?: LegacyAssetCoveragePort;
@@ -1125,6 +1125,12 @@ export function createApplicationBackupProjection(
         if (observed!==null && observed!==hash) fail();
         if (observed!==null) add("originals",key,observed);
       } else add("originals",key,hash);
+    }
+    if (table === "material_large_upload_operations") {
+      let upload: ReturnType<typeof validateLargeUploadState>;
+      try { upload = validateLargeUploadState(json(row.payload)); } catch { return fail(); }
+      if (upload.state === "complete")
+        add("originals", `upload-staging/${upload.ownerId}/${upload.operationId}/${upload.attemptId}`, upload.originalSha256);
     }
     return { refs: [...refs.values()], assetKeys: [...assetKeys], rowSha256 };
   }
@@ -3729,10 +3735,11 @@ function checkLargeUploadRows(snapshot: D1ApplicationSnapshot) {
     try { state = validateLargeUploadState(json(row.payload)); } catch { return fail(); }
     match([state.ownerId, state.operationId, state.requestHash, state.revision, state.state],
       [row.owner_id, row.operation_id, row.request_hash, row.revision, row.state]);
-    // A backup cannot recreate unfinished multipart parts in a different R2
-    // bucket. Refuse it until the upload is safely published and covered by the
-    // ordinary original-object graph. Never rewrite its operation or state.
-    if (state.state !== "published" || !/\.pdf$/i.test(state.filename)) fail();
+    // A completed staging object is readable and is explicitly included in the
+    // protected object graph. Unfinished multipart parts are not readable.
+    if (!/\.pdf$/i.test(state.filename)) fail();
+    if (state.state === "complete") continue;
+    if (state.state !== "published") fail();
     const intake = intakes.find((item) => item.intake_id === state.publishedIntakeId && item.owner_id === state.ownerId);
     if (!intake) fail();
     const payload = json(intake!.payload), original = object(payload.original);

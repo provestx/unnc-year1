@@ -59,6 +59,27 @@ test("authorized multipart staging persists claims, rejects cross-owner access, 
     assert.equal(finished.state, "complete");
     assert.deepEqual(await service.finish(who, input), finished);
     assert.equal(writes, 1);
+    // A protected backup restores the completed object and durable row into a
+    // different bucket. Publication must not depend on the old multipart ID.
+    const restoredD1 = sqliteD1();
+    try {
+      restoredD1.db.exec("CREATE TABLE auth_users(id TEXT PRIMARY KEY); CREATE TABLE material_intakes(owner_id TEXT,payload TEXT); CREATE TABLE material_ocr_artifacts(owner_id TEXT,byte_length INTEGER,created_at TEXT)");
+      restoredD1.db.exec(fs.readFileSync(path.join(app, "cloud/migrations/stage2-drafts/0024-large-upload.sql"), "utf8"));
+      restoredD1.db.prepare("INSERT INTO auth_users(id) VALUES(?)").run(who.accountId);
+      const savedRow = d1.db.prepare("SELECT * FROM material_large_upload_operations WHERE owner_id=? AND operation_id=?").get(who.accountId, input.operationId);
+      restoredD1.db.prepare("INSERT INTO material_large_upload_operations VALUES(?,?,?,?,?,?)").run(savedRow.owner_id, savedRow.operation_id, savedRow.request_hash, savedRow.revision, savedRow.state, savedRow.payload);
+      const restoredObjects = new Map([...objects].map(([key, parts]) => [key, parts.map((part) => Uint8Array.from(part))]));
+      const targetBucket = { async get(key) { const chunks = restoredObjects.get(key); if (!chunks) return null; let index = 0;
+        return { version: "restored-version", size: chunks.reduce((n, part) => n + part.length, 0), body: new ReadableStream({ pull(controller) { if (index === chunks.length) controller.close(); else controller.enqueue(chunks[index++]); } }) }; },
+        resumeMultipartUpload() { throw Error("restored completion must not reuse the old multipart upload"); } };
+      const restoredService = new LargeUploadService(new D1LargeUploadRepository(restoredD1, async () => []), new R2LargeUploadStorage(targetBucket), async (_principal, state, storage) => {
+        const proof = await storage.verify({ ownerId: state.ownerId, operationId: state.operationId, attemptId: state.attemptId,
+          uploadId: state.uploadId, byteLength: state.byteLength, originalSha256: state.originalSha256 });
+        assert.ok(proof); return { synthetic: "restored-completion-verified" };
+      });
+      assert.equal((await restoredService.statusByOperation(who, input.operationId)).state, "complete");
+      assert.deepEqual(await restoredService.publishByOperation(who, input.operationId), { synthetic: "restored-completion-verified" });
+    } finally { restoredD1.db.close(); }
     const retryInput = { ...input, operationId: randomUUID() };
     const firstAttempt = await service.start(who, retryInput);
     loseNextWrite = true;
