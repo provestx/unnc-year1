@@ -638,3 +638,4 @@
 - Run [41627911927](https://github.com/provestx/unnc-year1/actions/runs/41627911927)，候选及 checkout `b9f49b7aba5e286ed5c7f99e4d4c2dcf77b69ab0`。镜像构建和本地 Worker 启动完成，测试脚本因 GitHub ubuntu-24.04 运行器没有 `rg`，无法识别就绪日志而退出；容器请求与断言没有执行，不计为通过。
 - 修复仅将固定字符串就绪检查改用标准 `grep -Fq`；保留超时、100 MB 合成文件和结果断言。新候选重新运行以确认 Worker、Durable Object、容器链路，旧 run 不重跑冒充新证据。
 - 后续 run [41628514778](https://github.com/provestx/unnc-year1/actions/runs/41628514778)，checkout `c6915c8b0df8ea7e8b9da5709cdd3f5f26f7b3e5`：就绪检测修正后本地 Worker 接受了请求，但返回 503；现有日志未打印响应正文及代理容器状态，尚不能判断根因或宣称已到达解析器。下一候选补充合成测试响应和代理状态诊断，原断言与时限保持。
+- 诊断 run [41628736769](https://github.com/provestx/unnc-year1/actions/runs/41628736769)，checkout `6869bcc979522acf79b0ade351ca512cbaa95be0`：响应明确为本地 Worker 在 POST 期间重启，代理与解析器容器显示运行中；不能将 503 判为文件解析错误。下一候选先以无文件 GET 等待容器就绪，再单次发送合成文件，保留失败和未知结果，不自动重试 POST。

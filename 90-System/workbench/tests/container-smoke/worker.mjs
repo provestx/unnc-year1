@@ -22,6 +22,7 @@ export class PdfContainer extends DurableObject {
       }
     }
     if (!ready) return new Response("container unavailable", { status: 503 });
+    if (request.method === "GET") return new Response("ready");
     return port.fetch(new Request("http://container/parse", request));
   }
 }
