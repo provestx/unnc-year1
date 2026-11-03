@@ -37,6 +37,7 @@ export type ProductionBackupGuardR2Binding = {
     | "operation-store"
     | "protected-repository"
     | "main-protected-repository"
+    | "aggregate-store"
     | "target-assets";
   bucket: R2Bucket;
   resourceId: string;
@@ -1032,7 +1033,9 @@ export function createProductionBackupGuardClass<Env>(
       b: ProductionBackupGuardR2Binding,
       w: LegacyAssetsNativeWrite,
     ) {
-      return b.role === "operation-store"
+      return b.role === "aggregate-store"
+        ? w.condition === "cas" && /^aggregate:(prepared|complete):[a-f0-9-]{36}$/.test(w.writeId)
+        : b.role === "operation-store"
         ? w.condition === "cas" &&
             /^(journal:(reserved|artifact_persisted|complete)|owner:(create|complete))$/.test(
               w.writeId,
@@ -1063,7 +1066,18 @@ export function createProductionBackupGuardClass<Env>(
       same(e.condition, w.condition);
       same(await digest(encode(request)), w.requestHash);
       let metadata: Record<string, string>, http: Record<string, string>;
-      if (b.role === "operation-store") {
+      if (b.role === "aggregate-store") {
+        const r = parse(z.object({ previousSha: sha256.nullable(), nextSha: sha256 }).strict(), request);
+        const parts = w.writeId.split(":");
+        same(parts[2], l.scope.operationId);
+        same(e.key, `${b.namespace.prefix}${l.scope.operationId}.json`);
+        same(e.condition, "cas");
+        same(e.previousSha256, r.previousSha);
+        same(e.after.sha256, r.nextSha);
+        metadata = { format: "unnc-aggregate-r2-cas-v1", operationId: l.scope.operationId,
+          payloadSha256: e.after.sha256, payloadBytes: String(e.after.bytes) };
+        http = { contentType: "application/json", cacheControl: "private, no-store" };
+      } else if (b.role === "operation-store") {
         const operation = m.write.writeId.startsWith("journal:"),
           create = m.write.writeId === "owner:create";
         const r = operation
@@ -1277,6 +1291,34 @@ export function createProductionBackupGuardClass<Env>(
       if (m.effect?.kind !== "r2") fail();
       const e = m.effect.value,
         b = this.#binding(e);
+      if (b.role === "aggregate-store") {
+        const decode = async (bytes: Uint8Array) => {
+          let v: Record<string, unknown>;
+          try { v = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); } catch { return fail(); }
+          same(canonical(v), new TextDecoder().decode(bytes));
+          if (!v || typeof v !== "object" || Array.isArray(v)) fail();
+          const isPrepared = v.format === "unnc-production-backup-prepared-v1";
+          const allowed = isPrepared ? ["format", "phase", "operationId", "sourceRevision", "scopeHash", "snapshotSha256", "core", "preparedSha256", "grantsProductionAdmission"]
+            : ["format", "operationId", "sourceRevision", "scopeHash", "snapshotSha256", "core", "application", "aggregateSha256", "grantsProductionAdmission"];
+          same(Object.keys(v).sort(), allowed.sort());
+          if ((!isPrepared && v.format !== "unnc-production-backup-aggregate-v1") || (isPrepared && v.phase !== "core-prepared") ||
+              v.operationId !== l.scope.operationId || v.scopeHash !== l.scopeHash || v.snapshotSha256 !== l.scope.snapshotSha256 ||
+              v.grantsProductionAdmission !== false || typeof v.sourceRevision !== "string" || !/^[a-f0-9]{40}$/.test(v.sourceRevision)) fail();
+          const body = { ...v }, claimed = isPrepared ? body.preparedSha256 : body.aggregateSha256;
+          delete body.preparedSha256; delete body.aggregateSha256;
+          same(await digest(encode(body)), claimed);
+          return { value: v, prepared: isPrepared };
+        };
+        const next = await decode(actual.bytes), prior = m.effect.beforeBytes ? await decode(Uint8Array.from(m.effect.beforeBytes)) : null;
+        same(m.write.writeId, `aggregate:${next.prepared ? "prepared" : "complete"}:${l.scope.operationId}`);
+        if (next.prepared ? prior !== null : !prior?.prepared) fail();
+        if (prior) {
+          same(prior.value.operationId, next.value.operationId); same(prior.value.scopeHash, next.value.scopeHash);
+          same(prior.value.snapshotSha256, next.value.snapshotSha256); same(prior.value.sourceRevision, next.value.sourceRevision);
+          same(prior.value.core, next.value.core);
+        }
+        return;
+      }
       if (b.role !== "operation-store") return;
       let raw: unknown;
       try {

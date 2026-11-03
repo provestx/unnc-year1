@@ -61,6 +61,48 @@ function nativeGate(native) {
 const scope = (f, client, work) =>
   client.consistency.withExclusiveScope(f.scope, f.scopeHash, work);
 
+test("native guard persists and verifies prepared and completed aggregate journal records", { timeout: 60000 }, async (t) => {
+  const namespace = { prefix: "aggregate/", evidenceRef: "synthetic:aggregate-journal" };
+  const f = await fixture(t, { config(config) {
+    const resource = { role: "aggregate-store", resourceId: config.source.resourceId, namespace };
+    config.resources.push(resource); config.resources.sort((a, b) => a.role.localeCompare(b.role));
+    config.r2.push({ ...resource, bucket: "SOURCE" });
+  } });
+  let loseCommit = true, commitCalls = 0;
+  const client = adapter(f, { ...f.service, async commitMutation(input) {
+    commitCalls++;
+    const result = await f.service.commitMutation(input);
+    if (loseCommit) { loseCommit = false; throw Error("synthetic lost receipt response"); }
+    return result;
+  } });
+  const store = built.api.createGuardedR2AggregateStore({ bucket: f.sourceBucket(), resourceId: f.config.source.resourceId,
+    prefix: namespace.prefix, evidenceRef: namespace.evidenceRef, maxRecordBytes: 65536, writes: client.writes });
+  const preparedBody = { format: "unnc-production-backup-prepared-v1", phase: "core-prepared", operationId: f.operationId,
+    sourceRevision: "c".repeat(40), scopeHash: f.scopeHash, snapshotSha256: f.request.snapshotSha256, core: { synthetic: true }, grantsProductionAdmission: false };
+  const prepared = f.encode({ ...preparedBody, preparedSha256: hash(f.encode(preparedBody)) });
+  const completedBody = { format: "unnc-production-backup-aggregate-v1", operationId: f.operationId, sourceRevision: preparedBody.sourceRevision,
+    scopeHash: f.scopeHash, snapshotSha256: f.request.snapshotSha256, core: preparedBody.core, application: { synthetic: true }, grantsProductionAdmission: false };
+  const completed = f.encode({ ...completedBody, aggregateSha256: hash(f.encode(completedBody)) });
+  await scope(f, client, async (native) => {
+    const descriptor = (phase, previousSha, next) => {
+      const requestHash = hash(f.encode({ previousSha, nextSha: hash(next) }));
+      return { writeId: `aggregate:${phase}:${f.operationId}`, resourceId: store.identity.resourceId,
+        namespace: store.identity.namespace, condition: "cas", requestHash };
+    };
+    const write = (phase, previousSha, next) => native.mutate(descriptor(phase, previousSha, next), () => store.compareAndSwap(f.operationId, previousSha, next));
+    let unauthorized = 0;
+    await assert.rejects(native.mutate({ ...descriptor("prepared", null, prepared), writeId: `arbitrary:${f.operationId}` }, async () => { unauthorized++; }), code("INVALID_PORT"));
+    assert.equal(unauthorized, 0);
+    await assert.rejects(write("prepared", null, prepared), /synthetic lost receipt response/);
+    assert.equal((await native.readMutation(descriptor("prepared", null, prepared))).outcome, "applied");
+    assert.deepEqual(await store.read(f.operationId), prepared);
+    assert.equal((await write("complete", hash(prepared), completed)).receipt.outcome, "applied");
+    assert.deepEqual(await store.read(f.operationId), completed);
+    assert.equal(await store.compareAndSwap(f.operationId, null, completed), "conflict");
+    assert.equal(commitCalls, 2, "lost response must not redispatch the R2 mutation");
+  });
+});
+
 test(
   "native client prepares a durable D1 intent before actual restore, independently commits, and cold-reads the receipt",
   { timeout: 60000 },

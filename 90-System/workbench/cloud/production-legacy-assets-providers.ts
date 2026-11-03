@@ -429,6 +429,56 @@ async function inspectR2(bucket: R2Bucket, key: string, max: number) {
   };
 }
 
+// Fixed-operation aggregate journal. Every mutation must be registered with
+// the native guard before its conditional R2 write; uncertain writes are not
+// blindly retried and require the guard's durable readback.
+export function createGuardedR2AggregateStore(config: {
+  bucket: R2Bucket; resourceId: string; prefix: string; evidenceRef: string;
+  maxRecordBytes: number; writes: GuardedR2Writes;
+}) {
+  if (!config?.bucket || typeof config.bucket.get !== "function" || typeof config.bucket.put !== "function" || typeof config.writes?.run !== "function")
+    fail("INVALID_PORT");
+  const bucket = config.bucket, scopePrefix = prefix(config.prefix), max = parse(positive, config.maxRecordBytes, "INVALID_PORT");
+  parse(label, config.evidenceRef, "INVALID_PORT");
+  const bound = identity(bucket, config.resourceId, { prefix: scopePrefix, evidenceRef: config.evidenceRef });
+  const key = (operationId: string) => `${scopePrefix}${parse(uuid, operationId, "INVALID_PORT")}.json`;
+  async function readRecord(operationId: string) {
+    const actual = await inspectR2(bucket, key(operationId), max);
+    if (!actual) return null;
+    const metadata = parse(z.object({ format: z.literal("unnc-aggregate-r2-cas-v1"), operationId: uuid,
+      payloadSha256: sha256, payloadBytes: z.string().regex(/^(0|[1-9][0-9]*)$/) }).strict(), actual.object.customMetadata);
+    same(metadata.operationId, operationId); same(metadata.payloadSha256, actual.observation.sha256);
+    same(metadata.payloadBytes, String(actual.bytes.byteLength));
+    same(actual.object.httpMetadata, { contentType: "application/json", cacheControl: "private, no-store" });
+    return actual;
+  }
+  return Object.freeze({
+    identity: bound,
+    async read(operationId: string) { return (await readRecord(operationId))?.bytes ?? null; },
+    async compareAndSwap(operationId: string, previousSha: string | null, raw: Uint8Array) {
+      if (previousSha !== null) parse(sha256, previousSha, "INVALID_PORT");
+      if (!(raw instanceof Uint8Array) || raw.byteLength > max) fail("CAPTURE_LIMIT");
+      const bytes = Uint8Array.from(raw), objectKey = key(operationId), old = await readRecord(operationId);
+      if ((old?.observation.sha256 ?? null) !== previousSha) return "conflict" as const;
+      const nextSha = await digest(bytes), customMetadata = { format: "unnc-aggregate-r2-cas-v1", operationId,
+        payloadSha256: nextSha, payloadBytes: String(bytes.byteLength) };
+      const httpMetadata = { contentType: "application/json", cacheControl: "private, no-store" };
+      const effect: NativeR2Effect = { format: "unnc-native-r2-effect-v1", resourceId: bound.resourceId, namespace: bound.namespace!,
+        key: objectKey, condition: "cas", previousSha256: previousSha, before: old?.observation ?? null,
+        after: { sha256: nextSha, bytes: bytes.byteLength, metadataSha256: await digest(encode({ customMetadata, httpMetadata })) },
+        request: { previousSha, nextSha } };
+      return config.writes.run(effect, async () => {
+        const written = await bucket.put(objectKey, bytes, { onlyIf: old ? { etagMatches: old.object.etag } : { etagDoesNotMatch: "*" }, customMetadata, httpMetadata });
+        if (!written) return "conflict" as const;
+        const actual = await readRecord(operationId);
+        if (!actual) fail("PORT_FAILURE");
+        same([...actual.bytes], [...bytes]);
+        return "applied" as const;
+      });
+    },
+  });
+}
+
 export function createR2LegacyAssetsOperationStore(config: {
   bucket: R2Bucket;
   resourceId: string;
@@ -1003,6 +1053,7 @@ export function createGuardedLegacyAssetsConsistencyAdapter(config: {
               "artifact-repository",
               "protected-repository",
               "main-protected-repository",
+              "aggregate-store",
               "target-assets",
             ];
             if (
@@ -1014,7 +1065,8 @@ export function createGuardedLegacyAssetsConsistencyAdapter(config: {
                   write.writeId !== `restore-database:${write.requestHash}` ||
                   typeof service.prepareD1Restore !== "function"
                 : !matchingResources.every((r) =>
-                    supportedRoles.includes(r.role),
+                    supportedRoles.includes(r.role) && (r.role !== "aggregate-store" ||
+                      (write.condition === "cas" && /^aggregate:(prepared|complete):[a-f0-9-]{36}$/.test(write.writeId))),
                   ))
             )
               fail("INVALID_PORT");
