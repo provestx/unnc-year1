@@ -98,6 +98,7 @@ export type Stage2Package = {
   background: {
     learning?(dryRun: boolean): Promise<readonly string[]>;
     automatic?(dryRun: boolean): Promise<readonly string[]>;
+    automaticStaged?(dryRun: boolean): Promise<readonly string[]>;
     process(job: Stage2WorkJob): Promise<boolean>;
     pendingJobs(intakeId?: string): Promise<readonly Stage2WorkJob[]>;
     enqueue(job: Stage2WorkJob): Promise<void>;
@@ -485,6 +486,16 @@ export function createStage2Runtime(
         return modules.background.automatic?.(dryRun) ?? [];
       });
     },
+    async automaticStaged(dryRun = true) {
+      if (options.productionAuthority)
+        assertProductionBinding(env, options.productionAuthority);
+      return withMaintenanceEpoch(env.DB, async () => {
+        if (env.STAGE2_ACCESS_ENABLED !== "true")
+          throw new AccessError("UNAVAILABLE", 503, true);
+        if (!dryRun) await assertMaintenanceOpen(env.DB);
+        return modules.background.automaticStaged?.(dryRun) ?? [];
+      });
+    },
   };
   if (options.productionAuthority)
     productionRuntimes.set(runtime, {
@@ -531,7 +542,7 @@ export async function commitReviewedProductionRuntime(
 export async function reconcileScheduledStage2(
   env: AccountEnv & { STAGE2_MAINTENANCE_ENABLED?: string },
   cron?: string,
-  scope?: "automatic_upload",
+  scope?: "automatic_upload" | "automatic_upload_staged",
 ) {
   const runtime = stage2Runtime(env);
   if (!runtime) return;
@@ -544,6 +555,7 @@ export async function reconcileScheduledStage2(
   // Existing afternoon schedules keep their previous behavior. Only the
   // separately installed minute trigger executes the new opted-in queue.
   if (scope === "automatic_upload") return dryRun ? [] : runtime.automatic(false);
+  if (scope === "automatic_upload_staged") return dryRun ? [] : runtime.automaticStaged(false);
   if (cron === "* * * * *") {
     const learning = await runtime.reconcileLearning(dryRun);
     return [...learning, ...(await runtime.automatic(dryRun))];
