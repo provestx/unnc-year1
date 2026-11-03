@@ -21,7 +21,7 @@ jobs:
             if (!process.env.CLOUDFLARE_API_TOKEN) throw Error('missing');
             const windows=[['before','2026-11-03T10:59:15Z','2026-11-03T11:01:26Z'],['export','2026-11-03T11:01:26Z','2026-11-03T11:03:37Z'],['after','2026-11-03T11:05:00Z','2026-11-03T11:07:11Z']];
             async function count(from,to,status) {
-              const filters=[{key:'$metadata.service',operation:'eq',type:'string',value:'unncstudy-workbench'}, {key:'$workers.event.response.status',operation:status===null?'exists':'eq',type:'number',...(status===null?{}:{value:status})}];
+              const filters=[{key:'$metadata.service',operation:'eq',type:'string',value:'unncstudy-workbench'}, ...(status==='assembly'?[{key:'$metadata.message',operation:'includes',type:'string',value:'assembly'},{key:'$metadata.message',operation:'includes',type:'string',value:'UNAVAILABLE'}]:[{key:'$workers.event.response.status',operation:status===null?'exists':'eq',type:'number',...(status===null?{}:{value:status})}])];
               const payload={queryId:'export-status-aggregate',dry:true,view:'calculations',chartType:'aggregate',timeframe:{from:Date.parse(from),to:Date.parse(to)},parameters:{calculations:[{operator:'count'}],filterCombination:'and',filters}};
               const response=await fetch('https://api.cloudflare.com/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/workers/observability/telemetry/query',{method:'POST',headers:{Authorization:`Bearer ${process.env.CLOUDFLARE_API_TOKEN}`,'Content-Type':'application/json'},body:JSON.stringify(payload),redirect:'error',signal:AbortSignal.timeout(30000)});
               if(!response.ok) return {httpStatus:response.status,count:null};
@@ -31,7 +31,7 @@ jobs:
               return {httpStatus:response.status,count:value??0};
             }
             const results=[];
-            for(const [window,from,to] of windows) results.push({window,requests:await count(from,to,null),server500:await count(from,to,500),maintenance503:await count(from,to,503)});
+            for(const [window,from,to] of windows) results.push({window,requests:await count(from,to,null),server500:await count(from,to,500),maintenance503:await count(from,to,503),assemblyUnavailable:await count(from,to,'assembly')});
             console.log(JSON.stringify({status:'ok',results,meaning:'fixed-window aggregate counts; no request paths, identifiers or log content'}));
           } catch {console.log(JSON.stringify({status:'failed',code:'STATUS_QUERY_UNAVAILABLE'}));process.exitCode=1;}
           NODE
