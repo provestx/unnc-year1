@@ -155,6 +155,59 @@ test("explanation and assisted check preserve original evidence without independ
     404,
   );
 });
+
+for (const question of ["Why is this fixed?", "为什么需要固定？"]) {
+  test(`question punctuation survives understanding grading: ${question}`, async (t) => {
+    const f = await fixture(t);
+    const questionSource = source();
+    questionSource.questions[0].prompt = question;
+    f.source(questionSource, aliceId);
+    const opened = await f.service.open(f.alice, {
+      operationId: op(),
+      mode: "understanding",
+      source: one,
+      understanding: { question, excerpt: help.excerpt },
+    });
+    const saved = await f.service.saveAnswer(f.alice, {
+      ...mutation(opened),
+      questionId,
+      answer: question,
+    });
+    const completed = await grade(f, saved);
+    assert.equal(completed.answers[0].text, question);
+    assert.equal(completed.understanding.question, question);
+    assert.ok(completed.answers[0].grade.understanding.explanation);
+    assert.equal(f.requests[0].understanding.question, question);
+    assert.equal(f.requests[0].source.questions[0].prompt, question);
+    assert.equal(f.counters.sends, 1);
+  });
+
+  test(`question punctuation survives recall grading: ${question}`, async (t) => {
+    const f = await fixture(t, {
+      send: async (request) => ({
+        output: syntheticGrade(request),
+        usage: { inputTokens: 20, outputTokens: 30 },
+      }),
+    });
+    const questionSource = source();
+    questionSource.questions[0].prompt = question;
+    f.source(questionSource, aliceId);
+    const opened = await f.service.open(f.alice, {
+      operationId: op(),
+      source: one,
+    });
+    const saved = await f.service.saveAnswer(f.alice, {
+      ...mutation(opened),
+      questionId,
+      answer: "Synthetic answer?",
+    });
+    const completed = await grade(f, saved);
+    assert.equal(completed.source.questions[0].prompt, question);
+    assert.equal(completed.answers[0].text, "Synthetic answer?");
+    assert.equal(completed.answers[0].grade.verdict, "correct");
+    assert.equal(f.counters.sends, 1);
+  });
+}
 test("an admission cannot forge a page, excerpt, check prompt or cross-material selection", async (t) => {
   const f = await fixture(t);
   await rejects(

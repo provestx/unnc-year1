@@ -702,31 +702,112 @@ function bridge(
           actorHash,
           ...parsed,
         });
-        const prepared = await prepareModelRequest(
-          options.authority,
-          {
-            actor,
-            purpose: "private_learning_grade",
-            domainBinding: {
-              requestHash: input.requestHash,
-              sourceFingerprint: input.source.fingerprint,
-            },
-            operationId: input.operationId,
-            attemptId: input.attemptId,
-            resource: { kind: "learning_session", id: input.sessionId },
-            templateId: options.templates.learning,
-            maxOutputTokens: gradeOutputTokens(
-              input.answers.length,
-              options.outputTokens.learning,
-            ),
-            source: {
-              kind: "text",
-              text,
-              originalSha256: input.source.fingerprint,
-            },
+        const requestInput = {
+          actor,
+          purpose: "private_learning_grade" as const,
+          domainBinding: {
+            requestHash: input.requestHash,
+            sourceFingerprint: input.source.fingerprint,
           },
-          now(),
-        );
+          operationId: input.operationId,
+          attemptId: input.attemptId,
+          resource: { kind: "learning_session" as const, id: input.sessionId },
+          templateId: options.templates.learning,
+          maxOutputTokens: gradeOutputTokens(
+            input.answers.length,
+            options.outputTokens.learning,
+          ),
+          source: {
+            kind: "text" as const,
+            text,
+            originalSha256: input.source.fingerprint,
+          },
+        };
+        let prepared: PreparedModelRequest;
+        if (
+          modelProofProvider(options.authority) === "openai" &&
+          !input.guided &&
+          !input.understanding
+        ) {
+          // The original request hash is durable. Prefer the structured format
+          // for new attempts, but reconstruct the exact old body for a prior
+          // operation so recovery never creates a second provider send.
+          let previous: string | null;
+          const deadline = AbortSignal.timeout(
+            options.execution.learningPreflightTimeoutMs ??
+              options.execution.timeoutMs ??
+              15000,
+          );
+          const readSignal = signal
+            ? AbortSignal.any([signal, deadline])
+            : deadline;
+          let stopRead: (() => void) | undefined;
+          try {
+            if (readSignal.aborted)
+              throw new IntakeError("UNAVAILABLE", 503, true);
+            const stopped = new Promise<never>((_resolve, reject) => {
+              stopRead = () =>
+                reject(new IntakeError("UNAVAILABLE", 503, true));
+              readSignal.addEventListener("abort", stopRead, { once: true });
+              if (readSignal.aborted) stopRead();
+            });
+            previous = await Promise.race([
+              options.execution.store.read(
+                `execution.${account(actor)}.${input.operationId}`,
+              ),
+              stopped,
+            ]);
+          } catch (error) {
+            executionEntered = true; // A previous send cannot be ruled out.
+            throw error;
+          } finally {
+            if (stopRead) readSignal.removeEventListener("abort", stopRead);
+          }
+          if (previous) executionEntered = true;
+          let structured: PreparedModelRequest | undefined;
+          try {
+            structured = await prepareModelRequest(
+              options.authority,
+              {
+                ...requestInput,
+                structuredRecallPairs: input.answers.map(
+                  ({ answerId, questionId }) => ({ answerId, questionId }),
+                ),
+              },
+              now(),
+            );
+          } catch (error) {
+            // Keep previously supported large rounds working within the same
+            // byte bound; never relax validation or resend an existing attempt.
+            if (
+              !(error instanceof IntakeError) ||
+              error.failureReason !== "request_bytes"
+            )
+              throw error;
+          }
+          let priorHash: unknown;
+          if (previous && previous.length <= 600000) {
+            try {
+              priorHash = JSON.parse(previous).requestHash;
+            } catch {
+              /* Executor rejects invalid stored state. */
+            }
+          }
+          prepared =
+            !structured || (previous && priorHash !== structured.requestHash)
+              ? await prepareModelRequest(
+                  options.authority,
+                  requestInput,
+                  now(),
+                )
+              : structured;
+        } else {
+          prepared = await prepareModelRequest(
+            options.authority,
+            requestInput,
+            now(),
+          );
+        }
         contexts.set(prepared, {
           kind: "learning",
           input,

@@ -10,6 +10,10 @@ import {
 import { parseStrictModelJson } from "./model-response";
 import type { ModelExecutionOptions } from "./model-execution";
 import { DEEPSEEK_REQUEST_LIMITS } from "./intake/deepseek";
+import {
+  recallPairsFromDomain,
+  structuredRecallFormat,
+} from "./learning/structured-grade-format";
 
 const endpoint = "https://api.openai.com/v1/chat/completions";
 const maxBytes = DEEPSEEK_REQUEST_LIMITS.requestBytes;
@@ -110,7 +114,12 @@ const request = z
         .strict(),
     ]),
     reasoning_effort: z.enum(["none", "low"]),
-    response_format: z.object({ type: z.literal("json_object") }).strict(),
+    response_format: z.union([
+      z.object({ type: z.literal("json_object") }).strict(),
+      z
+        .object({ type: z.literal("json_schema"), json_schema: z.unknown() })
+        .strict(),
+    ]),
     max_completion_tokens: z.number().int().min(1).max(8192),
     prompt_cache_options: z
       .object({ mode: z.literal("explicit") })
@@ -147,13 +156,31 @@ export function createProductionOpenAITransport(
         !(signal instanceof AbortSignal)
       )
         throw new Error();
-      const parsed = request.parse(parseStrictModelJson(body, maxBytes));
+      // Structured schemas are deeper than the old JSON-object envelope; the
+      // byte/node bounds and exact derived-schema check still apply.
+      const parsed = request.parse(
+        parseStrictModelJson(body, maxBytes, false, 24),
+      );
       const content = parsed.messages[1].content;
       if (typeof content === "string") {
-        source.parse(
+        const checked = source.parse(
           parseStrictModelJson(content, DEEPSEEK_REQUEST_LIMITS.inputBytes),
         );
+        if (parsed.response_format.type === "json_schema") {
+          const domain = parseStrictModelJson(
+            checked.source,
+            DEEPSEEK_REQUEST_LIMITS.inputBytes,
+          );
+          if (
+            JSON.stringify(parsed.response_format) !==
+            JSON.stringify(
+              structuredRecallFormat(recallPairsFromDomain(domain)),
+            )
+          )
+            throw new Error();
+        }
       } else {
+        if (parsed.response_format.type !== "json_object") throw new Error();
         const first = content[0];
         const images = first.type === "text" ? content.slice(1) : content;
         if (first.type === "text")
