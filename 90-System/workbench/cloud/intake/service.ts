@@ -3198,6 +3198,10 @@ export class IntakeService implements IntakePort {
     // A queued job has no lease yet; never replace it with a second request.
     if (regenerate && previous.status.modelJob?.intent === "recall_questions" && previous.status.modelJob.state === "queued")
       return clone(previous.status);
+    // Do not replace a partial plan containing already completed paid work.
+    if (regenerate && previous.status.modelJob?.state === "failed" &&
+        previous.textBatches?.batches.some((batch) => batch.state === "complete"))
+      return clone(previous.status);
     if (regenerate && previous.status.modelJob?.state === "unknown") {
       // Only a complete, single-call operation with a recorded provider 403
       // and no capture may be superseded. Keep its receipt and unknown charge.
