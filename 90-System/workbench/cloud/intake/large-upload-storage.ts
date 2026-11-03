@@ -156,17 +156,22 @@ export class R2LargeUploadStorage {
 
   // The caller must load and authorize this original from its intake or
   // material record first. Proofs are local to this adapter and R2 version.
-  async verifyOriginal(original: LargeOriginal): Promise<VerifiedOriginal | null> {
+  async verifyOriginal(original: LargeOriginal, signal?: AbortSignal): Promise<VerifiedOriginal | null> {
+    if (signal?.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
     const object = await this.bucket.get(originalKey(original));
     if (!object) return null;
     if (object.size !== original.byteLength || typeof object.version !== "string" || !object.version) {
       await object.body.cancel(); return null;
     }
     const reader = object.body.getReader(), digest = newSha256.create();
+    const cancel = () => { void reader.cancel().catch(() => {}); };
+    signal?.addEventListener("abort", cancel, { once: true });
+    if (signal?.aborted) cancel();
     let count = 0;
     try {
       for (;;) {
         const item = await reader.read();
+        if (signal?.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
         if (item.done) break;
         count += item.value.byteLength;
         if (count > original.byteLength) { await reader.cancel(); return null; }
@@ -176,29 +181,34 @@ export class R2LargeUploadStorage {
       const proof = Object.freeze({}) as VerifiedOriginal;
       verifiedOriginals.set(proof, { binding: originalBinding(original), version: object.version, bucket: this.bucket });
       return proof;
-    } finally { reader.releaseLock(); }
+    } finally { signal?.removeEventListener("abort", cancel); reader.releaseLock(); }
   }
-  async readOriginalRange(original: LargeOriginal, proof: VerifiedOriginal, offset: number, length: number): Promise<Uint8Array> {
+  async readOriginalRange(original: LargeOriginal, proof: VerifiedOriginal, offset: number, length: number, signal?: AbortSignal): Promise<Uint8Array> {
     const key = originalKey(original), binding = verifiedOriginals.get(proof);
     if (!binding || binding.bucket !== this.bucket || binding.binding !== originalBinding(original) ||
         !Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 || length < 1 || length > 1024 * 1024 || offset + length > original.byteLength) invalid();
+    if (signal?.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
     const object = await this.bucket.get(key, { range: { offset, length } });
     if (!object || object.version !== binding.version || object.size !== original.byteLength) {
       if (object) await object.body.cancel();
       throw new IntakeError("SOURCE_UNAVAILABLE", 403);
     }
     const result = new Uint8Array(length), reader = object.body.getReader();
+    const cancel = () => { void reader.cancel().catch(() => {}); };
+    signal?.addEventListener("abort", cancel, { once: true });
+    if (signal?.aborted) cancel();
     let count = 0;
     try {
       for (;;) {
         const item = await reader.read(); if (item.done) break;
+        if (signal?.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
         count += item.value.byteLength;
         if (count > length) { await reader.cancel(); throw new IntakeError("UNAVAILABLE", 503); }
         result.set(item.value, count - item.value.byteLength);
       }
-      if (count !== length) throw new IntakeError("UNAVAILABLE", 503);
+      if (signal?.aborted || count !== length) throw new IntakeError("UNAVAILABLE", 503);
       return result;
-    } finally { reader.releaseLock(); }
+    } finally { signal?.removeEventListener("abort", cancel); reader.releaseLock(); }
   }
   async readOriginalMetadata(original: LargeOriginal, proof: VerifiedOriginal): Promise<{ http: Record<string, string>; custom: Record<string, string> }> {
     const key = originalKey(original), binding = verifiedOriginals.get(proof);

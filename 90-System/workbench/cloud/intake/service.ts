@@ -155,6 +155,7 @@ type Options = {
   repository: IntakeRepository;
   storage: PrivateStorage;
   parser: DocumentParser;
+  largeOriginalStorage?: R2LargeUploadStorage;
   provider: DraftProviderPort;
   validator: DraftValidationPort;
   tasks: TaskConfirmationPort &
@@ -1583,21 +1584,31 @@ export class IntakeService implements IntakePort {
     const controller = new AbortController();
     this.controllers.set(job.intakeId, controller);
     try {
-      const bytes = await this.options.storage.get(
-        previous.original.privateStorageKey,
-      );
-      if (
-        !bytes ||
-        bytes.length !== previous.byteLength ||
-        bytes.length > MAX_BYTES ||
-        (await bytesHash(bytes)) !== previous.original.serverSha256
-      )
-        throw new IntakeError(
-          "INVALID_INPUT",
-          422,
-          false,
-          "source_unavailable",
-        );
+      let parse: () => Promise<import("./ports").ParsedDocument>;
+      if (previous.byteLength > MAX_BYTES) {
+        const storage = this.options.largeOriginalStorage, parser = this.options.parser.parseRange;
+        if (!this.options.repository.options.largeUploads || !storage || !parser || !/\.pdf$/i.test(previous.filename))
+          throw new IntakeError("UNAVAILABLE", 503, false);
+        const source = { ownerId: previous.ownerId, originalId: previous.original.originalId, byteLength: previous.byteLength, serverSha256: previous.original.serverSha256 };
+        const proof = await this.withTimeout(storage.verifyOriginal(source, controller.signal), controller);
+        if (!proof) throw new IntakeError("INVALID_INPUT", 422, false, "source_unavailable");
+        let calls = 0, total = 0;
+        const reader = { byteLength: source.byteLength, async read(offset: number, length: number) {
+          if (controller.signal.aborted || ++calls > 4096 || !Number.isSafeInteger(length) || length < 1 || (total += length) > 512 * 1024 * 1024)
+            throw new IntakeError("UNAVAILABLE", 503, false);
+          const value = await storage.readOriginalRange(source, proof, offset, length, controller.signal);
+          if (controller.signal.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
+          return value;
+        } };
+        const filename = previous.filename, allowEmptyPdf = Boolean(previous.images?.length);
+        parse = () => parser.call(this.options.parser, reader, filename, { signal: controller.signal, allowEmptyPdf });
+      } else {
+        const bytes = await this.options.storage.get(previous.original.privateStorageKey);
+        if (!bytes || bytes.length !== previous.byteLength || bytes.length > MAX_BYTES || (await bytesHash(bytes)) !== previous.original.serverSha256)
+          throw new IntakeError("INVALID_INPUT", 422, false, "source_unavailable");
+        const filename = previous.filename, allowEmptyPdf = Boolean(previous.images?.length);
+        parse = () => this.options.parser.parse(bytes, filename, { signal: controller.signal, allowEmptyPdf });
+      }
       const parsing = this.next(previous, "parsing");
       parsing.parseAttempts += 1;
       if (automaticChecks.length)
@@ -1615,10 +1626,7 @@ export class IntakeService implements IntakePort {
         return false;
       previous = parsing;
       const document = await this.withTimeout(
-        this.options.parser.parse(bytes, previous.filename, {
-          signal: controller.signal,
-          allowEmptyPdf: Boolean(previous.images?.length),
-        }),
+        parse(),
         controller,
       );
       if (

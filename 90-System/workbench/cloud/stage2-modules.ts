@@ -203,6 +203,7 @@ export function createStage2Modules(
     repository,
     storage,
     parser: options.parser,
+    ...(options.largeUploads && options.largeUploadBucket ? { largeOriginalStorage: new R2LargeUploadStorage(options.largeUploadBucket) } : {}),
     provider,
     validator: draftValidator,
     tasks: ports.tasks,
