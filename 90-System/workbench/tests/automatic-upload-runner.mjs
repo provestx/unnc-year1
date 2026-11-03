@@ -931,6 +931,28 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(f.calls(), 0);
   });
 
+  test(`${runtime}: maintenance closing after concurrent reads still prevents the claim`, async (t) => {
+    const f = await setup(t, runtime), staged = await f.upload();
+    f.api.bindSiteMaintenance(f.DB);
+    const before = await f.repository.load(staged.intakeId);
+    const compare = f.repository.compareAutomatic.bind(f.repository);
+    let closed = false;
+    f.repository.compareAutomatic = async (...args) => {
+      if (!closed) {
+        closed = true;
+        await f.run(
+          "INSERT INTO task_sync_state(id,payload) VALUES('site:maintenance',?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
+          JSON.stringify({ enabled: true, message: "维护中", estimatedRestoreAt: "稍后", retryAfter: 60 }),
+        );
+      }
+      return compare(...args);
+    };
+    await f.api.runAutomaticUploads(f.repository, f.direct, false);
+    assert.equal(closed, true);
+    assert.deepEqual(await f.repository.load(staged.intakeId), before);
+    assert.equal(f.calls(), 0);
+  });
+
   for (const variant of [
     "low",
     "medium",

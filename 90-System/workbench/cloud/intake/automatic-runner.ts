@@ -43,10 +43,13 @@ export async function runAutomaticUploads(
   await assertMaintenanceOpen(repository.db);
   const runner = await acquireAutomaticRunner(repository.db);
   if (!runner) return [];
-  const guards = async () => [
-    ...(await maintenanceOpenChecks(repository.db)),
-    ...(await automaticRunnerChecks(repository.db, runner.token)),
-  ];
+  const guards = async () => {
+    const [maintenance, lease] = await Promise.all([
+      maintenanceOpenChecks(repository.db),
+      automaticRunnerChecks(repository.db, runner.token),
+    ]);
+    return [...maintenance, ...lease];
+  };
   let ownedToken: string | null = null;
   async function finish(
     record: IntakeRecord,
@@ -73,8 +76,12 @@ export async function runAutomaticUploads(
   }
   try {
     for (let phase = 0; phase < 3; phase++) {
-      const checks = await guards();
-      const record = await repository.load(id);
+      // Independent reads only; compareAutomatic still rechecks both guards
+      // atomically with the unchanged record before any state transition.
+      const [checks, record] = await Promise.all([
+        measureIntake("guard_read", true, guards),
+        measureIntake("record_read", true, () => repository.load(id)),
+      ]);
       if (!record) break;
       if (
         phase === 0 && stagedOnly &&
