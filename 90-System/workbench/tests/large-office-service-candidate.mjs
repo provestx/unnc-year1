@@ -65,11 +65,11 @@ function makeOffice(kind, target) {
   if (!target) return officeSample(kind);
   assert.ok(Number.isSafeInteger(target) && target > 20 * 1024 * 1024 && target <= 100_000_000);
   const entries = unzipSync(officeSample(kind)), prefix = kind === "docx" ? "word" : "ppt";
-  const chunk = new Uint8Array(19_000_000).fill(31); let name = "";
+  const chunk = new Uint8Array(process.env.LARGE_OFFICE_SINGLE_MEDIA ? target - 10_000 : 19_000_000).fill(31); let name = "";
   for (let i = 0, left = target - 10_000; left > 0; i++) { const length = Math.min(left, chunk.length); name = `${prefix}/media/synthetic-${i}.jpg`; entries[name] = chunk.subarray(0, length); left -= length; }
   let archive = zipSync(entries, { level: 0 });
   const lastSize = entries[name].length + target - archive.length;
-  assert.ok(lastSize > 0 && lastSize <= 20 * 1024 * 1024);
+  assert.ok(lastSize > 0 && lastSize <= (process.env.LARGE_OFFICE_SINGLE_MEDIA ? 100_000_000 : 20 * 1024 * 1024));
   entries[name] = new Uint8Array(lastSize).fill(31); archive = zipSync(entries, { level: 0 });
   assert.equal(archive.length, target); return archive;
 }

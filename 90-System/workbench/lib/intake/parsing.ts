@@ -267,6 +267,11 @@ function crc32(bytes: Uint8Array): number {
 function passiveOfficeImage(name: string): boolean {
   return /^(?:word|ppt)\/media\/[^/]+\.(?:png|jpe?g)$/i.test(name);
 }
+function passiveOfficeImageLimit(limits: Limits): number {
+  // The private container hashes and discards passive image entries without
+  // retaining decompressed image bytes. Ordinary callers keep the old cap.
+  return limits.maxBytes === 100_000_000 ? 100_000_000 : 20 * 1024 * 1024;
+}
 function decodePackagePath(value: string): string | null {
   // Never reinterpret encoded traversal, delimiters or another escape.
   if (/%(?:00|0[0-9a-f]|1[0-9a-f]|25|2e|2f|3a|3f|23|5c|7f)/i.test(value)) return null;
@@ -950,7 +955,7 @@ function unzipOffice(
       highRatioExtra += expanded - 256 * 1024;
     if (
       expanded > (passiveOfficeImage(normalizedName) && limits.maxZipEntryBytes === PARSING_LIMITS.maxZipEntryBytes
-        ? 20 * 1024 * 1024 : limits.maxZipEntryBytes) ||
+        ? passiveOfficeImageLimit(limits) : limits.maxZipEntryBytes) ||
       total > limits.maxZipExpandedBytes ||
       (highRatio &&
         (limits.maxCompressionRatio !== PARSING_LIMITS.maxCompressionRatio ||
@@ -1051,7 +1056,7 @@ function unzipOffice(
       // Check actual output incrementally, not only attacker-controlled headers.
       const stream = new Inflate((chunk) => {
         size += chunk.length;
-        if (size > entry.expanded || size > (discardImage ? 20 * 1024 * 1024 : limits.maxZipEntryBytes))
+        if (size > entry.expanded || size > (discardImage ? passiveOfficeImageLimit(limits) : limits.maxZipEntryBytes))
           throw tooLarge();
         checksum = crc32Update(checksum, chunk);
         if (!discardImage) chunks.push(chunk);
