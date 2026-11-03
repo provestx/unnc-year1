@@ -1430,3 +1430,45 @@ test("recovery refuses current source or target drift, missing artifact and reop
   await reject(cold.recover(summary), "OPEN_OR_CHANGED_EPOCH");
   assert.equal(f.counts.targetRestores, 1);
 });
+
+test("protected coordinator binds a chunked original to database references and guarded restore", async (t) => {
+  const f = await fixture(t);
+  const owner = crypto.randomUUID(), id = crypto.randomUUID(), original = `original/${owner}/${id}`;
+  const large = new Uint8Array(512).fill(37), sha256 = hash(large);
+  await f.sourceDb.prepare("INSERT INTO material_originals VALUES(?,?,?)").bind("large-fixture", original, sha256).run();
+  await f.originals.put(original, large, objectOptions);
+  // Node's Miniflare proxy strips FixedLengthStream length metadata. Buffer
+  // this 512-byte synthetic object only at the test proxy boundary.
+  const source = bucketView(f.originals);
+  const target = bucketView(f.targetOriginals, { async put(key, stream, options) {
+    return f.targetOriginals.put(key, stream instanceof ReadableStream ? await new Response(stream).arrayBuffer() : stream, options);
+  } });
+  f.options.source.originals = adapters.createR2BackupStoragePort(f.storageConfig(source, "source", "originals"));
+  f.options.target.originals = adapters.createR2BackupStoragePort(f.storageConfig(target, "target", "originals"));
+  let guarded = 0;
+  f.options.artifact.limits = { maxObjectBytes: 128 };
+  f.options.artifact.largeOriginals = { source, target, maxTotalBytes: 1024, async restore(key, digest, gate, action) {
+    assert.equal(key, original); assert.equal(digest, sha256); guarded++;
+    return gate.run(action);
+  } };
+  const old = globalThis.FixedLengthStream;
+  globalThis.FixedLengthStream = class extends TransformStream { constructor() { super(); } };
+  try {
+    f.options.artifact.largeOriginals.maxTotalBytes = 511;
+    await reject(api.createProtectedProductionBackupCoordinator(f.options).captureAndRestore({ sourceRevision }), "CAPTURE_LIMIT");
+    await targetIsEmpty(f);
+    f.options.artifact.largeOriginals.maxTotalBytes = 1024;
+    const coordinator = api.createProtectedProductionBackupCoordinator(f.options);
+    const proof = await coordinator.captureAndRestore({ sourceRevision });
+    assert.equal(guarded, 1);
+    const summary = await coordinator.verify(proof, f.expected);
+    assert.equal(summary.objectCount, 4);
+    assert.equal(hash(new Uint8Array(await (await f.targetOriginals.get(original)).arrayBuffer())), sha256);
+    const rows = await f.targetDb.prepare("SELECT sha256 FROM material_originals WHERE id='large-fixture'").first();
+    assert.equal(rows.sha256, sha256);
+    const chunks = (await f.originals.list({ prefix: `${f.ref}/large-` })).objects;
+    assert.ok(chunks.length >= 2);
+    await f.originals.put(chunks[0].key, Uint8Array.of(1, 2, 3), objectOptions);
+    await assert.rejects(coordinator.verify(proof, f.expected));
+  } finally { globalThis.FixedLengthStream = old; }
+});

@@ -111,11 +111,13 @@ export async function captureLargeOriginal(context: Context, storage: R2LargeUpl
   const manifest: Manifest = { format: "unnc-large-original-v1", scope: context.scope, original, metadata, chunks };
   await save(context, `${context.ref}/manifest`, encode(manifest), aad(context, original, -1));
 }
-export async function verifyLargeOriginalBackup(context: Context, original: LargeOriginal): Promise<void> {
+export async function verifyLargeOriginalBackup(context: Context, original: LargeOriginal, expectedMetadata?: ObjectMetadata): Promise<void> {
   check(context, original);
   const record = await context.gate.run(() => context.repository.read(`${context.ref}/manifest`, context.gate));
   if (!record) return fail("CAPTURE_INCOMPLETE");
   const manifest = parseManifest(await open(context, record, aad(context, original, -1)), context, original), whole = newSha256.create();
+  if (expectedMetadata && productionBackupCanonicalJson(checkedMetadata(expectedMetadata)) !== productionBackupCanonicalJson(manifest.metadata))
+    return fail("ARTIFACT_MISMATCH");
   for (let index = 0; index < manifest.chunks.length; index++) whole.update(await readChunk(context, original, manifest.chunks[index], index));
   if (bytesToHex(whole.digest()) !== original.serverSha256) fail("ARTIFACT_MISMATCH");
 }

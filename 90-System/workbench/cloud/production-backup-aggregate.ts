@@ -48,7 +48,9 @@ export type ProductionBackupAggregateStore = {
 export type ProductionBackupAggregateOptions = {
   source: Side;
   target: Side;
-  artifact: ProtectedProductionBackupPorts["artifact"];
+  artifact: Omit<ProtectedProductionBackupPorts["artifact"], "largeOriginals"> & {
+    largeOriginals?: { source: R2Bucket; target: R2Bucket; maxTotalBytes: number };
+  };
   projection: Omit<ApplicationBackupProjectionOptions, "legacyAssets">;
   assets: Omit<ProductionLegacyAssetsProducerOptions, "additionalResources">;
   persistence: ProductionBackupAggregateStore;
@@ -190,6 +192,7 @@ export function createProductionBackupAggregate(
       ...(raw.artifact.limits
         ? { limits: Object.freeze({ ...raw.artifact.limits }) }
         : {}),
+      ...(raw.artifact.largeOriginals ? { largeOriginals: Object.freeze({ ...raw.artifact.largeOriginals }) } : {}),
     }),
     projection: Object.freeze({
       ...raw.projection,
@@ -583,7 +586,16 @@ export function createProductionBackupAggregate(
             source: side(options.source, sourceDb, false),
             target: side(options.target, targetDb, true),
             artifact: {
-              ...options.artifact,
+              ref: options.artifact.ref,
+              crypto: options.artifact.crypto,
+              ...(options.artifact.limits ? { limits: options.artifact.limits } : {}),
+              ...(options.artifact.largeOriginals ? { largeOriginals: {
+                ...options.artifact.largeOriginals,
+                async restore(key: string, sha256: string, gate: BackupMutationGate, action: () => Promise<void>) {
+                  if (options.target.originals.state !== "present") fail("INVALID_PORT");
+                  await write("restore-large-original", options.target.originals.identity, { key, sha256 }, () => joinedGate(gate).run(action));
+                },
+              } } : {}),
               repository: {
                 identity: repository.identity,
                 read: (ref, gate) => repository.read(ref, joinedGate(gate)),

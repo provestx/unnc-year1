@@ -759,3 +759,29 @@ test("aliased aggregate control or overlapping target namespaces and missing nat
     0,
   );
 });
+
+test("aggregate fences protected chunked original restoration", async (t) => {
+  const f = await fixture(t);
+  const key = `original/${crypto.randomUUID()}/${crypto.randomUUID()}`;
+  const content = new Uint8Array(512).fill(43);
+  await f.sourceBucket.put(key, content, privateMetadata);
+  const target = {
+    list: f.targetBucket.list.bind(f.targetBucket), get: f.targetBucket.get.bind(f.targetBucket),
+    head: f.targetBucket.head.bind(f.targetBucket), delete: f.targetBucket.delete.bind(f.targetBucket),
+    async put(name, data, options) { return f.targetBucket.put(name, data instanceof ReadableStream ? await new Response(data).arrayBuffer() : data, options); },
+  };
+  f.options.target.originals = api.createR2BackupStoragePort({ bucket: target,
+    resourceId: f.options.target.originals.identity.resourceId, prefix: "original/", scope: "prefix", evidenceRef: "synthetic:target:original/", limits: r2Limits });
+  f.options.artifact.limits = { maxObjectBytes: 128 };
+  f.options.artifact.largeOriginals = { source: f.sourceBucket, target, maxTotalBytes: 1024 };
+  const old = globalThis.FixedLengthStream;
+  globalThis.FixedLengthStream = class extends TransformStream { constructor() { super(); } };
+  try {
+    const aggregate = api.createProductionBackupAggregate(f.options);
+    const proof = await aggregate.captureAndRestore(f.input);
+    assert.equal(api.productionBackupAggregateProofSummary(proof).core.objectCount, 3);
+    assert.deepEqual(new Uint8Array(await (await f.targetBucket.get(key)).arrayBuffer()), content);
+    const receipts = f.control.prepare("SELECT key FROM records WHERE tenant='fence/receipts/'").all().map((row) => row.key);
+    assert.ok(receipts.some((id) => id.startsWith("restore-large-original:")));
+  } finally { globalThis.FixedLengthStream = old; }
+});
