@@ -1117,6 +1117,7 @@ async function dispatch(
       return json(status);
     if (request.headers.get(QUESTION_STATUS_FORMAT_HEADER) === QUESTION_STATUS_FORMAT_V3) {
       const { providerRejection: _rejection, ...v3 } = status;
+      void _rejection;
       return json(v3);
     }
     if (
@@ -1124,6 +1125,7 @@ async function dispatch(
       QUESTION_STATUS_FORMAT_V2
     ) {
       const { providerRejection: _rejection, ...v2Status } = status;
+      void _rejection;
       if (!v2Status.generatedQuestions) return json(v2Status);
       // V2 cannot represent this disclosure. Keep the captured result for a
       // refreshed client instead of presenting an unqualified completion.
@@ -1139,6 +1141,7 @@ async function dispatch(
       providerRejection: _rejection,
       ...legacy
     } = status;
+    void _rejection;
     return json(legacy);
   }
   if (path.startsWith("/api/local/v2/intake/")) {

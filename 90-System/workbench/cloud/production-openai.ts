@@ -5,6 +5,7 @@ import {
   IntakeError,
   ModelNotSentError,
   ProviderHttpError,
+  type ProviderErrorCategory,
 } from "../lib/intake/errors";
 import { parseStrictModelJson } from "./model-response";
 import type { ModelExecutionOptions } from "./model-execution";
@@ -13,6 +14,69 @@ import { DEEPSEEK_REQUEST_LIMITS } from "./intake/deepseek";
 const endpoint = "https://api.openai.com/v1/chat/completions";
 const maxBytes = DEEPSEEK_REQUEST_LIMITS.requestBytes;
 const maxResponseBytes = 256_000;
+const safeProviderCategories = new Set<ProviderErrorCategory>([
+  "model_not_found",
+  "permission_denied",
+  "unsupported_country_region_territory",
+  "insufficient_quota",
+  "invalid_api_key",
+  "account_deactivated",
+  "invalid_request_error",
+]);
+// Only a bounded, allowlisted category and a validated request ID survive.
+// Provider messages and all other response bytes are discarded.
+async function providerRejection(
+  response: Response,
+): Promise<{ category: ProviderErrorCategory; requestId?: string }> {
+  const rawId = response.headers.get("x-request-id");
+  const requestId =
+    rawId && /^req_[A-Za-z0-9]{10,80}$/.test(rawId) ? rawId : undefined;
+  let category: ProviderErrorCategory = "other";
+  const reader = response.body?.getReader();
+  if (!reader) return { category, ...(requestId ? { requestId } : {}) };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const bytes: Uint8Array[] = [];
+    let length = 0;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("timeout")), 1000);
+    });
+    while (true) {
+      const part = await Promise.race([reader.read(), timeout]);
+      if (part.done) break;
+      length += part.value.byteLength;
+      if (length > 8192) throw new Error("oversized");
+      bytes.push(part.value);
+    }
+    const merged = new Uint8Array(length);
+    let offset = 0;
+    for (const chunk of bytes) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(merged));
+    const error =
+      parsed && typeof parsed === "object"
+        ? (parsed as { error?: unknown }).error
+        : null;
+    if (error && typeof error === "object") {
+      const item = error as { code?: unknown; type?: unknown };
+      const candidate = [item.code, item.type].find(
+        (value) =>
+          typeof value === "string" &&
+          safeProviderCategories.has(value as ProviderErrorCategory),
+      );
+      if (typeof candidate === "string")
+        category = candidate as ProviderErrorCategory;
+    }
+  } catch {
+    /* Unknown, slow or oversized responses stay unclassified. */
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    void reader.cancel().catch(() => undefined);
+  }
+  return { category, ...(requestId ? { requestId } : {}) };
+}
 const text = z.string().min(1);
 const imagePart = z
   .object({
@@ -163,8 +227,12 @@ export function createProductionOpenAITransport(
         });
         const length = response.headers.get("content-length");
         if (!response.ok) {
-          void response.body?.cancel().catch(() => undefined);
-          throw new ProviderHttpError(response.status);
+          const safe = await providerRejection(response);
+          throw new ProviderHttpError(
+            response.status,
+            safe.category,
+            safe.requestId,
+          );
         }
         if (
           signal.aborted ||

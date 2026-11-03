@@ -27,6 +27,7 @@ await build({
       export {SYNTHETIC_CAPTURE} from "./lib/learning/synthetic-capture-scope.ts";
       export {strictGradeValidator} from "./lib/learning/validation.ts";
       export {LearningError} from "./lib/learning/domain.ts";
+      export {ProviderHttpError} from "./lib/intake/errors.ts";
       export {bindGradeSources} from "./cloud/learning/source-binding.ts";
       export {gradeOutputTokens} from "./cloud/learning/grading-plan.ts";
       export * from "./cloud/learning/timing.ts";`,
@@ -1075,4 +1076,25 @@ test("executor timings separate provider headers/body/settlement/ledger without 
   assert.ok(
     !JSON.stringify(observations).includes("PRIVATE_PROVIDER_OUTPUT_MARKER"),
   );
+});
+
+test("provider rejection persists request ID without changing uncertain billing", async (t) => {
+  const f = await fixture(t, {
+    purpose: "intake_draft", timeoutMs: 5000,
+    transport: async (_body, _signal, beforeSend) => {
+      beforeSend();
+      throw new api.ProviderHttpError(403, "permission_denied", "req_1234567890abcdef");
+    },
+  });
+  await assert.rejects(f.execute(), { code: "UNAVAILABLE" });
+  assert.equal(f.sends, 1);
+  assert.equal(f.finished.billing, "unknown");
+  assert.equal(f.finished.providerRequestId, "req_1234567890abcdef");
+  assert.equal(f.record.result.providerRequestId, "req_1234567890abcdef");
+  assert.equal(f.record.state, "unknown");
+  const diagnostic = f.logs.find((entry) => entry.phase === "transport");
+  assert.equal(diagnostic.providerCategory, "permission_denied");
+  assert.equal(diagnostic.providerRequestId, "req_1234567890abcdef");
+  await assert.rejects(f.execute(), { code: "UNAVAILABLE" });
+  assert.equal(f.sends, 1);
 });
