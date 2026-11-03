@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-export function syntheticPdf(file, target) {
-  const content = "BT /F1 20 Tf 72 720 Td (Large synthetic sample) Tj ET\n";
+export function syntheticPdf(file, target, blank = false) {
+  const content = blank ? "" : "BT /F1 20 Tf 72 720 Td (Large synthetic sample) Tj ET\n";
   const objects = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
     "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
     `<< /Length ${Buffer.byteLength(content)} >>\nstream\n${content}endstream`, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"];

@@ -1598,7 +1598,7 @@ export class IntakeService implements IntakePort {
           if (controller.signal.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
           return value;
         } };
-        const filename = previous.filename, allowEmptyPdf = Boolean(previous.images?.length);
+        const filename = previous.filename, allowEmptyPdf = true;
         parse = () => parser.call(this.options.parser, reader, filename, { signal: controller.signal, allowEmptyPdf });
       } else {
         const bytes = await this.options.storage.get(previous.original.privateStorageKey);
@@ -1638,7 +1638,9 @@ export class IntakeService implements IntakePort {
         )
       )
         throw new IntakeError("INVALID_INPUT");
-      const sourceWarnings = document.warnings ?? [];
+      const sourceWarnings = [...(document.warnings ?? [])];
+      if (previous.byteLength > MAX_BYTES && document.mediaType === "application/pdf" && !document.pages.some((p) => p.text.trim()))
+        sourceWarnings.push("PDF 没有可用文字，可归档后补做识别。");
       if (document.pdfAnnotations && (document.mediaType !== "application/pdf" || !pdfAnnotationsSchema.safeParse(document.pdfAnnotations).success ||
           document.pdfAnnotations.entries.some((item)=>item.page>document.pages.length) || document.pdfAnnotations.handwritingPages.some((page)=>page>document.pages.length)))
         throw new IntakeError("INVALID_INPUT",422);
@@ -1658,6 +1660,8 @@ export class IntakeService implements IntakePort {
               "动态图像仅使用静态默认画面，请对照原件。",
               "部分公式结构未提取，请对照原件。",
               "PDF 批注未提取，请对照原件。",
+              "PDF 没有可用文字，可归档后补做识别。",
+              "PDF 部分页面没有可用文字，可能是空白页或图片页，请对照原件。",
             ].includes(warning) &&
             !(
               typeof warning === "string" &&
@@ -1715,7 +1719,7 @@ export class IntakeService implements IntakePort {
         materialVersionId: null,
         committedAt: null,
       };
-      if (this.options.autoDraft)
+      if (this.options.autoDraft && (previous.byteLength <= MAX_BYTES || document.pages.some((p) => p.text.trim())))
         ready.status.modelJob = {
           operationId: crypto.randomUUID(),
           state: "queued",

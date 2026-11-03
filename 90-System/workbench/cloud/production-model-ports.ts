@@ -424,7 +424,8 @@ export async function createProductionModelDomainPorts(
     await assertMaintenanceOpen(db);
     if (input.archivedOcrRevisionId) {
       if (!env.MATERIAL_ORIGINALS) return disabled();
-      const resolved = await resolveArchivedOcrModelSource({ db, storage: new R2PrivateStorage(env.MATERIAL_ORIGINALS), input, capturedOnly, now: now() });
+      const resolved = await resolveArchivedOcrModelSource({ db, storage: new R2PrivateStorage(env.MATERIAL_ORIGINALS),
+        largeOriginalStorage: new R2LargeUploadStorage(env.MATERIAL_ORIGINALS), input, capturedOnly, now: now() });
       intakeRequests.set(resolved.context.attemptId, input);
       generationChecks.set(resolved.context.attemptId, resolved.checks);
       return resolved.context;

@@ -53,7 +53,8 @@ export function withLargePdfParser(base: DocumentParser, fetcher: { fetch(reques
         if (!parsed.success || parsed.data.sha256 !== source.serverSha256 || parsed.data.pages.some((p, i) => p.page !== i + 1) ||
             parsed.data.pages.reduce((n, p) => n + p.text.length, 0) > 1_000_000 || (!options.allowEmptyPdf && !parsed.data.pages.some((p) => p.text.trim())))
           throw new IntakeError("INVALID_INPUT");
-        return { mediaType: "application/pdf", sourceUnit: "page", pages: parsed.data.pages.map((p) => ({ ...p, unit: "page" })), warnings: ["PDF 批注未提取，请对照原件。"] };
+        return { mediaType: "application/pdf", sourceUnit: "page", pages: parsed.data.pages.map((p) => ({ ...p, unit: "page" })),
+          warnings: ["PDF 批注未提取，请对照原件。", ...(parsed.data.pages.some((p) => !p.text.trim()) ? ["PDF 部分页面没有可用文字，可能是空白页或图片页，请对照原件。"] : [])] };
       } finally { abort.abort(); await piping.catch(() => {}); }
     },
   };

@@ -231,9 +231,11 @@ export function createStage2Modules(
   const archivedOcr = new ArchivedOcrPreparation({
     db, storage, materialLifecycle: Boolean(options.materialLifecycle),
     largeUploads: options.largeUploads,
+    ...(options.largeUploads && options.largeUploadBucket ? { largeOriginalStorage: new R2LargeUploadStorage(options.largeUploadBucket) } : {}),
     identityChecks: (principal) => ports.identity.transactionChecks(principal),
   });
   const archivedOcrRunner = new ArchivedOcrRunner({db,storage,provider,validator:draftValidator,
+    ...(options.largeUploads && options.largeUploadBucket ? { largeOriginalStorage: new R2LargeUploadStorage(options.largeUploadBucket) } : {}),
     identityChecks:(principal)=>ports.identity.transactionChecks(principal)});
   const materials = new MaterialService(repository, storage, options.largeUploads && options.largeUploadBucket ? new R2LargeUploadStorage(options.largeUploadBucket) : undefined);
   const privateSource =

@@ -87,6 +87,13 @@ test("derived images use bounded JPEG alternatives only when needed to fit the o
   });
 });
 
+test("100 MB PDF image preparation retains the existing combined byte boundary", () => {
+  const available = 100 * 1024 * 1024 - 100_000_000;
+  const page = (size) => [{ png: new Blob([new Uint8Array(size)], { type: "image/png" }), jpeg: null }];
+  assert.equal(selectPreparedPdfImages(100_000_000, page(available), 1, true)[0].size, available);
+  assert.throws(() => selectPreparedPdfImages(100_000_000, page(available + 1), 1, true), { code: "INVALID_INPUT" });
+});
+
 test("large prepared pages retry at bounded smaller dimensions under the same byte limit", async () => {
   const calls = [];
   const blobs = (size) => [

@@ -13,6 +13,7 @@ import {
   emptyPasswordPdf,
 } from "../fixtures/pdf-passive-samples.mjs";
 import { textPdf } from "../fixtures/stage2-dataset.mjs";
+import { syntheticPdf } from "../fixtures/synthetic-large-pdf.mjs";
 
 const app = path.resolve(import.meta.dirname, "../..");
 const require = createRequire(path.join(app, "package.json"));
@@ -45,6 +46,7 @@ window.runPdfBatch = async (bytes, first) => {
   return images.map(file => file.name);
 };
 window.runArchivedPdf = async (bytes, first) => (await prepareArchivedPdfBatch(new File([new Uint8Array(bytes)], 'archived.pdf'),first)).map(file=>file.name);
+window.runArchivedFile = async (file) => (await prepareArchivedPdfBatch(file,1)).map(item=>item.name);
 window.runOversized = () => window.runPdf(new Uint8Array(20*1024*1024+1), 'oversized.pdf');
 `,
   },
@@ -145,6 +147,19 @@ test("archived PDF explicitly renders the first page even if the browser sees te
     const names=await page.evaluate((bytes)=>window.runArchivedPdf(bytes,1),[...textPdf("Synthetic text")]);
     assert.deepEqual(names,["page-1.png"]);
   }finally{await context.close();}
+});
+
+test("archived PDF above 20 MiB renders the original page through file ranges", async () => {
+  const file = path.join(temp, "synthetic-large.pdf");
+  syntheticPdf(file, 21 * 1024 * 1024);
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage(); await page.goto(origin);
+    await page.waitForFunction(() => typeof window.runArchivedFile === "function");
+    await page.evaluate(() => { const input = document.createElement("input"); input.type = "file"; input.id = "large-fixture"; document.body.append(input); });
+    await page.locator("#large-fixture").setInputFiles(file);
+    assert.deepEqual(await page.evaluate(() => window.runArchivedFile(document.querySelector("#large-fixture").files[0])), ["page-1.png"]);
+  } finally { await context.close(); }
 });
 
 test("browser accepts passive PDF features, ignores actions and shows an accurate password error", async () => {

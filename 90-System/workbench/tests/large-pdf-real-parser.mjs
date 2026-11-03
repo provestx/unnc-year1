@@ -107,3 +107,49 @@ test("synthetic 100 MB PDF reaches real Poppler through staged intake and bounde
     assert.equal(await learning.availability({ ...actor, accountId: BOB, dataOwner: BOB }, confirmation.materialVersionId), null);
   } finally { globalThis.fetch = nativeFetch; globalThis.FixedLengthStream = oldFixed; }
 });
+
+test("large blank PDF can be archived and enter bounded OCR preparation without a model send", async (t) => {
+  const { Miniflare, NoOpLog } = await import("miniflare");
+  const { runtimeFixture, ALICE } = await import("./fixtures/stage2-runtime-fixture.mjs");
+  const { COURSE_ID, screenshotPng } = await import("./fixtures/stage2-dataset.mjs");
+  const { stage2Api } = await import("./fixtures/stage2-api.mjs");
+  const { openAsBlob } = await import("node:fs");
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "large-blank-intake-")); t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const pdf = path.join(temp, "blank.pdf"); syntheticPdf(pdf, 21 * 1024 * 1024, true);
+  const server = createLargePdfServer(); await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve)); t.after(() => new Promise((resolve) => server.close(resolve)));
+  const mf = new Miniflare({ modules: true, script: "export default {fetch(){return new Response('synthetic')}}", compatibilityDate: "2026-05-15", host: "127.0.0.1", port: 0, inspectorPort: 0, cf: false, log: new NoOpLog(), r2Buckets: ["ORIGINALS"], r2Persist: false, outboundService: () => { throw Error("external requests forbidden"); } });
+  t.after(() => mf.dispose());
+  const r2 = await mf.getR2Bucket("ORIGINALS"), bucket = { get: (...args) => r2.get(...args), head: (...args) => r2.head(...args), createMultipartUpload: (...args) => r2.createMultipartUpload(...args),
+    resumeMultipartUpload: (...args) => r2.resumeMultipartUpload(...args), put: async (key, stream, options) => r2.put(key, await new Response(stream).arrayBuffer(), options) };
+  const nativeFetch = globalThis.fetch, fetcher = { fetch: (request) => nativeFetch(`http://127.0.0.1:${server.address().port}/parse`, { method: "POST", headers: request.headers, body: request.body, duplex: "half", signal: request.signal }) };
+  const api = await stage2Api(t, { additionalExports: 'export {stageLargeUpload} from "./lib/intake/large-upload-client.ts";' });
+  const f = await runtimeFixture(t, { runtime: "SQLite", api,
+    beforeRuntime: ({ DB }) => DB.exec(fs.readFileSync(new URL("../cloud/migrations/stage2-drafts/0024-large-upload.sql", import.meta.url), "utf8")),
+    extendModules(ports, options, { api: assembly, DB }) { return assembly.createStage2Modules(DB, ports, { ...options, materialLifecycle: true, largeUploads: true, largeUploadBucket: bucket, largePdfParser: fetcher }); } });
+  const file = new File([await openAsBlob(pdf)], "blank.pdf", { type: "application/pdf" }), operationId = crypto.randomUUID(), oldFixed = globalThis.FixedLengthStream;
+  globalThis.FixedLengthStream = class extends TransformStream { constructor() { super(); } };
+  try {
+    globalThis.fetch = async (url, init) => { const headers = { ...init.headers }; delete headers["X-Workbench-CSRF"];
+      return api.cloudRequest(await f.request(ALICE, String(url), { method: init.method, form: init.body, headers }), f.env); };
+    const staged = await api.stageLargeUpload(file, { operationId, courseId: COURSE_ID, generateExercises: false, reviewBeforeArchive: true, csrfToken: "fixture", signal: new AbortController().signal });
+    assert.equal(staged.state, "verified");
+    const upload = await f.call(ALICE, "/intake/large-publish", { method: "POST", input: { contractVersion: "unnc-stage2-v1", operationId } });
+    assert.equal(upload.status, 200, await upload.clone().text());
+    const { intakeId } = await upload.json(); await f.instance.process(f.jobs.shift());
+    const readyResponse = await f.call(ALICE, "/intake/status?intakeId=" + intakeId); const ready = await readyResponse.json();
+    assert.equal(ready.state, "awaiting_confirmation"); assert.equal(ready.modelJob, undefined);
+    const confirm = await f.call(ALICE, "/intake/confirm", { method: "POST", input: { contractVersion: "unnc-stage2-v1", operationId: crypto.randomUUID(), intakeId,
+      expectedRevision: ready.revision, draftRevision: ready.revision, classification: { courseId: COURSE_ID, academicYear: "2026-2027", term: "semester_1", officialWeek: null,
+        materialType: "lecture", title: "Synthetic blank", confidence: "low", evidence: [] }, tasks: [] } });
+    assert.equal(confirm.status, 200, await confirm.clone().text());
+    const materialVersionId = (await confirm.json()).materialVersionId;
+    const start = await f.call(ALICE, "/materials/archived-ocr", { method: "POST", input: { contractVersion: "unnc-stage2-v1", materialVersionId, operationId: crypto.randomUUID() } });
+    assert.equal(start.status, 200, await start.clone().text());
+    const revisionId = (await start.json()).progress.revisionId;
+    const form = new FormData(); form.set("contractVersion", "unnc-stage2-v1"); form.set("revisionId", revisionId); form.set("page", "1");
+    form.set("image", new Blob([screenshotPng()], { type: "image/png" }), "synthetic.png");
+    const image = await f.call(ALICE, "/materials/archived-ocr-page", { method: "POST", form });
+    assert.equal(image.status, 200, await image.clone().text());
+    assert.equal((await image.json()).progress.state, "queued");
+  } finally { globalThis.fetch = nativeFetch; globalThis.FixedLengthStream = oldFixed; }
+});

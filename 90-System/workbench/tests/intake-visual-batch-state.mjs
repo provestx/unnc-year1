@@ -15,6 +15,13 @@ const { createVisualBatchState, verifyVisualBatchState, resolveVisualBatch, adva
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const images = Array.from({ length: 10 }, (_, i) => ({ page: i + 1, sha256: (i % 2 ? "a" : "b").repeat(64), byteLength: 100, mediaType: "image/png" }));
 const input = () => ({ ownerId: id(1), intakeId: id(2), parentOperationId: id(3), workingRevision: id(4), originalSha256: "c".repeat(64), sourceHash: "d".repeat(64), originalByteLength: 1000, images });
+test("100 MB original keeps visual batches inside the existing 100 MiB boundary", async () => {
+  const available = 100 * 1024 * 1024 - 100_000_000;
+  const page = { ...images[0], byteLength: available };
+  const plan = await createVisualBatchState({ ...input(), originalByteLength: 100_000_000, images: [page] });
+  assert.equal(await verifyVisualBatchState(plan, 100_000_000), true);
+  await assert.rejects(createVisualBatchState({ ...input(), originalByteLength: 100_000_000, images: [{ ...page, byteLength: available + 1 }] }));
+});
 test("visual plan binds owner, original, source, image sequence and bounded batches", async () => {
   const plan = await createVisualBatchState(input());
   assert.deepEqual(plan.batches.map((batch) => batch.images.map((image) => image.page)), [[1,2],[3,4],[5,6],[7,8],[9,10]]);

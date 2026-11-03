@@ -56,7 +56,7 @@ export async function verifyOcrVisualCheckpoint(
       state.pageCount > 2000 ||
       !Number.isSafeInteger(state.originalByteLength) ||
       state.originalByteLength < 1 ||
-      state.originalByteLength >= 20 * 1024 * 1024 ||
+      state.originalByteLength > 100_000_000 ||
       !Array.isArray(state.images) ||
       state.images.length > state.pageCount ||
       state.images.some(
