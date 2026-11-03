@@ -632,3 +632,8 @@
 - 最小修复仅更新该集成夹具：旧接口404、本人原件描述与字节完整、他人描述不可读、贡献者零新增；保留模型结算、原件隔离、历史快照不变和幂等断言。不恢复已取消的共享功能、不修改产品权限或测试预算。新候选的受影响用例与正式构建结果分别以实际运行记录为准。
 
 - 后续最终 main run [40292437993](https://github.com/provestx/unnc-year1/actions/runs/40292437993)，实际 checkout `04718280fb0a464800e63bb3763f652a08d85173`：199项 Node、类型、lint、格式及 Worker 构建通过，但真实本地 PDF 冒烟在 confirm 返回503。已确认其自建一次性数据库仅初始化到0012，遗漏新版资料确认依赖的0013个人资料表；共用 native fixture 已正确追加0013，这个独立 smoke fixture 未同步。最小修复仅为本地 smoke schema 追加既有 personalMaterialsSchemaPlan，保留实际上传、隔离、维护和幂等原断言，绝不在该测试远程迁移。原失败 run 不记成功；后续焦点检查尚未运行，发布构建产物尚未上传，生产尚未备份/迁移/部署。
+
+## 2026-11-03：重叠题目来源候选的全仓检查失败
+
+- PR #296 候选 `ad6428a7e705f72ebbdb86297bc2e2f89e062fb2`：格式 run [41682462747](https://github.com/provestx/unnc-year1/actions/runs/41682462747) 报告 103 个文件；功能 run [41682466177](https://github.com/provestx/unnc-year1/actions/runs/41682466177) 在 lint 阶段报告 40 errors / 46 warnings，后续 Node 和浏览器回归未运行。
+- 与主线同树 `09c6043c` 比较，103 个格式失败文件完全相同；本 PR 修改的验证和测试文件单独 lint 在主线和候选均无报告，其余受检代码未变化。已运行定向来源校验和 TypeScript；不将 CI 后续回归记为通过。
