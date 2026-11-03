@@ -19,6 +19,10 @@ export function verifyContainerPreparation(before, after) {
   if (!before || !after || !Array.isArray(before.durable_objects?.bindings) ||
       !Array.isArray(after.durable_objects?.bindings) || !Array.isArray(before.migrations) ||
       !Array.isArray(after.migrations) || !Array.isArray(after.containers) ||
+      !Array.isArray(before.d1_databases) ||
+      !before.d1_databases.some((b) => b.binding === "DB" && typeof b.database_id === "string" && b.database_id.length > 0) ||
+      !Array.isArray(before.r2_buckets) ||
+      !["MATERIAL_ORIGINALS", "MATERIAL_CLEAN"].every((name) => before.r2_buckets.some((b) => b.binding === name && typeof b.bucket_name === "string" && b.bucket_name.length > 0)) ||
       (before.containers?.length ?? 0) !== 0 ||
       before.durable_objects.bindings.some((b) => names.includes(b.name) || classes.includes(b.class_name)) ||
       before.migrations.some((m) => tags.includes(m.tag) || m.new_sqlite_classes?.some((c) => classes.includes(c))) ||
