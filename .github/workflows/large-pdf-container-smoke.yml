@@ -47,5 +47,5 @@ jobs:
             sleep 1
           done
           if ! grep -Fq 'Ready on http://127.0.0.1:18787' "$temp_dir/wrangler.log"; then cat "$temp_dir/wrangler.log"; exit 1; fi
-          curl --noproxy 127.0.0.1 --fail-with-body --max-time 150 -sS -X POST -H 'Content-Type: application/pdf' -H "X-Source-Sha256: $sha" --data-binary "@$temp_dir/sample.pdf" http://127.0.0.1:18787/parse > "$temp_dir/result.json" || { cat "$temp_dir/wrangler.log"; exit 1; }
+          curl --noproxy 127.0.0.1 --fail-with-body --max-time 150 -sS -X POST -H 'Content-Type: application/pdf' -H "X-Source-Sha256: $sha" --data-binary "@$temp_dir/sample.pdf" http://127.0.0.1:18787/parse > "$temp_dir/result.json" || { cat "$temp_dir/result.json"; cat "$temp_dir/wrangler.log"; docker ps -a --format '{{.ID}} {{.Image}} {{.Status}}'; for id in $(docker ps -aq --filter ancestor=cloudflare/proxy-everything:3cb1195); do docker logs "$id" || true; done; exit 1; }
           node --input-type=module -e 'import fs from "node:fs"; import assert from "node:assert/strict"; const r=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); assert.equal(r.format,"unnc-large-pdf-v1"); assert.equal(r.sha256,process.argv[2]); assert.match(r.pages[0].text,/Large synthetic sample/);' "$temp_dir/result.json" "$sha"
