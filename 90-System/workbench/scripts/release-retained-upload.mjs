@@ -48,6 +48,20 @@ export async function serializeRetained({
 }) {
   if (!/^[a-f0-9]{40}$/.test(sha ?? "")) throw new Error("Missing release SHA");
   const input = JSON.parse(fs.readFileSync(configPath, "utf8"));
+  // Version-only uploads neither publish container images nor apply new DO
+  // migrations. Refuse to silently discard these resources until the release
+  // path can deploy and verify them together with the retained assets.
+  const containerNames = new Set([
+    "LARGE_PDF_CONTAINER",
+    "LARGE_OFFICE_CONTAINER",
+    "LARGE_IMAGE_CONTAINER",
+  ]);
+  if (
+    (input.containers?.length ?? 0) > 0 ||
+    (input.durable_objects?.bindings ?? []).some((row) => containerNames.has(row.name)) ||
+    active.version.resources.bindings.some((row) => containerNames.has(row.name))
+  )
+    throw new Error("Container resources require a verified container-capable release path");
   // Data-only allowlist: discard build commands, hooks, environments and all
   // candidate resource/secret configuration before invoking an offline tool.
   const config = {
