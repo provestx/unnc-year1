@@ -116,6 +116,68 @@ test("failed upload cancels speculative preparation and never stages later pages
   assert.equal(nextSignal.aborted, true);
 });
 
+test("preparation failure stops subsequent uploads after the in-flight page returns", async () => {
+  const firstInFlight = deferred(),
+    release = deferred(),
+    nextStarted = deferred();
+  const failure = new Error("synthetic next batch failure"),
+    sent = [],
+    progress = [];
+  const running = stageArchivedPdfPages({
+    initial: state(0),
+    signal: new AbortController().signal,
+    prepare: async (first) => {
+      if (first === 1) return images(1);
+      nextStarted.resolve();
+      throw failure;
+    },
+    stage: async (_revision, page) => {
+      sent.push(page);
+      firstInFlight.resolve();
+      await release.promise;
+      return state(page);
+    },
+    progress: (value) => progress.push(value.stagedPages),
+  });
+  await firstInFlight.promise;
+  await nextStarted.promise;
+  // Let the rejection handler record failure before the in-flight response.
+  await Promise.resolve();
+  release.resolve();
+  await assert.rejects(running, (error) => error === failure);
+  assert.deepEqual(sent, [1]);
+  assert.deepEqual(progress, [1]);
+});
+
+test("an incomplete prefetched range stops subsequent uploads", async () => {
+  const started = deferred(),
+    release = deferred(),
+    prepared = deferred();
+  const sent = [];
+  const running = stageArchivedPdfPages({
+    initial: state(0),
+    signal: new AbortController().signal,
+    prepare: async (first) => {
+      if (first === 1) return images(1);
+      prepared.resolve();
+      return images(9, 1);
+    },
+    stage: async (_revision, page) => {
+      sent.push(page);
+      started.resolve();
+      await release.promise;
+      return state(page);
+    },
+    progress: () => {},
+  });
+  await started.promise;
+  await prepared.promise;
+  await new Promise((resolve) => setImmediate(resolve));
+  release.resolve();
+  await assert.rejects(running, { code: "INVALID_RESPONSE" });
+  assert.deepEqual(sent, [1]);
+});
+
 test("resumes from the server checkpoint and rejects incomplete prepared ranges", async () => {
   const prepared = [],
     sent = [];

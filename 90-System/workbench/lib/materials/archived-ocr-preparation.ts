@@ -19,22 +19,33 @@ export async function stageArchivedPdfPages(options: {
     | {
         first: number;
         controller: AbortController;
+        failure?: { error: unknown };
         result: Promise<
           { images: File[]; error?: never } | { images?: never; error: unknown }
         >;
       }
     | undefined;
-  const start = (first: number) => {
+  const start = (first: number): NonNullable<typeof pending> => {
     const controller = new AbortController();
     const signal = AbortSignal.any([options.signal, controller.signal]);
-    return {
+    const expectedPages = Math.min(8, state.pageCount - first + 1);
+    const work: NonNullable<typeof pending> = {
       first,
       controller,
-      result: options.prepare(first, signal).then(
-        (images) => ({ images }),
-        (error: unknown) => ({ error }),
-      ),
+      result: Promise.resolve({ images: [] }),
     };
+    work.result = options
+      .prepare(first, signal)
+      .then((images) => {
+        if (images.length !== expectedPages)
+          throw new IntakeClientError("INVALID_RESPONSE", true);
+        return { images };
+      })
+      .catch((error: unknown) => {
+        work.failure = { error };
+        return { error };
+      });
+    return work;
   };
   try {
     while (state.stagedPages < state.pageCount) {
@@ -55,6 +66,7 @@ export async function stageArchivedPdfPages(options: {
       if (next <= state.pageCount) pending = start(next);
       for (const [index, image] of images.entries()) {
         options.signal.throwIfAborted();
+        if (pending?.failure) throw pending.failure.error;
         state = await options.stage(state.revisionId, first + index, image);
         options.progress(state);
       }
