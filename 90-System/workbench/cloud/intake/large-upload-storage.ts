@@ -28,21 +28,22 @@ export type VerifiedOriginal = { readonly [originalBrand]: true };
 // For backup only, originalId is the operation ID when stagingAttemptId is
 // present. A partNumber names a separately persisted immutable mirror, not an
 // inaccessible R2 multipart part.
-export type LargeOriginal = { ownerId: string; originalId: string; byteLength: number; serverSha256: string; stagingAttemptId?: string; partNumber?: number };
+export type LargeOriginal = { ownerId: string; originalId: string; byteLength: number; serverSha256: string; stagingAttemptId?: string; partNumber?: number; isolated?: true };
 const verifiedOriginals = new WeakMap<object, { binding: string; version: string; bucket: R2Bucket }>();
 export function largeOriginalKey(value: LargeOriginal): string {
   if (!uuid.safeParse(value.ownerId).success || !uuid.safeParse(value.originalId).success ||
       (value.stagingAttemptId !== undefined && !uuid.safeParse(value.stagingAttemptId).success) ||
+      (value.isolated !== undefined && (value.isolated !== true || value.stagingAttemptId !== undefined)) ||
       (value.partNumber !== undefined && (value.stagingAttemptId === undefined || !Number.isSafeInteger(value.partNumber) || value.partNumber < 1 || value.partNumber > 20 || value.byteLength > LARGE_UPLOAD_PART_BYTES)) ||
       !Number.isSafeInteger(value.byteLength) || value.byteLength < 1 || value.byteLength > LARGE_UPLOAD_MAX_BYTES ||
       !sha256.safeParse(value.serverSha256).success) invalid();
   return value.stagingAttemptId === undefined
-    ? `original/${value.ownerId}/${value.originalId}`
+    ? `original/${value.isolated ? "large/" : ""}${value.ownerId}/${value.originalId}`
     : value.partNumber === undefined
       ? `upload-staging/${value.ownerId}/${value.originalId}/${value.stagingAttemptId}`
       : `upload-parts/${value.ownerId}/${value.originalId}/${value.stagingAttemptId}/${value.partNumber}`;
 }
-const originalBinding = (value: LargeOriginal) => JSON.stringify([value.ownerId, value.originalId, value.byteLength, value.serverSha256, value.stagingAttemptId ?? null, ...(value.partNumber === undefined ? [] : [value.partNumber])]);
+const originalBinding = (value: LargeOriginal) => JSON.stringify([value.ownerId, value.originalId, value.byteLength, value.serverSha256, value.stagingAttemptId ?? null, ...(value.partNumber === undefined ? [] : [value.partNumber]), ...(value.isolated ? ["isolated"] : [])]);
 const verificationBinding = (session: LargeUploadSession) => JSON.stringify([
   session.ownerId, session.operationId, session.attemptId, session.uploadId,
   session.byteLength, session.originalSha256,
@@ -86,7 +87,8 @@ export async function largeUploadOriginalId(session: LargeUploadSession): Promis
 
 export class R2LargeUploadStorage {
   constructor(private readonly bucket: R2Bucket, private readonly beforeWrite?: () => Promise<void>,
-    private readonly writeGate?: { run<T>(work: () => Promise<T>): Promise<T> }) {}
+    private readonly writeGate?: { run<T>(work: () => Promise<T>): Promise<T> },
+    private readonly isolatedOriginals = false) {}
 
   // The gate must hold a native writer ticket for the entire operation, not
   // merely check a lease before dispatch. The caller owns the ticket lifetime.
@@ -291,7 +293,7 @@ export class R2LargeUploadStorage {
     const key = checkSession(session), binding = verifiedUploads.get(proof);
     if (!binding || binding.bucket !== this.bucket || binding.binding !== verificationBinding(session)) invalid();
     const originalId = await largeUploadOriginalId(session);
-    const privateStorageKey = `original/${session.ownerId}/${originalId}`;
+    const privateStorageKey = `original/${this.isolatedOriginals ? "large/" : ""}${session.ownerId}/${originalId}`;
     const source = await this.bucket.get(key);
     if (!source || source.version !== binding.version || source.size !== session.byteLength) {
       if (source) await source.body.cancel();

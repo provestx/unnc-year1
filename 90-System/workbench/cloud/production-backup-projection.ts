@@ -929,7 +929,8 @@ export function createApplicationBackupProjection(
         if (
           !uuid.safeParse(owner).success ||
           !uuid.safeParse(id).success ||
-          value.privateStorageKey !== `original/${owner}/${id}` ||
+          (value.privateStorageKey !== `original/${owner}/${id}` &&
+            !(options.largeUploads && value.privateStorageKey === `original/large/${owner}/${id}`)) ||
           !exactKeys(value, [
             "originalId",
             "ownerId",
@@ -1094,7 +1095,8 @@ export function createApplicationBackupProjection(
             fail();
           if (
             (!visual &&
-              !/^original\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(key)) ||
+              !/^original\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(key) &&
+              !(options.largeUploads && /^original\/large\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(key))) ||
             !resolveHash
           )
             fail();
@@ -1113,7 +1115,18 @@ export function createApplicationBackupProjection(
       try {revision=validateStoredOcrRevision(json(row.payload));} catch {return fail();}
       match([revision.revisionId,revision.ownerId,revision.originalId,revision.originalSha256],
         [row.revision_id,row.owner_id,row.original_id,row.original_sha256]);
-      add("originals",`original/${revision.ownerId}/${revision.originalId}`,revision.originalSha256);
+      let originalKey = `original/${revision.ownerId}/${revision.originalId}`;
+      if (options.largeUploads && resolveHash) {
+        const isolatedKey = `original/large/${revision.ownerId}/${revision.originalId}`;
+        const [legacyHash, isolatedHash] = await Promise.all([
+          resolveHash({store:"originals",key:originalKey,rowSha256}),
+          resolveHash({store:"originals",key:isolatedKey,rowSha256}),
+        ]);
+        if (legacyHash !== null && isolatedHash !== null) fail();
+        if (isolatedHash !== null) originalKey = isolatedKey;
+        if ((isolatedHash ?? legacyHash) !== revision.originalSha256) fail();
+      }
+      add("originals",originalKey,revision.originalSha256);
       const checkpoint=revision.checkpoint as OcrVisualCheckpoint | null;
       if (checkpoint) {
         if (!(await verifyOcrVisualCheckpoint(revision,checkpoint))) fail();

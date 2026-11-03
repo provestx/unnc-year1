@@ -17,7 +17,7 @@ fs.writeFileSync(entry, ["repository", "large-upload-repository", "large-upload-
 await build({ entryPoints: [entry], outfile: path.join(temp, "bundle.mjs"), bundle: true, platform: "node", format: "esm" });
 const { IntakeRepository, D1LargeUploadRepository, R2LargeUploadStorage } = await import(pathToFileURL(path.join(temp, "bundle.mjs")));
 
-test("publication transfers a verified original and reservation atomically", async () => {
+for (const isolated of [false, true]) test(`publication transfers a verified ${isolated ? "isolated" : "legacy"} original and reservation atomically`, async () => {
   const db = sqliteD1();
   const oldFixed = globalThis.FixedLengthStream;
   globalThis.FixedLengthStream = class extends TransformStream { constructor() { super(); } };
@@ -34,7 +34,7 @@ test("publication transfers a verified original and reservation atomically", asy
       async get(key, options) { const value = objects.get(key); if (!value) return null; const body = options?.range ? value.subarray(options.range.offset, options.range.offset + options.range.length) : value; return { size: value.length, version: createHash("sha256").update(value).digest("hex"), body: new ReadableStream({ start(controller) { controller.enqueue(body); controller.close(); } }) }; },
       async put(key, stream) { if (objects.has(key)) return null; const reader = stream.getReader(), chunks = []; for (;;) { const part = await reader.read(); if (part.done) break; chunks.push(part.value); } const result = Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))); objects.set(key, result); return { size: result.length }; },
     };
-    const storage = new R2LargeUploadStorage(bucket);
+    const storage = new R2LargeUploadStorage(bucket, undefined, undefined, isolated);
     async function prepare() {
       const operationId = randomUUID(), input = { ownerId, operationId, requestHash: hash, originalSha256: hash, byteLength: 3, filename: "synthetic.pdf", courseId, generateExercises: false, reviewBeforeArchive: true };
       let state = await large.create(input);
@@ -59,12 +59,21 @@ test("publication transfers a verified original and reservation atomically", asy
       return { record, op, state, proof };
     }
     const first = await prepare();
+    assert.equal(first.proof.privateStorageKey, `original/${isolated ? "large/" : ""}${ownerId}/${first.proof.originalId}`);
+    if (isolated) {
+      // A failed/uncertain publication can share a key with pre-existing
+      // bytes. Time alone must not authorize the orphan cleaner to delete it.
+      const future = "2030-01-01T00:00:00.000Z";
+      assert.equal((await repo.orphanArtifacts(future)).some((a) => a.artifactId === first.proof.originalId), false);
+      assert.equal(await repo.claimOrphanArtifact(first.proof.originalId, first.proof.privateStorageKey, future), false);
+      assert.deepEqual(objects.get(first.proof.privateStorageKey), Buffer.from(bytes));
+    }
     await assert.rejects(repo.create(first.record, first.op, [], [], { state: first.state, proof: { ...first.proof } }));
     await repo.create(first.record, first.op, [], [], { state: first.state, proof: first.proof });
     await repo.stageLargeArtifact(first.record);
     assert.equal((await large.read(ownerId, first.op.operationId)).state, "published");
     assert.equal((await repo.usage(ownerId, "2026-11-03", stamp)).bytes, 3);
-    const original = { ownerId, originalId: first.record.original.originalId, byteLength: 3, serverSha256: hash };
+    const original = { ownerId, originalId: first.record.original.originalId, byteLength: 3, serverSha256: hash, ...(isolated ? { isolated: true } : {}) };
     const originalProof = await storage.verifyOriginal(original);
     assert.ok(originalProof);
     assert.deepEqual(await storage.readOriginalRange(original, originalProof, 1, 2), Uint8Array.of(2, 3));

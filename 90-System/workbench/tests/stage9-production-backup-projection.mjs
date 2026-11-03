@@ -3967,6 +3967,13 @@ test("large-upload backup preserves a published operation and rejects an unbound
   const targetPort = api.createD1BackupPort({ db: target.db, resourceId: "synthetic-published-target", limits: backupLimits, referenceProjector: p.referenceProjector });
   await targetPort.restore(await sourcePort.capture(), { run: (work) => work() });
   assert.deepEqual(table(snapshot(target.sql), "material_large_upload_operations").rows, table(image, "material_large_upload_operations").rows);
+  const isolatedImage = clone(image), isolatedKey = `original/large/${f.ids.owner}/${f.ids.original}`;
+  for (const tableImage of isolatedImage.tables) for (const record of tableImage.rows)
+    for (const [name, value] of Object.entries(record))
+      if (typeof value === "string" && value.includes(f.originalKey)) record[name] = value.replaceAll(f.originalKey, isolatedKey);
+  const isolatedRefs = await p.referenceProjector(isolatedImage);
+  assert.ok(isolatedRefs.objectReferences.some((ref) => ref.key === isolatedKey && ref.sha256 === state.originalSha256));
+  assert.equal(isolatedRefs.objectReferences.some((ref) => ref.key === f.originalKey), false);
   const forged = clone(image), row = table(forged, "material_large_upload_operations").rows[0], payload = JSON.parse(row.payload);
   payload.originalSha256 = "c".repeat(64); row.payload = canonical(payload);
   await reject(p.inspectCoverage(forged));

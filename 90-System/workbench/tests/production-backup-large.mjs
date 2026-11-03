@@ -15,7 +15,7 @@ test("encrypted large-original backup restores bounded chunks and refuses tamper
   fs.writeFileSync(entry, ["cloud/production-backup.ts", "cloud/production-backup-large.ts", "cloud/production-backup-original-verifier.ts", "cloud/production-backup-adapters.ts", "cloud/intake/large-upload-storage.ts"].map((file) => `export * from ${JSON.stringify(path.join(app, file))};`).join("\n"));
   await build({ entryPoints: [entry], outfile: path.join(temp, "bundle.mjs"), bundle: true, platform: "node", format: "esm" });
   const { captureLargeOriginal, verifyLargeOriginalBackup, verifyLargeOriginalRestored, restoreLargeOriginal, createWebCryptoBackupSealer, R2LargeUploadStorage,
-    createProductionBackupOriginalVerifier, productionBackupCanonicalJson } = await import(pathToFileURL(path.join(temp, "bundle.mjs")));
+    createProductionBackupOriginalVerifier, productionBackupCanonicalJson, largeOriginalKey } = await import(pathToFileURL(path.join(temp, "bundle.mjs")));
   const targetBytes = process.env.LARGE_BACKUP_TEST_BYTES ? Number(process.env.LARGE_BACKUP_TEST_BYTES) : 2 * 1024 * 1024 + 37;
   assert.ok(Number.isSafeInteger(targetBytes) && targetBytes > 1024 * 1024 && targetBytes <= 100_000_000);
   const bytes = new Uint8Array(targetBytes); for (let i = 0; i < bytes.length; i++) bytes[i] = i % 251;
@@ -92,5 +92,25 @@ test("encrypted large-original backup restores bounded chunks and refuses tamper
     await verifyLargeOriginalRestored(stagedContext, stagedTarget, staged);
     await assert.rejects(verifyLargeOriginalBackup(stagedContext, { ...staged, stagingAttemptId: randomUUID() }));
     await assert.rejects(restoreLargeOriginal(stagedContext, stagedTarget, staged));
+    // A large original and a legacy original can have the same IDs without
+    // sharing an R2 key or letting restoration overwrite the legacy object.
+    const isolated = { ...original, isolated: true };
+    const isolatedKey = largeOriginalKey(isolated);
+    assert.equal(isolatedKey, `original/large/${original.ownerId}/${original.originalId}`);
+    assert.notEqual(isolatedKey, key);
+    const isolatedSource = new R2LargeUploadStorage(bucket(new Map([[isolatedKey, bytes]]),
+      new Map([[isolatedKey, { httpMetadata: metadata.http, customMetadata: metadata.custom }]])));
+    const isolatedContext = { ...context, ref: "synthetic/backup-isolated" };
+    await captureLargeOriginal(isolatedContext, isolatedSource, isolated, metadata);
+    await verifyLargeOriginalBackup(isolatedContext, isolated);
+    await assert.rejects(verifyLargeOriginalBackup(isolatedContext, original));
+    const legacy = Uint8Array.of(99), combined = new Map([[key, legacy]]), isolatedTarget = bucket(combined);
+    await restoreLargeOriginal(isolatedContext, isolatedTarget, isolated);
+    assert.deepEqual(combined.get(key), legacy);
+    assert.deepEqual(combined.get(isolatedKey), bytes);
+    await verifyLargeOriginalRestored(isolatedContext, isolatedTarget, isolated);
+    await assert.rejects(restoreLargeOriginal(isolatedContext, isolatedTarget, isolated));
+    assert.deepEqual(combined.get(key), legacy);
+    assert.throws(() => largeOriginalKey({ ...staged, isolated: true }));
   } finally { globalThis.FixedLengthStream = old; }
 });
