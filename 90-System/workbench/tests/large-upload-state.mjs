@@ -16,11 +16,12 @@ fs.writeFileSync(entry, `export * from ${JSON.stringify(path.join(app, "cloud/in
 await build({ entryPoints: [entry], outfile: path.join(temp, "state.mjs"), bundle: true, platform: "node", format: "esm" });
 const state = await import(pathToFileURL(path.join(temp, "state.mjs")));
 const hash = "a".repeat(64), wrong = "b".repeat(64);
-const create = () => state.createLargeUploadState({ ownerId: randomUUID(), operationId: randomUUID(), requestHash: hash, originalSha256: hash, byteLength: 3 });
+const metadata = () => ({ filename: "synthetic.pdf", courseId: randomUUID(), generateExercises: false, reviewBeforeArchive: true });
+const create = () => state.createLargeUploadState({ ownerId: randomUUID(), operationId: randomUUID(), requestHash: hash, originalSha256: hash, byteLength: 3, ...metadata() });
 
 test("multipart state requires a persisted claim and matching part before completion", async () => {
   const bytes = Uint8Array.of(1, 2, 3), digest = createHash("sha256").update(bytes).digest("hex");
-  let value = state.createLargeUploadState({ ownerId: randomUUID(), operationId: randomUUID(), requestHash: hash, originalSha256: digest, byteLength: 3 });
+  let value = state.createLargeUploadState({ ownerId: randomUUID(), operationId: randomUUID(), requestHash: hash, originalSha256: digest, byteLength: 3, ...metadata() });
   assert.throws(() => state.claimLargeUploadCompletion(value));
   value = state.recordMultipartStarted(value, "upload-id");
   assert.throws(() => state.claimLargeUploadCompletion(value));

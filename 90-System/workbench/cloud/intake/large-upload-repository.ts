@@ -13,10 +13,10 @@ import type { Statement } from "./repository";
 // This repository persists a server-owned operation; the route must still
 // authenticate the principal and check current authorization on every action.
 export class D1LargeUploadRepository {
-  constructor(private readonly db: D1Database, private readonly authorizationChecks: (ownerId: string) => Promise<readonly Statement[]>) {}
+  constructor(private readonly db: D1Database, private readonly authorizationChecks: (ownerId: string, courseId: string) => Promise<readonly Statement[]>) {}
 
-  private async guardedWrite(ownerId: string, write: D1PreparedStatement): Promise<D1Result> {
-    const checks = await this.authorizationChecks(ownerId);
+  private async guardedWrite(ownerId: string, courseId: string, write: D1PreparedStatement): Promise<D1Result> {
+    const checks = await this.authorizationChecks(ownerId, courseId);
     if (!checks.length) throw new IntakeError("FORBIDDEN", 403);
     const statements = checks.map((check) => this.db.prepare(`SELECT CASE WHEN ((${check.sql})=1) THEN 1 ELSE json('large-upload-authorization-failed') END`).bind(...check.bindings));
     const results = await this.db.batch([...statements, write]);
@@ -38,17 +38,17 @@ export class D1LargeUploadRepository {
     return value;
   }
 
-  async create(input: Pick<LargeUploadState, "ownerId" | "operationId" | "requestHash" | "originalSha256" | "byteLength">): Promise<LargeUploadState> {
+  async create(input: Pick<LargeUploadState, "ownerId" | "operationId" | "requestHash" | "originalSha256" | "byteLength" | "filename" | "courseId" | "generateExercises" | "reviewBeforeArchive">): Promise<LargeUploadState> {
     return (await this.createOrRead(input)).state;
   }
-  async createOrRead(input: Pick<LargeUploadState, "ownerId" | "operationId" | "requestHash" | "originalSha256" | "byteLength">): Promise<{ state: LargeUploadState; created: boolean }> {
+  async createOrRead(input: Pick<LargeUploadState, "ownerId" | "operationId" | "requestHash" | "originalSha256" | "byteLength" | "filename" | "courseId" | "generateExercises" | "reviewBeforeArchive">): Promise<{ state: LargeUploadState; created: boolean }> {
     const created = createLargeUploadState(input);
-    const result = await this.guardedWrite(created.ownerId, this.db.prepare("INSERT OR IGNORE INTO material_large_upload_operations(owner_id,operation_id,request_hash,revision,state,payload) VALUES(?,?,?,?,?,?)")
+    const result = await this.guardedWrite(created.ownerId, created.courseId, this.db.prepare("INSERT OR IGNORE INTO material_large_upload_operations(owner_id,operation_id,request_hash,revision,state,payload) VALUES(?,?,?,?,?,?)")
       .bind(created.ownerId, created.operationId, created.requestHash, created.revision, created.state, JSON.stringify(created)));
     if (!result.success) throw new IntakeError("UNAVAILABLE", 503, true);
     if (result.meta.changes === 1) return { state: created, created: true };
     const current = await this.read(created.ownerId, created.operationId);
-    if (!current || current.requestHash !== created.requestHash || current.originalSha256 !== created.originalSha256 || current.byteLength !== created.byteLength)
+    if (!current || current.requestHash !== created.requestHash || current.originalSha256 !== created.originalSha256 || current.byteLength !== created.byteLength || current.courseId !== created.courseId || current.filename !== created.filename || current.generateExercises !== created.generateExercises || current.reviewBeforeArchive !== created.reviewBeforeArchive)
       throw new IntakeError("IDEMPOTENCY_CONFLICT", 409);
     return { state: current, created: false };
   }
@@ -56,9 +56,9 @@ export class D1LargeUploadRepository {
   private async change(previous: LargeUploadState, next: LargeUploadState): Promise<LargeUploadState> {
     const old = validateLargeUploadState(previous), value = validateLargeUploadState(next);
     if (old.ownerId !== value.ownerId || old.operationId !== value.operationId || old.requestHash !== value.requestHash ||
-        old.originalSha256 !== value.originalSha256 || old.byteLength !== value.byteLength || old.revision === value.revision)
+        old.originalSha256 !== value.originalSha256 || old.byteLength !== value.byteLength || old.filename !== value.filename || old.courseId !== value.courseId || old.generateExercises !== value.generateExercises || old.reviewBeforeArchive !== value.reviewBeforeArchive || old.revision === value.revision)
       throw new IntakeError("INVALID_INPUT");
-    const result = await this.guardedWrite(old.ownerId, this.db.prepare("UPDATE material_large_upload_operations SET revision=?,state=?,payload=? WHERE owner_id=? AND operation_id=? AND request_hash=? AND revision=? AND state=? AND payload=?")
+    const result = await this.guardedWrite(old.ownerId, old.courseId, this.db.prepare("UPDATE material_large_upload_operations SET revision=?,state=?,payload=? WHERE owner_id=? AND operation_id=? AND request_hash=? AND revision=? AND state=? AND payload=?")
       .bind(value.revision, value.state, JSON.stringify(value), old.ownerId, old.operationId, old.requestHash, old.revision, old.state, JSON.stringify(old)));
     if (!result.success) throw new IntakeError("UNAVAILABLE", 503, true);
     if (result.meta.changes !== 1) throw new IntakeError("REVISION_CONFLICT", 409);

@@ -11,6 +11,8 @@ const partSchema = z.object({
 }).strict();
 const schema = z.object({
   ownerId: uuid, operationId: uuid, requestHash: sha256, originalSha256: sha256,
+  filename: z.string().min(1).max(200).regex(/^[^\x00-\x1f]+$/), courseId: uuid,
+  generateExercises: z.boolean(), reviewBeforeArchive: z.boolean(),
   byteLength: z.number().int().min(1).max(LARGE_UPLOAD_MAX_BYTES),
   attemptId: uuid, revision: uuid, uploadId: z.string().min(1).max(1024).nullable(),
   state: z.enum(["starting", "uploading", "writing", "completing", "verifying", "complete", "unknown", "failed"]),
@@ -37,7 +39,7 @@ export function validateLargeUploadState(value: unknown): LargeUploadState {
 function next(s: LargeUploadState, update: Partial<LargeUploadState>): LargeUploadState {
   return validateLargeUploadState({ ...s, ...update, revision: crypto.randomUUID() });
 }
-export function createLargeUploadState(input: Pick<LargeUploadState, "ownerId" | "operationId" | "requestHash" | "originalSha256" | "byteLength">): LargeUploadState {
+export function createLargeUploadState(input: Pick<LargeUploadState, "ownerId" | "operationId" | "requestHash" | "originalSha256" | "byteLength" | "filename" | "courseId" | "generateExercises" | "reviewBeforeArchive">): LargeUploadState {
   return validateLargeUploadState({ ...input, attemptId: crypto.randomUUID(), revision: crypto.randomUUID(), uploadId: null, state: "starting", parts: [], pending: null });
 }
 export function recordMultipartStarted(raw: LargeUploadState, uploadId: string): LargeUploadState {

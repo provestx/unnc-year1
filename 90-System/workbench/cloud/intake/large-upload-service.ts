@@ -39,7 +39,7 @@ export class LargeUploadService {
   async status(principal: TrustedPrincipal, input: Input) { return this.current(principal, input); }
   async start(principal: TrustedPrincipal, raw: Input): Promise<LargeUploadState> {
     const { ownerId, input, hash } = await this.bound(principal, raw);
-    const acquired = await this.repository.createOrRead({ ownerId, operationId: input.operationId, requestHash: hash, originalSha256: input.originalSha256, byteLength: input.byteLength });
+    const acquired = await this.repository.createOrRead({ ownerId, operationId: input.operationId, requestHash: hash, originalSha256: input.originalSha256, byteLength: input.byteLength, filename: input.filename, courseId: input.courseId, generateExercises: input.generateExercises, reviewBeforeArchive: input.reviewBeforeArchive });
     if (!acquired.created) return acquired.state;
     return this.startAttempt(acquired.state);
   }

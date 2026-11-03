@@ -22,7 +22,7 @@ test("authorized multipart staging persists claims, rejects cross-owner access, 
   const d1 = sqliteD1(), sessions = new Map(), objects = new Map();
   try {
     d1.db.exec("CREATE TABLE auth_users(id TEXT PRIMARY KEY)");
-    d1.db.exec(fs.readFileSync(path.join(app, "cloud/migrations/stage2-drafts/0021-large-upload.sql"), "utf8"));
+    d1.db.exec(fs.readFileSync(path.join(app, "cloud/migrations/stage2-drafts/0024-large-upload.sql"), "utf8"));
     const who = principal(), other = principal(randomUUID());
     d1.db.prepare("INSERT INTO auth_users(id) VALUES(?)").run(who.accountId);
     d1.db.prepare("INSERT INTO auth_users(id) VALUES(?)").run(other.accountId);
@@ -35,10 +35,12 @@ test("authorized multipart staging persists claims, rejects cross-owner access, 
       }; },
       async get(key) { const chunks = objects.get(key); if (!chunks) return null; let index = 0; return { version: "synthetic-version", size: chunks.reduce((n, part) => n + part.length, 0), body: new ReadableStream({ pull(controller) { if (index === chunks.length) controller.close(); else controller.enqueue(chunks[index++]); } }) }; },
     };
-    const repo = new D1LargeUploadRepository(d1, async () => [{ sql: "SELECT 1", bindings: [] }]);
+    const courseId = randomUUID();
+    const repo = new D1LargeUploadRepository(d1, async (ownerId, requestedCourseId) => [{ sql: "SELECT ?= ? AND ?= ?", bindings: [ownerId, who.accountId, requestedCourseId, courseId] }]);
     const service = new LargeUploadService(repo, new R2LargeUploadStorage(bucket));
     const data = Uint8Array.of(1, 2, 3), hash = digest(data);
-    const input = { operationId: randomUUID(), filename: "synthetic.pdf", byteLength: data.length, originalSha256: hash, courseId: randomUUID(), generateExercises: true, reviewBeforeArchive: true };
+    const input = { operationId: randomUUID(), filename: "synthetic.pdf", byteLength: data.length, originalSha256: hash, courseId, generateExercises: true, reviewBeforeArchive: true };
+    await assert.rejects(service.start(who, { ...input, operationId: randomUUID(), courseId: randomUUID() }));
     const started = await service.start(who, input);
     assert.equal(started.state, "uploading");
     assert.deepEqual(await service.start(who, input), started);
