@@ -227,7 +227,7 @@ export function prepareRetainedAssets(configPath) {
       .relative(serverDirectory, path.resolve(serverDirectory, originalMain))
       .split(path.sep)
       .join("/");
-  const wrapper = `// Retain production ASSETS; serve only this build's public frontend modules.\nimport worker from ${JSON.stringify(originalImport)};\nexport * from ${JSON.stringify(originalImport)};\nimport {createRetainedAssetProxy, frontendAssets} from "./${directoryName}/runtime.mjs";\nexport default {...worker, fetch(request, env, ctx) {\n  return worker.fetch(request, {...env, ASSETS: createRetainedAssetProxy(env.ASSETS, frontendAssets)}, ctx);\n}};\n`;
+  const wrapper = `// Retain production ASSETS; serve only this build's public frontend modules.\nimport worker from ${JSON.stringify(originalImport)};\nexport * from ${JSON.stringify(originalImport)};\nimport {createRetainedAssetProxy, frontendAssets} from "./${directoryName}/runtime.mjs";\nexport default {...worker, fetch(request, env, ctx) {\n  return worker.fetch(request, {...env, ASSETS: createRetainedAssetProxy(env.ASSETS, frontendAssets), PUBLIC_FRONTEND_ASSETS: frontendAssets}, ctx);\n}};\n`;
   // All input checks complete before writing generated build output/config.
   if (previous) fs.rmSync(generatedDirectory, { recursive: true });
   fs.mkdirSync(generatedDirectory);

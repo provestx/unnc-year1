@@ -61,6 +61,8 @@ export type CloudEnv = GraderEnv & {
   DB: D1Database;
   MODEL_PROVIDER?: string;
   ASSETS: Fetcher;
+  // Supplied only by the retained-asset build wrapper, not by the request.
+  PUBLIC_FRONTEND_ASSETS?: ReadonlyMap<string, unknown>;
   ACCOUNTS_ENABLED?: string;
   REGISTRATION_PASSWORD_HASH?: string;
   ACCOUNT_PREVIEW?: string;
