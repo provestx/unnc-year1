@@ -476,7 +476,7 @@ test("unimported grades survive a newer publication; covered/older events do not
     .run(JSON.stringify(later));
 });
 
-test("preview lists/downloads/models share an explicitly approved knowledge version with no private marker", async () => {
+test("preview reads approved knowledge while retired grading cannot send or expose private content", async () => {
   const before = sql.prepare("SELECT COUNT(*) n FROM cloud_sessions").get().n;
   const data = await call("/api/local/data", undefined, "preview");
   assert.deepEqual(
@@ -510,18 +510,16 @@ test("preview lists/downloads/models share an explicitly approved knowledge vers
       .status,
     404,
   );
+  const assetReadsBeforeGrade = [...assetReads];
   const result = await call(
     "/api/local/preview/grade",
     { mode: "recall", items: [item()], index: 1 },
     "preview",
   );
-  assert.equal(result.status, 200, result.text);
-  assert.equal(modelInputs.length, 1);
-  assert.ok(
-    modelInputs[0].includes("Approved knowledge") &&
-      !modelInputs[0].includes(privateMarker),
-  );
-  assert.equal(assetReads.at(-1), "/__private/preview/knowledge.md");
+  assert.equal(result.status, 410, result.text);
+  assert.equal(result.body.code, "LEGACY_FEATURE_RETIRED");
+  assert.equal(modelInputs.length, 0);
+  assert.deepEqual(assetReads, assetReadsBeforeGrade);
   assert.equal(
     sql.prepare("SELECT COUNT(*) n FROM cloud_sessions").get().n,
     before,
@@ -596,7 +594,7 @@ test("preview login success preserves admin failures and shared IP budget; paral
   assert.equal(burst.filter((r) => r.status === 429).length, 10);
 });
 
-test("partial archive schema degrades ordinary reads, disables trash/writes and recovers after repair", async () => {
+test("partial archive schema degrades ordinary reads, rejects retired writes and recovers after repair", async () => {
   insert(1);
   sql.exec(
     "DROP TABLE practice_archives;CREATE TABLE practice_archives(session_id TEXT PRIMARY KEY)",
@@ -614,19 +612,22 @@ test("partial archive schema degrades ordinary reads, disables trash/writes and 
       (await call("/api/local/history/meta?trash=1")).body.courses,
       [],
     );
-    assert.equal(
-      (
-        await call("/api/local/history/archive", {
-          id: id(1),
-          archived: true,
-          opId: crypto.randomUUID(),
-        })
-      ).status,
-      409,
-    );
-    assert.equal(
-      (await call("/api/local/sessions", { id: id(1) })).status,
-      400,
+    const beforeWrite = sql
+      .prepare("SELECT * FROM cloud_sessions WHERE id=?")
+      .get(id(1));
+    const archive = await call("/api/local/history/archive", {
+      id: id(1),
+      archived: true,
+      opId: crypto.randomUUID(),
+    });
+    assert.equal(archive.status, 410);
+    assert.equal(archive.body.code, "LEGACY_FEATURE_RETIRED");
+    const save = await call("/api/local/sessions", { id: id(1) });
+    assert.equal(save.status, 410);
+    assert.equal(save.body.code, "LEGACY_FEATURE_RETIRED");
+    assert.deepEqual(
+      sql.prepare("SELECT * FROM cloud_sessions WHERE id=?").get(id(1)),
+      beforeWrite,
     );
   } finally {
     sql.exec(
@@ -639,12 +640,16 @@ test("partial archive schema degrades ordinary reads, disables trash/writes and 
   );
 });
 
-test("restore followed by recent-summary archive uses the same version and preserves evidence", async () => {
+test("retired archive and restore requests cannot change a historical record or its evidence", async () => {
   insert(1);
   review(1);
   const original = sql.prepare("SELECT * FROM cloud_reviews").get();
   const full = (await call("/api/local/history/session?id=" + id(1))).body
     .session;
+  const beforeSession = sql
+    .prepare("SELECT * FROM cloud_sessions WHERE id=?")
+    .get(id(1));
+  const beforeArchives = sql.prepare("SELECT * FROM practice_archives").all();
   const a = await call("/api/local/history/archive", {
     id: id(1),
     updatedAt: full.updatedAt,
@@ -652,17 +657,19 @@ test("restore followed by recent-summary archive uses the same version and prese
     opId: crypto.randomUUID(),
     archived: true,
   });
-  assert.equal(a.status, 200, a.text);
+  assert.equal(a.status, 410, a.text);
+  assert.equal(a.body.code, "LEGACY_FEATURE_RETIRED");
   const restore = await call("/api/local/history/archive", {
     id: id(1),
     updatedAt: full.updatedAt,
-    archiveVersion: a.body.version,
+    archiveVersion: full.archiveVersion,
     opId: crypto.randomUUID(),
     archived: false,
   });
-  assert.equal(restore.status, 200);
+  assert.equal(restore.status, 410);
+  assert.equal(restore.body.code, "LEGACY_FEATURE_RETIRED");
   const summary = (await call("/api/local/data")).body.sessions[0];
-  assert.equal(summary.archiveVersion, restore.body.version);
+  assert.equal(summary.archiveVersion, full.archiveVersion);
   assert.ok(!JSON.stringify(summary).includes(answerMarker));
   const again = await call("/api/local/history/archive", {
     id: id(1),
@@ -671,7 +678,16 @@ test("restore followed by recent-summary archive uses the same version and prese
     opId: crypto.randomUUID(),
     archived: true,
   });
-  assert.equal(again.status, 200, again.text);
+  assert.equal(again.status, 410, again.text);
+  assert.equal(again.body.code, "LEGACY_FEATURE_RETIRED");
+  assert.deepEqual(
+    sql.prepare("SELECT * FROM cloud_sessions WHERE id=?").get(id(1)),
+    beforeSession,
+  );
+  assert.deepEqual(
+    sql.prepare("SELECT * FROM practice_archives").all(),
+    beforeArchives,
+  );
   assert.deepEqual(sql.prepare("SELECT * FROM cloud_reviews").get(), original);
 });
 

@@ -25,28 +25,20 @@ await build({
   platform: "node",
   format: "esm",
 });
-const { gradeItem, unchanged, bindSyntheticModelCompletion } = await import(
+const { bindSyntheticModelCompletion } = await import(
   pathToFileURL(path.join(temp, "grader.mjs"))
 );
-const syntheticEndpoint = "https://synthetic-model.invalid/chat/completions";
-function syntheticEnv(overrides = {}) {
-  const env = { GRADER_API_KEY: "synthetic-key", ...overrides };
-  bindSyntheticModelCompletion(env, (body, signal) =>
-    globalThis.fetch(syntheticEndpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: "Bearer synthetic-only",
-      },
-      body: JSON.stringify(body),
-      signal,
-    }),
-  );
-  return env;
-}
-const actualFetch = globalThis.fetch;
+await build({
+  entryPoints: [path.join(app, "cloud/learning/model.ts")],
+  outfile: path.join(temp, "learning-model.mjs"),
+  bundle: true,
+  platform: "node",
+  format: "esm",
+});
+const learningModel = await import(
+  pathToFileURL(path.join(temp, "learning-model.mjs"))
+);
 after(() => {
-  globalThis.fetch = actualFetch;
   fs.rmSync(temp, { recursive: true, force: true });
 });
 
@@ -177,208 +169,161 @@ test("guided feedback counts each attempt once and old graded items are not coun
     140,
   );
 });
-test("configured keys and cloned environments cannot enable model execution", async () => {
-  let calls = 0;
-  globalThis.fetch = async () => {
-    calls++;
-    throw new Error("unexpected model request");
-  };
-  const bound = syntheticEnv();
-  try {
-    for (const env of [
-      {
-        GRADER_API_KEY: "synthetic-key",
-        GRADER_BASE_URL: "https://untrusted-model.invalid",
-        GRADER_MODEL: "deepseek-flash",
-      },
-      { ...bound },
-    ]) {
-      await assert.rejects(
-        gradeItem(
-          env,
-          {
-            id: "CALC-W03-RQ01",
-            course: "CALC",
-            week: "Week03",
-            question: "synthetic question",
-            answer: "synthetic answer",
-            state: "answered",
-          },
-          undefined,
-          "synthetic course",
-          "synthetic revision",
-          "2026-10-10",
-        ),
-        /MODEL_DISABLED/,
-      );
-    }
-    assert.equal(calls, 0);
-  } finally {
-    globalThis.fetch = actualFetch;
-  }
-});
-test("explicit synthetic execution retains safe usage and sends one fixed Flash request", async () => {
-  let calls = 0;
-  const result = {
-    verdict: "正确",
-    core_error: false,
-    substantive: false,
-    gaps: "",
-    misconceptions: "",
-    key_points: ["synthetic key"],
-    knowledge_point: "synthetic",
-    basis: "synthetic",
-    uncertain: "",
-    next_stem: "synthetic stem",
-    next_questions: [],
-  };
-  globalThis.fetch = async (url, options) => {
-    calls++;
-    assert.equal(url, syntheticEndpoint);
-    assert.equal(options.headers.Authorization, "Bearer synthetic-only");
-    assert.ok(options.signal instanceof AbortSignal);
-    const body = JSON.parse(options.body);
-    assert.equal(body.model, "deepseek-flash");
-    assert.deepEqual(body.thinking, { type: "enabled" });
-    assert.deepEqual(body.response_format, { type: "json_object" });
-    assert.equal(body.max_tokens, 8192);
-    assert.equal(body.stream, false);
-    assert.equal(body.reasoning_effort, "low");
-    return Response.json({
-      ...measured,
-      choices: [
-        { finish_reason: "stop", message: { content: JSON.stringify(result) } },
-      ],
-    });
-  };
-  const item = {
-    id: "CALC-W03-RQ01",
-    course: "CALC",
-    week: "Week03",
-    question: "synthetic question",
-    answer: "synthetic answer",
-    state: "answered",
-  };
-  const review = await gradeItem(
-    syntheticEnv({
-      GRADER_BASE_URL: "https://untrusted-model.invalid",
-      GRADER_MODEL: "untrusted-model",
-      GRADER_REASONING: "high",
-    }),
-    item,
-    undefined,
-    "synthetic course",
-    "synthetic revision",
-    "2026-10-10",
-  );
-  assert.equal(calls, 1);
-  assert.equal(review.verdict, "正确");
-  assert.deepEqual(review.usage, metadata);
-  assert.deepEqual(JSON.parse(JSON.stringify(review)).usage, metadata);
-  assert.ok(!JSON.stringify(review.usage).includes("synthetic"));
-  const skipped = unchanged({ ...item, state: "skipped" }, undefined);
-  assert.equal(skipped.usage, undefined);
-  assert.equal(calls, 1);
-  globalThis.fetch = actualFetch;
-});
-test("compatible responses without usage still grade successfully with unknown observations", async () => {
-  globalThis.fetch = async () =>
-    Response.json({
-      model: "deepseek-flash",
-      choices: [
-        {
-          finish_reason: "stop",
-          message: {
-            content: JSON.stringify({
-              verdict: "错误",
-              core_error: true,
-              substantive: true,
-              gaps: "",
-              misconceptions: "",
-              key_points: ["synthetic"],
-              knowledge_point: "synthetic",
-              basis: "synthetic",
-              uncertain: "",
-              next_stem: "synthetic",
-              next_questions: [],
-            }),
-          },
-        },
-      ],
-    });
-  const review = await gradeItem(
-    syntheticEnv({
-      GRADER_BASE_URL: "https://model.invalid",
-    }),
-    {
-      id: "CALC-W03-RQ01",
-      course: "CALC",
-      week: "Week03",
-      question: "synthetic",
-      answer: "synthetic independent answer",
-      state: "answered",
+// The revision-note gradeItem path was retired. Exercise the current learning
+// executor with synthetic ports while retaining the original fail-closed,
+// single-send, usage and core/minor distinction assertions.
+async function currentLearningHarness({
+  usage = { inputTokens: 120, outputTokens: 20 },
+  verdict = "correct",
+  errorKind = "none",
+} = {}) {
+  const id = (n) => `${String(n).padStart(8, "0")}-1111-4111-8111-111111111111`;
+  const source = { page: 1, excerptHash: "a".repeat(64), unit: "page" };
+  const request = {
+    actor: {
+      kind: "account",
+      accountId: id(1),
+      dataOwner: id(1),
+      username: "Synthetic_User",
+      role: "user",
+      capabilities: [],
+      grantRevision: "synthetic-grant",
     },
-    undefined,
-    "synthetic",
-    "synthetic",
-    "2026-10-10",
-  );
-  assert.equal(review.verdict, "错误");
-  assert.equal(review.usage.provider, "deepseek");
-  assert.equal(review.usage.model, "deepseek-flash");
-  assert.equal(review.usage.totalTokens, null);
-  globalThis.fetch = actualFetch;
-});
-test("a partially correct answer with a core error always counts as a substantive error", async () => {
-  const graded = async (flags) => {
-    globalThis.fetch = async () =>
-      Response.json({
-        model: "deepseek-flash",
-        choices: [
-          {
-            finish_reason: "stop",
-            message: {
-              content: JSON.stringify({
-                verdict: "部分正确",
-                gaps: "",
-                misconceptions: "",
-                key_points: ["synthetic"],
-                knowledge_point: "synthetic",
-                basis: "synthetic",
-                uncertain: "",
-                next_stem: "1. synthetic？2. synthetic？",
-                next_questions: [],
-                ...flags,
-              }),
-            },
-          },
-        ],
-      });
-    try {
-      return await gradeItem(
-        syntheticEnv(),
-        {
-          id: "CALC-W03-RQ01",
-          course: "CALC",
-          week: "Week03",
-          question: "synthetic question",
-          answer: "synthetic answer",
-          state: "answered",
-        },
-        undefined,
-        "synthetic course",
-        "synthetic revision",
-        "2026-10-10",
-      );
-    } finally {
-      globalThis.fetch = actualFetch;
-    }
+    sessionId: id(2),
+    operationId: id(3),
+    attemptId: id(4),
+    requestHash: "",
+    source: {
+      selection: {
+        materialVersionId: id(5),
+        setId: id(6),
+        setRevision: "set-1",
+        questionIds: ["Q1"],
+      },
+      questions: [
+        { questionId: "Q1", prompt: "Synthetic question?", sources: [source] },
+      ],
+      fingerprint: "b".repeat(64),
+    },
+    answers: [
+      {
+        answerId: id(7),
+        questionId: "Q1",
+        text: "Synthetic answer",
+        savedAt: "2026-10-12T20:00:00Z",
+        grade: null,
+      },
+    ],
   };
-  // Model flags disagree: core error but "not substantive".
-  const core = await graded({ core_error: true, substantive: false });
-  assert.equal(core.coreError, true);
-  assert.equal(core.substantive, true);
-  // Ordinary gaps stay non-substantive and only drop to 模糊.
-  const minor = await graded({ core_error: false, substantive: false });
-  assert.equal(minor.substantive, false);
+  request.requestHash = await learningModel.learningModelHash(request);
+  const output = {
+    schemaVersion: "unnc-private-grade-v1",
+    items: [
+      {
+        answerId: id(7),
+        questionId: "Q1",
+        verdict,
+        errorKind,
+        feedback: "Synthetic feedback.",
+        nextPrompt: "Apply the synthetic concept.",
+        sources: [source],
+      },
+    ],
+  };
+  const calls = { sends: [], settlements: [] };
+  const options = {
+    mode: "synthetic",
+    stage: "acceptance",
+    maxContextCharacters: 8000,
+    maxOutputTokens: 512,
+    budget: {
+      async reserve() {
+        return { reservationId: "synthetic-reservation" };
+      },
+      async authorizeSend() {},
+      async settle(_id, result) {
+        calls.settlements.push(result);
+      },
+    },
+    egress: { async authorize() {} },
+    transport: {
+      async send(value) {
+        calls.sends.push(value);
+        return usage === null ? { output } : { output, usage };
+      },
+    },
+    validator: {
+      async validate(value) {
+        return value;
+      },
+    },
+  };
+  return {
+    request,
+    output,
+    calls,
+    options,
+    run: () =>
+      learningModel
+        .createLearningModel(options)
+        .grade(request, undefined, async () => {}),
+  };
+}
+
+test("configured keys and cloned environments cannot enable current model execution", async () => {
+  let sends = 0;
+  const bound = { GRADER_API_KEY: "synthetic-key" };
+  bindSyntheticModelCompletion(bound, async () => {
+    sends++;
+    throw Error("unexpected send");
+  });
+  for (const env of [
+    bound,
+    { ...bound },
+    {
+      GRADER_API_KEY: "synthetic-key",
+      GRADER_BASE_URL: "https://untrusted-model.invalid",
+    },
+  ]) {
+    assert.throws(
+      () => learningModel.createLearningModel(env),
+      (error) => error.code === "MODEL_DISABLED",
+    );
+  }
+  assert.equal(learningModel.createLearningModel().enabled, false);
+  await assert.rejects(
+    learningModel
+      .createLearningModel()
+      .grade((await currentLearningHarness()).request),
+    (error) => error.code === "MODEL_DISABLED",
+  );
+  assert.equal(sends, 0);
+});
+
+test("current synthetic execution sends once and settles only reported usage", async () => {
+  const h = await currentLearningHarness();
+  assert.deepEqual(await h.run(), h.output);
+  assert.equal(h.calls.sends.length, 1);
+  assert.deepEqual(h.calls.sends[0], learningModel.modelPayload(h.request));
+  assert.deepEqual(h.calls.settlements, [
+    { state: "reported", usage: { inputTokens: 120, outputTokens: 20 } },
+  ]);
+  assert.ok(!JSON.stringify(h.calls.settlements).includes("Synthetic answer"));
+});
+
+test("current valid feedback without usage stays unknown and sends only once", async () => {
+  const h = await currentLearningHarness({ usage: null });
+  assert.deepEqual(await h.run(), h.output);
+  assert.equal(h.calls.sends.length, 1);
+  assert.deepEqual(h.calls.settlements, [{ state: "unknown" }]);
+});
+
+test("current partial feedback preserves the difference between core and minor errors", async () => {
+  for (const errorKind of ["core", "minor"]) {
+    const h = await currentLearningHarness({ verdict: "partial", errorKind });
+    const result = await h.run();
+    assert.equal(result.items[0].verdict, "partial");
+    assert.equal(result.items[0].errorKind, errorKind);
+    assert.equal(h.calls.sends.length, 1);
+  }
 });
